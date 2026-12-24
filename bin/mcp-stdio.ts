@@ -1,5 +1,6 @@
 // 표준 입출력으로 도는 작은 MCP 서버 틀. 한 줄이 JSON-RPC 하나다. MCP SDK 와 zod 는 세션마다 20MB 넘게 써서 필요한 것만 직접 다룬다.
 // 밖에서 보이는 것은 SDK(1.32.2)로 돌던 때와 글자까지 같다. tests/bridge-parity.test.ts 가 옛 도우미와 나란히 돌려 견준다.
+// 예외 하나: 상대가 답을 받기 전에 stdin(소켓)을 닫으면, SDK 는 바로 낼 수 있는 답도 못 쓰고 끝날 때가 많았지만 지금은 그 답이 나간다. 종료 코드는 똑같이 0 이다.
 
 /** 아는 규격 버전. 첫 값이 가장 새 것이고, 모르는 버전을 부르면 이것으로 답한다. */
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
@@ -121,23 +122,27 @@ function validEnvelope(message: unknown): message is Obj & { method: string; par
 /** 표준 입력을 읽기 시작한다. 표준 출력에는 JSON-RPC 줄만 쓴다. */
 export function serveStdio(serverInfo: { name: string; version: string }, handlers: McpHandlers): void {
   const running = new Map<unknown, AbortController>();
+  let reading = true;
   const send = (message: object) => { process.stdout.write(`${JSON.stringify(message)}\n`); };
 
-  const methods = new Map<string, (params: Obj | undefined, ctx: RequestContext) => unknown>([
-    ["ping", () => ({})],
+  async function callTool(params: Obj, ctx: RequestContext) {
+    const { ["__proto__"]: _ignored, ...args } = (params.arguments ?? {}) as Obj;
+    const result = await handlers.callTool(params.name as string, args, ctx);
+    checkResult(result.content);
+    return result;
+  }
+
+  // 틀린 params 는 바로 던지고 답은 Promise 로 돌려준다. 한 덩어리로 온 요청들의 답이 SDK 때와 같은 차례로 나가게 하려는 것이다
+  // (Promise 를 거친 답은 몇 박자 늦어, 바로 던진 오류가 먼저 나간다).
+  const methods = new Map<string, (params: Obj | undefined, ctx: RequestContext) => Promise<unknown>>([
+    ["ping", () => Promise.resolve({})],
     ["initialize", params => {
       check(INITIALIZE, params);
       const asked = params!.protocolVersion as string;
-      return { protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0], capabilities: { tools: {} }, serverInfo };
+      return Promise.resolve({ protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0], capabilities: { tools: {} }, serverInfo });
     }],
     ["tools/list", (params, ctx) => { check(LIST_TOOLS, params); return handlers.listTools(ctx); }],
-    ["tools/call", async (params, ctx) => {
-      check(CALL_TOOL, params);
-      const { ["__proto__"]: _ignored, ...args } = (params!.arguments ?? {}) as Obj;
-      const result = await handlers.callTool(params!.name as string, args, ctx);
-      checkResult(result.content);
-      return result;
-    }],
+    ["tools/call", (params, ctx) => { check(CALL_TOOL, params); return callTool(params!, ctx); }],
   ]);
 
   function onRequest(id: unknown, method: string, params: Obj | undefined): void {
@@ -149,7 +154,12 @@ export function serveStdio(serverInfo: { name: string; version: string }, handle
       signal: abort.signal,
       progressToken: (params?._meta as { progressToken?: string | number } | undefined)?.progressToken,
       progress(progress, message) {
-        if (!abort.signal.aborted) send({ method: "notifications/progress", params: { progressToken: ctx.progressToken, progress, message }, jsonrpc: "2.0" });
+        if (abort.signal.aborted) return;
+        // SDK 때처럼, 읽기를 멈춘 뒤이거나 우리가 지원하지 않는 task 에 딸린 요청이면 보내지 않고 까닭만 stderr 에 남긴다.
+        const taskId = (params?._meta as Record<string, { taskId: string } | undefined> | undefined)?.[RELATED_TASK]?.taskId;
+        const refused = !reading ? "Not connected" : taskId ? "Cannot enqueue task message: taskStore and taskMessageQueue are not configured" : undefined;
+        if (refused) console.error("progress 전송 실패:", new Error(refused));
+        else send({ method: "notifications/progress", params: { progressToken: ctx.progressToken, progress, message }, jsonrpc: "2.0" });
       },
     };
     // 두 번 넘긴 뒤에 시작한다: 같은 덩어리에 취소가 함께 왔으면 서버로 요청을 보내지 않는다.
@@ -190,6 +200,7 @@ export function serveStdio(serverInfo: { name: string; version: string }, handle
     if ((buffer?.length ?? 0) + chunk.length > MAX_BUFFER) {
       // 줄이 끝없이 길면 그만 읽는다. 하던 요청을 모두 끊고, 남은 일이 없으니 프로세스가 끝난다.
       buffer = undefined;
+      reading = false;
       process.stdin.off("data", onData);
       process.stdin.pause();
       for (const abort of running.values()) abort.abort();

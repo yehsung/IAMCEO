@@ -35,7 +35,7 @@ Description (up to 4,000 characters).
 ```text
 Tell the assistant what you want. It hands the work to the AI coding team on your Mac and asks you only for decisions. IAMCEO turns several Claude Code, Codex and Gemini sessions on your Mac into one team that you instruct and approve from this iPhone.
 
-This app connects to the IAMCEO server running on your own Mac. Your chats, decisions and files stay on that Mac, and there is no IAMCEO account.
+This app connects to the IAMCEO server running on your own Mac. Your chats, decisions and files are stored on that Mac, and there is no IAMCEO account.
 
 WHAT YOU CAN DO IN ASSISTANT MODE
 • Aing — tell Aing, your assistant, what you want. Aing gets it to the right people on the team and tells you in the chat when it is done or stuck.
@@ -45,7 +45,7 @@ WHAT YOU CAN DO IN ASSISTANT MODE
 • Files — open documents, tables, code, images and HTML pages right in the app.
 • Status — your to-dos, your Mac's condition and your AI usage limits on one screen.
 • Scheduled tasks — say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake.
-• Changed files — read the code the team changed, comment on lines and send the comments back.
+• Changed files — in a git repository, read the code the team changed, comment on lines and send the comments back.
 • Notifications — get notified on your iPhone when the assistant has something to say or a decision is waiting.
 
 Turn on assistant mode in Project settings. In other projects you follow the work on Home and give instructions straight to the lead.
@@ -64,6 +64,7 @@ The app is in English and Korean. Change it any time in Settings → General →
 
 PRIVACY
 IAMCEO collects no data. There are no ads, analytics or tracking. Notifications go from your Mac straight to Apple, or, if your Mac has no push key of its own, through a small relay run by the developer. No conversation content goes to the relay, and the relay stores nothing it receives.
+What you write, and the file contents a job needs, go through the AI tools on your Mac to the company behind the AI you chose. Your chat with the assistant goes to Google (the Antigravity CLI) at first; you can switch it in Project settings.
 
 Claude Code is a product of Anthropic, Codex is a product of OpenAI, and Gemini and Antigravity are products of Google. IAMCEO is an independent project and is not affiliated with these companies.
 ```
@@ -81,12 +82,16 @@ AI agent,assistant,developer,programming,remote,approval,inbox,CLI,terminal,auto
 What's New in 0.4.0 (up to 4,000 characters). The previous store version was 0.3.4, so this covers what changed since then that matters most on iPhone. Items that need a newer Mac server say so.
 
 ```text
+IN PROJECTS WITH ASSISTANT MODE ON
 • Tap Aing at the top and it grows to fill the screen, showing current work, decisions waiting for you and requests in progress.
-• Decide several things on one card. Pick an answer and add a note for each item, then send them together. Requires Mac server 0.4.0 or later.
-• Command approval cards now start with one sentence on what the command would do. Requires Mac server 0.4.0 or later.
 • Schedule work by telling the assistant, for example "sort these every morning at 9". Requires Mac server 0.4.0 or later.
 • On mornings with something to tell you, the assistant sums up what happened overnight. Requires Mac server 0.4.0 or later.
-• Read the files the team changed and send comments on single lines. Requires Mac server 0.4.0 or later.
+Assistant mode is off at first; turn it on in Project settings.
+
+IN EVERY PROJECT
+• Decide several things on one card. Pick an answer and add a note for each item, then send them together. Requires Mac server 0.4.0 or later.
+• Command approval cards now start with one sentence on what the command would do. Requires Mac server 0.4.0 or later.
+• In git repositories, read the files the team changed and send comments on single lines. Requires Mac server 0.4.0 or later.
 • Scroll back through earlier output in the terminal, and hear videos and music in Files even in silent mode.
 • Fixed the app freezing on long approval cards and quick replies that didn't respond to taps.
 ```

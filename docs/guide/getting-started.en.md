@@ -45,7 +45,7 @@ To look around before setting up a Mac, press 샘플로 둘러보기 (Explore th
 
 ## Assistant mode
 
-You turn this on per project; it starts off. Aing, your assistant, then takes what you say, answers right away and passes the work to the PM (today's lead). The PM hands it to the right staff, and Aing tells you when work is done or stuck. The assistant does not read files or run commands.
+You turn this on per project; it starts off. Aing, your assistant, then takes what you say, answers right away and passes the work to the PM (today's lead). The PM hands it to the right staff, and Aing tells you when work is done or stuck. By its instructions the assistant does not read files or run commands (nothing blocks it). Your chat with it goes to the company behind the AI it uses.
 
 1. In **설정 → 일반 → 프로젝트** (Settings → General → Project), press **고치기** (Edit) on the project to open its settings.
 2. Turn on **비서 모드 켜기** (Turn on assistant mode) and pick **비서가 쓸 AI** (AI for the assistant). It starts on Gemini (the Antigravity CLI) and can be switched to Claude or Codex. The CLI you pick has to be installed and signed in on this Mac.
@@ -71,8 +71,8 @@ Project settings also holds the following. Some rows may be missing, depending o
 | 아침 브리핑 (Morning briefing) | On days with something to tell you, sums up once what finished overnight and what needs a decision | On in assistant mode, 10:00 |
 | 먼저 제안하기 (Suggestions) | The assistant suggests something useful at most once a day and starts nothing until you answer | On in assistant mode |
 | 일하는 중에도 메시지 전하기 (Deliver messages while working) | Claude staff read your message as soon as the current step ends | On in assistant mode |
-| 추천안으로 먼저 시작 (Start with the recommendation) | With no answer by the time you set, starts reversible work on the recommended option. It is not an approval: nothing is merged, pushed or deployed until you answer | Off |
-| 되돌리기 지점 남기기 (Save restore points) | Lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On with assistant mode or per-staff worktrees |
+| 추천안으로 먼저 시작 (Start with the recommendation) | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own worktree do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
+| 되돌리기 지점 남기기 (Save restore points) | In a git repository, lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On with assistant mode or per-staff worktrees |
 | 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On with assistant mode or per-staff worktrees |
 | GitHub 연결 (GitHub) | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` log-in on this Mac | Off |
 

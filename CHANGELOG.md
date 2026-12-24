@@ -16,7 +16,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **비서에게 말해 일을 예약합니다.** "매일 아침 9시에 문의를 정리해 줘"처럼 말하면 그 시각에 일을 시작합니다. Mac이 깨어 있어야 하고, 두 시간 넘게 놓치면 하지 않고 먼저 묻습니다.
 - **아침 브리핑을 보냅니다.** 알릴 것이 있는 날에만 밤사이 끝난 일과 정할 일을 하루 한 번 모아 줍니다. 처음 시각은 오전 10시이고 프로젝트마다 바꾸거나 끕니다.
 - **비서가 필요한 일을 먼저 제안합니다.** 대화 중에 하루 한 번까지만 묻고, 답하기 전에는 시작하지 않습니다. 끌 수 있습니다.
-- **비서가 말투와 보고받는 방식을 기억합니다.** '대표님에 대한 기억'에 12개까지 적고 모든 프로젝트의 비서가 함께 씁니다. 설정에서 보고, 고치고, 지우고, 끌 수 있습니다.
+- **비서가 말투와 보고받는 방식을 기억합니다.** '대표님에 대한 기억'에 12개까지 적고 모든 프로젝트의 비서가 함께 씁니다. Mac은 설정에서, iPhone은 아잉이를 크게 연 뒤 이름을 누르면 나오는 화면에서 보고, 고치고, 지우고, 끌 수 있습니다.
 - **본사에서도 아잉이와 대화합니다(iPhone).** 비서 모드를 켠 프로젝트가 하나라도 있으면 본사 화면도 같은 모양으로 바뀝니다.
 - **비서가 약 1초 빨리 답하기 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다.
 - **한 메시지로 맡긴 일이 빠지거나 멈추던 문제를 고쳤습니다.** 둘째 일이 PM에게 가지 않았는데 '둘 다 맡겼어요'라고 답하던 것과, Antigravity CLI 화면의 되감기 안내 때문에 메시지가 들어가지 않던 것입니다.
@@ -24,18 +24,18 @@ Only changes that matter to users, by version. The full history is in `git log`.
 결재
 
 - **여러 결정을 결재 카드 한 장에서 처리합니다.** 항목마다 고르고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목은 카드에 남습니다. 비서에게 "1번 3번은 추천대로"라고 말해도 됩니다. 비서가 잘못 반영한 항목은 24시간 안에 `다르게 답하기`로 바꿉니다.
-- **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림도 지우기·올리기 같은 갈래를 말합니다.
-- **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤 되돌릴 수 있는 일만 팀장의 작업본에서 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 반영·push·배포를 하지 않습니다.
+- **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림도 지우기·올리기 같은 갈래를 말합니다. 알림 중계를 거치는 설치는 중계를 이 판으로 다시 배포한 뒤부터 됩니다.
+- **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 자기 작업본에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 반영·push·배포를 하지 않도록 막습니다(실수를 막는 장치이며 완전한 벽은 아닙니다).
 - **카드를 눌러 팀장의 작업을 기준 브랜치에 반영합니다(팀장별 작업본).** 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
 - **긴 승인 카드에서 앱이 멈추던 문제와, iPhone에서 빠른 답변이 눌리지 않던 문제를 고쳤습니다.**
 
 작업 확인하기
 
 - **팀장이 바꾼 파일을 앱에서 봅니다(git 저장소).** 줄마다 의견을 남겨 팀장에게 한 번에 보냅니다.
-- **파일을 지난 지시 전으로 되돌립니다.** 비서 모드나 팀장별 작업본을 켠 프로젝트에서 지시마다 지점을 남기고 14일 동안 보관합니다. 되돌린 것도 취소할 수 있습니다. 5MB가 넘는 파일과 커밋 기록은 되돌리지 않습니다.
+- **파일을 지난 지시 전으로 되돌립니다(git 저장소).** 비서 모드나 팀장별 작업본을 켠 프로젝트에서 지시마다 지점을 남기고 14일 동안 보관합니다. 되돌린 것도 취소할 수 있습니다. 5MB가 넘는 파일과 커밋 기록은 되돌리지 않습니다.
 - **GitHub와 연결합니다.** 처음에는 꺼져 있고 이 Mac의 `gh` 로그인을 씁니다. 카드를 눌렀을 때만 브랜치를 올리거나 PR을 만들고, 검사 결과와 리뷰 의견을 앱에서 봅니다. 이슈를 팀에 맡길 수 있습니다. 합치기는 GitHub에서 합니다.
 - **개발 서버 같은 프로그램을 팀이 켜 두고, 앱에서 끄고 켭니다.** 24시간 쓰지 않으면 꺼집니다.
-- **팀이 켜 둔 화면을 앱에서 미리 봅니다.** 화면에 표시해 의견을 보낼 수 있습니다.
+- **팀이 켜 둔 화면을 Mac 앱에서 미리 봅니다.** 화면에 표시해 의견을 보낼 수 있습니다.
 - **팀이 남긴 프로그램을 모아 봅니다.** 누를 때만 끕니다.
 - **시킨 일이 빠졌는지, 보낸 글이 그대로 쓰였는지 확인합니다(비서 모드).** 한 번에 맡긴 여러 일을 나눠 적고 항목마다 완료 여부와 이유를 답하게 합니다. 그대로 쓰라고 보낸 글은 올라온 자료와 글자 단위로 비교합니다. 설정 → 일반 → 자동 검사에서 끔·지켜보기·켬을 고르며 처음에는 지켜보기입니다. pptx·pdf·이미지 속 글자는 비교하지 못하고, 결과의 완성도는 판단하지 않습니다.
 
@@ -364,7 +364,7 @@ Working with the assistant
 - **Schedule work by telling the assistant.** Say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake; if a time is missed by more than two hours, the assistant asks first instead of running it.
 - **Morning briefing.** On days with something to tell you, the assistant sums up what finished overnight and what needs a decision, once a day. It starts at 10:00; change the time or turn it off per project.
 - **Suggestions.** The assistant may suggest something useful during a chat, at most once a day, and starts nothing until you answer. You can turn this off.
-- **The assistant remembers how you like things.** "What I remember about you" holds up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. See, edit, delete or turn it off in Settings.
+- **The assistant remembers how you like things.** "What I remember about you" holds up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. See, edit, delete or turn it off in Settings on the Mac; on iPhone, tap Aing at the top and then its name.
 - **Aing in HQ too (iPhone).** Once any project uses assistant mode, HQ has the same layout.
 - **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message.
 - **Work given in one message no longer gets lost or stuck.** The assistant could say it had passed both things on when the second never reached the PM, and messages could be held while a rewind hint was left on the Antigravity CLI screen.
@@ -372,18 +372,18 @@ Working with the assistant
 Decisions
 
 - **Decide several things on one card.** Pick an answer and add a note for each item, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. Items you leave out stay on the card. You can also tell the assistant "1 and 3 as recommended". If the assistant passes on a wrong answer, change that item within 24 hours with `Answer differently`.
-- **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or uploading.
-- **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, only reversible work starts, in that staff member's worktree. The card stays open, and nothing is merged, pushed or deployed until you answer.
+- **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or uploading. Installations that go through the notification relay get this after the relay is redeployed with this version.
+- **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own worktree start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).
 - **Merge a staff member's work by pressing a card (per-staff worktrees).** You are told early when two staff members are changing the same file.
 - **Fixed the app freezing on long approval cards, and quick replies on iPhone that didn't respond to taps.**
 
 Checking the work
 
 - **See the files a staff member changed, in the app (git repositories).** Comment on lines and send all comments at once.
-- **Restore files to before an earlier instruction.** In projects with assistant mode or per-staff worktrees, a restore point is saved for each instruction and kept for 14 days. A restore can be undone. Files over 5 MB and commit history are not restored.
+- **Restore files to before an earlier instruction (git repositories).** In projects with assistant mode or per-staff worktrees, a restore point is saved for each instruction and kept for 14 days. A restore can be undone. Files over 5 MB and commit history are not restored.
 - **Connect to GitHub.** Off at first; it uses the `gh` log-in on your Mac. A branch is pushed or a pull request opened only when you press the card. Check results and review comments show in the app, and you can hand issues to the team. Merging pull requests stays on GitHub.
 - **The team can keep programs such as a dev server running, and you can start and stop them in the app.** They stop after 24 hours without use.
-- **Preview a screen the team is running.** Mark it up and send your feedback.
+- **Preview a screen the team is running, in the Mac app.** Mark it up and send your feedback.
 - **See programs the team left running.** They stop only when you press the button.
 - **Check for missed work and changed text (assistant mode).** Several things asked for at once are listed, and each needs an answer: done, or not and why. Text you said to use as is is compared letter by letter with the file that comes back. Choose Off, Watch or On in Settings → General → Automatic checks; it starts on Watch. Text inside pptx, pdf and images isn't compared, and the checks don't judge the quality of the work.
 

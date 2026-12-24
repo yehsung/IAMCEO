@@ -38,7 +38,7 @@ brew install --cask yehsung/tap/iamceo
 
 Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | sh` · [download the DMG](https://github.com/yehsung/IAMCEO/releases/latest)
 
-**Requires** an Apple Silicon Mac on macOS 14+ and [Claude Code](https://claude.com/claude-code), installed and logged in. [Codex CLI](https://github.com/openai/codex) and, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started) are optional. Each CLI runs under your own account and its usage limits. The assistant is set to Gemini at first, which needs the Antigravity CLI; you can switch it to Claude or Codex.
+**Requires** an Apple Silicon Mac on macOS 14+ and [Claude Code](https://claude.com/claude-code), installed and logged in. [Codex CLI](https://github.com/openai/codex) and, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started) are optional. Each CLI runs under your own account and its usage limits, and what you write, plus the file contents a job needs, goes to the company behind the AI you chose. The assistant is set to Gemini at first, which needs the Antigravity CLI; you can switch it to Claude or Codex.
 
 **Know this before you start:** by default, the lead and staff run commands without stopping at approval prompts (Claude Code in `bypassPermissions` mode, Codex with approvals and its sandbox bypassed, the Antigravity CLI with `--dangerously-skip-permissions`). The first time you start on a Mac you choose one of three — don't ask (the default choice), ask only when risky, or ask every time — and you can change it later in Settings. What the server enforces and what is only a promise is in [Who decides](#who-decides); the trust model is in [Security](docs/security.en.md).
 
@@ -59,7 +59,7 @@ Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh 
 ### Notifications
 
 - **Mac:** works. Turn on **Mac notifications** in the Mac app's Settings.
-- **iPhone:** works with the App Store app. Only Apple's push service (APNs) can wake an iPhone, and only the developer holds the push key for the App Store app, so when your Mac has no key of its own, your server hands each notification to a small **notification relay** run by the developer, which sends it to Apple. The relay receives only the push token, the notification type (for a tool approval, a fixed category such as "delete" or "upload"), the text language, random IDs and an expiry time — never your chats, commands or file names — and does not store them → [Privacy](PRIVACY.md); its code and how it is run → [relay/README.md](relay/README.md). Your Mac contacts the relay only once you turn on notifications on an iPhone. To turn the relay off, put `"pushRelay": false` in `~/.iamceo/config.json` and restart the server (the App Store app then gets no iPhone notifications). An iPhone app you build yourself can use your own key instead; a Mac with a key never uses the relay → [native guide](native/README.md#iphone-apns-and-signing).
+- **iPhone:** works with the App Store app. Only Apple's push service (APNs) can wake an iPhone, and only the developer holds the push key for the App Store app, so when your Mac has no key of its own, your server hands each notification to a small **notification relay** run by the developer, which sends it to Apple. The relay receives only the push token, the notification type (for a tool approval, a fixed category such as "delete" or "upload"; for a new version of an AI tool, its name and version), the text language, random IDs and an expiry time — never your chats, commands or file names — and does not store them → [Privacy](PRIVACY.md); its code and how it is run → [relay/README.md](relay/README.md). Your Mac contacts the relay only once you turn on notifications on an iPhone. To turn the relay off, put `"pushRelay": false` in `~/.iamceo/config.json` and restart the server (the App Store app then gets no iPhone notifications). An iPhone app you build yourself can use your own key instead; a Mac with a key never uses the relay → [native guide](native/README.md#iphone-apns-and-signing).
 - **Widgets:** see your Mac's state, current work and AI limits on the iPhone Lock Screen and Home Screen → [Widgets](docs/guide/iphone.en.md#widgets--lock-screen-034-and-later)
 - **The relay is a free, best-effort service.** There is no uptime guarantee, and its limits (now 200 notifications per iPhone and 300 per Mac a day) may change; changes and any shutdown will be announced on GitHub in advance. Notifications are a nudge: the Inbox and the chat remain the record.
 
@@ -86,7 +86,7 @@ The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-u
 
 | Name | What it is |
 |---|---|
-| Assistant (Aing) | The one you talk to in a project with assistant mode on. Passes requests to the PM and brings you news. It does not read files or run commands. |
+| Assistant (Aing) | The one you talk to in a project with assistant mode on. Passes requests to the PM and brings you news. Reading files and running commands is not its job (a promise in its instructions). |
 | Lead · PM | One per project. Splits the work, hands it to staff and sums up their reports. Called the PM in assistant mode. |
 | Staff | A session that does the actual work. A project has several, one per kind of job. |
 | Sub-agent | Helpers that a staff session starts inside its own CLI for parts of its job. They report only to that session. |
@@ -118,10 +118,10 @@ In assistant mode the iPhone app has five tabs: Aing, Inbox, Team, Files and Sta
 - **Scheduled tasks** — tell the assistant something like "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake.
 - **Morning briefing** — on days with something to tell you, the assistant sums up what finished overnight and which decisions are waiting.
 - **Changed files** — in a git repository, read what staff changed, comment on lines and send the comments back.
-- **Restore points** — put the files a staff member changed back to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
+- **Restore points** — in a git repository with assistant mode or per-staff worktrees on, put the files a staff member changed back to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
 - **GitHub** — in projects where you turn it on, press a card to push a branch or open a pull request, and hand issues to the team. Uses the `gh` log-in on your Mac.
 - **Preview** — open a screen the team is running in the Mac app, mark it up and send your feedback.
-- **Start with the recommendation** — when turned on and your answer is late, the team starts on the recommended option for reversible work only. Nothing is merged until you answer.
+- **Start with the recommendation** — in projects with per-staff worktrees, when you turn this on and your answer is late, Claude or Gemini staff start on the recommended option, for reversible work only. Nothing is merged until you answer.
 - **Deliver messages while working** — a Claude staff member reads your message as soon as the current step ends, not after the whole job.
 
 ## What is different
@@ -199,12 +199,13 @@ You do. But part of that is enforced by the server and part is a promise the age
 
 | Rule | Held by |
 |---|---|
-| Each role can call only its own tools. Only the lead (PM) can assign work to staff; the assistant can only pass requests to the PM; only HQ can create a project. | **Server** |
+| Each role can call only its own tools. Only the lead (PM) can assign work to staff; the assistant cannot assign work to staff; only HQ can create a project. | **Server** |
 | Every message an agent receives starts with a source label written by the server (you, the assistant, the lead, a report, the system). Text that imitates a label is turned into a quote. | **Server** |
 | When the lead quotes you to staff, the server compares the quote with your original words and marks it confirmed or unconfirmed. | **Server** |
 | Your answer to a decision goes straight to the staff member who asked. The lead cannot reword it on the way. If you answer in the chat with the assistant, it can answer the card for you with your words; the card says so, and you can answer again. | **Server** |
 | A file an agent uploads must be inside its working folder. Secret folders, key files and IAMCEO's own data are refused. | **Server** |
-| Committing, pushing, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. In projects with per-staff worktrees, a hook also blocks risky git commands such as a force push |
+| Committing, pushing, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in projects with per-staff worktrees, and pushing or deploying before you answer while work runs on a recommendation |
+| The assistant passes work to the PM instead of reading files or running commands. | **Instructions** — the assistant also runs in the project folder with the same permission mode as other sessions |
 
 The server marks what you said; stopping at that mark is up to the agent. An agent that ignores its instructions can still run `git push`, because it runs as your user. Choose "ask only when risky" or "ask every time" if you want the CLI itself to stop first.
 

@@ -32,34 +32,36 @@ The iPhone app's App Store listing, one file per language. The release owner upl
 1. 아잉이와의 대화 · Chat with Aing
 2. 아잉이를 눌러 연 화면(지금 일) · The screen that opens when you tap Aing
 3. 결재함의 카드 · A decision in the Inbox
-4. 현황 · Status
-5. 자료 · Files
+4. 팀 · Team
+5. 현황 · Status
 
 - 앱에서 '샘플로 둘러보기'로 열어 찍거나, DEBUG 빌드를 `xcrun simctl launch <기기> com.yehsung.iamceo -AppleLanguages "(en)" --demo --tour --screen <화면> [--open <id>]`로 엽니다(한국어는 `"(ko)"`). 실행 인자의 언어는 저장된 언어 선택을 바꾸지 않습니다. `--tour`는 앱의 '샘플로 둘러보기'와 같은 샘플을 엽니다. Open the sample from the app, or launch a DEBUG build with these arguments; `--tour` opens the same sample as "Explore the sample" in the app.
 - 같은 화면을 저장소 소개에도 씁니다: `docs/assets/`(한국어), `docs/assets/en/`(영어). The repository README uses the same screens.
 
 ## 심사 메모(영어) · App Review notes
 
+App Store Connect 는 메모를 4,000바이트까지 받습니다(시험이 확인합니다). App Store Connect accepts up to 4,000 bytes; the test checks it.
+
 ```text
-IAMCEO is a remote client for a developer tool: the user's own self-hosted IAMCEO server, which runs on the user's Mac (free, source-available: https://github.com/yehsung/IAMCEO). The server runs AI coding command-line tools (Claude Code, Codex CLI and Google's Antigravity CLI) that the user installed and signed in to on their Mac; the iPhone app lets the user give instructions, answer approval requests, and follow progress. There are no accounts, and all conversations, decisions and files stay on the user's Mac.
+IAMCEO is a remote client for a developer tool: the user's own self-hosted IAMCEO server on the user's Mac (free, source-available: https://github.com/yehsung/IAMCEO). The server runs AI coding command-line tools (Claude Code, Codex CLI, Google's Antigravity CLI) that the user installed and signed in to there. The iPhone app gives instructions, answers approval requests and follows progress. There are no IAMCEO accounts; conversations, decisions and files are stored on the user's Mac.
 
 HOW TO REVIEW WITHOUT A MAC SERVER
-On the first screen, below the "or" divider, tap "Explore the sample". The sample is a complete example company running inside the app (no account, no network requests). It opens a project in assistant mode with five tabs: Aing (chat with the assistant), Inbox, Team, Files and Status. You can press quick replies and see the request being taken up, answer decisions in the chat or the Inbox, open the documents in Files, and see to-dos and current work in Status. If you write something else to the assistant, it answers that this is a sample and no real work is done. Tap the character at the top of any tab to open the larger "Now" screen. The button at the top left opens the project list; other sample projects without assistant mode have the tabs Home, Inbox, Team, Chat and Files. Changes stay on the device. To leave the sample, tap "Connect to a Mac". The sample deliberately shows states this app exists to surface, such as a staff member waiting for the user's decision; these are example data, not app errors. The names, dates and figures in the sample are fictional. Adding projects or staff and the live terminal are not available in the sample. The sample appears in English or Korean, following the app's language (Settings > General > Language, or the Language menu at the bottom of the first screen).
-
-NOTIFICATIONS
-Notifications are sent by the user's Mac server (version 0.2.5 or later), so they cannot be tried from the sample. If the user's Mac has its own Apple push key it sends to Apple directly. Otherwise it sends the request to a small relay run by the developer on Google Cloud Functions, which forwards it to the Apple Push Notification service. The relay receives only the device token, the kind of notification (for a tool approval, a fixed category such as "delete" or "upload"), random IDs, an expiry time and the language of the text (Korean or English), never message content; it uses fixed notification text for each kind and stores nothing it receives. The iPhone app itself never contacts the relay. The notification extension only adds the project name, which it reads on the device.
-
-WIDGETS
-The Home Screen widgets show data from the user's own Mac server. A Live Activity is offered only when the user's Mac has its own Apple push key, so it does not appear in a normal App Store installation or in the sample.
-
-AI COMMAND-LINE TOOL SIGN-IN
-Settings > AI models > AI accounts shows which account the Claude Code, Codex and Antigravity tools on the user's Mac use and lets the user sign them in to another of the user's own accounts. The app only opens the provider's own sign-in page (claude.com, auth.openai.com or accounts.google.com) in Safari and, for Claude Code and Antigravity, sends back the one-time code that page shows; the tool on the Mac completes the sign-in and keeps its own credentials. The app never sees passwords or tokens, and IAMCEO itself still has no accounts. Not available in the sample.
-
-CONNECTING TO A REAL SERVER (optional for review)
-Requirements: an Apple silicon Mac on macOS 14+ with IAMCEO installed (brew install --cask yehsung/tap/iamceo), Claude Code installed and signed in on that Mac (the assistant uses Gemini at first, which needs the Antigravity CLI; it can be switched to Claude or Codex), and Tailscale (a free private-network/VPN app) signed in to the same account on both the Mac and the iPhone, as with other self-hosted remote tools. Then open IAMCEO on the Mac, go to Settings > Connect iPhone, and scan the QR code with this app. On a device without Tailscale, the first screen shows "Turn on Tailscale" and the QR button stays off. This is expected and only concerns real pairing; the sample works without it. No login or account is required; pairing uses a one-time code.
+On the first screen, below "or", tap "Explore the sample": an example company running inside the app (no account, no network requests). It opens a project in assistant mode with five tabs: Aing (chat with the assistant), Inbox, Team, Files and Status. Press quick replies, answer decisions, open documents in Files, and see to-dos and current work in Status. Anything else you write gets the reply that this is a sample and no real work is done. Tap the character at the top to open the larger "Now" screen. The top-left button lists projects; those without assistant mode have the tabs Home, Inbox, Team, Chat and Files. To leave, tap "Connect to a Mac". States such as a staff member waiting for a decision are example data, not errors. Names, dates and figures are fictional. Adding projects or staff and the live terminal are not available in the sample. The sample follows the app's language, English or Korean (Settings > General > Language, or the Language menu on the first screen).
 
 THIRD-PARTY AI (Guideline 5.1.2(i))
-This app does not send user data to any third-party AI service and contains no AI model. It connects only to the user's own Mac. The AI command-line tools on that Mac are installed, signed in to, and paid for by the user, under their providers' terms, outside this app.
+The app contains no AI model and connects only to the user's own Mac; it never contacts an AI service itself. What the user writes, and file contents needed for the work, are then sent by the AI tools on that Mac to the provider the user chose (Anthropic, OpenAI or Google), under the user's own account and that provider's terms. Assistant mode is off until the user turns it on for a project and picks the assistant's AI (Google's Antigravity CLI is preselected; Claude or Codex can be chosen). The app description and privacy policy say this. The developer receives none of it.
 
-The interface is in English and Korean. No accounts, in-app purchases, ads, or tracking. The camera is used only to scan the pairing QR code and to take photos the user chooses to attach.
+NOTIFICATIONS
+Sent by the user's Mac server, so not available in the sample. A Mac with its own Apple push key sends to Apple directly; otherwise through a small relay run by the developer on Google Cloud Functions. The relay receives only the device token, the kind of notification (for a tool approval a fixed category such as "delete"; for a new AI tool version its name and version), random IDs, an expiry time and the text language, never message content. It uses fixed text and stores nothing it receives.
+
+WIDGETS
+Widgets show data from the user's own Mac. A Live Activity needs the Mac's own Apple push key, so it does not appear in a normal App Store installation or the sample.
+
+AI TOOL SIGN-IN
+Settings > AI models > AI accounts lets the user sign the tools on their Mac in to another of their own accounts. The app opens the provider's own page (claude.com, auth.openai.com or accounts.google.com) in Safari and, for Claude Code and Antigravity, returns the one-time code shown there. It never sees passwords or tokens. Not in the sample.
+
+CONNECTING TO A REAL SERVER (optional)
+Needs an Apple silicon Mac (macOS 14+) with IAMCEO (brew install --cask yehsung/tap/iamceo), Claude Code signed in, and Tailscale (a free private network app) on both devices with the same account. On the Mac open Settings > Connect iPhone and scan the QR code. Without Tailscale the first screen shows "Turn on Tailscale" and the QR button stays off; the sample still works.
+
+No in-app purchases, ads or tracking. The camera is used only for the pairing QR code and photos the user attaches.
 ```

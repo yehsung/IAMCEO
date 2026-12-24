@@ -835,14 +835,14 @@ export class SecretaryFlows {
   /**
    * 0.4.0: 비서가 먼저 건 말에 한 짧은 답은 결재 답이 아니다: 제안의 답, 아침 브리핑 뒤의 '응'·'고마워'.
    * 제안 뒤에 바로 쓴 짧은 글이라도 이 결재의 제목이나 선택지에만 있는 낱말로 짚었으면('버튼은 파랑으로 해') 받는다. '첫 번째'나 제안이 물은 일의 낱말은 제안을 두고 한 말일 수 있어 치지 않는다.
-   * 세우는 것(hold)은 답이 아니다. '기다려'까지 물리치면 추천안으로 먼저 하는 일이 그대로 시작되므로, 제안 뒤에는 기다리라는 말일 때만, 브리핑 뒤에는 좋다거나 고맙다는 맞장구가 아니면 받는다.
+   * 세우는 것(hold)은 답이 아니다. '기다려'까지 물리치면 추천안으로 먼저 하는 일이 그대로 시작되므로, 제안 뒤에는 기다리라는 말이거나 이 결재를 짚어 한 말일 때만(되묻기 전에 세운다: holdFirst), 브리핑 뒤에는 좋다거나 고맙다는 맞장구가 아니면 받는다.
    * 브리핑에서 정할 것이 이 결재 하나뿐이고 추천까지 들은 뒤 '그렇게 해 줘'라고 했으면 추천으로 답할 때만 된다. 정할 것이 여럿이면 짧은 글은 이 결재를 가리키는 말이 있어야 한다('빨리 해 줘'로는 모른다).
    */
   private refuseNod(source: Message, decision: Decision, input: SecretaryAnswerInput): void {
     const refused = () => new ApiError(409, ERROR_CODES.opener_reply_not_decision.ko, "opener_reply_not_decision");
     const suggested = suggestionReply(this.store.db, source.id);
     const names = [decision, ...(decision.items ?? [])].flatMap(d => [d.title, ...d.options.flatMap(o => [o.k, o.label])]);
-    if (suggested && !(suggested.answer === "said" && (input.hold ? saysWait(source.body) : !nodOf(source.body) && namesIt(source.body, names, suggested.question)))) throw refused();
+    if (suggested && !(suggested.answer === "said" && (input.hold && saysWait(source.body) || !nodOf(source.body) && namesIt(source.body, names, suggested.question)))) throw refused();
     if (input.hold && !["yes", "thanks"].includes(nodOf(source.body) ?? "")) return;
     const briefing = briefingBefore(this.store.db, source.id);
     if (!briefing) return;
@@ -861,7 +861,7 @@ export class SecretaryFlows {
    */
   private refuseViewed(source: Message, decision: Decision): void {
     if (!saidOverFile(this.store, source, decision) || confirmedDecision(this.store, source, decision)) return;
-    throw new ApiError(409, `${ERROR_CODES.viewed_file_not_answer.ko}. 결재를 정한 말로 보이면 post 에 decision_id(${decision.id})를 달아 어떻게 답할지 한 줄로 묻고 choices 는 "네, 답으로 처리"·"아니요"로 주세요. 그렇다고 하면 그 글 번호로 다시 부르세요`, "viewed_file_not_answer");
+    throw new ApiError(409, `${ERROR_CODES.viewed_file_not_answer.ko}. 결재를 정한 말로 보이면 post 에 decision_id(${decision.id})를 달아 어떻게 답할지 한 줄로 묻고 choices 는 "네, 답으로 처리"·"아니요"로 주세요. 그렇다고 하면 그 글 번호로 다시 부르세요${this.holdFirst(source, decision)}`, "viewed_file_not_answer");
   }
 
   /**
@@ -870,7 +870,13 @@ export class SecretaryFlows {
    */
   private refuseEarlier(source: Message, decision: Decision): void {
     if (Date.parse(source.at) >= Date.parse(decision.createdAt)) return;
-    throw new ApiError(409, `${ERROR_CODES.decision_answer_before_card.ko}. post 에 decision_id(${decision.id})를 달아 무엇을 정하는지와 추천을 한 줄로 묻고, 대표가 답하면 그 글 번호로 다시 부르세요`, "decision_answer_before_card");
+    throw new ApiError(409, `${ERROR_CODES.decision_answer_before_card.ko}. post 에 decision_id(${decision.id})를 달아 무엇을 정하는지와 추천을 한 줄로 묻고, 대표가 답하면 그 글 번호로 다시 부르세요${this.holdFirst(source, decision)}`, "decision_answer_before_card");
+  }
+
+  /** 답이 없으면 추천안으로 곧 시작하는 결재는 되묻는 동안에도 시각이 가서, 대표가 이미 한 말과 다르게 시작할 수 있다. 먼저 세우라고 알린다(viewed-file.ts viewedDecisionLine 과 같은 안내). */
+  private holdFirst(source: Message, decision: Decision): string {
+    if (decision.provisional?.state !== "waiting") return "";
+    return `. 답이 없으면 추천안으로 곧 시작하는 결재입니다. 이 글이 이 결재를 정한 말이거나 기다리라는 말로 보이면, 되묻기 전에 source_message_id(${source.id})와 hold 만 주어 세워 두세요(답이 아니라서 이 글로 됩니다)`;
   }
 
   // ---- 도움 ----

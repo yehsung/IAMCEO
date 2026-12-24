@@ -54,6 +54,8 @@ describe("자료를 보며 쓴 글과 결재", () => {
     const said = await t.says("표지는 아직 정하지 말고 기다려", t.file.id);
     expect(said.received).toContain(`답이 없으면 추천안으로 곧 시작하는 결재: 「표지 고르기」 #${t.decision.id}`);
     expect(said.received).toContain(HOLD);
+    // 결재보다 먼저 쓴 글은 위 줄을 받지 못했을 수 있어, 거절하는 글에도 적는다.
+    expect(await t.answer(said.id).then(() => "", (e: Error) => e.message)).toContain(`source_message_id(${said.id})와 hold 만 주어 세워 두세요`);
     expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, hold: true, sourceMessageId: said.id }))).toBeNull();
     expect(t.store.requireDecision(t.decision.id)).toMatchObject({ status: "open", provisional: { state: "held" } });
     t.runner.end(t.secretary.id);

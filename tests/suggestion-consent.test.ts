@@ -103,9 +103,9 @@ describe("짧은 답은 물은 일에만", () => {
     expect(rule.text).toContain("단추(choices)로 한 번 묻고, 그렇다고 한 답의 글 번호로 다시 부르세요");
   });
 
-  test("상관없는 결재의 '추천안으로 먼저'를 세우지 못한다. 기다리라고 한 말로만 세운다", async () => {
+  test("상관없는 결재의 '추천안으로 먼저'를 세우지 못한다. 기다리라고 한 말이나 그 결재를 짚어 한 말로만 세운다", async () => {
     for (const [first, said, held] of [["괜찮아", null, false], ["제안 그만 받기", null, false], ["나중에", null, false], ["그렇게 해 줘", null, false], ["기다리지 마", null, false], ["그렇게 해 줘", "괜찮아", false],
-      ["기다려", null, true], ["버튼 색은 기다려", null, true], ["그렇게 해 줘", "기다려", true]] as const) {
+      ["기다려", null, true], ["버튼 색은 기다려", null, true], ["버튼은 파랑으로 해", null, true], ["그렇게 해 줘", "기다려", true]] as const) {
       const t = await world(), card = t.store.createDecision({ projectId: t.project.id, memberId: t.pay.id, who: t.pay.name, title: "버튼 색", options: [{ k: "a", label: "파랑" }, { k: "b", label: "회색" }] });
       const answered = await t.answer(first), source = said ? await t.say(said) : answered;
       expect(suggestionReply(t.store.db, source.id)).not.toBeNull();

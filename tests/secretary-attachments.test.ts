@@ -5,6 +5,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { provisionalBook } from "../server/provisional-book.ts";
 import { schedules } from "../server/schedules.ts";
 import { serverCards } from "../server/server-cards.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
@@ -81,6 +82,19 @@ describe("결재 답에 대표의 첨부가 함께 간다", () => {
     expect(t.files(card.id)).toEqual([]);
   });
 
+  test("직접 띄운 직원이 받아 가는 답에도 첨부가 실린다. 보통 결재도 목록 결재도 같다", async () => {
+    const options = OPTIONS.slice(0, 2);
+    for (const items of [null, [{ id: "1", title: "표지", options, rec: "a", recReason: "무난함" }, { id: "2", title: "로고", options, rec: "a", recReason: "무난함" }]]) {
+      const t = await world(), card = await t.ask(items ? { title: "두 가지 고르기", options: [], items } : {}), pic = t.picture();
+      t.store.db.query("UPDATE members SET origin = 'manual' WHERE id = ?").run(t.worker.id);
+      const said = await t.say("둘 다 이 그림처럼 밝게", [pic]);
+      await t.answer(card.id, said.id, items ? { items: items.map(({ id }) => ({ id, choice: "a", quote: "둘 다 이 그림처럼 밝게" })) } : { choice: "a" });
+      const got = await t.orch.askWait(t.store.requireMember(t.worker.id), card.id, 0);
+      if (!got.done) throw new Error("답을 받지 못했습니다");
+      expect([!!items, got.text.includes(`${pic.id}-느낌.png`)]).toEqual([!!items, true]);
+    }
+  });
+
   test("반영 카드: 첨부가 있어도 지금처럼 PM 에게 가고 서버가 실행하지 않는다", async () => {
     const t = await world(), cards = serverCards(t.store), ran: string[] = [];
     cards.register({ kind: "merge", run: async (card: { decisionId: string }) => { ran.push(card.decisionId); return { state: "done" }; }, recover: async () => ({ state: "done" }) } as never);
@@ -110,6 +124,18 @@ describe("결재보다 먼저 쓴 글", () => {
     t.runner.end(t.secretary.id);
     await t.askBack({ decision_id: next.id });
     expect(await codeOf(async () => t.answer(next.id, (await t.say(YES)).id))).toBeNull();
+  });
+
+  test("추천안으로 곧 시작하는 결재면 거절하면서 먼저 세우라고 알리고, 그 글로 세울 수 있다. 아니면 그 말이 없다", async () => {
+    const t = await world(), said = await t.say("첫 화면은 어두운 느낌으로 해 줘"), card = await t.ask(), HOLD = `되묻기 전에 source_message_id(${said.id})와 hold 만 주어 세워 두세요`;
+    const refused = () => t.answer(card.id, said.id, { choice: "b" }).then(() => "", (e: Error) => e.message);
+    expect(await refused()).toContain(`post 에 decision_id(${card.id})를 달아`);
+    expect(await refused()).not.toContain("hold");
+    provisionalBook(t.store).write(card.id, { state: "waiting", choice: "a", undo: "커밋을 되돌립니다", startsAt: new Date(Date.now() + 1_800_000).toISOString(), worktreeId: "wt_시험" });
+    expect(await refused()).toContain(HOLD);
+    await t.answer(card.id, said.id, { hold: true });
+    expect(t.store.requireDecision(card.id)).toMatchObject({ status: "open", provisional: { state: "held" } });
+    expect(await refused()).not.toContain("hold");
   });
 
   test("기다리라는 말은 먼저 쓴 글이어도 막지 않는다", async () => {

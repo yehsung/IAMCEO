@@ -18,6 +18,7 @@ struct ScheduleSettingsGroup: View {
     @Environment(AppStore.self) private var store
     @State private var panel = SchedulePanel()
     @State private var editing: ScheduleEditing?
+    @State private var removing: Schedule?
     @State private var reading = false
 
     var body: some View {
@@ -26,6 +27,7 @@ struct ScheduleSettingsGroup: View {
                 SettingsRefreshButton(label: String(localized: "예약 다시 읽기"), busy: reading) { Task { await read(fresh: true) } }
                     .disabled(store.connectionStatus != .connected)
             }) { content }
+            .modifier(ScheduleRemoval(target: $removing) { panel.remove($0.id, api: store.api) })
             .task { await read(fresh: true) }
             // 지금 연 프로젝트의 예약이 바뀌면 따라 읽는다. 다른 프로젝트의 것은 열 때와 다시 읽기 단추로 맞춘다.
             .task(id: "\(store.projectSchedules?.revision ?? 0)|\(store.projectRunnerEnabled == true)|\(store.connectionStatus == .connected)") { await read(fresh: false) }
@@ -77,7 +79,7 @@ struct ScheduleSettingsGroup: View {
                         })
             Menu {
                 Button("고치기") { editing = ScheduleEditing(schedule: schedule) }
-                Button("지우기", role: .destructive) { panel.remove(schedule.id, api: store.api) }
+                Button("지우기", role: .destructive) { removing = schedule }
             } label: {
                 Image(systemName: "ellipsis").font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2)
                     .frame(width: 28, height: 28).contentShape(Rectangle())

@@ -15,6 +15,7 @@ enum ScheduleText {
     static var more: String { String(localized: "대화에서 말하면 예약이 더 생겨요") }
     static var edit: String { String(localized: "예약 고치기") }
     static var remove: String { String(localized: "예약 지우기") }
+    static var confirmRemove: String { String(localized: "이 예약을 지울까요?") }
     static var keptDraft: String { String(localized: "쓰던 글이 있어 그대로 두었어요") }
 
     /// 빈 화면의 예문. 누르면 보내지 않고 입력칸에 넣는다.
@@ -200,6 +201,21 @@ struct ScheduleEditing: Identifiable, Equatable {
     var id: String { schedule.id }
 }
 
+/// 지우기 전에 한 번 묻는다. 앱에는 되돌리기도 새로 만드는 화면도 없다. 밀어서 지우기는 두 번 누르므로 묻지 않는다.
+struct ScheduleRemoval: ViewModifier {
+    @Binding var target: Schedule?
+    let remove: (Schedule) -> Void
+    func body(content: Content) -> some View {
+        content.confirmationDialog(ScheduleText.confirmRemove, isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
+                                   titleVisibility: .visible, presenting: target) { schedule in
+            Button("지우기", role: .destructive) { remove(schedule) }
+            Button("취소", role: .cancel) {}
+        } message: { schedule in
+            Text(plainOneLine(schedule.quote))
+        }
+    }
+}
+
 // MARK: - 고치기
 
 /// 되풀이와 시각을 고친다. 할 말은 대표가 한 말이라 여기서 고치지 않고 대화로 보낸다. iPhone 은 시트, Mac 은 말풍선 창 안에 든다.
@@ -214,6 +230,7 @@ struct ScheduleEditor: View {
     @State private var draft: ScheduleDraft
     @State private var saving = false
     @State private var notice: String?
+    @State private var removing: Schedule?
 
     init(_ editing: ScheduleEditing, panel: SchedulePanel, rewrite: ((Schedule) -> Void)? = nil, close: @escaping () -> Void) {
         self.panel = panel; self.resumes = editing.resumes; self.rewrite = rewrite; self.close = close
@@ -250,18 +267,19 @@ struct ScheduleEditor: View {
             } else {
                 Text("이 예약의 시각은 대화에서 바꿀 수 있어요").font(CEFont.note).foregroundStyle(CE.ink2)
             }
-            VStack(spacing: 4) {
+            VStack(spacing: isMac ? 10 : 18) {
                 if known {
                     Button { save() } label: {
                         Group { if saving { ProgressView().controlSize(.small) } else { Text("저장") } }.frame(maxWidth: .infinity)
                     }
                     .ceProminentButton().disabled(!changed || next == nil || saving || store.connectionStatus != .connected)
                 }
-                Button(role: .destructive) { remove() } label: {
+                Button(role: .destructive) { removing = current } label: {
                     Text(ScheduleText.remove).font(CEFont.body).foregroundStyle(CE.danger)
                         .frame(maxWidth: .infinity, minHeight: isMac ? 28 : 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(saving || store.connectionStatus != .connected)
+                .modifier(ScheduleRemoval(target: $removing) { _ in remove() })
             }
             .padding(.top, 4)
         }

@@ -34125,6 +34125,16 @@
         }
       }
     },
+    "이 예약을 지울까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this schedule?"
+          }
+        }
+      }
+    },
     "방금 다른 곳에서 바뀌었어요" : {
       "localizations" : {
         "en" : {

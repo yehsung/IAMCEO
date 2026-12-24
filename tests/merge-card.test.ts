@@ -210,6 +210,55 @@ test("비서 모드: 카드를 올린 뒤 취소한 요청이 있으면 반영�
   expect(ok(t.work, "log", "-1", "--format=%B")).toContain(`IAMCEO-Request: ${first.id}`);
 });
 
+/** 비서의 요청을 맡은 팀장이 하던 턴에 끝냈다고 보고하고, PM 이 그 보고를 읽는 턴까지. PM 이 그 뒤에 받은 글을 준다. */
+async function reported() {
+  const t = await secretary();
+  if (t.runner.isBusy(t.pm().id)) await t.endTurn(t.pm());
+  const said = await t.orch.sendUserMessage(t.project.id, { text: "결제 버튼 만들어 주세요" });
+  await Bun.sleep(5);
+  const { request } = await t.orch.createOwnerRequest(t.store.getSecretary(t.project.id)!, { sourceMessageIds: [said.id] });
+  await until(() => t.runner.isBusy(t.pm().id), "PM 이 요청을 받음");
+  expect((await t.call(t.pm(), "team_assign", { member: "pay", text: "결제 버튼 만들어 주세요", request_id: request.id })).isError).toBeFalsy();
+  await t.endTurn(t.pm());
+  await until(() => t.runner.isBusy(t.member.id), "팀장이 일을 받음");
+  commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
+  const from = t.notes(t.pm()).length;
+  expect((await t.call(t.member, "post", { kind: "완료", title: "결제 버튼을 만들었습니다", body: "시험을 돌렸습니다" })).isError).toBeFalsy();
+  await t.endTurn(t.member);
+  expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("reported");
+  // 앞 턴이 아직 돌고 있으면 끝내야 보고가 들어간다.
+  const got = () => t.runner.sent.some(x => x.memberId === t.pm().id && x.text.includes("[보고 결제 연동]"));
+  for (let i = 0; i < 5 && !got(); i++) { if (t.runner.isBusy(t.pm().id)) await t.endTurn(t.pm()); await Bun.sleep(50); }
+  await until(() => got() && t.runner.isBusy(t.pm().id), "PM 이 보고를 받음");
+  return { ...t, request, since: () => t.notes(t.pm()).slice(from).map(n => n.text) };
+}
+
+test("비서 모드: 보고를 받고 카드를 올렸으면 대표에게 알리라고 다시 묻지 않는다. 비서가 옮긴 '반영하기'는 PM 이 직접 합치게 적는다", async () => {
+  const t = await reported();
+  expect((await t.ask()).text).toContain("말로 답하면");
+  const card = t.card();
+  await t.endTurn(t.pm());
+  await Bun.sleep(80);
+  expect(t.since().filter(x => x.includes("보고 보완"))).toEqual([]);
+  expect(t.orch.ownerRequest(t.project.id, t.request.id).stage).toBe("reported");
+
+  const said = await t.orch.sendUserMessage(t.project.id, { text: "좋아 넣어줘" });
+  await t.orch.answerDecisionAsSecretary(t.store.getSecretary(t.project.id)!, { decisionId: card.id, choice: "merge", sourceMessageId: said.id });
+  await t.cards.idle();
+  const answer = t.notes(t.pm()).filter(n => n.kind === "answer").at(-1)!.text;
+  expect(answer).toContain('대표 원문 "좋아 넣어줘"');
+  expect(answer).toContain("이 답은 서버가 반영하지 않는다");
+  expect(mergedOnce(t)).toBe("0");
+  expect((await t.call(t.pm(), "team_merge", { member: "pay", user_quote: "좋아 넣어줘" })).isError).toBeFalsy();
+  expect(mergedOnce(t)).toBe("1");
+});
+
+test("비서 모드: 보고를 받고 카드도 알림도 없이 턴을 끝내면 지금처럼 한 번 묻는다", async () => {
+  const t = await reported();
+  await t.endTurn(t.pm());
+  await until(() => t.since().some(x => x.includes("보고 보완") && x.includes(t.request.id)), "알리라는 글");
+});
+
 test("실행하던 중에 서버가 꺼졌으면 본판을 보고 정한다: 들어 있으면 끝, 아니면 다시 연다. 다시 반영하지 않는다", async () => {
   const t = await world();
   const target = commit(t.wt.path, { "pay.ts": "1\n" }, "결제");

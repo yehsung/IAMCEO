@@ -70,6 +70,8 @@ export function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
 /** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
 const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule", "remember", "first_talk"]);
 /** action list 가 보기만 하는 도구. */
+/** 계정이나 CLI 가 그 모델을 받지 않는다는 오류(Codex 0.180: "The '…' model is not supported …", Claude: 'issue with the selected model … may not have access'). */
+const MODEL_REFUSED = /\bmodel\b.{0,160}(?:not supported|not found|not exist|not have access|not available)/i;
 const LISTS: ReadonlySet<string> = new Set(["rule", "schedule", "remember"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
 const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", recall: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording", first_talk: "recording" };
@@ -750,6 +752,7 @@ export class SecretaryTurns {
   /**
    * 0.3.1(T11): 비서 턴이 오류로 끝났다(장애·한도가 아닌 오류). 그 턴에 이미 답했으면(post·request.reply·턴 끝 글) 활동에만 남기고 쉬는 중으로 둔다.
    * 답 전이면 같은 봉투를 한 번 다시 넣고(사본), 다시 넣은 턴도 오류면 대표 칸에 '비서가 답을 만들다 멈췄어요…'(원문은 활동에). 처리했으면 true.
+   * 0.4.0: 계정이 그 모델을 못 쓰는 오류면 다시 보내라고 하지 않고 모델을 바꾸라고 한다.
    */
   onSecretaryTurnError(member: Member, errorText: string, turn: SecretaryTurn | null, posted: boolean): boolean {
     if (!this.secretaryChatOn(member)) return false;
@@ -779,7 +782,7 @@ export class SecretaryTurns {
       return true;
     }
     this.store.patchMember(member.id, { status: "error", lastError: errorText });
-    this.port.systemMessage(member.projectId, textRef("chat.secretary_turn_failed"), member);
+    this.port.systemMessage(member.projectId, textRef(MODEL_REFUSED.test(errorText) ? "chat.secretary_model_refused" : "chat.secretary_turn_failed"), member);
     return true;
   }
 

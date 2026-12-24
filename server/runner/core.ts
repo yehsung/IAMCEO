@@ -933,9 +933,11 @@ export class CoreRunner implements FullRunner {
     const wording = screenWordingKnown(providerFor(track.member));
     const usage = wording && screen !== null && state !== "working" ? usageLimitMenu(screen) : null;
     const retry = state === "working" && (screen === null ? track.setupError?.code === "network_retry" : retryScreen(providerFor(track.member), screen));
+    // Codex 는 오류로 끝났다고만 알리고 까닭은 화면에 적는다.
+    const codexError = (msg: string | undefined | null) => msg || (providerFor(track.member) === "codex" && screen !== null ? codexErrorLine(screen) : null);
     if (initial && state === "error" && !track.compact) {
       // Antigravity CLI 의 보고 글은 base64 일 수 있다(1.5.14 원시 보고). 풀어서 쓴다. 붙기 전의 훅 기록은 보지 않는다(이 터미널의 턴인지 모른다).
-      track.lastError = usage?.raw ?? (providerFor(track.member) === "gemini" ? geminiTurnErrorText({ oscMsg: terminal.status?.msg }) : terminal.status?.msg || "CLI reported an error");
+      track.lastError = usage?.raw ?? (providerFor(track.member) === "gemini" ? geminiTurnErrorText({ oscMsg: terminal.status?.msg }) : codexError(terminal.status?.msg) || "CLI reported an error");
       this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: true, errorText: track.lastError });
     }
     // A compact OSC turn belongs exclusively to its control operation.
@@ -966,7 +968,7 @@ export class CoreRunner implements FullRunner {
       // A turn read as over only because its report vanished mostly ended in an API error, so it is no proof of a
       // working connection (inferred). When the CLI's own error line sits above the composer, end it as that error.
       const failed = track.lost && !usage && wording ? screenTurnError(screen!) : geminiFailed;
-      track.lastError = usage?.raw ?? (state === "error" ? gemini ? geminiTurnErrorText({ oscMsg: terminal.status?.msg, stopError: stop?.error ?? null }) : terminal.status?.msg || "CLI reported an error" : failed);
+      track.lastError = usage?.raw ?? (state === "error" ? gemini ? geminiTurnErrorText({ oscMsg: terminal.status?.msg, stopError: stop?.error ?? null }) : codexError(terminal.status?.msg) || "CLI reported an error" : failed);
       this.event(track, { type: "turn_end", memberId: track.member.id, finalText: failed ? "" : finalText, isError: state === "error" || !!usage || !!failed, ...(state === "error" || usage || failed ? { errorText: track.lastError! } : {}), ...(track.lost ? { inferred: true } : {}) });
     }
     if (status === "gone") track.pending = false;
@@ -3325,6 +3327,12 @@ export function screenTurnError(screen: string): string | null {
     .map(line => line.replace(/^[^\p{L}\p{N}]+/u, "").trimEnd()).filter(Boolean).slice(-12);
   const line = lines.findLast(line => SCREEN_ERROR_LINE.test(line));
   return line && ["network", "usage_limit"].includes(classifyTurnError(line)) ? line : null;
+}
+
+/** 오류로 끝난 Codex 턴의 까닭: 입력칸 바로 위의 '■ …' 줄(0.180 실측: 쓸 수 없는 모델). 오류로 끝났을 때만 부른다. */
+export function codexErrorLine(screen: string): string | null {
+  const lines = screen.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(-6);
+  return lines.findLast(line => line.startsWith("■ "))?.slice(2).trim() || null;
 }
 
 /**

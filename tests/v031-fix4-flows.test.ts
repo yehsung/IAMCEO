@@ -274,7 +274,7 @@ describe("검토 r4-3 작업본 반영 전(reported)의 취소", () => {
     return request;
   }
 
-  test("작업본 팀장이 만들고 아직 본판에 넣지 않은 요청: 판 요약은 '본판 반영 전', cancel 을 받고 PM 에게 반영하지 말라고 전하며 대표에게는 서버가 사실대로 답한다", async () => {
+  test("작업본 팀장이 만들고 아직 본판에 넣지 않은 요청: 판 요약은 '아직 프로젝트에 합치지 않음', cancel 을 받고 PM 에게 반영하지 말라고 전하며 대표에게는 서버가 사실대로 답한다", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t, "사이트 수정", "site");
     const request = await reportedRequest(t, worker);

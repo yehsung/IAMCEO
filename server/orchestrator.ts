@@ -2201,7 +2201,11 @@ export class Orchestrator implements OrchestratorApi {
     }
     const reports = base.filter(d => d.wake && d.kind === "report" && d.refType === "message" && d.refId).map(d => d.refId!);
     const reported = book.reportedRequestsByReports(member.projectId, reports);
-    const missing = reported.filter(id => !book.notifiedSince(member.projectId, member.id, since, id));
+    // 0.4.0: 그 요청을 넣을지 묻는 반영 카드를 이 턴에 올렸으면 대표에게 알린 것이다(카드는 서버가 비서에게 알리고, 답이 오면 PM 이 다시 깬다).
+    // 여기서 또 물으면 PM 이 아직 넣지 않은 일을 '완료'나 '막힘'으로 적는다.
+    const asked = new Set(serverCards(this.store).list("merge", member.projectId)
+      .filter(card => card.createdAt >= Date.parse(since) && card.state !== "closed" && (this.store.getDecision(card.decisionId)?.status ?? "closed") !== "closed").flatMap(card => card.target.requestIds));
+    const missing = reported.filter(id => !asked.has(id) && !book.notifiedSince(member.projectId, member.id, since, id));
     // 0.4.0: 비서와 일하기 앞에 맡긴 일의 결과. 요청 번호가 없으니 그 턴에 무엇이든 알렸으면 된 것으로 본다.
     const earlier = missing.length ? [] : earlierWorkReports(this.store, member.projectId, reports);
     if (earlier.length) return { kind: "earlier", missing: book.notifiedSince(member.projectId, member.id, since) ? [] : earlier };

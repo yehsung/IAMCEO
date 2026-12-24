@@ -62,6 +62,18 @@ enum LaunchOptions {
                 NSLog("[STAGE] done")
             }
         }
+        // 왼쪽 메뉴의 움직임 찍기: `--menu-cycle 3` 은 5초 뒤 그 수만큼 열고 닫는다.
+        if demo, initial == .chat, let count = value(after: "--menu-cycle").flatMap(Int.init) {
+            Task { @MainActor [weak router] in
+                try? await Task.sleep(for: .seconds(5))
+                for _ in 0..<count {
+                    router?.secretaryMenu = true
+                    try? await Task.sleep(for: .milliseconds(1400))
+                    router?.secretaryMenu = false
+                    try? await Task.sleep(for: .milliseconds(1000))
+                }
+            }
+        }
         // `--show <aing·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--edit-schedule <예약 id>` 를 함께 주면 그 예약의 고치기까지 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
         if demo, initial == .chat, let shown = value(after: "--show") {
             Task { @MainActor [weak router] in

@@ -203,7 +203,7 @@ final class SampleStoryTests: XCTestCase {
         switch value {
         case let object as [String: Any]: return object.flatMap { hangul($0.value, key: $0.key) }
         case let array as [Any]: return array.flatMap { hangul($0, key: key) }
-        case let text as String: return key == "kind" || !SourceLiterals.hasHangul(text) ? [] : [text]
+        case let text as String: return ["kind", "reportedKind"].contains(key) || !SourceLiterals.hasHangul(text) ? [] : [text]
         default: return []
         }
     }

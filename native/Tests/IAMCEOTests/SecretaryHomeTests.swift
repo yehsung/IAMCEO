@@ -84,12 +84,13 @@ final class SecretaryHomeTests: XCTestCase {
         XCTAssertEqual(InboxHomePolicy.needsCount(decisions: [decision], todos: [todo], members: members, notices: nil), 4)
     }
 
-    /// 보고 있는 대화 탭을 다시 누르면 비서 대화의 맨 아래로 간다. 다른 탭에서 돌아올 때는 읽던 자리를 지킨다.
+    /// 보고 있는 대화 탭을 다시 누르면 비서 대화의 맨 아래로 간다. 다른 탭에서 돌아올 때는 보다 만 팀장 대화가 아니라 비서 대화가 보이고, 읽던 자리는 지킨다.
     func testTappingTheChatTabAgainAsksForTheLatestMessage() {
         let router = Router(destination: .files, usesPhoneNavigation: true)
         router.chatTarget = "pm"
         router.secretaryTab.wrappedValue = .chat
-        XCTAssertEqual(router.latestChatRequest, 0); XCTAssertEqual(router.chatTarget, "pm")
+        XCTAssertEqual(router.latestChatRequest, 0); XCTAssertNil(router.chatTarget)
+        router.chatTarget = "pm"
         router.secretaryTab.wrappedValue = .chat
         XCTAssertEqual(router.latestChatRequest, 1); XCTAssertNil(router.chatTarget); XCTAssertEqual(router.destination, .chat)
     }

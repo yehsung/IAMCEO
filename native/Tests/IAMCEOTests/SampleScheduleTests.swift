@@ -82,6 +82,7 @@ final class SampleScheduleTests: XCTestCase {
         let answer = try XCTUnwrap(store.messages.last { !$0.mine })
         XCTAssertEqual(answer.kind, "답변"); XCTAssertFalse(answer.body.contains("예약")); XCTAssertFalse(answer.body.contains("PM"))
         try await until("쉬는 중으로 돌아오기") { store.secretaryMember?.status == "idle" }
+        XCTAssertEqual(store.secretaryMember?.status, "idle", store.secretaryMember?.now ?? "없음")
         let failure = await store.pickSecretaryCharacter(.ruby, projectID: "hq")
         XCTAssertNil(failure); XCTAssertEqual(store.secretaryCharacter, .ruby); XCTAssertEqual(store.projects.first { $0.id == "hq" }?.pickedCharacter, "aing_ruby")
     }

@@ -461,7 +461,11 @@ final class SampleServer: @unchecked Sendable {
         changed()
         later(deliveryDelay) { server in server.deliver(messageID: messageID, projectID: projectID, recipientID: recipientID, text: text) }
         if let recipientID {
-            pendingAcknowledgements[messageID] = { server in server.acknowledge(projectID: projectID, memberID: recipientID, name: recipientName, text: text, messageID: messageID) }
+            pendingAcknowledgements[messageID] = { server in
+                // 바쁜 Mac 에서는 두 타이머의 차례가 바뀔 수 있다. 받기 전에 답하면 답한 뒤에 받은 것이 되어 '일하는 중'에 멈춘다.
+                server.deliver(messageID: messageID, projectID: projectID, recipientID: recipientID, text: text)
+                server.acknowledge(projectID: projectID, memberID: recipientID, name: recipientName, text: text, messageID: messageID)
+            }
             later(replyDelay) { server in server.pendingAcknowledgements.removeValue(forKey: messageID)?(server) }
         }
         return Self.json(message)
@@ -474,7 +478,8 @@ final class SampleServer: @unchecked Sendable {
     }
 
     private func deliver(messageID: String, projectID: String, recipientID: String?, text: String) {
-        guard var project = projects[projectID], let index = project.messages.firstIndex(where: { $0["id"] as? String == messageID }) else { return }
+        guard var project = projects[projectID], let index = project.messages.firstIndex(where: { $0["id"] as? String == messageID }),
+              project.messages[index]["delivery"] as? String == "queued" else { return }
         project.messages[index]["delivery"] = "delivered"
         project.messages[index]["deliveryRevision"] = (project.messages[index]["deliveryRevision"] as? Int ?? 0) + 1
         // Z: 받은 팀장이 이 글로 턴을 시작했다. 답이 올 때까지 '답 쓰는 중'.

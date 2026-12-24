@@ -1356,6 +1356,8 @@ private struct TeamTalkRow: View {
     @ScaledMetric(relativeTo: .caption) private var markWidth: CGFloat = 40
 
     var body: some View {
+        // 받은 값이 그대로면 이 줄은 다시 그려지지 않으므로 시각은 스스로 맞춘다.
+        let _ = followRelativeTimes(nil)
         // Same rhythm as the activity rows (web .tm-act 13.5): about 36pt a row.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             mark.frame(minWidth: markWidth, alignment: .leading)

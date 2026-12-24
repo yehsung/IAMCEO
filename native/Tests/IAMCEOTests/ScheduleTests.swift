@@ -34,7 +34,7 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(text("2026-12-24T09:00:00Z", twelve: true), "오늘 오후 6:00")
         XCTAssertEqual(text("2026-12-24T09:00:00Z", device: newYork), "오늘 18:00 (서울 시각)")
         XCTAssertEqual(text("2026-12-24T09:00:00Z", device: TimeZone(identifier: "Asia/Tokyo")), "오늘 18:00", "시각이 같으면 어디인지 적지 않는다")
-        XCTAssertEqual(ScheduleText.city(TimeZone(identifier: "UTC")!), "UTC")
+        XCTAssertTrue(["UTC", "GMT"].contains(ScheduleText.city(TimeZone(identifier: "UTC")!)), "macOS 판에 따라 이름이 다르다")
     }
 
     func testEnglishClockAndDays() {

@@ -54,6 +54,8 @@ describe("올리기", () => {
 
   test("등록하지 않은 종류는 올릴 수 없다. 보통 결재에는 아무것도 더하지 않는다", async () => {
     const t = await started(), cards = serverCards(t.store);
+    // 이 판은 다섯 종류를 모두 등록한다. 한 종류를 빼고 본다.
+    (cards as unknown as { handlers: Map<string, unknown> }).handlers.delete("push");
     expect(() => cards.ask({ kind: "push", target: TARGETS.push, decision: { projectId: t.project.id, who: "총괄", title: "올리기", options: [{ k: "yes", label: "올리기" }, { k: "no", label: "아니요" }] } })).toThrow("등록하지 않은");
     expect(t.store.listOpenDecisions(t.project.id)).toEqual([]);
     const plain = t.store.createDecision({ projectId: t.project.id, memberId: t.pm.id, who: "총괄", title: "보통 결재", options: [{ k: "yes", label: "네" }], rec: "yes" });

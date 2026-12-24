@@ -18,6 +18,7 @@ import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
 import { ApiError, Store } from "../server/store.ts";
 import { spawnGit, WorktreeGit, type GitSpawn } from "../server/worktrees.ts";
+import { withoutNewFeatures } from "./fixtures/capabilities.ts";
 
 const GiB = 1024 ** 3;
 // 진짜 git 과 펌프를 여러 번 돌리는 시험이라 기본 5초보다 길게 둔다.
@@ -753,13 +754,14 @@ describe("도구 판(W16)", () => {
     expect(Object.keys(schema(t.lead, "team_add")!.properties)).toEqual([...Object.keys(schema(offLead, "team_add")!.properties), "workspace"]);
     expect(tools(t.lead).find(x => x.name === "team_add")!.description).toStartWith("직원을 새로 띄운다. 코드를 고치는 일은 workspace own(기본)");
     expect(schema(t.lead, "team_assign")).toEqual(schema(offLead, "team_assign"));
-    expect(Object.keys(schema(t.lead, "team_merge")!.properties)).toEqual(["member", "worktree", "user_quote", "large"]);
+    expect(Object.keys(schema(t.lead, "team_merge")!.properties)).toEqual(["member", "worktree", "user_quote", "large", "ask", "summary"]);
+    expect(withoutNewFeatures(() => Object.keys(schema(t.lead, "team_merge")!.properties))).toEqual(["member", "worktree", "user_quote", "large"]);
     expect(tools(t.lead).find(x => x.name === "team_merge")!.description).toContain("push 는 하지 않는다");
     // worker(작업본 팀장·공용 팀장)에게는 없다.
     const { member } = await addOwn(t);
     const shared = t.store.requireMember((await t.orch.addMember(t.project.id, { name: "문서 정리", handle: "docs", workspace: "shared" })).member.id);
     for (const m of [member, shared]) {
-      expect(tools(m).map(x => x.name)).toEqual([...WORKER_TOOLS]);
+      expect(tools(m).map(x => x.name)).toEqual([...WORKER_TOOLS, "run"]);
       expect((await handleAgentTool(t.orch, t.store.requireMember(m.id), "team_merge", { member: "pay" })).text).toBe("쓸 수 없는 도구입니다: team_merge");
     }
     // 끈 뒤 기록 남은 총괄 = CONDUCTOR_TOOLS + team_merge(team_add 는 지금 그대로).

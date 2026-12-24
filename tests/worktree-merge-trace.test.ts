@@ -7,8 +7,9 @@
 // 매번 다른 값(폴더·id·커밋·시각)은 자리표로 바꾼다. 커밋은 처음 나온 차례로 번호를 붙여 같은 커밋인지까지 본다.
 //
 // 기준 값은 tests/fixtures/worktree-merge-trace.json 이다. 반영의 동작을 일부러 바꾼 때에만 다시 쓰고(IAMCEO_WRITE_MERGE_TRACE=1), 바뀐 줄이 그 변경의 것인지 본다.
+// 기준은 반영 카드가 나오기 전 것이라 그 기능(mergeCards)만 끄고 견준다. 켠 서버의 차례는 마지막 시험이 같은 기준과 견준다.
 // git 은 임시 저장소에서만 진짜로 돌고, 실행기는 가짜다. 시험 글은 지어낸 것이다.
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -25,11 +26,14 @@ import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
 import { ApiError, Store } from "../server/store.ts";
 import { spawnGit, WorktreeGit, type GitResult, type GitSpawn } from "../server/worktrees.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 
 const GiB = 1024 ** 3;
 setDefaultTimeout(120_000);
 const PATH_JSON = join(import.meta.dir, "fixtures", "worktree-merge-trace.json");
 const WRITE = process.env.IAMCEO_WRITE_MERGE_TRACE === "1";
+const ready = capabilities();
+beforeEach(() => { ready.mergeCards = false; });
 const golden: Record<string, string[]> = existsSync(PATH_JSON) ? JSON.parse(readFileSync(PATH_JSON, "utf8")) : {};
 
 class FakeRunner implements Runner {
@@ -364,4 +368,20 @@ test("검사만 부르면 아무것도 바꾸지 않는다. 근거를 건너뛰�
   commit(t.wt.path, { "README.md": "# 작업본\n" }, "작업본 고침");
   commit(t.work, { "README.md": "# 본판\n" }, "본판 고침");
   expect((await t.inspect({ member: "pay" }, { basis: "skip" })).found).toMatchObject({ ok: false, conflict: true, files: ["README.md"] });
+});
+
+test("반영 카드가 되는 서버에서도 반영은 같은 차례다. 근거가 없다는 글에 카드 안내가 붙고, 반영을 마친 뒤 겹침을 읽기만 한다", async () => {
+  ready.mergeCards = true;
+  const t = await world({ pmMayMerge: false });
+  commit(t.work, { "main.txt": "본판\n" }, "main moved");
+  commit(t.wt.path, { "pay.ts": "1\n" }, "결제 붙임");
+  const HINT = ". 받은 답이 없으면 ask 대신 team_merge(ask: true, summary)로 반영 카드를 올립니다";
+  const asked = await t.trace({ member: "pay" });
+  expect(asked.some(line => line.includes(HINT))).toBe(true);
+  expect(asked.map(line => line.replace(HINT, ""))).toEqual(golden["원문 없음"]!);
+  await t.orch.sendUserMessage(t.project.id, { text: "결제 붙인 것 본판에 반영해 주세요" });
+  const lines = await t.trace({ member: "pay", userQuote: "결제 붙인 것 본판에 반영해 주세요" }), before = golden["원문으로 반영"]!;
+  // 겹침은 잠금을 푼 뒤 뒤에서 잰다. 그 읽기가 답보다 먼저 적힐 수 있다.
+  const open = lines.findLastIndex(line => line.startsWith("잠금 풀림")) + 1, late = (line: string) => /^git .* 읽기 잠금 없음( literal)?$/.test(line) && !before.includes(line);
+  expect(lines.filter((line, i) => i < open || !late(line))).toEqual(before);
 });

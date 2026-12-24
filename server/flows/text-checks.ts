@@ -5,16 +5,17 @@
 // - 다른 곳의 글은 저장하지 않는다. 조각 번호와 수만 check_runs 에 적고, 보여 줄 때 원문과 자료에서 다시 자른다.
 import type { Database } from "bun:sqlite";
 import { basename } from "node:path";
-import type { CheckMode, Decision, FileDoc, Member, OwnerRequest, RequestItemsResult, RequestTextCheck, TextNotComparedReason } from "../../shared/types.ts";
+import type { CheckMode, Decision, DecisionOption, FileDoc, Member, OwnerRequest, RequestItemsResult, RequestTextCheck, TextNotComparedReason } from "../../shared/types.ts";
 import { checksBook, countDiffs, PASSED_OVER, textHash, type CheckItem, type CheckPlace, type CheckRunInput, type ItemAnswer, type ItemLink, type ItemSourceKind, type KeepText } from "../checks/book.ts";
 import { candidate, checkOwnerWords, chooseFile, compareFull, extractText, findSwaps, fingerprint, fullRange, fullTextProbe, judgeFull, judgeSwap, mentionedPages, parseSwap, prepare, replacesFull, seenShare, settleSwaps, TextMemory, textKindOf, units,
   type Added, type Candidate, type Compared, type Diff, type Doc, type Extracted, type FullVerdict, type OwnerWords, type Said, type Swap, type SwapResult, type Unit } from "../checks/owner-text.ts";
 import { fold, hasAsk, letters, type Range } from "../checks/pieces.ts";
 import { ownerItemAnswers, ownerNote } from "../decision-items.ts";
 import { quotedInline } from "../delivery-text.ts";
+import { textLang } from "../../shared/server-text.ts";
 import { clipLine, secretaryBook } from "../secretary-book.ts";
 import { turnStartAt } from "../secretary-conversation.ts";
-import type { Store } from "../store.ts";
+import { ApiError, type Store } from "../store.ts";
 import { type CheckedPost, checkModes, type Finding, lateItems, looseWords, noteBroken, reportDeliveries, runOf } from "./checks.ts";
 
 /** 새 글이 전문인지 볼 때 훑는 앞선 자료 수(최근 것부터). */
@@ -368,6 +369,8 @@ function wrongLines(keepId: string, missing: readonly Diff[], added: readonly Ad
 function ownerWordsOf(look: Look, l: FullLook, d: { start: number; end: number; page: number | null; nowHash: string; waived: boolean } & Partial<Pick<Diff, "because" | "direction" | "was">>): string | null {
   if (d.waived) {
     const w = look.book.waivers(l.keep.id).find(x => x.piece.start === d.start && x.piece.end === d.end && x.nowHash === d.nowHash);
+    // 결재에서 고른 답으로 푼 곳은 그 선택지의 글이 대표 말이다.
+    if (w?.sourceKind === "decision_choice") { const d = look.store.getDecision(w.sourceId); return d?.options.find(o => o.k === d.choice)?.label ?? null; }
     return w ? sourceOf(look.store, w.sourceKind, w.sourceId)?.body.slice(w.quote.start, w.quote.end) ?? null : null;
   }
   const cut = (r: Range) => l.source.body.slice(r.start, r.end);
@@ -732,6 +735,56 @@ export function checkAskLater(store: Store, member: Member, decision: Decision):
       noteBroken(store, { projectId: member.projectId, mode, place: "ask", memberId: member.id }, e);
     }
   })(); }, 0).unref();
+}
+
+// ---- 0.4.0 A-2 결재 답을 근거로: 대표 글을 이렇게 바꿔도 되는지 물을 때 조각과 선택지를 이어 둔다 ----
+
+/** ask 도구의 owner_text 한 칸: 이 선택지를 고르면 그 조각을 지금 자료의 글대로 둔다. */
+export interface OwnerTextArg { piece: string; option: string }
+/** 카드에 붙일 것. detail 은 대표 글과 바꾼 글을 붙인 배경, save 는 카드를 만드는 거래 안에서 부른다. note 는 도구 답에 붙일 글이다. */
+export interface AskPieces { detail: string | undefined; save: (decisionId: string) => void; note: string }
+
+/**
+ * ask 의 owner_text 를 카드를 만들기 전에 자료와 견줘 본다(거래 밖). 지금 정말 다른 자리만 받는다: 카드에는 서버가 대표 글과 바꾼 글을 그대로 붙인다.
+ * 글자 비교가 on 이 아니면 다른 곳을 직원에게 보인 적도 없으므로 카드를 막지 않고 이 칸만 버린다.
+ */
+export async function ownerTextAsk(store: Store, member: Member, input: { detail?: string; fileId?: string | null; options?: readonly DecisionOption[]; items?: readonly unknown[]; ownerText?: readonly OwnerTextArg[] }): Promise<AskPieces | null> {
+  const asked = input.ownerText ?? [];
+  if (!asked.length) return null;
+  const unused = (why: string): AskPieces => ({ detail: input.detail, save: () => {}, note: ` owner_text 는 쓰지 않았습니다(${why}).` });
+  if (checkModes(store, member.projectId).text !== "on") return unused("대표 글과 견주는 검사가 꺼져 있거나 적기만 합니다");
+  if (!checksBook(store).canNotePieces()) return unused("서버에 적어 둘 자리가 없습니다");
+  const refuse = (why: string) => new ApiError(400, `owner_text 를 받을 수 없습니다. ${why}. 고치거나 owner_text 를 빼고 다시 부르세요`, "owner_words_invalid");
+  if (input.items?.length) throw refuse("여러 결정을 담은 카드(items)에는 쓸 수 없습니다. 이 결정만 따로 물으세요");
+  if (!input.fileId) throw refuse("바꾼 글이 든 자료를 file_id 로 이으세요");
+  try {
+    const look = new Look(store, member.projectId), file = await look.load(newestOf(store, input.fileId)), looks = new Map<string, FullLook>();
+    if (!file) throw refuse(`자료를 찾을 수 없습니다: ${input.fileId}`);
+    const pieces: { option: string; keepId: string; piece: Range; nowHash: string }[] = [], shown = new Map<string, { was: string | null; now: string | null }>();
+    for (const { piece, option } of asked) {
+      const at = /^#?(kt_[A-Za-z0-9_-]+):(\+?)(\d+)$/.exec(piece.trim()), keep = at ? look.book.keep(at[1]!) : null;
+      if (!at || !keep?.on || keep.projectId !== member.projectId || keep.kind !== "full") throw refuse(`조각 번호가 아닙니다: ${clipLine(piece, 60)}. 자료를 올렸을 때나 보고를 돌려받았을 때 알려 준 번호(kt_…:12, 낀 문장은 kt_…:+12)를 넣으세요`);
+      if (!input.options?.some(o => o.k === option)) throw refuse(`이 카드에 없는 선택지입니다: ${clipLine(option, 60)}`);
+      const l = looks.get(keep.id) ?? await lookFull(look, keep, [file]);
+      if (l?.kind !== "full") throw refuse(`자료 #${file.file.id} 를 ${keep.id} 와 견줄 수 없습니다. ${WHY_NOT[l?.reason ?? "other_text"]}`);
+      looks.set(keep.id, l);
+      const n = Number(at[3]), targets = (at[2] ? l.compared.added : l.compared.diffs).filter(d => d.n === n && !d.waived);
+      if (!targets.length) throw refuse(`${keep.id}:${at[2]}${n} 은 지금 자료 #${file.file.id} 에서 대표 글과 다르지 않습니다`);
+      for (const d of targets) {
+        pieces.push({ option, keepId: keep.id, piece: { start: d.start, end: d.end }, nowHash: d.nowHash });
+        shown.set(`${keep.id}:${d.start}:${d.end}:${d.nowHash}`, { was: "was" in d ? d.was : null, now: d.now });
+      }
+    }
+    // 받는 이가 대표라 보고 언어로 쓴다. 글은 AI 가 옮기지 않고 서버가 원문과 자료에서 자른다.
+    const [was, now, none] = textLang(store.reportLang()) === "en" ? ["Your text", "Changed text", "(none)"] : ["대표님 글", "바꾼 글", "(없음)"];
+    const lines = [...shown.values()].map(s => `${was}: ${s.was === null ? none : line(s.was)}\n${now}: ${s.now === null ? none : line(s.now)}`);
+    return { detail: [input.detail, ...lines].filter(Boolean).join("\n\n"), note: "", save: decisionId => { look.book.notePieces(decisionId, member.id, pieces); } };
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    // 견주다 고장 났다: 결재는 그대로 올린다. 대표가 답해도 저절로 풀리지는 않는다.
+    noteBroken(store, { projectId: member.projectId, mode: "on", place: "ask", memberId: member.id, runId: runOf(store, member.id) }, e);
+    return unused("대표 글과 견주지 못했습니다");
+  }
 }
 
 // ---- 9-1 읽기 ----

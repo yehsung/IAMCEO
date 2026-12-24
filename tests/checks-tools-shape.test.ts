@@ -67,6 +67,19 @@ describe("T12 도구 모양", () => {
     expect(await refused(t.call(manual, "post", { ...DONE, title: "색을 바꿨습니다" }))).toContain(memo.id);
   }, SLOW);
 
+  test("ask 의 owner_text 는 검사를 켠 팀장과 PM 에게만 있다. 켰을 때 받아 간 세션이 끈 뒤에 보내면 그 칸만 떼고 카드를 올린다", async () => {
+    const t = await checksOn(), shape = async (id: string) => props(await t.orch.listAgentTools(t.store.requireMember(id)) as never, "ask");
+    const before = ["title", "detail", "options", "items", "rec", "group", "file_id", "images", "replaces"];
+    expect(await shape(t.worker.id)).toEqual([...before, "owner_text"]);
+    expect(await shape(t.pm.id)).toEqual([...before, "owner_text"]);
+    expect(await shape(t.secretary.id).catch(() => [])).not.toContain("owner_text");
+    t.store.patchSettings({ checks: { items: "off" } });
+    expect(await shape(t.worker.id)).toEqual(before);
+    expect(await shape(t.pm.id)).toEqual(before);
+    await ok(t.call(t.worker, "ask", { title: "색을 고를까요", detail: "두 가지가 있습니다", options: [{ k: "a", label: "파랑" }], rec: "a", owner_text: [{ piece: "kt_x:1", option: "a" }] }));
+    expect(t.store.listOpenDecisions(t.project.id).map(d => d.detail)).toEqual(["두 가지가 있습니다"]);
+  }, SLOW);
+
   test("PM 의 새 도구를 받아 가면 빈 요청의 완료를 돌려보낸다", async () => {
     const t = await checksOn({ shaped: false }), api = await agentApi(t);
     const { request } = await requested(t, TWO);

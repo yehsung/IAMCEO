@@ -128,6 +128,7 @@ function isMemo(decision: Decision, note: string | null): note is string {
  * 비서가 대표 말로 답한 카드의 메모는 비서가 쓴 것이라, 근거로 든 대표 글로 만든다. 그 글이 이미 다른 요청의 항목이면 만들지 않는다.
  */
 export function noteDecisionMemo(store: Store, decision: Decision): CheckItem[] {
+  settleChoice(store, decision);
   if (checkModes(store, decision.projectId).items === "off" || !isMemo(decision, decision.note)) return [];
   return quietly("결재 메모의 항목을 적지 못했습니다", () => {
     const book = checksBook(store);
@@ -141,6 +142,11 @@ export function noteDecisionMemo(store: Store, decision: Decision): CheckItem[] 
   }, []);
 }
 
+/** 0.4.0: '이 선택지면 대표 글을 이렇게 바꾼다'고 적어 두고 물은 결재면, 고른 답대로 그 자리를 푼다(직원이 대표 말을 따로 대지 않아도 된다). */
+function settleChoice(store: Store, decision: Decision): void {
+  quietly("결재 답으로 풀린 곳을 적지 못했습니다", () => checksBook(store).settlePieces(decision), undefined);
+}
+
 /** 0.3.5 목록 결재: 이번에 보낸 항목별 답(at)의 메모를 항목마다 적는다. 근거 id 는 `<결재>/<번호>` 이고, 비서가 옮긴 메모는 근거로 든 대표 글로 만든다(noteDecisionMemo 와 같다). */
 export function noteItemMemos(store: Store, decision: Decision, at: string | null): CheckItem[] {
   // 옛 앱이 카드 전체에 쓴 글(note)도 항목이다.
@@ -150,6 +156,7 @@ export function noteItemMemos(store: Store, decision: Decision, at: string | nul
 
 /** 대표가 결재를 다시 답했다: 메모가 바뀌었으면 앞 답으로 만든 항목을 내리고 새 메모로 만든다. */
 export function noteDecisionChanged(store: Store, before: Decision, after: Decision): CheckItem[] {
+  settleChoice(store, after); // 메모가 그대로여도 고른 답은 바뀌었을 수 있다
   if (checkModes(store, after.projectId).items === "off" || (before.note ?? "") === (after.note ?? "")) return [];
   quietly("앞 결재 답의 항목을 내리지 못했습니다", () => checksBook(store).answerWithdrawn(before), undefined);
   return noteDecisionMemo(store, after);

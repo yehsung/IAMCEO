@@ -8,7 +8,7 @@ import type { Decision, FileDoc, OwnerRequest, OwnerRequestList, RequestItemsRes
 import { Bus } from "../server/bus.ts";
 import { Store } from "../server/store.ts";
 import { exportProjectZip } from "../server/lifecycle/project-data.ts";
-import { ensureKeeps, requestItems, reviewPostText } from "../server/flows/text-checks.ts";
+import { ensureKeeps, ownerTextAsk, requestItems, reviewPostText } from "../server/flows/text-checks.ts";
 import { assigned, checksOn, ok, ONE, posts, refused, reports, requested, rest, SPEED, TWO, type Checks } from "./checks-fixture.ts";
 import { httpApi, until, withWorker } from "./secretary-fixture.ts";
 
@@ -437,6 +437,110 @@ describe("못 견준 때", () => {
     console.log(`가장 길게 멈춘 때 ${longest.toFixed(1)}ms`);
     // 자료 하나를 뽑는 동안만 멈춘다. 느린 기계를 헤아려 넉넉히 둔다(여섯을 한 번에 하면 넘는다).
     expect(longest).toBeLessThan(400);
+  }, SLOW);
+});
+
+describe("결재 답을 근거로(ask 의 owner_text)", () => {
+  const NOW = FIRST.replace("저희", "우리"), CARD = { title: "첫 문장을 바꿔도 될까요", detail: "첫 문장이 조금 딱딱합니다", options: [{ k: "new", label: "바꾼 글로" }, { k: "old", label: "원래대로" }], rec: "new" };
+  async function asking(opts: Parameters<typeof checksOn>[0] = {}) {
+    const t = await scripted(opts), file = await upload(t, "앱 소개", { html: deck({ [FIRST]: NOW }) });
+    const ask = (more: Record<string, unknown> = {}) => t.call(t.worker, "ask", { ...CARD, file_id: file.id, owner_text: [{ piece: `${t.keep.id}:1`, option: "new" }], ...more });
+    const cards = () => t.store.listOpenDecisions(t.project.id).filter(d => d.memberId === t.worker.id);
+    return { ...t, file, ask, cards };
+  }
+
+  test("카드 배경에 서버가 대표 글과 바꾼 글을 붙인다. 그 선택지를 고르면 완료 때 되묻지 않고, 글이 또 바뀌면 다시 막는다", async () => {
+    const t = await asking();
+    expect(await ok(t.ask())).not.toContain("owner_text");
+    const card = t.cards()[0]!;
+    expect(card.detail).toBe(`첫 문장이 조금 딱딱합니다\n\n대표님 글: ${FIRST}\n바꾼 글: ${NOW}`);
+    expect(posts(t).find(m => m.decisionId === card.id)!.body).toBe(card.detail);
+    // 답하기 전에는 풀리지 않는다.
+    expect(await refused(t.done([t.file.id]))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
+    await t.orch.answerDecision(card.id, { choice: "new" });
+    expect(t.book.waivers(t.keep.id)).toMatchObject([{ sourceKind: "decision_choice", sourceId: card.id, quote: { start: 0, end: "바꾼 글로".length }, memberId: t.worker.id }]);
+    await ok(t.done([t.file.id], { body: "답대로 했습니다" }));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "pass", detail: { diffs: 0, waived: 1 } });
+    expect(reports(t).at(-1)!).toContain(`   원래: ${FIRST}\n   지금: ${NOW}\n   대표 말: 바꾼 글로`);
+    expect((await requestItems(t.store, t.request)).texts[0]!.diffs).toEqual([{ was: FIRST, now: NOW, page: 1, ownerWords: "바꾼 글로" }]);
+
+    await t.again("한 번 더 다듬기");
+    const other = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "이곳") }), replaces: t.file.id });
+    expect(await refused(t.done([other.id]))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
+  }, SLOW);
+
+  test("다른 선택지를 고르거나 카드를 다시 열면 풀리지 않고, 답을 바꾸면 새 답대로다", async () => {
+    const t = await asking();
+    await ok(t.ask());
+    const card = t.cards()[0]!;
+    await t.orch.answerDecision(card.id, { choice: "old" });
+    expect(t.book.waivers(t.keep.id)).toEqual([]);
+    expect(await refused(t.done([t.file.id]))).toContain("바뀜");
+
+    // 비서가 대표 글로 답한 것도 대표의 답이다. 대표가 앱에서 바꾸면 앞 답으로 푼 곳을 다시 막는다.
+    await ok(t.ask({ title: "다시 여쭙니다" }));
+    const again = t.cards()[0]!;
+    await rest(t, t.secretary);
+    const said = await t.orch.sendUserMessage(t.project.id, { text: "첫 문장은 바꾼 글로 해 주세요" });
+    await until(() => t.runner.isBusy(t.secretary.id), "비서가 받음");
+    await ok(t.call(t.secretary, "decision_answer", { decision_id: again.id, choice: "new", source_message_id: said.id }));
+    expect(t.book.waivers(t.keep.id)).toHaveLength(1);
+    const now = t.store.requireDecision(again.id);
+    await t.orch.reanswerDecision(again.id, { expectedVersion: now.updatedAt, choice: "old" });
+    expect(t.book.waivers(t.keep.id)).toEqual([]);
+
+    await ok(t.ask({ title: "한 번 더 여쭙니다" }));
+    const third = t.cards()[0]!;
+    await t.orch.answerDecision(third.id, { choice: "new" });
+    expect(t.book.waivers(t.keep.id)).toHaveLength(1);
+    t.book.answerWithdrawn(t.store.requireDecision(third.id));
+    expect(t.book.waivers(t.keep.id)).toEqual([]);
+  }, SLOW);
+
+  test("지금 자료에서 다르지 않은 조각·없는 선택지·자료 없는 카드·여러 결정 카드는 거절하고 카드를 올리지 않는다. 빠진 문장과 낀 문장도 받는다", async () => {
+    const t = await asking(), piece = (p: string, option = "new") => ({ owner_text: [{ piece: p, option }] });
+    expect(await refused(t.ask(piece(`${t.keep.id}:2`)))).toContain("대표 글과 다르지 않습니다");
+    expect(await refused(t.ask(piece(`${t.keep.id}:1`, "none")))).toContain("이 카드에 없는 선택지입니다");
+    expect(await refused(t.ask(piece("1번 문장")))).toContain("조각 번호가 아닙니다");
+    expect(await refused(t.ask({ file_id: undefined }))).toContain("file_id 로 이으세요");
+    const other = await upload(t, "다른 글", { html: `<p>${"전혀 다른 이야기를 담은 글입니다. ".repeat(30)}</p>` });
+    expect(await refused(t.ask({ file_id: other.id }))).toContain("견줄 수 없습니다. 대표 글과 다른 글입니다");
+    const item = (title: string) => ({ title, options: [{ k: "a", label: "하나" }, { k: "b", label: "둘" }], rec: "a", rec_reason: "낫습니다" });
+    expect(await refused(t.ask({ options: undefined, rec: undefined, items: [item("하나"), item("둘")] }))).toContain("여러 결정을 담은 카드");
+    expect(t.cards()).toEqual([]);
+
+    const added = "이미 절반이 넘는 분이 다시 찾아온 앱입니다.", gone = PAGES[2]![1]!;
+    const file = await upload(t, "앱 소개", { html: deck({ [gone]: "" }, [added]), replaces: t.file.id });
+    const n = /(kt_\S+:\d+) \(3쪽\) 빠짐/.exec(file.reply)![1]!;
+    await ok(t.ask({ file_id: file.id, owner_text: [{ piece: n, option: "new" }, { piece: `${t.keep.id}:+2`, option: "new" }] }));
+    const card = t.cards()[0]!;
+    expect(card.detail).toContain(`대표님 글: ${gone}\n바꾼 글: (없음)\n\n대표님 글: (없음)\n바꾼 글: ${added}`);
+    await t.orch.answerDecision(card.id, { choice: "new" });
+    await ok(t.done([file.id]));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "pass", detail: { waived: 2 } });
+  }, SLOW);
+
+  test("적기만 하는 때(watch)와 표가 없는 DB 에서는 카드를 막지 않고 그 칸만 쓰지 않는다. 견주다 고장 나도 카드는 올라간다", async () => {
+    const watch = await asking({ text: "watch" });
+    expect(await ok(watch.ask())).toContain("owner_text 는 쓰지 않았습니다");
+    expect(watch.cards()[0]!.detail).toBe(CARD.detail);
+    const old = await asking();
+    old.db.exec("DROP TABLE decision_pieces");
+    expect(await ok(old.ask())).toContain("owner_text 는 쓰지 않았습니다");
+    await old.orch.answerDecision(old.cards()[0]!.id, { choice: "new" });
+    expect(old.book.waivers(old.keep.id)).toEqual([]);
+    const broken = await asking(), warn = spyOn(console, "warn").mockImplementation(() => {}), look = spyOn(broken.store, "getFile").mockImplementation(() => { throw new TypeError("시험 고장"); });
+    try {
+      const pieces = await ownerTextAsk(broken.store, broken.worker, { detail: "배경", fileId: broken.file.id, options: CARD.options, ownerText: [{ piece: `${broken.keep.id}:1`, option: "new" }] });
+      expect(pieces).toMatchObject({ detail: "배경", note: expect.stringContaining("견주지 못했습니다") });
+    } finally { look.mockRestore(); warn.mockRestore(); }
+  }, SLOW);
+
+  test("보고 언어가 영어면 두 줄도 영어로 붙는다", async () => {
+    const t = await asking();
+    t.store.patchSettings({ reportLanguage: "en" });
+    await ok(t.ask());
+    expect(t.cards()[0]!.detail).toEndWith(`Your text: ${FIRST}\nChanged text: ${NOW}`);
   }, SLOW);
 });
 

@@ -25,6 +25,8 @@ export const SKIPPED_NAME = "넘어간 말";
 const QUOTE_MAX = 500;
 
 export type ItemSourceKind = "message" | "decision_note";
+/** 다른 곳을 푸는 근거: 대표가 쓴 말, 또는 '이 선택지면 이 글로 바꾼다'고 적어 두고 물은 결재에서 대표가 고른 답(decision_choice, 0.4.0). */
+export type WaiverSourceKind = ItemSourceKind | "decision_choice";
 export type ItemAnswer = "done" | "answered" | "not_done" | "not_ask";
 export type ItemState = "open" | ItemAnswer | "replaced";
 export type ItemVia = "worker" | "pm" | "server";
@@ -100,7 +102,7 @@ export interface KeepWaiver {
   keepId: string;
   piece: Range;
   nowHash: string;
-  sourceKind: ItemSourceKind;
+  sourceKind: WaiverSourceKind;
   sourceId: string;
   quote: Range;
   memberId: string;
@@ -522,10 +524,11 @@ export class ChecksBook {
   }
 
   /**
-   * 결재의 앞 답을 거뒀다(다시 답함, 전하지 못해 카드를 다시 엶): 그 답의 메모로 만든 항목을 내린다. 스위치와 상관없이 부른다.
+   * 결재의 앞 답을 거뒀다(다시 답함, 전하지 못해 카드를 다시 엶): 그 답의 메모로 만든 항목을 내리고, 그 답으로 푼 곳을 다시 막는다. 스위치와 상관없이 부른다.
    * 비서가 대표 글로 답한 것이면 그 답을 하며 만든 항목만이다(요청의 근거로 든 글은 그대로 둔다).
    */
   answerWithdrawn(before: Pick<Decision, "id" | "projectId" | "answeredAt" | "answerSourceMessageId">): void {
+    if (this.available()) this.dropChoice(before.id);
     if (this.itemsOfSource("decision_note", before.id).length) this.retireSource("decision_note", before.id);
     const source = before.answerSourceMessageId;
     if (source && this.itemsOfSource("message", source).some(i => i.createdAt >= (before.answeredAt ?? "")) && !secretaryBook({ db: this.db }).requestIdContaining(before.projectId, source)) this.retireSource("message", source);
@@ -760,6 +763,7 @@ export class ChecksBook {
       // 원문이 바뀐 자리(다시 답한 결재 메모)는 새 지킬 글이다: 통과한 때·횟수·되물은 기록·풀린 곳·뺀 문장을 비운다.
       if (found && found.source_hash !== hash) {
         this.run("DELETE FROM keep_waivers WHERE keep_id = ?", found.id);
+        if (this.has("pieces")) this.run("DELETE FROM decision_pieces WHERE keep_id = ?", found.id);
         this.run("UPDATE keep_texts SET source_hash = ?, passed_at = NULL, returns = 0, asked_extra_json = '[]', context_file_id = ? WHERE id = ?", hash, input.contextFileId ?? null, found.id);
       }
       const id = found?.id ?? newId("kt_");
@@ -868,6 +872,30 @@ export class ChecksBook {
   addWaiver(input: Omit<KeepWaiver, "createdAt">, at = nowIso()): void {
     this.run(`INSERT OR IGNORE INTO keep_waivers (keep_id, piece_start, piece_end, now_hash, source_kind, source_id, quote_start, quote_end, member_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.keepId, input.piece.start, input.piece.end, input.nowHash, input.sourceKind, input.sourceId, input.quote.start, input.quote.end, input.memberId, at);
+  }
+
+  /** 선택지와 바꾼 곳을 적을 표가 있는가. */
+  canNotePieces(): boolean { return this.has("pieces"); }
+  /** 이 선택지를 고르면 풀 곳을 카드와 함께 적는다(카드를 만드는 거래 안). */
+  notePieces(decisionId: string, memberId: string, pieces: readonly { option: string; keepId: string; piece: Range; nowHash: string }[], at = nowIso()): void {
+    for (const p of pieces) this.run("INSERT OR IGNORE INTO decision_pieces (decision_id, option_key, keep_id, piece_start, piece_end, now_hash, member_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      decisionId, p.option, p.keepId, p.piece.start, p.piece.end, p.nowHash, memberId, at);
+  }
+  /** 결재에 답했다(답을 저장하는 거래 안): 고른 선택지에 적어 둔 곳을 푼다. 답을 바꾸면 앞 답으로 푼 것을 지우고 다시 적는다. 적어 둔 것이 없는 결재면 아무것도 하지 않는다. */
+  settlePieces(decision: Pick<Decision, "id" | "choice" | "options">): void {
+    if (!this.has("pieces")) return;
+    const rows = this.rows("SELECT * FROM decision_pieces WHERE decision_id = ?", decision.id);
+    if (!rows.length) return;
+    this.tx(() => {
+      this.dropChoice(decision.id);
+      const label = decision.options.find(o => o.k === decision.choice)?.label;
+      if (label === undefined) return;
+      for (const r of rows) if (r.option_key === decision.choice) this.addWaiver({ keepId: r.keep_id, piece: { start: r.piece_start, end: r.piece_end }, nowHash: r.now_hash,
+        sourceKind: "decision_choice", sourceId: decision.id, quote: { start: 0, end: label.length }, memberId: r.member_id });
+    });
+  }
+  private dropChoice(decisionId: string): void {
+    this.run("DELETE FROM keep_waivers WHERE source_kind = 'decision_choice' AND source_id = ?", decisionId);
   }
   waivers(keepId: string): KeepWaiver[] {
     if (!this.available()) return [];

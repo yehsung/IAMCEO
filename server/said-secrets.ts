@@ -1,7 +1,7 @@
 // 0.4.0: 말로 적은 비밀번호. 모양으로 알아보는 것(secret-mask.ts)은 '비번 qwer1234!'나 '비밀번호는 sunflower' 같은 한국어 말을 지나친다.
 // 두 곳에서 쓴다: 기억에 적지 않기(hasSecret)와, 지난 글을 비서에게 다시 실을 때 값만 가리기(hideSecrets). 이름 목록은 하나다: 가리는 것은 늘 적지도 않는다.
 // 전화번호와 계좌번호는 비밀로 치지 않는다.
-// 알아보지 못하는 것: 이름을 말하지 않은 값('admin/qwer1234'), 토씨 없이 이은 두 글자 이하나 두 낱말 이상의 한글 값('암호 파란 하늘').
+// 알아보지 못하는 것: 이름을 말하지 않은 값('admin/qwer1234'), 칸 나눔이 없어진 표(HTML 에서 뽑은 글, 쉼표로 나눈 글. mentionsPassword 로 거른다), 토씨 없이 이은 두 글자 이하나 두 낱말 이상의 한글 값('암호 파란 하늘').
 import { MASK, redactSecrets } from "./secret-mask.ts";
 
 // ---- 이름 ----
@@ -49,6 +49,45 @@ const HANGUL = new RegExp(`((?:${PASS})\\s+)([가-힣]{3,}?)(?=(?:이?야|이?�
 /** 비밀번호를 두고 하는 말: 풀이말로 끝나거나 화면·기능의 이름이다. */
 const PLAIN_HANGUL = /(?:[어아해줘요지고서면니까나네다라자게함됨음임중데래대죠군걸든며려]|[었았했였됐겠])$|초기화|설정|변경|입력|찾기|바꾸기|만들기|맞추기|보기|보이기|숨기기|넣기|정하기|지우기|적기|쓰기|풀기|잠그기|정책|규칙|화면|페이지|관리|표시|오류|확인|발급|암호|복호|문제|기능|버튼|필드|방식|복구|검사|로그인|가입|저장|길이|목록|파일|문자|숫자|그대로|때문|이야기|얘기|부분|관련|안내|알림|메일|없이|어디|무엇|뭐|언제|누구/;
 
+// ---- 표 ----
+/** 칸이 이름으로 끝나면 값은 같은 줄의 뒤 칸이나(머리 줄이면) 그 아래 칸에 있다. '비밀번호 찾기'처럼 다른 말로 끝나면 이름이 아니다. */
+const CELL_NAME = new RegExp(`(?:${NAMES})(?:\\s*(?:값|\\d{1,2}))?$`, "iu");
+/** 표의 칸에서 비밀 값이 아닌 말: 진행 상태, 자료형, 길이 규칙. */
+const PLAIN_CELL = /^(?:완료|진행\s?중|대기|예정|보류|미정|필수|선택|사용(?:\s?안\s?함)?|\d+\s*(?:자|글자|자리)(?:\s*(?:이상|이하|이내|까지)\D*)?|string|text|varchar|number|int(?:eger)?|bool(?:ean)?|required|optional|true|false|null|yes|no|ok|done|todo|n\/a)$/i;
+const cellText = (cell: string): string => cell.replace(/[*_`~]+|[(（][^)）]*[)）]/g, "").trim();
+function secretCell(name: string, cell: string): boolean {
+  const value = cell.trim(), plain = cellText(cell);
+  if (!/[\p{L}\p{N}]/u.test(value) || value.includes(MASK) || PLAIN_CELL.test(plain) || NOT_VALUE.test(plain.replace(LEAD, "")) || notValue(name, plain)) return false;
+  // 받은 번호는 숫자이고, 토큰과 열쇠는 우리말이 이어지면 값이 아니다.
+  return IS_CODE.test(name) ? /\d(?:[ -]?\d){3}/.test(plain) : !/^(?:토큰|열쇠|secret|token)/i.test(name) || !/^[가-힣]/.test(plain);
+}
+/** 표에 적은 값. 자료의 표는 이름과 값 사이가 칸 나눔(|)이고, 머리 줄에 이름이 있으면 값은 다른 줄에 있다. */
+function hideCells(text: string): string {
+  const lines = text.split("\n"), cells = (line: string) => line.split(/(?<!\\)\|/), rule = (line: string | undefined) => !!line && line.includes("|") && line.includes("-") && /^[\s|:-]+$/.test(line);
+  for (let at = 0; at < lines.length; at++) {
+    if (!lines[at]!.includes("|")) continue;
+    let end = at;
+    while (lines[end + 1]?.includes("|")) end++;
+    const ruled = rule(lines[at + 1]), columns = new Map<number, string>();
+    if (ruled || lines[at]!.trimStart().startsWith("|")) for (let i = at; i <= end; i++) {
+      const row = cells(lines[i]!), last = row.findLastIndex(cell => cell.trim());
+      let name: string | null = null;
+      for (const [j, cell] of row.entries()) {
+        const of: string | undefined = name ?? columns.get(j), named: string | undefined = of ? undefined : CELL_NAME.exec(cellText(cell))?.[0];
+        if (of) { if (secretCell(of, cell)) row[j] = cell.replace(cell.trim(), () => MASK); }
+        else if (named && i === at && (ruled || j === last)) columns.set(j, named);
+        else if (named) name = named;
+      }
+      lines[i] = row.join("|");
+    }
+    at = end;
+  }
+  return lines.join("\n");
+}
+const PASS_ANY = new RegExp(PASS, "iu");
+/** 비밀번호를 말하는 글인가. 칸 나눔이 없어져 어느 것이 값인지 알 수 없는 글을 거를 때 쓴다. */
+export const mentionsPassword = (text: string): boolean => PASS_ANY.test(text);
+
 /** 이 글이 비밀번호 같은 것의 값을 말하는가. */
 function namesSecret(text: string): boolean {
   return [...text.normalize("NFC").matchAll(NAMED)].some(([, rest = ""]) => !NOT_VALUE.test(rest.trim().replace(LEAD, "")));
@@ -59,6 +98,7 @@ export const hasSecret = (text: string): boolean => hideSecrets(text) !== text.n
 export function hideSecrets(text: string): string {
   let out = redactSecrets(text.normalize("NFC"));
   if (!ANY.test(out)) return out;
+  if (out.includes("|")) out = hideCells(out);
   // 한 번에 하나씩 바뀌므로('비번은 a1b2, 예전 것은 c3d4') 더 바뀌지 않을 때까지 한다.
   for (let i = 0; i < 8; i++) {
     const next = out.replace(AFTER, (all, before: string, value: string) => notValue(before, value) ? all : `${before}${MASK}`)

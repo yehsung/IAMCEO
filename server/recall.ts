@@ -9,7 +9,7 @@ import { clockTime, dayText } from "./delivery-text.ts";
 import { v040On } from "./project-flow.ts";
 import { NOTE_WORDS_MAX, noteRow } from "./project-notes.ts";
 import { ownerWordsStay } from "./recall-cuts.ts";
-import { around, wantedWords } from "./recall-match.ts";
+import { around, type Wanted, wantedWords } from "./recall-match.ts";
 import { mayRecall } from "./recall-may.ts";
 import { type DecisionRow, decisionFacts, type Hit, KIND_NAMES, messageHit, pickedText, requestLabel, type RequestRow, requestStays, type Row, ruleLabel, ruleRow, rulesNow, said, searchRecords, secretFree, spokenText } from "./recall-search.ts";
 import { originsOf, spokenNow } from "./schedule-consent.ts";
@@ -36,8 +36,9 @@ function dayStart(text: string, plus = 0): Date | null {
   return at.getMonth() === m - 1 && at.getDate() === d ? new Date(y, m - 1, d + plus) : null;
 }
 const day = z.string().trim().refine(text => dayStart(text) !== null, "YYYY-MM-DD 꼴의 날짜로 줍니다");
+/** 낱말은 넷까지 달라고 하지만 여덟까지 받는다. 조금 넘겼다고 거절하면 그만큼 답이 늦는다. */
 export const RecallSchema = z.strictObject({
-  words: z.array(z.string().trim().min(1).max(40)).min(1).max(4).optional().describe("조사를 뗀 낱말 1~4개. 비슷한 말도 함께: [\"환불\",\"반품\"]"),
+  words: z.array(z.string().trim().min(1).max(40)).min(1).max(8).optional().describe("조사를 뗀 낱말 1~4개. 비슷한 말도 함께: [\"환불\",\"반품\"]"),
   from: day.optional().describe("이 날부터(YYYY-MM-DD)"),
   to: day.optional().describe("이 날까지(YYYY-MM-DD)"),
   only: z.enum(["owner", "decisions", "reports", "files"]).optional().describe("owner 대표 말만 · decisions 결정과 결재만 · reports 요청과 보고만 · files 자료만(본문까지)"),
@@ -108,17 +109,24 @@ export async function runRecall(store: Store, member: Member, a: RecallArgs): Pr
   const count = countTurn(store, member.id);
   if (count.n > RECALL_LIMITS.perTurn) throw new ApiError(409, `한 턴에 세 번까지 찾습니다. 찾은 것으로 답하고, 찾지 못했으면 ${NOTHING}`, "recall_turn_limit");
   if (a.open) return openRecord(store, member, a.open);
-  const wanted = wantedWords(a.words ?? []), from = a.from ? dayStart(a.from)!.toISOString() : null, to = a.to ? dayStart(a.to, 1)!.toISOString() : null;
+  const wanted = wantedWords(plainWords(a.words ?? [])), from = a.from ? dayStart(a.from)!.toISOString() : null, to = a.to ? dayStart(a.to, 1)!.toISOString() : null;
   const skip = new Set(turnDeliveries(store, member.id).filter(isOwnerChat).map(d => d.refId!));
-  const { hits, missed, notes, capped } = await searchRecords(store, member, { wanted, from, to, only: a.only ?? null, skip, before: turnStartAt(store, member.id) });
+  const { hits, missed, resume, notes, capped } = await searchRecords(store, member, { wanted, from, to, only: a.only ?? null, skip, before: turnStartAt(store, member.id) });
   const first = from ?? store.db.query<{ at: string | null }, [string]>("SELECT MIN(at) AS at FROM messages WHERE project_id = ?").get(member.projectId)?.at ?? null;
-  const span = `${first ? `${dayText(first)}부터 ` : ""}${a.to ? `${dayText(dayStart(a.to)!.getTime())}까지` : "오늘까지"} 봄`, tail = [...missed.length ? [`시간이 모자라 다 못 봄: ${missed.join(", ")}. 기간을 좁히거나 only 를 주면 볼 수 있다`] : [], ...notes];
+  const span = `${first ? `${dayText(first)}부터 ` : ""}${a.to ? `${dayText(dayStart(a.to)!.getTime())}까지` : "오늘까지"} ${missed.length ? "가운데 일부만 봄" : "봄"}`, tail = [...missed.length ? [`시간이 모자라 다 못 봄: ${missed.join(", ")}. 기간을 좁히거나 only 를 주면 볼 수 있다`] : [], ...notes];
+  if (!hits.length && missed.length) {
+    // 덜 본 것을 없는 것으로 알리지 않는다. 다음에 볼 자리는 여기서 정해 준다. 두 번째에도 못 찾았으면 그만 찾는다.
+    count.empty++;
+    const again = resume && resume !== a.to ? `같은 낱말에 \`to\`를 "${resume}"로 주어` : a.only ? "같은 낱말에 `from`·`to`로 기간을 좁혀" : "같은 낱말에 `only`를 \"files\"로 주어";
+    const next = count.empty > 1 || count.n >= RECALL_LIMITS.perTurn ? "더 찾지 말고 대표에게 \"최근 기록에서는 못 찾았어요. 언제쯤이었는지 알려 주시면 그때를 볼게요.\"라고 한다. 없다고 잘라 말하지 않는다" : `다 보지 못해 없는지는 아직 모른다. ${again} 한 번 더 찾는다`;
+    return [`아직 찾지 못했다 · ${span}`, ...tail, `${next}. 지어내지 않는다.`].join("\n");
+  }
   if (!hits.length) {
     count.empty++;
-    const next = !wanted.length ? `그 기간에는 없다. ${NOTHING}` : count.empty > 1 || count.n >= RECALL_LIMITS.perTurn ? `더 찾지 말고 ${NOTHING}` : `비슷한 다른 말로 한 번 더 찾는다. 그래도 없으면 ${NOTHING}`;
+    const next = !wanted.length ? `그 기간에는 없다. ${NOTHING}` : count.empty > 1 || count.n >= RECALL_LIMITS.perTurn ? `더 찾지 말고 ${NOTHING}` : `비슷한 다른 말로 한 번 더 찾는다${from || to || capped || a.only === "files" ? "" : `(${a.only ? "" : "대화와 결정은 "}처음부터 다 봤으니 기간을 나눠 찾아도 같다)`}. 그래도 없으면 ${NOTHING}`;
     return [`찾은 것이 없다 · ${span}`, ...tail, `${next}. 지어내지 않는다.`].join("\n");
   }
-  const shown = wanted.length ? best(hits) : timeline(hits), keys = giveKeys(store, member, shown.map(hit => hit.source));
+  const shown = wanted.length ? best(hits, wanted) : timeline(hits), keys = giveKeys(store, member, shown.map(hit => hit.source));
   const out: string[] = [];
   let size = 0;
   for (const [i, hit] of shown.entries()) {
@@ -126,12 +134,27 @@ export async function runRecall(store: Store, member: Member, a: RecallArgs): Pr
     if (wanted.length && size + line.length > RECALL_LIMITS.chars) break;
     size += line.length; out.push(line);
   }
-  return [`${hits.length}개${capped ? " 넘는 것" : ""} 가운데 ${out.length}개 · ${span} · ${HEAD}`, ...tail, ...out].join("\n");
+  return [`${hits.length}개${capped ? " 넘는 것" : ""} 가운데 ${out.length}개 · ${span} · ${HEAD}`, ...tail, ...shown.slice(0, out.length).some(hit => hit.ended) ? ["기간이 끝난 말이 있다. 그것으로 답할 때는 그 기간이 끝났다고 함께 말한다"] : [], ...out].join("\n");
 }
-/** 한 종류가 넷을 넘지 않게 고른다. 자리가 남으면 넘친 것으로 채우지 않는다. */
-function best(hits: readonly Hit[]): Hit[] {
-  const used = new Map<string, number>();
-  return hits.filter(hit => { const n = (used.get(hit.kind) ?? 0) + 1; used.set(hit.kind, n); return n <= RECALL_LIMITS.perKind; }).slice(0, RECALL_LIMITS.hits);
+/** 넷을 넘겨 주면 한 글자 낱말은 뺀다: '명'은 '명조'에도 '몇 명'에도 맞아 상관없는 기록을 끌어온다. */
+const plainWords = (words: readonly string[]): readonly string[] => { const long = words.filter(word => Array.from(word).length > 1); return words.length > 4 && long.length ? long : words; };
+/**
+ * 한 종류가 넷을 넘지 않게 고른다. 자리가 남으면 넘친 것으로 채우지 않는다.
+ * 낱말마다 맞은 기록이 있으면 하나는 먼저 자리를 준다. 비슷한 말을 함께 넣으므로, 드물게 나온 이름의 기록이 흔한 말의 새 기록에 밀려 통째로 빠지지 않게 한다. 차례는 그대로다.
+ */
+function best(hits: readonly Hit[], wanted: readonly Wanted[]): Hit[] {
+  const shown = new Set<Hit>(), used = new Map<string, number>();
+  let room: number = RECALL_LIMITS.chars;
+  // 28 은 번호, 날짜, 열쇠의 길이다.
+  const cost = (hit: Hit) => hit.label.length + hit.text.length + 28, take = (hit: Hit) => { shown.add(hit); used.set(hit.kind, (used.get(hit.kind) ?? 0) + 1); room -= cost(hit); };
+  const byWord = wanted.map(word => hits.filter(hit => hit.match.which.includes(word))).filter(found => found.length).sort((a, b) => a.length - b.length);
+  for (const found of byWord) if (!found.some(hit => shown.has(hit))) take(found[0]!);
+  for (const hit of hits) {
+    if (shown.has(hit) || (used.get(hit.kind) ?? 0) >= RECALL_LIMITS.perKind) continue;
+    if (shown.size >= RECALL_LIMITS.hits || cost(hit) > room) break;
+    take(hit);
+  }
+  return hits.filter(hit => shown.has(hit));
 }
 const timeline = (hits: readonly Hit[]): Hit[] => [...hits].sort((x, y) => y.source.at.localeCompare(x.source.at)).slice(0, RECALL_LIMITS.timeline).reverse();
 

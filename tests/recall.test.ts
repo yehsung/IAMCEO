@@ -4,7 +4,7 @@ import { newId } from "../server/db.ts";
 import { changeProjectRule } from "../server/project-rules.ts";
 import { cutSaid, cutWhole, ownerWordsStay } from "../server/recall-cuts.ts";
 import { around, matchWords, wantedWords } from "../server/recall-match.ts";
-import { RECALL_READ } from "../server/recall-search.ts";
+import { RECALL_READ, searchRecords } from "../server/recall-search.ts";
 import { confirmQuote } from "../server/secretary-asked.ts";
 import { listAgentTools } from "../server/agent-tools.ts";
 import type { MessageSource } from "../shared/types.ts";
@@ -35,7 +35,7 @@ const lines = (text: string) => text.split("\n").filter(line => /^\d+\. /.test(l
 const keyIn = (text: string, part: string) => lines(text).find(line => line.includes(part))!.match(/k[0-9a-f]{8}$/)![0];
 
 describe("낱말 맞추기", () => {
-  const hit = (text: string, ...words: string[]) => matchWords(text, wantedWords(words));
+  const hit = (text: string, ...words: string[]) => { const { words: n, exact, which } = matchWords(text, wantedWords(words)); expect(which).toHaveLength(n); return { words: n, exact }; };
   test("띄어쓰기와 대소문자를 넘어 맞추고, 적힌 그대로 맞은 것을 따로 센다", () => {
     expect(hit("환불 규정을 바꾸자", "환불 규정")).toEqual({ words: 1, exact: 1 });
     expect(hit("환불규정을 바꾸자", "환불 규정")).toEqual({ words: 1, exact: 0 });
@@ -144,14 +144,14 @@ describe("찾기", () => {
     expect(r.id).toBeTruthy();
   });
 
-  test("자료는 제목과 요약으로 찾고, 본문은 files 만 찾을 때 세 글자부터다. 새 판만 낸다", async () => {
+  test("자료는 제목과 요약, 세 글자부터는 본문으로도 찾는다. files 만 찾으면 짧아서 본문을 못 본 낱말을 알린다", async () => {
     const t = await world(), file = (title: string, summary: string, body: string) => t.store.createFile({ projectId: t.project.id, title, who: "결제 연동", memberId: t.pay.id, summary, body } as never);
     const f = file("요금표", "월 요금 정리", "연간 할인율은 15퍼센트다");
     expect(await t.words("요금")).toContain('[자료]');
-    expect(await t.words("할인율")).toContain("찾은 것이 없다");
+    expect(await t.words("할인율")).toMatch(/\[자료\] [^\n]*"요금표" · 본문: [^\n]*할인율은 15퍼센트/);
     const deep = await t.recall({ words: ["할인율"], only: "files" });
     expect(deep).toMatch(/\[자료\] [^\n]*"요금표" · 본문: [^\n]*할인율은 15퍼센트/);
-    expect(await t.recall({ words: ["할인"], only: "files" })).toContain("'할인'은 짧아서 자료 본문에서는 찾지 못했다");
+    expect(await t.recall({ words: ["할인"], only: "files" })).toContain("짧아서 자료 본문에서는 찾지 못한 낱말: '할인'.");
     expect(f.id).toBeTruthy();
   });
 
@@ -167,6 +167,110 @@ describe("찾기", () => {
     }
     for (const word of ["hunter2pass9988", "abcdefgh1234"]) expect(await t.recall({ words: [word], only: "files" })).toContain("찾은 것이 없다");
   });
+  test("본문에만 있는 낱말은 그 자료를 앞에 올린다. 다른 기록에도 있는 낱말은 본문에서 맞아도 뒤에 둔다", async () => {
+    const t = await world(), file = (title: string, summary: string, body: string) => t.store.createFile({ projectId: t.project.id, title, summary, who: "결제 연동", memberId: t.pay.id, body } as never);
+    file("운송 업체 비교", "세 곳의 값을 견줬습니다", "| 업체 | 한 상자 |\n|---|---|\n| 가람운송 | 3,100원 |\n| 나루운송 | 3,400원 |");
+    file("긴 회의록", "", "주문서와 배송조회, 그 밖의 여러 이야기를 모두 적었다");
+    t.owner("운송은 가람운송으로 가자", 5); t.owner("상자는 작은 것으로", 4); t.owner("주문서를 줄이자", 3);
+    // 제목으로 찾은 자료에도 그 낱말이 든 본문 조각을 붙인다.
+    const rare = lines(await t.words("나루운송", "운송", "상자"));
+    expect(rare[0]).toMatch(/\[자료\] [^\n]*"운송 업체 비교" · 요약: [^\n]* · 본문: [^\n]*나루운송 \| 3,400원/);
+    expect(rare.filter(line => line.includes("운송 업체 비교"))).toHaveLength(1);
+    const common = lines(await t.words("주문서"));
+    expect(common.map(line => /\[([^\]]+)\]/.exec(line)![1])).toEqual(["대표 말", "자료"]);
+    // 종류를 정했으면 그것만 본다.
+    expect(await t.recall({ words: ["나루운송"], only: "owner" })).toContain("찾은 것이 없다");
+    file("접속 표", "", "관리자 비밀번호: abcdEFGH12345678 이다. 창구전화 안내");
+    expect(await t.words("abcdefgh1234")).toContain("찾은 것이 없다");
+    const near = await t.words("창구전화");
+    expect(near).toContain("본문:"); expect(near).not.toContain("abcdEFGH");
+  });
+  test("드문 이름의 기록은 흔한 낱말의 새 기록이 많아도 한 자리를 받는다", async () => {
+    const t = await world(), file = (title: string, summary: string, body: string, daysAgo: number) => t.date(t.store.createFile({ projectId: t.project.id, title, summary, who: "결제 연동", memberId: t.pay.id, body } as never).id, daysAgo, "files", "created_at");
+    file("운송 견적", "", "| 나루운송 | 3,400원 |", 40); file("상자 업체 견적", "", "| 다솜상자 | 420원 |", 41);
+    for (let i = 0; i < 6; i++) file(`회의 ${i}`, "배송비 이야기를 나눴다", "", 10 - i);
+    const files = lines(await t.words("나루운송", "배송비"));
+    expect(files).toHaveLength(4);
+    expect(files.filter(line => line.includes("나루운송 | 3,400원"))).toHaveLength(1);
+    for (let i = 0; i < 6; i++) { t.owner(`택배 상자 이야기 ${i}`, 10 - i); t.by(t.pay.id, "결제 연동", "진행", `택배 상자 보고 ${i}`, "", 10 - i); }
+    // 제목으로도 찾은 자료면 본문에서 맞은 드문 이름으로 자리를 받는다.
+    const mixed = lines(await t.words("나루운송", "다솜상자", "택배", "상자"));
+    expect(mixed).toHaveLength(8);
+    for (const part of ["나루운송 | 3,400원", "다솜상자 | 420원"]) expect(mixed.filter(line => line.includes(part))).toHaveLength(1);
+    expect(mixed[0]).toContain("[대표 말]");
+  });
+  test("자료 본문은 토씨와 띄어쓰기가 달라도 찾는다. 못 찾았으면 본문까지 다 봤다고 하지 않고, 짧아서 못 본 낱말을 알린다", async () => {
+    const t = await world(), file = (title: string, summary: string, body: string) => t.store.createFile({ projectId: t.project.id, title, summary, who: "결제 연동", memberId: t.pay.id, body } as never);
+    expect(await t.words("무게")).not.toContain("자료 본문");
+    file("사양", "", "| 무게 | 2.4kg |\n| 겉표지재질 | 린넨 |\n| 안쪽 종이색 | 미색 |"); file("업체 비교", "세 곳의 값을 견줬습니다", "| 나루운송 | 3,400원 |");
+    for (const word of ["겉표지 재질", "겉표지재질은", "안쪽종이색", "안쪽 종이색"]) expect({ word, out: await t.words(word) }).toEqual({ word, out: expect.stringContaining('"사양" · 본문:') });
+    const none = await t.words("무게", "중량");
+    expect(none).toContain("짧아서 자료 본문에서는 찾지 못한 낱말: '무게'·'중량'. 본문은 세 글자부터 찾는다");
+    expect(none).toContain("(대화와 결정은 처음부터 다 봤으니 기간을 나눠 찾아도 같다)");
+    expect(await t.recall({ words: ["없는말"], only: "files" })).not.toContain("처음부터 다 봤으니");
+    // 자료만 찾아도 제목이나 요약으로 찾은 자료에 본문의 값을 붙인다.
+    expect(await t.recall({ words: ["나루운송", "업체"], only: "files" })).toMatch(/"업체 비교" · 요약: [^\n]* · 본문: [^\n]*나루운송 \| 3,400원/);
+  });
+  test("표에 적은 비밀 값은 가리고 그 값으로 찾히지도 않는다. 칸이 없어진 자료는 비밀번호를 말하면 본문을 보지 않는다", async () => {
+    const t = await world(), file = (title: string, body: string, extra: object = {}) => t.store.createFile({ projectId: t.project.id, title, summary: "", who: "결제 연동", memberId: t.pay.id, body, ...extra } as never);
+    file("접속 표", "| 항목 | 값 |\n|---|---|\n| 접속주소 | admin.example |\n| 관리자 비밀번호 | sunflower-moon |");
+    file("계정 표", "| 계정이름 | 비밀번호 | 쓰는곳 |\n|---|---|---|\n| manager | moonflower | 창고화면 |");
+    const table = (name: string, value: string, last: string) => `<table><tr><td>${name}</td><td>${value}</td><td>${last}</td></tr></table>`;
+    file("공유기 화면", "", { kind: "artifact", html: table("비밀번호", "rainbow-sky", "거실공유기") }); file("요금 화면", "", { kind: "artifact", html: table("기본요금", "3,000원", "첫달무료") });
+    for (const only of [undefined, "files"]) for (const word of ["접속주소", "창고화면"]) {
+      const out = await t.recall({ words: [word], ...only ? { only } : {} });
+      expect(out).toContain("••••"); expect(out).not.toMatch(/sunflower|moonflower/);
+    }
+    for (const word of ["sunflower", "moonflower", "rainbow-sky", "거실공유기"]) expect(await t.words(word)).toContain("찾은 것이 없다");
+    expect(await t.words("첫달무료")).toContain("기본요금 3,000원 첫달무료");
+  });
+  test("잊으라고 한 말로만 남은 낱말로는 자료 본문을 열어 보지 않는다. 다른 데서 다시 말했으면 본다", async () => {
+    const t = await world(), m = t.owner("푸른빌딩 3층으로 이사할 거야", 9);
+    t.store.createFile({ projectId: t.project.id, title: "주소 자료", summary: "", who: "결제 연동", memberId: t.pay.id, body: "도착지 푸른빌딩 3층" } as never);
+    expect(await t.words("푸른빌딩")).toContain("[자료]");
+    cutWhole(t.store, [m.id]);
+    expect(await t.words("푸른빌딩")).toContain("찾은 것이 없다");
+    t.owner("푸른빌딩 주차를 알아봐 줘", 2);
+    expect(await t.words("푸른빌딩")).toContain("[자료]");
+  });
+  test("낱말을 여덟까지 받고, 넷을 넘으면 한 글자 낱말은 빼고 찾는다", async () => {
+    const t = await world();
+    t.owner("본문 글꼴은 명조로 하자", 5); t.owner("손님이 늘었어", 4);
+    const out = await t.words("명", "방문", "접속", "이용자", "손님");
+    expect(out).toContain("손님이 늘었어"); expect(out).not.toContain("명조");
+    expect(await t.words("명", "방문")).toContain("명조");
+    expect(await t.words(..."가나다라마바사아자")).toContain("인자가 잘못되었습니다");
+  });
+  test("기간이 끝난 기억의 바탕이 된 말은 끝났다고 함께 보인다. 아직 따르거나 지운 기억이면 보통 대표 말이다", async () => {
+    const t = await world(), day = (days: number) => { const d = new Date(Date.now() + days * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const m = t.owner("다음 주는 출장이라 답이 늦어. 기억해 줘", 20);
+    const remember = (until: string | null) => { const id = newId("om_"), at = Date.now() - 20 * DAY; t.store.db.query("INSERT INTO owner_memories (id, text, quote, source_message_id, until_date, state, created_at, updated_at) VALUES (?, '출장이라 답이 늦다', '', ?, ?, 'active', ?, ?)").run(id, m.id, until, at, at); return id; };
+    const id = remember(day(-5)), out = await t.words("출장");
+    expect(out).toMatch(/\[대표 말, \d\d-\d\d\(.\)까지로 기억했고 그 기간은 끝남\]/);
+    expect(out).toContain("그 기간이 끝났다고 함께 말한다");
+    expect(await t.recall({ open: keyIn(out, "출장") })).toContain("그 기간은 끝남]");
+    const live = remember(day(3));
+    expect(await t.words("출장")).toContain("[대표 말]");
+    t.store.db.query("DELETE FROM owner_memories WHERE id = ?").run(live);
+    t.store.db.query("UPDATE owner_memories SET state = 'removed' WHERE id = ?").run(id);
+    expect(await t.words("출장")).not.toContain("끝");
+  });
+  test("한 글에 다른 말이 함께 있으면 어느 말의 기간이 끝났는지 적고, 아직 맞는 말까지 끝난 것으로 만들지 않는다. 기억을 끄면 표시하지 않는다", async () => {
+    const t = await world(), past = new Date(Date.now() - 5 * DAY), until = `${past.getFullYear()}-${String(past.getMonth() + 1).padStart(2, "0")}-${String(past.getDate()).padStart(2, "0")}`;
+    const remember = (m: { id: string }, quote: string) => t.store.db.query("INSERT INTO owner_memories (id, text, quote, source_message_id, until_date, state, created_at, updated_at) VALUES (?, '답이 늦다', ?, ?, ?, 'active', 1, 1)").run(newId("om_"), quote, m.id, until);
+    const trip = "다음 주는 출장이라 답이 늦어", mark = /\[대표 말, 이 가운데 '다음 주는 출장이라 답이 늦어'\(\d\d-\d\d\(.\)까지로 기억함\)만 기간이 끝남\]/, tell = "그 기간이 끝났다고 함께 말한다";
+    remember(t.owner(`${trip}. 기억해 줘. 그리고 상자 단가는 420원으로 합의했어`, 20), trip);
+    const price = await t.words("단가", "상자"), away = await t.words("출장");
+    expect(price).toMatch(mark); expect(price).not.toContain(tell);
+    expect(away).toMatch(mark); expect(away).toContain(tell);
+    expect(await t.recall({ open: keyIn(price, "420원") })).toMatch(mark);
+    remember(t.owner("이번 주는 병원이라 못 봐. 기억해 줘", 20, { targetMemberId: t.pay.id, targetName: "결제 연동", channel: "team" }), "이번 주는 병원이라 못 봐");
+    expect(await t.words("병원")).toMatch(/\[대표가 결제 연동에게 한 말, \d\d-\d\d\(.\)까지로 기억했고 그 기간은 끝남\]/);
+    t.store.patchSettings({ ownerMemory: false });
+    expect(await t.words("병원")).toContain("[대표가 결제 연동에게 한 말]");
+    expect(await t.words("단가")).toContain("[대표 말]");
+  });
+
   test("다른 프로젝트, 이번 턴에 받은 글, 시스템 글은 나오지 않는다", async () => {
     const t = await world(), other = t.store.createProject({ name: "다른 가게", cwd: `${t.work}/other` } as never);
     t.store.createMessage({ projectId: other.id, who: "대표", kind: "지시", mine: true, body: "환불은 다른 가게 말" });
@@ -252,15 +356,48 @@ describe("찾기", () => {
     expect(all).not.toContain("시간이 모자라");
   });
 
-  test("시간이 모자라면 멈추고 못 본 것을 적는다. 조각으로 나눠 읽어도 빠지는 글이 없다", async () => {
+  test("시간이 모자라면 멈추고 못 본 것을 적는다. 작은 표와 가장 새 글은 그래도 본다. 조각으로 나눠 읽어도 빠지는 글이 없다", async () => {
     const t = await world();
     for (let i = 0; i < 12; i++) t.owner(`환불 ${i}`, 30 - i);
-    RECALL_READ.chunk = 3;
-    expect(await t.recall({ words: ["환불"], only: "owner" })).toMatch(/^12개 가운데 4개/);
+    t.owner("세일 책은 반품을 안 받는다", 60);
+    t.rule("영수증은 전자로만 준다", "영수증은 전자로 하자", 50);
     RECALL_READ.budgetMs = -1;
-    const out = await t.words("환불");
-    expect(out).toContain("시간이 모자라 다 못 봄: 알아 둘 것, 지금 결정, 결재, 지난 결정, 요청, 자료, 대표 말, 보고, 비서 말");
-    expect(out).toContain("찾은 것이 없다");
+    // 글이 한 조각에 다 들면 시간과 상관없이 다 본다.
+    expect(await t.words("반품")).toMatch(/^1개 가운데 1개 [^\n]*오늘까지 봄/);
+    RECALL_READ.chunk = 3;
+    const some = await t.recall({ words: ["환불"], only: "owner" });
+    expect(some).toMatch(/^([1-4])개 가운데 \1개 [^\n]*오늘까지 가운데 일부만 봄/);
+    expect(some).toMatch(/시간이 모자라 다 못 봄: 대표 말\(\d\d-\d\d\(.\) 전\)/);
+    expect(await t.words("전자로만")).toContain("[결정, 지금]");
+    // 덜 본 것을 없는 것으로 알리지 않는다.
+    const none = await t.words("반품");
+    expect(none).toMatch(/없는지는 아직 모른다\. 같은 낱말에 `to`를 "\d{4}-\d\d-\d\d"로 주어 한 번 더 찾는다/);
+    expect(none).not.toMatch(/찾은 것이 없다|더 찾지 말고/);
+    RECALL_READ.budgetMs = 60_000;
+    expect(await t.recall({ words: ["환불"], only: "owner" })).toMatch(/^12개 가운데 4개/);
+    expect(await t.words("반품")).toContain("세일 책은 반품을");
+  });
+  test("다 보지 못한 채 두 번 못 찾으면 더 찾지 않고, 없다고 잘라 말하지 않게 한다", async () => {
+    const t = await world();
+    for (let i = 0; i < 12; i++) t.owner(`글 ${i}`, 30 - i);
+    await t.turn(); RECALL_READ.budgetMs = -1; RECALL_READ.chunk = 3;
+    const first = await t.words("없는말"), to = /`to`를 "(\d{4}-\d\d-\d\d)"/.exec(first)![1]!, second = await t.recall({ words: ["없는말"], to });
+    expect(second).toContain("시간이 모자라 다 못 봄");
+    expect(second).toContain('더 찾지 말고 대표에게 "최근 기록에서는 못 찾았어요.');
+  });
+  test("서버가 바빠 차례를 오래 기다려도 그 시간은 세지 않는다", async () => {
+    const t = await world();
+    for (let i = 0; i < 12; i++) t.owner(`환불 ${i}`, 30 - i);
+    RECALL_READ.chunk = 3; RECALL_READ.budgetMs = 150;
+    // 부르는 동안 다른 일이 이벤트 루프를 잡고 있다. 시계는 읽을 때마다 4ms 씩 일한 것으로 간다.
+    let clock = 0, waits = 0;
+    const real = globalThis.setImmediate;
+    globalThis.setImmediate = ((done: () => void) => real(() => { waits++; clock += 400; done(); })) as never;
+    try {
+      const found = await searchRecords(t.store, t.store.requireMember(t.secretary.id), { wanted: wantedWords(["환불"]), from: null, to: null, only: "owner", skip: new Set(), before: null }, () => clock += 4);
+      expect(waits).toBeGreaterThan(0);
+      expect({ hits: found.hits.length, missed: found.missed }).toEqual({ hits: 12, missed: [] });
+    } finally { globalThis.setImmediate = real; }
   });
 
   test("못 찾으면 한 번 더 찾으라고 하고, 두 번째부터는 못 찾았다고 말하게 한다. 한 턴에 세 번까지고 다음 턴에는 다시 센다", async () => {

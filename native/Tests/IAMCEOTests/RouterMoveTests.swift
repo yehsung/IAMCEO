@@ -30,6 +30,21 @@ import XCTest
         XCTAssertEqual(router.memberID, "n")
     }
 
+    /// 0.4.0: 같은 것을 두 번 눌러도, 판을 여러 번 견주어도 뒤로 가기는 한 번이다.
+    func testRepeatedOpensAndVersionsDoNotPileUp() {
+        let router = phone()
+        router.openMember("m"); router.openMember("m")
+        XCTAssertEqual(router.phonePaths[.chat], [.member("m")])
+        router.openFile("v3"); router.openFile("v3")
+        XCTAssertEqual(router.phonePaths[.chat], [.member("m"), .file("v3")])
+        for version in ["v2", "v1", "v3", "v2"] { router.openFileVersion(version) }
+        XCTAssertEqual(router.phonePaths[.chat], [.member("m"), .file("v2")])
+        XCTAssertEqual(FileLinks.viewedFileID(router: router), "v2")
+        // 자료를 보고 있지 않으면 보통처럼 연다.
+        router.phonePaths[.chat] = []; router.openFileVersion("v1")
+        XCTAssertEqual(router.phonePaths[.chat], [.file("v1")])
+    }
+
     /// Mac 설정 창은 본 창과 같은 Router 를 본다. 본 창의 화면에서 여는 시트는 설정 창에 붙지 않는다.
     func testSettingsWindowLeavesWorkSheetsToTheMainWindow() {
         XCTAssertTrue(ProjectSheetScope.all.takesWorkSheets); XCTAssertFalse(ProjectSheetScope.settingsWindow.takesWorkSheets)

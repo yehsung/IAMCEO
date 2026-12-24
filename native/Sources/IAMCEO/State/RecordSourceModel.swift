@@ -37,6 +37,12 @@ struct RecordSourceSelection: Identifiable, Equatable {
         if let index = path.firstIndex(where: { $0.kind == kind && $0.id == id }) { path.removeSubrange((index + 1)...) }
         else { path.append(MessageSource(kind: kind, id: id)) }
     }
+    /// 보던 자료의 다른 판으로 바꿔 끼운다. 뒤로 가기는 늘지 않는다. 처음 고른 기록 자신이면 그 위에 한 겹만 둔다.
+    func replace(_ kind: MessageSource.Kind, _ id: String) {
+        guard !id.isEmpty else { return }
+        if canGoBack, current?.kind == kind { path.removeLast() }
+        open(kind, id)
+    }
     func back() { if canGoBack { path.removeLast() } }
 }
 
@@ -44,6 +50,10 @@ extension Router {
     /// 자료 열기. '원래 기록' 한 장 안이면 그 장 안에서 연다.
     func openFile(_ id: String, in trail: RecordTrail?) {
         if let trail { trail.open(.file, id) } else { openFile(id) }
+    }
+    /// 보던 자료의 다른 판. 쌓지 않고 바꿔 끼운다.
+    func openFileVersion(_ id: String, in trail: RecordTrail?) {
+        if let trail { trail.replace(.file, id) } else { openFileVersion(id) }
     }
 }
 

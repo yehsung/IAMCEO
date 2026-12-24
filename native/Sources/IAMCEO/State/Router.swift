@@ -282,15 +282,21 @@ final class Router {
     }
     func openMember(_ id: String) {
         move {
-            if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.member(id)) }
+            if self.usesPhoneNavigation { self.push(.member(id)) }
             else { self.memberID = id; if !isMac { self.destination = .team } }
         }
     }
     func openFile(_ id: String) {
         move {
-            if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.file(id)) }
+            if self.usesPhoneNavigation { self.push(.file(id)) }
             else { self.fileID = id; self.destination = .files }
         }
+    }
+    /// 보던 자료의 다른 판. 한 겹 더 쌓지 않고 지금 화면을 바꿔 끼운다: 몇 번을 견주어도 뒤로 가기는 한 번이다.
+    func openFileVersion(_ id: String) {
+        guard usesPhoneNavigation, let path = phonePaths[destination], case .file? = path.last else { openFile(id); return }
+        cancelPendingNavigation()
+        phonePaths[destination] = path.dropLast() + [.file(id)]
     }
     /// `messageID`: 그 글로 간다.
     func openChat(_ target: String?, messageID: String? = nil) {
@@ -556,16 +562,10 @@ final class Router {
         terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
         pendingDecisions = false; secretaryMenu = false
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
+        showArchive = false
         return wasChoosingPermission
     }
 
-    func resetForConnectionChange() {
-        cancelPendingNavigation(); resetForProjectChange()
-        projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
-        showArchive = false
-    }
-    /// Selections belong to one project; never carry them into another.
-    /// 0.3.4 `chatFirst`: 비서 모드 프로젝트는 늘 비서 대화에서 시작한다(열려던 알림이 있으면 그 알림이 정한다).
     /// 적던 것이 있는 시트가 스스로 알린다(HoldsForNotification). 닫히거나 비우면 푼다.
     func holdSheet(_ id: UUID, _ holding: Bool) {
         if holding { heldSheets.insert(id) } else { heldSheets.remove(id) }
@@ -592,6 +592,12 @@ final class Router {
         return true
     }
 
+    func resetForConnectionChange() {
+        cancelPendingNavigation(); resetForProjectChange()
+        projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
+    }
+    /// Selections belong to one project; never carry them into another.
+    /// 0.3.4 `chatFirst`: 비서 모드 프로젝트는 늘 비서 대화에서 시작한다(열려던 알림이 있으면 그 알림이 정한다).
     func resetForProjectChange(chatFirst: Bool = false) {
         recordWait?.cancel(); recordWait = nil
         inboxReview = InboxReviewState()

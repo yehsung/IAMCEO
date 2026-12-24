@@ -49,6 +49,54 @@ import SwiftUI
         host.teardown(); session.disappear(store: store, member: member); store.disconnect()
     }
 
+    /// 재현: 서버에 붙기 전에(앱을 켜자마자 마지막 상태에서) 연 터미널은 붙은 뒤에도 보기를 시작하지 않아 비어 있었다.
+    func testTerminalOpenedBeforeTheServerConnectsStartsWatchingOnceItDoes() async throws {
+        let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
+        let store = AppStore(session: network.session, persistCredentials: false)
+        var member = Member(id: "m1", projectId: "p1"); member.status = "idle"; member.paneId = "pane"
+        var observes = 0
+        let session = TerminalSession(platform: .iPhone, connect: { _, _, mode, _, _, _, _ in if mode == .observe { observes += 1 } })
+        session.appear(store: store, member: member, active: true)
+        XCTAssertEqual(observes, 0); XCTAssertTrue(session.waitingForServer)
+        store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "test"
+        await store.connect(); store.setForeground(false)
+        let connected = try XCTUnwrap(store.members.first)
+        session.serverChanged(store: store, member: connected)
+        XCTAssertEqual(observes, 1); XCTAssertFalse(session.waitingForServer)
+        session.serverChanged(store: store, member: connected)
+        XCTAssertEqual(observes, 1, "이미 시작한 보기는 다시 열지 않는다")
+        session.disappear(store: store, member: connected); store.disconnect()
+        await network.close()
+    }
+
+    /// 보기만 하면서 지난 내용을 넘긴다: 한 번만 조작권을 받고, 맨 아래로 돌아오면 스스로 놓는다.
+    func testReadingBackClaimsOnceAndReleasesAtTheBottom() async throws {
+        let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
+        let store = await connectedStore(network), member = try XCTUnwrap(store.members.first)
+        var connects = 0, ended: [Bool] = [], sent: [Data] = []
+        let client = TerminalStreamClient(messageSender: { if case .data(let bytes) = $0 { sent.append(bytes) } })
+        var timing = TerminalReader.Timing(); timing.bottom = .milliseconds(50); timing.give = .seconds(20)
+        let reader = TerminalReader(client: client, timing: timing, connect: { _, _, _, _ in connects += 1 })
+        reader.attach(store: store, member: member); reader.onEnded = { ended.append($0) }
+        XCTAssertEqual(reader.turn(-3, grid: (100, 30)), 0)
+        XCTAssertEqual(reader.phase, .idle, "맨 아래에서 내려도 조작권을 받지 않는다")
+        XCTAssertEqual(reader.turn(3, grid: (100, 30)), 3); XCTAssertEqual(reader.turn(100, grid: (100, 30)), 57, "화면 두 장까지만 모은다")
+        try await waitWhile { connects == 0 }
+        client.accept(.ready(mode: .control, cols: 100, rows: 30, expiresAt: nil))
+        XCTAssertEqual(reader.phase, .reading)
+        try await waitWhile { sent.isEmpty }
+        XCTAssertEqual(sent.first, TerminalWheelDrag.wheel(60, column: 50, row: 15))
+        reader.rest(above: 0, touching: true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(reader.phase, .reading, "손을 떼기 전에는 놓지 않는다")
+        reader.rest(above: 0, touching: false)
+        try await waitWhile { reader.phase != .idle }
+        XCTAssertEqual(connects, 1); XCTAssertEqual(ended, [true])
+        XCTAssertEqual(server.read { $0.terminalBodies.compactMap { $0["action"] as? String } }, ["claim", "release"])
+        reader.dispose(); store.disconnect()
+        await network.close()
+    }
+
     func testMacInactiveGraceKeepsLeaseUntilThreeMinutesAndShowsStatus() async throws {
         let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
         let store = await connectedStore(network), member = try XCTUnwrap(store.members.first)

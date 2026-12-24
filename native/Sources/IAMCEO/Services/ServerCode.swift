@@ -7,6 +7,8 @@ enum ServerCode {
     static let terminalMissing = "core_terminal_missing"
     static let leaseRequired = "core_lease_required"
     static let leaseOther = "core_lease_other"
+    /// 작업 ID가 있는 터미널 조작에서 다른 곳이 조작권을 갖고 있다. 영수증의 reason 으로 온다.
+    static let claimedElsewhere = "terminal_lease_other"
     static let terminalFinished = "core_terminal_finished"
     /// 작업 ID가 있는 터미널 조작에서 조작권이 끝났거나 바뀌었다. 응답의 code, 영수증의 reason 으로 온다.
     static let leaseExpired = "terminal_lease_expired"

@@ -82,7 +82,18 @@ extension AppStore {
         }
     }
     func terminalRefusalIsLocal(memberID: String, error: Error?) -> Bool {
-        ServerCode.terminalMissing(error) && terminalWindows.values.contains(memberID)
+        readingTerminalClaims.contains(memberID) || (ServerCode.terminalMissing(error) && terminalWindows.values.contains(memberID))
+    }
+    /// 보기만 하는 화면에서 지난 내용을 넘기려고 조작권을 받는다. 거절되면 이번 요청의 거절 영수증을 함께 준다.
+    func claimTerminalForReading(_ member: Member, owner: UUID) async -> (lease: TerminalLease?, refusal: OperationReceipt?) {
+        let known = Set(operationResults.filter { $0.value.status == .refused }.keys)
+        readingTerminalClaims.insert(member.id)
+        defer { readingTerminalClaims.remove(member.id); terminalWindowNotices.removeValue(forKey: member.id) }
+        let lease = await claimTerminalSession(member, owner: owner)
+        guard lease == nil else { return (lease, nil) }
+        return (nil, operationResults.values.first {
+            $0.kind == .terminalControl && $0.memberId == member.id && $0.status == .refused && !known.contains($0.operationId)
+        })
     }
 
     func claimTerminalSession(_ member: Member, owner: UUID) async -> TerminalLease? {

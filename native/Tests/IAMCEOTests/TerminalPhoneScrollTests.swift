@@ -66,6 +66,60 @@ import SwiftTerm
         XCTAssertEqual(drag.returnLines, 200)
     }
 
+    private func drag(_ pan: inout TerminalPan, _ dx: CGFloat, _ dy: CGFloat, times: Int = 1, limit: CGPoint, past: Int? = nil) -> Int {
+        (0..<times).reduce(0) { sum, _ in sum + pan.move(CGVector(dx: dx, dy: dy), limit: limit, row: row, past: past) }
+    }
+
+    /// 화면의 위 끝을 지나면 손을 떼지 않고 지난 내용으로 이어지고, 같은 만큼 되돌리면 제자리다.
+    func testOneDragMovesTheScreenThenEarlierOutputAndComesBack() {
+        let limit = CGPoint(x: 1_070, y: 1_150)
+        var pan = TerminalPan(); pan.offset = CGPoint(x: 300, y: 1_150); pan.begin(toward: CGVector(dx: 0, dy: 10))
+        XCTAssertEqual(drag(&pan, 0, 10, times: 115, limit: limit), 0, "화면 안에서는 지난 내용을 넘기지 않는다")
+        XCTAssertEqual(pan.offset, CGPoint(x: 300, y: 0))
+        XCTAssertEqual(drag(&pan, 0, 10, times: 85, limit: limit), 60)
+        XCTAssertEqual(drag(&pan, 0, -10, times: 200, limit: limit), -60)
+        XCTAssertEqual(pan.offset.y, 1_150, accuracy: 0.01); XCTAssertEqual(pan.above, 0)
+    }
+
+    func testDiagonalDragMovesBothWaysButAShakyVerticalDragDoesNotSlideSideways() {
+        let limit = CGPoint(x: 1_070, y: 1_150)
+        var pan = TerminalPan(); pan.offset = CGPoint(x: 300, y: 1_150); pan.begin(toward: CGVector(dx: 5, dy: 5))
+        _ = drag(&pan, 5, 5, times: 20, limit: limit)
+        XCTAssertEqual(pan.offset, CGPoint(x: 200, y: 1_050))
+        pan.begin(toward: CGVector(dx: 1, dy: 10))
+        for i in 0..<40 { _ = drag(&pan, i.isMultiple(of: 2) ? 2 : -2, 10, limit: limit) }
+        XCTAssertEqual(pan.offset.x, 200)
+        _ = drag(&pan, 10, 0, times: 5, limit: limit)
+        XCTAssertLessThan(pan.offset.x, 200, "마음먹고 옆으로 끌면 따라간다")
+    }
+
+    func testDraggingStopsAtTheOldestLineWithoutStoringUpDistance() {
+        var pan = TerminalPan(); pan.begin(toward: CGVector(dx: 0, dy: 1))
+        XCTAssertEqual(drag(&pan, 0, 10, times: 1_000, limit: .zero, past: 300), 300)
+        XCTAssertEqual(drag(&pan, 0, -row, limit: .zero, past: 300), -1, "한 줄 내리면 바로 움직인다")
+        pan.setPast(0)
+        XCTAssertEqual(drag(&pan, 0, 500, limit: .zero, past: 0), 0); XCTAssertEqual(pan.remainder, 0)
+    }
+
+    /// CLI 는 맨 위에 닿았다고 알려 주지 않는다. 화면이 그대로인 것으로 알아챈다.
+    func testWheelEdgeForgetsLinesTheCLIDidNotScroll() {
+        var edge = TerminalWheelEdge()
+        edge.sending(over: "bottom", above: 0)
+        XCTAssertEqual(edge.settled(above: 5, up: true), 0, "올라간 적이 없다")
+        edge.painted("top", above: 5)
+        XCTAssertEqual(edge.settled(above: 5, up: true), 5)
+        edge.sending(over: "top", above: 5)
+        XCTAssertEqual(edge.settled(above: 40, up: true), 5)
+        XCTAssertEqual(edge.settled(above: 40, up: false), 0)
+    }
+
+    /// 재현: 폰보다 긴 터미널에서 CLI 가 커서를 숨겨 맨 위에 두면, 글은 아래에만 있는데 빈 곳이 보였다.
+    func testObservingStartsAtTheLastLineWithText() {
+        let caret = TerminalFollow.anchor(caretBottom: row, textBottom: 50 * row, row: row)
+        XCTAssertEqual(TerminalFollow.target(viewport: viewport, content: content, caretBottom: caret, row: row), content - viewport)
+        XCTAssertEqual(TerminalFollow.anchor(caretBottom: row, textBottom: 0, row: row), row, "빈 화면이면 커서를 따른다")
+    }
+
     func testCoastingSlowsDownAndEnds() {
         var velocity: CGFloat = 2_000, distance: CGFloat = 0, steps = 0
         while let step = TerminalWheelDrag.coast(velocity: velocity, seconds: 0.016) {
@@ -127,14 +181,5 @@ import SwiftTerm
         await client.returnCLIToBottom(limit: .milliseconds(200))
         rescue.cancel()
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(2), "보내기가 멈춰 있어도 제한 시간에 돌아온다")
-    }
-
-    func testStartingInputToReadBackLeavesTheKeyboardDown() {
-        let session = TerminalSession(platform: .iPhone, connect: { _, _, _, _, _, _, _ in })
-        let store = AppStore(persistCredentials: false)
-        let member = Member(id: "m", projectId: "p")
-        XCTAssertTrue(session.raisesKeyboard)
-        session.beginInput(store: store, member: member, reading: true); XCTAssertFalse(session.raisesKeyboard)
-        session.beginInput(store: store, member: member); XCTAssertTrue(session.raisesKeyboard)
     }
 }

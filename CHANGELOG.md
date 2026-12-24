@@ -56,9 +56,10 @@ Only changes that matter to users, by version. The full history is in `git log`.
 iPhone
 
 - **데이터를 훨씬 덜 씁니다.** 프로젝트 전체 대신 바뀐 부분만 받습니다. 큰 프로젝트에서 한 번에 약 0.35MB이던 것이 0.02MB가 됐습니다. 앱과 Mac 서버가 모두 0.4.0이어야 합니다.
-- **터미널을 스크롤해 지난 내용을 봅니다.** 위쪽 내용을 보는 동안에는 새 출력이 들어와도 스크롤 위치가 그대로 유지됩니다. 화면이 좌우로 밀리거나 키보드가 오르내릴 때마다 다시 그려지던 문제도 고쳤습니다. 보기만 해도 팀장의 터미널 크기가 바뀌던 문제는 실행 엔진을 다시 시작한 뒤부터 해결됩니다.
+- **보기만 할 때도 한 손가락으로 터미널을 움직입니다.** 화면보다 넓고 긴 터미널을 상하좌우로 옮기고, 위로 계속 스크롤하면 버튼 없이 지난 내용으로 이어집니다. 전체 화면을 쓰는 CLI에서 지난 내용을 보는 동안에는 보낸 지시가 잠시 대기하고, 맨 아래로 돌아오거나 한동안 손대지 않으면 저절로 이어집니다. 위쪽 내용을 보는 동안에는 새 출력이 들어와도 스크롤 위치가 그대로 유지됩니다. 화면이 좌우로 밀리거나 키보드가 오르내릴 때마다 다시 그려지던 문제도 고쳤습니다. 보기만 해도 팀장의 터미널 크기가 바뀌던 문제는 실행 엔진을 다시 시작한 뒤부터 해결됩니다.
 - **자료의 영상과 음악이 무음 모드에서도 소리가 납니다.** AI 계정 화면은 마지막 상태로 바로 열립니다.
 - **상태 표시줄을 탭해 대화 맨 위로 가면 그 자리에 머뭅니다.** iOS 17.4 이상에서 됩니다.
+- **터미널을 열었을 때 가끔 화면이 비어 있던 문제를 고쳤습니다.** 서버에 연결되기 전에 열어도 연결되면 바로 나옵니다. 화면이 제때 오지 않으면 다시 요청하고, 기다리는 동안에는 빈 화면 대신 상태를 보여 줍니다. Mac 앱도 같습니다.
 
 저장 공간과 백업
 
@@ -409,9 +410,10 @@ Team
 iPhone
 
 - **Uses far less data.** Only the parts that changed are downloaded, not the whole project. On a large project one update went from about 0.35 MB to 0.02 MB. Both the app and the Mac server must be 0.4.0.
-- **Scroll back through earlier output in the terminal.** New output no longer moves the screen while you look back. The terminal also no longer slides sideways or redraws whenever the keyboard opens or closes. Watching a terminal no longer changes its size for the staff member once the engine has started again.
+- **Move around the terminal with one finger, even while only watching.** Pan a terminal that is wider and taller than the screen in any direction, and keep scrolling up to reach earlier output without pressing a button. With full-screen CLIs, instructions you send wait while you look back and continue once you return to the bottom or stop scrolling for a while. New output no longer moves the screen while you look back. The terminal also no longer slides sideways or redraws whenever the keyboard opens or closes. Watching a terminal no longer changes its size for the staff member once the engine has started again.
 - **Videos and music in Files play with sound, even in silent mode.** The AI accounts screen opens right away with the last known state.
 - **Tapping the status bar to jump to the top of a chat now stays there.** Needs iOS 17.4 or later.
+- **Fixed terminals that sometimes opened blank.** A terminal opened before the app reaches the server now appears as soon as it connects. If the screen doesn't arrive in time the app asks again, and it shows the status instead of a blank screen while you wait. The same goes for the Mac app.
 
 Storage and backups
 

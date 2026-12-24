@@ -3,6 +3,9 @@ import Observation
 
 enum TerminalStreamMode: String, Codable, Sendable { case observe, control }
 enum TerminalSizePolicy: String, Sendable { case core, fit }
+/// screen: 화면을 그린다. reading: 보기만 하는 화면 옆에서 CLI 의 지난 내용을 휠로 넘긴다(TerminalReader). 화면은 보기 연결이 그리므로 받은 글은 버린다.
+/// announced: 서버가 이 연결을 안다(capabilities.terminalReading). 모르는 옛 서버에는 알리지 않는다(모르는 조회 이름은 400).
+enum TerminalStreamPurpose: Equatable, Sendable { case screen, reading(announced: Bool) }
 
 enum TerminalPlatform: Sendable {
     case mac, iPhone
@@ -87,7 +90,13 @@ struct TerminalStartBuffer {
 
 @MainActor @Observable
 final class TerminalStreamClient {
-    private(set) var state: TerminalStreamState = .connecting
+    private(set) var state: TerminalStreamState = .connecting {
+        didSet { if state != .connecting { connectingSince = nil } else if connectingSince == nil { connectingSince = Date() } }
+    }
+    /// 화면을 기다리기 시작한 때. 오래 걸리면 '다시 연결'을 보인다.
+    private(set) var connectingSince: Date?
+    /// 화면을 한 번이라도 그렸는가. 그 전에는 빈 검은 화면 대신 상태를 보인다.
+    private(set) var painted = false
     private(set) var expiresAt: Double?
     private(set) var outputGeneration = UUID()
     private(set) var grid = (cols: 100, rows: 30)
@@ -111,6 +120,8 @@ final class TerminalStreamClient {
     @ObservationIgnored private var connection = UUID()
     @ObservationIgnored private var outputOwner: UUID?
     @ObservationIgnored private var sizePolicy: TerminalSizePolicy = .fit
+    @ObservationIgnored private var purpose = TerminalStreamPurpose.screen
+    @ObservationIgnored private var answeredCore = false
     @ObservationIgnored private let resizeSender: ((String) async throws -> Void)?
     @ObservationIgnored private let retryPause: ((Double) async throws -> Void)?
     @ObservationIgnored private let debouncePause: ((Duration) async throws -> Void)?
@@ -164,6 +175,13 @@ final class TerminalStreamClient {
             if !answered { lost(); return }
         }
     }
+    /// 소켓은 열렸는데 첫 화면이 오지 않으면 닫아 다시 잇기 길로 보낸다. 요청 제한 시간은 소켓이 열린 뒤에는 듣지 않고,
+    /// 서버가 ping 에 답하면 위의 확인도 살아 있다고 본다. 바쁜 컴퓨터에서 첫 화면이 3.6초까지 걸렸다.
+    static let firstScreenWait: Duration = .seconds(10)
+    static func watchFirstScreen(wait: Duration = firstScreenWait, arrived: () -> Bool, lost: () -> Void) async {
+        do { try await Task.sleep(for: wait) } catch { return }
+        if !Task.isCancelled, !arrived() { lost() }
+    }
     /// 답은 한 번만 넘긴다(시스템이 pong 처리기를 두 번 부르거나, 닫힌 소켓에서 늦게 부를 수 있다).
     private static func ping(_ socket: URLSessionWebSocketTask) async -> Bool {
         let (answers, reply) = AsyncStream<Bool>.makeStream()
@@ -173,13 +191,11 @@ final class TerminalStreamClient {
     }
     static func isUnsupported(status: Int) -> Bool { [404, 405, 501].contains(status) }
     static func reconnectDelay(attempt: Int) -> Double { [1, 2, 4, 8, 15][min(4, max(0, attempt))] }
-    /// 거절이 이어질 때의 느린 재시도 간격. 서버는 세션을 다시 여는 동안에도 같은 거절 코드로 답한다.
-    static let refusedRetryDelay: Double = 30
 
     func connect(api: APIClient, memberID: String, mode: TerminalStreamMode, cols: Int = 100, rows: Int = 30, leaseID: String? = nil,
-                 sizePolicy: TerminalSizePolicy = TerminalPlatform.current.controlSizePolicy) {
+                 sizePolicy: TerminalSizePolicy = TerminalPlatform.current.controlSizePolicy, purpose: TerminalStreamPurpose = .screen) {
         close()
-        self.sizePolicy = sizePolicy
+        self.sizePolicy = sizePolicy; self.purpose = purpose
         // 새 연결에서만 지운다. 같은 조작권으로 다시 붙을 때(ready가 또 온다)는 이미 타자한 조작으로 남는다.
         sentInput = false; cliScrolledUp = false
         let token = UUID(); connection = token
@@ -191,18 +207,22 @@ final class TerminalStreamClient {
             while !Task.isCancelled {
                 guard let self, self.connection == token else { return }
                 self.state = .connecting
-                self.pendingOutput.removeAll()
+                self.pendingOutput.removeAll(); self.answeredCore = false
                 do {
-                    let request = try await api.terminalStreamRequest(memberID: memberID, mode: mode, cols: cols, rows: rows, leaseID: leaseID, sizePolicy: sizePolicy)
+                    let request = try await api.terminalStreamRequest(memberID: memberID, mode: mode, cols: cols, rows: rows, leaseID: leaseID, sizePolicy: sizePolicy, purpose: purpose)
                     guard !Task.isCancelled, self.connection == token else { return }
                     let ws = self.networkSession().webSocketTask(with: request)
                     self.socket = ws
-                    var silence: Task<Void, Never>?
+                    var silence: Task<Void, Never>?, first: Task<Void, Never>?
                     if self.receiveMessage == nil {
                         ws.resume()
                         silence = Task { await Self.watchSilence(ping: { await Self.ping(ws) }, lost: { ws.cancel(with: .goingAway, reason: nil) }) }
+                        first = Task { await Self.watchFirstScreen(arrived: { [weak self] in
+                            guard let self, self.connection == token else { return true }
+                            return self.state != .connecting
+                        }, lost: { ws.cancel(with: .goingAway, reason: nil) }) }
                     }
-                    defer { silence?.cancel() }
+                    defer { silence?.cancel(); first?.cancel() }
                     while !Task.isCancelled {
                         let message: URLSessionWebSocketTask.Message
                         if let receive = self.receiveMessage { message = try await receive(request) }
@@ -255,9 +275,10 @@ final class TerminalStreamClient {
                     }
                     let stable = liveSince.map { Date().timeIntervalSince($0) >= 15 } ?? false
                     liveSince = nil
-                    var delay = Self.refusedRetryDelay
+                    let delay: Double
                     if let next = retry.failed(status: status, code: refusal?.code, stable: stable) { delay = next }
                     else {
+                        delay = retry.refusedDelay
                         // 거절이 이어져도 보기 연결을 죽이지 않는다. 안내를 보인 채 느리게 다시 붙어 본다.
                         self.state = .closed(reason: "refused", message: refusal?.message ?? String(localized: "터미널 연결이 계속 거절되었습니다"))
                     }
@@ -284,6 +305,14 @@ final class TerminalStreamClient {
         }
     }
     private func output(_ bytes: Data) {
+        if case .reading(let announced) = purpose {
+            // 엔진은 붙을 때 화면의 종류를 묻고 답을 기다리며 첫 입력을 0.6초 붙든다. 새 서버는 스스로 답한다.
+            if !announced, !answeredCore, bytes.range(of: Data("\u{1b}[c".utf8)) != nil {
+                answeredCore = true; enqueue(.data(Data("\u{1b}[?62;22c".utf8)))
+            }
+            return
+        }
+        if !painted { painted = true }
         if let onOutput { onOutput(bytes) } else { pendingOutput.append(bytes) }
     }
     func showDemo() {
@@ -394,6 +423,8 @@ final class TerminalStreamClient {
 struct TerminalReconnectPolicy {
     private(set) var attempt = 0
     private(set) var refusals = 0
+    /// 거절이 이어질 때의 느린 재시도 간격. 서버는 세션을 다시 여는 몇 초 동안에도 같은 거절 코드로 답하므로 짧게 시작해 늘린다.
+    var refusedDelay: Double { [5.0, 10, 20, 30][min(3, max(0, refusals - 3))] }
     mutating func failed(status: Int, code: String?, stable: Bool = false) -> Double? {
         if stable { attempt = 0; refusals = 0 }
         refusals = status == 409 && code == "TERMINAL_REFUSED" ? refusals + 1 : 0
@@ -426,6 +457,13 @@ struct TerminalPresentation {
         guard let expiresAt else { return status }
         let seconds = max(0, Int(ceil(expiresAt / 1000 - now.timeIntervalSince1970)))
         return seconds < 60 ? String(localized: "\(status) · \(seconds)초 남음") : status
+    }
+    static func readingStatus(opening: Bool) -> String {
+        opening ? String(localized: "지난 내용을 불러오는 중…") : String(localized: "지난 내용 보는 중 · 지시는 잠시 대기합니다")
+    }
+    /// 보기 연결을 이만큼 기다렸으면 '다시 연결'을 보인다.
+    static func offersReconnect(connectingSince: Date?, now: Date) -> Bool {
+        connectingSince.map { now.timeIntervalSince($0) >= 5 } ?? false
     }
     static func holdsLease(_ lease: TerminalLease?, now: Date = Date()) -> Bool {
         lease?.leaseId != nil && (lease?.expiresAt.map { $0 > now.timeIntervalSince1970 * 1000 } ?? true)

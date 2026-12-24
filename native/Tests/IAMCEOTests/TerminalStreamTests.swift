@@ -193,6 +193,40 @@ final class TerminalStreamTests: XCTestCase {
         #endif
     }
 
+    /// 재현: 보기만 하는 전체 화면 CLI 위에서 휠을 굴리면 ↑ 키가 만들어져 조작권을 받고 CLI 에 들어갔다.
+    @MainActor func testObserveWheelOverAFullScreenCLINeverTurnsIntoKeys() throws {
+        #if os(macOS)
+        let client = TerminalStreamClient(), reader = TerminalReader(connect: { _, _, _, _ in })
+        var requested: [Data] = []
+        let parent = TerminalRepresentable(client: client, mode: .observe, cols: 100, rows: 30,
+            following: .constant(true), onPendingInput: { _ in }, onSize: { _,_ in }, onRequestInput: { requested.append($0) }, reader: reader)
+        let coordinator = TerminalSurfaceCoordinator(parent)
+        let host = TerminalSurfaceHost(frame: CGRect(x: 0, y: 0, width: 800, height: 900), coordinator: coordinator)
+        coordinator.host = host
+        defer { host.teardown(); reader.dispose(); client.dispose() }
+        host.feed(Data("\u{1b}[?1049h\u{1b}[?1000h\u{1b}[?1006hfull screen".utf8))
+        for lines in [Int32(10), -10] {
+            let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0))
+            cg.location = CGPoint(x: 30, y: 30)
+            host.handleUserWheel(try XCTUnwrap(NSEvent(cgEvent: cg)))
+        }
+        XCTAssertEqual(requested, [])
+        #endif
+    }
+
+    /// 재현: 소켓은 열렸는데 첫 화면이 오지 않으면 끝없이 기다렸다.
+    @MainActor func testMissingFirstScreenIsReportedOnlyWhenItNeverArrives() async {
+        var lost = 0
+        await TerminalStreamClient.watchFirstScreen(wait: .milliseconds(20), arrived: { true }, lost: { lost += 1 })
+        XCTAssertEqual(lost, 0)
+        await TerminalStreamClient.watchFirstScreen(wait: .milliseconds(20), arrived: { false }, lost: { lost += 1 })
+        XCTAssertEqual(lost, 1)
+        let now = Date()
+        XCTAssertFalse(TerminalPresentation.offersReconnect(connectingSince: nil, now: now))
+        XCTAssertFalse(TerminalPresentation.offersReconnect(connectingSince: now.addingTimeInterval(-4), now: now))
+        XCTAssertTrue(TerminalPresentation.offersReconnect(connectingSince: now.addingTimeInterval(-5), now: now))
+    }
+
     @MainActor func testUserScrollUpdatesSynchronizedAnchorAndBottomResumesFollowing() async throws {
         #if os(macOS)
         let client = TerminalStreamClient()
@@ -247,6 +281,15 @@ final class TerminalStreamTests: XCTestCase {
                 leaseID: "lease", sizePolicy: platform.controlSizePolicy)
             let items = try XCTUnwrap(URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems)
             XCTAssertEqual(items.first { $0.name == "size" }?.value, "fit")
+            XCTAssertNil(items.first { $0.name == "purpose" })
+        }
+        // 옛 서버는 모르는 조회 이름을 거절하므로, 읽기 연결임은 아는 서버에만 알린다.
+        for announced in [true, false] {
+            let request = try await api.terminalStreamRequest(memberID: "m", mode: .control, cols: 65, rows: 25,
+                leaseID: "lease", sizePolicy: .core, purpose: .reading(announced: announced))
+            let items = try XCTUnwrap(URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems)
+            XCTAssertEqual(items.first { $0.name == "size" }?.value, "core")
+            XCTAssertEqual(items.first { $0.name == "purpose" }?.value, announced ? "read" : nil)
         }
     }
     func testSheetSizeFitsScreenWithDefaultAndMinimum() {
@@ -459,7 +502,9 @@ final class TerminalStreamTests: XCTestCase {
         XCTAssertEqual(retry.failed(status: 0, code: nil, stable: true), 1)
         XCTAssertEqual(retry.failed(status: 409, code: "TERMINAL_REFUSED"), 2)
         XCTAssertEqual(retry.failed(status: 409, code: "TERMINAL_REFUSED"), 4)
-        XCTAssertNil(retry.failed(status: 409, code: "TERMINAL_REFUSED"))
+        var slow: [Double] = []
+        for _ in 0..<5 { XCTAssertNil(retry.failed(status: 409, code: "TERMINAL_REFUSED")); slow.append(retry.refusedDelay) }
+        XCTAssertEqual(slow, [5, 10, 20, 30, 30], "처음부터 30초를 쉬지 않는다")
         XCTAssertNotNil(retry.failed(status: 500, code: nil))
         XCTAssertEqual(retry.refusals, 0)
     }

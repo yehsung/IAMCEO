@@ -33,19 +33,17 @@ struct LiveTerminalSurface: View {
     var onSize: (Int, Int) -> Void
     @Binding var following: Bool
     var onRequestInput: (Data) -> Void
-    /// iPhone: 입력을 시작할 때 키보드를 올리는가(지난 내용을 보려고 시작했으면 올리지 않는다).
-    var raisesKeyboard = true
-    /// iPhone: 지난 줄이 없는 화면(대체 화면을 쓰는 CLI)을 보기만 하면서 맨 위보다 더 끌어내렸다.
-    var onPullPastTop: () -> Void = {}
+    /// 보기만 하면서 전체 화면 CLI 의 지난 내용을 넘긴다.
+    var reader: TerminalReader?
     var body: some View {
         #if os(macOS)
         TerminalRepresentable(client: client, mode: mode, cols: cols, rows: rows, following: $following,
                               onPendingInput: onPendingInput, onSize: onSize, onRequestInput: onRequestInput,
-                              persistReadingZoom: !store.isDemo)
+                              persistReadingZoom: !store.isDemo, reader: reader)
         #else
         TerminalRepresentable(client: client, mode: mode, cols: cols, rows: rows, following: $following,
                               onPendingInput: onPendingInput, onSize: onSize, onRequestInput: onRequestInput,
-                              persistReadingZoom: !store.isDemo, raisesKeyboard: raisesKeyboard, onPullPastTop: onPullPastTop)
+                              persistReadingZoom: !store.isDemo, reader: reader)
         #endif
     }
 }
@@ -57,6 +55,8 @@ final class TerminalSurfaceCoordinator: NSObject, @preconcurrency TerminalViewDe
     weak var host: TerminalSurfaceHost?
     private var reportedSize: [Int] = []
     private var generation: UUID
+    private var edge = TerminalWheelEdge()
+    private var edgeTask: Task<Void, Never>?
     var mode: TerminalStreamMode {
         if case let .live(mode, _, _) = parent.client.state { return mode }
         return parent.mode
@@ -119,8 +119,42 @@ final class TerminalSurfaceCoordinator: NSObject, @preconcurrency TerminalViewDe
         host.userDidScroll()
     }
     func stopFollowing() { parent.following = false; host?.userDidScroll() }
+    /// CLI 가 스스로 넘기는 화면에 휠을 보냈다(직접 입력 중이면 바로, 보기만 하면 읽기 연결로).
+    /// before: 보내기 전에 올려 본 줄. CLI 가 맨 위에서 멈춘 것은 화면이 그대로인 것으로 알아챈다.
+    func wheelSent(up: Bool, before: Int) {
+        guard let host else { return }
+        edge.sending(over: host.upperText, above: before)
+        edgeTask?.cancel()
+        edgeTask = Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: TerminalWheelEdge.wait)
+                guard !Task.isCancelled, let self, let host = self.host else { return }
+                if self.mode == .observe, self.parent.reader?.phase == .opening || self.parent.reader?.phase == .closing { continue }
+                let above = self.edge.settled(above: host.wheelAbove, up: up)
+                if above != host.wheelAbove {
+                    host.wheelAbove = above
+                    if host.isAtBottom { self.parent.following = true; host.userDidScroll() }
+                }
+                self.parent.reader?.rest(above: above)
+                return
+            } while true
+        }
+    }
+    func screenPainted() {
+        guard let host, host.wheelAbove > 0 else { return }
+        edge.painted(host.upperText, above: host.wheelAbove)
+    }
+    func wheelEnded() { edgeTask?.cancel(); edgeTask = nil; edge.reset() }
+    /// 읽기가 끝났다. returned: CLI 화면이 맨 아래로 돌아갔다. 시작하지 못했으면 보던 자리는 그대로 둔다.
+    func readingEnded(returned: Bool) {
+        guard let host, host.wheelAbove > 0 else { return }
+        host.wheelAbove = 0; wheelEnded()
+        if returned || host.isAtBottom { parent.following = true }
+        if returned { host.followCursor() }
+        host.userDidScroll()
+    }
     #if os(iOS)
-    /// 손으로 지난 줄을 넘겼다(터미널 안쪽 스크롤, 또는 CLI 에 보낸 휠).
+    /// 손으로 화면이나 지난 줄을 넘겼다(터미널의 지난 줄, 또는 CLI 에 보낸 휠).
     func historyMoved(up: Bool) {
         guard let host else { return }
         let following = host.isAtBottom ? true : up ? false : parent.following
@@ -225,11 +259,13 @@ struct TerminalRepresentable: NSViewRepresentable {
     let onSize: (Int, Int) -> Void
     var onRequestInput: (Data) -> Void = { _ in }
     var persistReadingZoom = true
+    var reader: TerminalReader?
     func makeCoordinator() -> TerminalSurfaceCoordinator { TerminalSurfaceCoordinator(self) }
     func makeNSView(context: Context) -> TerminalSurfaceHost {
         let host = TerminalSurfaceHost(frame: .zero, coordinator: context.coordinator)
         context.coordinator.host = host
         client.attachOutput(owner: context.coordinator.outputID) { [weak host] in host?.feed($0) }
+        reader?.onEnded = { [weak coordinator = context.coordinator] in coordinator?.readingEnded(returned: $0) }
         return host
     }
     func updateNSView(_ host: TerminalSurfaceHost, context: Context) {
@@ -301,6 +337,9 @@ final class TerminalSurfaceHost: NSScrollView {
     private let canvas = TerminalDocumentCanvas()
     private var fixedGrid: [Int] = []
     private var wasFollowing = true
+    private var wheel = TerminalWheelDrag()
+    /// 보기만 하면서 CLI 화면을 올려 본 줄.
+    var wheelAbove: Int { get { wheel.above } set { wheel.setAbove(newValue) } }
     init(frame: CGRect, coordinator: TerminalSurfaceCoordinator) {
         self.coordinator = coordinator
         var options = TerminalOptions.default
@@ -360,7 +399,7 @@ final class TerminalSurfaceHost: NSScrollView {
         view.subviews.forEach { applyBackingScale(to: $0, scale: scale) }
     }
     func teardown() {
-        followTask?.cancel(); followTask = nil; terminal.cancelInputClick()
+        followTask?.cancel(); followTask = nil; terminal.cancelInputClick(); coordinator.wheelEnded()
         if let inputMonitor { NSEvent.removeMonitor(inputMonitor); self.inputMonitor = nil }
         liveScrollObservers.forEach(NotificationCenter.default.removeObserver)
         liveScrollObservers.removeAll()
@@ -427,8 +466,35 @@ final class TerminalSurfaceHost: NSScrollView {
     }
 
     func handleObservedKey(_ event: NSEvent) {
+        if terminal.getTerminal().isCurrentBufferAlternate {
+            readBack((event.charactersIgnoringModifiers?.unicodeScalars.first.map { Int($0.value) } == NSPageUpFunctionKey ? 1 : -1)
+                     * max(1, terminal.getTerminal().rows - 2))
+            return
+        }
         // SwiftTerm's keyDown/doCommand methods are public, but not open.
         coordinator.performUserScroll { terminal.keyDown(with: event) }
+    }
+    /// 보기만 하는 전체 화면 CLI. SwiftTerm 의 scrollWheel 에 넘기면 ↑·↓ 키를 만들어, 넘기기만 해도 조작권을 받고 CLI 에 그 키가 들어간다.
+    private func observeAlternateWheel(_ event: NSEvent, canMoveOuter: Bool) {
+        let dy = event.scrollingDeltaY
+        if abs(event.scrollingDeltaX) > abs(dy) || (wheel.above == 0 && canMoveOuter) { scrollWheel(with: event); return }
+        guard dy > 0 || wheel.above > 0 else { return }
+        let height = cellSize.height
+        var next = wheel
+        let lines = next.lines(moved: event.hasPreciseScrollingDeltas ? dy : dy * height, row: height)
+        guard lines != 0 else { wheel = next; return }
+        readBack(lines, counted: next)
+    }
+    /// 지난 내용 쪽(+)으로 lines 줄.
+    private func readBack(_ lines: Int, counted: TerminalWheelDrag? = nil) {
+        guard let reader = coordinator.parent.reader, terminal.getTerminal().mouseMode != .off, lines > 0 || wheel.above > 0 else { return }
+        let before = wheel.above, dims = terminal.getTerminal().getDims()
+        if let counted { wheel = counted } else { wheel.setAbove(before + lines) }
+        coordinator.wheelSent(up: lines > 0, before: before)
+        coordinator.parent.following = isAtBottom; userDidScroll()
+        reader.rest(above: wheel.above, touching: false)
+        let took = reader.turn(lines, grid: (dims.cols, dims.rows))
+        if took != lines { wheel.setAbove(before + took) }
     }
     func handleUserWheel(_ event: NSEvent) {
         updateMouseReporting()
@@ -436,7 +502,9 @@ final class TerminalSurfaceHost: NSScrollView {
         let canMoveOuter = event.scrollingDeltaY > 0
             ? scrollLocation.viewportY > clip.documentRect.minY
             : scrollLocation.viewportY < max(clip.documentRect.minY, clip.documentRect.maxY - clip.bounds.height)
-        if !terminal.allowMouseReporting, !terminal.getTerminal().isCurrentBufferAlternate, canMoveOuter {
+        if coordinator.mode == .observe, terminal.getTerminal().isCurrentBufferAlternate {
+            observeAlternateWheel(event, canMoveOuter: canMoveOuter)
+        } else if !terminal.allowMouseReporting, !terminal.getTerminal().isCurrentBufferAlternate, canMoveOuter {
             scrollWheel(with: event)
         } else {
             coordinator.performUserScroll { terminal.scrollWheel(with: event) }
@@ -457,12 +525,19 @@ final class TerminalSurfaceHost: NSScrollView {
     }
     func updateFollowing(_ following: Bool) {
         defer { wasFollowing = following }
-        if following && !wasFollowing { followCursor() }
+        if following && !wasFollowing { endReading(); followCursor() }
     }
     func userDidScroll() {
         pausedAnchor = coordinator.parent.following ? nil : TerminalHistoryAnchor(engine: terminal.getTerminal())
         wasFollowing = coordinator.parent.following
     }
+    /// '맨 아래로'를 눌렀다: 올려 본 CLI 화면을 돌리고 조작권을 놓는다.
+    private func endReading() {
+        guard wheel.above > 0 else { return }
+        wheel.reset(); coordinator.wheelEnded()
+        Task { [reader = coordinator.parent.reader] in await reader?.finish() }
+    }
+    var upperText: String { TerminalRenderer.upperText(terminal.getTerminal()) }
     func resetForGeneration() {
         followTask?.cancel(); followTask = nil; pendingBytes.removeAll()
         feeding = true
@@ -470,8 +545,10 @@ final class TerminalSurfaceHost: NSScrollView {
         terminal.getTerminal().resetToInitialState()
         let grid = coordinator.parent.client.grid
         TerminalRenderer.resize(terminal, cols: grid.cols, rows: grid.rows)
+        if coordinator.parent.reader?.active != true { wheel.reset(); coordinator.wheelEnded() }
         fixedGrid.removeAll(); layoutKey.removeAll()
-        pausedAnchor = nil; coordinator.parent.following = true; wasFollowing = true
+        let following = wheel.above == 0
+        pausedAnchor = nil; coordinator.parent.following = following; wasFollowing = following
         feeding = false
         contentView.scroll(to: .zero); reflectScrolledClipView(contentView)
         needsLayout = true
@@ -479,7 +556,7 @@ final class TerminalSurfaceHost: NSScrollView {
     }
     var isAtBottom: Bool {
         let bottom = max(contentView.documentRect.minY, contentView.documentRect.maxY - contentView.bounds.height)
-        return (!terminal.canScroll || terminal.scrollPosition >= 1) && scrollLocation.viewportY >= bottom - 1
+        return wheel.above == 0 && (!terminal.canScroll || terminal.scrollPosition >= 1) && scrollLocation.viewportY >= bottom - 1
     }
     func feed(_ data: Data) {
         coordinator.synchronizeOutput()
@@ -519,6 +596,7 @@ final class TerminalSurfaceHost: NSScrollView {
                 self.restorePausedHistory()
                 self.feeding = false
                 self.followTask = nil
+                self.coordinator.screenPainted()
                 if self.coordinator.parent.following { self.followCursor() }
                 return
             } while true
@@ -552,13 +630,13 @@ struct TerminalRepresentable: UIViewRepresentable {
     let onSize: (Int, Int) -> Void
     var onRequestInput: (Data) -> Void = { _ in }
     var persistReadingZoom = true
-    var raisesKeyboard = true
-    var onPullPastTop: () -> Void = {}
+    var reader: TerminalReader?
     func makeCoordinator() -> TerminalSurfaceCoordinator { TerminalSurfaceCoordinator(self) }
     func makeUIView(context: Context) -> TerminalSurfaceHost {
         let host = TerminalSurfaceHost(frame: .zero, coordinator: context.coordinator)
         context.coordinator.host = host
         client.attachOutput(owner: context.coordinator.outputID) { [weak host] in host?.feed($0) }
+        reader?.onEnded = { [weak coordinator = context.coordinator] in coordinator?.readingEnded(returned: $0) }
         return host
     }
     func updateUIView(_ host: TerminalSurfaceHost, context: Context) {
@@ -567,7 +645,7 @@ struct TerminalRepresentable: UIViewRepresentable {
         context.coordinator.scheduleOutputReset()
         if previous.mode != mode || previous.cols != cols || previous.rows != rows {
             // 키보드는 입력을 시작하는 순간에만 올린다. 크기가 바뀌거나 다시 붙을 때마다 올리면, 내려 둔 키보드가 다시 화면을 가린다.
-            host.updateInputMode(raiseKeyboard: previous.mode != mode && raisesKeyboard)
+            host.updateInputMode(raiseKeyboard: previous.mode != mode)
             if previous.mode == .control, mode == .observe { _ = host.terminal.resignFirstResponder() }
             host.setNeedsLayout()
         }
@@ -590,18 +668,26 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     private var pausedAnchor: TerminalHistoryAnchor?
     private var followTask: Task<Void, Never>?
     private let canvas = UIView()
+    /// 두 손가락으로 옮기는 동안의 앞 자리.
     private var dragLocation: TerminalScrollLocation?
     private var heldViewport = TerminalHeldViewport()
     private var keyboardUp = false
     private var settleTask: Task<Void, Never>?
-    /// 끌기를 CLI 의 휠로 보내거나(직접 입력 중), 지난 줄이 없는 화면을 더 끌어내린 것을 알아챈다(보기만).
-    private let wheelPan = UIPanGestureRecognizer()
-    private let wheelGate = TerminalGestureGate()
-    private let historyRest = TerminalHistoryRest()
-    private var wheel = TerminalWheelDrag()
+    /// 한 손가락 끌기. 보이는 자리와 지난 내용을 이 제스처 하나가 함께 옮긴다. 두 손가락 끌기와 확대는 바깥 UIScrollView 가 맡는다.
+    private let dragPan = UIPanGestureRecognizer()
+    private let dragGate = TerminalGestureGate()
+    private var pan = TerminalPan()
+    /// pan.above 가 CLI 에 휠로 올린 줄인가(아니면 터미널이 가진 지난 줄).
+    private var wheeling = false
+    var wheelAbove: Int {
+        get { wheeling ? pan.above : 0 }
+        set { guard wheeling else { return }; pan.setPast(newValue) }
+    }
     private var wheelCell = (x: 0, y: 0)
     private var coastTask: Task<Void, Never>?
-    private var pull: CGFloat = 0
+    private var dragging = false
+    /// 같은 크기로 다시 붙을 때 보던 지난 줄(맨 아래에서 올라간 줄 수). 첫 글을 그린 뒤 그 자리로 돌아간다.
+    private var resumeAbove: Int?
     /// 터미널 엔진이 보내는 글(휠·마우스·장치 응답)이나 맨 아래로 돌리는 키다. 사람이 친 글이 아니다.
     fileprivate var relaying = false
     /// 지금 닿은 손가락이 미끄러지던 화면을 멈췄다. 그 누르기는 멈춤으로만 쓴다.
@@ -624,21 +710,17 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
         inputAccessory = TerminalKeyBar(terminal: terminal)
         updateInputMode()
         canvas.addSubview(terminal); addSubview(canvas); delegate = self
-        // 지난 줄은 안쪽(SwiftTerm), 폰보다 큰 화면은 바깥이 넘긴다. 안쪽이 끝에 닿으면 바깥으로 넘어가게 튕김을 끈다.
-        terminal.bounces = false
-        terminal.delegate = historyRest
-        wheelPan.maximumNumberOfTouches = 1
-        wheelPan.isEnabled = false
-        wheelPan.addTarget(self, action: #selector(wheelPanned))
-        wheelGate.shouldBegin = { [weak self] in self?.takesPan() == true }
-        wheelGate.touched = { [weak self] in self?.stopCoast() }
-        wheelPan.delegate = wheelGate
-        addGestureRecognizer(wheelPan)
-        panGestureRecognizer.require(toFail: wheelPan)
-        terminal.panGestureRecognizer.require(toFail: wheelPan)
+        // 끌기를 나눠 갖지 않는다: 안쪽(SwiftTerm)의 스크롤은 끄고, 바깥은 두 손가락부터 받는다.
+        terminal.bounces = false; terminal.isScrollEnabled = false
+        panGestureRecognizer.minimumNumberOfTouches = 2
+        dragPan.maximumNumberOfTouches = 1
+        dragPan.addTarget(self, action: #selector(dragged))
+        dragGate.host = self
+        dragPan.delegate = dragGate
+        addGestureRecognizer(dragPan)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillShow), name: UIResponder.keyboardWillShowNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidHide), name: UIResponder.keyboardDidHideNotification, object: nil)
-        keyboardDismissMode = .interactive
+        keyboardDismissMode = .none // 끌기는 화면을 옮기는 데만 쓴다. 키보드는 키 줄의 단추로 내린다.
         minimumZoomScale = 1; maximumZoomScale = 3
         zoomScale = coordinator.parent.persistReadingZoom
             ? TerminalReadingScale.zoom(UserDefaults.standard.double(forKey: TerminalReadingScale.preferenceKey)) : 1
@@ -651,6 +733,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
         followTask?.cancel(); followTask = nil
         settleTask?.cancel(); settleTask = nil
         coastTask?.cancel(); coastTask = nil
+        coordinator.wheelEnded()
     }
     @objc private func keyboardWillShow() {
         guard !keyboardUp else { return }
@@ -678,7 +761,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     }
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        updateInputMode(raiseKeyboard: coordinator.parent.raisesKeyboard)
+        updateInputMode()
         updateReadingDensity()
     }
     override func layoutSubviews() {
@@ -735,6 +818,11 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
         terminal.setNeedsDisplay()
     }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { canvas }
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        stopCoast()
+        // 진행 중이던 한 손가락 끌기를 그만둔다.
+        dragPan.isEnabled = false; dragPan.isEnabled = true
+    }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { dragLocation = scrollLocation }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView.isDragging || scrollView.isDecelerating else { return }
@@ -751,45 +839,106 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     func updateMouseReporting() {
         let engine = terminal.getTerminal()
         terminal.allowMouseReporting = coordinator.mode == .control && engine.mouseMode != .off
-        let pans = sendsWheel || lacksHistory
-        if wheelPan.isEnabled != pans { wheelPan.isEnabled = pans }
         // CLI 가 스스로 넘기던 화면을 닫았으면 올려 본 줄 수도 없던 일이다.
-        if !sendsWheel, wheel.above > 0 { resetWheel(); coordinator.historyMoved(up: false) }
-    }
-    /// 직접 입력 중이고, CLI 가 대체 화면에서 마우스를 받는다: 지난 내용은 CLI 만 갖고 있고 휠로 넘긴다.
-    private var sendsWheel: Bool {
-        let engine = terminal.getTerminal()
-        return coordinator.mode == .control && engine.isCurrentBufferAlternate && engine.mouseMode != .off
-    }
-    /// 보기만 하는 중이고, 화면에 지난 줄이 없다.
-    private var lacksHistory: Bool { coordinator.mode == .observe && terminal.getTerminal().isCurrentBufferAlternate }
-    private var outerTop: CGFloat { -adjustedContentInset.top }
-    /// 바깥 화면을 끝까지 넘긴 뒤에만 가져온다(겹친 스크롤처럼). 가로 끌기와 확대한 화면 옮기기는 바깥에 맡긴다.
-    private func takesPan() -> Bool {
-        let velocity = wheelPan.velocity(in: self)
-        guard abs(velocity.y) > abs(velocity.x) else { return false }
-        if velocity.y > 0 { return contentOffset.y <= outerTop + 1 }
-        return sendsWheel && wheel.above > 0
-    }
-    @objc private func wheelPanned(_ pan: UIPanGestureRecognizer) {
-        let distance = pan.translation(in: self).y / max(zoomScale, 0.1)
-        pan.setTranslation(.zero, in: self)
-        guard sendsWheel else {
-            if pan.state == .began { pull = 0 }
-            let before = pull; pull += distance
-            if before < 32, pull >= 32, lacksHistory { coordinator.parent.onPullPastTop() }
-            return
+        if wheelAbove > 0, past != .wheel, past != .reading {
+            resetWheel(); coordinator.historyMoved(up: false); coordinator.parent.reader?.rest(above: 0)
         }
-        switch pan.state {
+    }
+    /// 지난 내용이 어디에 있는가. lines: 터미널이 가진 지난 줄. wheel·reading: 전체 화면 CLI 만 갖고 있어 휠로 넘긴다(직접 입력 중·보기만).
+    private enum Past { case none, lines, wheel, reading }
+    private var past: Past {
+        let engine = terminal.getTerminal()
+        guard engine.isCurrentBufferAlternate else { return terminal.canScroll ? .lines : .none }
+        guard engine.mouseMode != .off else { return .none }
+        return coordinator.mode == .control ? .wheel : coordinator.parent.reader == nil ? .none : .reading
+    }
+    private var outerTop: CGFloat { -adjustedContentInset.top }
+    private var outerLeft: CGFloat { -adjustedContentInset.left }
+    /// 바깥 화면을 옮길 수 있는 만큼(왼쪽 위에서).
+    private var outerRoom: CGPoint {
+        CGPoint(x: max(0, contentSize.width - bounds.width + adjustedContentInset.left + adjustedContentInset.right),
+                y: max(0, contentSize.height - bounds.height + adjustedContentInset.top + adjustedContentInset.bottom))
+    }
+    /// 터미널이 가진 지난 줄의 높이(확대 전).
+    private var historyHeight: CGFloat {
+        terminal.canScroll ? max(0, terminal.contentSize.height - CGFloat(terminal.getTerminal().rows) * cellSize.height) : 0
+    }
+    /// 글자를 고르는 중이면 끌기는 고른 곳을 넓히는 데 쓴다.
+    var takesDrag: Bool { !terminal.selectionActive }
+
+    @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
+        let moved = gesture.translation(in: self), delta = CGVector(dx: moved.x, dy: moved.y)
+        gesture.setTranslation(.zero, in: self)
+        switch gesture.state {
         case .began:
-            coastTask?.cancel(); wheel.begin()
-            let point = pan.location(in: terminal), dims = terminal.getTerminal().getDims(), cell = cellSize
+            coastTask?.cancel(); coastTask = nil; dragging = true
+            settleTask?.cancel(); settleTask = nil
+            let point = gesture.location(in: terminal), dims = terminal.getTerminal().getDims(), cell = cellSize
             wheelCell = (min(max(0, Int(point.x / cell.width)), dims.cols - 1), min(max(0, Int(point.y / cell.height)), dims.rows - 1))
-            sendWheel(distance)
-        case .changed: sendWheel(distance)
-        case .ended: coast(velocity: pan.velocity(in: self).y / max(zoomScale, 0.1))
+            pan.begin(toward: delta)
+            coordinator.parent.reader?.rest(above: wheelAbove, touching: true)
+            drag(delta)
+        case .changed: drag(delta)
+        case .ended:
+            dragging = false
+            let velocity = gesture.velocity(in: self)
+            coast(pan.locked(CGVector(dx: velocity.x, dy: velocity.y)))
+        case .cancelled, .failed: dragging = false; rest()
         default: break
         }
+    }
+    /// 손가락이 움직인 만큼 보이는 자리와 지난 내용을 옮긴다. 아무것도 움직이지 않았으면 false.
+    @discardableResult private func drag(_ delta: CGVector) -> Bool {
+        let row = cellSize.height * zoomScale, past = past
+        guard row > 0, !isZooming else { return false }
+        if past == .lines {
+            wheeling = false
+            pan.setPast(depth: (historyHeight - terminal.contentOffset.y) * zoomScale, row: row)
+        } else if !wheeling { pan.setPast(0); wheeling = true }
+        pan.offset = CGPoint(x: contentOffset.x - outerLeft, y: contentOffset.y - outerTop)
+        let before = pan
+        let limit: Int? = past == .none ? 0 : past == .lines ? Int((historyHeight / cellSize.height).rounded()) : nil
+        let lines = pan.move(delta, limit: outerRoom, row: row, past: limit)
+        programmaticScroll = true
+        if pan.offset != before.offset { setContentOffset(CGPoint(x: outerLeft + pan.offset.x, y: outerTop + pan.offset.y), animated: false) }
+        if past == .lines { placeHistory() }
+        programmaticScroll = false
+        let vertical = pan.offset.y != before.offset.y || lines != 0 || pan.remainder != before.remainder
+        if vertical { coordinator.historyMoved(up: delta.dy > 0) }
+        // 읽기를 시작하지 못하면 바로 되돌리므로 맨 뒤에 보낸다.
+        if lines != 0, past == .wheel || past == .reading { turn(lines, before: before.above, reading: past == .reading) }
+        return vertical || pan.offset.x != before.offset.x
+    }
+    /// 지난 줄을 손가락에 맞춰 놓는다. SwiftTerm 은 보는 줄(yDisp)과 스크롤 자리가 같아야 바르게 그린다.
+    private func placeHistory() {
+        let height = cellSize.height
+        let y = max(0, historyHeight - CGFloat(pan.above) * height - pan.remainder / max(zoomScale, 0.1))
+        let row = Int((y / height + 0.01).rounded(.down))
+        if row != terminal.getTerminal().getTopVisibleRow() { terminal.scrollTo(row: row, notifyAccessibility: false) }
+        terminal.contentOffset = CGPoint(x: 0, y: y)
+        terminal.setNeedsDisplay()
+    }
+    private func turn(_ lines: Int, before: Int, reading: Bool) {
+        coordinator.wheelSent(up: lines > 0, before: before)
+        if reading {
+            let dims = terminal.getTerminal().getDims()
+            coordinator.parent.reader?.rest(above: pan.above, touching: dragging || coastTask != nil)
+            let took = coordinator.parent.reader?.turn(lines, grid: (dims.cols, dims.rows)) ?? 0
+            if took != lines { wheelAbove = before + took }
+        } else {
+            turnWheel(lines)
+            coordinator.parent.client.cliScrolledUp = pan.above > 0
+        }
+    }
+    /// 손을 뗀 화면이 멈췄다. 지난 줄은 줄 머리에서 멈춘다: 줄 사이에 멈추면 새 출력이 올 때 반 줄쯤 튄다.
+    private func rest() {
+        if past == .lines, !wheeling, pan.remainder > 0 {
+            let row = cellSize.height * zoomScale
+            pan.setPast(pan.above + (pan.remainder * 2 >= row ? 1 : 0))
+            programmaticScroll = true; placeHistory(); programmaticScroll = false
+            coordinator.historyMoved(up: false)
+        }
+        coordinator.parent.reader?.rest(above: wheelAbove, touching: false)
     }
     /// 글이나 키를 보냈다. 지난 내용을 보던 중이면 입력칸이 보이는 자리로 돌아간다(그 글을 보내기 전에).
     func personTyped() {
@@ -798,90 +947,71 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
         updateFollowing(true)
     }
     /// 미끄러지는 중에 손가락이 닿으면 그 자리에서 멈춘다(UIScrollView 처럼).
-    private func stopCoast() {
+    fileprivate func stopCoast() {
         stoppedCoast = coastTask != nil
         coastTask?.cancel(); coastTask = nil
+        if stoppedCoast { rest() }
     }
-    /// VoiceOver 의 세 손가락 넘기기. SwiftTerm 의 것은 끄는 중이 아니라서 따라가기를 멈추지 못해 다음 출력에 되돌아갔고, 전체 화면 CLI 에서는 아무것도 하지 않았다.
-    func turnPage(up: Bool) -> Bool {
-        let engine = terminal.getTerminal(), page = max(1, engine.rows - 2)
-        let outerBottom = max(outerTop, contentSize.height - bounds.height + adjustedContentInset.bottom)
-        func outer() -> Bool {
-            let y = min(max(outerTop, contentOffset.y + (up ? -1 : 1) * bounds.height * 0.9), outerBottom)
-            guard abs(y - contentOffset.y) > 1 else { return false }
-            programmaticScroll = true
-            setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false)
-            programmaticScroll = false
-            return true
+    /// VoiceOver 의 세 손가락 넘기기. 끌기와 같은 계산에 한 화면을 넣는다: 화면 안에 남은 자리가 있으면 그만큼, 없으면 지난 내용으로.
+    func turnPage(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        stopCoast(); stoppedCoast = false
+        let engine = terminal.getTerminal()
+        var delta = CGVector.zero
+        switch direction {
+        case .left where outerRoom.x > 1: delta.dx = bounds.width * 0.9
+        case .right where outerRoom.x > 1: delta.dx = -bounds.width * 0.9
+        default:
+            let up = [.up, .left, .previous].contains(direction)
+            let y = contentOffset.y - outerTop, room = up ? y : isInHistory ? 0 : outerRoom.y - y
+            let page = room > 1 ? min(room, bounds.height * 0.9) : (CGFloat(max(1, engine.rows - 2)) + 0.5) * cellSize.height * zoomScale
+            delta.dy = up ? page : -page
         }
-        var moved = up && outer()
-        if !moved, sendsWheel, up || wheel.above > 0 {
-            coastTask?.cancel(); coastTask = nil
-            wheelCell = (engine.cols / 2, engine.rows / 2)
-            wheel.begin(); sendWheel((up ? 1 : -1) * (CGFloat(page) + 0.5) * cellSize.height); wheel.begin()
-            moved = true
-        } else if !moved, up, lacksHistory {
-            coordinator.parent.onPullPastTop()
-            return true
-        } else if !moved, terminal.canScroll, up || terminal.scrollPosition < 1 {
-            let top = engine.getTopVisibleRow()
-            programmaticScroll = true
-            terminal.scrollTo(row: max(0, top + (up ? -page : page)))
-            programmaticScroll = false
-            moved = engine.getTopVisibleRow() != top
-        }
-        if !moved, !up { moved = outer() }
-        guard moved else { return false }
-        coordinator.historyMoved(up: up)
+        wheelCell = (engine.cols / 2, engine.rows / 2)
+        pan.begin(toward: delta)
+        guard drag(delta) else { return false }
+        rest()
         UIAccessibility.post(notification: .pageScrolled, argument: nil)
         return true
     }
-    private func sendWheel(_ distance: CGFloat) {
-        let lines = wheel.lines(moved: distance, row: cellSize.height)
-        // CLI 가 맨 위에서 멈춘 것은 알 수 없어 올려 본 줄을 더 셌을 수 있다. 내릴 때 바깥 화면도 함께 내려 입력칸이 바로 보이게 한다.
-        if distance < 0 {
-            let bottom = max(outerTop, contentSize.height - bounds.height + adjustedContentInset.bottom)
-            let y = min(bottom, contentOffset.y - distance * zoomScale)
-            if y > contentOffset.y {
-                programmaticScroll = true
-                setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: false)
-                programmaticScroll = false
-            }
-        }
-        guard lines != 0 else { return }
-        turnWheel(lines)
-        coordinator.parent.client.cliScrolledUp = wheel.above > 0
-        coordinator.historyMoved(up: lines > 0)
-    }
+    private var isInHistory: Bool { wheelAbove > 0 || (terminal.canScroll && terminal.scrollPosition < 1) }
     private func turnWheel(_ lines: Int) {
         let engine = terminal.getTerminal()
         let flags = engine.encodeButton(button: lines > 0 ? 4 : 5, release: false, shift: false, meta: false, control: false)
         for _ in 0..<abs(lines) { engine.sendEvent(buttonFlags: flags, x: wheelCell.x, y: wheelCell.y) }
     }
-    private func coast(velocity: CGFloat) {
+    /// 손을 뗀 속도로 미끄러진다. 화면의 위 끝을 지나면 지난 내용으로 이어진다.
+    private func coast(_ velocity: CGVector) {
         coastTask?.cancel()
+        let speed = hypot(velocity.dx, velocity.dy)
+        guard TerminalWheelDrag.coast(velocity: speed, seconds: 0.016) != nil else { coastTask = nil; rest(); return }
+        let direction = CGVector(dx: velocity.dx / speed, dy: velocity.dy / speed)
         coastTask = Task { [weak self] in
-            defer { if !Task.isCancelled { self?.coastTask = nil } }
-            var velocity = velocity
-            while let step = TerminalWheelDrag.coast(velocity: velocity, seconds: 0.016) {
+            var speed = speed
+            while let step = TerminalWheelDrag.coast(velocity: speed, seconds: 0.016) {
                 try? await Task.sleep(for: .milliseconds(16))
-                guard !Task.isCancelled, let self, self.sendsWheel else { return }
-                self.sendWheel(step.distance)
-                if velocity < 0, self.wheel.above == 0 { return }
-                velocity = step.velocity
+                guard !Task.isCancelled, let self else { return }
+                guard self.drag(CGVector(dx: direction.dx * step.distance, dy: direction.dy * step.distance)) else { break }
+                speed = step.velocity
             }
+            guard !Task.isCancelled, let self else { return }
+            self.coastTask = nil; self.rest()
         }
     }
     private func resetWheel() {
         coastTask?.cancel(); coastTask = nil
-        wheel.reset(); coordinator.parent.client.cliScrolledUp = false
+        if wheeling { pan.setPast(0) }
+        coordinator.wheelEnded()
+        coordinator.parent.client.cliScrolledUp = false
     }
+    /// '맨 아래로'를 눌렀거나 글을 쳤다.
     private func returnCLIToBottom() {
-        guard wheel.above > 0 else { return }
-        let lines = wheel.returnLines
+        let above = wheelAbove
+        guard above > 0 else { return }
+        let past = past
         resetWheel()
-        guard sendsWheel else { return }
-        turnWheel(-lines)
+        if past == .reading { Task { [reader = coordinator.parent.reader] in await reader?.finish() } }
+        guard past == .wheel else { return }
+        turnWheel(-TerminalWheelDrag.returnLines(above: above))
         relaying = true
         terminal.send(Array(TerminalWheelDrag.jumpToBottom))
         relaying = false
@@ -889,23 +1019,6 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     var cellSize: CGSize {
         let dims = terminal.getTerminal().getDims(), ideal = terminal.getOptimalFrameSize().size
         return CGSize(width: ideal.width / CGFloat(max(1, dims.cols)), height: ideal.height / CGFloat(max(1, dims.rows)))
-    }
-    /// 안쪽 지난 줄이 움직였다. 사람이 끌 때만 따라가기를 멈추거나 잇는다.
-    func historyMoved(from old: CGFloat) {
-        guard !feeding, !programmaticScroll, !layingOut,
-              terminal.isTracking || terminal.isDragging || terminal.isDecelerating else { return }
-        // SwiftTerm 1.18 은 손을 뗀 뒤 미끄러지는 동안 보는 줄을 기억하지 않는다. 그대로 두면 멈춘 뒤 새 출력이 올 때
-        // 손을 뗀 자리로 되돌아간다. 미끄러지는 줄을 직접 알린다.
-        let height = cellSize.height, limit = terminal.contentSize.height - terminal.bounds.height
-        if !terminal.isTracking, height > 0, terminal.contentOffset.y < limit - height {
-            let row = Int(((terminal.contentOffset.y + 0.5) / height).rounded(.down))
-            if row != terminal.getTerminal().getTopVisibleRow() {
-                programmaticScroll = true
-                terminal.scrollTo(row: max(0, row), notifyAccessibility: false)
-                programmaticScroll = false
-            }
-        }
-        coordinator.historyMoved(up: terminal.contentOffset.y < old)
     }
     func updateFollowing(_ following: Bool) {
         defer { wasFollowing = following }
@@ -918,30 +1031,39 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     func resetForGeneration() {
         followTask?.cancel(); followTask = nil; pendingBytes.removeAll()
         feeding = true
+        let historyAbove = Int((max(0, historyHeight - terminal.contentOffset.y) / max(1, cellSize.height)).rounded())
         terminal.selectNone()
         terminal.getTerminal().resetToInitialState()
         let grid = coordinator.parent.client.grid
+        let sameGrid = fixedGrid == [grid.cols, grid.rows]
         TerminalRenderer.resize(terminal, cols: grid.cols, rows: grid.rows)
         // 같은 크기로 다시 붙으면 보던 자리를 그대로 둔다(맨 위로 튀었다가 내려오지 않게).
-        if fixedGrid != [grid.cols, grid.rows] { setContentOffset(CGPoint(x: -adjustedContentInset.left, y: outerTop), animated: false) }
+        if !sameGrid { setContentOffset(CGPoint(x: -adjustedContentInset.left, y: outerTop), animated: false) }
         fixedGrid.removeAll(); layoutKey.removeAll()
-        if coordinator.mode != .control { resetWheel() }
-        let following = wheel.above == 0
+        if coordinator.mode != .control, coordinator.parent.reader?.active != true { resetWheel() }
+        // 보기가 같은 크기로 다시 붙으면 위를 보던 사람을 맨 아래로 데려가지 않는다. 지난 줄을 보고 있었으면 첫 글을 그린 뒤 그 줄로 돌아간다.
+        let following = coordinator.mode == .observe && sameGrid ? coordinator.parent.following : wheelAbove == 0
+        resumeAbove = following ? nil : historyAbove
         pausedAnchor = nil; coordinator.parent.following = following; wasFollowing = following
         feeding = false
         setNeedsLayout()
     }
     var isAtBottom: Bool {
-        guard wheel.above == 0, !terminal.canScroll || terminal.scrollPosition >= 1 else { return false }
+        guard !isInHistory else { return false }
         let place = followPlace
         return TerminalFollow.isAtEnd(offset: place.offset, viewport: place.viewport, content: contentSize.height,
                                       caretBottom: place.caretBottom, row: place.row)
     }
+    var upperText: String { TerminalRenderer.upperText(terminal.getTerminal()) }
     /// 커서 줄은 그리기 전의 파서 값으로 본다. 터미널이 맨 아래를 보일 때 화면 줄 번호가 곧 틀 안의 줄이다.
+    /// 보기만 할 때는 커서 대신 글이 있는 마지막 줄을 따라간다.
     private var followPlace: (offset: CGFloat, viewport: CGFloat, caretBottom: CGFloat, row: CGFloat) {
-        let row = cellSize.height * zoomScale
-        return (contentOffset.y - outerTop, bounds.height - adjustedContentInset.top - adjustedContentInset.bottom,
-                CGFloat(terminal.getTerminal().getCursorLocation().y + 1) * row, row)
+        let row = cellSize.height * zoomScale, engine = terminal.getTerminal()
+        var bottom = CGFloat(engine.getCursorLocation().y + 1) * row
+        if coordinator.mode == .observe {
+            bottom = TerminalFollow.anchor(caretBottom: bottom, textBottom: CGFloat(TerminalRenderer.textRows(engine)) * row, row: row)
+        }
+        return (contentOffset.y - outerTop, bounds.height - adjustedContentInset.top - adjustedContentInset.bottom, bottom, row)
     }
     func feed(_ data: Data) {
         coordinator.synchronizeOutput()
@@ -982,8 +1104,13 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
                 if self.terminal.getTerminal().synchronizedOutputActive { continue }
                 self.feeding = true
                 self.restorePausedHistory()
+                if let above = self.resumeAbove { // 지난 줄은 여러 묶음으로 나뉘어 온다. 다 받은 뒤에 옮긴다.
+                    self.resumeAbove = nil
+                    if above > 0, self.terminal.canScroll { self.terminal.scrollTo(row: max(0, Int((self.historyHeight / self.cellSize.height).rounded()) - above)) }
+                }
                 self.feeding = false
                 self.followTask = nil
+                self.coordinator.screenPainted()
                 if self.coordinator.parent.following { self.followCursor() }
                 return
             } while true
@@ -999,7 +1126,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     }
     private func followCaret(settled: Bool = false) {
         // 손으로 옮기거나 확대하는 중에는 끼어들지 않는다. 다음 출력 때 따라간다.
-        guard !isTracking, !isDragging, !isDecelerating, !isZooming, !terminal.isTracking else { return }
+        guard !dragging, coastTask == nil, !isDragging, !isDecelerating, !isZooming else { return }
         let place = followPlace
         let step = TerminalFollow.step(offset: place.offset, viewport: place.viewport, content: contentSize.height,
                                        caretBottom: place.caretBottom, row: place.row)
@@ -1025,22 +1152,19 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     }
 }
 
-/// 끌기를 가져올지 묻는 곳. UIScrollView 는 자기 제스처의 delegate 를 바꿀 수 없어 따로 둔다.
+/// 한 손가락 끌기의 자리 다툼. UIScrollView 는 자기 제스처의 delegate 를 바꿀 수 없어 따로 둔다.
 private final class TerminalGestureGate: NSObject, UIGestureRecognizerDelegate {
-    var shouldBegin: () -> Bool = { false }
-    var touched: () -> Void = {}
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { touched(); return true }
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { shouldBegin() }
-}
-
-/// 지난 줄은 늘 줄 머리에서 멈춘다. 줄 사이에 멈추면 새 출력이 올 때 반 줄쯤 튄다.
-private final class TerminalHistoryRest: NSObject, UIScrollViewDelegate {
-    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-        guard let terminal = scrollView as? TerminalCanvas, let height = terminal.surface?.cellSize.height, height > 0 else { return }
-        let limit = scrollView.contentSize.height - scrollView.bounds.height
-        let y = targetContentOffset.pointee.y
-        guard y > 0, y < limit - height / 2 else { return }
-        targetContentOffset.pointee.y = min(limit, (y / height).rounded() * height)
+    weak var host: TerminalSurfaceHost?
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { host?.stopCoast(); return true }
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { host?.takesDrag == true }
+    /// 끌다가 다른 손가락을 얹으면 확대로 이어진다.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        other === host?.pinchGestureRecognizer
+    }
+    /// 시트를 끌어내리는 제스처는 우리 끌기가 아닐 때만 시작한다. 화면 가장자리를 미는 뒤로 가기는 그대로 둔다.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        guard let host, let view = other.view, view !== host, host.isDescendant(of: view) else { return false }
+        return other is UIPanGestureRecognizer && !(other is UIScreenEdgePanGestureRecognizer)
     }
 }
 
@@ -1050,8 +1174,7 @@ final class TerminalCanvas: SwiftTerm.TerminalView {
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
         guard let surface else { return super.accessibilityScroll(direction) }
         switch direction {
-        case .up, .left, .previous: return surface.turnPage(up: true)
-        case .down, .right, .next: return surface.turnPage(up: false)
+        case .up, .left, .previous, .down, .right, .next: return surface.turnPage(direction)
         default: return super.accessibilityScroll(direction)
         }
     }
@@ -1059,11 +1182,8 @@ final class TerminalCanvas: SwiftTerm.TerminalView {
         if gestureRecognizer is UITapGestureRecognizer, surface?.stoppedCoast == true { return false }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
-    override var contentOffset: CGPoint {
-        didSet { if contentOffset.y != oldValue.y { surface?.historyMoved(from: oldValue.y) } }
-    }
     /// SwiftTerm 은 CLI 가 마우스를 켜면 끌기를 마우스 움직임으로 보내는 제스처를 붙인다. 보기만 할 때도 그 제스처가 손가락을 먼저 가져가
-    /// 바깥 화면이 움직이지 않는다. 붙이지 않고, 휠은 TerminalSurfaceHost.wheelPan 이 보낸다.
+    /// 바깥 화면이 움직이지 않는다. 붙이지 않고, 한 손가락 끌기는 모두 TerminalSurfaceHost.dragPan 이 받는다.
     override func mouseModeChanged(source: SwiftTerm.Terminal) {}
     override var canBecomeFirstResponder: Bool { keyboardEnabled && super.canBecomeFirstResponder }
     override func becomeFirstResponder() -> Bool { keyboardEnabled && super.becomeFirstResponder() }
@@ -1086,6 +1206,17 @@ final class TerminalCanvas: SwiftTerm.TerminalView {
 
 /// Resizes the engine without TerminalView.resize's DECSTR soft reset (SwiftTerm 1.18).
 @MainActor enum TerminalRenderer {
+    /// 화면 위쪽 절반의 글. 올려 본 CLI 화면이 움직였는지 견준다(아래쪽은 진행 표시가 늘 바뀐다).
+    static func upperText(_ engine: SwiftTerm.Terminal) -> String {
+        (0..<max(1, engine.rows / 2)).map { engine.getLine(row: $0)?.translateToString(trimRight: true) ?? "" }.joined(separator: "\n")
+    }
+    /// 글이 있는 마지막 줄의 수(1부터). 빈 화면이면 0.
+    static func textRows(_ engine: SwiftTerm.Terminal) -> Int {
+        for row in stride(from: engine.rows - 1, through: 0, by: -1) {
+            if let text = engine.getLine(row: row)?.translateToString(trimRight: true), !text.allSatisfy({ $0.isWhitespace || $0 == "\0" }) { return row + 1 }
+        }
+        return 0
+    }
     static func resize(_ view: SwiftTerm.TerminalView, cols: Int, rows: Int) {
         let engine = view.getTerminal()
         guard engine.cols != cols || engine.rows != rows else { return }

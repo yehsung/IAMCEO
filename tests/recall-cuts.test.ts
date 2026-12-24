@@ -125,6 +125,18 @@ describe("비밀 값", () => {
     for (const text of ["전화번호는 010-0000-1234, 계좌는 110-222-333333", "비밀번호 규칙은 2026-12-24부터 8자 이상", "토큰 40000개 넘으면 압축해", "토큰이 모자라서 줄였어", "비밀번호는 채팅에 적지 마", "비번 reset 화면 어떻게 됐어?", "2026년 비밀번호 정책", "비밀번호 화면 고쳐 줘",
       "준비 번호 1234번", "비 번개 1234", "OTP 화면은 2026년에 만들자", "인증번호를 010-0000-1234로 보내 줘", "010-0000-1234로 인증번호 보내 줘", "비밀번호 바꾼 날은 2026-12-24 8시", "토큰 40 000개", "비밀번호 찾기", "비번 알려줘", "암호 초기화", "비번 바꿨어", "password reset", "please fix the password field.", "password reset이 안 돼"]) expect(hideSecrets(text)).toBe(text);
   });
+  test("표에 적은 값도 가린다. 머리 줄에 이름이 있으면 그 아래 칸이고, 상태나 규칙을 적은 칸과 다른 칸은 그대로다", () => {
+    for (const [text, shown] of [
+      ["| 항목 | 값 |\n|---|---|\n| 관리자 비밀번호 | sunflower-moon |\n| 와이파이 암호 | 해바라기 꽃밭 |\n| 주소 | admin.example |", "| 항목 | 값 |\n|---|---|\n| 관리자 비밀번호 | •••• |\n| 와이파이 암호 | •••• |\n| 주소 | admin.example |"],
+      ["| 계정 | **비밀번호** | 쓰는 곳 |\n|:--|:-:|--:|\n| a | mypassword | 창고 |\n| b | 4자리 1234 | 현관 |\n| c | 없음 | - |", "| 계정 | **비밀번호** | 쓰는 곳 |\n|:--|:-:|--:|\n| a | •••• | 창고 |\n| b | •••• | 현관 |\n| c | 없음 | - |"],
+      ["계정 | 비밀번호\n--- | ---\nadmin | moonflower", "계정 | 비밀번호\n--- | ---\nadmin | ••••"], ["| 계정 | 비밀번호 |\n| admin | moonflower |", "| 계정 | 비밀번호 |\n| admin | •••• |"],
+      ["| 받은 이 | 인증번호 |\n|---|---|\n| 가 | 482913 |\n| 나 | 문자로 보냄 |", "| 받은 이 | 인증번호 |\n|---|---|\n| 가 | •••• |\n| 나 | 문자로 보냄 |"],
+      ["| 서비스 | 토큰 |\n|---|---|\n| 결제 | abcd-efgh |\n| 배송 | 40000 |\n| 알림 | 만료됨 |", "| 서비스 | 토큰 |\n|---|---|\n| 결제 | •••• |\n| 배송 | 40000 |\n| 알림 | 만료됨 |"],
+    ] as const) { expect(hideSecrets(text)).toBe(shown); expect(hasSecret(text)).toBe(true); }
+    for (const text of ["| 할 일 | 상태 | 맡은 이 |\n|---|---|---|\n| 비밀번호 찾기 화면 | 완료 | 화면 |\n| 비밀번호 | 진행 중 | - |", "| 이름 | 자료형 |\n|---|---|\n| password | string |", "| 규칙 | 내용 |\n|---|---|\n| 비밀번호 | 8자 이상 |", "cat list | grep password | head -3", "| 업체 | 한 상자 |\n|---|---|\n| 가람운송 | 3,100원 |"]) expect(hideSecrets(text)).toBe(text);
+    const long = performance.now(); hideSecrets(`|비밀번호|\n|${"- ".repeat(30_000)}x`); hideSecrets(`비밀번호 ${"|".repeat(60_000)}`);
+    expect(performance.now() - long).toBeLessThan(2_000);
+  });
   test("가리는 값은 기억에도 적지 않는다", () => {
     for (const text of ["와이파이 PW는 qwer1234", "은행 OTP 482913", "은행 OTP 482 913", "금고 암호 해바라기", "와이파이 비번 sunflower", "비 번 은 qwer1234"]) expect({ text, secret: hasSecret(text) }).toEqual({ text, secret: true });
     for (const text of ["OTP 화면은 2026년에 만든다", "인증번호는 문자로 보낸다", "비밀번호 찾기 화면은 나중에 만든다", "준비 번호는 1234번"]) expect({ text, secret: hasSecret(text) }).toEqual({ text, secret: false });

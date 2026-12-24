@@ -173,6 +173,8 @@ private final class SliceServer: @unchecked Sendable {
             ("stateProjectID", { "\(String(describing: store.stateProjectID))" }, { "\(String(describing: store.state?.project.id))" }),
             ("doneDecisionCount", { "\(store.doneDecisionCount)" }, { "\(store.state?.doneDecisionCount ?? 0)" }),
             ("stateWindow", { "\(String(describing: store.stateWindow))" }, { "\(String(describing: store.state?.window))" }),
+            ("failedDeliveries", { "\(store.failedDeliveries)" }, { "\(unresolvedDeliveries(store.state?.messages ?? [], status: "failed"))" }),
+            ("latestReports", { "\(store.latestReports)" }, { "\(recentReports(store.state?.messages ?? [], limit: 5))" }),
         ]
         let head: Set = ["hasState", "stateProject", "projectIsHq", "projectRunnerEnabled", "projectConnection", "projectConnectionOK", "projectArchived",
                          "projectName", "stateProjectID"]
@@ -185,6 +187,13 @@ private final class SliceServer: @unchecked Sendable {
             ("상태를 받음", { store.state = filled }, head.union(["doneDecisionCount", "stateWindow"])),
             ("직원 상태", { store.state?.members[0].status = "working" }, []),
             ("대화 글", { store.state?.messages = [Message(id: "a", projectId: "p", body: "글")] }, []),
+            ("완료 보고", { store.state?.messages.append(Message(id: "r", projectId: "p", at: "2026-01-01T00:00:00.000Z", kind: "완료", body: "보고")) }, ["latestReports"]),
+            ("내 글", { store.state?.messages.append(Message(id: "mine", projectId: "p", mine: true, body: "다른 글", delivery: "queued")) }, []),
+            ("내 글이 전해짐", { store.state?.messages[2].delivery = "delivered" }, []),
+            ("보내지 못한 글", { store.state?.messages.append(Message(id: "f", projectId: "p", mine: true, body: "내 글", delivery: "failed")) }, ["failedDeliveries"]),
+            ("같은 글을 다시 보냄", { store.state?.messages.append(Message(id: "g", projectId: "p", mine: true, body: "내 글", delivery: "delivered")) }, ["failedDeliveries"]),
+            ("보고 고침", { store.state?.messages[1].body = "고친 보고" }, ["latestReports"]),
+            ("보고 사라짐", { store.state?.messages.removeAll { $0.id == "r" } }, ["latestReports"]),
             ("결재", { store.state?.decisions = [Decision(id: "d", projectId: "p", title: "결재")] }, []),
             ("할 일", { store.state?.todos = [Todo(id: "t", projectId: "p", title: "할 일")] }, []),
             ("업무", { store.state?.work = [WorkItem(id: "w", projectId: "p", title: "업무")] }, []),

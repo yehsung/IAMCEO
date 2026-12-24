@@ -382,6 +382,44 @@ final class WriteTestServer: @unchecked Sendable {
         restarted.disconnect()
     }
 
+    /// 0.4.0(C11): 연결하면 끝난 세대의 확인표가 지워진다. 결과를 모르는 입력이 있으면 다시 켜도 그 입력은 다시 나가지 않고,
+    /// 새 세대에서는 새 확인표와 1번부터의 순번으로 이어진다.
+    func testRecoveryPrunesEndedTerminalGenerationsWithoutReplayingInput() async throws {
+        struct Counters: Decodable { let claims: [String: String]; let sequences: [String: Int] }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
+        let submissionURL = root.appendingPathComponent("submission"), journalURL = root.appendingPathComponent("journal")
+        func generations() throws -> [String] {
+            try JSONDecoder().decode(Counters.self, from: Data(contentsOf: submissionURL)).claims.keys.compactMap { $0.split(separator: "|").last.map(String.init) }.sorted()
+        }
+        let store = await connect(network, submissions: try SubmissionStore(storageURL: submissionURL), journal: journalURL)
+        _ = try store.submissions?.terminalClaim(namespace: store.writeNamespace, memberID: "m", sessionGeneration: 0)
+        let claimed = await store.claimTerminal(store.members[0]); XCTAssertTrue(claimed)
+        XCTAssertEqual(try generations(), ["0", "1"])
+        await store.recoverWrites()
+        XCTAssertEqual(try generations(), ["1"])
+        server.change { $0.dropTerminal = true; $0.terminalUnknown = true }
+        let input = await store.terminalInput(store.members[0], text: "uncertain"); XCTAssertFalse(input)
+        store.disconnect()
+
+        server.change {
+            $0.dropTerminal = false; $0.terminalUnknown = false
+            $0.revisions.members = ["m": MemberRevisions(configRevision: 1, sessionGeneration: 2)]
+        }
+        let restarted = await connect(network, submissions: try SubmissionStore(storageURL: submissionURL), journal: journalURL)
+        XCTAssertEqual(server.read { $0.terminalBodies.count }, 2, "복구는 묻기만 하고 다시 보내지 않는다")
+        XCTAssertEqual(restarted.submissions?.terminalInput(namespace: restarted.writeNamespace, memberID: "m").text, "uncertain")
+        let again = await restarted.claimTerminal(restarted.members[0]); XCTAssertTrue(again)
+        let typed = await restarted.terminalInput(restarted.members[0], text: "new"); XCTAssertTrue(typed)
+        let last = try XCTUnwrap(server.read { $0.terminalBodies.last })
+        XCTAssertEqual(last["expectedSessionGeneration"] as? Int, 2)
+        XCTAssertEqual(last["inputSequence"] as? Int, 1)
+        XCTAssertEqual(last["text"] as? String, "new")
+        restarted.disconnect()
+    }
+
     func testReleasedLeaseDoesNotResurrectDuringRecovery() async throws {
         let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
         let store = await connect(network)

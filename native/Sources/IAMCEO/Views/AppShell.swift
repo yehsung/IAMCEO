@@ -536,6 +536,7 @@ struct AppShell: View {
         @Bindable var router = router
         return TabView(selection: router.secretaryTab) {
             secretaryChat
+                .modifier(TabVisibleUntilGone(selected: router.destination == .chat))
                 .tabItem {
                     if let icon = store.secretaryCharacter?.menuIcon { Image(uiImage: icon) } else { Image(systemName: Destination.chat.icon) }
                     Text(SecretaryCharacter.name)

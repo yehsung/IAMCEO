@@ -105,6 +105,12 @@ final class PresentationTests: XCTestCase {
         let delivered = Message(id: "delivered", mine: true, body: "지시", targetMemberId: "m", delivery: "delivered")
         XCTAssertTrue(attention(summary(needsOwner: 1), messages: [failed, delivered]).failedMessages.isEmpty)
         XCTAssertTrue(HomeAttention(members: [member], notices: nil, messages: [failed]).failedMessages.isEmpty)
+        // 0.4.0(C9): 홈은 못 보낸 글만 추린 목록(AppStore.failedDeliveries)을 넘긴다. 글 전체를 넘긴 것과 결과와 차례가 같다.
+        var sent = failed; sent.delivery = "delivered"
+        for messages in [[failed], [failed, sent], [failed, failed], [sent, failed]] {
+            let kept = unresolvedDeliveries(messages, status: "failed")
+            XCTAssertEqual(unresolvedDeliveries(kept, status: "failed"), kept)
+        }
     }
 
     /// F8: 샘플에는 전달 실패 글이 없다. 실패한 글을 다시 보내도 샘플 서버는 같은 id 의 글(이미 전달됨)을 돌려줄 뿐 새 글을 만들지 않는다.

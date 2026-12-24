@@ -456,11 +456,7 @@ struct StatusDot: View {
         .background {
             // 숨은 탭과 가려진 창에서는 맥동을 그리지 않는다.
             if StatusDot.pulses(pulsing: pulsing, reduceMotion: reduceMotion, tabVisible: moves) {
-                #if os(macOS)
                 LayerPulse(color: tone.color, size: size).frame(width: size, height: size)
-                #else
-                StatusPulse(color: tone.color, size: size)
-                #endif
             }
         }
         .accessibilityHidden(true)
@@ -471,22 +467,6 @@ struct StatusDot: View {
         pulsing && !reduceMotion && tabVisible && CE.style.statusShape != .bar
     }
 }
-
-#if !os(macOS)
-/// 맥동 원(iPhone. Mac 은 LayerPulse). 나타날 때마다 자기 상태로 애니메이션을 새로 시작하므로, 나중에 일하기 시작한 직원의 점이나
-/// 다시 보이게 된 탭의 점도 맥동한다.
-private struct StatusPulse: View {
-    let color: Color
-    let size: CGFloat
-    @State private var expanded = false
-    var body: some View {
-        Circle().fill(color.opacity(0.45)).frame(width: size, height: size)
-            .scaleEffect(expanded ? 2.4 : 1).opacity(expanded ? 0 : 0.9)
-            .animation(.easeOut(duration: 1.8).repeatForever(autoreverses: false), value: expanded)
-            .onAppear { expanded = true }
-    }
-}
-#endif
 
 /// Web status pill: tinted capsule with dot and label in the status colour.
 struct StatusBadge: View {

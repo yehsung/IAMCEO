@@ -66,7 +66,7 @@ struct HomeView: View {
     private static let topNextWork = 5
     private static let topWorkRows = 5
     /// Web TOP_REPORTS.
-    private static let topRecent = 5
+    private static let topRecent = AppStore.latestReportLimit
     /// Web .hm-row__title 14.5 at 1.4, two lines at most.
     private static var rowTitleLeading: CGFloat { CELeading.spacing(14.5, 1.4) }
     /// 팀 summary: fixed order, zero counts dropped. 승인 창 앞 and 오류 are not counted here: they are in 내 차례.
@@ -109,7 +109,7 @@ struct HomeView: View {
     private var glyphGap: CGFloat { titleInset - 22 }
 
     private var openDecisions: [Decision] { InboxHomePolicy.prioritized(store.decisions.filter { $0.status == "open" }, members: store.members, notices: store.deliveryNotices) }
-    private var attention: HomeAttention { HomeAttention(members: store.members, notices: store.deliveryNotices, messages: store.messages) }
+    private var attention: HomeAttention { HomeAttention(members: store.members, notices: store.deliveryNotices, messages: store.failedDeliveries) }
 
     private func todoBusy(_ id: String) -> Bool {
         store.pendingActions.contains("todo:\(id)") || [.sending, .checking].contains(store.todoWrites[id])
@@ -1267,7 +1267,7 @@ struct HomeView: View {
 
     /// Reports and files in one list, newest first. A file a shown report already points to is not listed twice.
     private var recentItems: [HomeRecent] {
-        let reports = recentReports(store.messages, limit: Self.topRecent)
+        let reports = store.latestReports
         let linked = Set(reports.compactMap(\.fileId))
         // 0.2.7: 자료는 최신 판만(옛 판은 자료 탭의 '이전 판'에서 연다).
         let files = FileVersions.listed(store.files).filter { !linked.contains($0.id) }.sorted { $0.createdAt > $1.createdAt }.prefix(Self.topRecent)

@@ -26,6 +26,64 @@ import XCTest
         view.removeFromSuperview()
         XCTAssertNil(view.dot.animation(forKey: LayerPulseView.key))
     }
+    #else
+    /// 0.4.0(C8): iPhone 의 맥동도 레이어가 돌린다. 움직임의 값은 예전 SwiftUI 애니메이션(1.8초, 1 → 2.4배, 0.9 → 0, easeOut)과 같다.
+    func testPulseRunsAsALayerAnimationAndStopsOffWindow() throws {
+        let view = LayerPulseView(frame: CGRect(x: 0, y: 0, width: 8, height: 8))
+        let color = Color.purple.opacity(0.45).resolve(in: EnvironmentValues()).cgColor
+        view.show(color: color, size: 8)
+        XCTAssertNil(view.dot.animation(forKey: LayerPulseView.key))
+        XCTAssertEqual(view.dot.opacity, 0, "움직임이 걸리지 않으면 보이지 않는다")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 80, height: 80))
+        window.addSubview(view)
+        view.layoutIfNeeded()
+        let pulse = try XCTUnwrap(view.dot.animation(forKey: LayerPulseView.key) as? CAAnimationGroup)
+        XCTAssertEqual(pulse.repeatCount, .infinity); XCTAssertEqual(pulse.duration, 1.8, accuracy: 0.001)
+        // SwiftUI 의 easeOut 과 같은 곡선: (0, 0) → (0.58, 1).
+        let curve = try XCTUnwrap(pulse.timingFunction)
+        var first: [Float] = [9, 9], second: [Float] = [9, 9]
+        curve.getControlPoint(at: 1, values: &first); curve.getControlPoint(at: 2, values: &second)
+        XCTAssertEqual(first, [0, 0]); XCTAssertEqual(second, [0.58, 1])
+        XCTAssertFalse(pulse.isRemovedOnCompletion)
+        let parts = try XCTUnwrap(pulse.animations as? [CABasicAnimation])
+        XCTAssertEqual(parts.map(\.keyPath), ["transform.scale", "opacity"])
+        XCTAssertEqual(parts.map { $0.fromValue as? Double }, [1, 0.9])
+        XCTAssertEqual(parts.map { $0.toValue as? Double }, [2.4, 0])
+        XCTAssertEqual(view.dot.position, CGPoint(x: 4, y: 4))
+        XCTAssertEqual(view.dot.bounds.size, CGSize(width: 8, height: 8)); XCTAssertEqual(view.dot.cornerRadius, 4)
+        XCTAssertEqual(view.dot.backgroundColor, color)
+        XCTAssertFalse(view.isUserInteractionEnabled); XCTAssertFalse(view.clipsToBounds)
+        // 앱이 뒤에 갔다 오며 움직임이 걷혔으면 다시 건다.
+        view.dot.removeAllAnimations()
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        XCTAssertNotNil(view.dot.animation(forKey: LayerPulseView.key))
+        view.removeFromSuperview()
+        XCTAssertNil(view.dot.animation(forKey: LayerPulseView.key))
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        XCTAssertNil(view.dot.animation(forKey: LayerPulseView.key), "창 밖에서는 걸지 않는다")
+    }
+    #endif
+
+    #if os(iOS)
+    /// 0.4.0(C8): 비서 모드의 대화 탭은 옆으로 밀려나는 0.32초 동안에는 아직 보이는 탭이다. 다 나간 뒤에야 움직임이 멈춘다.
+    func testALeavingTabStaysVisibleUntilItIsGone() async {
+        let probe = LeavingTabProbe()
+        let window = HostWindow(LeavingTabHost(probe: probe), size: CGSize(width: 100, height: 100))
+        defer { window.close() }
+        await pollUntil("처음에는 보인다") { probe.seen == [true] }
+        let left = ContinuousClock.now
+        probe.selected = false
+        await pollUntil("다 나가면 안 보인다") { probe.seen == [true, false] }
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - left, LeavingTabHost.after, "밀려나는 동안에는 보인다")
+        probe.selected = true
+        await pollUntil("돌아오면 보인다") { probe.seen == [true, false, true] }
+        // 나가다가 곧바로 돌아오면 한 번도 끊기지 않는다.
+        probe.selected = false
+        try? await Task.sleep(for: .milliseconds(50))
+        probe.selected = true
+        try? await Task.sleep(for: LeavingTabHost.after + .milliseconds(300))
+        XCTAssertEqual(probe.seen, [true, false, true])
+    }
     #endif
 
     func testSilentTerminalIsClosedAndAnAnsweringOneIsNot() async {
@@ -39,3 +97,26 @@ import XCTest
         XCTAssertEqual(lost, 1)
     }
 }
+
+#if os(iOS)
+@MainActor @Observable private final class LeavingTabProbe {
+    var selected = true
+    @ObservationIgnored var seen: [Bool] = []
+}
+
+private struct LeavingTabHost: View {
+    static let after = Duration.milliseconds(600)
+    let probe: LeavingTabProbe
+    var body: some View {
+        LeavingTabContent(probe: probe).modifier(TabVisibleUntilGone(selected: probe.selected, after: Self.after))
+    }
+}
+
+private struct LeavingTabContent: View {
+    @Environment(\.ceTabVisible) private var visible
+    let probe: LeavingTabProbe
+    var body: some View {
+        Color.clear.onChange(of: visible, initial: true) { _, now in probe.seen.append(now) }
+    }
+}
+#endif

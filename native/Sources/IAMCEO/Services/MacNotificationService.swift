@@ -250,7 +250,8 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
     private(set) var permissionNotice: String?
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let delivery: any MacNotificationDelivering
-    @ObservationIgnored private var monitor: Task<Void, Never>?
+    @ObservationIgnored private let monitor: ObservedCheck
+    @ObservationIgnored private let makeRealtime: @MainActor () -> RealtimeClient
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private var realtime: RealtimeClient?
     @ObservationIgnored private weak var store: AppStore?
@@ -269,8 +270,11 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
     /// userInfo key of an operating notice (not tied to a decision, report or member).
     nonisolated static let noticeKey = "iamceoNotice"
 
-    init(defaults: UserDefaults? = .standard, delivery: (any MacNotificationDelivering)? = nil) {
+    /// monitor·makeRealtime 은 시험이 시계와 소켓을 바꿔 넣는 자리다.
+    init(defaults: UserDefaults? = .standard, delivery: (any MacNotificationDelivering)? = nil,
+         monitor: ObservedCheck? = nil, makeRealtime: @escaping @MainActor () -> RealtimeClient = { RealtimeClient() }) {
         self.defaults = defaults; self.delivery = delivery ?? SystemMacNotifications()
+        self.monitor = monitor ?? ObservedCheck(); self.makeRealtime = makeRealtime
         enabled = defaults?.bool(forKey: Self.enabledKey) ?? false
         cliUpdateNotices = CLIUpdateNoticeTracker(defaults: defaults)
         super.init()
@@ -288,7 +292,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
             guard preferenceGeneration == id else { return false }
             enabled = value; defaults?.set(value, forKey: Self.enabledKey)
             if !value { delivery.clear() }
-            else if monitor != nil { hostKey = nil }
+            else if monitor.isRunning { hostKey = nil; monitor.again() } // hostKey 는 관찰하지 않는다.
             if !allowed {
                 permissionNotice = String(localized: "Mac의 시스템 설정 → 알림에서 IAMCEO 알림을 허용해 주세요.")
             }
@@ -300,20 +304,20 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func start(store: AppStore, router: Router) {
-        guard monitor == nil, !store.isDemo else { return }
-        self.store = store; self.router = router
+        guard !monitor.isRunning, !store.isDemo else { return }
         UNUserNotificationCenter.current().delegate = self
-        monitor = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                self.reconcile(store: store)
-                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            }
-        }
+        follow(store: store, router: router)
+    }
+
+    /// 연결·프로젝트 목록·서버의 말이 바뀔 때 맞춘다(reconcile 이 읽는 값을 관찰한다). 시험은 시스템 알림 센터 없이 여기서 시작한다.
+    func follow(store: AppStore, router: Router) {
+        guard !monitor.isRunning, !store.isDemo else { return }
+        self.store = store; self.router = router
+        monitor.start { [weak self] in self?.reconcile(store: store) }
     }
 
     func stop() {
-        monitor?.cancel(); listener?.cancel(); monitor = nil; listener = nil
+        monitor.stop(); listener?.cancel(); listener = nil
         let old = realtime; realtime = nil
         Task { await old?.disconnect() }
         hostKey = nil; hostGeneration = UUID(); tracker = MacNotificationTracker()
@@ -385,7 +389,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         Task { await old?.disconnect() }
         realtime = nil; hostKey = key; hostGeneration = UUID(); tracker = MacNotificationTracker()
         guard key != nil, let api = store.api, let serverID = store.serverID else { return }
-        let id = hostGeneration, client = RealtimeClient()
+        let id = hostGeneration, client = makeRealtime()
         realtime = client
         listener = Task { [weak self] in
             if self?.enabled == true, store.bootstrap?.settings.macScriptNotifications != false {
@@ -488,6 +492,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         } else if case .projectHome = envelope.target, UUID(uuidString: envelope.serverID) != nil {
             pendingHome = envelope; foreignHomeNoticeShown = false
             if let store { processPendingHome(store: store) }
+            monitor.again() // 아직 열 수 없으면(연결 중 등) 열 수 있게 되는 때를 지켜본다.
         }
     }
 
@@ -500,7 +505,10 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
         pendingHome = nil; openingHome = true
         Task {
-            defer { openingHome = false }
+            defer {
+                openingHome = false
+                if pendingHome != nil { monitor.again() } // 여는 동안 또 누른 알림
+            }
             guard case .projectHome(let project) = envelope.target, let api = store.api else { return }
             let generation = store.writeNamespace, revision = router.navigationRevision, reset = router.projectResetRevision
             do {

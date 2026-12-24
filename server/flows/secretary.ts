@@ -17,7 +17,7 @@ import { attachSources, takeKeys } from "../recall.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
-import { nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
+import { namesIt, nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../secretary-asked.ts";
@@ -790,12 +790,14 @@ export class SecretaryFlows {
       if (duplicate) return duplicate;
       // 0.4.0: 이 결재를 달아 물은 말에 그렇다고 했으면, 항목마다 한 말은 물어본 앞 글에 있다.
       const confirmed = confirmedDecision(this.store, source, decision);
+      // 제안 뒤에 이 결재를 짚어 한 말이면 제안의 물음은 이 답과 상관없다.
+      const offered = !!suggestionReply(this.store.db, source.id);
       const quotes = input.items ? itemQuotes(decision, input.items, confirmed?.original ? `${confirmed.original.text}. ${source.body}` : source.body,
-        confirmed?.original ? null : confirmedQuestion(this.store, source)?.text ?? null) : undefined;
+        confirmed?.original || offered ? null : confirmedQuestion(this.store, source)?.text ?? null) : undefined;
       this.store.requireReachable(decision.projectId, decision.memberId ? this.store.getMember(decision.memberId) : null);
       // 0.3.1(재실측 문제 6): 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다.
       // 0.4.0: 예약으로 따로 잡은 말은 물은 직원에게 전하지 않는다(지금 하지 않는 일이다).
-      const quote = (confirmed ? questionQuote(confirmed, source.body) : confirmQuote(this.store, source)) ?? withoutScheduled(this.store.db, source);
+      const quote = (confirmed ? questionQuote(confirmed, source.body) : offered ? null : confirmQuote(this.store, source)) ?? withoutScheduled(this.store.db, source);
       const answered = this.port.answerDecision(decision.id, req, { secretary, sourceMessageId: source.id, quote: clipText(quote, ANSWER_QUOTE_MAX), ...(quotes ? { quotes } : {}) });
       // 동시에 온 다른 답(대표가 앱에서 누른 것)이 이 답의 결과를 받아 가지 않게 다시 본다.
       if (!this.store.checkAnswer(decision.id, req, true)) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
@@ -817,13 +819,15 @@ export class SecretaryFlows {
 
   /**
    * 0.4.0: 비서가 먼저 건 말에 한 짧은 답은 결재 답이 아니다: 제안의 답, 아침 브리핑 뒤의 '응'·'고마워'.
+   * 제안 뒤에 바로 쓴 짧은 글이라도 이 결재의 제목이나 선택지에만 있는 낱말로 짚었으면('버튼은 파랑으로 해') 받는다. '첫 번째'나 제안이 물은 일의 낱말은 제안을 두고 한 말일 수 있어 치지 않는다.
    * 세우는 것(hold)은 답이 아니다. '기다려'까지 물리치면 추천안으로 먼저 하는 일이 그대로 시작되므로, 제안 뒤에는 기다리라는 말일 때만, 브리핑 뒤에는 좋다거나 고맙다는 맞장구가 아니면 받는다.
    * 브리핑에서 정할 것이 이 결재 하나뿐이고 추천까지 들은 뒤 '그렇게 해 줘'라고 했으면 추천으로 답할 때만 된다. 정할 것이 여럿이면 짧은 글은 이 결재를 가리키는 말이 있어야 한다('빨리 해 줘'로는 모른다).
    */
   private refuseNod(source: Message, decision: Decision, input: SecretaryAnswerInput): void {
     const refused = () => new ApiError(409, ERROR_CODES.opener_reply_not_decision.ko, "opener_reply_not_decision");
     const suggested = suggestionReply(this.store.db, source.id);
-    if (suggested && !(input.hold && suggested.answer === "said" && saysWait(source.body))) throw refused();
+    const names = [decision, ...(decision.items ?? [])].flatMap(d => [d.title, ...d.options.flatMap(o => [o.k, o.label])]);
+    if (suggested && !(suggested.answer === "said" && (input.hold ? saysWait(source.body) : !nodOf(source.body) && namesIt(source.body, names, suggested.question)))) throw refused();
     if (input.hold && !["yes", "thanks"].includes(nodOf(source.body) ?? "")) return;
     const briefing = briefingBefore(this.store.db, source.id);
     if (!briefing) return;
@@ -833,7 +837,6 @@ export class SecretaryFlows {
       if (takesIt(source.body) && recommended && decide.length === 1 && decide[0] === decision.id && open.length === 1) return;
       throw refused();
     }
-    const names = [decision, ...(decision.items ?? [])].flatMap(d => [d.title, ...d.options.flatMap(o => [o.k, o.label])]);
     if ((decide.length > 1 || open.length > 1) && isShort(source.body) && !source.attachments.length && !pointsTo(source.body, names)) throw refused();
   }
 

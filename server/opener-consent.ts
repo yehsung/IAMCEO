@@ -81,7 +81,8 @@ export function suggestionLimit({ question, answer }: SuggestionReply): string {
 }
 /** PM 에게 가는 요청의 원문 아래 줄. '그렇게 해 줘'만으로는 무엇을 하라는지 알 수 없다. */
 export const suggestionAnswers = (reply: SuggestionReply): string =>
-  reply.answer === "yes" || reply.answer === "said" ? `(비서가 ${bracketed(reply.question)}라고 물었고 대표가 이 글로 답했다)` : suggestionLimit(reply);
+  reply.answer === "yes" ? `(비서가 ${bracketed(reply.question)}라고 물었고 대표가 이 글로 답했다)`
+    : reply.answer === "said" ? `(바로 앞에 비서가 ${bracketed(reply.question)}라고 물었다. 이 글이 그 답인지는 글을 읽고 정한다)` : suggestionLimit(reply);
 
 // ---- 아침 브리핑 ----
 export type BriefingState = "waiting" | "queued" | "sent" | "silent" | "empty" | "late" | "off";

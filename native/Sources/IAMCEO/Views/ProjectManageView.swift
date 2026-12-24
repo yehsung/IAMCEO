@@ -286,7 +286,7 @@ struct ProjectManageView: View {
                     WorktreeListSection(model: worktreeList, projectID: selection.projectID, members: snapshot?.members ?? [],
                                         canAct: editable && !succeeded, writable: worktreeWritable)
                 }
-                if flow != nil { ProjectFlowField(flow: Binding(get: { flow ?? ProjectFlow() }, set: { flow = $0 })) }
+                if flow != nil, ProjectFlowField.offered(store.serverFeatures) { ProjectFlowField(flow: Binding(get: { flow ?? ProjectFlow() }, set: { flow = $0 })) }
                 // 0.2.13: 대화로 남긴 상시 규칙(몇 개인지와 보기). 옛 서버면 줄이 없다.
                 if !store.isDemo { ProjectRulesField(projectID: selection.projectID) }
                 if tools != nil { memberToolsField }
@@ -353,6 +353,13 @@ struct ProjectManageView: View {
                         if store.cliMissing(cli) {
                             Text("\(providerFullName(cli))가 설치돼 있지 않습니다").font(SetupFont.hint).foregroundStyle(CE.attention)
                                 .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    // 0.4.0: 먼저 말 걸기. 방금 켜는 비서 모드의 처음 값은 서버가 정하므로 저장된 뒤에 보인다.
+                    if secretaryBase?.enabled == true, flow != nil, FirstTalkRows.offered(store.serverFeatures) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(FirstTalkRows.title).font(SetupFont.label).foregroundStyle(CE.ink2)
+                            FirstTalkRows(flow: Binding(get: { flow ?? ProjectFlow() }, set: { flow = $0 }), settings: true)
                         }
                     }
                 }
@@ -565,7 +572,7 @@ struct ProjectManageView: View {
             }
             // 0.4.0: 꺼진 프로젝트의 응답에는 flow 가 없어 저장된 값을 따로 읽는다. 읽지 못하면 묶음을 두지 않는다.
             flowBase = nil; flow = nil
-            if selection.mode == .settings, ProjectFlowField.offered(store.serverFeatures), !result.project.isHq,
+            if selection.mode == .settings, ProjectFlowField.offered(store.serverFeatures) || FirstTalkRows.offered(store.serverFeatures), !result.project.isHq,
                let current = try? await api.projectFlow(projectID: selection.projectID) {
                 guard !Task.isCancelled, namespace == store.writeNamespace, current.project.id == selection.projectID else { return }
                 flowBase = current.flow; flow = current.flow

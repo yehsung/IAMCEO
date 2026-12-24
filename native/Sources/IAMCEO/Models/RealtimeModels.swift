@@ -142,6 +142,9 @@ struct CapabilityFlags: Codable, Sendable {
     var programs: Bool? = nil
     var preview: Bool? = nil
     var leftovers: Bool? = nil
+    var briefing: Bool? = nil
+    var suggestions: Bool? = nil
+    var ownerMemory: Bool? = nil
 }
 /// 0.4.0: 이 서버에서 되는 새 기능. 서버가 true 로 실은 것만 켜진다. 처음 값(모두 꺼짐)은 옛 서버와 같다.
 struct ServerFeatures: Sendable, Equatable {
@@ -162,12 +165,19 @@ struct ServerFeatures: Sendable, Equatable {
     var preview = false
     /// 남은 프로그램.
     var leftovers = false
+    /// 비서의 아침 브리핑.
+    var briefing = false
+    /// 비서가 먼저 제안하기.
+    var suggestions = false
+    /// 비서가 기억하는 대표의 취향.
+    var ownerMemory = false
 }
 extension ServerFeatures {
     init(_ flags: CapabilityFlags?) {
         self.init(interject: flags?.interject == true, provisionalDecisions: flags?.provisionalDecisions == true, buildQueue: flags?.buildQueue == true,
                   changes: flags?.changes == true, mergeCards: flags?.mergeCards == true, checkpoints: flags?.checkpoints == true,
-                  github: flags?.github == true, programs: flags?.programs == true, preview: flags?.preview == true, leftovers: flags?.leftovers == true)
+                  github: flags?.github == true, programs: flags?.programs == true, preview: flags?.preview == true, leftovers: flags?.leftovers == true,
+                  briefing: flags?.briefing == true, suggestions: flags?.suggestions == true, ownerMemory: flags?.ownerMemory == true)
     }
 }
 

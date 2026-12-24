@@ -111,6 +111,8 @@ func loadErrorNoun(_ what: String) -> String {
     case "지난 지시": return "earlier instructions"
     case "GitHub 상태": return "GitHub status"
     case "이슈": return "issues"
+    case "먼저 말 걸기 설정": return "settings for speaking up first"
+    case "기억": return "memories"
     case "리뷰 의견": return "review comments"
     case "되돌릴 내용": return "what would be restored"
     case "팀장 만들기 결과": return "result of adding the staff member"

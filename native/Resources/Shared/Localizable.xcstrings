@@ -48367,6 +48367,76 @@
           }
         }
       }
+    },
+    "저장하지 못했어요. 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't save. Press it again."
+          }
+        }
+      }
+    },
+    "먼저 말 걸기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaking up first"
+          }
+        }
+      }
+    },
+    "아침 브리핑" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Morning briefing"
+          }
+        }
+      }
+    },
+    "알릴 것이 있는 날에만 보내요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only on days with something to tell you"
+          }
+        }
+      }
+    },
+    "먼저 제안하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions"
+          }
+        }
+      }
+    },
+    "대화 중에 하루 한 번까지만 물어봐요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asks at most once a day, while you're chatting"
+          }
+        }
+      }
+    },
+    "브리핑 시각" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Briefing time"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

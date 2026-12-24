@@ -8,6 +8,7 @@ struct OwnerMemoryView: View {
     let model: OwnerMemoryModel
     @State private var editing: OwnerMemory?
     @State private var notes = ProjectNotesModel()
+    @State private var editingNote: ProjectNote?
 
     var body: some View {
         let connected = store.connectionStatus == .connected, noteProject = store.projectNotesID
@@ -23,7 +24,7 @@ struct OwnerMemoryView: View {
                     }
                     ForEach(memories) { memory in row(memory, connected: connected) }
                 } else if model.failure == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 44) }
-                if noteProject != nil { ProjectNotesRows(model: notes, enabled: model.enabled, connected: connected) }
+                if noteProject != nil { ProjectNotesRows(model: notes, enabled: model.enabled, connected: connected, editing: $editingNote) }
             }
             .listRowInsets(EdgeInsets(top: 0, leading: isMac ? 0 : 16, bottom: 0, trailing: isMac ? 0 : 16))
             .listRowBackground(Color.clear)
@@ -33,6 +34,7 @@ struct OwnerMemoryView: View {
         .task(id: "\(store.writeNamespace)|\(connected)") { await model.load(store.api) }
         .task(id: "\(store.writeNamespace)|\(connected)|\(noteProject ?? "")") { await notes.load(projectID: noteProject, store.api) }
         .sheet(item: $editing) { OwnerMemoryEditSheet(memory: $0, model: model) }
+        .sheet(item: $editingNote) { ProjectNoteEditSheet(note: $0, model: notes) }
     }
 
     private var switchRow: some View {
@@ -86,13 +88,14 @@ struct OwnerMemoryView: View {
     }
 }
 
-/// 이 프로젝트에서 알아 둘 것(기억 목록의 아래). 보고 지우기만 한다.
+/// 이 프로젝트에서 알아 둘 것(기억 목록의 아래). 누르면 고친다.
 private struct ProjectNotesRows: View {
     @Environment(AppStore.self) private var store
     let model: ProjectNotesModel
     /// 기억하기를 끄면 비서가 이것도 보지 않는다.
     let enabled: Bool
     let connected: Bool
+    @Binding var editing: ProjectNote?
     @State private var asking: ProjectNote?
 
     var body: some View {
@@ -114,25 +117,29 @@ private struct ProjectNotesRows: View {
     }
 
     private func row(_ note: ProjectNote) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: note.text).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
-                if !note.quote.isEmpty, note.quote != note.text {
-                    Text(verbatim: "\u{201C}\(note.quote)\u{201D}").font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(3)
+        Button { editing = note } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: note.text).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
+                    // 고친 줄에 고치기 전의 말을 붙이면 어느 쪽이 맞는지 헷갈린다. 그 말은 고치기 화면에 있다.
+                    if !note.editedByOwner, !note.quote.isEmpty, note.quote != note.text {
+                        Text(verbatim: "\u{201C}\(note.quote)\u{201D}").font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(3)
+                    }
+                    Text(ProjectNotesText.meta(note)).font(CEFont.note).foregroundStyle(CE.ink2).monospacedDigit()
                 }
-                Text(ProjectNotesText.day(note)).font(CEFont.note).foregroundStyle(CE.ink2).monospacedDigit()
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            // Mac 은 밀어서 지울 수 없어 버튼을 둔다.
-            if isMac {
-                Button { asking = note } label: { Image(systemName: "trash").font(CEFont.note).foregroundStyle(CE.ink3).frame(width: 28, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).help("지우기").accessibilityLabel("지우기").disabled(!canRemove(note))
-            }
+            .padding(.vertical, 10).frame(minHeight: isMac ? 36 : 52).contentShape(Rectangle())
+            .opacity(enabled && !model.removing.contains(note.id) ? 1 : 0.45)
         }
-        .padding(.vertical, 10).frame(minHeight: isMac ? 36 : 52)
-        .opacity(enabled && !model.removing.contains(note.id) ? 1 : 0.45)
-        .contextMenu { Button(role: .destructive) { asking = note } label: { Label("지우기", systemImage: "trash") }.disabled(!canRemove(note)) }
+        .buttonStyle(.plain).disabled(model.removing.contains(note.id))
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button { editing = note } label: { Label("고치기", systemImage: "pencil") }
+            Button(role: .destructive) { asking = note } label: { Label("지우기", systemImage: "trash") }.disabled(!canRemove(note))
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // 역할을 붙이면 묻기도 전에 줄이 사라진다.
             Button { asking = note } label: { Label("지우기", systemImage: "trash") }.tint(CE.danger).disabled(!canRemove(note))

@@ -35,7 +35,7 @@ extension MessageSource {
     }
 }
 
-/// 이 프로젝트에서 알아 둘 것 하나(사람·업체·숫자·자리). quote 는 대표가 한 말 그대로다. 지운 줄은 text 와 quote 가 빈 글이다.
+/// 이 프로젝트에서 알아 둘 것 하나(사람·업체·숫자·자리). quote 는 대표가 처음 한 말 그대로다. 지운 줄은 text 와 quote 가 빈 글이다.
 struct ProjectNote: Decodable, Sendable, Equatable, Identifiable {
     var id = ""
     var text = ""
@@ -45,6 +45,10 @@ struct ProjectNote: Decodable, Sendable, Equatable, Identifiable {
     var revision = 0
     var createdAt = ""
     var updatedAt = ""
+    /// 대표가 앱에서 글을 직접 고쳤다. quote 는 고치기 전의 말이다.
+    var editedByOwner = false
+    /// 하나를 열 때만 온다: 비서가 새로 적어 이 줄은 옛것이고, 지금 것은 이 번호의 줄이다.
+    var replacedBy: String? = nil
 }
 extension ProjectNote {
     init(from decoder: Decoder) throws {
@@ -56,6 +60,8 @@ extension ProjectNote {
         revision = c.lenient(Int.self, forKey: RecallKey("revision")) ?? 0
         createdAt = c.lenient(String.self, forKey: RecallKey("createdAt")) ?? ""
         updatedAt = c.lenient(String.self, forKey: RecallKey("updatedAt")) ?? ""
+        editedByOwner = c.lenient(Bool.self, forKey: RecallKey("editedByOwner")) ?? false
+        replacedBy = c.lenient(String.self, forKey: RecallKey("replacedBy"))
     }
 }
 /// GET /api/projects/:id/notes. 새것부터.
@@ -70,8 +76,19 @@ extension ProjectNoteList {
         notes = try c.requiredLossyArray(ProjectNote.self, forKey: RecallKey("notes"))
     }
 }
-/// GET·DELETE /api/projects/:id/notes/:note 의 답.
+/// GET·PATCH·DELETE /api/projects/:id/notes/:note 의 답.
 struct ProjectNoteResult: Decodable, Sendable, Equatable { var note: ProjectNote }
+struct ProjectNotePatchRequest: Encodable, Sendable, Equatable {
+    var expectedRevision: Int
+    var text: String
+}
+extension APIError {
+    /// 409 memory_changed: 다른 곳에서 먼저 바뀐 지금의 줄. 비서가 새 줄로 바꿨으면 번호가 다르다.
+    var changedNote: ProjectNote? {
+        guard code == "memory_changed", let body else { return nil }
+        return (try? JSONDecoder().decode(ProjectNoteResult.self, from: body))?.note
+    }
+}
 /// GET /api/projects/:id/rules/:rule. 지난 결정도 온다.
 struct OwnerRuleResult: Decodable, Sendable, Equatable { var rule: OwnerRule }
 /// GET /api/projects/:id/requests/:id.

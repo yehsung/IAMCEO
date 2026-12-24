@@ -30563,23 +30563,6 @@
         }
       }
     },
-    "%@%@ 뺌" : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@%@ 제외함"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removed by %@%@"
-          }
-        }
-      }
-    },
     "%@%@ 이미 받았습니다" : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
@@ -30698,34 +30681,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Took %lld days"
-          }
-        }
-      }
-    },
-    "“%@”\n비서·PM·팀장은 다음 일부터 이 기록을 따르지 않습니다. 지난 기록에는 남습니다." : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@”\nThe assistant, PM and leads stop following it from their next task. It stays in past records."
-          }
-        }
-      }
-    },
-    "가득 찼습니다(%lld개). 고치기로 대신하거나 하나를 빼세요." : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "가득 찼습니다(%lld개). 기존 기록을 수정하거나 하나를 삭제하세요."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Full (%lld). Revise one to replace it, or remove one."
           }
         }
       }
@@ -30969,23 +30924,6 @@
         }
       }
     },
-    "기록을 뺐습니다. 비서·PM·팀장은 다음 일부터 따르지 않습니다." : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기록을 제외했습니다. 비서·PM·팀장은 다음 일부터 따르지 않습니다."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removed. The assistant, PM and leads stop following it from their next task."
-          }
-        }
-      }
-    },
     "까닭(선택)" : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
@@ -31184,23 +31122,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This record was changed elsewhere first. The list was reloaded; you can save what you wrote as a new record."
-          }
-        }
-      }
-    },
-    "다른 곳에서 이미 뺀 기록입니다." : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 곳에서 이미 삭제된 기록입니다."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This record was already removed elsewhere."
           }
         }
       }
@@ -31416,23 +31337,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Decisions you made in chat and rules to always follow. The assistant and PM see them at the top of their instructions; leads see them at the end."
-          }
-        }
-      }
-    },
-    "대표님이 뺌" : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대표님이 삭제함"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removed by you"
           }
         }
       }
@@ -31789,23 +31693,6 @@
         }
       }
     },
-    "뺌" : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "삭제됨"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removed"
-          }
-        }
-      }
-    },
     "살아 있는 기록 %lld" : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
@@ -32155,23 +32042,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show all"
-          }
-        }
-      }
-    },
-    "이 기록을 뺄까요?" : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 기록을 삭제할까요?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove this record?"
           }
         }
       }
@@ -39187,6 +39057,216 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "결정"
+          }
+        }
+      }
+    },
+    "더는 따르지 않기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop following"
+          }
+        }
+      }
+    },
+    "다시 따르기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow again"
+          }
+        }
+      }
+    },
+    "이 답을 더는 따르지 않을까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop following this answer?"
+          }
+        }
+      }
+    },
+    "비서와 팀이 앞으로 이 답을 근거로 일하지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant and team won't rely on this answer anymore. It stays on record, and finished work and code aren't changed."
+          }
+        }
+      }
+    },
+    "바꾸지 못했어요. 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't change it. Try again."
+          }
+        }
+      }
+    },
+    "지금은 따르지 않아요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer followed"
+          }
+        }
+      }
+    },
+    "알아 둘 것 고치기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit note"
+          }
+        }
+      }
+    },
+    "알아 둘 내용" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note"
+          }
+        }
+      }
+    },
+    "처음에 하신 말씀" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you first said"
+          }
+        }
+      }
+    },
+    "이미 지운 내용이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This was already deleted"
+          }
+        }
+      }
+    },
+    "그 뒤에 새로 적은 내용이 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's a newer note"
+          }
+        }
+      }
+    },
+    "새로 적은 것 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the newer note"
+          }
+        }
+      }
+    },
+    "따르지 않음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not followed"
+          }
+        }
+      }
+    },
+    "대표님이 정함" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your choice"
+          }
+        }
+      }
+    },
+    "%@%@ 정함" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set by %1$@%2$@"
+          }
+        }
+      }
+    },
+    "이제 이 기록을 따르지 않아요. 지난 기록에서 볼 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This record is no longer followed. You can find it in past records."
+          }
+        }
+      }
+    },
+    "다른 곳에서 이미 따르지 않기로 한 기록이에요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This record was already stopped elsewhere."
+          }
+        }
+      }
+    },
+    "이 기록을 더는 따르지 않을까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop following this record?"
+          }
+        }
+      }
+    },
+    "“%@”\n비서와 팀이 다음 일부터 이 기록을 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요. 다시 따르려면 새 기록으로 남기면 돼요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”\nThe assistant and team stop following it from their next task. It stays on record, and finished work and code aren't changed. To follow it again, add it as a new record."
+          }
+        }
+      }
+    },
+    "가득 찼습니다(%lld개). 고치기로 대신하거나, 더는 따르지 않을 것을 골라 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full (%lld). Revise one to replace it, or pick one to stop following."
+          }
+        }
+      }
+    },
+    "알려 드리기만 해요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder only"
           }
         }
       }

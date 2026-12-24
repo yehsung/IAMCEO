@@ -306,6 +306,27 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertEqual(body?.keys.sorted(), ["choice", "expectedVersion"])
     }
 
+    /// 샘플: 지난 결재의 답을 더는 따르지 않다가 다시 따른다. 답과 기록은 그대로고, 찾기를 모르는 서버에는 단추가 없다.
+    func testStopFollowingAnAnswerOnTheSample() async throws {
+        let (store, server, _) = try await sampleSecretary()
+        defer { store.prepareForReplacement() }
+        server.seedSecretaryProject(records: true)
+        let id = SampleSecretaryWorkspace.answeredDecisionID
+        let card = try XCTUnwrap(store.decision(id: id))
+        store.serverFeatures = ServerFeatures()
+        XCTAssertFalse(store.canRetire(card))
+        store.serverFeatures = ServerFeatures(recall: true)
+        XCTAssertTrue(store.canRetire(card)); XCTAssertNil(DecisionRetireText.state(card))
+        let stopped = await store.retireDecision(card, retired: true)
+        XCTAssertNotNil(stopped?.retiredAt); XCTAssertEqual(stopped?.choice, card.choice); XCTAssertEqual(stopped?.status, card.status)
+        let request = try XCTUnwrap(server.requests.last { $0.url?.path == "/api/decisions/\(id)/retire" })
+        XCTAssertEqual(request.httpMethod, "POST")
+        try await waitWhile({ store.decision(id: id)?.retiredAt == nil })
+        let now = try XCTUnwrap(store.decision(id: id))
+        let again = await store.retireDecision(now, retired: false)
+        XCTAssertNotNil(again); XCTAssertNil(again?.retiredAt)
+    }
+
     /// 샘플: 비서가 대표 말로 답한 결재를 다르게 답하면 카드가 대표 답이 되고 앞 답이 남는다. 같은 카드를 또 바꾸면 거절된다.
     func testAnswerDifferentlyChangesTheCardOnceOnTheSample() async throws {
         let (store, server, router) = try await sampleSecretary()
@@ -595,6 +616,16 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertEqual(DecisionRecordText.kind(OwnerRule(id: "r", text: "t")), "규칙", "종류가 없으면 규칙")
     }
 
+    /// 결정을 지우거나 일을 되돌리는 것으로 읽히지 않아야 한다.
+    func testStoppingADecisionIsNotDeletingIt() {
+        let ended = OwnerRule(id: "r", text: "글꼴은 하나만", removedAt: "2026-12-20T00:00:00.000Z", endedAs: "removed", removedByOwner: true)
+        XCTAssertEqual(DecisionRecordText.remove, "더는 따르지 않기"); XCTAssertEqual(DecisionRecordText.ended(ended), "따르지 않음")
+        XCTAssertTrue(DecisionRecordText.endedMeta(ended).hasPrefix("대표님이 정함"))
+        for text in [DecisionRecordText.confirmMessage(ended), DecisionRetireText.confirmDetail] {
+            XCTAssertTrue(text.contains("기록은 남고, 이미 끝난 일과 코드는 그대로예요")); XCTAssertFalse(text.contains("되돌"))
+        }
+    }
+
     func testRecordDraftChainAndSaveOutcomes() async throws {
         // 편집 글: 줄바꿈은 공백, 빈 까닭·대신할 기록이 없으면 칸을 보내지 않는다.
         var draft = DecisionRecordDraft(text: "  커밋은\n한국어로  ", kind: "rule", reason: " ")
@@ -644,7 +675,7 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertEqual(outcome, .refused(message: DecisionRecordText.changedElsewhere, dropReplacing: true, reload: true))
         box.set(409, "rule_limit")
         outcome = await DecisionRecordWriter.save(edit, api: api, projectID: "p", uncertain: false, limit: 30)
-        XCTAssertEqual(outcome, .refused(message: "가득 찼습니다(30개). 고치기로 대신하거나 하나를 빼세요.", dropReplacing: false, reload: false))
+        XCTAssertEqual(outcome, .refused(message: "가득 찼습니다(30개). 고치기로 대신하거나, 더는 따르지 않을 것을 골라 주세요.", dropReplacing: false, reload: false))
         box.set(409, "rule_unchanged")
         outcome = await DecisionRecordWriter.save(edit, api: api, projectID: "p", uncertain: false, limit: 30)
         XCTAssertEqual(outcome, .refused(message: "앞 기록과 바뀐 것이 없습니다.", dropReplacing: false, reload: false))

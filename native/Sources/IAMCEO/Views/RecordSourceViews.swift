@@ -113,7 +113,7 @@ struct RecordSourceSheet: View {
             FileReader(file: file).padding(.horizontal, isMac ? -22 : -16)
         case .ready(let record):
             ScrollView {
-                RecordBody(record: record)
+                RecordBody(record: record) { model.accept($0) }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4).padding(.bottom, 24)
             }
@@ -130,6 +130,7 @@ private struct RecordBody: View {
     @Environment(Router.self) private var router
     @Environment(RecordTrail.self) private var trail
     let record: RecordContent
+    let onDecision: (Decision) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -234,6 +235,7 @@ private struct RecordBody: View {
         if !decision.images.isEmpty { ChatAttachments(items: decision.images) }
         if let file = decision.fileId, !file.isEmpty { FileChips(fileIDs: [file]) }
         if let source = decision.answerSourceMessageId, !source.isEmpty { ownerWords(source) }
+        if store.canRetire(decision) { DecisionRetireControl(decision: decision, onChange: onDecision) }
     }
 
     // MARK: 결정 · 요청 · 알아 둘 것
@@ -278,7 +280,12 @@ private struct RecordBody: View {
     @ViewBuilder private func noteBody(_ note: ProjectNote) -> some View {
         meta([String(localized: "알아 둘 것"), time(note.createdAt)])
         headline(note.text)
-        said(note.quote)
+        if let next = note.replacedBy, !next.isEmpty {
+            Text("그 뒤에 새로 적은 내용이 있어요").font(CEFont.note).foregroundStyle(CE.attention)
+            LinkChip(icon: "note.text", label: String(localized: "알아 둘 것"), title: String(localized: "새로 적은 것 보기"), help: String(localized: "새로 적은 것 보기")) { trail.open(.note, next) }
+        }
+        if note.editedByOwner { Text(ProjectNotesText.edited).font(CEFont.note).foregroundStyle(CE.ink2) }
+        said(note.quote, title: note.editedByOwner ? ProjectNotesText.firstWords : String(localized: "이렇게 말씀하셨어요"))
         if let source = note.messageId, !source.isEmpty { ownerWords(source) }
     }
 
@@ -304,8 +311,8 @@ private struct RecordBody: View {
         .padding(.top, 6)
     }
     /// 근거가 된 대표의 말 그대로.
-    @ViewBuilder private func said(_ quote: String) -> some View {
-        if !quote.isEmpty { section(String(localized: "이렇게 말씀하셨어요")) { plain(quote) } }
+    @ViewBuilder private func said(_ quote: String, title: String = String(localized: "이렇게 말씀하셨어요")) -> some View {
+        if !quote.isEmpty { section(title) { plain(quote) } }
     }
     private func ownerWords(_ messageID: String) -> some View {
         let title = store.calling(String(localized: "대표님 글 보기"))

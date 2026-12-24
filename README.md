@@ -181,7 +181,7 @@ flowchart LR
 |---|---|---|
 | The AI and its coding tools | The official [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/docs/getting-started) | Your own subscription and log-in. No API key, no fee added by IAMCEO, and new CLI features arrive as soon as the CLI ships them. |
 | Holding terminals | [herdr-core](https://github.com/herdrdev/herdr-core) | Sessions stay alive when you close the app or restart the server, so work goes on. |
-| Talking to the agents | The [MCP](https://modelcontextprotocol.io) standard | No screen scraping. Reports and requests arrive as tool calls, so everything is recorded. |
+| Talking to the agents | The [MCP](https://modelcontextprotocol.io) standard | Reports and requests arrive as tool calls, not as text read off a screen, so everything is recorded. |
 | Server and data | [Bun](https://bun.sh) and SQLite | No database server to install. Your data sits in one folder on your Mac (`~/.iamceo`: a SQLite database and the attachments), and the server makes a checked backup of it once a day. Only two runtime packages. |
 | Terminal view | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | See a staff member's real terminal inside the app, and type into it. |
 | Remote access | [Tailscale](https://tailscale.com) | No open ports and no relay for remote access. The only server the developer runs is the iPhone notification relay, which cannot reach your Mac. |
@@ -190,7 +190,7 @@ flowchart LR
 ### Design rules
 
 - **The official CLIs, unchanged.** Claude Code, Codex and the Antigravity CLI run in interactive terminals under your own log-ins. IAMCEO only adds role instructions, an MCP connection, and settings and hooks for its own sessions, and never edits the CLIs' global settings.
-- **No guessing at state.** Whether a member is working or done comes from the record the CLI writes. When that is unknown, IAMCEO stops typing and asks you to check.
+- **No guessing at state.** Whether a member is working or done comes from the record the CLI writes. The terminal screen is read only for things the record leaves out, such as approval prompts. When that is unknown, IAMCEO stops typing and asks you to check.
 - **Reports are tool calls, not screen scraping.** Reports (`post`), decisions (`ask`), files (`file`) and assignments (`team_assign`) are all recorded.
 
 ### Who decides

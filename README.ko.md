@@ -181,7 +181,7 @@ flowchart LR
 |---|---|---|
 | AI와 코딩 도구 | 공식 [Claude Code](https://claude.com/claude-code) · [Codex CLI](https://github.com/openai/codex) · [Antigravity CLI](https://antigravity.google/docs/getting-started) | 내 구독과 로그인을 그대로 씁니다. API 키가 필요 없고 IAMCEO 때문에 드는 요금도 없습니다. CLI에 새 기능이 나오면 그대로 따라옵니다. |
 | 터미널 세션 유지 | [herdr-core](https://github.com/herdrdev/herdr-core) | 앱을 닫거나 서버를 다시 켜도 세션이 살아 있어 일이 이어집니다. |
-| AI와 주고받기 | [MCP](https://modelcontextprotocol.io) 표준 규약 | 화면 글자를 긁지 않습니다. 보고와 요청이 도구 호출로 와서 전부 기록으로 남습니다. |
+| AI와 주고받기 | [MCP](https://modelcontextprotocol.io) 표준 규약 | 보고와 요청이 화면 글자가 아니라 도구 호출로 와서 전부 기록으로 남습니다. |
 | 서버와 데이터 | [Bun](https://bun.sh) · SQLite | DB 서버를 따로 설치하지 않습니다. 데이터는 내 Mac의 폴더 하나(`~/.iamceo`: SQLite DB와 첨부 파일)에 있고, 서버가 하루에 한 번 검증한 백업을 만듭니다. 실행에 필요한 외부 패키지는 2개뿐입니다. |
 | 터미널 화면 | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | 앱 안에서 팀장의 실제 터미널을 그대로 보고 직접 칠 수 있습니다. |
 | 밖에서 접속 | [Tailscale](https://tailscale.com) | 포트를 열지 않고, 밖에서 접속할 때 중계 서버도 거치지 않습니다. 개발자가 운영하는 서버는 iPhone 알림 중계 하나뿐이며, 중계는 내 Mac에 접속할 수 없습니다. |
@@ -190,7 +190,7 @@ flowchart LR
 ### 설계 원칙
 
 - **공식 CLI를 고치지 않습니다.** Claude Code, Codex, Antigravity CLI가 내 계정 로그인으로 대화형 터미널에서 돕니다. IAMCEO는 역할 지침과 MCP 연결, 그 세션에만 쓰는 설정과 훅만 더하고, CLI의 전역 설정 파일은 건드리지 않습니다.
-- **상태를 추측하지 않습니다.** 일하는 중인지 끝났는지는 CLI가 남기는 기록으로 판단합니다. 알 수 없으면 자동 입력을 멈추고 확인을 요청합니다.
+- **상태를 추측하지 않습니다.** 일하는 중인지 끝났는지는 CLI가 남기는 기록으로 판단하고, 승인 창처럼 기록에 없는 것만 터미널 화면에서 확인합니다. 알 수 없으면 자동 입력을 멈추고 확인을 요청합니다.
 - **보고는 화면 스크래핑이 아니라 도구 호출입니다.** 보고(`post`), 결재 요청(`ask`), 자료(`file`), 일 맡기기(`team_assign`)가 모두 기록으로 남습니다.
 
 ### 누가 결정하나

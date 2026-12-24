@@ -11,7 +11,7 @@ import { quietFor, repeatedAsk, stuckTimes, teamRests, unmerged, type SignalPort
 import { nodOf } from "./owner-nods.ts";
 import { projectFlows } from "./project-flow.ts";
 import { spokenNow } from "./schedule-consent.ts";
-import { addDays, clockText, describeWhen, everyText, localAt, stampText } from "./schedule-time.ts";
+import { clockText, describeWhen, everyText, localAt, stampText } from "./schedule-time.ts";
 import { createSchedule, maySchedule } from "./schedule-tool.ts";
 import { schedules } from "./schedules.ts";
 import { CONFIRM_FRESH_MS } from "./secretary-asked.ts";

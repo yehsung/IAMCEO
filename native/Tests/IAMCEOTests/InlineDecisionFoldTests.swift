@@ -52,6 +52,14 @@ import XCTest
         XCTAssertFalse(InboxPanelRules.takesKeys(decision), "되돌리기 어려운 결재는 Return 으로 결정하지 않는다")
     }
 
+    func testSendNoteNamesWhatGoesAlong() {
+        XCTAssertNil(DecisionSendNote.text(memo: false, files: 0, uploading: false))
+        XCTAssertEqual(DecisionSendNote.text(memo: true, files: 0, uploading: false), "메모도 함께 보냅니다")
+        XCTAssertTrue(DecisionSendNote.text(memo: false, files: 2, uploading: false)?.contains("2개") == true)
+        XCTAssertTrue(DecisionSendNote.text(memo: true, files: 2, uploading: false)?.contains("메모") == true)
+        XCTAssertNotNil(DecisionSendNote.text(memo: true, files: 1, uploading: true))
+    }
+
     func testLeadLeavesOutTheWarnedSentence() {
         let evidence = DecisionRisk.assess(decision)?.evidence
         XCTAssertEqual(evidence, "이 일은 되돌릴 수 없습니다.")

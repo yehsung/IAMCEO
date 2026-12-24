@@ -1308,7 +1308,10 @@ private struct ComposerSendStyle: ButtonStyle {
         let slim: Bool
         let circle: CGFloat
         let area: CGFloat
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovering = false
+        /// Mac 에서 동작 줄이기면 크기는 그대로고 색만 바뀐다.
+        private var still: Bool { isMac && reduceMotion }
         var body: some View {
             if slim { small } else if CE.isStandard { aurora } else { themed }
         }
@@ -1321,12 +1324,12 @@ private struct ComposerSendStyle: ButtonStyle {
                 .frame(width: circle, height: circle)
                 .background { Circle().fill(active ? AnyShapeStyle(CE.accentFill) : AnyShapeStyle(CE.wash.opacity(hovering ? 0.15 : 0.1))) }
                 .brightness(active && hovering && !configuration.isPressed ? (CE.style.dark ? 0.06 : -0.05) : 0)
-                .scaleEffect(configuration.isPressed ? 0.88 : active ? 1 : 0.92)
+                .scaleEffect(still ? 1 : configuration.isPressed ? 0.88 : active ? 1 : 0.92)
                 .frame(width: area, height: area)
                 .contentShape(Rectangle())
                 .ceHover($hovering)
-                .animation(.spring(duration: 0.3, bounce: 0.35), value: active)
-                .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
+                .animation(isMac ? CEMotion.use(CEMotion.press, reduce: reduceMotion) : .spring(duration: 0.3, bounce: 0.35), value: active)
+                .animation(isMac ? CEMotion.use(CEMotion.press, reduce: reduceMotion) : .spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
         }
 
         /// Other themes: the accent fill and its text colour, square where the theme squares its controls.

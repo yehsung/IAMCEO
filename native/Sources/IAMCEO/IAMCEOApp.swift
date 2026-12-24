@@ -69,34 +69,31 @@ enum LaunchOptions {
         if let count = fast ?? value(after: "--panel-cycle").flatMap(Int.init) {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(8))
-                guard router?.panels == true else { return }
+                guard let router else { return }
+                guard router.panels else {
+                    NSLog("[MOTION] no side panel here, cycling tabs instead")
+                    await MotionMeter.cycleTabs(router, count: count, every: .milliseconds(fast == nil ? 600 : 90))
+                    return
+                }
                 for turn in 0..<count {
                     switch turn % (fast == nil ? 6 : 4) {
-                    case 0: router?.showPanel(.now)
-                    case 1: router?.showPanel(.inbox)
-                    case 2: router?.showPanel(.files)
-                    case 3: router?.showPanel(.status)
-                    case 4: router?.closePanel()
-                    default: router?.togglePanel()
+                    case 0: router.showPanel(.now)
+                    case 1: router.showPanel(.inbox)
+                    case 2: router.showPanel(.files)
+                    case 3: router.showPanel(.status)
+                    case 4: router.closePanel()
+                    default: router.togglePanel()
                     }
                     try? await Task.sleep(for: .milliseconds(fast == nil ? 600 : 90))
                 }
                 try? await Task.sleep(for: .seconds(1))
-                NSLog("[MOTION] done panel=%@ open=%d", router?.panel.rawValue ?? "-", router?.panelOpen == true ? 1 : 0)
+                NSLog("[MOTION] done panel=%@ open=%d", router.panel.rawValue, router.panelOpen ? 1 : 0)
             }
         }
         if let count = chatScrollCycle {
-            Task { @MainActor [weak router] in
+            Task { @MainActor in
                 try? await Task.sleep(for: .seconds(8))
-                guard router?.panels == true else { return }
-                for _ in 0..<count {
-                    for step in [-1.0, 1.0] {
-                        MotionMeter.shared.scrollChat(pointsPerSecond: 2400 * step)
-                        try? await Task.sleep(for: .seconds(2))
-                        MotionMeter.shared.end()
-                    }
-                }
-                NSLog("[MOTION] done scroll")
+                await MotionMeter.cycleChat(count)
             }
         }
     }

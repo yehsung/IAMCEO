@@ -187,6 +187,7 @@ struct RequestItemsList: View {
     @Environment(Router.self) private var router
     let projectID: String
     let requestID: String
+    @Environment(\.sidePanel) private var side
     /// 요청판의 펼친 줄 안이면 '시키신 일' 머리를 붙인다(시트는 제목이 이미 말한다).
     var titled = true
     @State private var panel = RequestItemsPanel()
@@ -220,7 +221,7 @@ struct RequestItemsList: View {
         switch target {
         case .message(let id): store.openRequestJump(.ownerMessage(id), router: router)
         case .decision(let id): router.openDecision(id)
-        case .file(let id): router.openFile(id)
+        case .file(let id): router.openFile(id, from: side)
         }
     }
 }
@@ -238,6 +239,8 @@ struct RequestItemsContent: View {
     @State private var showsSkipped = false
     @State private var allDiffs: Set<Int> = []
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var fold: Animation { CEMotion.use(CEMotion.fold, reduce: isMac && reduceMotion) }
 
     private var small: Font { isMac ? CEFont.caption : CEFont.secondary }
     private var plain: Font { isMac ? CEFont.meta : CEFont.body }
@@ -336,7 +339,7 @@ struct RequestItemsContent: View {
     private func words(_ item: RequestItem, _ quote: String) -> some View {
         let open = opened.contains(item.id)
         return Button {
-            withAnimation(CEMotion.fold) { if open { opened.remove(item.id) } else { opened.insert(item.id) } }
+            withAnimation(fold) { if open { opened.remove(item.id) } else { opened.insert(item.id) } }
         } label: {
             Text(quote).font(plain).foregroundStyle(CE.ink2).lineSpacing(plainLeading).multilineTextAlignment(.leading)
                 .lineLimit(open ? nil : 2)
@@ -412,7 +415,7 @@ struct RequestItemsContent: View {
 
     private var skipped: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(CEMotion.fold) { showsSkipped.toggle() } } label: {
+            Button { withAnimation(fold) { showsSkipped.toggle() } } label: {
                 HStack(spacing: 5) {
                     Text(RequestItemsText.skipped(result.skipped.count)).monospacedDigit()
                     Image(systemName: "chevron.down").font(.ceSystem(size: 9.5, weight: .semibold)).rotationEffect(.degrees(showsSkipped ? 180 : 0))

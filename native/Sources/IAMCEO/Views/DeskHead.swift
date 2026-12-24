@@ -202,7 +202,7 @@ private struct DeskGateLine: View {
         guard let member = scope.currentMember else { return nil }
         // 결재함 칸이 열려 있으면 그 결재가 이미 옆에 있다.
         if member.status == "waiting", router.foldsInlineDecisions { return nil }
-        return scope.note(for: member, wide: true)
+        return scope.note(for: member, wide: false)
     }
 
     private func gateNote(_ gate: ProjectGate) -> ChatNote {

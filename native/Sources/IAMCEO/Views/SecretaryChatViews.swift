@@ -526,7 +526,7 @@ private struct SecretaryPillBody<Label: View>: View {
             .padding(.vertical, isMac ? 0 : 6)
             .contentShape(Rectangle())
             .scaleEffect(pressed && !isMac ? 0.95 : 1)
-            .animation(.spring(duration: 0.25, bounce: 0.3), value: pressed)
+            .animation(isMac ? CEMotion.press : .spring(duration: 0.25, bounce: 0.3), value: pressed)
             .ceHover($hovering)
     }
 }

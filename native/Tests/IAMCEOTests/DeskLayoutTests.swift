@@ -100,12 +100,25 @@ final class DeskLayoutTests: XCTestCase {
 
     @MainActor func testDraggingTheSidebarWiderFoldsIt() async {
         let keeper = DeskSidebarKeeper(window: 1280)
+        keeper.mouseDown = { false }
         keeper.place(.status)
         XCTAssertEqual(keeper.columns, .all)
         keeper.measureSidebar(290); keeper.measureSidebar(320); keeper.measureSidebar(150)
         XCTAssertEqual(keeper.columns, .all, "끄는 동안에는 접지 않는다")
         await pollUntil("멈춘 뒤 한 번 셈한다") { keeper.columns == .detailOnly }
         XCTAssertEqual(keeper.seat, 528)
+    }
+
+    @MainActor private final class HeldMouse { var down = true }
+    @MainActor func testHoldingTheSidebarEdgeStillDoesNotFoldIt() async {
+        let keeper = DeskSidebarKeeper(window: 1280)
+        let mouse = HeldMouse()
+        keeper.mouseDown = { mouse.down }
+        keeper.place(.status); keeper.measureSidebar(320)
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(keeper.columns, .all, "누른 채 멈춰 있는 동안에는 접지 않는다")
+        mouse.down = false
+        await pollUntil("놓은 뒤 셈한다") { keeper.columns == .detailOnly }
     }
     #endif
 }

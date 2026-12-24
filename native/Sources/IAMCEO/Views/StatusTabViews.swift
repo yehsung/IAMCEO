@@ -219,20 +219,29 @@ struct StatusLimitsCard: View {
 #endif
 
 /// 0.4.0 본사: 팀 탭이 없으니 본사 AI 의 상세(터미널·모델·깨우기)로 가는 줄을 맨 위에 둔다.
+/// Mac '현황' 칸은 프로젝트에서도 둔다. 비서에게 문제가 있을 때는 팀 목록에 그 줄이 있어 여기서는 뺀다.
 struct StatusHqCard: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.sidePanel) private var panel
 
+    static func shows(_ member: Member, isHq: Bool, inPanel: Bool) -> Bool {
+        isHq || inPanel && !OfficeView.listsSecretary(member)
+    }
+
     var body: some View {
-        if store.isHqFront, let member = store.secretaryMember {
+        if let member = store.secretaryMember, Self.shows(member, isHq: store.isHqFront, inPanel: panel != nil) {
             let look = store.secretaryLook
             HqPlate(flat: panel != nil) {
-                HomeRowButton(minHeight: 52, action: { router.openMember(member.id) }) {
+                HomeRowButton(minHeight: 52, action: { router.openMember(member.id, from: panel) }) {
                     HStack(spacing: 10) {
                         SecretaryAvatar(character: store.shownCharacter, mood: look.mood, size: 30, lively: look.lively)
-                        SecretaryStatusReader { status in
-                            Text(status.text).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            if panel != nil { Text(SecretaryCharacter.name).font(CEFont.rowTitle).foregroundStyle(CE.ink) }
+                            SecretaryStatusReader { status in
+                                Text(status.text).font(panel != nil ? CEFont.secondary : CEFont.rowTitle)
+                                    .foregroundStyle(panel != nil ? CE.ink2 : CE.ink).lineLimit(2)
+                            }
                         }
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)

@@ -113,6 +113,7 @@ struct DecisionCard: View {
         .overlay { FlashRing(on: flash) }
         .modifier(ApprovalKeyboardShortcuts(
             enabled: decision.kind != "usage_limit" && !decision.hasItems && !busy && !stale && !store.isArchive && decision.status == "open",
+            chosen: review.choice ?? (memoOnly ? "\u{0}memo" : nil),
             onNumber: { number in
                 if let permission {
                     guard !locked, let option = permission.option(number: number) else { return false }
@@ -137,8 +138,10 @@ struct DecisionCard: View {
             .background(CE.wash.opacity(0.045), in: shape)
             .overlay { if !CE.borderless { shape.strokeBorder(CE.accent.opacity(0.55), lineWidth: max(1.5, CE.borderWidth)) } }
             .overlay { FlashRing(on: flash, radius: CERadius.card) }
-            .animation(reduceMotion ? nil : CEMotion.fold, value: showsConfirm)
-            .animation(reduceMotion ? nil : CEMotion.fold, value: memoOpen)
+    }
+    /// 칸: 답 자리가 커지고 줄어드는 것을 아래 줄들과 한 움직임으로 묶는다. 카드에만 걸면 아래 줄이 먼저 뛴다.
+    private func fold(_ change: () -> Void) {
+        if desk, !reduceMotion { withAnimation(CEMotion.fold, change) } else { change() }
     }
 
     private var stack: some View {
@@ -189,7 +192,7 @@ struct DecisionCard: View {
                         .task(id: store.api.map { ObjectIdentifier($0) }) { if !store.isDemo { await store.cliAccounts.attach(store.api) } }
                 } else if decision.hasItems {
                     // 0.3.5 목록 결재: 항목마다 고르고 한 번에 보낸다. 일부만 보내면 카드의 판이 바뀌므로 지금 값으로 그린다.
-                    DecisionItemsPanel(decision: latest ?? decision, lockReason: locked ? routerWriteBlockedReason : nil, onClosing: onItemsClosing)
+                    DecisionItemsPanel(decision: latest ?? decision, lockReason: locked ? routerWriteBlockedReason : nil, session: router.inboxReview.items(decision.id), onClosing: onItemsClosing)
                 } else if desk { deskAnswer } else { answerArea }
             } else {
                 // The person reviewed the latest version and it is no longer open.
@@ -482,16 +485,13 @@ struct DecisionCard: View {
             quoted: desk && free ? nil : quoted,
             verb: free ? String(localized: "답 보내기") : quoted.map { String(localized: "\(particleRo($0)) 결정") } ?? String(localized: "메모만 보내기"),
             hint: noteMissing ? (takesAttachments ? String(localized: "이 선택지는 메모나 첨부가 있어야 보낼 수 있습니다") : String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다"))
-                : uploadingFiles ? String(localized: "첨부를 올리는 중입니다")
-                : picked != nil && typed && files > 0 ? String(localized: "메모와 첨부 \(files)개도 함께 보냅니다")
-                : picked != nil && typed ? String(localized: "메모도 함께 보냅니다")
-                : files > 0 ? String(localized: "첨부 \(files)개도 함께 보냅니다") : nil,
+                : DecisionSendNote.text(memo: picked != nil && typed, files: files, uploading: uploadingFiles),
             busy: busy,
             disabled: locked || noteMissing || uploadingFiles,
             stretch: !wide,
             desk: desk,
             onConfirm: onSubmit,
-            onCancel: { review.choice = nil; memoOnly = false; review.freeConfirmationCancelled = true })
+            onCancel: { fold { review.choice = nil; memoOnly = false; review.freeConfirmationCancelled = true } })
         .id(confirmBarID(decision.id))
     }
 
@@ -514,8 +514,10 @@ struct DecisionCard: View {
                 ForEach(Array(decision.options.enumerated()), id: \.offset) { index, option in
                     InboxPanelOption(option: option, number: numbers && index < 9 ? index + 1 : nil, recommended: option.k == decision.rec,
                                      picked: review.choice == option.k, wasLastChoice: decision.reopenNote != nil && decision.lastChoice == option.k) {
-                        review.choice = review.choice == option.k ? nil : option.k
-                        memoOnly = false
+                        fold {
+                            review.choice = review.choice == option.k ? nil : option.k
+                            memoOnly = false
+                        }
                     }
                     .disabled(busy || stale || store.isArchive)
                 }
@@ -548,10 +550,10 @@ struct DecisionCard: View {
         guard !stale, typed, !showsConfirm else { return nil }
         if free {
             guard review.freeConfirmationCancelled else { return nil }
-            return (title: String(localized: "답 확인"), action: { review.freeConfirmationCancelled = false })
+            return (title: String(localized: "답 확인"), action: { fold { review.freeConfirmationCancelled = false } })
         }
         guard picked == nil else { return nil }
-        return (title: String(localized: "메모만 보내기"), action: { memoOnly = true })
+        return (title: String(localized: "메모만 보내기"), action: { fold { memoOnly = true } })
     }
 
     /// 메모칸은 눌러야 열린다. 쓰던 글이나 첨부가 있거나 메모가 꼭 있어야 하는 답이면 열려 있다.
@@ -560,7 +562,7 @@ struct DecisionCard: View {
     }
 
     private var memoOpener: some View {
-        Button { memoWanted = true } label: {
+        Button { fold { memoWanted = true } } label: {
             Label("메모 남기기", systemImage: "pencil")
                 .font(isMac ? .ceSystem(size: 13, weight: .medium) : CEFont.note.weight(.medium)).foregroundStyle(CE.ink2)
                 .frame(minHeight: isMac ? 32 : 44).contentShape(Rectangle())
@@ -670,7 +672,7 @@ struct PhoneMemoWell: ViewModifier {
     }
 }
 
-/// iPhone: a 56pt row — the label, a quiet '권장' beside it, the description under it, a check at the end once picked.
+/// iPhone: a 56pt row — the label, a quiet '추천' beside it, the description under it, a check at the end once picked.
 /// 깔끔: a white row on a grey card (a grey row where there is no card, as in the answer sheet), no line; the rows that
 /// were not picked step back to ink-2.
 /// Mac, web option tile: quiet glass fill; the recommended one violet with a ring; the picked one deep violet with a
@@ -706,7 +708,7 @@ struct OptionTile: View {
         let label = Text(option.label).font(.callout.weight(.semibold))
             .foregroundStyle(picked || (isEnabled && !somethingPicked) ? CE.ink : CE.ink2)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-        let notes = [recommended ? String(localized: "권장") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
+        let notes = [recommended ? String(localized: "추천") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
                      option.needsNote ? String(localized: "메모 필요") : nil].compactMap { $0 }.joined(separator: " · ")
         return HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -782,7 +784,7 @@ struct OptionTile: View {
 /// Mac: web accent badge (.badge[data-tone=accent]: 20 tall, 12 / 650): white text on the violet fill.
 private struct RecommendedBadge: View {
     var body: some View {
-        Text("권장")
+        Text("추천")
             .font(.ceSystem(size: 12, weight: .semibold))
             .foregroundStyle(CE.onAccent)
             .padding(.horizontal, 7).frame(minWidth: 20, minHeight: 20)
@@ -992,12 +994,18 @@ struct DecisionReview {
 struct ApprovalKeyboardShortcuts: ViewModifier {
     /// 끄면 아무 키도 붙이지 않는다(되돌리기 어려운 결재, 명령 승인).
     var active = true
+    /// 세 칸 화면의 대화 카드: 빈 입력칸에 커서가 있으면 눌렀을 때 빌려 온다. 글을 치면 커서와 그 글을 돌려준다.
+    var borrowsFocus = false
     let enabled: Bool
+    /// 지금 고른 답. 막힌 뒤에 이 값이 생기면 마우스로 고른 것이다.
+    var chosen: String? = nil
     let onNumber: (Int) -> Bool
     let onReturn: () -> Void
     let onCancel: () -> Void
     #if os(macOS)
     @FocusState private var focused: Bool
+    @State private var gate = ApprovalKeyGate()
+    @State private var lender = ComposerLender()
     private var editing: Bool {
         (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable == true
     }
@@ -1019,22 +1027,41 @@ struct ApprovalKeyboardShortcuts: ViewModifier {
                 // Let a clicked text field become first responder before deciding to focus its enclosing card.
                 Task { @MainActor in
                     await Task.yield()
-                    if !editing { focused = true }
+                    if !editing || borrowsFocus && lender.borrow() { focused = true }
                 }
             })
-            .onKeyPress(characters: CharacterSet(charactersIn: "123456789")) { press in
-                guard enabled, !editing, press.modifiers.isEmpty,
-                      let number = Self.optionNumber(press.characters, editing: editing) else { return .ignored }
-                return onNumber(number) ? .handled : .ignored
+            .onChange(of: chosen) { _, now in if now != nil, gate.blocked { gate.release() } }
+            .onKeyPress(phases: [.down, .repeat]) { press in
+                guard enabled, !editing, let key = ApprovalKey(press) else { return .ignored }
+                if press.phase == .repeat, !key.repeats { return .handled }
+                return take(key)
             }
-            .onKeyPress(.return) {
-                guard enabled, !editing else { return .ignored }
-                onReturn(); return .handled
+    }
+
+    private func take(_ key: ApprovalKey) -> KeyPress.Result {
+        switch key {
+        case .number(let number):
+            switch gate.number(number) {
+            // 없는 번호면 그 숫자는 글이다.
+            case .pick: if !onNumber(number) { _ = gate.text(); return stop(.hold) }
+            case .hold: break
+            case let answer: return stop(answer)
             }
-            .onKeyPress(.escape) {
-                guard enabled, !editing else { return .ignored }
-                onCancel(); return .handled
-            }
+        case .text: return stop(gate.text())
+        case .confirm: if gate.confirms() { onReturn() }
+        case .cancel: gate.release(); onCancel()
+        case .next, .previous: return .ignored
+        }
+        return .handled
+    }
+
+    /// 대화에 쓰려던 글일 수 있다. 숫자로 고른 것을 되돌리고, 다시 고를 때까지 Return 으로 결정하지 않는다.
+    private func stop(_ answer: ApprovalKeyGate.Answer) -> KeyPress.Result {
+        var digit: Int?
+        if case .undo(let number) = answer { digit = number; onCancel() }
+        guard lender.giveBack(typed: digit) else { return .ignored }
+        gate = ApprovalKeyGate()
+        return .handled
     }
     #endif
 
@@ -1043,3 +1070,27 @@ struct ApprovalKeyboardShortcuts: ViewModifier {
         return number
     }
 }
+
+#if os(macOS)
+/// 대화 입력칸에서 빌려 온 커서. 쓰던 글이 있거나 한글을 조합하는 중이면 빌리지 않는다.
+@MainActor final class ComposerLender {
+    private weak var editor: MacComposerTextView.Editor?
+
+    static func lends(text: String, composing: Bool) -> Bool { text.isEmpty && !composing }
+
+    func borrow() -> Bool {
+        guard let editor = NSApp.keyWindow?.firstResponder as? MacComposerTextView.Editor,
+              Self.lends(text: editor.string, composing: editor.hasMarkedText()) else { return false }
+        self.editor = editor
+        return true
+    }
+    /// 커서와 지금 친 글자를 입력칸에 돌려준다. `typed`: 글의 앞머리였던 숫자.
+    func giveBack(typed: Int?) -> Bool {
+        guard let editor, let window = editor.window, editor.isEditable, window.makeFirstResponder(editor) else { return false }
+        self.editor = nil
+        if let typed { editor.insertText("\(typed)", replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        if let event = NSApp.currentEvent, event.type == .keyDown { editor.keyDown(with: event) }
+        return true
+    }
+}
+#endif

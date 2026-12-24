@@ -285,6 +285,14 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(projectUrgentLine(ProjectSummary(id: "n", runnerEnabled: true)), "아직 팀원 없음")
     }
 
+    /// 같은 수를 글과 배지로 두 번 적지 않는다. 다른 일이 섞였으면 배지가 남는다.
+    func testRailBadgeDoesNotRepeatTheLine() {
+        let project = ProjectSummary(id: "p", decisionCount: 3)
+        XCTAssertFalse(projectBadgeShows(project, count: 3, danger: false)); XCTAssertTrue(projectBadgeShows(project, count: 5, danger: false))
+        XCTAssertTrue(projectBadgeShows(project, count: 3, danger: true), "오류의 색은 감추지 않는다")
+        XCTAssertFalse(projectBadgeShows(ProjectSummary(id: "p"), count: 0, danger: false)); XCTAssertTrue(projectBadgeShows(ProjectSummary(id: "p"), count: 1, danger: false))
+    }
+
     /// 0.2.7(묶음 6 검토): 받는 이 목록과 사무실 글도 팀 배지·대화 머리와 같은 말이다. 받는 이 목록의 다른 상태는 지금처럼 서버 status 의 글.
     @MainActor func testRecipientListAndOfficeLineSayWhatSubagentsDo() {
         let busy = Member(id: "busy", status: "idle", subagentState: SubagentState(quality: "exact", count: 2))

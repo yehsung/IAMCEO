@@ -19,6 +19,8 @@ import SwiftUI
     /// 저절로 접힌 목록을 사람이 다시 폈다.
     @ObservationIgnored private var keptByHand = false
     @ObservationIgnored private var settling: Task<Void, Never>?
+    /// 마우스를 누르고 있는가(시험은 바꿔 넣는다).
+    @ObservationIgnored var mouseDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 }
 
     init(window: CGFloat = 1440, hidden: Bool = false) {
         self.window = window
@@ -36,14 +38,14 @@ import SwiftUI
         window = width
         settle(fresh: false)
     }
-    /// 목록 경계를 끄는 동안에는 기다렸다가 멈춘 뒤 한 번 셈한다. 접히는 중에 잰 폭은 적지 않는다.
+    /// 목록 경계를 끄는 동안에는 기다렸다가 마우스를 놓은 뒤 한 번 셈한다. 접히는 중에 잰 폭은 적지 않는다.
     func measureSidebar(_ width: CGFloat) {
         let width = width.rounded()
         guard width >= 220, width != sidebar else { return }
         sidebar = width
         settling?.cancel()
         settling = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            repeat { do { try await Task.sleep(for: .milliseconds(200)) } catch { return } } while self?.mouseDown() == true
             self?.settle(fresh: false)
         }
     }
@@ -139,7 +141,7 @@ private struct DeskStage: View {
         }
         .overlay(alignment: .trailing) { SidePanelFrame(track: track, over: over) }
         .background { SecretaryStatusKeeper() }
-        .background { if over && aim.open { EscapeWatch { router.closePanel() } } }
+        .background { if over && aim.open { EscapeWatch { closeOver() } } }
         .onChange(of: aim) { old, new in follow(old, new) }
         .onAppear { keeper.place(aim.open ? aim.panel : nil) }
         .onDisappear { keeper.place(nil) }
@@ -157,6 +159,12 @@ private struct DeskStage: View {
         MotionMeter.shared.begin(new.open == old.open ? "\(old.panel.rawValue)-\(new.panel.rawValue)" : new.open ? "open" : "close", in: nil)
         #endif
         track.follow(new.panel, open: new.open, reduce: reduceMotion)
+    }
+
+    /// 덮은 칸의 Esc: 결재함에서 고른 것이 있으면 그것부터 취소한다. 나란한 칸에서와 같은 뜻이 되게.
+    private func closeOver() {
+        if router.shows(.inbox), router.inboxReview.cancelPick() { return }
+        router.closePanel()
     }
 
     private func uncover() { if keeper.layout.mode == .over, router.panelOpen { router.foldPanelForChat() } }
@@ -179,8 +187,10 @@ struct DeskChat: View {
         Group {
             if store.hasState {
                 VStack(spacing: 0) { ChatThread(); ChatQuickReplies() }
+                    .transition(.asymmetric(insertion: .opacity.animation(CEMotion.fade), removal: .identity))
             } else {
                 ChatPlaceholder()
+                    .transition(.asymmetric(insertion: .opacity.animation(CEMotion.fade), removal: .identity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

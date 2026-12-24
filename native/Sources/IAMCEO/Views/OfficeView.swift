@@ -444,9 +444,10 @@ struct OfficeView: View {
     /// iPhone 과 '현황' 칸: the awake list, then whoever sleeps. The 비서 has its own chat and its desk in the scene, so it is
     /// listed here only when something is wrong with it.
     private func listed(_ list: [Member]) -> [Member] {
-        wholeList(list).filter {
-            $0.kind != "secretary" || MemberStatusInfo.isUncertain($0) || !["working", "idle", "asleep"].contains($0.presentedStatus)
-        }
+        wholeList(list).filter { $0.kind != "secretary" || Self.listsSecretary($0) }
+    }
+    static func listsSecretary(_ member: Member) -> Bool {
+        MemberStatusInfo.isUncertain(member) || !["working", "idle", "asleep"].contains(member.presentedStatus)
     }
 
     /// 0.3.4: 비서(대표 바로 곁) → 총괄 → 팀장. 비서 모드가 꺼진 프로젝트는 비서가 없어 예전과 같다.

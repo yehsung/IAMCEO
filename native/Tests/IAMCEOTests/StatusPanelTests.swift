@@ -55,6 +55,16 @@ import XCTest
         XCTAssertEqual(router.panel, .now, "지금 칸에서 열었으면 그리로 돌아간다")
     }
 
+    /// 비서의 상세로 가는 줄은 현황 칸에 늘 하나다: 평소에는 맨 위, 문제가 있으면 팀 목록.
+    func testSecretaryHasExactlyOneRow() {
+        for status in ["idle", "working", "asleep", "error", "blocked", "waiting"] {
+            let member = Member(id: "s", kind: "secretary", status: status)
+            XCTAssertNotEqual(StatusHqCard.shows(member, isHq: false, inPanel: true), OfficeView.listsSecretary(member), status)
+            XCTAssertFalse(StatusHqCard.shows(member, isHq: false, inPanel: false), "iPhone 의 프로젝트 화면은 그대로다")
+            XCTAssertTrue(StatusHqCard.shows(member, isHq: true, inPanel: false))
+        }
+    }
+
     /// 값이 오기 전의 줄 수는 지난번에 그린 한도 줄 수와 같다.
     func testPlaceholderKeepsItsHeight() {
         let rows = StatusLimits.rows(.sample, remembered: nil)

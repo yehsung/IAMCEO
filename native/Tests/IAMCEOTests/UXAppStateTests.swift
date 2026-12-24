@@ -171,6 +171,25 @@ private final class UXStateServer: @unchecked Sendable {
         XCTAssertLessThanOrEqual(bytes.byteCount, 1300); XCTAssertLessThan(bytes.count, 10)
     }
 
+    /// 떠난 프로젝트는 인코딩이 끝나기 전에도 되돌아올 수 있고, 끝난 뒤에는 바이트로 남는다.
+    func testLeavingStateIsReadableBeforeItIsEncoded() async throws {
+        var cache = ProjectStateCache(countLimit: 2, byteLimit: 4096)
+        let first = ProjectState(project: Project(id: "p", now: "앞")), second = ProjectState(project: Project(id: "p", now: "뒤"))
+        let firstBytes = await ProjectStateCache.encode(first), secondBytes = await ProjectStateCache.encode(second)
+        let old = try XCTUnwrap(cache.hold(first))
+        XCTAssertEqual(cache.value(projectID: "p", archived: false)?.project.now, "앞"); XCTAssertEqual(cache.count, 0)
+        let new = try XCTUnwrap(cache.hold(second))
+        cache.settle(first, token: old, encoded: firstBytes)
+        XCTAssertEqual(cache.value(projectID: "p", archived: false)?.project.now, "뒤", "늦게 끝난 앞의 것이 새것을 덮지 않는다")
+        cache.settle(second, token: new, encoded: secondBytes)
+        XCTAssertEqual(cache.count, 1); XCTAssertEqual(cache.value(projectID: "p", archived: false)?.project.now, "뒤")
+        let dropped = try XCTUnwrap(cache.hold(first))
+        cache.remove(projectID: "p"); cache.settle(first, token: dropped, encoded: firstBytes)
+        XCTAssertNil(cache.value(projectID: "p", archived: false), "그 사이 지운 것은 되살아나지 않는다")
+        var disabled = ProjectStateCache(countLimit: 0)
+        XCTAssertNil(disabled.hold(first))
+    }
+
     func testWorkspaceReadsBeforeCatalogAndCapabilitiesAndWritesStayClosed() async throws {
         let server = UXStateServer(), models = UXReadGate(), capabilities = UXReadGate()
         server.hold("/api/models", gate: models); server.hold("/api/capabilities", gate: capabilities)

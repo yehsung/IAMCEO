@@ -132,6 +132,28 @@ import XCTest
         XCTAssertEqual(router.panel, .status); XCTAssertFalse(router.panelOpen)
     }
 
+    /// 두 프로젝트의 칸이 같아도 앞 프로젝트의 상세를 밀어내지 않고 바로 바꾼다.
+    func testSamePanelInAnotherProjectIsPlacedAnew() throws {
+        let name = "desk-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = DeskFixture.store(defaults: defaults); stores.append(store)
+        let router = DeskFixture.router(store)
+        router.showPanel(.files)
+        DeskFixture.choose("q", in: store); router.resetForProjectChange(); router.showPanel(.files); router.openFile("f")
+        let jumps = router.panelJumps
+        DeskFixture.choose("p", in: store); router.resetForProjectChange()
+        XCTAssertEqual(router.panel, .files); XCTAssertNil(router.fileID); XCTAssertEqual(router.panelJumps, jumps + 1)
+        router.openFile("f"); XCTAssertEqual(router.panelJumps, jumps + 1, "사람이 여는 것은 민다")
+    }
+
+    /// '지금' 칸이나 현황의 상세에서 연 자료는 뒤로 가면 누른 칸으로 돌아온다.
+    func testFileOpenedFromAPanelGoesBackThere() {
+        let (_, router) = desk()
+        router.showPanel(.now); router.openFile("f", from: .now); router.leavePanelDetail(); XCTAssertEqual(router.panel, .now)
+        router.openMember("w"); router.openFile("f", from: .status); router.leavePanelDetail()
+        XCTAssertEqual(router.panel, .status); XCTAssertEqual(router.memberID, "w", "보던 팀원 상세로 돌아온다")
+    }
+
     func testNotificationsAndWidgetsLandInPanels() {
         let (_, router) = desk()
         apply(NotificationRoute(target: .inbox(projectId: "p", decisionId: "d")), router)
@@ -180,6 +202,10 @@ import XCTest
             XCTAssertEqual(router.panel, .inbox, "\(deskFirst)"); XCTAssertEqual(router.decisionID, "d"); XCTAssertEqual(router.destination, .chat)
             change("plain", NotificationRoute(target: .team(projectId: "plain", memberId: "w")))
             XCTAssertEqual(router.memberID, "w", "\(deskFirst)"); XCTAssertFalse(router.panels)
+            // 화면(AppShell)이 탭이 바뀐 것을 알린다. 알림이 옮긴 것이면 상세가 남고, 사람이 옮기면 닫힌다.
+            router.tabMoved(); XCTAssertEqual(router.memberID, "w", "\(deskFirst)")
+            router.go(.files); router.tabMoved(); XCTAssertNil(router.memberID)
+            router.openMember("w"); router.go(.team); router.tabMoved(); XCTAssertNil(router.memberID, "사람이 간 팀 탭")
         }
     }
 

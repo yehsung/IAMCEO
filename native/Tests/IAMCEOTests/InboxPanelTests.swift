@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import IAMCEO
 
@@ -84,6 +85,106 @@ import XCTest
         XCTAssertTrue(ConfirmHold.accepts(shownAt: 100, now: 100.36))
         XCTAssertTrue(ConfirmHold.accepts(shownAt: nil, now: 100))
         XCTAssertFalse(ConfirmHold.accepts(shownAt: .infinity, now: 100), "글자를 잘못 누른 뒤에는 다시 고를 때까지 받지 않는다")
+    }
+
+    // MARK: 키의 빗장
+
+    private func key(_ text: String, _ modifiers: EventModifiers = []) -> ApprovalKey? { ApprovalKey(key: text.first!, characters: text, modifiers: modifiers) }
+    /// 글자를 차례로 친다. 고른 답을 돌려준다.
+    private func write(_ text: String, into gate: inout ApprovalKeyGate, from start: TimeInterval = 100, every step: TimeInterval = 0.5) -> Int? {
+        var picked: Int?
+        for (index, letter) in text.enumerated() {
+            let now = start + Double(index) * step
+            let answer: ApprovalKeyGate.Answer? = switch key(String(letter)) {
+            case .number(let number): gate.number(number, now: now)
+            case .text: gate.text()
+            default: nil
+            }
+            if case .pick(let number) = answer { picked = number } else if case .undo = answer { picked = nil }
+        }
+        return picked
+    }
+
+    func testEveryVisibleCharacterIsText() {
+        XCTAssertEqual(key("1"), .number(1)); XCTAssertEqual(key("9", .numericPad), .number(9))
+        for text in ["0", ",", " ", ".", "ㅎ", "가", "a", "?"] { XCTAssertEqual(key(text), .text, text) }
+        XCTAssertEqual(key("A", .shift), .text)
+        XCTAssertEqual(key("\r"), .confirm); XCTAssertEqual(key("\u{1B}"), .cancel)
+        XCTAssertNil(key("1", .command), "메뉴의 단축키는 건드리지 않는다"); XCTAssertNil(key("\r", .command)); XCTAssertNil(key("\t"))
+        XCTAssertNil(key("\u{F702}"), "왼쪽 화살표는 글이 아니다")
+    }
+
+    func testTypingASentenceNeverAnswers() {
+        for text in ["1000", "시간은 2", "1,000", "2시", "2 ", "abc"] {
+            var gate = ApprovalKeyGate()
+            XCTAssertNil(write(text, into: &gate), text)
+            XCTAssertTrue(gate.blocked, text); XCTAssertFalse(gate.confirms(now: 200), "\(text) 뒤의 Return 은 보내지 않는다")
+        }
+        // 빠르게 이어 친 숫자도 글이다. 느리게 다시 누른 숫자는 다시 고른 것이다.
+        var gate = ApprovalKeyGate()
+        XCTAssertNil(write("12", into: &gate, every: 0.1)); XCTAssertTrue(gate.blocked)
+        gate = ApprovalKeyGate()
+        XCTAssertEqual(write("12", into: &gate, every: 1), 2); XCTAssertTrue(gate.confirms(now: 200))
+    }
+
+    func testBlockedKeysReleaseOnlyByHand() {
+        var gate = ApprovalKeyGate()
+        XCTAssertNil(write("시", into: &gate)); XCTAssertEqual(gate.number(2, now: 300), .hold, "숫자로는 풀리지 않는다"); XCTAssertTrue(gate.blocked)
+        gate.release(now: 400)
+        XCTAssertFalse(gate.confirms(now: 400.3), "다시 고른 뒤 0.35초만 기다린다"); XCTAssertTrue(gate.confirms(now: 400.4))
+        XCTAssertEqual(gate.number(2, now: 401), .pick(2))
+    }
+
+    #if os(macOS)
+    func testHeldKeysDoNotRepeatAnAnswer() {
+        XCTAssertFalse(ApprovalKey.confirm.repeats); XCTAssertFalse(ApprovalKey.number(1).repeats); XCTAssertFalse(ApprovalKey.cancel.repeats)
+        XCTAssertTrue(ApprovalKey.next.repeats)
+        XCTAssertTrue(ComposerLender.lends(text: "", composing: false)); XCTAssertFalse(ComposerLender.lends(text: "쓰던 글", composing: false)); XCTAssertFalse(ComposerLender.lends(text: "", composing: true))
+    }
+    #endif
+
+    /// 골라 두고 옮긴 결재가 다시 펼쳐져도 고른 것은 비어 있다. 메모는 남는다.
+    func testReopenedDecisionKeepsItsMemoButNotItsPick() {
+        let session = InboxReviewState()
+        var review = DecisionReview(decision: card("d2")); review.choice = "a"; review.note = "메모"
+        session.reviews["d2"] = review; session.memoOnly = ["d2"]; session.expandedID = "d2"
+        XCTAssertEqual(session.pickedAnswer, "a")
+        session.dropPick("d2")
+        XCTAssertNil(session.reviews["d2"]?.choice); XCTAssertEqual(session.reviews["d2"]?.note, "메모"); XCTAssertTrue(session.memoOnly.isEmpty); XCTAssertNil(session.pickedAnswer)
+    }
+
+    func testFirstEscapeCancelsThePick() {
+        let session = InboxReviewState()
+        XCTAssertFalse(session.cancelPick())
+        var review = DecisionReview(decision: card("d1")); review.choice = "a"
+        session.reviews["d1"] = review; session.expandedID = "d1"
+        XCTAssertTrue(session.cancelPick()); XCTAssertNil(session.pickedAnswer)
+        XCTAssertFalse(session.cancelPick(), "취소할 것이 없으면 다음 Esc 는 칸을 닫는다")
+        _ = session.keyGate.text()
+        XCTAssertTrue(session.cancelPick()); XCTAssertFalse(session.keyGate.blocked)
+    }
+
+    // MARK: 접었다 펴도 남는 것
+
+    func testItemSessionOutlivesTheCard() {
+        let session = InboxReviewState()
+        session.items("d1").changing = ["1"]
+        XCTAssertTrue(session.items("d1") === session.items("d1")); XCTAssertEqual(session.items("d1").changing, ["1"], "고치던 항목이 남는다")
+        session.items("d2").error = "보내지 못했습니다"; session.items("d3").busy = true
+        session.forgetSettled(open: ["d1"])
+        XCTAssertNil(session.items("d2").error, "끝난 결재의 것은 잊는다"); XCTAssertTrue(session.items("d3").busy, "보내는 중인 것은 둔다"); XCTAssertEqual(session.items("d1").changing, ["1"])
+    }
+
+    func testApprovalWindowKeepsItsPickUntilTheWindowChanges() {
+        func window(_ mark: String) -> CLIApprovalPrompt { CLIApprovalPrompt(title: "확인", body: "", question: "", options: [], fingerprint: mark) }
+        let session = InboxReviewState(), approval = session.approval("p/w")
+        approval.take(window("a")); approval.picked = 2; approval.error = "보내지 못했습니다"
+        session.approval("p/w").take(window("a"))
+        XCTAssertEqual(session.approval("p/w").picked, 2); XCTAssertNotNil(session.approval("p/w").error)
+        approval.take(window("b")); XCTAssertNil(approval.picked, "다른 창이면 고른 것을 버린다")
+        approval.sent = true; approval.prompt = nil; approval.take(nil); XCTAssertTrue(approval.sent, "창이 닫힌 뒤에도 보낸 것은 보인다")
+        approval.take(window("c")); XCTAssertFalse(approval.sent)
+        XCTAssertFalse(session.approval("q/w") === approval, "다른 프로젝트의 같은 이름과 섞이지 않는다")
     }
 
     func testVisitEndsWhenThePanelLeaves() {

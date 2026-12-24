@@ -514,6 +514,7 @@ struct StatusBadge: View {
 struct CountBadge: View {
     let count: Int
     var tone: Tone = .accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Digits on the danger fill or the accent fill.
     private var countTextColor: Color {
         if CE.isStandard { return .white }
@@ -523,6 +524,7 @@ struct CountBadge: View {
         if count > 0 {
             Text("\(count)").font(CEFont.caption.weight(.semibold)).monospacedDigit()
                 .contentTransition(.numericText())
+                .animation(reduceMotion || !isMac ? nil : CEMotion.change, value: count)
                 .foregroundStyle(tone == .neutral ? CE.ink : countTextColor)
                 .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
                 .background(tone == .neutral ? CE.wash.opacity(0.12) : (tone == .danger || tone == .approval ? CE.error : CE.accentFill), in: CECapsule())

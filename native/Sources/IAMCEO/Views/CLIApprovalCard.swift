@@ -7,47 +7,43 @@ import SwiftUI
 struct CLIApprovalCard: View {
     @Environment(AppStore.self) private var store
     let member: Member
+    /// 결재함 칸은 줄을 접으면 카드가 사라지므로 상태를 밖에 둔다. 없으면 카드가 쥔다.
+    var session: CLIApprovalSession? = nil
     /// What to say when the window cannot be answered here (the inbox: "answer it in the terminal"). nil draws nothing.
     var fallback: String? = nil
-    @State private var prompt: CLIApprovalPrompt?
-    @State private var picked: Int?
-    @State private var busy = false
-    @State private var error: String?
-    @State private var readError: String?
-    @State private var sent = false
-    @State private var sentLine: String?
-    /// False until the first read answers: "읽는 중" instead of an empty panel or a re-read button.
-    @State private var loaded = false
+    @State private var own = CLIApprovalSession()
     @State private var reading = false
     @State private var readSeq = 0
     @State private var refreshes = CLIApprovalRefresh()
     @State private var bodyHeight: CGFloat = 0
     @Environment(\.sidePanel) private var panel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var live: CLIApprovalSession { session ?? own }
 
     var body: some View {
         Group {
             if member.canReadCLIApproval {
                 VStack(alignment: .leading, spacing: 10) {
-                    if !loaded {
+                    if !live.loaded {
                         statusLine(String(localized: "승인 창을 읽는 중입니다"), color: CE.ink2)
-                    } else if let prompt, !sent {
+                    } else if let prompt = live.prompt, !live.sent {
                         head
                         window(prompt)
                         VStack(spacing: 8) {
                             ForEach(prompt.options) { option in
-                                CLIOptionTile(option: option, picked: picked == option.n) {
-                                    picked = picked == option.n ? nil : option.n
-                                    error = nil
+                                CLIOptionTile(option: option, picked: live.picked == option.n) {
+                                    live.picked = live.picked == option.n ? nil : option.n
+                                    live.error = nil
                                 }
-                                .disabled(busy || !store.canWrite)
+                                .disabled(live.busy || !store.canWrite)
                             }
                         }
-                        if let option = prompt.options.first(where: { $0.n == picked }) {
-                            ConfirmBar(quoted: nil, verb: option.reject ? String(localized: "거절 확인") : String(localized: "확인"), hint: confirmHint(option), busy: busy,
+                        if let option = prompt.options.first(where: { $0.n == live.picked }) {
+                            ConfirmBar(quoted: nil, verb: option.reject ? String(localized: "거절 확인") : String(localized: "확인"), hint: confirmHint(option), busy: live.busy,
                                        disabled: !store.canWrite, stretch: !isMac,
-                                       onConfirm: { Task { await answer(prompt, option: option.n) } }, onCancel: { picked = nil })
+                                       onConfirm: { Task { await answer(prompt, option: option.n) } }, onCancel: { live.picked = nil })
                         }
-                    } else if sent {
+                    } else if live.sent {
                         head
                         sentStatus
                     } else if let fallback {
@@ -60,10 +56,10 @@ struct CLIApprovalCard: View {
                     } else {
                         rereadButton(String(localized: "승인 창 다시 읽기"))
                     }
-                    if let error { statusLine(error, color: CE.danger) }
-                    if let readError { statusLine(readError, color: CE.danger) }
+                    if let error = live.error { statusLine(error, color: CE.danger) }
+                    if let readError = live.readError { statusLine(readError, color: CE.danger) }
                 }
-                .animation(isMac ? CEMotion.fold : .easeOut(duration: 0.18), value: picked)
+                .animation(isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .easeOut(duration: 0.18), value: live.picked)
                 // 관측 시각(observedAt)은 서버가 1초마다 고쳐 써서 스냅샷마다 다르다. 이것을 task id에 넣으면 읽기가
                 // 스냅샷마다 취소·재시작되어, 서버 응답이 느릴 때 '읽는 중'에서 영영 못 벗어난다.
                 .task(id: CLIApprovalCard.readIdentity(namespace: store.writeNamespace, member: member)) { await read() }
@@ -75,16 +71,17 @@ struct CLIApprovalCard: View {
         // 세 칸 화면에서는 명령 승인에 빠른 키를 붙이지 않는다.
         .modifier(ApprovalKeyboardShortcuts(
             active: panel == nil,
-            enabled: store.uiCanWrite && !busy && !reading && !sent,
+            enabled: store.uiCanWrite && !live.busy && !reading && !live.sent,
+            chosen: live.picked.map { "\($0)" },
             onNumber: { number in
-                guard let option = prompt?.options.first(where: { $0.n == number }) else { return false }
-                picked = option.n; error = nil
+                guard let option = live.prompt?.options.first(where: { $0.n == number }) else { return false }
+                live.picked = option.n; live.error = nil
                 return true
             },
             onReturn: {
-                if let prompt, let picked { Task { await answer(prompt, option: picked) } }
+                if let prompt = live.prompt, let picked = live.picked { Task { await answer(prompt, option: picked) } }
             },
-            onCancel: { picked = nil }))
+            onCancel: { live.picked = nil }))
     }
 
     // MARK: Pieces
@@ -103,7 +100,7 @@ struct CLIApprovalCard: View {
     private func rereadButton(_ title: String) -> some View {
         Button(reading ? String(localized: "읽는 중") : title) { Task { await read() } }
             .ceGhostButton().ceCompactControl()
-            .disabled(reading || busy || !store.canWrite)
+            .disabled(reading || live.busy || !store.canWrite)
             .accessibilityLabel(reading ? "승인 창 읽는 중" : "승인 창 다시 읽기")
     }
 
@@ -149,7 +146,7 @@ struct CLIApprovalCard: View {
 
     /// Web .apv-sent: what was pressed, in the ok colour; the session state is still being confirmed.
     private var sentStatus: some View {
-        let pressed = Text(sentLine ?? String(localized: "선택을 보냈습니다")).foregroundStyle(CE.success)
+        let pressed = Text(live.sentLine ?? String(localized: "선택을 보냈습니다")).foregroundStyle(CE.success)
         let checking = Text(" · 세션 상태를 확인하고 있습니다").foregroundStyle(CE.ink2)
         return Text("\(pressed)\(checking)")
             .font(CEFont.note)
@@ -176,7 +173,7 @@ struct CLIApprovalCard: View {
     /// 새 관측이 올 때마다 창을 조용히 다시 읽는다(창이 바뀌었을 수 있다). 진행 중인 읽기는 끝까지 두고,
     /// 그 사이 온 요청은 끝난 뒤 한 번으로 합친다. 버튼의 '읽는 중' 표시와 숫자 단축키는 건드리지 않는다.
     @MainActor private func refresh() {
-        guard loaded, refreshes.request() else { return }
+        guard live.loaded, refreshes.request() else { return }
         let identity = CLIApprovalCard.readIdentity(namespace: store.writeNamespace, member: member)
         Task { @MainActor in
             repeat { await read(quiet: true) }
@@ -186,40 +183,59 @@ struct CLIApprovalCard: View {
     }
 
     @MainActor private func read(quiet: Bool = false) async {
-        let namespace = store.writeNamespace
+        let namespace = store.writeNamespace, live = self.live
         var token = 0
         if !quiet { readSeq += 1; token = readSeq; reading = true }
         defer { if !quiet, token == readSeq { reading = false } }
         do {
             let next = try await store.readCLIApproval(member)
             guard !Task.isCancelled, namespace == store.writeNamespace else { return }
-            if next?.fingerprint != prompt?.fingerprint {
-                picked = nil
-                if next != nil { sent = false; sentLine = nil }
-            }
-            prompt = next
-            readError = nil
-            loaded = true
+            live.take(next)
         } catch {
             guard !Task.isCancelled, namespace == store.writeNamespace else { return }
-            prompt = nil; picked = nil
-            readError = friendlyLoadError(error, what: "승인 창", verb: "읽지")
-            loaded = true
+            live.prompt = nil; live.picked = nil
+            live.readError = friendlyLoadError(error, what: "승인 창", verb: "읽지")
+            live.loaded = true
         }
     }
 
     @MainActor private func answer(_ prompt: CLIApprovalPrompt, option: Int) async {
-        guard !busy else { return }
-        busy = true; error = nil
-        defer { busy = false }
+        let live = self.live
+        guard !live.busy else { return }
+        live.busy = true; live.error = nil
+        defer { live.busy = false }
         if await store.answerCLIApproval(member, prompt: prompt, option: option) {
-            sentLine = prompt.options.first(where: { $0.n == option }).map { String(localized: "눌렀습니다: \($0.n). \($0.label)") }
-            sent = true; self.prompt = nil; picked = nil
+            live.sentLine = prompt.options.first(where: { $0.n == option }).map { String(localized: "눌렀습니다: \($0.n). \($0.label)") }
+            live.sent = true; live.prompt = nil; live.picked = nil
         } else {
-            error = store.errorMessage.map(friendlyError) ?? String(localized: "선택 결과를 확인하지 못했습니다. 창을 다시 확인하세요.")
-            picked = nil
+            live.error = store.errorMessage.map(friendlyError) ?? String(localized: "선택 결과를 확인하지 못했습니다. 창을 다시 확인하세요.")
+            live.picked = nil
             await read()
         }
+    }
+}
+
+/// 승인 창 하나를 읽고 답하는 동안의 상태.
+@MainActor @Observable final class CLIApprovalSession {
+    var prompt: CLIApprovalPrompt?
+    var picked: Int?
+    var busy = false
+    var error: String?
+    var readError: String?
+    var sent = false
+    var sentLine: String?
+    /// False until the first read answers: "읽는 중" instead of an empty panel or a re-read button.
+    var loaded = false
+
+    /// 새로 읽은 창. 다른 창으로 바뀌었으면 고른 것을 버린다.
+    func take(_ next: CLIApprovalPrompt?) {
+        if next?.fingerprint != prompt?.fingerprint {
+            picked = nil
+            if next != nil { sent = false; sentLine = nil }
+        }
+        prompt = next
+        readError = nil
+        loaded = true
     }
 }
 
@@ -546,6 +562,8 @@ struct PermissionNote: View {
 
 /// 명령이나 화면 글을 보이는 로그 칸. `limit` 줄까지 접고 '전체 보기'로 펼친다(nil 이면 다 보인다).
 private struct PermissionLogWell: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var motion: Animation { isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .easeOut(duration: 0.18) }
     let text: String
     let folder: String?
     let limit: Int?
@@ -581,7 +599,7 @@ private struct PermissionLogWell: View {
                     }
                 }
             if folds {
-                Button { withAnimation(.easeOut(duration: 0.18)) { expanded.toggle() } } label: {
+                Button { withAnimation(motion) { expanded.toggle() } } label: {
                     Text(expanded ? String(localized: "접기") : String(localized: "전체 보기"))
                         .font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
                         .frame(maxWidth: .infinity, minHeight: isMac ? 22 : 32, alignment: .leading)
@@ -597,7 +615,7 @@ private struct PermissionLogWell: View {
         .overlay { if !CE.borderless { shape.strokeBorder(CE.line) } }
         .layoutProbe("permission.log")
         .onAppear { if startsUnfolded { expanded = true } }
-        .onChange(of: unfolded) { _, open in if open, folds { withAnimation(.easeOut(duration: 0.18)) { expanded = true } } }
+        .onChange(of: unfolded) { _, open in if open, folds { withAnimation(motion) { expanded = true } } }
     }
 }
 
@@ -682,12 +700,13 @@ private struct PermissionLogWindow: View {
 
 /// 명령을 따로 읽은 화면 카드: 창에 적힌 나머지 글은 눌러서 본다.
 private struct PermissionScreenPeek: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
     var inChat = false
     @State private var open = false
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation(inChat ? nil : .easeOut(duration: 0.18)) { open.toggle() } } label: {
+            Button { withAnimation(inChat ? nil : isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .easeOut(duration: 0.18)) { open.toggle() } } label: {
                 HStack(spacing: 5) {
                     Text("터미널 화면 보기")
                     Image(systemName: "chevron.down").font(.ceSystem(size: 10, weight: .semibold)).rotationEffect(.degrees(open ? 180 : 0))

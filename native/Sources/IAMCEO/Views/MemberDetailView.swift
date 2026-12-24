@@ -117,7 +117,7 @@ struct MemberDetailView: View {
                             leaveDetail()
                             switch ref.type {
                             case "decision": router.openDecision(ref.id)
-                            case "file", "attachment": router.openFile(ref.id)
+                            case "file", "attachment": router.openFile(ref.id, from: panel)
                             default: router.go(.home)
                             }
                         }, onAction: { item, action, risk in
@@ -1605,10 +1605,11 @@ private extension View {
 /// Collapsible section in the web .tm-fold look (summary 48 tall, 14.5/600, a small chevron): chevron, label, content
 /// below. Content is built only when open.
 private struct TeamFoldStyle: DisclosureGroupStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(CEMotion.fold) { configuration.isExpanded.toggle() }
+                withAnimation(CEMotion.use(CEMotion.fold, reduce: isMac && reduceMotion)) { configuration.isExpanded.toggle() }
             } label: {
                 HStack(spacing: 9) {
                     Image(systemName: "chevron.right")

@@ -94,6 +94,7 @@ final class Router {
     var destination: Destination {
         didSet {
             // 세 칸을 들고 날 때의 대입은 아래 일을 하나도 하지 않는다(열던 알림이 취소되거나 옛 탭 기억이 덮인다).
+            if destination != oldValue { memberArrival = nil }
             guard !crossingDesk else { return }
             visitedDestinations.insert(destination)
             if destination != oldValue { cancelPendingNavigation() }
@@ -131,6 +132,8 @@ final class Router {
     @ObservationIgnored private var crossingDesk = false
     /// 세 칸에 들어오기 전 옛 화면에서 보던 탭.
     @ObservationIgnored private var heldDestination: Destination?
+    /// 알림이 옛 화면으로 옮기며 팀원 상세까지 연 탭. 그 옮김은 사람이 탭을 고른 것이 아니라 상세를 닫지 않는다.
+    @ObservationIgnored private var memberArrival: Destination?
     /// 보관함 시트(메뉴 막대·왼쪽 목록·iPhone 메뉴가 함께 쓴다).
     var showArchive = false
     #if DEBUG
@@ -268,6 +271,7 @@ final class Router {
     /// 사람이 칸을 골랐다. 열고 고른다.
     func showPanel(_ next: SidePanel) {
         cancelOpening()
+        markPress()
         if leavingPanel == next { finishLeavingDetail() }
         reveal(next)
     }
@@ -278,8 +282,14 @@ final class Router {
         showPanel(next)
         if again { clearDetail(next) }
     }
-    func closePanel() { cancelOpening(); setPanel(panel, open: false) }
+    func closePanel() { cancelOpening(); markPress(); setPanel(panel, open: false) }
     func togglePanel() { panelOpen ? closePanel() : showPanel(panel) }
+    /// 누른 때를 재는 장치에 알린다(견본에서만).
+    private func markPress() {
+        #if DEBUG && os(macOS)
+        MotionMeter.shared.pressed()
+        #endif
+    }
     /// 대화로 가며 덮은 칸을 접는다. 열던 알림은 그대로 둔다.
     func foldPanelForChat() { setPanel(panel, open: false) }
 
@@ -300,10 +310,10 @@ final class Router {
         clearDetail(left)
     }
 
-    /// 저장하지 않고 놓는다.
-    func restorePanel(_ panel: SidePanel, open: Bool) {
+    /// 저장하지 않고 놓는다. `anew`: 다른 프로젝트라 같은 칸이어도 안의 것까지 새로 놓는다.
+    func restorePanel(_ panel: SidePanel, open: Bool, anew: Bool = false) {
         enterDesk()
-        if self.panel != panel || panelOpen != open { panelJumps &+= 1 }
+        if anew || self.panel != panel || panelOpen != open { panelJumps &+= 1 }
         self.panel = panel; panelOpen = open
     }
 
@@ -350,6 +360,9 @@ final class Router {
         if leavingPanel == panel { leavingPanel = nil }
         panelOrigins[panel] = from == panel ? nil : from
     }
+
+    /// 옛 화면의 탭이 바뀌었다(AppShell 이 부른다). 사람이 옮긴 것이면 팀원 상세를 닫는다.
+    func tabMoved() { if memberArrival != destination { memberID = nil } }
 
     // 무엇이 보이는가: 묻는 곳은 이 여섯뿐이다.
     func shows(_ place: Destination) -> Bool {
@@ -710,7 +723,7 @@ final class Router {
             }
             land(.team)
             if usesPhoneNavigation { phonePaths[.team] = [.member(id)] }
-            else { openMember(id) }
+            else { openMember(id); if !desk { memberArrival = destination } }
         case .chat:
             if let store, store.roomsHidden, route.chatTarget != nil {
                 // 옛 알림의 팀 글: 비서 대화를 열고 그 위에 그 글 한 장. 지워진 글이면 비서 대화만(까닭은 안내 줄).
@@ -758,8 +771,8 @@ final class Router {
         // 칸은 그 프로젝트에서 마지막으로 둔 대로. 열던 알림이 있으면 아래 apply 가 그 칸으로 옮긴다.
         if panels, let store, !store.isDemo, let id = store.selectedProjectID {
             let last = store.rememberedPanel(for: id)
-            restorePanel(last.panel, open: last.open)
-        }
+            restorePanel(last.panel, open: last.open, anew: true)
+        } else if panels { restorePanel(panel, open: panelOpen, anew: true) }
         if chatFirst, pendingRoute == nil, !isOpeningNotification { restoreDestination(.chat) }
         projectResetRevision &+= 1
         if let route = pendingRoute { apply(route) }
@@ -815,6 +828,30 @@ final class InboxReviewState {
     var scrollLocations: [String: InboxScrollLocation] = [:]
     /// 결재함 칸에서 펼쳐 둔 결재 하나.
     var expandedID: String?
+    /// 숫자·Return 키의 빗장. 대화에 쓰려던 글이면 멈춘다.
+    var keyGate = ApprovalKeyGate()
+    /// 목록 결재를 답하는 동안의 상태. 대화 카드와 결재함 카드가 같은 것을 본다(접었다 펴도 고치던 항목과 보내기 결과가 남는다).
+    @ObservationIgnored private var itemSessions: [String: DecisionItemsSession] = [:]
+    /// 승인 창 줄을 접었다 펴도 고른 답과 보낸 결과가 남게 한다. 프로젝트의 팀원마다 하나.
+    @ObservationIgnored private var approvals: [String: CLIApprovalSession] = [:]
+
+    func items(_ id: String) -> DecisionItemsSession {
+        if let known = itemSessions[id] { return known }
+        let made = DecisionItemsSession()
+        itemSessions[id] = made
+        return made
+    }
+    func approval(_ key: String) -> CLIApprovalSession {
+        if let known = approvals[key] { return known }
+        let made = CLIApprovalSession()
+        approvals[key] = made
+        return made
+    }
+    /// 방문이 끝났다: 끝난 결재와 이미 보낸 승인 창의 것은 잊는다. 보내는 중인 것은 둔다.
+    func forgetSettled(open: Set<String>?) {
+        if let open { itemSessions = itemSessions.filter { open.contains($0.key) || $0.value.busy || !$0.value.changing.isEmpty } }
+        approvals = approvals.filter { $0.value.busy || !$0.value.sent }
+    }
 
     @discardableResult func beginSubmission(_ id: String) -> Bool {
         guard !inFlight.contains(id) else { return false }

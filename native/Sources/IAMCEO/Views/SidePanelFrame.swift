@@ -59,9 +59,15 @@ import SwiftUI
         let mine = turn
         shown = next
         moving.formUnion([old, next])
-        if !returning { place[next] = side }
+        if !returning {
+            place[next] = side
+            // 들어올 쪽으로 이미 나가던 칸은 바로 치운다. 두 칸의 글이 같은 자리를 지나며 겹치지 않게.
+            for panel in moving where panel != next && panel != old && place[panel] == side { moving.remove(panel) }
+            if old != next, place[old] == side { moving.remove(old) }
+        }
         CEMotion.afterDrawing { [weak self] in
             guard let self, mine == self.turn else { return }
+            Self.markMove()
             withAnimation(CEMotion.panel) {
                 self.edge = next.width
                 self.place[next] = 0
@@ -84,6 +90,7 @@ import SwiftUI
         isOpen = open; sliding = true
         CEMotion.afterDrawing { [weak self] in
             guard let self, mine == self.openTurn else { return }
+            Self.markMove()
             withAnimation(CEMotion.use(CEMotion.panel, reduce: reduce)) { self.openness = open ? 1 : 0 } completion: { self.stopped(mine) }
             self.watch { self.stopped(mine) }
         }
@@ -93,6 +100,13 @@ import SwiftUI
         guard mine == openTurn, sliding else { return }
         sliding = false
         if !busy { ended() }
+    }
+
+    /// 움직임이 시작된 때를 재는 장치에 알린다(견본에서만).
+    private static func markMove() {
+        #if DEBUG && os(macOS)
+        MotionMeter.shared.moved()
+        #endif
     }
 
     /// 창이 가려져 움직임이 끝났다는 말이 오지 않아도 마친다.
@@ -106,6 +120,11 @@ import SwiftUI
 
 // MARK: - 칸 안의 부품
 
+private struct SidePanelAim: Equatable {
+    var open: String?
+    var jumps: Int
+}
+
 /// 칸 안에서 목록 → 하나 → 뒤로. 목록은 지우지 않는다(자리와 찾던 글이 남는다).
 /// `open` 은 연 것의 id, 없으면 nil. 다른 칸에서 바로 열려 들어올 때는 칸이 이미 밀려 들어오므로 안쪽은 움직이지 않는다.
 struct SidePanelStack<Root: View, Detail: View>: View {
@@ -113,6 +132,7 @@ struct SidePanelStack<Root: View, Detail: View>: View {
     @Environment(\.ceTabVisible) private var tabVisible
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PanelTrack.self) private var track: PanelTrack?
+    @Environment(Router.self) private var router: Router?
     private let open: String?
     private let root: () -> Root
     private let detail: (String) -> Detail
@@ -153,13 +173,21 @@ struct SidePanelStack<Root: View, Detail: View>: View {
                     .accessibilityHidden(!inside)
             }
         }
-        .onChange(of: open) { old, next in change(from: old, to: next) }
+        .onChange(of: SidePanelAim(open: open, jumps: router?.panelJumps ?? 0)) { old, next in
+            if old.jumps != next.jumps { jump(to: next.open) } else { change(from: old.open, to: next.open) }
+        }
     }
 
     /// 이 칸이 제자리에 보이고 있을 때만 안쪽이 민다.
     private var settled: Bool {
         guard let track else { return tabVisible }
         return track.isOpen && !track.busy && track.shown == panel
+    }
+
+    /// 프로젝트가 바뀌었다. 앞 프로젝트의 상세를 밀어내지 않고 바로 치운다.
+    private func jump(to next: String?) {
+        turn &+= 1
+        held = next; depth = next == nil ? 0 : 1; moving = false
     }
 
     private func change(from old: String?, to next: String?) {
@@ -174,6 +202,11 @@ struct SidePanelStack<Root: View, Detail: View>: View {
             guard mine == turn else { return }
             guard settled else { depth = end; finish(mine, end: end); return }
             withAnimation(CEMotion.use(CEMotion.panel, reduce: reduceMotion)) { depth = end } completion: { finish(mine, end: end) }
+            // 창이 가려져 움직임이 끝났다는 말이 오지 않아도 마친다. 나간 상세가 화면 밖에 살아 있지 않게.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(700))
+                finish(mine, end: end)
+            }
         }
     }
 
@@ -239,6 +272,7 @@ struct SidePanelSection<Content: View>: View {
     private let actionTitle: String?
     private let action: (() -> Void)?
     private let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     init(_ title: String, count: Int? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
         self.title = title; self.count = count; self.actionTitle = actionTitle; self.action = action; self.content = content()
     }
@@ -250,6 +284,7 @@ struct SidePanelSection<Content: View>: View {
                     if let count {
                         Text(verbatim: "\(count)").font(.ceSystem(size: 13)).monospacedDigit().foregroundStyle(CE.ink3)
                             .contentTransition(.numericText())
+                            .animation(reduceMotion ? nil : CEMotion.change, value: count)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -467,7 +502,7 @@ struct PanelSwitcher: View {
             .foregroundStyle(selected ? CE.ink : hovered == panel ? CE.ink : CE.ink2)
             .frame(width: Self.cell.width, height: Self.cell.height)
             .contentShape(Rectangle())
-            .animation(CEMotion.change, value: badge.count)
+            .animation(reduceMotion ? nil : CEMotion.change, value: badge.count)
         }
         .buttonStyle(.plain)
         .onHover { inside in

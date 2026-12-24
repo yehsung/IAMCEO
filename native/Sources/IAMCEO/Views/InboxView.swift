@@ -42,9 +42,10 @@ extension InboxReviewState {
             for id in engaged where !inFlight.contains(id) && status[id] != "open" { settled.insert(id) }
         }
         engaged.subtract(settled)
+        forgetSettled(open: decisions.map { Set($0.filter { $0.status == "open" }.map(\.id)) })
         memoOnly.subtract(settled)
         for id in settled { cardErrors[id] = nil }
-        answeredHere = []; batchArmed = [:]
+        answeredHere = []; batchArmed = [:]; keyGate = ApprovalKeyGate()
         // 결재함 칸: 끝난 카드는 펼쳐 두지 않는다.
         if let id = expandedID, let decisions, !inFlight.contains(id), !decisions.contains(where: { $0.id == id && $0.status == "open" }) { expandedID = nil }
     }
@@ -448,7 +449,7 @@ struct InboxView: View {
                                 Text("· \(cards.count)건").font(smallFont).foregroundStyle(CE.ink2).monospacedDigit().fixedSize()
                             }
                             if skipped > 0 && !targets.isEmpty {
-                                Text("권장이 없거나 직접 고른 \(skipped)건은 따로 결정해 주세요")
+                                Text("추천이 없거나 직접 고른 \(skipped)건은 따로 결정해 주세요")
                                     .font(smallFont).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -466,7 +467,7 @@ struct InboxView: View {
                     if armed {
                         // While sending, the armed cards are in flight and no longer targets; keep showing what was confirmed.
                         let armedIDs = session.batchArmed[group] ?? []
-                        ConfirmBar(quoted: nil, verb: String(localized: "묶음 \(armedIDs.count)건 결정"), hint: String(localized: "각 카드의 권장안으로 결정합니다"), busy: busy,
+                        ConfirmBar(quoted: nil, verb: String(localized: "묶음 \(armedIDs.count)건 결정"), hint: String(localized: "각 결재의 추천대로 결정합니다"), busy: busy,
                                    disabled: !gateOpen, stretch: !wide,
                                    onConfirm: { Task { await runBatch(group, ids: armedIDs) } },
                                    onCancel: { session.batchArmed[group] = nil })
@@ -1085,6 +1086,8 @@ private extension InboxView {
         }
         .modifier(InboxPanelScrollWatch(places: places))
         .modifier(InboxPanelKeys(live: $keysLive, inMemo: { router.inlineFieldFocused }) { press($0) })
+        // 막힌 뒤에 답이 생겼으면 마우스로 고른 것이다.
+        .onChange(of: session.pickedAnswer) { _, now in if now != nil, session.keyGate.blocked { session.keyGate.release() } }
     }
 
     @ViewBuilder func panelContent(_ model: InboxPanelModel) -> some View {
@@ -1121,11 +1124,12 @@ private extension InboxView {
                 Text("기다리는 결재").font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.ink)
                 Text(verbatim: "\(model.count)").font(.ceSystem(size: 15)).monospacedDigit().foregroundStyle(CE.ink3)
                     .contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : CEMotion.change, value: model.count)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            InboxKeyHint(options: keyCard?.options.count)
+            InboxKeyHint(options: keyCard?.options.count, blocked: session.keyGate.blocked)
                 .opacity(live ? 1 : 0).animation(CEMotion.fade, value: live)
         }
         .frame(height: 46)
@@ -1217,7 +1221,7 @@ private extension InboxView {
             if session.expandedID == id {
                 panelOpened(id: id, name: member.name) {
                     approvalHeader(member)
-                    CLIApprovalCard(member: member, fallback: String(localized: "여기서 답할 수 없는 창입니다. 화면을 보고 터미널에서 승인하거나 거절하세요."))
+                    CLIApprovalCard(member: member, session: session.approval("\(store.selectedProjectID ?? "")/\(member.id)"), fallback: String(localized: "여기서 답할 수 없는 창입니다. 화면을 보고 터미널에서 승인하거나 거절하세요."))
                 }
             } else {
                 SidePanelRow(help: MemberStatusInfo(member).explanation, action: { expand(id) }) {
@@ -1301,7 +1305,7 @@ private extension InboxView {
     func expand(_ id: String?) {
         guard session.expandedID != id else { return }
         fresh = false
-        places.confirmShownAt = nil
+        places.confirmShownAt = nil; session.keyGate.release()
         fold { session.expandedID = id }
         // 위의 카드가 접히면서 펼친 제목이 밀려 올라갈 수 있다.
         if let id { bringRequest = RevealRequest(target: id) }
@@ -1314,12 +1318,13 @@ private extension InboxView {
         if session.expandedID == nil { session.expandedID = InboxPanelRules.first(list.panel?.rows ?? []) }
     }
 
-    /// 답한 카드를 접고 다음 결재를 펼친다. 고른 것은 비어 있다.
+    /// 답한 카드를 접고 다음 결재를 펼친다. 전에 골라 둔 것이 있어도 비워 둔 채 연다(메모는 남는다).
     func moveOn(from ids: Set<String>) {
         guard desk, let expanded = session.expandedID, ids.contains(expanded) else { return }
         let next = InboxPanelRules.expansion(answering: ids, expanded: expanded, rows: list.panel?.rows ?? [],
                                              writing: InboxPanelKeys.writing && !router.inlineFieldFocused, scrolling: places.scrolling)
-        places.confirmShownAt = nil
+        places.confirmShownAt = nil; session.keyGate.release()
+        if let next { session.dropPick(next) }
         session.expandedID = next
         if let next { bringRequest = RevealRequest(target: next) }
     }
@@ -1339,37 +1344,61 @@ private extension InboxView {
         return card
     }
 
-    func press(_ key: InboxPanelKey) -> Bool {
+    func press(_ key: ApprovalKey) -> Bool {
         switch key {
         case .next, .previous:
             guard let id = InboxPanelRules.step(from: session.expandedID, by: key == .next ? 1 : -1, rows: list.panel?.rows ?? []) else { return false }
             expand(id)
             return true
         case .number(let number):
-            guard let card = keyCard, let option = InboxPanelRules.option(number, in: card) else { return false }
-            reviewBinding(card).wrappedValue.choice = option.k
-            session.memoOnly.remove(card.id)
-            if places.confirmShownAt == .infinity { places.confirmShownAt = ConfirmHold.now }
+            guard let card = keyCard else { return false }
+            guard let option = InboxPanelRules.option(number, in: card) else { stopKeys(session.keyGate.text(), card); return false }
+            switch session.keyGate.number(number) {
+            case .pick:
+                fold { reviewBinding(card).wrappedValue.choice = option.k; session.memoOnly.remove(card.id) }
+            case let answer: stopKeys(answer, card)
+            }
             return true
-        case .letter:
-            // 대화에 쓰려던 글일 수 있다. 다시 고를 때까지 Return 으로 결정하지 않는다.
-            places.confirmShownAt = .infinity
+        case .text:
+            guard let card = keyCard else { return false }
+            stopKeys(session.keyGate.text(), card)
             return false
         case .confirm:
             guard let card = keyCard, let review = session.reviews[card.id],
                   review.showsConfirmation(comparedTo: card, memoOnly: session.memoOnly.contains(card.id)) else { return false }
-            if gateOpen, ConfirmHold.accepts(shownAt: places.confirmShownAt) { Task { await submit(card.id) } }
+            if gateOpen, session.keyGate.confirms(), ConfirmHold.accepts(shownAt: places.confirmShownAt) { Task { await submit(card.id) } }
             return true
         case .cancel:
-            guard let card = keyCard, session.reviews[card.id]?.choice != nil || session.memoOnly.contains(card.id) else { return false }
-            reviewBinding(card).wrappedValue.choice = nil
-            session.memoOnly.remove(card.id)
-            return true
+            var cancelled = false
+            fold { cancelled = session.cancelPick() }
+            return cancelled
         }
+    }
+
+    /// 대화에 쓰려던 글일 수 있다. 다시 고를 때까지 Return 으로 결정하지 않는다.
+    func stopKeys(_ answer: ApprovalKeyGate.Answer, _ card: Decision) {
+        if case .undo = answer { fold { session.dropPick(card.id) } }
     }
 }
 
 extension InboxReviewState {
+    /// 펼친 결재에 고른 답(선택지, 또는 '메모만 보내기').
+    var pickedAnswer: String? {
+        guard let id = expandedID else { return nil }
+        return reviews[id]?.choice ?? (memoOnly.contains(id) ? "\u{0}memo" : nil)
+    }
+    /// 고른 것만 비운다. 메모와 첨부는 남는다.
+    func dropPick(_ id: String) {
+        if reviews[id]?.choice != nil { reviews[id]?.choice = nil }
+        memoOnly.remove(id)
+    }
+    /// Esc 의 첫 누름: 펼친 결재에서 고른 것을 취소하고 멈춘 키를 푼다. 할 일이 없었으면 false.
+    func cancelPick() -> Bool {
+        guard let id = expandedID, !inFlight.contains(id), keyGate.blocked || pickedAnswer != nil else { return false }
+        keyGate.release()
+        dropPick(id)
+        return true
+    }
     /// 링크로 온 결재를 기다리는 목록에서 펼칠 것인가. 끝난 결재는 '결재한 항목'에서 보인다.
     func opensInPlace(_ decision: Decision) -> Bool {
         decision.status == "open" || answeredHere.contains(decision.id) || engaged.contains(decision.id) || expandedID == decision.id

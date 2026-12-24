@@ -229,7 +229,7 @@ struct InlineDecisionCard: View {
     /// Mac 의 세 칸 화면. 보관함과 비서 모드가 아닌 프로젝트의 카드는 예전 그대로다.
     private var desk: Bool { isMac && store.panelDesk }
     /// 결재함 칸이 보이는 동안 열린 결재는 한 줄로 줄인다. 고른 것과 메모는 남는다. 보내는 중이거나 시트 안의 카드는 줄이지 않는다.
-    private var folded: Bool { InlineDecisionFold.applies(decision, panelShows: router.foldsInlineDecisions, wide: wide, busy: busy) }
+    private var folded: Bool { InlineDecisionFold.applies(decision, panelShows: router.foldsInlineDecisions, wide: wide, busy: busy || decision.hasItems && router.inboxReview.items(decision.id).busy) }
     private var foldable: Bool { messenger && decision.status != "open" && (permission == nil || error == nil) }
     private var who: String { let name = store.askerName(decision); return name.isEmpty ? String(localized: "담당자") : name }
     private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
@@ -238,6 +238,11 @@ struct InlineDecisionCard: View {
     private var steady: Bool { decision.isToolPermission && !wide }
     private var finished: Bool { decision.status != "open" && !busy && error == nil }
     private var memo: String { drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+    /// 결재함에서 붙여 둔 첨부. 어디서 답하든 메모와 함께 싣는다.
+    private var takesFiles: Bool { decision.kind == nil && !decision.hasItems && store.serverTakesRevisions }
+    private var fileIDs: [String] { takesFiles ? drafts.files(for: DecisionAnswerDraft.key(decision.id)).map(\.id) : [] }
+    private var uploading: Bool { takesFiles && !store.composerUploads.pending(for: DecisionAnswerDraft.key(decision.id), drafts: drafts).isEmpty }
+    private func noteMissing(_ option: DecisionOption) -> Bool { option.needsNote && memo.isEmpty && fileIDs.isEmpty }
     private var lockReason: String? {
         if store.isArchive { return nil }
         return store.uiCanWrite ? nil : (store.writeBlockedReason ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요."))
@@ -268,7 +273,7 @@ struct InlineDecisionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(messenger ? ChatBubbleMetrics.messengerFill : open ? CE.violet.opacity(0.08) : CE.wash.opacity(0.04), in: shape)
                     .overlay { if !messenger { shape.strokeBorder(open ? CE.violet.opacity(0.45) : CE.wash.opacity(0.09)) } }
-                    .modifier(ApprovalKeyboardShortcuts(active: takesKeys, enabled: !busy && lockReason == nil, onNumber: { number in
+                    .modifier(ApprovalKeyboardShortcuts(active: takesKeys, borrowsFocus: true, enabled: !busy && lockReason == nil, chosen: choice, onNumber: { number in
                         guard let option = InboxPanelRules.option(number, in: decision) else { return false }
                         choice = option.k; error = nil
                         return true
@@ -313,7 +318,7 @@ struct InlineDecisionCard: View {
     /// 숫자로 고르고 Return 으로 확인한다. 카드를 눌러 골랐을 때만 받고, 되돌리기 어려운 결재와 명령 승인에는 없다.
     private var takesKeys: Bool { desk && !wide && !store.isArchive && InboxPanelRules.takesKeys(decision) }
     private func confirmByKey() {
-        guard let picked, !(picked.needsNote && memo.isEmpty), ConfirmHold.accepts(shownAt: confirmShownAt) else { return }
+        guard let picked, !noteMissing(picked), !uploading, ConfirmHold.accepts(shownAt: confirmShownAt) else { return }
         Task { await submit(picked) }
     }
 
@@ -325,7 +330,7 @@ struct InlineDecisionCard: View {
     /// 메모가 있어야 하는 선택지는 답 시트에서 적는다. 나머지는 이 자리에서 한 번 더 누르면 보낸다.
     private func pick(_ option: DecisionOption) {
         error = nil
-        if option.needsNote && memo.isEmpty { openSheet() } else { choice = option.k }
+        if noteMissing(option) { openSheet() } else { choice = option.k }
     }
     /// 0.4.0: 추천안으로 먼저 진행. '이대로 좋아요'는 그 답을 바로 보낸다(쓰던 메모도 함께).
     private var provisionalLine: some View {
@@ -416,7 +421,7 @@ struct InlineDecisionCard: View {
     private func choiceButton(_ option: DecisionOption, filled: Bool) -> some View {
         Button { pick(option) } label: { Text(option.label) }
             .buttonStyle(DecisionPillStyle(filled: filled))
-            .accessibilityValue(filled ? String(localized: "권장") : "")
+            .accessibilityValue(filled ? String(localized: "추천") : "")
             .accessibilityHint("고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
             .layoutProbe("decision.inline.option.\(option.k)")
     }
@@ -446,7 +451,7 @@ struct InlineDecisionCard: View {
         .buttonStyle(DecisionPillStyle(filled: true))
         .layoutProbe("decision.inline.confirm")
         Button("취소") { choice = nil }.buttonStyle(DecisionPillStyle(filled: false))
-        if !memo.isEmpty { Text("메모도 함께 보냅니다").font(.footnote).foregroundStyle(CE.ink2) }
+        if let extra = DecisionSendNote.text(memo: !memo.isEmpty, files: fileIDs.count, uploading: uploading) { Text(extra).font(.footnote).foregroundStyle(CE.ink2) }
     }
 
     // MARK: 열린 카드(Mac 세 칸 화면)
@@ -482,7 +487,7 @@ struct InlineDecisionCard: View {
             DecisionChangeLink(decision: decision)
             DecisionTextCheckLine(decision: decision)
             if decision.hasItems {
-                DecisionItemsPanel(decision: decision, lockReason: lockReason).padding(.top, 4)
+                DecisionItemsPanel(decision: decision, lockReason: lockReason, session: router.inboxReview.items(decision.id)).padding(.top, 4)
             } else {
                 if !decision.options.isEmpty { deskOptions }
                 if let picked {
@@ -569,7 +574,7 @@ struct InlineDecisionCard: View {
             DecisionTextCheckLine(decision: decision)
             if decision.hasItems {
                 if let gist { Text(gist).font(CEFont.secondary).foregroundStyle(CE.ink2).lineSpacing(CELeading.secondary).lineLimit(3) }
-                DecisionItemsPanel(decision: decision, lockReason: lockReason).padding(.top, 6)
+                DecisionItemsPanel(decision: decision, lockReason: lockReason, session: router.inboxReview.items(decision.id)).padding(.top, 6)
                 Button(InlineDecisionText.openInInbox) { router.openDecision(decision.id) }.ceGhostButton().controlSize(.small)
             } else {
                 if !decision.options.isEmpty { options }
@@ -605,13 +610,13 @@ struct InlineDecisionCard: View {
 
     /// 결재함과 같은 두 번째 단계(처음 누름에는 아무것도 보내지 않는다). 메모가 있어야 하는 선택지는 메모로 답하기로 보낸다.
     private func confirm(_ option: DecisionOption) -> some View {
-        let needsNote = option.needsNote && memo.isEmpty
+        let needsNote = noteMissing(option)
         return ConfirmBar(
             quoted: option.label,
             verb: String(localized: "\(particleRo(option.label)) 결정"),
-            hint: needsNote ? String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다") : memo.isEmpty ? nil : String(localized: "메모도 함께 보냅니다"),
+            hint: needsNote ? String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다") : DecisionSendNote.text(memo: !memo.isEmpty, files: fileIDs.count, uploading: uploading),
             busy: busy,
-            disabled: needsNote || lockReason != nil,
+            disabled: needsNote || uploading || lockReason != nil,
             stretch: !isMac,
             desk: desk,
             onConfirm: { Task { await submit(option) } },
@@ -642,11 +647,13 @@ struct InlineDecisionCard: View {
 
     private func submit(_ option: DecisionOption) async {
         guard !busy else { return }
+        guard !uploading else { error = String(localized: "첨부를 올리는 중입니다. 끝난 뒤 보내 주세요."); return }
         busy = true; error = nil
-        let note = memo
-        let ok = await store.answerDecision(decision, choice: option.k, note: note.isEmpty ? nil : note)
+        let note = memo, files = fileIDs, key = DecisionAnswerDraft.key(decision.id)
+        let ok = await store.answerDecision(decision, choice: option.k, note: note.isEmpty ? nil : note, fileIDs: files)
         busy = false
         if ok {
+            if !files.isEmpty, drafts.files(for: key).map(\.id) == files { drafts.clear(key) }
             if !note.isEmpty, drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) == note { drafts.clearMemo(decision.id) }
             choice = nil
         } else {
@@ -718,6 +725,15 @@ struct InlineDecisionCard: View {
     private func previousLabel(_ previous: DecisionPreviousAnswer) -> String {
         if let choice = previous.choice { return decision.options.first { $0.k == choice }?.label ?? choice }
         return previous.note.map(plainOneLine) ?? InlineDecisionText.memoOnly
+    }
+}
+
+/// 확인 단추 옆의 글: 답과 함께 가는 것.
+enum DecisionSendNote {
+    static func text(memo: Bool, files: Int, uploading: Bool) -> String? {
+        if uploading { return String(localized: "첨부를 올리는 중입니다") }
+        if files > 0 { return memo ? String(localized: "메모와 첨부 \(files)개도 함께 보냅니다") : String(localized: "첨부 \(files)개도 함께 보냅니다") }
+        return memo ? String(localized: "메모도 함께 보냅니다") : nil
     }
 }
 

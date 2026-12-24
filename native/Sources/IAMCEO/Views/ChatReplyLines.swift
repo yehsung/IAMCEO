@@ -18,22 +18,35 @@ struct ChatReplyIndicators: View {
     let names: [String: String]
     /// 0.3.1(A2): 비서 칸(대표 대화)의 답 줄인가. 비서가 하는 일(doing)·경과 초·[멈추기]를 그린다(SecretaryReply).
     var secretaryThread = false
+    @Environment(\.chatLook) private var look
+    @Environment(\.ceMoves) private var moves
+    /// 지금 초를 세는 글자가 보인다.
+    @State private var wordy = true
     /// 30초 주기의 시작점. 몸체를 다시 계산할 때마다 새로 만들지 않게 한 번만 정한다(예전 `from: .now` 는 스크롤 프레임마다 새로 생겼다).
     static let epoch = Date()
     var body: some View {
         // 대화를 통째로 훑는 일은 글이 바뀔 때 한 번만. 시계는 남은 몇 글의 문구만 다시 셈한다.
         let waiting = ChatReplyFeed.relevant(messages)
         // 비서 칸은 '· 12초'를 세므로 1초마다, 다른 칸은 지금처럼 30초마다 다시 그린다(이 줄만 다시 그린다).
+        // 보이는 글자가 없거나 화면이 가려졌으면 천천히 본다.
         let recall = store.serverFeatures.recall
-        TimelineView(.periodic(from: Self.epoch, by: secretaryThread ? 1 : 30)) { timeline in
+        TimelineView(.periodic(from: Self.epoch, by: Self.pace(secretary: secretaryThread, wordy: wordy || !look.messenger, shown: moves))) { timeline in
+            let lines = ChatReplyBoard.statuses(waiting, names: names, now: timeline.date, secretary: secretaryThread, recall: recall)
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(ChatReplyBoard.statuses(waiting, names: names, now: timeline.date, secretary: secretaryThread, recall: recall)) { status in
+                ForEach(lines) { status in
                     ChatReplyLine(status: status, secretaryThread: secretaryThread)
                         .modifier(ChatArrivalEffect(arriving: true, mine: false, done: {}))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: lines.contains { ChatReplyLine.showsLabel($0) }, initial: true) { _, now in wordy = now }
         }
+    }
+
+    /// 다시 셈하는 간격(초). 점 셋만 보이면 5초: 오래 걸리면 나오는 글과 멈추기가 늦지 않게.
+    static func pace(secretary: Bool, wordy: Bool, shown: Bool, mac: Bool = isMac) -> TimeInterval {
+        guard secretary, !mac || shown else { return 30 }
+        return mac && !wordy ? 5 : 1
     }
 }
 
@@ -68,6 +81,7 @@ enum ChatReplyFeed {
 private struct ChatReplyLine: View {
     @Environment(AppStore.self) private var store
     @Environment(\.chatLook) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let status: ChatReplyStatus
     var secretaryThread = false
     /// 0.3.1(A2): 지금 보이는 문구의 갈래. 일반 문구(읽는 중·생각하는 중)로 바뀔 때는 1초 동안 앞 문구(`previous`)를 그대로 둔다.
@@ -96,7 +110,7 @@ private struct ChatReplyLine: View {
             messengerLine(line, calm: calm)
             if isMac, let id = line.sendNowID, !store.isArchive { ChatSendNowButton(messageID: id) }
         }
-        .animation(.snappy(duration: 0.28), value: Self.showsLabel(line) ? line.phase : "")
+        .animation(isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .snappy(duration: 0.28), value: Self.showsLabel(line) ? line.phase : "")
         .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
     }
     private func messengerLine(_ line: ChatReplyStatus, calm: Bool) -> some View {

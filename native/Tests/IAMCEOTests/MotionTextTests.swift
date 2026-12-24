@@ -7,7 +7,8 @@ final class MotionTextTests: XCTestCase {
     private static let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources/IAMCEO")
     /// 세 칸 화면의 파일.
-    private static let desk = ["SecretaryDesk", "SidePanelFrame", "DeskHead", "DeskComposer", "NowPanel", "StatusPanel"]
+    private static let desk = ["SecretaryDesk", "SidePanelFrame", "DeskHead", "DeskComposer", "NowPanel", "StatusPanel",
+                               "InboxPanel", "FilePanelParts", "HostStatusCard"]
 
     private func code(_ url: URL) throws -> String {
         try String(contentsOf: url, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
@@ -32,7 +33,7 @@ final class MotionTextTests: XCTestCase {
         var count = 0
         let files = try XCTUnwrap(FileManager.default.enumerator(at: Self.sources, includingPropertiesForKeys: nil))
         for case let url as URL in files where url.pathExtension == "swift" && url.lastPathComponent != "Motion.swift" { count += try matches(Self.timing, in: code(url)) }
-        XCTAssertLessThanOrEqual(count, 85)
+        XCTAssertLessThanOrEqual(count, 84)
     }
 
     @MainActor func testRememberedBlocksMatchAFreshReading() {

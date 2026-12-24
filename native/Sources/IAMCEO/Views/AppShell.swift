@@ -124,7 +124,7 @@ struct AppShell: View {
         .onChange(of: router.destination) { _, _ in
             guard !router.panels else { return }
             NSApp.keyWindow?.makeFirstResponder(nil)
-            router.memberID = nil
+            router.tabMoved()
         }
         #else
         .sheet(isPresented: $router.showSettings) { SettingsView().ceSheetStatusStrips() }
@@ -737,6 +737,10 @@ func projectUrgentLine(_ project: ProjectSummary, blockedRequests: Int = 0) -> S
     if !project.isHq && !project.runnerEnabled { return String(localized: "총괄 시작 전") }
     return project.memberCount > 0 ? String(localized: "쉬는 중") : String(localized: "아직 팀원 없음")
 }
+/// 글이 이미 결재 수를 말하고 그것이 확인할 일의 전부면 배지를 두지 않는다(같은 수를 두 번 적지 않는다).
+func projectBadgeShows(_ project: ProjectSummary, count: Int, danger: Bool) -> Bool {
+    count > 0 && (danger || count != project.decisionCount)
+}
 /// 그 글이 막힘을 말하는가(색을 달리한다).
 func projectLineIsStuck(_ project: ProjectSummary, blockedRequests: Int = 0) -> Bool {
     project.decisionCount == 0 && (project.blockedCount > 0 || project.errorCount > 0 || blockedRequests > 0)
@@ -1003,6 +1007,7 @@ struct ProjectSidebar: View {
         let count = store.projectNeedsCount(project)
         let blocked = selected && store.stateProjectID == project.id ? store.requestSummary?.blocked ?? 0 : 0
         let line = projectUrgentLine(project, blockedRequests: blocked)
+        let danger = store.projectNeedsDanger(project), badge = projectBadgeShows(project, count: count, danger: danger)
         return Button {
             guard !selected else { return }
             Task { await store.selectProject(id: project.id) }
@@ -1018,7 +1023,7 @@ struct ProjectSidebar: View {
                         .foregroundStyle(projectLineIsStuck(project, blockedRequests: blocked) ? CE.danger : CE.ink2)
                 }
                 Spacer(minLength: 4)
-                RailBadge(count: count, danger: store.projectNeedsDanger(project))
+                RailBadge(count: badge ? count : 0, danger: danger)
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
             .frame(minHeight: 48)
@@ -1041,9 +1046,9 @@ struct ProjectSidebar: View {
                 Button("보관…") { router.manageProject(id: project.id, mode: .archive) }.disabled(!store.canWrite)
             }
         }
-        .help(projectStatusLine(project))
+        .help(badge ? "\(projectStatusLine(project)) · \(String(localized: "확인할 일 \(count)건"))" : projectStatusLine(project))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(project.name), \(line)\(count > 0 ? String(localized: ", 확인할 일 \(count)건") : "")")
+        .accessibilityLabel("\(project.name), \(line)\(badge ? String(localized: ", 확인할 일 \(count)건") : "")")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -1132,11 +1137,12 @@ struct ProjectSidebar: View {
 private struct RailBadge: View {
     let count: Int
     let danger: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         if count > 0 {
             Text("\(count)").font(.ceSystem(size: 12, weight: .semibold)).monospacedDigit()
                 .contentTransition(.numericText())
-                .animation(CEMotion.change, value: count)
+                .animation(reduceMotion ? nil : CEMotion.change, value: count)
                 .foregroundStyle(danger ? CE.danger : CE.onAccent)
                 .padding(.horizontal, 7).frame(minWidth: 20, minHeight: 20)
                 .background {
@@ -1639,7 +1645,7 @@ struct StatusStrips: View {
         .padding(.top, items.isEmpty ? 0 : 4).padding(.bottom, items.isEmpty ? 0 : 6)
         .frame(maxWidth: 880)
         .frame(maxWidth: .infinity)
-        .animation(.easeOut(duration: 0.2), value: items.map(\.id))
+        .animation(isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .easeOut(duration: 0.2), value: items.map(\.id))
         .task(id: fallback) {
             guard fallback else { fallbackShown = false; return }
             try? await Task.sleep(for: .seconds(10))

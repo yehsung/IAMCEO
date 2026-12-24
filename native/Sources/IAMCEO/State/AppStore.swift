@@ -459,7 +459,6 @@ final class AppStore: ProjectManagementStore {
     var validatedProjectGeneration: UUID?
     var validatedWriteGeneration: UUID?
     @ObservationIgnored var projectCache = ProjectStateCache()
-    @ObservationIgnored private var selectionRequestID = UUID()
     @ObservationIgnored var appliedSyncIdentity: AppliedSyncIdentity?
     @ObservationIgnored let navigationDefaults: UserDefaults?
     @ObservationIgnored private var pendingDraftRecovery = false
@@ -971,18 +970,16 @@ final class AppStore: ProjectManagementStore {
             if id != selectedProjectID || archived != isArchive { explainLastSeenSelection() }
             return
         }
-        let selectionRequestID = UUID()
-        self.selectionRequestID = selectionRequestID
         if selectedProjectID == id, isArchive == archived, navigationToken == nil {
             await refresh()
             return
         }
-        // Cache only when leaving a project. JSON encoding never inherits MainActor.
-        if let state {
-            let epoch = generation
-            let encoded = await ProjectStateCache.encode(state)
-            guard epoch == generation, selectionRequestID == self.selectionRequestID else { return }
-            projectCache.insert(state, encoded: encoded)
+        // Cache only when leaving a project. JSON encoding never inherits MainActor, and the selection does not wait for it.
+        if let state, let token = projectCache.hold(state) {
+            Task { [weak self] in
+                let encoded = await ProjectStateCache.encode(state)
+                self?.projectCache.settle(state, token: token, encoded: encoded)
+            }
         }
         refreshTask?.cancel()
         projectGeneration = navigationToken ?? UUID()

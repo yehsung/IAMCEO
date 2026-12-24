@@ -177,7 +177,7 @@ final class InboxPanelPlaces {
     var seen: Set<String> = []
     var hidden: Set<String> = []
     var scrolling = false
-    /// 확인 단추가 나타난 때. 글자를 잘못 눌렀으면 무한대로 두어 Return 을 막는다.
+    /// 확인 단추가 나타난 때.
     var confirmShownAt: TimeInterval?
     func isOut(_ id: String) -> Bool { !seen.contains(id) || hidden.contains(id) }
 }
@@ -215,14 +215,65 @@ struct InboxPanelScrollWatch: ViewModifier {
 
 // MARK: - 키보드
 
-enum InboxPanelKey: Equatable { case number(Int), confirm, cancel, next, previous, letter }
+/// 결재가 받는 키. 숫자·Return·Esc·위아래 말고 눈에 보이는 글자는 모두 글이다(0, 쉼표, 빈칸도).
+enum ApprovalKey: Equatable {
+    case number(Int), text, confirm, cancel, next, previous
+
+    init?(key: Character, characters: String, modifiers: EventModifiers) {
+        let plain = modifiers.subtracting([.capsLock, .numericPad]).isEmpty
+        switch key {
+        case KeyEquivalent.return.character where plain: self = .confirm
+        case KeyEquivalent.escape.character: self = .cancel
+        case KeyEquivalent.downArrow.character: self = .next
+        case KeyEquivalent.upArrow.character: self = .previous
+        default:
+            if plain, let number = ApprovalKeyboardShortcuts.optionNumber(characters, editing: false) { self = .number(number); return }
+            guard modifiers.subtracting([.capsLock, .numericPad, .shift]).isEmpty, let scalar = characters.unicodeScalars.first,
+                  scalar.properties.generalCategory != .control, !(0xF700...0xF8FF).contains(scalar.value) else { return nil }
+            self = .text
+        }
+    }
+}
+
+/// 숫자로 고르고 Return 으로 결정하는 키의 빗장. 대화에 쓰려던 글('1000', '시간은 2')이 결재로 들어가지 않게 한다.
+struct ApprovalKeyGate: Equatable {
+    enum Answer: Equatable {
+        case pick(Int)
+        /// 앞서 숫자로 고른 것이 글의 일부였다. 고른 것을 되돌린다.
+        case undo(Int)
+        case hold
+    }
+    /// 글로 보고 키를 멈췄다. 마우스로 고르거나 Esc 를 누르거나 다른 결재로 가면 풀린다.
+    private(set) var blocked = false
+    private var typed: Int?
+    private var typedAt: TimeInterval = 0
+    private var releasedAt: TimeInterval?
+
+    mutating func number(_ number: Int, now: TimeInterval = ConfirmHold.now) -> Answer {
+        if blocked { return .hold }
+        // 바로 이어진 숫자는 다시 고른 것이 아니라 '12' 같은 글이다.
+        if typed != nil, now - typedAt < ConfirmHold.seconds { return text() }
+        typed = number; typedAt = now
+        return .pick(number)
+    }
+    mutating func text() -> Answer {
+        blocked = true
+        defer { typed = nil }
+        return typed.map(Answer.undo) ?? .hold
+    }
+    mutating func release(now: TimeInterval = ConfirmHold.now) {
+        self = ApprovalKeyGate()
+        releasedAt = now
+    }
+    func confirms(now: TimeInterval = ConfirmHold.now) -> Bool { !blocked && ConfirmHold.accepts(shownAt: releasedAt, now: now) }
+}
 
 /// 칸을 한 번 누르거나 Tab 으로 들어오면 키를 받는다. 글을 쓰는 중에는 아무 키도 가로채지 않는다.
 struct InboxPanelKeys: ViewModifier {
     @Binding var live: Bool
     /// 칸 안의 메모나 글칸에 쓰는 중이다.
     let inMemo: () -> Bool
-    let press: (InboxPanelKey) -> Bool
+    let press: (ApprovalKey) -> Bool
     #if os(macOS)
     @FocusState private var focused: Bool
     static var writing: Bool { (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable == true }
@@ -238,43 +289,50 @@ struct InboxPanelKeys: ViewModifier {
                 }
             })
             .onChange(of: focused) { _, now in live = now }
-            .onKeyPress(characters: CharacterSet(charactersIn: "123456789")) { event in
-                guard event.modifiers.isEmpty, let number = ApprovalKeyboardShortcuts.optionNumber(event.characters, editing: Self.writing) else { return .ignored }
-                return press(.number(number)) ? .handled : .ignored
+            .onKeyPress(phases: [.down, .repeat]) { event in
+                guard !Self.writing, let key = ApprovalKey(event) else { return .ignored }
+                if event.phase == .repeat, !key.repeats { return .handled }
+                return press(key) ? .handled : .ignored
             }
-            .onKeyPress(.return) { send(.confirm) }
-            .onKeyPress(.escape) { send(.cancel) }
-            .onKeyPress(.downArrow) { send(.next) }
-            .onKeyPress(.upArrow) { send(.previous) }
-            .onKeyPress(phases: .down) { event in event.modifiers.subtracting(.shift).isEmpty && event.characters.first?.isLetter == true ? send(.letter) : .ignored }
     }
-
-    private func send(_ key: InboxPanelKey) -> KeyPress.Result { !Self.writing && press(key) ? .handled : .ignored }
     #else
     static var writing: Bool { false }
     func body(content: Content) -> some View { content }
     #endif
 }
 
+#if os(macOS)
+extension ApprovalKey {
+    init?(_ event: KeyPress) { self.init(key: event.key.character, characters: event.characters, modifiers: event.modifiers) }
+    /// 누르고 있을 때 이어지는 키. 숫자와 Return 은 처음 누름만 받는다(앞 결재에서 누르고 있던 Return 이 다음 결재까지 보내지 않게).
+    var repeats: Bool { self == .next || self == .previous || self == .text }
+}
+#endif
+
 /// 자판 모양의 작은 칸.
 struct InboxKeyCap: View {
     let text: String
     var size: CGFloat = 20
+    var width: CGFloat?
     var body: some View {
         Text(verbatim: text)
             .font(.ceSystem(size: size > 20 ? 12 : 11, weight: .medium)).monospacedDigit().foregroundStyle(CE.ink2)
-            .frame(width: size, height: size)
+            .frame(width: width ?? size, height: size)
             .background(CE.wash.opacity(0.08), in: RoundedRectangle(cornerRadius: CERadius.r(size > 20 ? 6 : 5), style: .continuous))
     }
 }
 
 /// '1 – 3 고르기  ↩ 결정하기  ↓ 다음 결재'. 키를 받는 동안에만 보인다(눌러도 안 되는 키를 적어 두지 않는다).
+/// 글을 쳐서 멈춰 있으면 그 자리에 'esc 를 누르면 다시 고를 수 있다'고 적는다.
 struct InboxKeyHint: View {
     /// 펼친 결재의 선택지 수. 숫자로 고를 수 없는 결재면 nil.
     let options: Int?
+    var blocked = false
     var body: some View {
         HStack(spacing: 12) {
-            if let options {
+            if options != nil, blocked {
+                HStack(spacing: 5) { InboxKeyCap(text: "esc", width: 30); Text("키로 다시 고르기") }
+            } else if let options {
                 HStack(spacing: 5) {
                     InboxKeyCap(text: "1")
                     if options > 1 { Text(verbatim: "–"); InboxKeyCap(text: "\(min(options, 9))") }

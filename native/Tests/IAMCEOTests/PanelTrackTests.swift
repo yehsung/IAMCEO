@@ -31,6 +31,17 @@ import XCTest
         XCTAssertEqual(track.shown, .now); XCTAssertEqual(inPlace(track), [.now]); XCTAssertEqual(track.edge, 348)
     }
 
+    /// 지금 → 자료로 가는 중에 결재함을 누르면, 왼쪽으로 나가던 '지금'과 왼쪽에서 들어오는 결재함이 겹치지 않는다.
+    func testLeavingPanelMakesWayForOneFromItsSide() async {
+        let track = PanelTrack(.now)
+        track.follow(.files, open: true, reduce: false)
+        await pollUntil("나가기 시작한다") { track.place[.now] == -1 }
+        track.follow(.inbox, open: true, reduce: false)
+        XCTAssertEqual(track.place[.inbox], -1); XCTAssertFalse(track.moving.contains(.now)); XCTAssertEqual(track.moving, [.files, .inbox])
+        await settled(track)
+        XCTAssertEqual(inPlace(track), [.inbox])
+    }
+
     func testThreeQuickTapsKeepOnlyTheLast() async {
         let track = PanelTrack(.now)
         for panel in [SidePanel.inbox, .files, .status] { track.follow(panel, open: true, reduce: false) }

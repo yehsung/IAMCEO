@@ -43,6 +43,18 @@ import XCTest
         XCTAssertTrue(DeskRooms.list(store: store, router: router, drafts: store.drafts).last?.detail.contains("쓰던 글 있음") == true)
     }
 
+    /// 대화 위 한 줄에는 비서 상세로 가는 단추가 붙는다(머리에 따로 단추가 없다).
+    func testTroubleLineOpensTheDetail() {
+        let (store, router) = desk()
+        let scope = ChatScope(store: store, router: router)
+        for member in [Member(id: "s", kind: "secretary", status: "error"), Member(id: "s", kind: "secretary", backend: "herdr", status: "idle")] {
+            let note = scope.note(for: member, wide: false)
+            XCTAssertNotNil(note?.actionTitle); note?.action?()
+            XCTAssertEqual(router.panel, .status); XCTAssertEqual(router.memberID, "s")
+            router.showPanel(.now)
+        }
+    }
+
     func testGateLineCoversEveryReason() {
         XCTAssertNil(ProjectGate(ProjectConnection(ok: true)))
         let expected: [(String?, ProjectGate.Action)] = [("runner_off", .startLead), ("backend_down", .openRuntime), ("archived", .manageArchive), ("other", .none), (nil, .none)]

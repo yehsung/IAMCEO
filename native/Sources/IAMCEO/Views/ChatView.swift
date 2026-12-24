@@ -157,12 +157,23 @@ struct ChatTeamComposerFold: View {
 struct ChatPlaceholder: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    /// Mac: 금방 오는 대화에는 '불러오는 중'을 비치지 않는다.
+    @State private var late = !isMac
 
     var body: some View {
         VStack(spacing: CESpace.m) {
             if store.isLoading {
-                ProgressView().controlSize(.small)
-                Text("대화를 불러오는 중입니다").font(ChatFont.emptyBody).foregroundStyle(CE.ink2)
+                VStack(spacing: CESpace.m) {
+                    ProgressView().controlSize(.small)
+                    Text("대화를 불러오는 중입니다").font(ChatFont.emptyBody).foregroundStyle(CE.ink2)
+                }
+                .opacity(late ? 1 : 0)
+                .task(id: store.selectedProjectID) {
+                    guard isMac else { return }
+                    late = false
+                    do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                    withAnimation(CEMotion.fade) { late = true }
+                }
             } else if store.bootstrap != nil && store.projects.isEmpty {
                 ChatEmpty(title: String(localized: "아직 프로젝트가 없습니다"), detail: String(localized: "새 프로젝트를 만들면 총괄과 대화할 수 있습니다."))
                 Button("새 프로젝트") { router.showNewProject = true }

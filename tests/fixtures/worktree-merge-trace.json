@@ -487,6 +487,7 @@
   "git [\"git\",\"-C\",\"<본판>\",\"status\",\"--porcelain=v1\",\"-z\",\"--untracked-files=all\"] 10000ms 읽기 잠금",
   "git [\"git\",\"-C\",\"<본판>\",\"merge\",\"--no-ff\",\"--no-overwrite-ignore\",\"--no-edit\",\"-F\",\"<홈>/run/wt-<기록>.merge-msg\",\"<커밋 2>\"] 120000ms 쓰기 잠금 메시지 \"Merge branch 'iamceo/pay' — 결제 연동\\n\\n- 결제\\n\\nIAMCEO-Member: pay\\n\"",
   "기록 [worktree] merge failed (code 1): Not committing merge; use 'git commit' to complete the merge.",
+  "git [\"git\",\"-C\",\"<본판>\",\"rev-list\",\"--parents\",\"-n\",\"1\",\"HEAD\"] 3000ms 읽기 잠금",
   "git [\"git\",\"-C\",\"<본판>\",\"diff\",\"--name-only\",\"--diff-filter=U\",\"-z\"] 10000ms 읽기 잠금",
   "git [\"git\",\"-C\",\"<본판>\",\"merge\",\"--abort\"] 15000ms 쓰기 잠금",
   "git [\"git\",\"-C\",\"<본판>\",\"rev-parse\",\"--verify\",\"-q\",\"HEAD^{commit}\"] 15000ms 읽기 잠금",

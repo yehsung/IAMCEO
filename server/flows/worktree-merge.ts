@@ -386,8 +386,9 @@ export async function mergeIntoBase(ctx: MergeCtx, project: Project, wt: Worktre
     const merged = await git.run(project.cwd, ["merge", "--no-ff", "--no-overwrite-ignore", "--no-edit", "-F", file, opts.target], { read: false, timeoutMs: WT_TIMEOUTS.merge });
     if (merged.code === 0) return { ok: true, commit: await revParse(git, project.cwd, "HEAD") ?? opts.target };
     git.note("merge", merged);
-    // 끝난 뒤 훅(post-merge)이 시간을 넘긴 것처럼 커밋은 이미 생겼으면 성공이다.
-    if (!existsSync(join(commonDir, "MERGE_HEAD")) && await isMergeOf(git, project.cwd, "HEAD", opts.base, opts.target)) {
+    // 끝난 뒤 훅(post-merge)이 시간을 넘긴 것처럼 커밋은 이미 생겼으면 성공이다. git 은 그 훅이 끝난 뒤에 MERGE_HEAD 를 지우므로 도중에 멈추면 그것만 남는다.
+    if (ownMergeHead(commonDir, opts.target) && await isMergeOf(git, project.cwd, "HEAD", opts.base, opts.target)) {
+      await forgetMergeState(git, project.cwd, opts.target);
       return { ok: true, commit: await revParse(git, project.cwd, "HEAD") ?? opts.target };
     }
     const failure = await classifyFailure(git, project.cwd, merged, opts.changed, before);
@@ -524,7 +525,10 @@ export async function recoverMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<v
   const B = wt.mergeBaseBefore, T = wt.mergeTarget;
   const name = wt.memberName;
   const clear = () => store.patchWorktree(wt.id, { mergeStartedAt: null, mergeTarget: null });
-  if (B && T && !existsSync(join(commonDir, "MERGE_HEAD")) && await isMergeOf(git, project.cwd, "HEAD", B, T)) {
+  // 커밋은 생겼는데 MERGE_HEAD 가 남았으면 끝난 뒤 훅(post-merge)이 도는 중이거나 그때 꺼진 것이다. 도는 중이면 아래에서 기다린다.
+  if (B && T && ownMergeHead(commonDir, T) && await isMergeOf(git, project.cwd, "HEAD", B, T)
+    && (!existsSync(join(commonDir, "MERGE_HEAD")) || ctx.now() - wt.mergeStartedAt >= MERGE_STUCK_MS || await mergeProcessAlive(git, project.cwd, T) === false)) {
+    await forgetMergeState(git, project.cwd, T);
     const commit = await revParse(git, project.cwd, "HEAD") ?? T;
     const now = ctx.now();
     const alive = !!(wt.memberId && store.getMember(wt.memberId));
@@ -753,6 +757,17 @@ async function isMergeOf(git: WorktreeGit, cwd: string, rev: string, first: stri
   if (parents.code !== 0) return false;
   const [, p1, p2, p3] = parents.stdout.trim().split(/\s+/);
   return p1 === first && p2 === second && p3 === undefined;
+}
+
+/** MERGE_HEAD 가 없거나, 있으면 이 반영의 것인가. */
+function ownMergeHead(commonDir: string, target: string): boolean {
+  return !existsSync(join(commonDir, "MERGE_HEAD")) || readHead(join(commonDir, "MERGE_HEAD")) === target;
+}
+
+/** 커밋까지 끝난 이 반영이 남긴 MERGE_HEAD 를 정리한다. `merge --quit` 은 index 와 작업 폴더를 그대로 둔다. */
+async function forgetMergeState(git: WorktreeGit, cwd: string, target: string): Promise<void> {
+  if (readHead(join(cwd, ".git", "MERGE_HEAD")) !== target) return;
+  git.note("merge --quit", await git.run(cwd, ["merge", "--quit"], { read: false, timeoutMs: WT_TIMEOUTS.abort }));
 }
 
 /** 파일이 수정된 뒤 지난 시간(ms). 없으면 null. */

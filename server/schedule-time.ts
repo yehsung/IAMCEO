@@ -121,15 +121,16 @@ function clockText(time: string, lang: "ko" | "en"): string {
   // 0시를 '밤 12시'라고 하면 어느 날 밤인지 헷갈린다.
   return `${hour === 0 ? "0시" : hour === 12 ? "낮 12시" : `${hour < 12 ? "오전" : "오후"} ${twelve}시`}${minute ? ` ${minute}분` : ""}`;
 }
-function dayText(date: string, today: string, lang: "ko" | "en"): string {
-  const name = weekdayOf(date) - 1, tomorrow = date === addDays(today, 1), year = date.slice(0, 4), month = Number(date.slice(5, 7)), day = Number(date.slice(8));
+/** relative 가 false 면 오늘·내일이라고 하지 않고 날짜로만 적는다. */
+function dayText(date: string, today: string, lang: "ko" | "en", relative = true): string {
+  const name = weekdayOf(date) - 1, now = relative && date === today, tomorrow = relative && date === addDays(today, 1), year = date.slice(0, 4), month = Number(date.slice(5, 7)), day = Number(date.slice(8));
   const sameYear = year === today.slice(0, 4);
-  if (lang === "en") return date === today ? "today" : tomorrow ? `tomorrow (${EN_DAYS[name]!.slice(0, 3)})` : `${EN_DAYS[name]!.slice(0, 3)}, ${EN_MONTHS[month - 1]} ${day}${sameYear ? "" : `, ${year}`}`;
-  return date === today ? "오늘" : `${tomorrow ? "내일" : `${sameYear ? "" : `${year}년 `}${month}월 ${day}일`}(${KO_DAYS[name]})`;
+  if (lang === "en") return now ? "today" : tomorrow ? `tomorrow (${EN_DAYS[name]!.slice(0, 3)})` : `${EN_DAYS[name]!.slice(0, 3)}, ${EN_MONTHS[month - 1]} ${day}${sameYear ? "" : `, ${year}`}`;
+  return now ? "오늘" : `${tomorrow ? "내일" : `${sameYear ? "" : `${year}년 `}${month}월 ${day}일`}(${KO_DAYS[name]})`;
 }
-/** 그 순간을 그 시간대의 말로: '12월 28일(월) 오전 9시' · 'Mon, Dec 28 at 9:00 AM'. */
-export function momentText(at: number, now: number, zone: string, lang: "ko" | "en"): string {
-  const { date, time } = localAt(at, zone), day = dayText(date, localAt(now, zone).date, lang);
+/** 그 순간을 그 시간대의 말로: '12월 28일(월) 오전 9시' · 'Mon, Dec 28 at 9:00 AM'. 바로 읽지 않을 수도 있는 글(줄에서 기다리는 알림)에는 relative 를 false 로 준다. */
+export function momentText(at: number, now: number, zone: string, lang: "ko" | "en", relative = true): string {
+  const { date, time } = localAt(at, zone), day = dayText(date, localAt(now, zone).date, lang, relative);
   return lang === "ko" ? `${day} ${clockText(time, lang)}` : `${day} at ${clockText(time, lang)}`;
 }
 

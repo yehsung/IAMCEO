@@ -6,9 +6,10 @@ import type { Database } from "bun:sqlite";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import type { Member, MessageScheduled, ProjectSchedules, Schedule, SchedulePatchReq, ScheduleRepeat, ScheduleState, ScheduleWaiting, ScheduleWhen } from "../shared/types.ts";
 import { newId } from "./db.ts";
-import { formatSystem } from "./delivery-text.ts";
+import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
 import { isDate, isTime, isTimeZone, momentText, nextAfter, tooFar, type ScheduleRule } from "./schedule-time.ts";
 import type { Store } from "./store.ts";
+import { oneLineProblem } from "./text.ts";
 
 type RefusedCode = "schedule_not_found" | "schedule_changed" | "schedule_past" | "schedule_too_far" | "schedule_time_invalid";
 /** 고치지 못했다. ApiError 로 바꾸는 것은 부르는 쪽이 한다. schedule_changed 면 지금 예약이 함께 있다. */
@@ -17,6 +18,9 @@ export class ScheduleRefused extends Error {
 }
 
 export interface NewSchedule { projectId: string; title: string; quote: string; sourceIds: string[]; when: ScheduleWhen; timeZone: string; createKey: string; createdBy: string }
+
+/** 예약 제목의 길이. 제목은 AI 가 붙인다. */
+export const SCHEDULE_TITLE_MAX = 60;
 
 interface Row {
   id: string; project_id: string; title: string; quote: string; source_ids_json: string; repeat: ScheduleRepeat; local_date: string | null; weekdays_json: string | null; month_day: number | null;
@@ -121,12 +125,14 @@ export class Schedules {
     return { when: clean, nextAt };
   }
 
-  /** 새 예약을 적는다. 대표의 말이 맞는지, 몇 개까지인지는 부르는 쪽이 먼저 확인한다. */
+  /** 새 예약을 적는다. 대표의 말이 맞는지, 몇 개까지인지는 부르는 쪽이 먼저 확인한다. 제목은 한 줄로 펴서 적고, 비었거나 길면 던진다. */
   insert(input: NewSchedule): Schedule {
-    const { when, nextAt } = this.timing(input.when, input.timeZone), id = newId("sch_"), now = this.now();
+    const { when, nextAt } = this.timing(input.when, input.timeZone), id = newId("sch_"), now = this.now(), title = normalizeSpace(input.title);
+    const problem = title ? oneLineProblem(title, SCHEDULE_TITLE_MAX) : "비어 있습니다";
+    if (problem) throw new Error(`예약 제목이 잘못되었습니다: ${problem}`);
     return this.store.transaction(() => {
       this.store.db.query(`INSERT INTO schedules (id, project_id, title, quote, source_ids_json, repeat, local_date, weekdays_json, month_day, local_time, time_zone, next_at, state, ever_repeat, create_key, created_by, created_at, updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?)`).run(id, input.projectId, input.title, input.quote, JSON.stringify(input.sourceIds), ...whenColumns(when), input.timeZone, nextAt,
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?)`).run(id, input.projectId, title, input.quote, JSON.stringify(input.sourceIds), ...whenColumns(when), input.timeZone, nextAt,
         when.repeat === "once" ? 0 : 1, input.createKey, input.createdBy, now, now);
       this.any = true;
       this.store.touchProject(input.projectId);
@@ -148,6 +154,8 @@ export class Schedules {
       if (!patch.when) {
         // 놓친 예약은 새 시각을 받아야 움직인다. 멈춘 동안 지난 차례는 놓친 것으로 치지 않는다.
         if (before.state === "missed") throw new ScheduleRefused("schedule_past", 409);
+        // 이 Mac 이 모르는 시간대면 다음 시각을 셈할 수 없다. 멈추고 지우는 것은 된다.
+        if (state === "active" && !isTimeZone(before.timeZone)) throw new ScheduleRefused("schedule_time_invalid", 400);
         if (state === "active") nextAt = nextAfter(before, this.now());
         if (nextAt === null) throw new ScheduleRefused("schedule_past", 409);
       }
@@ -171,16 +179,17 @@ export class Schedules {
 
   /**
    * 대표가 앱에서 예약을 고치거나 지웠다고 비서(본사는 본사 AI)에게 알린다. 그 예약을 부른 대표 글이 근거인, 끝나지 않은 요청이 있으면 그 PM 에게도 알린다.
-   * 깨우지 않는다. 아직 나가지 않은 같은 예약의 알림은 고쳐 쓴다(여러 번 껐다 켜도 하나).
+   * 깨우지 않으므로 한참 뒤에 읽을 수 있다. 그래서 시각은 오늘·내일이 아니라 날짜로 적는다.
+   * 아직 나가지 않은 같은 예약의 알림은 고쳐 쓴다(여러 번 껐다 켜도 하나). 한 번 내보내려던 것은 고칠 수 없어 그 뒤에 하나를 더 두고, 다음부터는 그것을 고친다.
    */
   tellAppChange(schedule: Schedule, retimed: boolean): void {
-    const project = this.store.requireProject(schedule.projectId), next = schedule.nextAt === null ? null : momentText(Date.parse(schedule.nextAt), this.now(), schedule.timeZone, "ko");
+    const project = this.store.requireProject(schedule.projectId);
     const head = schedule.state === "removed" ? "대표가 앱에서 예약을 지웠습니다" : retimed ? "대표가 앱에서 예약의 시각을 바꿨습니다" : schedule.state === "paused" ? "대표가 앱에서 예약을 멈췄습니다" : "대표가 앱에서 예약을 다시 켰습니다";
-    const tail = schedule.state === "removed" ? "이 일은 하지 않습니다." : schedule.state === "paused" ? "멈춰 둔 예약이라 다시 켤 때까지 이 일은 하지 않습니다." : `다음은 ${next}(${schedule.timeZone})이고, 그때까지 이 일은 하지 않습니다.`;
-    const text = formatSystem(`${head}: 「${schedule.title}」. ${tail}`);
+    const tail = schedule.state === "removed" ? "이 일은 하지 않습니다." : schedule.state === "paused" ? "멈춰 둔 예약이라 다시 켤 때까지 이 일은 하지 않습니다." : `다음은 ${momentText(Date.parse(schedule.nextAt!), this.now(), schedule.timeZone, "ko", false)}(${schedule.timeZone})이고, 그때까지 이 일은 하지 않습니다.`;
+    const text = formatSystem(`${head}: ${bracketed(schedule.title)}. ${tail}`);
     const tell = (member: Member | null) => {
       if (!member) return;
-      const waiting = this.store.listPending(member.id).find(d => d.kind === "system" && d.refType === null && d.refId === schedule.id);
+      const waiting = this.store.listPending(member.id).findLast(d => d.kind === "system" && d.refType === null && d.refId === schedule.id);
       if (!waiting || !this.store.rewriteQueuedText(waiting.id, text)) this.store.enqueue({ projectId: project.id, memberId: member.id, kind: "system", text, wake: false, refId: schedule.id });
     };
     if (project.isHq) { tell(this.store.listMembers(project.id).find(member => member.kind === "root") ?? null); return; }

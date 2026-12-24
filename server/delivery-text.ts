@@ -192,12 +192,14 @@ export interface QuoteSource {
   picked?: string | null;
   /** 검토 뒤(talk-11): picked 가운데 되돌리기 어려운 결재(배포·푸시·삭제·되돌리기 등)가 있다. 그러면 '문맥 확인 필요' 이름표를 그대로 둔다. */
   pickedRisky?: boolean;
-  /** 0.4.0: 이 글과 예약의 사이. 예약과 상관없으면 없다. scheduled·due·limit·origin 은 schedule-consent.ts ownerMessageSource 만 채운다. */
+  /** 0.4.0: 이 글과 예약의 사이. 예약과 상관없으면 없다. scheduled·due·limit·origin 은 schedule-consent.ts ownerMessageSource 가 채운다(limit 은 ended 일 때도 있다). */
   scheduled?: ScheduledMark;
   /** 0.4.0: 예약한 시각에 서버가 넣은 글이면 그 시각과 지금 할 일이라는 한 줄. */
   due?: string;
   /** 0.4.0: 이 글이 지금 일의 허락이 아닌(또는 물은 일에만 허락인) 까닭 한 줄. 있으면 '문맥 확인 필요'이고, 반영이나 폴더 허락의 근거로도 치지 않는다. */
   limit?: string;
+  /** 0.4.0: 비서가 이 글로 답한 결재를 대표가 모두 더는 따르지 않기로 했다(decision-retire.ts). limit 도 함께 있다. */
+  ended?: true;
   /** 0.4.0: 비서가 먼저 한 제안의 짧은 답이면 그 제안. 물은 일 하나의 허락이다. ownerMessageSource 만 채우고, limit 도 함께 채운다. */
   suggestion?: SuggestionReply;
   /** 0.4.0: 아침 브리핑에 한 맞장구뿐인 글이면 그 뜻. 어느 일의 허락도 아니다. ownerMessageSource 만 채우고, limit 도 함께 채운다. */

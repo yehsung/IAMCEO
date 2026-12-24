@@ -262,6 +262,8 @@ final class SampleServer: @unchecked Sendable {
             return reopenDecision(id: s[2])
         case ("POST", "decisions", 4) where s[3] == "reanswer":
             return reanswerDecision(id: s[2], input: input)
+        case ("POST", "decisions", 4) where s[3] == "retire":
+            return retireDecision(id: s[2], input: input)
         case ("POST", "todos", 4) where s[3] == "done" || s[3] == "drop":
             return writeTodo(id: s[2], drop: s[3] == "drop", input: input, versioned: versioned)
         case ("GET", "files", 3):
@@ -316,10 +318,21 @@ final class SampleServer: @unchecked Sendable {
             return Self.json(["request": request])
         case ("GET", "projects", 4) where s[3] == "notes":
             guard projects[s[2]] != nil else { return missing("project_not_found") }
-            let notes: [Object] = projectNotes[s[2]] ?? []
+            // 새 줄로 바뀐 줄은 목록에 없고 원래 기록에서만 열린다.
+            let notes: [Object] = (projectNotes[s[2]] ?? []).filter { $0["replacedBy"] == nil }
             return Self.json(["limit": 100, "notes": notes] as Object)
         case ("GET", "projects", 5) where s[3] == "notes":
             guard let note = Self.find(s[4], in: projectNotes[s[2]] ?? []) else { return missing("memory_not_found") }
+            return Self.json(["note": note])
+        case ("PATCH", "projects", 5) where s[3] == "notes":
+            guard serverCan("projectMemory") else { return fail("note_edit_off", status: 409) }
+            guard let index = projectNotes[s[2]]?.firstIndex(where: { $0["id"] as? String == s[4] }), var note = projectNotes[s[2]]?[index] else { return missing("memory_not_found") }
+            guard note["revision"] as? Int == input["expectedRevision"] as? Int else {
+                return Self.json(["error": ServerErrorText.text("memory_changed", language: .ko) ?? "", "code": "memory_changed", "note": note] as Object, status: 409)
+            }
+            guard let text = input["text"] as? String, ProjectNotesModel.maxLength >= text.unicodeScalars.count else { return fail("note_too_long", status: 400) }
+            note["text"] = text; note["editedByOwner"] = true; note["revision"] = (note["revision"] as? Int ?? 0) + 1; note["updatedAt"] = Self.timestamp()
+            projectNotes[s[2]]?[index] = note
             return Self.json(["note": note])
         case ("DELETE", "projects", 5) where s[3] == "notes":
             guard var note = Self.find(s[4], in: projectNotes[s[2]] ?? []) else { return missing("memory_not_found") }
@@ -700,7 +713,7 @@ final class SampleServer: @unchecked Sendable {
         #endif
         guard serverCan("schedules") else { schedules = []; return }
         let assistant = SampleSecretaryWorkspace.projectID
-        schedules = SampleSchedules.rows(now: now, language: language, kind: kind, assistant: projects[assistant] != nil)
+        schedules = SampleSchedules.rows(now: now, language: language, kind: kind, assistant: projects[assistant] != nil, promises: serverCan("recall"))
         // 본사가 비서처럼 말하지 않는 서버에는 본사 예약도 없다.
         if !serverCan("hqSecretary") { schedules.removeAll { $0["projectId"] as? String == SampleSchedules.hqID } }
         // 화면 견본: 예약으로 들어간 글 하나를 맨 앞에 둔다('예약 · 08:30').
@@ -1073,12 +1086,28 @@ final class SampleServer: @unchecked Sendable {
                                       "quote": decision["answerQuote"] ?? NSNull()] as Object
         decision["choice"] = choice ?? NSNull(); decision["note"] = note ?? NSNull()
         decision["status"] = "answered"; decision["answeredAt"] = now; decision["updatedAt"] = now; decision["deliveredAt"] = NSNull()
-        for key in ["answeredBy", "answerSourceMessageId", "answerQuote", "reanswerableUntil"] { decision.removeValue(forKey: key) }
+        for key in ["answeredBy", "answerSourceMessageId", "answerQuote", "reanswerableUntil", "retiredAt"] { decision.removeValue(forKey: key) }
         list[index] = decision
         project.state["decisions"] = list
         projects[pid] = project
         changed()
         later(deliveryDelay) { server in server.markDelivered(decisionID: id) }
+        return Self.json(decision)
+    }
+
+    /// 0.4.0: 끝난 결재의 답을 더는 따르지 않거나 다시 따른다. 답과 기록은 그대로다.
+    private func retireDecision(id: String, input: Object) -> Reply {
+        guard let (pid, index) = decisionIndex(id), var project = projects[pid], var list = project.state["decisions"] as? [Object] else { return missing("decision_not_found") }
+        guard serverCan("recall") else { return fail("decision_retire_off", status: 409) }
+        var decision = list[index]
+        guard decision["status"] as? String != "open" else { return fail("decision_retire_unanswered", status: 409) }
+        let now = Self.timestamp()
+        decision["retiredAt"] = input["retired"] as? Bool == true ? now : nil
+        decision["updatedAt"] = now
+        list[index] = decision
+        project.state["decisions"] = list
+        projects[pid] = project
+        changed()
         return Self.json(decision)
     }
 
@@ -1104,6 +1133,7 @@ final class SampleServer: @unchecked Sendable {
         if let note = decision["note"] as? String { decision["lastNote"] = note }
         if let attached = decision["answerAttachments"] as? [Object], !attached.isEmpty { decision["lastAnswerAttachments"] = attached }
         decision["answerAttachments"] = nil
+        decision["retiredAt"] = nil
         decision["status"] = "open"
         for key in ["choice", "note", "answeredAt", "deliveredAt", "closeKind", "closeReason", "closeQuote", "closedBy", "closedAt"] {
             decision[key] = NSNull()

@@ -1,4 +1,4 @@
-// 0.4.0: 비서가 먼저 거는 말의 바탕과 아침 브리핑(표 secretary_openers, server/db-v34.ts). 제안은 suggestions.ts, 앱의 스위치는 project-flow.ts, AI 에게 주는 글은 opener-text.ts.
+// 0.4.0: 비서가 먼저 거는 말의 바탕과 아침 브리핑(표 secretary_openers, server/db-v34.ts). 제안은 suggestions.ts, 대표의 약속은 promises.ts, 앱의 스위치는 project-flow.ts, AI 에게 주는 글은 opener-text.ts.
 // - 틱(Openers.tick): 프로젝트마다 하루 한 번, 한 틱에 하나만. 서버가 사실을 고르고 비서가 한 턴에 말한다.
 // - 브리핑은 늘 혼자 간다(keep): 다른 깨우는 글과 한 봉투면 거두고 다음 틱이 다시 넣는다. 보내기 바로 앞에서 사실을 다시 고른다.
 // - 이 턴에는 말만 한다(talkOnly). 첫 비서 글이 브리핑이고(told), 말없이 끝나면 다시 부르지 않는다(turnEnded).
@@ -16,6 +16,7 @@ import { flowOn, projectFlows, savedFlow, V040_READY } from "./project-flow.ts";
 import { addDays, localAt, stampText, zonedToUtc } from "./schedule-time.ts";
 import { secretaryBook } from "./secretary-book.ts";
 import { turnDeliveries } from "./secretary-conversation.ts";
+import { askDone, takePromiseAnswer } from "./promises.ts";
 import { suggest, takeAnswer, type Answered } from "./suggestions.ts";
 import type { Store } from "./store.ts";
 
@@ -75,21 +76,23 @@ export class Openers {
     this.lastTick = now;
     this.firstRun();
     this.settleLeft(port, now);
-    // 같은 틱에 둘 다 맞으면 브리핑이 먼저다.
+    // 같은 틱에 여럿이 맞으면 브리핑, 약속, 제안 차례다.
     const speaking = this.store.secretaryProjects().filter(project => project.runnerEnabled);
-    for (const say of [this.brief, this.suggest]) for (const project of speaking) {
+    for (const say of [this.brief, this.askDone, this.suggest]) for (const project of speaking) {
       const secretary = this.store.getSecretary(project.id);
       if (!secretary) continue;
       try { if (this.idle(port, secretary) && say.call(this, port, project, secretary, now)) return; }
       catch (e) { console.warn(`[opener] ${project.id}: 비서가 먼저 말하지 못했습니다:`, (e as Error).message); }
     }
   }
+  /** 알려 드린 약속이 지났으면 했는지 한 번 묻는다. */
+  private askDone(_port: OpenersPort, _project: { id: string }, secretary: Member, now: number): boolean { return askDone(this.store, secretary, now); }
   private suggest(port: OpenersPort, project: { id: string }, secretary: Member, now: number): boolean {
     return flowOn(this.store, project.id, "suggestions") && suggest(port, secretary, { now, awakeSince: this.awakeSince, zone: this.zone() });
   }
   /** 대표가 비서 칸에 쓴 글이 제안의 답이면 적고, 비서에게 가는 글에 붙일 줄을 준다. 글을 적은 바로 뒤 같은 거래 안에서 부른다. */
   takeAnswer(message: Message): Answered | null {
-    return this.port && hasOpeners(this.db) ? takeAnswer(this.port, message, { now: this.now(), zone: this.zone() }) : null;
+    return this.port && hasOpeners(this.db) ? takePromiseAnswer(this.store, message, this.now()) ?? takeAnswer(this.port, message, { now: this.now(), zone: this.zone() }) : null;
   }
 
   private speaks(project: Project): boolean { return !project.archived && project.runnerEnabled && !project.isHq && this.store.secretaryModeOn(project.id); }

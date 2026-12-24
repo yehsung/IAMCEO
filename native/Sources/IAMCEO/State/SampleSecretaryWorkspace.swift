@@ -422,8 +422,10 @@ enum SampleSecretaryWorkspace {
             ["kind": "decision", "id": answeredDecisionID, "at": at(39), "title": t("답장 말투를 어떻게 할까요?", "How should replies sound?")],
             ["kind": "request", "id": "rq_sample1", "at": at(94)],
         ] as [Object]
-        var kept = answer(notedMessageID, 11.5, t("네, 적어 두었어요.", "Got it, I've made a note."), to: "sa-r3")
+        var kept = answer(notedMessageID, 11.5, t("네, 적어 두었어요. 전에 적은 번호는 이것으로 바꿨어요.", "Got it, I've made a note. It replaces the number I had before."), to: "sa-r3")
         kept["ownerMemory"] = ["id": "pn_sample2", "change": "added", "text": noted, "about": "project"] as Object
+        // 새 줄로 바뀐 옛 줄. 목록에는 없고 여기서만 열린다.
+        kept["sources"] = [["kind": "note", "id": "pn_sample0", "at": at(5_800)]] as [Object]
         seed.messages += [
             ask("sa-r1", 16, t("환불 답장 말투를 어떻게 하기로 했더라?", "What did we settle on for the tone of refund replies?"), reply: recalledMessageID), recalled,
             ask("sa-r3", 12, contact, reply: notedMessageID), kept,
@@ -433,7 +435,9 @@ enum SampleSecretaryWorkspace {
         seed.notes = [
             ["id": "pn_sample2", "text": noted, "quote": contact, "messageId": "sa-r3", "revision": 1, "createdAt": at(11.5), "updatedAt": at(11.5)],
             ["id": "pn_sample1", "text": t("환불은 영업일 3일 안에 처리한다", "Refunds go out within 3 business days"),
-             "quote": t("환불은 영업일 3일 안에 처리해. 적어 둬", "Refunds go out within 3 business days. Write that down"), "revision": 1, "createdAt": at(2_900), "updatedAt": at(2_900)],
+             "quote": t("환불은 사흘 안에 처리해. 적어 둬", "Refunds go out within three days. Write that down"), "revision": 2, "createdAt": at(2_900), "updatedAt": at(1_400), "editedByOwner": true],
+            ["id": "pn_sample0", "text": t("고객센터 번호는 02-0000-0199", "Support desk number: 555-0199"),
+             "quote": t("고객센터 번호는 02-0000-0199야. 기억해 줘", "The support desk number is 555-0199. Remember that"), "revision": 2, "createdAt": at(5_800), "updatedAt": at(11.5), "replacedBy": "pn_sample2"],
         ]
         seed.ownerMemories = [
             ["id": "om_sample1", "text": t("보고는 짧게", "Keep reports short"), "quote": t("보고는 짧게 해 줘", "Keep reports short, please"), "revision": 1, "createdAt": at(4_400), "updatedAt": at(4_400)],

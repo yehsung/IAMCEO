@@ -61,6 +61,9 @@ import { ownerAddressRule } from "./owner-address.ts";
 import { memoryPart } from "./owner-memory-text.ts";
 import { withRecallWording } from "./recall-role.ts";
 
+/** 대표가 스스로 하겠다고 한 일. 물음과 예약은 서버가 한다(promises.ts). */
+const PROMISE_RULE = "- 대표가 스스로 하겠다고 한 일에 날짜가 있으면(\"견적서는 내가 금요일까지 보낼게\") 턴 끝에 `schedule`의 `offer`로 답과 함께 묻는다. 직접 묻거나 말없이 예약하지 않는다.";
+
 export interface RoleVars {
   PROJECT: string;
   NAME: string;
@@ -99,6 +102,8 @@ export interface RoleVars {
   SCHEDULE?: true;
   /** 0.4.0: 지난 기록 찾기(recall)를 받는 비서면 true. 비서 지침의 몇 문장이 바뀐다(recall-role.ts). 없으면 지침은 글자 하나 바뀌지 않는다. */
   RECALL?: true;
+  /** 0.4.0: 대표의 약속도 챙기는 비서(promises.ts promisesOn)면 true. 예약 조각 끝에 한 줄을 더한다. 없으면 지침은 글자 하나 바뀌지 않는다. */
+  PROMISES?: true;
   /** 0.4.0: 켜진 본사의 본사 AI 면 true. 대표에게 비서처럼 말하는 법(parts/hq-secretary.md)을 붙인다. 없으면 지침은 글자 하나 바뀌지 않는다. */
   HQ_SECRETARY?: true;
   /**
@@ -594,7 +599,7 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   if (flow) rendered = `${rendered.trimEnd()}\n\n${flow}\n`;
   // 0.4.0: 본사 비서의 말하는 법. 예약 도구가 없는 서버면 예약 줄을 뺀다.
   if (vars.HQ_SECRETARY && kind === "root") rendered = `${rendered.trimEnd()}\n\n${hqSecretary.trimEnd().split("\n").filter((line) => vars.SCHEDULE || !line.includes("`schedule`")).join("\n")}\n`;
-  if (vars.SCHEDULE && kind === "secretary") rendered = `${rendered.trimEnd()}\n\n${secretarySchedule.trimEnd()}\n`;
+  if (vars.SCHEDULE && kind === "secretary") rendered = `${rendered.trimEnd()}\n\n${secretarySchedule.trimEnd()}${vars.PROMISES ? `\n${PROMISE_RULE}` : ""}\n`;
   // 0.4.0: 바꾼 이름. 템플릿의 '대표님' 줄은 그대로 두고 이 조각이 앞선다.
   if (vars.OWNER_ADDRESS) rendered = `${rendered.trimEnd()}\n\n${ownerAddressRule(vars.OWNER_ADDRESS)}\n`;
   // 기억이 켜졌으면 바꾼 말투는 이 프로젝트의 결정이 아니라 대표에 대한 기억에 남긴다(아래 조각과 같은 말).

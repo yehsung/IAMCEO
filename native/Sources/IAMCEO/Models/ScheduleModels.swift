@@ -70,6 +70,8 @@ struct Schedule: Codable, Sendable, Equatable, Identifiable {
     var revision = 0
     var waiting: ScheduleWaiting? = nil
     var lastRun: ScheduleRun? = nil
+    /// 대표가 스스로 하겠다고 한 일을 알리기만 하는 예약이다. 때가 되어도 일을 시키지 않는다.
+    var reminder = false
     var createdAt = ""
     var updatedAt = ""
 }
@@ -92,6 +94,7 @@ extension Schedule {
         revision = c.lenient(Int.self, forKey: ScheduleKey("revision")) ?? 0
         waiting = c.lenient(ScheduleWaiting.self, forKey: ScheduleKey("waiting"))
         lastRun = c.lenient(ScheduleRun.self, forKey: ScheduleKey("lastRun"))
+        reminder = c.lenient(Bool.self, forKey: ScheduleKey("reminder")) ?? false
         createdAt = c.lenient(String.self, forKey: ScheduleKey("createdAt")) ?? ""
         updatedAt = c.lenient(String.self, forKey: ScheduleKey("updatedAt")) ?? ""
     }

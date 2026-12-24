@@ -55,6 +55,7 @@ import { explainFor, knowsExplain, stripExplain, withoutExplain } from "./explai
 import { serverIdentity } from "./server-identity.ts";
 import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from "./cli-version.ts";
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
+import { retireDecision } from "./decision-retire.ts";
 import { exportProjectZip, removeDeletedProjectFiles } from "./lifecycle/project-data.ts";
 import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult } from "../shared/types.ts";
 import { WorktreeArchiveRefused } from "./flows/worktree.ts";
@@ -466,6 +467,7 @@ const AnswerSchema = z.object({
   items: z.array(z.object({ id: z.string().min(1).max(10), choice: z.string().nullable().optional(), note: z.string().nullable().optional() })).min(1).max(ITEMS_MAX).optional(),
 });
 // 0.3.1(R4): 결재 다시 답하기. 계약 머리와 상관없이 늘 엄격하다(모르는 칸 400).
+const RetireSchema = z.strictObject({ retired: z.boolean() });
 const ProvisionalSchema = z.strictObject({ action: z.enum(["hold", "resume", "start_now"]) });
 const ReanswerSchema = z.strictObject({
   expectedVersion: nonEmpty,
@@ -1676,6 +1678,13 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const { action } = await parseBody(req, ProvisionalSchema);
       if (!orch.setProvisional) throw new ApiError(501, "지원하지 않습니다", "unsupported");
       return Response.json(orch.setProvisional(id!, action));
+    }),
+    // 0.4.0: 끝난 결재의 답을 더는 따르지 않는다(기록과 끝난 일은 그대로). retired: false 면 다시 따른다.
+    route("POST", "/api/decisions/:id/retire", async (req, url, [id]) => {
+      strictQuery(url, []);
+      const card = store.requireDecision(id!), { retired } = await parseBody(req, RetireSchema);
+      activeProject(card.projectId);
+      return Response.json(retireDecision(store, id!, retired));
     }),
     route("POST", "/api/decisions/:id/reopen", async (_req, _url, [id]) => {
       store.requireDecision(id!);

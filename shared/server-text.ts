@@ -135,6 +135,14 @@ export const SERVER_TEXTS = {
   "opener.quiet": { ko: "'{title}' 일이 {n}시간째 소식이 없어요. 어디까지 됐는지 PM에게 물어볼까요?", en: "No news on '{title}' for {n} hours. Should I ask the PM where it stands?" },
   "opener.unmerged": { ko: "'{title}' 일은 다 만들었는데 아직 반영은 안 했어요. 지금 반영할까요?", en: "'{title}' is built but not merged yet. Merge it now?" },
   "opener.repeat": { ko: "'{title}' 부탁을 요즘 {n}번 하셨어요. {when}에 제가 알아서 하도록 예약해 둘까요?", en: "You've asked for '{title}' {n} times lately. Should I schedule it for {when}?" },
+  // 대표가 스스로 하겠다고 한 일(server/promises.ts). when 은 '12월 25일(금) 오전 9시', day 는 '오늘'이나 '12월 25일(금)에'다.
+  "opener.promise": { ko: "'{title}', {when}에 다시 말씀드릴까요?", en: "Should I remind you about '{title}' {when}?" },
+  "opener.promise_yes": { ko: "네, 알려 주세요", en: "Yes, remind me" },
+  "opener.promise_no": { ko: "안 알려 줘도 돼요", en: "No need" },
+  "opener.promise_done": { ko: "'{title}', 하셨어요?", en: "Did you get to '{title}'?" },
+  "opener.promise_done_yes": { ko: "했어요", en: "Done" },
+  "opener.promise_done_no": { ko: "아직이에요", en: "Not yet" },
+  "chat.promise_due": { ko: "'{title}', {day} 하기로 하셨어요.", en: "Reminder: you planned to do '{title}' {day}." },
   "opener.choice_yes": { ko: "그렇게 해 줘", en: "Go ahead" },
   "opener.choice_no": { ko: "괜찮아", en: "No thanks" },
   "opener.choice_stop": { ko: "제안 그만 받기", en: "Stop suggestions" },
@@ -145,6 +153,11 @@ export const SERVER_TEXTS = {
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
   // 0.3.1(R4): 대표가 비서가 대표 말로 답한 결재를 앱에서 '다르게 답하기'로 바꿨다(대표 대화의 시스템 글). before·after 는 고른 선택지 이름(메모만이면 '메모').
   "chat.decision_reanswered": { ko: "대표님이 '{title}' 결재 응답을 바꿨습니다: {before} → {after}", en: "You changed the answer to '{title}': {before} → {after}" },
+  // 0.4.0(server/decision-retire.ts): 끝난 결재의 답을 더는 따르지 않기로 했거나 다시 따르기로 했다. 코드 되돌리기와 헷갈리지 않게 무엇이 그대로인지 적는다.
+  "chat.decision_retired": { ko: "'{title}' 결재의 답을 이제 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요.", en: "You're no longer following the answer to '{title}'. It stays on record, and finished work and code aren't changed." },
+  // 그 답과 이어진 결정 기록이 아직 살아 있다.
+  "chat.decision_retired_kept": { ko: "'{title}' 결재의 답을 이제 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요. 이 답과 이어진 결정 기록 {count}개는 계속 따라요. 그것도 그만두시려면 결정 기록에서 바꿔 주세요.", en: "You're no longer following the answer to '{title}'. It stays on record, and finished work and code aren't changed. Decisions linked to it that you still follow: {count}. You can stop following those in the decision record." },
+  "chat.decision_unretired": { ko: "'{title}' 결재의 답을 다시 따라요.", en: "You're following the answer to '{title}' again." },
   "chat.api_resume_failed": { ko: "인터넷 연결 복구 후 {name}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
   "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.", en: "The internet connection is unstable, so {count} staff stopped. They continue automatically when it is back." },
   "chat.api_recovered": { ko: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.", en: "The internet connection is back, and {count} staff continue working." },

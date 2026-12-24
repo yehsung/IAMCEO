@@ -607,7 +607,7 @@ struct InboxView: View {
         let id = decision.id
         let expanded = session.expandedDone.contains(id)
         let hasMore = !decision.shownDetail.isEmpty || !decision.images.isEmpty || decision.fileId != nil
-        let reopenable = decision.status == "closed" && decision.closeKind != nil
+        let reopenable = decision.status == "closed" && decision.closeKind != nil, retirable = store.canRetire(decision)
         return VStack(alignment: .leading, spacing: 4) {
             AnsweredBody(decision: decision, asker: asker(decision))
             savedMemo(id)
@@ -618,11 +618,21 @@ struct InboxView: View {
             // 0.3.1(R4): 비서가 대표 말로 답한 카드의 '다르게 답하기'(새 서버, 기간 안, 한 번).
             if store.canReanswer(decision) { DecisionReanswerControl(decision: decision).padding(.top, 6) }
             if let error = reopenErrors[id] { ErrorLine(text: error) }
-            if hasMore {
-                DisclosureLink(title: expanded ? String(localized: "배경 접기") : String(localized: "배경 보기"), expanded: expanded,
-                               accessibilityLabel: expanded ? String(localized: "\(decision.title) 배경 접기") : String(localized: "\(decision.title) 배경 보기")) {
-                    withAnimation(isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .easeOut(duration: 0.18)) {
-                        if expanded { session.expandedDone.remove(id) } else { session.expandedDone.insert(id) }
+            if hasMore || retirable {
+                TeamWrapLayout(spacing: 18, lineSpacing: 0) {
+                    if hasMore {
+                        DisclosureLink(title: expanded ? String(localized: "배경 접기") : String(localized: "배경 보기"), expanded: expanded,
+                                       accessibilityLabel: expanded ? String(localized: "\(decision.title) 배경 접기") : String(localized: "\(decision.title) 배경 보기")) {
+                            withAnimation(isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .easeOut(duration: 0.18)) {
+                                if expanded { session.expandedDone.remove(id) } else { session.expandedDone.insert(id) }
+                            }
+                        }
+                    }
+                    // 0.4.0: 지난 답을 더는 따르지 않기. '더 불러오기'로 읽은 오래된 카드는 여기서 바꿔 끼운다.
+                    if retirable {
+                        DecisionRetireControl(decision: decision) { changed in
+                            if let index = olderDone.firstIndex(where: { $0.id == changed.id }) { olderDone[index] = changed }
+                        }
                     }
                 }
             }
@@ -1267,6 +1277,11 @@ private extension InboxView {
                         reopenControl(busy: reopening.contains(id)) { Task { await reopen(decision, inPlace: false) } }
                     }
                     if store.canReanswer(decision) { DecisionReanswerControl(decision: decision) }
+                    if store.canRetire(decision) {
+                        DecisionRetireControl(decision: decision) { changed in
+                            if let index = olderDone.firstIndex(where: { $0.id == changed.id }) { olderDone[index] = changed }
+                        }
+                    }
                     if let error = reopenErrors[id] { ErrorLine(text: error) }
                     if !decision.shownDetail.isEmpty || !decision.images.isEmpty || decision.fileId != nil { doneBackground(decision) }
                 }

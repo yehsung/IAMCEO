@@ -436,7 +436,7 @@ describe("자세히 보기(open)", () => {
   test("결정은 바뀌기 전후와 대표 글을, 결재는 물은 내용을, 요청은 결과를 함께 보인다", async () => {
     const t = await world(), old = t.rule("계좌이체도 받는다", "계좌이체도 받는 것으로 하자", 30);
     t.rule("카드만 받는다", "생각해 보니 카드만 하자", 5, old.id);
-    const rule = await t.recall({ open: keyIn(await t.words("계좌이체"), "에 바뀜") });
+    const rule = await t.recall({ open: keyIn(await t.words("계좌이체"), "에 바뀜]") });
     expect(rule).toMatch(/지금은: 카드만 받는다 · [^·]*부터 · k[0-9a-f]{8}/);
     expect(rule).toContain("그렇게 말한 대표 글:");
     t.decision({ detail: "수수료는 3퍼센트", choice: "a", answered_at: new Date(Date.now() - 8 * DAY).toISOString() });

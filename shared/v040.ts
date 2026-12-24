@@ -244,6 +244,8 @@ export interface Schedule {
   /** 다음 실행(ISO). paused 는 멈출 때의 값이고, 놓쳤거나 끝났거나 지웠으면 null. */
   nextAt: string | null;
   state: ScheduleState;
+  /** 대표가 스스로 하겠다고 한 일을 알리기만 하는 예약이다. 때가 되면 일을 시키지 않고 비서가 한 번 말한다. 있을 때만 싣는다. */
+  reminder?: true;
   revision: number;
   waiting?: ScheduleWaiting;
   lastRun?: { dueAt: string; at: string; outcome: "sent" | "missed" | "skipped"; messageId?: string };
@@ -282,12 +284,15 @@ export interface MessageOwnerMemory { id: string; change: "added" | "updated" | 
 // ---- 이 프로젝트에서 알아 둘 것 ----
 /**
  * 대표가 기억하라고 한 이 프로젝트의 사실 한 줄(사람·업체·숫자·자리). 그 프로젝트의 비서만 찾아 쓰고, 늘 싣지는 않는다. quote 는 대표가 한 말이다.
- * messageId 는 그 말을 한 대표 글이고 GET /api/messages/:id 로 연다. 앱에서는 보고 지우기만 한다(고치기는 비서에게 말로).
+ * messageId 는 그 말을 한 대표 글이고 GET /api/messages/:id 로 연다. editedByOwner 면 대표가 앱에서 글을 직접 고쳤다: quote 와 messageId 는 고치기 전의 말이다.
+ * replacedBy 는 하나를 열 때만 온다: 비서가 새로 적어 이 줄은 옛것이고, 지금 것은 그 번호의 줄이다(대표가 그 뒤 지웠으면 없는 줄이다).
  */
-export interface ProjectNote { id: string; text: string; quote: string; messageId?: string; revision: number; createdAt: string; updatedAt: string }
+export interface ProjectNote { id: string; text: string; quote: string; messageId?: string; revision: number; createdAt: string; updatedAt: string; editedByOwner?: true; replacedBy?: string }
 /** GET /api/projects/:id/notes. 새것부터. 지운 것과 새 줄로 바뀐 앞줄은 없다. */
 export interface ProjectNoteList { limit: number; notes: ProjectNote[] }
-/** GET·DELETE /api/projects/:id/notes/:note 의 답. 지운 줄의 답은 text 와 quote 가 빈 글이다(두 번 지워도 같다). 없는 줄은 404 memory_not_found. */
+/** PATCH /api/projects/:id/notes/:note 몸. text 는 120자까지. 앱을 올린 서버에서 알아 둘 것이 켜졌을 때만 된다(아니면 409 note_edit_off). */
+export interface ProjectNotePatchReq { expectedRevision: number; text: string }
+/** GET·PATCH·DELETE /api/projects/:id/notes/:note 의 답. 먼저 고친 것이 있으면 409 memory_changed 에 지금 note 가 함께 온다(비서가 새 줄로 바꿨으면 그 새 줄이라 id 가 다르다). 지운 줄의 답은 text 와 quote 가 빈 글이다(두 번 지워도 같다). 없는 줄은 404 memory_not_found. */
 export interface ProjectNoteResult { note: ProjectNote }
 
 // ---- 지난 기록 찾기 ----

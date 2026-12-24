@@ -176,6 +176,13 @@ struct ScheduleRow: View {
                             }
                             .foregroundStyle(CE.ink2)
                         }
+                        if schedule.reminder {
+                            HStack(spacing: 3) {
+                                Image(systemName: "bell").font(.ceSystem(size: 10, weight: .semibold)).accessibilityHidden(true)
+                                Text("알려 드리기만 해요").font(CEFont.meta)
+                            }
+                            .foregroundStyle(CE.ink2)
+                        }
                     }
                     Text(plainOneLine(schedule.quote)).font(CEFont.body).foregroundStyle(CE.ink2).lineLimit(2)
                     if let problem {

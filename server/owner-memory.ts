@@ -155,7 +155,7 @@ export function turnChange(store: Store, projectId: string, since: string): Mess
   const from = Date.parse(since), row = store.db.query<Row, [string, number]>(`SELECT o.* FROM owner_memories o JOIN messages m ON m.id = o.source_message_id
     WHERE m.project_id = ? AND o.updated_at >= ? AND o.edited_by_owner = 0 ORDER BY o.updated_at DESC, o.rowid DESC LIMIT 1`).get(projectId, from);
   const note = v040On(store.db, "projectMemory") ? store.db.query<Pick<Row, "id" | "text" | "state" | "updated_at"> & { again: number }, [string, number]>(`SELECT n.id, n.text, n.state, n.updated_at, EXISTS (SELECT 1 FROM project_notes p WHERE p.replaced_by = n.id) AS again FROM project_notes n
-    WHERE n.project_id = ? AND n.updated_at >= ? AND n.state <> 'replaced' AND n.source_message_id IS NOT NULL ORDER BY n.updated_at DESC, n.rowid DESC LIMIT 1`).get(projectId, from) : null;
+    WHERE n.project_id = ? AND n.updated_at >= ? AND n.state <> 'replaced' AND n.source_message_id IS NOT NULL AND (n.state = 'removed' OR n.edited_by_owner IS NULL) ORDER BY n.updated_at DESC, n.rowid DESC LIMIT 1`).get(projectId, from) : null;
   if (note && (!row || note.updated_at >= row.updated_at)) return note.state === "removed" ? { id: note.id, change: "removed", about: "project" } : { id: note.id, change: note.again ? "updated" : "added", text: note.text, about: "project" };
   if (!row) return null;
   return row.state === "removed" ? { id: row.id, change: "removed" } : { id: row.id, change: row.revision > 1 ? "updated" : "added", text: row.text };

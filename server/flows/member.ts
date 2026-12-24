@@ -581,7 +581,10 @@ export class MemberFlows {
     if (!quote) return null;
     // "네" 같은 짧은 인용은 다른 글의 일부로 우연히 맞는다. 글 전체가 같아야 한다(delivery-text.ts quoteMatches).
     const matches = (source: string): boolean => quoteMatches(source, quote);
-    for (const d of this.store.listAllDoneDecisions(projectId)) {
+    // 0.4.0: 대표가 더는 따르지 않기로 한 답(decision-retire.ts)은 기록일 뿐 근거가 아니다.
+    const done = this.store.listAllDoneDecisions(projectId), retired = new Set(done.flatMap(d => d.retiredAt ? [d.id] : []));
+    for (const d of done) {
+      if (retired.has(d.id)) continue;
       // 0.3.0(S7): 비서가 대표 말로 답한 카드의 버튼 글·메모는 비서가 고르고 쓴 것이다. 대표 원문은 아래 대표 글(messages)에서 맞춘다.
       if (d.answeredBy === "secretary") continue;
       const option = d.options.find((o) => o.k === d.choice);
@@ -592,6 +595,7 @@ export class MemberFlows {
     }
     // 0.3.5 목록 결재: 대표가 항목에서 고른 버튼 글과 메모(같은 잣대). 비서가 옮긴 항목은 ownerItemAnswers 가 뺀다.
     for (const a of ownerItemAnswers(this.store.db, projectId)) {
+      if (retired.has(a.decisionId)) continue;
       if (a.label && normalizeSpace(a.label) === quote) return { id: a.decisionId, text: a.label, at: a.at, card: a.title };
       if (a.note && matches(a.note)) return { id: a.decisionId, text: a.note, at: a.at };
     }
@@ -603,7 +607,10 @@ export class MemberFlows {
     for (let page = 0; page < QUOTE_SCAN_PAGES; page++) {
       const messages = this.store.listMessageBodies(projectId, { before, limit: 500 });
       const found = [...messages].reverse().find((m) => m.mine && ownerWrote(this.store.db, m, matches));
-      if (found) return { ...ownerMessageSource(this.store.db, found, quote), ...this.pickedBy(projectId, found.id) };
+      if (found) {
+        const source = ownerMessageSource(this.store.db, found, quote), picked = this.pickedBy(projectId, found.id);
+        return { ...source, ...picked, ...(source.limit ? { limit: source.limit } : {}) };
+      }
       if (messages.length < 500) return null;
       before = messages[0]!.at;
     }
@@ -616,26 +623,29 @@ export class MemberFlows {
    * 검토 뒤(talk-11): 안은 비서가 대표 말을 읽고 고른 것이라 '대표가 고른 안'이 아니다. 되돌리기 어려운 결재(배포·푸시·삭제·되돌리기 등)면 pickedRisky
    * (formatInstruction 이 '문맥 확인 필요' 이름표를 그대로 둔다: 비서가 안을 잘못 골랐을 때 팀장이 결재 제목을 보고 거를 수 있게).
    */
-  private pickedBy(projectId: string, messageId: string): { picked?: string; pickedRisky?: boolean } {
+  private pickedBy(projectId: string, messageId: string): Pick<QuoteSource, "picked" | "pickedRisky" | "ended" | "limit"> {
     if (!this.store.secretaryModeOn(projectId)) return {};
-    let rows: { title: string; options: string; choice: string | null; note: string | null }[];
+    let rows: { title: string; options: string; choice: string | null; note: string | null; retired_at?: string | null }[];
+    // 0.4.0: 대표가 그 답을 더는 따르지 않기로 했으면 그렇게 적는다. 이 글로 답한 것이 모두 그러면 이 글은 지금 일의 허락이 아니다.
+    const ended = (row: { retired_at?: string | null }) => row.retired_at ? "(지금은 따르지 않음)" : "";
     try {
-      rows = this.store.db.query("SELECT title, options, choice, note FROM decisions WHERE project_id = ? AND answer_source_message_id = ? AND answered_by = 'secretary' AND status != 'open' ORDER BY answered_at, rowid LIMIT 3")
+      rows = this.store.db.query("SELECT * FROM decisions WHERE project_id = ? AND answer_source_message_id = ? AND answered_by = 'secretary' AND status != 'open' ORDER BY answered_at, rowid LIMIT 3")
         .all(projectId, messageId) as typeof rows;
     } catch { return {}; }
     // 0.3.5 목록 결재: 같은 대표 글로 비서가 옮긴 항목들. 카드가 아직 열려 있어도 그 항목의 답은 정해졌다.
-    const listed = (this.store.db.query("SELECT title, items_json FROM decisions WHERE project_id = ? AND items_json IS NOT NULL AND instr(items_json, ?) > 0 ORDER BY updated_at DESC, rowid LIMIT 3").all(projectId, messageId) as { title: string; items_json: string }[])
+    const listed = (this.store.db.query("SELECT * FROM decisions WHERE project_id = ? AND items_json IS NOT NULL AND instr(items_json, ?) > 0 ORDER BY updated_at DESC, rowid LIMIT 3").all(projectId, messageId) as { title: string; items_json: string; retired_at?: string | null }[])
       .flatMap(row => (parseItems(row.items_json)?.items ?? []).filter(item => item.answer?.answeredBy === "secretary" && item.answer.sourceMessageId === messageId).map(item => ({
-        line: `결재 「${quotedInline(row.title)}」의 ${item.id}번 「${quotedInline(item.title)}」에 비서가 대표 말로 답한 안: 「${quotedInline(itemAnswerText(item).slice(0, 200))}」`,
+        line: `결재 「${quotedInline(row.title)}」의 ${item.id}번 「${quotedInline(item.title)}」에 비서가 대표 말로 답한 안: 「${quotedInline(itemAnswerText(item).slice(0, 200))}」${ended(row)}`, ended: !!row.retired_at,
         risky: !!item.irreversible || RISKY_DECISION.test(`${item.title} ${itemAnswerText(item)}`) })));
     rows = rows.filter(row => row.choice || row.note?.trim());
-    const picks: { line: string; risky: boolean }[] = [...listed, ...rows.map(row => {
+    const picks: { line: string; risky: boolean; ended: boolean }[] = [...listed, ...rows.map(row => {
       let label: string | null = null;
       try { label = (JSON.parse(row.options) as { k: string; label: string }[]).find(o => o.k === row.choice)?.label ?? null; } catch { /* 선택지 없음 */ }
       const chosen = label ? `「${quotedInline(label)}」` : row.note?.trim() ? `메모 「${quotedInline(normalizeSpace(row.note).slice(0, 200))}」` : null;
-      return chosen ? { line: `결재 「${quotedInline(row.title)}」에 비서가 대표 말로 답한 안: ${chosen}`, risky: RISKY_DECISION.test(`${row.title} ${label ?? ""}`) } : null;
-    }).filter((pick): pick is { line: string; risky: boolean } => !!pick)];
-    return picks.length ? { picked: picks.map(pick => pick.line).join(" / "), ...(picks.some(pick => pick.risky) ? { pickedRisky: true } : {}) } : {};
+      return chosen ? { line: `결재 「${quotedInline(row.title)}」에 비서가 대표 말로 답한 안: ${chosen}${ended(row)}`, ended: !!row.retired_at, risky: RISKY_DECISION.test(`${row.title} ${label ?? ""}`) } : null;
+    }).filter((pick): pick is { line: string; risky: boolean; ended: boolean } => !!pick)];
+    return picks.length ? { picked: picks.map(pick => pick.line).join(" / "), ...(picks.some(pick => pick.risky || pick.ended) ? { pickedRisky: true } : {}),
+      ...(picks.every(pick => pick.ended) ? { ended: true as const, limit: "대표가 이 글로 정한 것을 더는 따르지 않기로 했다. 지금 일의 허락이 아니다" } : {}) } : {};
   }
 
   /** itemNotes(0.3.5): 도구 답 끝에 붙일 항목 줄. 맡은 항목에 답이 없는 완료면 400 을 던진다(server/flows/checks.ts checkPost). */
@@ -943,6 +953,7 @@ export class MemberFlows {
       if (input.kind !== "decided") throw new ApiError(400, "answered_decision_id는 decided에만 쓸 수 있습니다", "decision_close_invalid");
       answered = this.store.requireDecision(input.answeredDecisionId);
       if (answered.projectId !== member.projectId || !["answered", "delivered"].includes(answered.status) || !answered.answeredAt) throw new ApiError(409, "같은 프로젝트에서 대표가 실제로 답한 결재만 근거로 쓸 수 있습니다", "decision_close_evidence_invalid");
+      if (answered.retiredAt) throw new ApiError(409, `결재 #${answered.id} 의 답은 대표가 더는 따르지 않기로 해 근거로 쓸 수 없습니다. 결재를 그대로 두고 대표의 답을 기다리세요`, "decision_close_evidence_invalid");
       // 0.3.0(S7): 비서가 대표 말로 답한 카드의 답(고른 버튼·비서 메모)은 비서가 정한 것이라 대표가 답한 결재가 아니다. 근거로 받으면 그 답 글 전체가
       // '사용자 요청(원문, 서버 확인)'으로 후속 지시에 실린다. 그 답의 근거인 대표 글을 user_quote 로 인용하게 한다(findQuoteSource 가 대표 글에서 맞춘다).
       if (answered.answeredBy === "secretary") throw new ApiError(409, `결재 #${answered.id} 는 비서가 대표 말로 답한 결재라 근거로 쓸 수 없습니다. 대표가 정한 글${answered.answerSourceMessageId ? `(#${answered.answerSourceMessageId})` : ""}을 user_quote 로 인용하세요`, "decision_close_evidence_invalid");
@@ -957,6 +968,7 @@ export class MemberFlows {
       if (!source) throw new ApiError(409, "인용을 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 정하지 않았으면 그대로 두세요", "decision_close_quote_not_found");
       if (source.suggestion || source.briefingNod) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 결재를 그대로 두세요`, "opener_reply_not_decision");
       if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 대표가 이 일을 정한 다른 문장을 인용하거나 결재를 그대로 두세요`, "scheduled_quote_not_answer");
+      if (source.ended) throw new ApiError(409, "그 글로 정한 것은 대표가 더는 따르지 않기로 해 근거로 쓸 수 없습니다. 결재를 그대로 두고 대표의 답을 기다리세요", "decision_close_evidence_invalid");
       // 0.4.0: 결재에 걸린 자료를 보며 비서에게 쓴 글은 그 결재의 답이 아닐 수 있다(viewed-file.ts). 비서가 물어 확인하면 비서가 답한다.
       this.refuseViewedSource(decision, source.id);
       if (quoteNeedsContext({ text: raw, verified: true, source })) throw new ApiError(409, "버튼 글이나 아주 짧은 글은 이 결재를 정했다는 근거가 못 되어 닫지 않았습니다. 대표가 이 일을 정한 문장을 인용하세요", "decision_close_quote_weak");

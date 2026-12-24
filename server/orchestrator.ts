@@ -141,7 +141,7 @@ import { openers, type Openers } from "./openers.ts";
 import { countEmptyPromise } from "./empty-promises.ts";
 import { notesOn } from "./project-notes.ts";
 import { mayRecall } from "./recall-may.ts";
-import { maySchedule, talkRoleOf } from "./schedule-tool.ts";
+import { maySchedule, promisesOn, talkRoleOf, type ScheduleOfferArgs } from "./schedule-tool.ts";
 import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
 import { isMemoryNotice } from "./owner-memory-text.ts";
 import { isStorageFull } from "./storage-errors.ts";
@@ -4312,6 +4312,11 @@ export class Orchestrator implements OrchestratorApi {
     return this.secretaryFlows.createRequest(member, input);
   }
 
+  /** 0.4.0 schedule 도구 offer: 비서의 답 끝에 대표의 약속을 다시 알려 드릴지 묻는다(promises.ts). */
+  offerPromise(member: Member, args: ScheduleOfferArgs): { asked: string } {
+    return this.secretaryFlows.offerPromise(member, args);
+  }
+
   /** request 도구 cancel: 비서가 대표 말(취소를 말한 대표 글)로 요청을 취소하고 PM 에게 알린다. */
   cancelOwnerRequest(member: Member, input: RequestCancelInput): Promise<RequestResult> {
     return this.secretaryFlows.cancelRequest(member, input);
@@ -8232,7 +8237,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(mayRecall(this.store, member) ? { RECALL: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(mayRecall(this.store, member) ? { RECALL: true as const } : {}), ...(promisesOn(this.store, member) ? { PROMISES: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
   }
 
   /**

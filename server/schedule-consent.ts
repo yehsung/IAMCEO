@@ -45,13 +45,14 @@ function isPart(body: string, quote: string): boolean {
   return !!place && letters(body.slice(0, place.start)) + letters(body.slice(place.end)) > 0;
 }
 
-/** 이 대표 글을 원래 글로 둔 예약들. 기다리는 것, 지운 것, 끝난 것 차례다. 놓쳤는지는 마지막 실행 기록으로 본다(되풀이로 돈 적이 있어도 마지막 차례를 놓쳤으면 놓친 것이다). */
+/** 이 대표 글을 원래 글로 둔 예약들. 대표의 약속을 알리는 예약(promises.ts)은 뺀다: 그 말은 비서에게 시킨 일이 아니라 보통 대표 말 그대로다. 기다리는 것, 지운 것, 끝난 것 차례다. 놓쳤는지는 마지막 실행 기록으로 본다(되풀이로 돈 적이 있어도 마지막 차례를 놓쳤으면 놓친 것이다). */
 function origins(db: Database, message: Said): Mark[] {
   if (!has(db)) return [];
   return db.query<Row, [string, string]>(`SELECT s.id, s.title, s.quote, s.state, s.repeat, s.ever_repeat, s.created_at, s.updated_at, EXISTS (SELECT 1 FROM schedule_runs r WHERE r.schedule_id = s.id AND r.outcome = 'sent') AS sent,
       l.outcome AS last, l.created_at AS last_at
     FROM schedules s LEFT JOIN schedule_runs l ON l.schedule_id = s.id AND l.due_at = (SELECT MAX(due_at) FROM schedule_runs WHERE schedule_id = s.id)
     WHERE s.project_id = (SELECT project_id FROM messages WHERE id = ?) AND EXISTS (SELECT 1 FROM json_each(s.source_ids_json) j WHERE j.value = ?)
+      AND NOT EXISTS (SELECT 1 FROM secretary_openers o WHERE o.project_id = s.project_id AND o.kind = 'promise' AND json_extract(o.facts_json, '$.scheduleId') = s.id)
     ORDER BY CASE s.state WHEN 'removed' THEN 1 WHEN 'done' THEN 2 ELSE 0 END, s.created_at, s.id`).all(message.id, message.id)
     .map(row => {
       const missed = row.state === "missed" || row.state === "done" && row.last === "missed", turnMissed = row.last === "missed" && row.repeat !== "once" && row.state !== "done" && row.state !== "removed";

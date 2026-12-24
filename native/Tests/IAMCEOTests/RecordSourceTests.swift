@@ -139,6 +139,16 @@ private actor FakeRecords: RecordSourceService {
         }
     }
 
+    func testAcceptingAChangedDecision() async {
+        var card = Decision(); card.id = "d1"; card.projectId = "p"; card.title = "글꼴"
+        let model = RecordSourceModel()
+        await model.load(MessageSource(kind: .decision, id: "d1"), projectID: "p", service: FakeRecords(.success(.decision(card))))
+        var other = card; other.id = "d2"
+        model.accept(other); XCTAssertEqual(model.phase, .ready(.decision(card)))
+        card.retiredAt = "2026-12-25T00:00:00.000Z"
+        model.accept(card); XCTAssertEqual(model.phase, .ready(.decision(card)))
+    }
+
     func testStatusWhileLookingThingsUp() {
         func label(_ doing: String, recall: Bool) -> String {
             ChatReplyBoard.status("m", reply: MessageReply(state: "working", memberId: "s", since: "2026-12-24T03:00:00.000Z", doing: doing), name: "비서",
@@ -169,8 +179,18 @@ private actor FakeRecords: RecordSourceService {
         XCTAssertEqual(notes.count, 2)
         let noted = try await api.message(id: SampleSecretaryWorkspace.notedMessageID)
         XCTAssertEqual(noted.ownerMemory?.id, notes[0].id); XCTAssertEqual(noted.ownerMemory?.isProjectNote, true)
+        let replaced = try XCTUnwrap(noted.sources?.first)
+        guard case .note(let before) = try await api.record(replaced, projectID: pid) else { return XCTFail("옛 줄") }
+        XCTAssertEqual(before.replacedBy, notes[0].id, "새 줄로 바뀐 옛 줄은 목록에 없고 여기서 새 줄로 이어진다")
         let model = ProjectNotesModel()
-        await model.load(projectID: pid, api); await model.remove(notes[0], api)
+        await model.load(projectID: pid, api)
+        let edited = await model.save("고객센터 담당자는 박 대리", of: notes[0], api)
+        XCTAssertEqual(edited, .done)
+        guard case .changed(let now) = await model.save("다른 기기에서 쓴 글", of: notes[0], api) else { return XCTFail("옛 판으로 고치면 지금 줄을 준다") }
+        XCTAssertEqual(now.text, "고객센터 담당자는 박 대리")
+        let promise = try await api.schedules(projectID: pid).schedules.filter(\.reminder)
+        XCTAssertEqual(promise.count, 1)
+        await model.remove(now, api)
         XCTAssertNil(model.failure); XCTAssertEqual(model.notes?.map(\.id), [notes[1].id])
 
         let plain = SampleServer(); defer { plain.shutdown() }

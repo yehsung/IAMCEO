@@ -6,7 +6,7 @@ import type { Member, Message, OwnerRequest, ScheduleWhen } from "../shared/type
 import { textRef } from "../shared/server-text.ts";
 import { newId } from "./db.ts";
 import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
-import { briefings, lastSaidBefore, suggestionReply, type SuggestionAnswer, type SuggestionReply, type SuggestionSignal } from "./opener-consent.ts";
+import { briefings, lastSaidBefore, suggestionReply, type OfferSignal, type SuggestionAnswer, type SuggestionReply } from "./opener-consent.ts";
 import { quietFor, repeatedAsk, stuckTimes, teamRests, unmerged, type SignalPort } from "./opener-signals.ts";
 import { nodToOffer } from "./owner-nods.ts";
 import { projectFlows } from "./project-flow.ts";
@@ -30,7 +30,7 @@ const TITLE_MAX = 40;
 export interface SuggestionFacts {
   /** 대표가 본 물음 그대로. */
   question: string;
-  signal: SuggestionSignal;
+  signal: OfferSignal;
   /** 단추 글 셋: 그렇게 해 줘, 괜찮아, 제안 그만 받기. */
   choices: string[];
   /** 물은 요청과, 그때 그 요청의 상태를 가리키는 값(답할 때 사정이 바뀌었는지 견준다). */
@@ -43,7 +43,7 @@ type Row = { id: string; key: string; state: string; facts_json: string; message
 const rows = (store: Store, projectId: string, where: string, ...params: (string | number)[]): Row[] =>
   store.db.query<Row, (string | number)[]>(`SELECT id, key, state, facts_json, message_id, answer, created_at FROM secretary_openers WHERE kind = 'suggestion' AND project_id = ? AND ${where}`).all(projectId, ...params);
 const factsOf = (row: Row): SuggestionFacts => JSON.parse(row.facts_json) as SuggestionFacts;
-const markOf = (signal: SuggestionSignal, request: OwnerRequest): string => signal === "stuck" ? request.stageAt : request.updatedAt;
+const markOf = (signal: OfferSignal, request: OwnerRequest): string => signal === "stuck" ? request.stageAt : request.updatedAt;
 
 // ---- 묻기 ----
 interface Found { key: string; facts: Omit<SuggestionFacts, "question" | "choices">; question: string }
@@ -81,7 +81,7 @@ function goodMoment(store: Store, secretary: Member, { now, awakeSince, zone }: 
 }
 
 /** 이 종류를 쉬는 중인가. */
-function rests(store: Store, projectId: string, signal: SuggestionSignal, now: number): boolean {
+function rests(store: Store, projectId: string, signal: OfferSignal, now: number): boolean {
   const [last, before] = rows(store, projectId, "key LIKE ? AND created_at <= ? ORDER BY created_at DESC, rowid DESC LIMIT 2", `${signal}:%`, now).map(row => ({ at: row.created_at, refused: row.answer === null || row.answer === "no" || row.answer === "stop" }));
   return !!last?.refused && now - last.at < REST_DAYS[before?.refused ? 1 : 0] * DAY;
 }
@@ -151,7 +151,7 @@ export function takeAnswer(port: SignalPort, message: Message, { now, zone }: Om
   return note("yes", facts.signal === "repeat" ? reserve(store, message, facts, asked) : agreed(port, facts, asked, now));
 }
 
-const TODO: Record<Exclude<SuggestionSignal, "repeat">, string> = {
+const TODO: Record<Exclude<OfferSignal, "repeat">, string> = {
   stuck: "지금 방법을 멈추고 다른 방법을 먼저 정해 알리라고 덧붙인다",
   quiet: "지금 어디까지 됐는지 확인해 알리라고 덧붙인다",
   unmerged: "반영까지 마치라고 덧붙인다",

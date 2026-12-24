@@ -1,10 +1,12 @@
-// 0.4.0: 대표 글이 비서가 먼저 한 제안(secretary_openers, kind suggestion)의 답인가. '그렇게 해 줘'는 물은 일 하나의 허락이라, 다른 일의 근거로 쓰는 자리에서 이것으로 가린다.
+// 0.4.0: 대표 글이 비서가 먼저 한 제안(secretary_openers, kind suggestion·promise·promise_done)의 답인가. '그렇게 해 줘'는 물은 일 하나의 허락이라, 다른 일의 근거로 쓰는 자리에서 이것으로 가린다.
 // SQL 만 쓰고 다른 흐름을 부르지 않는다. schedule-consent.ts 의 ownerMessageSource 가 QuoteSource.suggestion 에 싣는다.
 import type { Database } from "bun:sqlite";
 import { bracketed, normalizeSpace } from "./delivery-text.ts";
 import { nodOf, nodToOffer, type Nod } from "./owner-nods.ts";
 
-export type SuggestionSignal = "stuck" | "quiet" | "unmerged" | "repeat";
+export type OfferSignal = "stuck" | "quiet" | "unmerged" | "repeat";
+/** promise 와 promise_done 은 대표의 약속을 다시 알려 드릴지, 했는지 물은 것이다(promises.ts). 답의 한계는 제안과 같다. */
+export type SuggestionSignal = OfferSignal | "promise" | "promise_done";
 export type SuggestionAnswer = "yes" | "no" | "stop" | "said" | "late";
 /** 제안의 답. question 은 대표가 본 물음 그대로다. requestId 는 물은 요청(repeat 에는 없다). again 은 다른 말을 이미 한 뒤에 온 좋다는 글이다(표에는 적지 않는다). */
 export interface SuggestionReply { question: string; signal: SuggestionSignal; answer: SuggestionAnswer | "again"; requestId?: string }
@@ -30,7 +32,7 @@ export function hasOpeners(db: Database): boolean {
 export function suggestionReply(db: Database, messageId: string): SuggestionReply | null {
   if (!hasOpeners(db)) return null;
   const row = db.query<{ facts_json: string; answer: SuggestionAnswer; body: string }, [string]>(`SELECT o.facts_json, o.answer, m.body FROM secretary_openers o JOIN messages m ON m.id = o.answer_message_id
-    WHERE o.answer_message_id = ? AND o.kind = 'suggestion' AND o.answer IS NOT NULL ORDER BY o.created_at DESC LIMIT 1`).get(messageId);
+    WHERE o.answer_message_id = ? AND o.kind IN ('suggestion', 'promise', 'promise_done') AND o.answer IS NOT NULL ORDER BY o.created_at DESC LIMIT 1`).get(messageId);
   if (!row) return laterReply(db, messageId);
   return row.answer === "said" && !isShort(row.body) ? null : replyOf(row.facts_json, row.answer);
 }
@@ -58,7 +60,7 @@ function laterReply(db: Database, messageId: string): SuggestionReply | null {
   const said = saidToSecretary(db, messageId);
   if (!said || said.body.length > REPLY_MAX) return null;
   const words = normalizeSpace(said.body), before = lastSaidBefore(db, messageId);
-  const row = before && db.query<{ facts_json: string; answer: SuggestionAnswer | null }, [string]>("SELECT facts_json, answer FROM secretary_openers WHERE message_id = ? AND kind = 'suggestion' LIMIT 1").get(before.id);
+  const row = before && db.query<{ facts_json: string; answer: SuggestionAnswer | null }, [string]>("SELECT facts_json, answer FROM secretary_openers WHERE message_id = ? AND kind IN ('suggestion', 'promise', 'promise_done') LIMIT 1").get(before.id);
   if (!row) {
     // '제안 그만 받기'는 뒤에 다른 글이 있어도 그 버튼의 글이다.
     const stop = said.plain ? db.query<{ facts_json: string }, [string, string]>("SELECT facts_json FROM secretary_openers WHERE project_id = ? AND kind = 'suggestion' AND json_extract(facts_json, '$.choices[2]') = ? ORDER BY created_at DESC LIMIT 1").get(said.projectId, words) : null;

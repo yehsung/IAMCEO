@@ -19,6 +19,11 @@ extension APIClient {
         try await send("/api/decisions/\(Self.segment(decisionID))/provisional", body: ["action": action])
     }
 
+    /// 끝난 결재의 답을 더는 따르지 않거나(true) 다시 따른다(false). 답과 기록, 끝난 일과 코드는 그대로다.
+    func retireDecision(id: String, retired: Bool) async throws -> DecisionRetireResult {
+        try await send("/api/decisions/\(Self.segment(id))/retire", body: ["retired": retired])
+    }
+
     // MARK: 대표에 대한 기억(모든 프로젝트의 비서가 함께 본다)
     func ownerMemories() async throws -> OwnerMemoryList { try await request("/api/owner/memories") }
     /// 그 사이 바뀌었으면 409 memory_changed 에 지금 기억이 온다(APIError.changedMemory).
@@ -32,6 +37,10 @@ extension APIClient {
 
     // MARK: 이 프로젝트에서 알아 둘 것
     func projectNotes(projectID: String) async throws -> ProjectNoteList { try await request(project(projectID) + "/notes") }
+    /// 그 사이 바뀌었으면 409 memory_changed 에 지금 줄이 온다(APIError.changedNote).
+    func patchProjectNote(projectID: String, id: String, request: ProjectNotePatchRequest) async throws -> ProjectNoteResult {
+        try await send(project(projectID) + "/notes/\(Self.segment(id))", method: "PATCH", body: request)
+    }
     /// 이미 지웠어도 성공이다. 대표가 한 말까지 지워져 되돌릴 수 없다.
     func deleteProjectNote(projectID: String, id: String) async throws -> ProjectNoteResult {
         try await request(project(projectID) + "/notes/\(Self.segment(id))", method: "DELETE")

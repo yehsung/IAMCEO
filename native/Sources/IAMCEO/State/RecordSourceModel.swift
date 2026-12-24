@@ -89,6 +89,10 @@ extension APIClient: RecordSourceService {}
             phase = (error as? APIError)?.status == 404 ? .gone : .failed(friendlyLoadError(error, what: "기록", verb: "불러오지"))
         }
     }
+    /// 보고 있는 결재를 이 장에서 바꿨다.
+    func accept(_ decision: Decision) {
+        if case .ready(.decision(let shown)) = phase, shown.id == decision.id { phase = .ready(.decision(decision)) }
+    }
 }
 
 /// '대표님'이 든 글은 화면이 store.calling 으로 부르는 이름에 맞춘다.

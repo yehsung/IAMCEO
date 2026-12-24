@@ -126,7 +126,7 @@ export async function secretaryOn(opts: Parameters<typeof setup>[0] & { cli?: Cl
 }
 
 /** 비서 모드 프로젝트에 팀장 하나를 띄우고 첫 펌프까지 끝낸다. */
-export async function withWorker<T extends Awaited<ReturnType<typeof secretaryOn>>>(t: T, name = "결제 연동", handle = "pay") {
+export async function withWorker(t: Pick<Awaited<ReturnType<typeof secretaryOn>>, "orch" | "project">, name = "결제 연동", handle = "pay") {
   const worker = (await t.orch.addMember(t.project.id, { name, handle })).member;
   await t.orch.pump(worker.id);
   return worker;

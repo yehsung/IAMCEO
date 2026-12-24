@@ -127,7 +127,7 @@ export function clockText(time: string, lang: "ko" | "en"): string {
   return `${hour === 0 ? "0시" : hour === 12 ? "낮 12시" : `${hour < 12 ? "오전" : "오후"} ${twelve}시`}${minute ? ` ${minute}분` : ""}`;
 }
 /** relative 가 false 면 오늘·내일이라고 하지 않고 날짜로만 적는다. */
-function dayText(date: string, today: string, lang: "ko" | "en", relative = true): string {
+export function dayText(date: string, today: string, lang: "ko" | "en", relative = true): string {
   const name = weekdayOf(date) - 1, now = relative && date === today, tomorrow = relative && date === addDays(today, 1), year = date.slice(0, 4), month = Number(date.slice(5, 7)), day = Number(date.slice(8));
   const sameYear = year === today.slice(0, 4);
   if (lang === "en") return now ? "today" : tomorrow ? `tomorrow (${EN_DAYS[name]!.slice(0, 3)})` : `${EN_DAYS[name]!.slice(0, 3)}, ${EN_MONTHS[month - 1]} ${day}${sameYear ? "" : `, ${year}`}`;

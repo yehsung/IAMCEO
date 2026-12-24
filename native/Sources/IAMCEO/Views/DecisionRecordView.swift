@@ -6,8 +6,8 @@ import SwiftUI
 // 아니면(모드 꺼짐·옛 서버) ProjectRulesView 의 상시 규칙 화면이 0.3.0 글자 그대로다.
 // - 기록 한 줄: 결정/규칙 꼬리표·대표가 말한 날·고친 기록 꼬리표, 본문, 까닭, 근거('대표 원문 “…”' 또는 '대표님이 앱에서 직접 씀')와
 //   원문 보기(대화 글·결재), 남긴 이·때, 앞 판 사슬('지난 판 n개 보기').
-// - 고치기 = 대신하기(POST supersedes). 빼기(DELETE). 더하기(POST). 쓰기는 새 서버(capabilities.decisionRecord)에서만.
-// - 아래 '지난 기록 n개'(대신됨·뺌·요청 끝남, 최근에 끝난 것부터, ?history=1).
+// - 고치기 = 대신하기(POST supersedes). 더는 따르지 않기(DELETE, 0.4.0 부터 이 이름: 기록은 지난 기록에 남는다). 더하기(POST). 쓰기는 새 서버(capabilities.decisionRecord)에서만.
+// - 아래 '지난 기록 n개'(대신됨·따르지 않음·요청 끝남, 최근에 끝난 것부터, ?history=1).
 // - 앱에서 고친 뒤 비서가 대화에서 따로 말하지 않는다(다음 봉투의 판 요약·지침에 반영된다, 명세 R3).
 
 /// 결정 기록 화면 글자.
@@ -23,17 +23,17 @@ enum DecisionRecordText {
     static var rule: String { String(localized: "규칙") }
     static var revised: String { String(localized: "고친 기록") }
     static var superseded: String { String(localized: "대신됨") }
-    static var removed: String { String(localized: "뺌") }
+    static var removed: String { String(localized: "따르지 않음") }
     static var requestClosed: String { String(localized: "요청 끝남") }
     static var ownerWritten: String { String(localized: "대표님이 앱에서 직접 씀") }
     static var showSource: String { String(localized: "원문 보기") }
     static var todoSource: String { String(localized: "할 일 완료 메모") }
     static var goalSource: String { String(localized: "프로젝트 목표") }
     static var edit: String { String(localized: "고치기") }
-    static var remove: String { String(localized: "빼기") }
+    static var remove: String { DecisionRetireText.stop }
     static var more: String { String(localized: "더 보기") }
-    static var removedNotice: String { String(localized: "기록을 뺐습니다. 비서·PM·팀장은 다음 일부터 따르지 않습니다.") }
-    static var alreadyRemoved: String { String(localized: "다른 곳에서 이미 뺀 기록입니다.") }
+    static var removedNotice: String { String(localized: "이제 이 기록을 따르지 않아요. 지난 기록에서 볼 수 있어요.") }
+    static var alreadyRemoved: String { String(localized: "다른 곳에서 이미 따르지 않기로 한 기록이에요.") }
     static var saved: String { String(localized: "남겼습니다. 비서·PM·팀장에게 다음 일부터 알립니다.") }
     static var revisedNotice: String { String(localized: "고쳤습니다. 비서·PM·팀장에게 다음 일부터 알립니다.") }
     static var duplicate: String { String(localized: "같은 기록이 이미 있습니다.") }
@@ -44,11 +44,11 @@ enum DecisionRecordText {
     static var saveFailed: String { String(localized: "기록을 남기지 못했습니다.") }
     static var demo: String { String(localized: "샘플에서는 결정 기록을 바꿀 수 없습니다") }
     static var oldServer: String { String(localized: "서버를 업데이트하면 여기서 직접 더하고 고칠 수 있습니다.") }
-    static var confirmTitle: String { String(localized: "이 기록을 뺄까요?") }
+    static var confirmTitle: String { String(localized: "이 기록을 더는 따르지 않을까요?") }
     static func confirmMessage(_ rule: OwnerRule) -> String {
-        String(localized: "“\(rule.text)”\n비서·PM·팀장은 다음 일부터 이 기록을 따르지 않습니다. 지난 기록에는 남습니다.")
+        String(localized: "“\(rule.text)”\n비서와 팀이 다음 일부터 이 기록을 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요. 다시 따르려면 새 기록으로 남기면 돼요.")
     }
-    static func full(limit: Int) -> String { String(localized: "가득 찼습니다(\(limit)개). 고치기로 대신하거나 하나를 빼세요.") }
+    static func full(limit: Int) -> String { String(localized: "가득 찼습니다(\(limit)개). 고치기로 대신하거나, 더는 따르지 않을 것을 골라 주세요.") }
     static func liveCount(_ count: Int, limit: Int?) -> String {
         limit.map { String(localized: "살아 있는 기록 \(count) / \($0)") } ?? String(localized: "살아 있는 기록 \(count)")
     }
@@ -93,12 +93,13 @@ enum DecisionRecordText {
         default: removed
         }
     }
-    /// 지난 기록 줄의 뺀 이·때: '대표님이 뺌 · 3일 전' / '비서가 뺌 · …'.
+    /// 지난 기록 줄의 그만둔 이·때: '대표님이 그만 따르기로 함 · 3일 전' / '비서가 그만 따르게 함 · …'. '정함'이라고 하면 그 결정을 내린 이로 읽힌다.
     static func endedMeta(_ rule: OwnerRule, now: Date = Date()) -> String {
         var who = ""
         if rule.endedAs != "superseded" && rule.endedAs != "request_closed" {
-            if rule.removedByOwner { who = String(localized: "대표님이 뺌") }
-            else if let by = rule.removedBy, !by.isEmpty { who = by.hasPrefix("대표") ? String(localized: "대표님이 뺌") : String(localized: "\(by)\(subjectParticle(by)) 뺌") }
+            let owner = String(localized: "대표님이 그만 따르기로 함")
+            if rule.removedByOwner { who = owner }
+            else if let by = rule.removedBy, !by.isEmpty { who = by.hasPrefix("대표") ? owner : String(localized: "\(by)\(subjectParticle(by)) 그만 따르게 함") }
         }
         return [who, relativeTime(rule.removedAt ?? rule.createdAt, now: now)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -214,7 +215,8 @@ struct DecisionRecordContent: View {
         }
         .confirmationDialog(DecisionRecordText.confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible, presenting: confirming) { rule in
-            Button(DecisionRecordText.remove, role: .destructive) {
+            // 지우는 일이 아니라 빨간 단추로 두지 않는다.
+            Button(DecisionRecordText.remove) {
                 Task { await panel.remove(rule, api: store.api, projectID: projectID, removedText: DecisionRecordText.removedNotice,
                                           alreadyText: DecisionRecordText.alreadyRemoved, history: history) }
             }
@@ -427,7 +429,7 @@ struct DecisionRecordContent: View {
             Button { confirming = rule } label: {
                 HStack(spacing: 6) {
                     if panel.removing == rule.id { ProgressView().controlSize(.small) }
-                    Text(DecisionRecordText.remove).foregroundStyle(canRemove ? CE.danger : CE.ink3)
+                    Text(DecisionRecordText.remove).foregroundStyle(canRemove ? CE.ink : CE.ink3)
                 }
             }
             .ceSecondaryButton().ceCompactControl().fixedSize()
@@ -450,7 +452,7 @@ struct DecisionRecordContent: View {
             Button(DecisionRecordText.edit) { editor = .editing(rule); saveError = nil; panel.setNotice(nil) }.disabled(!canWrite)
         }
         if sourceTarget(rule) != nil { Button(DecisionRecordText.showSource) { openSource(rule) } }
-        Button(DecisionRecordText.remove, role: .destructive) { confirming = rule }.disabled(!canRemove)
+        Button(DecisionRecordText.remove) { confirming = rule }.disabled(!canRemove)
     }
 
     // MARK: 지난 기록

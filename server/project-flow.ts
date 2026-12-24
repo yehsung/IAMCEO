@@ -66,7 +66,8 @@ const NEEDS: Partial<Record<V040Capability, Need>> = {
 /** 위에 더해 함께 있어야 하는 것. */
 const ALSO: Partial<Record<V040Capability, readonly Need[]>> = {
   ownerMemory: [["messages", "owner_memory_json"], ["owner_memories", "until_date"]],
-  recall: [["recall_hits"], ["messages", "recall_sources_json"]],
+  recall: [["recall_hits"], ["messages", "recall_sources_json"], ["decisions", "retired_at"]],
+  projectMemory: [["project_notes", "edited_by_owner"]],
 };
 /** 다른 기능이 켜져 있어야 되는 것. 알아 둘 것은 remember 로 적고 recall 로 찾는다: 찾지 못하면 적어도 소용이 없다. */
 const WITH: Partial<Record<V040Capability, readonly V040Capability[]>> = { projectMemory: ["ownerMemory", "recall"] };

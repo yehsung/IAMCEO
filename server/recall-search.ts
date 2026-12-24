@@ -45,8 +45,12 @@ export interface Asked {
 }
 export interface Found { hits: Hit[]; /** 시간이 모자라 다 못 본 종류. */ missed: string[]; /** 못 본 글이 시작하는 날(YYYY-MM-DD). 종류마다 다르면 가장 늦은 날. */ resume: string | null; notes: string[]; /** 한 종류라도 한도를 넘어 새것만 봤는가. */ capped: boolean }
 
-/** 종류마다 이만큼까지만 읽어 견준다. 글은 조각마다 chunk 줄을 훑는다. */
-export const RECALL_READ = { candidates: 300, /** 낱말마다 본문을 읽을 자료 수. */ files: 20, chunk: 3_000, budgetMs: 150 };
+/**
+ * 종류마다 이만큼까지만 읽어 견준다. 글은 조각마다 chunk 줄을 훑는다.
+ * 글에는 색인을 두지 않는다. 지어낸 글(평균 1.2KB)로 재면 글이 늘어도 한 번에 서버를 멈추는 시간은 그대로고(질의 20ms대, 맞은 글을 읽는 일까지 80ms대) 모두 훑는 데 5천 개 45ms, 2만 개 180ms, 4만 개 365ms 였다.
+ * 두 글자 색인은 글만 고르는 데 10~45ms 로 빠르지만 DB 가 27~30% 커지고 글을 쓰고 고치고 잊을 때마다 맞춰야 한다. budgetMs 를 4만 개까지 드는 값으로 두는 쪽이 낫다.
+ */
+export const RECALL_READ = { candidates: 300, /** 낱말마다 본문을 읽을 자료 수. */ files: 20, chunk: 3_000, budgetMs: 400 };
 
 const squashSql = (column: string): string => `replace(replace(replace(lower(${column}), ' ', ''), char(10), ''), char(9), '')`;
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -130,7 +134,7 @@ export function rulesNow(store: Pick<Store, "db">, projectId: string, row: RuleR
   while (at?.superseded_by && !seen.has(at.superseded_by)) { seen.add(at.superseded_by); at = ruleRow(store, projectId, at.superseded_by); }
   return at && at !== row && !at.removed_at ? at : null;
 }
-export const ruleLabel = (row: RuleRow): string => !row.removed_at ? "결정, 지금" : `결정, ${dayText(row.removed_at)}에 ${row.superseded_by ? "바뀜" : row.removed_by === REQUEST_CLOSED_BY && !row.remove_quote ? "그 일이 끝나 내려감" : "뺌"}`;
+export const ruleLabel = (row: RuleRow): string => !row.removed_at ? "결정, 지금" : `결정, ${dayText(row.removed_at)}에 ${row.superseded_by ? "바뀜" : row.removed_by === REQUEST_CLOSED_BY && !row.remove_quote ? "그 일이 끝나 내려감" : "빼서 지금은 따르지 않음"}`;
 function ruleHit(store: Store, projectId: string, row: RuleRow, wanted: readonly Wanted[]): Hit | null {
   const quote = ownerWordsStay(store, projectId, row.source_id, row.quote) ? secretFree(row.quote) : "", text = secretFree(row.text), reason = secretFree(row.reason);
   const match = matchWords([text, quote, reason].join("\n"), wanted);
@@ -140,7 +144,7 @@ function ruleHit(store: Store, projectId: string, row: RuleRow, wanted: readonly
     text: [`정리한 말: ${around(text, wanted, 90)}`, ...quote ? [`대표 원문: ${said(quote, wanted, 70)}`] : [], ...reason ? [`까닭(비서가 적음): ${clip(reason, 50)}`] : [], ...now ? [`지금은: ${clip(secretFree(now.text), 60)}`] : []].join(" / ") };
 }
 
-export interface DecisionRow { id: string; project_id: string; title: string; detail: string; options: string; status: string; choice: string | null; note: string | null; created_at: string; answered_at: string | null; closed_at: string | null; close_kind: string | null; close_reason: string | null; close_quote: string | null; answered_by: string | null; answer_source_message_id: string | null; answer_quote: string | null; items_json: string | null; member_id: string | null }
+export interface DecisionRow { id: string; project_id: string; title: string; detail: string; options: string; status: string; choice: string | null; note: string | null; created_at: string; answered_at: string | null; closed_at: string | null; close_kind: string | null; close_reason: string | null; close_quote: string | null; answered_by: string | null; answer_source_message_id: string | null; answer_quote: string | null; items_json: string | null; member_id: string | null; retired_at?: string | null }
 const parsed = <T>(json: string | null, or: T): T => { try { return json ? JSON.parse(json) as T : or; } catch { return or; } };
 const chosen = (options: readonly DecisionOption[], choice: string | null): string => choice === null ? "" : options.find(o => o.k === choice)?.label ?? choice;
 const decidedAt = (row: DecisionRow): string => row.answered_at ?? row.closed_at ?? row.created_at;
@@ -156,7 +160,7 @@ export function decisionFacts(store: Store, row: DecisionRow): { label: string; 
   const items = parsed<DecisionItem[]>(row.items_json, []).filter(item => item.answer);
   const answers = items.length ? items.map(item => ({ title: secretFree(item.title), answer: say(item.options, item.answer!.choice, item.answer!.note, item.answer!.answeredBy === "secretary") || itemQuote(item) || "답함" }))
     : row.status === "closed" ? [] : [{ title: "", answer: say(parsed<DecisionOption[]>(row.options, []), row.choice, row.note, bySecretary) }];
-  return { label: `결재, ${row.status === "closed" ? row.close_kind === "decided" ? "대표가 한 말로 정해져 닫음" : "정하지 않고 닫음" : bySecretary ? "비서가 대표 말로 답함" : "대표가 답함"}`, at, answers, quote };
+  return { label: `결재, ${row.status === "closed" ? row.close_kind === "decided" ? "대표가 한 말로 정해져 닫음" : "정하지 않고 닫음" : bySecretary ? "비서가 대표 말로 답함" : "대표가 답함"}${row.retired_at ? `, ${dayText(row.retired_at)}부터 따르지 않음` : ""}`, at, answers, quote };
 }
 function decisionHit(store: Store, row: DecisionRow, wanted: readonly Wanted[]): Hit | null {
   const facts = decisionFacts(store, row), title = secretFree(row.title);
@@ -244,7 +248,7 @@ export async function searchRecords(store: Store, member: { id: string; projectI
   const secretary = member.id.replace(/'/g, "''"), reads: Record<RecallKind, () => void | Promise<void>> = {
     note: () => { if (v040On(store.db, "projectMemory") && memoryOn(store)) for (const row of activeNotes(store, projectId)) {
       const text = secretFree(row.text), match = matchWords(`${text}\n${row.words}`, wanted);
-      if (match.words) keep({ kind: "note", source: { kind: "note", id: row.id, at: iso(row.created_at) }, match, label: "알아 둘 것", text: said(text) });
+      if (match.words) keep({ kind: "note", source: { kind: "note", id: row.id, at: iso(row.created_at) }, match, label: row.edited_by_owner ? `알아 둘 것, ${dayText(iso(row.updated_at))}에 대표가 고침` : "알아 둘 것", text: said(text) });
     } },
     rule: () => { for (const row of store.db.query<RuleRow, [string]>("SELECT * FROM project_rules WHERE project_id = ? AND removed_at IS NULL").all(projectId)) keep(ruleHit(store, projectId, row, wanted)); },
     past_rule: () => {

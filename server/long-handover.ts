@@ -2,6 +2,7 @@
 // - 날짜가 바뀔 때 '12-22(화)' 줄을 넣는다. 대표의 말은 200자까지 싣는다.
 // - 최근 12줄을 먼저 넣고, 남은 자리에 앞선 대표의 말만 7일 전까지 거슬러 넣는다. 모두 4,000자까지.
 // - 압축 뒤에도 한 번 싣는다. 여기 없는 것은 recall 로 찾으라고 한다.
+import { endedMark } from "./decision-retire.ts";
 import { bracketed, clockTime, dayText } from "./delivery-text.ts";
 import { recallable } from "./recall-cuts.ts";
 import { spokenNow } from "./schedule-consent.ts";
@@ -31,8 +32,8 @@ function earlierOwnerWords(store: Pick<Store, "db">, projectId: string, before: 
     .filter(row => !skip.has(row.id)).flatMap(row => { const left = recallable(row); return left ? [{ ...row, ...left }] : []; });
 }
 
-export function longHandover(store: Pick<Store, "db">, projectId: string, parts: HandoverParts, now = Date.now()): string {
-  const line = (row: HandoverRow) => `- ${clockTime(row.at)} ${parts.label(row)}: ${bracketed(clipLine(parts.said(row), row.mine === 1 ? LONG_HANDOVER.ownerChars : LONG_HANDOVER.chars))}`;
+export function longHandover(store: Pick<Store, "db" | "getSettings">, projectId: string, parts: HandoverParts, now = Date.now()): string {
+  const line = (row: HandoverRow) => `- ${clockTime(row.at)} ${parts.label(row)}: ${bracketed(clipLine(parts.said(row), row.mine === 1 ? LONG_HANDOVER.ownerChars : LONG_HANDOVER.chars))}${row.mine === 1 ? endedMark(store, projectId, { kind: "message", id: row.id }) : ""}`;
   const lines = (rows: readonly HandoverRow[]) => rows.flatMap((row, i) => { const day = dayText(row.at); return i && dayText(rows[i - 1]!.at) === day ? [line(row)] : [day, line(row)]; });
   const render = (recent: readonly HandoverRow[], away: readonly HandoverRow[]) => [
     `${parts.head} ${parts.compacted ? "압축 뒤라 흐려졌을 수 있는" : "새로 이어받은 세션이라 서버가"} 앞 대화를 ${parts.compacted ? "서버가 다시 " : ""}옮겨 붙였다(대표 말 아님). 이어받았다고 말하지 않는다. 여기 없는 지난 일은 추측하지 않고 \`recall\`로 찾는다.`,

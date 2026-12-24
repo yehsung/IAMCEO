@@ -113,6 +113,7 @@ struct AnsweredBody: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            DecisionRetiredLine(decision: decision)
         }
         .textSelection(.enabled)
     }

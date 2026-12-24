@@ -1,7 +1,7 @@
 // IAMCEO 공유 계약: 서버·웹·MCP가 함께 쓰는 타입. 바꾸려면 docs/spec.md 와 같이 바꾼다.
 import type { ErrorCode } from "./error-codes.ts";
 import type { ServerTextParam, ServerTextRef, TextLang } from "./server-text.ts";
-import type { DecisionChange, DecisionProvisional, ProjectFlow } from "./v040.ts";
+import type { DecisionChange, DecisionProvisional, HqSecretary, MessageScheduled, ProjectFlow, ProjectSchedules } from "./v040.ts";
 
 /** 0.4.0 의 기능별 타입(shared/v040.ts). 쓰는 쪽은 이 파일에서 읽는다. */
 export * from "./v040.ts";
@@ -91,6 +91,10 @@ export interface Project {
   worktrees?: ProjectWorktrees;
   /** 0.4.0: 이 프로젝트에서 쓰는 새 기능(GET·PUT /api/projects/:id/flow). 하나라도 켜진 프로젝트에만 싣는다. */
   flow?: ProjectFlow;
+  /** 0.4.0: 예약의 수와 판. 예약을 한 번이라도 만든 프로젝트에만 싣는다. */
+  schedules?: ProjectSchedules;
+  /** 0.4.0: 본사 비서. 켜진 본사에만 싣는다(secretary 는 본사에 싣지 않는다: 옛 앱이 비서 모드 화면을 그린다). */
+  hqSecretary?: HqSecretary;
 }
 
 /** 0.3.0: Project.worktrees. writable 은 이 서버가 저장소에 쓸 수 있는가(라이브 홈의 서버만, server/worktrees.ts writesAllowed). */
@@ -409,6 +413,8 @@ export interface ProjectSummary extends Pick<Project, "id" | "name" | "isHq" | "
   secretaryMode?: true;
   /** 0.3.4: 비서 모드가 켜진 프로젝트만. 프로젝트 목록에서 비서의 모습으로 구분해 보인다. */
   secretaryCharacter?: SecretaryCharacter;
+  /** 0.4.0: 본사 비서가 켜진 본사만. */
+  hqSecretary?: HqSecretary;
 }
 
 export type ContextWindowSource = "statusline" | "codex" | "headless" | "screen";
@@ -869,6 +875,8 @@ export interface Message {
    * request 의 reply 로 남긴 글에는 싣지 않는다(검토 뒤: 덧붙임·취소의 답이 같은 요청의 막힘 소식을 '전함'으로 지웠다). 그 글은 OwnerRequest.replyMessageId 가 가리킨다.
    */
   requestId?: string;
+  /** 0.4.0: 예약한 시각에 서버가 넣은 대표 글. 앱이 '예약' 표시를 붙인다. 있을 때만 싣는다. */
+  scheduled?: MessageScheduled;
 }
 /** 0.3.1(R5): 비서 글의 '기록함' 칩. ruleId 는 결정 기록 id(`r_…`), text 는 그 기록 본문. */
 export interface MessageMemory { ruleId: string; text: string }
@@ -1176,6 +1184,11 @@ export interface Settings {
    * items 가 off 면 text 도 off 로 본다. 운영 스위치라 앱 설정 화면에는 넣지 않는다. 없으면 옛 서버다.
    */
   checks?: CheckSettings;
+  /**
+   * 0.4.0: 비서가 대표를 부르는 이름. 바꾼 서버에만 있다(없으면 '대표님'). PUT /api/settings 에 빈 글자를 보내면 처음 값으로 돌아간다.
+   * 규칙은 server/owner-address.ts(12자, 이름에 쓰는 글자).
+   */
+  ownerAddress?: string;
 }
 
 /** 0.3.5: off 0.3.4 와 같다 · watch 적기만 하고 돌려보내지 않는다(앱·비서에게 보이지 않는다) · on 돌려보내고 앱과 비서 소식에 보인다. */

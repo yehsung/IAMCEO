@@ -15,7 +15,8 @@ import type { ServerCapabilities } from "../shared/operations.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import type { Store } from "./store.ts";
 
-type V040Capability = "interject" | "provisionalDecisions" | "buildQueue" | "changes" | "mergeCards" | "checkpoints" | "github" | "programs" | "preview" | "leftovers";
+type V040Capability = "interject" | "provisionalDecisions" | "buildQueue" | "changes" | "mergeCards" | "checkpoints" | "github" | "programs" | "preview" | "leftovers"
+  | "ownerAddress" | "schedules" | "hqSecretary";
 
 /** 기능이 실제로 되는가. 이 한 표가 능력 값과 설정이 듣는지를 함께 정한다. */
 export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
@@ -29,6 +30,9 @@ export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
   programs: false,
   preview: false,
   leftovers: false,
+  ownerAddress: false,
+  schedules: false,
+  hqSecretary: false,
 };
 
 /** IAMCEO_INTERJECT=0 이면 바로 말 전하기를 모든 프로젝트에서 끈다(능력 값·설정·도구·지침이 함께). 서버를 다시 띄울 때 읽는다. */
@@ -42,6 +46,7 @@ const NEEDS: Partial<Record<V040Capability, readonly [table: string, column?: st
   checkpoints: ["turn_checkpoints"],
   github: ["github_targets"],
   programs: ["member_runs"],
+  schedules: ["schedule_runs"],
 };
 
 /** GET /api/capabilities 에 싣는 0.4.0 의 칸. 미리 보기(preview)는 문이 실제로 열렸는지를 그 갈래가 여기에 더한다. */

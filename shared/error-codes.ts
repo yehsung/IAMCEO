@@ -722,6 +722,19 @@ export const ERROR_CODES = {
   message_interrupt_refused: { ko: "지금은 하던 일을 멈출 수 없습니다. 팀 화면에서 상태를 확인해 주세요", en: "The current work can't be stopped right now. Check the status in Team" },
   build_queue_off: { ko: "빌드 순서 정하기가 꺼져 있습니다", en: "Build queueing is off" },
   // ---- 끝 ----
+  // ---- 0.4.0 부르는 이름(server/owner-address.ts)·예약(server/schedules.ts) ----
+  owner_address_invalid: { ko: "12자까지, 글자와 숫자로 적어 주세요", en: "Use up to 12 letters or numbers" },
+  schedule_not_found: { ko: "예약을 찾을 수 없습니다", en: "Scheduled task not found" },
+  schedule_changed: { ko: "그 사이 예약이 바뀌었습니다. 다시 확인해 주세요", en: "This scheduled task changed. Check it again" },
+  schedule_past: { ko: "이미 지난 시각입니다", en: "That time has already passed" },
+  schedule_too_far: { ko: "1년 안의 날짜로 정해 주세요", en: "Choose a date within one year" },
+  schedule_time_invalid: { ko: "날짜나 시각을 읽을 수 없습니다", en: "The date or time isn't valid" },
+  schedule_limit: { ko: "예약은 프로젝트마다 20개, 모두 50개까지 둘 수 있습니다", en: "You can keep up to 20 scheduled tasks per project and 50 in total" },
+  schedule_source_stale: { ko: "대표가 최근에 한 말로만 예약할 수 있습니다", en: "Only something you said recently can be scheduled" },
+  schedule_from_run: { ko: "예약으로 들어온 글로는 새 예약을 만들 수 없습니다", en: "A scheduled message can't create another schedule" },
+  schedule_not_missed: { ko: "놓친 예약만 끝낼 수 있습니다", en: "Only a missed scheduled task can be finished" },
+  scheduled_quote_not_answer: { ko: "예약으로 들어온 글은 결재 답이나 결정의 근거가 될 수 없습니다", en: "A scheduled message can't answer a decision or set a rule" },
+  // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

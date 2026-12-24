@@ -63,17 +63,24 @@ final class ApprovalFreezeTests: XCTestCase {
     private func pressAndWatch(_ label: String, history: Int, type: DynamicTypeSize = .large, file: StaticString = #filePath, line: UInt = #line) async throws {
         let bench = try await ApprovalBench.open(history: history, type: type)
         defer { bench.close() }
-        let start = bench.count
+        // 단추는 재기 전에 찾아 둔다. 찾기는 메인 스레드에서 접근성 요소를 모두 만들고 훑으므로, 재는 동안 하면 그 시간이 '막힘'으로 섞인다.
+        let seeking = ContinuousClock.now
+        _ = try await bench.locate(label)
+        let sought = seeking.duration(to: .now)
+        try await bench.rest()
+        let button = try await bench.locate(label)
         bench.gap.start()
         defer { bench.gap.stop() }
-        try await bench.press(label)
+        try await Task.sleep(for: .milliseconds(100))
+        let start = bench.count
+        XCTAssertTrue(ApprovalPress.press(button), "'\(label)' 누르기를 단추가 받지 않았다(시험 도구의 문제)", file: file, line: line)
         try await Task.sleep(for: .seconds(1))
         let settled = bench.count
         try await Task.sleep(for: .seconds(2))
         let end = bench.count
         let worst = bench.gap.worst
         print("[승인 멈춤] '\(label)' 지난 글 \(history) \(type): 1초 안 위치 보고 \(settled.reports - start.reports)·쓰기 \(settled.writes - start.writes), "
-            + "그 뒤 2초 보고 \(end.reports - settled.reports)·쓰기 \(end.writes - settled.writes), 메인 스레드 가장 길게 막힘 \(worst)")
+            + "그 뒤 2초 보고 \(end.reports - settled.reports)·쓰기 \(end.writes - settled.writes), 메인 스레드 가장 길게 막힘 \(worst) (단추 찾기 \(sought)는 넣지 않음)")
         XCTAssertNil(bench.button(label), "'\(label)'을 누르면 확인 단추로 바뀐다", file: file, line: line)
         XCTAssertLessThanOrEqual(end.reports - settled.reports, Self.quietLimit, "누른 지 1초 뒤에도 목록이 배치를 되풀이한다", file: file, line: line)
         XCTAssertLessThanOrEqual(end.writes - settled.writes, Self.quietLimit, "누른 지 1초 뒤에도 대화 기록 쓰기가 이어진다", file: file, line: line)
@@ -143,9 +150,14 @@ final class ApprovalBench {
         let bench = ApprovalBench(store: store, router: router, type: type)
         guard await bench.screen.assertStaysDrawn(lastRowID: bench.row, "긴 승인 카드") else { bench.close(); throw TestDeadlineError.expired }
         // 여는 동안의 배치가 다 끝난 뒤부터 잰다.
-        var last = -1
-        for _ in 0..<20 where last != bench.count.reports { last = bench.count.reports; try await Task.sleep(for: .milliseconds(500)) }
+        try await bench.rest()
         return bench
+    }
+
+    /// 위치 보고가 0.5초 동안 하나도 없을 때까지 기다린다(10초까지).
+    func rest() async throws {
+        var last = -1
+        for _ in 0..<20 where last != count.reports { last = count.reports; try await Task.sleep(for: .milliseconds(500)) }
     }
 
     func close() { gap.stop(); screen.window.close(); store.prepareForReplacement() }
@@ -154,12 +166,17 @@ final class ApprovalBench {
     func button(_ label: String) -> ApprovalPress.Element? { screen.window.layout(); return ApprovalPress.find(label) }
 
     func press(_ label: String) async throws {
+        let found = try await locate(label)
+        XCTAssertTrue(ApprovalPress.press(found), "'\(label)' 누르기를 단추가 받지 않았다(시험 도구의 문제)")
+    }
+
+    func locate(_ label: String) async throws -> ApprovalPress.Element {
         var found: ApprovalPress.Element?
         let seen = await pollUntil("'\(label)' 단추를 접근성 요소에서 찾음(못 찾으면 멈춤이 아니라 시험 도구의 문제)", timeout: .seconds(8), every: .milliseconds(100)) {
             found = button(label); return found != nil
         }
         guard seen, let found else { throw TestDeadlineError.expired }
-        XCTAssertTrue(ApprovalPress.press(found), "'\(label)' 누르기를 단추가 받지 않았다(시험 도구의 문제)")
+        return found
     }
 
     /// 대화 기록(관찰되는 값)이 고쳐질 때마다 센다. 이 쓰기가 대화 몸체를 다시 계산시킨다.

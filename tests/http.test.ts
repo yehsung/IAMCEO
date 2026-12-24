@@ -585,7 +585,7 @@ describe("새 읽기 계약", () => {
     expect(capabilities).toEqual({ contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: false, push: false, operations: false, revisions: true, windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true,
       decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, glance: true, glancePush: false, requestItems: true, syncParts: true,
       // 0.4.0: 새 기능은 저마다 기능이 실제로 될 때까지 false 다(server/project-flow.ts V040_READY).
-      interject: false, provisionalDecisions: false, buildQueue: false, changes: false, mergeCards: false, checkpoints: false, github: false, programs: false, preview: false, leftovers: false, ownerAddress: true, schedules: false, hqSecretary: false, briefing: false, suggestions: false, ownerMemory: false } });
+      interject: false, provisionalDecisions: false, buildQueue: false, changes: false, mergeCards: false, checkpoints: false, github: false, programs: false, preview: false, leftovers: false, ownerAddress: true, schedules: false, hqSecretary: false, briefing: false, suggestions: false, ownerMemory: false, recall: false, projectMemory: false } });
   });
 
   test("예외 로그에 비밀 query·헤더·오류 본문이 남지 않는다", async () => {

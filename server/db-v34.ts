@@ -138,6 +138,28 @@ export const V34_TABLES = `
     state TEXT NOT NULL,                 -- active | removed
     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS owner_memories_active ON owner_memories(updated_at) WHERE state = 'active';
+  -- 대표가 기억하라고 한 이 프로젝트의 사실(시각은 ms). 비서가 찾을 때만 나온다. 지우면 text·words·quote 를 빈 글로 바꾼다.
+  CREATE TABLE IF NOT EXISTS project_notes (
+    id TEXT PRIMARY KEY,                 -- pn_…
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,                  -- 120자까지. '인쇄소 담당자는 김 과장'
+    words TEXT NOT NULL DEFAULT '',      -- 찾을 때 쓸 비슷한 말. 60자까지. AI 가 붙인다
+    quote TEXT NOT NULL,                 -- 근거가 된 대표 말. 300자까지
+    source_message_id TEXT,
+    state TEXT NOT NULL,                 -- active | replaced | removed
+    replaced_by TEXT,                    -- 이 줄을 대신한 줄
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS project_notes_active ON project_notes(project_id, updated_at) WHERE state = 'active';
+  -- 비서가 찾은 기록의 열쇠. 답에 붙인 근거가 그 턴에 서버가 준 것인지 확인한다. 찾은 말과 기록의 글은 남기지 않는다.
+  CREATE TABLE IF NOT EXISTS recall_hits (
+    member_id TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,                   -- k…
+    project_id TEXT NOT NULL,
+    source_json TEXT NOT NULL,           -- MessageSource(shared/v040.ts)
+    turn_at TEXT NOT NULL,               -- 마지막으로 이 열쇠를 준 턴이 시작한 때
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (member_id, key));
 `;
 
 /** 있던 표에 더하는 칸. 모두 NULL 이 '해당 없음'이다. 이전 판 서버는 이 칸을 읽지 않는다. */
@@ -146,6 +168,9 @@ export const V34_COLUMNS: readonly (readonly [table: string, column: string, typ
   ["delivery_dispatches", "channel", "TEXT"], // NULL 은 터미널 입력, 'hook' 은 끼워 넣음
   ["decisions", "provisional_json", "TEXT"], // DecisionProvisional(shared/v040.ts)
   ["messages", "owner_memory_json", "TEXT"], // MessageOwnerMemory(shared/v040.ts): 비서 글에 붙는 '기억했다' 표시
+  ["messages", "recall_cuts_json", "TEXT"], // 대표가 잊으라고 해 비서에게 다시 싣지 않을 자리: [[시작, 끝], …](UTF-16) 또는 "all". 글은 담지 않는다
+  ["messages", "recall_sources_json", "TEXT"], // MessageSource[](shared/v040.ts): 비서 글의 근거가 된 지난 기록
+  ["owner_memories", "until_date", "TEXT"], // 끝나는 날(YYYY-MM-DD). NULL 이면 계속
 ];
 
 function hasColumn(db: Database, table: string, column: string): boolean {
@@ -160,6 +185,9 @@ function hasTable(db: Database, table: string): boolean {
 /** 못 만들어도 서버는 뜬다. 돌려준 칸(`표.칸`)을 쓰는 기능은 능력 값을 false 로 두고, 다음 시작 때 다시 한다. */
 export function ensureV34Columns(db: Database): string[] {
   const failed: string[] = [];
+  // 0.4.0 을 만드는 동안 먼저 34 가 된 시험 DB 에는 뒤에 더한 표가 없다.
+  try { if (!hasTable(db, "recall_hits")) db.exec(V34_TABLES); }
+  catch { failed.push("recall_hits"); }
   for (const [table, column, type] of V34_COLUMNS) {
     try { if (!hasColumn(db, table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`); }
     catch { failed.push(`${table}.${column}`); }

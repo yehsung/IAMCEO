@@ -266,6 +266,12 @@ export class ProjectRuleBook {
       .map((row) => ({ rule: toRule(row), removedAt: row.removed_at!, removedBy: row.removed_by ?? null, removeQuote: row.remove_quote ?? null }));
   }
 
+  /** 0.4.0: 지난 기록 하나. */
+  pastOne(projectId: string, id: string): ReturnType<ProjectRuleBook["past"]>[number] | null {
+    const row = this.available() ? this.db.query<Row, [string, string]>("SELECT * FROM project_rules WHERE id = ? AND project_id = ? AND removed_at IS NOT NULL").get(id, projectId) : null;
+    return row && { rule: toRule(row), removedAt: row.removed_at!, removedBy: row.removed_by ?? null, removeQuote: row.remove_quote ?? null };
+  }
+
   /**
    * 0.3.1(T13): 이 요청에 묶인 살아 있는 한 번짜리 결정을 '지난 결정'으로 내린다(removed_by = REQUEST_CLOSED_BY, 원문 없음). 내린 기록을 돌려준다.
    * 열(request_id)이 없으면 아무것도 하지 않는다.
@@ -575,6 +581,12 @@ export function ownerRulesList(store: RuleListStore, projectId: string, opts: { 
   if (mode) { out.mode = "decisions"; out.pastCount = book.pastCount(projectId); }
   if (opts.history) out.past = book.past(projectId).map(past => pastRuleOf(store, past));
   return out;
+}
+
+/** 0.4.0: 기록 하나(지난 기록도). 비서 답의 근거(Message.sources)를 앱이 열 때 쓴다. 없으면 null. */
+export function ownerRule(store: RuleListStore, projectId: string, id: string): OwnerRule | null {
+  const book = projectRules(store), live = book.get(projectId, id), past = live ? null : book.pastOne(projectId, id);
+  return live ? recordRuleOf(store, live) : past && pastRuleOf(store, past);
 }
 
 /** 0.3.1(R3): 직접 붙인 세션에 바로 넣는 알림(대표가 앱에서 결정 기록을 남김·고침). */

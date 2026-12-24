@@ -269,7 +269,7 @@ test("실제 v2 포트가 모두 연결될 때만 operations/delivery/push를 �
     windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true, decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, glance: true, glancePush: false, requestItems: true, syncParts: true,
       // 0.4.0: 새 기능은 저마다 기능이 실제로 될 때까지 false 다(server/project-flow.ts V040_READY).
       interject: false, provisionalDecisions: false, buildQueue: false, changes: false, mergeCards: false, checkpoints: false, github: false, programs: false, preview: false, leftovers: false, ownerAddress: true, schedules: false, hqSecretary: false,
-      briefing: false, suggestions: false, ownerMemory: false } };
+      briefing: false, suggestions: false, ownerMemory: false, recall: false, projectMemory: false } };
   const seq = f.bus.seq;
   const diagnostics = spyOn(f.orch, "runtimeInfo");
   try {

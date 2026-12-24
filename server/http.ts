@@ -78,6 +78,7 @@ import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
+import { projectNoteRoutes } from "./routes/project-notes.ts";
 import { ownerMemoryRoutes } from "./routes/owner-memories.ts";
 import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
@@ -1509,6 +1510,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     ...buildQueueRoutes(kit),
     ...scheduleRoutes(kit),
     ...ownerMemoryRoutes(kit),
+    ...projectNoteRoutes(kit),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome),
         turnTrees: (id, cwd) => orch.checkpoints?.trees(id, cwd) ?? null }),

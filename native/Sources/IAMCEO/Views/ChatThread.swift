@@ -1077,7 +1077,7 @@ struct ChatThreadContent: Equatable {
                 && a.decisionId == b.decisionId && a.fileId == b.fileId && a.delivery == b.delivery && a.deliveryNote == b.deliveryNote
                 && a.reply == b.reply else { return false }
             // 0.3.1: 비서 글의 빠른 답·기억 칩은 나중에 붙을 수 있다(그 턴에 결정을 남기면 서버가 고친다).
-            guard a.choices == b.choices && a.memory == b.memory && a.ownerMemory == b.ownerMemory && a.replyTo == b.replyTo else { return false }
+            guard a.choices == b.choices && a.memory == b.memory && a.ownerMemory == b.ownerMemory && a.sources == b.sources && a.replyTo == b.replyTo else { return false }
             guard a.fileIds.map({ Data($0.utf8) }) == b.fileIds.map({ Data($0.utf8) })
                 && a.supersedes.map({ Data($0.utf8) }) == b.supersedes.map({ Data($0.utf8) })
                 && a.supersededBy.map({ Data($0.utf8) }) == b.supersededBy.map({ Data($0.utf8) })

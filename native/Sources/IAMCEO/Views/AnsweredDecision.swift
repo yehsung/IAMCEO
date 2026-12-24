@@ -14,6 +14,7 @@ struct AnsweredBody: View {
     var onOpenReplacement: ((String) -> Void)? = nil
     @Environment(Router.self) private var router
     @Environment(AppStore.self) private var store
+    @Environment(RecordTrail.self) private var trail: RecordTrail?
     @Environment(\.ceTabVisible) private var tabVisible
 
     private var closed: Bool { decision.status == "closed" }
@@ -59,7 +60,8 @@ struct AnsweredBody: View {
             } else {
                 if decision.hasItems {
                     DecisionItemsAnswered(items: decision.items)
-                    if decision.hasReanswerableItem { DecisionItemsChangeButton(decision: decision) }
+                    // '원래 기록' 한 장은 보기만 한다. 다시 답하는 시트는 그 위에 뜨지 못한다.
+                    if decision.hasReanswerableItem, trail == nil { DecisionItemsChangeButton(decision: decision) }
                 } else if !isMac, decision.choice != nil, let label = answerLabel {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "checkmark").font(CEFont.note.weight(.semibold))

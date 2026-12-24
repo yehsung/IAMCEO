@@ -315,13 +315,14 @@ struct ChatSecretaryRow: View {
                     ChatJumpChip(title: correction.title) { router.chatMessageID = correction.messageID }
                 }
                 if let memory = message.memory { memoryChip(memory) }
-                if let remembered { ownerMemoryChip(remembered) }
+                if let remembered { ownerMemoryChip(remembered, note: message.ownerMemory?.isProjectNote == true) }
             }
             .padding(.top, 2)
         }
         if !chatReportFileIDs(message).isEmpty {
             FileChips(fileIDs: chatReportFileIDs(message)).padding(.top, 2)
         }
+        if !RecordSourceLine.sources(message, store: store).isEmpty { RecordSourceLine(message: message).padding(.top, 2) }
     }
 
     /// A10: 그 턴에 비서가 남긴 결정 기록. 누르면 결정 기록(상시 규칙) 화면.

@@ -414,18 +414,44 @@ struct ChatSecretaryHeadline: View {
             return String(localized: "입력칸에 쓰던 글이 있습니다. 그 글을 보내거나 지운 뒤 누르세요.")
         }
         // 입력칸의 보내기 막힘(ComposerBar.sendBlockReason)과 같은 까닭·같은 말. 글이 비었다는 까닭만 뺀다(보낼 글은 단추의 글).
+        if let target, !store.members.contains(where: { $0.id == target }) { return String(localized: "명부에서 빠진 대상입니다. 보낼 대상을 바꿔 주세요.") }
+        // 연결이나 앞 글의 접수를 기다리는 중이면 입력칸처럼 맡겨 둔다(차례가 오면 보낸다).
+        if queues(store: store, target: target) { return nil }
         guard store.canWrite else { return store.writeBlockedReason ?? String(localized: "최신 상태를 확인한 뒤 보내 주세요.") }
         guard let project = store.selectedProjectID else { return String(localized: "프로젝트를 고른 뒤 보내 주세요.") }
         if store.isSending(projectID: project, targetMemberID: target) { return String(localized: "앞선 글을 보내는 중입니다. 끝난 뒤 다시 보내 주세요.") }
-        if let target, !store.members.contains(where: { $0.id == target }) { return String(localized: "명부에서 빠진 대상입니다. 보낼 대상을 바꿔 주세요.") }
         if !store.uiCanWrite { return store.writeBlockedReason ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요.") }
         return nil
     }
 
+    static func queues(store: AppStore, target: String?) -> Bool {
+        store.waitsForConnection || store.waitsForReceipt(targetMemberID: target)
+    }
+
+    /// 막혔으면 까닭을 입력칸 안내 자리에 보인다(단추는 끄지 않는다. 눌러도 아무 일이 없으면 고장으로 보인다).
     @discardableResult static func send(_ text: String, store: AppStore, target: String?) async -> Bool {
-        guard blockReason(store: store, target: target) == nil, let project = store.selectedProjectID else { return false }
+        if let reason = blockReason(store: store, target: target) {
+            store.explainMessageSendBlock(reason, targetMemberID: target)
+            return false
+        }
+        guard let project = store.selectedProjectID else { return false }
+        store.clearBlockedSendNotice(targetMemberID: target)
         let drafts = store.drafts
         let key = DraftStore.key(project: project, target: target)
+        if queues(store: store, target: target) {
+            // 같은 답을 거듭 눌러도 한 번만 맡는다.
+            if store.queuedMessages.contains(where: { $0.targetMemberID == target && $0.text == text }) {
+                store.explainMessageSendBlock(String(localized: "이미 보낼 글에 넣어 두었습니다."), targetMemberID: target)
+                return false
+            }
+            drafts.setText(text, for: key)
+            guard store.queueMessage(targetMemberID: target) else {
+                // 맡지 못했으면 까닭은 안내에 있다. 누른 단추의 글을 쓰던 글처럼 남기지 않는다.
+                drafts.setText("", for: key)
+                return false
+            }
+            return true
+        }
         drafts.setText(text, for: key)
         let snapshot = drafts.snapshot(for: key)
         let ok = await store.sendMessage(text: text, targetMemberID: target)
@@ -445,18 +471,21 @@ struct ChatSecretaryHeadline: View {
 
 /// 알약 단추(빠른 답·첫 만남 제안). 웹 칩처럼 흰 .07 바탕(누름 .17·올림 .13)에 흰 .1 테두리, 13.5 semibold. 높이 Mac 28·iPhone 36.
 struct SecretaryPillStyle: ButtonStyle {
+    /// 지금은 보낼 수 없다: 흐리게 보이되 누르면 까닭을 알린다.
+    var dimmed = false
     func makeBody(configuration: Configuration) -> some View {
-        SecretaryPillBody(label: configuration.label, pressed: configuration.isPressed)
+        SecretaryPillBody(label: configuration.label, pressed: configuration.isPressed, dimmed: dimmed)
     }
 }
 
 /// 빠른 답: iPhone 은 시스템 글래스 단추, Mac 은 지금의 알약.
 private struct QuickReplyButton: ViewModifier {
+    let dimmed: Bool
     func body(content: Content) -> some View {
         #if os(iOS)
-        content.buttonStyle(SecretaryPillStyle())
+        content.buttonStyle(SecretaryPillStyle(dimmed: dimmed))
         #else
-        content.buttonStyle(SecretaryPillStyle())
+        content.buttonStyle(SecretaryPillStyle(dimmed: dimmed))
         #endif
     }
 }
@@ -478,6 +507,7 @@ private struct SecretaryPillSurface: ViewModifier {
 private struct SecretaryPillBody<Label: View>: View {
     let label: Label
     let pressed: Bool
+    var dimmed = false
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -485,7 +515,7 @@ private struct SecretaryPillBody<Label: View>: View {
         let shape = CECapsule()
         label
             .font(ChatFont.chip)
-            .foregroundStyle(enabled ? CE.ink : CE.ink3)
+            .foregroundStyle(enabled && !dimmed ? CE.ink : CE.ink3)
             // iPhone 글자는 Dynamic Type 으로 커진다: 높이를 묶지 않고 아래 한도만 둔다(큰 글자에서 글이 알약 밖으로 넘치지 않게, 검토
             // app-ui-11). 손쉬운 사용 크기에서는 두 줄까지. Mac 글자는 고정이라 28 그대로다.
             .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
@@ -543,6 +573,7 @@ struct ChatQuickReplies: View {
                 #endif
             }
             .id(offer.messageID)
+            .onChange(of: blocked) { _, now in if now == nil { store.clearBlockedSendNotice(targetMemberID: router.chatTarget) } }
             .transition(isMac ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             #if DEBUG
             // 화면 견본: `--say <글>` 은 5초 뒤 그 글을 보낸다(샘플에서만, 움직임을 녹화할 때).
@@ -567,12 +598,12 @@ struct ChatQuickReplies: View {
                     sending = false
                 }
             } label: { Text(choice) }
-            .modifier(QuickReplyButton())
+            .modifier(QuickReplyButton(dimmed: blocked != nil))
             .layoutProbe("secretary.pill.\(index)")
-            .disabled(sending || blocked != nil)
+            .disabled(sending)
             .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: SecretaryQuickSend.shortcutModifiers)
             .help(blocked ?? (isMac ? String(localized: "\(choice) 보내기 · \(SecretaryQuickSend.shortcutLabel(index))") : String(localized: "\(choice) 보내기")))
-            .accessibilityHint("이 말을 비서에게 보냅니다")
+            .accessibilityHint(blocked ?? String(localized: "이 말을 비서에게 보냅니다"))
         }
     }
 }
@@ -607,6 +638,7 @@ struct ChatSecretaryWelcome: View {
         .padding(.horizontal, CESpace.l).padding(.vertical, isMac ? 64 : 48)
         .frame(maxWidth: .infinity)
         .layoutProbe("secretary.welcome")
+        .onChange(of: blocked) { _, now in if now == nil { store.clearBlockedSendNotice(targetMemberID: targetMemberID) } }
     }
 
     @ViewBuilder private func suggestions(blocked: String?) -> some View {
@@ -619,10 +651,10 @@ struct ChatSecretaryWelcome: View {
                     sending = false
                 }
             } label: { Text(text) }
-            .buttonStyle(SecretaryPillStyle())
-            .disabled(sending || blocked != nil)
+            .buttonStyle(SecretaryPillStyle(dimmed: blocked != nil))
+            .disabled(sending)
             .help(blocked ?? String(localized: "\(text) 보내기"))
-            .accessibilityHint("이 말을 비서에게 보냅니다")
+            .accessibilityHint(blocked ?? String(localized: "이 말을 비서에게 보냅니다"))
         }
     }
 }

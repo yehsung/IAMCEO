@@ -20,10 +20,13 @@ struct ChatReplyIndicators: View {
     var secretaryThread = false
     /// 30초 주기의 시작점. 몸체를 다시 계산할 때마다 새로 만들지 않게 한 번만 정한다(예전 `from: .now` 는 스크롤 프레임마다 새로 생겼다).
     static let epoch = Date()
+    @Environment(\.ceMoves) private var moves
+    /// 다시 그리는 간격(초). 이 칸이 보이지 않으면(다른 탭, 가려진 창) 비서 칸도 30초로 늦춘다. 보이면 '오래 걸림'과 [멈추기]가 제때 뜨게 1초다.
+    static func interval(secretaryThread: Bool, moves: Bool) -> TimeInterval { secretaryThread && moves ? 1 : 30 }
     var body: some View {
         // 비서 칸은 '· 12초'를 세므로 1초마다, 다른 칸은 지금처럼 30초마다 다시 그린다(이 줄만 다시 그린다).
         let recall = store.serverFeatures.recall
-        TimelineView(.periodic(from: Self.epoch, by: secretaryThread ? 1 : 30)) { timeline in
+        TimelineView(.periodic(from: Self.epoch, by: Self.interval(secretaryThread: secretaryThread, moves: moves))) { timeline in
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(ChatReplyBoard.statuses(messages, names: names, now: timeline.date, secretary: secretaryThread, recall: recall)) { status in
                     ChatReplyLine(status: status, secretaryThread: secretaryThread)

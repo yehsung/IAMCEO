@@ -535,6 +535,21 @@ struct ChatDaySeparator: View {
     }
 }
 
+/// 떠나 있던 사이 온 글이 시작되는 자리. 날짜 줄과 같은 크기이고, 새 글이라는 것만 강조색으로 말한다.
+struct ChatUnreadSeparator: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(CE.accent.opacity(0.35)).frame(height: 1)
+            Text("여기부터 새 글").font(CEFont.caption.weight(.semibold)).foregroundStyle(CE.accent).fixedSize()
+            Rectangle().fill(CE.accent.opacity(0.35)).frame(height: 1)
+        }
+        .padding(.bottom, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("여기부터 새 글")
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// Small text action in my bubble's footer ("터미널 열기", "팀원 보기"), same as "다시 보내기" (web .th-retry).
 private struct ChatFooterLink: View {
     let title: String

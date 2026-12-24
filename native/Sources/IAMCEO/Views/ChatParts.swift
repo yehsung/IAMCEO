@@ -225,29 +225,73 @@ extension View {
     /// 0.3.4: iPhone 비서 대화의 말풍선을 길게 누르면 시스템 메뉴(복사·공유·보낸 때). 말풍선 모양 그대로 떠오른다.
     @ViewBuilder func messengerMenu<S: Shape>(_ message: Message, text: String, shape: S, active: Bool) -> some View {
         #if os(iOS)
-        if active {
-            contentShape(.contextMenuPreview, shape).contextMenu {
-                if let date = parseISODate(message.at) { Section(koDateTime(date)) { messengerActions(text) } } else { messengerActions(text) }
-            }
-        } else { self }
+        if active { modifier(MessengerMenu(message: message, text: text, shape: shape)) } else { self }
         #else
         self
         #endif
     }
-    #if os(iOS)
-    @ViewBuilder private func messengerActions(_ text: String) -> some View {
-        if !text.isEmpty {
-            Button { copyToPasteboard(text) } label: { Label("복사", systemImage: "doc.on.doc") }
-            ShareLink(item: text) { Label("공유", systemImage: "square.and.arrow.up") }
-        }
-    }
-    #endif
 
     /// 글을 끌어 고를 수 있게 할까. 메신저 말풍선은 길게 누르기를 메뉴가 쓴다.
     @ViewBuilder func chatSelectable(_ on: Bool) -> some View {
         if on { textSelection(.enabled) } else { textSelection(.disabled) }
     }
 }
+
+/// '글 고르기'로 여는 글: 말풍선이 제목과 본문으로 나뉘어 있어도 한 글로 잇는다. 본문이 제목으로 시작하면 제목을 되풀이하지 않는다.
+func chatSelectionText(title: String, body: String) -> String {
+    let title = title.trimmingCharacters(in: .whitespacesAndNewlines), body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+    if title.isEmpty || body.hasPrefix(title) { return body }
+    return body.isEmpty ? title : "\(title)\n\n\(body)"
+}
+
+#if os(iOS)
+private struct MessengerMenu<S: Shape>: ViewModifier {
+    let message: Message
+    let text: String
+    let shape: S
+    @State private var selecting = false
+    func body(content: Content) -> some View {
+        content.contentShape(.contextMenuPreview, shape).contextMenu {
+            if let date = parseISODate(message.at) { Section(koDateTime(date)) { actions } } else { actions }
+        }
+        .sheet(isPresented: $selecting) {
+            CESheet(String(localized: "글 고르기"), scrolls: false) {
+                SelectableText(text: chatSelectionText(title: message.mine ? "" : message.title, body: message.body))
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+    @ViewBuilder private var actions: some View {
+        if !text.isEmpty {
+            Button { copyToPasteboard(text) } label: { Label("복사", systemImage: "doc.on.doc") }
+            // 말풍선의 길게 누르기는 이 메뉴가 쓴다. 한 부분만 고르려면 고를 수 있는 글로 따로 연다.
+            Button { selecting = true } label: { Label("글 고르기", systemImage: "character.cursor.ibeam") }
+            ShareLink(item: text) { Label("공유", systemImage: "square.and.arrow.up") }
+        }
+    }
+}
+
+/// 한 부분만 끌어 고를 수 있는 읽기 전용 글(iPhone 의 SwiftUI Text 는 통째로만 복사된다).
+private struct SelectableText: UIViewRepresentable {
+    let text: String
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.backgroundColor = .clear
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 24, right: 12)
+        view.alwaysBounceVertical = true
+        return view
+    }
+    func updateUIView(_ view: UITextView, context: Context) {
+        view.textColor = UIColor(CE.ink)
+        view.tintColor = UIColor(CE.accent)
+        if view.text != text { view.text = text }
+    }
+}
+#endif
 
 // MARK: - Attachments (web .atv)
 
@@ -390,13 +434,9 @@ private struct ChatAttachmentItem: View {
                 }
                 if let fileURL { ShareLink("공유·저장", item: fileURL) }
             }
-            if showText, let data, let content = String(data: data, encoding: .utf8) {
-                Text(String(content.prefix(100_000)))
-                    .font(CEFont.mono).foregroundStyle(onBubble ? CE.palette.onOwnerBubble : CE.ink2)
-                    .lineSpacing(CELeading.spacing(12.5, 1.55))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if showText, let data {
+                AttachmentTextBody(data: data, spacing: CELeading.spacing(12.5, 1.55))
+                    .foregroundStyle(onBubble ? CE.palette.onOwnerBubble : CE.ink2)
                     .padding(.horizontal, 12).padding(.vertical, 10)
                     .background(onBubble ? ChatPalette.bubbleCode : CE.bgDeep.opacity(0.5),
                                 in: RoundedRectangle(cornerRadius: CERadius.r(10), style: .continuous))
@@ -434,7 +474,7 @@ private struct ChatAttachmentItem: View {
             // A thumbnail only needs ~2× its 208×148 box: decode small (off the main thread) so a thread of screenshots stays light.
             if attachment.isImage { image = await PreviewImages.image(loaded, maxPixel: 720).map { Image(decorative: $0, scale: 1) } }
             // 원본 바이트는 글자로 펼쳐 볼 파일만 쥔다. 그림은 캐시의 파일과 축소본만 쓴다.
-            if isTextual { data = try loaded.read() }
+            if isTextual { data = try await Task.detached(priority: .userInitiated) { try loaded.read() }.value }
             resource = loaded; fileURL = loaded.url; error = nil
         } catch { self.error = friendlyLoadError(error, what: "첨부", verb: "받지") }
     }

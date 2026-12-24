@@ -92,6 +92,8 @@ struct ComposerBar: View {
     @State private var focused = false
     /// The clipboard holds an image or a file (type check only; see ComposerPasteIntake).
     @State private var clipboardHasAttachment = false
+    /// 아래로 쓸어 자판을 내리는 동작이 글 칸 안의 넘기기·글 고르기와 섞이지 않게 본다(참조라 바뀌어도 다시 그리지 않는다).
+    @State private var swipe = ComposerSwipe()
     #endif
 
     private var key: String { DraftStore.key(project: store.selectedProjectID, target: target) }
@@ -284,14 +286,14 @@ struct ComposerBar: View {
     /// 연결을 기다리는 동안 대상 옆의 조용한 안내. 첨부처럼 대기열에 둘 수 없는 글이면 그 까닭을 말한다.
     private var queueHint: (text: String, tone: Tone)? {
         guard queueMode else { return nil }
-        if answering != nil { return (String(localized: "결재 답은 연결된 뒤에 보낼 수 있습니다"), .dim) }
-        if hasDraftContent, let reason = store.queueBlockReason(targetMemberID: target) { return (reason, .attention) }
         if !store.waitsForConnection {
             // 앞 글의 결과만 기다린다. 다음 글을 쓰기 시작했을 때만 말한다.
             guard hasDraftContent, answering == nil else { return nil }
             if let reason = store.queueBlockReason(targetMemberID: target) { return (reason, .attention) }
             return (String(localized: "앞 글을 확인하는 중 · 보내면 확인된 뒤 차례로 보냅니다"), .dim)
         }
+        if answering != nil { return (String(localized: "결재 답은 연결된 뒤에 보낼 수 있습니다"), .dim) }
+        if hasDraftContent, let reason = store.queueBlockReason(targetMemberID: target) { return (reason, .attention) }
         if store.connectionStatus == .connected, store.isCheckingConnection, !store.showsOffline {
             return (String(localized: "연결을 확인하는 중 · 보내면 연결된 뒤 보냅니다"), .dim)
         }
@@ -395,8 +397,11 @@ struct ComposerBar: View {
         #if os(iOS)
         // A downward swipe anywhere on the panel (also over the text field) puts the composer away: the keyboard goes
         // down. Simultaneous, so typing, selecting and tapping keep working.
-        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
-            guard value.translation.height > 28, value.translation.height > abs(value.translation.width) * 1.2 else { return }
+        // 다만 글 칸 안을 넘기거나 글을 고르는 끌기는 자판을 내리지 않는다(ComposerSwipe).
+        .simultaneousGesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onChanged { value in
+            swipe.changed(from: value.startLocation)
+        }.onEnded { value in
+            guard swipe.ended(from: value.startLocation, translation: value.translation) else { return }
             focused = false
             onSwipeDown?()
         })
@@ -831,8 +836,9 @@ struct ComposerBar: View {
         #else
         IOSComposerTextView(text: text, focused: Binding(get: { focused }, set: { focused = $0 }),
                             placeholder: String(localized: "\(recipientName)에게 보낼 글"),
-                            textRevision: { drafts.revision(for: draftKey) }, drafts: drafts, draftKey: draftKey)
+                            textRevision: { drafts.revision(for: draftKey) }, drafts: drafts, draftKey: draftKey, swipe: swipe)
             .id([drafts.namespace, draftKey])
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { swipe.editorFrame = $0 }
             .overlay(alignment: .topLeading) {
                 if draftText.isEmpty {
                     ComposerPlaceholderText(project: placeholder.project, text: placeholder.text).font(CEFont.body).foregroundStyle(CE.ink2).allowsHitTesting(false)
@@ -984,13 +990,13 @@ struct ComposerBar: View {
         // F1: 연결을 기다리는 동안 보내면 '연결되면 보낼 글'로 둔다(기기에 남긴 뒤에 입력칸을 비운다).
         if queueMode {
             sentTo = nil; acceptedMessage = nil
+            let offline = store.waitsForConnection
             if store.queueMessage(targetMemberID: target, contextFileID: contextFile?.id) {
                 replies.picks[key] = nil
                 outboxAnnounce(offline ? String(localized: "연결되면 \(recipientName)에게 보냅니다") : String(localized: "앞 글을 확인하면 \(recipientName)에게 보냅니다"))
             }
             return
         }
-            let offline = store.waitsForConnection
         let snapshot = drafts.snapshot(for: key)
         let connection = drafts.connectionGeneration
         let project = store.selectedProjectID
@@ -1045,6 +1051,35 @@ struct ComposerBar: View {
 
 }
 
+/// iPhone 입력칸을 아래로 쓸어 자판을 내리는 동작의 판단. 글 칸은 일곱 줄을 넘으면 안에서 넘어간다. 앞부분을 다시 보려고 끌어내리거나 글을 고르는
+/// 손잡이를 끄는 것까지 '자판 내리기'로 받으면 커서를 잃는다. 끌기가 시작된 순간에 글 칸이 이미 넘어가 있었거나 고른 글이 있었으면 그 끌기는 글 칸의
+/// 것이다(끝날 때의 자리로 보면 맨 위까지 넘긴 끌기를 잘못 닫는다).
+@MainActor final class ComposerSwipe {
+    /// 글 칸이 화면에서 차지하는 자리(끌기의 시작점과 같은 좌표).
+    var editorFrame: CGRect = .zero
+    private var scrolled = false
+    private var selecting = false
+    private var start: CGPoint?
+    private var editing = false
+
+    /// 손가락이 글 칸에 닿은 순간의 글 칸.
+    func touchedEditor(scrolled: Bool, selecting: Bool) { self.scrolled = scrolled; self.selecting = selecting }
+
+    /// 끌기 하나에 한 번만 정한다(시작점이 바뀌면 새 끌기다).
+    func changed(from point: CGPoint) {
+        guard start != point else { return }
+        start = point
+        editing = editorFrame.contains(point) && (scrolled || selecting)
+    }
+
+    /// 자판을 내릴 끌기였는가.
+    func ended(from point: CGPoint, translation: CGSize) -> Bool {
+        changed(from: point)
+        defer { start = nil }
+        return !editing && translation.height > 28 && translation.height > abs(translation.width) * 1.2
+    }
+}
+
 #if os(iOS)
 /// UIKit owns IME and selection. Only a genuinely different external value moves the caret.
 struct IOSComposerTextView: UIViewRepresentable {
@@ -1054,6 +1089,7 @@ struct IOSComposerTextView: UIViewRepresentable {
     let textRevision: () -> Int
     var drafts: DraftStore? = nil
     var draftKey: String? = nil
+    var swipe: ComposerSwipe? = nil
     /// The theme on screen when this was made (read in the parent's body): a new theme updates the text colours.
     var themeKey = CE.style.key
 
@@ -1081,6 +1117,7 @@ struct IOSComposerTextView: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.typingAttributes = Self.attributes(view.font)
         view.delegate = context.coordinator
+        view.swipe = swipe
         context.coordinator.connect(view)
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return view
@@ -1169,7 +1206,14 @@ struct IOSComposerTextView: UIViewRepresentable {
     }
     final class Editor: UITextView {
         var textChanged: (() -> Void)?
+        weak var swipe: ComposerSwipe?
         private var inputDepth = 0
+        /// 손가락이 닿는 순간 불린다. 끌기가 끝난 뒤의 자리가 아니라 시작할 때의 자리로 판단하려고 여기서 적어 둔다.
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            let inside = super.point(inside: point, with: event)
+            if inside { swipe?.touchedEditor(scrolled: contentOffset.y > 1, selecting: selectedRange.length > 0) }
+            return inside
+        }
         var isHandlingInput: Bool { inputDepth > 0 }
         private func finishInput() {
             inputDepth -= 1

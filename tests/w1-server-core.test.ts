@@ -528,6 +528,16 @@ describe("준비를 알리지 않는 막힘", () => {
     expect(f.keys).toEqual([]);
   });
 
+  test("0.4.0: 로그인 기록이 없다고 나와도 화면이 빈 입력칸이면 먼저 한 번 다시 연다(기록은 파일로만 보므로 다른 길로 인증하는 사람도 '없음'이다)", async () => {
+    const f = await fixture({ screen: composer, deps: { startNotReadyMs: 60, loginState: () => "no" } });
+    const project = await f.orch.createProject({ name: "다른 길로 인증", cwd: f.cwd });
+    const member = await f.orch.createMember(project.id, { name: "결제 연동" });
+    await until("다시 엶", () => f.store.listActivity(member.id).some(a => a.textCode === "activity.start_retry"));
+    expect(f.notices.filter(n => n.body.includes("로그인"))).toEqual([]);
+    await until("두 번째는 로그인을 권함", () => f.notices.some(n => n.body.includes("로그인")));
+    expect(f.store.listActivity(member.id).filter(a => a.textCode === "activity.start_retry")).toHaveLength(1);
+  });
+
   test("보낼 말이 준비를 기다리다 한도를 넘긴 경우에도 승인 창이라고 알리지 않는다", async () => {
     const f = await fixture({ screen: "Resuming session…", timings: { inputBusyLimitMs: 40 }, deps: { startNotReadyMs: 60 * 60_000 } });
     const project = await f.orch.createProject({ name: "늦는 시작", cwd: f.cwd });

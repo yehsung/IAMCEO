@@ -194,11 +194,12 @@ function terminalFolder(f: DoctorFacts, command: string): { dir: string; pending
 /** '설치하지 않음'이 아니라 '터미널에는 있다'. 다시 깔 일이 아니므로 폴더를 서비스 PATH 에 더하는 단추를 그 줄에 바로 단다. */
 function terminalOnlyCheck(f: DoctorFacts, lang: DoctorLang, found: { dir: string; pending: boolean }, line: { id: string; title: string; name: string; command: string; state: DoctorCheck["state"] }): DoctorCheck {
   const home = f.devtools?.home, dir = home && found.dir.startsWith(`${home}/`) ? `~${found.dir.slice(home.length)}` : found.dir;
-  const restart = t(lang, "이 Mac의 앱에서 '지금 다시 시작'을 누르거나 Mac을 다시 시작하면 적용됩니다.", "Click “Restart now” in the app on this Mac, or restart the Mac, to apply it.");
+  const restart = t(lang, "서버를 다시 시작하면 적용됩니다. 이 Mac의 앱에 '지금 다시 시작'이 보이면 누르세요. 보이지 않으면 Mac을 다시 시작하거나 터미널에서 iamceo service install --restart를 실행하세요.",
+    "It takes effect once the server restarts. If you see “Restart now” in the app on this Mac, click it. If not, restart the Mac or run iamceo service install --restart in Terminal.");
   return { id: line.id, state: line.state, title: line.title,
     detail: t(lang, `터미널에는 ${line.name}가 있지만 서버가 찾지 못합니다 · ${dir}`, `${line.name} is available in Terminal, but the server can't find it · ${dir}`),
     fix: found.pending ? t(lang, `이 폴더를 서비스 PATH에 더해 두었습니다. ${restart}`, `This folder was added to the service PATH. ${restart}`)
-      : t(lang, `다시 설치할 필요는 없습니다. 앱의 '서비스 PATH에 더하기'로 이 폴더를 더한 뒤 서버를 다시 시작하세요. ${restart}`, `You don't need to reinstall it. Add this folder with “Add to service PATH” in the app, then restart the server. ${restart}`),
+      : t(lang, `다시 설치할 필요는 없습니다. 앱의 '서비스 PATH에 더하기'로 이 폴더를 더하세요. ${restart}`, `You don't need to reinstall it. Add this folder with “Add to service PATH” in the app. ${restart}`),
     actions: [{ kind: "service_path_add", dir: found.dir, commands: [line.command], pending: found.pending }] };
 }
 
@@ -589,9 +590,13 @@ function readText(path: string): string | null {
   }
 }
 
+/** 로그인 없이 Claude Code 를 쓰는 길(API 키·게이트웨이·클라우드)의 환경 변수. */
+const CLAUDE_AUTH_ENV = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"];
+
 /**
  * CLI 가 남긴 로그인 기록을 본다. 내용(토큰·계정)은 읽어 두지 않고 있는지만 본다. 키체인은 건드리지 않는다.
- * Claude Code: 설정 폴더의 .claude.json 에 oauthAccount 가 있거나 .credentials.json 이 있거나, API 키·클라우드 사용 환경 변수나 apiKeyHelper 가 있으면 로그인된 것으로 본다.
+ * Claude Code: 설정 폴더의 .claude.json 에 oauthAccount 가 있거나 .credentials.json 이 있거나, API 키·클라우드 사용 환경 변수(settings.json 의 env 에 적은 것도)나
+ * apiKeyHelper 가 있으면 로그인된 것으로 본다.
  * Codex: CODEX_HOME(기본 ~/.codex)의 auth.json 이 있거나 OPENAI_API_KEY 가 있으면 로그인된 것으로 본다. 키체인에 둔 설정이면 모른다.
  * Gemini(Antigravity CLI): 판정하지 않는다(unknown). 브라우저로 로그인하고, 로그인 여부를 알려 주는 명령이나 확인된 기록 파일이 없다.
  * ~/.gemini 는 읽지 않는다.
@@ -600,7 +605,7 @@ export function probeLogin(provider: CliProvider, homes: ProviderHomes = {}, env
   const userHome = homes.userHome ?? homedir();
   try {
     if (provider === "claude") {
-      if (["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"].some(name => !!env[name]?.trim())) return "yes";
+      if (CLAUDE_AUTH_ENV.some(name => !!env[name]?.trim())) return "yes";
       const configDir = homes.claudeHome ?? env.CLAUDE_CONFIG_DIR;
       const state = readText(configDir ? join(configDir, ".claude.json") : join(userHome, ".claude.json"));
       if (state && /"oauthAccount"\s*:\s*\{/.test(state)) return "yes";
@@ -608,6 +613,8 @@ export function probeLogin(provider: CliProvider, homes: ProviderHomes = {}, env
       if (existsSync(join(dir, ".credentials.json"))) return "yes";
       const settings = readText(join(dir, "settings.json"));
       if (settings && /"apiKeyHelper"\s*:\s*"[^"]+"/.test(settings)) return "yes";
+      const given = settings ? (JSON.parse(settings) as { env?: Record<string, unknown> } | null)?.env : null;
+      if (CLAUDE_AUTH_ENV.some(name => !!String(given?.[name] ?? "").trim())) return "yes";
       return "no";
     }
     if (provider === "gemini") return "unknown";

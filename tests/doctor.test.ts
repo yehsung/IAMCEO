@@ -423,6 +423,14 @@ describe("사실 모으기", () => {
     expect(probeLogin("claude", { userHome: home, claudeHome: configDir }, env)).toBe("yes");
     expect(probeLogin("claude", { userHome: temp("iamceo-doctor-empty-") }, { ANTHROPIC_API_KEY: "k" } as NodeJS.ProcessEnv)).toBe("yes");
 
+    // 0.4.0: settings.json 의 env 로 인증하는 사람(API 키·게이트웨이·Bedrock)에게 로그인하라고 하지 않는다.
+    const given = temp("iamceo-doctor-claude-env-"), settings = (value: unknown) => { mkdirSync(join(given, ".claude"), { recursive: true }); writeFileSync(join(given, ".claude", "settings.json"), JSON.stringify(value)); return probeLogin("claude", { userHome: given }, env); };
+    expect(settings({ model: "opus", env: { DISABLE_TELEMETRY: "1", ANTHROPIC_AUTH_TOKEN: "" } })).toBe("no");
+    expect(settings({ env: { ANTHROPIC_BASE_URL: "https://gateway.example.invalid", ANTHROPIC_AUTH_TOKEN: "t" } })).toBe("yes");
+    expect(settings({ env: { CLAUDE_CODE_USE_BEDROCK: 1 } })).toBe("yes");
+    writeFileSync(join(given, ".claude", "settings.json"), "{ 깨진 파일");
+    expect(probeLogin("claude", { userHome: given }, env)).toBe("unknown");
+
     const codexHome = temp("iamceo-doctor-codex-");
     expect(probeLogin("codex", { userHome: home, codexHome }, env)).toBe("no");
     writeFileSync(join(codexHome, "config.toml"), 'cli_auth_credentials_store = "keyring"\n');

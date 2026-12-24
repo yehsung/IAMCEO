@@ -7424,7 +7424,6 @@ export class Orchestrator implements OrchestratorApi {
   private retryStartNotReady(member: Member): boolean {
     const last = this.startRetries.get(member.id) ?? 0;
     if (member.origin !== "runner" || this.backendOf(member) !== "core" || !member.sessionId || Date.now() - last < START_RETRY_WINDOW_MS || this.closed || this.recovering) return false;
-    if (this.startNeedsLogin(member)) return false; // 로그인하지 않았으면 다시 열어도 같은 창이다. 바로 로그인을 권한다.
     if (this.store.inputState(member.id).lease) return false; // 대표가 터미널을 잡고 있다: 손대지 않고 알린다.
     this.startRetries.set(member.id, Date.now());
     console.warn(`${member.name}: 띄운 뒤 준비를 알리지 않아 같은 대화로 한 번 다시 엽니다`);
@@ -7433,7 +7432,8 @@ export class Orchestrator implements OrchestratorApi {
       try {
         const now = this.store.getMember(member.id);
         if (!now || now.status !== "blocked" || now.blockedCode !== "start_not_ready") return;
-        // 빈 입력칸 앞에서 보고만 없는 Claude 만 다시 연다. 큰 세션을 불러오는 중이면 다시 열수록 늦어진다: 예전처럼 알린다.
+        // 빈 입력칸 앞에서 보고만 없는 Claude 만 다시 연다. 큰 세션을 불러오는 중이면 다시 열수록 늦어지고 로그인 창이면 다시 열어도 같은 창이다: 예전처럼 알린다.
+        // 로그인 기록이 없다는 것만으로 거르지 않는다: 기록은 파일로만 보므로 다른 길로 인증하는 사람에게도 '없음'으로 나올 수 있다.
         const runner = this.runners.get(this.backendOf(now));
         if (!(runner instanceof CoreRunner) || !(await runner.startQuietComposer(this.runnerMember(now, this.store.requireProject(now.projectId))))) {
           this.scheduleBlockedNotice(member.id, "start_not_ready");

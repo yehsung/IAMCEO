@@ -314,8 +314,8 @@ struct NewProjectView: View {
                         SettingsView.showRuntime(); dismiss(); router.showSettings = true
                     })
                 } else if CLIInstall.signedOut(provider, runtime: store.runtime) {
-                    InlineNotice(tone: .attention, icon: "person.crop.circle.badge.exclamationmark", title: String(localized: "\(providerFullName(provider)) 로그인이 필요합니다"),
-                                 detail: String(localized: "로그인하지 않으면 프로젝트를 만들어도 총괄이 일을 시작하지 못합니다."),
+                    InlineNotice(tone: .attention, icon: "person.crop.circle.badge.exclamationmark", title: String(localized: "\(providerFullName(provider)) 로그인이 필요할 수 있습니다"),
+                                 detail: String(localized: "서버 Mac에서 로그인 기록을 찾지 못했습니다. 로그인하지 않았다면 총괄이 일을 시작하지 못합니다. API 키 등 다른 방법으로 쓰고 있다면 그대로 만들어도 됩니다."),
                                  actionTitle: String(localized: "로그인"), action: { loginTarget = CLILoginTarget(cli: provider) },
                                  actionDisabled: store.connectionStatus != .connected)
                 } else if provider == RankSettingsCLI.gemini.rawValue {

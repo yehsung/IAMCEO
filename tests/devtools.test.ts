@@ -398,6 +398,8 @@ describe("점검 판정: 개발 도구", () => {
     // 더한 뒤 아직 다시 시작하지 않았으면 다시 시작만 남았다고 한다.
     const pending = line("claude", facts(d(true), { providers: missing }));
     expect(pending.fix).toContain("더해 두었습니다");
+    // '지금 다시 시작' 단추는 앱이 관리하는 같은 빌드의 서버에만 보인다. 없는 단추만 찾게 하지 않는다.
+    for (const item of [claude, pending]) expect(item.fix).toMatch(/'지금 다시 시작'이 보이면 .*보이지 않으면 Mac을 다시 시작하거나 .*iamceo service install --restart/);
     expect(pending.actions).toEqual([{ kind: "service_path_add", dir, commands: ["claude"], pending: true }]);
     expect(line("claude", facts(d(), { providers: missing }), "en").detail).toContain("available in Terminal");
     // 터미널에도 없거나 셸을 읽지 못했으면 예전처럼 설치를 권한다.

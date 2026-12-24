@@ -439,6 +439,9 @@ describe("사실 모으기", () => {
 
     const codexHome = temp("iamceo-doctor-codex-");
     expect(probeLogin("codex", { userHome: home, codexHome }, env)).toBe("no");
+    writeFileSync(join(codexHome, "config.toml"), 'model_provider = "azure"\n');
+    expect(probeLogin("codex", { userHome: home, codexHome }, env)).toBe("unknown");
+    expect(probeLogin("codex", { userHome: home, codexHome }, { OPENAI_API_KEY: "k" } as NodeJS.ProcessEnv)).toBe("yes");
     writeFileSync(join(codexHome, "config.toml"), 'cli_auth_credentials_store = "keyring"\n');
     expect(probeLogin("codex", { userHome: home, codexHome }, env)).toBe("unknown");
     writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ tokens: { id_token: "x" } }));

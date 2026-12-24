@@ -2,7 +2,7 @@
 // 서버가 떠 있는 동안 전환을 부르는 자리(보관함에서 꺼냄, 대표 글, 30초 점검, 새 프로젝트)와, 전환 뒤에 떠 있는 서버의 기억을 맞추는 일이 여기 있다.
 // 문지기(SECRETARY_ALWAYS)가 꺼져 있으면 어느 자리도 아무 일을 하지 않는다.
 import type { CliProvider, Delivery, Member } from "../../shared/types.ts";
-import { adoptNew, adoptOne, SECRETARY_ALWAYS, waitingAdoption, warmOrder, warmSecretaries, type AdoptSummary } from "../secretary-adopt.ts";
+import { adoptNew, adoptSome, SECRETARY_ALWAYS, waitingAdoption, warmOrder, warmSecretaries, type AdoptSummary } from "../secretary-adopt.ts";
 import { adoptionOf, openCarries, settleCarried } from "../secretary-carry.ts";
 import type { Store } from "../store.ts";
 
@@ -52,20 +52,23 @@ export class AdoptionFlow {
 
   /** 보관을 푼 바로 뒤, 거래 밖. */
   unarchived(projectId: string): void {
-    if (this.on) this.adopt(projectId, "unarchive", Date.now());
+    if (this.on) this.adopt([projectId], "unarchive", Date.now());
   }
 
-  /** 대표 글을 적기 바로 앞. 앞서 옮기지 못한 프로젝트면 한 번 더 해 본다. 첫 await 앞에서 부르므로 동기다. */
+  /**
+   * 대표 글을 적기 바로 앞. 앞서 옮기지 못한 프로젝트면 한 번 더 해 본다. 첫 await 앞에서 부르므로 동기다.
+   * 때가 된 다른 프로젝트도 함께 옮긴다: 전환 앞의 사본(DB 전체)을 프로젝트마다 만들지 않고 하나로 끝내려는 것이다.
+   */
   beforeOwnerMessage(projectId: string, now = Date.now()): void {
     const last = this.tries.get(projectId);
     if (!this.on || last && now - last.at < OWNER_RETRY_MS || !waitingAdoption(this.port.store, true).includes(projectId)) return;
-    this.adopt(projectId, "upgrade", now);
+    this.adopt([projectId, ...this.due(now).filter(id => id !== projectId)], "upgrade", now);
   }
 
   /** 대표가 '다시 시도'를 눌렀다(비서 설정을 바꾸는 중에 부른다). 간격을 기다리지 않는다. 옮길 것이 없거나 옮겼으면 true. */
   retryNow(projectId: string): boolean {
     if (!this.on || !waitingAdoption(this.port.store, true).includes(projectId)) return true;
-    this.adopt(projectId, "upgrade", Date.now(), true);
+    this.adopt([projectId], "upgrade", Date.now(), true);
     return !waitingAdoption(this.port.store, true).includes(projectId);
   }
 
@@ -73,12 +76,17 @@ export class AdoptionFlow {
   tick(now = Date.now()): void {
     if (now - this.checkedAt < CHECK_MS) return;
     this.checkedAt = now;
-    for (const projectId of waitingAdoption(this.port.store, this.on)) {
-      const last = this.tries.get(projectId);
-      if (!last || now - last.at >= Math.min(CHECK_MS * 2 ** (last.fails - 1), RETRY_MAX_MS)) this.adopt(projectId, "upgrade", now);
-    }
+    this.adopt(this.due(now), "upgrade", now);
     // 턴이 끝나며 적지 못한 끝(이어지지 않은 끊긴 턴, 대표가 그만 보낸 글, 직접 붙인 총괄).
     for (const { projectId, leadId } of openCarries(this.port.store)) this.settle(projectId, leadId, now);
+  }
+
+  /** 다시 해 볼 때가 된 프로젝트. */
+  private due(now: number): string[] {
+    return waitingAdoption(this.port.store, this.on).filter(projectId => {
+      const last = this.tries.get(projectId);
+      return !last || now - last.at >= Math.min(CHECK_MS * 2 ** (last.fails - 1), RETRY_MAX_MS);
+    });
   }
 
   /** 총괄의 턴이 남길 글을 모두 남긴 뒤에 부른다. */
@@ -117,15 +125,18 @@ export class AdoptionFlow {
     return !!this.port.store.db.query("SELECT 1 FROM owner_digests w JOIN owner_digest_items i ON i.digest_id = w.id WHERE w.delivery_id = ? AND i.kind = 'decision_opened' LIMIT 1").get(d.id);
   }
 
-  private adopt(projectId: string, via: "upgrade" | "unarchive", now: number, asked = false): void {
+  private adopt(asking: readonly string[], via: "upgrade" | "unarchive", now: number, asked = false): void {
     const { store } = this.port;
     // 거래 안에서는 전환 앞의 사본을 만들 수 없다. 다음 점검이 다시 본다.
-    if (this.port.closed() || store.db.inTransaction || via === "upgrade" && !asked && this.port.changing(projectId)) return;
-    const waited = waitingAdoption(store, true).includes(projectId);
-    if (adoptOne(this.adoptPort, projectId, via)) {
+    if (this.port.closed() || store.db.inTransaction) return;
+    const projectIds = via === "upgrade" && !asked ? asking.filter(id => !this.port.changing(id)) : asking;
+    if (!projectIds.length) return;
+    const waited = new Set(waitingAdoption(store, true)), done = new Set(adoptSome(this.adoptPort, projectIds, via));
+    if (done.size && this.startup) delete this.startup.backupError;
+    for (const projectId of projectIds) {
+      if (!done.has(projectId)) { this.tries.set(projectId, { at: now, fails: (this.tries.get(projectId)?.fails ?? 0) + 1 }); continue; }
       this.tries.delete(projectId);
-      if (this.startup) delete this.startup.backupError;
-      if (waited) this.port.adopted(projectId);
-    } else this.tries.set(projectId, { at: now, fails: (this.tries.get(projectId)?.fails ?? 0) + 1 });
+      if (waited.has(projectId)) this.port.adopted(projectId);
+    }
   }
 }

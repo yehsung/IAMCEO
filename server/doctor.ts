@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync, statSy
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_SECRETARY_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type DoctorAction, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
+import { codexOtherSignIn } from "./cli-login.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
 import type { WorktreeDoctorFacts } from "./flows/worktree.ts";
@@ -629,7 +630,7 @@ const CLAUDE_AUTH_ENV = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHRO
  * CLI 가 남긴 로그인 기록을 본다. 내용(토큰·계정)은 읽어 두지 않고 있는지만 본다. 키체인은 건드리지 않는다.
  * Claude Code: 설정 폴더의 .claude.json 에 oauthAccount 가 있거나 .credentials.json 이 있거나, API 키·클라우드 사용 환경 변수(settings.json 의 env 에 적은 것도)나
  * apiKeyHelper 가 있으면 로그인된 것으로 본다.
- * Codex: CODEX_HOME(기본 ~/.codex)의 auth.json 이 있거나 OPENAI_API_KEY 가 있으면 로그인된 것으로 본다. 키체인에 둔 설정이면 모른다.
+ * Codex: CODEX_HOME(기본 ~/.codex)의 auth.json 이 있거나 OPENAI_API_KEY 가 있으면 로그인된 것으로 본다. 키체인에 두거나 다른 공급자를 쓰는 설정이면 모른다.
  * Gemini(Antigravity CLI): 판정하지 않는다(unknown). 브라우저로 로그인하고, 로그인 여부를 알려 주는 명령이나 확인된 기록 파일이 없다.
  * ~/.gemini 는 읽지 않는다.
  */
@@ -652,9 +653,10 @@ export function probeLogin(provider: CliProvider, homes: ProviderHomes = {}, env
     if (provider === "gemini") return "unknown";
     // 여기부터는 Codex 의 기준이다. CLI 를 더하면 아래 줄이 컴파일 오류가 된다(새 CLI 를 Codex 기준으로 판정하지 않게).
     provider satisfies "codex";
-    if (env.OPENAI_API_KEY?.trim()) return "yes";
-    const dir = homes.codexHome ?? env.CODEX_HOME ?? join(userHome, ".codex");
+    const dir = homes.codexHome ?? env.CODEX_HOME ?? join(userHome, ".codex"), other = codexOtherSignIn(dir, env);
+    if (other === "api_key") return "yes";
     try { if (statSync(join(dir, "auth.json")).size > 2) return "yes"; } catch { /* 없다 */ }
+    if (other) return "unknown";
     const config = readText(join(dir, "config.toml"));
     if (config && /^\s*cli_auth_credentials_store\s*=\s*"(keyring|auto)"/m.test(config)) return "unknown";
     return "no";

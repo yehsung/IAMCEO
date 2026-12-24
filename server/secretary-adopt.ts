@@ -15,8 +15,9 @@ import { attachmentsFor, inboxDir, lostAttachments, ownerMessageText } from "./o
 import { PROJECT_FLOW_KEY } from "./project-flow.ts";
 import { noteReturnedMemory, noteSecretaryModeChange } from "./project-rules.ts";
 import { spokenNow } from "./schedule-consent.ts";
+import { secretaryBook } from "./secretary-book.ts";
 import { ADOPTION_KEY, adoptionOf, receivedOwnerWords, saveSetting, settingObject, type SecretaryAdoption } from "./secretary-carry.ts";
-import { chooseSecretaryAi, decideSecretaryIntro, readSecretaryAiTrace } from "./secretary-setup.ts";
+import { chooseSecretaryAi, decideSecretaryIntro, readSecretaryAiTrace, secretaryIntroDecided } from "./secretary-setup.ts";
 import { ApiError, type Store } from "./store.ts";
 import { SECRETARY_NAMES } from "./text.ts";
 
@@ -25,6 +26,8 @@ export const SECRETARY_ALWAYS: boolean = true;
 
 const FAILED_KEY = "secretaryAdoptionFailed";
 const DAY_MS = 86_400_000;
+/** 새 소식이 이보다 오래 없던 소식 묶음은 전환할 때 전하지 않고 닫는다. */
+const OLD_NEWS_MS = DAY_MS;
 /** 전환 앞의 사본을 지키는 동안. */
 export const BACKUP_KEEP_DAYS = 90;
 
@@ -93,8 +96,8 @@ export function adoptAll(port: AdoptPort & { dbPath: string; since: number }): A
     projects = waitingAdoption(store, true);
     pruneAdoptionBackups(port.dbPath, now);
     pruneRecords(store);
-    // 옮길 것이 하나도 없는 서버(새로 만든 서버, 모두 비서와 일하던 서버)에는 안내 카드가 뜰 일이 없다.
-    if (!projects.length) { decideSecretaryIntro(store, false); return summary; }
+    // 옮길 것이 하나도 없는 서버(새로 만든 서버, 모두 비서와 일하던 서버)에는 안내 카드가 뜰 일이 없다. 앞 기동이 전환 도중에 꺼졌으면 그 기록이 답한다.
+    if (!projects.length) { settleIntro(store); return summary; }
     let backup: string | null;
     try { backup = keepBackup(store, port.dbPath, port.since, now, retryBackup(store, port.dbPath, projects)); }
     catch (e) {
@@ -102,13 +105,12 @@ export function adoptAll(port: AdoptPort & { dbPath: string; since: number }): A
       failRest(message(e));
       return { ...summary, backupError: message(e) };
     }
-    const seenBefore = secretarySeen(store);
     for (const projectId of projects) {
       const error = tryAdopt(port, projectId, "upgrade", backup);
       if (error === null) summary.adopted.push(projectId);
       else summary.failed.push({ projectId, error });
     }
-    settleIntro(store, summary.adopted, seenBefore);
+    settleIntro(store);
     console.info(`[비서 전환] 전환 ${summary.adopted.length}개, 실패 ${summary.failed.length}개`);
   } catch (e) {
     console.error("[비서 전환] 전환을 마치지 못했습니다:", message(e));
@@ -119,30 +121,45 @@ export function adoptAll(port: AdoptPort & { dbPath: string; since: number }): A
 
 /**
  * 안내 카드를 띄울지 정한다. 카드는 '지난 대화는 그대로'라고 말하므로 지난 대화가 있는(첫 인사를 남긴) 프로젝트를 옮겼을 때만 띄운다.
+ * 이번에 옮긴 것이 아니라 저장된 전환 기록 전체를 본다: 몇 곳을 옮기다 꺼진 서버도 다음 기동에 정할 수 있게.
  * 그런 프로젝트가 아직 없고 옮기지 못한 곳이 남았으면 정하지 않고 다음으로 미룬다.
  */
-function settleIntro(store: Store, adopted: readonly string[], seenBefore: boolean): void {
-  if (adopted.some(id => adoptionOf(store, id)?.greetingId)) decideSecretaryIntro(store, !seenBefore);
+function settleIntro(store: Store): void {
+  if (secretaryIntroDecided(store)) return;
+  const met = Object.values(settingObject(store, ADOPTION_KEY)).some(value => { const record = value as Partial<SecretaryAdoption> | null; return record?.via === "upgrade" && !!record.greetingId; });
+  if (met) decideSecretaryIntro(store, !secretarySeen(store));
   else if (!waitingAdoption(store, true).length) decideSecretaryIntro(store, false);
 }
 
 /**
- * 프로젝트 하나만: 보관함에서 꺼낼 때(unarchive), 앞에서 실패한 것을 다시 해 볼 때(upgrade). 던지지 않는다. 옮길 것이 없거나 옮겼으면 true.
- * 다시 할 때는 앞에서 만든 사본을 쓴다. 보관함에서 꺼낼 때는 앞서 지켜 둔 사본에 그 프로젝트의 보관하던 모습이 그대로 있어 그것을 적는다.
- * 그런 사본이 없으면 새로 만든다. 거래 안에서 부르지 않는다(사본을 만들 수 없다).
+ * 떠 있는 서버에서: 보관함에서 꺼낼 때(unarchive), 앞에서 실패한 것을 다시 해 볼 때(upgrade). 던지지 않는다. 옮길 것이 없거나 옮긴 프로젝트를 준다.
+ * 다시 할 때는 그 프로젝트를 위해 앞에서 만든 사본을 쓴다. 보관함에서 꺼낼 때는 앞서 지켜 둔 사본에 그 프로젝트의 보관하던 모습이 그대로 있어 그것을 적는다.
+ * 그런 사본이 없는 프로젝트가 여럿이어도 새 사본은 하나만 만들고, 만들지 못하면 그것들은 이번에 해 보지 않는다(사본 하나가 DB 만큼 디스크를 쓴다).
+ * 거래 안에서 부르지 않는다(사본을 만들 수 없다).
  */
-export function adoptOne(port: AdoptPort & { dbPath: string }, projectId: string, via: "upgrade" | "unarchive"): boolean {
-  if (!always(port)) return false;
-  const { store } = port, now = port.now?.() ?? Date.now(), project = store.getProject(projectId);
-  if (!project || !needsAdoption(store, project)) return true;
-  let backup: string | null;
-  try { backup = keepBackup(store, port.dbPath, now, now, retryBackup(store, port.dbPath, [projectId]) ?? (via === "unarchive" ? keptBackup(port.dbPath) : null)); }
-  catch (e) { noteFailure(store, projectId, message(e), now); return false; }
-  const seenBefore = secretarySeen(store);
-  if (tryAdopt(port, projectId, via, backup) !== null) return false;
-  if (via === "upgrade") settleIntro(store, [projectId], seenBefore);
-  return true;
+export function adoptSome(port: AdoptPort & { dbPath: string }, projectIds: readonly string[], via: "upgrade" | "unarchive"): string[] {
+  if (!always(port)) return [];
+  const { store } = port, now = port.now?.() ?? Date.now(), done: string[] = [];
+  let made: { name: string | null } | { error: string } | null = null;
+  const shared = () => {
+    if (made) return made;
+    try { made = { name: keepBackup(store, port.dbPath, now, now, null) }; }
+    catch (e) { made = { error: message(e) }; }
+    return made;
+  };
+  for (const projectId of projectIds) {
+    const project = store.getProject(projectId);
+    if (!project || !needsAdoption(store, project)) { done.push(projectId); continue; }
+    const before = retryBackup(store, port.dbPath, [projectId]) ?? (via === "unarchive" ? keptBackup(port.dbPath) : null);
+    const backup = before ? { name: before } : shared();
+    if ("error" in backup) { noteFailure(store, projectId, backup.error, now); continue; }
+    if (tryAdopt(port, projectId, via, backup.name) === null) done.push(projectId);
+  }
+  if (via === "upgrade") settleIntro(store);
+  return done;
 }
+/** 프로젝트 하나만(adoptSome). 옮길 것이 없거나 옮겼으면 true. */
+export const adoptOne = (port: AdoptPort & { dbPath: string }, projectId: string, via: "upgrade" | "unarchive"): boolean => adoptSome(port, [projectId], via).includes(projectId);
 
 /**
  * 새 프로젝트를 만든 바로 뒤: 처음부터 비서와 일한다. 옮길 것이 없으므로 사본도 첫 인사도 없고, 새 프로젝트의 처음 값(브리핑, 제안, 커밋)도 건드리지 않는다.
@@ -161,9 +178,10 @@ export function adoptNew(port: AdoptPort, projectId: string, picked?: CliProvide
   } catch (e) { console.warn(`[비서 전환] ${projectId}: 새 프로젝트를 비서와 시작하지 못했습니다. 뒤에 다시 합니다:`, message(e)); }
 }
 
-/** 이 서버에서 전환 말고 다른 길로 비서를 써 봤는가: 켜 둔 프로젝트가 있거나, 비서가 세션을 연 적이 있다. */
+/** 이 서버에서 전환 말고 다른 길로 비서를 써 봤는가: 켜 둔 프로젝트가 있거나, 비서가 (전환 앞에) 세션을 연 적이 있다. */
 function secretarySeen(store: Store): boolean {
   const modes = settingObject(store, "secretaryMode"), adopted = settingObject(store, ADOPTION_KEY);
+  if (Object.values(adopted).some(record => (record as Partial<SecretaryAdoption> | null)?.usedBefore)) return true;
   if (Object.entries(modes).some(([id, mode]) => (mode as { enabled?: unknown } | null)?.enabled === true && !adopted[id])) return true;
   return store.db.query<{ project_id: string }, []>(`SELECT DISTINCT m.project_id FROM members m WHERE m.kind = 'secretary'
     AND (m.session_id IS NOT NULL OR EXISTS (SELECT 1 FROM member_session_history h WHERE h.member_id = m.id AND h.session_id IS NOT NULL))`).all().some(r => !adopted[r.project_id]);
@@ -204,7 +222,7 @@ function adopt(port: AdoptPort, projectId: string, via: SecretaryAdoption["via"]
   // 2. 비서와 그 AI. DB 의 흔적만 본다.
   // 껐는데 미처 잠들지 못한 비서면 지금 AI 그대로 둔다: 그 터미널이 살아 있을 수 있고, 여기서 AI 를 바꾸면 남은 터미널 때문에 새 세션이 뜨지 못한다.
   const existing = store.getSecretary(projectId), awake = !!existing?.paneId && existing.status !== "asleep" && existing.status !== "offline";
-  const cli = awake ? existing!.cli : chooseSecretaryAi(readSecretaryAiTrace(store, projectId));
+  const trace = readSecretaryAiTrace(store, projectId), cli = awake ? existing!.cli : chooseSecretaryAi(trace);
   step(2);
 
   // 3. 설정. 저장된 모델·생각 깊이는 같은 AI 의 것일 때만 남긴다. 비서의 모습은 고른 적이 없을 때만 하나 준다(setSecretaryMode).
@@ -223,6 +241,9 @@ function adopt(port: AdoptPort, projectId: string, via: SecretaryAdoption["via"]
   const moved = new Set(lead ? moveQueued(port, lead, secretary) : []);
   step(5);
 
+  // 꺼 둔 동안 남아 있던 지난 소식은 새 소식처럼 전하지 않는다.
+  closeOldNews(store, projectId, Date.parse(at));
+
   // 6. 처음 값. 대표가 이미 고른 칸은 두고, 말없이 켜지면 놀랄 것만 끈다. 아래의 안내가 이 값(커밋)을 읽는다.
   const flows = settingObject(store, PROJECT_FLOW_KEY), flow = flows[projectId] && typeof flows[projectId] === "object" ? flows[projectId] as Record<string, unknown> : {};
   saveSetting(store, PROJECT_FLOW_KEY, { ...flows, [projectId]: { briefing: false, suggestions: false, commitWithoutAsking: false, ...flow } });
@@ -235,11 +256,11 @@ function adopt(port: AdoptPort, projectId: string, via: SecretaryAdoption["via"]
   step(7);
 
   // 8. 첫 인사. 지난 대화가 없는 프로젝트에는 남기지 않는다(처음 쓰는 사람의 화면이 그대로 나온다).
-  const greetingId = greet(store, secretary, { lead: !!lead, again: !!existing, via });
+  const greetingId = greet(store, secretary, { lead: !!lead, again: !!existing, stopped: !store.requireProject(projectId).runnerEnabled, via });
   step(8);
 
   // 9. 기록.
-  const record: SecretaryAdoption = { at, via, before, leadId: lead?.id ?? null, ...(legacyLead ? { legacyLead } : {}),
+  const record: SecretaryAdoption = { at, via, before, leadId: lead?.id ?? null, ...(legacyLead ? { legacyLead } : {}), ...(trace.talked ? { usedBefore: true as const } : {}),
     // 넣지 못하고 돌아온 글은 받은 글처럼 보이지만 방금 비서에게 옮겼다.
     carried: received.messages.filter(id => !moved.has(id)), carriedDecisions: received.decisions, greetingId, backup };
   saveSetting(store, ADOPTION_KEY, { ...settingObject(store, ADOPTION_KEY), [projectId]: record });
@@ -296,17 +317,28 @@ function moveQueued(port: AdoptPort, lead: Member, secretary: Member): string[] 
 }
 
 /** 첫 인사 글을 남기고 그 번호를 준다. 푸시는 가지 않는다(push/events.ts 가 이 코드를 거른다). */
-function greet(store: Store, secretary: Member, who: { lead: boolean; again: boolean; via: SecretaryAdoption["via"] }): string | null {
+function greet(store: Store, secretary: Member, who: { lead: boolean; again: boolean; stopped: boolean; via: SecretaryAdoption["via"] }): string | null {
   const { projectId } = secretary;
   if (!store.db.query("SELECT 1 FROM messages WHERE project_id = ? LIMIT 1").get(projectId)) return null;
   const count = store.listOpenDecisions(projectId).filter(d => d.kind !== "usage_limit" && d.kind !== "tool_permission").length;
   const waiting = count ? textRef(count === 1 ? "chat.secretary_arrived_decision" : "chat.secretary_arrived_decisions", { count: String(count) }) : "";
   return store.createMessage({ projectId, memberId: secretary.id, who: secretary.name, kind: "알림", text: textRef("chat.secretary_arrived", {
     hello: textRef(who.again ? "chat.secretary_arrived_again" : "chat.secretary_arrived_hello"),
-    // 보관하면 팀이 모두 잠든다. 꺼낸 프로젝트에 '하던 일이 이어지고 있다'고 하지 않는다.
-    work: textRef(who.via === "unarchive" ? "chat.secretary_arrived_kept" : "chat.secretary_arrived_going", { waiting }),
+    // 보관하면 팀이 모두 잠든다. 꺼낸 프로젝트와 실행을 꺼 둔 프로젝트에 '하던 일이 이어지고 있다'고 하지 않는다. 실행이 꺼져 있으면 비서도 뜨지 않는다.
+    work: textRef(who.via === "unarchive" ? "chat.secretary_arrived_kept" : who.stopped ? "chat.secretary_arrived_stopped" : "chat.secretary_arrived_going", { waiting }),
     past: textRef(who.lead ? "chat.secretary_arrived_lead" : "chat.secretary_arrived_no_lead"),
   }) }).id;
+}
+
+/**
+ * 비서를 껐을 때 열린 채 남은 소식 묶음을 닫는다. 하루 넘게 새 소식이 없던 묶음은 지난 일이다: 그대로 두면 비서가 새 소식처럼 전한다.
+ * 내용은 팀 소식 칸과 결재함에 그대로 있고, 비서는 이어받기 글과 판 요약에서 지금 형편을 본다.
+ */
+function closeOldNews(store: Store, projectId: string, now: number): void {
+  const book = secretaryBook(store), open = book.openWindow(projectId);
+  if (!open) return;
+  const newest = Math.max(Date.parse(open.openedAt), ...book.items(open.id).map(item => Date.parse(item.createdAt)));
+  if (now - newest > OLD_NEWS_MS) store.db.query("UPDATE owner_digests SET state = 'sent', sent_at = ? WHERE id = ? AND state = 'open'").run(new Date(now).toISOString(), open.id);
 }
 
 // ---- 실패 기록 ----

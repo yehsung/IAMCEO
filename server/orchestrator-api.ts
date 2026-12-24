@@ -102,6 +102,8 @@ export interface OrchestratorApi {
   setSecretaryMode?(projectId: string, req: import("../shared/types.ts").SecretaryModeReq): Promise<import("../shared/types.ts").SecretaryModeResult>;
   /** 0.4.0: 비서 AI 를 고른 적이 없는 프로젝트에 서버가 고른 AI(고른 적이 있으면 null). */
   secretaryAi?(projectId: string): Promise<import("../shared/types.ts").SecretaryAiPick | null>;
+  /** 0.4.0: secretaryAiState 의 마지막 답. 새로 읽지 않는다(http.ts 가 넣는다). */
+  secretaryAiKnown?: ((cli: import("../shared/types.ts").CliProvider) => import("../shared/types.ts").SecretaryAiState | undefined) | null;
   /** 0.4.0: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts). */
   secretaryAiState?: ((cli: import("../shared/types.ts").CliProvider, fresh?: boolean, waitMs?: number) => Promise<import("../shared/types.ts").SecretaryAiState>) | null;
   /** 0.4.0: 로그인된 AI 를 확인했다. AI 가 없어 멈춘 비서를 다시 본다(Orchestrator.secretaryAiFound). */

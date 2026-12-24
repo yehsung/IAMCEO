@@ -286,7 +286,7 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
 
   test("사용 한도 카드: 제목·첫 문단(모든 갈래)·본문 묶음·선택지·풀리는 때", () => {
     // 59f26a9 server/api-outage.ts 의 cardLead·formatUsageReset·MODEL_ELSEWHERE 그대로.
-    const MODEL_ELSEWHERE = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요)";
+    const MODEL_ELSEWHERE = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸세요)";
     function formatUsageReset(at: string): string {
       const parts = new Intl.DateTimeFormat("ko-KR", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, month: "long", day: "numeric", hour: "numeric", minute: "numeric", hour12: true }).formatToParts(new Date(at));
       const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)!.value;
@@ -488,7 +488,7 @@ describe("저장과 응답: 코드는 문장과 맞을 때만 싣는다", () => 
       const names = member.name, raw = "You're out of usage credits. Run /usage-credits to keep using Fable 5.2 or /model to switch models.";
       if (lang === "ko") {
         expect(card.title).toBe(`Claude 사용 한도 도달 · 팀원 1명 멈춤`);
-        expect(card.detail).toBe([`Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다. 바로 이어가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`, names, raw].join("\n\n"));
+        expect(card.detail).toBe([`Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다. 바로 이어가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`, names, raw].join("\n\n"));
         expect(card.options).toEqual([{ k: "model:sonnet", label: "Sonnet으로 바꿔 이어가기" }, USAGE_RESUME_OPTION]);
       } else {
         expect(card.title).toBe("Claude usage limit reached · 1 staff stopped");

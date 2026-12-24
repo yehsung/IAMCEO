@@ -25,6 +25,8 @@ export interface SecretaryAdoption {
   leadId: string | null;
   /** 0.1.0 의 옛 실행기에서 돌던 총괄이다. 그 세션은 다시 열 수 없어 이어 답하기를 걸지 않는다(받았던 글은 비서에게 '끝나지 않은 글'로 알린다). */
   legacyLead?: true;
+  /** 전환 앞에 비서와 말해 본 적이 있는 프로젝트다(껐던 비서). 안내 카드를 띄울지 정할 때 본다. */
+  usedBefore?: true;
   /** 총괄이 이미 받았거나 넣는 중이던 대표 글. */
   carried: string[];
   /** 총괄이 전환 앞에 올려, 답을 기다리거나 답을 아직 다 처리하지 못한 결재. */

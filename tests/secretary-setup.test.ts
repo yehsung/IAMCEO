@@ -191,6 +191,29 @@ describe("AI 가 필요해요", () => {
   });
 });
 
+test("로그인 기록이 없어도 API 키나 다른 공급자로 Codex 를 쓰는 설정이면 막지 않고 모른다고 답한다", async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-codex-")));
+  const ask = async (env: Record<string, string>, config = "") => {
+    writeFileSync(join(home, "config.toml"), config);
+    const logins = new CliLogins({ claudeBin: "/bin/sh", codexBin: "/bin/sh", geminiBin: "/bin/sh", runDir: "/unused", codexHome: home, env,
+      readAccount: async (cli: string) => ({ account: { cli, installed: true, loggedIn: false, email: null, organization: null, plan: null, method: null, checkedAt: "" } as CliAccount, identity: null }) } as unknown as ConstructorParameters<typeof CliLogins>[0]);
+    try {
+      expect(logins.knownReadiness("codex")).toBeUndefined();
+      const states = [await logins.readiness("codex", 1000), await logins.readiness("claude", 1000)];
+      expect([logins.knownReadiness("codex"), logins.knownReadiness("claude")]).toEqual(states);
+      return states;
+    } finally { await logins.close?.(); }
+  };
+  try {
+    expect(await ask({})).toEqual(["login_needed", "login_needed"]);
+    expect(await ask({}, 'model = "gpt"\nmodel_provider = "openai"\n')).toEqual(["login_needed", "login_needed"]);
+    expect(await ask({}, '[profiles.work]\nmodel_provider = "azure"\n')).toEqual(["login_needed", "login_needed"]);
+    expect(await ask({}, 'profile = "work"\n[profiles.work]\nmodel_provider = "azure"\n')).toEqual(["unknown", "login_needed"]);
+    expect(await ask({}, 'model_provider = "azure"\n')).toEqual(["unknown", "login_needed"]);
+    expect(await ask({ OPENAI_API_KEY: "k" })).toEqual(["unknown", "login_needed"]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 describe("시작하지 못했어요", () => {
   test("세 번 뜨지 못하면 까닭을 보이고, 다시 시도를 누르면 바로 연다", async () => {
     const t = await asleep(states("not_installed", "ready", "not_installed"));
@@ -259,6 +282,38 @@ describe("비서가 말하지 못하는 동안의 알림(T25)", () => {
     expect(kinds().length).toBe(told + 1);
     expect(kinds().at(-1)).toBe("secretary_reply");
   });
+
+  test("실행을 꺼 둔 프로젝트에서 직접 붙인 팀장의 완료와 막힘은 비서를 기다리지 않고 바로 알린다", async () => {
+    const t = await asleep(states("not_installed", "ready", "not_installed")), worker = await withWorker(t), { kinds } = device(t);
+    const say = (kind: "막힘" | "완료") => t.store.createMessage({ projectId: t.project.id, memberId: worker.id, who: "시험", kind, title: "", body: "시험 계정이 필요합니다" });
+    say("막힘");
+    expect(kinds()).toEqual([]);
+    t.db.query("UPDATE members SET origin = 'manual' WHERE id = ?").run(worker.id);
+    await t.orch.patchProject(t.project.id, { runnerEnabled: false });
+    say("막힘"); say("완료");
+    expect(kinds()).toEqual(["report_blocked", "report_complete"]);
+    await t.orch.patchProject(t.project.id, { runnerEnabled: true });
+    say("막힘");
+    expect(kinds()).toHaveLength(2);
+  });
+});
+
+test("다시 띄워 보는 동안에도 앞의 까닭이 풀리기 전에는 그대로 보인다. AI 를 바꿔 고르면 띄우는 중이다", async () => {
+  const t = await asleep(states("not_installed", "login_needed", "ready")), id = t.secretary().id, seen: (string | undefined)[] = [];
+  await t.orch.sendUserMessage(t.project.id, { text: "첫째 부탁" });
+  await until(() => t.setupOf()?.state === "needs_ai", "AI 가 필요함");
+  const ask = t.orch.secretaryAiState!;
+  t.orch.secretaryAiState = async (cli, fresh, wait) => { seen.push(t.setupOf()?.state); return ask(cli, fresh, wait); };
+  t.later();
+  await t.orch.pump(id);
+  await until(() => seen.length > 0, "다시 물음");
+  expect(seen.every(state => state === "needs_ai")).toBe(true);
+  const start = t.runner.start.bind(t.runner), during: (string | undefined)[] = [];
+  t.runner.start = async (m, o) => { if (m.id === id) during.push(t.setupOf()?.state); return start(m, o); };
+  await t.orch.setSecretaryMode(t.project.id, { enabled: true, cli: "codex" });
+  await until(() => wakesTo(t, "첫째 부탁") === 1, "전달");
+  expect(during[0]).toBe("starting");
+  expect(t.setupOf()).toBeUndefined();
 });
 
 describe("처음 띄우기", () => {
@@ -328,6 +383,18 @@ describe("HTTP", () => {
     expect(await (await api("GET", "/api/bootstrap")).json()).not.toHaveProperty("secretaryIntro");
     expect((await api("PUT", `/api/projects/${t.project.id}/secretary`, { enabled: false })).status).toBe(200);
     expect(t.store.secretaryModeOn(t.project.id)).toBe(false);
+  });
+
+  test("GET /api/runtime 의 ready: 로그인 기록으로는 알 수 없는 Gemini 도 계정을 읽어 본 답을 준다. 읽지 못했으면 싣지 않는다", async () => {
+    const t = setup({ runnerEnabled: false }), api = await httpApi(t), known = new Map<CliProvider, SecretaryAiState>(), asked: string[] = [];
+    t.orch.secretaryAiKnown = cli => known.get(cli);
+    let answer: SecretaryAiState = "unknown";
+    t.orch.secretaryAiState = async cli => { asked.push(cli); if (answer !== "unknown") known.set(cli, answer); return answer; };
+    const gemini = async () => (await (await api("GET", "/api/runtime")).json() as { providers: { gemini: { login?: string; ready?: string } } }).providers.gemini;
+    expect(await gemini()).not.toHaveProperty("ready");
+    answer = "ready";
+    expect((await gemini()).ready).toBe("ready");
+    expect(new Set(asked)).toEqual(new Set(["gemini"]));
   });
 
   test("안내 카드는 한 번 닫으면 다시 나오지 않는다(T15)", async () => {

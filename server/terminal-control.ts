@@ -4,7 +4,7 @@
 import { statSync } from "node:fs";
 import type { ErrorCode } from "../shared/error-codes.ts";
 import type { FreshSessionRequest, OperationReceipt, TerminalControlRequestV2 } from "../shared/operations.ts";
-import type { CliProvider, EngineStatus, Member, Project, RuntimeInfo } from "../shared/types.ts";
+import type { CliProvider, EngineStatus, Member, Project, RuntimeInfo, SecretaryAiState } from "../shared/types.ts";
 import { CORE_VERSION, type Config } from "./config.ts";
 import type { LoginState } from "./doctor.ts";
 import { briefly } from "./orchestrator-api.ts";
@@ -34,6 +34,8 @@ export interface TerminalControlPort {
   coreRunner(): Runner | undefined;
   /** 이 Mac 에 그 CLI 의 로그인 기록이 있는가. 없으면(null) 응답에 싣지 않는다. */
   readonly loginState?: ((provider: CliProvider) => LoginState) | null;
+  /** 0.4.0: 계정을 실제로 읽어 본 마지막 답(Orchestrator.secretaryAiKnown). 읽은 적이 없으면 undefined. */
+  secretaryAiKnown(provider: CliProvider): SecretaryAiState | undefined;
   /** 세션을 띄우기·다시 열기·닫기·전달하는 중인지. */
   session(memberId: string): SessionActivity;
   /** 결과를 아직 모르는 지금 세대의 세션 작업(띄우기·끝내기) 기록. */
@@ -269,7 +271,10 @@ export class TerminalControl {
     // 설정(loadConfig)이 찾아 둔 실행 파일만 본다. 실행하지 않고 있는지만 본다.
     const geminiInstalled = !!configured.geminiBin && !!Bun.which(configured.geminiBin);
     // 0.4.0: 새 프로젝트 창이 로그인하지 않은 AI 를 만들기 전에 알린다. 기록 파일이 있는지만 보므로 틀릴 수 있어 막지는 않는다.
-    const login = (provider: CliProvider) => this.port.loginState ? { login: this.port.loginState(provider) } : {};
+    const login = (provider: CliProvider) => {
+      const ready = this.port.secretaryAiKnown(provider);
+      return { ...(this.port.loginState ? { login: this.port.loginState(provider) } : {}), ...(ready ? { ready } : {}) };
+    };
     return { backend: "core", core: { installed, available: available.ok, version, detail: available.ok ? null : available.detail ?? null }, providers: {
       claude: { installed: !!Bun.which(configured.claudeBin ?? "claude"), ...login("claude") }, codex: { installed: !!Bun.which(configured.codexBin ?? "codex"), ...login("codex") },
       ...(geminiInstalled ? { gemini: { installed: true, ...login("gemini") } } : {}),

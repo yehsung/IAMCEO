@@ -1,7 +1,7 @@
 // 0.4.0 옛 기본 모드 없애기: 옮기는 때와 그 뒤의 흐름(server/flows/adoption.ts, 오케스트레이터·도구·지침·이어받기). 옮기는 거래 자체는 secretary-adopt.test.ts 가 본다.
 // T 번호는 설계의 출시 조건 표다. 실행기는 가짜이고 글은 모두 지어낸 것이다.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
@@ -157,6 +157,19 @@ describe("옮기는 때", () => {
     t.orch.adoption.tick(now + 400_000);
     expect(waitingAdoption(t.store, true)).toEqual([]);
     await asPm(t);
+  });
+
+  test("남은 프로젝트가 여럿이어도 점검 한 번, 대표 글 한 번에 사본 하나로 함께 옮긴다", async () => {
+    for (const how of ["점검", "대표 글"]) {
+      const t = await started({ secretaryAlways: true }), more = [1, 2, 3].map(n => t.store.createProject({ name: `가게 ${n}`, cwd: t.work }).id);
+      const dir = realpathSync(join(t.config.dbPath, "..")), baks = () => readdirSync(dir).filter(name => name.includes("before-secretary"));
+      expect(waitingAdoption(t.store, true)).toHaveLength(4);
+      if (how === "점검") t.orch.adoption.tick(); else await t.orch.sendUserMessage(t.project.id, { text: "로고 바꿔 줘" });
+      expect(waitingAdoption(t.store, true)).toEqual([]);
+      expect(baks().length).toBeLessThanOrEqual(1);
+      expect(new Set([t.project.id, ...more].map(id => adoptionOf(t.store, id)!.backup)).size).toBe(1);
+      await asPm(t);
+    }
   });
 
   test("보관함에서 꺼내면 옮긴다", async () => {

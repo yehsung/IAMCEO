@@ -1288,8 +1288,11 @@ export interface TailnetHttpsStatus {
 
 /** providers.gemini 는 Antigravity CLI(agy)가 깔려 있을 때만 싣는다. 없으면 미설치다(agy 가 없는 Mac 에서는 이미 나간 앱이 받는 응답이 그대로다). */
 export interface RuntimeInfo { backend: "core"; core: { installed: boolean; available: boolean; version: string | null; detail: string | null }; providers: Record<"claude" | "codex", ProviderRuntimeInfo> & Partial<Record<"gemini", ProviderRuntimeInfo>> }
-/** login(0.4.0): 이 Mac 에 그 CLI 의 로그인 기록이 있는가. 확실할 때만 yes·no 이고, 없으면 옛 서버다. */
-export interface ProviderRuntimeInfo { installed: boolean; login?: "yes" | "no" | "unknown" }
+/**
+ * login(0.4.0): 이 Mac 에 그 CLI 의 로그인 기록이 있는가. 확실할 때만 yes·no 이고, 없으면 옛 서버다. Gemini 는 남는 기록이 없어 늘 unknown 이다.
+ * ready(0.4.0): 계정을 실제로 읽어 본 마지막 답(지금 쓸 수 있는가). 아직 읽지 않았으면 없다. 새 프로젝트 창의 비서 AI 처음 값과 안내 카드가 본다.
+ */
+export interface ProviderRuntimeInfo { installed: boolean; login?: "yes" | "no" | "unknown"; ready?: SecretaryAiState }
 
 /** 옛 herdr 실행기의 상태 칸. 서버는 herdr 를 보지 않는다: 출시된 앱(0.2.2)이 풀어 읽는 칸이라 '쓰지 않음' 고정값으로만 내려간다. */
 export interface HerdrInfo { installed: boolean; running: boolean; version: string | null; protocol: number | null; compatible: boolean; warning: string | null }

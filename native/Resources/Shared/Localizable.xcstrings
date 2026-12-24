@@ -42623,13 +42623,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start the lead in Team and it will go in"
+            "value" : "Press Start in Team and it will go in"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "팀 화면에서 총괄을 시작하면 이어서 들어가요"
+            "value" : "팀 화면에서 시작하면 이어서 들어가요"
           }
         }
       }
@@ -43497,6 +43497,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "하던 일은 그대로 이어지고 있어요.{waiting}"
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_arrived_stopped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This project is stopped right now. Press Start in Team and I'll be able to answer.{waiting}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금은 실행이 꺼져 있어요. 팀 화면에서 시작하면 제가 답할게요.{waiting}"
           }
         }
       }
@@ -49848,13 +49865,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There is still no limit left. Wait, or pick another model (if there is no button to pick one, change the model in the staff member's settings, or ask the lead to switch the model and continue)."
+            "value" : "There is still no limit left. Wait, or pick another model (if there is no button to pick one, change the model in the staff member's settings)."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "아직 한도가 풀리지 않았습니다. 기다리거나 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요)."
+            "value" : "아직 한도가 풀리지 않았습니다. 기다리거나 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸세요)."
           }
         }
       }
@@ -49899,13 +49916,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{core} To continue right away, pick another model (if there is no button to pick one, change the model in the staff member's settings, or ask the lead to switch the model and continue). If you signed in with another account or raised your limit, press 'Continue'."
+            "value" : "{core} To continue right away, pick another model (if there is no button to pick one, change the model in the staff member's settings). If you signed in with another account or raised your limit, press 'Continue'."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{core} 바로 이어가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요."
+            "value" : "{core} 바로 이어가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요."
           }
         }
       }
@@ -51497,13 +51514,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't update automatically because the project folder has commits that aren't on GitHub. Ask the lead to combine them"
+            "value" : "Couldn't update automatically because the project folder has commits that aren't on GitHub. Ask in Chat to have them combined"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로젝트 폴더에 GitHub에 없는 커밋이 있어 자동으로 맞추지 못했습니다. 총괄에게 두 내용을 합쳐 달라고 말해 주세요"
+            "value" : "프로젝트 폴더에 GitHub에 없는 커밋이 있어 자동으로 맞추지 못했습니다. 대화에서 두 내용을 합쳐 달라고 말해 주세요"
           }
         }
       }
@@ -51599,13 +51616,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name}'s worktree was left as is because it has commits that weren't in the pull request. Ask the lead to have the base branch merged into it"
+            "value" : "{name}'s worktree was left as is because it has commits that weren't in the pull request. Ask in Chat to have the base branch merged into it"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name}의 작업본에 PR에 없는 커밋이 있어 그대로 두었습니다. 총괄에게 기준 브랜치를 작업본에 합쳐 달라고 말해 주세요"
+            "value" : "{name}의 작업본에 PR에 없는 커밋이 있어 그대로 두었습니다. 대화에서 기준 브랜치를 작업본에 합쳐 달라고 말해 주세요"
           }
         }
       }

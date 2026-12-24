@@ -65,6 +65,8 @@ const live = (member: Pick<Member, "paneId" | "status">): boolean => !!member.pa
 
 export class SecretaryGate {
   private readonly starting = new Map<string, number>();
+  /** 대표가 방금 고른 AI 로 띄우는 중인 프로젝트. 앞 AI 의 까닭 대신 '띄우는 중'을 보인다. */
+  private readonly picking = new Set<string>();
   private readonly troubles = new Map<string, Trouble>();
   /** 마지막으로 화면에 알린 setup(글자로). */
   private readonly shown = new Map<string, string>();
@@ -80,13 +82,21 @@ export class SecretaryGate {
   // ---- 상태 ----
   /** Project.secretary.setup. 문제가 없으면 undefined. */
   setupOf(projectId: string): SecretarySetup | undefined {
-    const trouble = this.troubles.get(projectId), starting = !!this.starting.get(projectId);
+    // 다시 띄워 보는 몇 초 동안에도 앞의 까닭을 그대로 둔다: 풀린 것이 아닌데 '로그인하세요'가 사라졌다 다시 나타나지 않게.
+    const trouble = this.troubles.get(projectId), starting = !!this.starting.get(projectId) && (!this.silent(projectId) || this.picking.has(projectId));
     if (!this.on || !trouble && !starting) return undefined;
     const secretary = this.port.store.getSecretary(projectId);
     return secretarySetup({ secretary, open: !!secretary && live(secretary), starting, blocked: trouble?.blocked ?? null, failures: trouble?.failures ?? 0, error: trouble?.error });
   }
-  /** 비서가 말하지 못하는 동안인가. 다시 해 보는 잠깐(starting)에도 앞의 까닭이 풀리기 전이면 참이다. */
-  silent(projectId: string): boolean {
+  /**
+   * 비서가 대표에게 말하지 못하는 동안인가(Store.secretaryVoice). 막혔거나 뜨지 못한 비서, 실행을 꺼 둔 프로젝트의 비서다:
+   * 실행을 꺼 두어도 직접 붙인 세션(iamceo join)은 일하고 보고하므로, 그 완료와 막힘을 바로 알린다.
+   */
+  mute(projectId: string): boolean {
+    return this.silent(projectId) || this.on && !!this.port.store.db.query("SELECT 1 FROM projects WHERE id = ? AND runner_enabled = 0").get(projectId);
+  }
+  /** 비서가 막혔거나 잇달아 뜨지 못한 동안인가. 다시 해 보는 잠깐(starting)에도 앞의 까닭이 풀리기 전이면 참이다. */
+  private silent(projectId: string): boolean {
     const trouble = this.troubles.get(projectId);
     return !!trouble && (!!trouble.blocked || trouble.failures >= SETUP_FAILURES);
   }
@@ -127,6 +137,7 @@ export class SecretaryGate {
   async start(member: Member, picked: boolean, launch: (ready: Member) => Promise<RunnerStartResult>): Promise<GatedStart> {
     const { projectId } = member;
     this.starting.set(projectId, (this.starting.get(projectId) ?? 0) + 1);
+    if (picked) this.picking.add(projectId);
     this.show(projectId);
     try {
       const ready = picked ? member : await this.pass(member);
@@ -140,6 +151,7 @@ export class SecretaryGate {
       }
       throw e;
     } finally {
+      if (picked) this.picking.delete(projectId);
       const left = (this.starting.get(projectId) ?? 1) - 1;
       if (left > 0) this.starting.set(projectId, left); else this.starting.delete(projectId);
       this.show(projectId);

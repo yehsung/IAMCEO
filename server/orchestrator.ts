@@ -1045,7 +1045,7 @@ export class Orchestrator implements OrchestratorApi {
       dropGeminiRun: memberId => this.removeGeminiRunDir(memberId),
       pump: memberId => { void this.pump(memberId); },
     }, deps.secretaryAlways ?? SECRETARY_ALWAYS);
-    if (this.secretaryGate.on) this.store.secretaryVoice = { setup: id => this.secretaryGate.setupOf(id), silent: id => this.secretaryGate.silent(id), repeats: message => this.secretaryGate.repeats(message) };
+    if (this.secretaryGate.on) this.store.secretaryVoice = { setup: id => this.secretaryGate.setupOf(id), silent: id => this.secretaryGate.mute(id), repeats: message => this.secretaryGate.repeats(message) };
     this.idleSleeper = new IdleSleeper({
       members: () => this.closed || this.recovering ? [] : this.store.listAllMembers(),
       hours: () => this.store.getSettings().idleSleepHours,
@@ -1263,6 +1263,7 @@ export class Orchestrator implements OrchestratorApi {
       closed: () => this.closed,
       coreRunner: () => this.runners.get("core"),
       loginState: deps.loginState ?? null,
+      secretaryAiKnown: provider => this.secretaryAiKnown?.(provider),
       session: memberId => this.runtime(memberId),
       pendingLifecycle: memberId => this.pendingLifecycle(memberId),
       runnerOf: member => this.runnerOf(member),
@@ -4267,6 +4268,8 @@ export class Orchestrator implements OrchestratorApi {
    * fresh 면 담아 둔 계정을 믿지 않고 새로 읽는다.
    */
   secretaryAiState: ((cli: CliProvider, fresh?: boolean, waitMs?: number) => Promise<SecretaryAiState>) | null = null;
+  /** 0.4.0: 마지막으로 읽은 같은 답. 새로 읽지 않고 기다리지 않는다. 읽은 적이 없으면 undefined(GET /api/runtime 의 ready). */
+  secretaryAiKnown: ((cli: CliProvider) => SecretaryAiState | undefined) | null = null;
   /** 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가(능력 값 secretaryAlways, 끄기 거절). */
   get secretaryAlways(): boolean { return this.secretaryGate.on; }
   /** 0.4.0: 서버가 뜰 때 전환 앞의 DB 사본을 만들지 못한 까닭(점검표). */
@@ -5315,7 +5318,7 @@ export class Orchestrator implements OrchestratorApi {
     if (this.archiving.has(member.projectId)) throw new ApiError(409, "프로젝트 보관을 처리하는 중입니다", "archive_busy");
     // 0.3.0: 비서는 닫지 않는다(비서 모드를 끄면 잠든다).
     if (member.kind === "secretary") throw new ApiError(400, ERROR_CODES.secretary_close_refused.ko, "secretary_close_refused");
-    if (member.kind !== "worker") throw new ApiError(400, "총괄은 닫을 수 없습니다", "lead_close_refused");
+    if (member.kind !== "worker") throw new ApiError(400, "팀장만 닫을 수 있습니다", "lead_close_refused");
     const rt = this.runtime(memberId);
     if (rt.closing || (this.backendOf(member) === "core" && (rt.starting || rt.reopening || rt.pumping))) throw new ApiError(409, "세션을 처리하는 중입니다", "session_busy");
     if (this.backendOf(member) !== "core") {

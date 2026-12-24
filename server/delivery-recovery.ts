@@ -996,7 +996,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
         if (target && target.projectId === m.projectId) throw new ApiError(409, "이미 수신자가 지정된 메시지입니다", "message_recipient_set");
         // 0.3.0: 값 이름(send_to_conductor)은 출시 앱과의 약속이라 그대로 두고, 받는 쪽은 대표 글을 받는 쪽(비서 모드면 비서)이다.
         const member = this.store.getOwnerFacing(m.projectId);
-        if (!member) throw new ApiError(409, "프로젝트에 현재 총괄이 없습니다", "project_no_lead");
+        if (!member) throw new ApiError(409, "이 프로젝트에는 지금 글을 받을 상대가 없습니다", "project_no_lead");
         const d = this.store.enqueue({ projectId: m.projectId, memberId: member.id, kind: "user_message", text: this.options.legacyMessageText?.(m) ?? m.body,
           refType: "message", refId: m.id });
         this.store.setMessageDelivery(m.id, "queued");

@@ -25,8 +25,8 @@ export type ServerTextParam = string | ServerTextRef | ServerTextDate | ServerTe
 export interface ServerTextRef { code: string; params?: Record<string, ServerTextParam> }
 export interface ServerTextTemplate { ko: string; en: string }
 
-const ELSEWHERE_KO = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요)";
-const ELSEWHERE_EN = " (if there is no button to pick one, change the model in the staff member's settings, or ask the lead to switch the model and continue)";
+const ELSEWHERE_KO = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸세요)";
+const ELSEWHERE_EN = " (if there is no button to pick one, change the model in the staff member's settings)";
 const ANOTHER_ACCOUNT_KO = "다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.";
 const ANOTHER_ACCOUNT_EN = "If you signed in with another account or raised your limit, press 'Continue'.";
 const PICK_MODEL_KO = `바로 이어가려면 다른 모델을 고르세요${ELSEWHERE_KO}. `;
@@ -88,7 +88,7 @@ export const SERVER_TEXTS = {
   "late.session": { ko: "세션을 열지 못하고 있어요", en: "The session won't open" },
   "late.session_do": { ko: "팀 화면에서 세션을 다시 열어 주세요", en: "Reopen the session in Team" },
   "late.runner_off": { ko: "이 프로젝트의 실행이 꺼져 있거나 연결되지 않았어요", en: "Running is turned off or disconnected for this project" },
-  "late.runner_off_do": { ko: "팀 화면에서 총괄을 시작하면 이어서 들어가요", en: "Start the lead in Team and it will go in" },
+  "late.runner_off_do": { ko: "팀 화면에서 시작하면 이어서 들어가요", en: "Press Start in Team and it will go in" },
   "late.manual": { ko: "터미널을 직접 조작하고 있어요", en: "You are controlling the terminal directly" },
   "late.manual_do": { ko: "조작을 끝내면 이어서 들어가요", en: "It will go in when you finish" },
   "late.config": { ko: "새 설정을 적용하지 못했어요", en: "The new settings couldn't be applied" },
@@ -156,6 +156,8 @@ export const SERVER_TEXTS = {
   "chat.secretary_arrived_hello": { ko: "안녕하세요, 이제부터 제가 말씀을 받을게요.", en: "Hi, I'll be taking your messages from now on." },
   "chat.secretary_arrived_again": { ko: "다시 인사드려요. 이제 모든 프로젝트에서 제가 말씀을 받아요.", en: "Hi again. I now take your messages in every project." },
   "chat.secretary_arrived_going": { ko: "하던 일은 그대로 이어지고 있어요.{waiting}", en: "Everything in progress is still going.{waiting}" },
+  // 실행을 꺼 둔 프로젝트. 이어지는 일이 없고 비서도 시작한 뒤에 답한다.
+  "chat.secretary_arrived_stopped": { ko: "지금은 실행이 꺼져 있어요. 팀 화면에서 시작하면 제가 답할게요.{waiting}", en: "This project is stopped right now. Press Start in Team and I'll be able to answer.{waiting}" },
   "chat.secretary_arrived_kept": { ko: "보관해 두신 내용은 모두 그대로예요.{waiting}", en: "Everything you archived is just as you left it.{waiting}" },
   "chat.secretary_arrived_decision": { ko: " 답을 기다리는 결재가 {count}건 있어요.", en: " {count} decision is waiting for you." },
   "chat.secretary_arrived_decisions": { ko: " 답을 기다리는 결재가 {count}건 있어요.", en: " {count} decisions are waiting for you." },
@@ -674,13 +676,13 @@ export const SERVER_TEXTS = {
   "github.sync_not_merged": { ko: "아직 합쳐지지 않은 PR입니다", en: "This pull request hasn't been merged yet" },
   "github.sync_branch": { ko: "프로젝트 폴더가 {branch} 브랜치에 있지 않거나 끝나지 않은 git 작업이 있어 맞추지 못했습니다", en: "Couldn't update because the project folder isn't on {branch}, or a git operation is unfinished" },
   "github.sync_dirty": { ko: "프로젝트 폴더에 커밋하지 않은 변경이 있어 맞추지 못했습니다. 커밋한 뒤 다시 시도해 주세요", en: "Couldn't update because the project folder has uncommitted changes. Commit them, then try again" },
-  "github.sync_ahead": { ko: "프로젝트 폴더에 GitHub에 없는 커밋이 있어 자동으로 맞추지 못했습니다. 총괄에게 두 내용을 합쳐 달라고 말해 주세요", en: "Couldn't update automatically because the project folder has commits that aren't on GitHub. Ask the lead to combine them" },
+  "github.sync_ahead": { ko: "프로젝트 폴더에 GitHub에 없는 커밋이 있어 자동으로 맞추지 못했습니다. 대화에서 두 내용을 합쳐 달라고 말해 주세요", en: "Couldn't update automatically because the project folder has commits that aren't on GitHub. Ask in Chat to have them combined" },
   "github.sync_ignored": { ko: "맞추면 덮어쓰게 되는 파일이 프로젝트 폴더에 있어 그만두었습니다({files}). 옮긴 뒤 다시 시도해 주세요", en: "Stopped because files in the project folder would be overwritten ({files}). Move them, then try again" },
   "github.sync_failed": { ko: "프로젝트 폴더를 맞추지 못했습니다", en: "Couldn't bring the project folder up to date" },
   "github.sync_wt_failed": { ko: "{name}의 작업본은 맞추지 못했습니다", en: "Couldn't bring {name}'s worktree up to date" },
   "github.sync_wt_busy": { ko: "{name:이} 일하는 중이라 작업본은 그대로 두었습니다. 일이 끝난 뒤 다시 눌러 주세요", en: "{name} is working, so the worktree was left as is. Try again when the work is done" },
   "github.sync_wt_dirty": { ko: "{name}의 작업본에 커밋하지 않은 파일이나 끝나지 않은 git 작업이 있어 그대로 두었습니다", en: "{name}'s worktree was left as is because it has uncommitted files or an unfinished git operation" },
-  "github.sync_wt_ahead": { ko: "{name}의 작업본에 PR에 없는 커밋이 있어 그대로 두었습니다. 총괄에게 기준 브랜치를 작업본에 합쳐 달라고 말해 주세요", en: "{name}'s worktree was left as is because it has commits that weren't in the pull request. Ask the lead to have the base branch merged into it" },
+  "github.sync_wt_ahead": { ko: "{name}의 작업본에 PR에 없는 커밋이 있어 그대로 두었습니다. 대화에서 기준 브랜치를 작업본에 합쳐 달라고 말해 주세요", en: "{name}'s worktree was left as is because it has commits that weren't in the pull request. Ask in Chat to have the base branch merged into it" },
   // 결재 카드의 닫힘·다시 열림
   "card.closed_member_removed": { ko: "{name:이} 명부에서 빠져 함께 닫혔습니다", en: "Closed along with {name}, who left the team" },
   // 0.3.1(T07): 비서 모드에서 대표가 요청을 취소해, 그 일로 팀장이 올린 열린 결재를 서버가 함께 닫았다.
@@ -889,7 +891,7 @@ export const SERVER_TEXTS = {
   "notice.tool_card_unanswered": { ko: "도구 승인 요청에 답이 없어 카드를 닫았습니다. 터미널의 승인 창에서 답해 주세요", en: "No answer to the tool approval request, so the card was closed. Answer at the approval prompt in the terminal" },
   "notice.start_failed.title": { ko: "{name} 세션 시작 실패", en: "{name} session didn't start" },
   "notice.account_seen.title": { ko: "{cli} 계정이 바뀌었습니다", en: "{cli} account changed" },
-  "notice.account_seen": { ko: "IAMCEO 밖에서 바뀐 로그인을 확인했습니다. 떠 있는 총괄·팀장을 같은 대화로 새 계정에 다시 엽니다", en: "A sign-in changed outside IAMCEO. Running leads and members reopen the same conversation on the new account" },
+  "notice.account_seen": { ko: "IAMCEO 밖에서 바뀐 로그인을 확인했습니다. 떠 있는 세션을 같은 대화로 새 계정에 다시 엽니다", en: "A sign-in changed outside IAMCEO. Running sessions reopen the same conversation on the new account" },
   "notice.start_slow.title": { ko: "{name} 시작 지연", en: "{name} is slow to start" },
   "notice.start_login": { ko: "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 터미널을 열거나 설정의 AI 계정에서 로그인해 주세요", en: "It may be stuck because you're not signed in. Open the terminal, or sign in from AI accounts in Settings" },
   "notice.start_slow": { ko: "시작이 늦어지고 있습니다. 터미널을 열어 화면을 확인해 주세요", en: "Starting is taking long. Open the terminal and check the screen" },

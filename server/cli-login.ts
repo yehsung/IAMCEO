@@ -391,6 +391,20 @@ export async function readCodexAccount(opts: { bin?: string; home?: string; env?
 }
 
 /**
+ * 로그인하지 않고도 Codex 를 쓰는 길이 있는가: 환경 변수 OPENAI_API_KEY, 또는 config.toml 의 다른 공급자(model_provider). `codex login status` 는
+ * 이런 설정을 보지 않고 'Not logged in' 이라고 답할 수 있다. 정말 되는지는 띄워 봐야 안다. 비밀 값은 읽어 두지 않는다. 점검표(doctor.ts probeLogin)도 같은 판정을 쓴다.
+ */
+export function codexOtherSignIn(home: string, env: Record<string, string | undefined>): "api_key" | "provider" | null {
+  if (env.OPENAI_API_KEY?.trim()) return "api_key";
+  try {
+    // 맨 위의 값이 쓰인다. 프로필을 고른 설정이면 그 묶음에 적힌 값일 수 있어 끝까지 본다.
+    const text = readFileSync(join(home, "config.toml"), "utf8"), top = text.split(/^\s*\[/m)[0]!;
+    const provider = /^\s*model_provider\s*=\s*["']([^"']+)["']/m.exec(/^\s*profile\s*=/m.test(top) ? text : top)?.[1];
+    return provider && provider !== "openai" ? "provider" : null;
+  } catch { return null; }
+}
+
+/**
  * Antigravity CLI 가 브라우저를 열 때 부르는 `open` 대신 쓰는 스크립트(<runDir>/agy-open/open). 받은 주소를 IAMCEO_LOGIN_URL_FILE 에 적고(있을 때만) 0 으로 끝난다:
  * 서버가 대표의 브라우저를 열지 않는다. agy 는 BROWSER 를 보지 않고 이름 `open` 을 PATH 에서 찾아 부른다(역분석, UNVERIFIED-INTERACTIVE). 폴더를 돌려준다.
  */
@@ -679,9 +693,23 @@ export class CliLogins {
     const cached = this.accountCache.get(cli);
     const again = fresh && !!cached?.done && this.now() - cached.at >= READINESS_FRESH_MS;
     const account = (await within(this.account(cli, again), waitMs) ?? this.lastRead.get(cli)?.read)?.account;
-    if (!account) return "unknown";
+    return account ? this.usable(account) : "unknown";
+  }
+
+  /** readiness 의 마지막 답. 새로 읽지 않는다(CLI 를 띄우지 않는다). 읽은 적이 없으면 undefined. */
+  knownReadiness(cli: CliAccountCli): SecretaryAiState | undefined {
+    if (!binInstalled(this.binOf(cli))) return "not_installed";
+    const last = this.lastRead.get(cli)?.read.account;
+    return last && this.usable(last);
+  }
+
+  private usable(account: CliAccount): SecretaryAiState {
     if (!account.installed) return "not_installed";
-    if (account.loggedIn === false || account.setupPending) return "login_needed";
+    if (account.setupPending) return "login_needed";
+    if (account.loggedIn === false) {
+      // 로그인 기록은 없지만 다른 길(API 키, 다른 공급자)이 있으면 모른다고 답한다: 막지 않고 띄워 본다.
+      return account.cli === "codex" && codexOtherSignIn(this.deps.codexHome ?? join(homedir(), ".codex"), this.deps.env ?? process.env) ? "unknown" : "login_needed";
+    }
     return account.loggedIn ? "ready" : "unknown";
   }
 

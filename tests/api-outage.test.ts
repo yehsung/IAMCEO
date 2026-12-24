@@ -571,7 +571,7 @@ describe("사용 한도 카드: 계정 수를 가정하지 않는 글과 모델 
   const LIVE = "You're out of usage credits. Run /usage-credits to keep using Fable 5.2 or /model to switch models.";
   const OPUS = { k: "model:opus", label: "Opus로 바꿔 이어가기" }, SONNET = { k: "model:sonnet", label: "Sonnet으로 바꿔 이어가기" };
   // a176ecf 리뷰 F7: 출시된 iPhone(0.2.2·0.2.3)에는 모델 버튼이 없다. 앱 판과 상관없이 되는 길(팀장 설정, 총괄)도 함께 적는다.
-  const HINT = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요)";
+  const HINT = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸세요)";
   const COMMON = `바로 이어가려면 다른 모델을 고르세요${HINT}. 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`;
   const lead = (f: ReturnType<typeof fixture>) => f.card().detail.split("\n\n")[0];
 

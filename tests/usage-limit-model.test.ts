@@ -414,7 +414,7 @@ describe("사용 한도 카드에서 다른 모델 고르기", () => {
       { k: "model:haiku", label: "Haiku로 바꿔 이어가기" },
       RESUME_OPTION,
     ]);
-    expect(limitCard.detail.split("\n\n")[0]).toBe("Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다. 바로 이어가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.");
+    expect(limitCard.detail.split("\n\n")[0]).toBe("Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다. 바로 이어가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.");
     const runs = { a: t.runs(a.id).length, b: t.runs(b.id).length };
 
     const res = await answer(t, limitCard.id, "model:opus", limitCard.updatedAt);

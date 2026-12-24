@@ -10,7 +10,7 @@ import { openDb } from "../server/db.ts";
 import { ownerMessageText } from "../server/owner-delivery.ts";
 import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
-import { adoptAll, adoptFailures, adoptOne, BACKUP_KEEP_DAYS, refuseSecretaryOff, SECRETARY_ALWAYS, waitingAdoption, warmOrder, warmSecretaries, type AdoptPort } from "../server/secretary-adopt.ts";
+import { adoptAll, adoptFailures, adoptOne, adoptSome, BACKUP_KEEP_DAYS, refuseSecretaryOff, SECRETARY_ALWAYS, waitingAdoption, warmOrder, warmSecretaries, type AdoptPort } from "../server/secretary-adopt.ts";
 import { adoptionOf, answersCarried, carriedLeft, earlierWorkReports, settleCarried } from "../server/secretary-carry.ts";
 import { allowedSecretaryAis, chooseSecretaryAi, decideSecretaryStart, readSecretaryAiTrace, secretaryIntroField, secretarySetup, secretarySilent, seeSecretaryIntro, setupRetryMs, type AiReadiness, type SecretaryAiTrace } from "../server/secretary-setup.ts";
 import { Store } from "../server/store.ts";
@@ -562,6 +562,29 @@ describe("T15·T29 첫 인사와 안내 카드", () => {
     expect(secretaryIntroField(later.store)).toEqual({ secretaryIntro: true });
   });
 
+  test("전환 도중에 꺼져도 다음 기동에 카드가 뜬다. 비서를 쓰던 사람은 그때도 뜨지 않는다", () => {
+    for (const [shape, due] of [[V33, true], [USED_OFF, false]] as const) {
+      // 몇 곳을 옮긴 뒤 카드를 정하기 전에 꺼진 서버: 기록은 남고 secretaryIntro 는 없다.
+      const cut = old(shape);
+      cut.adopt({ step: (_, id) => { if (id === "empty") throw new Error("막힘"); } });
+      cut.db.query("DELETE FROM settings WHERE key = 'secretaryIntro'").run();
+      expect(cut.adopt().adopted).toEqual(["empty"]);
+      expect(setting(cut.db, "secretaryIntro")).toEqual({ due, seenAt: null });
+      // 모두 옮긴 뒤에 꺼져 다음 기동에 옮길 것이 없어도 같다.
+      cut.db.query("DELETE FROM settings WHERE key = 'secretaryIntro'").run();
+      expect(cut.adopt().adopted).toEqual([]);
+      expect(setting(cut.db, "secretaryIntro")).toEqual({ due, seenAt: null });
+    }
+  });
+
+  test("실행을 꺼 둔 프로젝트에는 하던 일이 이어진다고 하지 않고, 시작하면 답한다고 알린다", () => {
+    const t = old(V33, { edit: db => { db.query("UPDATE projects SET runner_enabled = 0 WHERE id = 'shop'").run(); } });
+    t.adopt();
+    expect(greeting(t.store, "shop")!.body).toContain("지금은 실행이 꺼져 있어요. 팀 화면에서 시작하면 제가 답할게요.");
+    expect(greeting(t.store, "shop")!.body).not.toContain("이어지고 있어요");
+    expect(greeting(t.store, "blog")!.body).toContain("하던 일은 그대로 이어지고 있어요.");
+  });
+
   test("T16 보관한 프로젝트는 그대로 있다가 꺼내면 바뀐다. 카드는 없다", () => {
     const t = old(USED_OFF);
     t.adopt();
@@ -615,7 +638,36 @@ test("처음 값: 먼저 말 걸기는 끄고 커밋은 묻는다. 고른 값은
   expect(t.store.requireProject("shop").flow).toMatchObject({ interject: true, checkpoints: true, programs: true, briefing: false, suggestions: false });
 });
 
+test("비서를 끈 뒤 열린 채 남은 소식 묶음: 하루 넘은 것은 전하지 않고 닫는다. 방금 것은 그대로 전한다", () => {
+  for (const [hours, state] of [[9 * 24, "sent"], [25, "sent"], [1, "open"]] as const) {
+    const at = new Date(Date.now() - hours * 3_600_000).toISOString();
+    const t = old(USED_OFF, { edit: db => {
+      db.query("DELETE FROM owner_digests WHERE project_id = 'shop'").run();
+      insertRow(db, "owner_digests", { id: "left", project_id: "shop", state: "open", opened_at: at, sent_at: null, delivery_id: null });
+      insertRow(db, "owner_digest_items", { digest_id: "left", seq: 1, kind: "done", wake: 1, text: "결제 화면을 고쳤습니다", created_at: at });
+    } });
+    t.adopt();
+    expect(t.db.query("SELECT state, delivery_id FROM owner_digests WHERE id = 'left'").get()).toEqual({ state, delivery_id: null });
+    expect(t.db.query("SELECT COUNT(*) AS n FROM owner_digest_items WHERE digest_id = 'left'").get()).toEqual({ n: 1 });
+  }
+});
+
 describe("T30 전환 앞의 사본", () => {
+  test("첫 사본이 실패하면 나머지는 해 보지 않고, 자리가 나면 여럿을 옮겨도 사본은 하나다", () => {
+    const t = old(), all = ["shop", "blog", "empty"], locked = join(t.home, "locked"), baks = () => readdirSync(t.home).filter(name => name.includes("before-secretary"));
+    mkdirSync(locked);
+    writeFileSync(join(locked, "iamceo.db"), "");
+    const some = (dbPath: string) => adoptSome({ store: t.store, home: t.home, dbPath, always: true }, all, "upgrade");
+    chmodSync(locked, 0o500);
+    try { expect(some(join(locked, "iamceo.db"))).toEqual([]); } finally { chmodSync(locked, 0o700); }
+    expect(Object.keys(adoptFailures(t.store)).sort()).toEqual([...all].sort());
+    expect(baks()).toEqual([]);
+    expect(some(t.path)).toEqual(all);
+    expect(baks()).toHaveLength(1);
+    expect(new Set(all.map(id => adoptionOf(t.store, id)!.backup))).toEqual(new Set(baks()));
+    expect(adoptFailures(t.store)).toEqual({});
+  });
+
   const files = (home: string, part: string) => readdirSync(home).filter(name => name.includes(part));
   test("이번 이주의 사본을 이어 붙여 지키고, 이주 전 사본이 지워져도 남는다. 90일 뒤에 지운다", () => {
     const t = old();

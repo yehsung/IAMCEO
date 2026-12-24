@@ -214,6 +214,8 @@ export interface RunningServer {
 }
 
 const HOST_SYNC_MS = 30_000;
+/** GET /api/runtime 이 한 번도 읽지 못한 Gemini 의 로그인 확인을 기다리는 가장 긴 시간. 늦으면 ready 없이 답하고, 다시 물으면 실린다. */
+const GEMINI_READY_WAIT_MS = 2_000;
 const WS_PING_MS = 15_000;
 
 // ---- 접근 제어 ----
@@ -1353,6 +1355,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     route("GET", "/api/runtime", async () => {
       if (!orch.runtimeInfo) throw new ApiError(501, "실행기 진단을 지원하지 않습니다", "runner_diagnostics_unsupported");
+      // 0.4.0: 새 프로젝트 창과 안내 카드가 Gemini 를 바로 쓸 수 있는지 묻는다(ready). 읽어 둔 답이 있으면 기다리지 않고 뒤에서 새로 읽는다.
+      await orch.secretaryAiState?.("gemini", false, orch.secretaryAiKnown?.("gemini") === undefined ? GEMINI_READY_WAIT_MS : 0).catch(() => undefined);
       return Response.json(await orch.runtimeInfo());
     }),
     route("POST", "/api/projects/:id/members", async (req, _url, [id]) => {
@@ -2182,6 +2186,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     const logins = ownLogins;
     if ("accountRefresh" in ctx.orch) ctx.orch.accountRefresh = (cli, waitMs) => logins.refreshAccount(cli, waitMs);
     if ("secretaryAiState" in ctx.orch) ctx.orch.secretaryAiState = (cli, fresh, waitMs) => logins.readiness(cli, waitMs ?? SECRETARY_AI_WAIT_MS, fresh);
+    if ("secretaryAiKnown" in ctx.orch) ctx.orch.secretaryAiKnown = cli => logins.knownReadiness(cli);
   }
   if (!ctx.usage && process.env.IAMCEO_TEST !== "1") {
     ownUsage = new UsageCollector({ db: store.db, home: config.home, wrap: (name, work) => monitor.run(name, work) });

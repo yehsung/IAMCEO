@@ -67,6 +67,10 @@ extension AppStore {
             if pruned.pruneTerminalHistory() { try saveJournal { $0 = pruned } }
             else { try submissions.pruneTerminalHistory(keeping: Set(journal.operations.keys)) }
         } catch { handle(error); return }
+        // 자리를 줄이는 일일 뿐이라, 저장하지 못하면 그대로 두고 다음에 다시 한다.
+        if let members = writeRevisions?.members {
+            try? submissions.pruneTerminalCounters(namespace: namespace, generations: members.mapValues(\.sessionGeneration))
+        }
         let operations = journal.operations.values.sorted(by: { $0.order < $1.order })
         // Only the latest applied terminal receipt can describe the current lease.
         let latestApplied = Dictionary(grouping: operations.filter { $0.namespace == namespace && $0.kind == .terminalControl && $0.status == .applied }, by: \.memberID)

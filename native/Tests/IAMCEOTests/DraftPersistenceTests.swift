@@ -273,6 +273,68 @@ final class DraftPersistenceTests: XCTestCase {
         await fixture.close(); await missing.close()
     }
 
+    /// 저장 파일에 남은 확인표와 순번의 열쇠.
+    private struct TerminalCounters: Decodable { let claims: [String: String]; let sequences: [String: Int] }
+    private func counters(_ url: URL) throws -> TerminalCounters { try JSONDecoder().decode(TerminalCounters.self, from: Data(contentsOf: url)) }
+
+    /// 0.4.0(C11): 끝난 세대의 확인표와 순번만 지운다.
+    @MainActor func testTerminalCountersOfEndedGenerationsArePruned() throws {
+        let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("terminal.json")
+        // 이 정리가 없던 판이 남긴 파일. "a" 서버의 팀장 m 은 1~3 세대, m2 는 1 세대, 다른 서버 "b" 의 m 은 1 세대.
+        try Data(#"""
+        {"messages":{},"terminals":{},"inputs":{"a":{"m":{"text":"쓰던 글","revision":4}}},
+         "claims":{"1:a|1:m|1":"c1","1:a|1:m|2":"c2","1:a|1:m|3":"c3","1:a|2:m2|1":"d1","1:b|1:m|1":"e1"},
+         "sequences":{"1:a|1:m|1":7,"1:a|1:m|2":8,"1:a|1:m|3":9,"1:a|2:m2|1":3,"1:b|1:m|1":5}}
+        """#.utf8).write(to: url)
+        let store = try SubmissionStore(storageURL: url)
+        try store.pruneTerminalCounters(namespace: "a", generations: ["m": 1])
+        XCTAssertEqual(try counters(url).claims.count, 5, "지금 세대와 그 뒤의 것은 지우지 않는다")
+        try store.pruneTerminalCounters(namespace: "a", generations: ["m": 3, "other": 9])
+        let left = ["1:a|1:m|3", "1:a|2:m2|1", "1:b|1:m|1"]
+        XCTAssertEqual(try counters(url).claims.keys.sorted(), left)
+        XCTAssertEqual(try counters(url).sequences.keys.sorted(), left)
+        // 다시 켜도 지금 세대의 확인표와 순번이 이어지고, 쓰던 글은 그대로다.
+        let restored = try SubmissionStore(storageURL: url)
+        XCTAssertEqual(try restored.terminalClaim(namespace: "a", memberID: "m", sessionGeneration: 3), "c3")
+        XCTAssertEqual(restored.terminalInput(namespace: "a", memberID: "m").text, "쓰던 글")
+        let next = try restored.prepareTerminal(namespace: "a", memberID: "m", sessionGeneration: 3, action: .input)
+        XCTAssertEqual(next.claimID, "c3")
+        XCTAssertEqual(next.inputSequence, 10)
+        XCTAssertEqual(next.input?.text, "쓰던 글")
+    }
+
+    /// 0.4.0(C11): 결과를 모르거나 아직 보내지 않은 조작이 가리키는 것은 세대가 지나도 남고, 다시 켜도 두 번 보내지 않는다.
+    @MainActor func testTerminalCountersOfUnfinishedInputSurviveUntilItIsFinished() throws {
+        let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("terminal.json")
+        let store = try SubmissionStore(storageURL: url)
+        try store.setTerminalInput("미확인", namespace: "a", memberID: "m")
+        let sent = try store.prepareTerminal(namespace: "a", memberID: "m", sessionGeneration: 1, action: .input)
+        _ = try store.beginTerminal(id: sent.id)
+        let waiting = try store.prepareTerminal(namespace: "a", memberID: "n", sessionGeneration: 1, action: .claim)
+        try store.pruneTerminalCounters(namespace: "a", generations: ["m": 2, "n": 2])
+        let restored = try SubmissionStore(storageURL: url)
+        XCTAssertEqual(try counters(url).claims, ["1:a|1:m|1": sent.claimID, "1:a|1:n|1": waiting.claimID])
+        XCTAssertEqual(try counters(url).sequences, ["1:a|1:m|1": 1])
+        XCTAssertEqual(restored.terminalAttempt(id: sent.id)?.status, .unknown)
+        XCTAssertThrowsError(try restored.beginTerminal(id: sent.id), "보낸 것을 다시 보내지 않는다")
+        XCTAssertThrowsError(try restored.prepareTerminal(namespace: "a", memberID: "m", sessionGeneration: 2, action: .key, key: .enter))
+        XCTAssertEqual(restored.terminalInput(namespace: "a", memberID: "m").text, "미확인")
+        // 끝나도 저널이 붙들고 있는 기록이 남아 있으면 그대로 두고, 그 기록이 지워진 뒤에 지운다.
+        for id in [sent.id, waiting.id] {
+            try restored.applyTerminalReceipt(OperationReceipt(operationId: id, kind: .terminalControl, memberId: id == sent.id ? "m" : "n", status: .refused))
+        }
+        try restored.pruneTerminalHistory(keeping: [sent.id])
+        try restored.pruneTerminalCounters(namespace: "a", generations: ["m": 2, "n": 2])
+        XCTAssertEqual(try counters(url).claims, ["1:a|1:m|1": sent.claimID])
+        try restored.pruneTerminalHistory(keeping: [])
+        try restored.pruneTerminalCounters(namespace: "a", generations: ["m": 2, "n": 2])
+        XCTAssertTrue(try counters(url).claims.isEmpty)
+        XCTAssertTrue(try counters(url).sequences.isEmpty)
+        XCTAssertEqual(restored.terminalInput(namespace: "a", memberID: "m").text, "미확인")
+    }
+
     @MainActor func testTerminalReceiptMismatchDoesNotClearInputAndRefusedKeepsIt() throws {
         let store = try SubmissionStore(persist: false)
         try store.setTerminalInput("text", namespace: "a", memberID: "m")

@@ -392,6 +392,26 @@ final class SubmissionStore {
         try update { state in for id in obsolete { state.terminals.removeValue(forKey: id) } }
     }
 
+    /// 끝난 세션 세대의 확인표와 순번을 지운다. 서버의 세대는 오르기만 하고 앞선 세대의 조작은 받지 않으므로 다시 쓰일 일이 없다.
+    /// `generations` 는 서버가 방금 알려 준 팀장별 지금 세대다. 여기 없는 팀장, 지금 세대와 그 뒤, 남은 터미널 기록이 가리키는 것은
+    /// 그대로 둔다(결과를 모르는 조작과 저널이 붙들고 있는 조작권의 기록이 여기에 든다).
+    func pruneTerminalCounters(namespace: String, generations: [String: Int]) throws {
+        let kept = Set(state.terminals.values.map { claimKey(namespace: $0.namespace, memberID: $0.memberID, generation: $0.sessionGeneration) })
+        let known = Set(state.claims.keys).union(state.sequences.keys).subtracting(kept)
+        guard !known.isEmpty else { return }
+        var obsolete: [String] = []
+        for (memberID, current) in generations {
+            let prefix = claimKey(namespace: namespace, memberID: memberID, generation: nil)
+            for key in known where key.utf8.starts(with: prefix.utf8) {
+                if let generation = Int(key.dropFirst(prefix.count)), generation < current { obsolete.append(key) }
+            }
+        }
+        guard !obsolete.isEmpty else { return }
+        try update { state in
+            for key in obsolete { state.claims.removeValue(forKey: key); state.sequences.removeValue(forKey: key) }
+        }
+    }
+
     func reconcileTerminal(id: String, using service: any OperationService) async throws {
         guard state.terminals[id] != nil else { throw SubmissionError.invalidTransition }
         guard queries.insert("terminal:\(id)").inserted else { return }
@@ -399,8 +419,9 @@ final class SubmissionStore {
         try applyTerminalReceipt(await service.operation(id: id))
     }
 
-    private func claimKey(namespace: String, memberID: String, generation: Int) -> String {
-        "\(namespace.utf8.count):\(namespace)|\(memberID.utf8.count):\(memberID)|\(generation)"
+    /// `generation` 이 nil 이면 그 팀장의 모든 세대가 함께 쓰는 앞부분이다.
+    private func claimKey(namespace: String, memberID: String, generation: Int?) -> String {
+        "\(namespace.utf8.count):\(namespace)|\(memberID.utf8.count):\(memberID)|" + (generation.map(String.init) ?? "")
     }
     private func update(_ change: (inout State) -> Void) throws {
         var next = state

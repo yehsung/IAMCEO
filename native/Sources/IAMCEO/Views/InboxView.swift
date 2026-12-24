@@ -91,12 +91,16 @@ struct InboxView: View {
         // 'n시간째 기다림' 표시와 오래된 결재 우선 정렬, 'n분 전'이 늘 맞도록 1분마다, 그리고 상태를 받을 때마다 다시 그린다.
         let _ = followRelativeTimes(store, visible: tabVisible)
         ScrollViewReader { proxy in
+            // 열린 결재와 카드 차례는 한 번 그릴 때 한 번만 셈해 아래로 넘긴다.
+            let open = openDecisions
+            let blocks = self.blocks
+            let shownIDs = displayedIDs(blocks)
             ScrollView {
                 // Web .ibx: 22 between the pill and each section; cards inside a section are 10 apart.
                 VStack(alignment: .leading, spacing: isMac ? 22 : 16) {
                     // The segment pill scrolls with the list: nested top bars would overlap the shell's status strips.
-                    InboxSegmentBar(segment: Binding(get: { session.segment }, set: { session.segment = $0 }), openCount: openDecisions.count, doneCount: doneCount, stretch: !wide)
-                    content
+                    InboxSegmentBar(segment: Binding(get: { session.segment }, set: { session.segment = $0 }), openCount: open.count, doneCount: doneCount, stretch: !wide)
+                    content(open: open, blocks: blocks)
                 }
                 .ceContentColumn()
             }
@@ -125,7 +129,7 @@ struct InboxView: View {
             }
             .onChange(of: store.selectedProjectID) { _, _ in resetProject() }
             .onChange(of: drafts.namespace) { _, _ in resetProject() }
-            .onChange(of: displayedIDs) { _, _ in shiftedAt = Date() }
+            .onChange(of: shownIDs) { _, _ in shiftedAt = Date() }
             .onChange(of: revealRequest) { _, request in
                 guard let request else { return }
                 scrollRestoreID = UUID(); restoringScroll = false
@@ -168,8 +172,8 @@ struct InboxView: View {
 
     private var openDecisions: [Decision] { store.decisions.filter { $0.status == "open" } }
     /// 0.3.4: 승인 카드가 열린 직원은 그 카드로 답한다. '터미널에서 답하세요' 줄을 겹쳐 보이지 않는다.
-    private var blocked: [Member] {
-        let answerable = Set(openDecisions.filter { PermissionCardInfo($0) != nil }.compactMap(\.memberId))
+    private func blockedMembers(_ open: [Decision]) -> [Member] {
+        let answerable = Set(open.filter { PermissionCardInfo($0) != nil }.compactMap(\.memberId))
         return InboxHomePolicy.approvals(store.members).filter { !answerable.contains($0.id) }
     }
     private var uncertainMembers: [Member] { store.members.filter { MemberStatusInfo.isUncertain($0) && !MemberStatusInfo.isNetworkPause($0.statusObservation?.error?.code) } }
@@ -225,7 +229,7 @@ struct InboxView: View {
         }
         return out
     }
-    private var displayedIDs: [String] { blocks.flatMap { $0.decisions.map(\.id) } }
+    private func displayedIDs(_ blocks: [InboxBlock]) -> [String] { blocks.flatMap { $0.decisions.map(\.id) } }
 
     private var doneList: [Decision] {
         let loaded = store.decisions.filter { $0.status != "open" }
@@ -238,7 +242,7 @@ struct InboxView: View {
 
     // MARK: - Layout
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(open: [Decision], blocks: [InboxBlock]) -> some View {
         if !store.hasState {
             if store.isLoading {
                 EmptyTile(loading: true, title: isMac ? String(localized: "결재를 불러오는 중입니다") : String(localized: "불러오는 중"))
@@ -246,7 +250,7 @@ struct InboxView: View {
                 emptyCard(icon: "tray", title: String(localized: "열린 프로젝트가 없습니다"), detail: isMac ? String(localized: "사이드바에서 프로젝트를 고르거나 새로 만드세요.") : String(localized: "위 제목을 눌러 프로젝트를 고르거나 새로 만드세요."))
             }
         } else if session.segment == .open {
-            openView
+            openView(open, blocks: blocks)
         } else {
             doneView
         }
@@ -254,16 +258,16 @@ struct InboxView: View {
 
     // MARK: Open view
 
-    private var openView: some View {
-        let blocks = self.blocks
+    private func openView(_ open: [Decision], blocks: [InboxBlock]) -> some View {
+        let blocked = blockedMembers(open), uncertain = uncertainMembers
         return VStack(alignment: .leading, spacing: 22) {
-            if hasOpenNotices {
+            if hasOpenNotices(open, uncertain: uncertain) {
                 VStack(alignment: .leading, spacing: 10) {
                     connectionNotice
-                    disconnectedNotice
+                    disconnectedNotice(open)
                     if linkMissing { missingLinkNotice }
-                    if !uncertainMembers.isEmpty {
-                        InlineNotice(tone: .neutral, icon: "questionmark.circle", title: String(localized: "상태 확인 불가 \(uncertainMembers.count)명"),
+                    if !uncertain.isEmpty {
+                        InlineNotice(tone: .neutral, icon: "questionmark.circle", title: String(localized: "상태 확인 불가 \(uncertain.count)명"),
                                      detail: String(localized: "승인 창이 확인되지 않았습니다. 팀 화면에서 상태 근거를 볼 수 있습니다."),
                                      actionTitle: String(localized: "팀 화면으로"), action: { router.go(.team) })
                     }
@@ -276,7 +280,7 @@ struct InboxView: View {
                     }
                 }
             }
-            if !blocked.isEmpty { approvalSection }
+            if !blocked.isEmpty { approvalSection(blocked) }
             if blocks.isEmpty && blocked.isEmpty {
                 emptyCard(title: isMac ? String(localized: "결재할 항목이 없습니다") : String(localized: "기다리는 결재가 없어요"), detail: emptyDetail)
             }
@@ -289,9 +293,9 @@ struct InboxView: View {
     }
 
     /// Notices above the open list, grouped so the section rhythm (22) does not open up between them.
-    private var hasOpenNotices: Bool {
+    private func hasOpenNotices(_ open: [Decision], uncertain: [Member]) -> Bool {
         let runnerDown = store.connectionStatus == .connected && store.projectConnectionOK == false
-        return runnerDown || (answerLock == .disconnected && !openDecisions.isEmpty) || linkMissing || !uncertainMembers.isEmpty
+        return runnerDown || (answerLock == .disconnected && !open.isEmpty) || linkMissing || !uncertain.isEmpty
     }
 
     /// Web .ibx-empty: the empty message on the same glass card as the list (title 16, body 14, 44 above and below).
@@ -318,8 +322,8 @@ struct InboxView: View {
     }
 
     /// Once above the list (the pinned strip says the link dropped; this says what happens to the CEO's memos).
-    @ViewBuilder private var disconnectedNotice: some View {
-        if answerLock == .disconnected, !store.isRestarting, !openDecisions.isEmpty {
+    @ViewBuilder private func disconnectedNotice(_ open: [Decision]) -> some View {
+        if answerLock == .disconnected, !store.isRestarting, !open.isEmpty {
             InlineNotice(tone: .attention, icon: "wifi.slash", title: String(localized: "지금은 결재에 답할 수 없습니다"),
                          detail: String(localized: "쓰던 메모는 이 기기에 남아 있고, 다시 연결되면 보낼 수 있습니다."))
         }
@@ -333,7 +337,7 @@ struct InboxView: View {
     // MARK: Approval windows (CLI menus, not decisions)
 
     /// Web BlockedList: a "승인 대기 n" heading above the cards, then one approval card per stopped session.
-    private var approvalSection: some View {
+    private func approvalSection(_ blocked: [Member]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("승인 대기").font(CEFont.section).tracking(-0.14).foregroundStyle(CE.ink)

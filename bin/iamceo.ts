@@ -1400,7 +1400,10 @@ export async function service(args: string[], dependencies?: ServiceDependencies
   Object.assign(env, { IAMCEO_LOG_WRITER: "1", IAMCEO_HOME: config.home, ...(claude ? { IAMCEO_CLAUDE_BIN: claude } : {}), ...(codex ? { IAMCEO_CODEX_BIN: codex } : {}), ...(gemini ? { IAMCEO_GEMINI_BIN: gemini } : {}), ...(core ? { IAMCEO_CORE_BIN: core } : {}), IAMCEO_CORE_SOCKET: config.coreSocket ?? join(config.home, "run", "core.sock") });
   // agy 의 폴더는 PATH 에 더하지 않는다: 서버는 agy 를 절대 경로(IAMCEO_GEMINI_BIN)로 띄우고, 더하면 agy 가 깔린 Mac 에서만
   // Claude·Codex 팀장이 부르는 도구(node·bun 등)의 우선순위가 0.2.9 와 달라진다.
-  const plist = launchdPlist({ program: dependencies?.program ?? selfCommand("serve"), home, logDir, workingDir: home, env, path: servicePath(home, [claude, codex ?? null, core ?? null], config.extraPath) });
+  // 점검표에서 더한 폴더에서만 찾은 CLI 의 폴더도 앞에 두지 않는다(끝에 붙는 extraPath 로 충분하다). 앞에 두면 그 폴더의 node 등이 지금 쓰는 것을 가린다.
+  const shellDirs = (process.env.PATH ?? "").split(":");
+  const fromShell = (bin: string | null | undefined) => bin && config.extraPath?.includes(dirname(bin)) && !shellDirs.includes(dirname(bin)) ? null : bin ?? null;
+  const plist = launchdPlist({ program: dependencies?.program ?? selfCommand("serve"), home, logDir, workingDir: home, env, path: servicePath(home, [fromShell(claude), fromShell(codex), fromShell(core)], config.extraPath) });
   if (dry) return console.log(say(`쓸 파일: ${plistPath}\n로그: ${join(logDir, "server.log")}\n실행할 명령: launchctl bootstrap ${target} ${plistPath}\n\n${plist}`,
     `File to write: ${plistPath}\nLog: ${join(logDir, "server.log")}\nCommand to run: launchctl bootstrap ${target} ${plistPath}\n\n${plist}`));
   if (!claude) console.log(say("claude 명령을 찾지 못했습니다. Claude Code 를 설치한 뒤 iamceo service install 을 다시 실행하세요. 그때 찾은 위치를 서비스에 적어 둡니다.",

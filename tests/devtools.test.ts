@@ -383,6 +383,31 @@ describe("점검 판정: 개발 도구", () => {
     }
   });
 
+  test("서버는 못 찾지만 터미널에는 있는 AI CLI 는 '설치하지 않음'이라 하지 않고, 그 줄에 바로 '서비스 PATH에 더하기'를 단다", () => {
+    const dir = `${HOME}/.nvm/versions/node/v22.4.0/bin`;
+    const d = (pending = false) => devtools({ path: { missing: [{ dir, commands: ["claude", "codex", "npm"], pending }, { dir: "/opt/agy/bin", commands: ["agy"], pending: false }], differs: [] } });
+    const missing = { claude: { installed: false, login: "unknown" as const }, codex: { installed: false, login: "unknown" as const } };
+    const line = (id: string, facts_: DoctorFacts, lang: "ko" | "en" = "ko") => doctorChecks(facts_, lang).find(item => item.id === id)!;
+    const claude = line("claude", facts(d(), { providers: missing }));
+    expect(claude).toMatchObject({ state: "fail", detail: "터미널에는 Claude Code가 있지만 서버가 찾지 못합니다 · ~/.nvm/versions/node/v22.4.0/bin",
+      actions: [{ kind: "service_path_add", dir, commands: ["claude"], pending: false }] });
+    expect(claude.fix).toContain("다시 설치할 필요는 없습니다");
+    expect(line("codex", facts(d(), { providers: missing, codexInUse: true }))).toMatchObject({ state: "fail", actions: [{ dir, commands: ["codex"] }] });
+    expect(line("codex", facts(d(), { providers: missing, codexInUse: false })).state).toBe("unknown");
+    expect(line("gemini", facts(d(), { providers: missing, geminiInUse: true }))).toMatchObject({ state: "fail", actions: [{ dir: "/opt/agy/bin", commands: ["agy"] }] });
+    // 더한 뒤 아직 다시 시작하지 않았으면 다시 시작만 남았다고 한다.
+    const pending = line("claude", facts(d(true), { providers: missing }));
+    expect(pending.fix).toContain("더해 두었습니다");
+    expect(pending.actions).toEqual([{ kind: "service_path_add", dir, commands: ["claude"], pending: true }]);
+    expect(line("claude", facts(d(), { providers: missing }), "en").detail).toContain("available in Terminal");
+    // 터미널에도 없거나 셸을 읽지 못했으면 예전처럼 설치를 권한다.
+    for (const none of [devtools(), devtools({ path: null }), null]) {
+      const item = line("claude", facts(none, { providers: missing }));
+      expect(item).toMatchObject({ state: "fail", detail: "Claude Code를 찾지 못했습니다" });
+      expect(item.actions).toBeUndefined();
+    }
+  });
+
   test("명령줄 출력은 여러 줄 설명의 이어지는 줄을 들여 쓴다", () => {
     const report = doctorReport(facts(devtools({ hooksOff: [{ projectId: "p", name: "결제 연동", reinstall: [] }] })), "ko", "0.2.13");
     expect(formatDoctorReport(report, "ko")).toContain("! 개발 도구 — git 2.54.0 · GitHub CLI 2.83.0 로그인됨(범위 repo·workflow) · PATH 터미널과 같음\n    IAMCEO가 git 훅을 꺼 둔 프로젝트: 결제 연동");

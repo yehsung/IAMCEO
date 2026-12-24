@@ -9889,6 +9889,16 @@
         }
       }
     },
+    "몇 초 동안 연결이 끊기지만 팀장 세션은 그대로 이어집니다. 더한 폴더는 다시 시작한 뒤 새로 여는 세션부터 적용됩니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection drops for a few seconds, but lead sessions continue. The added folder applies to sessions opened after the restart."
+          }
+        }
+      }
+    },
     "모델" : {
       "localizations" : {
         "en" : {
@@ -21880,6 +21890,16 @@
         }
       }
     },
+    "지금 다시 시작" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart now"
+          }
+        }
+      }
+    },
     "지금 동기화" : {
       "localizations" : {
         "en" : {
@@ -32023,6 +32043,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Update the server to see them here."
+          }
+        }
+      }
+    },
+    "서버를 지금 다시 시작할까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart the server now?"
           }
         }
       }

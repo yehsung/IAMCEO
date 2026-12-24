@@ -186,11 +186,29 @@ function newVersionNote(f: DoctorFacts, provider: CliProvider, lang: DoctorLang)
   return update?.available && update.latest ? t(lang, ` · 새 판 ${update.latest}`, ` · new version ${update.latest}`) : "";
 }
 
+/** 서버는 못 찾지만 터미널(로그인 셸)의 PATH 에는 있는 CLI 의 폴더. nvm·fnm·mise 로 깐 것이 이렇다. 없거나 셸을 읽지 못했으면 undefined. */
+function terminalFolder(f: DoctorFacts, command: string): { dir: string; pending: boolean } | undefined {
+  return f.devtools?.path?.missing.find(item => item.commands.includes(command));
+}
+
+/** '설치하지 않음'이 아니라 '터미널에는 있다'. 다시 깔 일이 아니므로 폴더를 서비스 PATH 에 더하는 단추를 그 줄에 바로 단다. */
+function terminalOnlyCheck(f: DoctorFacts, lang: DoctorLang, found: { dir: string; pending: boolean }, line: { id: string; title: string; name: string; command: string; state: DoctorCheck["state"] }): DoctorCheck {
+  const home = f.devtools?.home, dir = home && found.dir.startsWith(`${home}/`) ? `~${found.dir.slice(home.length)}` : found.dir;
+  const restart = t(lang, "이 Mac의 앱에서 '지금 다시 시작'을 누르거나 Mac을 다시 시작하면 적용됩니다.", "Click “Restart now” in the app on this Mac, or restart the Mac, to apply it.");
+  return { id: line.id, state: line.state, title: line.title,
+    detail: t(lang, `터미널에는 ${line.name}가 있지만 서버가 찾지 못합니다 · ${dir}`, `${line.name} is available in Terminal, but the server can't find it · ${dir}`),
+    fix: found.pending ? t(lang, `이 폴더를 서비스 PATH에 더해 두었습니다. ${restart}`, `This folder was added to the service PATH. ${restart}`)
+      : t(lang, `다시 설치할 필요는 없습니다. 앱의 '서비스 PATH에 더하기'로 이 폴더를 더한 뒤 서버를 다시 시작하세요. ${restart}`, `You don't need to reinstall it. Add this folder with “Add to service PATH” in the app, then restart the server. ${restart}`),
+    actions: [{ kind: "service_path_add", dir: found.dir, commands: [line.command], pending: found.pending }] };
+}
+
 function claudeCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const p = f.providers.claude;
   const version = versionOf(f, "claude");
   const installed = t(lang, `설치됨${version ? ` · ${version}` : ""}`, `Installed${version ? ` · ${version}` : ""}`) + newVersionNote(f, "claude", lang);
   if (!p.installed) {
+    const terminal = terminalFolder(f, CLI_INFO.claude.program);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "claude", title: "Claude Code", name: "Claude Code", command: CLI_INFO.claude.program, state: "fail" });
     return check("claude", "fail", "Claude Code", t(lang, "Claude Code를 찾지 못했습니다", "Claude Code was not found"),
       t(lang, "Claude Code를 설치하고(claude.com/claude-code) 터미널에서 claude를 한 번 실행해 로그인하세요.",
         "Install Claude Code (claude.com/claude-code), then run claude once in Terminal and sign in."));
@@ -209,6 +227,8 @@ function codexCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const version = versionOf(f, "codex");
   const installed = t(lang, `설치됨${version ? ` · ${version}` : ""}`, `Installed${version ? ` · ${version}` : ""}`) + newVersionNote(f, "codex", lang);
   if (!p.installed) {
+    const terminal = terminalFolder(f, CLI_INFO.codex.program);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "codex", title: "Codex", name: "Codex", command: CLI_INFO.codex.program, state: f.codexInUse ? "fail" : "unknown" });
     if (f.codexInUse) {
       return check("codex", "fail", "Codex", t(lang, "Codex를 쓰는 총괄·팀장이 있는데 Codex를 찾지 못했습니다", "Some sessions use Codex, but Codex was not found"),
         t(lang, "Codex CLI를 설치하고(npm install -g @openai/codex) 터미널에서 codex를 한 번 실행해 로그인하세요.",
@@ -242,6 +262,8 @@ function geminiCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck | null {
   const firstRun = t(lang, "이 Mac의 터미널에서 agy를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝내세요.",
     "run agy once in Terminal on this Mac to sign in and finish the first-run setup (terms).");
   if (!p?.installed) {
+    const terminal = terminalFolder(f, CLI_INFO.gemini.program);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id, title, name: "Antigravity CLI", command: CLI_INFO.gemini.program, state: "fail" });
     return { id, state: "fail", title,
       detail: t(lang, "Gemini를 쓰는 총괄·팀장이 있는데 Antigravity CLI(agy)를 찾지 못했습니다", "Some sessions use Gemini, but the Antigravity CLI (agy) was not found"),
       fix: t(lang, `Antigravity CLI를 설치한 뒤(curl -fsSL https://antigravity.google/cli/install.sh | bash) ${firstRun}`,

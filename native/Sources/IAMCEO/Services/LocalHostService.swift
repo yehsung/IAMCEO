@@ -135,6 +135,9 @@ final class LocalHostService {
         return ServerUpgradeOffer(runningVersion: running.version, bundledVersion: bundled.version, bundledBuildID: bundled.buildID)
     }
 
+    /// 다시 시작해도 판이 바뀌지 않는가. 어느 쪽이든 모르면 아니다.
+    nonisolated static func restartKeepsBuild(running: String, bundled: String) -> Bool { !running.isEmpty && running == bundled }
+
     /// 연결한 주소가 이 Mac 의 그 데이터 홈 서버이고, 그 서비스가 이 앱 안의 실행 파일로 등록돼 있는가.
     nonisolated static func managesService(endpoint: String, configuredPort: Int, plist: [String: Any]?, daemonPath: String,
                                            dataHome: URL, defaultHome: URL) -> Bool {
@@ -153,6 +156,24 @@ final class LocalHostService {
     /// 지금 붙은 서버가 이 앱이 관리하는 옛 버전 서버인지 본다. 하나라도 확인하지 못하면 nil(묻지 않는다).
     /// 서비스·파일·서버를 바꾸지 않는다(읽기만).
     static func checkServerUpgrade(endpoint: String) async -> ServerUpgradeOffer? {
+        guard let server = await managedServer(endpoint: endpoint) else { return nil }
+        return upgradeOffer(endpoint: endpoint, configuredPort: server.configuredPort, plist: server.plist, daemonPath: server.daemonPath, dataHome: server.dataHome,
+                            defaultHome: server.defaultHome, running: server.running, bundled: server.bundled)
+    }
+
+    /// 0.4.0: 서비스 PATH 를 바꾼 뒤 '지금 다시 시작'을 보여도 되는가. 이 앱이 관리하는 서비스이고 도는 서버가 앱에 든 것과 **같은 빌드**일 때만이다:
+    /// 다시 시작은 앱에 든 서버로 띄우는 일이라, 다르면 판이 바뀐다(옛 판은 '새 버전으로 다시 시작' 줄이 맡는다).
+    static func canRestartServer(endpoint: String) async -> Bool {
+        guard let server = await managedServer(endpoint: endpoint) else { return false }
+        return restartKeepsBuild(running: server.running.buildID, bundled: server.bundled.buildID)
+    }
+
+    private struct ManagedServer {
+        let configuredPort: Int, plist: [String: Any], daemonPath: String, dataHome: URL, defaultHome: URL
+        let running: (buildID: String, version: String), bundled: (buildID: String, version: String)
+    }
+
+    private static func managedServer(endpoint: String) async -> ManagedServer? {
         let environment = ProcessInfo.processInfo.environment
         let dataHome = dataHome(environment: environment)
         guard let resources = try? runtimeResources(environment: environment),
@@ -175,9 +196,8 @@ final class LocalHostService {
               let daemon = readiness.daemon, daemon.ready else { return nil }
         // 서비스가 실제로 올라와 있어야 '다시 시작'이 뜻이 있다.
         guard (try? await run(URL(fileURLWithPath: "/bin/launchctl"), arguments: ["print", "gui/\(getuid())/com.iamceo.server"], environment: environment, timeout: 10)) == 0 else { return nil }
-        return upgradeOffer(endpoint: endpoint, configuredPort: configuredPort, plist: plist, daemonPath: resources.daemon.path, dataHome: dataHome,
-                            defaultHome: defaultHome, running: (buildID: daemon.buildId, version: daemon.version),
-                            bundled: (buildID: bundledBuild, version: bundledVersion))
+        return ManagedServer(configuredPort: configuredPort, plist: plist, daemonPath: resources.daemon.path, dataHome: dataHome, defaultHome: defaultHome,
+                             running: (buildID: daemon.buildId, version: daemon.version), bundled: (buildID: bundledBuild, version: bundledVersion))
     }
 
     /// 앱에 든 서버로 서비스를 다시 시작한다(`iamceo service install --restart`). 팀장 세션은 실행 엔진이 쥐고 있어 이어진다.
@@ -190,18 +210,34 @@ final class LocalHostService {
         guard let current = await Self.checkServerUpgrade(endpoint: endpoint), current.bundledBuildID == expected.bundledBuildID else {
             throw LocalHostError(String(localized: "서버 상태가 바뀌어 다시 시작하지 않았습니다. 설정에서 다시 확인해 주세요."))
         }
+        try await restartService(progress: String(localized: "서버를 새 버전으로 다시 시작하는 중"))
+        statusText = String(localized: "서버를 새 버전으로 다시 시작했습니다")
+    }
+
+    /// 같은 빌드의 서버를 다시 시작한다(서비스 PATH 적용). 위와 같은 길이라 팀장 세션은 이어진다. 바로 앞에서 조건을 다시 본다.
+    func restartServer(endpoint: String) async throws {
+        guard !isStarting else { throw LocalHostError(String(localized: "이미 이 Mac의 서버를 준비하고 있습니다.")) }
+        isStarting = true
+        defer { isStarting = false }
+        guard await Self.canRestartServer(endpoint: endpoint) else {
+            throw LocalHostError(String(localized: "서버 상태가 바뀌어 다시 시작하지 않았습니다. 설정에서 다시 확인해 주세요."))
+        }
+        try await restartService(progress: String(localized: "서버를 다시 시작하는 중"))
+        statusText = ""
+    }
+
+    private func restartService(progress: String) async throws {
         let environment = ProcessInfo.processInfo.environment
         let resources = try Self.runtimeResources(environment: environment)
         var launchEnvironment = environment
         launchEnvironment["IAMCEO_HOME"] = Self.dataHome(environment: environment).path
         launchEnvironment["IAMCEO_CORE_BIN"] = resources.core.path
-        statusText = String(localized: "서버를 새 버전으로 다시 시작하는 중")
+        statusText = progress
         // service install --restart 는 내리고, 새 설정으로 올리고, 새 build 가 준비될 때까지(최대 30초) 기다린다.
         let status = try await Self.run(resources.daemon, arguments: ["service", "install", "--restart"], environment: launchEnvironment, timeout: 150)
         guard status == 0 else {
             throw LocalHostError(String(localized: "서버를 다시 시작하지 못했습니다(종료 코드 \(status)). 잠시 뒤 다시 시도하거나 ~/.iamceo/logs의 서버 로그를 확인하세요."))
         }
-        statusText = String(localized: "서버를 새 버전으로 다시 시작했습니다")
     }
 
     /// 실행 파일 한 줄 출력(버전 등). 실패하면 nil.

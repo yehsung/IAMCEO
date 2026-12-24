@@ -71,7 +71,7 @@ describe("App Store 등록 정보", () => {
   });
 
   test("쓴 글이 AI 회사로 간다는 것을 두 언어의 설명과 심사 메모가 밝히고, 심사 메모는 4,000바이트를 넘지 않는다", () => {
-    expect(listings.ko.description).toMatch(/AI의 회사로 갑니다/);
+    expect(listings.ko.description).toMatch(/고른 AI 회사로 전송됩니다|선택한 AI 회사로 전송됩니다/);
     expect(listings.en.description).toMatch(/to the company behind the AI you chose/);
     const notes = /```text\n([\s\S]*?)\n```/.exec(readFileSync(resolve(ROOT, "README.md"), "utf8"))![1];
     expect(Buffer.byteLength(notes, "utf8")).toBeLessThanOrEqual(4000);

@@ -541,7 +541,7 @@ struct AppShell: View {
             secretaryChat
                 .modifier(TabVisibleUntilGone(selected: router.destination == .chat))
                 .tabItem {
-                    if let icon = store.secretaryCharacter?.menuIcon { Image(uiImage: icon) } else { Image(systemName: Destination.chat.icon) }
+                    if let icon = store.shownCharacter.menuIcon { Image(uiImage: icon) } else { Image(systemName: Destination.chat.icon) }
                     Text(SecretaryCharacter.name)
                 }
                 .tag(Destination.chat)

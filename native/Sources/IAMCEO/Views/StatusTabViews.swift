@@ -112,7 +112,7 @@ struct StatusHqCard: View {
             Plate(padding: 0) {
                 HomeRowButton(minHeight: 52, action: { router.openMember(member.id) }) {
                     HStack(spacing: 10) {
-                        SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 30, lively: look.lively)
+                        SecretaryAvatar(character: store.shownCharacter, mood: look.mood, size: 30, lively: look.lively)
                         SecretaryStatusReader { status in
                             Text(status.text).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(2)
                         }

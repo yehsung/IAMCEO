@@ -72,6 +72,14 @@ struct SecretaryStatusKeeper: View {
                 if router.secretaryStatusHold != live { router.secretaryStatusHold = live }
             }
             .onDisappear { router.secretaryStatusHold = nil }
+            #if DEBUG
+            // 화면 견본: `--pick <종류>` 는 6초 뒤 그 아잉이로 바꾼다(머리와 아래 막대가 따라 바뀌는지 본다).
+            .task {
+                guard store.isDemo, let character = LaunchOptions.value(after: "--pick").flatMap(SecretaryCharacter.init(rawValue:)), let id = store.selectedProjectID else { return }
+                try? await Task.sleep(for: .seconds(6))
+                _ = await store.pickSecretaryCharacter(character, projectID: id)
+            }
+            #endif
             .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
@@ -97,7 +105,7 @@ struct SecretaryStatusHeader: View {
         return Button { router.openAingStage() } label: {
             VStack(spacing: -9) {
                 // 늘 유리 원 안에 있고, 누르면 이 원이 그대로 커진다.
-                SecretaryOrbAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: AingStageMath.seed * 2, lively: look.lively)
+                SecretaryOrbAvatar(character: store.shownCharacter, mood: look.mood, size: AingStageMath.seed * 2, lively: look.lively)
                     .opacity(lifted ? 0 : 1).animation(nil, value: lifted)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.center = CGPoint(x: $0.midX, y: $0.midY) }
                 line(status)

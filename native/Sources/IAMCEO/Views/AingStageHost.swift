@@ -224,13 +224,13 @@ private struct AingStageCanvas<Edge: View>: View, Animatable {
             if !fades {
                 // 원과 뒤가 같은 바탕색이라 뒤를 어둡게 해야 가장자리가 보인다. 가장자리는 선이 아니라 바깥으로 스러지는 캐릭터의 빛이다.
                 Color.black.opacity(0.45 * p)
-                AingStageRim(tint: (store.secretaryCharacter ?? .aing).glow, reach: reach)
+                AingStageRim(tint: store.shownCharacter.glow, reach: reach)
                     .scaleEffect(AingStageMath.scale(p, reach: reach)).position(start)
                     .opacity(near)
             }
             ZStack(alignment: .top) {
                 CE.bg
-                SecretaryGlow(character: store.secretaryCharacter ?? .aing)
+                SecretaryGlow(character: store.shownCharacter)
                     .frame(width: 580, height: 500).position(x: layout.center.x, y: layout.center.y + 34)
                 AingStageView(layout: layout, progress: p, space: space)
             }
@@ -287,7 +287,7 @@ private struct AingStageHero: View {
             ZStack {
                 // 머리의 유리 원이 그대로 커진다. 테두리는 줄여 그려도 머리에서와 같은 1pt 로 보이게 굵은 것과 겹쳐 바꾼다.
                 ZStack {
-                    SecretaryOrb(character: store.secretaryCharacter ?? .aing, size: layout.disc, rimmed: false)
+                    SecretaryOrb(character: store.shownCharacter, size: layout.disc, rimmed: false)
                     SecretaryOrbRim(size: layout.disc, width: 1 / small).opacity(away)
                     SecretaryOrbRim(size: layout.disc).opacity(progress)
                     AingStageFigure(size: layout.avatar).offset(y: -layout.disc * SecretaryOrbAvatar.lift)
@@ -358,7 +358,7 @@ private struct AingStageFigure: View {
     let size: CGFloat
     var body: some View {
         let look = store.secretaryLook
-        SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: size, lively: look.lively)
+        SecretaryAvatar(character: store.shownCharacter, mood: look.mood, size: size, lively: look.lively)
     }
 }
 

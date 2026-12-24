@@ -195,6 +195,11 @@ struct SecretaryAvatar: View {
 extension AppStore {
     /// 지금 프로젝트 비서의 모습. 비서 틀이 아니면 nil.
     var secretaryCharacter: SecretaryCharacter? { secretaryFront?.character }
+    /// 화면에 그릴 아잉이. 프로젝트를 바꾸는 동안(상태가 아직 없을 때)에도 목록에서 그 프로젝트가 고른 아잉이를 알아,
+    /// 보라 아잉이나 다른 그림이 스쳐 가지 않는다.
+    var shownCharacter: SecretaryCharacter {
+        secretaryCharacter ?? projects.first { $0.id == selectedProjectID }.flatMap { secretaryCharacter(of: $0) } ?? .aing
+    }
     /// 목록의 한 프로젝트가 비서 틀로 열리면 그 비서의 모습. 본사는 iPhone 에서만 있다.
     func secretaryCharacter(of project: ProjectSummary) -> SecretaryCharacter? {
         guard opensInChat(project) else { return nil }

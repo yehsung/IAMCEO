@@ -82,6 +82,12 @@ enum ChangeText {
         overlap.conflict ? String(localized: "\(overlap.with): 파일 \(overlap.files.count)개가 겹쳐 충돌할 수 있어요")
             : String(localized: "\(overlap.with): 같은 파일 \(overlap.files.count)개를 고치고 있어요")
     }
+    /// 겹친 파일의 이름. 앞의 셋까지 적는다.
+    static func overlapFiles(_ overlap: ChangeOverlap) -> String? {
+        guard !overlap.files.isEmpty else { return nil }
+        let names = overlap.files.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", "), more = overlap.files.count - 3
+        return more > 0 ? names + " " + String(localized: "외 \(more)개") : names
+    }
     /// 서버가 실행하는 카드의 결과. 아직 답하지 않은 카드는 nil.
     static func card(_ change: DecisionChange) -> String? {
         switch (change.kind, change.state) {

@@ -94,6 +94,7 @@ struct ProvisionalLine: View {
     /// 추천안으로 답한다. 카드가 쓰던 메모를 함께 보내도록 카드의 길로 보낸다. 목록 결재는 이 줄이 바로 보낸다.
     var onKeep: () -> Void
     @State private var busy = false
+    @State private var showsUndo = false
     @State private var error: String?
 
     var body: some View {
@@ -104,7 +105,7 @@ struct ProvisionalLine: View {
                 Text(notice.text)
                     .font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
                     .fixedSize(horizontal: false, vertical: true)
-                    .help(decision.provisional.flatMap { $0.undo.isEmpty ? nil : String(localized: "되돌리는 방법: \($0.undo)") } ?? "")
+                if let undo = decision.provisional?.undo, !undo.isEmpty { undoLine(undo) }
                 if notice.button != .keep || !decision.hasItems || !decision.provisionalReplies.isEmpty {
                     let button = Button(notice.button.label) { press(notice.button) }
                         .disabled(locked || busy || store.isArchive || !store.uiCanWrite)
@@ -115,6 +116,25 @@ struct ProvisionalLine: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutProbe("decision.provisional")
+        }
+    }
+
+    /// '이대로 좋아요'와 다른 답 사이에서 고를 때 보는 글이라 눌러서 펼친다(iPhone 에도 보이게).
+    @ViewBuilder private func undoLine(_ undo: String) -> some View {
+        Button { showsUndo.toggle() } label: {
+            HStack(spacing: 4) {
+                Text("되돌리는 방법")
+                Image(systemName: "chevron.right").font(.ceSystem(size: 9, weight: .bold)).foregroundStyle(CE.ink3)
+                    .rotationEffect(.degrees(showsUndo ? 90 : 0)).accessibilityHidden(true)
+            }
+            .font(CEFont.note.weight(.semibold)).foregroundStyle(CE.ink2)
+            .frame(minHeight: isMac ? 28 : 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(showsUndo ? "펼침" : "접힘")
+        if showsUndo {
+            Text(undo).font(CEFont.note).foregroundStyle(CE.ink).lineSpacing(CELeading.note)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         }
     }
 

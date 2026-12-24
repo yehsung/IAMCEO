@@ -209,12 +209,12 @@ struct ChangesView: View {
             }
             if uncommitted > 0 { note(String(localized: "아직 커밋하지 않은 파일 \(uncommitted)개")) }
             ForEach(Array((source.overlaps ?? []).enumerated()), id: \.offset) { _, overlap in
-                note(ChangeText.overlap(overlap)).help(overlap.files.joined(separator: "\n"))
+                note([ChangeText.overlap(overlap), ChangeText.overlapFiles(overlap)].compactMap { $0 }.joined(separator: "\n"))
             }
             if !changes.commits.isEmpty {
                 note(String(localized: "커밋 \(changes.commits.count)개"))
                 ForEach(changes.commits) { commit in
-                    Text(commit.subject).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(2).help(commit.sha)
+                    Text([String(commit.sha.prefix(7)), commit.subject].filter { !$0.isEmpty }.joined(separator: " ")).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(2)
                 }
             }
         }
@@ -295,7 +295,7 @@ private struct ChangeFileView: View {
     @State private var attempt = 0
     @State private var editing: Int?
     @State private var wraps = !isMac
-    @State private var width: CGFloat = 0
+    @State private var pane = CGSize.zero
     @State private var columns = 0
     @ScaledMetric(relativeTo: .caption) private var phoneColumn: CGFloat = 7.3
 
@@ -319,14 +319,16 @@ private struct ChangeFileView: View {
                 }
                 footer.frame(width: paneWidth, alignment: .leading)
             }
-            .frame(width: wraps ? nil : max(width, CGFloat(columns) * (isMac ? 7.8 * CE.style.fixedFontScale : phoneColumn) + 90), alignment: .leading)
+            .frame(width: wraps ? nil : max(pane.width, CGFloat(columns) * (isMac ? 7.8 * CE.style.fixedFontScale : phoneColumn) + 90), alignment: .leading)
+            // 두 방향으로 미는 화면은 내용이 짧으면 가운데에 놓는다. 창 높이만큼 채워 위에 붙인다(TerminalMirrorView 와 같다).
+            .frame(minHeight: wraps ? nil : pane.height, alignment: .topLeading)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { pane = $0 }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: model.revision) { _, _ in if failure != nil { attempt += 1 } }
         .task(id: "\(changes.key)|\(attempt)") { await load(from: 0) }
     }
-    private var paneWidth: CGFloat? { width > 0 ? width : nil }
+    private var paneWidth: CGFloat? { pane.width > 0 ? pane.width : nil }
     /// 지금 그린 줄에 맞는 초안만 줄 아래에 보인다.
     private var draft: ReviewDraft? {
         guard shownKey == changes.key, let key = model.draftKey, let draft = drafts.review(for: key), draft.key == changes.key else { return nil }
@@ -562,12 +564,19 @@ struct DecisionChangeLink: View {
                 }
                 if store.serverFeatures.changes, change.files > 0, let scope = change.scope {
                     Button { target = ChangesTarget(projectID: decision.projectId, source: change.source, scope: scope) } label: {
-                        HStack(spacing: 6) {
-                            Text("바뀐 파일 \(change.files)개 보기").foregroundStyle(CE.accent).fontWeight(.semibold)
-                            if !change.risks.isEmpty { Text("확인할 것 \(change.risks.count)가지").foregroundStyle(CE.attention) }
-                            Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                        let files: Text = Text("바뀐 파일 \(change.files)개 보기").foregroundStyle(CE.accent).fontWeight(.semibold)
+                        let risks: Text? = change.risks.isEmpty ? nil : Text("확인할 것 \(change.risks.count)가지").foregroundStyle(CE.attention)
+                        let arrow = Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                        // 둘 다 반영을 정할 때 보는 값이라 자르지 않는다. 한 줄에 안 들어가면(큰 글자) 두 줄로 내린다.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { files.fixedSize(); risks?.fixedSize(); arrow }
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) { files.fixedSize(horizontal: false, vertical: true); arrow }
+                                risks?.fixedSize(horizontal: false, vertical: true)
+                            }
+                            .multilineTextAlignment(.leading)
                         }
-                        .font(CEFont.note).lineLimit(1)
+                        .font(CEFont.note)
                         .frame(minHeight: isMac ? 28 : 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

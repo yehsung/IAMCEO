@@ -158,6 +158,12 @@ final class ChangesTests: XCTestCase {
         XCTAssertNil(ChangeText.state(.unknown))
     }
 
+    func testOverlapNamesTheFiles() {
+        XCTAssertNil(ChangeText.overlapFiles(ChangeOverlap(with: "로그인")))
+        XCTAssertEqual(ChangeText.overlapFiles(ChangeOverlap(with: "로그인", files: ["src/a.ts", "b.ts"])), "a.ts, b.ts")
+        XCTAssertEqual(ChangeText.overlapFiles(ChangeOverlap(with: "로그인", files: ["a", "b", "c", "d", "e"])), "a, b, c 외 2개")
+    }
+
     func testStaleAndSlowReadsAreToldApart() {
         XCTAssertEqual(ChangeText.failure(APIError(status: 409, message: "", code: "changes_stale")), "방금 바뀌었어요. 새로 고쳐 주세요.")
         XCTAssertEqual(ChangeText.failure(APIError(status: 504, message: "", code: "changes_timeout")), "변경을 읽는 데 오래 걸려요.")

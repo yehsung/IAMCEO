@@ -579,7 +579,7 @@ struct AppShell: View {
                 .opens(router.aingStage == nil ? "pending-decisions" : AingStageDecisions.source, from: sheetSpace)
         }
         .background { SecretaryStatusKeeper() }
-        // 대표 12-23 "상단부분은 고정된거 같으면서 그 밑으론 슬라이드로 전환": 머리는 탭 밖에 하나만 있고, 탭을 바꾸면 그 아래만 옆으로 미끄러진다.
+        // 머리는 탭 밖에 하나만 있고, 탭을 바꾸면 그 아래만 옆으로 미끄러진다.
         .overlay(alignment: .top) { secretaryTop }
         .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { showArchive = true }))
         .modifier(AingStageHost(anchor: stageAnchor, space: sheetSpace))
@@ -653,7 +653,7 @@ struct AppShell: View {
         var back: (() -> Void)? { if case .back(_, let action) = self { action } else { nil } }
     }
 
-    /// 0.3.4(대표 12-23 "피클만 못한 곳 전부"): 가운데에 큰 아잉이와 그 아래 지금 하는 일(대표 12-23 "어느 탭에서든 지금 일 시킨거 어케하고있는지"),
+    /// 0.3.4: 가운데에 큰 아잉이와 그 아래 지금 하는 일(어느 탭에서든 맡긴 일이 어떻게 되고 있는지 보인다),
     /// 왼쪽에 프로젝트 목록, 오른쪽 결재.
     /// 다섯 탭이 모두 이 머리 하나를 쓴다.
     private func secretaryHeader(_ leading: SecretaryHeaderLeading) -> some View {

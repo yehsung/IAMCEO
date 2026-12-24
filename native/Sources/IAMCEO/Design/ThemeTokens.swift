@@ -17,7 +17,7 @@ import UIKit
 
 /// The five themes. Raw values are the stored keys (the design file's ids).
 enum ThemeID: String, CaseIterable, Identifiable, Sendable {
-    /// 0.3.4: 흰 바탕에 회색 면만 있는 모양(대표 12-23 "깔끔해보여야해"). iPhone 의 기본이다.
+    /// 0.3.4: 흰 바탕에 회색 면만 있는 모양. iPhone 의 기본이다.
     case clean = "clean"
     case standard = "default"
     case frost = "frosted-glass"

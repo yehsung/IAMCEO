@@ -508,7 +508,7 @@ struct ChatReportRow: View {
 /// the next row sits 12 below. 12 semibold: bold 11.5 Hangul looks blotchy.
 struct ChatDaySeparator: View {
     let label: String
-    /// 0.3.4: iPhone 비서 칸은 줄 없이 가운데 글자만(피클·메시지 앱처럼).
+    /// 0.3.4: iPhone 비서 칸은 줄 없이 가운데 글자만(메시지 앱처럼).
     var plain = false
     var body: some View {
         if plain {

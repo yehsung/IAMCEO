@@ -461,7 +461,7 @@ extension View {
         modifier(GlassChrome(shape: shape, tint: tint, interactive: interactive))
     }
 
-    /// 0.3.4(대표 "리퀴드 글래스 쓸 수 있는 건 써보자"): iPhone 의 떠 있는 조작부(입력칸·빠른 답·맨 아래로)에 iOS 26 의 리퀴드 글래스를 물들이지 않고
+    /// 0.3.4: iPhone 의 떠 있는 조작부(입력칸·빠른 답·맨 아래로)에 iOS 26 의 리퀴드 글래스를 물들이지 않고
     /// 그대로 쓴다. 글이 담기는 면(말풍선·카드)에는 쓰지 않는다. 다른 테마와 투명도 줄이기는 불투명한 면, iOS 26 전에는 얇은 재질이다.
     func liquidGlass<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = true) -> some View {
         modifier(LiquidGlass(shape: shape, tint: tint, interactive: interactive))

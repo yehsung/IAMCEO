@@ -51,7 +51,7 @@ struct ChatView: View {
             }
         } else {
             let scope = ChatScope(store: store, router: router)
-            // 0.3.4: iPhone 비서 칸은 칩 줄 없이(피클처럼 위쪽 제목 한 줄만).
+            // 0.3.4: iPhone 비서 칸은 칩 줄 없이(위쪽 제목 한 줄만).
             let bare = !isMac && scope.isSecretaryThread && !store.isArchive
             // 두 갈래는 서로 다른 화면이다. 한 화면 안에서 칩 줄만 넣었다 빼면 대화 목록의 배치가 끝없이 돌아 앱이 굳는다
             // (iPhone 시험 testSecretaryModeDrawsTheOwnerThreadAndTeamNewsApart, 12-23).

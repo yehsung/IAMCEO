@@ -142,7 +142,7 @@ struct SecretaryBubbleText: View {
     }
 }
 
-/// A1: 비서 칸에서 비서가 쓴 글 하나. 제목과 본문이 다 있으면 말풍선 둘(피클 '통화 끝!' + 자세히), 그 아래 첨부·결재 칩·정정 칩·
+/// A1: 비서 칸에서 비서가 쓴 글 하나. 제목과 본문이 다 있으면 말풍선 둘(짧은 제목 + 자세히), 그 아래 첨부·결재 칩·정정 칩·
 /// 자료 칩·기억 칩(A10), 묶음 끝이면 시각. 복사: Mac 은 오른쪽 클릭 메뉴, iPhone 은 글을 길게 누르면 시스템 복사 메뉴.
 struct ChatSecretaryRow: View {
     @Environment(AppStore.self) private var store

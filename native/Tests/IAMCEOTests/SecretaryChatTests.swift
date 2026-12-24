@@ -127,7 +127,7 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(ChatBubbleWidth.limit(width: 300, fraction: ChatBubbleMetrics.phoneFraction, cap: ChatBubbleMetrics.macMaxWidth), 258, accuracy: 0.01)
         // 웹 기준 수치: 같은 비서 글을 웹은 .th-card .md(15px / 1.65)로, 내 말풍선 .th-mine 은 안 여백 10 15 11 로 그린다(검토 app-ui-2:
         // 1.45·10/14 는 웹보다 촘촘했다). 내 말풍선(ChatBodyText)도 1.65 다.
-        // 0.3.4: iPhone 은 메신저 모양을 촘촘하게: 16 / 1.3, 모서리 18, 안 여백 8 13 8(대표 12-23 "어둡고 깔끔하고 컴팩트하게").
+        // 0.3.4: iPhone 은 메신저 모양을 촘촘하게: 16 / 1.3, 모서리 18, 안 여백 8 13 8.
         XCTAssertEqual(ChatBubbleMetrics.radius, 18); XCTAssertEqual(ChatBubbleMetrics.tail, 5)
         XCTAssertEqual(ChatBubbleMetrics.paddingTop, isMac ? 10 : 8); XCTAssertEqual(ChatBubbleMetrics.paddingBottom, isMac ? 11 : 8)
         XCTAssertEqual(ChatBubbleMetrics.paddingHorizontal, isMac ? 15 : 13)

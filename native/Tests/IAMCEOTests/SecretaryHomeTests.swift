@@ -13,7 +13,7 @@ final class SecretaryHomeTests: XCTestCase {
 
     // MARK: 길
 
-    /// 대화가 첫 탭, 홈 자리는 맨 오른쪽 '현황'이다(대표 12-23 "하단바 맨 오른쪽에 탭을 하나 더").
+    /// 대화가 첫 탭, 홈 자리는 맨 오른쪽 '현황'이다.
     func testTabsKeepTheChatFirstAndStatusLast() {
         XCTAssertEqual(Router.secretaryTabs, [.chat, .inbox, .team, .files, .home])
         XCTAssertLessThanOrEqual(Router.secretaryTabs.count, 5, "여섯부터는 시스템이 '더 보기'로 접는다")

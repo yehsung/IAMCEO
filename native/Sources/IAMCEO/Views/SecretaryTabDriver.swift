@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-// 대표 12-23 "애초에 상단부분은 고정된거 같으면서 그 밑으론 슬라이드로 전환": 아래 막대는 시스템 것(유리·배지·읽어 주기) 그대로 두고,
+// 머리는 고정된 듯 두고 그 아래만 옆으로 바뀐다. 아래 막대는 시스템 것(유리·배지·읽어 주기) 그대로 두고,
 // 탭을 바꿀 때 두 화면이 함께 옆으로 미끄러지게만 한다. SwiftUI 의 TabView 에는 이 자리가 없어 그 밑의 UITabBarController 에 전환을 얹는다.
 // SwiftUI 가 쓰는 대리자는 그대로 두고 나머지 물음을 모두 넘긴다. 뼈대를 찾지 못하면 시스템 기본 전환(바로 바뀜)으로 남는다.
 

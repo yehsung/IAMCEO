@@ -354,6 +354,23 @@ describe("herdr-core client and lifecycle", () => {
     const result = await runner.send(member(), "one prompt", f.opts); expect(result).toMatchObject({ ok: false, retryable: false, detail: expect.stringContaining("may have occurred") });
     expect(await runner.send(member(), "one prompt", f.opts)).toMatchObject({ ok: false, reason: "busy", retryable: false }); expect(f.calls.filter((request) => request.method === "terminal.send")).toHaveLength(1);
   });
+  test("막 뜬 CLI 라 core 가 치지 않고 거절하면 바로 한 번만 다시 넣는다. 다른 거절은 다시 넣지 않는다", async () => {
+    const f = await fixture(); const runner = f.runner(10000); await runner.start(member(), f.opts);
+    const sends = () => f.calls.filter(request => request.method === "terminal.send").length;
+    let refuse = 1, message = "t1 is still starting: its output has not settled: nothing was typed; check hc read t1, then retry";
+    f.setHook((request, socket) => {
+      if (request.method !== "terminal.send" || refuse-- <= 0) return false;
+      socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message, data: { kind: "unavailable" } } }) + "\n"); return true;
+    });
+    expect(await runner.send(member(), "첫 글", f.opts)).toMatchObject({ ok: true }); expect(sends()).toBe(2);
+    const other = await fixture(), second = other.runner(10000); await second.start(member(), other.opts);
+    const count = () => other.calls.filter(request => request.method === "terminal.send").length;
+    let left = 9;
+    const reject = (request: Request, socket: Socket) => { if (request.method !== "terminal.send" || left-- <= 0) return false; socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message, data: { kind: "unavailable" } } }) + "\n"); return true; };
+    other.setHook(reject);
+    expect(await second.send(member(), "첫 글", other.opts)).toMatchObject({ ok: false, deliveryEffect: "rejected" }); expect(count()).toBe(2);
+    message = "nope"; expect(await second.send(member(), "첫 글", other.opts)).toMatchObject({ ok: false, deliveryEffect: "rejected" }); expect(count()).toBe(3);
+  });
   test("JSON-RPC rejection has stable kind and is not uncertain", async () => {
     const f = await fixture(); f.setHook((request, socket) => { socket.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message: "blocked", data: { kind: "blocked", hint: "use attach" } } }) + "\n"); return true; });
     try { await coreRpc(f.socketPath, "terminal.send", {}, 100); throw new Error("expected failure"); } catch (error) { expect(error).toBeInstanceOf(CoreError); expect(error).toMatchObject({ kind: "blocked", uncertain: false }); }

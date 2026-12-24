@@ -201,6 +201,8 @@ const CLAUDE_LAUNCH_CONCURRENCY = 3;
 const CLAUDE_LAUNCH_SETTLE_MS = 10_000;
 /** 0.2.12: 자리를 기다리는 가장 긴 시간(CoreRunnerDeps.launchSlotWaitMs). */
 const CLAUDE_LAUNCH_SLOT_WAIT_MS = 20_000;
+/** core 가 아무것도 치지 않고 거절하는 말: "tN is still starting: its output has not settled: nothing was typed; …"(0.1.18). */
+const STILL_STARTING = /\bstill starting\b.*\bnothing was typed\b/i;
 const REQUIRED_METHODS = ["terminal.run", "terminal.list", "terminal.get", "terminal.read", "terminal.send", "terminal.interrupt", "terminal.kill"];
 /** herdr-core actually sends permission, question and auth; the other words are legacy. */
 /** 0.2.14: 엔진 전체가 고장 난 오류 글(터미널 기록기 멈춤·디스크 가득). 한 터미널의 오류가 아니라 모든 터미널이 함께 실패한다. */
@@ -1657,7 +1659,18 @@ export class CoreRunner implements FullRunner {
       // Antigravity CLI: 이 터미널에 넣는 전달 묶음의 표지를 적어 둔다. 훅 기록에서 이 터미널의 대화 id 를 가려내는 열쇠다(geminiHookConversation).
       this.noteGeminiSent(track, opts.marker);
       // 그런 Claude 는 core 에게 working 이다. if:"working" 으로 그 사이 승인 창(blocked)·끝남(idle)으로 바뀌었으면 넣지 않게 한다.
-      const result = await this.call<{ turn: number; started?: boolean | null }>("terminal.send", { terminal: terminal.address, text: cleaned, ...(state === "idle" ? { if: "idle" } : quietInput ? { if: "working" } : {}), force: false, wait: false }, this.sendTimeoutMs);
+      const sendText = () => this.call<{ turn: number; started?: boolean | null }>("terminal.send", { terminal: terminal.address, text: cleaned, ...(state === "idle" ? { if: "idle" } : quietInput ? { if: "working" } : {}), force: false, wait: false }, this.sendTimeoutMs);
+      const epoch = track.epoch;
+      const result = await sendText().catch(async (error: unknown) => {
+        // 0.4.0: 막 띄운 CLI 의 화면이 5초 안에 가라앉지 않으면 core 는 아무것도 치지 않고 거절한다(12-25 실측: 새 Claude 의 첫 글마다). 전달 복구에 맡기면
+        // 5초를 더 쉬므로, 그사이 달라진 것이 없으면 바로 한 번만 다시 넣는다. 남은 시간이 모자라면(쓰는 도중 끊기면 넣었는지 모르게 된다) 하지 않는다.
+        if (!(error instanceof CoreError) || error.deliveryEffect !== "rejected" || !STILL_STARTING.test(error.message)) throw error;
+        const deadline = this.operation.getStore()?.deadline;
+        if (deadline !== undefined && deadline - Date.now() <= this.sendTimeoutMs + this.rpcTimeoutMs) throw error;
+        const now = await this.refresh(track!).catch(() => null);
+        if (!now || now.state !== "live" || this.stateOf(track!, now) !== state || track!.epoch !== epoch || this.tracks.get(member.id) !== track || this.configuring.has(member.id) || this.manualLease(member.id)) throw error;
+        return sendText();
+      });
       if (!Number.isSafeInteger(result.turn)) throw new CoreError("protocol", "Send reply has no valid turn counter", true);
       this.hookShadow?.sent(member.id, providerFor(member), { sessionId: track.sessionId, text: cleaned });
       this.noteSentInput(track, terminal.address, cleaned, opts.marker ? "delivery" : "control");

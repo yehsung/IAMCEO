@@ -11,8 +11,14 @@ function usageLimitTitle(text: string): boolean {
 }
 
 export type TurnErrorKind = "network" | "usage_limit" | "auth" | "error";
+/**
+ * 0.4.0: Claude 서버가 붐벼 잠깐 막은 것('Server is temporarily limiting requests (not your usage limit)', 2.1.358 실행 파일에서 확인). 글에 usage limit 이 있고
+ * 앞에 분류값 rate_limit 이 붙기도 하지만 계정 한도가 아니다. 한도로 읽으면 풀리는 때를 몰라 한 시간쯤 세운다. 장애처럼 다뤄 곧 이어 간다.
+ */
+const TEMPORARY_LIMIT = /not your usage limit|temporarily limiting requests/i;
 export function classifyTurnError(text: string): TurnErrorKind {
   if (/authentication|unauthorized|invalid.?api.?key|authentication_error|\b401\b|인증/i.test(text)) return "auth";
+  if (TEMPORARY_LIMIT.test(text)) return "network";
   if (usageLimitTitle(text) || /quota|usage.?limit|rate.?limit|weekly limit|hit your .*limit|한도/i.test(text)) return "usage_limit";
   if (/response stopped arriving|no response from API|connection error|fetch failed|ECONNRESET|ETIMEDOUT|socket hang up|request timed out|overloaded|\b529\b|API Error:\s*5|check your network|stream disconnected|error sending request|reconnecting/i.test(text)) return "network";
   return "error";

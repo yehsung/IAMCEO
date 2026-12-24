@@ -227,6 +227,50 @@ describe("compact boundary observation", () => {
     // 지금 규칙의 커서는 이어 읽는다: 경계를 본 커서는 다시 읽지 않아도 성공이다.
     expect(observeCompactBoundary({ ...opts, settled: true, cursor: result.cursor })).toMatchObject({ outcome: "succeeded" });
   });
+  // 0.4.0: 압축이 끝나자마자 쌓인 뒤 작업 알림·다른 세션의 글로 Claude 가 새 턴을 열면 CLI 는 쉬지 않는다. 라이브 기록의 줄 차례·시각 관계를 흉내 냈다(글은 지어낸 것).
+  const T = (ms: number) => new Date(Date.parse("2026-12-20T05:20:30.514Z") + ms).toISOString();
+  const row = (extra: Record<string, unknown>) => line({ sessionId: "session", isSidechain: false, ...extra });
+  const user = (at: number, content: string, extra: Record<string, unknown> = {}) => row({ type: "user", timestamp: T(at), message: { role: "user", content }, ...extra });
+  const reply = (at: number, extra: Record<string, unknown> = {}) => row({ type: "assistant", timestamp: T(at), message: { role: "assistant", content: [{ type: "text", text: "가짜 답" }] }, ...extra });
+  const compacted = () => row({ type: "system", subtype: "compact_boundary", timestamp: T(0), compactMetadata: { trigger: "manual" } }) +
+    user(-82, "가짜 요약", { isCompactSummary: true, isVisibleInTranscriptOnly: true }) + user(-64_942, "<local-command-caveat>가짜</local-command-caveat>", { isMeta: true }) +
+    user(-64_942, "<command-name>/compact</command-name>") + user(99, "<local-command-stdout>가짜 출력</local-command-stdout>");
+  test("0.4.0: 경계 뒤에 Claude 가 새 턴을 열었으면 CLI 가 쉬지 않아도 압축은 끝났다(뒤 작업 알림, 다른 세션의 글)", () => {
+    for (const next of [user(500, "<task-notification>\n<task-id>bfake</task-id>\n</task-notification>", { origin: { kind: "task-notification" } }),
+      user(30, "가짜 다른 세션의 글", { isMeta: true, origin: { kind: "peer" } }) + reply(1_900)]) {
+      const opts = setup("claude");
+      appendFileSync(opts.baseline.path, compacted());
+      const waiting = observeCompactBoundary(opts);
+      expect(waiting).toMatchObject({ outcome: "pending", code: "awaiting_settled" });
+      // 새 턴이 도는 동안 기록 끝은 덜 쓴 줄일 때가 많다. 증거를 읽었으면 기다리지 않는다.
+      appendFileSync(opts.baseline.path, next + '{"type":"assist');
+      expect(observeCompactBoundary({ ...opts, cursor: waiting.cursor })).toMatchObject({ outcome: "succeeded", code: "boundary_and_new_turn" });
+    }
+  });
+  test("0.4.0: 경계만 있고 아직 도는 압축, 경계 전의 줄·오류, 압축이 다시 적은 앞 대화의 줄, 시각 없는 줄은 새 턴의 증거가 아니다", () => {
+    const plain = setup("claude");
+    appendFileSync(plain.baseline.path, user(-70_000, "앞 글") + reply(-69_000, { isApiErrorMessage: true, error: "overloaded" }) + compacted());
+    expect(observeCompactBoundary(plain)).toMatchObject({ outcome: "pending", code: "awaiting_settled" });
+    const noBoundary = setup("claude");
+    appendFileSync(noBoundary.baseline.path, reply(-1_000, { isApiErrorMessage: true, error: "overloaded" }) + reply(500));
+    expect(observeCompactBoundary(noBoundary)).toMatchObject({ outcome: "pending", code: "awaiting_boundary" });
+    for (const other of [reply(-130_000), user(-130_000, "앞 대화의 글"), reply(500, { timestamp: undefined }), reply(500, { isSidechain: true }), reply(500, { sessionId: "other" }), user(500, "가짜 요약", { repeatsCompactSummary: true })]) {
+      const opts = setup("claude");
+      appendFileSync(opts.baseline.path, compacted() + other);
+      expect(observeCompactBoundary(opts)).toMatchObject({ outcome: "pending", code: "awaiting_settled" });
+    }
+    // 오류로 끝난 CLI 는 지금처럼 부르는 쪽이 실패로 닫는다.
+    const failed = setup("claude");
+    appendFileSync(failed.baseline.path, compacted() + reply(500));
+    expect(observeCompactBoundary({ ...failed, providerError: true })).toMatchObject({ outcome: "unknown", code: "provider_error" });
+  });
+  test("0.4.0: 새 턴을 보지 않던 판의 커서(이미 다 읽음)는 버리고 기준선부터 다시 읽는다", () => {
+    const opts = setup("claude");
+    appendFileSync(opts.baseline.path, compacted() + reply(1_900));
+    const read = observeCompactBoundary(opts).cursor!;
+    const { turnAfter: _turn, boundaryAt: _at, ...old } = read;
+    expect(observeCompactBoundary({ ...opts, cursor: { ...old, rules: 2 } })).toMatchObject({ outcome: "succeeded", code: "boundary_and_new_turn" });
+  });
   test("wrong Claude session, sidechain, compatibility compact text and replaced file are not success", () => {
     const opts = setup("claude");
     appendFileSync(opts.baseline.path, line({ type: "system", subtype: "compact_boundary", sessionId: "other", cwd: runtime.paths.work }) + line({ type: "system", subtype: "compact_boundary", sessionId: "session", cwd: runtime.paths.work, isSidechain: true }));

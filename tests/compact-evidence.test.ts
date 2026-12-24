@@ -237,3 +237,43 @@ describe("세션 기록에 경계가 없어도 압축 끝 훅이 온 압축", ()
     expect(t.store.getContextState(w.id)!.baseline?.coreCompact).toMatchObject({ phase: "succeeded", evidence: "hook" });
   }, 40_000);
 });
+
+describe("0.4.0: 압축이 끝나자마자 Claude 가 스스로 새 턴을 연 팀장", () => {
+  test("압축을 바로 닫고 '일하는 중'으로 보인다. 기다리던 전달은 그 턴이 끝나면 들어간다. 경계만으로는 닫지 않는다", async () => {
+    const t = await setup();
+    const w = await worker(t);
+    t.core.intercept((call) => {
+      if (call.method !== "terminal.send" || !String(call.params.text).startsWith("/compact")) return undefined;
+      const terminal = t.core.terminalOf(w.id)!;
+      terminal.status = { state: "working" };
+      return { result: { turn: terminal.turn ?? 0, started: true } };
+    });
+    await t.orch.compactMember(w.id, "가짜 초점");
+    const phase = () => t.store.getContextState(w.id)?.compaction?.phase;
+    await eventually(t, w.id, "압축 넣음", () => phase() === "running");
+    t.core.intercept(null);
+    const d = await instruct(t, w, "압축 뒤 일 @fake:post=압축뒤끝");
+    const path = transcriptPath(w.cwd, w.sessionId!, t.core.claudeHome);
+    const row = (extra: Record<string, unknown>, ago = 0) => line({ uuid: crypto.randomUUID(), sessionId: w.sessionId, cwd: w.cwd, isSidechain: false, timestamp: new Date(Date.now() - ago).toISOString(), ...extra });
+    const user = (content: string, extra: Record<string, unknown> = {}, ago = 0) => row({ type: "user", message: { role: "user", content }, ...extra }, ago);
+    appendFileSync(path, row({ type: "system", subtype: "compact_boundary", content: "Conversation compacted", compactMetadata: { trigger: "manual", preTokens: 150_000, postTokens: 20_000 } }) +
+      user("가짜 요약", { isCompactSummary: true, isVisibleInTranscriptOnly: true }, 80) + user("<command-name>/compact</command-name>", {}, 60_000));
+    await Bun.sleep(QUIET_MS);
+    expect(phase()).toBe("running"); // CLI 는 아직 명령 출력을 적지 않았다.
+    appendFileSync(path, user("<local-command-stdout>Compacted</local-command-stdout>") +
+      user("<task-notification>\n<task-id>bfake</task-id>\n</task-notification>", { origin: { kind: "task-notification" } }) +
+      row({ type: "assistant", message: { id: "msg_self", model: "fake-model", role: "assistant", content: [{ type: "text", text: "뒤 작업 결과를 봅니다" }] } }));
+    await eventually(t, w.id, "압축이 닫힘", () => phase() === "succeeded");
+    await Bun.sleep(QUIET_MS);
+    expect(t.member(w.id).status).toBe("working");
+    expect(delivered(t, d)).toBe(false); // 도는 턴에는 넣지 않는다.
+    expect(t.store.getMessage(`msg_compact_unconfirmed_${t.store.getContextState(w.id)!.compaction!.id}`)).toBeNull();
+    // 스스로 연 턴이 끝났다.
+    appendFileSync(path, row({ type: "system", subtype: "stop_hook_summary", hookCount: 1 }) + row({ type: "system", subtype: "turn_duration", durationMs: 1000 }));
+    const terminal = t.core.terminalOf(w.id)!;
+    terminal.turn = (terminal.turn ?? 0) + 1; terminal.status = { state: "idle" };
+    await eventually(t, w.id, "전달이 나감", () => delivered(t, d));
+    await t.waitFor("뒤 일 보고", () => t.texts().some((m) => m.title === "압축뒤끝"));
+    expect(t.store.listActivity(w.id).filter((a) => a.text === "압축 완료")).toHaveLength(1);
+  }, 40_000);
+});

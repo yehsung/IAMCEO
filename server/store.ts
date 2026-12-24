@@ -1912,6 +1912,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       (run.reportRequestedAt === null || at < run.reportRequestedAt) && !!terminalId && terminalId === run.identity.terminalId;
   }
 
+  /** 0.4.0: 이 팀장이 지금 뒤 작업을 기다리는 실행(backgroundAwaiting, 지금 세대·지금 터미널). 오래된 것부터. */
+  backgroundAwaitingRuns(memberId: string): ExecutionJournal[] {
+    const paneId = this.getMember(memberId)?.paneId ?? null, at = nowIso();
+    return this.listUnreportedRuns(memberId, this.memberRevisions(memberId).sessionGeneration, CLAUDE_BACKGROUND_REASON).filter(run => this.backgroundAwaiting(run, at, paneId));
+  }
+
   /** 그 실행에서 총괄이 다른 팀장에게 일을 맡겼다(배정 확인 기록). */
   private runDelegated(runId: string): boolean {
     const row = this.row("SELECT assignments FROM delegation_ack_turns WHERE run_id = ?", runId);
@@ -4726,6 +4732,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 0.3.0(S7): decisions.answered_by 열들이 있는가(openDb 가 늘 더한다. 이주만 돌린 시험 DB 에는 없다). */
   hasDecisionAnswerColumns(): boolean {
     return this.decisionAnswerColumns ??= this.rows("PRAGMA table_info(decisions)").some((c) => c.name === "answer_source_message_id");
+  }
+
+  /** 0.4.0: 비서가 이 대표 글을 근거로 답한 결재들(목록 결재는 항목 하나라도). 답한 차례. */
+  decisionsAnsweredFrom(projectId: string, messageId: string): Decision[] {
+    if (!this.hasDecisionAnswerColumns()) return [];
+    return this.rows("SELECT id FROM decisions WHERE project_id = ?1 AND (answer_source_message_id = ?2 OR instr(COALESCE(items_json, ''), ?2) > 0) ORDER BY answered_at, rowid", projectId, messageId)
+      .map((r) => this.requireDecision(r.id as string)).filter((d) => d.answerSourceMessageId === messageId || d.items?.some((i) => i.answer?.sourceMessageId === messageId));
   }
 
   /** 0.3.0(S7): 이 대표 글을 이미 다른 결재의 답 근거로 쓴 결재(없으면 null). */

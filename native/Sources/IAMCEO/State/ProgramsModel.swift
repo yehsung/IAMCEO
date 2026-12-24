@@ -87,6 +87,15 @@ extension AppStore {
         guard usesPrograms, connectionStatus == .connected, let projectID = selectedProjectID else { return }
         await programs.load(api, projectID: projectID)
     }
+    /// 프로그램이 켜지거나 꺼졌을 수 있다. 프로젝트 사건은 다른 일로도 오므로 0.5초 모아 한 번만 알린다. 읽기는 목록이 보이는 화면이 한다.
+    func noteProgramsChanged() {
+        guard serverFeatures.programs, programsPulse == nil else { return }
+        programsPulse = Task { [weak self, syncClock] in
+            _ = try? await syncClock.sleep(for: .milliseconds(500))
+            guard let self else { return }
+            programsPulse = nil; programsRevision &+= 1
+        }
+    }
 }
 
 // MARK: - 팀이 남긴 프로그램

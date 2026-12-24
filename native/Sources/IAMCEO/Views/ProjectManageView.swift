@@ -351,7 +351,7 @@ struct ProjectManageView: View {
                         SettingsSegments(options: choices.map { SettingsSegments.Option(id: $0, title: providerName($0)) },
                                          selection: cli, label: String(localized: "비서가 쓸 AI"), fill: true) { secretary?.cli = $0 }
                         if store.cliMissing(cli) {
-                            Text("\(providerFullName(cli))가 설치돼 있지 않습니다").font(SetupFont.hint).foregroundStyle(CE.attention)
+                            Text(SecretarySaveText.missingCLI(cli)).font(SetupFont.hint).foregroundStyle(CE.attention)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -604,8 +604,8 @@ struct ProjectManageView: View {
             }
             if selection.mode == .settings, let failure = await saveSecretary() {
                 guard namespace == store.writeNamespace else { return }
-                error = [String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), failure]
-                    .filter { !$0.isEmpty }.joined(separator: " "); return
+                let wanted = secretary.flatMap { $0.enabled ? $0.cli : nil }
+                error = SecretarySaveText.failure(failure, missingCLI: wanted.flatMap { store.cliMissing($0) ? $0 : nil }); return
             }
             if selection.mode == .settings, let failure = await saveWorktrees() {
                 guard namespace == store.writeNamespace else { return }
@@ -632,6 +632,20 @@ struct ProjectManageView: View {
     }
 }
 
+/// 비서 모드를 켤 때의 안내.
+enum SecretarySaveText {
+    static func missingCLI(_ cli: String) -> String {
+        String(localized: "\(providerFullName(cli))가 설치돼 있지 않습니다. 서버가 도는 Mac에 설치하거나 다른 AI를 골라 주세요.")
+    }
+    /// 이름·폴더는 저장됐고 비서 모드만 실패했다. 고른 AI 가 깔려 있지 않으면 기다려도 늘 같으므로 할 일을 말한다.
+    /// 이미 켜진 채 AI 만 바꾸다 실패하면 서버가 앞의 비서로 되돌린다: 꺼진 것으로 읽히지 않게 '켜지'가 아니라 '바꾸지 못했습니다'라고 한다.
+    static func failure(_ reason: String, missingCLI cli: String?) -> String {
+        if let cli { return String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다.") + " " + missingCLI(cli) }
+        return [String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), reason]
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}
+
 /// Label of the quiet accent links in the archive popup; greyed while its button is disabled.
 private struct QuietLinkLabel: View {
     @Environment(\.isEnabled) private var isEnabled
@@ -655,11 +669,20 @@ private struct QuietLinkLabel: View {
     }
 }
 
+/// 이 자리가 받는 시트. Mac 설정 창은 거기서 여는 프로젝트 관리와 상시 규칙만 받는다(나머지는 본 창에서 열고 본 창에 붙는다).
+enum ProjectSheetScope {
+    case all, settingsWindow
+    /// 원래 기록, 요청판, 결재 답처럼 본 창의 화면에서 여는 시트를 받는가.
+    var takesWorkSheets: Bool { self == .all }
+}
+
 private struct ProjectManagementSheets: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     let enabled: Bool
+    let scope: ProjectSheetScope
     func body(content: Content) -> some View {
+        let work = enabled && scope.takesWorkSheets
         content.sheet(item: Binding(get: { enabled ? router.projectManagement : nil }, set: {
             if enabled { router.projectManagement = $0 }
         })) { ProjectManageView(selection: Self.reviewed($0)).id($0.id) }
@@ -668,26 +691,26 @@ private struct ProjectManagementSheets: ViewModifier {
             if enabled { router.projectRules = $0 }
         })) { ProjectRulesView(projectID: $0.projectID).id($0.id) }
         // 0.3.4: 아잉이 고르기.
-        .sheet(item: Binding(get: { enabled ? router.secretaryCharacter : nil }, set: {
-            if enabled { router.secretaryCharacter = $0 }
+        .sheet(item: Binding(get: { work ? router.secretaryCharacter : nil }, set: {
+            if work { router.secretaryCharacter = $0 }
         })) { SecretaryCharacterSheet(projectID: $0.projectID).id($0.id) }
         // 0.4.0: 비서가 대표에 대해 기억하는 것.
-        .sheet(isPresented: Binding(get: { enabled && router.ownerMemory }, set: { if enabled { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
+        .sheet(isPresented: Binding(get: { work && router.ownerMemory }, set: { if work { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
         // 0.4.0: 비서 답의 원래 기록.
-        .sheet(item: Binding(get: { enabled ? router.recordSource : nil }, set: {
-            if enabled { router.recordSource = $0 }
+        .sheet(item: Binding(get: { work ? router.recordSource : nil }, set: {
+            if work { router.recordSource = $0 }
         })) { RecordSourceSheet(selection: $0).id($0.id) }
         // 0.3.1(A8): 요청판 시트(iPhone·좁은 Mac 창).
-        .sheet(isPresented: Binding(get: { enabled && router.requestBoardSheet }, set: {
-            if enabled { router.requestBoardSheet = $0; if !$0 { router.requestBoardFocusID = nil } }
+        .sheet(isPresented: Binding(get: { work && router.requestBoardSheet }, set: {
+            if work { router.requestBoardSheet = $0; if !$0 { router.requestBoardFocusID = nil } }
         })) { RequestBoardSheet() }
         // 0.3.5: 요청 항목 시트(iPhone).
-        .sheet(item: Binding(get: { enabled ? router.requestItems : nil }, set: {
-            if enabled { router.requestItems = $0 }
+        .sheet(item: Binding(get: { work ? router.requestItems : nil }, set: {
+            if work { router.requestItems = $0 }
         })) { RequestItemsSheet(selection: $0).id($0.id) }
         // 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기, 비서가 답한 결재의 다르게 답하기).
-        .sheet(item: Binding(get: { enabled ? router.decisionSheet : nil }, set: {
-            if enabled { router.decisionSheet = $0 }
+        .sheet(item: Binding(get: { work ? router.decisionSheet : nil }, set: {
+            if work { router.decisionSheet = $0 }
         })) { DecisionAnswerSheet(selection: $0).id($0.id) }
         // Results of a project or member made after its window was closed (C-09): one stack at the top of the window,
         // as wide as a reading column, so the next step ("첫 일 맡기기") is one tap away wherever the CEO is.
@@ -726,5 +749,5 @@ private struct ProjectManagementSheets: ViewModifier {
     }
 }
 extension View {
-    func projectManagementSheets(enabled: Bool = true) -> some View { modifier(ProjectManagementSheets(enabled: enabled)) }
+    func projectManagementSheets(enabled: Bool = true, scope: ProjectSheetScope = .all) -> some View { modifier(ProjectManagementSheets(enabled: enabled, scope: scope)) }
 }

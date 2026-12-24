@@ -5,7 +5,7 @@ import Foundation
 struct SettingsEdit: Sendable {
     let base: Settings
     var draft: Settings
-    let revision: Int
+    var revision: Int
 }
 enum CardWriteStatus: String, Sendable { case accepted, conflict, unknown, refused, notSent }
 enum TodoWriteState: String, Sendable { case sending, checking, confirmed, confirmedCurrent, conflict, notApplied }

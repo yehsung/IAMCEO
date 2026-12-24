@@ -337,7 +337,7 @@ export type RuleChange =
 
 /** 0.4.0: 예약한 말은 그 시각의 할 일이지, 비서의 제안에 한 짧은 답은 물은 일의 허락이지 늘 지킬 결정이 아니다. 아침 브리핑에 한 맞장구는 무엇을 정한 말인지 모른다. */
 function refuseScheduled(source: QuoteSource): void {
-  if (source.suggestion || source.briefingNod) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 대표가 그렇게 정한 문장이 있으면 그 문장을 실으세요`, "opener_reply_not_decision");
+  if (source.suggestion || source.briefingNod) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 대표가 다른 글에서 그렇게 정했으면 그 글을 실으세요. 이 글로 정한 것 같으면 단추(choices)로 한 번 묻고, 그렇다고 한 답의 글 번호로 다시 부르세요`, "opener_reply_not_decision");
   if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 예약과 상관없는 문장이 있으면 그 문장만 user_quote 로 실으세요`, "scheduled_quote_not_answer");
 }
 

@@ -78,6 +78,9 @@ export function viewedDecisionLine(store: Store, message: Message): string {
   const named = (list: Decision[]) => list.slice(0, DECISIONS_MAX).map(d => `${bracketed(clipLine(d.title, 80))} #${d.id}`).join(", ") + (list.length > DECISIONS_MAX ? ` 외 ${list.length - DECISIONS_MAX}건` : "");
   const confirmed = open.filter(d => confirmedDecision(store, message, d)), others = open.filter(d => !confirmed.includes(d));
   if (confirmed.length) return `\n대표가 이 결재에 답하겠다고 확인했다: ${named(confirmed)}\n이 글 번호로 \`decision_answer\`를 부른다. 다시 묻지 않는다.`;
+  // 시각이 되면 추천안으로 시작한다. 되묻는 동안에도 시각은 가므로 먼저 세운다.
+  const soon = others.filter(d => d.provisional?.state === "waiting");
   return `\n이 자료로 답을 기다리는 결재: ${named(others)}\n대표는 이 글을 결재 답으로 보내지 않았다. 이 글만으로 \`decision_answer\`를 부르지 않는다. 질문이나 다른 지시면 그 말에만 답한다. `
-    + "결재를 정한 말로 보이면 `post`에 decision_id 를 달아 어떻게 답할지 한 줄로 묻고 choices 는 \"네, 답으로 처리\"·\"아니요\"로 준다. 그렇다고 하면 그 글 번호로 답한다.";
+    + "결재를 정한 말로 보이면 `post`에 decision_id 를 달아 어떻게 답할지 한 줄로 묻고 choices 는 \"네, 답으로 처리\"·\"아니요\"로 준다. 그렇다고 하면 그 글 번호로 답한다."
+    + (soon.length ? `\n답이 없으면 추천안으로 곧 시작하는 결재: ${named(soon)}. 이 글이 기다리라는 말이거나 이 결재를 정한 말로 보이면, 되묻기 전에 \`decision_answer\`에 hold 만 주어 세워 둔다(답이 아니라서 이 글로 된다).` : "");
 }

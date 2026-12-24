@@ -7,7 +7,9 @@
 # - 라이브 폴더는 서비스 설정(plist)에서 읽는다. --live 나 IAMCEO_LIVE_DIR 로 바꾼다. 데이터 폴더(IAMCEO_HOME)와 포트도 서비스 설정을 따른다.
 # - <지금 커밋>은 라이브에 떠 있다고 알고 있는 커밋(7자리 이상)이다. 다르면 아무것도 하지 않는다(다른 사람이 먼저 올린 경우).
 # - 하나라도 어긋나면 그 자리에서 멈춘다. 끝에 되돌리는 명령을 보인다(스스로 되돌리지 않는다).
-# - 예행이 실패하거나 새 서버가 뜨는 데 60초(IAMCEO_DEPLOY_REHEARSE_MAX)를 넘으면 합치기 전에 멈춘다(준비 확인은 120초까지만 기다린다).
+# - 예행이 실패하거나 새 서버가 뜨는 데 35초(IAMCEO_DEPLOY_REHEARSE_MAX)를 넘으면 합치기 전에 멈춘다(준비 확인은 120초까지만 기다린다).
+#   떠 있는 팀원의 도구 부름은 서버가 다시 뜰 때까지 45초만 기다린다(bin/mcp-bridge.ts). 옛 서버가 꺼지는 시간을 빼고 정한 값이다.
+# - 백업은 2분(IAMCEO_DEPLOY_BACKUP_MAX, 초)을 넘기면 그만두고, 만들다 만 백업 폴더를 지운다.
 # - --dry-run 은 읽기만 하는 확인(폴더·커밋)을 하고 나머지는 할 일만 보인다. 백업·합치기·다시 시작을 하지 않는다.
 set -u
 usage() { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -103,15 +105,30 @@ show "지금 팀원 상태와 실행 엔진 프로세스 보기"
 ENGINES=""
 if [ "$DRY" = 0 ]; then members; ENGINES=$(engines); printf '%s\n' "$ENGINES"; fi
 
+BACKUP_MAX=${IAMCEO_DEPLOY_BACKUP_MAX:-120}
+# sqlite3 의 .backup 은 조금씩 나눠 복사해, 그 사이 서버가 DB 를 쓰면 처음부터 다시 한다. 여기서는 한 번에 모두 복사한다(pages=-1).
+# 시간이 다 되면 SIGALRM 의 기본 동작이 이 프로세스를 끝낸다(복사 중에는 파이썬 처리기가 돌지 못한다).
+copy_db() {
+  python3 - "$DBF" "$BK/iamceo.db" "$BACKUP_MAX" <<'PY'
+import signal, sqlite3, sys, urllib.parse
+signal.signal(signal.SIGALRM, signal.SIG_DFL)
+signal.alarm(int(sys.argv[3]))
+source = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(sys.argv[1]), uri=True)
+target = sqlite3.connect(sys.argv[2])
+source.backup(target, pages=-1)
+target.close(); source.close()
+PY
+}
 show "백업: $BK (DB, 서비스 설정, 지금 커밋) + pragma quick_check"
 if [ "$DRY" = 0 ]; then
-  mkdir -m 700 -p "$BK" && sqlite3 "file:$DBF?mode=ro" ".backup '$BK/iamceo.db'" && cp -p "$PLIST" "$BK/" && printf '%s\n' "$HEAD_NOW" > "$BK/old-rev.txt" || stop "백업 실패"
+  mkdir -m 700 -p "$BK" || stop "백업 폴더를 만들지 못했습니다: $BK"
+  copy_db && cp -p "$PLIST" "$BK/" && printf '%s\n' "$HEAD_NOW" > "$BK/old-rev.txt" || { rm -rf "$BK"; stop "백업을 만들지 못했습니다(DB 는 ${BACKUP_MAX}초까지 기다림). 라이브는 그대로입니다. 서버가 덜 바쁠 때 다시 부르세요"; }
   [ "$(sqlite3 "$BK/iamceo.db" 'pragma quick_check')" = ok ] || stop "백업 검사 실패"
   rm -f "$BK/iamceo.db-shm" "$BK/iamceo.db-wal"
 fi
 
 if [ "$SCHEMA" = 1 ]; then
-  LIMIT=${IAMCEO_DEPLOY_REHEARSE_MAX:-60}
+  LIMIT=${IAMCEO_DEPLOY_REHEARSE_MAX:-35}
   show "예행: 올릴 코드로 백업 사본을 이주하고 띄워 본다(${LIMIT}초를 넘으면 멈춤)"
   if [ "$DRY" = 0 ]; then
     STAGE=$(mktemp -d "${TMPDIR:-/tmp}/iamceo-deploy.XXXXXX") || stop "예행 폴더를 만들지 못했습니다"
@@ -122,7 +139,7 @@ if [ "$SCHEMA" = 1 ]; then
     rm -f "$BK/iamceo.db-shm" "$BK/iamceo.db-wal"
     [ -n "$MS" ] || { printf '%s\n' "$TOOK" | tail -5; stop "예행이 실패했습니다. 라이브는 그대로입니다"; }
     echo "예행에서 뜨는 데 $((MS / 1000))초"
-    [ "$MS" -le $((LIMIT * 1000)) ] || stop "예행에서 뜨는 데 $((MS / 1000))초가 걸렸습니다(${LIMIT}초까지). 라이브는 그대로입니다. 대표에게 알리고 시간을 정한 뒤 IAMCEO_DEPLOY_REHEARSE_MAX 와 IAMCEO_DEPLOY_WAIT 를 늘려 다시 부르세요"
+    [ "$MS" -le $((LIMIT * 1000)) ] || stop "예행에서 뜨는 데 $((MS / 1000))초가 걸렸습니다(${LIMIT}초까지). 라이브는 그대로입니다. 더 걸리면 일하던 팀원의 도구 호출이 실패할 수 있습니다. 서버가 덜 바쁠 때 다시 하거나, 대표에게 알리고 시간을 정한 뒤 IAMCEO_DEPLOY_REHEARSE_MAX 와 IAMCEO_DEPLOY_WAIT 를 늘려 다시 부르세요"
   fi
 fi
 
@@ -176,7 +193,7 @@ if [ "$DRY" = 0 ]; then
   launchctl print "$TARGET" | grep -E "^[[:space:]]+pid|job state"
   grep -a "version=" "$DATA/logs/server.log" | tail -1 | cut -c1-200
   echo "-- 새 오류 줄"; tail -n +$((ERRORS + 1)) "$DATA/logs/server.err.log" 2>/dev/null | cut -c1-220 | tail -20
-  members; echo "(비서 모드 PM 은 새 도구를 받으러 한 번 다시 열리고, 하루 넘게 쉰 팀장은 저절로 잠듭니다. 위 숫자가 달라져도 이상이 아닙니다)"
+  members; echo "(비서 모드 PM과 비서, 본사 AI는 새 도구를 받으러 쉬는 때 한 번 다시 열리고, 하루 넘게 쉰 팀장은 저절로 잠듭니다. 위 숫자가 달라져도 이상이 아닙니다)"
   AFTER=$(engines); printf '%s\n' "$AFTER"
   [ "$AFTER" = "$ENGINES" ] || { echo "주의: 실행 엔진 프로세스가 바뀌었습니다. 팀원 터미널을 확인하세요"; FAILED=1; }
   for _ in 1 2 3 4 5; do curl -s -m 5 -o /dev/null -w "%{http_code} %{time_total}s  " "http://127.0.0.1:$PORT/"; done; echo
@@ -186,9 +203,9 @@ fi
 show "되돌리기 전에: 자료 그림을 파일로 옮겼거나 새 자료의 그림을 따로 담게 켰으면(iamceo files pictures 로 확인) 지금 판에서 iamceo files pictures put-back 을 먼저 실행합니다. 하지 않으면 0.3.4 이하 서버는 뜨지 않습니다"
 OLD7=$(printf '%.7s' "$HEAD_NOW")
 if [ "$STEP_DOWN" = 1 ]; then
-  show "되돌리기(필요할 때 직접): launchctl bootout $TARGET; IAMCEO_HOME='$DATA' '$RUNNER' '$LIVE/bin/iamceo.ts' db step-down 33 --close-cards && git -C '$LIVE' reset --keep $OLD7; launchctl bootstrap gui/$(id -u) '$PLIST'   (DB 를 사본으로 바꾸지 않고 판 번호만 내려 그 뒤의 대화와 결재가 남습니다. 막히면 까닭을 보이고 지금 판이 그대로 다시 뜹니다. 그때 $BK/iamceo.db 로 복원하는 것은 대표가 정합니다: 그 뒤의 대화가 사라집니다)"
+  show "되돌리기(필요할 때 직접): launchctl bootout $TARGET; IAMCEO_HOME='$DATA' '$RUNNER' '$LIVE/bin/iamceo.ts' db step-down 33 --close-cards --stop-programs && git -C '$LIVE' reset --keep $OLD7; launchctl bootstrap gui/$(id -u) '$PLIST'   (DB 를 사본으로 바꾸지 않고 판 번호만 내려 그 뒤의 대화와 결재가 남습니다. 켜 둔 프로그램도 꺼집니다. 막히면 까닭을 보이고 지금 판이 그대로 다시 뜹니다. 그때 $BK/iamceo.db 로 복원하는 것은 대표가 정합니다: 그 뒤의 대화가 사라집니다)"
 else
   show "되돌리기(필요할 때 직접): git -C $LIVE reset --keep $OLD7 && launchctl kickstart -k $TARGET   (DB 구조가 바뀐 판이면 서비스를 내리고 $BK/iamceo.db 로 복원. 그 뒤의 대화와 결재는 사라집니다)"
 fi
-show "되돌린 뒤: 비서 모드 PM 은 새 판의 도구를 쥐고 있어 도구 호출이 거절될 수 있습니다. 쉬는 때 한 번 재웠다 깨우세요"
+show "되돌린 뒤: 비서 모드 PM과 비서, 본사 AI는 새 판의 도구를 쥐고 있어 도구 호출이 거절될 수 있습니다. 쉬는 때 한 번 재웠다 깨우세요"
 [ "$FAILED" = 0 ] || stop "올렸지만 확인이 끝나지 않았습니다. 위 내용을 보고 되돌릴지 정하세요"

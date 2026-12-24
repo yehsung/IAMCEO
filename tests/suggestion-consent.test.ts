@@ -77,6 +77,32 @@ describe("짧은 답은 물은 일에만", () => {
     expect(added.text).toContain("프로젝트 폴더 밖입니다");
   });
 
+  test("제안 바로 뒤라도 결재를 짚어 한 말은 그 결재의 답이고, 제안의 물음은 근거에 붙지 않는다", async () => {
+    const options = [{ k: "a", label: "파랑" }, { k: "b", label: "회색" }];
+    for (const [text, code] of [["버튼은 파랑으로 해", null], ["회색으로", null], ["첫 번째로", REFUSED], ["추천대로 해", REFUSED], ["결제 화면 먼저", REFUSED], ["응 파랑", null], ["잠깐만", REFUSED]] as const) {
+      const t = await world(), card = t.store.createDecision({ projectId: t.project.id, memberId: t.pay.id, who: t.pay.name, title: "결제 버튼 색", options });
+      const said = await t.answer(text);
+      expect([text, suggestionReply(t.store.db, said.id)?.question]).toEqual([text, ASK]);
+      expect([text, await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: card.id, choice: text === "회색으로" ? "b" : "a", sourceMessageId: said.id }))]).toEqual([text, code]);
+      if (code) continue;
+      expect(t.store.requireDecision(card.id).answerQuote).toBe(text);
+      expect(textsOf(t, t.pay.id, "answer").at(-1)).not.toContain("물어볼까요");
+    }
+    // 목록 결재의 항목도 같다.
+    const t = await world(), list = t.store.createDecision({ projectId: t.project.id, memberId: t.pay.id, who: t.pay.name, title: "정할 것", items: [{ title: "버튼 색", options, rec: "a", recReason: "눈에 띕니다" }, { title: "글자 크기", options: [{ k: "a", label: "크게" }, { k: "b", label: "작게" }], rec: "a", recReason: "읽기 쉽습니다" }] });
+    const said = await t.answer("버튼은 파랑으로 해");
+    const answered = await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: list.id, sourceMessageId: said.id, items: [{ id: "1", choice: "a", quote: "버튼은 파랑으로 해" }] });
+    expect(answered.items!.map(i => i.answer?.quote ?? null)).toEqual(["버튼은 파랑으로 해", null]);
+  });
+
+  test("제안 뒤의 짧은 그 밖의 말은 PM 에게 답이라고 못 박지 않고, 기록이 거절되면 무엇을 해야 하는지 알려 준다", async () => {
+    const t = await world(), said = await t.answer("색만 바꿔 줘");
+    expect(requestSources<RequestSource>(t.store.db, [said])[0]!.answers).toBe(`(바로 앞에 비서가 「${ASK}」라고 물었다. 이 글이 그 답인지는 글을 읽고 정한다)`);
+    const rule = await t.call(t.secretary, "rule", { action: "add", text: "규칙", source_message_id: said.id });
+    expect(rule.isError).toBe(true);
+    expect(rule.text).toContain("단추(choices)로 한 번 묻고, 그렇다고 한 답의 글 번호로 다시 부르세요");
+  });
+
   test("상관없는 결재의 '추천안으로 먼저'를 세우지 못한다. 기다리라고 한 말로만 세운다", async () => {
     for (const [first, said, held] of [["괜찮아", null, false], ["제안 그만 받기", null, false], ["나중에", null, false], ["그렇게 해 줘", null, false], ["기다리지 마", null, false], ["그렇게 해 줘", "괜찮아", false],
       ["기다려", null, true], ["버튼 색은 기다려", null, true], ["그렇게 해 줘", "기다려", true]] as const) {

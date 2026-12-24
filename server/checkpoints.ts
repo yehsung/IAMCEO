@@ -26,6 +26,12 @@ const PRE_WAIT_MS = 1_500;
 const SNAPSHOT_MS = 30_000;
 export const FILE_MAX = 5 * 1024 * 1024;
 const TOTAL_MAX = 50 * 1024 * 1024, COUNT_MAX = 5_000;
+/**
+ * 추적하지 않는 파일(무시 규칙에 걸리지 않은 것)이 이보다 많은 폴더는 저장하지 않는다: 목록을 읽는 데만 PRE_WAIT_MS 를 넘기고, 하나씩 보면 서버가 멈칫한다.
+ * 그런 폴더는 CROWDED_MS 동안 다시 세지 않아 턴마다 기다리지 않는다. 목록을 열 때는 다시 세므로, 정리한 뒤 열어 보면 바로 풀린다.
+ */
+export const UNTRACKED_MAX = 20_000;
+const CROWDED_MS = 60 * 60_000;
 export const CHECKPOINT_KEEP_MS = 14 * 86_400_000, CHECKPOINT_KEEP = 100;
 /** 한 번에 넘기는 줄 수. 자식이 답을 파이프(64KB)에 다 담을 수 있어야 서로 기다리지 않는다. */
 const STDIN_LINES = 500;
@@ -48,6 +54,8 @@ interface Row {
   state: "open" | "closed" | "missed" | "expired"; started_at: number; ended_at: number | null;
 }
 interface RestoreRow { id: string; project_id: string; checkpoint_id: string; cwd: string; safety_tree: string; files_json: string; state: "running" | "done" | "failed" | "undone"; created_at: number; ended_at: number | null }
+/** 저장하지 않은 까닭(turn_checkpoints.skipped_json). space 는 저장 공간이 모자람, many 는 추적하지 않는 파일이 너무 많음. */
+interface Note { space?: true; many?: true }
 /** restores.files_json. after 는 바꾼 뒤의 트리, undoOf 는 이것이 취소한 되돌리기다. */
 interface Journal { member: string; files: FileSwap[]; after?: string; undoOf?: string }
 
@@ -76,6 +84,8 @@ export interface CheckpointHost {
   closed(): boolean;
   now?: () => number;
   preWaitMs?: number;
+  /** 시험이 줄여 쓴다. 없으면 UNTRACKED_MAX. */
+  untrackedMax?: number;
 }
 
 function refused(code: ErrorCode, status = 409, message: string = ERROR_CODES[code].ko): ApiError { return new ApiError(status, message, code); }
@@ -98,6 +108,8 @@ export class Checkpoints {
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly closing = new Set<string>();
   private readonly running = new Map<string, Promise<RestoreResult>>();
+  /** 추적하지 않는 파일이 너무 많던 폴더 → 다시 세어 볼 때. */
+  private readonly crowded = new Map<string, number>();
   private last = 0;
 
   constructor(private readonly host: CheckpointHost) {
@@ -119,7 +131,7 @@ export class Checkpoints {
     if (!project || member.kind !== "worker" || !member.cwd || !this.host.writable() || !flowOn(this.store, member.projectId, "checkpoints")) return null;
     const id = `ck_${randomUUID().replaceAll("-", "")}`, wt = this.store.getWorktreeForMember(member.id), dir = member.cwd;
     this.settle(member.id);
-    const insert = (at: number, snap: Snapshot | null, note?: { space: true }) => {
+    const insert = (at: number, snap: Snapshot | null, note?: Note) => {
       this.store.db.query(`INSERT INTO turn_checkpoints (id, project_id, member_id, member_name, cwd, worktree_id, label, pre_tree, pre_head, skipped_json, state, started_at)
         VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)`).run(id, member.projectId, member.id, member.name, dir, wt?.id ?? null, snap?.tree ?? null, snap?.head ?? null,
         JSON.stringify({ ...note, ...(snap ? { pre: side(snap) } : {}) }), snap ? "open" : "missed", at);
@@ -127,12 +139,15 @@ export class Checkpoints {
     let low = false;
     try { low = this.host.freeBytes(dir) < WORKTREE_MIN_FREE_BYTES; } catch { /* 모르면 저장해 본다 */ }
     if (low) { insert(this.stamp(), null, { space: true }); return id; }
+    if (this.isCrowded(dir)) { insert(this.stamp(), null, { many: true }); return id; }
     let late = false, timer: ReturnType<typeof setTimeout> | undefined;
     const saved = this.queued(dir, async () => {
       if (late) return;
       const at = this.stamp(), snap = await this.snapshot(dir, id);
       if (late || this.host.closed()) return;
       if (snap === "not_git") return "none";
+      // 이미 늦어 까닭 없이 적혔으면 턴이 끝날 때(end) 까닭을 더한다.
+      if (snap === "crowded") { insert(at, null, { many: true }); return "saved"; }
       if (snap && !await this.keepRef(dir, preRef(id), snap.tree)) return;
       // 늦었으면 버린다: 턴이 시작돼 이미 파일을 바꾸고 있다.
       if (late) { if (snap) await this.dropRefs(dir, [preRef(id)]); return; }
@@ -164,11 +179,11 @@ export class Checkpoints {
     this.closing.add(row.id);
     void this.queued(row.cwd, async () => {
       if (this.host.closed()) return;
-      const at = this.stamp(), snap = this.host.writable() && flowOn(this.store, row.project_id, "checkpoints") ? await this.snapshot(row.cwd, row.id) : null;
+      const at = this.stamp(), snap = this.host.writable() && flowOn(this.store, row.project_id, "checkpoints") ? this.isCrowded(row.cwd) ? "crowded" : await this.snapshot(row.cwd, row.id) : null;
       if (this.host.closed()) return;
       const fresh = this.row(row.id);
       if (!fresh) return;
-      const post = snap && snap !== "not_git" ? snap : null;
+      const post = snap && typeof snap !== "string" ? snap : null;
       // 턴 사이에 바뀐 파일이 없으면 남길 것이 없다.
       if (post && fresh.pre_tree === post.tree) {
         this.store.db.query("DELETE FROM turn_checkpoints WHERE id = ?").run(row.id);
@@ -178,7 +193,7 @@ export class Checkpoints {
       if (post && !await this.keepRef(row.cwd, postRef(row.id), post.tree)) { this.store.db.query("UPDATE turn_checkpoints SET state = 'missed', ended_at = ? WHERE id = ?").run(at, row.id); return; }
       if (this.host.closed()) return;
       this.store.db.query("UPDATE turn_checkpoints SET post_tree = ?, post_head = ?, skipped_json = ?, state = ?, ended_at = ? WHERE id = ?").run(post?.tree ?? null, post?.head ?? null,
-        JSON.stringify({ ...parse(fresh.skipped_json, {}), ...(post ? { post: side(post) } : {}) }), post && fresh.pre_tree && fresh.state === "open" ? "closed" : "missed", at, row.id);
+        JSON.stringify({ ...parse(fresh.skipped_json, {}), ...(snap === "crowded" ? { many: true } satisfies Note : {}), ...(post ? { post: side(post) } : {}) }), post && fresh.pre_tree && fresh.state === "open" ? "closed" : "missed", at, row.id);
     }).catch(error => console.warn(`[checkpoints] ${memberId}: 턴 뒤의 상태를 저장하지 못했습니다:`, (error as Error).message)).finally(() => this.closing.delete(row.id));
   }
 
@@ -213,8 +228,8 @@ export class Checkpoints {
     const line = this.host.writable() ? await this.queued(member.cwd, () => this.timeline(member.cwd)) : null, out: CheckpointItem[] = [], risky: Risky = new Map();
     for (const row of rows()) {
       const base = { id: row.id, label: row.label, startedAt: new Date(row.started_at).toISOString(), endedAt: new Date(row.ended_at!).toISOString() };
-      const full = parse<{ space?: true }>(row.skipped_json, {}).space;
-      if (row.state !== "closed" || !line) { out.push({ ...base, files: 0, canRestore: false, why: row.state === "expired" ? "expired" : "missing", ...(full ? { note: this.store.renderText(textRef("checkpoint.low_space")) } : {}) }); continue; }
+      const said = parse<Note>(row.skipped_json, {}), note = said.space ? "checkpoint.low_space" : said.many ? "checkpoint.many_files" : null;
+      if (row.state !== "closed" || !line) { out.push({ ...base, files: 0, canRestore: false, why: row.state === "expired" ? "expired" : "missing", ...(note ? { note: this.store.renderText(textRef(note)) } : {}) }); continue; }
       const { restore, keep } = await this.judge(row, line, risky), files = line.own.get(row.id)?.size ?? 0;
       out.push({ ...base, files, canRestore: restore.length > 0, ...(restore.length ? {} : { why: keep[0]?.why ?? "changed_later" }) });
     }
@@ -418,7 +433,7 @@ export class Checkpoints {
   /** 바꾸기 전 상태를 저장한다. 못 하면 아무것도 하지 않는다. */
   private async save(cwd: string, id: string): Promise<Snapshot> {
     const snap = await this.snapshot(cwd, `r-${id}`);
-    if (!snap || snap === "not_git" || !await this.keepRef(cwd, safetyRef(id), snap.tree)) throw refused("restore_save_failed");
+    if (!snap || typeof snap === "string" || !await this.keepRef(cwd, safetyRef(id), snap.tree)) throw refused("restore_save_failed");
     return snap;
   }
 
@@ -445,7 +460,7 @@ export class Checkpoints {
     finish("done");
     // 바꾼 뒤의 상태가 있어야 더 앞 지시로 이어서 되돌릴 수 있다. 없어도 이번 것은 끝났다.
     const at = this.stamp(), after = await this.snapshot(row.cwd, `r-${row.id}`).catch(() => null);
-    if (after && after !== "not_git" && await this.keepRef(row.cwd, afterRef(row.id), after.tree)) finish("done", { after: after.tree }, at);
+    if (after && typeof after !== "string" && await this.keepRef(row.cwd, afterRef(row.id), after.tree)) finish("done", { after: after.tree }, at);
   }
 
   // ---- 안쪽: 저장 한 번 ----
@@ -456,8 +471,10 @@ export class Checkpoints {
     return result.stdout;
   }
 
-  /** 지금 폴더의 상태를 트리로 만든다. git 저장소가 아니면 "not_git", 하지 못했으면 null. */
-  private async snapshot(dir: string, id: string): Promise<Snapshot | "not_git" | null> {
+  private isCrowded(dir: string): boolean { return (this.crowded.get(dir) ?? 0) > this.now(); }
+
+  /** 지금 폴더의 상태를 트리로 만든다. git 저장소가 아니면 "not_git", 추적하지 않는 파일이 너무 많으면 "crowded", 하지 못했으면 null. */
+  private async snapshot(dir: string, id: string): Promise<Snapshot | "not_git" | "crowded" | null> {
     if (!existsSync(dir) || !await this.git.gitReady()) return "not_git";
     const where = await this.git.run(dir, ["rev-parse", "--is-inside-work-tree", "--git-path", "index", "--git-path", "info/exclude", "--git-path", "info/attributes", "--show-toplevel", "--show-prefix"], { timeoutMs: SNAPSHOT_MS });
     const [inside, index, exclude, attributes, top, prefix = ""] = where.stdout.split("\n");
@@ -473,17 +490,20 @@ export class Checkpoints {
         utimesSync(copy, second, second);
       }
       const args = await readDiffArgs(this.git, dir, SNAPSHOT_MS), list = (text: string) => text.split("\0").filter(Boolean);
-      const [raw, others, headOut, config] = await Promise.all([
+      const most = this.host.untrackedMax ?? UNTRACKED_MAX, others: string[] = [];
+      const [raw, , headOut, config] = await Promise.all([
         this.must(dir, [...args, "diff-files", "-z", "--raw", "--no-abbrev", "--relative", "--ignore-submodules=all"], { env }),
-        this.must(dir, [...args, "ls-files", "-o", "--exclude-standard", "-z", "--", ".", `:(exclude)${WORKTREES_DIR}`], { env }),
+        this.must(dir, [...args, "ls-files", "-o", "--exclude-standard", "-z", "--", ".", `:(exclude)${WORKTREES_DIR}`], { env, keep: path => { if (others.length <= most) others.push(path); return false; } }),
         this.git.run(dir, ["rev-parse", "-q", "--verify", "HEAD^{commit}"], { timeoutMs: SNAPSHOT_MS }),
         this.git.run(dir, ["config", "-z", "--get-regexp", "^core\\.(autocrlf|attributesfile|excludesfile)$"], { timeoutMs: SNAPSHOT_MS }),
       ]);
+      if (others.length > most) { this.crowded.set(dir, this.now() + CROWDED_MS); return "crowded"; }
+      this.crowded.delete(dir);
       const head = headOut.code === 0 ? headOut.stdout.trim() : null;
       const settings = new Map(list(config.stdout).map(record => { const at = record.indexOf("\n"); return at < 0 ? [record, "true"] as const : [record.slice(0, at), record.slice(at + 1)] as const; }));
       const removed: string[] = [], changed = new Set<string>(), nested: string[] = [], fields = raw.split("\0");
       for (let i = 0; i + 1 < fields.length; i += 2) if (fields[i]!.endsWith(" D")) removed.push(fields[i + 1]!); else changed.add(fields[i + 1]!);
-      for (const path of list(others)) if (path.endsWith("/")) nested.push(path.slice(0, -1)); else changed.add(path);
+      for (const path of others) if (path.endsWith("/")) nested.push(path.slice(0, -1)); else changed.add(path);
 
       const opaque = await this.conversions(dir, env, changed, { autocrlf: settings.get("core.autocrlf"), files: [resolve(dir, attributes!), this.userFile(settings.get("core.attributesfile"), "attributes")] });
       const zero = "0".repeat(head?.length ?? 40), skip: Skip = {}, marks: [path: string, id: string][] = [], save: { path: string; mode: string }[] = [], perms: Record<string, number> = {};
@@ -581,7 +601,7 @@ export class Checkpoints {
   private async timeline(cwd: string, last?: { at: number; snap: Snapshot }): Promise<Timeline | null> {
     this.settle();
     const at = last?.at ?? this.stamp(), now = last?.snap ?? await this.snapshot(cwd, `now-${randomUUID().slice(0, 8)}`);
-    if (!now || now === "not_git") return null;
+    if (!now || typeof now === "string") return null;
     try {
       const where = (await this.must(cwd, ["rev-parse", "--show-prefix"])).split("\n")[0]!;
       let rows = this.store.db.query<Row, [string]>("SELECT * FROM turn_checkpoints WHERE cwd = ? ORDER BY started_at").all(cwd);

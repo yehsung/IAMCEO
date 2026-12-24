@@ -135,7 +135,10 @@ private final class UXMemoryDefaults: UserDefaults, @unchecked Sendable {
         XCTAssertFalse(ConnectionRecovery.reason(raw).contains("잠들"))
         XCTAssertTrue(ConnectionRecovery.reason("401 Unauthorized").contains("접속 코드"))
         XCTAssertTrue(ConnectionRecovery.reason("The request timed out.").contains("시간"))
-        XCTAssertTrue(ConnectionRecovery.checklist.contains("Wi-Fi"))
+        // 서버는 이 Mac과 Tailscale 주소로만 열린다: 같은 Wi-Fi면 된다고 말하지 않는다.
+        XCTAssertFalse(ConnectionRecovery.checklist.contains("Wi-Fi"))
+        XCTAssertTrue(ConnectionRecovery.checklist.contains("같은 계정"))
+        XCTAssertTrue(ConnectionRecovery.checklist.contains("깨어"))
         XCTAssertTrue(ConnectionRecovery.checklist.contains("Tailscale"))
         XCTAssertTrue(ConnectionRecovery.checklist.contains("IAMCEO"))
         XCTAssertTrue(ConnectionRecovery.checklist.contains("주소"))

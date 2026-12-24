@@ -23,7 +23,7 @@ import { ownerWrote } from "../review-notes.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { attachSources, takeKeys } from "../recall.ts";
 import { openers } from "../openers.ts";
-import { ownerMessageSource } from "../schedule-consent.ts";
+import { ownerMessageSource, withoutScheduled } from "../schedule-consent.ts";
 import { checkAskLater, ownerTextAsk, type OwnerTextArg, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { provisionalBook, type ProvisionalAsk } from "../provisional-book.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
@@ -1067,6 +1067,9 @@ export class MemberFlows {
   /** 직접 띄운 직원이 받아 가는 결재 답 글. */
   private receivedAnswer(decision: Decision, member: Member): string {
     const linked = this.port.attachmentsFor(member, [...decision.answerAttachments ?? [], ...itemAnswerFiles(this.store, decision)]), secretary = this.store.secretaryModeOn(member.projectId);
+    // 0.4.0: 답한 뒤 받아 가기 전에 그 글의 일부를 예약했으면 예약한 말은 빼고 준다.
+    const source = decision.answerSourceMessageId ? this.store.getMessage(decision.answerSourceMessageId) : null;
+    if (source && decision.answerQuote?.trim() === source.body.trim()) decision = { ...decision, answerQuote: withoutScheduled(this.store.db, source) };
     return decision.items ? [formatItemsAnswer(decision, decision.answeredAt, secretary), ...attachmentLines(linked), ...itemsChangeTail(decision, decision.answeredAt)].join("\n") : formatAnswerFor(decision, linked, secretary);
   }
 

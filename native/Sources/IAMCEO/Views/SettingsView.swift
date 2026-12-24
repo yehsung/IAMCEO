@@ -270,7 +270,8 @@ struct SettingsView: View {
         @Bindable var router = router
         #endif
         return container
-            .projectManagementSheets()
+            // Mac 의 설정은 본 창과 같은 Router 를 보는 따로 뜬 창이다. 본 창에서 연 시트가 여기에도 붙지 않게, 여기서 여는 것만 받는다.
+            .projectManagementSheets(scope: isMac ? .settingsWindow : .all)
             .task { await store.refreshModels() }
             .onAppear {
                 editedNamespace = store.writeNamespace; syncFromStore()
@@ -293,6 +294,8 @@ struct SettingsView: View {
             }
             .onChange(of: SettingsNavigation.shared.revision) { _, _ in revealRuntime() }
             .onChange(of: serverSignature) { _, _ in syncFromStore() }
+            // 이 화면이 견주지 않는 칸(대표님에 대한 기억 등)이 다른 기기에서 바뀌어도 판 번호는 오른다. 고친 것이 없으면 새 번호에서 시작한다.
+            .onChange(of: store.writeRevisions?.settings) { _, _ in syncFromStore() }
             .onChange(of: Self.signature(draft)) { _, _ in
                 saveError = nil
                 if loaded { store.setSettingsDraft(draft) }

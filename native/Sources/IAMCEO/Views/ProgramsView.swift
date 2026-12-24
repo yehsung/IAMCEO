@@ -35,15 +35,20 @@ enum ProgramText {
     static func preview(_ run: ProgramRun) -> String { String(localized: "미리 보기 · \(run.name)") }
 }
 
-/// 켜 둔 프로그램을 읽는다: 화면이 보일 때, 다시 연결됐을 때, 팀원의 상태가 바뀔 때(주기 확인 없음).
+/// 켜 둔 프로그램을 읽는다: 화면이 보일 때, 다시 연결됐을 때, 팀원의 상태가 바뀔 때, 프로그램이 켜지거나 꺼졌을 때(주기 확인 없음).
 struct ProgramsLoading: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(\.ceTabVisible) private var tabVisible
     func body(content: Content) -> some View { content.task(id: key) { if key != nil { await store.loadPrograms() } } }
     private var key: String? {
         guard store.usesPrograms, tabVisible, store.connectionStatus == .connected else { return nil }
-        return ([store.writeNamespace, store.selectedProjectID ?? ""] + store.members.map(\.status)).joined(separator: "|")
+        return ([store.writeNamespace, store.selectedProjectID ?? "", "\(store.programsRevision)"] + store.members.map(\.status)).joined(separator: "|")
     }
+}
+/// 열 때 한 번 읽는 화면(목록 창·프로젝트 설정·팀원 상세·미리 보기 링크)이, 열려 있는 동안 켜지고 꺼지는 것도 따라 읽게 한다.
+struct ProgramsFollowing: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View { content.onChange(of: store.programsRevision) { _, _ in Task { await store.loadPrograms() } } }
 }
 
 /// 홈과 현황의 '미리 보기' 카드. 지금 볼 수 있는 화면이 있을 때만 있다.
@@ -116,6 +121,7 @@ struct ProgramsField: View {
                 }
             }
             .task { await store.loadPrograms() }
+            .modifier(ProgramsFollowing())
             .sheet(isPresented: $open) { ProgramsView() }
         }
     }
@@ -147,6 +153,7 @@ struct ProgramsView: View {
             Button("닫기") { dismiss() }.ceSecondaryButton()
         }
         .task { await store.loadPrograms() }
+        .modifier(ProgramsFollowing())
         .previewScreen($target)
         .sheet(item: $logs) { ProgramLogsView(run: $0) }
         .onChange(of: store.selectedProjectID) { _, _ in dismiss() }

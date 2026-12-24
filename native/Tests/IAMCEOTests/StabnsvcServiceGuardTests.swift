@@ -42,6 +42,18 @@ final class StabnsvcServiceGuardTests: XCTestCase {
         await network.close()
     }
 
+    /// DMG 창이나 macOS 의 임시 자리에서 연 앱의 경로는 자동 시작에 적지 않는다. 늘 쓰는 외장 디스크는 막지 않는다.
+    func testAnAppOpenedFromADiskImageIsNotRegistered() {
+        let inside = "IAMCEO.app/Contents/Resources/runtime/iamceo"
+        XCTAssertTrue(LocalHostService.isTemporaryPlace("/Volumes/IAMCEO/\(inside)", readOnlyVolume: true))
+        XCTAssertTrue(LocalHostService.isTemporaryPlace("/Volumes/IAMCEO/\(inside)", readOnlyVolume: nil))
+        XCTAssertTrue(LocalHostService.isTemporaryPlace("/private/var/folders/x/T/AppTranslocation/0000/d/\(inside)", readOnlyVolume: true))
+        XCTAssertTrue(LocalHostService.isTemporaryPlace("/private/var/folders/x/T/AppTranslocation/0000/d/\(inside)", readOnlyVolume: false))
+        XCTAssertFalse(LocalHostService.isTemporaryPlace("/Volumes/Work/Applications/\(inside)", readOnlyVolume: false))
+        XCTAssertFalse(LocalHostService.isTemporaryPlace("/Applications/\(inside)", readOnlyVolume: false))
+        XCTAssertFalse(LocalHostService.isTemporaryPlace("/Applications/\(inside)", readOnlyVolume: nil))
+    }
+
     #if os(macOS)
     func testChildProcessWaitReturnsExitCodeAndEndsOnTimeoutOrCancellation() async throws {
         let exit = try await LocalHostService.run(URL(fileURLWithPath: "/usr/bin/false"), arguments: [], environment: [:], timeout: 30)

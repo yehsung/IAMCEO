@@ -123,7 +123,9 @@ export function rememberOwner(host: RuleToolHost, member: Member, a: RememberArg
     if (same && (same.until_date ?? null) === until) return JSON.stringify({ memory: brief(same), existing: true });
     // 같은 사정의 끝나는 날만 바뀌었으면 그 줄을 고친다.
     before ??= same ?? null;
-    if (!before && all.length >= MEMORY_LIMIT) throw refuse(409, "memory_full", `스스로 지우지 않습니다. 비슷한 둘을 합친 한 문장을 지어 "「…」로 합칠까요?"라고 단추와 함께 묻고, 좋다고 하면 하나를 그 문장으로 고치고(update) 다른 하나를 지웁니다(remove). 합칠 것이 없으면 무엇을 뺄지 묻습니다. 지금 목록: ${JSON.stringify(all.map(brief))}`);
+    if (!before && all.length >= MEMORY_LIMIT) throw refuse(409, "memory_full", `스스로 지우지 않습니다. ${member.kind === "secretary"
+      ? "비슷한 둘을 합친 한 문장을 지어 \"「…」로 합칠까요?\"라고 단추와 함께 묻고, 좋다고 하면 하나를 그 문장으로 고치고(update) 다른 하나를 지웁니다(remove). 합칠 것이 없으면 무엇을 뺄지 묻습니다."
+      : "어느 것을 뺄지, 합치려면 어떤 문장으로 할지 대표가 직접 말하게 합니다. 앱 설정의 기억 목록에서 지워도 된다고 알려 줍니다."} 지금 목록: ${JSON.stringify(all.map(brief))}`);
     const now = Date.now(), kept = Array.from(basis.quote).slice(0, QUOTE_MAX).join(""), id = before?.id ?? newId("om_");
     if (before) store.db.query("UPDATE owner_memories SET text = ?, quote = ?, source_message_id = ?, edited_by_owner = 0, until_date = ?, revision = revision + 1, updated_at = ? WHERE id = ?").run(text, kept, message.id, until, now, id);
     else store.db.query("INSERT INTO owner_memories (id, text, quote, source_message_id, until_date, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)").run(id, text, kept, message.id, until, now, now);

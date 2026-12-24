@@ -266,6 +266,7 @@ struct PreviewLinkView: View {
                 }
             }
             .task { await store.loadPrograms(); checked = true }
+            .modifier(ProgramsFollowing())
         }
     }
 }

@@ -650,7 +650,7 @@ private final class Wave1Bodies: @unchecked Sendable {
         XCTAssertNil(EngineNotice(nil))
         XCTAssertNil(EngineNotice(EngineState(state: "ok")))
         XCTAssertNil(EngineNotice(EngineState(state: "something_new")))
-        XCTAssertEqual(EngineNotice(EngineState(state: "unresponsive"))?.text, "실행 엔진이 응답하지 않습니다. Mac에서 IAMCEO를 다시 시작해 주세요.")
+        XCTAssertEqual(EngineNotice(EngineState(state: "unresponsive"))?.text, "실행 엔진이 응답하지 않습니다. 잠시 기다려도 그대로면 Mac을 다시 시작해 주세요.")
         XCTAssertEqual(EngineNotice(EngineState(state: "version_mismatch", version: "0.9", expectedVersion: "1.0"))?.text,
                        "실행 엔진 버전이 맞지 않습니다. IAMCEO를 최신 버전으로 다시 설치해 주세요.")
 

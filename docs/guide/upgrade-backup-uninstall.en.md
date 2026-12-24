@@ -50,6 +50,73 @@ The question appears only for an installation the app manages itself (installed 
 
 The app shows a notice only when the two really do not match: "update the app" when the app is the older one, "the server is an older version" when the server is. Otherwise nothing is shown, even when the version numbers differ.
 
+## Coming from a version without the assistant
+
+From 0.4.0 you work with the assistant, Aing, in every project. If you used 0.2.x, or 0.3.x with assistant mode off, all your projects switch over the first time the updated server starts. There is nothing for you to do. Archived projects stay as they are and switch when you restore them.
+
+**What stays the same**
+
+- Past chats, decisions, to-dos, files and standing rules are all there. Your chat with the lead is right above the assistant's first message.
+- Staff carry on with their work. The lead finishes answering the messages it already received, and those answers appear in the same chat. Messages not delivered yet go to the assistant.
+- Projects that already had an assistant keep its AI and their settings.
+
+**What changes**
+
+- **You talk to the assistant.** The lead becomes the PM and splits the work among staff. Team reports collect in 팀 소식 (Team news), and the assistant passes on what you need. On iPhone the chat with the assistant is the first screen; on Mac it is always in the middle.
+- **You are still asked before commits.** Only staff working in their own work folder commit inside that folder without asking. The morning briefing and suggestions are off. Tell the assistant "sum things up every morning", or turn them on in Project settings.
+- **AI usage goes up.** Each project gets one more AI session for the assistant. It sometimes works without a message from you, to pass on news from the team.
+- **You can still talk to the PM directly.** Press **PM에게 직접 말하기** (Talk to the PM directly) on the card shown once after the update, or open **팀 소식** (Team news).
+- **If you edited the lead's instructions** (`conductor.md`, `conductor.extra.md`), see how they carry over in [Changing the role rules](troubleshooting.en.md#changing-the-role-rules).
+
+**The AI the assistant uses**
+
+The assistant starts on an AI you already use in that project. If you used several, it picks in the order Gemini, Claude, Codex. If you had an assistant before and turned it off, it continues with that AI and that conversation. Nothing is sent to an AI company that project hasn't used until you choose it yourself. To switch, change **비서가 쓸 AI** (AI for the assistant) in Project settings.
+
+If no AI is available, the card **비서가 쓸 AI가 필요해요** (Your assistant needs an AI) appears. Sign in to an AI on the Mac and the assistant starts and receives what you wrote in the meantime.
+
+**When only the app or only the server is updated**
+
+- **Only the app is new:** projects without an assistant keep the earlier screens and you talk to the lead as before. A line at the top says that updating IAMCEO on your Mac lets you talk to the assistant.
+- **Only the server is new:** the assistant answers. In a 0.2.x app the message box still looks as if you are writing to the lead. A 0.3.4 app shows the assistant's screens, but its switch for turning the assistant off no longer works. Update the app too.
+
+### Going back to an earlier version
+
+| Going back to | Chats made after the update | The assistant |
+|---|---|---|
+| 0.3.3 or 0.3.4 | Kept | Stays. You can turn it off in that version's Project settings |
+| 0.2.x or 0.1.0 | Not shown in the old app. They are kept aside, not deleted | None. You return to the data from just before the update |
+
+If you updated with `iamceo upgrade`, use `iamceo rollback` → [Going back to the previous version](#going-back-to-the-previous-version). If you updated with Homebrew, the install script or a DMG, there is no upgrade record and `iamceo rollback` refuses. In that case, go back by hand.
+
+**To 0.3.3 or 0.3.4**
+
+1. In the Mac app, press **설정 → 연결 → 이 Mac에서 완전히 멈추기** (Settings → Connection → Stop completely on this Mac). **Do not press 데이터도 지우기 (Delete the data too).** Then quit the app.
+2. If you ever moved artifact pictures out of the database, run `iamceo files pictures put-back` in Terminal.
+3. Run `iamceo db step-down 33`. Chats and decisions stay, and the data is changed into the form the older version opens.
+4. Get the DMG of the version you want from the [releases page](https://github.com/yehsung/IAMCEO/releases), replace the app, open it and press **이 Mac에서 시작** (Start on this Mac).
+
+**To 0.2.x or 0.1.0**
+
+The data from just before the switch is in `~/.iamceo/iamceo.db.before-secretary-<number>.bak`. It is kept for 90 days after the update.
+
+1. Press **이 Mac에서 완전히 멈추기** as above (**do not press 데이터도 지우기**) and quit the app.
+2. Move the current data to another folder. Do not delete it. The `-wal` and `-shm` files may not exist.
+
+   ```sh
+   cd ~/.iamceo
+   mkdir after-0.4.0
+   mv iamceo.db iamceo.db-wal iamceo.db-shm after-0.4.0/
+   ```
+3. Copy the earlier data into place. If there are several copies, take the one made on the day you updated.
+
+   ```sh
+   ls -l iamceo.db.before-secretary-*.bak
+   cp iamceo.db.before-secretary-<number>.bak iamceo.db
+   ```
+4. Get the DMG of the version you want from the [releases page](https://github.com/yehsung/IAMCEO/releases), replace the app, open it and press **이 Mac에서 시작** (Start on this Mac).
+
+When you update to 0.4.0 or later again, the data you have then is switched over afresh. The chats in `after-0.4.0` are not merged back on their own.
+
 ## Going back to the previous version
 
 ```sh
@@ -60,7 +127,8 @@ iamceo rollback
 This returns to the version before the last `iamceo upgrade`. Quit the app first. The options are `--yes`, `--stop-programs` and `--database-copy` (below), `--dry-run` and `--timeout <seconds>` (how long to wait for the restored version to be ready). It shows the version running now and when the upgrade was recorded.
 
 - **It rolls back only when the version running now is the one that upgrade installed.** If you changed the version after that through a DMG, the install script or Homebrew (or git directly, for a source checkout), it changes nothing and refuses, so you do not skip several versions back or get an old database copy.
-- **Going back from 0.4.0 to 0.3.4 keeps your chats and decisions.** Instead of restoring a copy, the current database is changed into the form the older version opens. If something has to finish first, such as a program the team keeps running or a file restore in progress, nothing is changed and you are told why (`--stop-programs` stops the programs too). Scheduled tasks do not run on the older version and continue after you upgrade again. To go back to the pre-upgrade copy as before, add `--yes --database-copy`.
+- **Going back from 0.4.0 to 0.3.3 or 0.3.4 keeps your chats and decisions.** Instead of restoring a copy, the current database is changed into the form the older version opens. If something has to finish first, such as a program the team keeps running or a file restore in progress, nothing is changed and you are told why (`--stop-programs` stops the programs too). Scheduled tasks do not run on the older version and continue after you upgrade again. To go back to the pre-upgrade copy as before, add `--yes --database-copy`.
+- **Going back from 0.4.0 to 0.2.x or 0.1.0 restores the database copy taken before the upgrade.** Those versions can't use data that has been switched over to the assistant.
 - Otherwise, if the new version moved the database structure up, the database copy taken before the upgrade is restored too. That needs `--yes` to proceed.
 - In that case **conversations and decisions made after the upgrade are not in the restored database.** They are not deleted; they are kept aside in `~/.iamceo/upgrades/<id>/after-upgrade-<time>/`, and that folder is never removed when old upgrade records are cleaned up. The rollback tells you where it is.
 - A rollback puts the app (or the commit, for a source checkout) back first and then the database. If anything fails on the way, it puts everything back as it was and starts the server again. The record is left as it was, so you can run `iamceo rollback` again once the cause is fixed. A source checkout with uncommitted changes is refused before the server is stopped.
@@ -85,7 +153,7 @@ While it runs, the server makes a checked backup in `~/.iamceo/backups` **once a
 - If an attachment was deleted from `~/.iamceo` by hand, the copy in an earlier backup is carried over. If no earlier backup has it, the backup is made without that attachment, and both the output of `iamceo backup` and **Settings → AI models → Runtime** in the app say which attachments are missing.
 - **A backup contains the access code as it is.** Treat a copy like a password. Keys of devices connected with a QR code are stored only as hashes.
 - Backups sit on the same disk, so they do not protect against a disk failure. A cloned attachment shares the same spot on the disk with the original and with every backup: if that spot goes bad, the attachment breaks in the original and in every backup at once, and backups made before then are refused by the check when you restore. Copy the newest `snapshot-<id>` folder to another disk, such as an external disk or another Mac; a copy on another disk is a full, independent copy.
-- If the backup folder holds `pre-<commit>-<date>-<time>` folders (a database copy made before a deploy) or `app-pre-<version>-<date>-<time>` folders (the app moved aside before an install), the server keeps only the newest 3 of each kind at every backup, and never removes one less than a day old. Pre-migration database copies (`~/.iamceo/iamceo.db.pre-v*.bak`) are likewise trimmed to the newest 3 (plus any from the last day) each time the server starts.
+- If the backup folder holds `pre-<commit>-<date>-<time>` folders (a database copy made before a deploy) or `app-pre-<version>-<date>-<time>` folders (the app moved aside before an install), the server keeps only the newest 3 of each kind at every backup, and never removes one less than a day old. Pre-migration database copies (`~/.iamceo/iamceo.db.pre-v*.bak`) are likewise trimmed to the newest 3 (plus any from the last day) each time the server starts. The copy from just before the switch to the assistant (`~/.iamceo/iamceo.db.before-secretary-*.bak`) is not part of this cleanup and is kept for 90 days.
 - `iamceo backup` works only when it can have the data folder to itself. While the server runs it is refused ("The running server is using the data folder, so no backup was made now"); use the backups the server makes every day.
 - If you edited role instructions or added rules (`~/.iamceo/roles/<kind>.md`, `<kind>.extra.md`, see [Troubleshooting](troubleshooting.en.md)), that folder is not in the backup. A restore brings back the default instructions, so copy the folder yourself.
 

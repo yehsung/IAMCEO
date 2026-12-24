@@ -5,6 +5,8 @@ import { briefings } from "../../server/opener-consent.ts";
 import { openers, type OpenersPort } from "../../server/openers.ts";
 import { PROJECT_FLOW_KEY, V040_READY } from "../../server/project-flow.ts";
 import { secretaryBook } from "../../server/secretary-book.ts";
+import type { Store } from "../../server/store.ts";
+import type { SuggestionFacts } from "../../server/suggestions.ts";
 import type { Decision, Member, OwnerRequestStage } from "../../shared/types.ts";
 import { secretaryOn, until } from "../secretary-fixture.ts";
 
@@ -82,4 +84,14 @@ export function helpers<T extends Base>(t: T, minutesAgo = 5) {
   };
   const port = Reflect.get(own, "port") as OpenersPort;
   return { ...t, own, book, port, flow, dueAgo, rows, states, request, decision, sent, finish, brief, settled, says, deliver, told, ownerWrote, built };
+}
+
+export const CHOICES = ["그렇게 해 줘", "괜찮아", "제안 그만 받기"];
+/** 비서가 한 제안 하나를 남은 것으로 적는다(신호와 때를 거치지 않는다). */
+export function offer(store: Store, projectId: string, facts: Partial<SuggestionFacts> & Pick<SuggestionFacts, "question">, at = Date.now()): { messageId: string; rowId: string } {
+  const secretary = store.getSecretary(projectId)!, signal = facts.signal ?? "quiet", rowId = `op_${Math.random().toString(36).slice(2)}`;
+  const message = store.createMessage({ projectId, memberId: secretary.id, who: secretary.name, kind: "알림", body: `${facts.question}\n고를 것: ${CHOICES.join(" · ")}`, choices: CHOICES, at: iso(at) });
+  store.db.query("INSERT INTO secretary_openers (id, project_id, kind, key, local_date, state, facts_json, message_id, created_at, updated_at) VALUES (?, ?, 'suggestion', ?, ?, 'sent', ?, ?, ?, ?)")
+    .run(rowId, projectId, `${signal}:${rowId}`, iso(at).slice(0, 10), JSON.stringify({ signal, choices: CHOICES, ...facts }), message.id, at, at);
+  return { messageId: message.id, rowId };
 }

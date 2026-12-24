@@ -16,7 +16,7 @@ const dayMs = (date: string): number => Date.parse(`${date}T00:00:00Z`);
 const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 export const addDays = (date: string, days: number): string => dateOf(dayMs(date) + days * DAY_MS);
 /** 월요일이 1, 일요일이 7. */
-const weekdayOf = (date: string): number => new Date(dayMs(date)).getUTCDay() || 7;
+export const weekdayOf = (date: string): number => new Date(dayMs(date)).getUTCDay() || 7;
 const lastDayOf = (date: string): number => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).getUTCDate();
 export function isDate(value: string): boolean {
   return /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(dayMs(value)) && dateOf(dayMs(value)) === value;
@@ -139,6 +139,15 @@ export function momentText(at: number, now: number, zone: string, lang: "ko" | "
   return lang === "ko" ? `${day} ${clockText(time, lang)}` : `${day} at ${clockText(time, lang)}`;
 }
 
+/** 되풀이를 말로: '매주 월요일' · 'every Monday'. 한 번이면 빈 글이다. */
+export function everyText(rule: Pick<ScheduleWhen, "repeat" | "weekdays" | "monthDay">, lang: "ko" | "en"): string {
+  const ko = lang === "ko", days = [...rule.weekdays ?? []].sort((a, b) => a - b), monthDay = rule.monthDay ?? 1;
+  return rule.repeat === "once" ? "" : rule.repeat === "daily" ? (ko ? "매일" : "every day")
+    : rule.repeat === "weekdays" ? (ko ? "평일마다" : "every weekday")
+    : rule.repeat === "weekly" ? (ko ? `매주 ${days.map(day => KO_DAYS[day - 1]).join("·")}요일` : `every ${listEn(days.map(day => EN_DAYS[day - 1]!))}`)
+    : (ko ? `매월 ${monthDay}일` : `on the ${ordinal(monthDay)} of each month`);
+}
+
 /** 예약을 확인하는 한 문장. next 는 첫(또는 다음) 실행이다. */
 export function describeWhen(rule: ScheduleRule, next: number, now: number, lang: "ko" | "en"): string {
   const ko = lang === "ko";
@@ -147,14 +156,11 @@ export function describeWhen(rule: ScheduleRule, next: number, now: number, lang
     return ko ? `${text}에 할게요` : `I'll do it ${/^(?:today|tomorrow) /.test(text) ? "" : "on "}${text}`;
   }
   const first = dayText(localAt(next, rule.timeZone).date, localAt(now, rule.timeZone).date, lang), time = clockText(rule.time, lang);
-  const days = [...rule.weekdays ?? []].sort((a, b) => a - b), monthDay = rule.monthDay ?? 1;
+  const monthDay = rule.monthDay ?? 1;
   if (rule.repeat === "monthly" && monthDay > 28) {
     return ko ? `매월 ${monthDay}일 ${time}에 할게요. ${monthDay}일이 없는 달은 마지막 날에 해요`
       : `I'll do it on the ${ordinal(monthDay)} of each month at ${time}, or the last day of shorter months`;
   }
-  const every = rule.repeat === "daily" ? (ko ? "매일" : "every day")
-    : rule.repeat === "weekdays" ? (ko ? "평일마다" : "every weekday")
-    : rule.repeat === "weekly" ? (ko ? `매주 ${days.map(day => KO_DAYS[day - 1]).join("·")}요일` : `every ${listEn(days.map(day => EN_DAYS[day - 1]!))}`)
-    : (ko ? `매월 ${monthDay}일` : `on the ${ordinal(monthDay)} of each month`);
+  const every = everyText(rule, lang);
   return ko ? `${every} ${time}에 할게요. 첫 번째는 ${first}이에요` : `I'll do it ${every} at ${time}, starting ${first}`;
 }

@@ -126,6 +126,14 @@ export const SERVER_TEXTS = {
   "chat.request_amend_record.title": { ko: "비서 요청 덧붙임", en: "Assistant request updated" },
   // 0.3.1(T11): 비서 턴이 대표에게 답하기 전에 오류로 끝났고 서버가 같은 글을 한 번 다시 넣어도 또 멈췄다. 오류 원문은 비서 활동에만 남는다.
   "chat.secretary_choices_fallback": { ko: "고를 것: {choices}", en: "Options: {choices}" },
+  // ---- 0.4.0 먼저 제안하기(server/suggestions.ts): 서버가 비서 이름으로 남기는 물음과 버튼. title 은 요청 요약이나 대표 글이라 작은따옴표 바로 뒤에 조사를 붙이지 않는다 ----
+  "opener.stuck": { ko: "'{title}' 일이 {n}번 막혔어요. 다른 방법을 찾아보라고 할까요?", en: "'{title}' has been blocked {n} times. Should I ask them to try another approach?" },
+  "opener.quiet": { ko: "'{title}' 일이 {n}시간째 소식이 없어요. 어디까지 됐는지 PM에게 물어볼까요?", en: "No news on '{title}' for {n} hours. Should I ask the PM where it stands?" },
+  "opener.unmerged": { ko: "'{title}' 일은 다 만들었는데 아직 반영은 안 했어요. 지금 반영할까요?", en: "'{title}' is built but not merged yet. Merge it now?" },
+  "opener.repeat": { ko: "'{title}' 부탁을 요즘 {n}번 하셨어요. {when}에 제가 알아서 하도록 예약해 둘까요?", en: "You've asked for '{title}' {n} times lately. Should I schedule it for {when}?" },
+  "opener.choice_yes": { ko: "그렇게 해 줘", en: "Go ahead" },
+  "opener.choice_no": { ko: "괜찮아", en: "No thanks" },
+  "opener.choice_stop": { ko: "제안 그만 받기", en: "Stop suggestions" },
   // 0.3.1(검토 r4-3): 작업본 팀장이 만들었고 아직 본판에 넣지 않은 요청을 대표가 취소했다. 멈출 것이 없어 비서의 '멈추라고 전했어요' 대신 서버가 남기는 답(비서 글).
   "chat.secretary_cancel_unmerged": { ko: "네, 이미 만든 것은 원본에 반영하지 않게 PM에게 전했어요.", en: "Got it. I told the PM not to merge what was already built." },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },

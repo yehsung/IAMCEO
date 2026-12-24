@@ -1,21 +1,22 @@
-// 0.4.0: 비서가 먼저 거는 말의 바탕과 아침 브리핑(표 secretary_openers, server/db-v34.ts). 앱의 스위치는 project-flow.ts, AI 에게 주는 글은 opener-text.ts.
+// 0.4.0: 비서가 먼저 거는 말의 바탕과 아침 브리핑(표 secretary_openers, server/db-v34.ts). 제안은 suggestions.ts, 앱의 스위치는 project-flow.ts, AI 에게 주는 글은 opener-text.ts.
 // - 틱(Openers.tick): 프로젝트마다 하루 한 번, 한 틱에 하나만. 서버가 사실을 고르고 비서가 한 턴에 말한다.
 // - 브리핑은 늘 혼자 간다(keep): 다른 깨우는 글과 한 봉투면 거두고 다음 틱이 다시 넣는다. 보내기 바로 앞에서 사실을 다시 고른다.
 // - 이 턴에는 말만 한다(talkOnly). 첫 비서 글이 브리핑이고(told), 말없이 끝나면 다시 부르지 않는다(turnEnded).
 //
 // 새 흐름을 부르지 않는다: 일하는 중인지·펌프는 만들 때 함수로 받는다(OpenersPort).
 import type { Database } from "bun:sqlite";
-import type { Decision, Delivery, Member, OwnerRequest, Project } from "../shared/types.ts";
+import type { Decision, Delivery, Member, Message, OwnerRequest, Project } from "../shared/types.ts";
 import { isResumeText } from "./api-outage.ts";
 import { newId } from "./db.ts";
 import { withItemCounts } from "./flows/text-checks.ts";
 import { briefingByDelivery, briefingOf, briefings, hasOpeners, type Briefing, type BriefingFacts, type BriefingState } from "./opener-consent.ts";
-import { quietFor, unmerged, type SignalPort } from "./opener-signals.ts";
+import { ownerSaw, quietFor, unmerged, type SignalPort } from "./opener-signals.ts";
 import { briefingText, said } from "./opener-text.ts";
 import { flowOn, projectFlows, savedFlow, V040_READY } from "./project-flow.ts";
 import { addDays, localAt, stampText, zonedToUtc } from "./schedule-time.ts";
 import { secretaryBook } from "./secretary-book.ts";
 import { turnDeliveries } from "./secretary-conversation.ts";
+import { suggest, takeAnswer, type Answered } from "./suggestions.ts";
 import type { Store } from "./store.ts";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -74,12 +75,20 @@ export class Openers {
     this.lastTick = now;
     this.firstRun();
     this.settleLeft(port, now);
-    for (const project of this.store.listProjects()) {
+    // 같은 틱에 둘 다 맞으면 브리핑이 먼저다.
+    for (const say of [this.brief, this.suggest]) for (const project of this.store.listProjects()) {
       const secretary = this.speaker(project);
       if (!secretary) continue;
-      try { if (this.idle(port, secretary) && this.brief(port, project, secretary, now)) return; }
-      catch (e) { console.warn(`[opener] ${project.id}: 브리핑을 넣지 못했습니다:`, (e as Error).message); }
+      try { if (this.idle(port, secretary) && say.call(this, port, project, secretary, now)) return; }
+      catch (e) { console.warn(`[opener] ${project.id}: 비서가 먼저 말하지 못했습니다:`, (e as Error).message); }
     }
+  }
+  private suggest(port: OpenersPort, project: Project, secretary: Member, now: number): boolean {
+    return flowOn(this.store, project.id, "suggestions") && suggest(port, secretary, { now, awakeSince: this.awakeSince, zone: this.zone() });
+  }
+  /** 대표가 비서 칸에 쓴 글이 제안의 답이면 적고, 비서에게 가는 글에 붙일 줄을 준다. 글을 적은 바로 뒤 같은 거래 안에서 부른다. */
+  takeAnswer(message: Message): Answered | null {
+    return this.port && hasOpeners(this.db) ? takeAnswer(this.port, message, { now: this.now(), zone: this.zone() }) : null;
   }
 
   /** 먼저 말을 걸 비서. 보관·실행 끔·비서 모드 끔·본사면 없다. */
@@ -252,26 +261,6 @@ export function openers(store: Store): Openers {
 }
 
 // ---- 사실 ----
-/** 비서가 이 요청의 소식(since 뒤)을 대표에게 전한 때. 전하지 않았으면 null. */
-export function toldAt(store: Store, secretaryId: string, request: Pick<OwnerRequest, "id" | "projectId">, since: string): string | null {
-  // 요청이 이어진 비서 글. 소식이 하나일 때만 이어지므로 이것만으로는 모자란다.
-  const linked = store.db.query<{ at: string | null }, [string, string, string, string]>("SELECT MIN(at) AS at FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND request_id = ? AND at >= ?")
-    .get(request.projectId, secretaryId, request.id, since)?.at ?? null;
-  // 그 소식을 실은 턴에 비서가 대표 칸에 남긴 글. 턴 끝 글은 실행을 닫은 바로 뒤에 적힌다.
-  const spoken = store.db.query<{ at: string | null }, [string, string, string, string]>(`SELECT MIN(m.at) AS at FROM owner_digest_items i JOIN owner_digests g ON g.id = i.digest_id AND g.state = 'sent' JOIN deliveries d ON d.id = g.delivery_id AND d.status = 'delivered'
-    JOIN execution_journal e ON e.member_id = d.member_id AND instr(e.delivery_ids_json, '"' || d.id || '"') > 0
-    JOIN messages m ON m.project_id = g.project_id AND m.member_id = ? AND m.mine = 0 AND m.channel IS NULL AND m.at >= e.created_at
-      AND m.at < COALESCE((SELECT MIN(n.created_at) FROM execution_journal n WHERE n.member_id = e.member_id AND n.created_at > e.created_at), '9')
-      AND (e.ended_at IS NULL OR julianday(m.at) <= julianday(e.ended_at) + 10.0 / 86400)
-    WHERE i.request_id = ? AND i.created_at >= ? AND g.project_id = ?`).get(secretaryId, request.id, since, request.projectId)?.at ?? null;
-  return linked && spoken ? (linked < spoken ? linked : spoken) : linked ?? spoken;
-}
-/** 대표가 이미 봤다: 비서가 전했고 그 뒤에 대표가 비서 칸에 글을 썼다(예약으로 들어온 글은 치지 않는다). 읽기만 한 것은 서버가 모른다. */
-export function ownerSaw(store: Store, secretaryId: string, request: Pick<OwnerRequest, "id" | "projectId">, since: string): boolean {
-  const told = toldAt(store, secretaryId, request, since), wrote = told ? store.lastOwnerChatAt(request.projectId, told) : null;
-  return !!told && !!wrote && wrote > told;
-}
-
 const isOwners = (d: Decision): boolean => d.kind !== "usage_limit" && d.kind !== "tool_permission";
 const first = <T>(items: readonly T[], write: (item: T) => string): string[] => items.slice(0, SHOWN).map(write);
 

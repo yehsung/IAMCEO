@@ -164,6 +164,10 @@ export class ProjectFlows {
       if (!this.checkGitHub) throw new FlowRefused("github_not_ready");
       repo = await this.checkGitHub(project);
     }
+    return this.save(projectId, patch, repo);
+  }
+  /** 기다릴 것이 없는 저장. github 를 켜는 것만 set 을 거친다. */
+  save(projectId: string, patch: ProjectFlowPatch, repo: string | null = null): ProjectFlow {
     const { before, after } = this.store.transaction(() => {
       this.store.requireProject(projectId);
       const before = this.get(projectId), map = readObject(this.store, PROJECT_FLOW_KEY), raw = map[projectId];

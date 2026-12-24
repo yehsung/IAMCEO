@@ -188,14 +188,14 @@ struct UnderSecretaryTop: ViewModifier {
 
 /// 왼쪽 메뉴를 얼마나 열지. 손가락을 따라가는 셈만 따로 둔다(시험).
 enum SecretaryDrawerMath {
-    static func width(screen: CGFloat) -> CGFloat { min(320, (screen * 0.82).rounded()) }
+    static func width(screen: CGFloat) -> CGFloat { min(300, (screen * 0.73).rounded()) }
     /// 메뉴 오른쪽 끝이 뒤 화면으로 스러지는 폭. 메뉴와 화면 사이에 선이 없다.
-    static let fade: CGFloat = 72
+    static let fade: CGFloat = 56
     /// 메뉴의 자리. 닫히면 스러지는 끝까지 화면 밖에 있다.
     static func panelOffset(_ progress: CGFloat, width: CGFloat) -> CGFloat { (progress - 1) * (width + fade) }
     /// 뒤로 물러나는 화면의 배율과, 메뉴에 밀리는 만큼.
-    static func backScale(_ progress: CGFloat) -> CGFloat { 1 - 0.06 * progress }
-    static func backShift(_ progress: CGFloat) -> CGFloat { 20 * progress }
+    static func backScale(_ progress: CGFloat) -> CGFloat { 1 - 0.08 * progress }
+    static func backShift(_ progress: CGFloat) -> CGFloat { 30 * progress }
     /// 손가락이 움직인 만큼. 열려 있던 정도(0 또는 1)에서 시작한다.
     static func progress(from start: CGFloat, moved: CGFloat, width: CGFloat) -> CGFloat {
         guard width > 0 else { return start }
@@ -299,8 +299,9 @@ struct SecretaryDrawer: ViewModifier {
     /// 뒤 화면을 살짝 뿌옇게 하는 판. '투명도 줄이기'면 흐리지 않고 바탕색만 얹는다.
     private var haze: some View {
         ZStack {
-            if !reduceTransparency { Rectangle().fill(.ultraThinMaterial).opacity(0.72) }
-            CE.bg.opacity(reduceTransparency ? 0.66 : 0.34)
+            // 재질은 옅게 쓰지 않는다: 덜 칠한 만큼 밑의 또렷한 글이 비쳐 흐려 보이지 않는다.
+            if !reduceTransparency { Rectangle().fill(.ultraThinMaterial) }
+            CE.bg.opacity(reduceTransparency ? 0.66 : 0.08)
         }
     }
     /// 끝이 티 나지 않게 천천히 스러진다.

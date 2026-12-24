@@ -593,7 +593,8 @@ struct AppShell: View {
         if router.secretaryDetailOpen { return nil }
         switch router.destination {
         case .chat:
-            return store.isSecretaryThread(router.chatTarget) ? .menu : .back(chatTitle) { router.chatTarget = nil }
+            // 아직 상태를 받지 못했으면 비서를 모른다. 그때 돌아가기를 보이면 켤 때마다 화살표가 스쳐 간다.
+            return !store.hasState || store.isSecretaryThread(router.chatTarget) ? .menu : .back(chatTitle) { router.chatTarget = nil }
         default: return .menu
         }
     }

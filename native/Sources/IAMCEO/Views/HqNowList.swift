@@ -68,6 +68,8 @@ struct HqNowList: View {
                 }
             }
         }
+        // 줄이 하나도 없으면 글의 폭만큼만 차지해 가운데로 몰린다.
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func header(_ title: String) -> some View {

@@ -575,6 +575,7 @@ struct AppShell: View {
                 .environment(\.ceCovered, false).environment(\.aingStageLifted, false)
                 .opens(router.aingStage == nil ? "pending-decisions" : AingStageDecisions.source, from: sheetSpace)
         }
+        .background { SecretaryStatusKeeper() }
         // 대표 12-23 "상단부분은 고정된거 같으면서 그 밑으론 슬라이드로 전환": 머리는 탭 밖에 하나만 있고, 탭을 바꾸면 그 아래만 옆으로 미끄러진다.
         .overlay(alignment: .top) { secretaryTop }
         .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { showArchive = true }))

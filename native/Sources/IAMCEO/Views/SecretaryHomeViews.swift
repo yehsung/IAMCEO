@@ -49,21 +49,30 @@ struct SheetSource: ViewModifier {
     }
 }
 
-/// 지금 상태를 그린다. 머리와 아잉이 화면이 같은 글을 같은 때에 바꾸도록 한곳에 둔다.
+/// 지금 상태를 그린다. 머리와 아잉이 화면이 같은 글을 같은 때에 바꾸도록 붙들어 둔 글 하나를 함께 읽는다.
 struct SecretaryStatusReader<Content: View>: View {
     @Environment(AppStore.self) private var store
-    @State private var shown: SecretaryStatus?
+    @Environment(Router.self) private var router
     @ViewBuilder let content: (SecretaryStatus) -> Content
 
+    var body: some View { content(SecretaryStatusHold.shown(store.liveSecretaryStatus, held: router.secretaryStatusHold)) }
+}
+/// 붙들어 둘 글을 적는다. 비서 틀에 하나만 있고, 머리가 없는 동안(팀장·자료 상세)에도 이어 적는다.
+struct SecretaryStatusKeeper: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+
     var body: some View {
-        let live = store.secretaryStatus
-        content(live.generic ? shown ?? live : live)
+        let live = store.liveSecretaryStatus
+        Color.clear
             .task(id: live) {
-                // 뜻이 넓은 글로 바뀔 때만 1초 뒤에: 진행판을 보다가 잠깐 생각하는 사이에 글이 깜박이지 않는다.
-                if live.generic, shown != nil { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return } }
-                shown = live
+                if SecretaryStatusHold.waits(live, held: router.secretaryStatusHold) {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                }
+                if router.secretaryStatusHold != live { router.secretaryStatusHold = live }
             }
-            .onChange(of: store.selectedProjectID) { _, _ in shown = nil }
+            .onDisappear { router.secretaryStatusHold = nil }
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 extension SecretaryStatus {

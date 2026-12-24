@@ -39,7 +39,25 @@ struct SecretaryStatus: Equatable {
     }
 }
 
+/// 화면에 보이는 상태 글. 뜻이 넓은 글로 바뀔 때만 앞 글을 잠깐 붙들어 둔다: 진행판을 보다가 잠깐 생각하는 사이에 글이 깜박이지 않는다.
+/// 머리와 아잉이 화면이 이 값 하나를 함께 읽어 두 곳의 글이 어긋나지 않는다.
+struct SecretaryStatusHold: Equatable {
+    var projectID: String?
+    var status: SecretaryStatus
+
+    /// 지금 보일 글. 다른 프로젝트에서 붙들어 둔 글은 쓰지 않는다.
+    static func shown(_ live: SecretaryStatusHold, held: SecretaryStatusHold?) -> SecretaryStatus {
+        waits(live, held: held) ? held?.status ?? live.status : live.status
+    }
+    /// 앞 글을 1초 붙들었다가 바꿀지.
+    static func waits(_ live: SecretaryStatusHold, held: SecretaryStatusHold?) -> Bool {
+        live.status.generic && held != nil && held?.projectID == live.projectID
+    }
+}
+
 extension AppStore {
+    var liveSecretaryStatus: SecretaryStatusHold { SecretaryStatusHold(projectID: selectedProjectID, status: secretaryStatus) }
+
     var secretaryStatus: SecretaryStatus {
         var reply: ChatReplyStatus?
         if let secretary = secretaryMember {

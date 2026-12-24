@@ -148,6 +148,8 @@ final class Router {
     @ObservationIgnored private var aingStageWatch: Task<Void, Never>?
     /// 옮겨 가지 않고 그냥 닫혀 앞 화면으로 돌아온 횟수. 읽어 주기의 초점을 머리로 돌려놓는 때다(옮겨 갔으면 새 화면에 둔다).
     private(set) var aingStageReturns = 0
+    /// 머리와 아잉이 화면이 함께 보이는 상태 글(SecretaryStatusKeeper 가 적는다).
+    var secretaryStatusHold: SecretaryStatusHold?
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
     @ObservationIgnored private var pendingRoute: NotificationRoute?

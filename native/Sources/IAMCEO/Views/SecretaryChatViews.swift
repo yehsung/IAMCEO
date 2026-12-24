@@ -35,6 +35,8 @@ enum ChatBubbleMetrics {
     static let tail: CGFloat = 5
     /// 0.3.4: iPhone 비서 칸의 메신저 모양을 쓰는가(작업대처럼 평평한 줄 테마는 아니다).
     static var messenger: Bool { !isMac && CE.style.bubble != .flat }
+    /// `desk`: Mac 의 세 칸 화면인가(AppStore.panelDesk). 0.4.1 뼈대에서는 아직 지금 모양 그대로다.
+    static func messenger(desk: Bool) -> Bool { messenger }
     /// 메신저 모양에서 이 간격(초)보다 떨어진 글 사이에 시각 한 줄을 둔다(글마다 달던 시각 대신).
     static let clockGap: TimeInterval = 30 * 60
     /// 메신저 모양의 받은 말풍선·카드 바탕(테두리 없음).

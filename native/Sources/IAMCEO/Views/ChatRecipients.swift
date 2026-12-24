@@ -130,9 +130,9 @@ struct ChatRecipientList: View {
     }
 }
 
-#if os(iOS)
 extension AppStore {
-    /// 0.3.4: 비서 대화 밖(팀 소식·팀장 칸)에 대표가 볼 것이 있는가: 전달하지 못한 글이나 쓰던 글. 왼쪽 위 메뉴에 점을 단다.
+    /// 0.3.4: 비서 대화 밖(팀 소식·팀장 칸)에 대표가 볼 것이 있는가: 전달하지 못한 글이나 쓰던 글.
+    /// iPhone 은 왼쪽 위 메뉴에, Mac 의 세 칸은 아잉이 이름 옆에 점을 단다.
     func teamThreadsNeedLook(router: Router, drafts: DraftStore) -> Bool {
         let scope = ChatScope(store: self, router: router)
         let others = scope.workers.map(\.id) + [scope.pm?.id].compactMap { $0 }
@@ -140,7 +140,6 @@ extension AppStore {
             || others.contains { chatHasDraft(drafts, project: selectedProjectID, target: $0) }
     }
 }
-#endif
 
 /// iPhone: horizontal recipient chips under the navigation bar (selected = violet drop, like the web sidebar row).
 struct ChatRecipientChips: View {
@@ -282,19 +281,14 @@ struct ChatThreadHeader: View {
             }
         } else if scope.mode != nil {
             // 0.3.0 비서 모드: 비서와의 대화(대표 대화). 제목이 이미 '비서'다.
-            // 0.3.1(A6): 이름 아래 상태 줄(12.5 ink2 한 줄, '요청 2건 진행 중 · 막힘 1 · 결재 1'). 누르면 요청판. 옛 서버면 없다.
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 10) {
-                    if let character = store.secretaryCharacter {
-                        let look = store.secretaryLook
-                        SecretaryAvatar(character: character, mood: look.mood, size: 30, lively: look.lively)
-                    }
-                    title(scope.threadTitle)
-                        .help("비서와 나누는 대화")
-                    if let front = scope.front { statusBadge(front) }
-                }
-                if let headline = store.secretaryHeadline { ChatSecretaryHeadline(text: headline) }
+            // 0.4.1: Mac 의 비서 틀은 세 칸 화면(DeskHead)이 머리를 그린다. 이 머리는 옛 틀로 그리는 때에만 남는다.
+            if let character = store.secretaryCharacter {
+                let look = store.secretaryLook
+                SecretaryAvatar(character: character, mood: look.mood, size: 30, lively: look.lively)
             }
+            title(scope.threadTitle)
+                .help("비서와 나누는 대화")
+            if let front = scope.front { statusBadge(front) }
         } else {
             title(scope.threadTitle)
                 .help("모든 보고와 지시")
@@ -315,8 +309,6 @@ struct ChatThreadHeader: View {
         } else if scope.missingTarget {
             Button("프로젝트 대화로") { router.chatTarget = nil }.ceSecondaryButton().controlSize(.small)
         } else {
-            // 0.3.1(A8): 비서 모드면 '요청판 n'(칸 여닫기, 좁으면 시트). 요청은 프로젝트 단위라 비서·팀 소식·팀장 칸 모두에 둔다.
-            if scope.mode != nil { RequestBoardHeaderButton() }
             if let member = scope.currentMember {
                 Button(member.kind == "worker" ? "팀원 보기" : "\(store.rankTitle(member)) 보기") { router.openMember(member.id) }
                     .ceSecondaryButton().controlSize(.small)
@@ -539,14 +531,16 @@ private struct ChatNoteCapsule: View {
     }
 }
 
-/// iPhone: the note as a tinted strip under the chips. At most two lines (it sits outside the scroll view).
-private struct ChatNoteStrip: View {
+/// The note as a tinted strip: iPhone under the chips (at most two lines, it sits outside the scroll view), Mac 세 칸 above
+/// the conversation (one line).
+struct ChatNoteStrip: View {
     let note: ChatNote
+    var lines = 2
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: CESpace.s) {
             Image(systemName: note.icon).foregroundStyle(note.tone.color)
             Text(note.text).foregroundStyle(CE.ink2)
-                .lineLimit(2)
+                .lineLimit(lines)
                 .lineSpacing(CELeading.meta)
                 .help(note.text)
             Spacer(minLength: 6)

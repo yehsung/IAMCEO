@@ -464,6 +464,29 @@ enum SampleSecretaryWorkspace {
         return value
     }
 
+    /// 결재 견본: 있던 보통 결재와 되돌리기 어려운 결재에 같은 묶음 둘과 명령 승인 하나를 더한다.
+    static func addDecisionSet(to seed: inout Seed, now: Date, language: AppLanguage) {
+        func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
+        var decisions = seed.state["decisions"] as? [Object] ?? []
+        guard let base = decisions.first(where: { $0["id"] as? String == openDecisionID }) else { return }
+        func card(_ id: String, _ minutesAgo: Double, title: String, detail: String, first: String, second: String) -> Object {
+            var value = base
+            let at = SampleWorkspace.format(now.addingTimeInterval(-minutesAgo * 60))
+            value["id"] = id; value["title"] = title; value["detail"] = detail; value["group"] = t("답장 문구", "Reply copy")
+            value["options"] = [["k": "a", "label": first, "desc": ""], ["k": "b", "label": second, "desc": ""]] as [Object]
+            value["rec"] = "a"; value["fileId"] = NSNull(); value["createdAt"] = at; value["updatedAt"] = at
+            return value
+        }
+        decisions.append(card("d-sec-greeting", 20, title: t("답장 첫 줄에 고객 이름을 넣을까요?", "Should replies open with the customer's name?"),
+                              detail: t("이름을 넣은 답장에 다시 묻는 문의가 적었습니다.", "Replies with a name got fewer follow-up questions."),
+                              first: t("이름을 넣는다", "Use the name"), second: t("인사말만 쓴다", "Greeting only")))
+        decisions.append(card("d-sec-signature", 18, title: t("답장 끝에 상담 시간을 적을까요?", "Should replies end with support hours?"),
+                              detail: t("상담 시간을 묻는 문의가 어제 5건 있었습니다.", "5 of yesterday's tickets asked about support hours."),
+                              first: t("상담 시간을 적는다", "Add the hours"), second: t("적지 않는다", "Leave them out")))
+        if let command = permissionCards(base: base, now: now, language: language).first(where: { $0["id"] as? String == "d-perm-screen" }) { decisions.append(command) }
+        seed.state["decisions"] = decisions
+    }
+
     /// 0.3.4 승인 카드 네 갈래: 지우는 명령(훅), 다 보이지 않는 명령(훅), 번호 창(화면), 못 읽은 창(화면·글로 답하기).
     /// 모양은 shared/types.ts ToolPermissionInfo 와 같다. 명령은 모두 지어낸 예시다.
     static func permissionCards(base: Object, now: Date, language: AppLanguage) -> [Object] {

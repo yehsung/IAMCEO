@@ -580,6 +580,9 @@ private extension View {
     }
 }
 
+/// 단추를 누른 만큼 작아졌다 돌아오는 움직임. iPhone 은 지금 값 그대로다.
+private var cePress: Animation { isMac ? CEMotion.press : .spring(response: 0.3, dampingFraction: 0.55) }
+
 /// Filled accent capsule. Disabled is drawn explicitly (hairline, dim label) instead of fading, and nothing here
 /// depends on whether the window is key.
 struct CEFilledButtonStyle: ButtonStyle {
@@ -610,7 +613,7 @@ struct CEFilledButtonStyle: ButtonStyle {
                 .brightness(isEnabled && hovering && !configuration.isPressed ? (CE.style.dark ? 0.06 : -0.05) : 0)
                 .opacity(isEnabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
+                .animation(cePress, value: configuration.isPressed)
                 .ceButtonHitArea()
                 .onHover { hovering = $0 }
         }
@@ -645,7 +648,7 @@ struct CEFilledButtonStyle: ButtonStyle {
                 .brightness(isEnabled && hovering && !configuration.isPressed ? 0.06 : 0)
                 .opacity(isEnabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
+                .animation(cePress, value: configuration.isPressed)
                 .ceButtonHitArea()
                 .onHover { hovering = $0 }
         }
@@ -681,7 +684,7 @@ struct CEQuietButtonStyle: ButtonStyle {
                 .overlay { if !CE.borderless { shape.strokeBorder(isEnabled ? CE.lineStrong : CE.line, lineWidth: CE.borderWidth) } }
                 .shadow(color: CE.shadow.opacity(isEnabled && CE.style.elevation == .shadow ? 0.12 : 0), radius: 4, y: 2)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
+                .animation(cePress, value: configuration.isPressed)
                 .ceButtonHitArea()
                 .onHover { hovering = $0 }
         }
@@ -701,7 +704,7 @@ struct CEQuietButtonStyle: ButtonStyle {
                 .overlay { if isEnabled { GlassRim(shape: CECapsule()) } else { CECapsule().strokeBorder(CE.line) } }
                 .shadow(color: Color(red: 4 / 255, green: 2 / 255, blue: 14 / 255).opacity(isEnabled ? 0.45 : 0), radius: 8, y: 6)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
+                .animation(cePress, value: configuration.isPressed)
                 .ceButtonHitArea()
                 .onHover { hovering = $0 }
         }
@@ -731,7 +734,7 @@ struct CEGhostButtonStyle: ButtonStyle {
                 .foregroundStyle(!isEnabled ? CE.ink3 : hovering ? CE.ink : CE.ink2)
                 .background(CE.wash.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.10 : hovering ? 0.07 : 0), in: CECapsule())
                 .ceButtonHitArea()
-                .onHover { hovering = $0 }
+                .ceHover($hovering)
         }
     }
 }
@@ -768,7 +771,7 @@ struct RowButtonStyle: ButtonStyle {
                         shape.fill(CE.wash.opacity(configuration.isPressed ? 0.09 : hovering ? 0.06 : 0))
                     }
                 }
-                .onHover { hovering = $0 }
+                .ceHover($hovering)
         }
     }
 }

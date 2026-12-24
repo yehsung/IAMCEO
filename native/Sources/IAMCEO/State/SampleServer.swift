@@ -129,6 +129,15 @@ final class SampleServer: @unchecked Sendable {
             // 둘러보기는 실제 서버가 켜 둔 기능만 보인다: 자료(실제 서버의 답)의 능력 값을 그대로 따른다. 꺼진 채 출시한 화면을 샘플만 보여 주지 않는다.
             if serverCan("hqSecretary") { seedHqLocked(flags: []) }
             seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false)
+            #if DEBUG
+            // 화면 견본: `--rooms-hidden` 은 지난 기록 찾기를 켠 서버처럼(팀 소식과 팀장 대화방이 없다).
+            if LaunchOptions.arguments.contains("--rooms-hidden"), var value = capabilities as? Object {
+                var flags = value["capabilities"] as? Object ?? [:]
+                flags["recall"] = true
+                value["capabilities"] = flags
+                capabilities = value
+            }
+            #endif
         } else {
             seedHqLocked(flags: ["ownerAddress", "schedules", "hqSecretary"])
             seedSchedulesLocked(now: now)
@@ -591,7 +600,11 @@ final class SampleServer: @unchecked Sendable {
         var seed = SampleSecretaryWorkspace.build(now: now, language: language, ending: ending, memberTemplate: member, summaryTemplate: summary,
                                                   projectTemplate: template.state["project"] as? Object ?? [:],
                                                   noticeTemplate: template.deliveryNotices as? Object)
-        if opening == .assistant { SampleStory.fill(&seed, now: now, language: language) }
+        if opening == .assistant {
+            SampleStory.fill(&seed, now: now, language: language)
+            // 화면 견본: `--decision-set` 은 결재함을 여러 갈래로 채운다.
+            if LaunchOptions.demo, LaunchOptions.arguments.contains("--decision-set") { SampleSecretaryWorkspace.addDecisionSet(to: &seed, now: now, language: language) }
+        }
         else if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         if records { SampleSecretaryWorkspace.addRecordSources(to: &seed, now: now, language: language) }
         let pid = SampleSecretaryWorkspace.projectID

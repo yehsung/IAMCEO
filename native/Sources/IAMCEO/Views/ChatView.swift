@@ -12,6 +12,7 @@ import UIKit
 // Delivery stays honest and compact: "시간  전달 대기 / 보냄 / 보류 / 받음 / 실패". "받음" is never "done"; what a label
 // means is a tooltip (Mac) or a tap popover, never a standing line of text.
 // Mac: AppShell docks the shared ComposerBar under this screen, bound to `router.chatTarget`, so no composer here.
+// 0.4.1: Mac 의 비서 틀은 이 화면이 아니라 DeskChat(SecretaryDesk.swift)이 같은 ChatThread 를 그린다.
 // iOS: the composer is inline at the bottom; the recipient is picked by chips. (The recipients column is the wide
 // layout, which only Mac reaches: the iOS app is iPhone-only and iPad is not supported.)
 
@@ -19,7 +20,6 @@ struct ChatView: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.ceWide) private var wide
-    @Environment(\.requestColumnShown) private var columnShown
 
     var body: some View {
         if !store.hasState {
@@ -45,12 +45,6 @@ struct ChatView: View {
                 #if os(iOS)
                 .ceBar(.bottom) { ChatInlineComposer() }
                 #endif
-                // 0.3.1(A8): Mac 요청판 칸(300pt). 펼쳤고 들어갈 폭일 때만(AppShell 이 정해 내려 준다). 칸을 여닫아 대화 폭이 바뀌면
-                // 대화가 맨 아래에 붙어 있을 때 다시 맞춘다(ChatConversation 의 크기 바뀜 갈래, critic A12).
-                if columnShown {
-                    Rectangle().fill(CE.line).frame(width: 1)
-                    RequestBoardColumn()
-                }
             }
         } else {
             let scope = ChatScope(store: store, router: router)
@@ -160,7 +154,7 @@ struct ChatTeamComposerFold: View {
 
 // MARK: - Placeholder (no project state yet)
 
-private struct ChatPlaceholder: View {
+struct ChatPlaceholder: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
 

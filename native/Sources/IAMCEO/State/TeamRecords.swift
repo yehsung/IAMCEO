@@ -103,6 +103,7 @@ extension Router {
         guard let store, store.takesDirectWords(id) else { return }
         recordSource = nil; leaveRequestItems()
         guard usesPhoneNavigation else {
+            // 세 칸에서 덮은 칸이면 커서 요청이 그 칸을 닫는다(SecretaryDesk). 나란히 있으면 상세는 그대로다.
             directTarget = id
             focusComposer &+= 1
             return

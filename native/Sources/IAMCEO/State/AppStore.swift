@@ -145,8 +145,12 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectSecretary: ProjectSecretary?
     /// 0.4.0: 지금 프로젝트가 비서처럼 쓰는 본사면 그 값(Project.hqSecretary). 화면은 이 값이 아니라 secretaryFront 를 본다.
     private(set) var projectHqSecretary: HqSecretary?
-    /// 본사도 비서 틀로 보이는 기기인가(iPhone). Mac 의 본사는 지금 화면 그대로다. 시험이 바꾼다.
-    @ObservationIgnored var showsHqFront = !isMac
+    /// 본사도 비서 틀로 보이는가. 0.4.1 부터 Mac 도 그렇다(비서 틀을 모르는 서버의 본사는 hqSecretary 가 없어 옛 화면이다). 시험이 바꾼다.
+    @ObservationIgnored var showsHqFront = true
+    /// 세 칸 화면을 쓰는 기기인가(Mac). 시험이 바꾼다. 화면은 이 값이 아니라 panelDesk 를 본다.
+    @ObservationIgnored var allowsPanels = isMac
+    /// 지난번에 세 칸으로 끝났는가. 켤 때 프로젝트를 알기 전까지만 쓴다.
+    var rememberedPanelDesk = false
     /// 0.3.1(R2): 지금 프로젝트의 요청판 요약(Project.secretary.requests). 0.3.0 서버·모드 꺼짐은 nil. 바뀔 때만 다시 넣는다.
     private(set) var requestSummary: OwnerRequestSummary?
     /// 0.3.1(R3): 지금 프로젝트의 결정 기록 판(Project.secretary.recordRevision). 바뀌면 열린 결정 기록 화면이 다시 읽는다.
@@ -544,6 +548,7 @@ final class AppStore: ProjectManagementStore {
             composerUploads.sessionConfiguration = sample.configuration
             Task { [weak self] in await self?.connect() }
         }
+        rememberedPanelDesk = demo ? sampleOpening == .assistant : self.navigationDefaults?.bool(forKey: Self.panelDeskKey) ?? false
         updateStateCollections()
         // 접속 코드는 뒤에서 읽는다. 읽으면 adoptRestoredCredentials 가 마지막 상태를 띄우고 화면이 연결을 시작한다.
         if restoreCredentials { restoreSavedCredentials() }
@@ -880,9 +885,11 @@ final class AppStore: ProjectManagementStore {
     private func savedProjectID() -> String? {
         navigationDefaults?.dictionary(forKey: navigationKey)?["projectID"] as? String
     }
-    func saveNavigation(destination: Destination? = nil) {
+    /// `destination` 은 옛 화면의 탭, `panel` 은 세 칸 화면에서 이 프로젝트에 둔 칸이다.
+    func saveNavigation(destination: Destination? = nil, panel: SidePanel? = nil, panelOpen: Bool? = nil) {
         guard writeNamespace != "unassigned" else { return }
         var saved = navigationDefaults?.dictionary(forKey: navigationKey) ?? [:]
+        rememberPanel(in: &saved, panel: panel, open: panelOpen)
         if let selectedProjectID { saved["projectID"] = selectedProjectID }
         if let destination { saved["destination"] = destination.rawValue }
         navigationDefaults?.set(saved, forKey: navigationKey)
@@ -890,7 +897,11 @@ final class AppStore: ProjectManagementStore {
     private func restoreNavigation() {
         let saved = navigationDefaults?.dictionary(forKey: navigationKey)?["destination"] as? String
         let destination = saved.flatMap(Destination.init(rawValue:)) ?? .home
-        for item in routers { item.value?.restoreDestination(destination) }
+        let project = savedProjectID()
+        for router in routers.compactMap({ $0.value }) {
+            router.restoreDestination(destination)
+            restorePanel(of: router, project: project)
+        }
     }
 
     /// Stop a discarded workspace without logging out, deleting credentials or saving navigation.

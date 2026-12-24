@@ -2698,6 +2698,9 @@ final class AppStore: ProjectManagementStore {
         if base.idleSleepHours != nil, base.idleSleepHours != draft.idleSleepHours { patch.idleSleepHours = draft.idleSleepHours }
         // 부르는 이름을 받지 않는 서버에서는 고칠 자리가 없어 실리지 않는다. 비우면 빈 글자를 보내 처음 값으로 되돌린다.
         if (base.ownerAddress ?? "") != (draft.ownerAddress ?? "") { patch.ownerAddress = draft.ownerAddress ?? "" }
+        if let before = base.checks, let after = draft.checks, before != after {
+            patch.checks = CheckSettingsPatch(items: before.items == after.items ? nil : after.items, text: before.text == after.text ? nil : after.text)
+        }
         // CLI 마다의 직급표에서 고친 칸만(모델·effort 따로). 고친 것이 없으면 그 표는 싣지 않는다.
         for cli in RankSettingsCLI.allCases {
             let before = base[keyPath: cli.ranksKeyPath], after = draft[keyPath: cli.ranksKeyPath]

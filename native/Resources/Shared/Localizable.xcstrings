@@ -33,12 +33,32 @@
         }
       }
     },
+    "%lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld"
+          }
+        }
+      }
+    },
     "%lld개 모두 이대로" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep all %lld as they are"
+          }
+        }
+      }
+    },
+    "%lld분" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min"
           }
         }
       }
@@ -69,6 +89,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "With no answer within %lld hr,"
+          }
+        }
+      }
+    },
+    "GitHub 연결" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub"
           }
         }
       }
@@ -112,6 +142,22 @@
         }
       }
     },
+    "check.mode.on" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜기"
+          }
+        }
+      }
+    },
     "claude.ai 커넥터" : {
       "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
       "localizations" : {
@@ -123,12 +169,52 @@
         }
       }
     },
+    "“이 글 그대로”라고 준 글이 바뀌면 돌려보내요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends the work back if text you said to use word for word was changed."
+          }
+        }
+      }
+    },
+    "개발 서버처럼 계속 도는 프로그램을 팀이 켜 둬요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The team keeps things like a dev server running"
+          }
+        }
+      }
+    },
     "곧 추천안으로 먼저 시작해요. 나중에 바꿀 수 있어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It will start with the recommendation soon. You can change it later."
+          }
+        }
+      }
+    },
+    "기다리는 시간" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait time"
+          }
+        }
+      }
+    },
+    "기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting"
           }
         }
       }
@@ -160,6 +246,26 @@
         }
       }
     },
+    "다른 프로젝트의 팀원" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A teammate in another project"
+          }
+        }
+      }
+    },
+    "답이 없으면 되돌릴 수 있는 일만 먼저 해 둬요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With no answer, only work that can be undone goes ahead"
+          }
+        }
+      }
+    },
     "답하실 때까지 기다려요." : {
       "localizations" : {
         "en" : {
@@ -180,12 +286,42 @@
         }
       }
     },
+    "대표님이 시킨 일을 하나씩 나눠, 빠진 채 완료하면 돌려보내요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Splits what you asked for into items and sends the work back if any are missing."
+          }
+        }
+      }
+    },
+    "되돌리기 지점 남기기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save restore points"
+          }
+        }
+      }
+    },
     "되돌리는 방법: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "How to undo: %@"
+          }
+        }
+      }
+    },
+    "먼저 하게 하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let it go first"
           }
         }
       }
@@ -223,6 +359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A share of the model's full window (on a 1M window, 40 is 400k tokens); a lead or staff member above it compacts once its task is done and it is idle."
+          }
+        }
+      }
+    },
+    "무거운 빌드는 한 번에 하나씩" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run heavy builds one at a time"
           }
         }
       }
@@ -289,6 +435,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't confirm whether it went through. Check again in a moment."
+          }
+        }
+      }
+    },
+    "보낸 글 그대로 확인" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check exact wording"
+          }
+        }
+      }
+    },
+    "비서 모드를 켠 프로젝트에서만 돌아요. 지켜보기는 돌려보내지 않고 기록만 해요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs only in projects with assistant mode on. Watch only keeps a record and sends nothing back."
+          }
+        }
+      }
+    },
+    "빌드" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build"
+          }
+        }
+      }
+    },
+    "빌드 순서" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build order"
+          }
+        }
+      }
+    },
+    "빌드 순서 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the build order"
+          }
+        }
+      }
+    },
+    "빌드 차례 기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to build"
+          }
+        }
+      }
+    },
+    "빌드 차례 기다리는 중 · 앞에 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to build · %lld ahead"
+          }
+        }
+      }
+    },
+    "빌드하는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Building"
           }
         }
       }
@@ -417,12 +643,52 @@
         }
       }
     },
+    "시킨 일 빠짐 확인" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for missed work"
+          }
+        }
+      }
+    },
     "아직 기준 브랜치에는 넣지 않았어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It isn't in the base branch yet."
+          }
+        }
+      }
+    },
+    "여러 팀이 동시에 빌드해 Mac이 느려지고 휴대폰 연결이 끊기는 것을 막아요. 이 Mac의 모든 프로젝트에 적용돼요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keeps several teams from building at once, which slows the Mac down and drops your phone's connection. Applies to every project on this Mac."
+          }
+        }
+      }
+    },
+    "올리기 전에는 결재로 물어봐요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It asks you before pushing anything"
+          }
+        }
+      }
+    },
+    "이 Mac에서 도는 무거운 빌드" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heavy builds on this Mac"
           }
         }
       }
@@ -444,6 +710,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The name and folder were saved, but the personal tools were not. Please save again."
+          }
+        }
+      }
+    },
+    "이름·폴더는 저장했지만 일하는 방식은 바꾸지 못했습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name and folder were saved, but how the team works couldn't be changed."
+          }
+        }
+      }
+    },
+    "일하기 전 파일을 남겨 두고 필요하면 되돌려요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keeps the files as they were, so you can go back"
+          }
+        }
+      }
+    },
+    "일하는 방식" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How the team works"
+          }
+        }
+      }
+    },
+    "일하는 중에도 메시지 전하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deliver messages while working"
+          }
+        }
+      }
+    },
+    "자동 검사" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic checks"
           }
         }
       }
@@ -491,12 +807,42 @@
         }
       }
     },
+    "지금은 도는 빌드도, 기다리는 빌드도 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is building or waiting right now."
+          }
+        }
+      }
+    },
+    "지켜보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch"
+          }
+        }
+      }
+    },
     "추천안으로 답합니다" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Answers with the recommendation"
+          }
+        }
+      }
+    },
+    "추천안으로 먼저 시작" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start with the recommendation"
           }
         }
       }
@@ -15549,12 +15895,32 @@
         }
       }
     },
+    "프로그램 켜 두기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep programs running"
+          }
+        }
+      }
+    },
     "하던 일이 중간에 끊겨요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This cuts off the work in progress"
+          }
+        }
+      }
+    },
+    "하던 작업 하나가 끝나면 대표님 메시지를 바로 읽어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They read your message as soon as the current step ends"
           }
         }
       }
@@ -24369,6 +24735,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A pairing QR that works once."
+          }
+        }
+      }
+    },
+    "한꺼번에 돌릴 빌드" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Builds at once"
           }
         }
       }

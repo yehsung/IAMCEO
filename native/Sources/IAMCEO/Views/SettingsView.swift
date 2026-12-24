@@ -602,7 +602,38 @@ struct SettingsView: View {
                 }
             }
             .disabled(!editable || saving)
+            if draft.checks != nil { checksGroup.disabled(!editable || saving) }
+            BuildQueueGroup(editable: editable)
             SettingsProjectsGroup(editable: editable)
+        }
+    }
+
+    /// 0.4.0 자동 검사(A-6). 칸을 주는 서버에만 있다. 빠짐 확인을 끄면 서버는 글 확인도 돌리지 않으므로 흐리게 둔다.
+    private var checksGroup: some View {
+        SettingsGroup(String(localized: "자동 검사"), footnote: String(localized: "비서 모드를 켠 프로젝트에서만 돌아요. 지켜보기는 돌려보내지 않고 기록만 해요.")) {
+            SettingsRow(String(localized: "시킨 일 빠짐 확인"), hint: store.calling(String(localized: "대표님이 시킨 일을 하나씩 나눠, 빠진 채 완료하면 돌려보내요.")), stacksOnPhone: true) {
+                checkSegments(String(localized: "시킨 일 빠짐 확인"), \.items)
+            }
+            RowDivider(inset: 0)
+            SettingsRow(String(localized: "보낸 글 그대로 확인"), hint: String(localized: "“이 글 그대로”라고 준 글이 바뀌면 돌려보내요."), stacksOnPhone: true) {
+                checkSegments(String(localized: "보낸 글 그대로 확인"), \.text)
+            }
+            .disabled(draft.checks?.items == .off)
+            .opacity(draft.checks?.items == .off ? 0.45 : 1)
+        }
+    }
+    private func checkSegments(_ label: String, _ key: WritableKeyPath<CheckSettings, CheckMode>) -> some View {
+        SettingsSegments(options: CheckMode.allCases.map { SettingsSegments.Option(id: $0.rawValue, title: Self.checkLabel($0)) },
+                         selection: (draft.checks?[keyPath: key] ?? .watch).rawValue, label: label, fill: !isMac) { picked in
+            if let mode = CheckMode(rawValue: picked) { draft.checks?[keyPath: key] = mode }
+        }
+        .fixedSize(horizontal: isMac, vertical: false)
+    }
+    static func checkLabel(_ mode: CheckMode) -> String {
+        switch mode {
+        case .off: String(localized: "끔")
+        case .watch: String(localized: "지켜보기")
+        case .on: String(localized: "check.mode.on", defaultValue: "켜기")
         }
     }
 
@@ -1340,6 +1371,10 @@ struct SettingsView: View {
         if mine.reportLanguage != previous.reportLanguage { next.reportLanguage = mine.reportLanguage }
         if mine.idleSleepHours != previous.idleSleepHours, next.idleSleepHours != nil { next.idleSleepHours = mine.idleSleepHours }
         if (mine.ownerAddress ?? "") != (previous.ownerAddress ?? "") { next.ownerAddress = mine.ownerAddress }
+        if let edited = mine.checks, let before = previous.checks, next.checks != nil {
+            if edited.items != before.items { next.checks?.items = edited.items }
+            if edited.text != before.text { next.checks?.text = edited.text }
+        }
         next = RankSettingsEditing.rebase(previous: previous, mine: mine, onto: next)
         base = edit.base; draft = next; store.setSettingsDraft(next)
         saveError = String(localized: "새 설정과 내 변경을 확인한 뒤 저장해 주세요.")
@@ -1466,7 +1501,8 @@ struct SettingsView: View {
     /// B1: the report language is part of it, so changing only the language can be saved and another device's change shows up here.
     static func signature(_ settings: Settings) -> String {
         var parts = [settings.permissionMode, "\(settings.maxConcurrentTurns)", "\(settings.compactAtPct)", "\(settings.maxAwakeWorkers)", "\(settings.notifyMac)", "\(Int(settings.boardTidyHours.rounded()))", settings.reportLanguage ?? "",
-                     settings.notifyCliUpdates.map { "\($0)" } ?? "", settings.idleSleepHours.map { "\($0)" } ?? "", settings.ownerAddress ?? ""]
+                     settings.notifyCliUpdates.map { "\($0)" } ?? "", settings.idleSleepHours.map { "\($0)" } ?? "", settings.ownerAddress ?? "",
+                     settings.checks.map { "\($0.items.rawValue)/\($0.text.rawValue)" } ?? ""]
         parts += RankSettingsEditing.signature(settings)
         return parts.joined(separator: "|")
     }
@@ -1477,7 +1513,7 @@ struct SettingsView: View {
             || draft.maxAwakeWorkers != base.maxAwakeWorkers || draft.compactAtPct != base.compactAtPct
             || Int(draft.boardTidyHours.rounded()) != Int(base.boardTidyHours.rounded())
             || (draft.reportLanguage ?? "") != (base.reportLanguage ?? "") || draft.idleSleepHours != base.idleSleepHours
-            || (draft.ownerAddress ?? "") != (base.ownerAddress ?? "")
+            || (draft.ownerAddress ?? "") != (base.ownerAddress ?? "") || draft.checks != base.checks
     }
 }
 

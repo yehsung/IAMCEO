@@ -627,12 +627,16 @@ struct MemberDetailView: View {
                 }
                 // Waiting deliveries the plate above no longer shows sit here (the larger of the two counts).
                 let queued = max(m.queuedCount, store.deliverySummary(memberID: m.id)?.undeliveredCount ?? 0)
-                if !m.next.isEmpty || queued > 0 || decisions > 0 {
+                let buildWait = store.serverFeatures.buildQueue ? m.buildWait : nil
+                if !m.next.isEmpty || queued > 0 || decisions > 0 || buildWait != nil {
                     VStack(alignment: .leading, spacing: 8) {
                         if !m.next.isEmpty {
                             TeamFactRow(label: String(localized: "다음")) {
                                 Text(teamInlineMarkdown(m.next)).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
                             }
+                        }
+                        if let buildWait {
+                            TeamFactRow(label: String(localized: "빌드")) { BuildWaitLine(memberID: m.id, wait: buildWait) }
                         }
                         if queued > 0 {
                             TeamFactRow(label: String(localized: "대기열")) {

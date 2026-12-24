@@ -55,7 +55,7 @@ Tap "Explore the sample" on the first screen to walk through an example company.
 
 WHAT YOU NEED
 • A Mac with Apple silicon on macOS 14 or later, running the IAMCEO server (download it from github.com/yehsung/IAMCEO).
-• Claude Code installed and signed in to your own account on that Mac. Codex CLI and, for Gemini, the Antigravity CLI are optional. The assistant uses Gemini at first; you can switch it to Claude or Codex in Project settings. Each AI tool runs under your own account and its usage limits.
+• Claude Code installed and signed in to your own account on that Mac. Codex CLI and, for Gemini, the Antigravity CLI are optional. The assistant uses Gemini by default, or Claude or Codex if Gemini isn't available when you first turn it on; you can switch in Project settings. Each AI tool runs under your own account and its usage limits.
 • Tailscale on both the Mac and the iPhone, to connect them securely.
 Then scan the pairing QR code shown in the Mac app.
 
@@ -64,7 +64,7 @@ The app is in English and Korean. Change it any time in Settings → General →
 
 PRIVACY
 IAMCEO collects no data. There are no ads, analytics or tracking. Notifications go from your Mac straight to Apple, or, if your Mac has no push key of its own, through a small relay run by the developer. No conversation content goes to the relay, and the relay stores nothing it receives.
-What you write, and the file contents a job needs, go through the AI tools on your Mac to the company behind the AI you chose. Your chat with the assistant goes to Google (the Antigravity CLI) at first; you can switch it in Project settings.
+What you write, and the file contents a job needs, go through the AI tools on your Mac to the company behind the AI you chose. Your chat with the assistant goes to the company behind the assistant's AI: Google (the Antigravity CLI) by default, or Anthropic (Claude) or OpenAI (Codex) if that isn't available when you first turn it on. You can switch in Project settings.
 
 Claude Code is a product of Anthropic, Codex is a product of OpenAI, and Gemini and Antigravity are products of Google. IAMCEO is an independent project and is not affiliated with these companies.
 ```

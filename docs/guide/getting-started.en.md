@@ -11,7 +11,7 @@ IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The se
 - [ ] **An Apple Silicon Mac on macOS 14 (Sonoma) or later.** Intel Macs are not supported.
 - [ ] **Claude Code, installed and signed in.** Install it from [claude.com/claude-code](https://claude.com/claude-code), then run `claude` once in Terminal and sign in. Without a sign-in, staff stop right after starting.
 - [ ] **(Optional) Codex CLI.** To run staff on Codex, install it and run `codex` once in Terminal to sign in.
-- [ ] **(Optional) Antigravity CLI.** To run the assistant, lead or staff on Gemini (the assistant is set to Gemini at first), install the [Antigravity CLI](https://antigravity.google/docs/getting-started) and run `agy` once in Terminal to sign in and finish the first-run setup (terms). You do the sign-in and accept the terms yourself; IAMCEO never does it for you.
+- [ ] **(Optional) Antigravity CLI.** To run the assistant, lead or staff on Gemini (the assistant uses Gemini by default, or Claude or Codex if Gemini isn't available), install the [Antigravity CLI](https://antigravity.google/docs/getting-started) and run `agy` once in Terminal to sign in and finish the first-run setup (terms). You do the sign-in and accept the terms yourself; IAMCEO never does it for you.
 - [ ] **(For the iPhone) Tailscale.** Install [Tailscale](https://tailscale.com) on the Mac and the iPhone and sign in with the same account. See [Connecting an iPhone](iphone.en.md).
 - [ ] **You understand the permission mode.** By default the lead and staff run commands without stopping at approval prompts ("don't ask"). You pick one of three modes on first start. What is blocked and what is not is in [Security](../security.en.md).
 
@@ -48,7 +48,7 @@ To look around before setting up a Mac, press 샘플로 둘러보기 (Explore th
 You turn this on per project; it starts off. Aing, your assistant, then takes what you say, answers right away and passes the work to the PM (today's lead). The PM hands it to the right staff, and Aing tells you when work is done or stuck. By its instructions the assistant does not read files or run commands (nothing blocks it). Your chat with it goes to the company behind the AI it uses.
 
 1. In **설정 → 일반 → 프로젝트** (Settings → General → Project), press **고치기** (Edit) on the project to open its settings.
-2. Turn on **비서 모드 켜기** (Turn on assistant mode) and pick **비서가 쓸 AI** (AI for the assistant). It starts on Gemini (the Antigravity CLI) and can be switched to Claude or Codex. The CLI you pick has to be installed and signed in on this Mac.
+2. Turn on **비서 모드 켜기** (Turn on assistant mode) and pick **비서가 쓸 AI** (AI for the assistant). Gemini (the Antigravity CLI) is selected at first; if it isn't installed or signed in, Claude or Codex is selected instead. You can switch at any time. The CLI you pick has to be installed and signed in on this Mac.
 3. Save. The assistant starts, and the lead reopens as the PM once it is idle, in the same conversation.
 
 | | iPhone | Mac |

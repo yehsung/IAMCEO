@@ -9,7 +9,7 @@ IAMCEO는 내 Mac에서 도는 서버와 Mac·iPhone 앱으로 이루어집니�
 - [ ] **Apple Silicon Mac, macOS 14(Sonoma) 이상.** Intel Mac은 지원하지 않습니다.
 - [ ] **Claude Code를 설치하고 로그인했습니다.** [claude.com/claude-code](https://claude.com/claude-code)에서 설치한 뒤, 터미널에서 `claude`를 한 번 실행해 로그인합니다. 로그인하지 않으면 팀장이 시작하자마자 멈춥니다.
 - [ ] **(선택) Codex CLI.** 팀장을 Codex로 돌리려면 설치하고 터미널에서 `codex`를 한 번 실행해 로그인합니다.
-- [ ] **(선택) Antigravity CLI.** 비서·총괄·팀장을 Gemini로 돌리려면(비서는 처음에 Gemini로 골라져 있습니다) [Antigravity CLI](https://antigravity.google/docs/getting-started)를 설치하고 터미널에서 `agy`를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝냅니다. 로그인과 약관 동의는 직접 해야 합니다(IAMCEO가 대신 누르지 않습니다).
+- [ ] **(선택) Antigravity CLI.** 비서·총괄·팀장을 Gemini로 돌리려면(비서는 기본으로 Gemini를 쓰고, 쓸 수 없으면 Claude나 Codex를 씁니다) [Antigravity CLI](https://antigravity.google/docs/getting-started)를 설치하고 터미널에서 `agy`를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝냅니다. 로그인과 약관 동의는 직접 해야 합니다(IAMCEO가 대신 누르지 않습니다).
 - [ ] **(iPhone을 쓸 때) Tailscale.** Mac과 iPhone에 [Tailscale](https://tailscale.com)을 설치하고 같은 계정으로 켭니다. 자세한 것은 [iPhone 연결](iphone.md)에 있습니다.
 - [ ] **권한 방식을 이해했습니다.** 기본으로 총괄과 팀장은 승인 창에서 멈추지 않고 명령을 실행합니다(묻지 않기). 처음 시작할 때 세 가지 중에서 고릅니다. 무엇을 막고 무엇을 막지 못하는지는 [보안 설명서](../security.md)에 있습니다.
 
@@ -46,7 +46,7 @@ Mac 없이 화면을 먼저 보고 싶으면 iPhone 앱 첫 화면의 **샘플�
 프로젝트마다 켜는 기능이고 처음에는 꺼져 있습니다. 켜면 비서 '아잉이'가 내 말을 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM이 맞는 팀장에게 나눠 맡기고, 끝난 일과 막힌 일은 아잉이가 전해 줍니다. 비서는 지침에 따라 파일 읽기와 명령 실행을 맡지 않습니다(막는 장치는 아닙니다). 비서와의 대화는 비서가 쓰는 AI의 회사로 갑니다.
 
 1. **설정 → 일반 → 프로젝트**에서 그 프로젝트의 **고치기**를 눌러 프로젝트 설정을 엽니다.
-2. **비서 모드 켜기**를 켜고 **비서가 쓸 AI**를 고릅니다. 처음에는 Gemini(Antigravity CLI)이고 Claude나 Codex로 바꿀 수 있습니다. 고른 CLI가 이 Mac에 설치돼 있고 로그인돼 있어야 합니다.
+2. **비서 모드 켜기**를 켜고 **비서가 쓸 AI**를 고릅니다. 처음에는 Gemini(Antigravity CLI)가 골라져 있고, Gemini가 설치되지 않았거나 로그인되어 있지 않으면 쓸 수 있는 Claude나 Codex가 골라져 있습니다. 언제든 바꿀 수 있습니다. 고른 CLI가 이 Mac에 설치돼 있고 로그인돼 있어야 합니다.
 3. 저장하면 비서가 뜨고, 총괄은 쉬는 때 PM으로 다시 열립니다. 하던 대화는 그대로입니다.
 
 | | iPhone | Mac |

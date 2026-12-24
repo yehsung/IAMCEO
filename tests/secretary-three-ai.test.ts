@@ -1,8 +1,10 @@
-// 0.4.1: 비서는 Gemini·Claude·Codex 어느 것으로도 같은 일을 한다. 주요 흐름을 세 AI 각각으로 돈다.
+// 0.4.0: 비서는 Gemini·Claude·Codex 어느 것으로도 같은 일을 한다. 주요 흐름을 세 AI 각각으로 돈다.
 // 실행기는 저장소의 가짜(tests/secretary-fixture.ts, 끝에서는 가짜 core 위의 진짜 CoreRunner)라 AI 의 판단·속도는 여기서 재지 않는다. 시험 글은 지어낸 것이다.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { LOGIN_RESUME_TEXT, USAGE_RESUME_TEXT } from "../server/api-outage.ts";
+import type { Runner } from "../server/runner/types.ts";
 import { schedules } from "../server/schedules.ts";
 import { listOwnerMemories } from "../server/owner-memory.ts";
 import { PREP_TURN_TEXT } from "../server/secretary-conversation.ts";
@@ -90,6 +92,18 @@ for (const cli of ALL) describe(`${cli} 비서`, () => {
     // 한도 중에 한 말도 보류된다(실패로 사라지지 않는다).
     const later = await t.orch.sendUserMessage(t.project.id, { text: "이것도 봐 주세요" });
     expect(t.store.listPending(t.secretary.id).some(d => d.refId === later.id)).toBe(true);
+    // 한도가 풀리면(카드의 '이어가기') 같은 AI 의 같은 대화가 멈춘 일과 기다리던 말을 받아 답한다.
+    const launched = starts(t).length;
+    (t.runner as Runner).usageLimitSnapshot = async () => ({ menu: null, state: "idle" });
+    await t.orch.apiRecovery.resumeUsage(t.store.listDecisions(t.project.id).find(d => d.usageLimit)!.id);
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(USAGE_RESUME_TEXT)), "이어가기");
+    if (!t.runner.textsTo(t.secretary.id).some(x => x.includes("이것도 봐 주세요"))) endWith(t, "멈췄던 것부터 말씀드릴게요. 절반쯤 됐어요.");
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("이것도 봐 주세요")), "보류된 말이 감");
+    endWith(t, "둘 다 봤어요. 순조로워요.");
+    await until(() => says(t).some(m => m.body.includes("순조로워요")), "답 글");
+    expect(starts(t)).toHaveLength(launched);
+    expect(t.orch.apiRecovery.usageLimited(t.secretary.id)).toBe(false);
+    expect(t.store.requireMember(t.secretary.id)).toMatchObject({ cli, blockedReason: null });
   });
 
   test("로그인 오류: 되풀이해 넣지 않고, 로그인 글을 대표 칸에 한 번 남긴다", async () => {
@@ -104,6 +118,20 @@ for (const cli of ALL) describe(`${cli} 비서`, () => {
     expect(t.runner.textsTo(t.secretary.id)).toHaveLength(sent);
     expect(t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.textCode === "chat.member_error").map(m => m.body).join("\n")).toContain(error);
     expect(t.store.getSecretaryMode(t.project.id).cli).toBe(cli);
+    // 앱에서 다시 로그인하면(계정이 바뀐 때) 같은 AI 의 같은 대화로 다시 열리고, 다시 한 말에 답한다.
+    const launched = starts(t).length;
+    await t.orch.cliLoggedIn(cli, "새 계정", "옛 계정");
+    await until(() => starts(t).length > launched, "다시 열림");
+    expect(starts(t).at(-1)).toMatchObject({ cli, resume: true });
+    // Gemini 는 멈춘 일을 이어 가라는 글이 먼저 간다(Claude 의 같은 길은 진짜 실행기의 막힘 코드가 있어야 해 cli-account-reopen 시험이 본다).
+    if (cli === "gemini") {
+      await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(LOGIN_RESUME_TEXT)) && t.runner.isBusy(t.secretary.id), "이어가기");
+      endWith(t, "멈췄던 것부터 말씀드릴게요. 절반쯤 됐어요.");
+    }
+    const again = await ownerSays(t, "이제 다시 알려 주세요");
+    endWith(t, "네, 다시 연결됐어요.");
+    await until(() => says(t).some(m => m.replyTo === again.id), "답 글");
+    expect(t.store.requireMember(t.secretary.id).status).not.toBe("error");
   });
 
   test("다시 열기: 껐다 켜면 같은 AI 의 같은 대화로 깨어나 이어 답한다", async () => {

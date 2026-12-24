@@ -1,4 +1,4 @@
-// 0.4.1: 비서 AI 를 저절로 고르기와 비서의 기본 모델. 고른 적이 없는 프로젝트에서만 고르고, 대표가 고른 AI 는 바꾸지 않는다. 시험 글은 지어낸 것이다.
+// 0.4.0: 비서 AI 를 저절로 고르기와 비서의 기본 모델. 고른 적이 없는 프로젝트에서만 고르고, 대표가 고른 AI 는 바꾸지 않는다. 시험 글은 지어낸 것이다.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -127,6 +127,13 @@ describe("비서를 처음 켤 때", () => {
     const after = await read();
     expect(after.mode).toEqual({ enabled: true, cli: "claude" });
     expect(after).not.toHaveProperty("ai");
+  });
+
+  test("로그인 확인이 늦어 모른 채 Gemini 를 보였어도, 켤 때 로그인되지 않은 것을 알면 다른 AI 를 고른다(앱은 이때 AI 를 비워 보낸다)", async () => {
+    const t = await world(states("unknown", "ready", "ready")), api = await httpApi(t), path = `/api/projects/${t.project.id}/secretary`;
+    expect(await (await api("GET", path)).json()).toMatchObject({ mode: { cli: "gemini" }, ai: { cli: "gemini", states: { gemini: "unknown" } } });
+    t.now(states("login_needed", "ready", "ready"));
+    expect(await (await api("PUT", path, { enabled: true })).json()).toMatchObject({ mode: { enabled: true, cli: "claude" }, ai: { cli: "claude" } });
   });
 
   test("상태를 물을 길이 없는 서버는 예전 그대로 Gemini 다", async () => {

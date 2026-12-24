@@ -757,9 +757,19 @@ export function partialText(store: Store, request: Pick<OwnerRequest, "id" | "pr
   return quietly("남은 수를 세지 못했습니다", () => countText(store, request.projectId, request.id, left), `남은 것: ${some(left, 3)}`);
 }
 
-/** request_id 없이 온 완료의 도구 답에 붙는 줄(4-7). 이 턴에 이어진 열린 요청이 없으면 null. */
+/** 요청을 끝내는데 지킬 글을 일부만 견줬다(PM 이 남은 항목을 직접 채웠거나 직원들이 나눠 맡음): 전체를 견준 적이 없다고 알린다. */
+function uncomparedLine(store: Store, request: OwnerRequest): string | null {
+  if (checkModes(store, request.projectId).text !== "on" || CLOSED_STAGES.has(request.stage)) return null;
+  return quietly("견주지 않은 지킬 글을 읽지 못했습니다", () => {
+    const book = checksBook(store), runs = book.requestTexts(request.id).filter(r => (r.code === "partial" || r.detail.part) && book.keep(r.keepId!)?.kind === "full");
+    return runs.length ? `대표가 그대로 쓰라고 준 글 전체를 견준 적이 없습니다: ${some(runs.map(r => `${r.keepId}${r.detail.part ? `(일부만 견줬고 다른 곳 ${r.detail.diffs})` : ""}`), 5)}. 끝난 자료를 대표 글과 직접 견주세요` : null;
+  }, null);
+}
+
+/** 완료의 도구 답에 붙는 줄(4-7). request_id 없이 왔으면 이 턴에 이어진 열린 요청을, 있으면 다 견주지 않은 지킬 글을 알린다. 알릴 것이 없으면 null. */
 export function closeRequestHint(store: Store, pm: Member, kind: string, request: OwnerRequest | null): string | null {
-  if (request || kind !== "완료" || checkModes(store, pm.projectId).items === "off") return null;
+  if (request) return kind === "완료" ? uncomparedLine(store, request) : null;
+  if (kind !== "완료" || checkModes(store, pm.projectId).items === "off") return null;
   return quietly("이 턴의 요청을 읽지 못했습니다", () => {
     const open = openRequestsOf(store, pm.projectId, turnDeliveryIds(store, pm)).slice(0, 3);
     return open.length ? `요청 ${open.map(r => `#${r.id}`).join(", ")} 를 끝낸 것이면 request_id 를 넣어 다시 남기세요` : null;

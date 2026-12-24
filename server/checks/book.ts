@@ -849,6 +849,13 @@ export class ChecksBook {
     return !!requestId && !!this.row("SELECT 1 FROM check_runs WHERE keep_id = ? AND request_id = ? AND place = 'post' AND result = 'pass' LIMIT 1", keepId, requestId);
   }
 
+  /** 이 직원의 마지막 보고에서 이 글이 '아직 남은 항목이 있어' 막지 않고 넘어갔는가. 앞 요청의 글을 이은 항목이면 그 요청의 보고만 본다. */
+  leftPartial(keepId: string, memberId: string, requestId?: string | null): boolean {
+    const last = this.row(`SELECT detail_json FROM check_runs WHERE keep_id = ? AND member_id = ? AND place = 'post' AND result IN ('pass','shown','not_compared') AND COALESCE(code, '') <> 'answer_only'${requestId === undefined ? "" : " AND request_id IS ?"}
+      ORDER BY at DESC, rowid DESC LIMIT 1`, keepId, memberId, ...(requestId === undefined ? [] : [requestId]));
+    return !!last && json(last.detail_json).wait === true;
+  }
+
   /** 처음 통과한 때를 적는다(다시 불러도 처음 때가 남는다). */
   keepPassed(id: string, at = nowIso()): void {
     this.run("UPDATE keep_texts SET passed_at = ?, updated_at = ? WHERE id = ? AND passed_at IS NULL", at, at, id);
@@ -975,8 +982,9 @@ export class ChecksBook {
     if (!this.available()) return [];
     const last = new Map<string, CheckRun>();
     for (const r of this.rows(`SELECT r.* FROM check_runs r JOIN keep_texts k ON k.id = r.keep_id AND k.state = 'on' WHERE (${where}) AND r.mode = 'on' AND r.place IN ('post','ask') ORDER BY r.at, r.rowid`, param)) {
-      // 일부만 끝났거나 답만 한 보고(견주지 않고 넘어간 것)는 앞서 견준 결과를 지우지 않는다.
-      if (!(last.has(r.keep_id) && PASSED_OVER.includes(r.code))) last.set(r.keep_id, toRun(r));
+      // 일부만 끝났거나 답만 한 보고(견주지 않고 넘어간 것)는 앞서 견준 결과를 지우지 않는다. 일부를 견줘 달랐던 것을 고쳤으면 그 결과만 지운다.
+      const run = toRun(r), before = last.get(r.keep_id);
+      if (!before || !PASSED_OVER.includes(run.code) || (run.detail.same && before.detail.part)) last.set(r.keep_id, run);
     }
     return [...last.values()];
   }

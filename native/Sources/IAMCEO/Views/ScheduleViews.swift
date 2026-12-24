@@ -480,7 +480,7 @@ struct ScheduledMark: View {
 
 #if os(iOS)
 /// 아잉이 화면의 '예약' 칸. 밀어서 지우기가 시스템의 것이어야 자연스러워 List 다. head 는 큰 글자에서 함께 넘길 머리다.
-struct ScheduleList<Head: View>: View {
+struct ScheduleListView<Head: View>: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     let bottom: CGFloat

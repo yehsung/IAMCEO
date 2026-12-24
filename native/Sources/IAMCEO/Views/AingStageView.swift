@@ -85,7 +85,7 @@ private struct AingStagePane: View {
         let tab: AingStage.Tab = store.serverSchedules ? router.aingStage?.tab ?? .now : .now
         ZStack(alignment: .top) {
             if ready, tab == .schedules {
-                ScheduleList(bottom: bottom) { if headed { AingStageHead() } }.transition(.opacity)
+                ScheduleListView(bottom: bottom) { if headed { AingStageHead() } }.transition(.opacity)
             } else {
                 now.transition(.opacity)
             }

@@ -73,7 +73,7 @@ function hideCells(text: string): string {
       const row = cells(lines[i]!), last = row.findLastIndex(cell => cell.trim());
       let name: string | null = null;
       for (const [j, cell] of row.entries()) {
-        const of = name ?? columns.get(j), named = of ? undefined : CELL_NAME.exec(cellText(cell))?.[0];
+        const of: string | undefined = name ?? columns.get(j), named: string | undefined = of ? undefined : CELL_NAME.exec(cellText(cell))?.[0];
         if (of) { if (secretCell(of, cell)) row[j] = cell.replace(cell.trim(), () => MASK); }
         else if (named && i === at && (ruled || j === last)) columns.set(j, named);
         else if (named) name = named;

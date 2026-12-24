@@ -229,6 +229,9 @@ struct ScheduleRemoval: ViewModifier {
 /// 되풀이와 시각을 고친다. 할 말은 대표가 한 말이라 여기서 고치지 않고 대화로 보낸다. iPhone 은 시트, Mac 은 말풍선 창 안에 든다.
 struct ScheduleEditor: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// 되풀이·날짜 메뉴의 폭. 글자가 커지면 함께 넓어지고, 아주 큰 글자에서는 한 줄을 다 쓴다.
+    @ScaledMetric(relativeTo: .body) private var scaledMenuWidth: CGFloat = 128
     let panel: SchedulePanel
     let resumes: Bool
     /// 대화에서 바꾼다. Mac 설정에서는 대화로 갈 수 없어 nil 이다.
@@ -305,13 +308,18 @@ struct ScheduleEditor: View {
         return draft.zone.secondsFromGMT(for: date) == TimeZone.current.secondsFromGMT(for: date) ? text : String(localized: "\(text) (\(ScheduleText.city(draft.zone)) 시각)")
     }
 
+    /// 아주 큰 글자. 이름표 아래에 고르는 칸을 두고, 고른 것이 잘리지 않게 폭을 다 쓴다.
+    private var large: Bool { typeSize.isAccessibilitySize }
+    private var menuWidth: CGFloat? { large ? nil : max(128, scaledMenuWidth) }
+
     private func field<Control: View>(_ title: String, @ViewBuilder _ control: () -> Control) -> some View {
-        HStack(spacing: 12) {
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
-            Spacer(minLength: 8)
+            if !large { Spacer(minLength: 8) }
             control()
         }
-        .frame(minHeight: isMac ? 28 : 44)
+        .frame(maxWidth: .infinity, minHeight: isMac ? 28 : 44, alignment: .leading)
     }
 
     private var rulePicker: some View {
@@ -321,11 +329,33 @@ struct ScheduleEditor: View {
                     Toggle(ScheduleText.rule(rule), isOn: menuCheck(draft.rule == rule) { draft.rule = rule })
                 }
             }
-            .frame(width: 128)
+            .frame(width: menuWidth)
         }
     }
 
-    private var weekdayButtons: some View {
+    @ViewBuilder private var weekdayButtons: some View {
+        if large { weekdayRows } else { weekdayCircles }
+    }
+    /// 아주 큰 글자에서는 동그라미에 요일이 들어가지 않는다. 이름 전체를 줄마다 적고 고른 것에 체크를 둔다.
+    private var weekdayRows: some View {
+        VStack(spacing: 0) {
+            ForEach(1...7, id: \.self) { day in
+                let on = draft.weekdays.contains(day)
+                Button { draft.toggle(weekday: day) } label: {
+                    HStack(spacing: 12) {
+                        Text(ScheduleText.weekday(day, short: false)).font(CEFont.body).foregroundStyle(CE.ink)
+                        Spacer(minLength: 8)
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(CEFont.body)
+                            .foregroundStyle(on ? CE.accent : CE.ink3).accessibilityHidden(true)
+                    }
+                    .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+    private var weekdayCircles: some View {
         HStack(spacing: 6) {
             ForEach(1...7, id: \.self) { day in
                 let on = draft.weekdays.contains(day)
@@ -352,7 +382,7 @@ struct ScheduleEditor: View {
                     Toggle(monthDay(day), isOn: menuCheck(draft.monthDay == day) { draft.monthDay = day })
                 }
             }
-            .frame(width: 128)
+            .frame(width: menuWidth)
         }
         if draft.monthDay > 28 {
             Text("그 날이 없는 달은 마지막 날에 해요").font(CEFont.note).foregroundStyle(CE.ink2)
@@ -362,7 +392,15 @@ struct ScheduleEditor: View {
     /// 한 번이면 날짜와 시각, 되풀이면 시각만. 예약한 시간대로 읽고 쓴다.
     @ViewBuilder private var timePicker: some View {
         Group {
-            if draft.rule == .once {
+            if draft.rule == .once, large {
+                // 날짜와 시각을 한 칸에 두면 화면 폭을 넘는다.
+                field(String(localized: "날짜")) {
+                    DatePicker("날짜", selection: $draft.at, in: days, displayedComponents: .date).datePickerStyle(.compact).labelsHidden()
+                }
+                field(String(localized: "시각")) {
+                    DatePicker("시각", selection: $draft.at, in: days, displayedComponents: .hourAndMinute).datePickerStyle(.compact).labelsHidden()
+                }
+            } else if draft.rule == .once {
                 field(String(localized: "시각")) {
                     DatePicker("시각", selection: $draft.at, in: days, displayedComponents: [.date, .hourAndMinute])
                         .datePickerStyle(.compact).labelsHidden()
@@ -481,7 +519,13 @@ struct ScheduleList<Head: View>: View {
             .onChange(of: panel.list) { _, _ in focus(proxy) }
         }
         // 화면을 새로 열면 차례와 절을 서버의 것으로 맞추고, 그 뒤로는 요약이 바뀔 때만 읽는다.
-        .task { await store.syncSchedules(fresh: true) }
+        .task {
+            await store.syncSchedules(fresh: true)
+            #if DEBUG
+            // 화면 견본: `--edit-schedule <예약 id>` 는 그 예약의 고치기를 연다(--show schedules 와 함께).
+            if store.isDemo, let row = LaunchOptions.value(after: "--edit-schedule").flatMap({ panel.row($0) }) { editing = ScheduleEditing(schedule: row) }
+            #endif
+        }
         .task(id: "\(store.scheduleReloadKey ?? "-")|\(store.connectionStatus == .connected)") { await store.syncSchedules() }
         .sheet(item: $editing) { item in ScheduleEditSheet(editing: item, rewrite: rewrite) }
     }

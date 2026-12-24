@@ -62,7 +62,7 @@ enum LaunchOptions {
                 NSLog("[STAGE] done")
             }
         }
-        // `--show <aing·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
+        // `--show <aing·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--edit-schedule <예약 id>` 를 함께 주면 그 예약의 고치기까지 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
         if demo, initial == .chat, let shown = value(after: "--show") {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(3))

@@ -1,10 +1,12 @@
 // 0.4.0: 비서의 지난 기록 찾기(recall)가 읽는 자리. 한 프로젝트의 대표 말·결정·결재·요청·보고·자료·알아 둘 것을 종류마다 나누어 읽는다.
-// - SQLite 질의가 도는 동안 서버가 멈추므로 글은 조각으로 읽고 사이마다 이벤트 루프로 돌려준다. 시간을 넘기면 멈추고 못 본 것을 알린다.
+// - SQLite 질의가 도는 동안 서버가 멈추므로 글은 조각으로 읽고 사이에 이벤트 루프로 돌려준다. 시간을 넘기면 멈추고 못 본 것을 알린다.
+//   작은 표와 종류마다 가장 새 조각은 시간과 상관없이 본다. 시간은 찾는 데 쓴 것만 센다: 서버가 바빠 차례를 기다린 것까지 세면 글이 몇 없어도 하나도 못 보고 없다고 하게 된다.
 // - 대화의 글은 모두 recallable 을 지난다. 결정·결재에 옮겨 적은 대표 원문은 ownerWordsStay 로 확인한 것만 보이고 맞춘다.
 // - 누가 한 말인지 섞지 않는다: 줄마다 대표·비서·팀 가운데 누구의 말인지, 결재는 누가 답했는지 적는다.
 import type { DecisionItem, DecisionOption, MessageSource, OwnerRequestStage } from "../shared/types.ts";
 import { dayText } from "./delivery-text.ts";
 import { gitHubNote } from "./github-context.ts";
+import { endedOn } from "./memory-until.ts";
 import { memoryOn } from "./owner-memory-read.ts";
 import { v040On } from "./project-flow.ts";
 import { activeNotes } from "./project-notes.ts";
@@ -29,7 +31,7 @@ const ONLY: Record<RecallOnly, readonly RecallKind[]> = { owner: ["owner"], deci
 const TIMELINE: readonly RecallKind[] = ["rule", "past_rule", "decision", "request"];
 export const KIND_NAMES: Record<RecallKind, string> = { note: "알아 둘 것", rule: "지금 결정", owner: "대표 말", decision: "결재", past_rule: "지난 결정", request: "요청", report: "보고", secretary: "비서 말", file: "자료" };
 
-export interface Hit { kind: RecallKind; source: MessageSource; match: Match; label: string; text: string }
+export interface Hit { kind: RecallKind; source: MessageSource; match: Match; label: string; text: string; /** 기간이 끝난 기억의 바탕이 된 말. */ ended?: true }
 export interface Asked {
   wanted: readonly Wanted[];
   /** ISO. to 는 그때보다 앞. */
@@ -49,6 +51,13 @@ const squashSql = (column: string): string => `replace(replace(replace(lower(${c
 const iso = (ms: number): string => new Date(ms).toISOString();
 export const secretFree = (text: string | null | undefined): string => text ? hideSecrets(text) : "";
 export const said = (text: string, wanted: readonly Wanted[] = [], max = 160): string => `"${around(text, wanted, max).replace(/"/g, "'")}"`;
+
+/** 기다린 시간까지 이만큼 지나면 더 오래된 조각은 보지 않는다. */
+const WAIT_MS = 5_000;
+/** 이만큼 일했으면 이벤트 루프로 돌려준다. 더 짧은 일은 이어서 한다: 바쁜 서버에서는 한 번 돌려줄 때마다 오래 기다린다. */
+const SLICE_MS = 10;
+/** 종류를 정하지 않았을 때 낱말마다 본문을 볼 자료 수. */
+const BODY_FILES = 4;
 
 export interface Row { id: string; project_id: string; at: string; mine: number; member_id: string | null; who: string; kind: string; title: string; body: string; channel: string | null; reply_to: string | null; target_member_id: string | null; target_name: string | null; choices_json: string | null; recall_cuts_json: string | null }
 const ROW = "id, project_id, at, mine, member_id, who, kind, title, body, channel, reply_to, target_member_id, target_name, choices_json, recall_cuts_json";
@@ -87,6 +96,8 @@ export function messageHit(store: Store, row: Row, secretaryId: string, wanted: 
   const match = matchWords(picked ? `${picked.question}\n${text}` : text, wanted);
   if (wanted.length && !match.words) return null;
   if (picked) return { kind: "owner", source, match, label: picked.label, text: `물음: ${said(picked.question, wanted, 110)} → ${said(text, wanted, 60)}` };
+  const until = by === "owner" ? endedOn(store.db, row.id) : null;
+  if (until) return { kind: "owner", source, match, label: `대표 말, ${dayText(`${until}T12:00:00`)}까지로 기억했고 그 기간은 끝남`, text: said(text, wanted), ended: true };
   const label = by === "owner" ? row.target_member_id ? `대표가 ${clip(row.target_name || "팀", 20)}에게 한 말` : "대표 말" : by === "secretary" ? "비서 말" : `보고 · ${clip(who(store, row), 20)}`;
   return { kind: by === "owner" ? "owner" : by === "secretary" ? "secretary" : "report", source, match, label, text: said(text, wanted) };
 }
@@ -157,8 +168,15 @@ interface FileRow { id: string; title: string; summary: string; created_at: stri
 /** 종류마다 나누어 찾는다. words 가 없으면 기간 안의 것을 모두 낸다. */
 export async function searchRecords(store: Store, member: { id: string; projectId: string }, asked: Asked, now = () => performance.now()): Promise<Found> {
   const { wanted } = asked, projectId = member.projectId, kinds = asked.only ? ONLY[asked.only] : wanted.length ? KINDS : TIMELINE;
-  const started = now(), late = () => now() - started > RECALL_READ.budgetMs, hits: Hit[] = [], missed: string[] = [], older: string[] = [], notes: string[] = [];
-  const breathe = () => new Promise<void>(resolve => setImmediate(resolve));
+  const started = now(), hits: Hit[] = [], missed: string[] = [], older: string[] = [], notes: string[] = [];
+  let worked = 0, since = started;
+  const late = () => worked + now() - since > RECALL_READ.budgetMs || now() - started > WAIT_MS;
+  const breathe = async () => {
+    if (now() - since < SLICE_MS) return;
+    worked += now() - since;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    since = now();
+  };
   const within = (at: string) => (!asked.from || at >= asked.from) && (!asked.to || at < asked.to);
   const keep = (hit: Hit | null) => { if (hit && within(hit.source.at)) hits.push(hit); };
   const loose = wanted.map(looseForm), any = (text: string) => loose.length ? `(${loose.map(() => `instr(${text}, ?) > 0`).join(" OR ")})` : "1";
@@ -175,7 +193,7 @@ export async function searchRecords(store: Store, member: { id: string; projectI
   const messages = async (where: string, name: string, make: (row: Row) => Hit | null, limit: number = RECALL_READ.candidates) => {
     let to = asked.to ?? "9999", seen = 0, looked: string | null = null;
     for (;;) {
-      if (late()) { missed.push(looked ? `${name}(${dayText(looked)} 전)` : name); return; }
+      if (looked && late()) { missed.push(`${name}(${dayText(looked)} 전)`); return; }
       const edge = store.db.query<{ at: string }, [string, string, string, number]>("SELECT at FROM messages WHERE project_id = ? AND at < ? AND at >= ? ORDER BY at DESC LIMIT 1 OFFSET ?").get(projectId, to, asked.from ?? "", RECALL_READ.chunk)?.at ?? null;
       const rows = store.db.query<Row, string[]>(`WITH part AS MATERIALIZED (SELECT ${ROW}, ${squashSql("title || char(10) || body")} AS s FROM messages WHERE project_id = ? AND at < ? AND at >= ? AND (${where})) SELECT ${ROW} FROM part WHERE ${any("s")} ORDER BY at DESC`).all(projectId, to, edge ?? asked.from ?? "", ...loose);
       for (const [i, row] of rows.entries()) {
@@ -228,7 +246,7 @@ export async function searchRecords(store: Store, member: { id: string; projectI
     report: () => messages(`mine = 0 AND member_id IS NOT NULL AND member_id <> '${secretary}' AND NOT (kind = '질문' AND decision_id IS NOT NULL)`, KIND_NAMES.report, row => messageHit(store, row, member.id, wanted)),
     secretary: () => messages(`mine = 0 AND member_id = '${secretary}'`, KIND_NAMES.secretary, row => messageHit(store, row, member.id, wanted)),
     file: async () => {
-      const seen = new Set<string>(), limit = RECALL_READ.files;
+      const seen = new Set<string>();
       const make = (file: FileRow, body?: string) => {
         if (seen.has(file.id)) return;
         // 가린 뒤에 자른다: 자른 조각에는 '비밀번호는'이 없고 값만 남아 있을 수 있다. 가린 뒤에 맞는 말이 없으면 그 말이 비밀 값이다.
@@ -244,22 +262,44 @@ export async function searchRecords(store: Store, member: { id: string; projectI
       const long = wanted.filter(w => Array.from(w.exact).length >= 3), name = "자료 본문";
       if (long.length < wanted.length) notes.push(`${wanted.filter(w => !long.includes(w)).map(w => `'${w.word}'`).join("·")}은 짧아서 자료 본문에서는 찾지 못했다`);
       refreshFileSearchIndex(store.db, { projectId });
-      for (const w of long) {
-        const found = store.db.query<FileRow, (string | number)[]>(`SELECT f.id, f.title, f.summary, f.created_at FROM file_search_fts JOIN file_search_documents d ON d.rowid = file_search_fts.rowid JOIN files f ON f.id = d.file_id WHERE file_search_fts MATCH ? AND d.project_id = ? AND f.replaced_by IS NULL AND ${during("f.created_at")} ORDER BY f.created_at DESC LIMIT ?`).all(`body_fold : "${w.exact.replaceAll('"', '""')}"`, projectId, ...span, limit + 1);
-        for (const file of upTo(found, limit, `${name} '${w.word}'`, row => row.created_at)) {
-          if (late()) { missed.push(name); return; }
-          const body = seen.has(file.id) ? null : store.db.query<{ body: string }, [string]>("SELECT body FROM file_search_documents WHERE file_id = ?").get(file.id);
-          if (body) { make(file, body.body); await breathe(); }
-        }
+      for (const w of long) for (const [i, file] of upTo(inBody(w, RECALL_READ.files + 1), RECALL_READ.files, `${name} '${w.word}'`, row => row.created_at).entries()) {
+        if (i && late()) { missed.push(name); return; }
+        if (!seen.has(file.id)) { make(file, bodyOf(file)); await breathe(); }
       }
     },
   };
-  // 작은 표부터 읽고 글은 뒤에 읽는다: 시간이 모자라도 정한 것과 자료는 빠지지 않게.
+  const inBody = (w: Wanted, limit: number) => store.db.query<FileRow, (string | number)[]>(`SELECT f.id, f.title, f.summary, f.created_at FROM file_search_fts JOIN file_search_documents d ON d.rowid = file_search_fts.rowid JOIN files f ON f.id = d.file_id WHERE file_search_fts MATCH ? AND d.project_id = ? AND f.replaced_by IS NULL AND ${during("f.created_at")} ORDER BY f.created_at DESC LIMIT ?`).all(`body_fold : "${w.exact.replaceAll('"', '""')}"`, projectId, ...span, limit);
+  const bodyOf = (file: FileRow): string => store.db.query<{ body: string }, [string]>("SELECT body FROM file_search_documents WHERE file_id = ?").get(file.id)?.body ?? "";
+  /**
+   * 종류를 정하지 않고 찾을 때의 자료 본문: 세 글자부터, 낱말마다 새것 몇만 본다. 표 안의 이름과 값은 제목과 요약에 없어 여기서만 나온다.
+   * 긴 본문에는 흔한 말이 다 들어 있으므로, 다른 기록 어디에도 없던 낱말만 맞은 것으로 센다. 나머지는 맨 뒤에 붙는다.
+   */
+  const bodies = async () => {
+    const met = new Set(hits.flatMap(hit => hit.match.which)), seen = new Set<string>();
+    const long = wanted.filter(w => Array.from(w.exact).length >= 3);
+    if (!long.length) return;
+    refreshFileSearchIndex(store.db, { projectId });
+    for (const w of long) for (const file of inBody(w, BODY_FILES)) {
+      if (seen.has(file.id)) continue;
+      // 낱말마다 다른 데서 찾은 것이 있으면 못 본 본문을 알리지 않는다: 답이 있는데 다시 찾게 된다.
+      if (seen.size && late()) { if (long.some(each => !met.has(each))) missed.push("자료 본문"); return; }
+      seen.add(file.id);
+      // 가린 뒤에 맞춘다: 비밀 값으로는 찾히지 않아야 한다.
+      const text = secretFree(bodyOf(file)), old = hits.find(hit => hit.kind === "file" && hit.source.id === file.id), only = matchWords(text, wanted).which.filter(each => !old?.match.which.includes(each));
+      await breathe();
+      if (!only.length) continue;
+      const rare = only.filter(each => !met.has(each)), piece = `본문: ${around(text, rare.length ? rare : only, 90)}`;
+      if (old) { old.text += ` · ${piece}`; old.match = { ...old.match, words: old.match.words + rare.length }; continue; }
+      const title = secretFree(file.title);
+      hits.push({ kind: "file", source: { kind: "file", id: file.id, at: file.created_at, title: clip(title, 100) }, match: { words: rare.length, exact: 0, which: only }, label: "자료", text: `${said(title, wanted, 70)} · ${piece}` });
+    }
+  };
+  // 작은 표부터 읽고 글은 뒤에 읽는다.
   for (const kind of [...kinds].sort((a, b) => Number(LONG.has(a)) - Number(LONG.has(b)))) {
-    if (late()) { missed.push(KIND_NAMES[kind]); continue; }
     await reads[kind]();
     await breathe();
   }
+  if (!asked.only && wanted.length) await bodies();
   if (older.length) notes.push(`맞는 것이 많아 새것부터 봤다. 더 오래된 것은 못 봄: ${older.join(", ")}. 기간을 주거나 좁히면 볼 수 있다`);
   return { hits: hits.sort((a, b) => Number(b.kind === "rule") - Number(a.kind === "rule") || b.match.words - a.match.words || Number(b.match.exact > 0) - Number(a.match.exact > 0) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.source.at.localeCompare(a.source.at)), missed, notes, capped: older.length > 0 };
 }

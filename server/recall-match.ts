@@ -16,16 +16,17 @@ export function wantedWords(words: readonly string[]): Wanted[] {
 /** SQL 로 거를 때 쓸 가장 느슨한 꼴(빈칸 없는 소문자). 여기에 든 글만 matchWords 로 다시 본다. */
 export const looseForm = (want: Wanted): string => want.stem ?? want.squashed;
 
-export interface Match { words: number; /** 적힌 그대로 맞은 낱말의 수. */ exact: number }
+export interface Match { words: number; /** 적힌 그대로 맞은 낱말의 수. */ exact: number; /** 맞은 낱말들. */ which: readonly Wanted[] }
 /** 띄어쓰기를 빼야만 맞는 것은 세 글자부터 친다. 두 글자는 엉뚱한 글이 너무 많이 맞는다('기한' ← '…하기 한 번'). */
 export function matchWords(text: string, wanted: readonly Wanted[]): Match {
   const plain = fold(text).replace(/\s+/g, " "), joined = squash(text);
-  let words = 0, exact = 0;
+  const which: Wanted[] = [];
+  let exact = 0;
   for (const want of wanted) {
-    if (plain.includes(want.exact)) { words++; exact++; }
-    else if (Array.from(want.squashed).length >= 3 && joined.includes(want.squashed) || want.stem && plain.includes(want.stem)) words++;
+    if (plain.includes(want.exact)) { which.push(want); exact++; }
+    else if (Array.from(want.squashed).length >= 3 && joined.includes(want.squashed) || want.stem && plain.includes(want.stem)) which.push(want);
   }
-  return { words, exact };
+  return { words: which.length, exact, which };
 }
 
 /** 맞은 자리를 가운데 두고 max 자까지 자른 한 줄. 맞은 자리가 없으면 앞에서부터다. */

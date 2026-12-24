@@ -70,6 +70,15 @@ describe("App Store 등록 정보", () => {
     expect(listings.ko.description).toContain("설정 → 일반 → 언어");
   });
 
+  test("쓴 글이 AI 회사로 간다는 것을 두 언어의 설명과 심사 메모가 밝히고, 심사 메모는 4,000바이트를 넘지 않는다", () => {
+    expect(listings.ko.description).toMatch(/AI의 회사로 갑니다/);
+    expect(listings.en.description).toMatch(/to the company behind the AI you chose/);
+    const notes = /```text\n([\s\S]*?)\n```/.exec(readFileSync(resolve(ROOT, "README.md"), "utf8"))![1];
+    expect(Buffer.byteLength(notes, "utf8")).toBeLessThanOrEqual(4000);
+    expect(notes).toContain("THIRD-PARTY AI (Guideline 5.1.2(i))");
+    expect(notes).toMatch(/Anthropic, OpenAI or Google/);
+  });
+
   test("읽는 함수는 칸 이름과 글 상자만 본다", () => {
     expect(parseListing("## name\n\n설명\n\n```text\nX\n```\n\n## other\n```text\nY\n```\n")).toEqual({ name: "X" });
   });

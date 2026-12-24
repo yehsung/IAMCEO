@@ -388,7 +388,7 @@ final class LocalizationCatalogTests: XCTestCase {
         }
         let shapes = Set(catalog.strings.keys.map(shape))
         let skipFiles: Set<String> = ["DemoFixtures.swift", "SampleWorkspaceData.swift", "SampleServer.swift", "ServerErrorText.swift",
-                                      "SampleSecretaryWorkspace.swift", "GlanceSample.swift"]
+                                      "SampleSecretaryWorkspace.swift", "SampleStory.swift", "GlanceSample.swift"]
         var missing: [String] = []
         for file in SourceLiterals.swiftFiles(under: appSources) where !skipFiles.contains(file.lastPathComponent) {
             let (scalars, literals) = SourceLiterals.scan(try String(contentsOf: file, encoding: .utf8))

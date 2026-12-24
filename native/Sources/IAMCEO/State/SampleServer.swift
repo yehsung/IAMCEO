@@ -19,6 +19,9 @@ final class SampleServer: @unchecked Sendable {
     static let headerName = "X-IAMCEO-Sample"
 
     typealias Object = [String: Any]
+    /// 맨 앞에 무엇을 열어 두는가. `classic`: 비서 모드가 꺼진 결제 프로젝트(`--demo`). `assistant`: '샘플로 둘러보기'와 `--tour` 가 여는 비서 모드
+    /// 프로젝트(SampleStory)이고, 결제 프로젝트는 그다음에 그대로 있다.
+    enum Opening: Sendable { case classic, assistant }
     struct Reply { var status = 200; var headers = ["Content-Type": "application/json"]; var body = Data() }
 
     let id = UUID().uuidString
@@ -26,6 +29,7 @@ final class SampleServer: @unchecked Sendable {
     let language: AppLanguage
     private let lock = NSLock()
     private let epoch = "sample"
+    private let opening: Opening
     private var seq = 1
     private var bootstrap: Object
     private var capabilities: Any
@@ -92,8 +96,9 @@ final class SampleServer: @unchecked Sendable {
     /// 이 서버가 받은 요청(시험이 '바깥으로 나가지 않았다'를 확인한다).
     var requests: [URLRequest] { lock.withLock { captured } }
 
-    init(now: Date = Date(), language: AppLanguage = .current) {
+    init(now: Date = Date(), language: AppLanguage = .current, opening: Opening = .classic) {
         self.language = language
+        self.opening = opening
         let data = SampleWorkspace.load(now: now, language: language)
         bootstrap = data["bootstrap"] as? Object ?? [:]
         capabilities = data["capabilities"] ?? [:]
@@ -117,15 +122,21 @@ final class SampleServer: @unchecked Sendable {
         }
         session = URLSession(configuration: Self.configuration(id: id))
         SampleServerRegistry.shared.add(self)
-        seedHqLocked()
-        seedSchedulesLocked(now: now)
+        if opening == .assistant {
+            // 둘러보기는 실제 서버가 켜 둔 기능만 보인다: 자료(실제 서버의 답)의 능력 값을 그대로 따른다. 꺼진 채 출시한 화면을 샘플만 보여 주지 않는다.
+            if serverCan("hqSecretary") { seedHqLocked(flags: []) }
+            seedSecretaryProjectLocked(now: now, ending: .choices, items: false)
+        } else {
+            seedHqLocked(flags: ["ownerAddress", "schedules", "hqSecretary"])
+            seedSchedulesLocked(now: now)
+        }
         #if DEBUG
         // 화면 견본(Z): `--reply-preview` 는 최근 지시에 '답 쓰는 중' 줄을 띄운다(스크린샷·화면 확인용).
         if LaunchOptions.arguments.contains("--reply-preview") { previewReplies(now: now) }
         // 0.3.1 빈 화면 재현: `--held-thread-preview` 는 '다시 보내는 중' 긴 대화를 넣고 20초마다 다시 보내기를 흉내 낸다.
         if LaunchOptions.arguments.contains("--held-thread-preview") { startHeldPreview(now: now) }
         // 0.3.1 비서 칸 견본: `--secretary-preview` 는 비서 모드 프로젝트(말풍선·요청 카드·결재·빠른 답·기억 칩)를 넣는다.
-        if LaunchOptions.arguments.contains("--secretary-preview") {
+        if opening == .classic, LaunchOptions.arguments.contains("--secretary-preview") {
             // `--request-items` 를 함께 주면 0.3.5 요청 항목도 넣는다.
             seedSecretaryProjectLocked(now: now, ending: .choices, items: LaunchOptions.arguments.contains("--request-items"))
         }
@@ -503,7 +514,7 @@ final class SampleServer: @unchecked Sendable {
         guard var project = projects[projectID] else { return }
         if isSecretary(memberID, in: project) { secretaryAnswer(projectID: projectID, memberID: memberID, name: name, messageID: messageID); return }
         let answeredAt = Self.timestamp()
-        let reply: Object = [
+        var reply: Object = [
             "id": "sample-" + UUID().uuidString.lowercased(), "projectId": projectID, "at": answeredAt, "mine": false,
             "memberId": memberID, "who": name, "kind": "진행", "title": language == .en ? "Instruction received" : "지시를 받았습니다",
             "body": language == .en
@@ -513,6 +524,8 @@ final class SampleServer: @unchecked Sendable {
             "delivery": NSNull(), "deliveryNote": NSNull(), "deliveryRevision": 0, "contextFileId": NSNull(), "fileIds": [Any](),
             "supersedes": NSNull(), "supersededBy": NSNull(),
         ]
+        // 비서 모드에서 PM·팀장이 쓴 글은 팀 소식 칸이다(서버와 같다). 빼면 비서 대화에 섞인다.
+        if Self.secretaryMode(project) { reply["channel"] = "team" }
         project.messages.append(reply)
         // Z: 답했다. 대화 맨 아래 '답 쓰는 중' 줄이 사라진다.
         if let index = project.messages.firstIndex(where: { $0["id"] as? String == messageID }) {
@@ -524,7 +537,7 @@ final class SampleServer: @unchecked Sendable {
 
     // MARK: 0.3.1 비서 모드 견본
 
-    /// 비서 모드 견본 프로젝트를 넣는다(이미 있으면 다시 만든다). 시험·화면 견본이 쓴다. 기본 샘플(둘러보기)에는 넣지 않는다.
+    /// 비서 모드 견본 프로젝트를 넣는다(이미 있으면 다시 만든다). 시험·화면 견본이 쓴다. 둘러보기(`Opening.assistant`)는 처음부터 넣고 시작한다.
     /// 이 서버는 그때부터 capabilities.secretaryChat 을 true 로 답한다(빠른 답·기억 칩·요청 요약·하는 일을 싣는 서버).
     /// `items`: 0.3.5 요청 항목도 넣는다(capabilities.requestItems). 빼면 항목을 모르는 서버다.
     func seedSecretaryProject(now: Date = Date(), ending: SampleSecretaryWorkspace.Ending = .choices, items: Bool = false) {
@@ -541,20 +554,29 @@ final class SampleServer: @unchecked Sendable {
         var seed = SampleSecretaryWorkspace.build(now: now, language: language, ending: ending, memberTemplate: member, summaryTemplate: summary,
                                                   projectTemplate: template.state["project"] as? Object ?? [:],
                                                   noticeTemplate: template.deliveryNotices as? Object)
-        if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
+        if opening == .assistant { SampleStory.fill(&seed, now: now, language: language) }
+        else if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         let pid = SampleSecretaryWorkspace.projectID
+        if opening == .assistant, projects[pid] == nil { SampleStory.addUsage(to: &usage, summary: seed.summary, members: seed.state["members"] as? [Object] ?? [], now: now) }
         var state = seed.state
         state.removeValue(forKey: "messages")
         projects[pid] = Project(state: state, revisions: seed.revisions, messages: seed.messages, deliveryNotices: seed.deliveryNotices,
-                                activity: [:], memberNotices: [:])
+                                activity: opening == .assistant ? SampleStory.activity(now: now, language: language) : [:],
+                                memberNotices: Self.memberNotices(seed.deliveryNotices))
         ownerRequests[pid] = seed.requests
         requestItems = seed.requestItems
         for file in seed.files { if let id = file["id"] as? String { files[id] = file } }
         secretaryRules[pid] = seed.rules
         secretaryPastRules[pid] = seed.pastRules
         let others = summaries.filter { $0["id"] as? String != pid }
-        // 화면 견본: `--secretary-first` 는 비서 프로젝트를 맨 앞에 두어 앱이 그 프로젝트로 열리게 한다.
-        bootstrap["projects"] = LaunchOptions.arguments.contains("--secretary-first") ? [seed.summary] + others : others + [seed.summary]
+        if opening == .assistant {
+            // 목록은 실제 서버처럼 본사가 먼저고, 앱은 본사 다음의 첫 프로젝트를 연다.
+            let hq = others.filter { $0["isHq"] as? Bool == true }
+            bootstrap["projects"] = hq + [seed.summary] + others.filter { $0["isHq"] as? Bool != true }
+        } else {
+            // 화면 견본: `--secretary-first` 는 비서 프로젝트를 맨 앞에 두어 앱이 그 프로젝트로 열리게 한다.
+            bootstrap["projects"] = LaunchOptions.arguments.contains("--secretary-first") ? [seed.summary] + others : others + [seed.summary]
+        }
         if var value = capabilities as? Object {
             var flags = value["capabilities"] as? Object ?? [:]
             flags["secretaryChat"] = true
@@ -569,10 +591,24 @@ final class SampleServer: @unchecked Sendable {
         changed()
     }
 
+    /// 팀원마다의 전달 기록(GET /api/members/:id/delivery-notices). 밀린 것이 없는 빈 쪽이다.
+    private static func memberNotices(_ notices: Any) -> [String: Any] {
+        var pages: [String: Any] = [:]
+        for row in (notices as? Object)?["members"] as? [Object] ?? [] {
+            guard let id = row["memberId"] as? String else { continue }
+            pages[id] = ["memberId": id, "summary": row, "items": [Any](), "nextBefore": NSNull()] as Object
+        }
+        return pages
+    }
+
     // MARK: 0.4.0 비서처럼 쓰는 본사와 예약
 
+    /// 이 샘플 서버가 그 기능을 안다고 답하는가.
+    private func serverCan(_ name: String) -> Bool { ((capabilities as? Object)?["capabilities"] as? Object)?[name] as? Bool == true }
+
     /// 본사 AI 가 비서처럼 말하는 서버로 만든다. 예약과 부르는 이름도 아는 서버다. 자료의 본사 직원은 총괄로 적혀 있어 실제 서버처럼 root 로 고친다.
-    private func seedHqLocked() {
+    /// `flags`: 자료의 값과 상관없이 켜 둘 능력(시험과 화면 견본).
+    private func seedHqLocked(flags names: [String]) {
         guard var project = projects[SampleSchedules.hqID], var record = project.state["project"] as? Object, var members = project.state["members"] as? [Object],
               let lead = members.firstIndex(where: { ["conductor", "root"].contains($0["kind"] as? String ?? "") }), var value = capabilities as? Object else { return }
         members[lead]["kind"] = "root"
@@ -582,7 +618,7 @@ final class SampleServer: @unchecked Sendable {
         projects[SampleSchedules.hqID] = project
         setHqSummaryLocked(secretary)
         var flags = value["capabilities"] as? Object ?? [:]
-        for name in ["ownerAddress", "schedules", "hqSecretary"] { flags[name] = true }
+        for name in names { flags[name] = true }
         value["capabilities"] = flags
         capabilities = value
     }
@@ -600,8 +636,11 @@ final class SampleServer: @unchecked Sendable {
         #else
         let kind = SampleSchedules.Kind.normal
         #endif
+        guard serverCan("schedules") else { schedules = []; return }
         let assistant = SampleSecretaryWorkspace.projectID
         schedules = SampleSchedules.rows(now: now, language: language, kind: kind, assistant: projects[assistant] != nil)
+        // 본사가 비서처럼 말하지 않는 서버에는 본사 예약도 없다.
+        if !serverCan("hqSecretary") { schedules.removeAll { $0["projectId"] as? String == SampleSchedules.hqID } }
         // 화면 견본: 예약으로 들어간 글 하나를 맨 앞에 둔다('예약 · 08:30').
         if kind == .many, var project = projects[assistant], var first = project.messages.first {
             let due = Self.timestamp(now.addingTimeInterval(-8 * 3600))
@@ -708,16 +747,19 @@ final class SampleServer: @unchecked Sendable {
         guard var project = projects[projectID] else { return }
         let answeredAt = Self.timestamp()
         let replyID = "sample-" + UUID().uuidString.lowercased()
-        // 본사에는 PM 이 없고, 스스로 일하므로 답하면 쉰다.
+        // 본사에는 PM 이 없고, 스스로 일하므로 답하면 쉰다. 둘러보기의 비서도 답을 마치면 쉰다(팀 화면에 '일하는 중'으로 남지 않게).
         let hq = kind(memberID, in: project) == "root"
-        if hq, var members = project.state["members"] as? [Object], let at = members.firstIndex(where: { $0["id"] as? String == memberID }) {
+        if hq || opening == .assistant, var members = project.state["members"] as? [Object], let at = members.firstIndex(where: { $0["id"] as? String == memberID }) {
             members[at]["status"] = "idle"; members[at]["now"] = ""
             project.state["members"] = members
         }
+        // 둘러보기의 비서는 빠른 답이면 그대로 맡기고, 다른 말에는 샘플이라고 말한다.
+        let asked = project.messages.first { $0["id"] as? String == messageID }?["body"] as? String ?? ""
+        let story = opening == .assistant ? SampleStory.answer(to: asked, hq: hq, language: language) : nil
         var answer: Object = [
             "id": replyID, "projectId": projectID, "at": answeredAt, "mine": false, "memberId": memberID, "who": name, "kind": "답변", "title": "",
-            "body": hq ? (language == .en ? "Sure, I'll look into it and get back to you." : "네, 확인해 보고 바로 알려 드릴게요.")
-                : (language == .en ? "Sure, I'll check with the PM and get back to you." : "네, PM에게 확인해 보고 바로 알려 드릴게요."),
+            "body": story?.body ?? (hq ? (language == .en ? "Sure, I'll look into it and get back to you." : "네, 확인해 보고 바로 알려 드릴게요.")
+                : (language == .en ? "Sure, I'll check with the PM and get back to you." : "네, PM에게 확인해 보고 바로 알려 드릴게요.")),
             "targetMemberId": NSNull(), "targetName": NSNull(), "decisionId": NSNull(), "fileId": NSNull(), "attachments": [Any](),
             "delivery": NSNull(), "deliveryNote": NSNull(), "deliveryRevision": 0, "contextFileId": NSNull(), "fileIds": [Any](),
             "supersedes": NSNull(), "supersededBy": NSNull(),
@@ -731,7 +773,35 @@ final class SampleServer: @unchecked Sendable {
             project.messages[index]["reply"] = reply
         }
         projects[projectID] = project
+        if story?.handsOver == true { handOverMeetingSummary(replyID: replyID) }
         changed()
+    }
+
+    /// 둘러보기: 빠른 답으로 고른 회의용 요약이 요청 기록에 오르고 팀장 하나가 일을 시작한다.
+    private func handOverMeetingSummary(replyID: String) {
+        let pid = SampleSecretaryWorkspace.projectID
+        guard var board = ownerRequests[pid], var open = board["open"] as? [Object], !open.contains(where: { $0["id"] as? String == SampleStory.meetingRequestID }) else { return }
+        open.append(SampleStory.meetingRequest(replyID: replyID, now: Date(), language: language))
+        board["open"] = open
+        ownerRequests[pid] = board
+        if var project = projects[pid], var info = project.state["project"] as? Object, var secretary = info["secretary"] as? Object {
+            secretary["requests"] = ["open": open.count, "blocked": open.filter { $0["stage"] as? String == "blocked" }.count, "updatedAt": Self.timestamp()] as Object
+            info["secretary"] = secretary
+            project.state["project"] = info
+            projects[pid] = project
+        }
+        putToWork("m-triage", doing: SampleStory.meetingWork(language))
+        putToWork(SampleSecretaryWorkspace.pmID, doing: SampleStory.meetingHandedOver(language))
+    }
+
+    /// 그 팀장을 '일하는 중'으로 바꾼다.
+    private func putToWork(_ memberID: String, doing: String) {
+        guard let found = member(id: memberID), var project = projects[found.projectID], var members = project.state["members"] as? [Object] else { return }
+        let now = Self.timestamp()
+        members[found.index]["status"] = "working"; members[found.index]["now"] = doing
+        for key in ["nowAt", "updatedAt", "lastActiveAt"] { members[found.index][key] = now }
+        project.state["members"] = members
+        projects[found.projectID] = project
     }
 
     /// 실제 서버의 Message.reply 와 같은 모양(shared/types.ts MessageReply).
@@ -988,7 +1058,10 @@ final class SampleServer: @unchecked Sendable {
         let now = Self.timestamp()
         list[index]["status"] = "delivered"; list[index]["deliveredAt"] = now; list[index]["updatedAt"] = now
         project.state["decisions"] = list
+        if opening == .assistant { SampleStory.settle(decision: decisionID, state: &project.state, at: now, language: language) }
         projects[pid] = project
+        // 둘러보기: 답을 기다리던 팀장이 그 답을 받아 일을 시작한다.
+        if opening == .assistant, let next = SampleStory.workAfter(decision: decisionID, language: language) { putToWork(next.memberID, doing: next.doing) }
         changed()
     }
 

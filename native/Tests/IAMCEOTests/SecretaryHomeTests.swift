@@ -198,10 +198,10 @@ final class SecretaryHomeTests: XCTestCase {
     #endif
 
     func testPickingACharacterIsKeptByTheServer() async throws {
-        let store = AppStore(demo: true, persistCredentials: false)
+        let store = AppStore(demo: true, sampleOpening: .assistant, persistCredentials: false)
         defer { store.prepareForReplacement() }
         try await waitWhile({ !(store.connectionStatus == .connected && store.canWrite) }, timeout: .seconds(15))
-        guard let project = store.projects.first(where: { $0.secretaryMode == true }) else { throw XCTSkip("샘플에 비서 프로젝트가 없다(--secretary-preview 로만 연다)") }
+        let project = try XCTUnwrap(store.projects.first { $0.secretaryMode == true })
         let failure = await store.pickSecretaryCharacter(.busan, projectID: project.id)
         XCTAssertNil(failure)
         XCTAssertEqual(store.projects.first { $0.id == project.id }?.secretaryCharacter, "aing_busan")

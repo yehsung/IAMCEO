@@ -7,36 +7,59 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
-### 0.3.5 — 준비 중
+### 0.4.0 — 준비 중
 
-- **시킨 일이 빠지지 않는지 확인합니다(비서 모드).** 한 번에 여러 가지를 시키면 하나씩 나눠 기록해 두고, 팀장과 PM이 완료했다고 할 때 항목별로 완료 여부와 처리하지 못한 이유를 답하게 합니다. 요청 카드에 `4가지 중 3 완료`와 처리하지 못한 이유가 보이고, 누르면 요청한 내용과 결과가 나란히 나옵니다. 결재에 남긴 메모도 같습니다.
-- **그대로 쓰라고 보낸 내용이 바뀌지 않습니다(비서 모드).** 대본처럼 긴 텍스트나 `A -> B`처럼 수정을 지시한 내용을 올라온 자료와 글자 단위로 비교합니다. 다른 부분이 있으면 팀장이 보고하기 전에 고치게 하고, 그래도 다른 채로 올라오면 요청 카드와 결재 카드에 `보내신 메시지와 두 곳 달라요`로 표시됩니다. 원본, 현재 내용, 수정 지시를 함께 볼 수 있습니다.
-- **처음에는 지켜보기만 합니다.** 업데이트한 직후에는 아무것도 막지 않고 화면도 그대로입니다. 켜면 위의 표시가 보입니다. 아직 앱 설정에는 스위치가 없고 Mac 서버의 설정(`checks`)으로 켭니다.
-- **확인하지 못하는 것:** pptx·pdf·이미지 속 글자는 비교하지 못해 `글자를 비교하지 못했어요`라고 알립니다. 답변이 비었는지와 글자가 일치하는지만 확인하므로, 실제로 처리했는지나 완성도는 판단하지 못합니다.
-- **하루 넘게 쉰 팀장은 자동으로 잠듭니다.** 쉬는 팀장 한 명당 약 0.2GB씩 쓰던 메모리를 비웁니다. 대화는 그대로 남고, 일을 맡기면 바로 이어서 엽니다. 열린 결재나 작성 중인 메시지, 백그라운드에서 실행 중인 작업이 있으면 재우지 않습니다. 설정에서 대기 시간을 바꾸거나 기능을 끌 수 있습니다.
-- **Claude 팀원이 토큰을 덜 씁니다.** 명령 출력이 1만 6천 자를 넘으면 앞부분만 대화에 넣고 전체는 파일로 저장합니다. 자주 쓰지 않는 기본 스킬은 이름만 컨텍스트에 싣고, 호출하면 그대로 동작합니다. 직접 해 둔 Claude 설정이나, 기본 스킬과 같은 이름으로 만든 스킬은 바꾸지 않습니다.
-- **비서 모드에서 팀장이 PM에게 하는 보고는 모두 IAMCEO를 거칩니다.** Claude 세션끼리 직접 보내는 메시지는 PM이 받지 않고, 보낸 쪽은 거절됐다는 안내를 받습니다. 직접 띄운 세션에는 영향이 없습니다.
-- **총괄 지침을 고쳐 쓰는 경우 점검 시 안내가 나옵니다.** 비서 모드를 켠 프로젝트에서는 총괄 지침에 추가한 내용이 PM에게 적용되지 않으므로 `pm.extra.md`에도 적으라고 알려 줍니다. `iamceo roles export`는 PM과 비서 지침도 함께 내보냅니다.
-- **비서가 약 1초 빨리 답변을 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다. 답변을 마치자마자 보낸 메시지도 더 빨리 받습니다.
-- **비서에게 보낸 메시지가 멈춰 있던 문제를 고쳤습니다.** Antigravity CLI 화면에 되감기 안내가 남아 있으면 메시지가 들어가지 않았습니다. Antigravity CLI 1.6.3에서 확인했습니다.
-- **비서에게 한 메시지로 두 가지를 맡겨도 하나가 빠지지 않습니다.** 두 번째 일이 PM에게 전달되지 않았는데도 '둘 다 맡겼어요'라고 답하던 문제를 고쳤습니다.
-- **AI 계정 화면이 바로 열립니다.** 마지막으로 불러온 상태를 먼저 보여 주고, 다시 확인한 뒤 최신 상태로 바꿉니다. 새 버전 앱에서만 적용됩니다.
-- **오래 밀린 알림이 새 알림처럼 전달되지 않습니다.** 이미 완료된 작업의 알림, 중복 안내, 일주일이 지난 진행 보고는 보내지 않고 정리합니다. 작업을 마치며 남긴 답변은 오래됐더라도 전달하되 오래된 메시지임을 함께 알립니다. 정리한 내역은 활동 기록에 남습니다.
-- **작업본을 만들지 못하면 이유를 알려 줍니다.** Git LFS가 없거나 훅이 실패하거나 같은 이름의 브랜치가 있을 때 git 오류 한 줄이 함께 보입니다.
-- **쉬는 팀원이 많을 때 서버가 CPU를 덜 씁니다.**
-- **자료의 이미지를 파일로 한 번만 저장해 용량을 줄일 수 있습니다.** 버전마다 중복 저장하던 이미지를 `iamceo files pictures move`로 옮깁니다. 자동으로 옮기지 않으며, 자료가 보이는 모습은 그대로입니다. 옮긴 뒤 0.3.4 이하 버전으로 내리려면 먼저 `iamceo files pictures put-back`으로 되돌려야 합니다.
-- **매일 하는 백업이 저장 공간을 거의 쓰지 않습니다.** 대화 데이터를 통째로 다시 쓰지 않고 바뀐 만큼만 공간을 차지하도록 저장합니다. 일주일에 한 번은 기존처럼 전체 사본을 따로 만듭니다.
-- **자료의 이미지 파일 하나가 없어져도 백업이 멈추지 않습니다.** 이전 백업에 해당 이미지가 있으면 복구하고, 없으면 나머지를 모두 백업한 뒤 `iamceo doctor`가 어느 자료의 이미지가 빠졌는지 알려 줍니다.
-- **오래된 작업 폴더를 모아 한 번에 정리할지 묻습니다.** 팀장이 테스트하고 빌드하며 만든 폴더 중 14일 넘게 그대로인 것을 결재 카드에 목록으로 보여 주고, 선택하면 휴지통으로 옮깁니다. 앱 보관본이나 커밋·푸시하지 않은 작업이 있는 폴더는 제외하고, 30일 넘은 서브에이전트 기록은 따로 선택할 수 있습니다. 인계 파일이 있는 폴더는 목록에 표시합니다. 선택한 뒤 다시 쓰기 시작한 폴더는 옮기지 않습니다.
-- **저장 공간이 모자랄 때 무엇이 차지하는지 보입니다.** 알림에 가장 큰 폴더 다섯 개의 이름과 크기가 함께 나옵니다.
-- **iPhone에서 앱을 볼 때 데이터를 훨씬 덜 씁니다.** 팀원 상태가 바뀔 때마다 프로젝트 전체를 다시 받던 것을, 바뀐 부분만 받게 했습니다. 큰 프로젝트에서 한 번에 받는 양이 약 0.35MB에서 0.02MB로 줄었습니다. 앱과 Mac 서버가 모두 이 버전이어야 합니다.
-- **iPhone에서 상태 막대를 탭해 대화 맨 위로 가면 그 자리에 머뭅니다.** 맨 아래로 다시 끌려 내려오던 문제를 고쳤습니다. VoiceOver로 스크롤할 때도 같습니다. 상태 막대 탭 이동은 iOS 17.4 이상에서 동작합니다.
-- **iPhone 자료함에서 영상과 음악을 틀면 무음 모드에서도 소리가 납니다.** 파일로 내려받아야만 소리가 나던 문제를 고쳤습니다. 재생을 마치고 닫으면 듣던 음악이 다시 이어집니다.
-- **iPhone 터미널에서 스크롤해 지난 내용을 봅니다.** 위를 보는 동안에는 새 출력이 와도 보던 위치를 유지하고, '맨 아래로' 버튼이 나옵니다. 전체 화면으로 실행되는 Claude Code는 입력을 시작한 뒤에 지난 내용을 볼 수 있으며, 보기만 할 때 위로 더 스크롤하면 그 방법을 알려 줍니다.
-- **iPhone 터미널 화면이 흔들리지 않습니다.** 새 출력이 올 때마다 화면이 좌우로 밀리던 문제와, 키보드가 오르내릴 때마다 터미널 전체를 다시 그리던 문제를 고쳤습니다.
-- **터미널을 보기만 했는데 팀원의 화면 크기가 바뀌던 문제를 고쳤습니다.** Mac을 다시 켜는 등 실행 엔진이 새로 시작된 뒤부터 적용됩니다.
-- **여러 결정을 결재 카드 한 장에서 처리합니다.** 팀장이 서로 독립적인 결정을 묶어 올리면 항목별로 표시됩니다. 각 항목을 선택하고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목이 카드에 그대로 남고, 선택하던 내용은 앱을 닫았다 열어도 유지됩니다. 비서에게 `1번 3번은 추천대로, 2번은 두 번째 것으로`라고 말할 수도 있습니다. 보류한 항목은 답하지 않은 채 카드에 남고, 비서가 잘못 반영한 항목은 24시간 안에 앱에서 그 항목만 `다르게 답하기`로 바꿀 수 있습니다.
-- **무엇에 대한 승인인지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 앱 언어로 표시됩니다. 여러 명령이 이어져 있으면 가장 위험한 작업을 먼저 말하고, 확인하지 못한 부분이 있으면 그렇다고 알립니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽습니다. 팀장이 적은 설명은 아래에 따로 표시합니다.
+비서와 일하기
+
+- **아잉이를 누르면 화면 가득 커집니다(iPhone, 비서 모드).** 지금 하는 일, 기다리는 결재, 막히거나 진행 중인 요청을 한 화면에서 보고 그 자리에서 답합니다.
+- **나를 부르는 이름을 정합니다.** 설정 → 일반에서 '대표님' 대신 쓸 이름을 12자까지 적습니다. 모든 프로젝트에 적용됩니다.
+- **비서에게 말해 일을 예약합니다.** "매일 아침 9시에 문의를 정리해 줘"처럼 말하면 그 시각에 일을 시작합니다. Mac이 깨어 있어야 하고, 두 시간 넘게 놓치면 하지 않고 먼저 묻습니다.
+- **아침 브리핑을 보냅니다.** 알릴 것이 있는 날에만 밤사이 끝난 일과 정할 일을 하루 한 번 모아 줍니다. 처음 시각은 오전 10시이고 프로젝트마다 바꾸거나 끕니다.
+- **비서가 필요한 일을 먼저 제안합니다.** 대화 중에 하루 한 번까지만 묻고, 답하기 전에는 시작하지 않습니다. 끌 수 있습니다.
+- **비서가 말투와 보고받는 방식을 기억합니다.** '대표님에 대한 기억'에 12개까지 적고 모든 프로젝트의 비서가 함께 씁니다. Mac은 설정에서, iPhone은 아잉이를 크게 연 뒤 이름을 누르면 나오는 화면에서 보고, 고치고, 지우고, 끌 수 있습니다.
+- **본사에서도 아잉이와 대화합니다(iPhone).** 비서 모드를 켠 프로젝트가 하나라도 있으면 본사 화면도 같은 모양으로 바뀝니다.
+- **비서가 약 1초 빨리 답하기 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다.
+- **한 메시지로 맡긴 일이 빠지거나 멈추던 문제를 고쳤습니다.** 둘째 일이 PM에게 가지 않았는데 '둘 다 맡겼어요'라고 답하던 것과, Antigravity CLI 화면의 되감기 안내 때문에 메시지가 들어가지 않던 것입니다.
+
+결재
+
+- **여러 결정을 결재 카드 한 장에서 처리합니다.** 항목마다 고르고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목은 카드에 남습니다. 비서에게 "1번 3번은 추천대로"라고 말해도 됩니다. 비서가 잘못 반영한 항목은 24시간 안에 `다르게 답하기`로 바꿉니다.
+- **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림도 지우기·올리기 같은 갈래를 말합니다. 알림 중계를 거치는 설치는 중계를 이 판으로 다시 배포한 뒤부터 됩니다.
+- **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 자기 작업본에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 반영·push·배포를 하지 않도록 막습니다(실수를 막는 장치이며 완전한 벽은 아닙니다).
+- **카드를 눌러 팀장의 작업을 기준 브랜치에 반영합니다(팀장별 작업본).** 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
+- **긴 승인 카드에서 앱이 멈추던 문제와, iPhone에서 빠른 답변이 눌리지 않던 문제를 고쳤습니다.**
+
+작업 확인하기
+
+- **팀장이 바꾼 파일을 앱에서 봅니다(git 저장소).** 줄마다 의견을 남겨 팀장에게 한 번에 보냅니다.
+- **파일을 지난 지시 전으로 되돌립니다(git 저장소).** 비서 모드나 팀장별 작업본을 켠 프로젝트에서 지시마다 지점을 남기고 14일 동안 보관합니다. 되돌린 것도 취소할 수 있습니다. 5MB가 넘는 파일과 커밋 기록은 되돌리지 않습니다.
+- **GitHub와 연결합니다.** 처음에는 꺼져 있고 이 Mac의 `gh` 로그인을 씁니다. 카드를 눌렀을 때만 브랜치를 올리거나 PR을 만들고, 검사 결과와 리뷰 의견을 앱에서 봅니다. 이슈를 팀에 맡길 수 있습니다. 합치기는 GitHub에서 합니다.
+- **개발 서버 같은 프로그램을 팀이 켜 두고, 앱에서 끄고 켭니다.** 24시간 쓰지 않으면 꺼집니다.
+- **팀이 켜 둔 화면을 Mac 앱에서 미리 봅니다.** 화면에 표시해 의견을 보낼 수 있습니다.
+- **팀이 남긴 프로그램을 모아 봅니다.** 누를 때만 끕니다.
+- **시킨 일이 빠졌는지, 보낸 글이 그대로 쓰였는지 확인합니다(비서 모드).** 한 번에 맡긴 여러 일을 나눠 적고 항목마다 완료 여부와 이유를 답하게 합니다. 그대로 쓰라고 보낸 글은 올라온 자료와 글자 단위로 비교합니다. 설정 → 일반 → 자동 검사에서 끔·지켜보기·켬을 고르며 처음에는 지켜보기입니다. pptx·pdf·이미지 속 글자는 비교하지 못하고, 결과의 완성도는 판단하지 않습니다.
+
+팀
+
+- **일하는 중인 Claude 팀장도 메시지를 바로 읽습니다.** 하던 작업 하나가 끝나는 대로 읽습니다. 비서 모드에서는 처음부터 켜져 있고, 프로젝트 설정에서 바꿉니다.
+- **무거운 빌드를 한 번에 하나씩 돌릴 수 있습니다.** 처음에는 꺼져 있고 설정 → 일반에서 켭니다.
+- **하루 넘게 쉰 팀장은 자동으로 잠듭니다.** 한 명당 약 0.2GB의 메모리를 비웁니다. 대화는 그대로이고 일을 맡기면 이어서 엽니다. 설정에서 시간을 바꾸거나 끕니다.
+- **Claude 팀장이 토큰을 덜 씁니다.** 1만 6천 자가 넘는 명령 출력은 앞부분만 대화에 넣고, 자주 쓰지 않는 기본 스킬은 이름만 싣습니다. 직접 해 둔 Claude 설정은 바꾸지 않습니다.
+- **비서 모드에서 PM에게 하는 보고는 모두 IAMCEO를 거칩니다.** Claude 세션끼리 직접 보낸 메시지는 PM이 받지 않습니다. 총괄 지침을 고쳐 쓰는 프로젝트에는 `pm.extra.md`에도 적으라고 알려 줍니다.
+- **작업본을 만들지 못하면 까닭을 알려 줍니다.** 오래 기다린 낡은 안내는 새 소식처럼 전하지 않고 거둡니다.
+
+iPhone
+
+- **데이터를 훨씬 덜 씁니다.** 프로젝트 전체 대신 바뀐 부분만 받습니다. 큰 프로젝트에서 한 번에 약 0.35MB이던 것이 0.02MB가 됐습니다. 앱과 Mac 서버가 모두 0.4.0이어야 합니다.
+- **터미널을 스크롤해 지난 내용을 봅니다.** 위를 보는 동안에는 새 출력이 와도 자리를 지킵니다. 화면이 좌우로 밀리거나 키보드가 오르내릴 때마다 다시 그려지던 문제도 고쳤습니다. 보기만 해도 팀장의 터미널 크기가 바뀌던 문제는 실행 엔진이 새로 시작된 뒤부터 고쳐집니다.
+- **자료의 영상과 음악이 무음 모드에서도 소리가 납니다.** AI 계정 화면은 마지막 상태로 바로 열립니다.
+- **상태 막대를 탭해 대화 맨 위로 가면 그 자리에 머뭅니다.** iOS 17.4 이상에서 됩니다.
+
+저장 공간과 백업
+
+- **매일 하는 백업이 저장 공간을 거의 쓰지 않습니다.** 바뀐 만큼만 차지하고, 일주일에 한 번은 전체 사본을 따로 만듭니다. 자료의 이미지 하나가 없어져도 백업이 멈추지 않습니다.
+- **오래된 작업 폴더를 모아 정리할지 묻습니다.** 14일 넘게 그대로인 시험·빌드 폴더를 결재 카드에 보여 주고, 고르면 휴지통으로 옮깁니다. 커밋이나 push를 하지 않은 작업이 있는 폴더는 빼 둡니다. 저장 공간이 모자라면 가장 큰 폴더 다섯 개를 알려 줍니다.
+- **자료의 이미지를 한 번만 저장할 수 있습니다.** `iamceo files pictures move`로 옮깁니다. 저절로 옮기지 않으며, 0.3.4 이하로 내리기 전에는 `iamceo files pictures put-back`으로 되돌려야 합니다.
 
 ### 0.3.4 — 2026-12-23
 
@@ -332,36 +355,59 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 ## English
 
-### 0.3.5 — In progress
+### 0.4.0 — In progress
 
-- **Nothing you asked for gets dropped (assistant mode).** When you ask for several things at once, each one is listed. Leads and the PM must answer every item when they say they're done: finished, or not and why. The request card shows `3 of 4 done` and the reason for anything left out. Tap it to see your words next to the result. Notes you write when answering a decision count too.
-- **Text you said to use as is stays as is (assistant mode).** Long text such as a script, and changes you spell out like `A -> B`, are compared letter by letter with the file that comes back. If something differs, the lead has to fix it before reporting. Anything that still differs shows on the request and decision cards as `2 places differ from your text`, with the original, the current text and the words you used to ask for the change.
-- **It starts by only watching.** Right after the update nothing is blocked and the screens look the same. The cards above appear once it's turned on. There is no switch in the app yet; it is the Mac server setting `checks`.
-- **What it can't do:** Text inside pptx, pdf and images isn't compared, and the list says so. It only checks that every item has an answer and that the letters match, so it can't tell whether "done" is true or the work is good.
-- **Staff that rest for over a day go to sleep on their own.** Each resting staff member was holding about 0.2 GB of memory. The conversation stays, and it reopens when you give it work. Staff with an open decision, an unsent draft or background work stay awake. You can change the time or turn this off in Settings.
-- **Claude staff use fewer tokens.** When one command prints more than 16,000 characters, only the beginning goes into the conversation and the full output stays in a file. Built-in skills that are hardly ever used are listed by name only and still work when called. Claude settings you chose yourself, and your own skills with the same names, are left alone.
-- **With the secretary on, every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions, and the sender is told it was refused. Sessions you start yourself are not affected.
-- **The checkup now warns people who edit the lead's rules.** In projects with the secretary on, additions to the lead's rules don't reach the PM, so it asks you to add them to `pm.extra.md` too. `iamceo roles export` also writes the PM and secretary rules.
-- **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message, and picks up a message sent right after its answer faster too.
-- **Messages to the assistant no longer get stuck.** They were held while a rewind hint was left on the Antigravity CLI screen. Checked with Antigravity CLI 1.6.3.
-- **Handing the assistant two things in one message no longer drops one.** It could answer "passed both on" when the second never reached the PM.
-- **The AI accounts screen opens right away.** It shows the last known state first and updates when the check is done. This needs the new version of the app.
-- **Old waiting notices no longer arrive as if they were new.** Reminders for finished to-dos, repeats of the same notice and progress reports older than a week are withdrawn instead of delivered. Answers you wrote when finishing a to-do are still delivered, marked as old. The activity log says what was withdrawn.
-- **When a worktree can't be created, you see why.** One line from git is shown, for example when Git LFS is missing, a hook fails or a branch name is already taken.
-- **The server uses less CPU when many team members are idle.**
-- **Artifact pictures can be kept once, in files, so the data shrinks.** `iamceo files pictures move` moves the pictures that were stored again with every version. It never happens on its own and artifacts look the same. Before going back to 0.3.4 or older, run `iamceo files pictures put-back` first.
-- **Daily backups take almost no extra space.** The conversation data is no longer written out in full each time; only what changed takes up room. Once a week a full separate copy is still made.
-- **One missing artifact picture no longer stops backups.** If an earlier backup still has the picture, it is restored. If not, everything else is backed up and `iamceo doctor` tells you which artifacts are missing a picture.
-- **Old work folders are collected into one question.** Folders the staff made while testing and building that haven't changed for 14 days are listed on a decision card, and go to the Trash if you choose so. Folders with app archives or uncommitted or unpushed work are left out, and subagent records older than 30 days are a separate choice. Folders with a handoff file are marked in the list. A folder that is used again after you choose is not moved.
-- **When storage runs low, you see what is using it.** The notice names the five largest folders and their sizes.
-- **The iPhone app uses far less data while you watch a project.** Whenever a teammate's status changed, the app downloaded the whole project again; now it downloads only the parts that changed. On a large project one update went from about 0.35 MB to 0.02 MB. Both the app and the Mac server need this version.
-- **Tapping the iPhone status bar to jump to the top of a chat now stays there.** The chat no longer pulls you back to the bottom. The same goes for scrolling with VoiceOver. The status bar fix needs iOS 17.4 or later.
-- **Videos and music in Files play with sound on iPhone, even in silent mode.** Before, you had to download the file to hear it. When you close the player, the music you were listening to picks up again.
-- **Drag to see earlier output in the iPhone terminal.** While you look back, new output no longer moves the screen, and a Bottom button appears. Claude Code in full-screen mode can be scrolled back after you start input; if you pull past the top while only watching, the app tells you how.
-- **The iPhone terminal no longer jumps around.** It used to slide sideways with every new output and redraw the whole terminal whenever the keyboard opened or closed.
-- **Just watching a terminal no longer changes its size for the staff member.** This takes effect once the runtime engine starts again, for example after restarting the Mac.
-- **Decide several things on one card.** When staff bundle decisions that don't depend on each other, each one is a row. Pick an answer and add a note per row, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. If you send only some, the rest stay on the card, and your choices are kept if you close the app. You can also tell the assistant "1 and 3 as recommended, the second option for 2". Items you put on hold stay unanswered on the card, and if the assistant passes on a wrong answer you can change just that item in the app within 24 hours with `Answer differently`.
-- **Approval cards say what you are approving, in one sentence.** The headline of a terminal approval card now reads like `Asks to delete 3 files in the folder build`, in your app language. When several commands are chained it names the riskiest one first, and it says so when some of it couldn't be identified. Commands are read by fixed rules, not by an AI. The staff member's own description is shown separately below.
+Working with the assistant
+
+- **Tap Aing to fill the screen (iPhone, assistant mode).** See current work, decisions waiting for you, and requests that are stuck or in progress, and answer right there.
+- **Choose what the team calls you.** Enter a name of up to 12 characters in Settings → General. It applies to every project.
+- **Schedule work by telling the assistant.** Say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake; if a time is missed by more than two hours, the assistant asks first instead of running it.
+- **Morning briefing.** On days with something to tell you, the assistant sums up what finished overnight and what needs a decision, once a day. It starts at 10:00; change the time or turn it off per project.
+- **Suggestions.** The assistant may suggest something useful during a chat, at most once a day, and starts nothing until you answer. You can turn this off.
+- **The assistant remembers how you like things.** "What I remember about you" holds up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. See, edit, delete or turn it off in Settings on the Mac; on iPhone, tap Aing at the top and then its name.
+- **Aing in HQ too (iPhone).** Once any project uses assistant mode, HQ has the same layout.
+- **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message.
+- **Work given in one message no longer gets lost or stuck.** The assistant could say it had passed both things on when the second never reached the PM, and messages could be held while a rewind hint was left on the Antigravity CLI screen.
+
+Decisions
+
+- **Decide several things on one card.** Pick an answer and add a note for each item, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. Items you leave out stay on the card. You can also tell the assistant "1 and 3 as recommended". If the assistant passes on a wrong answer, change that item within 24 hours with `Answer differently`.
+- **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or uploading. Installations that go through the notification relay get this after the relay is redeployed with this version.
+- **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own worktree start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).
+- **Merge a staff member's work by pressing a card (per-staff worktrees).** You are told early when two staff members are changing the same file.
+- **Fixed the app freezing on long approval cards, and quick replies on iPhone that didn't respond to taps.**
+
+Checking the work
+
+- **See the files a staff member changed, in the app (git repositories).** Comment on lines and send all comments at once.
+- **Restore files to before an earlier instruction (git repositories).** In projects with assistant mode or per-staff worktrees, a restore point is saved for each instruction and kept for 14 days. A restore can be undone. Files over 5 MB and commit history are not restored.
+- **Connect to GitHub.** Off at first; it uses the `gh` log-in on your Mac. A branch is pushed or a pull request opened only when you press the card. Check results and review comments show in the app, and you can hand issues to the team. Merging pull requests stays on GitHub.
+- **The team can keep programs such as a dev server running, and you can start and stop them in the app.** They stop after 24 hours without use.
+- **Preview a screen the team is running, in the Mac app.** Mark it up and send your feedback.
+- **See programs the team left running.** They stop only when you press the button.
+- **Check for missed work and changed text (assistant mode).** Several things asked for at once are listed, and each needs an answer: done, or not and why. Text you said to use as is is compared letter by letter with the file that comes back. Choose Off, Watch or On in Settings → General → Automatic checks; it starts on Watch. Text inside pptx, pdf and images isn't compared, and the checks don't judge the quality of the work.
+
+Team
+
+- **Claude staff read your message while they work.** They read it as soon as the current step ends. On from the start in assistant mode; change it in Project settings.
+- **Heavy builds can run one at a time.** Off at first; turn it on in Settings → General.
+- **Staff that rest for over a day go to sleep on their own.** This frees about 0.2 GB of memory each. The conversation stays and reopens when you give them work. Change the time or turn it off in Settings.
+- **Claude staff use fewer tokens.** Only the beginning of command output over 16,000 characters goes into the conversation, and built-in skills that are hardly used are listed by name only. Claude settings you chose yourself are left alone.
+- **In assistant mode every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions. If you edit the lead's rules, you are told to add them to `pm.extra.md` too.
+- **When a worktree can't be created, you see why.** Old notices that waited too long are withdrawn instead of arriving as if they were new.
+
+iPhone
+
+- **Uses far less data.** Only the parts that changed are downloaded, not the whole project. On a large project one update went from about 0.35 MB to 0.02 MB. Both the app and the Mac server must be 0.4.0.
+- **Scroll back through earlier output in the terminal.** New output no longer moves the screen while you look back. The terminal also no longer slides sideways or redraws whenever the keyboard opens or closes. Watching a terminal no longer changes its size for the staff member once the engine has started again.
+- **Videos and music in Files play with sound, even in silent mode.** The AI accounts screen opens right away with the last known state.
+- **Tapping the status bar to jump to the top of a chat now stays there.** Needs iOS 17.4 or later.
+
+Storage and backups
+
+- **Daily backups take almost no extra space.** Only what changed takes up room, and once a week a full separate copy is made. One missing picture in Files no longer stops backups.
+- **Old work folders are collected into one question.** Test and build folders unchanged for 14 days are listed on a card and go to the Trash if you choose. Folders with uncommitted or unpushed work are left out. When storage runs low, the notice names the five largest folders.
+- **Pictures in Files can be stored only once.** Run `iamceo files pictures move`. It never happens on its own, and before going back to 0.3.4 or older you need to run `iamceo files pictures put-back`.
 
 ### 0.3.4 — 2026-12-23
 

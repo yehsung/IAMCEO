@@ -25,7 +25,7 @@ Run your AI coding agents
 Promotional text (up to 170 characters; can change without a new version).
 
 ```text
-Give instructions and answer decisions from your iPhone while your Mac does the work. No Mac yet? Explore the built-in sample.
+Tell the assistant what you want. It hands the work to the AI team on your Mac and asks you only for decisions. No Mac yet? Explore the built-in sample.
 ```
 
 ## description
@@ -33,24 +33,29 @@ Give instructions and answer decisions from your iPhone while your Mac does the 
 Description (up to 4,000 characters).
 
 ```text
-IAMCEO lets you run AI coding agents like a company. Several Claude Code and Codex sessions on your Mac work as a lead and staff, and you give instructions and make decisions — from your Mac or from this iPhone.
+Tell the assistant what you want. It hands the work to the AI coding team on your Mac and asks you only for decisions. IAMCEO turns several Claude Code, Codex and Gemini sessions on your Mac into one team that you instruct and approve from this iPhone.
 
-This app connects to the IAMCEO server running on your own Mac. Your conversations, decisions and files stay on that Mac, and there is no IAMCEO account.
+This app connects to the IAMCEO server running on your own Mac. Your chats, decisions and files are stored on that Mac, and there is no IAMCEO account.
 
-WHAT YOU CAN DO
-• Home — see at a glance who is working, who is done and who is waiting for you.
-• Inbox — staff questions and approvals arrive as cards with background, the outcome of each option and a recommendation. Answer with a tap.
-• Chat — tell the lead what you want. The lead hands the work to the right staff member and reports back.
-• Files — open documents, tables, code, images and HTML pages right in the app, not as file paths.
-• Team — check each staff member's status and context, and open their live terminal when you need to step in.
-• Notifications — get notified on your iPhone when a decision is waiting, a staff member is stuck, or work is done.
+WHAT YOU CAN DO IN ASSISTANT MODE
+• Aing — tell Aing, your assistant, what you want. Aing gets it to the right people on the team and tells you in the chat when it is done or stuck.
+• Now — Aing stays at the top of every tab. Tap to see current work and the decisions waiting for you.
+• Inbox — the team's questions and approvals arrive as cards with background, the outcome of each option and a recommendation. Answer with a tap.
+• Team — see what each staff member is doing, and open their live terminal when you need to step in.
+• Files — open documents, tables, code, images and HTML pages right in the app.
+• Status — your to-dos, your Mac's condition and your AI usage limits on one screen.
+• Scheduled tasks — say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake.
+• Changed files — in a git repository, read the code the team changed, comment on lines and send the comments back.
+• Notifications — get notified on your iPhone when the assistant has something to say or a decision is waiting.
+
+Turn on assistant mode in Project settings. In other projects you follow the work on Home and give instructions straight to the lead.
 
 TRY IT WITHOUT A MAC
-Tap "Explore the sample" on the first screen to walk through an example company. Send instructions, answer decisions and open files. The sample runs entirely on your iPhone and sends nothing anywhere.
+Tap "Explore the sample" on the first screen to walk through an example company. Talk to the assistant, answer decisions and open files. The sample runs entirely on your iPhone and sends nothing anywhere.
 
 WHAT YOU NEED
-• A Mac with Apple silicon on macOS 14 or later, running the IAMCEO server (a free download from github.com/yehsung/IAMCEO).
-• Claude Code installed and signed in to your own account on that Mac. Codex CLI is optional. Each AI tool runs under your own account and its usage limits.
+• A Mac with Apple silicon on macOS 14 or later, running the IAMCEO server (download it from github.com/yehsung/IAMCEO).
+• Claude Code installed and signed in to your own account on that Mac. Codex CLI and, for Gemini, the Antigravity CLI are optional. The assistant uses Gemini at first; you can switch it to Claude or Codex in Project settings. Each AI tool runs under your own account and its usage limits.
 • Tailscale on both the Mac and the iPhone, to connect them securely.
 Then scan the pairing QR code shown in the Mac app.
 
@@ -59,8 +64,9 @@ The app is in English and Korean. Change it any time in Settings → General →
 
 PRIVACY
 IAMCEO collects no data. There are no ads, analytics or tracking. Notifications go from your Mac straight to Apple, or, if your Mac has no push key of its own, through a small relay run by the developer. No conversation content goes to the relay, and the relay stores nothing it receives.
+What you write, and the file contents a job needs, go through the AI tools on your Mac to the company behind the AI you chose. Your chat with the assistant goes to Google (the Antigravity CLI) at first; you can switch it in Project settings.
 
-Claude Code is a product of Anthropic, and Codex is a product of OpenAI. IAMCEO is an independent project and is not affiliated with either company.
+Claude Code is a product of Anthropic, Codex is a product of OpenAI, and Gemini and Antigravity are products of Google. IAMCEO is an independent project and is not affiliated with these companies.
 ```
 
 ## keywords
@@ -68,20 +74,24 @@ Claude Code is a product of Anthropic, and Codex is a product of OpenAI. IAMCEO 
 Keywords (up to 100 characters, separated by commas, no spaces after the commas). No trademarks or other apps' names (App Store Review Guideline 2.3.7).
 
 ```text
-AI agent,coding agent,AI team,developer,remote,approval,inbox,CLI,terminal,automation,workflow
+AI agent,assistant,developer,programming,remote,approval,inbox,CLI,terminal,automation,workflow
 ```
 
 ## whatsNew
 
-What's New in 0.3.5 (up to 4,000 characters). The previous store version was 0.3.4, so this covers 0.3.5 only. Items that need a newer Mac server say so.
+What's New in 0.4.0 (up to 4,000 characters). The previous store version was 0.3.4, so this covers what changed since then that matters most on iPhone. Items that need a newer Mac server say so.
 
 ```text
-• Decide several things on one card. Pick an answer and add a note for each item, then send them together. Items you leave out stay on the card. Requires Mac server 0.3.5 or later.
-• Videos and music in Files now play with sound, even in silent mode.
-• Scroll back through earlier output in the terminal. While you look back, new output doesn't move the screen, and a Bottom button takes you back.
-• Fixed the terminal sliding sideways and redrawing whenever the keyboard opened or closed.
-• Watching a project uses far less data, because only the parts that changed are downloaded. Requires Mac server 0.3.5 or later.
-• The AI accounts screen opens right away. It shows the last known state first and updates when the check is done. Requires Mac server 0.3.5 or later.
-• Choose in Settings how long staff can rest before they go to sleep on their own. Requires Mac server 0.3.5 or later.
-• Tapping the status bar to jump to the top of a chat now stays there.
+IN PROJECTS WITH ASSISTANT MODE ON
+• Tap Aing at the top and it grows to fill the screen, showing current work, decisions waiting for you and requests in progress.
+• Schedule work by telling the assistant, for example "sort these every morning at 9". Requires Mac server 0.4.0 or later.
+• On mornings with something to tell you, the assistant sums up what happened overnight. Requires Mac server 0.4.0 or later.
+Assistant mode is off at first; turn it on in Project settings.
+
+IN EVERY PROJECT
+• Decide several things on one card. Pick an answer and add a note for each item, then send them together. Requires Mac server 0.4.0 or later.
+• Command approval cards now start with one sentence on what the command would do. Requires Mac server 0.4.0 or later.
+• In git repositories, read the files the team changed and send comments on single lines. Requires Mac server 0.4.0 or later.
+• Scroll back through earlier output in the terminal, and hear videos and music in Files even in silent mode.
+• Fixed the app freezing on long approval cards and quick replies that didn't respond to taps.
 ```

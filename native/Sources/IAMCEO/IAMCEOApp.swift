@@ -3,10 +3,12 @@ import SwiftUI
 import AppKit
 #endif
 
-/// Launch arguments: `--demo` (sample workspace on the in-app sample server), `--screen <destination>` and, in demo only, `--open <id>`.
+/// Launch arguments: `--demo` (sample workspace on the in-app sample server; with `--tour` it opens on the assistant project,
+/// the way '샘플로 둘러보기' does), `--screen <destination>` and, in demo only, `--open <id>`.
 enum LaunchOptions {
     static let arguments = ProcessInfo.processInfo.arguments
     static let demo = arguments.contains("--demo")
+    static let sampleOpening: SampleServer.Opening = arguments.contains("--tour") ? .assistant : .classic
     /// Review hook (DEBUG): the sample workspace lets the iPhone composer take the keyboard, so screenshots can show it.
     #if DEBUG
     static let reviewTyping = arguments.contains("--typing")
@@ -146,9 +148,9 @@ struct IAMCEOApp: App {
         #if DEBUG
         // 화면 견본(F1): `--last-seen-preview` 는 마지막으로 본 상태와 연결되면 보낼 글을 띄운다. 연결·파일을 쓰지 않는다.
         let store = LaunchOptions.arguments.contains("--last-seen-preview") ? AppStore.lastSeenPreview()
-            : AppStore(demo: LaunchOptions.demo, persistCredentials: !LaunchOptions.demo)
+            : AppStore(demo: LaunchOptions.demo, sampleOpening: LaunchOptions.sampleOpening, persistCredentials: !LaunchOptions.demo)
         #else
-        let store = AppStore(demo: LaunchOptions.demo, persistCredentials: !LaunchOptions.demo)
+        let store = AppStore(demo: LaunchOptions.demo, sampleOpening: LaunchOptions.sampleOpening, persistCredentials: !LaunchOptions.demo)
         #endif
         _session = State(initialValue: AppSession(store: store, router: LaunchOptions.makeRouter()))
         // 지난 실행이 임시 폴더에 남긴 첨부 캐시를 치운다. 화면 준비를 기다리게 하지 않는다.
@@ -216,7 +218,8 @@ final class AppSession {
 
     func browseSample() {
         guard !store.isDemo else { return }
-        replaceStore(AppStore(demo: true, persistCredentials: false))
+        // 처음 둘러보는 사람에게는 비서 모드 프로젝트가 먼저 열린다. 결제 프로젝트(비서 모드 꺼짐)는 그다음에 있다.
+        replaceStore(AppStore(demo: true, sampleOpening: .assistant, persistCredentials: false))
     }
 
     func connectToMac() {

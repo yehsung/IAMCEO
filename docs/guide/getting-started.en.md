@@ -2,7 +2,7 @@
 
 [한국어](getting-started.md) · [All user guides](README.md)
 
-IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The server starts the official Claude Code and Codex CLIs as a lead and staff, and you give instructions and make decisions in the app. The only server the developer runs is the iPhone notification relay.
+IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The server starts the official Claude Code, Codex and Antigravity CLIs as an assistant, a lead and staff, and you give instructions and make decisions in the app. The only server the developer runs is the iPhone notification relay.
 
 > The app's screens are in English or Korean (see [App language](#app-language)). This guide gives each label in Korean with the English label in parentheses, so you can find each button either way.
 
@@ -11,7 +11,7 @@ IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The se
 - [ ] **An Apple Silicon Mac on macOS 14 (Sonoma) or later.** Intel Macs are not supported.
 - [ ] **Claude Code, installed and signed in.** Install it from [claude.com/claude-code](https://claude.com/claude-code), then run `claude` once in Terminal and sign in. Without a sign-in, staff stop right after starting.
 - [ ] **(Optional) Codex CLI.** To run staff on Codex, install it and run `codex` once in Terminal to sign in.
-- [ ] **(Optional, from 0.2.10) Antigravity CLI.** To run the lead or staff on Gemini, install the [Antigravity CLI](https://antigravity.google/docs/getting-started) and run `agy` once in Terminal to sign in and finish the first-run setup (terms). You do the sign-in and accept the terms yourself; IAMCEO never does it for you.
+- [ ] **(Optional) Antigravity CLI.** To run the assistant, lead or staff on Gemini (the assistant is set to Gemini at first), install the [Antigravity CLI](https://antigravity.google/docs/getting-started) and run `agy` once in Terminal to sign in and finish the first-run setup (terms). You do the sign-in and accept the terms yourself; IAMCEO never does it for you.
 - [ ] **(For the iPhone) Tailscale.** Install [Tailscale](https://tailscale.com) on the Mac and the iPhone and sign in with the same account. See [Connecting an iPhone](iphone.en.md).
 - [ ] **You understand the permission mode.** By default the lead and staff run commands without stopping at approval prompts ("don't ask"). You pick one of three modes on first start. What is blocked and what is not is in [Security](../security.en.md).
 
@@ -38,14 +38,49 @@ The install script checks the download against the release's SHA-256, then check
 1. **Open IAMCEO and press 이 Mac에서 시작 (Start on this Mac).** The server registers as a login item and the app connects. The server starts on its own whenever the Mac starts.
 2. **Choose how staff run commands.** 묻지 않기 (Don't ask, preselected), 위험할 때만 묻기 (Ask only when risky) or 매번 묻기 (Ask every time). Change it later in 설정 → 일반 → 권한 (Settings → General → Permissions). A change applies to sessions opened after it.
 3. **Create a project.** Press 새 프로젝트 (New project) and pick a working folder; you can also make a new folder or bring in a GitHub repository. With "이 폴더를 신뢰하고 AI가 이 안에서 명령을 실행하게 합니다" (Trust this folder and let the AI run commands in it) on, which is the default, the server answers the folder-trust prompt that the CLI shows the first time in that folder.
-4. **Write what you want in 대화 (Chat).** The lead picks the right staff member, hands the work over and tells you in a line or two.
-5. **Decisions collect in 결재함 (Inbox), deliverables in 자료 (Files), and your own to-dos on 홈 (Home).** 팀 (Team) shows each staff member as working, idle, waiting for approval or asleep, and opens their real terminal so you can type into it.
+4. **Write what you want in 대화 (Chat).** To work through the assistant, turn on [assistant mode](#assistant-mode) first. Without it, the lead picks the right staff member, hands the work over and tells you in a line or two.
+5. **Decisions collect in 결재함 (Inbox), deliverables in 자료 (Files), and your own to-dos on 홈 (Home), or 현황 (Status) on iPhone in assistant mode.** 팀 (Team) shows each staff member as working, idle, at an approval prompt or asleep, and opens their real terminal so you can type into it.
 
-To look around before setting up a Mac, press 샘플로 둘러보기 (Explore the sample) on the iPhone app's first screen. In an example company you can send instructions, answer decisions and open files. Changes stay on this iPhone and reset when you leave the sample, and the sample connects to no server. Things that need a real Mac, such as new projects, adding staff and the terminal, are not available in the sample. The sample company appears in English or Korean, following the app's language.
+To look around before setting up a Mac, press 샘플로 둘러보기 (Explore the sample) on the iPhone app's first screen. In an example company you can talk to the assistant, answer decisions and open files. Changes stay on this iPhone and reset when you leave the sample, and the sample connects to no server. Things that need a real Mac, such as new projects, adding staff and the terminal, are not available in the sample. The sample company appears in English or Korean, following the app's language.
+
+## Assistant mode
+
+You turn this on per project; it starts off. Aing, your assistant, then takes what you say, answers right away and passes the work to the PM (today's lead). The PM hands it to the right staff, and Aing tells you when work is done or stuck. By its instructions the assistant does not read files or run commands (nothing blocks it). Your chat with it goes to the company behind the AI it uses.
+
+1. In **설정 → 일반 → 프로젝트** (Settings → General → Project), press **고치기** (Edit) on the project to open its settings.
+2. Turn on **비서 모드 켜기** (Turn on assistant mode) and pick **비서가 쓸 AI** (AI for the assistant). It starts on Gemini (the Antigravity CLI) and can be switched to Claude or Codex. The CLI you pick has to be installed and signed in on this Mac.
+3. Save. The assistant starts, and the lead reopens as the PM once it is idle, in the same conversation.
+
+| | iPhone | Mac |
+|---|---|---|
+| Chat with the assistant | The first tab, **아잉이** (Aing) | The assistant's column in **대화** (Chat); team news and staff chats are in the left column |
+| Current work | Tap Aing at the top | **요청판** (Requests) beside the chat, and **홈** (Home) |
+| Decisions | Cards in the chat, or **결재함** (Inbox) | Cards in the chat, or **결재함** (Inbox) |
+| Your to-dos | **현황** (Status) | **홈** (Home) |
+| AI limits | **현황** (Status) | **설정 → AI 모델 → 사용량** (Settings → AI models → Usage) |
+| Other projects | The menu at the top left | The list on the left |
+
+- Short questions the assistant asks to understand your request appear in the chat with quick replies. Decisions and approvals from the team appear as cards.
+- If you tell the assistant your answer to an open decision, it answers the card with your words. The card says so, and you can answer again. For decisions that are hard to undo, such as a deploy or a deletion, pressing the card yourself is safer.
+- Choose how the assistant looks with **캐릭터 바꾸기** (Change character). Set what it calls you in **설정 → 일반 → 나를 부르는 이름** (Settings → General → What to call me).
+
+Project settings also holds the following. Some rows may be missing, depending on the server version.
+
+| Name | What it does | At first |
+|---|---|---|
+| 아침 브리핑 (Morning briefing) | On days with something to tell you, sums up once what finished overnight and what needs a decision | On in assistant mode, 10:00 |
+| 먼저 제안하기 (Suggestions) | The assistant suggests something useful at most once a day and starts nothing until you answer | On in assistant mode |
+| 일하는 중에도 메시지 전하기 (Deliver messages while working) | Claude staff read your message as soon as the current step ends | On in assistant mode |
+| 추천안으로 먼저 시작 (Start with the recommendation) | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own worktree do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
+| 되돌리기 지점 남기기 (Save restore points) | In a git repository, lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On with assistant mode or per-staff worktrees |
+| 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On with assistant mode or per-staff worktrees |
+| GitHub 연결 (GitHub) | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` log-in on this Mac | Off |
+
+To schedule work, tell the assistant, for example "sort the support questions every morning at 9". The Mac has to be awake; a scheduled time missed by more than two hours is not run until you say so.
 
 ## Chat: who has your message
 
-After you send a message, a line at the bottom of the conversation (under your last message) names who has it and what they are doing. The server decides it from the delivery records, the staff member's turn starting and ending, and the conversation; the app only shows it. It works the same with Claude Code and Codex.
+After you send a message, a line at the bottom of the conversation (under your last message) names who has it and what they are doing. The server decides it from the delivery records, the staff member's turn starting and ending, and the conversation; the app only shows it. In assistant mode the same place shows whether the assistant is replying.
 
 | The line | What it means |
 |---|---|
@@ -63,7 +98,8 @@ If you wrote to several staff members, each gets their own line. When the lead h
 
 | Here | Korean label | What it is |
 |---|---|---|
-| Lead | 총괄 | One per project. Splits the work, hands it to staff and gathers their reports. It does not edit code itself. |
+| Assistant (Aing) | 비서(아잉이) | The one you talk to in a project with assistant mode on. Passes requests to the PM and brings you news. |
+| Lead · PM | 총괄 · PM | One per project. Splits the work, hands it to staff and gathers their reports. It does not edit code itself. Called the PM in assistant mode. |
 | Staff | 팀장 | A session that does the actual work, one per kind of job. |
 | Sub-agent | 서브에이전트 | A helper a staff session starts inside its own CLI. It reports to that staff session only. |
 | HQ | 본사 | The entry that belongs to no project. Its agent (본사 AI) creates projects and handles one-off jobs. Its working folder is your home folder. |

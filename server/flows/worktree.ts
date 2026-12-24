@@ -532,10 +532,10 @@ export class WorktreeFlows {
     return { safe: reasons.length === 0, reasons: [...new Set(reasons)], ahead, dirty, ignored, nested };
   }
 
-  /** git status 에서 숨긴 추적 파일 가운데 내용이 index 와 다른 것. 못 읽으면 null. */
+  /** git status 에서 숨긴 추적 파일 가운데 내용이 index 와 다른 것. 못 읽었거나 목록이 잘렸으면(뒤쪽 파일을 보지 못했다) null. */
   private async hiddenChanges(cwd: string): Promise<string[] | null> {
     const flags = await this.git.run(cwd, ["ls-files", "-v", "-z"], { timeoutMs: WT_TIMEOUTS.read });
-    if (flags.code !== 0) return null;
+    if (flags.code !== 0 || flags.truncated) return null;
     const paths = flags.stdout.split("\0").filter(l => /^[Sa-z] /.test(l)).map(l => l.slice(2)).filter(p => existsSync(join(cwd, p)));
     const out: string[] = [];
     for (const path of paths) {

@@ -12,6 +12,7 @@ import { newId } from "../db.ts";
 import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
+import { requireFreshWords } from "../owner-fresh.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
@@ -258,6 +259,7 @@ export class SecretaryFlows {
     this.port.requireActive(project);
     const book = this.requireBook();
     const sources = this.ownerSources(project.id, input.sourceMessageIds);
+    requireFreshWords(this.store, secretary, sources);
     // 0.3.1(재실측 문제 13, 검토 뒤 srv-1·talk-3): 비서가 choices 로 되물은 앞 글('사이트 좀 손봐줘')은 빼지 않고, PM 에게 가는 원문에 '되물은 글' 표시를 단다
     // (뒤 대표 글이 그 답·구체화다). 예전처럼 빼면 대표가 단추 대신 길게 보충한 때 실제 일을 말한 앞 글이 원문에서 사라졌다. 비서가 고른 근거는 서버가 뒤집지 않는다.
     // 뒤 글이 함께 실렸을 때만 표시한다(앞 글 하나만 넘겼으면 그 글이 요청이다).
@@ -352,6 +354,7 @@ export class SecretaryFlows {
     const request = book.request(bareId(input.requestId));
     if (!request || request.projectId !== project.id) throw new ApiError(404, `요청을 찾을 수 없습니다: ${input.requestId}`, "request_not_found");
     const sources = this.ownerSources(project.id, input.sourceMessageIds, { ownerDirect: true });
+    requireFreshWords(this.store, secretary, sources);
     if (request.stage === "dropped") {
       // 검토 뒤(flows-8): 이미 취소한 요청이어도 reply('네, 취소돼 있어요')는 대표에게 남긴다.
       const replied = this.replyWithoutChange(secretary, input.reply);
@@ -451,6 +454,7 @@ export class SecretaryFlows {
       throw new ApiError(409, request.stage === "dropped" ? "대표가 취소한 요청이라 덧붙일 수 없습니다. 다시 할 일이면 새 요청(create)으로 넘기세요" : "이미 끝난 요청이라 덧붙일 수 없습니다. 이어지는 일이면 새 요청(create)으로 넘기세요", "request_closed");
     }
     const sources = this.ownerSources(project.id, input.sourceMessageIds);
+    requireFreshWords(this.store, secretary, sources);
     const added = sources.filter(m => !request.sourceMessageIds.includes(m.id));
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     // 0.3.5: 이미 실린 글이라도 아직 넘기지 않은 메모면 그 글의 남은 일이다(한 글에 두 일). 원문을 다시 싣고 메모를 PM 에게 넘긴다.

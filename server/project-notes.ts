@@ -4,7 +4,7 @@
 // - 적는 길은 remember 도구 하나다(remember-project.ts). 이 파일은 표만 다룬다.
 import type { ProjectNote } from "../shared/types.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
-import { hasOwnerMemoryMarks } from "./db-v34.ts";
+import { cutMemory, markedWith } from "./recall-cuts.ts";
 import { ApiError, type Store } from "./store.ts";
 
 export const NOTE_LIMIT = 100, NOTE_TEXT_MAX = 120, NOTE_WORDS_MAX = 60;
@@ -18,14 +18,16 @@ export const noteShape = (row: NoteRow): ProjectNote => ({ id: row.id, text: row
 export const activeNotes = (store: Db, projectId: string): NoteRow[] => store.db.query<NoteRow, [string]>("SELECT * FROM project_notes WHERE project_id = ? AND state = 'active' ORDER BY updated_at DESC, rowid DESC").all(projectId);
 export const noteRow = (store: Db, projectId: string, id: string): NoteRow | null => store.db.query<NoteRow, [string, string]>("SELECT * FROM project_notes WHERE id = ? AND project_id = ?").get(id, projectId);
 
-/** 지운다. 새 줄로 바뀐 앞줄도 함께 비운다: 같은 사실의 옛말이 남지 않게. 이미 지운 것이면 그대로 돌려준다. 앱에서 지운 것이면 sourceId 가 없다. */
+/** 지운다. 새 줄로 바뀐 앞줄도 함께 비우고, 근거가 된 말도 비서에게 다시 싣지 않게 가린다. 이미 지운 것이면 그대로 돌려준다. 앱에서 지운 것이면 sourceId 가 없다. */
 export function removeProjectNote(store: Store, projectId: string, id: string, sourceId?: string): ProjectNote {
   return store.transaction(() => {
     const row = noteRow(store, projectId, id);
     if (!row) throw new ApiError(404, ERROR_CODES.memory_not_found.ko, "memory_not_found");
     for (const each of [row, ...earlier(store, row)]) if (each.state !== "removed") {
+      const marked = markedWith(store, each.id);
+      cutMemory(store, { id: each.source_message_id, quote: each.quote }, marked);
       store.db.query("UPDATE project_notes SET text = '', words = '', quote = '', source_message_id = ?, state = 'removed', revision = revision + 1, updated_at = ? WHERE id = ?").run(sourceId ?? null, Date.now(), each.id);
-      clearNoteMarks(store, each.id);
+      if (marked.length) store.setMessageOwnerMemory(marked, { id: each.id, change: "removed", about: "project" });
     }
     return noteShape(noteRow(store, projectId, id)!);
   });
@@ -35,10 +37,4 @@ function earlier(store: Db, row: NoteRow): NoteRow[] {
   const out: NoteRow[] = [], seen = new Set([row.id]);
   for (let at = [row]; at.length;) at = at.flatMap(each => store.db.query<NoteRow, [string]>("SELECT * FROM project_notes WHERE replaced_by = ?").all(each.id)).filter(each => !seen.has(each.id) && (seen.add(each.id), out.push(each)));
   return out;
-}
-/** 앞 비서 글에 붙은 '기억했다' 표시에서 글을 뺀다. */
-function clearNoteMarks(store: Store, id: string): void {
-  if (!hasOwnerMemoryMarks(store.db)) return;
-  const marked = store.db.query<{ id: string }, [string]>("SELECT id FROM messages WHERE owner_memory_json IS NOT NULL AND json_extract(owner_memory_json, '$.id') = ? AND json_extract(owner_memory_json, '$.change') <> 'removed'").all(id);
-  if (marked.length) store.setMessageOwnerMemory(marked.map(m => m.id), { id, change: "removed", about: "project" });
 }

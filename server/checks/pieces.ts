@@ -204,3 +204,14 @@ export function findQuote(body: string, quote: string, covered: readonly Range[]
   const places = quotePlaces(body, quote);
   return places.find(p => !covered.some(c => c.start < p.end && p.start < c.end)) ?? places[0] ?? null;
 }
+
+export interface Sentence extends Range { text: string }
+/** 글을 문장으로 나눈다. 마침표가 숫자나 영문 사이에 있으면 끝이 아니다. */
+export function sentencesOf(body: string): Sentence[] {
+  const out: Sentence[] = [];
+  let start = 0;
+  const push = (end: number) => { if (body.slice(start, end).trim()) out.push({ start, end, text: body.slice(start, end) }); start = end; };
+  for (const found of body.matchAll(/(?:[!?…。！？]|\.(?![A-Za-z0-9]))+|\n+/g)) push(found.index + found[0].length);
+  push(body.length);
+  return out;
+}

@@ -756,6 +756,7 @@ export const ERROR_CODES = {
   // ---- 0.4.0 비서가 먼저 거는 말(server/openers.ts)·대표에 대한 기억(server/owner-memory.ts) ----
   opener_talk_only: { ko: "아침 브리핑을 전하는 차례에는 말만 할 수 있습니다. 대표가 말한 뒤에 하세요", en: "This turn is for the morning briefing only. Wait until the owner replies" },
   opener_reply_not_decision: { ko: "먼저 건 말에 대한 짧은 답은 결재 답이나 결정의 근거가 될 수 없습니다. 어느 일인지 대표에게 물으세요", en: "A short reply to a briefing or suggestion can't answer a decision or set a rule. Ask which one was meant" },
+  owner_words_stale: { ko: "지난 말은 지금 하라는 말이 아닙니다. 대표에게 다시 물으세요", en: "Something said earlier isn't a go-ahead for now. Ask again" },
   memory_off: { ko: "대표에 대한 기억이 꺼져 있습니다", en: "Remembering is turned off" },
   memory_not_found: { ko: "기억을 찾을 수 없습니다", en: "That memory no longer exists" },
   memory_changed: { ko: "그 사이 바뀌었습니다. 다시 확인해 주세요", en: "This changed. Check it again" },

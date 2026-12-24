@@ -25,10 +25,11 @@ import type { Delivery, Member, OwnerRule, OwnerRuleWriteReq, OwnerRuleWriteResu
 import { ensureProjectRules, newId, nowIso, PROJECT_RULE_DECISION_COLUMNS, PROJECT_RULE_RECORD_COLUMNS } from "./db.ts";
 import { formatSystem, normalizeQuote, normalizeSpace, quotedInline, quoteMatches, quoteNeedsContext, type QuoteSource } from "./delivery-text.ts";
 import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
+import { requireFreshWords } from "./owner-fresh.ts";
 import { talksAsSecretary } from "./hq-secretary.ts";
 import { ownerAddressNotice } from "./owner-address.ts";
 import { mayRemember, memoriesFor, memoriesHash, rememberLater } from "./owner-memory-read.ts";
-import { isMemoryNotice, memoryNotice } from "./owner-memory-text.ts";
+import { isMemoryNotice, LIST_NOTICE_HEAD, memoryNotice, PAST_NOTICE } from "./owner-memory-text.ts";
 import { ownerWrote } from "./review-notes.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ApiError, type Store } from "./store.ts";
@@ -436,6 +437,7 @@ export function changeProjectRule(host: RuleToolHost, actor: Member, change: Rul
   const project = host.store.requireProject(actor.projectId);
   const { quote, source } = requireOwnerQuote(host, project.id, change.userQuote, change.sourceMessageId);
   const secretary = actor.kind === "secretary";
+  requireFreshWords(host.store, actor, [source]);
   // 0.3.1(T13): 한 번짜리 결정(kind decision)은 요청에 묶을 수 있다. 그 요청이 끝나면 '지난 결정'으로 내려간다.
   const requestId = change.action === "add" ? requestOfDecision(host.store, project.id, change) : null;
   const decision: RuleDecisionFields | undefined = secretary && change.action === "add"
@@ -739,11 +741,17 @@ function withdrawMemoryNotices(store: Store, memberId: string): boolean {
   return found;
 }
 
+/** 전달이 끝난 기억 알림의 글을 비운다. 기억이 바뀔 때마다 목록 전체가 전달 기록에 남기 때문이다. 줄은 지우지 않는다. */
+function clearPastMemoryNotices(store: Pick<Store, "db">): void {
+  store.db.query("UPDATE deliveries SET text = ? WHERE status IN ('delivered', 'failed') AND kind = 'system' AND wake = 0 AND substr(text, 1, ?) = ?").run(formatSystem(PAST_NOTICE), LIST_NOTICE_HEAD.length, LIST_NOTICE_HEAD);
+}
+
 /**
  * 0.4.0: 대표에 대한 기억이 바뀌었거나 기억을 켜고 껐다. 부르는 이름과 같은 길이다. 바꾼 세션 자신(exceptId)은 뺀다(줄에 옛 목록이 있었으면 새 목록을 받는다).
  * 잠든 비서에게도 적어 둔다(비서 모드를 끈 동안도): 같은 대화로 깨면 앞서 받은 옛 목록이 대화에 남아 있어 새 지침만으로는 지운 기억을 계속 따를 수 있다.
  */
 export function noteOwnerMemoryChange(store: Store, exceptId?: string): void {
+  clearPastMemoryNotices(store);
   if (!projectRules(store).available()) return;
   for (const member of store.listAllMembers()) {
     if (!rememberLater(store, member)) continue;
@@ -772,6 +780,8 @@ export function takeMemoryNotice(store: Store, member: Member): Delivery | null 
   return store.transaction(() => {
     if (!store.db.query("SELECT 1 FROM project_rule_notices WHERE member_id = ? AND kind = 'memory' LIMIT 1").get(member.id)) return null;
     dropMemoryNotice(store, member.id);
+    // 기억이 바뀐 순간에 보내는 중이던 앞 알림은 이제 끝났다.
+    clearPastMemoryNotices(store);
     return mayRemember(store, member) ? store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: formatSystem(memoryNotice(memoriesFor(store, member))), wake: false }) : null;
   });
 }

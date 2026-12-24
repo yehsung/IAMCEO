@@ -9,6 +9,8 @@ export function memoryPart(items: readonly string[]): string {
   return [HEADING, ...(items.length ? [...items.map(text => `- ${text}`), HOW] : []), WHEN].join("\n");
 }
 
+/** 전달이 끝난 앞 알림을 비운 뒤에 남기는 글. 지운 기억이 전달 기록에 남지 않게 한다. */
+export const PAST_NOTICE = "지난 기억 목록(비움)";
 const OFF = "대표에 대한 기억을 껐습니다.", NONE = "이제 대표에 대해 기억하는 것이 없습니다.", LIST = "대표에 대해 기억하는 것의 지금 전체입니다.";
 /** 이미 떠 있는 세션에 다음 봉투와 함께 싣는 글(깨우지 않는다). null 이면 기억을 껐다. */
 export function memoryNotice(items: readonly string[] | null): string {
@@ -16,6 +18,8 @@ export function memoryNotice(items: readonly string[] | null): string {
   if (!items.length) return `${NONE} 앞에서 받은 '${HEADING.slice(3)}'은 더 따르지 않는다. ${WHEN}`;
   return `${LIST} 지침의 '${HEADING.slice(3)}'과 다르면 이 목록이 지금 것이다.\n${items.map(text => `- ${text}`).join("\n")}\n${HOW} ${WHEN}`;
 }
+/** 위의 알림을 찾는 SQL 의 앞머리(LIKE). 기억의 글이 든 것은 목록뿐이다. */
+export const LIST_NOTICE_HEAD = `[시스템] ${LIST}`;
 /** 이 전달이 위의 알림인가. 기억의 글이 든 전달이라 활동 기록에 옮기지 않고, 보내기 전에 기억이 바뀌면 거둔다. */
 export const isMemoryNotice = (d: { kind: string; wake: boolean; text: string }): boolean => d.kind === "system" && !d.wake && [OFF, NONE, LIST].some(head => d.text.startsWith(`[시스템] ${head}`));
 

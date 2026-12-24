@@ -54,7 +54,7 @@ describe("작업본을 켰다가 끈 프로젝트", () => {
   async function left() {
     const t = await mergeWorld(closers, { files: { "a.txt": "처음\n" } }), pay = await t.add("결제 연동", "pay"), login = await t.add("로그인", "login");
     commit(pay.wt.path, { "a.txt": "결제\n" }, "결제"); commit(login.wt.path, { "a.txt": "로그인\n" }, "로그인");
-    const enabled = (on: boolean) => t.orch.setWorktreeMode(t.project.id, { enabled: on });
+    const enabled = async (on: boolean) => { t.store.setWorktreeAuto(t.project.id, { ok: on, code: on ? null : "worktree_not_git", base: "main", at: 1 }); };
     const seen = async () => {
       const tools = listAgentTools(t.store.requireMember(t.lead.id), t.orch), before = t.notes(t.lead).length;
       const refused = await t.call(t.lead, "team_merge", { member: "pay" }), ask = await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제 화면이 바뀝니다" });

@@ -143,23 +143,22 @@ async function addOwn(t: Awaited<ReturnType<typeof enabled>>, name = "결제 연
 }
 
 describe("0.3.5 만들기 실패의 까닭", () => {
-  const failure = async (t: Awaited<ReturnType<typeof enabled>>) => { try { await t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" }); return null; } catch (e) { return e as { code?: string; message: string }; } };
+  // 0.4.0: 만들지 못하면 프로젝트 폴더에서 띄우고 까닭을 돌려준다.
+  const failure = async (t: Awaited<ReturnType<typeof enabled>>) => { const added = await t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" }); expect(added.member.cwd).toBe(t.work); return JSON.stringify(added.worktreeOff); };
 
   test("같은 worktree_create_failed 라도 git 이 말한 까닭 한 줄이 붙는다(훅 실패, 'iamceo' 브랜치가 이미 있음). 이 Mac 의 폴더 경로와 비밀 값은 싣지 않는다", async () => {
     const hook = await enabled();
     const secret = `ghp_${"a1B2".repeat(9)}`;
     writeFileSync(join(hook.work, ".git", "hooks", "post-checkout"), `#!/bin/sh\necho "fatal: hook needs $PWD/setup.sh token ${secret}" >&2\nexit 3\n`, { mode: 0o755 });
     const refused = await failure(hook);
-    expect(refused?.code).toBe("worktree_create_failed");
-    expect(refused?.message).toStartWith("작업본을 만들지 못했습니다 (git: fatal: hook needs …/setup.sh");
-    expect(refused?.message).not.toContain(hook.work);
-    expect(refused?.message).not.toContain(secret);
+    expect(refused).toContain("(git: fatal: hook needs …/setup.sh");
+    expect(refused).not.toContain(hook.work);
+    expect(refused).not.toContain(secret);
 
     const taken = await enabled();
     ok(taken.work, "branch", "iamceo");
     const blocked = await failure(taken);
-    expect(blocked?.code).toBe("worktree_create_failed");
-    expect(blocked?.message).toContain("refs/heads/iamceo");
+    expect(blocked).toContain("refs/heads/iamceo");
   }, 60_000);
 
   test("gitFailureLine: 진행 글은 까닭이 아니다. 글이 없으면 종료 코드, 시간이 넘었으면 그렇게 적는다", () => {
@@ -178,39 +177,43 @@ const snapshot = (dir: string) => ({
   exclude: existsSync(join(dir, ".git", "info", "exclude")) ? readFileSync(join(dir, ".git", "info", "exclude"), "utf8") : "",
 });
 
-describe("켜기 검사·쓰기 서버(W1·§12-2)", () => {
-  test("git 아님·하위 폴더·linked worktree·커밋 없음·detached·base 없음·본사를 거절한다", async () => {
+/** 0.4.0: 옛 앱의 켜기는 막지 않고 못 나누는 까닭을 돌려준다. */
+const offCode = async (t: ReturnType<typeof setup>, projectId: string) => {
+  const { mode, warnings } = await t.orch.setWorktreeMode(projectId, { enabled: true });
+  return mode.enabled ? "ok" : warnings[0]?.code;
+};
+
+describe("자격 검사·쓰기 서버(W1·§12-2)", () => {
+  test("git 아님·하위 폴더·linked worktree·커밋 없음·detached 는 나누지 않고 까닭을 준다. 본사는 거절한다", async () => {
     const plain = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-wt-plain-")));
     closers.push(() => rmSync(plain, { recursive: true, force: true }));
     const t = setup({ repo: plain });
-    expect(await codeOf(t.orch.setWorktreeMode(t.project.id, { enabled: true }))).toBe("worktree_not_git");
+    expect(await offCode(t, t.project.id)).toBe("worktree_not_git");
 
     const repo = makeRepo();
     mkdirSync(join(repo, "sub"));
     const sub = t.store.createProject({ name: "하위", cwd: join(repo, "sub"), runnerEnabled: true });
-    expect(await codeOf(t.orch.setWorktreeMode(sub.id, { enabled: true }))).toBe("worktree_not_repo_root");
+    expect(await offCode(t, sub.id)).toBe("worktree_not_repo_root");
     ok(repo, "worktree", "add", "-q", join(repo, "..", `${repo.split("/").pop()}-linked`));
     const linkedPath = join(repo, "..", `${repo.split("/").pop()}-linked`);
     closers.push(() => rmSync(linkedPath, { recursive: true, force: true }));
     const linked = t.store.createProject({ name: "연결", cwd: realpathSync(linkedPath), runnerEnabled: true });
-    expect(await codeOf(t.orch.setWorktreeMode(linked.id, { enabled: true }))).toBe("worktree_not_repo_root");
+    expect(await offCode(t, linked.id)).toBe("worktree_not_repo_root");
 
     const empty = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-wt-empty-")));
     closers.push(() => rmSync(empty, { recursive: true, force: true }));
     ok(empty, "init", "-q", "-b", "main");
     const none = t.store.createProject({ name: "빈 저장소", cwd: empty, runnerEnabled: true });
-    expect(await codeOf(t.orch.setWorktreeMode(none.id, { enabled: true }))).toBe("worktree_no_commits");
+    expect(await offCode(t, none.id)).toBe("worktree_no_commits");
 
     const detachedRepo = makeRepo();
     ok(detachedRepo, "checkout", "-q", "--detach");
     const detached = t.store.createProject({ name: "떼어짐", cwd: detachedRepo, runnerEnabled: true });
-    expect(await codeOf(t.orch.setWorktreeMode(detached.id, { enabled: true }))).toBe("worktree_base_detached");
-    const fine = t.store.createProject({ name: "기준 없음", cwd: makeRepo(), runnerEnabled: true });
-    expect(await codeOf(t.orch.setWorktreeMode(fine.id, { enabled: true, base: "nope" }))).toBe("worktree_base_missing");
+    expect(await offCode(t, detached.id)).toBe("worktree_base_detached");
     expect(await codeOf(t.orch.setWorktreeMode("hq", { enabled: true }))).toBe("worktree_hq_unsupported");
-    // 거절된 켜기는 저장하지 않는다.
-    expect(t.store.worktreeModeOn(fine.id)).toBe(false);
-    expect(t.store.requireProject(fine.id).worktrees).toBeUndefined();
+    expect(t.store.worktreeModeOn(detached.id)).toBe(false);
+    expect(t.store.requireProject(detached.id)).toMatchObject({ worktreesOff: { code: "worktree_base_detached" } });
+    expect(t.store.requireProject(detached.id).worktrees).toBeUndefined();
   });
 
   test("쓰기 서버가 아니면(라이브 홈 아님·IAMCEO_WORKTREE_WRITES=0) PUT 은 켜기·끄기·상한 모두 거절하고 저장소를 바꾸지 않는다", async () => {
@@ -221,11 +224,11 @@ describe("켜기 검사·쓰기 서버(W1·§12-2)", () => {
       expect(await codeOf(t.orch.setWorktreeMode(t.project.id, { enabled: false }))).toBe("worktree_writes_disabled");
       expect(await codeOf(t.orch.setWorktreeMode(t.project.id, { enabled: true, maxActive: 1 }))).toBe("worktree_writes_disabled");
       // 시험 서버가 라이브 설정을 그대로 읽어도(켜짐 기록이 있어도) 만들기·기동 점검·정리가 저장소에 쓰지 않는다.
-      t.store.setWorktreeMode(t.project.id, { enabled: true, base: "main", pmMayMerge: false, maxActive: 2, maxWorktrees: 4 });
-      expect(t.store.requireProject(t.project.id).worktrees?.writable).toBe(false);
+      t.store.setWorktreeAuto(t.project.id, { ok: true, code: null, base: "main", at: 1 });
+      expect(t.store.worktreeModeOn(t.project.id)).toBe(false);
       const lead = await t.orch.startConductor(t.project.id);
       await t.orch.pump(lead.id);
-      expect(await codeOf(t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" }))).toBe("worktree_writes_disabled");
+      expect((await t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" })).member.cwd).toBe(t.work);
       await t.orch.recover();
       await t.orch.sweepWorktrees({ ignoreAge: true });
       expect(snapshot(t.work)).toEqual(before);
@@ -242,57 +245,22 @@ describe("켜기 검사·쓰기 서버(W1·§12-2)", () => {
     expect(writesAllowed("/tmp/rehearse/.iamceo", {}, "/Users/someone")).toBe(false);
   });
 
-  test("켜면 Project.worktrees·경고, 기록이 있으면 기준 브랜치를 못 바꾼다, 끄면 설정만 끈다(기록이 남은 동안 칸은 남는다)", async () => {
-    const t = await enabled();
-    const mode = t.result.mode;
-    expect(mode).toEqual({ enabled: true, base: "main", pmMayMerge: false, maxActive: 2, maxWorktrees: 4 });
+  test("Project.worktrees 는 지금 값이고, 옛 앱의 끄기·기준·상한은 듣지 않는다. 기준 브랜치의 이름이 바뀌면 기록이 새 이름으로 옮긴다(다른 줄기로는 아니다)", async () => {
+    const t = await enabled(), mode = { enabled: true, base: "main", pmMayMerge: false, maxActive: 4, maxWorktrees: 8 };
+    expect(t.result).toMatchObject({ mode, warnings: [] });
     expect(t.store.requireProject(t.project.id).worktrees).toEqual({ ...mode, writable: true });
-    const codes = t.result.warnings.map(w => w.code);
-    expect(codes).toContain("worktree.warn_copy");
-    expect(codes).toContain("worktree.warn_ignored");
-    expect(codes).toContain("worktree.warn_trust");
-    expect(t.result.warnings.find(w => w.code === "worktree.warn_ignored")!.text).toContain("supabase/");
-    expect(t.result.warnings.find(w => w.code === "worktree.warn_ignored")!.text).not.toContain(".worktrees");
     ok(t.work, "branch", "dev");
     await addOwn(t);
-    expect(await codeOf(t.orch.setWorktreeMode(t.project.id, { enabled: true, base: "dev" }))).toBe("worktree_base_locked");
-    // 0.3.2 점검: 기준 브랜치의 이름이 바뀌면 까닭을 알리고, 남은 작업본이 있어도 새 이름으로 옮긴다. 다른 줄기(갈라진 커밋이 없음)로는 옮기지 않는다.
+    expect((await t.orch.setWorktreeMode(t.project.id, { enabled: false, base: "dev", maxActive: 1, maxWorktrees: 1 })).mode).toEqual(mode);
     ok(t.work, "branch", "-m", "main", "master");
-    expect(await codeOf(addOwn(t, "둘째", "second"))).toBe("worktree_base_missing");
-    ok(t.work, "checkout", "-q", "--orphan", "other"); ok(t.work, "commit", "-q", "--allow-empty", "-m", "다른 줄기"); ok(t.work, "checkout", "-q", "-f", "master");
-    expect(await codeOf(t.orch.setWorktreeMode(t.project.id, { enabled: true, base: "other" }))).toBe("worktree_base_locked");
-    expect((await t.orch.setWorktreeMode(t.project.id, { enabled: true, base: "master" })).mode.base).toBe("master");
-    expect(t.store.listWorktrees(t.project.id).map(w => w.baseRef)).toEqual(["master"]);
-    const off = await t.orch.setWorktreeMode(t.project.id, { enabled: false });
-    expect(off.mode.enabled).toBe(false);
-    expect(off.project.worktrees?.enabled).toBe(false);
+    ok(t.work, "checkout", "-q", "--orphan", "other"); ok(t.work, "commit", "-q", "--allow-empty", "-m", "다른 줄기");
+    await t.orch.worktrees.refreshEligibility(t.project.id);
+    expect(t.store.listWorktrees(t.project.id).map(w => w.baseRef)).toEqual(["main"]);
+    ok(t.work, "checkout", "-q", "-f", "master");
+    await addOwn(t, "둘째", "second");
+    await t.orch.worktrees.refreshEligibility(t.project.id);
+    expect(t.store.listWorktrees(t.project.id).map(w => w.baseRef)).toEqual(["master", "master"]);
     expect(t.store.worktreeInUse(t.project.id)).toBe(true);
-  });
-
-  test("경고: 뒤처짐·미커밋·디스크·공용 팀장·감시 도구·Claude MCP 이름(값은 안 실림)·Swift", async () => {
-    const repo = makeRepo();
-    writeFileSync(join(repo, "Package.swift"), "// swift-tools-version:5.9\n");
-    writeFileSync(join(repo, "tsconfig.json"), "{\"compilerOptions\":{}}\n");
-    writeFileSync(join(repo, "metro.config.js"), "module.exports = { watchFolders: [root] };\n");
-    ok(repo, "add", "Package.swift", "tsconfig.json", "metro.config.js");
-    ok(repo, "commit", "-q", "-m", "swift");
-    writeFileSync(join(repo, "README.md"), "# 바뀜\n");
-    const t = setup({ repo, free: 12 * GiB });
-    mkdirSync(join(t.home, "claude"), { recursive: true });
-    writeFileSync(join(t.home, "claude", ".claude.json"), JSON.stringify({ projects: { [repo]: { mcpServers: { blender: { command: "secret-value" } } } } }));
-    const lead = await t.orch.startConductor(t.project.id);
-    await t.orch.pump(lead.id);
-    await t.orch.addMember(t.project.id, { name: "문서 정리", handle: "docs" });
-    const { warnings } = await t.orch.setWorktreeMode(t.project.id, { enabled: true });
-    const text = (code: string) => warnings.find(w => w.code === code)?.text ?? "";
-    expect(text("worktree.warn_dirty")).toContain("1");
-    expect(text("worktree.warn_disk_low")).toContain("12");
-    expect(text("worktree.warn_shared")).toContain("1");
-    expect(text("worktree.warn_watchers")).toContain("metro.config.js");
-    expect(text("worktree.warn_watchers")).toContain("tsconfig.json");
-    expect(text("worktree.warn_mcp")).toContain("blender");
-    expect(JSON.stringify(warnings)).not.toContain("secret-value");
-    expect(text("worktree.warn_swift")).not.toBe("");
   });
 });
 
@@ -348,7 +316,7 @@ describe("만들기·준비(W4·W5)", () => {
     expect(snapshot(t.work).refs).toBe(before.refs);
   });
 
-  test("dir 겹침(일반 폴더·브랜치·.out·살아 있는 기록) → -2, 공용·하위 폴더 cwd 거절, 수 상한·디스크 하한", async () => {
+  test("dir 겹침(일반 폴더·브랜치·.out·살아 있는 기록) → -2, .worktrees 안 cwd 거절, 하위 폴더와 디스크 부족은 공용", async () => {
     const t = await enabled();
     mkdirSync(join(t.work, ".worktrees", "pay"), { recursive: true });
     ok(t.work, "branch", "iamceo/pay-2");
@@ -357,16 +325,14 @@ describe("만들기·준비(W4·W5)", () => {
     expect(first.wt.dir).toBe("pay-4");
     expect(await codeOf(t.orch.addMember(t.project.id, { name: "문서", handle: "doc", workspace: "shared", cwd: join(t.work, ".worktrees", "pay") }))).toBe("worktree_cwd_conflict");
     mkdirSync(join(t.work, "app"));
-    expect(await codeOf(t.orch.addMember(t.project.id, { name: "앱", handle: "app", cwd: join(t.work, "app") }))).toBe("worktree_cwd_conflict");
+    expect((await t.orch.addMember(t.project.id, { name: "앱", handle: "app", cwd: join(t.work, "app") })).member.cwd).toBe(join(t.work, "app"));
     const shared = await t.orch.addMember(t.project.id, { name: "조사", handle: "research", workspace: "shared" });
     expect(shared.member.cwd).toBe(t.work);
     expect(t.store.getWorktreeForMember(shared.member.id)).toBeNull();
-    await t.orch.setWorktreeMode(t.project.id, { enabled: true, maxWorktrees: 1 });
-    expect(await codeOf(t.orch.addMember(t.project.id, { name: "둘째", handle: "two" }))).toBe("worktree_limit");
-    await t.orch.setWorktreeMode(t.project.id, { enabled: true, maxWorktrees: 4 });
     t.setFree(14 * GiB);
-    expect(await codeOf(t.orch.addMember(t.project.id, { name: "셋째", handle: "three" }))).toBe("worktree_low_disk");
-    expect(t.store.listMembers(t.project.id).some(m => m.handle === "three")).toBe(false);
+    const third = await t.orch.addMember(t.project.id, { name: "셋째", handle: "three" });
+    expect(third.member.cwd).toBe(t.work);
+    expect(JSON.stringify(third.worktreeOff)).toContain("저장 공간");
   });
 
   test("잠금 대기 상한을 넘으면 worktree_busy, 같은 이름 동시 두 번은 한 명", async () => {
@@ -392,9 +358,9 @@ describe("만들기·준비(W4·W5)", () => {
     const t = await enabled();
     await t.orch.sendUserMessage(t.project.id, { text: "결제를 붙여 줘" });
     await until(() => t.runner.isBusy(t.lead.id), "총괄 턴");
-    t.setFree(1 * GiB);
-    expect(await codeOf(t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" }, t.lead))).toBe("worktree_low_disk");
-    t.setFree(200 * GiB);
+    t.runner.failStart.add("결제 연동");
+    expect(await codeOf(t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" }, t.lead))).toBe("session_start_failed");
+    t.runner.failStart.clear();
     const first = await t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" }, t.lead);
     expect(first.repeated).toBeUndefined();
     const again = await t.call(t.lead, "team_add", { name: "결제  연동", role: "결제", handle: "pay" });
@@ -420,9 +386,10 @@ describe("만들기·준비(W4·W5)", () => {
     expect((await api("PUT", `/api/projects/${t.project.id}/worktrees`, { enabled: true, maxActive: 9 })).status).toBe(400);
     const put = await api("PUT", `/api/projects/${t.project.id}/worktrees`, { enabled: true, pmMayMerge: true, maxActive: 1 });
     expect(put.status).toBe(200);
-    expect(((await put.json()) as { mode: { pmMayMerge: boolean; maxActive: number } }).mode).toMatchObject({ pmMayMerge: true, maxActive: 1 });
+    expect(((await put.json()) as { mode: { pmMayMerge: boolean; maxActive: number } }).mode).toMatchObject({ pmMayMerge: true, maxActive: 4 });
     const { member, wt } = await addOwn(t);
     writeFileSync(join(wt.path, ".env"), "TOKEN=새 값\n");
+    writeFileSync(join(wt.path, "README.md"), "# 고침\n");
     await t.orch.closeMember(member.id);
     await until(() => t.store.getWorktree(wt.id)!.state === "kept", "kept");
     const list = (await (await api("GET", `/api/projects/${t.project.id}/worktrees`)).json()) as { worktrees: { id: string; state: string }[]; eligible: boolean };
@@ -693,17 +660,13 @@ describe("정리(W12)·한 바퀴", () => {
     expect(done.outFiles).toBe(1);
     expect(existsSync(join(t.work, ".worktrees", ".out", "pay", "report.md"))).toBe(true);
     expect(t.store.listTodos(t.project.id).filter(todo => !todo.done && todo.who === "시스템")).toHaveLength(0);
-    // 끈 뒤 기록이 모두 정리되면 Project.worktrees 는 켜기 전과 같다.
-    await t.orch.setWorktreeMode(t.project.id, { enabled: false });
-    expect(t.store.requireProject(t.project.id).worktrees).toBeUndefined();
     expect(existsSync(join(t.home, "run", `wt-${wt.id}.idx`))).toBe(false);
   });
 
-  test("안 지우는 것: 미커밋·미반영·.env 바뀜·이미 있던 무시 폴더 안의 새 파일·중첩 작업본·지문 없음. 복사한 .env 를 지운 것·BUILD_DIRS 안 새 파일은 지운다", async () => {
+  test("안 지우는 것: 미커밋·미반영·중첩 작업본·지문 없음. 바뀐 .env·새 무시 파일은 옮겨 두고 지운다. 복사한 .env 를 지운 것·BUILD_DIRS 안 새 파일은 지운다", async () => {
     const repo = makeRepo();
     writeFileSync(join(repo, ".worktreeinclude"), "supabase/\n.env\n");
     const t = await enabled({ repo });
-    await t.orch.setWorktreeMode(t.project.id, { enabled: true, maxWorktrees: 8 });
     const judge = async (prep: (path: string) => void) => {
       const { member, wt } = await addOwn(t, `일 ${randomUUID().slice(0, 4)}`, `w${randomUUID().slice(0, 4)}`);
       prep(wt.path);
@@ -713,8 +676,12 @@ describe("정리(W12)·한 바퀴", () => {
     };
     expect(await judge(path => writeFileSync(join(path, "README.md"), "# 바뀜\n"))).toBe("kept");
     expect(await judge(path => { writeFileSync(join(path, "b.ts"), "1\n"); ok(path, "add", "b.ts"); ok(path, "commit", "-q", "-m", "b"); })).toBe("kept");
-    expect(await judge(path => writeFileSync(join(path, ".env"), "TOKEN=바뀜!!\n"))).toBe("kept");
-    expect(await judge(path => writeFileSync(join(path, "supabase", "new.sql"), "select 3;\n"))).toBe("kept");
+    // 0.4.0: 본판에 없는 무시 파일은 산출물 자리에 옮겨 두고 치운다.
+    const left = (file: string) => t.store.listWorktrees(t.project.id).map(w => join(t.work, ".worktrees", ".out", w.dir, "left", file)).filter(existsSync).map(path => readFileSync(path, "utf8"));
+    expect(await judge(path => writeFileSync(join(path, ".env"), "TOKEN=바뀜!!\n"))).toBe("gone");
+    expect(left(".env")).toEqual(["TOKEN=바뀜!!\n"]);
+    expect(await judge(path => writeFileSync(join(path, "supabase", "new.sql"), "select 3;\n"))).toBe("gone");
+    expect(left("supabase/new.sql")).toEqual(["select 3;\n"]);
     expect(await judge(path => ok(path, "worktree", "add", "-q", "-b", `nested-${randomUUID().slice(0, 4)}`, join(path, ".claude", "worktrees", "n")))).toBe("kept");
     expect(await judge(path => rmSync(join(path, ".env")))).toBe("gone");
     expect(await judge(path => writeFileSync(join(path, "node_modules", "new.js"), "1\n"))).toBe("gone");
@@ -826,9 +793,9 @@ describe("정리(W12)·한 바퀴", () => {
     expect(localFileRoots(t.store, t.project.id)).toEqual([t.work]);
     const lead = await t.orch.startConductor(t.project.id);
     await t.orch.pump(lead.id);
-    // 꺼진 프로젝트: 기록 없는 팀장을 띄우고 깨워도 작업본 잠금을 잡지 않고 Member.worktree 도 없다.
+    // 기록 없는 팀장을 띄우고 깨워도 작업본 잠금을 잡지 않고 Member.worktree 도 없다.
     const lockCalls = spyOn(t.orch.worktrees.locks, "with");
-    const plain = await t.orch.addMember(t.project.id, { name: "예전 팀장", handle: "old" });
+    const plain = await t.orch.addMember(t.project.id, { name: "예전 팀장", handle: "old", workspace: "shared" });
     await t.orch.sleepMember(plain.member.id, { force: true });
     await t.orch.resumeMember(plain.member.id);
     expect(lockCalls).not.toHaveBeenCalled();
@@ -875,7 +842,6 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
 
   test("떼어진 HEAD 위 커밋·진행 중 표시가 있으면 72시간 정리·닫기에서 지우지 않는다(kept). HEAD 가 base 의 조상이면 지운다. 보관 ref 는 그 커밋을 담는다", async () => {
     const t = await enabled();
-    await t.orch.setWorktreeMode(t.project.id, { enabled: true, maxWorktrees: 8 });
     const judge = (id: string) => t.orch.worktrees.withLock(t.project.id, 5_000, () => t.orch.worktrees.safeToRemove(t.store.getWorktree(id)!));
     const closed = async (id: string, memberId: string) => {
       await t.orch.closeMember(memberId);
@@ -945,10 +911,10 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
     ok(lib, "config", "user.name", "시험"); ok(lib, "config", "user.email", "test@example.invalid");
     writeFileSync(join(lib, "lib.ts"), "export const lib = 1;\n"); ok(lib, "add", "-A"); ok(lib, "commit", "-q", "-m", "lib");
     const repo = makeRepo();
+    // 0.4.0 부터 서브모듈이 있으면 나누지 않는다. 나누던 저장소에 나중에 들어온 경우다.
+    const t = await enabled({ repo });
     ok(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "vendor/lib");
     ok(repo, "commit", "-q", "-m", "서브모듈");
-    const t = await enabled({ repo });
-    await t.orch.setWorktreeMode(t.project.id, { enabled: true, maxWorktrees: 8 });
     // 1) 추적하지 않는 독립 저장소(커밋 하나 + 미커밋).
     const a = await addOwn(t, "실험", "exp");
     const nested = join(a.wt.path, "scratch-lib");
@@ -1018,25 +984,20 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
     expect(git(t.work, "show-ref", "--verify", "-q", "refs/heads/iamceo/aa").code).not.toBe(0);
   });
 
-  test("작업본 안 상대 경로 .worktrees/ 에 쓴 산출물은 무시 파일 지문에 잡혀 닫아도 지우지 않는다(kept·까닭 한 줄). 보관 확인 창에 그 파일이 나온다", async () => {
+  test("작업본 안 상대 경로 .worktrees/ 에 쓴 산출물도 무시 파일로 잡혀, 닫으면 산출물 자리로 옮겨 두고 치운다", async () => {
     const t = await enabled();
     const { member, wt } = await addOwn(t);
     // R1 은 절대 경로의 산출물 자리를 주지만, 작업본(cwd) 기준 상대 경로로 쓰면 이 자리에 생긴다. 공용 info/exclude 의 /.worktrees/ 로 무시된다.
-    const report = join(wt.path, ".worktrees", ".out", "pay", "report.md");
+    const rel = join(".worktrees", ".out", "pay", "report.md");
     mkdirSync(join(wt.path, ".worktrees", ".out", "pay"), { recursive: true });
-    writeFileSync(report, "대표용 보고서\n");
+    writeFileSync(join(wt.path, rel), "대표용 보고서\n");
     expect(ok(wt.path, "status", "--porcelain", "--untracked-files=all")).toBe("");
     const judged = await t.orch.worktrees.withLock(t.project.id, 5_000, () => t.orch.worktrees.safeToRemove(t.store.getWorktree(wt.id)!));
-    expect(judged).toMatchObject({ safe: false, reasons: ["ignored"], ignored: [".worktrees/.out/pay/report.md"] });
+    expect(judged).toMatchObject({ safe: true, park: [rel] });
     await t.orch.closeMember(member.id);
     await until(() => ["gone", "kept"].includes(t.store.getWorktree(wt.id)!.state), "닫기 판정");
-    expect(t.store.getWorktree(wt.id)!.state).toBe("kept");
-    expect(readFileSync(report, "utf8")).toBe("대표용 보고서\n");
-    expect(t.store.listPending(t.lead.id).find(d => d.text.includes(`(${wt.id})`))?.text).toContain("남긴 까닭: 새로 생기거나 바뀐 무시 파일");
-    const refused = await t.orch.archiveWorktree(t.project.id, wt.id).catch(e => e);
-    expect(refused.code).toBe("worktree_ignored_changes");
-    expect(refused.detail.ignored).toEqual([".worktrees/.out/pay/report.md"]);
-    expect(existsSync(report)).toBe(true);
+    expect(t.store.getWorktree(wt.id)!.state).toBe("gone");
+    expect(readFileSync(join(t.work, ".worktrees", ".out", "pay", "left", rel), "utf8")).toBe("대표용 보고서\n");
   });
 
   test("지우기는 판정 뒤 폴더를 휴지 자리로 한 번에 옮기고 비운다: 비우기가 시간 상한에 끊겨도 작업본 자리는 비고(removed) 반쯤 지운 폴더가 팀장에게 돌아가지 않는다. 남은 휴지는 다음 정리가 비운다", async () => {
@@ -1087,7 +1048,6 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
       return spawnGit(argv, o);
     };
     const t = await enabled({ spawn });
-    await t.orch.setWorktreeMode(t.project.id, { enabled: true, maxWorktrees: 8 });
     // 1) 옮기기 전 마지막 검사가 더럽다 → 아무것도 지우지 않고 active·lock 그대로, 활동 한 줄.
     const a = await addOwn(t, "결제 연동", "pay");
     await t.orch.sleepMember(a.member.id, { force: true });

@@ -85,8 +85,8 @@ export function repo(closers: (() => unknown)[], files: Record<string, string> =
   return work;
 }
 
-/** 작업본을 켠 프로젝트와 총괄. spawn 으로 git 을 바꿔 끼운다. */
-export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?: boolean; spawn?: GitSpawn; worktrees?: boolean; turnWaitMs?: number; files?: Record<string, string>; githubEnv?: (home: string) => NodeJS.ProcessEnv } = {}) {
+/** 총괄이 있는 프로젝트. worktrees: false 면 작업본을 줄 수 없는 저장소처럼(자격을 보지 않는다), "auto" 면 아무도 켠 적 없는 실제 그대로. spawn 으로 git 을 바꿔 끼운다. */
+export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?: boolean; spawn?: GitSpawn; worktrees?: boolean | "auto"; turnWaitMs?: number; files?: Record<string, string>; githubEnv?: (home: string) => NodeJS.ProcessEnv } = {}) {
   const work = repo(closers, opts.files);
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-merge-home-")));
   closers.push(() => rmSync(home, { recursive: true, force: true }));
@@ -106,7 +106,8 @@ export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?
   const project = store.createProject({ name: "시험 웹", cwd: work, runnerEnabled: true });
   const lead = store.requireMember((await orch.startConductor(project.id)).id);
   await orch.pump(lead.id);
-  if (opts.worktrees !== false) await orch.setWorktreeMode(project.id, { enabled: true, pmMayMerge: opts.pmMayMerge ?? false });
+  if (opts.worktrees === false) orch.worktrees.refreshEligibility = async () => null;
+  else if (opts.worktrees !== "auto") await orch.setWorktreeMode(project.id, { enabled: true, pmMayMerge: opts.pmMayMerge ?? false });
   const add = async (name: string, handle: string) => {
     const added = await orch.addMember(project.id, { name, handle });
     await orch.pump(added.member.id);

@@ -222,7 +222,7 @@ describe("반영(W11, §12-1)", () => {
     ok(wt.path, "rm", "-q", "--cached", ".env");
     ok(wt.path, "commit", "-q", "-m", "env 뺌");
     // 기준 브랜치가 아님·index.lock
-    ok(t.work, "switch", "-q", "-c", "other");
+    ok(t.work, "switch", "-q", "--detach");
     expect(await codeOf(t.orch.teamMerge(t.lead, { member: "pay" }))).toBe("merge_base_not_checked_out");
     ok(t.work, "switch", "-q", "main");
     writeFileSync(join(t.work, ".git", "index.lock"), "");
@@ -696,7 +696,7 @@ describe("닫힌 팀장의 반영·끈 뒤(W11·W16·D5)", () => {
     expect(t.store.listTodos(t.project.id).some(todo => !todo.done && todo.title.includes("남은 작업본"))).toBe(false);
   });
 
-  test("kept 가 더럽면 merge_dirty_kept, 새 무시 파일이 있으면 반영 뒤에도 kept 로 남긴다", async () => {
+  test("kept 가 더럽면 merge_dirty_kept, 새 무시 파일은 산출물 자리에 옮겨 두고 치운다", async () => {
     const t = await enabled({ pmMayMerge: true });
     const { member, wt } = await addOwn(t);
     commit(wt.path, "pay.ts", "1\n", "결제");
@@ -709,9 +709,8 @@ describe("닫힌 팀장의 반영·끈 뒤(W11·W16·D5)", () => {
     writeFileSync(join(wt.path, "supabase", "new.sql"), "select 2;\n");
     const merged = await t.call(t.lead, "team_merge", { worktree: wt.id });
     expect(merged.text).toContain("반영했습니다");
-    expect(merged.text).toContain("닫힌 팀장의 작업본은 남겼다(ignored)");
-    expect(t.store.getWorktree(wt.id)!.state).toBe("kept");
-    expect(existsSync(join(wt.path, "supabase", "new.sql"))).toBe(true);
+    expect(t.store.getWorktree(wt.id)!.state).toBe("gone");
+    expect(readFileSync(join(t.work, ".worktrees", ".out", wt.dir, "left", "supabase", "new.sql"), "utf8")).toBe("select 2;\n");
   });
 
   test("끈 뒤: 총괄에게 team_merge 가 남고(team_add 에 workspace 없음) 반영이 된다. 기록이 모두 정리되면 총괄 도구가 켜기 전과 같다", async () => {
@@ -722,7 +721,7 @@ describe("닫힌 팀장의 반영·끈 뒤(W11·W16·D5)", () => {
     const baseline = listAgentTools(t.store.requireMember(otherLead.id), t.orch);
     const { member, wt } = await addOwn(t);
     commit(wt.path, "pay.ts", "1\n", "결제");
-    await t.orch.setWorktreeMode(t.project.id, { enabled: false });
+    t.store.setWorktreeAuto(t.project.id, { ok: false, code: "worktree_not_git", base: "main", at: 1 });
     const offTools = listAgentTools(t.store.requireMember(t.lead.id), t.orch);
     expect(offTools.map(x => x.name)).toEqual([...baseline.map(x => x.name), "team_merge"]);
     expect(offTools.find(x => x.name === "team_add")).toEqual(baseline.find(x => x.name === "team_add"));
@@ -752,7 +751,7 @@ describe("도구 판(W16)", () => {
     // 켜진 총괄 = CONDUCTOR_TOOLS + team_merge, team_add(workspace).
     expect(tools(t.lead).map(x => x.name)).toEqual([...WORKER_TOOLS, ...CONDUCTOR_TOOLS, "team_merge"]);
     expect(Object.keys(schema(t.lead, "team_add")!.properties)).toEqual([...Object.keys(schema(offLead, "team_add")!.properties), "workspace"]);
-    expect(tools(t.lead).find(x => x.name === "team_add")!.description).toStartWith("직원을 새로 띄운다. 코드를 고치는 일은 workspace own(기본)");
+    expect(tools(t.lead).find(x => x.name === "team_add")!.description).toContain("새 직원은 자기 작업본에서 일한다(workspace own, 기본)");
     expect(schema(t.lead, "team_assign")).toEqual(schema(offLead, "team_assign"));
     expect(Object.keys(schema(t.lead, "team_merge")!.properties)).toEqual(["member", "worktree", "user_quote", "large", "ask", "summary"]);
     expect(withoutNewFeatures(() => Object.keys(schema(t.lead, "team_merge")!.properties))).toEqual(["member", "worktree", "user_quote", "large"]);
@@ -761,11 +760,12 @@ describe("도구 판(W16)", () => {
     const { member } = await addOwn(t);
     const shared = t.store.requireMember((await t.orch.addMember(t.project.id, { name: "문서 정리", handle: "docs", workspace: "shared" })).member.id);
     for (const m of [member, shared]) {
-      expect(tools(m).map(x => x.name)).toEqual([...WORKER_TOOLS, "run"]);
+      expect(tools(m).map(x => x.name).filter(name => name !== "workspace")).toEqual([...WORKER_TOOLS, "run"]);
+      expect(tools(m).some(x => x.name === "workspace")).toBe(m === shared);
       expect((await handleAgentTool(t.orch, t.store.requireMember(m.id), "team_merge", { member: "pay" })).text).toBe("쓸 수 없는 도구입니다: team_merge");
     }
     // 끈 뒤 기록 남은 총괄 = CONDUCTOR_TOOLS + team_merge(team_add 는 지금 그대로).
-    await t.orch.setWorktreeMode(t.project.id, { enabled: false });
+    t.store.setWorktreeAuto(t.project.id, { ok: false, code: "worktree_not_git", base: "main", at: 1 });
     expect(tools(t.lead).map(x => x.name)).toEqual([...WORKER_TOOLS, ...CONDUCTOR_TOOLS, "team_merge"]);
     expect(schema(t.lead, "team_add")).toEqual(schema(offLead, "team_add"));
   });
@@ -791,7 +791,7 @@ describe("도구 판(W16)", () => {
     expect(tools(lead).find(x => x.name === "team_merge")).toEqual(tools(plainLead).find(x => x.name === "team_merge"));
     expect(tools(secretary).some(x => x.name === "team_merge" || JSON.stringify(x.inputSchema).includes("workspace"))).toBe(false);
     await addOwn({ ...t, lead });
-    await t.orch.setWorktreeMode(t.project.id, { enabled: false });
+    t.store.setWorktreeAuto(t.project.id, { ok: false, code: "worktree_not_git", base: "main", at: 1 });
     expect(tools(lead).map(x => x.name)).toEqual([...pmBase, "team_merge"]);
     expect(Object.keys((tools(lead).find(x => x.name === "team_add")!.inputSchema as { properties: Record<string, unknown> }).properties)).not.toContain("workspace");
   });
@@ -841,14 +841,16 @@ describe("보고·명부·지시 응답(W10)", () => {
     const toOwn = await t.call(t.lead, "team_assign", { member: "pay", text: "다음 일" });
     expect(toOwn.text).toContain("이 팀장의 작업본에 반영 안 된 커밋 1개가 있다");
     const toShared = await t.call(t.lead, "team_assign", { member: "docs", text: "문서 손보기" });
-    expect(toShared.text).toContain("이 팀장은 프로젝트 폴더를 같이 쓴다");
+    expect(toShared.text).toContain("이 팀장은 아직 작업본이 없다");
     await endTurn(t, shared);
     await t.orch.sleepMember(shared.id, { force: true });
     const resumed = await t.call(t.lead, "team_resume", { member: "docs" });
     expect(resumed.text).toContain("다시 열었습니다\n");
-    expect(resumed.text).toContain("team_add(workspace own)");
+    expect(resumed.text).toContain("workspace 도구로 받는다");
     // 꺼진 프로젝트: 지금 응답 그대로(덧붙는 줄 없음).
-    const off = t.store.createProject({ name: "꺼진 웹", cwd: makeRepo(), runnerEnabled: true });
+    const app = join(makeRepo(), "app");
+    mkdirSync(app);
+    const off = t.store.createProject({ name: "꺼진 웹", cwd: app, runnerEnabled: true });
     const offLead = t.store.requireMember((await t.orch.startConductor(off.id)).id);
     await t.orch.pump(offLead.id);
     const offWorker = t.store.requireMember((await t.orch.addMember(off.id, { name: "결제 연동", handle: "pay" })).member.id);

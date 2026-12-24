@@ -92,7 +92,7 @@ function makeRepo(opts: { claudeMd?: boolean } = {}): string {
   return dir;
 }
 
-function setup(opts: { claudeMd?: boolean; lang?: "ko" | "en" } = {}) {
+function setup(opts: { claudeMd?: boolean; lang?: "ko" | "en"; /** 작업본을 줄 수 없는 저장소처럼. */ off?: boolean } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-wts-home-")));
   const work = makeRepo(opts);
   const env = { IAMCEO_HOME: home, IAMCEO_PORT: "0" };
@@ -107,6 +107,7 @@ function setup(opts: { claudeMd?: boolean; lang?: "ko" | "en" } = {}) {
   const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1" };
   const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
     worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit: new WorktreeGit({ env: worktreeEnv }) });
+  if (opts.off) orch.worktrees.refreshEligibility = async () => null;
   closers.push(() => orch.shutdown());
   closers.push(() => rmSync(home, { recursive: true, force: true }));
   const project = store.createProject({ name: "시험 웹", cwd: work, runnerEnabled: true });
@@ -168,7 +169,7 @@ describe("꺼짐 = 지금 그대로(스냅샷, 1a67642 대조)", () => {
   }, 60_000);
 
   test("꺼진 프로젝트: 작업본 칸·막기 훅·추가 폴더·shim 이 없고, 옛 적용 기록(칸 없음)으로 다시 열리지 않는다. 기록 없는 턴은 본판 status 를 부르지 않는다", async () => {
-    const t = setup();
+    const t = setup({ off: true });
     const lead = await t.orch.startConductor(t.project.id);
     const worker = await add(t, "결제 연동", "pay");
     const codex = await add(t, "검색", "search", { cli: "codex" });
@@ -285,7 +286,7 @@ describe("worktreeRole·다시 열기(W8·R4)", () => {
   test("켜면 총괄·공용 팀장이 쉬는 때 다시 열린다. pmMayMerge 를 바꾸면 총괄만, 끄면 공용 세션만 다시 열리고 작업본 팀장은 그대로(own)", async () => {
     const t = setup();
     const lead = await t.orch.startConductor(t.project.id);
-    const shared = await add(t, "자료 조사", "research");
+    const shared = await add(t, "자료 조사", "research", { workspace: "shared" });
     expect(t.priv.configPending(t.store.requireMember(lead.id))).toBe(false);
     expect(t.priv.configPending(t.store.requireMember(shared.id))).toBe(false);
     await t.orch.setWorktreeMode(t.project.id, { enabled: true });
@@ -306,7 +307,7 @@ describe("worktreeRole·다시 열기(W8·R4)", () => {
     await t.orch.pump(lead.id);
     expect(t.runner.last(lead.id).opts.resume).toBe(true);
 
-    await t.orch.setWorktreeMode(t.project.id, { enabled: false });
+    t.store.setWorktreeAuto(t.project.id, { ok: false, code: "worktree_not_git", base: "main", at: 1 });
     expect(t.priv.desiredConfig(t.store.requireMember(lead.id)).worktreeRole).toBeUndefined();
     expect(t.priv.desiredConfig(t.store.requireMember(shared.id)).worktreeRole).toBeUndefined();
     expect(t.priv.desiredConfig(t.store.requireMember(own.id)).worktreeRole).toBe("own");
@@ -348,7 +349,7 @@ describe("지침(R0~R3)", () => {
     await t.orch.setWorktreeMode(t.project.id, { enabled: true, pmMayMerge: true });
     expect(t.priv.rulesFor(t.store.requireMember(lead.id), t.project)).toContain(ROLE_PARTS["worktree-merge-pm"]!.trim());
     // 끄면 총괄·공용 팀장의 조각은 빠지고 작업본 팀장의 R1 은 그대로(기록 기준).
-    await t.orch.setWorktreeMode(t.project.id, { enabled: false });
+    t.store.setWorktreeAuto(t.project.id, { ok: false, code: "worktree_not_git", base: "main", at: 1 });
     expect(t.priv.rulesFor(t.store.requireMember(lead.id), t.project)).not.toContain("## 팀장별 작업본");
     expect(t.priv.rulesFor(t.store.requireMember(shared.id), t.project)).not.toContain(ROLE_PARTS["worktree-shared"]!.trim());
     // 켜 둔 프로그램의 처음 값은 작업본을 따르므로 그 조각도 함께 빠진다. 나머지는 글자까지 같다.
@@ -378,30 +379,22 @@ describe("지침(R0~R3)", () => {
   }, 60_000);
 });
 
-describe("동시 상한(W15)·펌프의 worktreeHold(W9)", () => {
-  test("작업본 팀장 셋, maxActive 2 → 셋째는 run_limit(scope worktree)로 기다렸다가 한 턴이 끝나면 시작. 공용 팀장은 세지도 막지도 않는다", async () => {
+describe("동시 상한·펌프의 worktreeHold(W9)", () => {
+  test("0.4.0: 작업본만의 동시 상한은 없다. 작업본 팀장 다섯이 함께 일하고, 전체 상한만 듣는다", async () => {
     const t = setup();
+    t.store.patchSettings({ maxConcurrentTurns: 5 });
     await enable(t);
-    const a = await add(t, "가", "aa"), b = await add(t, "나", "bb"), c = await add(t, "다", "cc");
+    const five: Member[] = [];
+    for (const handle of ["aa", "bb", "cc", "dd", "ee"]) five.push(await add(t, `일 ${handle}`, handle));
     const shared = await add(t, "공용", "shared", { workspace: "shared" });
-    for (const m of [a, b, shared, c]) t.store.enqueue({ projectId: t.project.id, memberId: m.id, kind: "instruction", text: `일 ${m.handle}`, wake: true });
-    for (const m of [a, b, shared, c]) await t.orch.pump(m.id);
-    await until(() => [a, b, shared].every(m => t.runner.sent.some(s => s.memberId === m.id)), "셋 보냄");
-    expect(t.runner.sent.some(s => s.memberId === c.id)).toBe(false);
-    const verdict = t.store.pumpVerdict(c.id);
-    expect(verdict?.code).toBe("run_limit");
-    expect(verdict?.runLimit).toEqual({ used: 2, limit: 2, scope: "worktree" });
-    const delivery = t.store.listPending(c.id).find(d => d.wake)!;
-    expect(t.store.deliveryWait(delivery)).toMatchObject({ waitReason: "run_limit", runLimit: { used: 2, limit: 2, scope: "worktree" } });
-    expect(t.orch.repairAdmitted(c.id)).toBe(false);
-    // 완료 보고를 남기고 끝낸다(보고 보완 턴이 이어지지 않게).
-    await t.orch.handleAgentTool(t.store.requireMember(a.id), "post", { kind: "완료", title: "끝" });
-    t.runner.end(a.id);
-    await until(() => t.runner.sent.some(s => s.memberId === c.id), "셋째 시작");
+    for (const m of [...five, shared]) t.store.enqueue({ projectId: t.project.id, memberId: m.id, kind: "instruction", text: `일 ${m.handle}`, wake: true });
+    for (const m of [...five, shared]) await t.orch.pump(m.id);
+    await until(() => five.every(m => t.runner.sent.some(s => s.memberId === m.id)), "다섯 보냄");
+    expect(t.store.pumpVerdict(shared.id)?.runLimit).toEqual({ used: 5, limit: 5 });
   }, 60_000);
 
   test("꺼진 프로젝트의 전체 상한 대기에는 scope 가 없다", async () => {
-    const t = setup();
+    const t = setup({ off: true });
     t.store.patchSettings({ maxConcurrentTurns: 1 });
     await t.orch.startConductor(t.project.id);
     const a = await add(t, "가", "aa"), b = await add(t, "나", "bb");

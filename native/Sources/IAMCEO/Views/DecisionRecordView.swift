@@ -409,7 +409,7 @@ struct DecisionRecordContent: View {
         guard let target = sourceTarget(rule) else { return }
         router.projectRules = nil; router.projectManagement = nil
         switch target {
-        case .message(let id): router.openChat(nil); router.chatMessageID = id
+        case .message(let id): router.openChat(nil, messageID: id)
         case .decision(let id): router.openDecision(id)
         }
     }

@@ -569,11 +569,11 @@ struct AppShell: View {
                 if router.destination == .chat { router.focusComposer &+= 1 }
             }
         }
-        .sheet(isPresented: $router.pendingDecisions) { PendingDecisionsSheet().projectManagementSheets().opens("pending-decisions", from: sheetSpace) }
+        .sheet(isPresented: $router.pendingDecisions) { PendingDecisionsSheet().projectManagementSheets().opens(router.aingStage == nil ? "pending-decisions" : AingStageDecisions.source, from: sheetSpace) }
         // 대표 12-23 "상단부분은 고정된거 같으면서 그 밑으론 슬라이드로 전환": 머리는 탭 밖에 하나만 있고, 탭을 바꾸면 그 아래만 옆으로 미끄러진다.
         .overlay(alignment: .top) { secretaryTop }
         .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { showArchive = true }))
-        .modifier(AingStageHost(anchor: stageAnchor))
+        .modifier(AingStageHost(anchor: stageAnchor, space: sheetSpace))
     }
 
     /// 머리 자리를 비우고 그 아래에 그리는 화면(다섯 탭의 첫 화면).

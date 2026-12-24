@@ -631,7 +631,7 @@ struct OfficeView: View {
     private func instruct(_ member: Member) {
         let target = store.chatTarget(forMember: member)
         // 비서 모드의 PM 은 대화 탭의 팀 소식 칸에서만 직접 말할 수 있다(다른 탭의 입력칸은 비서에게 보낸다).
-        if store.isTeamTarget(target) { router.openChat(target); router.teamComposerOpen = true } else { router.chatTarget = target }
+        if store.isTeamTarget(target) { router.move { router.openChat(target); router.teamComposerOpen = true } } else { router.chatTarget = target }
         router.focusComposer &+= 1
     }
 

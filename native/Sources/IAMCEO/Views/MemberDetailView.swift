@@ -101,12 +101,12 @@ struct MemberDetailView: View {
                         hasOlder: page?.nextBefore != nil,
                         onLoadOlder: { Task { await store.loadDeliveryNotices(memberID: m.id, older: true) } },
                         onOpenMessage: { id in
-                            openChat(m); router.chatMessageID = id
+                            openChat(m, messageID: id)
                         }, onOpenReference: { ref in
                             leaveDetail()
                             switch ref.type {
                             case "decision": router.openDecision(ref.id)
-                            case "message": router.openChat(store.chatTarget(forMember: m)); router.chatMessageID = ref.id
+                            case "message": router.openChat(store.chatTarget(forMember: m), messageID: ref.id)
                             case "file", "attachment": router.openFile(ref.id)
                             default: router.go(.home)
                             }
@@ -579,8 +579,7 @@ struct MemberDetailView: View {
                         ForEach(Array(talk.enumerated()), id: \.element.id) { index, message in
                             if index > 0 { TeamDivider() }
                             Button {
-                                openChat(m)
-                                router.chatMessageID = message.id
+                                openChat(m, messageID: message.id)
                             } label: {
                                 TeamTalkRow(message: message, notice: store.deliveryPages[m.id]?.items.first { $0.messageId == message.id },
                                             hasDeliveryNotices: store.deliveryNotices != nil)
@@ -1077,14 +1076,14 @@ struct MemberDetailView: View {
         leaveDetail()
         let target = store.chatTarget(forMember: m)
         // 비서 모드의 PM 은 대화 탭의 팀 소식 칸에서만 직접 말할 수 있다(다른 탭의 입력칸은 비서에게 보낸다).
-        if store.isTeamTarget(target) { router.openChat(target); router.teamComposerOpen = true } else { router.chatTarget = target }
+        if store.isTeamTarget(target) { router.move { router.openChat(target); router.teamComposerOpen = true } } else { router.chatTarget = target }
         router.focusComposer &+= 1
     }
 
-    private func openChat(_ m: Member) {
+    private func openChat(_ m: Member, messageID: String? = nil) {
         leaveDetail()
         // 0.3.0 비서 모드: PM 의 대화방은 팀 소식 칸이다(모드가 꺼졌으면 팀장만 제 칸, 나머지는 프로젝트 대화).
-        router.openChat(store.chatTarget(forMember: m))
+        router.openChat(store.chatTarget(forMember: m), messageID: messageID)
     }
 
     private func goInbox(_ member: Member) {

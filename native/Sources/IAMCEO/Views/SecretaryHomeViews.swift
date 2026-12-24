@@ -49,7 +49,30 @@ struct SheetSource: ViewModifier {
     }
 }
 
-/// 가운데 위의 아잉이와 지금 하는 일. 누르면 요청판(결재를 기다리는 중이면 그 결재).
+/// 지금 상태를 그린다. 머리와 아잉이 화면이 같은 글을 같은 때에 바꾸도록 한곳에 둔다.
+struct SecretaryStatusReader<Content: View>: View {
+    @Environment(AppStore.self) private var store
+    @State private var shown: SecretaryStatus?
+    @ViewBuilder let content: (SecretaryStatus) -> Content
+
+    var body: some View {
+        let live = store.secretaryStatus
+        content(live.generic ? shown ?? live : live)
+            .task(id: live) {
+                // 뜻이 넓은 글로 바뀔 때만 1초 뒤에: 진행판을 보다가 잠깐 생각하는 사이에 글이 깜박이지 않는다.
+                if live.generic, shown != nil { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return } }
+                shown = live
+            }
+            .onChange(of: store.selectedProjectID) { _, _ in shown = nil }
+    }
+}
+extension SecretaryStatus {
+    var tone: Tone {
+        switch kind { case .working: .live; case .waitsForMe: .attention; case .stuck: .danger; case .idle: .neutral }
+    }
+}
+
+/// 가운데 위의 아잉이와 지금 하는 일. 누르면 그 자리에서 아잉이 화면이 펼쳐진다.
 struct SecretaryStatusHeader: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
@@ -58,12 +81,13 @@ struct SecretaryStatusHeader: View {
     /// 0.4.0: 아잉이 화면이 퍼지기 시작하는 자리를 적어 둔다.
     let anchor: AingStageAnchor
     @Environment(\.aingStageLifted) private var lifted
-    @State private var shown: SecretaryStatus?
+    @AccessibilityFocusState private var focused: Bool
 
-    var body: some View {
-        let live = store.secretaryStatus, look = store.secretaryLook
-        let status = live.generic ? shown ?? live : live
-        Button { if status.opensDecisions { router.pendingDecisions = true } else { router.openRequestBoard() } } label: {
+    var body: some View { SecretaryStatusReader { button($0) } }
+
+    private func button(_ status: SecretaryStatus) -> some View {
+        let look = store.secretaryLook
+        return Button { router.openAingStage() } label: {
             VStack(spacing: -5) {
                 SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 46, lively: look.lively)
                     .opacity(lifted ? 0 : 1).animation(nil, value: lifted)
@@ -80,32 +104,25 @@ struct SecretaryStatusHeader: View {
         }
         .buttonStyle(.plain)
         .animation(.snappy(duration: 0.3), value: status)
-        .task(id: live) {
-            // 뜻이 넓은 글로 바뀔 때만 1초 뒤에: 진행판을 보다가 잠깐 생각하는 사이에 글이 깜박이지 않는다.
-            if live.generic, shown != nil { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return } }
-            shown = live
-        }
-        .onChange(of: store.selectedProjectID) { _, _ in shown = nil }
         .onDisappear { anchor.center = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([store.currentProjectName, thread ?? ([status.who, status.text].compactMap { $0 }.joined(separator: ", "))].joined(separator: ". "))
-        .accessibilityHint(status.opensDecisions ? "기다리는 결재를 엽니다" : "요청판을 엽니다")
+        .accessibilityHint(AingStageText.hint(schedules: store.serverSchedules))
         .accessibilityAddTraits([.isButton, .updatesFrequently])
+        // 아잉이 화면을 닫으면 읽어 주기가 누른 자리로 돌아온다.
+        .accessibilityFocused($focused)
+        .onChange(of: router.aingStage == nil) { _, closed in if closed { focused = true } }
     }
 
     private func line(_ status: SecretaryStatus) -> some View {
         HStack(spacing: 6) {
-            StatusDot(tone: tone(status.kind), pulsing: status.kind == .working, size: 7)
+            StatusDot(tone: status.tone, pulsing: status.kind == .working, size: 7)
             Text(status.text).font(.footnote.weight(.medium)).foregroundStyle(status.kind == .idle ? CE.ink2 : CE.ink)
                 .lineLimit(1).truncationMode(.tail)
                 .id(status.text).transition(.push(from: .bottom).combined(with: .opacity))
             if status.others > 0 { Text(verbatim: "+\(status.others)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(CE.ink3).fixedSize() }
         }
         .clipped()
-    }
-
-    private func tone(_ kind: SecretaryStatus.Kind) -> Tone {
-        switch kind { case .working: .live; case .waitsForMe: .attention; case .stuck: .danger; case .idle: .neutral }
     }
 }
 

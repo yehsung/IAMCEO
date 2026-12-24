@@ -4,7 +4,7 @@ import os
 
 // MARK: - 0.4.0 아잉이 자리에서 퍼지는 전환(iPhone 비서 틀)
 //
-// 대표 12-24: 위의 아잉이를 누르면 아래에서 시트가 올라오는 것이 아니라 그 자리에서 화면이 퍼지며 펼쳐진다. 뒤로가기로 나간다.
+// 머리의 아잉이를 누르면 아래에서 시트가 올라오는 것이 아니라 그 자리에서 화면이 퍼지며 펼쳐진다. 뒤로가기로 나간다.
 // 위에 얹은 화면 한 장을 원으로 잘라 보이고, 아잉이 한 장이 머리에서 큰 자리로 옮겨 간다. 진행값 p 하나에서 모두 나오므로 어긋날 것이 없고,
 // 여는 중에 닫아도 지금 자리에서 거꾸로 간다. 움직이는 동안 바뀌는 것은 배율·자리·투명도뿐이다(높이와 글자는 처음부터 다 놓여 있다).
 
@@ -26,6 +26,7 @@ struct AingStageHost: ViewModifier {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     let anchor: AingStageAnchor
+    let space: Namespace.ID
     /// 0 머리, 1 다 펼침.
     @State private var progress: CGFloat = 0
     /// 여는 순간부터 다 닫힐 때까지만 그린다.
@@ -48,7 +49,7 @@ struct AingStageHost: ViewModifier {
             .overlay { if shown { stage.transition(.identity) } }
             .sensoryFeedback(trigger: router.aingStagePhase) { _, phase in phase == .open ? .impact(weight: .light) : nil }
             .onAppear { router.aingStageAttached = true }
-            .onDisappear { router.aingStageAttached = false; reset() }
+            .onDisappear { router.aingStageAttached = false; reset(); router.closeAingStage(.now) }
             .onChange(of: router.aingStagePhase, initial: true) { _, phase in
                 switch phase {
                 case .closed: reset()
@@ -70,7 +71,7 @@ struct AingStageHost: ViewModifier {
                 // 자판이 내려가는 동안에는 아래 여백에 자판 높이가 들어 있다.
                 let layout = AingStageLayout(size: full.size, top: insets.top, bottom: min(insets.bottom, 40), largeText: typeSize.isAccessibilitySize)
                 AingStageCanvas(progress: progress, fades: fades, start: start.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) } ?? layout.center,
-                                layout: layout, close: { router.closeAingStage() }) {
+                                layout: layout, space: space, close: { router.closeAingStage() }) {
                     if settled { AingStageEdge(moved: { drag($0, width: full.size.width) }, ended: { drop($0, width: full.size.width) }) }
                 }
                 // p = 0 으로 한 번 놓인 다음에 움직인다.
@@ -194,6 +195,7 @@ private struct AingStageCanvas<Edge: View>: View, Animatable {
     /// 머리 아잉이의 중심. 여기서 퍼진다.
     let start: CGPoint
     let layout: AingStageLayout
+    let space: Namespace.ID
     let close: () -> Void
     @ViewBuilder let edge: Edge
 
@@ -215,9 +217,12 @@ private struct AingStageCanvas<Edge: View>: View, Animatable {
                     .foregroundStyle((store.secretaryCharacter ?? .aing).bubble ?? CE.line)
                     .opacity(near)
             }
-            CE.bg
-                .mask { hole(p, reach: reach) }
-                .opacity(near)
+            ZStack(alignment: .top) {
+                CE.bg
+                AingStageView(layout: layout, progress: p, space: space)
+            }
+            .mask { hole(p, reach: reach) }
+            .opacity(near)
             edge
             AingStageHero(layout: layout, start: start, progress: p)
             // 유리는 움직이는 동안 거의 그리지 않는다: 끝날 무렵에만 만든다.
@@ -249,27 +254,55 @@ private struct AingStageCanvas<Edge: View>: View, Animatable {
             .font(.system(size: 17, weight: .medium)).foregroundStyle(CE.ink)
             .buttonStyle(SecretaryRoundButtonStyle())
             .accessibilityLabel("뒤로")
+            .accessibilitySortPriority(2)
     }
 }
 
-/// 머리에서 큰 자리로 옮겨 가는 아잉이. 처음부터 큰 크기로 놓고 배율과 자리만 바꾼다. 원 밖에 있어 잘리지 않는다.
+/// 머리에서 큰 자리로 옮겨 가는 아잉이. 다 펼쳐지면 캐릭터를 바꾸는 단추다. 처음부터 큰 크기로 놓고 배율과 자리만 바꾼다. 원 밖에 있어 잘리지 않는다.
 private struct AingStageHero: View {
     @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
     let layout: AingStageLayout
     let start: CGPoint
     let progress: CGFloat
 
     var body: some View {
         let shown = AingStageMath.ramp(progress, 0.45, 0.85), away = 1 - progress
-        ZStack {
-            Circle().fill((store.secretaryCharacter ?? .aing).bubble ?? CE.surface)
-                .scaleEffect(AingStageMath.between(0.6, 1, shown)).opacity(shown)
-            AingStageFigure(size: layout.avatar)
-                .scaleEffect(AingStageMath.between(46 / layout.avatar, 1, progress))
-                .offset(x: (start.x - layout.center.x) * away, y: (start.y - layout.center.y) * away)
+        // 옛 서버나 연결이 끊긴 동안에는 바꿀 수 없다.
+        let changes = store.serverSecretaryCharacters && (store.isDemo || store.connectionStatus == .connected)
+        Button { if let id = store.selectedProjectID { router.secretaryCharacter = SecretaryCharacterSelection(projectID: id) } } label: {
+            ZStack {
+                Circle().fill((store.secretaryCharacter ?? .aing).bubble ?? CE.surface)
+                    .scaleEffect(AingStageMath.between(0.6, 1, shown)).opacity(shown)
+                AingStageFigure(size: layout.avatar)
+                    .scaleEffect(AingStageMath.between(46 / layout.avatar, 1, progress))
+                    .offset(x: (start.x - layout.center.x) * away, y: (start.y - layout.center.y) * away)
+                if changes {
+                    Image(systemName: "pencil").font(.system(size: 12, weight: .semibold)).foregroundStyle(CE.ink)
+                        .frame(width: layout.badge, height: layout.badge)
+                        .background(CE.plateRaisedSolid, in: Circle())
+                        .overlay { Circle().strokeBorder(CE.bg, lineWidth: 2) }
+                        .offset(x: layout.badgeOffset, y: layout.badgeOffset)
+                        .opacity(AingStageMath.ramp(progress, 0.75, 1))
+                }
+            }
+            .frame(width: layout.disc, height: layout.disc)
+            .contentShape(Circle())
         }
-        .frame(width: layout.disc, height: layout.disc)
+        .buttonStyle(AingStageHeroStyle())
+        .allowsHitTesting(changes && progress >= 1)
+        .accessibilityLabel("캐릭터 바꾸기")
+        .accessibilityHidden(!changes)
+        .accessibilitySortPriority(1)
         .position(layout.center)
+    }
+}
+
+private struct AingStageHeroStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
     }
 }
 

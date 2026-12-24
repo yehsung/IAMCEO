@@ -49,13 +49,12 @@ final class SecretaryHomeTests: XCTestCase {
         XCTAssertEqual(SecretaryStatus.resolve(reply: reply("working", slow: true)).kind, .waitsForMe)
         let team = SecretaryStatus.resolve(members: members, decisions: 2)
         XCTAssertEqual(team.text, "문구를 다듬는 중"); XCTAssertEqual(team.others, 1); XCTAssertEqual(team.who, "b 담당")
-        XCTAssertFalse(team.opensDecisions)
     }
 
     func testStatusFallsBackToWhatWaitsAndThenRests() {
         let idle = [worker("a", "idle", now: "지난 일")]
         let waiting = SecretaryStatus.resolve(members: idle, decisions: 2, requests: OwnerRequestSummary(open: 3, blocked: 1))
-        XCTAssertEqual(waiting.kind, .waitsForMe); XCTAssertTrue(waiting.opensDecisions)
+        XCTAssertEqual(waiting.kind, .waitsForMe)
         XCTAssertEqual(SecretaryStatus.resolve(members: [worker("a", "error")], requests: OwnerRequestSummary(open: 3, blocked: 1)).who, "a 담당")
         XCTAssertEqual(SecretaryStatus.resolve(members: idle, requests: OwnerRequestSummary(open: 3, blocked: 1)).kind, .stuck)
         XCTAssertEqual(SecretaryStatus.resolve(members: idle, requests: OwnerRequestSummary(open: 3, blocked: 0)).kind, .idle)

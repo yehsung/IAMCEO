@@ -109,7 +109,7 @@ struct StatusProjectCard: View {
 
     var body: some View {
         HomeCard(title: store.currentProjectName) {
-            row(RequestBoardText.title, SecretaryHomeText.requestLine(store.requestSummary)) { router.openRequestBoard() }
+            row(store.serverSchedules ? AingStageText.now : RequestBoardText.title, SecretaryHomeText.requestLine(store.requestSummary)) { router.openRequestBoard() }
             HomeDivider()
             row(SecretaryText.teamNews, nil, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
             HomeDivider()

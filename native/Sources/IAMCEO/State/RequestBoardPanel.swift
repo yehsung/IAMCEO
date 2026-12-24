@@ -111,9 +111,13 @@ extension AppStore {
     /// ChatMessageFocus 가 그 칸으로 옮긴다). 고른 프로젝트 안에서만.
     func openRequestJump(_ jump: RequestJump, router: Router) {
         switch jump {
-        case .ownerMessage: router.openChat(nil)
-        case .teamRecord, .result: router.openChat(secretaryPMID)
+        case .ownerMessage: router.openChat(nil, messageID: jump.messageID)
+        case .teamRecord, .result: router.openChat(secretaryPMID, messageID: jump.messageID)
         }
-        router.chatMessageID = jump.messageID
+    }
+    /// 다시 읽기(당겨서 새로 고침, 단추).
+    func refreshRequestBoard() async {
+        guard let key = requestBoardReloadKey, let project = selectedProjectID else { return }
+        await requestBoard.sync(api, projectID: project, key: key, force: true)
     }
 }

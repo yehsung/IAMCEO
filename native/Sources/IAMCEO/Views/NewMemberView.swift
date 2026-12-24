@@ -86,8 +86,7 @@ final class MemberCreationNotice {
             router.navigationNotice = String(localized: "팀장을 열지 못했습니다. 팀에서 준비 상태를 확인해 주세요.")
             return false
         }
-        router.openChat(memberID)
-        router.focusComposer &+= 1
+        router.move { router.openChat(memberID); router.focusComposer &+= 1 }
         clear()
         return true
     }

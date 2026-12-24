@@ -47,8 +47,7 @@ enum FileLinks {
         return router.destination == .files ? router.fileID : nil
     }
     @MainActor static func openRelated(_ message: Message, router: Router) {
-        router.openChat(message.mine ? message.targetMemberId : message.memberId)
-        router.chatMessageID = message.id
+        router.openChat(message.mine ? message.targetMemberId : message.memberId, messageID: message.id)
     }
     static func pinnedSelection(current: String?, visibleIDs: [String]) -> String? { current ?? visibleIDs.first }
     static func matches(_ file: FileDoc, body: String?, query: String) -> Bool {

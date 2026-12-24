@@ -12,8 +12,6 @@ struct SecretaryStatus: Equatable {
     var who: String? = nil
     /// '읽는 중'·'쉬는 중'처럼 뜻이 넓은 글. 잠깐 스쳐 가지 않게 화면이 1초 늦게 바꾼다.
     var generic = false
-    /// 눌렀을 때 결재를 모아 답하는 시트를 연다(그 밖은 요청판).
-    var opensDecisions = false
 
     /// 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
     static func resolve(offline: Bool = false, preparing: Bool = false, reply: ChatReplyStatus? = nil, members: [Member] = [],
@@ -32,7 +30,7 @@ struct SecretaryStatus: Equatable {
             let doing = lead.presentedStatus == "working" ? plainOneLine(lead.now) : ""
             return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "\(lead.name) 일하는 중") : doing, others: busy.count - 1, who: lead.name)
         }
-        if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중"), opensDecisions: true) }
+        if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중")) }
         if let broken = members.first(where: { $0.status == "error" }) { return SecretaryStatus(kind: .stuck, text: String(localized: "\(broken.name) 오류"), who: broken.name) }
         let open = max(0, requests?.open ?? 0), blocked = min(open, max(0, requests?.blocked ?? 0))
         if blocked > 0 { return SecretaryStatus(kind: .stuck, text: String(localized: "막힌 요청 \(blocked)건")) }

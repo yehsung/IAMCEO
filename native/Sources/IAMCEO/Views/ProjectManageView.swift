@@ -64,8 +64,7 @@ final class ProjectCreationNotice {
             router.navigationNotice = String(localized: "프로젝트를 열지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.")
             return false
         }
-        router.openChat(nil)
-        router.focusComposer &+= 1
+        router.move { router.openChat(nil); router.focusComposer &+= 1 }
         if shared.projectID == id && shared.namespace == namespace { shared.clear() }
         return true
     }

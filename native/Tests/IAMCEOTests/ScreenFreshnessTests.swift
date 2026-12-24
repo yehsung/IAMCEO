@@ -176,11 +176,12 @@ import XCTest
     func testRelativeTimesFollowUnrelatedChanges() async throws {
         try await checkRelativeTimes { store in store.state?.messages[(store.state?.messages.count ?? 1) - 1].body = "바꾼 대화 글" }
     }
+    /// 아무것도 바뀌지 않아도 1분마다 시각을 맞추는 것은 예전부터 홈과 결재함뿐이다. 나머지는 상태를 받을 때 맞춘다(위 시험).
     func testRelativeTimesFollowTheMinuteClock() async throws {
-        try await checkRelativeTimes { _ in MinuteClock.shared.tick() }
+        try await checkRelativeTimes(only: ["홈", "결재함"]) { _ in MinuteClock.shared.tick() }
     }
 
-    private func checkRelativeTimes(_ change: (AppStore) -> Void) async throws {
+    private func checkRelativeTimes(only names: Set<String>? = nil, _ change: (AppStore) -> Void) async throws {
         let store = try await connected(); defer { store.prepareForReplacement() }
         var ready = try XCTUnwrap(store.state)
         // 자리를 비운 팀장(사무실 아래 '자리 비움' 줄)도 보이게 한다.
@@ -205,7 +206,7 @@ import XCTest
             ("좁은 팀", { open(team, phone) { TeamView() } }),
             ("팀원 상세", { open(team, desk) { MemberDetailView(memberID: member, onClose: {}) } }),
             ("자료", { open(files, desk) { FilesView() } }),
-        ]
+        ].filter { names?.contains($0.name) ?? true }
         let kept = screens.map { $0.open() }
         defer { kept.forEach { $0.close() } }
         _ = kept.map { $0.picture() }

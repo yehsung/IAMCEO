@@ -239,23 +239,40 @@ final class MainThreadGap: @unchecked Sendable {
 @MainActor
 enum ApprovalPress {
     #if os(macOS)
-    typealias Element = any NSAccessibilityProtocol
-    static func enable() {}
+    typealias Element = NSObject
 
+    /// SwiftUI 는 보조 기술이 앱을 읽을 때만 접근성 요소를 만든다. 시험 프로세스에서만 그 표시를 켠다.
+    static func enable() {
+        let set = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        guard NSApplication.shared.responds(to: set) else { return }
+        NSApplication.shared.perform(set, with: NSNumber(value: true), with: "AXEnhancedUserInterface")
+    }
+
+    /// SwiftUI 의 접근성 요소(AccessibilityNode)는 NSAccessibilityProtocol 을 따른다고 밝히지 않아, 이름으로 물어본다.
     static func find(_ label: String) -> Element? {
+        func ask(_ item: NSObject, _ name: String) -> Any? {
+            let selector = NSSelectorFromString(name)
+            return item.responds(to: selector) ? item.perform(selector)?.takeUnretainedValue() : nil
+        }
         for window in NSApp.windows.reversed() where window.isVisible {
             guard let root = window.contentView else { continue }
-            var queue: [Any] = [root], seen = Set<ObjectIdentifier>()
+            var queue: [NSObject] = [root], seen = Set<ObjectIdentifier>()
             while !queue.isEmpty {
                 let item = queue.removeFirst()
-                guard seen.insert(ObjectIdentifier(item as AnyObject)).inserted, let element = item as? NSAccessibilityProtocol else { continue }
-                if element.accessibilityRole() == .button, element.accessibilityLabel() == label || element.accessibilityTitle() == label { return element }
-                queue += element.accessibilityChildren() ?? []
+                guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
+                if ask(item, "accessibilityRole") as? String == "AXButton", [ask(item, "accessibilityLabel") as? String, ask(item, "accessibilityTitle") as? String].contains(label) { return item }
+                queue += (ask(item, "accessibilityChildren") as? [Any] ?? []).compactMap { $0 as? NSObject }
+                if let view = item as? NSView { queue += view.subviews }
             }
         }
         return nil
     }
-    static func press(_ element: Element) -> Bool { element.accessibilityPerformPress() }
+    static func press(_ element: Element) -> Bool {
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        guard element.responds(to: selector) else { return false }
+        _ = element.perform(selector)
+        return true
+    }
     #else
     typealias Element = NSObject
 

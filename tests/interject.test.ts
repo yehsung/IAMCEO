@@ -32,6 +32,8 @@ const hooksOf = (t: CoreEnv, id: string) => {
   const argv = t.runs(id).at(-1)!.argv, at = argv.indexOf("--settings");
   return at < 0 ? {} : (JSON.parse(argv[at + 1]!) as { hooks?: Record<string, { hooks: { command: string }[] }[]> }).hooks ?? {};
 };
+/** 끼울 글의 표시 파일이 생긴 뒤에 도구가 끝난다. 다른 펌프가 돌고 있으면 표시가 잠깐 늦는다(그때 못 준 글은 다음 도구가 끝날 때 준다). */
+const take = async (...args: Parameters<typeof batch>) => { await args[0].waitFor("표시 파일", () => flag(args[0], args[1])); return batch(...args); };
 const rolesOf = (t: CoreEnv, id: string) => readFileSync(join(t.home, "run", `${id}.rules.md`), "utf8");
 const line = (t: CoreEnv, m: Member, entry: Record<string, unknown>) => appendFileSync(transcriptPath(m.cwd, m.sessionId!, t.core.claudeHome),
   `${JSON.stringify({ uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), sessionId: m.sessionId, cwd: m.cwd, isSidechain: false, ...entry })}\n`);
@@ -56,12 +58,14 @@ function received(t: CoreEnv, m: Member, text: string, stdout = "") {
   line(t, m, { type: "attachment", attachment: { type: "hook_success", ...base, content: "", stdout, stderr: "", exitCode: 0, command: "…", durationMs: 20 } });
   line(t, m, { type: "attachment", attachment: { type: "hook_additional_context", ...base, content: [text] } });
 }
+/** 넣은 것을 확인했고 그 펌프까지 끝났다(돌고 있으면 다음 글의 표시 파일이 조금 늦게 생긴다). */
+const settled = (t: CoreEnv, id: string) => t.waitFor("넣은 것 확인", () => t.store.listPhysicalDispatches(id).length === 0 && !(t.orch as unknown as { runtime(id: string): { pumping: unknown } }).runtime(id).pumping);
 /** 도구를 부르며 오래 일하는 중인 팀장. */
 async function busy(t: CoreEnv, name = "dev") {
   const member = (await t.orch.addMember(t.project.id, { name, handle: name, role: "개발" })).member;
   await t.orch.assign(t.project.id, name, { text: "큰 일 @fake:hold" });
   await t.waitFor("일하는 중", () => t.core.held(member.id) && t.member(member.id).status === "working");
-  await t.waitFor("넣은 것 확인", () => t.store.listPhysicalDispatches(member.id).length === 0);
+  await settled(t, member.id);
   return member;
 }
 const say = async (t: CoreEnv, member: Member, text: string) => {
@@ -80,7 +84,7 @@ describe("바로 말 전하기", () => {
     const said = await say(t, dev, "버튼 색을 파란색으로 바꿔 주세요");
     await t.waitFor("표시 파일", () => flag(t, dev.id));
     expect(t.store.deliveryWait(now(t, said.delivery.id))).toMatchObject({ waitReason: "member_busy", interject: true });
-    const text = (await batch(t, dev.id))!;
+    const text = (await take(t, dev.id))!;
     const code = /^\[IAMCEO 중간 전달 ([a-z0-9]{8})\] 하던 일은 이어서 하면서 아래 글을 반영하세요\. 어긋나면 아래 글이 먼저입니다\.\n/.exec(text)?.[1];
     expect(code).toBeTruthy();
     expect(rolesOf(t, dev.id)).toContain(`[IAMCEO 중간 전달 ${code}]`);
@@ -110,7 +114,7 @@ describe("바로 말 전하기", () => {
     const t = await setup(), dev = await busy(t);
     await handleAgentTool(t.orch, t.member(dev.id), "post", { kind: "완료", title: "큰 일 끝", body: "앞 일의 보고" });
     const said = await say(t, dev, "하나만 더 고쳐 주세요");
-    expect(await batch(t, dev.id)).toContain("하나만 더");
+    expect(await take(t, dev.id)).toContain("하나만 더");
     await t.waitFor("받음", () => now(t, said.delivery.id).status === "delivered");
     expect(t.store.getMessage(said.id)!.reply).toMatchObject({ state: "working" });
     t.core.release(dev.id);
@@ -120,6 +124,7 @@ describe("바로 말 전하기", () => {
   test("요청 둘이 동시에 와도 한 번만 주고, 확인되기 전에는 더 주지 않는다", async () => {
     const t = await setup(), dev = await busy(t);
     await say(t, dev, "첫 글");
+    await t.waitFor("표시 파일", () => flag(t, dev.id));
     const both = await Promise.all([batch(t, dev.id, { record: false }), batch(t, dev.id, { record: false })]);
     expect(both.filter(Boolean)).toHaveLength(1);
     await say(t, dev, "둘째 글");
@@ -130,7 +135,7 @@ describe("바로 말 전하기", () => {
     const t = await setup(), dev = await busy(t);
     closeFast(t);
     const said = await say(t, dev, "버려질 글");
-    expect(await batch(t, dev.id, { record: false })).toContain("버려질 글");
+    expect(await take(t, dev.id, { record: false })).toContain("버려질 글");
     await Bun.sleep(400);
     expect(now(t, said.delivery.id).status).not.toBe("delivered");
     expect(t.turns(dev.id).some(turn => turn.prompt.includes("버려질 글"))).toBe(false); // 도는 동안에는 다시 보내지 않는다
@@ -145,7 +150,7 @@ describe("바로 말 전하기", () => {
     const t = await setup(), dev = await busy(t);
     closeFast(t);
     const said = await say(t, dev, "그만 보낼 글");
-    expect(await batch(t, dev.id, { record: false })).toContain("그만 보낼 글");
+    expect(await take(t, dev.id, { record: false })).toContain("그만 보낼 글");
     await t.orch.recoverDelivery(said.delivery.id, { operationId: crypto.randomUUID(), expectedVersion: t.store.getDeliveryRecovery(said.delivery.id)!.version, action: "stop_retry" });
     t.core.release(dev.id);
     await t.waitFor("턴 끝", () => !t.core.held(dev.id));
@@ -158,7 +163,7 @@ describe("바로 말 전하기", () => {
   for (const kept of [true, false]) test(`글을 준 직후 서버가 죽어도 한 번만 들어간다(CLI 는 ${kept ? "받음" : "못 받음"})`, async () => {
     const t = await setup(), dev = await busy(t);
     const said = await say(t, dev, "재시작 앞의 글");
-    const text = (await batch(t, dev.id, { record: false }))!;
+    const text = (await take(t, dev.id, { record: false }))!;
     await t.stopServer();
     if (kept) received(t, dev.sessionId ? dev : { ...dev, sessionId: t.runs(dev.id).at(-1)!.sessionFlag! }, text);
     const next = await t.restart();
@@ -173,15 +178,21 @@ describe("바로 말 전하기", () => {
   test("끼우지 않는 글: 총괄 지시·보고·결재 답·미룬 사본", async () => {
     const t = await setup(), dev = await busy(t);
     const add = (kind: "system" | "report" | "answer" | "request", text: string, extra = {}) => t.store.enqueue({ projectId: t.project.id, memberId: dev.id, kind, text, wake: true, ...extra } as Parameters<typeof t.store.enqueue>[0]);
-    add("system", "새 일"); add("system", "급한 총괄 지시", { urgent: true }); add("report", "보고"); add("answer", "결재 답"); add("request", "비서가 넘긴 새 일");
+    add("system", "새 일"); add("system", "급한 총괄 지시", { urgent: true }); add("report", "보고");
+    const owner = [add("answer", "결재 답"), add("request", "비서가 넘긴 새 일")];
     t.orch.interject.markInterject(dev.id);
     expect(flag(t, dev.id)).toBe(false);
     expect(t.orch.interject.readyNow(dev.id)).toBe(false);
-    // 비서가 넘긴 고치기는 끼운다. 앞에 기다리는 다른 글을 앞질러도 그 글은 그대로 줄에 남는다.
+    // 비서가 넘긴 고치기는 끼운다. 총괄의 새 일·보고는 앞질러도 그대로 줄에 남지만, 앞에 기다리는 대표의 말(결재 답·새 요청)은 앞지르지 않는다.
     const amend = add("request", formatRequestAmend("rq_amend0001", "버튼", [{ id: "msg_amend0001", body: "파란색으로", at: "2026-12-21T03:00:00.000Z" }], null, []));
+    for (const d of owner) {
+      t.orch.interject.markInterject(dev.id);
+      expect(flag(t, dev.id)).toBe(false);
+      expect(t.store.withdrawQueued(d.id, "시험")).toBeTruthy();
+    }
     t.orch.interject.markInterject(dev.id);
     expect(t.orch.interject.readyNow(dev.id)).toBe(true);
-    const text = (await batch(t, dev.id))!;
+    const text = (await take(t, dev.id))!;
     expect(text).toContain("파란색으로");
     expect(text).not.toContain("새 일");
     await t.waitFor("받음", () => now(t, amend.id).status === "delivered");
@@ -194,11 +205,17 @@ describe("바로 말 전하기", () => {
     t.orch.interject.markInterject(dev.id);
     expect(await batch(t, dev.id)).toBeNull(); // 멈추는 중일 수 있다
     const age = (ms: number) => t.store.db.query("UPDATE deliveries SET created_at = ? WHERE id = ?").run(new Date(Date.now() - ms).toISOString(), cancel.id);
-    const turn = (t.orch as unknown as { runtime(id: string): { turn: { interrupted: boolean } } }).runtime(dev.id).turn;
-    turn.interrupted = true; age(10_000);
+    const orch = t.orch as unknown as { runtime(id: string): { turn: { interrupted: boolean } }; turnStops: Map<string, { active: number; at: number }> };
+    // 글이 얼마나 오래됐든, 멈춤 키를 보낸 때부터 잰다.
+    orch.runtime(dev.id).turn.interrupted = true; age(600_000);
+    const stop = { active: 1, at: Date.now() - 60_000 };
+    expect(t.orch.interject.readyNow(dev.id)).toBe(false); // 언제 보냈는지 모른다
+    orch.turnStops.set(dev.id, stop);
+    expect(t.orch.interject.readyNow(dev.id)).toBe(false); // 멈추기가 아직 끝나지 않았다
+    stop.active = 0; stop.at = Date.now() - 10_000;
     expect(t.orch.interject.readyNow(dev.id)).toBe(false);
-    age(16_000); // 멈춤 키를 보낸 지 한참인데 도구가 또 돌았다
-    expect(await batch(t, dev.id)).toContain("그만두기");
+    stop.at = Date.now() - 16_000; // 멈춤 키를 보낸 지 한참인데 도구가 또 돌았다
+    expect(await take(t, dev.id)).toContain("그만두기");
   });
 
   test("비서와 Codex·Gemini 팀장에게는 쓰지 않는다", async () => {
@@ -222,7 +239,7 @@ describe("바로 말 전하기", () => {
     expect(flag(t, dev.id)).toBe(false);
     expect(await call({ text: "버튼을 위로", amends: true, user_quote: "로그인 버튼을 위로 올려 주세요" })).toContain("하던 일을 멈추지 않고");
     expect(flag(t, dev.id)).toBe(true);
-    const text = (await batch(t, dev.id))!;
+    const text = (await take(t, dev.id))!;
     expect(text).toContain("버튼을 위로");
     expect(text).not.toContain("원문 없는 고치기");
   });
@@ -236,7 +253,7 @@ describe("바로 말 전하기", () => {
     const exact = add(INTERJECT_BODY_MAX, "꼭맞음");
     const long = add(INTERJECT_BODY_MAX + 1, "넘침"), after = add(10, "뒷글");
     t.orch.interject.markInterject(dev.id);
-    const text = (await batch(t, dev.id))!;
+    const text = (await take(t, dev.id))!;
     expect(text.length).toBeLessThanOrEqual(10_000);
     expect(text).toContain("꼭맞음");
     expect(text).not.toContain("넘침");
@@ -330,7 +347,7 @@ describe("바로 말 전하기", () => {
   test("멈추고 지금 보내기: 넣은 것을 확인하는 중이면 멈추지 않는다", async () => {
     const t = await setup(), dev = await busy(t);
     const said = await say(t, dev, "확인 중인 글");
-    expect(await batch(t, dev.id, { record: false })).toContain("확인 중인 글");
+    expect(await take(t, dev.id, { record: false })).toContain("확인 중인 글");
     const answer = await t.api("POST", `/api/messages/${said.id}/interrupt`);
     expect(answer.status).toBe(409);
     expect(await answer.json()).toMatchObject({ code: "message_interrupt_checking" });

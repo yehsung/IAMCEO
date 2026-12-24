@@ -238,6 +238,37 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertTrue(chip)
     }
 
+    /// 결재에 붙은 그림과 자료: 대화 카드는 있다는 한 줄, 답 시트는 결재함처럼 그림과 자료 칩을 보인다.
+    func testDecisionEvidenceShowsOnTheChatCardAndInTheAnswerSheet() async throws {
+        let picture = Attachment(id: "i1", name: "시안.png", mime: "image/png", isImage: true)
+        var card = Decision(id: "evidence", projectId: "p", title: "어느 시안으로 할까요", detail: "두 안을 견주어 보았습니다.",
+                            options: [DecisionOption(k: "a", label: "첫 안"), DecisionOption(k: "b", label: "둘째 안")], fileId: "f1",
+                            images: [picture, Attachment(id: "i2", name: "표.pdf", mime: "application/pdf")])
+        XCTAssertEqual(DecisionEvidenceLine.text(card), "그림 1 · 첨부 1개 · 자료 1")
+        let (store, _, router) = try await sampleSecretary()
+        defer { store.prepareForReplacement() }
+        func probed(_ view: some View) -> (HostWindow, ChatFrames) {
+            let probes = ChatFrames()
+            let window = HostWindow(view.environment(store).environment(router).environment(store.drafts).environment(\.layoutProbes, true)
+                .onPreferenceChange(LayoutProbeFrames.self) { value in MainActor.assumeIsolated { probes.value = value } }, size: CGSize(width: 640, height: 874))
+            return (window, probes)
+        }
+        #if os(macOS)
+        // 자리는 Mac 시트에서 잰다(iPhone 시트는 NavigationStack 안이다). 본문은 두 기기가 같다.
+        for mode in [DecisionSheetMode.answer, .reanswer] {
+            let (sheet, probes) = probed(DecisionAnswerSheet(selection: DecisionSheetSelection(decision: card, mode: mode)))
+            let shown = await pollUntil("답 시트의 근거") { sheet.layout(); return probes.value["decision.sheet.images"] != nil && probes.value["decision.sheet.file"] != nil }
+            XCTAssertTrue(shown); sheet.close()
+        }
+        #endif
+        let (chat, probes) = probed(ScrollView { InlineDecisionCard(decision: card, wide: true).padding() })
+        let line = await pollUntil("대화 카드의 한 줄") { chat.layout(); return probes.value["decision.inline.evidence"] != nil }
+        XCTAssertTrue(line); chat.close()
+        // 붙은 것이 없으면 줄도 없다.
+        card.images = []; card.fileId = nil
+        XCTAssertNil(DecisionEvidenceLine.text(card))
+    }
+
     // MARK: A4·R4 다르게 답하기
 
     func testAnswerDifferentlyNeedsTheCapabilityAndTheServersWindow() throws {

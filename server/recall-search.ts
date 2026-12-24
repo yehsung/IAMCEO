@@ -42,8 +42,12 @@ export interface Asked {
 }
 export interface Found { hits: Hit[]; /** 시간이 모자라 다 못 본 종류. */ missed: string[]; notes: string[]; /** 한 종류라도 한도를 넘어 새것만 봤는가. */ capped: boolean }
 
-/** 종류마다 이만큼까지만 읽어 견준다. 글은 조각마다 chunk 줄을 훑는다. */
-export const RECALL_READ = { candidates: 300, /** 낱말마다 본문을 읽을 자료 수. */ files: 20, chunk: 3_000, budgetMs: 150 };
+/**
+ * 종류마다 이만큼까지만 읽어 견준다. 글은 조각마다 chunk 줄을 훑는다.
+ * 글에는 색인을 두지 않는다. 지어낸 글(평균 1.2KB)로 재면 글이 늘어도 한 번에 서버를 멈추는 시간은 그대로고(질의 20ms대, 맞은 글을 읽는 일까지 80ms대) 모두 훑는 데 5천 개 45ms, 2만 개 180ms, 4만 개 365ms 였다.
+ * 두 글자 색인은 글만 고르는 데 10~45ms 로 빠르지만 DB 가 27~30% 커지고 글을 쓰고 고치고 잊을 때마다 맞춰야 한다. budgetMs 를 4만 개까지 드는 값으로 두는 쪽이 낫다.
+ */
+export const RECALL_READ = { candidates: 300, /** 낱말마다 본문을 읽을 자료 수. */ files: 20, chunk: 3_000, budgetMs: 400 };
 
 const squashSql = (column: string): string => `replace(replace(replace(lower(${column}), ' ', ''), char(10), ''), char(9), '')`;
 const iso = (ms: number): string => new Date(ms).toISOString();

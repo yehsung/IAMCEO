@@ -16,6 +16,12 @@ struct ReviewNoteDraft: Codable, Sendable, Equatable, Identifiable {
     var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
+/// 보냈지만 결과를 아직 모르는 글. id 는 서버가 쓴 글의 id 와 같다(ReviewItemState.messageId).
+struct ReviewAttempt: Codable, Sendable, Equatable {
+    var id: String
+    var notes: [ReviewNoteDraft]
+}
+
 /// 한 변경(프로젝트·폴더·구간)에 쓰는 중인 의견들.
 struct ReviewDraft: Codable, Sendable, Equatable {
     static let noteLimit = 30, textLimit = 1000
@@ -26,6 +32,8 @@ struct ReviewDraft: Codable, Sendable, Equatable {
     /// 받는 이. nil 이면 서버가 정한다(작업본은 그 팀장, 같이 쓰는 폴더는 총괄·PM).
     var to: String? = nil
     var notes: [ReviewNoteDraft] = []
+    /// 마지막으로 보낸 것. 의견이나 줄이 바뀌면 id 가 새로 지어지므로, 앞 글이 서버에 있는지는 이것으로 가른다(settle).
+    var attempt: ReviewAttempt? = nil
 
     static func storeKey(project: String, source: String, scope: ChangeScope) -> String {
         // 구간의 값에도 구분자가 들 수 있어 길이를 함께 적는다.
@@ -46,24 +54,31 @@ struct ReviewDraft: Codable, Sendable, Equatable {
         return text
     }
     private mutating func touch() { id = UUID().uuidString.lowercased() }
-    /// 그 줄의 의견을 고친다. 없으면 만들고, 비우면 지운다.
-    mutating func write(_ text: String, path: String, side: ReviewSide, line: Int, code: String) {
+    /// 그 줄의 의견을 고친다. 없으면 만들고, 비우면 지운다. 담지 못했으면(30개가 넘음) false.
+    @discardableResult mutating func write(_ text: String, path: String, side: ReviewSide, line: Int, code: String) -> Bool {
         let text = Self.clamped(text)
         if let at = notes.firstIndex(where: { !$0.lost && $0.path == path && $0.side == side && $0.line == line }) {
             // 같은 글이면 보낼 글의 id 를 바꾸지 않는다(다시 보내도 한 번만 남게).
-            guard notes[at].text != text else { return }
+            guard notes[at].text != text else { return true }
             if text.isEmpty { notes.remove(at: at) } else { notes[at].text = text }
         } else if !text.isEmpty, !isFull {
             notes.append(ReviewNoteDraft(path: path, side: side, line: line, text: text, code: code))
-        } else { return }
+        } else { return text.isEmpty }
         touch()
+        return true
     }
     mutating func remove(_ note: UUID) { notes.removeAll { $0.id == note }; touch() }
     mutating func send(to member: String?) { guard to != member else { return }; to = member; touch() }
     /// 보낸 의견만 뺀다. 보내는 사이 고친 것과 줄을 못 찾은 것은 남긴다.
     mutating func consume(_ sent: [ReviewNoteDraft]) {
         notes.removeAll { note in sent.contains { $0.id == note.id && $0.text == note.text } }
+        attempt = nil
         touch()
+    }
+    /// 답을 못 받은 글이 서버에 이미 있으면 그 의견을 초안에서 뺀다. 줄이 옮겨졌어도 의견의 id 로 찾는다.
+    mutating func settle(_ reviews: [ReviewItemState]) {
+        guard let attempt, reviews.contains(where: { $0.messageId == attempt.id }) else { return }
+        consume(attempt.notes)
     }
 
     /// 바뀐 파일의 줄에 다시 맞춘다. rows 에 없는 경로는 목록에서 빠진 파일이다.

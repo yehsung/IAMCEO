@@ -20,7 +20,7 @@ struct ChangesView: View {
     }
 
     private var title: String { model.changes.map { ChangeText.title($0.source) } ?? String(localized: "변경") }
-    private var hasDraft: Bool { model.draftKey.flatMap { drafts.review(for: $0) }.map { !$0.sendable.isEmpty } ?? false }
+    private var showsSendBar: Bool { ReviewSendBar.shows(model, drafts: drafts) }
 
     var body: some View {
         content
@@ -45,8 +45,12 @@ struct ChangesView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } footer: {
-            if hasDraft { ReviewSendBar(model: model, members: members) } else {
-                Button("새로 고침") { reload() }.ceSecondaryButton().disabled(model.loading)
+            // 의견을 쓰는 중에도 다시 읽을 수 있어야 한다(자리를 못 맞췄을 때의 안내가 이 버튼을 가리킨다).
+            let refresh = Button("새로 고침") { reload() }.ceSecondaryButton().fixedSize().disabled(model.loading || model.sending)
+            if showsSendBar {
+                HStack(spacing: 14) { refresh; ReviewSendBar(model: model, members: members) }.layoutPriority(1)
+            } else {
+                refresh
                 Button("닫기") { dismiss() }.ceSecondaryButton()
             }
         }
@@ -83,7 +87,7 @@ struct ChangesView: View {
         .presentationDetents([.large])
     }
     @ViewBuilder private var sendBar: some View {
-        if hasDraft { ReviewSendBar(model: model, members: members).padding(.horizontal, 16).padding(.vertical, 10).background(CE.bg) }
+        if showsSendBar { ReviewSendBar(model: model, members: members).padding(.horizontal, 16).padding(.vertical, 10).background(CE.bg) }
     }
     #endif
 
@@ -109,7 +113,7 @@ struct ChangesView: View {
                 }
                 if !sections.generated.isEmpty { ChangeFold(title: String(localized: "자동으로 만들어진 파일 \(sections.generated.count)개")) { rows(sections.generated, open: open) } }
                 if changes.truncated { note(String(localized: "파일이 많아 \(changes.files.count)개까지만 보여요.")) }
-                lostNotes
+                LostNotes(model: model)
                 ChangeFold(title: String(localized: "자세히")) { details(changes) }
             } else if model.loading {
                 HStack(spacing: 8) {
@@ -175,31 +179,6 @@ struct ChangesView: View {
         .padding(.horizontal, -8)
     }
 
-    /// 파일이 바뀌어 줄을 찾지 못한 의견. 잃지 않게 글을 보이고, 새 자리에 옮겨 적을 수 있게 복사와 지우기를 둔다.
-    @ViewBuilder private var lostNotes: some View {
-        if let key = model.draftKey, let draft = drafts.review(for: key), !draft.lost.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("위치가 바뀐 의견 \(draft.lost.count)개").font(CEFont.section).foregroundStyle(CE.ink).accessibilityAddTraits(.isHeader)
-                note(String(localized: "그 줄을 찾지 못해 함께 보내지 않아요. 복사해 새 줄에 남겨 주세요."))
-                ForEach(draft.lost) { item in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.trimmed).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        HStack(spacing: 8) {
-                            Text((item.path as NSString).lastPathComponent).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 0)
-                            Button("복사") { copyToPasteboard(item.trimmed) }.ceGhostButton().controlSize(.small)
-                            Button("지우기") {
-                                guard var latest = drafts.review(for: key) else { return }
-                                latest.remove(item.id); drafts.setReview(latest, for: key)
-                            }
-                            .ceGhostButton().controlSize(.small)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     private func details(_ changes: ChangeSet) -> some View {
         let source = changes.source, uncommitted = changes.files.filter { $0.uncommitted == true }.count
         return VStack(alignment: .leading, spacing: 6) {
@@ -219,6 +198,49 @@ struct ChangesView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 파일이 바뀌어 줄을 찾지 못한 의견. 잃지 않게 글을 보이고, 새 자리에 옮겨 적을 수 있게 복사를 둔다. 지우기는 한 번 묻는다.
+/// 목록에는 모두, 파일 화면에는 그 파일의 것만 보인다.
+private struct LostNotes: View {
+    @Environment(DraftStore.self) private var drafts
+    let model: ChangesModel
+    var path: String? = nil
+    @State private var deleting: ReviewNoteDraft?
+
+    var body: some View {
+        let items = model.draftKey.flatMap { drafts.review(for: $0) }?.lost.filter { path == nil || $0.path == path } ?? []
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("위치가 바뀐 의견 \(items.count)개").font(CEFont.section).foregroundStyle(CE.ink).accessibilityAddTraits(.isHeader)
+                Text("그 줄을 찾지 못해 함께 보내지 않아요. 복사해 새 줄에 남겨 주세요.").font(CEFont.note).foregroundStyle(CE.ink2)
+                    .lineSpacing(CELeading.note).fixedSize(horizontal: false, vertical: true)
+                ForEach(items) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.trimmed).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        HStack(spacing: 8) {
+                            Text((item.path as NSString).lastPathComponent).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 0)
+                            Button("지우기") { deleting = item }.ceGhostButton().controlSize(.small)
+                            Button("복사") { copyToPasteboard(item.trimmed) }.ceSecondaryButton().controlSize(.small)
+                        }
+                    }
+                }
+            }
+            .confirmationDialog(String(localized: "이 의견을 지울까요?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible, presenting: deleting) { item in
+                Button("지우기", role: .destructive) { delete(item) }
+                Button("취소", role: .cancel) {}
+            } message: { _ in
+                Text("아직 보내지 않은 의견이라 되살릴 수 없어요.")
+            }
+        }
+    }
+    private func delete(_ item: ReviewNoteDraft) {
+        guard let key = model.draftKey, var latest = drafts.review(for: key) else { return }
+        latest.remove(item.id)
+        drafts.setReview(latest, for: key)
     }
 }
 
@@ -386,7 +408,8 @@ private struct ChangeFileView: View {
                     ReviewNoteBubble(text: item.text, sent: item.state)
                 }
                 if editing == row.id {
-                    if mine == nil, draft?.isFull == true {
+                    if model.unplaced(drafts) { ReviewUnplacedNotice(model: model) }
+                    else if mine == nil, draft?.isFull == true {
                         Text("한 번에 \(ReviewDraft.noteLimit)개까지 보낼 수 있어요. 먼저 보낸 뒤 이어서 남겨 주세요.").font(CEFont.note).foregroundStyle(CE.attention)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
@@ -411,6 +434,7 @@ private struct ChangeFileView: View {
                 Text("보낸 의견").font(CEFont.section).foregroundStyle(CE.ink).accessibilityAddTraits(.isHeader)
                 ForEach(Array(gone.enumerated()), id: \.offset) { _, item in ReviewNoteBubble(text: item.text, sent: item.state) }
             }
+            LostNotes(model: model, path: file.path)
             if let next {
                 Button { onNext(next.path) } label: {
                     HStack(spacing: 6) {
@@ -425,13 +449,9 @@ private struct ChangeFileView: View {
         .padding(14)
     }
 
-    private func write(_ text: String, row: DiffRow, anchor: (side: ReviewSide, line: Int)) {
-        guard let key = model.draftKey, model.changes?.key == changes.key, shownKey == changes.key else { return }
-        var draft = drafts.review(for: key) ?? ReviewDraft(key: changes.key)
-        // 앞 변경에 맞춘 초안이면 자리를 확인하기 전에는 더하지 않는다.
-        guard draft.key == changes.key else { return }
-        draft.write(text, path: file.path, side: anchor.side, line: anchor.line, code: row.text)
-        drafts.setReview(draft, for: key)
+    private func write(_ text: String, row: DiffRow, anchor: (side: ReviewSide, line: Int)) -> Bool {
+        guard let shownKey else { return false }
+        return model.write(text, path: file.path, side: anchor.side, line: anchor.line, code: row.text, shown: shownKey, drafts: drafts)
     }
 
     private func load(from: Int) async {

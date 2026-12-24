@@ -2,12 +2,14 @@ import SwiftUI
 
 // 0.4.0 줄 의견: 줄 아래에 여는 입력칸, 보낸 의견, 한 번에 보내는 줄.
 
-/// 줄 아래의 의견 한 칸. 적는 대로 초안에 남으므로 닫아도, 앱을 껐다 켜도 남는다.
+/// 줄 아래의 의견 한 칸. 적는 대로 초안에 남으므로 닫아도, 앱을 껐다 켜도 남는다. 초안에 적지 못했으면 닫지 않고 알린다.
 struct ReviewComposer: View {
     let text: String
-    let onChange: (String) -> Void
+    /// 초안에 적었으면 true.
+    let onChange: (String) -> Bool
     let onDone: () -> Void
     @State private var draft = ""
+    @State private var unsaved = false
     @FocusState private var focused: Bool
     private var blank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -19,14 +21,15 @@ struct ReviewComposer: View {
                 .accessibilityLabel("이 줄에 남길 의견")
                 .onChange(of: draft) { _, value in
                     let kept = ReviewDraft.clamped(value)
-                    if kept != value { draft = kept } else { onChange(kept) }
+                    if kept != value { draft = kept } else { unsaved = !onChange(kept) }
                 }
+            if unsaved { ErrorLine(text: String(localized: "이 의견을 저장하지 못했어요. 글을 복사해 두고 새로 고친 뒤 다시 남겨 주세요.")) }
             HStack(spacing: 8) {
-                if !draft.isEmpty { Button("지우기") { draft = ""; onChange(""); onDone() }.ceGhostButton().controlSize(.small) }
+                if !draft.isEmpty { Button("지우기") { if onChange("") { draft = ""; onDone() } else { unsaved = true } }.ceGhostButton().controlSize(.small) }
                 Spacer(minLength: 0)
                 Button(blank ? String(localized: "닫기") : String(localized: "의견 남기기")) {
-                    if blank { onChange("") }
-                    onDone()
+                    // 빈 칸은 잃을 글이 없어 늘 닫는다.
+                    if onChange(blank ? "" : ReviewDraft.clamped(draft)) || blank { onDone() } else { unsaved = true }
                 }
                 .ceSecondaryButton().controlSize(.small)
             }
@@ -59,33 +62,51 @@ struct ReviewNoteBubble: View {
     }
 }
 
-/// 받는 이와 '의견 n개 보내기'. 의견이 있을 때만 보인다.
+/// 쓰던 의견을 지금 줄에 맞추지 못했을 때. 눌러 다시 맞춘다.
+struct ReviewUnplacedNotice: View {
+    @Environment(AppStore.self) private var store
+    @Environment(DraftStore.self) private var drafts
+    let model: ChangesModel
+    var body: some View {
+        InlineNotice(title: String(localized: "의견의 위치를 확인하지 못했어요"), detail: String(localized: "쓴 의견은 그대로 있어요. 위치를 확인하면 이어서 쓰고 보낼 수 있어요."),
+                     actionTitle: String(localized: "다시 확인"), action: { Task { await model.reload(store.api, drafts: drafts) } },
+                     actionDisabled: model.loading || model.sending, wrapsAction: true)
+    }
+}
+
+/// 받는 이와 '의견 n개 보내기', 보내지 못한 이유. 셋 다 없으면 그리지 않는다(shows).
 struct ReviewSendBar: View {
     @Environment(AppStore.self) private var store
     @Environment(DraftStore.self) private var drafts
     let model: ChangesModel
     /// 그 프로젝트의 팀원. 같이 쓰는 폴더의 의견은 받을 팀장을 고른다.
     let members: [Member]
-    @State private var sending = false
-    @State private var error: String?
+
+    static func shows(_ model: ChangesModel, drafts: DraftStore) -> Bool {
+        model.notice != nil || model.unplaced(drafts) || (model.draftKey.flatMap { drafts.review(for: $0) }.map { !$0.sendable.isEmpty } ?? false)
+    }
 
     var body: some View {
-        if let changes = model.changes, let key = model.draftKey, let draft = drafts.review(for: key), !draft.sendable.isEmpty {
-            let count = draft.sendable.count
-            VStack(alignment: .leading, spacing: 8) {
-                if let error { ErrorLine(text: error) }
+        VStack(alignment: .leading, spacing: 8) {
+            if let notice = model.notice {
+                InlineNotice(title: notice, actionTitle: String(localized: "다시 확인"), action: { Task { await model.reload(store.api, drafts: drafts) } },
+                             actionDisabled: model.loading || model.sending, wrapsAction: true)
+            }
+            if model.unplaced(drafts) { ReviewUnplacedNotice(model: model) }
+            else if let changes = model.changes, let key = model.draftKey, let draft = drafts.review(for: key), !draft.sendable.isEmpty {
+                let count = draft.sendable.count
                 HStack(spacing: 10) {
                     recipient(changes.source, draft: draft, key: key)
                     Spacer(minLength: 0)
-                    Button { Task { await send(changes, key: key) } } label: {
-                        if sending { ProgressView().controlSize(.small) } else { Text("의견 \(count)개 보내기") }
+                    Button { Task { await send(changes.source, to: draft.to) } } label: {
+                        if model.sending { ProgressView().controlSize(.small) } else { Text("의견 \(count)개 보내기") }
                     }
                     .ceProminentButton()
-                    .disabled(sending || model.loading || !store.uiCanWrite || store.isArchive)
+                    .disabled(model.sending || model.loading || !store.uiCanWrite || store.isArchive)
                 }
             }
-            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var chief: String { rankName("conductor", pm: members.contains { $0.kind == "secretary" }) }
@@ -110,7 +131,7 @@ struct ReviewSendBar: View {
                 .frame(minHeight: isMac ? 32 : 44).contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .disabled(sending)
+            .disabled(model.sending)
             .accessibilityLabel("의견 받는 이")
             .accessibilityValue(chosen?.name ?? chief)
         }
@@ -121,29 +142,13 @@ struct ReviewSendBar: View {
         drafts.setReview(draft, for: key)
     }
 
-    private func send(_ changes: ChangeSet, key: String) async {
-        guard !sending, let draft = drafts.review(for: key) else { return }
-        // 줄을 다시 맞추지 못한 채로는 보내지 않는다(다른 줄에 달린다).
-        guard draft.key == changes.key else {
-            error = String(localized: "파일이 바뀌어 의견의 위치를 확인하고 있어요. 새로 고친 뒤 다시 보내 주세요.")
-            return
-        }
-        sending = true; error = nil
-        defer { sending = false }
-        let notes = draft.sendable, project = model.target.projectID, namespace = drafts.namespace
-        let to = changes.source.kind == .shared ? leads.first { $0.id == draft.to }?.id : nil
-        let request = ReviewRequest(id: draft.id, source: changes.source.id, scope: changes.scope, key: changes.key, to: to,
-                                    items: notes.map { ReviewItem(path: $0.path, side: $0.side, line: $0.line, text: $0.trimmed) })
-        let result = await store.perform("review:\(project)") { api in try await api.sendReview(projectID: project, request: request) }
-        guard namespace == drafts.namespace else { return }
-        if result.value != nil {
-            if var latest = drafts.review(for: key) { latest.consume(notes); drafts.setReview(latest, for: key) }
-            await model.reload(store.api, drafts: drafts)
-        } else if (result.error as? APIError)?.code == "changes_stale" {
-            await model.reload(store.api, drafts: drafts)
-            error = String(localized: "그사이 파일이 바뀌어 보내지 않았어요. 의견의 위치를 보고 다시 보내 주세요.")
-        } else {
-            error = store.errorMessage.map(friendlyError) ?? String(localized: "보낸 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요.")
+    private func send(_ source: ChangeSource, to chosen: String?) async {
+        let project = model.target.projectID, to = source.kind == .shared ? leads.first { $0.id == chosen }?.id : nil
+        await model.send(store.api, drafts: drafts, to: to) { request in
+            let result = await store.perform("review:\(project)") { api in try await api.sendReview(projectID: project, request: request) }
+            if result.value != nil { return .sent }
+            if (result.error as? APIError)?.code == "changes_stale" { return .stale }
+            return .failed(store.errorMessage.map(friendlyError) ?? String(localized: "보낸 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요."))
         }
     }
 }

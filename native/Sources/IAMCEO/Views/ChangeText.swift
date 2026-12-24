@@ -15,7 +15,7 @@ enum ChangeText {
     }
     static func scope(_ scope: ChangeScope) -> String {
         switch scope {
-        case .open: String(localized: "아직 커밋하지 않은 변경")
+        case .open: String(localized: "진행 중인 변경")
         case .unpushed: String(localized: "아직 올리지 않은 변경")
         case .all: String(localized: "작업 전체")
         case .lastMerge: String(localized: "지난번에 반영한 변경")

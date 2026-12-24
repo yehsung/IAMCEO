@@ -1157,12 +1157,32 @@
         }
       }
     },
+    "쓴 의견은 그대로 있어요. 위치를 확인하면 이어서 쓰고 보낼 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your comments are still here. Once their lines are matched, you can keep writing and send them."
+          }
+        }
+      }
+    },
     "아직 기준 브랜치에는 넣지 않았어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It isn't in the base branch yet."
+          }
+        }
+      }
+    },
+    "아직 보내지 않은 의견이라 되살릴 수 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It hasn't been sent, so it can't be brought back."
           }
         }
       }
@@ -1187,16 +1207,6 @@
         }
       }
     },
-    "아직 커밋하지 않은 변경" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not committed yet"
-          }
-        }
-      }
-    },
     "아직 커밋하지 않은 파일 %lld개" : {
       "localizations" : {
         "en" : {
@@ -1213,6 +1223,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Was %@"
+          }
+        }
+      }
+    },
+    "앞서 보낸 의견이 전달됐는지 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm whether your last comments were delivered. Check again in a moment."
           }
         }
       }
@@ -1327,12 +1347,42 @@
         }
       }
     },
+    "의견의 위치를 확인하지 못했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't match your comments to their lines"
+          }
+        }
+      }
+    },
     "이 Mac에서 도는 무거운 빌드" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heavy builds on this Mac"
+          }
+        }
+      }
+    },
+    "이 의견을 저장하지 못했어요. 글을 복사해 두고 새로 고친 뒤 다시 남겨 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This comment couldn't be saved. Copy the text, refresh, then add it again."
+          }
+        }
+      }
+    },
+    "이 의견을 지울까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this comment?"
           }
         }
       }
@@ -1617,6 +1667,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Watch"
+          }
+        }
+      }
+    },
+    "진행 중인 변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Work in progress"
           }
         }
       }
@@ -10416,16 +10476,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Showing only the first %lld files."
-          }
-        }
-      }
-    },
-    "파일이 바뀌어 의견의 위치를 확인하고 있어요. 새로 고친 뒤 다시 보내 주세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The files changed, so your comments need to be matched again. Refresh, then send."
           }
         }
       }

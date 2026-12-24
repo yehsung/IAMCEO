@@ -1,6 +1,38 @@
 import XCTest
 @testable import IAMCEO
 
+/// 변경을 읽는 서버. 파일을 못 읽게 하거나, 읽는 사이 바뀐 것처럼 답하게 할 수 있다.
+private actor FakeChanges: ChangesService {
+    private var set: ChangeSet
+    private var code: [String]
+    private var fileFailure: Error?
+    private var listFailure: Error?
+    /// 파일을 처음 읽을 때 한 번만 changes_stale 로 답하고 이것으로 바뀐다.
+    private var switchesTo: ChangeSet?
+    private(set) var listReads = 0
+
+    init(_ set: ChangeSet, code: [String]) { self.set = set; self.code = code }
+    func become(_ set: ChangeSet, code: [String]) { self.set = set; self.code = code }
+    func switchOnFirstRead(to set: ChangeSet) { switchesTo = set }
+    func fail(files: Error? = nil, list: Error? = nil) { fileFailure = files; listFailure = list }
+
+    func changeSources(projectID: String) async throws -> ChangeSourceList {
+        try JSONDecoder().decode(ChangeSourceList.self, from: Data(#"{"sources":[]}"#.utf8))
+    }
+    func changes(projectID: String, source: String, scope: ChangeScope?) async throws -> ChangeSet {
+        listReads += 1
+        if let listFailure { throw listFailure }
+        return set
+    }
+    func changedFile(projectID: String, source: String, key: String, path: String, from: Int) async throws -> FileDiff {
+        if let next = switchesTo { switchesTo = nil; set = next }
+        guard key == set.key else { throw APIError(status: 409, message: "", code: "changes_stale") }
+        if let fileFailure { throw fileFailure }
+        let lines = code.enumerated().map { DiffLine(t: .added, n: $0.offset + 1, s: $0.element) }
+        return FileDiff(path: path, key: key, hunks: [DiffHunk(header: "", lines: lines)], next: nil, masked: 0, truncated: nil)
+    }
+}
+
 /// 0.4.0 바뀐 파일 보기: 줄 셈, 의견 초안의 자리 옮김과 남음, 화면의 말.
 final class ChangesTests: XCTestCase {
     private func same(_ o: Int, _ n: Int, _ s: String) -> DiffLine { DiffLine(t: .same, o: o, n: n, s: s) }
@@ -117,6 +149,136 @@ final class ChangesTests: XCTestCase {
         restored.setReview(empty, for: key)
         XCTAssertNil(restored.review(for: key)); XCTAssertEqual(restored.pendingCount, 0)
         XCTAssertNotEqual(ReviewDraft.storeKey(project: "a|1", source: "b", scope: .open), ReviewDraft.storeKey(project: "a", source: "1|b", scope: .open))
+    }
+
+    func testOnlyAReceivedAttemptIsTakenOut() {
+        var one = draft("하나", line: 5)
+        one.attempt = ReviewAttempt(id: one.id, notes: one.sendable)
+        let sent = one.id
+        one.write("둘", path: "a.swift", side: .new, line: 9, code: "b")
+        var other = one; other.settle([received("다른 글")])
+        XCTAssertEqual(other, one, "그 글이 없으면 그대로다")
+        one.relocate(key: "k2", rows: ["a.swift": rows(added(7, "let total = 1"), added(9, "b"))])
+        one.settle([received(sent)])
+        XCTAssertEqual(one.notes.map(\.text), ["둘"], "줄이 옮겨졌어도 보낸 의견을 찾는다"); XCTAssertNil(one.attempt)
+    }
+
+    func testWriteTellsWhenThereIsNoRoom() {
+        var one = ReviewDraft(key: "k")
+        for line in 1...ReviewDraft.noteLimit { XCTAssertTrue(one.write("의견", path: "a", side: .new, line: line, code: "")) }
+        XCTAssertFalse(one.write("의견", path: "a", side: .new, line: 99, code: ""))
+        XCTAssertTrue(one.write("의견", path: "a", side: .new, line: 1, code: ""), "같은 글"); XCTAssertTrue(one.write("", path: "a", side: .new, line: 99, code: ""))
+    }
+
+    // MARK: 다시 읽기와 보내기
+
+    private func received(_ id: String) -> ReviewItemState {
+        ReviewItemState(path: "a.swift", side: .new, line: 1, text: "", messageId: id, at: "", state: .same)
+    }
+    private func set(_ key: String, reviews: [ReviewItemState] = []) -> ChangeSet {
+        ChangeSet(source: ChangeSource(id: "w", kind: .worktree, memberId: "m", title: "결제", scopes: [.open]), scope: .open, key: key,
+                  files: [ChangeFile(path: "a.swift", status: .modified, kind: .text)], total: 1, reviews: reviews)
+    }
+    private let storeKey = ReviewDraft.storeKey(project: "p", source: "w", scope: .open)
+    /// 첫 줄에 의견 하나를 쓴 화면.
+    @MainActor private func opened(_ server: FakeChanges) async -> (model: ChangesModel, drafts: DraftStore) {
+        let model = ChangesModel(ChangesTarget(projectID: "p", source: "w")), drafts = DraftStore(persist: false, namespace: "host")
+        await model.open(server, drafts: drafts)
+        XCTAssertTrue(write("하나", line: 1, code: "let one = 1", model, drafts))
+        return (model, drafts)
+    }
+    @MainActor private func write(_ text: String, line: Int, code: String, _ model: ChangesModel, _ drafts: DraftStore) -> Bool {
+        model.write(text, path: "a.swift", side: .new, line: line, code: code, shown: model.changes?.key ?? "", drafts: drafts)
+    }
+
+    /// 자리를 맞추지 못한 동안 쓴 의견은 버리지 않고 '적지 못함'을 알린다. 앞서 쓴 의견도 그대로 남는다.
+    @MainActor func testWritingBeforeCommentsArePlacedIsRefusedNotDropped() async {
+        let server = FakeChanges(set("k1"), code: ["let one = 1", "let two = 2"])
+        let (model, drafts) = await opened(server)
+        let before = drafts.review(for: storeKey)
+        await server.become(set("k2"), code: ["// 새 줄", "let one = 1", "let two = 2"]); await server.fail(files: URLError(.timedOut))
+        await model.reload(server, drafts: drafts)
+        XCTAssertEqual(model.changes?.key, "k2", "변경은 보인다"); XCTAssertTrue(model.unplaced(drafts)); XCTAssertNil(model.failure)
+        XCTAssertFalse(write("둘", line: 3, code: "let two = 2", model, drafts))
+        XCTAssertEqual(drafts.review(for: storeKey), before)
+        var posted = 0
+        await model.send(server, drafts: drafts, to: nil) { _ in posted += 1; return .sent }
+        XCTAssertEqual(posted, 0, "자리를 모르는 의견은 보내지 않는다")
+        // 다시 확인하면 새 자리로 옮기고 이어서 쓴다.
+        await server.fail()
+        await model.reload(server, drafts: drafts)
+        XCTAssertFalse(model.unplaced(drafts)); XCTAssertEqual(drafts.review(for: storeKey)?.notes.map(\.line), [2])
+        XCTAssertTrue(write("둘", line: 3, code: "let two = 2", model, drafts))
+        XCTAssertEqual(drafts.review(for: storeKey)?.sendable.map(\.text), ["하나", "둘"])
+        XCTAssertFalse(model.write("셋", path: "a.swift", side: .new, line: 1, code: "", shown: "k1", drafts: drafts), "앞 변경의 줄에는 적지 않는다")
+    }
+
+    /// 목록과 파일을 읽는 사이 다른 파일이 저장되면 목록부터 다시 읽어 맞춘다.
+    @MainActor func testChangeDuringPlacingReadsTheListAgain() async {
+        let server = FakeChanges(set("k1"), code: ["let one = 1"])
+        let (model, drafts) = await opened(server)
+        await server.become(set("k2"), code: ["let one = 1"]); await server.switchOnFirstRead(to: set("k3"))
+        await model.reload(server, drafts: drafts)
+        XCTAssertEqual(model.changes?.key, "k3"); XCTAssertFalse(model.unplaced(drafts))
+        XCTAssertEqual(drafts.review(for: storeKey)?.key, "k3"); XCTAssertEqual(drafts.review(for: storeKey)?.sendable.count, 1)
+        let reads = await server.listReads
+        XCTAssertEqual(reads, 3)
+    }
+
+    /// 서버는 받았는데 답을 잃었다. 그 뒤 변경이 바뀌고 의견을 더 써도 같은 의견은 다시 가지 않는다.
+    @MainActor func testLostReplyNeverSendsTheSameCommentTwice() async {
+        let server = FakeChanges(set("k1"), code: ["let one = 1", "let two = 2"])
+        let (model, drafts) = await opened(server)
+        var posted: [ReviewRequest] = []
+        await model.send(server, drafts: drafts, to: nil) { posted.append($0); return .failed("모름") }
+        XCTAssertEqual(model.notice, "모름"); XCTAssertEqual(drafts.review(for: storeKey)?.sendable.count, 1)
+        // 고치지 않고 다시 누르면 같은 id 다(서버가 한 번만 남긴다).
+        await model.send(server, drafts: drafts, to: nil) { posted.append($0); return .failed("모름") }
+        XCTAssertEqual(Set(posted.map(\.id)).count, 1)
+        // 의견을 하나 더 쓴 뒤에는 앞 글이 갔는지부터 본다.
+        XCTAssertTrue(write("둘", line: 2, code: "let two = 2", model, drafts))
+        await server.become(set("k2", reviews: [received(posted[0].id)]), code: ["let one = 1", "let two = 2"])
+        await model.send(server, drafts: drafts, to: nil) { posted.append($0); return .sent }
+        XCTAssertEqual(posted.last?.items.map(\.text), ["둘"]); XCTAssertEqual(posted.last?.key, "k2")
+        XCTAssertNil(drafts.review(for: storeKey)); XCTAssertNil(model.notice)
+    }
+
+    @MainActor func testReloadTakesOutCommentsThatArrived() async {
+        let server = FakeChanges(set("k1"), code: ["let one = 1"])
+        let (model, drafts) = await opened(server)
+        var id = ""
+        await model.send(server, drafts: drafts, to: nil) { id = $0.id; return .failed("모름") }
+        await server.become(set("k2", reviews: [received(id)]), code: [])
+        await model.reload(server, drafts: drafts)
+        XCTAssertNil(drafts.review(for: storeKey), "이미 간 의견을 '위치가 바뀐 의견'으로 남기지 않는다"); XCTAssertNil(model.notice)
+    }
+
+    /// 확인하지 못하면 보내지 않고, 가지 않은 것을 확인하면 보낸다.
+    @MainActor func testUnknownResultIsCheckedBeforeSendingAgain() async {
+        let server = FakeChanges(set("k1"), code: ["let one = 1", "let two = 2"])
+        let (model, drafts) = await opened(server)
+        var posted: [ReviewRequest] = []
+        await model.send(server, drafts: drafts, to: nil) { posted.append($0); return .failed("모름") }
+        XCTAssertTrue(write("둘", line: 2, code: "let two = 2", model, drafts))
+        await server.fail(list: URLError(.timedOut))
+        await model.send(server, drafts: drafts, to: nil) { posted.append($0); return .sent }
+        XCTAssertEqual(posted.count, 1); XCTAssertNotNil(model.notice)
+        await server.fail()
+        await model.send(server, drafts: drafts, to: nil) { posted.append($0); return .sent }
+        XCTAssertEqual(posted.count, 2); XCTAssertEqual(posted.last?.items.map(\.text), ["하나", "둘"]); XCTAssertNotEqual(posted[0].id, posted[1].id)
+        XCTAssertNil(drafts.review(for: storeKey))
+    }
+
+    /// 보내다 자리를 잃어도 이유는 화면에 남는다.
+    @MainActor func testReasonStaysWhenEveryCommentLosesItsLine() async {
+        let server = FakeChanges(set("k1"), code: ["let one = 1"])
+        let (model, drafts) = await opened(server)
+        await server.become(set("k2"), code: ["let other = 1"])
+        await model.send(server, drafts: drafts, to: nil) { _ in .stale }
+        XCTAssertEqual(drafts.review(for: storeKey)?.lost.map(\.text), ["하나"]); XCTAssertEqual(drafts.review(for: storeKey)?.sendable.count, 0)
+        XCTAssertNotNil(model.notice); XCTAssertTrue(ReviewSendBar.shows(model, drafts: drafts))
+        await model.reload(server, drafts: drafts)
+        XCTAssertNil(model.notice); XCTAssertFalse(ReviewSendBar.shows(model, drafts: drafts))
     }
 
     // MARK: 화면의 말

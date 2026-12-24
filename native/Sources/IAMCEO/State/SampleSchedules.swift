@@ -22,7 +22,8 @@ enum SampleSchedules {
                 "revision": 1, "createdAt": SampleServer.timestamp(now.addingTimeInterval(-ago)), "updatedAt": SampleServer.timestamp(now.addingTimeInterval(-ago)),
             ]
             write(when, to: &value)
-            value["nextAt"] = state == "missed" ? NSNull() : next(when, zone: zone, now: now)
+            // 멈춘 것은 서버처럼 멈출 때의 다음 시각을 그대로 둔다(지난 날짜일 수 있다).
+            value["nextAt"] = state == "missed" ? NSNull() : next(when, zone: zone, now: state == "paused" ? now.addingTimeInterval(-ago) : now)
             return value
         }
         guard kind != .none else { return [] }

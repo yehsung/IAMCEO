@@ -54,6 +54,19 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(ScheduleText.time(schedule { $0.repeat = .unknown; $0.nextAt = nil }, now: now, twelve: false, device: seoul), "")
     }
 
+    /// 서버는 멈출 때의 다음 시각을 그대로 둔다. 오래 멈춰 둔 줄에 지난 날짜가 나오면 지난번 일이나 고장처럼 읽힌다.
+    func testPausedRepeatCountsFromNow() {
+        func time(_ change: (inout Schedule) -> Void) -> String {
+            ScheduleText.time(schedule { $0.state = .paused; $0.nextAt = "2026-12-10T10:00:00.000Z"; $0.time = "19:00"; change(&$0) }, now: now, twelve: false, device: seoul)
+        }
+        XCTAssertEqual(time { _ in }, "오늘 19:00")
+        XCTAssertEqual(time { $0.time = "09:00" }, "내일 09:00")
+        XCTAssertEqual(time { $0.repeat = .weekly; $0.weekdays = [1] }, "월요일 19:00")
+        XCTAssertEqual(time { $0.repeat = .monthly; $0.monthDay = 10 }, "1월 10일 19:00")
+        XCTAssertEqual(time { $0.repeat = .once; $0.date = "2026-12-10" }, "12월 10일 19:00", "한 번 예약은 정한 시각 그대로다")
+        XCTAssertEqual(time { $0.state = .active; $0.nextAt = "2026-12-25T10:00:00.000Z" }, "내일 19:00", "켜진 것은 서버가 준 시각이다")
+    }
+
     func testRepeats() {
         XCTAssertEqual(ScheduleText.repeats(schedule()), "매일")
         XCTAssertEqual(ScheduleText.repeats(schedule { $0.repeat = .weekdays }), "평일")

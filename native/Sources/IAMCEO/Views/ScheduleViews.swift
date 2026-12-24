@@ -63,10 +63,12 @@ enum ScheduleText {
         return ISODateCache.shared.zoned(.distantPast, format: "VVV", language: .current, zone: zone)
     }
 
-    /// 줄에 보일 시각. 놓친 것은 하기로 했던 시각이다.
+    /// 줄에 보일 시각. 놓친 것은 하기로 했던 시각이다. 멈춘 되풀이는 지금부터 다시 셈한다: 서버는 멈출 때의 다음 시각을 그대로 두므로
+    /// 오래 멈춰 두면 지난 날짜가 된다.
     static func time(_ schedule: Schedule, now: Date = Date(), twelve: Bool = twelveHour, device: TimeZone = .autoupdatingCurrent) -> String {
         let zone = TimeZone(identifier: schedule.timeZone) ?? device
-        guard let date = parseISODate(schedule.nextAt ?? schedule.lastRun?.dueAt) ?? ScheduleWhen(schedule).next(after: .distantPast, zone: zone) else { return "" }
+        let resting = schedule.state == .paused && schedule.repeat != .once ? ScheduleWhen(schedule).next(after: now, zone: zone) : nil
+        guard let date = resting ?? parseISODate(schedule.nextAt ?? schedule.lastRun?.dueAt) ?? ScheduleWhen(schedule).next(after: .distantPast, zone: zone) else { return "" }
         return when(date, zone: zone, now: now, twelve: twelve, device: device)
     }
 

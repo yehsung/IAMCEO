@@ -15,7 +15,10 @@ final class SampleScheduleTests: XCTestCase {
         let api = try client(server), pid = SampleSecretaryWorkspace.projectID, now = Date()
         let list = try await api.schedules(projectID: pid).schedules
         XCTAssertEqual(list.map(\.state).last, .paused); XCTAssertEqual(list.count, 3)
-        for one in list { XCTAssertGreaterThan(try XCTUnwrap(parseISODate(one.nextAt)), now) }
+        for one in list where one.state == .active { XCTAssertGreaterThan(try XCTUnwrap(parseISODate(one.nextAt)), now) }
+        let resting = try XCTUnwrap(list.last)
+        XCTAssertLessThan(try XCTUnwrap(parseISODate(resting.nextAt)), now, "이틀 전에 멈춘 예약이다")
+        XCTAssertTrue(["오늘 19:00", "내일 19:00"].contains(ScheduleText.time(resting, now: now, twelve: false)))
         XCTAssertEqual(list.first { $0.repeat == .once }.map { ScheduleText.time($0, now: now, twelve: false) }, "내일 09:00")
         let all = try await api.allSchedules().schedules
         XCTAssertEqual(all.count, 4); XCTAssertEqual(all.filter { $0.projectId == "hq" }.map(\.repeat), [.daily])

@@ -270,7 +270,8 @@ struct SettingsView: View {
         @Bindable var router = router
         #endif
         return container
-            .projectManagementSheets()
+            // Mac 의 설정은 본 창과 같은 Router 를 보는 따로 뜬 창이다. 본 창에서 연 시트가 여기에도 붙지 않게, 여기서 여는 것만 받는다.
+            .projectManagementSheets(scope: isMac ? .settingsWindow : .all)
             .task { await store.refreshModels() }
             .onAppear {
                 editedNamespace = store.writeNamespace; syncFromStore()

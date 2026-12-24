@@ -30,6 +30,11 @@ import XCTest
         XCTAssertEqual(router.memberID, "n")
     }
 
+    /// Mac 설정 창은 본 창과 같은 Router 를 본다. 본 창의 화면에서 여는 시트는 설정 창에 붙지 않는다.
+    func testSettingsWindowLeavesWorkSheetsToTheMainWindow() {
+        XCTAssertTrue(ProjectSheetScope.all.takesWorkSheets); XCTAssertFalse(ProjectSheetScope.settingsWindow.takesWorkSheets)
+    }
+
     func testMovesAtOnceWhileTheStageIsClosed() {
         for move in moves {
             let router = phone()

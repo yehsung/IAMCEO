@@ -323,12 +323,20 @@ private final class UXStateServer: @unchecked Sendable {
         try IsolatedTestNetwork { request in
             guard request.url?.path == "/api/capabilities" else { return try server.handle(request) }
             guard let now = flags.value else { return IsolatedTestHTTPReply(status: 503) }
-            return IsolatedTestHTTPReply(data: try JSONEncoder().encode(ServerCapabilities(contractVersion: 2, capabilities: now)))
+            let gate = flags.gate
+            return IsolatedTestHTTPReply(data: try JSONEncoder().encode(ServerCapabilities(contractVersion: 2, capabilities: now)),
+                                         beforeDelivery: { if let gate { await gate.wait() } })
         }
     }
     private final class LockedFlags: @unchecked Sendable {
         private let lock = NSLock()
         private var flags: CapabilityFlags?
+        private var held: UXReadGate?
+        /// 있으면 능력 값의 답을 이 문이 열릴 때까지 붙잡는다.
+        var gate: UXReadGate? {
+            get { lock.withLock { held } }
+            set { lock.withLock { held = newValue } }
+        }
         init(_ flags: CapabilityFlags?) { self.flags = flags }
         var value: CapabilityFlags? {
             get { lock.withLock { flags } }
@@ -357,6 +365,12 @@ private final class UXStateServer: @unchecked Sendable {
         flags.value = old
         await store.restartRealtime()
         XCTAssertFalse(store.serverSchedules); XCTAssertEqual(store.serverFeatures, ServerFeatures())
+        // 앱이 뒤에 있을 때 다시 연결했으면, 앞으로 나올 때 다시 묻는다.
+        store.setForeground(false); flags.value = new
+        await store.restartRealtime()
+        XCTAssertFalse(store.serverSchedules)
+        store.setForeground(true)
+        await eventually { store.serverSchedules }
     }
 
     /// 앱은 그대로 두고 서버만 새로 배포했다(서버가 다시 켜져 세대가 바뀐다).
@@ -368,14 +382,43 @@ private final class UXStateServer: @unchecked Sendable {
         defer { store.disconnect() }
         XCTAssertFalse(store.serverSchedules)
         flags.value = CapabilityFlags(realtime: true, schedules: true)
+        try await replaceServer(server, store, clock, factory)
+        await eventually { store.serverSchedules }
+    }
+
+    /// 새 서버에 능력 값을 묻는 사이 앱이 뒤로 갔다: 그 답은 버려지지만, 돌아오면 다시 물어 새 화면이 열린다.
+    func testCapabilityRecheckDroppedByBackgroundingIsAskedAgainOnForeground() async throws {
+        let helper = RealtimeNetworkTests()
+        let server = CoordinatorServer(), clock = CoordinatorClock(), factory = CoordinatorSockets()
+        let flags = LockedFlags(CapabilityFlags(realtime: true)), network = try swappable(server, flags), gate = UXReadGate()
+        guard let store = try await helper.connected(server, network, clock, factory) else { return }
+        defer { store.disconnect() }
+        func asked() -> Int { network.requests.filter { $0.url?.path == "/api/capabilities" }.count }
+        flags.value = CapabilityFlags(realtime: true, schedules: true); flags.gate = gate
+        try await replaceServer(server, store, clock, factory)
+        await eventually { await gate.entered }
+        store.setForeground(false)
+        await gate.open(); await helper.settle()
+        XCTAssertFalse(store.serverSchedules, "뒤로 간 뒤 온 답은 쓰지 않는다"); XCTAssertTrue(store.capabilityRecheck)
+        let before = asked()
+        store.setForeground(true)
+        await eventually { store.serverSchedules }
+        XCTAssertFalse(store.capabilityRecheck); XCTAssertEqual(asked(), before + 1)
+        // 답을 받아 쓴 뒤에는 앱을 오가도 다시 묻지 않는다.
+        store.setForeground(false); await helper.settle()
+        store.setForeground(true); await eventually { !store.isRevalidating }
+        XCTAssertEqual(asked(), before + 1)
+    }
+
+    /// 서버가 다시 켜져 세대가 바뀌고, 앱이 새 세대의 상태를 읽을 때까지.
+    private func replaceServer(_ server: CoordinatorServer, _ store: AppStore, _ clock: CoordinatorClock, _ factory: CoordinatorSockets) async throws {
         server.change { $0.epoch = "F"; $0.seq = 0 }
         guard let socket = await factory.sockets.first else { return XCTFail("소켓 없음") }
         try await socket.enqueue(.failure(URLError(.networkConnectionLost)))
         for _ in 0..<20 where await factory.sockets.count < 2 { await settleAndAdvance(clock, .milliseconds(500)) }
         guard let current = await factory.sockets.last else { return XCTFail("소켓 없음") }
-        try await helper.hello(current, epoch: "F")
+        try await RealtimeNetworkTests().hello(current, epoch: "F")
         for _ in 0..<20 where store.appliedSnapshotCursor?.epoch != "F" { await settleAndAdvance(clock, .milliseconds(500)) }
-        await eventually { store.serverSchedules }
     }
 
     func testScopedSendActionsAllowOtherRecipientAndProjectWithoutDuplicatingSameTarget() async throws {

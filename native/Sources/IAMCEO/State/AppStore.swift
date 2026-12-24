@@ -467,6 +467,8 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored var fullPassCursor: SyncCursor?
     @ObservationIgnored var lastSnapshotCursor: SyncCursor?
     @ObservationIgnored var capabilityProbeFailed = false
+    /// 서버가 바뀌었을 수 있어 능력 값을 다시 물어야 한다. 새 답을 받아 쓴 때만 꺼진다.
+    @ObservationIgnored var capabilityRecheck = false
     @ObservationIgnored var pushRetryTask: Task<Void, Never>?
     @ObservationIgnored var pushRetryAttempt = 0
     @ObservationIgnored private var actionOwners: [String: UUID] = [:]
@@ -699,7 +701,7 @@ final class AppStore: ProjectManagementStore {
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
         if !sameServer { serverHostStatus = nil; programs.reset(); github.reset() }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
-        capabilityProbeFailed = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
+        capabilityProbeFailed = false; capabilityRecheck = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0
         socketFailures = 0; restFailures = 0; nextSnapshotAt = .zero
         resetReadCollections()
@@ -846,6 +848,8 @@ final class AppStore: ProjectManagementStore {
         guard api != nil, bootstrap != nil else { await establishConnection(); return }
         socketFailures = 0; restFailures = 0; health.transportFailures = 0; nextSnapshotAt = .zero
         isRevalidating = true
+        // 앱이 뒤에 있으면 여기서 멈추고, 앞으로 나올 때 다시 묻는다.
+        capabilityRecheck = true
         guard foreground else { return }
         invalidateCoordinator()
         reconnectTask?.cancel(); reconnectTask = nil

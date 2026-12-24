@@ -156,12 +156,14 @@ extension AppStore {
     /// `force`: 이미 읽었어도 다시 묻는다(서버가 다시 켜졌거나 새 버전으로 바뀌었을 수 있을 때). 읽는 동안과 읽지 못했을 때는 앞 값을 그대로 둔다.
     func discoverCapabilities(using client: APIClient? = nil, force: Bool = false) async {
         // 일시적으로 실패한 조회는 다음 기회(복귀, 다시 연결, 실시간 hello)에 다시 한다.
-        guard force || !capabilitiesLoaded || capabilityProbeFailed, let api = client ?? api else { return }
+        // 다시 묻는 사이 앱이 뒤로 가면 그 답은 버려진다. 답을 받아 쓸 때까지 표시를 남겨 두어, 돌아오면 다시 묻는다.
+        if force { capabilityRecheck = true }
+        guard capabilityRecheck || !capabilitiesLoaded || capabilityProbeFailed, let api = client ?? api else { return }
         let epoch = generation, phase = foregroundGeneration
         do {
             let capabilities = try await api.capabilities()
             guard epoch == generation, phase == foregroundGeneration else { return }
-            capabilitiesLoaded = true; capabilityProbeFailed = false
+            capabilitiesLoaded = true; capabilityProbeFailed = false; capabilityRecheck = false
             strictWriteContract = capabilities.contractVersion == 2 && capabilities.capabilities?.operations == true
             let revisions = capabilities.capabilities?.revisions == true
             if serverTakesRevisions != revisions { serverTakesRevisions = revisions }

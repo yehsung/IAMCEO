@@ -600,7 +600,7 @@ struct SettingsView: View {
                     SettingsRow(OwnerNameText.label, hint: ownerNameValid ? OwnerNameText.note : OwnerNameText.invalid, hintTone: ownerNameValid ? CE.ink2 : CE.danger,
                                 hintBelowOnPhone: true) { ownerNameField }
                 }
-                if isMac, store.serverFeatures.ownerMemory {
+                if isMac, store.serverFeatures.ownerMemory, !store.isDemo {
                     RowDivider(inset: 0)
                     SettingsRow(store.calling(OwnerMemoryText.title), hint: OwnerMemoryText.shared) { OwnerMemoryButton() }
                 }

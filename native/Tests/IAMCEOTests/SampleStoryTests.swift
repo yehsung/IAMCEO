@@ -98,6 +98,37 @@ final class SampleStoryTests: XCTestCase {
         XCTAssertEqual(Set(ids).count, ids.count)
     }
 
+    /// 결정 기록의 인용은 가리키는 글에 그대로 들어 있다(지난 규칙도).
+    func testRulesQuoteTheMessagesTheyPointAt() throws {
+        for language in [AppLanguage.ko, .en] {
+            let server = SampleServer(language: language, opening: .assistant)
+            defer { server.shutdown() }
+            let messages = try read(server, "/api/projects/\(project)/messages/page?scope=project", as: MessagePage.self).items
+            let list = try read(server, "/api/projects/\(project)/rules?history=1", as: OwnerRuleList.self)
+            let rules = list.rules + list.past
+            XCTAssertEqual(rules.count, 2)
+            for rule in rules {
+                let source = try XCTUnwrap(messages.first { $0.id == rule.sourceId }, rule.id)
+                XCTAssertTrue(source.mine && source.body.contains(rule.quote), rule.id); XCTAssertEqual(source.at, rule.sourceAt, rule.id)
+            }
+        }
+    }
+
+    /// 둘러보기가 여는 프로젝트가 사용량에도 있고, 합계는 줄의 합과 같다.
+    func testUsageIncludesTheTourProject() throws {
+        let server = SampleServer(language: .ko, opening: .assistant)
+        defer { server.shutdown() }
+        for days in [1, 7, 30] {
+            let report = try read(server, "/api/usage?days=\(days)", as: UsageReport.self)
+            let own = report.members.filter { $0.projectId == project }
+            XCTAssertEqual(own.count, 7); XCTAssertEqual(report.projects.first { $0.projectId == project }?.members, 7)
+            XCTAssertEqual(report.projects.first { $0.projectId == project }?.name, "고객 문의 자동화")
+            XCTAssertEqual(report.totals.inputTokens, report.members.reduce(0) { $0 + ($1.amounts.inputTokens ?? 0) })
+            XCTAssertEqual(report.totals.costUsd ?? 0, report.members.reduce(0) { $0 + ($1.amounts.costUsd ?? 0) }, accuracy: 0.011)
+            XCTAssertEqual(report.daily.last?.day, report.to)
+        }
+    }
+
     func testQuickReplyHandsTheWorkOver() async throws {
         let (store, server) = try await tour()
         defer { store.prepareForReplacement() }
@@ -115,6 +146,7 @@ final class SampleStoryTests: XCTestCase {
         let board = try read(server, "/api/projects/\(project)/requests", as: OwnerRequestList.self)
         XCTAssertEqual(board.open.last?.id, SampleStory.meetingRequestID); XCTAssertEqual(board.open.last?.replyMessageId, answer.id)
         XCTAssertEqual(store.state?.project.secretaryMode?.requests?.open, 4)
+        XCTAssertEqual(store.members.first { $0.id == SampleSecretaryWorkspace.pmID }?.now, SampleStory.meetingHandedOver(.ko), "PM 은 더는 누구에게 맡길지 고르지 않는다")
         XCTAssertEqual(store.secretaryMember?.status, "idle", "답을 마친 비서는 일하는 중으로 남지 않는다")
     }
 
@@ -139,6 +171,10 @@ final class SampleStoryTests: XCTestCase {
         XCTAssertTrue(answered)
         try await waitWhile({ store.decisions.first { $0.id == decision.id }?.status != "delivered" || store.members.first { $0.id == SampleSecretaryWorkspace.mailboxID }?.status != "working" })
         XCTAssertEqual(store.openDecisions.count, 1)
+        // 현황의 '지금 상황'과 진행판도 방금 한 답을 따른다.
+        XCTAssertEqual(store.state?.project.now.hasSuffix("자동 답장은 정해 주신 대로 준비하고 있습니다."), true, store.state?.project.now ?? "")
+        let work = try XCTUnwrap(store.work.first { $0.id == SampleStory.autoReplyWorkID })
+        XCTAssertEqual(work.sec, "doing"); XCTAssertEqual(work.detail, "정해 주신 대로 준비하고 있습니다")
         try await waitWhile({ store.writeRevisions?.todos?[SampleStory.todoID] == nil || !store.canWrite })
         let todo = try XCTUnwrap(store.todos.first)
         let done = await store.setTodoDone(todo, done: true)

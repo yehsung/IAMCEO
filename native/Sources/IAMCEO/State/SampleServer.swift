@@ -557,6 +557,7 @@ final class SampleServer: @unchecked Sendable {
         if opening == .assistant { SampleStory.fill(&seed, now: now, language: language) }
         else if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         let pid = SampleSecretaryWorkspace.projectID
+        if opening == .assistant, projects[pid] == nil { SampleStory.addUsage(to: &usage, summary: seed.summary, members: seed.state["members"] as? [Object] ?? [], now: now) }
         var state = seed.state
         state.removeValue(forKey: "messages")
         projects[pid] = Project(state: state, revisions: seed.revisions, messages: seed.messages, deliveryNotices: seed.deliveryNotices,
@@ -790,6 +791,7 @@ final class SampleServer: @unchecked Sendable {
             projects[pid] = project
         }
         putToWork("m-triage", doing: SampleStory.meetingWork(language))
+        putToWork(SampleSecretaryWorkspace.pmID, doing: SampleStory.meetingHandedOver(language))
     }
 
     /// 그 팀장을 '일하는 중'으로 바꾼다.
@@ -1056,6 +1058,7 @@ final class SampleServer: @unchecked Sendable {
         let now = Self.timestamp()
         list[index]["status"] = "delivered"; list[index]["deliveredAt"] = now; list[index]["updatedAt"] = now
         project.state["decisions"] = list
+        if opening == .assistant { SampleStory.settle(decision: decisionID, state: &project.state, at: now, language: language) }
         projects[pid] = project
         // 둘러보기: 답을 기다리던 팀장이 그 답을 받아 일을 시작한다.
         if opening == .assistant, let next = SampleStory.workAfter(decision: decisionID, language: language) { putToWork(next.memberID, doing: next.doing) }

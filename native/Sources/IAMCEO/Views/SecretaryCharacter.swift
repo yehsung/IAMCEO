@@ -256,7 +256,8 @@ struct SecretaryCharacterSheet: View {
             VStack(spacing: 14) {
                 #if os(iOS)
                 if named { OwnerNameSection(character: saving ?? current ?? .aing).padding(.bottom, 8) }
-                if store.serverFeatures.ownerMemory { OwnerMemoryLink().padding(.bottom, 8) }
+                // 샘플 서버에는 기억이 없다.
+                if store.serverFeatures.ownerMemory, !store.isDemo { OwnerMemoryLink().padding(.bottom, 8) }
                 #endif
                 if let failure { InlineNotice(tone: .attention, title: failure) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 150), spacing: 8)], spacing: 14) {

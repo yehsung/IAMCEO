@@ -11,6 +11,10 @@ enum SampleStory {
     static let faqFileID = "f-sec-faq"
     static let couponDecisionID = "d-sec-coupon"
     static let todoID = "t-sec-hours"
+    /// 지난 규칙의 근거인 대표 글.
+    static let rulesMessageID = "sa-r1"
+    /// 진행판의 '자동 답장 켜기'.
+    static let autoReplyWorkID = "w-sec6"
     /// 빠른 답을 누르면 생기는 요청.
     static let meetingRequestID = "rq_sample5"
     private static let project = SampleSecretaryWorkspace.projectID
@@ -86,6 +90,18 @@ enum SampleStory {
         copy("sa-a2", "sa-h2", 119) { row in
             row["body"] = t("네, 많이 들어온 질문부터 고치도록 맡겼어요.", "Okay, I've asked the team to start with the most common questions.")
             row["replyTo"] = "sa-h1"
+        }
+        // 결정 기록의 지난 규칙이 가리키는 대표의 말. 규칙의 인용이 그 글에 그대로 들어 있어야 한다.
+        if let rule = seed.pastRules.first, let words = rule["quote"] as? String {
+            copy("sa-a1", rulesMessageID, 170) { row in
+                row["body"] = words
+                row["reply"] = ["state": "replied", "memberId": SampleSecretaryWorkspace.secretaryID, "since": at(169), "readAt": at(169.95), "replyId": "sa-r2"] as Object
+            }
+            copy("sa-a2", "sa-r2", 169) { row in
+                row["body"] = t("네, 고객 답장은 존댓말로 쓰게 할게요.", "Okay, customer replies will be polite.")
+                row["replyTo"] = rulesMessageID
+            }
+            seed.pastRules[0]["sourceId"] = rulesMessageID; seed.pastRules[0]["sourceAt"] = at(170); seed.pastRules[0]["createdAt"] = at(169)
         }
         edit("sa-b3") { $0["fileId"] = refundsFileID; $0["fileIds"] = [refundsFileID] }
         copy("sa-e1", "sa-e2", 48) { row in
@@ -191,8 +207,7 @@ enum SampleStory {
             work(6, "next", t("자동 답장 켜기", "Turn on auto-replies"), mailName, detail: t("켤 때가 정해지면 시작", "Starts once the time is set")),
             work(7, "next", t("보내기 전 답장 확인", "Check replies before they go out"), checkName),
         ]
-        let headline = t("**환불 답장**은 영어 답장만 남았고, **자주 묻는 질문**을 고치고 있습니다. 자동 답장은 시험을 마쳐 켤 때를 기다립니다.",
-                         "**Refund replies** only need the English version, and the **help page** is being updated. Auto-replies passed testing and wait for a start time.")
+        let headline = situation(autoReplyDecided: false, language)
         if var record = seed.state["project"] as? Object {
             record["now"] = headline
             if var secretary = record["secretary"] as? Object {
@@ -202,6 +217,52 @@ enum SampleStory {
             seed.state["project"] = record
         }
         seed.summary["now"] = headline
+    }
+
+    /// 현황의 '지금 상황'.
+    private static func situation(autoReplyDecided: Bool, _ language: AppLanguage) -> String {
+        let t = pick(language)
+        return t("**환불 답장**은 영어 답장만 남았고, **자주 묻는 질문**을 고치고 있습니다. ", "**Refund replies** only need the English version, and the **help page** is being updated. ")
+            + (autoReplyDecided ? t("자동 답장은 정해 주신 대로 준비하고 있습니다.", "Auto-replies are being set up the way you decided.")
+                : t("자동 답장은 시험을 마쳐 켤 때를 기다립니다.", "Auto-replies passed testing and wait for a start time."))
+    }
+
+    /// 사용량(GET /api/usage)에 이 프로젝트를 더한다. 오늘 만든 프로젝트라 어느 기간이든 오늘 쓴 만큼이다.
+    static func addUsage(to usage: inout Object, summary: Object, members: [Object], now: Date) {
+        // Claude 와 Gemini 는 비용까지, Codex 는 토큰만 보고한다.
+        let spent: [(id: String, cost: Double?, input: Int, output: Int, ago: Double)] = [
+            (SampleSecretaryWorkspace.pmID, 2.04, 348_600, 44_210, 2), ("m-reply", 1.37, 234_100, 29_690, 1), (mailbox, 0.98, 167_500, 21_240, 24),
+            ("m-triage", 0.71, 121_300, 15_390, 61), ("m-check", 0.22, 37_600, 4_770, 200), (SampleSecretaryWorkspace.secretaryID, 0.09, 58_200, 3_160, 2), ("m-faq", nil, 268_900, 34_100, 4),
+        ]
+        let rows: [Object] = spent.compactMap { one in
+            guard let member = members.first(where: { $0["id"] as? String == one.id }) else { return nil }
+            return ["memberId": one.id, "projectId": project, "name": member["name"] ?? "", "kind": member["kind"] ?? "worker", "providers": [member["cli"] as? String ?? "claude"], "removed": false,
+                    "lastAt": SampleWorkspace.format(now.addingTimeInterval(-one.ago * 60)), "costUsd": one.cost.map { $0 as Any } ?? NSNull(), "inputTokens": one.input, "outputTokens": one.output]
+        }
+        func cents(_ value: Double) -> Double { (value * 100).rounded() / 100 }
+        let cost = cents(spent.reduce(0) { $0 + ($1.cost ?? 0) }), input = spent.reduce(0) { $0 + $1.input }, output = spent.reduce(0) { $0 + $1.output }
+        func add(_ row: Any?) -> Object {
+            var row = row as? Object ?? [:]
+            row["costUsd"] = cents((row["costUsd"] as? Double ?? 0) + cost)
+            row["inputTokens"] = (row["inputTokens"] as? Int ?? 0) + input; row["outputTokens"] = (row["outputTokens"] as? Int ?? 0) + output
+            return row
+        }
+        /// 서버의 차례: 비용이 큰 것부터, 비용이 없는 것은 그 뒤에 토큰이 많은 것부터.
+        func larger(_ a: Object, _ b: Object) -> Bool {
+            let left = a["costUsd"] as? Double ?? -1, right = b["costUsd"] as? Double ?? -1
+            return left == right ? (a["inputTokens"] as? Int ?? 0) > (b["inputTokens"] as? Int ?? 0) : left > right
+        }
+        for days in usage.keys {
+            guard var report = usage[days] as? Object else { continue }
+            report["members"] = ((report["members"] as? [Object] ?? []) + rows).sorted(by: larger)
+            let own: Object = ["projectId": project, "name": summary["name"] ?? "", "archived": false, "members": rows.count, "costUsd": cost, "inputTokens": input, "outputTokens": output]
+            report["projects"] = ((report["projects"] as? [Object] ?? []) + [own]).sorted(by: larger)
+            report["totals"] = add(report["totals"])
+            var daily = report["daily"] as? [Object] ?? []
+            if let today = daily.indices.last { daily[today] = add(daily[today]) }
+            report["daily"] = daily
+            usage[days] = report
+        }
     }
 
     // MARK: 둘러보는 동안의 답
@@ -221,8 +282,8 @@ enum SampleStory {
                       "Got it. This is the sample, so I won't really look it up. Once you connect your Mac, I'll get right on it."), false)
         }
         switch choices(language).firstIndex(of: words.trimmingCharacters(in: .whitespacesAndNewlines)) {
-        case 1?: return (t("네, 표로 만들게요. PM에게 맡겼으니 끝나면 바로 알려 드릴게요.", "A table it is. I've handed it to the PM and will tell you when it's ready."), true)
-        case .some: return (t("네, 한 장으로 짧게 만들게요. PM에게 맡겼으니 끝나면 바로 알려 드릴게요.", "I'll keep it to one short page. I've handed it to the PM and will tell you when it's ready."), true)
+        case 1?: return (t("네, 표로 만들게요. PM에게 맡겼어요. 위에 있는 저를 누르면 진행 중인 일을 볼 수 있어요.", "A table it is. I've handed it to the PM. Tap me at the top to see it in progress."), true)
+        case .some: return (t("네, 한 장으로 짧게 만들게요. PM에게 맡겼어요. 위에 있는 저를 누르면 진행 중인 일을 볼 수 있어요.", "I'll keep it to one short page. I've handed it to the PM. Tap me at the top to see it in progress."), true)
         case nil: return (t("네, 알겠어요. 지금은 샘플이라 팀이 실제로 일하지는 않아요. Mac과 연결하면 PM에게 맡기고, 끝나면 알려 드려요.",
                             "Got it. This is the sample, so the team doesn't really start working. Once you connect your Mac, I hand it to the PM and tell you when it's done."), false)
         }
@@ -243,6 +304,22 @@ enum SampleStory {
 
     /// 요청을 맡은 뒤 그 팀장이 하는 일.
     static func meetingWork(_ language: AppLanguage) -> String { pick(language)("내일 회의용 문의 요약을 쓰는 중", "Writing the summary for tomorrow's meeting") }
+
+    /// 그 요청을 맡긴 뒤 PM 이 하는 일.
+    static func meetingHandedOver(_ language: AppLanguage) -> String { pick(language)("회의용 문의 요약을 맡기고 확인하는 중", "Checking on the meeting summary") }
+
+    /// 결재의 답이 전해지면 '지금 상황'과 진행판도 그 답에 맞춘다(켤 때를 기다린다는 말이 남지 않게).
+    static func settle(decision id: String, state: inout Object, at: String, language: AppLanguage) {
+        guard id == SampleSecretaryWorkspace.openDecisionID else { return }
+        if var record = state["project"] as? Object {
+            record["now"] = situation(autoReplyDecided: true, language); record["nowAt"] = at; record["updatedAt"] = at
+            state["project"] = record
+        }
+        guard var work = state["work"] as? [Object], let index = work.firstIndex(where: { $0["id"] as? String == autoReplyWorkID }) else { return }
+        work[index]["sec"] = "doing"; work[index]["updatedAt"] = at
+        work[index]["detail"] = pick(language)("정해 주신 대로 준비하고 있습니다", "Being set up the way you decided")
+        state["work"] = work
+    }
 
     /// 결재에 답하면 기다리던 팀장이 하는 일. 기다리는 이가 없는 결재는 nil.
     static func workAfter(decision id: String, language: AppLanguage) -> (memberID: String, doing: String)? {

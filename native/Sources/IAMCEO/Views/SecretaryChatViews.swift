@@ -428,6 +428,23 @@ struct ChatSecretaryHeadline: View {
         store.waitsForConnection || store.waitsForReceipt(targetMemberID: target)
     }
 
+    /// 그 비서 글에 이미 답했다: 뒤이어 맡겨 둔 글이나 보내고 결과를 확인하는 글이 있다. 둘 다 아직 대화 목록에는 없어, 단추를 그대로 두면
+    /// 서로 반대되는 답을 둘 다 맡길 수 있다. 기기 시계가 서버와 어긋나도 같은 단추의 답이 대기열에 있으면 답한 것으로 본다.
+    static func answered(_ message: Message, choices: [String], store: AppStore, target: String?) -> Bool {
+        let asked = parseISODate(message.at) ?? .distantPast
+        if store.queuedMessages.contains(where: { $0.targetMemberID == target && ($0.createdAt >= asked || choices.contains($0.text)) }) { return true }
+        let key = DraftStore.key(project: store.selectedProjectID, target: target)
+        return store.submissions?.messages(namespace: store.writeNamespace).contains { attempt in
+            guard attempt.draft.key == key else { return false }
+            switch attempt.status {
+            case .checking: return attempt.sentAt.map { $0 >= asked } ?? false
+            // 접수됐지만 다음 상태를 받기 전이라 목록에 아직 없는 글. 두 시각 모두 서버가 적은 것이다.
+            case .accepted: return attempt.message.flatMap { parseISODate($0.at) }.map { $0 > asked } ?? false
+            default: return false
+            }
+        } ?? false
+    }
+
     /// 막혔으면 까닭을 입력칸 안내 자리에 보인다(단추는 끄지 않는다. 눌러도 아무 일이 없으면 고장으로 보인다).
     @discardableResult static func send(_ text: String, store: AppStore, target: String?) async -> Bool {
         if let reason = blockReason(store: store, target: target) {
@@ -553,7 +570,10 @@ struct ChatQuickReplies: View {
         let ids = store.secretaryMemberIDs, members = store.members
         // 본사의 글에는 칸(channel)이 없어 모두 이 대화의 글이다.
         let thread = store.messages.filter { MessageScope.owner.includes($0) }
-        return SecretaryQuickReplies.choices(thread) { AppStore.isSecretaryMessage($0, secretaryIDs: ids, members: members) }
+        guard let offer = SecretaryQuickReplies.choices(thread, isSecretary: { AppStore.isSecretaryMessage($0, secretaryIDs: ids, members: members) }),
+              let asked = thread.last(where: { $0.id == offer.messageID }),
+              !SecretaryQuickSend.answered(asked, choices: offer.choices, store: store, target: router.chatTarget) else { return nil }
+        return offer
     }
 
     var body: some View {

@@ -63,6 +63,28 @@ import XCTest
         XCTAssertNil(ChatReadMark.load(namespace: "other", projectID: "p", defaults: defaults))
     }
 
+    /// 떠날 때와 돌아올 때를 한 번씩만 알린다. 다른 탭에 있는 동안 화면을 끄거나 숨은 탭이 사라져도 '본 글'을 다시 적지 않는다.
+    func testReadMarkFollowsWhetherTheChatIsActuallyOnScreen() {
+        var phone = ChatPresence()
+        XCTAssertEqual(phone.update(shown: true, tabVisible: true), .returned)
+        XCTAssertEqual(phone.update(shown: false), .left, "결재함 탭으로")
+        XCTAssertNil(phone.update(background: true), "다른 탭에서 화면을 껐다")
+        XCTAssertNil(phone.update(background: false))
+        XCTAssertEqual(phone.update(shown: true, tabVisible: true), .returned)
+        XCTAssertEqual(phone.update(background: true), .left)
+        XCTAssertNil(phone.update(shown: false))
+        XCTAssertNil(phone.update(background: false))
+
+        var mac = ChatPresence()
+        XCTAssertEqual(mac.update(shown: true, tabVisible: true), .returned)
+        XCTAssertEqual(mac.update(tabVisible: false), .left, "Mac 의 숨은 탭에는 onDisappear 가 오지 않는다")
+        XCTAssertNil(mac.update(background: true))
+        XCTAssertNil(mac.update(background: false))
+        XCTAssertEqual(mac.update(tabVisible: true), .returned)
+        XCTAssertEqual(mac.update(tabVisible: false), .left)
+        XCTAssertNil(mac.update(shown: false))
+    }
+
     // MARK: 글 고르기
 
     func testSelectionJoinsTitleAndBody() {
@@ -100,6 +122,54 @@ import XCTest
         XCTAssertEqual(store.queuedMessages.map(\.text), ["네, 진행해 주세요"], "거듭 눌러도 한 번만 맡는다")
         XCTAssertEqual(store.drafts.text(for: key), "")
         XCTAssertTrue(server.read { $0.sentIDs.isEmpty })
+        store.disconnect(); await network.close()
+    }
+
+    /// 하나를 맡기면 연결됐을 때처럼 단추가 물러난다. 서로 다른 답이 둘 다 나가지 않는다.
+    func testQuickRepliesLeaveOnceOneIsWaitingToBeSent() async throws {
+        let server = WriteTestServer(), router = Router()
+        let asked = Date().addingTimeInterval(-60)
+        server.change {
+            $0.state.messages = [Message(id: "ask", projectId: "p", at: SampleWorkspace.format(asked), memberId: "s", body: "진행할까요?",
+                                         choices: ["네, 진행해 주세요", "아니요, 멈춰 주세요"])]
+        }
+        let (store, network) = try await secretaryStore(server)
+        func offered() -> [String]? { ChatQuickReplies.offer(store: store, router: router, drafts: store.drafts)?.choices }
+        XCTAssertEqual(offered(), ["네, 진행해 주세요", "아니요, 멈춰 주세요"])
+        // 비서 글보다 먼저 맡긴 글은 이 물음의 답이 아니다.
+        let earlier = try store.offline.enqueue(namespace: store.writeNamespace, projectID: "p", targetMemberID: nil, targetName: nil,
+                                                text: "먼저 맡긴 글", now: asked.addingTimeInterval(-60))
+        XCTAssertNotNil(offered())
+        try store.offline.remove(id: earlier.id)
+
+        store.isRevalidating = true; store.isCheckingConnection = true
+        let left = await SecretaryQuickSend.send("네, 진행해 주세요", store: store, target: nil)
+        XCTAssertTrue(left)
+        XCTAssertNil(offered(), "맡긴 뒤에는 반대 답을 누를 단추가 없다")
+        let item = try XCTUnwrap(store.queuedMessages.first)
+        try store.offline.remove(id: item.id)
+        XCTAssertNotNil(offered(), "맡긴 글을 지우면 다시 고를 수 있다")
+
+        // 기기 시계가 늦어도 같은 단추의 답이면 답한 것으로 본다.
+        _ = try store.offline.enqueue(namespace: store.writeNamespace, projectID: "p", targetMemberID: nil, targetName: nil,
+                                      text: "아니요, 멈춰 주세요", now: asked.addingTimeInterval(-3_600))
+        XCTAssertNil(offered())
+        store.disconnect(); await network.close()
+    }
+
+    func testQuickRepliesStayAwayWhileTheAnswerIsBeingConfirmed() async throws {
+        let server = WriteTestServer(), router = Router()
+        server.change {
+            $0.dropMessage = true; $0.messageLookupStatus = 503
+            $0.state.messages = [Message(id: "ask", projectId: "p", at: SampleWorkspace.format(Date().addingTimeInterval(-60)), memberId: "s",
+                                         body: "진행할까요?", choices: ["네", "아니요"])]
+        }
+        let (store, network) = try await secretaryStore(server)
+        XCTAssertNotNil(ChatQuickReplies.offer(store: store, router: router, drafts: store.drafts))
+        let sent = await SecretaryQuickSend.send("네", store: store, target: nil)
+        XCTAssertFalse(sent)
+        XCTAssertEqual(store.sendingEcho(to: nil)?.delivery, "checking")
+        XCTAssertNil(ChatQuickReplies.offer(store: store, router: router, drafts: store.drafts), "Mac 에서도 결과를 모르는 동안 다른 답을 띄우지 않는다")
         store.disconnect(); await network.close()
     }
 

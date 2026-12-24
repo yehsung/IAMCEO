@@ -94,7 +94,7 @@ private struct ChatConversation: View {
     @State private var settled = false
     /// 앞서 이 대화를 떠날 때의 마지막 글과 돌아온 때('여기부터 새 글' 줄). 다음에 떠났다 돌아올 때 새로 정한다.
     @State private var readMark: ChatReadMark?
-    @State private var away = false
+    @State private var presence = ChatPresence()
     /// 0.3.2: 목록을 새로 만들 때 올린다(rebuildList).
     @State private var listGeneration = 0
     /// Mac 은 방문한 탭을 투명하게 겹쳐 둔다(onDisappear·onAppear 가 오지 않는다). 다시 보일 때 따라잡는다.
@@ -167,8 +167,9 @@ private struct ChatConversation: View {
     /// 0.3.4: 보내기를 누른 바로 그때 그리는 내 글(iPhone 비서 칸). 서버 글과 id 가 같아, 확인이 오면 제자리에서 바뀐다.
     /// 0.4.1: 답을 못 받아 '확인 중'인 글은 Mac 을 포함한 어느 대화에서나 그린다(입력칸에서도 대화에서도 사라져 잃은 것처럼 보이지 않게).
     private var echo: Message? {
-        guard ChatBubbleMetrics.messenger, !showingContext, store.isSecretaryThread(targetMemberID) else { return nil }
-        return store.sendingEcho(to: targetMemberID)
+        guard !showingContext, let echo = store.sendingEcho(to: targetMemberID) else { return nil }
+        if echo.delivery == "checking" { return echo }
+        return ChatBubbleMetrics.messenger && store.isSecretaryThread(targetMemberID) ? echo : nil
     }
     private var items: [Message] {
         guard let context = focus.context else {
@@ -329,15 +330,18 @@ private struct ChatConversation: View {
             .onAppear {
                 isVisible = true
                 // 0.3.1(F3): iPhone 은 탭을 바꾸면 onDisappear·onAppear 가 온다. 숨어 있는 동안 버려진 따라가기를 다시 한다.
-                takeReadMark()
+                presenceChanged(presence.update(shown: true, tabVisible: tabVisible))
                 if started { catchUp(proxy) }
             }
-            .onChange(of: tabVisible) { _, visible in if visible { catchUp(proxy) } }
+            .onChange(of: tabVisible) { _, visible in
+                presenceChanged(presence.update(tabVisible: visible))
+                if visible { catchUp(proxy) }
+            }
             .onChange(of: router.latestChatRequest) { _, _ in if isVisible, started { jump(proxy) } }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background { away = true; leaveReadMark() }
+                if phase == .background { presenceChanged(presence.update(background: true)) }
                 guard phase == .active else { return }
-                if away { away = false; takeReadMark() }
+                presenceChanged(presence.update(background: false))
                 catchUp(proxy)
             }
             .task(id: store.connectionStatus) {
@@ -349,7 +353,7 @@ private struct ChatConversation: View {
             .task(id: router.chatMessageID.map { Data($0.utf8) }) { await openMessage() }
             .onChange(of: focus.revision) { _, _ in showFocusedMessage(proxy) }
             .onDisappear {
-                if !away { leaveReadMark() }
+                presenceChanged(presence.update(shown: false))
                 isVisible = false
                 scrollRevision = UUID()
                 blankWatch.cancelAll()
@@ -523,9 +527,17 @@ private struct ChatConversation: View {
         Task { await store.loadOlderMessages() }
     }
 
-    /// 비서 대화를 떠난다(앱이 뒤로 가거나 다른 화면으로). 여기까지 온 글을 적어 둔다.
+    private func presenceChanged(_ change: ChatPresence.Change?) {
+        switch change {
+        case .left?: leaveReadMark()
+        case .returned?: takeReadMark()
+        case nil: break
+        }
+    }
+    /// 보고 있던 비서 대화를 떠난다(앱이 뒤로 가거나, 다른 탭이나 다른 화면으로). 여기까지 온 글을 적어 둔다.
     private func leaveReadMark() {
-        guard started, let projectID, scope.isSecretaryThread, !store.isArchive, !showingContext, let id = displayed.last?.id else { return }
+        guard started, let projectID, scope.isSecretaryThread, !store.isArchive, !showingContext,
+              let id = displayed.last(where: { $0.delivery != "checking" })?.id else { return }
         ChatReadMark.save(id, namespace: namespace, projectID: projectID, defaults: store.navigationDefaults)
     }
     private func takeReadMark() {
@@ -1158,6 +1170,22 @@ enum ChatThreadRow: Identifiable {
         case .day(let id, _, _): id
         case .message(let message, _, _, _): chatMessageRowID(message.id)
         }
+    }
+}
+
+/// 이 대화를 보고 있는가. 떠날 때와 돌아올 때를 한 번씩만 알린다. 다른 탭에 있거나 앱이 뒤에 있는 동안에도 목록은 새 글을 받으므로,
+/// 이미 떠난 뒤의 신호(다른 탭에서 화면을 끔, 숨은 탭의 onDisappear)로 그때의 마지막 글을 '본 글'로 적지 않는다.
+struct ChatPresence: Equatable {
+    enum Change { case left, returned }
+    private var shown = false, tabVisible = true, background = false
+    private var here: Bool { shown && tabVisible && !background }
+
+    mutating func update(shown: Bool? = nil, tabVisible: Bool? = nil, background: Bool? = nil) -> Change? {
+        let before = here
+        if let shown { self.shown = shown }
+        if let tabVisible { self.tabVisible = tabVisible }
+        if let background { self.background = background }
+        return here == before ? nil : here ? .returned : .left
     }
 }
 

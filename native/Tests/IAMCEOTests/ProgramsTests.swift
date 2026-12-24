@@ -9,6 +9,8 @@ private actor FakePrograms: ProgramsService, PreviewService, LeftoversService {
     private var left: [LeftoverProgram]
     private var failure: APIError?
     private var tickets: [Result<PreviewTicket, APIError>]
+    /// 켠 뒤 물을 때마다 차례로 되는 상태. 비면 켜자마자 켜진다.
+    private var boot: [ProgramRun.State] = []
     private(set) var ticketCalls = 0
     private(set) var stopCalls: [[String]] = []
 
@@ -17,14 +19,16 @@ private actor FakePrograms: ProgramsService, PreviewService, LeftoversService {
     }
     func fail(_ error: APIError?) { failure = error }
     func become(_ list: [ProgramRun]) { self.list = list }
+    func boots(_ states: [ProgramRun.State]) { boot = states }
 
     func runs(projectID: String) async throws -> ProgramRunList {
         if let failure { throw failure }
+        if !boot.isEmpty, !list.isEmpty { list[0].state = boot.removeFirst() }
         var result = try JSONDecoder().decode(ProgramRunList.self, from: Data(#"{"runs":[]}"#.utf8))
         result.runs = list
         return result
     }
-    func startRun(id: String) async throws -> ProgramRun { try set(id, .running) }
+    func startRun(id: String) async throws -> ProgramRun { try set(id, boot.isEmpty ? .running : boot.removeFirst()) }
     func stopRun(id: String) async throws -> ProgramRun { try set(id, .stopped) }
     private func set(_ id: String, _ state: ProgramRun.State) throws -> ProgramRun {
         if let failure { throw failure }
@@ -108,7 +112,9 @@ private actor FakePrograms: ProgramsService, PreviewService, LeftoversService {
     // MARK: 표
 
     private func model(_ server: FakePrograms, path: String = "/") -> PreviewModel {
-        PreviewModel(run: run(), path: path) { (server, "mac.ts.net") }
+        let model = PreviewModel(run: run(), path: path) { (server, "mac.ts.net") }
+        model.pause = {}
+        return model
     }
 
     func testExpiredTicketIsRenewedOnlyOnceAtTheSamePlace() async throws {
@@ -152,6 +158,60 @@ private actor FakePrograms: ProgramsService, PreviewService, LeftoversService {
         XCTAssertEqual(shown.hosts.count, 1); XCTAssertEqual(model.run.state, .running); XCTAssertEqual(model.phase, .opening)
     }
 
+    /// 서버는 켜기에 바로 답하고 화면은 몇 초 뒤에 열린다. 그동안 표를 청하지 않고 기다렸다가 연다.
+    func testTurningOnWaitsUntilTheScreenIsUp() async {
+        let refusal = APIError(status: 409, message: "", code: "preview_unavailable")
+        let server = FakePrograms([run(state: .stopped)], tickets: [.failure(refusal), .success(ticket())])
+        let model = model(server), shown = Shown()
+        shown.listen(to: model)
+        await model.open()
+        await server.boots([.starting, .starting, .starting, .running])
+        await model.turnOn()
+        let calls = await server.ticketCalls
+        XCTAssertEqual(calls, 2); XCTAssertEqual(shown.hosts.count, 1); XCTAssertEqual(model.phase, .opening); XCTAssertFalse(model.starting)
+    }
+
+    func testOpeningAProgramThatIsStillStartingWaitsToo() async {
+        let refusal = APIError(status: 409, message: "", code: "preview_unavailable")
+        let server = FakePrograms([run()], tickets: [.failure(refusal), .success(ticket())])
+        await server.boots([.starting, .starting, .running])
+        let model = model(server), shown = Shown()
+        shown.listen(to: model)
+        await model.open()
+        XCTAssertEqual(shown.hosts.count, 1); XCTAssertEqual(model.phase, .opening)
+    }
+
+    func testWaitingForTheScreenEnds() async {
+        let refusal = APIError(status: 409, message: "", code: "preview_unavailable")
+        let server = FakePrograms([run(state: .stopped)], tickets: [.failure(refusal)])
+        let model = model(server)
+        await model.open()
+        await server.boots(Array(repeating: .starting, count: PreviewModel.looks + 1))
+        await model.turnOn()
+        guard case .failed = model.phase else { return XCTFail("끝나지 않음") }
+        // 켜다가 멈춘 것은 이유와 함께 꺼짐으로 돌아온다.
+        await server.become([run(state: .stopped)]); await model.open()
+        await server.boots([.starting, .failed])
+        await model.turnOn()
+        XCTAssertEqual(model.phase, .off); XCTAssertEqual(model.startIssue, "켜지 못했어요")
+    }
+
+    func testCommandThatNeedsApprovalSaysSo() async {
+        let refusal = APIError(status: 409, message: "", code: "preview_unavailable")
+        let server = FakePrograms([run(state: .stopped)], tickets: [.failure(refusal), .failure(refusal), .success(ticket())])
+        let model = model(server), shown = Shown()
+        shown.listen(to: model)
+        await model.open()
+        await server.boots([.waiting])
+        await model.turnOn()
+        XCTAssertEqual(model.phase, .approval)
+        await model.open()
+        XCTAssertEqual(model.phase, .approval); XCTAssertTrue(shown.hosts.isEmpty)
+        // 결재함에서 승인해 켜진 뒤.
+        await server.become([run()]); await model.open()
+        XCTAssertEqual(shown.hosts.count, 1)
+    }
+
     func testCancelledMovesAreNotFailures() {
         XCTAssertNil(PreviewRecovery.failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
         XCTAssertNil(PreviewRecovery.failure(NSError(domain: "WebKitErrorDomain", code: 102)))
@@ -169,6 +229,15 @@ private actor FakePrograms: ProgramsService, PreviewService, LeftoversService {
         let text = PreviewFeedback.text(comment: " 버튼을 키워 주세요 ", name: "가게 화면", port: 43_007, path: "/cart?token=abc")
         XCTAssertTrue(text.hasPrefix("버튼을 키워 주세요\n\n"), text)
         XCTAssertTrue(text.hasSuffix("http://localhost:43007/cart"), text)
+    }
+
+    func testFeedbackResultSaysWhereTheTextIs() {
+        typealias Result = AppStore.PreviewFeedbackResult
+        XCTAssertEqual(Result.after(sent: true, text: "가", draft: ""), .sent)
+        XCTAssertEqual(Result.after(sent: false, text: "가", draft: "가"), .unsent)
+        // 답을 잃은 메시지는 입력창으로 돌아오지 않는다.
+        XCTAssertEqual(Result.after(sent: false, text: "가", draft: ""), .unconfirmed)
+        XCTAssertEqual(Set([Result.sent, .kept, .unsent, .unconfirmed].map(\.notice)).count, 4)
     }
 
     func testStrokeIsDrawnWhereItWasPut() throws {
@@ -226,6 +295,13 @@ private actor FakePrograms: ProgramsService, PreviewService, LeftoversService {
         let sizes = await server.stopCalls.map(\.count)
         XCTAssertEqual(sizes, [200, 30]); XCTAssertEqual(model.items.map(\.id), ["stuck"])
         XCTAssertEqual(model.note, "프로그램 229개를 껐어요. 나머지는 그사이 끝났거나 끌 수 없었어요."); XCTAssertTrue(model.stopping.isEmpty)
+    }
+
+    func testNothingStoppedIsNotCounted() async {
+        let server = FakePrograms(left: [LeftoverProgram(id: "stuck", kind: .browser)]), model = LeftoversModel()
+        await model.load(server)
+        await model.stop(["stuck"], service: server)
+        XCTAssertEqual(model.note, "그사이 끝났거나 끌 수 없는 프로그램이에요.")
     }
 
     func testLeftoverSummary() {

@@ -105,11 +105,17 @@ protocol PreviewService: Sendable {
 extension APIClient: PreviewService {}
 
 @MainActor @Observable final class PreviewModel {
-    enum Phase: Equatable { case opening, ready, off, failed(String) }
+    enum Phase: Equatable {
+        case opening, ready, off, failed(String)
+        /// 켜는 중. 서버는 '켜기'에 바로 답하고, 화면이 열릴 때까지는 몇 초가 더 걸린다.
+        case turningOn
+        /// 켜도 되는지 결재함에서 묻고 있다.
+        case approval
+    }
     private(set) var run: ProgramRun
     private(set) var phase = Phase.opening
     private(set) var starting = false
-    /// 켜지 못한 이유.
+    /// 켜지 못했거나 켜다가 멈춘 이유.
     private(set) var startIssue: String?
     @ObservationIgnored private(set) var route: PreviewRoute?
     /// 지금 보는 자리. 표를 새로 받으면 이 자리를 다시 연다.
@@ -123,6 +129,9 @@ extension APIClient: PreviewService {}
     @ObservationIgnored private let connection: Connection
     @ObservationIgnored private var renewed = false
     @ObservationIgnored private var ticket = 0
+    /// 켜지는지 다시 볼 때까지 쉬는 시간과 볼 횟수(약 1분). 시험이 바꿔 넣는다.
+    @ObservationIgnored var pause: @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(1.5)) }
+    static let looks = 40
     /// 웹 화면이 채운다.
     @ObservationIgnored var show: (@MainActor (PreviewRoute, String) -> Void)?
 
@@ -130,7 +139,9 @@ extension APIClient: PreviewService {}
         self.run = run; self.path = path; self.connection = connection
     }
 
-    func open() async { renewed = false; await connect() }
+    func open() async { renewed = false; startIssue = nil; await connect() }
+    /// 화면을 닫았다. 도는 확인을 멈춘다.
+    func leave() { ticket &+= 1 }
 
     private func connect() async {
         ticket &+= 1
@@ -149,11 +160,36 @@ extension APIClient: PreviewService {}
             if (error as? APIError)?.status == 409, let latest = try? await service.runs(projectID: run.projectId).runs.first(where: { $0.id == run.id }) {
                 guard mine == ticket else { return }
                 run = latest
-                if !latest.isOn { phase = .off; return }
+                switch latest.state {
+                case .running: break
+                case .starting: await waitUntilOn(); return
+                case .waiting: phase = .approval; return
+                case .stopped, .failed, .unknown: phase = .off; return
+                }
             }
             guard mine == ticket else { return }
             phase = .failed(friendlyLoadError(error, what: "화면", verb: "열지"))
         }
+    }
+
+    /// 켜는 중인 프로그램이 켜질 때까지 보다가 연다. 꺼졌거나 묻는 중이면 connect 가 그렇게 보인다.
+    private func waitUntilOn() async {
+        ticket &+= 1
+        let mine = ticket
+        phase = .turningOn
+        for _ in 0..<Self.looks {
+            do { try await pause() } catch { return }
+            guard mine == ticket else { return }
+            // 그사이 연결이 끊겼으면 다음에 다시 본다.
+            guard let service = connection()?.service, let latest = try? await service.runs(projectID: run.projectId).runs.first(where: { $0.id == run.id }) else { continue }
+            guard mine == ticket else { return }
+            run = latest
+            if latest.state == .starting { continue }
+            if latest.state == .failed { startIssue = ProgramText.state(latest) }
+            await connect(); return
+        }
+        guard mine == ticket else { return }
+        phase = .failed(String(localized: "아직 켜는 중이에요. 잠시 뒤 다시 시도해 주세요."))
     }
 
     func finished() {
@@ -162,7 +198,8 @@ extension APIClient: PreviewService {}
     }
 
     func failed(_ failure: PreviewRecovery.Failure) async {
-        guard let route else { return }
+        // 꺼졌거나 켜는 중이면 앞 화면의 늦은 실패다.
+        guard let route, ![.off, .turningOn, .approval].contains(phase) else { return }
         switch PreviewRecovery.next(failure, usesAddress: route.usesAddress, hasAddress: route.ticket.address != nil, renewed: renewed) {
         case .useAddress:
             let next = PreviewRoute(ticket: route.ticket, proxyHost: route.proxyHost, usesAddress: true)
@@ -182,7 +219,12 @@ extension APIClient: PreviewService {}
         defer { starting = false }
         do {
             run = try await service.startRun(id: run.id)
-            await open()
+            renewed = false
+            switch run.state {
+            case .starting: await waitUntilOn()
+            case .waiting: phase = .approval
+            case .running, .stopped, .failed, .unknown: await open()
+            }
         } catch {
             startIssue = (error as? APIError).flatMap { $0.message.isEmpty ? nil : friendlyError($0.message, code: $0.code) }
                 ?? String(localized: "켜지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.")
@@ -241,7 +283,25 @@ extension AppStore {
         case sent
         /// 쓰던 글이 있어 그 글에 이어 넣어 두었다.
         case kept
+        /// 보내지 못해 입력창에 남아 있다.
+        case unsent
+        /// 보냈지만 받았는지 모르거나, 보내지 못한 메시지로 대화에 남아 있다.
+        case unconfirmed
+        /// 아무 데도 남지 않았다. 의견 화면에서 다시 보낸다.
         case failed(String)
+
+        /// 의견 화면을 닫은 뒤 미리 보기 위에 보일 말.
+        var notice: String {
+            switch self {
+            case .sent: String(localized: "의견을 보냈어요")
+            case .kept: String(localized: "쓰던 글이 있어 입력창에 이어 넣어 두었어요. 대화에서 확인하고 보내 주세요.")
+            case .unsent: String(localized: "보내지 못했어요. 입력창에 넣어 두었으니 대화에서 다시 보내 주세요.")
+            case .unconfirmed: String(localized: "보냈는지 확인하지 못했어요. 대화에서 확인해 주세요.")
+            case .failed(let why): why
+            }
+        }
+        /// 보내기가 끝난 뒤의 결과. 보내지 못한 글은 입력창으로 돌아오지만, 답을 잃은 글은 돌아오지 않는다.
+        static func after(sent: Bool, text: String, draft: String) -> Self { sent ? .sent : draft.contains(text) ? .unsent : .unconfirmed }
     }
     /// 화면을 보고 쓴 의견을 지금 프로젝트의 대화로 보낸다(그림은 첨부). 쓰던 글이 있으면 보내지 않고 입력창에 이어 넣는다.
     func sendPreviewFeedback(run: ProgramRun, path: String, comment: String, image: Data) async -> PreviewFeedbackResult {
@@ -261,8 +321,9 @@ extension AppStore {
             return .kept
         }
         drafts.setText(text, for: key)
-        // 실패하면 글과 그림은 입력창에 남고, 까닭은 입력창 위에 보인다.
-        return await ComposerBar.submit(in: self, targetMemberID: nil) ? .sent : .kept
+        // 실패하면 이유는 입력창 위에도 보인다.
+        let sent = await ComposerBar.submit(in: self, targetMemberID: nil)
+        return .after(sent: sent, text: text, draft: drafts.text(for: key))
     }
 
     /// 대화 글의 localhost 링크가 이 프로젝트에서 켜 둔 화면을 가리키는가. 아니면 예전처럼 연다.

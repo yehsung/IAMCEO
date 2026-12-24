@@ -38301,6 +38301,66 @@
         }
       }
     },
+    "아직 켜는 중이에요. 잠시 뒤 다시 시도해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's still turning on. Try again in a moment."
+          }
+        }
+      }
+    },
+    "화면을 켜는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning on the screen"
+          }
+        }
+      }
+    },
+    "이 화면을 닫고 결재함에서 답해 주세요. 승인하면 화면이 켜져요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close this and answer in your Inbox. The screen turns on once you approve."
+          }
+        }
+      }
+    },
+    "보내지 못했어요. 입력창에 넣어 두었으니 대화에서 다시 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't send your feedback. It's in the message box, so send it again from the chat."
+          }
+        }
+      }
+    },
+    "보냈는지 확인하지 못했어요. 대화에서 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm that your feedback was sent. Check the chat."
+          }
+        }
+      }
+    },
+    "그사이 끝났거나 끌 수 없는 프로그램이에요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It had already ended or couldn't be turned off."
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

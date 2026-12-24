@@ -68,7 +68,7 @@ private struct PreviewScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             ZStack {
-                if let browser, model.phase != .off { PreviewSurface(browser: browser).opacity(model.phase == .ready ? 1 : 0).ignoresSafeArea(edges: .bottom) }
+                if let browser, ![.off, .turningOn, .approval].contains(model.phase) { PreviewSurface(browser: browser).opacity(model.phase == .ready ? 1 : 0).ignoresSafeArea(edges: .bottom) }
                 state
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -77,7 +77,7 @@ private struct PreviewScreen: View {
             if browser == nil { browser = PreviewBrowser(model: model) }
             await model.open()
         }
-        .onDisappear { browser?.close(); browser = nil }
+        .onDisappear { model.leave(); browser?.close(); browser = nil }
         // 다른 프로젝트나 다른 서버로 옮기면 이 화면은 닫는다.
         .onChange(of: store.writeNamespace) { _, _ in dismiss() }
         .onChange(of: store.selectedProjectID) { _, _ in dismiss() }
@@ -93,7 +93,7 @@ private struct PreviewScreen: View {
         .sheet(item: $sketch) { item in
             PreviewFeedbackSheet(run: model.run, image: item.image, path: item.path) { result in
                 sketch = nil
-                notice = result == .sent ? String(localized: "의견을 보냈어요") : String(localized: "쓰던 글이 있어 입력창에 이어 넣어 두었어요. 대화에서 확인하고 보내 주세요.")
+                notice = result.notice
             }
         }
     }
@@ -101,7 +101,7 @@ private struct PreviewScreen: View {
     private var bar: some View {
         HStack(spacing: isMac ? 6 : 0) {
             icon("chevron.left", String(localized: "뒤로")) { browser?.webView.goBack() }.disabled(!model.canGoBack || model.phase != .ready)
-            icon("arrow.clockwise", String(localized: "새로 고침")) { notice = nil; reload() }.disabled(model.phase == .opening || model.phase == .off)
+            icon("arrow.clockwise", String(localized: "새로 고침")) { notice = nil; reload() }.disabled([.opening, .off, .turningOn, .approval].contains(model.phase))
             Text(model.run.name).font(CEFont.rowTitle).lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity).padding(.horizontal, 6).accessibilityAddTraits(.isHeader)
             Button { draw() } label: {
@@ -128,6 +128,11 @@ private struct PreviewScreen: View {
             EmptyTile(icon: "power", title: String(localized: "화면이 꺼져 있어요"), detail: model.startIssue, framed: false) {
                 Button(model.starting ? String(localized: "켜는 중…") : String(localized: "다시 켜기")) { Task { await model.turnOn() } }
                     .ceProminentButton().disabled(model.starting || !store.canWrite)
+            }
+        case .turningOn: EmptyTile(loading: true, title: String(localized: "화면을 켜는 중이에요"), framed: false)
+        case .approval:
+            EmptyTile(icon: "hourglass", title: String(localized: "승인을 기다리는 중"), detail: String(localized: "이 화면을 닫고 결재함에서 답해 주세요. 승인하면 화면이 켜져요."), framed: false) {
+                Button("다시 확인") { Task { await model.open() } }.ceSecondaryButton()
             }
         case .failed(let why):
             EmptyTile(icon: "exclamationmark.circle", title: String(localized: "화면을 열 수 없어요"), detail: why, framed: false) {

@@ -142,7 +142,8 @@ extension APIClient: LeftoversService {}
         }
         stopping = []
         if let problem { failure = problem } else {
-            note = stopped == ids.count ? String(localized: "프로그램 \(stopped)개를 껐어요")
+            note = stopped == 0 ? String(localized: "그사이 끝났거나 끌 수 없는 프로그램이에요.")
+                : stopped == ids.count ? String(localized: "프로그램 \(stopped)개를 껐어요")
                 : String(localized: "프로그램 \(stopped)개를 껐어요. 나머지는 그사이 끝났거나 끌 수 없었어요.")
         }
         // 서버가 아는 지금의 목록으로 맞춘다. 읽지 못해도 위에서 뺀 목록이 남는다.

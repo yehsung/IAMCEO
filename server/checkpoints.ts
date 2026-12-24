@@ -209,6 +209,7 @@ export class Checkpoints {
   async list(member: Member): Promise<CheckpointItem[]> {
     const rows = () => this.store.db.query<Row, [string, string]>("SELECT * FROM turn_checkpoints WHERE member_id = ? AND cwd = ? AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 100").all(member.id, member.cwd);
     if (!this.store.db.query("SELECT 1 FROM turn_checkpoints WHERE member_id = ? AND cwd = ?").get(member.id, member.cwd)) return [];
+    await this.finishStopped(member.projectId, member.cwd);
     const line = this.host.writable() ? await this.queued(member.cwd, () => this.timeline(member.cwd)) : null, out: CheckpointItem[] = [], risky: Risky = new Map();
     for (const row of rows()) {
       const base = { id: row.id, label: row.label, startedAt: new Date(row.started_at).toISOString(), endedAt: new Date(row.ended_at!).toISOString() };
@@ -222,6 +223,7 @@ export class Checkpoints {
 
   async plan(id: string): Promise<RestorePlan> {
     const row = this.closed(id);
+    await this.finishStopped(row.project_id, row.cwd);
     return this.queued(row.cwd, async () => {
       const line = await this.timeline(row.cwd), verdict = line && this.row(id)?.state === "closed" ? await this.judge(row, line, new Map(), true) : null;
       if (!line || !verdict) throw refused("restore_unavailable");
@@ -293,6 +295,15 @@ export class Checkpoints {
         await this.host.withLock(row.project_id, LOCK_WAIT.other, () => this.putBack(row));
       } catch (error) { console.warn(`[checkpoints] 되돌리다 멈춘 것(${row.id})을 되돌려 놓지 못했습니다. 다음에 켤 때 다시 합니다:`, (error as Error).message); }
     }
+  }
+
+  /**
+   * 반만 바꾸고 멈춘 되돌리기가 있으면 목록과 계획을 셈하기 전에 먼저 돌려놓는다. 그대로 셈하면 이미 바뀐 파일이 빠지고, 모두 바뀐 뒤 멈췄으면 되돌릴 것이
+   * 없다고 나와 다시 누를 수 없다. 지금 하지 못하면(팀장이 일하는 중) 있는 그대로 보인다.
+   */
+  private async finishStopped(projectId: string, cwd: string): Promise<void> {
+    if (!this.host.writable() || this.running.size || !this.store.db.query("SELECT 1 FROM restores WHERE cwd = ? AND state = 'running'").get(cwd)) return;
+    await this.alone(projectId, cwd, async () => {}).catch(() => {});
   }
 
   /** 도중에 멈춘 되돌리기를 앞 상태로 돌린다. 우리가 쓴 그대로인 파일만이다. */

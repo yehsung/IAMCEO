@@ -44,10 +44,10 @@ private actor FakeGitHub: GitHubService {
     func testShapesFromTheServer() throws {
         let status = try JSONDecoder().decode(GitHubStatus.self, from: Data(#"{"enabled":true,"repo":"o/n","public":true,"problem":"repo_changed","targets":[{"id":"t","kind":"push","branch":"main","state":"stopped","failed":[],"threads":0,"updatedAt":"","noChecks":true}]}"#.utf8))
         XCTAssertEqual(status.problem, .repoChanged); XCTAssertEqual(status.targets.first?.noChecks, true)
-        let threads = try JSONDecoder().decode(GitHubThreadList.self, from: Data(#"{"threads":[{"id":"x","path":"a.ts","line":3,"comments":[{"author":"b","text":"나"}],"url":null,"sent":true},{"id":"y","path":null,"line":null,"comments":[],"url":null}]}"#.utf8)).threads
-        XCTAssertEqual(threads.map(\.sent), [true, nil]); XCTAssertEqual(threads[0].comments, [GitHubComment(author: "b", text: "나")])
-        let result = try JSONDecoder().decode(GitHubSyncResult.self, from: Data(#"{"base":true,"worktree":false,"status":{"enabled":true,"repo":null,"public":null,"problem":null,"targets":[]}}"#.utf8))
-        XCTAssertTrue(result.base); XCTAssertFalse(result.worktree)
+        let threads = try JSONDecoder().decode(GitHubThreadList.self, from: Data(#"{"threads":[{"id":"x","path":"a.ts","line":3,"comments":[{"author":"b","text":"나"}],"url":null,"sent":true,"outdated":true},{"id":"y","path":null,"line":null,"comments":[],"url":null}]}"#.utf8)).threads
+        XCTAssertEqual(threads.map(\.sent), [true, nil]); XCTAssertEqual(threads.map(\.outdated), [true, nil]); XCTAssertEqual(threads[0].comments, [GitHubComment(author: "b", text: "나")])
+        let result = try JSONDecoder().decode(GitHubSyncResult.self, from: Data(#"{"base":true,"worktree":false,"note":"까닭","status":{"enabled":true,"repo":null,"public":null,"problem":null,"targets":[]}}"#.utf8))
+        XCTAssertTrue(result.base); XCTAssertFalse(result.worktree); XCTAssertEqual(result.note, "까닭")
         let body = try JSONEncoder().encode(GitHubThreadsAssignRequest(id: "i", threads: ["x"]))
         XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? NSDictionary, ["id": "i", "threads": ["x"]] as NSDictionary)
     }

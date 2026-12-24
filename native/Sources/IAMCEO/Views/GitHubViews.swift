@@ -251,6 +251,7 @@ private struct GitHubThreadRow: View {
                     HStack(spacing: 8) {
                         if let path = thread.path { Text(verbatim: thread.line.map { "\(path):\($0)" } ?? path).font(CEFont.mono).foregroundStyle(CE.ink2).lineLimit(1).truncationMode(.middle) }
                         if thread.sent == true { Tag(String(localized: "보냈어요"), tone: .neutral) }
+                        if thread.outdated == true { Tag(String(localized: "그 뒤 코드가 바뀜"), tone: .neutral) }
                     }
                     ForEach(Array(thread.comments.enumerated()), id: \.offset) { _, comment in
                         VStack(alignment: .leading, spacing: 1) {

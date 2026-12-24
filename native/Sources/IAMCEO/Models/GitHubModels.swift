@@ -128,6 +128,8 @@ struct GitHubThread: Decodable, Sendable, Equatable, Identifiable {
     var url: String? = nil
     /// 이미 팀장에게 보낸 것.
     var sent: Bool? = nil
+    /// 의견을 단 뒤 그 줄이 바뀌었다. line 은 의견을 달 때의 줄이다.
+    var outdated: Bool? = nil
 }
 extension GitHubThread {
     init(from decoder: Decoder) throws {
@@ -138,6 +140,7 @@ extension GitHubThread {
         comments = c.lenientArray(GitHubComment.self, forKey: GitHubKey("comments")) ?? []
         url = c.lenient(String.self, forKey: GitHubKey("url"))
         sent = c.lenient(Bool.self, forKey: GitHubKey("sent"))
+        outdated = c.lenient(Bool.self, forKey: GitHubKey("outdated"))
     }
 }
 /// GET /api/projects/:id/github/targets/:t/threads
@@ -158,5 +161,7 @@ struct GitHubThreadsAssignRequest: Encodable, Sendable, Equatable {
 struct GitHubSyncResult: Decodable, Sendable, Equatable {
     var base: Bool
     var worktree: Bool
+    /// 작업본을 맞추지 못한 까닭 한 줄.
+    var note: String? = nil
     var status: GitHubStatus
 }

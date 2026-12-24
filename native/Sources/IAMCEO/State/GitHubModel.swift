@@ -60,6 +60,7 @@ extension APIClient: GitHubService {}
             status = result.status; syncing = nil
             let waits = result.status.targets.first { $0.id == target.id }?.canSyncBase == true
             note = waits ? String(localized: "기준 브랜치에 받았어요. 팀장의 작업본은 하던 일이 끝난 뒤 다시 눌러 주세요.") : String(localized: "합쳐진 내용을 받았어요")
+            if waits, let why = result.note, !why.isEmpty { note = [note, why].compactMap { $0 }.joined(separator: "\n") }
         } catch {
             guard projectID == self.projectID else { return }
             syncing = nil

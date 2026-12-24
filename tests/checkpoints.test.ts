@@ -436,6 +436,25 @@ test("앞 상태로 돌려놓지도 못하고 멈추면 일부가 바뀌었다�
   expect(t.db.query("SELECT state, COUNT(*) n FROM restores GROUP BY state ORDER BY state").all()).toEqual([{ state: "done", n: 1 }, { state: "failed", n: 1 }]);
 });
 
+test("반만 바꾸고 멈춘 뒤 목록이나 계획을 다시 읽으면 그것부터 돌려놓고 셈한다", async () => {
+  const t = await world({ files: { "a.txt": "0", "b/b.txt": "0" } });
+  const { member, wt } = await t.add("다시 열기", "again"), dir = wt.path;
+  await t.turn(member, "고친다", () => write(dir, { "a.txt": "1", "b/b.txt": "1" }));
+  const [item] = await t.list(member), first = await t.plan(item!.id), bytes = t.git.bytes.bind(t.git);
+  let reads = 0;
+  t.git.bytes = async (cwd, args, options) => { if (++reads > 2) return null; write(dir, { "b/b.txt": "그사이" }); return bytes(cwd, args, options); };
+  expect(await code(await t.restore(item!.id, first.key))).toEqual({ status: 409, code: "restore_stopped" });
+  write(dir, { "b/b.txt": "1" });
+  // 아직 돌려놓지 못하면 목록은 있는 그대로 답한다.
+  expect(await t.list(member)).toHaveLength(1);
+  expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("0");
+  t.git.bytes = bytes;
+  expect(await t.list(member)).toEqual([item!]);
+  expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("1");
+  expect(await t.plan(item!.id)).toEqual(first);
+  expect((await t.restore(item!.id, first.key)).status).toBe(200);
+});
+
 test("서버가 죽는 순간마다: 별도 프로세스를 강제로 끝내고 복구하면 앞이나 뒤와 같다", async () => {
   const t = await world({ files: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`f/${i}.txt`, `앞 ${i}`])) });
   const { member, wt } = await t.add("강제 종료", "kill"), dir = wt.path;

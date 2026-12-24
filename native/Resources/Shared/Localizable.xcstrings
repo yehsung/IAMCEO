@@ -37047,6 +37047,16 @@
         }
       }
     },
+    "그 뒤 코드가 바뀜" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code changed since"
+          }
+        }
+      }
+    },
     "그 뒤에 다시 바뀐 파일" : {
       "localizations" : {
         "en" : {

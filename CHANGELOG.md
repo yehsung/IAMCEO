@@ -13,6 +13,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 비서와 일하기
 
+- **어느 화면에서나 아잉이에게 메시지를 보냅니다(iPhone, 비서 모드).** 결재함·팀·자료·현황에도 입력칸이 다시 생겼습니다. 자료를 보며 보내면 어떤 자료를 보고 있었는지 함께 전달됩니다.
 - **비서(아잉이)를 누르면 화면 가득 커집니다(iPhone, 비서 모드).** 지금 하는 일, 기다리는 결재, 막히거나 진행 중인 요청을 한 화면에서 보고 그 자리에서 답합니다.
 - **나를 부르는 이름을 정합니다.** 설정 → 일반에서 '대표님' 대신 쓸 이름을 12자까지 적습니다. 모든 프로젝트에 적용됩니다.
 - **비서에게 말해 일을 예약합니다.** "매일 아침 9시에 문의를 정리해 줘"처럼 말하면 그 시각에 일을 시작합니다. Mac이 깨어 있어야 하고, 예정 시각이 두 시간 넘게 지나면 바로 실행하지 않고 먼저 묻습니다.
@@ -25,6 +26,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 결재
 
+- **자료를 보면서 결재에 답합니다.** 답을 기다리는 결재에 붙은 자료를 열면 입력칸에 `결재 답으로 보내기`가 나옵니다. 켜고 보내면 결재함으로 돌아가지 않아도 답이 됩니다. 켜지 않고 보낸 글은 대화이며, 그 글만으로는 결재가 닫히지 않습니다. 비서가 보기에 답 같으면 먼저 확인을 받습니다.
 - **여러 결정을 결재 카드 한 장에서 처리합니다.** 항목마다 고르고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목은 카드에 남습니다. 비서에게 "1번 3번은 추천대로"라고 말해도 됩니다. 비서가 잘못 반영한 항목은 24시간 안에 `다르게 답하기`로 바꿉니다.
 - **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림에서도 지우기·올리기 같은 작업 종류를 알려 줍니다. 알림 중계를 거쳐 쓰는 환경에서는 중계도 이번 버전(0.4.0)으로 다시 배포한 뒤부터 적용됩니다.
 - **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 독립된 작업 공간(작업본)에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 반영·push·배포를 하지 않도록 막습니다(실수를 막기 위한 안전장치이며 완벽한 차단은 아닙니다).
@@ -364,6 +366,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 Working with the assistant
 
+- **Message Aing from any screen (iPhone, assistant mode).** The message box is back on Decisions, Team, Files and Status. When you write while reading a file, the assistant is told which file it was.
 - **Tap Aing to fill the screen (iPhone, assistant mode).** See current work, decisions waiting for you, and requests that are stuck or in progress, and answer right there.
 - **Choose what the team calls you.** Enter a name of up to 12 characters in Settings → General. It applies to every project.
 - **Schedule work by telling the assistant.** Say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake; if a time is missed by more than two hours, the assistant asks first instead of running it.
@@ -376,6 +379,7 @@ Working with the assistant
 
 Decisions
 
+- **Answer a decision while reading its file.** Open a file attached to a waiting decision and the message box offers `Send as decision answer`. Turn it on and your message is the answer, with no trip back to Decisions. Without it the message is just chat and can't close the decision on its own. If it looks like an answer, the assistant asks you first.
 - **Decide several things on one card.** Pick an answer and add a note for each item, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. Items you leave out stay on the card. You can also tell the assistant "1 and 3 as recommended". If the assistant passes on a wrong answer, change that item within 24 hours with `Answer differently`.
 - **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or uploading. Installations that go through the notification relay get this after the relay is redeployed with this version.
 - **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own worktree start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).

@@ -50400,6 +50400,116 @@
           }
         }
       }
+    },
+    "어느 결재의 답인지 고릅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose which decision this answers"
+          }
+        }
+      }
+    },
+    "켜고 보내면 이 글이 결재의 답이 됩니다. 끄면 대화로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on to send this as your answer to the decision. Leave off to send it as a chat message"
+          }
+        }
+      }
+    },
+    "누르면 대화로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click to send it as a chat message instead"
+          }
+        }
+      }
+    },
+    "‘%@’의 답으로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answers “%@”"
+          }
+        }
+      }
+    },
+    "결재 답으로 보내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send as decision answer"
+          }
+        }
+      }
+    },
+    "결재에 답했습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision answered"
+          }
+        }
+      }
+    },
+    "결재에 답할 내용" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your answer to the decision"
+          }
+        }
+      }
+    },
+    "이 자료에 대해 %@에게 말하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message %@ about this file"
+          }
+        }
+      }
+    },
+    "이 서버에서는 결재 답에 첨부를 보낼 수 없습니다. 첨부를 빼고 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server can't take attachments with a decision answer. Remove them and send again."
+          }
+        }
+      }
+    },
+    "답변 결과를 확인하지 못했습니다. 쓴 글은 남겼습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm your answer was received. Your text is still here."
+          }
+        }
+      }
+    },
+    "그 사이 결재가 바뀌어 보내지 않았습니다. 다시 보내면 대화로 갑니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The decision changed, so nothing was sent. Sending again posts this as a chat message."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

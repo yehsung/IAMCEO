@@ -22,6 +22,7 @@ import { openers } from "../openers.ts";
 import { serverCards } from "../server-cards.ts";
 import type { Answered } from "../suggestions.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
+import { viewedDecisionLine } from "../viewed-file.ts";
 import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
 import type { RelayedAnswer } from "./secretary.ts";
@@ -295,7 +296,7 @@ export class OwnerFlows {
     const review = (copy ? reviewCount(this.store.db, message.id) : scheduledContext(this.store, message) + this.openerContext(message) + reviewCode(this.store.db, message.id)) + gitHubText(this.store.db, message.id, copy);
     if (!message.contextFileId) return review;
     const file = this.store.getFile(message.contextFileId);
-    return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})${review}` : review;
+    return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})${copy || message.targetMemberId ? "" : viewedDecisionLine(this.store, message)}${review}` : review;
   }
 
   /** 비서가 먼저 건 말에 대꾸한 글이면 무엇에 대한 대꾸인지. 예약으로 들어온 글은 대꾸가 아니다. */

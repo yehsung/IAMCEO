@@ -551,8 +551,9 @@ struct AppShell: View {
             ForEach(tabs.filter { $0 != .chat }) { tab in
                 NavigationStack(path: router.path(for: tab)) {
                     destinationView(tab)
+                        .modifier(SecretaryComposerDock(tab: tab, route: nil))
                         .modifier(underSecretaryTop)
-                        .navigationDestination(for: PhoneRoute.self) { phoneRoute($0) }
+                        .navigationDestination(for: PhoneRoute.self) { phoneRoute($0, on: tab) }
                         .navigationTitle(store.currentProjectName)
                         .navigationBarTitleDisplayMode(.inline)
                 }
@@ -566,9 +567,10 @@ struct AppShell: View {
         // 본사에는 팀 탭이 없다. 지난번 자리나 다른 화면의 단추가 그리로 보내면 대화로 연다.
         .onChange(of: tabs.contains(router.destination), initial: true) { _, shown in if !shown { router.restoreDestination(.chat) } }
         .sensoryFeedback(.selection, trigger: router.secretaryTab.wrappedValue)
-        // 글은 모두 대화에서 쓴다: 다른 화면의 '지시'는 대화를 열고 입력칸에 커서를 둔다.
+        // 다른 화면의 '지시': 그 화면의 입력칸이 같은 사람에게 보내면 거기서 쓰고, 아니면 대화를 열어 입력칸에 커서를 둔다.
         .onChange(of: router.focusComposer) { _, _ in
             guard router.destination != .chat || router.phonePaths[.chat]?.isEmpty == false else { return }
+            if SecretaryComposerDock.takesFocus(router: router, store: store) { return }
             router.openChat(router.chatTarget)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(450))
@@ -627,18 +629,21 @@ struct AppShell: View {
         .accessibilityElement(children: .contain)
     }
 
-    @ViewBuilder private func phoneRoute(_ route: PhoneRoute) -> some View {
-        switch route {
-        case .member(let id): MemberDetailView(memberID: id).id(id).ceStatusStrips()
-        case .file(let id): FilesView.phoneDetail(fileID: id)
+    private func phoneRoute(_ route: PhoneRoute, on tab: Destination) -> some View {
+        Group {
+            switch route {
+            case .member(let id): MemberDetailView(memberID: id).id(id).ceStatusStrips()
+            case .file(let id): FilesView.phoneDetail(fileID: id)
+            }
         }
+        .modifier(SecretaryComposerDock(tab: tab, route: route))
     }
 
     private var secretaryChat: some View {
         NavigationStack(path: router.path(for: .chat)) {
             ChatView()
                 .modifier(underSecretaryTop)
-                .navigationDestination(for: PhoneRoute.self) { phoneRoute($0) }
+                .navigationDestination(for: PhoneRoute.self) { phoneRoute($0, on: .chat) }
                 .navigationTitle(store.currentProjectName)
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -1723,7 +1728,6 @@ private struct PhoneComposerDock: ViewModifier {
 
 private struct PhoneDockedComposer: View {
     @Environment(AppStore.self) private var store
-    @Environment(DraftStore.self) private var drafts
     @Environment(Router.self) private var router
     let tab: Destination
     /// The folded dock was opened (tap on its pill); folds again when the screen changes or the panel is swiped down.
@@ -1775,13 +1779,89 @@ private struct PhoneDockedComposer: View {
     /// Folded dock: a 40pt glass pill at the trailing edge, "총괄에게 쓰기" (or the recipient's name), with a dot when a
     /// draft is waiting in it. Tapping opens the full composer in place with the keyboard up.
     private func pill(target: String?) -> some View {
-        let name = target.flatMap { id in store.members.first { $0.id == id }?.name } ?? store.leadRankName
-        let hasDraft = !drafts.text(for: DraftStore.key(project: store.selectedProjectID, target: target))
-            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !drafts.files(for: DraftStore.key(project: store.selectedProjectID, target: target)).isEmpty
-        return HStack {
+        ComposerPill(name: target.flatMap { id in store.members.first { $0.id == id }?.name } ?? store.leadRankName,
+                     draftKey: DraftStore.key(project: store.selectedProjectID, target: target)) { expanded = true }
+            .padding(.horizontal, CESpace.m).padding(.top, 2).padding(.bottom, CESpace.s)
+    }
+}
+
+/// 0.4.0: 비서 모드(iPhone)의 다른 화면에도 있는 입력칸. 대화를 열지 않고 지금 보는 화면에서 비서에게 쓴다. 팀장 화면에서는 그 팀장에게 쓴다.
+/// 결재함에서는 작은 단추로 접혀 있다(카드마다 답하는 칸이 따로 있다). 화면마다 하나씩 둔다: 대화에서 연 자료에도 있고, 옆으로 미끄러질 때 그 화면과 함께 움직인다.
+struct SecretaryComposerDock: ViewModifier {
+    @Environment(AppStore.self) private var store
+    let tab: Destination
+    /// 이 화면이 탭의 첫 화면이면 nil.
+    let route: PhoneRoute?
+    func body(content: Content) -> some View {
+        if store.isArchive { content } else { content.ceBar(.bottom) { SecretaryDockedComposer(tab: tab, route: route) } }
+    }
+
+    /// 이 화면의 입력칸이 보내는 사람. 대화에서 고른 사람이 따라오지 않는다: 팀장 화면이면 그 팀장, 나머지는 모두 비서(nil).
+    @MainActor static func target(route: PhoneRoute?, store: AppStore) -> String? {
+        guard case .member(let id) = route, store.members.first(where: { $0.id == id })?.kind == "worker" else { return nil }
+        return id
+    }
+
+    /// 지금 보이는 화면의 입력칸이 '지시'를 받는가.
+    @MainActor static func takesFocus(router: Router, store: AppStore) -> Bool {
+        let route = router.phonePaths[router.destination]?.last
+        if router.destination == .chat && route == nil { return false }
+        let wanted = store.isSecretaryThread(router.chatTarget) ? nil : router.chatTarget
+        return wanted == target(route: route, store: store)
+    }
+}
+
+private struct SecretaryDockedComposer: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let tab: Destination
+    let route: PhoneRoute?
+    @State private var expanded = false
+
+    private var shown: Bool { router.destination == tab && router.phonePaths[tab]?.last == route }
+    private var folds: Bool { tab == .inbox && route == nil }
+    private var readsFile: Bool { if case .file = route { true } else { false } }
+
+    var body: some View {
+        let target = SecretaryComposerDock.target(route: route, store: store)
+        Group {
+            if router.inlineFieldFocused && shown {
+                // 카드 안의 답 칸에 쓰는 동안에는 자판 위에 칸이 둘 겹치지 않게 비운다.
+                Color.clear.frame(height: 0)
+            } else if folds && !expanded {
+                ComposerPill(name: SecretaryCharacter.name, draftKey: DraftStore.key(project: store.selectedProjectID, target: target)) { expanded = true }
+                    .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, CESpace.s)
+            } else {
+                ComposerBar(target: .constant(target), showsTargetPicker: false, namesLead: true,
+                            respondsToFocusRequests: shown && SecretaryComposerDock.takesFocus(router: router, store: store), autoFocus: folds,
+                            onSent: folds ? { expanded = false } : nil,
+                            onOpenChat: { router.go(.chat) },
+                            onSwipeDown: folds ? { expanded = false } : nil,
+                            foldsContextAtRest: readsFile)
+                    .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, CESpace.s)
+                    // 비서에게 쓰는 칸은 유리라 바닥을 깔지 않는다(대화와 같다).
+                    .background { if target != nil { ComposerFloor() } }
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: expanded)
+        .animation(.easeOut(duration: 0.18), value: router.inlineFieldFocused)
+        .onChange(of: shown) { _, now in if !now { expanded = false } }
+        .onChange(of: router.focusComposer) { _, _ in if folds, shown, SecretaryComposerDock.takesFocus(router: router, store: store) { expanded = true } }
+        .layoutProbe("secretary.dock")
+    }
+}
+
+/// 접힌 입력칸: 오른쪽 아래의 작은 단추. 쓰던 글이 있으면 점이 있다.
+private struct ComposerPill: View {
+    @Environment(DraftStore.self) private var drafts
+    let name: String
+    let draftKey: String
+    let open: () -> Void
+    var body: some View {
+        let hasDraft = !drafts.text(for: draftKey).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.files(for: draftKey).isEmpty
+        HStack {
             Spacer(minLength: 0)
-            Button { expanded = true } label: {
+            Button(action: open) {
                 HStack(spacing: 7) {
                     Image(systemName: "square.and.pencil").font(.ceSystem(size: 14, weight: .semibold))
                     Text(hasDraft ? String(localized: "\(name)에게 쓰던 글") : String(localized: "\(name)에게 쓰기")).font(CEFont.secondary.weight(.semibold)).lineLimit(1)
@@ -1796,7 +1876,6 @@ private struct PhoneDockedComposer: View {
             .buttonStyle(.plain)
             .accessibilityLabel(hasDraft ? String(localized: "\(name)에게 쓰던 글 이어 쓰기") : String(localized: "\(name)에게 지시나 질문 쓰기"))
         }
-        .padding(.horizontal, CESpace.m).padding(.top, 2).padding(.bottom, CESpace.s)
     }
 }
 

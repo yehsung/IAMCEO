@@ -49,6 +49,8 @@ struct ComposerBar: View {
     var onOpenChat: (() -> Void)? = nil
     /// iPhone: a downward swipe on the composer. nil = lower the keyboard.
     var onSwipeDown: (() -> Void)? = nil
+    /// 0.4.0: 쉬고 있을 때는 '보던 자료' 줄을 접는다(자료를 읽는 화면. 안내 글이 대신 말한다).
+    var foldsContextAtRest = false
     @State private var importing = false
     @State private var importContext: ComposerUploadContext?
     #if os(iOS)
@@ -89,6 +91,14 @@ struct ComposerBar: View {
     /// The project lead (총괄, or 본사 AI on HQ) receives messages with no explicit target.
     private var leadName: String { store.leadRankName }
     private var recipientName: String { missingTarget ? String(localized: "명부에 없는 대상") : recipient?.name ?? leadName }
+    /// 0.4.0: 보고 있는 자료로 답을 기다리는 결재와, 이 글을 그 답으로 보내기로 켠 것.
+    @State private var answerPick: ViewedDecisionPick?
+    @State private var answerBusy = false
+    @State private var answerError: String?
+    @State private var answered = false
+    @State private var answeredToken = UUID()
+    private var viewedDecisions: [Decision] { ViewedDecision.open(on: contextFile, decisions: store.decisions, files: store.files) }
+    private var answering: Decision? { answerPick?.current(in: viewedDecisions) }
     private var sending: Bool { store.selectedProjectID.map { store.isSending(projectID: $0, targetMemberID: target) } ?? false }
     private var draftText: String { drafts.text(for: key) }
     private var files: [Attachment] { drafts.files(for: key) }
@@ -176,7 +186,11 @@ struct ComposerBar: View {
 
     /// Web placeholders: the receiving project (0.2.7 D5-10) and who gets it. Drawn by `ComposerPlaceholderText`.
     private var placeholder: (project: String?, text: String) {
-        Self.placeholder(missingTarget: missingTarget, hq: store.projectIsHq == true, secretaryThread: store.isSecretaryThread(target),
+        if answering != nil { return (nil, String(localized: "결재에 답할 내용")) }
+        if foldsContextAtRest, contextFile != nil, !missingTarget, store.isSecretaryThread(target) {
+            return (nil, String(localized: "이 자료에 대해 \(SecretaryCharacter.name)에게 말하기"))
+        }
+        return Self.placeholder(missingTarget: missingTarget, hq: store.projectIsHq == true, secretaryThread: store.isSecretaryThread(target),
                          recipientName: recipient?.name, namesLead: namesLead, leadName: leadName, projectName: projectName)
     }
 
@@ -217,8 +231,10 @@ struct ComposerBar: View {
     /// 메신저 모양의 대화에서는 보낸 말풍선이 바로 보인다. 같은 말을 입력창에 또 적느라 창이 커졌다 줄지 않는다.
     private var shownSentTo: String? { slim && onOpenChat == nil ? nil : sentTo }
 
+    private var contextFileShown: Bool { contextFile != nil && (!foldsContextAtRest || focused || hasDraftContent) }
+
     private var hasMetaRow: Bool {
-        contextFile != nil || targetPickerShown || fixedRecipientShown || !files.isEmpty || !pendingUploads.isEmpty || dropTargeted || shownSentTo != nil
+        contextFileShown || answered || targetPickerShown || fixedRecipientShown || !files.isEmpty || !pendingUploads.isEmpty || dropTargeted || shownSentTo != nil
             || quietBlock != nil || (isMac && focused) || !missingUploads.isEmpty
     }
 
@@ -232,7 +248,7 @@ struct ComposerBar: View {
 
     /// A dock whose recipient the screen fixes (a worker's page on 팀) has no chip to show; it names the recipient
     /// in words once a draft hides the placeholder.
-    private var fixedRecipientShown: Bool { namesLead && !targetPickerShown && hasDraftContent }
+    private var fixedRecipientShown: Bool { namesLead && !targetPickerShown && hasDraftContent && answering == nil }
 
     /// Why sending is off (sample, offline, runner connection), shown quietly beside the target chip. Errors and a
     /// removed target take their own line instead.
@@ -295,6 +311,7 @@ struct ComposerBar: View {
         let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             if hasMetaRow { metaRow.padding(.horizontal, 8).padding(.top, 8) }
+            viewedDecisionRow.padding(.horizontal, 8)
             noticeLine.padding(.horizontal, 8)
             HStack(alignment: .bottom, spacing: 0) {
                 attachmentButton
@@ -316,6 +333,7 @@ struct ComposerBar: View {
         // web .cmp__panel: meta row, error line and input row stack with no gap of their own.
         return VStack(alignment: .leading, spacing: 0) {
             if hasMetaRow { metaRow }
+            viewedDecisionRow
             noticeLine
             inputRow
         }
@@ -411,12 +429,12 @@ struct ComposerBar: View {
         .onChange(of: drafts.connectionGeneration) { _, _ in installAttachmentReceiver() }
         #endif
         .onChange(of: router.focusComposer) { _, _ in if respondsToFocusRequests { focusSoon() } }
-        .onChange(of: key) { _, _ in sentTo = nil }
+        .onChange(of: key) { _, _ in sentTo = nil; answered = false }
         .onChange(of: store.selectedProjectID) { _, _ in showTargets = false; omittedContextFileID = nil }
-        .onChange(of: FileLinks.viewedFileID(router: router)) { _, _ in omittedContextFileID = nil }
+        .onChange(of: FileLinks.viewedFileID(router: router)) { _, _ in omittedContextFileID = nil; answerPick = nil; answerError = nil }
         .onChange(of: drafts.connectionGeneration) { _, _ in sentTo = nil }
         .onChange(of: draftText) { old, new in
-            if new.count > old.count { sentTo = nil }
+            if new.count > old.count { sentTo = nil; answered = false }
         }
         .onChange(of: canSend) { _, ready in
             if ready { store.clearBlockedSendNotice(targetMemberID: target) }
@@ -425,10 +443,22 @@ struct ComposerBar: View {
 
     // MARK: Meta row
 
+    /// 0.4.0: 보고 있는 자료에 답을 기다리는 결재가 있을 때만 보인다. 켜지 않고 보내면 지금처럼 대화다.
+    @ViewBuilder private var viewedDecisionRow: some View {
+        let open = viewedDecisions
+        if !open.isEmpty {
+            ViewedDecisionToggle(decisions: open, picked: answering, locked: answerBusy || !store.canWrite) { decision in
+                answerPick = decision.map(ViewedDecisionPick.init); answerError = nil
+                if decision != nil { focusSoon() }
+            }
+            if let answerError { ErrorLine(text: answerError).padding(.horizontal, 8).padding(.bottom, 6) }
+        }
+    }
+
     private var metaRow: some View {
         HStack(spacing: 6) {
             if targetPickerShown { targetChip }
-            if let contextFile { ViewedFileContextChip(file: contextFile) { omittedContextFileID = contextFile.id } }
+            if let contextFile, contextFileShown { ViewedFileContextChip(file: contextFile) { omittedContextFileID = contextFile.id; answerPick = nil; answerError = nil } }
             if fixedRecipientShown {
                 Text("\(recipientName)에게").font(hintFont.weight(.semibold)).foregroundStyle(CE.ink2)
                     .lineLimit(1).padding(.leading, 6)
@@ -452,6 +482,8 @@ struct ComposerBar: View {
                 .accessibilityElement(children: .combine)
             } else if dropTargeted {
                 Text("놓으면 첨부됩니다").font(hintFont).foregroundStyle(CE.ink2).lineLimit(1).layoutPriority(1)
+            } else if answered {
+                Label("결재에 답했습니다", systemImage: "checkmark").font(hintFont).foregroundStyle(CE.ink2).lineLimit(1).layoutPriority(1)
             } else if let shownSentTo {
                 sentHint(shownSentTo).layoutPriority(1)
             }
@@ -771,7 +803,7 @@ struct ComposerBar: View {
         Button { Task { await send() } } label: {
             Group {
                 // iPhone 비서 칸은 보낸 글이 바로 떠서, 오래 걸릴 때만 도는 표시를 보인다.
-                if sending && (!slim || slowSend) { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                if answerBusy || sending && (!slim || slowSend) { ProgressView().controlSize(.small).tint(CE.onAccent) }
                 // F1: 연결을 기다리는 동안은 '연결되면 보내기'(시계).
                 else { Image(systemName: queueMode ? "clock" : "arrow.up").font(.ceSystem(size: 16, weight: .bold)) }
             }
@@ -785,10 +817,10 @@ struct ComposerBar: View {
         }
         // 보낸 순간 가볍게 손에 닿는다(iPhone).
         .sensoryFeedback(.impact(weight: .light), trigger: sentTo) { _, now in now != nil }
-        .disabled(!canSend && !canQueue)
+        .disabled(answerBusy || !canSend && (!canQueue || answering != nil))
         .help(queueMode ? (isMac ? String(localized: "연결되면 보내기 (↩)") : String(localized: "연결되면 보내기"))
                         : (isMac ? String(localized: "보내기 (↩) · 줄바꿈 ⇧↩") : String(localized: "보내기")))
-        .accessibilityLabel(queueMode ? String(localized: "연결되면 \(recipientName)에게 보내기") : String(localized: "\(recipientName)에게 보내기"))
+        .accessibilityLabel(answering != nil ? String(localized: "결재 답으로 보내기") : queueMode ? String(localized: "연결되면 \(recipientName)에게 보내기") : String(localized: "\(recipientName)에게 보내기"))
     }
 
     // MARK: Actions
@@ -890,8 +922,46 @@ struct ComposerBar: View {
         }
     }
 
+    /// 0.4.0: 이 글을 보고 있는 자료의 결재에 답으로 보낸다(결재함의 '메모만 보내기'와 같은 길). 대화에는 남기지 않는다.
+    private func sendAnswer(_ decision: Decision) async {
+        guard !answerBusy else { return }
+        if let reason = Self.sendBlockReason(in: store, targetMemberID: target) {
+            store.explainMessageSendBlock(reason, targetMemberID: target)
+            return
+        }
+        let snapshot = drafts.snapshot(for: key)
+        if !snapshot.attachments.isEmpty && !store.serverTakesRevisions {
+            answerError = String(localized: "이 서버에서는 결재 답에 첨부를 보낼 수 없습니다. 첨부를 빼고 보내 주세요."); return
+        }
+        let text = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let connection = drafts.connectionGeneration
+        sentTo = nil; answered = false; answerError = nil; answerBusy = true
+        let ok = await store.answerDecision(decision, choice: nil, note: text.isEmpty ? nil : text, fileIDs: snapshot.attachments.map(\.id))
+        answerBusy = false
+        guard connection == drafts.connectionGeneration, drafts.namespace == snapshot.namespace else { return }
+        guard ok else {
+            answerError = store.errorMessage.map(friendlyError) ?? String(localized: "답변 결과를 확인하지 못했습니다. 쓴 글은 남겼습니다.")
+            return
+        }
+        drafts.consumeSent(snapshot)
+        guard key == snapshot.key else { return }
+        answerPick = nil; answered = true
+        let token = UUID()
+        answeredToken = token
+        onSent?()
+        try? await Task.sleep(for: .seconds(5))
+        if answeredToken == token { answered = false }
+    }
+
     private func send() async {
         drafts.commitEditors(for: key)
+        if let answering { await sendAnswer(answering); return }
+        // 켜 둔 결재가 그 사이 바뀌었거나 닫혔다. 답으로 쓴 글을 말없이 대화로 보내지 않고 한 번 멈춘다.
+        if answerPick != nil {
+            answerPick = nil
+            store.explainMessageSendBlock(String(localized: "그 사이 결재가 바뀌어 보내지 않았습니다. 다시 보내면 대화로 갑니다."), targetMemberID: target, whileBlocked: false)
+            return
+        }
         // F1: 연결을 기다리는 동안 보내면 '연결되면 보낼 글'로 둔다(기기에 남긴 뒤에 입력칸을 비운다).
         if queueMode {
             sentTo = nil; acceptedMessage = nil

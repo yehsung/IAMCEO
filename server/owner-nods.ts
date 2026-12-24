@@ -68,6 +68,9 @@ export function nodToOffer(text: string): Nod | null {
 const TAKES_IT = /^(?:응|네|예|그래요?|좋아요?)?(?:(?:그렇게|[그이]대로)(?:해요?|해줘요?|해주세요|하세요|하자|진행해요?|진행해줘요?|진행해주세요|진행하자)|진행(?:해요?|해줘요?|해주세요|하세요|하자|합시다)?|승인(?:해요?|해줘요?|해주세요|합니다|할게요?)?|하자|goahead|approved?|proceed)$/;
 export const takesIt = (text: string): boolean => nodOf(text) === "yes" && TAKES_IT.test(bare(text));
 
+/** 비서가 단추를 달아 물은 말에 그렇다고 한 답인가: 맞장구 '응', 또는 '네'로 시작하는 단추. '아니요'와 다른 말은 아니다. */
+export const saysYes = (text: string, choices: readonly string[]): boolean => nodOf(text) === "yes" || choices.some(c => bare(c) === bare(text)) && /^(?:네|예|응|yes)(?![\p{L}\p{N}])/iu.test(text.normalize("NFC").trim());
+
 /** 하지 말고 두라는 말('기다려', '시작하지 마'). '나중에'와 '괜찮아'는 무엇을 미루는지 알 수 없어 아니고, '기다리지 말고'는 거꾸로다. */
 const WAIT = /기다려(?!\s*(?:도|줄))|기다리(?:세요|고\s*있)|멈춰|보류(?!\s*(?:하지|말))|시작하지\s*(?:마|말)|\b(?:wait|hold|pause)\b/i, NO_WAIT = /\b(?:don'?t|do not|no need to|stop)\s+(?:wait|hold|pause)/i;
 export const saysWait = (text: string): boolean => WAIT.test(text.normalize("NFC")) && !NO_WAIT.test(text);

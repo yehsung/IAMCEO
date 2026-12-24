@@ -15,7 +15,7 @@ import { restoreRequestDecisions, retireRequestDecisions } from "../project-rule
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
-import { nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
+import { nodOf, pointsTo, saysWait, saysYes, takesIt } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
@@ -23,6 +23,7 @@ import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
+import { decisionOnFile } from "../viewed-file.ts";
 import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
@@ -762,6 +763,7 @@ export class SecretaryFlows {
     }
     this.requireAnswerWords(source, input);
     this.refuseNod(source, decision, input);
+    if (!input.hold) this.refuseViewed(source, decision);
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
     if (input.hold) {
       if (input.choice || input.note || input.items) throw new ApiError(400, ERROR_CODES.decision_hold_alone.ko, "decision_hold_alone");
@@ -825,6 +827,17 @@ export class SecretaryFlows {
     }
     const names = [decision, ...(decision.items ?? [])].flatMap(d => [d.title, ...d.options.flatMap(o => [o.k, o.label])]);
     if ((decide.length > 1 || open.length > 1) && isShort(source.body) && !source.attachments.length && !pointsTo(source.body, names)) throw refused();
+  }
+
+  /**
+   * 0.4.0: 결재에 걸린 자료를 보며 쓴 글은 그 자료에 대한 말일 수 있어, 그 글만으로는 그 결재에 답하지 못한다(잘못 닫히면 물은 직원이 틀린 답으로 일한다).
+   * 비서가 그 결재를 달아 물었고(post 의 decision_id·choices) 대표가 그렇다고 했을 때만 된다. 근거 원문에는 앞 글과 질문이 함께 실린다(confirmQuote).
+   */
+  private refuseViewed(source: Message, decision: Decision): void {
+    if (!decisionOnFile(this.store, decision, source.contextFileId)) return;
+    const question = confirmedQuestion(this.store, source);
+    if (question && this.store.getMessage(question.id)?.decisionId === decision.id && saysYes(source.body, question.choices)) return;
+    throw new ApiError(409, `${ERROR_CODES.viewed_file_not_answer.ko}. 결재를 정한 말로 보이면 post 에 decision_id(${decision.id})를 달아 어떻게 답할지 한 줄로 묻고 choices 는 "네, 답으로 처리"·"아니요"로 주세요. 그렇다고 하면 그 글 번호로 다시 부르세요`, "viewed_file_not_answer");
   }
 
   // ---- 도움 ----

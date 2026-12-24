@@ -161,6 +161,8 @@ struct HomeView: View {
         .refreshable { await store.refresh() }
         .sheet(item: $completion) { review in TodoCompletionEditor(review: review) }
         .modifier(HostStatusPolling(panel: host))
+        .modifier(ProgramsLoading())
+        .modifier(GitHubLoading())
         .confirmationDialog(droppingTodo.map { "'\($0.title)'\(objectParticle($0.title)) 필요 없음으로 정리할까요?" } ?? "",
                             isPresented: Binding(get: { droppingTodo != nil }, set: { if !$0 { droppingTodo = nil } }),
                             titleVisibility: .visible, presenting: droppingTodo) { todo in
@@ -182,6 +184,8 @@ struct HomeView: View {
         HostStatusCard(panel: host)
         gateCard(project)
         nowCard(project)
+        PreviewCard()
+        GitHubCard()
         missingReports
         columns(turn)
     }
@@ -199,6 +203,8 @@ struct HomeView: View {
         StatusComputerCard(panel: host)
         StatusLimitsCard(panel: host)
         StatusProjectCard()
+        PreviewCard()
+        GitHubCard()
         nowCard(project)
         progressCard
         // 끝난 할 일만 남았으면 맨 아래에 접어 둔다.

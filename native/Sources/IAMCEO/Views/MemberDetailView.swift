@@ -631,7 +631,10 @@ struct MemberDetailView: View {
                 let queued = max(m.queuedCount, store.deliverySummary(memberID: m.id)?.undeliveredCount ?? 0)
                 let buildWait = store.serverFeatures.buildQueue ? m.buildWait : nil
                 let changed = store.serverFeatures.changes && changes.memberID == m.id ? changes.text : nil
-                if !m.next.isEmpty || queued > 0 || decisions > 0 || buildWait != nil || changed != nil {
+                let programs = store.usesPrograms ? store.programs.list(in: m.projectId, memberID: m.id) : []
+                let uploads = store.gitHubTargets(memberID: m.id)
+                let restores = store.usesCheckpoints && m.kind == "worker"
+                if !m.next.isEmpty || queued > 0 || decisions > 0 || buildWait != nil || changed != nil || !programs.isEmpty || restores || !uploads.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         if !m.next.isEmpty {
                             TeamFactRow(label: String(localized: "다음")) {
@@ -641,10 +644,17 @@ struct MemberDetailView: View {
                         if let buildWait {
                             TeamFactRow(label: String(localized: "빌드")) { BuildWaitLine(memberID: m.id, wait: buildWait) }
                         }
-                        if let changed {
+                        if changed != nil || restores {
                             TeamFactRow(label: String(localized: "변경")) {
-                                ChangesSummaryLink(text: changed, target: changesTarget(m), members: store.members)
+                                VStack(alignment: .leading, spacing: isMac ? 6 : 14) {
+                                    if let changed { ChangesSummaryLink(text: changed, target: changesTarget(m), members: store.members) }
+                                    if restores { RestoreLink(memberID: m.id, name: m.name) }
+                                }
                             }
+                        }
+                        if !uploads.isEmpty { TeamFactRow(label: "GitHub") { GitHubMemberLinks(targets: uploads) } }
+                        if !programs.isEmpty {
+                            TeamFactRow(label: String(localized: "프로그램")) { MemberProgramLinks(runs: programs) }
                         }
                         if queued > 0 {
                             TeamFactRow(label: String(localized: "대기열")) {
@@ -684,6 +694,10 @@ struct MemberDetailView: View {
         .task(id: "\(store.writeNamespace)|\(m.id)|\(m.status)|\(store.serverFeatures.changes)") {
             guard m.kind == "worker" || m.kind == "conductor" else { return }
             await changes.load(store, target: changesTarget(m))
+        }
+        .task(id: "\(store.writeNamespace)|\(m.id)|\(m.status)|\(store.usesPrograms)|\(store.usesGitHub)") {
+            await store.loadPrograms()
+            await store.loadGitHub()
         }
     }
     private func changesTarget(_ m: Member) -> ChangesTarget { ChangesTarget(projectID: m.projectId, memberID: m.id) }

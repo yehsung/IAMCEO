@@ -19,6 +19,17 @@ extension APIClient {
         try await send("/api/decisions/\(Self.segment(decisionID))/provisional", body: ["action": action])
     }
 
+    // MARK: 대표에 대한 기억(모든 프로젝트의 비서가 함께 본다)
+    func ownerMemories() async throws -> OwnerMemoryList { try await request("/api/owner/memories") }
+    /// 그 사이 바뀌었으면 409 memory_changed 에 지금 기억이 온다(APIError.changedMemory).
+    func patchOwnerMemory(id: String, request: OwnerMemoryPatchRequest) async throws -> OwnerMemoryResult {
+        try await send("/api/owner/memories/\(Self.segment(id))", method: "PATCH", body: request)
+    }
+    /// 이미 지웠어도 성공이다.
+    func deleteOwnerMemory(id: String) async throws -> OwnerMemoryResult {
+        try await request("/api/owner/memories/\(Self.segment(id))", method: "DELETE")
+    }
+
     // MARK: 빌드 줄(이 Mac 전체)
     func buildQueue() async throws -> BuildQueueState { try await request("/api/build-queue") }
     func setBuildQueue(_ patch: BuildQueuePatch) async throws -> BuildQueueState {
@@ -62,6 +73,18 @@ extension APIClient {
     func github(projectID: String) async throws -> GitHubStatus { try await request(project(projectID) + "/github", timeout: 30) }
     func assignGitHubIssue(projectID: String, number: Int, request body: GitHubIssueAssignRequest) async throws -> Message {
         try await send(project(projectID) + "/github/issues/\(number)/assign", body: body, timeout: 60)
+    }
+    func gitHubIssues(projectID: String) async throws -> GitHubIssueList { try await request(project(projectID) + "/github/issues", timeout: 30) }
+    func gitHubThreads(projectID: String, target: String) async throws -> GitHubThreadList {
+        try await request(project(projectID) + "/github/targets/\(Self.segment(target))/threads", timeout: 30)
+    }
+    /// 고른 리뷰 의견을 맡은 팀장에게. 그 사이 풀린 것이 있으면 409 changes_stale.
+    func assignGitHubThreads(projectID: String, target: String, request body: GitHubThreadsAssignRequest) async throws -> Message {
+        try await send(project(projectID) + "/github/targets/\(Self.segment(target))/threads/assign", body: body, timeout: 60)
+    }
+    /// PR 이 합쳐진 뒤 이 Mac 의 기준 브랜치와 그 작업본을 맞춘다.
+    func syncGitHubBase(projectID: String, target: String) async throws -> GitHubSyncResult {
+        try await request(project(projectID) + "/github/targets/\(Self.segment(target))/sync-base", method: "POST", timeout: 120)
     }
 
     // MARK: 켜 둔 프로그램과 남은 프로그램

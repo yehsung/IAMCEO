@@ -27,6 +27,12 @@ struct ProjectFlow: Codable, Sendable, Equatable {
     var githubRepo: String? = nil
     /// 팀장이 프로그램을 켜 두기.
     var programs = false
+    /// 비서가 먼저 말 걸기: 아침 브리핑과 시각("HH:MM"), 대화 중 제안. 비서 모드가 꺼진 프로젝트에서는 늘 false 다.
+    var briefing = false
+    var briefingTime = ProjectFlow.firstBriefingTime
+    var suggestions = false
+
+    static let firstBriefingTime = "10:00"
 }
 extension ProjectFlow {
     init(from decoder: Decoder) throws {
@@ -38,6 +44,9 @@ extension ProjectFlow {
         github = c.lenient(Bool.self, forKey: FlowKey("github")) ?? false
         githubRepo = c.lenient(String.self, forKey: FlowKey("githubRepo"))
         programs = c.lenient(Bool.self, forKey: FlowKey("programs")) ?? false
+        briefing = c.lenient(Bool.self, forKey: FlowKey("briefing")) ?? false
+        briefingTime = c.lenient(String.self, forKey: FlowKey("briefingTime")).flatMap { FirstTalkTime.date($0) == nil ? nil : $0 } ?? Self.firstBriefingTime
+        suggestions = c.lenient(Bool.self, forKey: FlowKey("suggestions")) ?? false
     }
 }
 /// PUT /api/projects/:id/flow 몸. 보낸 칸만 바뀐다.
@@ -48,10 +57,15 @@ struct ProjectFlowPatch: Encodable, Sendable, Equatable {
     var checkpoints: Bool? = nil
     var github: Bool? = nil
     var programs: Bool? = nil
+    var briefing: Bool? = nil
+    var briefingTime: String? = nil
+    var suggestions: Bool? = nil
 
-    init(interject: Bool? = nil, provisional: Bool? = nil, provisionalWaitMinutes: Int? = nil, checkpoints: Bool? = nil, github: Bool? = nil, programs: Bool? = nil) {
+    init(interject: Bool? = nil, provisional: Bool? = nil, provisionalWaitMinutes: Int? = nil, checkpoints: Bool? = nil, github: Bool? = nil, programs: Bool? = nil,
+         briefing: Bool? = nil, briefingTime: String? = nil, suggestions: Bool? = nil) {
         self.interject = interject; self.provisional = provisional; self.provisionalWaitMinutes = provisionalWaitMinutes
         self.checkpoints = checkpoints; self.github = github; self.programs = programs
+        self.briefing = briefing; self.briefingTime = briefingTime; self.suggestions = suggestions
     }
     /// 달라진 칸만.
     init(from base: ProjectFlow, to edited: ProjectFlow) {
@@ -61,6 +75,9 @@ struct ProjectFlowPatch: Encodable, Sendable, Equatable {
         if base.checkpoints != edited.checkpoints { checkpoints = edited.checkpoints }
         if base.github != edited.github { github = edited.github }
         if base.programs != edited.programs { programs = edited.programs }
+        if base.briefing != edited.briefing { briefing = edited.briefing }
+        if base.briefingTime != edited.briefingTime { briefingTime = edited.briefingTime }
+        if base.suggestions != edited.suggestions { suggestions = edited.suggestions }
     }
 }
 /// GET·PUT /api/projects/:id/flow. flow 는 저장된 설정이고, 지금 듣는 것은 project.flow 다.

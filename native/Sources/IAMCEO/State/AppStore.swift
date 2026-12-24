@@ -155,6 +155,10 @@ final class AppStore: ProjectManagementStore {
     let requestBoard = RequestBoardPanel()
     /// 0.4.0: 지금 프로젝트의 예약 목록(아잉이 화면). Mac 설정의 모든 프로젝트 목록은 설정이 따로 든다.
     let schedules = SchedulePanel()
+    /// 0.4.0: 지금 프로젝트에서 팀이 켜 둔 프로그램(미리 보기 포함).
+    let programs = ProgramsModel()
+    /// 0.4.0: 지금 프로젝트가 GitHub 에 올린 것과 검사 결과.
+    let github = GitHubModel()
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
     var serverSecretaryMode = false
     /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 프로젝트 설정 창의 '팀장별 작업본' 줄을 이것으로 보인다.
@@ -688,7 +692,7 @@ final class AppStore: ProjectManagementStore {
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
-        if !sameServer { serverHostStatus = nil }
+        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset() }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0
@@ -1897,13 +1901,17 @@ final class AppStore: ProjectManagementStore {
 
     /// 0.4.0: 부르는 이름만 저장한다(빈 글자는 처음 값). 성공이면 nil, 실패면 보일 까닭.
     /// 그 사이 다른 설정이 바뀌어 거절되면 새 판을 읽고 한 번만 다시 보낸다: 한 칸뿐이라 덮어도 잃는 것이 없다.
-    func saveOwnerName(_ name: String) async -> String? {
+    func saveOwnerName(_ name: String) async -> String? { await saveOneSetting(SettingsPatchRequest(ownerAddress: name)) }
+    /// 0.4.0: 비서가 대표에 대해 기억하기를 켜고 끈다. 같은 방식이다.
+    func saveOwnerMemory(_ on: Bool) async -> String? { await saveOneSetting(SettingsPatchRequest(ownerMemory: on)) }
+
+    private func saveOneSetting(_ request: SettingsPatchRequest) async -> String? {
         let epoch = generation, unread = String(localized: "설정을 아직 읽지 못했습니다. 잠시 뒤 다시 눌러 주세요.")
         for retry in [false, true] {
             guard let api, canWrite else { return String(localized: "서버에 연결된 뒤에 바꿀 수 있습니다.") }
             guard strictWriteContract, let revision = writeRevisions?.settings else { return unread }
             do {
-                let saved = try await api.patchSettings(request: SettingsPatchRequest(ownerAddress: name), revision: revision)
+                let saved = try await api.patchSettings(request: request, revision: revision)
                 guard epoch == generation else { return nil }
                 acceptSettings(saved)
                 Task { await refresh() }

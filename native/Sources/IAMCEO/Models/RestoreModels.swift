@@ -23,6 +23,8 @@ struct CheckpointItem: Decodable, Sendable, Equatable, Identifiable {
     var files = 0
     var canRestore = false
     var why: RestoreWhy? = nil
+    /// 저장하지 못한 이유를 서버가 따로 알릴 때의 글(저장 공간 부족).
+    var note: String? = nil
 }
 extension CheckpointItem {
     init(from decoder: Decoder) throws {
@@ -34,6 +36,7 @@ extension CheckpointItem {
         files = c.lenient(Int.self, forKey: RestoreKey("files")) ?? 0
         canRestore = c.lenient(Bool.self, forKey: RestoreKey("canRestore")) ?? false
         why = c.lenient(RestoreWhy.self, forKey: RestoreKey("why"))
+        note = c.lenient(String.self, forKey: RestoreKey("note"))
     }
 }
 struct RestoreKeep: Decodable, Sendable, Equatable {

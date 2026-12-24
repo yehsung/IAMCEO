@@ -452,7 +452,10 @@ struct HostStatusDetailSheet: View {
         // 값이 사라지면(연결이 바뀜·되돌린 옛 서버) 패널이 detailOpen 을 끄므로 시트도 닫힌다.
         CESheet(String(localized: "메인 컴퓨터"), subtitle: subtitle, icon: "desktopcomputer", width: 520) {
             if let status = panel.status {
-                HostStatusDetails(status: status)
+                VStack(alignment: .leading, spacing: 22) {
+                    LeftoversRow()
+                    HostStatusDetails(status: status)
+                }
             }
         }
     }

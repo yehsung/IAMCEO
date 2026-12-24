@@ -107,6 +107,8 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var idleSleepHours: Int? = nil
     /// 0.4.0. Only sent when changed, on a server that reports the capability. "" returns to the default.
     var ownerAddress: String? = nil
+    /// 0.4.0. true 는 처음 값(켬)으로 되돌린다.
+    var ownerMemory: Bool? = nil
     /// 0.4.0: 자동 검사(0.3.5 서버부터 안다). 달라진 칸만, 이 칸을 주는 서버에만 싣는다.
     var checks: CheckSettingsPatch? = nil
 }

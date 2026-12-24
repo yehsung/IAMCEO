@@ -74,6 +74,10 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSExceptionDomains:
+            # 0.4.0 미리 보기: 팀이 켜 둔 화면(http://r….localhost)만. 이 이름은 미리 보기 문을 지나야만 열린다.
+            localhost:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
             ts.net:
               NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true
@@ -130,6 +134,10 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSExceptionDomains:
+            # 0.4.0 미리 보기: 팀이 켜 둔 화면(http://r….localhost)만. 이 이름은 미리 보기 문을 지나야만 열린다.
+            localhost:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
             ts.net:
               NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true

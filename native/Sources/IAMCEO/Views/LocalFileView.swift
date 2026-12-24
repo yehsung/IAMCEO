@@ -12,7 +12,9 @@ private struct LocalFileSelection: Identifiable {
     let projectID: String
     var line: Int? = nil
     var member: String? = nil
-    var id: String { [projectID, path, line.map(String.init) ?? "", member ?? ""].joined(separator: "\u{1}") }
+    /// 0.4.0: 파일이 아니라 켜 둔 화면의 주소(localhost)일 때.
+    var preview: PreviewLink? = nil
+    var id: String { [projectID, path, line.map(String.init) ?? "", member ?? "", preview.map { "\($0.port)" } ?? ""].joined(separator: "\u{1}") }
 }
 
 extension EnvironmentValues {
@@ -34,12 +36,21 @@ struct LocalFilePresentation: ViewModifier {
                 ?? (store.stateWindow != nil ? FileLinks.hashLinkFileID(url, projectID: store.selectedProjectID) : nil) {
                 router.openFile(id); return .handled
             }
-            guard let path = LocalFileLinks.path(url) else { return .systemAction }
+            guard let path = LocalFileLinks.path(url) else {
+                // 0.4.0: 팀이 켜 둔 화면의 localhost 주소는 미리 보기로. 휴대폰의 브라우저로는 열리지 않는 주소다.
+                guard let link = store.previewLink(url), let projectID = store.selectedProjectID else { return .systemAction }
+                selection = LocalFileSelection(path: link.path, projectID: projectID, preview: link)
+                return .handled
+            }
             guard let projectID = store.selectedProjectID else { return .handled }
             selection = LocalFileSelection(path: path, projectID: projectID, line: LocalFileLinks.line(url), member: author)
             return .handled
         })
-        .sheet(item: $selection) { item in LocalFileView(path: item.path, projectID: item.projectID, line: item.line, memberID: item.member) }
+        .sheet(item: $selection) { item in
+            if let link = item.preview { PreviewLinkView(link: link) } else {
+                LocalFileView(path: item.path, projectID: item.projectID, line: item.line, memberID: item.member)
+            }
+        }
         .onChange(of: store.selectedProjectID) { _, _ in selection = nil }
     }
 }

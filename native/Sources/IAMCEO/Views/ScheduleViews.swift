@@ -487,6 +487,7 @@ struct ScheduleListView<Head: View>: View {
     @ViewBuilder let head: Head
     @State private var editing: ScheduleEditing?
     @State private var flashID: String?
+    @State private var firstTalk = FirstTalkModel()
 
     private var panel: SchedulePanel { store.schedules }
     private var current: Bool { panel.showsList(for: store.api, projectID: store.selectedProjectID) }
@@ -497,6 +498,7 @@ struct ScheduleListView<Head: View>: View {
             List {
                 Group {
                     head.listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 14, trailing: 0))
+                    if store.usesFirstTalk { FirstTalkCard(model: firstTalk).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 18, trailing: 16)) }
                     notices
                     ForEach(live) { row($0) }
                     if !paused.isEmpty {
@@ -518,6 +520,7 @@ struct ScheduleListView<Head: View>: View {
             .onChange(of: router.aingStage?.scheduleID, initial: true) { _, _ in focus(proxy) }
             .onChange(of: panel.list) { _, _ in focus(proxy) }
         }
+        .modifier(FirstTalkLoading(model: firstTalk))
         // 화면을 새로 열면 차례와 절을 서버의 것으로 맞추고, 그 뒤로는 요약이 바뀔 때만 읽는다.
         .task {
             await store.syncSchedules(fresh: true)

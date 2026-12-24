@@ -3137,8 +3137,9 @@ export class Orchestrator implements OrchestratorApi {
     // (agy 기본 carbon medium)으로 열렸다가 다음에 새로 띄울 때만 neon 이 됐다. 설정에는 null(기본)로 남긴다(rememberSecretaryModel).
     // 0.4.0: Claude·Codex 비서도 같다.
     const applied = before.kind === "secretary" ? this.secretaryDefaultPatch(before, patch) : patch;
-    const updated = await this.usageSwitch.applyMemberConfig(memberId, applied, outcome);
-    if (patch.cli) this.rememberSecretaryCli(memberId, patch.cli);
+    let updated: Member;
+    try { updated = await this.usageSwitch.applyMemberConfig(memberId, applied, outcome); }
+    finally { if (patch.cli) this.rememberSecretaryCli(memberId, patch.cli); }
     if (!patch.cli || patch.cli === beforeCli) this.rememberSecretaryModel(updated, patch);
     return updated;
   }
@@ -3146,6 +3147,7 @@ export class Orchestrator implements OrchestratorApi {
   /**
    * 0.4.0: 팀원 화면에서 바꾼 비서의 AI 도 비서 모드 설정에 남긴다. 남기지 않으면 설정 화면에 옛 AI 가 보이고, 껐다 켤 때 말없이 그 AI 로 돌아갔다.
    * 모델·effort 는 덮지 않는다(rememberSecretaryModel). 비서 모드 설정이 바꾼 것이면 이미 같은 값이라 아무 일도 없다.
+   * 새 AI 를 띄우지 못해 오류로 끝나도 명부가 이미 새 AI 로 바뀌었으면(다음 글이 그 AI 로 연다) 명부를 따른다. 바뀌지 않았으면 그대로 둔다.
    */
   private rememberSecretaryCli(memberId: string, asked: CliProvider): void {
     try {

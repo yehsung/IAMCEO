@@ -210,6 +210,21 @@ describe("비서를 처음 켤 때", () => {
     expect(t.store.getSecretaryMode(t.project.id).cli).toBe("claude");
   });
 
+  test("비서의 AI 를 바꾸다 오류가 나도 설정은 명부의 AI 와 같다: 새 AI 를 띄우지 못한 것은 새 AI, 바꾸기 전에 거절된 것은 옛 AI", async () => {
+    const t = await secretaryOn({ cli: "gemini" });
+    await until(() => !t.runner.isBusy(t.secretary.id), "비서 쉼");
+    t.runner.start = async () => { throw new Error("띄우지 못함"); };
+    expect(await codeOf(() => t.orch.patchMemberConfig(t.secretary.id, { cli: "claude" }))).not.toBeNull();
+    const clis = () => [t.store.requireMember(t.secretary.id).cli, t.store.getSecretaryMode(t.project.id).cli];
+    expect(clis()).toEqual(["claude", "claude"]);
+    const other = await secretaryOn({ cli: "gemini" });
+    await until(() => !other.runner.isBusy(other.secretary.id), "비서 쉼");
+    other.orch["runtime"](other.secretary.id).closing = true;
+    expect(await codeOf(() => other.orch.patchMemberConfig(other.secretary.id, { cli: "claude" }))).toBe("session_busy");
+    other.orch["runtime"](other.secretary.id).closing = false;
+    expect([other.store.requireMember(other.secretary.id).cli, other.store.getSecretaryMode(other.project.id).cli]).toEqual(["gemini", "gemini"]);
+  });
+
   test("상태를 물을 길이 없는 서버는 예전 그대로 Gemini 다", async () => {
     const t = await started();
     expect(await t.orch.secretaryAi(t.project.id)).toBeNull();

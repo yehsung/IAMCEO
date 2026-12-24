@@ -36,6 +36,8 @@ const OTHER_PORT_MS = 3_000;
 const NO_PORT_MS = 120_000;
 /** 부팅 시각은 시계를 맞추면 조금 움직인다. */
 const BOOT_DRIFT_MS = 120_000;
+/** 켠다고 적은 때부터 이 안에 시작한 것이면 우리가 띄운 것일 수 있다. */
+const LAUNCH_MS = 30_000;
 /** 화면이 아닌 것으로 흔히 함께 열리는 포트(Node 검사기, Vite HMR). */
 const SIDE_PORTS = new Set([9229, 24678]);
 
@@ -52,7 +54,7 @@ interface Live {
   child: ChildProcess | null;
   exit: { code: number | null; signal: NodeJS.Signals | null } | null;
   launchedAt: number; stopping: boolean;
-  /** 진짜 시계로 띄운 때(이어받은 것은 없다). */
+  /** 진짜 시계로 띄운 때. */
   spawnedAt?: number;
   /** run 도구가 켜지기를 기다리는 수. 그동안 꺼지면 따로 알리지 않는다(도구의 답에 적는다). */
   waiting: number;
@@ -107,7 +109,20 @@ export async function portBusy(port: number): Promise<boolean> {
   return false;
 }
 
-const treeOf = (live: Live): TreeTarget => ({ root: live.ref, known: live.known, group: live.group, startedAt: live.spawnedAt });
+const treeOf = (live: Live): TreeTarget => ({ root: live.ref, known: live.known, group: live.group, startedAt: live.spawnedAt, ended: live.exit !== null });
+const refOf = (p: Proc): ProcRef => ({ pid: p.pid, started: p.started });
+const rebooted = (row: Row, boot: number | null): boolean => boot !== null && row.boot_at !== null && Math.abs(boot - row.boot_at) >= BOOT_DRIFT_MS;
+/** 줄에 적힌 그 프로세스. pid·시작 시각·묶음이 모두 같을 때만이다. */
+const recorded = (list: readonly Proc[], row: Row): Proc | undefined => row.pid && row.pid > 1 && row.proc_started ? list.find(p => p.pid === row.pid && p.started === row.proc_started && p.pgid === row.pid) : undefined;
+/**
+ * 우리 것으로 확인되지는 않지만 우리가 띄운 것이 남았을 수 있는 프로세스: 시작 시각을 적지 못했거나 글이 어긋난 뿌리, 뿌리만 끝나고 남은 묶음.
+ * 신호는 보내지 않는다. 폴더를 지워도 된다고 답하지 않는 데만 쓴다.
+ */
+function doubtful(list: readonly Proc[], row: Row, boot: number | null): Proc[] {
+  const since = (p: Proc) => p.startedAt - (row.started_at ?? p.startedAt), root = list.find(p => p.pid === row.pid);
+  if (root) return since(root) >= -3_000 && since(root) <= LAUNCH_MS ? [root] : [];
+  return row.pid && !rebooted(row, boot) ? list.filter(p => p.pgid === row.pid && since(p) >= -3_000) : [];
+}
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 const at = (ms: number | null): string | null => ms === null ? null : new Date(ms).toISOString();
 
@@ -118,6 +133,10 @@ export class ProgramRuns {
   private readonly table: ProcessTable;
   private readonly now: () => number;
   private readonly home: string;
+  /** 켜진 것으로 적힌 줄을 아직 확인하지 못했다(목록을 읽지 못함). 확인할 때까지 그 줄은 껐다고 답하지 않는다. */
+  private unread = true;
+  /** 꺼진 것으로 적었지만 남아 있을 수 있는 프로세스. */
+  private readonly lost = new Map<string, TreeTarget>();
   private readonly stopped: ((id: string) => void)[] = [];
   private readonly targets = new Map<string, { at: number; value: Promise<PreviewTarget | null> }>();
   private tail: Promise<unknown> = Promise.resolve();
@@ -131,7 +150,7 @@ export class ProgramRuns {
     this.now = deps.now ?? Date.now;
     this.home = normalizeHome(deps.home);
     projectFlows(store).onChange((projectId, before, after) => { if (!this.closed && before.programs && !after.programs) void this.stopProject(projectId).catch(() => undefined); });
-    this.ready = this.serial(() => this.adopt()).catch(error => { console.warn("[runs] 켜 둔 프로그램을 확인하지 못했습니다:", (error as Error).message); });
+    this.ready = this.serial(() => this.adopt()).catch(error => { console.warn("[runs] 켜 둔 프로그램을 확인하지 못했습니다:", (error as Error).message); this.watch(); });
   }
 
   /** 프로그램이 꺼졌다(까닭을 가리지 않는다). 미리 보기 문이 표를 거둔다. */
@@ -159,7 +178,8 @@ export class ProgramRuns {
   /** 관리하는 모든 pid. S8 의 목록에서 뺀다. */
   async managed(): Promise<ReadonlySet<number>> {
     await this.ready;
-    return new Set([...this.live.values()].flatMap(live => [live.ref.pid, ...live.known.map(ref => ref.pid)]));
+    const unread = this.unread ? this.rows("SELECT * FROM member_runs WHERE state IN ('starting','running')").flatMap(row => row.pid ? [row.pid] : []) : [];
+    return new Set([...unread, ...[...this.live.values()].flatMap(live => [live.ref.pid, ...live.known.map(ref => ref.pid)])]);
   }
 
   // ---- 켜기 ----
@@ -257,11 +277,11 @@ export class ProgramRuns {
   async stopInside(folder: string): Promise<boolean> {
     await this.ready;
     const root = realish(folder);
-    return this.serial(() => this.stopRows(this.rows("SELECT * FROM member_runs WHERE state IN ('waiting','starting','running')").filter(row => isInside(row.cwd, root)), "worktree_removed"));
+    return this.serial(() => this.stopRows(this.rows("SELECT * FROM member_runs").filter(row => isInside(row.cwd, root)), "worktree_removed"));
   }
   async stopProject(projectId: string): Promise<boolean> {
     await this.ready;
-    return this.serial(() => this.stopRows(this.rows("SELECT * FROM member_runs WHERE project_id = ? AND state IN ('waiting','starting','running')", projectId), "owner"));
+    return this.serial(() => this.stopRows(this.rows("SELECT * FROM member_runs WHERE project_id = ?", projectId), "owner"));
   }
   /** 프로젝트를 지우기 전: 모두 끄고 기록 파일을 지운다. 끄지 못한 것이 있으면 지우지 못하게 던진다. */
   async forgetProject(projectId: string): Promise<void> {
@@ -355,10 +375,11 @@ export class ProgramRuns {
     // 띄우기 전에 적는다: 띄우고 나서 서버가 꺼져도 무엇을 켜려 했는지 남는다.
     this.write(id, { state: "starting", port, stop_reason: null, exit_code: null, pid: null, proc_started: null, boot_at: (this.deps.bootAt ?? bootTime)(), home: this.home, decision_id: null, started_at: launchedAt, last_used_at: launchedAt });
     let child: ChildProcess;
-    const log = this.openLog(id);
+    let log = -1;
     try {
+      log = this.openLog(id);
       child = spawn("/bin/zsh", ["-c", port === null ? row.command : row.command.replaceAll("{port}", String(port))], { cwd: row.cwd, env, detached: true, stdio: ["ignore", log, log] });
-    } catch (error) { this.write(id, { state: "failed", stop_reason: "crashed" }); throw error; } finally { closeSync(log); }
+    } catch (error) { this.write(id, { state: "failed", stop_reason: "crashed" }); throw error; } finally { if (log >= 0) closeSync(log); }
     child.on("error", error => console.warn(`[runs] ${id}: 띄우지 못했습니다:`, error.message));
     if (!child.pid) { this.write(id, { state: "failed", stop_reason: "crashed" }); throw new ApiError(500, "프로그램을 띄우지 못했습니다", "run_not_found"); }
     child.unref();
@@ -453,9 +474,16 @@ export class ProgramRuns {
   }
 
   // ---- 안쪽: 끄기 ----
+  /** 켜진 것을 모두 끈다. 꺼진 것으로 적은 줄에서도 남은 것이 없을 때만 true. */
   private async stopRows(rows: Row[], reason: StopReason): Promise<boolean> {
-    const done = await Promise.all(rows.map(row => this.stopRow(row, reason)));
-    return done.every(Boolean);
+    const done = await Promise.all(rows.filter(row => row.state === "waiting" || this.active(row)).map(row => this.stopRow(row, reason)));
+    return done.every(Boolean) && await this.settledLost(rows);
+  }
+  private async settledLost(rows: Row[]): Promise<boolean> {
+    const held = rows.filter(row => this.lost.has(row.id)), list = held.length ? await this.table.list() : [];
+    if (!list) return false;
+    for (const { id } of held) if (!liveTree(list, this.lost.get(id)!).length) this.lost.delete(id);
+    return !held.some(row => this.lost.has(row.id));
   }
   /** 끈 것을 확인하면 true. 이미 꺼진 것도 true. serial 안에서만 부른다. */
   private async stopRow(row: Row, reason: StopReason): Promise<boolean> {
@@ -465,7 +493,8 @@ export class ProgramRuns {
       return true;
     }
     const live = this.live.get(row.id);
-    if (!live) { if (this.active(row)) this.write(row.id, { state: "stopped", stop_reason: "unknown", pid: null }); return true; }
+    // 켜진 것으로 적혔는데 살피고 있지 않으면 아직 확인하지 못한 것이다. 다음 살피기가 이어받거나 꺼진 것으로 적는다.
+    if (!live) { if (!this.active(row)) return true; this.unread = true; this.watch(); return false; }
     // 시작 시각을 아직 적지 못했으면 다시 읽는다. 그래도 모르면 껐다고 적지 않는다.
     if (!this.identify(row.id, live, live.ref.started || live.exit ? null : await this.table.list([live.ref.pid]))) return false;
     live.stopping = true;
@@ -486,7 +515,8 @@ export class ProgramRuns {
     const row = this.row(id);
     if (this.closed || !row || this.live.get(id) !== live) return;
     live.stopping = true;
-    await stopTrees(this.table, [treeOf(live)], this.deps.stop);
+    const [ok] = await stopTrees(this.table, [treeOf(live)], this.deps.stop);
+    if (!ok) this.lost.set(id, treeOf(live));
     const code = live.exit?.code ?? (live.exit?.signal ? 128 + (osConstants.signals[live.exit.signal] ?? 0) : null);
     // 화면이 없는 프로그램이 0 으로 끝난 것은 할 일을 마친 것이다. 개발 서버가 끝난 것은 0 이어도 죽은 것으로 본다.
     const finished = code === 0 && !row.screen;
@@ -495,21 +525,30 @@ export class ProgramRuns {
   }
 
   // ---- 안쪽: 이어받기와 살피기 ----
-  private async adopt(): Promise<void> {
-    const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('starting','running')");
+  /** 켜진 것으로 적힌 줄을 이어받는다. 목록이나 부팅 시각을 읽지 못하면 줄을 그대로 두고 다음 살피기에서 다시 한다. */
+  private async adopt(tries = 4): Promise<void> {
+    const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('starting','running')").filter(row => !this.live.has(row.id)), ours = rows.filter(row => normalizeHome(row.home) === this.home);
     if (this.rows("SELECT * FROM member_runs WHERE state = 'waiting' LIMIT 1").length) this.watch();
-    if (!rows.length) return;
-    const pids = rows.flatMap(row => row.pid && normalizeHome(row.home) === this.home ? [row.pid] : []), boot = (this.deps.bootAt ?? bootTime)();
-    let list = await this.table.list(pids);
-    for (let again = 0; !list && again < 3; again++) { await Bun.sleep(1_000); list = await this.table.list(pids); }
-    for (const row of rows) {
-      const ours = normalizeHome(row.home) === this.home, sameBoot = boot !== null && row.boot_at !== null && Math.abs(boot - row.boot_at) < BOOT_DRIFT_MS;
-      const proc = ours && sameBoot && row.pid && row.pid > 1 && row.proc_started ? list?.find(p => p.pid === row.pid && p.started === row.proc_started && p.pgid === row.pid) : undefined;
-      if (!proc) { this.write(row.id, { state: "stopped", stop_reason: ours && !sameBoot && boot !== null && row.boot_at !== null ? "reboot" : "unknown", pid: null }); continue; }
-      const ref = { pid: proc.pid, started: proc.started };
-      this.live.set(row.id, { ref, known: [ref], group: "leader", child: null, exit: null, launchedAt: row.started_at ?? this.now(), stopping: false, waiting: 0, open: false, usedAt: row.last_used_at ?? this.now() });
+    for (const row of rows) if (!ours.includes(row)) this.write(row.id, { state: "stopped", stop_reason: "unknown", pid: null });
+    const read = async () => ({ boot: (this.deps.bootAt ?? bootTime)(), list: await this.table.list() });
+    let now = ours.length ? await read() : { boot: 0, list: [] };
+    for (let again = 1; (!now.list || now.boot === null) && again < tries; again++) { await Bun.sleep(1_000); now = await read(); }
+    const { boot, list } = now;
+    this.unread = !list || boot === null;
+    if (ours.length) this.watch();
+    if (!list || boot === null) { if (tries > 1) console.warn("[runs] 이 Mac 의 프로세스 목록을 읽지 못해 켜 둔 프로그램을 아직 확인하지 못했습니다. 다시 확인합니다"); return; }
+    for (const row of ours) {
+      const proc = row.boot_at !== null && !rebooted(row, boot) ? recorded(list, row) : undefined;
+      if (!proc) {
+        const left = doubtful(list, row, boot);
+        if (left.length) { this.lost.set(row.id, { root: refOf(left[0]!), known: left.map(refOf) }); console.warn(`[runs] ${row.id}: 켜 둔 프로그램인지 확인할 수 없는 프로세스가 남아 있어 끄지 않았습니다(pid ${left.map(p => p.pid).join(", ")})`); }
+        this.write(row.id, { state: "stopped", stop_reason: rebooted(row, boot) ? "reboot" : "unknown", pid: null });
+        continue;
+      }
+      const live: Live = { ref: refOf(proc), known: [], group: "leader", child: null, exit: null, launchedAt: row.started_at ?? this.now(), spawnedAt: proc.startedAt, stopping: false, waiting: 0, open: false, usedAt: row.last_used_at ?? this.now() };
+      live.known = liveTree(list, treeOf(live)).map(refOf);
+      this.live.set(row.id, live);
     }
-    if (this.live.size) this.watch();
   }
 
   private watch(): void {
@@ -526,9 +565,12 @@ export class ProgramRuns {
     if (this.closed) return;
     const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('waiting','starting','running')");
     if (!rows.length && !this.live.size) { if (this.timer) clearInterval(this.timer); this.timer = null; return; }
-    const adopted = [...this.live].filter(([, live]) => !live.child && !live.stopping), list = adopted.length ? await this.table.list(adopted.map(([, live]) => live.ref.pid)) : [];
+    if (this.unread) await this.serial(() => this.adopt(1));
+    const adopted = [...this.live].filter(([, live]) => !live.child && !live.stopping), list = adopted.length ? await this.table.list() : [];
+    // 이어받은 것은 끝나도 신호가 오지 않는다. 맨 앞이 끝난 뒤에도 남은 것을 알아보도록 자손을 늘 새로 적어 둔다.
     if (list) for (const [id, live] of adopted) {
-      if (!list.some(p => p.pid === live.ref.pid && p.started === live.ref.started)) await this.serial(() => this.ended(id, live));
+      if (list.some(p => p.pid === live.ref.pid && p.started === live.ref.started)) live.known = liveTree(list, treeOf(live)).map(refOf);
+      else await this.serial(() => this.ended(id, live));
     }
     for (const { id, project_id } of rows) {
       const row = this.row(id), live = this.live.get(id);

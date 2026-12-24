@@ -123,10 +123,23 @@ describe("끄기", () => {
     expect(await stopTrees(stuck.table, [{ root: { pid: 10, started: STARTED } }], { ...STOP, sleep: async () => {} })).toEqual([false]);
   });
 
+  test("처음 볼 때부터 시작 시각이 다르면 끝난 것으로 답하지 않는다. 신호도 보내지 않는다", async () => {
+    const root = { pid: 10, started: STARTED }, other = { pid: 10, started: "Thu Dec 24 02:00:00 2026" }, options = { ...STOP, sleep: async () => {} };
+    const fake = fakeTable([other, { pid: 20 }]);
+    expect(await stopTrees(fake.table, [{ root }, { root: { pid: 20, started: STARTED } }, { root: { pid: 30, started: STARTED } }], options)).toEqual([false, true, true]);
+    expect(fake.state.signals).toEqual(["SIGTERM 20"]);
+    // 끝난 것을 직접 받았으면 그 번호는 남의 것이다.
+    expect(await stopTrees(fakeTable([other]).table, [{ root, ended: true }], options)).toEqual([true]);
+  });
+
   test("묶음은 우리 뿌리의 것일 때만 자손으로 본다", () => {
     const base = fakeTable([{ pid: 10 }, { pid: 30, ppid: 1, pgid: 10 }]).state.list, root = { pid: 10, started: STARTED };
     const pids = (list: Proc[], group?: "leader" | "held") => liveTree(list, { root, group, startedAt: Date.parse("2026-12-24T01:00:00Z") }).map(p => p.pid).sort();
     expect([pids(base), pids(base, "leader"), pids(base.slice(1), "leader"), pids(base.slice(1), "held")]).toEqual([[10], [10, 30], [], [30]]);
+    // 그 묶음의 우리 것이 하나라도 살아 있으면 뿌리가 끝난 뒤에도 그 묶음은 우리 것이다.
+    const list = [...base.slice(1), { ...base[1]!, pid: 31 }], since = Date.parse("2026-12-24T01:00:00Z");
+    expect(liveTree(list, { root, known: [{ pid: 30, started: STARTED }], group: "leader", startedAt: since }).map(p => p.pid).sort()).toEqual([30, 31]);
+    expect(liveTree(list, { root, known: [{ pid: 30, started: "x" }], group: "leader", startedAt: since })).toEqual([]);
     // 같은 번호를 다른 프로세스가 쓰면 그 묶음은 남의 것이다.
     expect(pids(base.map(p => p.pid === 10 ? { ...p, started: "Thu Dec 24 03:00:00 2026" } : p), "held")).toEqual([]);
     expect(liveTree([{ ...base[0]!, pid: process.pid }], { root: { pid: process.pid, started: STARTED } })).toEqual([]);
@@ -152,6 +165,8 @@ describe("ps·lsof 읽기", () => {
     expect(parseListening("p7\nf1\nn*:80\nf2\nn[::1]:81\np8\nf3\nn127.0.0.1:82\n")).toEqual([{ pid: 7, host: "*", port: 80 }, { pid: 7, host: "::1", port: 81 }, { pid: 8, host: "127.0.0.1", port: 82 }]);
     expect([unescapeLsof("/a/\\xed\\x95\\x9c b"), unescapeLsof("/a/한\\\\n"), unescapeLsof("/plain")]).toEqual(["/a/한 b", "/a/한\\n", "/plain"]);
     const me = (await systemProcesses.list([process.pid]))![0]!;
+    // 시간대가 바뀌어도 같은 글이도록 UTC 로 적는다.
+    expect(Math.abs(Date.parse(`${me.started} UTC`) - me.startedAt)).toBeLessThan(3_000);
     // step-down 이 견주는 글과 같아야 한다.
     expect(me.started).toBe((await import("../server/lifecycle/step-down.ts")).processStartedAt(process.pid)!);
   });

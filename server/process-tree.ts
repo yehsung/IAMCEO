@@ -10,9 +10,9 @@ export interface Proc {
   tty: string | null;
   /** 실제 메모리(RSS). */
   bytes: number;
-  /** `ps -o lstart=`(LC_ALL=C)의 글. lifecycle/step-down.ts processStartedAt 와 같은 모양이다. */
+  /** `ps -o lstart=`(LC_ALL=C, TZ=UTC)의 글. lifecycle/step-down.ts processStartedAt 와 같은 모양이다. */
   started: string;
-  /** 시작한 때(ms, 1초쯤 어긋난다). started 의 글은 시간대를 몰라 견주는 데만 쓰고, 나이는 이것으로 잰다. */
+  /** 시작한 때(ms, 1초쯤 어긋난다). 나이는 이것으로 잰다. */
   startedAt: number;
   /** 줄바꿈과 한글은 ps 가 바꿔 적는다. 판정에만 쓰고 보여 줄 글은 commands() 로 읽는다. */
   command: string;
@@ -33,10 +33,13 @@ export interface ProcessTable {
   signal(pid: number, signal: "SIGTERM" | "SIGKILL"): void;
 }
 
-/** 명령 하나를 돌려 표준 출력을 준다. 시간을 넘기거나 띄우지 못하면 null. lsof 는 하나라도 못 찾으면 1 로 끝나므로 받을 종료 코드를 따로 적는다. */
+/**
+ * 명령 하나를 돌려 표준 출력을 준다. 시간을 넘기거나 띄우지 못하면 null. lsof 는 하나라도 못 찾으면 1 로 끝나므로 받을 종료 코드를 따로 적는다.
+ * 시간대는 늘 UTC 다: ps 의 시작 시각은 지역 시각 글이라, Mac 의 시간대가 바뀌면 같은 프로세스도 다른 것으로 보인다.
+ */
 async function read(cmd: string[], locale: string, okCodes: readonly number[] = [0], timeoutMs = 10_000): Promise<string | null> {
   try {
-    const child = Bun.spawn(cmd, { env: { LC_ALL: locale, PATH: "/usr/sbin:/usr/bin:/bin:/sbin" }, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const child = Bun.spawn(cmd, { env: { LC_ALL: locale, TZ: "UTC", PATH: "/usr/sbin:/usr/bin:/bin:/sbin" }, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
     let late = false;
     const timer = setTimeout(() => { late = true; child.kill("SIGKILL"); }, timeoutMs);
     try {
@@ -132,10 +135,12 @@ export interface TreeTarget {
   /** 앞서 이 나무에서 본 것. 부모가 먼저 끝나 떨어져 나간 자손도 이것으로 알아본다. */
   known?: readonly ProcRef[];
   /**
-   * 뿌리가 자기 묶음의 맨 앞으로 띄운 것이다(우리가 띄운 프로그램만). 같은 묶음에 남은 것도 자손으로 본다. leader 는 뿌리가 살아 있는 동안만,
-   * held 는 뿌리가 끝난 뒤에도(끝나는 것을 이 서버가 바로 받은 것만. 나중에 안 것이면 그 번호를 남이 다시 썼을 수 있다).
+   * 뿌리가 자기 묶음의 맨 앞으로 띄운 것이다(우리가 띄운 프로그램만). 같은 묶음에 남은 것도 자손으로 본다. leader 는 뿌리나 그 묶음의 known 이
+   * 하나라도 살아 있는 동안만(그동안은 번호가 다시 쓰이지 않는다), held 는 뿌리가 끝난 뒤에도(끝나는 것을 이 서버가 바로 받은 것만. 나중에 안 것이면 그 번호를 남이 다시 썼을 수 있다).
    */
   group?: "leader" | "held";
+  /** 뿌리가 끝난 것을 이 서버가 직접 받았다. 그 번호에 다른 프로세스가 있으면 남의 것이다. */
+  ended?: boolean;
   /** 뿌리를 띄운 때. 뿌리가 이미 끝났으면 묶음에서 이보다 먼저 시작한 것은 우리 것이 아니다. */
   startedAt?: number;
 }
@@ -147,7 +152,7 @@ export interface TreeTarget {
 export function liveTree(list: readonly Proc[], target: TreeTarget): Proc[] {
   const byPid = new Map(list.map(p => [p.pid, p])), found = new Map<number, Proc>();
   for (const ref of [target.root, ...target.known ?? []]) { const p = byPid.get(ref.pid); if (p && p.started === ref.started) found.set(p.pid, p); }
-  if (target.group && (found.has(target.root.pid) || (target.group === "held" && !byPid.has(target.root.pid)))) {
+  if (target.group && (found.has(target.root.pid) || (!byPid.has(target.root.pid) && (target.group === "held" || [...found.values()].some(p => p.pgid === target.root.pid))))) {
     const since = (found.get(target.root.pid)?.startedAt ?? target.startedAt ?? Infinity) - 3_000;
     for (const p of list) if (p.pgid === target.root.pid && p.startedAt >= since) found.set(p.pid, p);
   }
@@ -158,12 +163,13 @@ export function liveTree(list: readonly Proc[], target: TreeTarget): Proc[] {
 export interface StopOptions { graceMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<unknown> }
 /**
  * 나무들을 끈다: 모두에게 SIGTERM, graceMs 뒤에도 남은 것에 SIGKILL. 그사이 새로 생긴 자손도 다시 찾아 끈다. 모두 끝난 것을 확인한 나무만 true.
- * 이미 끝난 나무(하나도 없음)도 true 다.
+ * 이미 끝난 나무(하나도 없음)도 true 다. 다만 처음부터 뿌리의 번호에 시작 시각이 다른 프로세스가 있으면 끝난 것인지 알 수 없어 신호 없이 false 다.
  */
 export async function stopTrees(table: ProcessTable, targets: readonly TreeTarget[], options: StopOptions = {}): Promise<boolean[]> {
   const grace = options.graceMs ?? 5_000, poll = options.pollMs ?? 250, sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
-  const known = targets.map(target => [...target.known ?? []]), done = targets.map(() => false), asked = new Set<string>();
+  const known = targets.map(target => [...target.known ?? []]), done = targets.map(() => false), asked = new Set<string>(), unsure = targets.map(() => false);
   const uid = userInfo().uid;
+  let looked = false;
   const send = (p: Proc, signal: "SIGTERM" | "SIGKILL") => {
     if (p.uid !== uid) return;
     try { table.signal(p.pid, signal); } catch { /* 이미 끝났거나 끌 수 없다. 다음 목록이 말해 준다 */ }
@@ -171,11 +177,15 @@ export async function stopTrees(table: ProcessTable, targets: readonly TreeTarge
   for (let waited = 0, kills = 0, began = Date.now(); ; waited += Math.max(poll, Date.now() - began), began = Date.now()) {
     const list = await table.list();
     if (!list) return done;
-    const force = waited >= grace;
+    const force = waited >= grace, first = !looked;
+    looked = true;
     targets.forEach((target, i) => {
-      if (done[i]) return;
+      if (done[i] || unsure[i]) return;
       const live = liveTree(list, { ...target, known: known[i]! });
-      if (!live.length) { done[i] = true; return; }
+      if (!live.length) {
+        if (first && !target.ended && list.some(p => p.pid === target.root.pid)) unsure[i] = true; else done[i] = true;
+        return;
+      }
       known[i] = live.map(p => ({ pid: p.pid, started: p.started }));
       for (const p of live) {
         const key = `${p.pid} ${p.started}`;
@@ -183,7 +193,7 @@ export async function stopTrees(table: ProcessTable, targets: readonly TreeTarge
         else if (!asked.has(key)) { asked.add(key); send(p, "SIGTERM"); }
       }
     });
-    if (done.every(Boolean) || (force && ++kills > 8)) return done;
+    if (done.every((ok, i) => ok || unsure[i]) || (force && ++kills > 8)) return done;
     await sleep(poll);
   }
 }

@@ -52,7 +52,7 @@ describe("글자 보기", () => {
     for (const no of ["아직 안 보냈어", "보냈어?", "어제 네가 보내 준 파일을 다시 열어서 이름을 바꿨어"]) expect(saysDone(no)).toBe(false);
   });
   test("말한 날", () => {
-    const at = Date.parse("2026-03-04T03:00:00Z"), days = (text: string) => { const { exact, vague } = daysSaid(text, at, "UTC"); return [[...exact].sort(), vague]; }; // 수요일
+    const at = Date.parse("2026-03-04T03:00:00Z"), days = (text: string) => { const { exact, vague } = daysSaid(text, at, "UTC"); return [[...exact].sort(), vague] as [string[], boolean]; }; // 수요일
     expect(days("금요일까지 할게")).toEqual([["2026-03-06"], false]);
     expect(days("다음 주 월요일에 할게")[0]).toEqual(["2026-03-09"]);
     expect(days("3월 20일까지 할게")).toEqual([["2026-03-20"], false]);

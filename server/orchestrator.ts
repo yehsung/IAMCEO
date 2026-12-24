@@ -7061,10 +7061,10 @@ export class Orchestrator implements OrchestratorApi {
   /**
    * 0.3.1(C3, 검토 engine-4): 압축이 끝났다(서버가 넣은 압축·Claude 가 쉬는 동안 스스로 한 압축). 같은 세션·같은 세대라도 앞 봉투의 판 요약은 요약문 속에 흐려졌으니
    * 비서의 판 요약 열쇠를 지워 다음 봉투에 판 요약을 다 싣는다('앞과 같음' 한 줄만 가면 비서가 열린 결재·요청을 모른다). 0.2.7 의 압축 뒤 상시 규칙 다시 싣기와 같은 까닭이다.
-   * 이어받기(지난 대화)는 지우지 않는다: 같은 세션의 압축 요약에 그 대화가 들어 있고, 열린 요청·결재는 판 요약이 다시 싣는다.
+   * 이어받기(지난 대화)는 찾기(recall)를 켠 판에서만 다시 싣는다. 끈 판에서는 같은 세션의 압축 요약에 그 대화가 들어 있고, 열린 요청·결재는 판 요약이 다시 싣는다.
    */
   private noteCompactedForSecretary(member: Member): void {
-    if (member.kind === "secretary") this.secretaryTurns.forgetDigestKey(member.id);
+    if (member.kind === "secretary") this.secretaryTurns.noteCompacted(member.id);
   }
 
   private afterCompacted(member: Member): void {

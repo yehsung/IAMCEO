@@ -103,7 +103,7 @@ struct HostStatusCardView: View {
 
     var body: some View {
         HomeCard(title: String(localized: "메인 컴퓨터"), meta: note, links: headerLinks) {
-            let rows = status.map(HostStatusText.limitRows) ?? placeholderCLIs.map { HostLimitRow(cli: $0, windows: []) }
+            let rows = status.map { HostStatusText.limitRows($0, now: now) } ?? placeholderCLIs.map { HostLimitRow(cli: $0, windows: []) }
             HomeRowButton(vertical: 6, action: onOpen) {
                 VStack(alignment: .leading, spacing: 10) {
                     // 첫 줄·계기 아래 줄은 값이 없어도 그린다('—'): 값이 와도, 칸 하나를 잠깐 읽지 못해도 높이가 같다.
@@ -159,11 +159,13 @@ struct HostStatusCardView: View {
                     } else if wraps {
                         ChipFlow(spacing: 14, lineSpacing: 4) {
                             ForEach(row.windows) { window in windowItem(window, long: long) }
+                            age(row)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: 16) {
                             ForEach(row.windows) { window in windowItem(window, long: long).fixedSize() }
+                            age(row)
                         }
                         Spacer(minLength: 0)
                     }
@@ -173,13 +175,19 @@ struct HostStatusCardView: View {
         }
     }
 
-    /// "5시간 23% · 2시간 뒤". 사용률은 80% 이상 주의, 95% 이상 경고 색.
+    @ViewBuilder private func age(_ row: HostLimitRow) -> some View {
+        if let age = HostStatusText.limitAge(row.windows, now: now) {
+            Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
+        }
+    }
+
+    /// "5시간 23% · 2시간 뒤", "주간 초기화됨". 사용률은 80% 이상 주의, 95% 이상 경고 색.
     private func windowItem(_ window: UsageLimitWindow, long: Bool) -> some View {
-        let level = HostLevel(pct: window.usedPct)
+        let level = HostLevel(pct: window.used(at: now))
         return HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(UsageText.windowLabel(window) ?? window.window)
                 .font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(1)
-            Text(HostStatusText.percent(window.usedPct))
+            Text(UsageText.used(window, now: now))
                 .font(CEFont.secondary.weight(.semibold)).monospacedDigit().foregroundStyle(level.tone?.color ?? CE.ink)
                 .lineLimit(1).fixedSize().layoutPriority(1)
             if let reset = HostStatusText.resetText(window, long: long, now: now) {
@@ -188,7 +196,7 @@ struct HostStatusCardView: View {
                     .lineLimit(1).fixedSize().layoutPriority(1)
             }
         }
-        .help(HostStatusText.resetHint(window, now: now) ?? "")
+        .help(HostStatusText.limitHint(window, now: now) ?? "")
     }
 }
 
@@ -249,7 +257,7 @@ struct HostGauge: View {
 
 /// iPhone 홈: 카드 전체(약 200pt) 대신 한 줄 요약 'Mac 이름 · CPU n% · 램 n% · SSD n%' 와 한도 하나(80% 를 넘은 것, 없으면 가장 많이 쓴 것).
 /// 누르면 같은 자세히 보기. 80%·95% 색 규칙은 카드와 같다. 한 줄에 다 들어가지 않으면 한도(와 머리 글)가 둘째 줄로 내려가고 이름·한도 이름이
-/// 먼저 줄어든다. 그래도 넘치면(큰 글자·영어·날짜가 붙은 '…기준'·긴 Gemini 창 이름) 통계 세 칸이 감기고 한도와 머리 글이 각자 한 줄이다:
+/// 먼저 줄어든다. 그래도 넘치면(큰 글자·영어·날짜가 붙은 '…기준'·모델 이름이 붙은 긴 창 이름) 통계 세 칸이 감기고 한도와 머리 글이 각자 한 줄이다:
 /// 어느 배치든 글이 꺾쇠와 카드 밖으로 넘치지 않는다(넘칠 글은 말줄임).
 /// 한 줄이든 두 줄이든 보통 글자 크기에서는 44pt 줄 하나라, 값이 오기 전의 자리(한 줄)와 높이가 같다.
 struct HostStatusSummaryView: View {
@@ -352,7 +360,7 @@ struct HostStatusSummaryView: View {
         }
     }
 
-    private var limit: UsageLimitWindow? { status.flatMap(HostStatusText.summaryLimit) }
+    private var limit: UsageLimitWindow? { status.flatMap { HostStatusText.summaryLimit($0, now: now) } }
 
     private var name: some View {
         let host = status?.hostName ?? ""
@@ -387,13 +395,13 @@ struct HostStatusSummaryView: View {
         .lineLimit(1)
     }
 
-    /// 한도 이름. 창 이름이 이미 제공자 이름으로 시작하면(Gemini 묶음 이름 'Gemini 3.5 Pro' 등) 제공자 이름을 다시 붙이지 않는다.
+    /// 한도 이름. 창 이름이 이미 제공자 이름으로 시작하면(모르는 Gemini 묶음 'Gemini 3.5 Pro' 등) 제공자 이름을 다시 붙이지 않는다.
     static func limitName(_ window: UsageLimitWindow, provider: String) -> String {
         let label = UsageText.windowLabel(window) ?? window.window
         return label.lowercased().hasPrefix(provider.lowercased()) ? label : "\(provider) \(label)"
     }
 
-    /// "Codex 주간 96%"(사용률만 단계 색). 한도 이름이 길면(Gemini 묶음) 이름이 줄어든다. `floor` 를 주면 배치를 고를 때 그만큼만 잰다.
+    /// "Codex 주간 96%"(사용률만 단계 색). 한도 이름이 길면(모델별 주간 한도) 이름이 줄어든다. `floor` 를 주면 배치를 고를 때 그만큼만 잰다.
     private func limitText(_ window: UsageLimitWindow, floor: CGFloat? = nil) -> some View {
         let level = HostLevel(pct: window.usedPct)
         return HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -542,8 +550,8 @@ struct HostStatusDetails: View {
                 }
                 ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
                     if index > 0 { RowDivider(inset: 0) }
-                    SettingsRow(HostStatusText.windowTitle(window), hint: HostStatusText.resetHint(window, now: now)) {
-                        value(HostStatusText.percent(window.usedPct), level: HostLevel(pct: window.usedPct))
+                    SettingsRow(HostStatusText.windowTitle(window), hint: HostStatusText.limitHint(window, now: now)) {
+                        value(UsageText.used(window, now: now), level: HostLevel(pct: window.used(at: now)))
                     }
                 }
             }

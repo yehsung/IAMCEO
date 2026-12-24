@@ -44,6 +44,7 @@ export interface HostStatusDeps {
   server: () => HostServerInfo;
   /** 계정 한도(`/api/usage` 와 같은 수집). */
   limits: () => UsageLimitWindow[];
+  limitWindows: () => UsageLimitWindow[];
   /** 서버가 이미 읽어 둔 계정(새로 읽지 않는다). */
   accounts: () => CliAccount[];
 }
@@ -171,7 +172,7 @@ function osCpuTimes(): CpuTimes | null {
 }
 
 /** 서버가 쓰는 기본 의존. 시험(IAMCEO_TEST)에서는 외부 명령을 돌리지 않는다(넣은 run 만 쓴다). */
-export function defaultHostStatusDeps(server: () => HostServerInfo, limits: () => UsageLimitWindow[], accounts: () => CliAccount[]): HostStatusDeps {
+export function defaultHostStatusDeps(server: () => HostServerInfo, limits: () => UsageLimitWindow[], limitWindows: () => UsageLimitWindow[], accounts: () => CliAccount[]): HostStatusDeps {
   return {
     run: process.env.IAMCEO_TEST === "1" ? async () => null : argv => runHostCommand(argv),
     now: Date.now,
@@ -184,7 +185,7 @@ export function defaultHostStatusDeps(server: () => HostServerInfo, limits: () =
     hostName: hostname,
     diskPath: homedir(),
     disk: probeDisk,
-    server, limits, accounts,
+    server, limits, limitWindows, accounts,
   };
 }
 
@@ -234,6 +235,7 @@ export class HostStatusReader {
       battery: battery === null ? null : parseBattery(battery),
       server: deps.server(),
       limits: safe(() => deps.limits(), []),
+      limitWindows: safe(() => deps.limitWindows(), []),
       accounts: hostAccounts(safe(() => deps.accounts(), [])),
     };
   }

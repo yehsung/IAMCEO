@@ -67,7 +67,7 @@ import { ACCESS_LOG_LIMITS, authenticate, DeviceKeys, principalKey, safeEqual, t
 import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAllResult, DeviceRevokeResult } from "../shared/types.ts";
 import { ERROR_CODES, errorText } from "../shared/error-codes.ts";
 import { USAGE_MAX_DAYS } from "../shared/types.ts";
-import { readUsageLimits, UsageCollector, usageReport, type UsageSource } from "./usage.ts";
+import { readLimitWindows, readUsageLimits, UsageCollector, usageReport, type UsageSource } from "./usage.ts";
 import { v040Capabilities } from "./project-flow.ts";
 import { Changes } from "./changes.ts";
 import { hasCheckpoints } from "./checkpoints.ts";
@@ -852,6 +852,7 @@ function serverHostStatus(ctx: ServerContext): HostStatusReader {
     ...defaultHostStatusDeps(
       () => { const size = readSizeVitals(config.dbPath); return { version: VERSION, startedAt: processStartedAt, rssMb: size.rssMb, dbMb: size.dbMb }; },
       () => readUsageLimits(store.db),
+      () => readLimitWindows(store.db),
       () => ctx.cliLogins?.knownAccounts() ?? []),
     ...ctx.hostStatus,
   });

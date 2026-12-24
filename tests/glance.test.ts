@@ -141,15 +141,21 @@ describe("AI 계정 한도", () => {
     expect(read([limit("claude", "seven_day", 10_080, 90, { resetsAt: at(29) })])).toEqual([{ cli: "claude", five: null, week: shown(90, at(29)) }]);
     expect(read([limit("claude", "seven_day", 10_080, 90, { resetsAt: at(29) }), limit("claude", "seven_day_opus", 10_080, 3, { resetsAt: at(50) })])[0]!.week).toEqual(shown(3, at(50)));
   });
-  test("초기화 시각을 모르면 창의 길이만큼 지난 값은 뺀다", () => {
+  test("초기화 시각을 모르면 창의 길이만큼 지났을 때 초기화된 것으로 싣는다", () => {
     const ago = (hours: number) => ({ observedAt: new Date(NOW - hours * 3_600_000).toISOString() });
-    expect(read([limit("codex", "primary", 300, 88, ago(5.1))])).toEqual([]);
+    const old = ago(5.1), ended = new Date(Date.parse(old.observedAt) + 5 * 3_600_000).toISOString();
+    expect(read([limit("codex", "primary", 300, 88, old)])).toEqual([{ cli: "codex", five: { usedPct: 88, resetsAt: ended, observedAt: old.observedAt }, week: null }]);
+    // 쓰지 않은 Gemini 의 5시간 창은 0% 에 초기화 시각이 없다. 주간만 남지 않는다.
+    expect(read([limit("gemini", "gemini-5h", null, 0, old), limit("gemini", "gemini-weekly", null, 100, { ...old, resetsAt: "2026-12-27T01:00:00.000Z" })])[0]).toMatchObject({ five: { resetsAt: ended }, week: { usedPct: 100 } });
     expect(read([limit("codex", "primary", 300, 88, ago(4.9)), limit("codex", "secondary", 10_080, 12, ago(60))])[0]).toMatchObject({ five: { usedPct: 88 }, week: { usedPct: 12 } });
   });
-  test("3일 넘게 못 본 값은 뺀다. 묵은 큰 값이 새 값을 가리지 않는다", () => {
+  test("3일 넘게 못 본 값은 아직 초기화되지 않은 창만 남긴다. 묵은 큰 값이 새 값을 가리지 않는다", () => {
     const day = 86_400_000, old = new Date(NOW - 3 * day - 1).toISOString(), edge = new Date(NOW - 3 * day).toISOString();
     expect(read([limit("claude", "seven_day", 10_080, 90, { observedAt: old })])).toEqual([]);
+    expect(read([limit("claude", "seven_day", 10_080, 90, { observedAt: old, resetsAt: at(29) })])).toEqual([]);
     expect(read([limit("claude", "seven_day", 10_080, 90, { observedAt: edge })])).toHaveLength(1);
+    // 다 써서 멈춘 AI 는 새 값이 오지 않는다. 초기화될 때까지 막혀 있다.
+    expect(read([limit("gemini", "gemini-weekly", null, 100, { observedAt: old, resetsAt: at(50) })])).toEqual([{ cli: "gemini", five: null, week: { usedPct: 100, resetsAt: at(50), observedAt: old } }]);
     expect(read([limit("claude", "seven_day_opus", 10_080, 90, { observedAt: old }), limit("claude", "seven_day", 10_080, 3)])[0]!.week).toEqual(shown(3));
   });
 });

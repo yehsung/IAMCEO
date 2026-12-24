@@ -122,6 +122,26 @@ struct UsageLimitWindow: Decodable, Sendable, Equatable, Identifiable {
     }
 }
 
+extension UsageLimitWindow {
+    /// Gemini 한도 묶음의 뜻. Antigravity CLI 는 창의 길이도, 어느 모델의 한도인지도 따로 알려 주지 않아 묶음 ID 로 안다(server/gemini-quota.ts 와 같은 이름).
+    private var bucket: (models: String?, minutes: Int)? {
+        guard provider == RankSettingsCLI.gemini.rawValue else { return nil }
+        let id = window.lowercased()
+        guard let minutes = id.hasSuffix("-5h") ? 300 : id.hasSuffix("-weekly") ? 10_080 : nil else { return nil }
+        if id == "gemini-5h" || id == "gemini-weekly" { return (nil, minutes) }
+        if id.hasPrefix("3p-") { return ("Antigravity Claude·GPT", minutes) }
+        return id.hasPrefix("gemini-argon") ? ("Gemini 4 Argon", minutes) : nil
+    }
+    /// 창의 길이(분). 모르면 nil.
+    var minutes: Int? { windowMinutes ?? bucket?.minutes }
+    /// 그 AI 의 기본 한도가 아니라 따로 세는 모델들의 한도이면 그 이름(Antigravity 안의 Claude·GPT, Gemini 4 Argon). 요약에는 싣지 않는다.
+    var separateModels: String? { bucket?.models }
+    /// 초기화 시각이 지났는데 새 값을 아직 읽지 못했다: usedPct 는 지금 값이 아니다.
+    func isReset(at now: Date) -> Bool { parseISODate(resetsAt).map { $0 <= now } ?? false }
+    /// 지금 값으로 보일 사용률. 초기화된 창이면 nil.
+    func used(at now: Date) -> Double? { isReset(at: now) ? nil : usedPct }
+}
+
 struct UsageReport: Decodable, Sendable, Equatable {
     var generatedAt: String
     var days: Int
@@ -132,9 +152,10 @@ struct UsageReport: Decodable, Sendable, Equatable {
     var members: [UsageMemberRow]
     var projects: [UsageProjectRow]
     var daily: [UsageDayRow]
+    /// 서버의 limitWindows(초기화된 창도 있다). 그 칸이 없는 옛 서버면 limits.
     var limits: [UsageLimitWindow]
 
-    enum CodingKeys: String, CodingKey { case generatedAt, days, from, to, retentionDays, totals, members, projects, daily, limits }
+    enum CodingKeys: String, CodingKey { case generatedAt, days, from, to, retentionDays, totals, members, projects, daily, limits, limitWindows }
     private struct Totals: Decodable { let value: UsageAmounts; init(from decoder: Decoder) throws { value = try UsageAmounts(decoder) } }
 
     init(generatedAt: String = "", days: Int = 7, from: String = "", to: String = "", retentionDays: Int = 90, totals: UsageAmounts = UsageAmounts(),
@@ -155,7 +176,7 @@ struct UsageReport: Decodable, Sendable, Equatable {
         totals = c.lenient(Totals.self, forKey: .totals)?.value ?? UsageAmounts()
         projects = c.lenientArray(UsageProjectRow.self, forKey: .projects) ?? []
         daily = c.lenientArray(UsageDayRow.self, forKey: .daily) ?? []
-        limits = c.lenientArray(UsageLimitWindow.self, forKey: .limits) ?? []
+        limits = c.lenientArray(UsageLimitWindow.self, forKey: .limitWindows) ?? c.lenientArray(UsageLimitWindow.self, forKey: .limits) ?? []
     }
 }
 
@@ -188,10 +209,21 @@ enum UsageText {
         return String(localized: "입력 \(tokenCount(input, locale: locale)) · 출력 \(tokenCount(output, locale: locale))")
     }
 
+    /// 창 길이의 이름: "5시간", "주간", "2시간". 모르는 길이면 nil.
+    static func lengthName(_ minutes: Int?) -> String? {
+        switch minutes {
+        case 300: String(localized: "5시간")
+        case 10_080: String(localized: "주간")
+        case let minutes? where minutes > 0 && minutes % 60 == 0: String(localized: "\(minutes / 60)시간")
+        default: nil
+        }
+    }
+
     /// 한도 창의 이름. 모르는 창이면 nil(그 창은 보이지 않는다).
-    /// Gemini 는 Antigravity CLI 가 알려 준 한도 묶음의 이름을 그대로 쓴다(창 길이를 알려 주지 않는다).
+    /// Gemini 의 기본 한도는 다른 AI 처럼 "5시간"·"주간", 따로 세는 모델의 한도는 "Gemini 4 Argon 주간". 모르는 묶음은 이름을 그대로 쓴다.
     static func windowLabel(_ limit: UsageLimitWindow) -> String? {
         if limit.provider == RankSettingsCLI.gemini.rawValue {
+            if let length = lengthName(limit.minutes) { return limit.separateModels.map { "\($0) \(length)" } ?? length }
             let name = limit.window.trimmingCharacters(in: .whitespacesAndNewlines)
             return name.isEmpty ? nil : name
         }
@@ -200,31 +232,42 @@ enum UsageText {
             let rest = limit.window[range.upperBound...]
             return rest.isEmpty ? nil : rest.prefix(1).uppercased() + rest.dropFirst()
         }()
-        let base: String?
-        switch limit.windowMinutes {
-        case 300: base = String(localized: "5시간")
-        case 10_080: base = String(localized: "주간")
-        case let minutes? where minutes > 0 && minutes % 60 == 0: base = String(localized: "\(minutes / 60)시간")
-        default: base = nil
-        }
-        guard let base else { return nil }
+        guard let base = lengthName(limit.windowMinutes) else { return nil }
         return model.map { "\(base) \($0)" } ?? base
     }
 
     static func percent(_ value: Double) -> String { "\(Int(value.rounded()))%" }
 
-    /// "5시간 23% · 주간 41%". 아는 창만.
-    static func limitsValue(_ limits: [UsageLimitWindow]) -> String {
-        limits.compactMap { limit in windowLabel(limit).map { "\($0) \(percent(limit.usedPct))" } }.joined(separator: " · ")
+    /// 창 하나의 값: "23%", 초기화된 창은 위젯과 같은 말로 "초기화됨".
+    static func used(_ limit: UsageLimitWindow, now: Date = Date()) -> String {
+        limit.used(at: now).map(percent) ?? String(localized: "glance.reset", defaultValue: "초기화됨")
+    }
+    /// 초기화된 창에 붙이는 설명.
+    static var resetNote: String { String(localized: "초기화된 뒤 새 값을 아직 읽지 못했습니다") }
+
+    /// 지금 값으로 보이는 것 가운데 가장 오래된 것을 본 때(위젯과 같다). 모두 초기화됐으면 nil.
+    static func observedAt(_ limits: [UsageLimitWindow], now: Date) -> String? {
+        limits.filter { !$0.isReset(at: now) && parseISODate($0.observedAt) != nil }
+            .min { parseISODate($0.observedAt)! < parseISODate($1.observedAt)! }?.observedAt
     }
 
-    /// "3분 전 기준 · 5시간 한도 14:20 초기화". 초기화 시각은 가장 가까운 것 하나만.
+    /// 줄 제목이 모델 이름을 이미 적은 자리의 창 이름(길이만).
+    private static func shortLabel(_ limit: UsageLimitWindow) -> String? {
+        limit.separateModels == nil ? windowLabel(limit) : lengthName(limit.minutes)
+    }
+
+    /// "5시간 23% · 주간 41%". 아는 창만.
+    static func limitsValue(_ limits: [UsageLimitWindow], now: Date = Date()) -> String {
+        limits.compactMap { limit in shortLabel(limit).map { "\($0) \(used(limit, now: now))" } }.joined(separator: " · ")
+    }
+
+    /// "3분 전 기준 · 5시간 한도 14:20 초기화". 초기화 시각은 가장 가까운 것 하나만. 보일 값이 모두 초기화됐으면 그 설명.
     static func limitsHint(_ limits: [UsageLimitWindow], now: Date = Date()) -> String {
         var parts: [String] = []
-        let newest = limits.max { (parseISODate($0.observedAt) ?? .distantPast) < (parseISODate($1.observedAt) ?? .distantPast) }
-        if let newest, case let seen = relativeTime(newest.observedAt, now: now), !seen.isEmpty { parts.append(String(localized: "\(seen) 기준")) }
+        if !limits.isEmpty, limits.allSatisfy({ $0.isReset(at: now) }) { return resetNote }
+        if case let seen = relativeTime(observedAt(limits, now: now), now: now), !seen.isEmpty { parts.append(String(localized: "\(seen) 기준")) }
         let next = limits.compactMap { limit -> (Date, String)? in
-            guard let at = parseISODate(limit.resetsAt), at > now, let label = windowLabel(limit) else { return nil }
+            guard let at = parseISODate(limit.resetsAt), at > now, let label = shortLabel(limit) else { return nil }
             return (at, label)
         }.min { $0.0 < $1.0 }
         if let (at, label) = next {

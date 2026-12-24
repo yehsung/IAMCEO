@@ -144,10 +144,11 @@ struct HostStatus: Decodable, Sendable, Equatable {
     var disk: HostDisk?
     var battery: HostBattery?
     var server: HostServerInfo?
+    /// 서버의 limitWindows(초기화된 창도 있다). 그 칸이 없는 옛 서버면 limits.
     var limits: [UsageLimitWindow]
     var accounts: [HostAccount]
 
-    enum CodingKeys: String, CodingKey { case observedAt, hostName, uptimeSec, cpu, memory, disk, battery, server, limits, accounts }
+    enum CodingKeys: String, CodingKey { case observedAt, hostName, uptimeSec, cpu, memory, disk, battery, server, limits, limitWindows, accounts }
     init(observedAt: String, hostName: String, uptimeSec: Double? = nil, cpu: HostCPU = HostCPU(), memory: HostMemory = HostMemory(),
          disk: HostDisk? = nil, battery: HostBattery? = nil, server: HostServerInfo? = nil,
          limits: [UsageLimitWindow] = [], accounts: [HostAccount] = []) {
@@ -164,7 +165,7 @@ struct HostStatus: Decodable, Sendable, Equatable {
         disk = c.lenient(HostDisk.self, forKey: .disk)
         battery = c.lenient(HostBattery.self, forKey: .battery)
         server = c.lenient(HostServerInfo.self, forKey: .server)
-        limits = (c.lenientArray(UsageLimitWindow.self, forKey: .limits) ?? []).filter { $0.usedPct.isFinite }
+        limits = (c.lenientArray(UsageLimitWindow.self, forKey: .limitWindows) ?? c.lenientArray(UsageLimitWindow.self, forKey: .limits) ?? []).filter { $0.usedPct.isFinite }
         accounts = c.lenientArray(HostAccount.self, forKey: .accounts) ?? []
     }
 
@@ -202,7 +203,7 @@ enum HostLevel: Int, Sendable, Comparable {
 /// 카드의 한도 한 줄(로그인된 CLI 하나).
 struct HostLimitRow: Identifiable, Sendable, Equatable {
     let cli: String
-    /// 그 CLI 에서 가장 중요한 창(짧은 창부터).
+    /// 창 길이마다 하나(짧은 창부터). 많이 쓴 차례로 바꾸지 않는다.
     let windows: [UsageLimitWindow]
     var id: String { cli }
 }
@@ -239,10 +240,10 @@ enum HostStatusText {
     }
 
     /// iPhone 한 줄 요약에 싣는 한도 하나: 로그인된 CLI 의 중요한 창 가운데 가장 많이 쓴 것(80% 를 넘은 한도가 있으면 그것이다).
-    /// 같으면 카드의 차례(Claude → Codex → Gemini, 짧은 창부터)에서 앞의 것. 한도가 없으면 nil.
-    static func summaryLimit(_ status: HostStatus) -> UsageLimitWindow? {
+    /// 같으면 카드의 차례(Claude → Codex → Gemini, 짧은 창부터)에서 앞의 것. 초기화된 창은 견주지 않는다. 한도가 없으면 nil.
+    static func summaryLimit(_ status: HostStatus, now: Date = Date()) -> UsageLimitWindow? {
         var best: UsageLimitWindow?
-        for window in limitRows(status).flatMap(\.windows) where best.map({ window.usedPct > $0.usedPct }) ?? true { best = window }
+        for window in limitRows(status, now: now).flatMap(\.windows).filter({ !$0.isReset(at: now) }) where best.map({ window.usedPct > $0.usedPct }) ?? true { best = window }
         return best
     }
 
@@ -338,28 +339,25 @@ enum HostStatusText {
         status.disk.map { String(localized: "\(bytes($0.freeBytes)) 남음") }
     }
 
-    /// 한 CLI 에서 가장 중요한 창. Claude·Codex 는 창 길이(5시간·주간)마다 가장 많이 쓴 창 하나씩(모델별 주간 한도가 더 차 있으면
-    /// 그것: 막히는 쪽이 중요하다), 짧은 창부터. Gemini 는 가장 많이 쓴 한도 묶음 하나. 이름을 모르는 창은 뺀다(UsageText 와 같다).
-    static func keyWindows(_ cli: RankSettingsCLI, _ limits: [UsageLimitWindow]) -> [UsageLimitWindow] {
-        let mine = limits.filter { $0.provider == cli.rawValue && UsageText.windowLabel($0) != nil }
-        switch cli {
-        case .claude, .codex:
-            let lengths = Set(mine.compactMap(\.windowMinutes)).sorted()
-            return lengths.compactMap { minutes in
-                mine.filter { $0.windowMinutes == minutes }.max { lhs, rhs in
-                    lhs.usedPct != rhs.usedPct ? lhs.usedPct < rhs.usedPct : lhs.window.count > rhs.window.count
-                }
+    /// 한 CLI 의 요약에 보일 창: 창 길이(5시간·주간)마다 하나씩, 짧은 창부터. 세 AI 가 같고 위젯(server/glance.ts glanceLimits)과도 같은 규칙이다.
+    /// 길이가 같은 창이 여럿이면(모델별 주간 한도) 아직 지금 것인 창이 먼저, 그다음 가장 많이 쓴 것이다: 막히는 쪽이 중요하다.
+    /// 길이를 모르는 창과 따로 세는 모델의 한도(Antigravity 의 Claude·GPT, Argon)는 뺀다. 자세히 보기에는 있다.
+    static func keyWindows(_ cli: RankSettingsCLI, _ limits: [UsageLimitWindow], now: Date = Date()) -> [UsageLimitWindow] {
+        let mine = limits.filter { $0.provider == cli.rawValue && $0.separateModels == nil && UsageText.lengthName($0.minutes) != nil }
+        return Set(mine.compactMap(\.minutes)).sorted().compactMap { minutes in
+            mine.filter { $0.minutes == minutes }.max { lhs, rhs in
+                let over = (lhs.isReset(at: now), rhs.isReset(at: now))
+                if over.0 != over.1 { return over.0 }
+                return lhs.usedPct != rhs.usedPct ? lhs.usedPct < rhs.usedPct : lhs.window.count > rhs.window.count
             }
-        case .gemini:
-            return mine.max { $0.usedPct < $1.usedPct }.map { [$0] } ?? []
         }
     }
 
     /// 카드의 한도 줄: 로그인된 CLI(로그인 안 됨으로 확인된 CLI 는 뺀다. 서버가 계정을 아직 읽지 않았으면 한도가 있는 CLI)마다 한 줄.
-    static func limitRows(_ status: HostStatus) -> [HostLimitRow] {
+    static func limitRows(_ status: HostStatus, now: Date = Date()) -> [HostLimitRow] {
         RankSettingsCLI.allCases.compactMap { cli in
             if status.accounts.first(where: { $0.cli == cli.rawValue })?.loggedIn == false { return nil }
-            let windows = keyWindows(cli, status.limits)
+            let windows = keyWindows(cli, status.limits, now: now)
             return windows.isEmpty ? nil : HostLimitRow(cli: cli.rawValue, windows: windows)
         }
     }
@@ -384,16 +382,31 @@ enum HostStatusText {
         return "\(String(localized: "\(when) 초기화")) · \(String(localized: "\(duration(at.timeIntervalSince(now))) 뒤"))"
     }
 
-    /// 상세의 한도 줄 이름: "Claude 5시간", "Gemini <묶음 이름>".
-    static func windowTitle(_ window: UsageLimitWindow) -> String {
-        "\(providerName(window.provider)) \(UsageText.windowLabel(window) ?? window.window)"
+    /// 그 줄의 값이 묵었으면(위젯과 같이 30분) "3시간 전 기준". 새 값이거나 보일 값이 모두 초기화됐으면 nil.
+    static func limitAge(_ windows: [UsageLimitWindow], now: Date = Date()) -> String? {
+        guard let observed = UsageText.observedAt(windows, now: now), let at = parseISODate(observed),
+              now.timeIntervalSince(at) > GlanceMoment.limitOldAfter else { return nil }
+        return String(localized: "\(relativeTime(observed, now: now)) 기준")
     }
 
-    /// 상세의 모든 창: Claude → Codex → Gemini, CLI 안에서는 짧은 창부터(같으면 이름 순). 이름을 모르는 창은 뺀다.
+    /// 상세의 한 창 아래 글: 초기화 시각과, 묵은 값이면 언제 본 것인지. 초기화된 창은 그 설명.
+    static func limitHint(_ window: UsageLimitWindow, now: Date = Date()) -> String? {
+        if window.isReset(at: now) { return UsageText.resetNote }
+        let parts = [resetHint(window, now: now), limitAge([window], now: now)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// 상세의 한도 줄 이름: "Claude 5시간", "Gemini 주간", "Antigravity Claude·GPT 주간", 모르는 묶음은 "Gemini <묶음 이름>".
+    static func windowTitle(_ window: UsageLimitWindow) -> String {
+        let label = UsageText.windowLabel(window) ?? window.window
+        return window.separateModels == nil ? "\(providerName(window.provider)) \(label)" : label
+    }
+
+    /// 상세의 모든 창: Claude → Codex → Gemini, CLI 안에서는 짧은 창부터(같으면 이름 순). 따로 세는 모델의 한도는 그 뒤, 이름을 모르는 창은 뺀다.
     static func allWindows(_ status: HostStatus) -> [UsageLimitWindow] {
         RankSettingsCLI.allCases.flatMap { cli in
             status.limits.filter { $0.provider == cli.rawValue && UsageText.windowLabel($0) != nil }.sorted {
-                ($0.windowMinutes ?? .max, $0.window) < ($1.windowMinutes ?? .max, $1.window)
+                ($0.separateModels ?? "", $0.minutes ?? .max, $0.window) < ($1.separateModels ?? "", $1.minutes ?? .max, $1.window)
             }
         }
     }
@@ -424,11 +437,11 @@ enum HostStatusText {
         parts.append("CPU \(percent(status.cpu.usagePct))")
         parts.append([String(localized: "램"), percent(status.memory.usedPct), memoryDetail(status) ?? ""].filter { !$0.isEmpty }.joined(separator: " "))
         parts.append(["SSD", percent(status.disk?.usedPct), diskDetail(status) ?? ""].filter { !$0.isEmpty }.joined(separator: " "))
-        for row in limitRows(status) {
+        for row in limitRows(status, now: now) {
             let windows = row.windows.map { window in
-                [UsageText.windowLabel(window) ?? "", percent(window.usedPct), resetText(window, long: true, now: now) ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+                [UsageText.windowLabel(window) ?? "", UsageText.used(window, now: now), resetText(window, long: true, now: now) ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
             }
-            parts.append("\(providerName(row.cli)) " + windows.joined(separator: ", "))
+            parts.append("\(providerName(row.cli)) " + (windows + [limitAge(row.windows, now: now)].compactMap { $0 }).joined(separator: ", "))
         }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }

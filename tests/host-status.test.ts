@@ -161,6 +161,7 @@ function fakeDeps(extra: Partial<HostStatusDeps> = {}) {
     disk: () => ({ totalBytes: 994_662_584_320, freeBytes: 30_520_995_840 }),
     server: () => ({ version: "9.9.9", startedAt: "2026-12-20T08:00:00.000Z", rssMb: 312.4, dbMb: 88.1 }),
     limits: () => [],
+    limitWindows: () => [],
     accounts: () => [],
     ...extra,
   };
@@ -182,6 +183,7 @@ describe("HostStatusReader", () => {
       battery: null,
       server: { version: "9.9.9", startedAt: "2026-12-20T08:00:00.000Z", rssMb: 312.4, dbMb: 88.1 },
       limits: [],
+      limitWindows: [],
       accounts: [],
     } satisfies HostStatus);
     expect(f.calls.sort()).toEqual(["/usr/bin/pmset -g batt", "/usr/bin/vm_stat", "/usr/sbin/sysctl -n kern.memorystatus_vm_pressure_level", "/usr/sbin/sysctl -n vm.swapusage"]);
@@ -205,9 +207,10 @@ describe("HostStatusReader", () => {
 
   test("의존이 던져도 그 칸만 비운다(한도·계정·디스크·부하)", async () => {
     const boom = () => { throw new Error("boom"); };
-    const f = fakeDeps({ limits: boom, accounts: boom, disk: boom, loadavg: boom });
+    const f = fakeDeps({ limits: boom, limitWindows: boom, accounts: boom, disk: boom, loadavg: boom });
     const status = await new HostStatusReader(f.deps).read();
     expect(status.limits).toEqual([]);
+    expect(status.limitWindows).toEqual([]);
     expect(status.accounts).toEqual([]);
     expect(status.disk).toBeNull();
     expect(status.cpu).toMatchObject({ load1: 0, load5: 0, load15: 0 });
@@ -279,7 +282,8 @@ describe("GET /api/host", () => {
       { window: "seven_day", windowMinutes: 10_080, usedPct: 81, resetsAt: new Date(now + 86_400_000).toISOString() }], now - 60_000, now);
     // 7일 넘게 못 본 값과 초기화 시각이 지난 값은 싣지 않는다(/api/usage 와 같다).
     ledger.recordLimits("codex", [{ window: "secondary", windowMinutes: 10_080, usedPct: 99, resetsAt: null }], now - 8 * 86_400_000, now);
-    ledger.recordLimits("gemini", [{ window: "pro", windowMinutes: null, usedPct: 70, resetsAt: new Date(now - 1000).toISOString() }], now - 60_000, now);
+    ledger.recordLimits("gemini", [{ window: "gemini-weekly", windowMinutes: null, usedPct: 96.1, resetsAt: new Date(now - 1000).toISOString() },
+      { window: "gemini-5h", windowMinutes: null, usedPct: 9.8, resetsAt: new Date(now + 3_600_000).toISOString() }], now - 60_000, now);
 
     expect((await call("/api/host", false)).status).toBe(401);
     expect((await call("/api/host?x=1")).status).toBe(400);
@@ -296,10 +300,13 @@ describe("GET /api/host", () => {
     expect(body.server.rssMb).toBeGreaterThan(0);
     // WAL 방식이라 새 DB 의 본 파일은 거의 비어 있을 수 있다(0MB 로 반올림).
     expect(body.server.dbMb).toBeGreaterThanOrEqual(0);
-    expect(body.limits.map(limit => [limit.provider, limit.window, limit.usedPct])).toEqual([["claude", "five_hour", 42], ["claude", "seven_day", 81]]);
+    expect(body.limits.map(limit => [limit.provider, limit.window, limit.usedPct])).toEqual([["claude", "five_hour", 42], ["claude", "seven_day", 81], ["gemini", "gemini-5h", 9.8]]);
+    // 초기화된 창은 새 칸에만, 지난 시각 그대로 싣는다. 출시된 앱이 읽는 limits 에는 넣지 않는다.
+    expect(body.limitWindows.map(limit => [limit.window, limit.usedPct, Date.parse(limit.resetsAt!) > now])).toEqual([
+      ["five_hour", 42, true], ["seven_day", 81, true], ["gemini-5h", 9.8, true], ["gemini-weekly", 96.1, false]]);
     expect(body.accounts).toEqual([{ cli: "claude", loggedIn: true, plan: "max" }]);
     expect(JSON.stringify(body)).not.toContain("owner@example.com");
-    expect(Object.keys(body).sort()).toEqual(["accounts", "battery", "cpu", "disk", "hostName", "limits", "memory", "observedAt", "server", "uptimeSec"]);
+    expect(Object.keys(body).sort()).toEqual(["accounts", "battery", "cpu", "disk", "hostName", "limitWindows", "limits", "memory", "observedAt", "server", "uptimeSec"]);
 
     const capabilities = (await call("/api/capabilities")).body as { capabilities: Record<string, unknown> };
     expect(capabilities.capabilities.hostStatus).toBe(true);

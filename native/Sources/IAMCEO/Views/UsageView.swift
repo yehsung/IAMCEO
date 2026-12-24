@@ -17,12 +17,14 @@ enum UsageBreakdown: String, CaseIterable, Hashable, Sendable {
     static var items: [(value: UsageBreakdown, title: String)] { allCases.map { ($0, $0.title) } }
 }
 
-/// 한 CLI 의 한도 창들(한 줄로 보인다). Gemini 는 한도 묶음마다 이름이 길 수 있어 묶음 하나가 한 줄이다(bucket 이 그 묶음의 이름).
+/// 한 CLI 의 한도 창들(한 줄로 보인다). Gemini 의 따로 세는 모델들(Antigravity 의 Claude·GPT, Argon)은 제 이름으로 한 줄(models),
+/// 모르는 묶음은 이름이 길 수 있어 하나가 한 줄이다(bucket 이 그 묶음의 이름).
 struct UsageLimitGroup: Identifiable, Sendable, Equatable {
     let provider: String
     let limits: [UsageLimitWindow]
+    var models: String? = nil
     var bucket: String? = nil
-    var id: String { bucket.map { "\(provider).\($0)" } ?? provider }
+    var id: String { (models ?? bucket).map { "\(provider).\($0)" } ?? provider }
 }
 
 /// 나눠 본 한 줄(팀원·프로젝트·날짜 가운데 하나).
@@ -48,7 +50,7 @@ extension UsageText {
     }
 
     /// CLI 별 한도 묶음(아는 창이 하나라도 있는 것만). Claude 먼저, 그다음 Codex, Gemini.
-    /// Gemini 는 서버가 알려 준 한도 묶음마다 한 줄이다(이름을 그대로 보이고, 한 줄에 여러 이름을 이어 붙이지 않는다). 서버가 보내지 않으면 없다.
+    /// Gemini 의 5시간·주간도 다른 AI 처럼 한 줄이고, 따로 세는 모델들과 모르는 묶음은 그 뒤에 제 줄로 둔다. 서버가 보내지 않으면 없다.
     static func limitGroups(_ limits: [UsageLimitWindow]) -> [UsageLimitGroup] {
         let known = limits.filter { windowLabel($0) != nil }
         return RankSettingsCLI.allCases.flatMap { cli -> [UsageLimitGroup] in
@@ -56,18 +58,32 @@ extension UsageText {
             guard !mine.isEmpty else { return [] }
             switch cli {
             case .claude, .codex: return [UsageLimitGroup(provider: cli.rawValue, limits: mine)]
-            case .gemini: return mine.map { UsageLimitGroup(provider: cli.rawValue, limits: [$0], bucket: $0.window) }
+            case .gemini:
+                let timed = mine.filter { $0.minutes != nil }.sorted { ($0.minutes ?? 0) < ($1.minutes ?? 0) }
+                let own = timed.filter { $0.separateModels == nil }
+                var groups: [UsageLimitGroup] = own.isEmpty ? [] : [UsageLimitGroup(provider: cli.rawValue, limits: own)]
+                for name in Set(timed.compactMap(\.separateModels)).sorted() {
+                    groups.append(UsageLimitGroup(provider: cli.rawValue, limits: timed.filter { $0.separateModels == name }, models: name))
+                }
+                for window in mine where window.minutes == nil {
+                    groups.append(UsageLimitGroup(provider: cli.rawValue, limits: [window], bucket: window.window))
+                }
+                return groups
             }
         }
     }
 
-    /// 한도 줄의 오른쪽 값. 묶음 하나가 한 줄이면(Gemini) 사용률만이다. 이름은 줄 아래 글에 있다.
-    static func limitsValue(_ group: UsageLimitGroup) -> String {
-        guard group.bucket != nil, let only = group.limits.first else { return limitsValue(group.limits) }
-        return percent(only.usedPct)
+    static func limitsTitle(_ group: UsageLimitGroup) -> String {
+        group.models.map { String(localized: "\($0) 사용 한도") } ?? limitsTitle(group.provider)
     }
 
-    /// 한도 줄 아래 글. 묶음 하나가 한 줄이면(Gemini) 그 묶음의 이름이 꼭 들어간다.
+    /// 한도 줄의 오른쪽 값. 모르는 묶음 하나가 한 줄이면(Gemini) 사용률만이다. 이름은 줄 아래 글에 있다.
+    static func limitsValue(_ group: UsageLimitGroup, now: Date = Date()) -> String {
+        guard group.bucket != nil, let only = group.limits.first else { return limitsValue(group.limits, now: now) }
+        return used(only, now: now)
+    }
+
+    /// 한도 줄 아래 글. 모르는 묶음 하나가 한 줄이면(Gemini) 그 묶음의 이름이 꼭 들어간다.
     static func limitsHint(_ group: UsageLimitGroup, now: Date = Date()) -> String {
         let base = limitsHint(group.limits, now: now)
         guard group.bucket != nil, let only = group.limits.first, let label = windowLabel(only) else { return base }
@@ -127,12 +143,23 @@ struct UsageGroup: View {
         SettingsRow(String(localized: "합계"), hint: UsageText.totalHint(report)) { UsageValue(amounts: report.totals) }
         ForEach(UsageText.limitGroups(report.limits)) { group in
             RowDivider(inset: 0)
-            SettingsRow(UsageText.limitsTitle(group.provider), hint: UsageText.limitsHint(group)) {
+            // iPhone 은 제목 아래에 둔다: "5시간 초기화됨 · 주간 초기화됨"은 제목 옆에 들어가지 않는다.
+            SettingsRow(UsageText.limitsTitle(group), hint: UsageText.limitsHint(group), stacksOnPhone: true) {
+                let value = UsageText.limitsValue(group)
+                Group {
+                    if isMac {
+                        Text(value).lineLimit(1).fixedSize()
+                    } else {
+                        // 큰 글자에서 한 줄을 넘으면 창마다 한 줄.
+                        ViewThatFits(in: .horizontal) {
+                            Text(value).lineLimit(1)
+                            Text(value.replacingOccurrences(of: " · ", with: "\n")).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .font(SetupFont.value).monospacedDigit()
                 // 80% 를 넘은 창이 있으면 주의 색. 값은 CLI 가 보고한 사용률 그대로다.
-                Text(UsageText.limitsValue(group))
-                    .font(SetupFont.value).monospacedDigit()
-                    .foregroundStyle(group.limits.contains { $0.usedPct >= 80 } ? CE.attention : CE.ink)
-                    .lineLimit(1).fixedSize()
+                .foregroundStyle(group.limits.contains { ($0.used(at: Date()) ?? 0) >= 80 } ? CE.attention : CE.ink)
             }
         }
         RowDivider(inset: 0)

@@ -1763,7 +1763,7 @@ export interface UsageDayRow extends UsageAmounts {
   /** 서버가 도는 Mac 의 날짜(YYYY-MM-DD, timeZone 기준). 수치가 있는 날만 싣는다. */
   day: string;
 }
-/** 계정 한도의 마지막 사용률. 계정 전체의 값이라 팀장별로 나누지 않는다. 초기화 시각이 지났거나 7일 넘게 못 본 값은 싣지 않는다. */
+/** 계정 한도의 마지막 사용률. 계정 전체의 값이라 팀장별로 나누지 않는다. limits 에는 초기화 시각이 지났거나 7일 넘게 못 본 값을 싣지 않는다. */
 export interface UsageLimitWindow {
   provider: CliProvider;
   /** Claude: five_hour·seven_day(·seven_day_opus 등), Codex: primary·secondary, Gemini: 상태줄이 알려 준 한도 묶음 id 그대로. */
@@ -1791,6 +1791,8 @@ export interface UsageReport {
   /** 오래된 날부터. */
   daily: UsageDayRow[];
   limits: UsageLimitWindow[];
+  /** 0.4.1: 화면에 보일 한도(HostStatus.limitWindows 와 같다). */
+  limitWindows: UsageLimitWindow[];
 }
 
 // ---- 0.2.8: AI 계정 로그인 — 폰에서도 Claude Code·Codex 계정을 바꾸거나 다시 로그인한다(GET /api/cli-accounts, /api/cli-login) ----
@@ -2016,6 +2018,11 @@ export interface HostStatus {
   server: HostServerInfo;
   /** `/api/usage` 의 limits 와 같은 값(provider·window 별 마지막 값, 7일 넘게 못 봤거나 초기화 시각이 지난 것은 뺀다). */
   limits: UsageLimitWindow[];
+  /**
+   * 0.4.1: 화면에 보일 한도(위젯과 같은 기준, server/usage.ts shownLimits). 초기화된 창도 지난 resetsAt 으로 싣는다:
+   * 그 usedPct 는 지금 값이 아니므로 앱은 '초기화됨'으로 보인다. 이 칸이 없는 서버면 앱은 limits 를 쓴다.
+   */
+  limitWindows: UsageLimitWindow[];
   /** 읽어 둔 계정이 있는 CLI 만(깔려 있지 않은 CLI 는 뺀다). claude → codex → gemini 순. */
   accounts: HostAccount[];
 }

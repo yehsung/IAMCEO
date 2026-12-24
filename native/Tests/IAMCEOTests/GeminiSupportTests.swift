@@ -703,7 +703,7 @@ import UIKit
         let flash = UsageLimitWindow(provider: "gemini", window: "gemini-3.8-flash", windowMinutes: nil, usedPct: 83, observedAt: "2026-11-21T02:59:00.000Z")
         let unnamed = UsageLimitWindow(provider: "gemini", window: " ", windowMinutes: nil, usedPct: 5)
 
-        // Gemini 는 한도 묶음의 이름을 그대로 쓴다(창 길이를 몰라도 보인다). 이름이 없으면 보이지 않는다.
+        // 모르는 Gemini 묶음은 이름을 그대로 쓴다(창 길이를 몰라도 보인다). 이름이 없으면 보이지 않는다.
         XCTAssertEqual(UsageText.windowLabel(neon), "gemini-4-neon")
         XCTAssertNil(UsageText.windowLabel(unnamed))
         XCTAssertNil(UsageText.windowLabel(UsageLimitWindow(provider: "codex", window: "gemini-4-neon", windowMinutes: nil, usedPct: 1)), "다른 CLI 의 모르는 창은 예전처럼 숨긴다")
@@ -713,18 +713,27 @@ import UIKit
         XCTAssertEqual(groups.map(\.id), ["claude", "codex", "gemini.gemini-3.8-flash", "gemini.gemini-4-neon"])
         XCTAssertEqual(UsageText.limitsTitle("gemini"), "Gemini 사용 한도")
         // 값은 사용률만, 묶음 이름은 줄 아래 글에.
-        XCTAssertEqual(UsageText.limitsValue(groups[2]), "83%")
+        XCTAssertEqual(UsageText.limitsValue(groups[2], now: now), "83%")
         XCTAssertEqual(UsageText.limitsHint(groups[2], now: now), "gemini-3.8-flash · 1분 전 기준")
-        XCTAssertEqual(UsageText.limitsValue(groups[3]), "42%")
+        XCTAssertEqual(UsageText.limitsValue(groups[3], now: now), "42%")
         let hint = UsageText.limitsHint(groups[3], now: now)
         XCTAssertTrue(hint.hasPrefix("3분 전 기준 · gemini-4-neon 한도 "), hint)
         XCTAssertTrue(hint.hasSuffix(" 초기화"), hint)
         XCTAssertEqual(hint.components(separatedBy: "gemini-4-neon").count, 2, "이름은 한 번만 적는다")
         // Claude·Codex 줄은 예전 그대로다.
-        XCTAssertEqual(UsageText.limitsValue(groups[0]), UsageText.limitsValue(groups[0].limits))
-        XCTAssertEqual(UsageText.limitsValue(groups[0]), "5시간 22%")
+        XCTAssertEqual(UsageText.limitsValue(groups[0], now: now), "5시간 22%")
         XCTAssertEqual(UsageText.limitsHint(groups[0], now: now), UsageText.limitsHint(groups[0].limits, now: now))
-        XCTAssertEqual(UsageText.limitsValue(groups[1]), "5시간 18%")
+        XCTAssertEqual(UsageText.limitsValue(groups[1], now: now), "5시간 18%")
+        // 실제 묶음 ID: 5시간·주간은 다른 AI 처럼 한 줄, 따로 세는 모델들은 제 이름의 줄이다. 초기화된 창은 지난 사용률을 보이지 않는다.
+        func bucket(_ window: String, _ used: Double, resets: String = "2026-11-21T06:00:00.000Z") -> UsageLimitWindow {
+            UsageLimitWindow(provider: "gemini", window: window, windowMinutes: nil, usedPct: used, resetsAt: resets, observedAt: "2026-11-21T02:59:00.000Z")
+        }
+        let real = UsageText.limitGroups([bucket("3p-5h", 0), bucket("3p-weekly", 3), bucket("gemini-weekly", 96.1, resets: "2026-11-21T02:59:30.000Z"), bucket("gemini-5h", 9.8),
+                                          bucket("gemini-argon-wtu-weekly", 5, resets: "2026-11-21T02:59:30.000Z")])
+        XCTAssertEqual(real.map(UsageText.limitsTitle), ["Gemini 사용 한도", "Antigravity Claude·GPT 사용 한도", "Gemini 4 Argon 사용 한도"])
+        XCTAssertEqual(real.map { UsageText.limitsValue($0, now: now) }, ["5시간 10% · 주간 초기화됨", "5시간 0% · 주간 3%", "주간 초기화됨"])
+        XCTAssertEqual(UsageText.limitsHint(real[2], now: now), UsageText.resetNote)
+        XCTAssertEqual(Set(real.map(\.id)).count, 3)
         // 서버가 Gemini 한도를 보내지 않으면 줄이 없다.
         XCTAssertEqual(UsageText.limitGroups([claude, codex]).map(\.id), ["claude", "codex"])
         XCTAssertEqual(UsageText.limitGroups([]).count, 0)

@@ -27189,6 +27189,17 @@
         }
       }
     },
+    "초기화된 뒤 새 값을 아직 읽지 못했습니다" : {
+      "comment" : "AI 사용 한도: 초기화된 창의 설명(현황, 자세히 보기, 사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset, but no new reading yet"
+          }
+        }
+      }
+    },
     "이 Mac의 Antigravity 앱·IDE 계정도 함께 바뀝니다" : {
       "comment" : "0.2.10 Gemini 폰 로그인(설정 → AI 모델 → AI 계정의 Antigravity CLI 줄, 로그인 시트)",
       "localizations" : {
@@ -34665,7 +34676,7 @@
       }
     },
     "glance.reset" : {
-      "comment" : "0.3.4 위젯과 잠금화면",
+      "comment" : "위젯과 잠금화면, 앱의 AI 사용 한도: 초기화 시각이 지나 새 값을 기다리는 창",
       "localizations" : {
         "en" : {
           "stringUnit" : {

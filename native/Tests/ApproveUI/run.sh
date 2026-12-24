@@ -5,10 +5,10 @@
 #     unit  = iPhone 시뮬레이터 XCTest,  ui = 시뮬레이터에서 실제로 누르기,  mac = Mac XCTest,  check = 소스만 준비해 본다(빌드 없음)
 #     -without: 고침을 빼 보기. card(정한 높이) steps(움직임 끔) writes(자리 남기기) follow(따라가기) settle(마무리 한 번) cost(셈 줄이기)
 #               card·steps 는 시트 닫기까지, writes·follow 는 마무리 한 번까지 함께 빠진다(뒤 커밋이 같은 줄을 고쳤다).
-#   앞에 붙이는 값: ITER=12(iPhone 시험을 12번 되풀이) SIM=<시뮬레이터 UDID> HEAVY=<차례를 지키는 스크립트> ACTION=build-for-testing(시뮬레이터를 켜지 않고 빌드만)
+#   앞에 붙이는 값: ITER=12(iPhone 시험을 12번 되풀이) SIM=<시뮬레이터 UDID> HEAVY=<차례를 지키는 스크립트> ACTION=build-for-testing(시뮬레이터를 켜지 않고 빌드만) WORK=<빌드 폴더를 따로>
 #   run.sh clean = 빌드 폴더(약 3GB)와 결과를 지운다
 set -uo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd); W=$ROOT/.tmp/approve
+HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd); W=${WORK:-$ROOT/.tmp/approve}
 [ "${1:-}" = clean ] && { rm -rf "$W"; exit; }
 [ $# -ge 2 ] || { sed -n 2,9p "$0"; exit 2; }
 case $2 in unit|ui|mac|check) ;; *) echo "모르는 종류: $2" >&2; exit 2;; esac

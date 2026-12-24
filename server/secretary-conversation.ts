@@ -8,7 +8,9 @@ import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, 
 import { bracketed, clockTime, dayText, REQUEST_AMEND_CANCEL_HEAD, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "./delivery-text.ts";
 import { hasRecallCuts } from "./db-v34.ts";
 import { longHandover, type HandoverRow } from "./long-handover.ts";
+import { adoptedHandoverLines } from "./adopted-handover.ts";
 import { v040On } from "./project-flow.ts";
+import { adoptionOf } from "./secretary-carry.ts";
 import { projectRules } from "./project-rules.ts";
 import { recallable } from "./recall-cuts.ts";
 import { repoFactsLine } from "./repo-facts.ts";
@@ -685,17 +687,20 @@ const cutColumn = (store: Pick<Store, "db">): string => hasRecallCuts(store.db) 
 /**
  * C6(T14): 비서가 새 세션으로 뜨거나(모드 켬·CLI 바꿈·세션 잃음) 모드를 다시 켰을 때 첫 봉투 앞에 붙이는 '이어받기'. 대표 칸 최근 20개(시각·누가·한 줄),
  * 비서가 없던 동안의 대표↔총괄 대화(최근 10개), 결정 기록 머리. 열린 요청·결재는 같은 봉투의 판 요약에 있다. 실을 것이 없으면 null.
- * exclude: 이 봉투에 함께 실린 대표 글(겹쳐 싣지 않는다). 0.4.0: 찾기를 켠 판은 long-handover.ts 의 모양이고, compacted 는 압축 뒤에 다시 싣는 것인가다.
+ * exclude: 이 봉투에 함께 실린 대표 글(겹쳐 싣지 않는다). 0.4.0: 비서 없이 쓰던 프로젝트의 첫 이어받기에는 할 일·진행판·끝나지 않은 글도 싣는다(adopted-handover.ts, 줄이지 않는다). 0.4.0: 찾기를 켠 판은 long-handover.ts 의 모양이고, compacted 는 압축 뒤에 다시 싣는 것인가다.
  */
 export function handoverText(store: Store, secretary: Pick<Member, "id" | "projectId">, exclude: ReadonlySet<string> = new Set(), max: number = SECRETARY_CHAT.handoverMax, compacted = false): string | null {
   const projectId = secretary.projectId;
   const conductor = store.getConductor(projectId);
+  // 0.4.0: 비서 없이 쓰던 프로젝트. 그때는 팀장 글과 시스템 글도 모두 대표 칸에 있었다: 전환 앞의 글은 대표·총괄·비서의 말만 고른다.
+  const adoption = adoptionOf(store, projectId), moved = adoption && adoption.via !== "create" ? adoption : null;
   let rows: ChatRow[];
   try {
-    rows = stillSaid(store, (store.db.query(`SELECT id, at, mine, member_id, who, kind, title, body${cutColumn(store)} FROM messages WHERE project_id = ? AND channel IS NULL ORDER BY at DESC, rowid DESC LIMIT 60`).all(projectId) as ChatRow[])
+    rows = stillSaid(store, (store.db.query(`SELECT id, at, mine, member_id, who, kind, title, body${cutColumn(store)} FROM messages WHERE project_id = ? AND channel IS NULL${moved ? " AND (at >= ? OR mine = 1 OR member_id IN (?, ?, ?))" : ""} ORDER BY at DESC, rowid DESC LIMIT 60`)
+      .all(projectId, ...moved ? [moved.at, conductor?.id ?? "", moved.leadId ?? "", secretary.id] : []) as ChatRow[])
       .filter(r => !exclude.has(r.id)).reverse());
   } catch { rows = []; }
-  const lastMine = [...rows].reverse().find(r => r.member_id === secretary.id)?.at ?? "";
+  const lastMine = [...rows].reverse().find(r => r.member_id === secretary.id && r.id !== moved?.greetingId)?.at ?? "";
   // 비서가 마지막으로 말한 뒤 총괄이 대표 칸에 말했다: 모드가 꺼져 있던 동안의 대표↔총괄 대화다.
   const away = conductor && rows.some(r => r.member_id === conductor.id && r.at > lastMine)
     ? rows.filter(r => r.at > lastMine && (r.mine === 1 || r.member_id === conductor.id)).slice(-10) : [];
@@ -706,13 +711,14 @@ export function handoverText(store: Store, secretary: Pick<Member, "id" | "proje
   const said = (r: ChatRow) => { const text = r.title?.trim() || r.body || r.kind; return !r.mine && !r.member_id ? stripInternalIds(text).text || text : text; };
   const line = (r: ChatRow) => `- ${clockTime(r.at)} ${label(r)}: ${bracketed(clipLine(said(r), 120))}`;
   const rules = projectRules(store).list(projectId);
-  if (!recent.length && !away.length && !rules.length) return null;
+  const first = moved && !compacted ? adoptedHandoverLines(store, secretary, moved) : [];
+  if (!recent.length && !away.length && !rules.length && !first.length) return null;
   const rulesLine = rules.length ? [`결정 기록 ${rules.length}개(지침 맨 앞 '대표 결정 기록'). 최근: ${rules.slice(-3).map(r => bracketed(clipLine(r.text, 60))).join(", ")}`] : [];
-  if (v040On(store.db, "recall")) return longHandover(store, projectId, { head: HANDOVER_HEAD, compacted, recent, away, exclude, tail: [...rulesLine, "열린 요청·결재는 판 요약에 있다."], label, said });
+  if (v040On(store.db, "recall")) return longHandover(store, projectId, { head: HANDOVER_HEAD, compacted, recent, away, exclude, tail: [...first, ...rulesLine, "열린 요청·결재는 판 요약에 있다."], label, said });
   const out = [`${HANDOVER_HEAD} 새로 이어받은 세션이라 서버가 앞 대화를 옮겨 붙였다(대표 말 아님). 이어받았다고 말하지 않는다. 여기 없는 지난 일은 추측하지 않는다.`];
   if (recent.length) out.push("대표 칸 최근 대화(오래된 것부터):", ...recent.map(line));
   if (away.length) out.push("비서가 없던 동안 대표↔총괄 대화(최근 10개):", ...away.map(line));
-  out.push(...rulesLine);
+  out.push(...first, ...rulesLine);
   out.push("열린 요청·결재는 판 요약에 있다.");
   let text = out.join("\n");
   // 상한을 넘으면 오래된 대화 줄부터 뺀다(머리·끝 줄은 남긴다).

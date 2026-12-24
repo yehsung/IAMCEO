@@ -7,7 +7,8 @@
 // store.ts 가 이 파일을 부를 수 있게 Store 는 타입으로만 쓴다.
 import { isResumeText } from "./api-outage.ts";
 import { partialAnswerOf } from "./decision-items.ts";
-import { REPORT_SUPPLEMENT_SOURCE } from "./secretary.ts";
+import { isPm, REPORT_SUPPLEMENT_SOURCE } from "./secretary.ts";
+import type { Member } from "../shared/types.ts";
 import type { Store } from "./store.ts";
 
 /** settings 의 키. { [projectId]: SecretaryAdoption } */
@@ -16,8 +17,8 @@ export const ADOPTION_KEY = "secretaryAdoption";
 export interface SecretaryAdoption {
   /** 전환한 때. 총괄이 이보다 앞에 맡긴 지시가 '전환 앞의 일'이다. */
   at: string;
-  /** upgrade 서버를 새 판으로 올린 뒤, unarchive 보관함에서 꺼낼 때. */
-  via: "upgrade" | "unarchive";
+  /** upgrade 서버를 새 판으로 올린 뒤, unarchive 보관함에서 꺼낼 때, create 처음부터 비서와 일하는 새 프로젝트(옮긴 것이 없다). */
+  via: "upgrade" | "unarchive" | "create";
   /** 전환 앞에 저장돼 있던 비서 설정. 고른 적이 없으면 null. */
   before: Record<string, unknown> | null;
   /** 전환할 때의 총괄. 없었으면 null. */
@@ -185,12 +186,26 @@ export function answersCarried(store: Db, projectId: string, memberId: string | 
  * 언제 풀릴지 모르는 것은 기다리지 않는다: 대표가 정해야 하는 전달 확인, 대표가 아직 답하지 않은 결재, 끊긴 채 하루가 지난 턴.
  * 그런 것이 뒤에 이어지더라도 그 답은 대표 대화에 남는다(answersCarried).
  */
-export function carriedLeft(store: Db, projectId: string, memberId: string | null | undefined, now = Date.now()): boolean {
+export function carriedLeft(store: Db, projectId: string, memberId: string | null | undefined, now = Date.now(), cutWithinMs = DAY_MS): boolean {
   const adoption = carriedBy(store, projectId, memberId);
   if (!adoption) return false;
   if (isManual(store, memberId!)) return !spokeSince(store, memberId!, adoption.at);
   const queue = waiting(store, memberId!), stuck = refs(queue.filter(d => d.phase === "needs_owner"));
-  return holds(adoption, [inHand(store, memberId!, now, DAY_MS), refs(queue)], stuck);
+  return holds(adoption, [inHand(store, memberId!, now, cutWithinMs), refs(queue)], stuck);
+}
+
+/**
+ * 비서와 일하게 됐지만 아직 총괄의 지침과 도구로 두어야 하는 총괄인가. 띄우기(desiredConfig·rulesFor)와 도구 목록(agent-tools.ts)이 같은 답을 쓴다.
+ * - 한 번 PM 으로 띄운 세션은 되돌리지 않는다. 늦게 온 결재 답도 PM 이 받고, 그 답은 여전히 대표 대화에 남는다(answersCarried).
+ * - 비서 요청은 PM 의 도구가 있어야 처리한다. 하던 턴이 끝나고 요청이 줄에 섰으면 더 기다리지 않는다.
+ * - 끊긴 턴이 이어지기를 기다리는 것은 다른 일이 없을 때뿐이다.
+ */
+export function staysLead(store: Pick<Store, "db" | "secretaryModeOn" | "getAppliedConfig">, member: Pick<Member, "id" | "kind" | "projectId">, now = Date.now()): boolean {
+  if (!isPm(store, member) || !store.db || !carriedBy(store, member.projectId, member.id)) return false;
+  if (store.getAppliedConfig(member.id)?.roleMode === "pm") return false;
+  const next = new Set(store.db.query<{ kind: string }, [string]>("SELECT DISTINCT kind FROM deliveries WHERE member_id = ? AND kind IN ('request','report') AND wake = 1 AND status IN ('queued','held','delivering')").all(member.id).map(r => r.kind));
+  if (next.has("request") && !isManual(store, member.id) && !runsOf(store, member.id).some(isOpen)) return false;
+  return carriedLeft(store, member.projectId, member.id, now, next.size ? -1 : DAY_MS);
 }
 function refs(queue: ReturnType<typeof waiting>): OwnerWords {
   const found = noWords();
@@ -210,6 +225,14 @@ function mayAnswerLater(store: Db, adoption: SecretaryAdoption, now: number): bo
   if (isManual(store, leadId)) return !spokeSince(store, leadId, adoption.at);
   return holds(adoption, [inHand(store, leadId, now, CUT_MS), refs(waiting(store, leadId))])
     || adoption.carriedDecisions.some(id => store.db.query<{ status: string }, [string]>("SELECT status FROM decisions WHERE id = ?").get(id)?.status === "open");
+}
+
+/** 이어 답하기가 끝나지 않은 프로젝트와 그 총괄. */
+export function openCarries(store: Db): { projectId: string; leadId: string }[] {
+  return Object.keys(settingObject(store, ADOPTION_KEY)).flatMap(projectId => {
+    const leadId = adoptionOf(store, projectId)?.leadId;
+    return leadId && carriedBy(store, projectId, leadId) ? [{ projectId, leadId }] : [];
+  });
 }
 
 /** 그 턴의 글(끝 글, '맡겼습니다' 확인 글)을 모두 쓴 뒤에 부른다. 뒤에라도 이어질 것이 없으면 끝난 때를 적어 그 뒤로는 실행 기록을 읽지 않는다. 이번에 끝냈으면 true. */

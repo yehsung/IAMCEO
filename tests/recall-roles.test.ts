@@ -21,6 +21,7 @@ describe("지침", () => {
     for (const [from, to] of RECALL_WORDING) { expect(off).toContain(from); expect(on).toContain(to); }
     expect(on).toContain("추측하지 않고 `recall`로 찾는다. 그래도 없으면 \"못 찾았어요\"라고 한다.");
     expect(on).not.toContain("그건 제가 못 봤어요");
+    expect(on).toContain("찾은 기억은 이번 일에 바로 맞을 때만 쓴다. 대표의 의견은 결정이지 사실의 근거가 아니다");
     expect(on).toContain("한 줄로 확인한다");
     for (const kind of ["conductor", "worker", "root", "pm"] as const) expect(renderRole(kind, { ...VARS, RECALL: true })).toBe(renderRole(kind, VARS));
   });
@@ -49,7 +50,9 @@ describe("세 AI", () => {
     expect(start.rules).toContain("추측하지 않고 `recall`로 찾는다");
     const tools = listAgentTools(t.store.requireMember(t.secretary.id), t.orch), recall = tools.find(tool => tool.name === "recall")!;
     expect(recall.description).toContain("되묻기 전에 먼저 찾는다");
-    expect(recall.description).toContain("못 찾았어요");
+    for (const part of ["못 찾았어요", "전에 정해 둔 것과 어긋나 보일 때", "저번에 말했잖아", "다른 말로 한 번 더 찾고"]) expect(recall.description).toContain(part);
+    expect(tools.find(tool => tool.name === "rule")!.description).toContain("언제 쓰는 규칙인지로 시작한다");
+    expect(tools.find(tool => tool.name === "remember")!.description).toContain("이번 일에서만 정한 것은");
     expect(Object.keys((recall.inputSchema as { properties: object }).properties)).toEqual(["words", "from", "to", "only", "open"]);
     const m = t.store.createMessage({ projectId: t.project.id, who: "대표", kind: "지시", mine: true, body: "환불은 7일 안에만 받자" });
     await ownerSays(t, "저번에 정한 환불 규정이 뭐였지?");

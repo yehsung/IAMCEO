@@ -118,6 +118,15 @@ describe("찾기", () => {
     expect(out.length).toBeLessThan(2_600);
   });
 
+  test("지금 결정은 낱말이 덜 맞아도 맨 위에 묶는다. 지난 결정은 맞은 정도대로다", async () => {
+    const t = await world(), old = t.rule("환불은 7일까지", "환불은 7일까지만 받자", 30);
+    t.rule("환불은 14일까지", "환불은 14일로 늘리자", 5, old.id);
+    t.owner("환불과 반품 기준을 같이 적어 줘", 3);
+    const out = lines(await t.words("환불", "반품"));
+    expect(out[0]).toContain("[결정, 지금]");
+    expect(out[1]).toContain("환불과 반품 기준을 같이");
+    expect(out.findIndex(line => line.includes("에 바뀜]"))).toBeGreaterThan(1);
+  });
   test("기간만 주면 끝난 요청, 결정, 결재를 날짜순으로 스물까지 낸다. 없는 날짜와 거꾸로 된 기간은 거절한다", async () => {
     const t = await world(), r = t.rule("카드만 받는다", "카드만 받는 것으로 하자", 20);
     t.decision({ choice: "a", answered_at: new Date(Date.now() - 15 * DAY).toISOString() });
@@ -368,9 +377,12 @@ describe("켜고 끄기", () => {
     const t = await world(), tools = (id: string) => listAgentTools(t.store.requireMember(id), t.orch), names = (id: string) => tools(id).map(tool => tool.name), post = () => JSON.stringify(tools(t.secretary.id).find(tool => tool.name === "post"));
     expect(names(t.secretary.id)).toContain("recall");
     expect(post()).toContain('"sources"');
+    const rule = () => tools(t.secretary.id).find(tool => tool.name === "rule")!.description;
+    expect(rule()).toContain("언제 쓰는 규칙인지로 시작한다");
     for (const id of [t.pm.id, t.pay.id]) expect(names(id)).not.toContain("recall");
     ready.recall = false;
     expect(names(t.secretary.id)).not.toContain("recall");
     expect(post()).not.toContain("sources");
+    expect(rule()).not.toContain("언제 쓰는 규칙인지로");
   });
 });

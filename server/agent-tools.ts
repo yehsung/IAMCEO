@@ -1405,6 +1405,9 @@ const SECRETARY_POST_RECALL: Tool<any> = { ...SECRETARY_VARIANTS.post!, descript
     sources: z.array(z.string().trim().max(40)).max(RECALL_LIMITS.sources).optional().describe("이 답의 근거로 실제로 쓴 지난 기록의 열쇠(이번 턴에 recall 이 준 k…, 5개까지). 대표가 눌러 원래 기록을 본다. 보기만 한 것은 넣지 않는다"),
   }) };
 
+/** 0.4.0: 지난 기록을 찾는 비서의 rule. 나중에 읽는 이가 이번 일에 맞는 규칙인지 바로 알게, 언제 쓰는지로 시작하게 한다. */
+const SECRETARY_RULE_RECALL: Tool<any> = { ...SECRETARY_VARIANTS.rule!, description: `${SECRETARY_VARIANTS.rule!.description} 늘 지킬 규칙(rule)의 text 는 언제 쓰는 규칙인지로 시작한다("발표 자료를 만들 때: 글씨는 크게"). 한 상황에서 한 말을 모든 일로 넓혀 적지 않는다.` };
+
 /** 켜진 깃발이 더하는 칸을 붙인 판. 더할 것이 없으면 받은 도구 그대로다. */
 export function withFlowArgs<T extends { description: string; schema: z.ZodType }>(base: T, name: string, flags: Readonly<Record<FlowFlag, boolean>>, table: FlowArgsTable = FLOW_ARGS): T {
   const extra = (Object.keys(table) as FlowFlag[]).flatMap((flag) => (flags[flag] && table[flag][name as ToolName]) || []);
@@ -1451,6 +1454,7 @@ function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   if (member.kind === "secretary" && flags.schedule && name === "decision_answer") return DECISION_ANSWER_SCHEDULE;
   if (member.kind === "secretary" && flags.recall && name === "post") return SECRETARY_POST_RECALL;
+  if (member.kind === "secretary" && flags.recall && name === "rule") return SECRETARY_RULE_RECALL;
   if (member.kind === "secretary") return SECRETARY_VARIANTS[name] ?? TOOLS[name];
   if (name === "team_merge" && V040_READY.mergeCards) return TEAM_MERGE_CARDS;
   if (name === "team_add" && flags.wtAdd) return flags.pm ? (flags.checks ? TEAM_ADD_WORKSPACE_PM_CHECKS : TEAM_ADD_WORKSPACE_PM) : TEAM_ADD_WORKSPACE;

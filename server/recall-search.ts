@@ -19,7 +19,7 @@ import { PM_LABEL } from "./secretary.ts";
 import { refreshFileSearchIndex, type Store } from "./store.ts";
 
 export type RecallOnly = "owner" | "decisions" | "reports" | "files";
-/** 결과에 나오는 차례이기도 하다(알아 둘 것이 맨 앞). */
+/** 맞은 정도가 같을 때 결과에 나오는 차례이기도 하다. 지금 결정은 맞은 정도와 상관없이 맨 위에 묶는다: 옛말을 먼저 읽고 그것으로 답하지 않게. */
 const KINDS = ["note", "rule", "owner", "decision", "past_rule", "request", "report", "secretary", "file"] as const;
 export type RecallKind = (typeof KINDS)[number];
 /** 대화의 글을 훑는 종류. 글이 쌓일수록 오래 걸린다. */
@@ -261,5 +261,5 @@ export async function searchRecords(store: Store, member: { id: string; projectI
     await breathe();
   }
   if (older.length) notes.push(`맞는 것이 많아 새것부터 봤다. 더 오래된 것은 못 봄: ${older.join(", ")}. 기간을 주거나 좁히면 볼 수 있다`);
-  return { hits: hits.sort((a, b) => b.match.words - a.match.words || Number(b.match.exact > 0) - Number(a.match.exact > 0) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.source.at.localeCompare(a.source.at)), missed, notes, capped: older.length > 0 };
+  return { hits: hits.sort((a, b) => Number(b.kind === "rule") - Number(a.kind === "rule") || b.match.words - a.match.words || Number(b.match.exact > 0) - Number(a.match.exact > 0) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.source.at.localeCompare(a.source.at)), missed, notes, capped: older.length > 0 };
 }

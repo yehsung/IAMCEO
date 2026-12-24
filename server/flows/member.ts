@@ -931,7 +931,7 @@ export class MemberFlows {
       if (!raw) throw new ApiError(400, "decided 로 닫으려면 user_quote 에 대표가 정한 말을 글자 그대로 실어야 합니다. 대표가 아직 정하지 않았으면 닫지 마세요", "decision_close_quote_required");
       const source = this.findQuoteSource(member.projectId, raw);
       if (!source) throw new ApiError(409, "인용을 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 정하지 않았으면 그대로 두세요", "decision_close_quote_not_found");
-      if (source.suggestion) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 결재를 그대로 두세요`, "opener_reply_not_decision");
+      if (source.suggestion || source.briefingNod) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 결재를 그대로 두세요`, "opener_reply_not_decision");
       if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 대표가 이 일을 정한 다른 문장을 인용하거나 결재를 그대로 두세요`, "scheduled_quote_not_answer");
       if (quoteNeedsContext({ text: raw, verified: true, source })) throw new ApiError(409, "버튼 글이나 아주 짧은 글은 이 결재를 정했다는 근거가 못 되어 닫지 않았습니다. 대표가 이 일을 정한 문장을 인용하세요", "decision_close_quote_weak");
       quote = normalizeSpace(raw);

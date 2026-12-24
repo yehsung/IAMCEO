@@ -6,7 +6,7 @@
 import type { Database } from "bun:sqlite";
 import { findQuote, letters, quotePlaces, type Range } from "./checks/pieces.ts";
 import { bracketed, type OriginText, type QuoteSource, type RequestSource, type ScheduledMark } from "./delivery-text.ts";
-import { suggestionAnswers, suggestionLimit, suggestionReply } from "./opener-consent.ts";
+import { BRIEFING_NOD_LIMIT, briefingNod, suggestionAnswers, suggestionLimit, suggestionReply } from "./opener-consent.ts";
 import { stampText } from "./schedule-time.ts";
 
 const ready = new WeakSet<Database>();
@@ -163,7 +163,8 @@ export function originTexts(db: Database, scheduleId: string): OriginText[] {
 /** 대표 글로 근거를 만드는 하나뿐인 자리. cited 는 그 글에서 인용한 말이다(없으면 글 전체). */
 export function ownerMessageSource(db: Database, message: { id: string; body: string; at: string }, cited?: string): QuoteSource {
   const suggestion = suggestionReply(db, message.id), mark = markOf(db, message, cited);
-  const source: QuoteSource = { id: message.id, text: message.body, at: message.at, ...(suggestion ? { suggestion, limit: suggestionLimit(suggestion) } : {}) };
+  const nod = suggestion ? null : briefingNod(db, message.id, message.body);
+  const source: QuoteSource = { id: message.id, text: message.body, at: message.at, ...(suggestion ? { suggestion, limit: suggestionLimit(suggestion) } : nod ? { briefingNod: nod, limit: BRIEFING_NOD_LIMIT } : {}) };
   if (!mark) return source;
   const { scheduleId, title: _title, since: _since, turnMissed: _turn, ...scheduled } = mark, run = mark.as === "run", later = run ? [] : after(db, mark, citedWith(db, message.id));
   // 예약한 부분보다 넓게 인용했으면 어느 부분의 말인지 적는다.
@@ -172,11 +173,12 @@ export function ownerMessageSource(db: Database, message: { id: string; body: st
   return { ...source, scheduled, ...(run ? { due: dueLine(db, mark, message.id) } : {}), ...(limit ? { limit } : {}), ...(origin.length ? { origin } : {}) };
 }
 
-/** PM 에게 넘기는 대표 글들에 예약의 표시와, 비서의 제안에 답한 글이면 그 물음을 단다. 둘 다와 상관없는 글은 받은 그대로다. */
+/** PM 에게 넘기는 대표 글들에 예약의 표시와, 비서의 제안에 답한 글이면 그 물음을, 아침 브리핑에 한 맞장구면 그 한계를 단다. 어느 것과도 상관없는 글은 받은 그대로다. */
 export function requestSources<T extends RequestSource>(db: Database, sources: readonly T[]): T[] {
   const running = new Set(sources.flatMap(source => scheduledRun(db, source.id)?.scheduleId ?? []));
   return sources.map(plain => {
-    const suggestion = suggestionReply(db, plain.id), source = suggestion ? { ...plain, answers: suggestionAnswers(suggestion) } : plain;
+    const suggestion = suggestionReply(db, plain.id);
+    const source = suggestion ? { ...plain, answers: suggestionAnswers(suggestion) } : briefingNod(db, plain.id, plain.body) ? { ...plain, limit: BRIEFING_NOD_LIMIT } : plain;
     const run = scheduledRun(db, source.id), all = run ? marks(db, source) : liveOrigins(db, source);
     if (!all.length) return source;
     if (run) {

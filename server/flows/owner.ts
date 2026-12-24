@@ -296,8 +296,10 @@ export class OwnerFlows {
 
   /** 비서가 먼저 건 말에 대꾸한 글이면 무엇에 대한 대꾸인지. 예약으로 들어온 글은 대꾸가 아니다. */
   private openerContext(message: Message): string {
-    if (message.targetMemberId || scheduledRun(this.store.db, message.id) || !briefingBefore(this.store.db, message.id)) return "";
-    return this.store.listOpenDecisions(message.projectId).some(d => d.kind !== "usage_limit" && d.kind !== "tool_permission") ? BRIEFING_REPLY_LINE : "";
+    const briefing = message.targetMemberId || scheduledRun(this.store.db, message.id) ? null : briefingBefore(this.store.db, message.id);
+    if (!briefing) return "";
+    // 다 만들고 반영하지 않은 일도 브리핑의 '정할 것'이다.
+    return briefing.facts.decide?.length || this.store.listOpenDecisions(message.projectId).some(d => d.kind !== "usage_limit" && d.kind !== "tool_permission") ? BRIEFING_REPLY_LINE : "";
   }
 
   /**

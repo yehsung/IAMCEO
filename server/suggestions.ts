@@ -6,9 +6,9 @@ import type { Member, Message, OwnerRequest, ScheduleWhen } from "../shared/type
 import { textRef } from "../shared/server-text.ts";
 import { newId } from "./db.ts";
 import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
-import { briefings, lastSaidBefore, type SuggestionAnswer, type SuggestionSignal } from "./opener-consent.ts";
+import { briefings, lastSaidBefore, suggestionReply, type SuggestionAnswer, type SuggestionReply, type SuggestionSignal } from "./opener-consent.ts";
 import { quietFor, repeatedAsk, stuckTimes, teamRests, unmerged, type SignalPort } from "./opener-signals.ts";
-import { nodOf } from "./owner-nods.ts";
+import { nodToOffer } from "./owner-nods.ts";
 import { projectFlows } from "./project-flow.ts";
 import { spokenNow } from "./schedule-consent.ts";
 import { clockText, describeWhen, everyText, localAt, stampText } from "./schedule-time.ts";
@@ -113,13 +113,13 @@ function find(port: SignalPort, secretary: Member, { now, awakeSince, zone }: Cl
 }
 
 // ---- 답 ----
-export interface Answered { answer: SuggestionAnswer; /** 비서에게 가는 그 글 끝에 붙는 줄. */ line: string }
+export interface Answered { answer: SuggestionReply["answer"]; /** 비서에게 가는 그 글 끝에 붙는 줄. */ line: string }
 
-/** 이 대표 글이 제안의 답이면 적고 붙일 줄을 준다. 바로 앞 비서 글이 그 제안이고 사이에 다른 대표 글이 없을 때만이다('제안 그만 받기'는 언제든). */
+/** 이 대표 글이 제안의 답이면 적고 붙일 줄을 준다. 바로 앞 비서 글이 그 제안이고 사이에 다른 대표 글이 없을 때만이다('제안 그만 받기'는 언제든). 이미 답한 제안의 버튼을 또 누른 글에는 새로 시작하지 않게 하는 줄만 붙인다. */
 export function takeAnswer(port: SignalPort, message: Message, { now, zone }: Omit<Clock, "awakeSince">): Answered | null {
   const { store } = port, { projectId } = message, words = normalizeSpace(message.body), plain = !message.attachments.length && !message.contextFileId;
   const write = (row: Row, answer: SuggestionAnswer) => store.db.query("UPDATE secretary_openers SET answer = ?, answer_message_id = ?, updated_at = ? WHERE id = ?").run(answer, message.id, now, row.id);
-  const note = (answer: SuggestionAnswer, text: string): Answered => ({ answer, line: `\n[서버가 붙임, 대표 말 아님] ${text}` });
+  const note = (answer: Answered["answer"], text: string): Answered => ({ answer, line: `\n[서버가 붙임, 대표 말 아님] ${text}` });
   const stop = plain ? rows(store, projectId, "message_id IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 20").find(row => factsOf(row).choices[2] === words) : undefined;
   if (stop) {
     projectFlows(store).save(projectId, { suggestions: false });
@@ -127,8 +127,17 @@ export function takeAnswer(port: SignalPort, message: Message, { now, zone }: Om
     return note("stop", "서버가 이 프로젝트의 제안을 껐다. 껐다고 한 문장만 답한다.");
   }
   const said = lastSaidBefore(store.db, message.id), row = said ? rows(store, projectId, "message_id = ? AND answer IS NULL", said.id)[0] : undefined;
-  if (!said || !row || store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(projectId, message.id, said.at, message.at)) return null;
-  const facts = factsOf(row), asked = `제안 ${bracketed(facts.question)}`, nod = plain ? nodOf(message.body) : null, pressed = plain ? facts.choices.indexOf(words) : -1;
+  if (!said || !row || store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(projectId, message.id, said.at, message.at)) {
+    const reply = suggestionReply(store.db, message.id), asked = reply && `제안 ${bracketed(reply.question)}`, before = said && rows(store, projectId, "message_id = ?", said.id)[0];
+    if (!reply || !before) return null;
+    // 마음을 바꿨으면 앞의 좋다는 글도 더는 허락이 아니다.
+    if (reply.answer === "no" && before.answer !== "stop") write(before, "no");
+    return note(reply.answer, reply.answer === "yes" ? `${asked}에 이미 좋다고 답한 뒤 같은 뜻으로 또 보낸 글이다. 앞 글에 붙은 줄대로 하고, 이 글로 다시 시작하거나 예약하지 않는다. 다른 결재나 다른 일의 답이 아니다.`
+      : reply.answer === "no" ? before.answer === "yes" ? `${asked}에 좋다고 했던 대표가 하지 말라고 다시 답했다. 아직 시작하지 않은 것은 하지 않는다. 이미 넘겼거나 예약한 것이 있으면 거둘지 한 번 묻는다.` : `${asked}에 대표가 괜찮다고 답했다. 하지 않는다. 알겠다고 한 문장만 답한다.`
+      : reply.answer === "said" ? `바로 앞 비서 글은 대표가 이미 답한 ${asked}이다. 이 글이 거기에 덧붙인 말인지는 글을 읽고 정한다.`
+      : `${asked}에 대표가 앞서 다른 말을 한 뒤에 온 글이다. 시작하지 말고 지금도 그렇게 할지 한 번 묻는다. 다른 결재나 다른 일의 답이 아니다.`);
+  }
+  const facts = factsOf(row), asked = `제안 ${bracketed(facts.question)}`, nod = plain ? nodToOffer(message.body) : null, pressed = plain ? facts.choices.indexOf(words) : -1;
   const fresh = Date.parse(message.at) - Date.parse(said.at) <= CONFIRM_FRESH_MS;
   if (pressed === 1 || fresh && pressed < 0 && nod === "no") { write(row, "no"); return note("no", `${asked}에 대표가 괜찮다고 답했다. 하지 않는다. 알겠다고 한 문장만 답한다.`); }
   const yes = pressed === 0 || nod === "yes";

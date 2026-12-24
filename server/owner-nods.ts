@@ -7,9 +7,11 @@ export type Nod = "yes" | "no" | "thanks";
 const YO = ["", "요"] as const;
 const WORDS: readonly (readonly [Nod | null, readonly string[]])[] = [
   ["yes", ["응", "으응", "엉", "웅", "어", "네", "넵", "넹", "넴", "네네", "예", "옙", "옛", "ㅇ", "ㅇㅇ", "ㅇㅋ", "오케이", "오키", "오케", "콜", "ㄱㄱ", "ㄱ", "고고",
-    ...YO.flatMap(yo => [`좋아${yo}`, `좋지${yo}`, `좋네${yo}`, `그래${yo}`, `맞아${yo}`, `그렇게해${yo}`, `그렇게해줘${yo}`, `그렇게하자${yo}`, `그러자${yo}`, `해줘${yo}`, `해${yo}`, `부탁해${yo}`]),
+    ...YO.flatMap(yo => [`좋아${yo}`, `좋지${yo}`, `좋네${yo}`, `그래${yo}`, `맞아${yo}`, `그렇게해${yo}`, `그렇게해줘${yo}`, `그렇게하자${yo}`, `그러자${yo}`, `해줘${yo}`, `해${yo}`, `부탁해${yo}`,
+      `진행해${yo}`, `진행해줘${yo}`, `진행하자${yo}`, `승인해${yo}`, `승인해줘${yo}`, `하자${yo}`, `그대로${yo}`, `이대로${yo}`]),
+    "진행", "진행해주세요", "진행하세요", "진행합시다", "승인", "승인합니다", "승인할게", "승인할게요", "승인해주세요", "합시다", "하세요",
     "좋습니다", "그렇게해주세요", "그렇게하세요", "그렇게합시다", "그럽시다", "그러세요", "그럼요", "해주세요", "부탁합니다", "부탁드려요", "맞습니다",
-    "ok", "okay", "yes", "yep", "yeah", "yup", "sure", "goahead", "doit", "soundsgood", "please"]],
+    "ok", "okay", "yes", "yep", "yeah", "yup", "sure", "goahead", "doit", "soundsgood", "please", "approve", "approved", "proceed", "goforit", "letsgo", "letsdoit"]],
   ["no", ["아니", "아니야", "아냐", "아니요", "아니오", "아뇨", "노", "노노", "ㄴㄴ",
     ...YO.flatMap(yo => [`괜찮아${yo}`, `됐어${yo}`, `되었어${yo}`, `하지마${yo}`, `싫어${yo}`, `안해도돼${yo}`, `안해도괜찮아${yo}`, `필요없어${yo}`, `안할래${yo}`]),
     "괜찮습니다", "됐습니다", "하지마세요", "하지말아줘", "필요없습니다", "no", "nope", "nothanks", "dont", "nevermind"]],
@@ -54,4 +56,30 @@ export function nodOf(text: string): Nod | null {
   if (said === "확인") return "thanks";
   const kinds = kindsOf(said);
   return kinds?.length ? kinds.findLast(kind => kind !== "thanks") ?? "thanks" : null;
+}
+
+/** 제안에 대한 맞장구. '그대로 해'는 하던 대로 두라는 말일 수 있어 좋다는 답으로 치지 않는다(비서가 글을 읽고 정한다). */
+export function nodToOffer(text: string): Nod | null {
+  const nod = nodOf(text);
+  return nod === "yes" && /[그이]대로/.test(bare(text)) ? null : nod;
+}
+
+/** '그렇게 해 줘'처럼 방금 들은 추천을 그대로 받는 말(글 전체). '응'만으로는 무엇에 대한 말인지 모른다. */
+const TAKES_IT = /^(?:응|네|예|그래요?|좋아요?)?(?:(?:그렇게|[그이]대로)(?:해요?|해줘요?|해주세요|하세요|하자|진행해요?|진행해줘요?|진행해주세요|진행하자)|진행(?:해요?|해줘요?|해주세요|하세요|하자|합시다)?|승인(?:해요?|해줘요?|해주세요|합니다|할게요?)?|하자|goahead|approved?|proceed)$/;
+export const takesIt = (text: string): boolean => nodOf(text) === "yes" && TAKES_IT.test(bare(text));
+
+/** 여럿 가운데 어느 것인지 드러내는 말: 차례, 전부, 추천. */
+const WHICH = /추천|번째|첫|둘|모두|전부|마지막|\d|\b(?:first|second|third|last|both|all|every|recommend\w*)\b/i;
+/** 어느 것에나 붙는 말의 머리. 제목에 같은 낱말이 있어도 그것을 가리킨 것이 아니다. */
+const PLAIN_HEADS: ReadonlySet<string> = new Set(["진행", "그대", "이대", "그렇", "이렇", "하자", "승인", "좋아", "해줘", "해주", "go", "ok"]);
+const wordsOf = (text: string): string[] => text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** 이 말이 names(결재 제목·선택지)의 낱말이나 차례를 말해 어느 것인지 드러내는가. 토씨가 붙은 낱말은 앞 두 글자로 견준다. */
+export function pointsTo(text: string, names: readonly string[]): boolean {
+  if (WHICH.test(text)) return true;
+  const targets = names.flatMap(wordsOf);
+  return wordsOf(text).some(word => targets.some(target => {
+    if (Array.from(target).length === 1) return word.startsWith(target) && /^(?:|안|번|은|는|이|가|을|를|도|만|로|으로|안으로)$/.test(word.slice(target.length));
+    const head = word.slice(0, 2);
+    return head.length === 2 && !PLAIN_HEADS.has(head) && (/^[a-z]/.test(word) ? word === target : target.startsWith(head));
+  }));
 }

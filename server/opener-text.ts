@@ -30,7 +30,7 @@ export function briefingText(b: BriefingLines): string {
     b.introduce ? `${HOW} ${INTRODUCE}` : HOW].join("\n"), true)}`;
 }
 
-/** 브리핑에 대꾸한 대표 글에 붙는 줄. 열린 결재가 있을 때만 붙인다. */
-export const BRIEFING_REPLY_LINE = "\n[서버가 붙임, 대표 말 아님] 바로 앞 비서 글은 아침 브리핑이다. 응·좋아·고마워 같은 맞장구는 결재 답이 아니다. 결재 이름이나 고를 것을 말했을 때만 `decision_answer`로 답한다.";
+/** 브리핑에 대꾸한 대표 글에 붙는 줄. 열린 결재가 있거나 브리핑에 정할 것이 있었을 때만 붙인다. */
+export const BRIEFING_REPLY_LINE = "\n[서버가 붙임, 대표 말 아님] 바로 앞 비서 글은 아침 브리핑이다. 응·좋아·고마워 같은 맞장구는 결재 답도, 반영하거나 새 일을 시작하라는 허락도 아니다. 결재 이름이나 고를 것을 말했을 때만 `decision_answer`로 답하고, 무엇을 하라는 말인지 모르면 한 번 묻는다.";
 
 export const FIRST_TALK_DESCRIPTION = "네가 먼저 거는 말을 켜고 끄고, 아침 브리핑 시각을 바꾼다. 대표가 그렇게 말한 글의 번호를 준다. \"매일 아침 정리해 줘\"도 예약을 만들지 말고 이것으로 켠다. 결과의 `say`를 그대로 말한다.";

@@ -328,9 +328,9 @@ export type RuleChange =
   | { action: "add"; text: string; userQuote?: string; sourceMessageId?: string; kind?: RuleEntryKind; reason?: string | null; supersedes?: string | null; requestId?: string | null }
   | { action: "remove"; id: string; userQuote?: string; sourceMessageId?: string };
 
-/** 0.4.0: 예약한 말은 그 시각의 할 일이지, 비서의 제안에 한 짧은 답은 물은 일의 허락이지 늘 지킬 결정이 아니다. */
+/** 0.4.0: 예약한 말은 그 시각의 할 일이지, 비서의 제안에 한 짧은 답은 물은 일의 허락이지 늘 지킬 결정이 아니다. 아침 브리핑에 한 맞장구는 무엇을 정한 말인지 모른다. */
 function refuseScheduled(source: QuoteSource): void {
-  if (source.suggestion) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 대표가 그렇게 정한 문장이 있으면 그 문장을 실으세요`, "opener_reply_not_decision");
+  if (source.suggestion || source.briefingNod) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 대표가 그렇게 정한 문장이 있으면 그 문장을 실으세요`, "opener_reply_not_decision");
   if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 예약과 상관없는 문장이 있으면 그 문장만 user_quote 로 실으세요`, "scheduled_quote_not_answer");
 }
 

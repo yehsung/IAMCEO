@@ -3550,6 +3550,8 @@ export class Orchestrator implements OrchestratorApi {
     // 0.4.0: 비서의 제안에 '그렇게 해 줘'라고 한 글도 하던 턴을 멈추는 근거가 아니다. 제안 뒤에 제 말로 쓴 '취소해'는 취소 멈춤의 근거가 된다.
     if (quote.source.suggestion && !(options.anyLength && quote.source.suggestion.answer === "said")) return "stale_quote";
     if (!options.anyLength && quoteNeedsContext(quote)) return "weak_quote";
+    // 아침 브리핑에 한 맞장구도 같다. '하지 마'는 취소 멈춤의 근거가 된다.
+    if (quote.source.briefingNod && !(options.anyLength && quote.source.briefingNod === "no")) return "stale_quote";
     const conductor = this.store.getConductor(member.projectId);
     const addressed = (id: string | null) => id === null || id === member.id || id === conductor?.id;
     const message = this.store.getMessage(quote.source.id);

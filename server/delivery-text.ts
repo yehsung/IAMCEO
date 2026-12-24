@@ -2,6 +2,7 @@
 // 상태가 없는 순수 함수만 둔다. orchestrator.ts 에서 옮겨 왔다(동작은 그대로다).
 import type { Attachment, Decision, DecisionOption, Delivery, MemberKind, Todo } from "../shared/types.ts";
 import type { SuggestionReply } from "./opener-consent.ts";
+import type { Nod } from "./owner-nods.ts";
 import { cleanText } from "./text.ts";
 
 export const SHORT_QUOTE = 4;
@@ -199,6 +200,8 @@ export interface QuoteSource {
   limit?: string;
   /** 0.4.0: 비서가 먼저 한 제안의 짧은 답이면 그 제안. 물은 일 하나의 허락이다. ownerMessageSource 만 채우고, limit 도 함께 채운다. */
   suggestion?: SuggestionReply;
+  /** 0.4.0: 아침 브리핑에 한 맞장구뿐인 글이면 그 뜻. 어느 일의 허락도 아니다. ownerMessageSource 만 채우고, limit 도 함께 채운다. */
+  briefingNod?: Nod;
   /** 0.4.0: 예약으로 들어온 글이면 예약할 때 쓴 대표 글 전문. 인용에서 빠진 조건과 금지를 팀장도 읽게 한다. */
   origin?: OriginText[];
 }

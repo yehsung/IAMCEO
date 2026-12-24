@@ -330,9 +330,9 @@ export function itemsForInstruction(store: Store, pm: Member | undefined, plan: 
 function scheduledNotes(store: Store, items: readonly CheckItem[], quoted?: QuoteSource | null): string[] {
   const out = new Set<string>();
   for (const item of items) {
-    const message = item.sourceKind === "message" && !((quoted?.scheduled || quoted?.suggestion) && quoted.id === item.sourceId) ? store.getMessage(item.sourceId) : null;
+    const message = item.sourceKind === "message" && !((quoted?.scheduled || quoted?.suggestion || quoted?.briefingNod) && quoted.id === item.sourceId) ? store.getMessage(item.sourceId) : null;
     const source = message && ownerMessageSource(store.db, message, item.range ? message.body.slice(item.range.start, item.range.end) : undefined), lines = source ? scheduledLines(source) : [];
-    if (lines.length) out.add([`[${source!.scheduled ? "예약한 말" : "제안의 답"}] 대표 글 #${item.sourceId}: ${lines[0]}`, ...lines.slice(1), ...(originCut(source!) ? ["전문이 길어 뒤가 잘렸다. 조건이 더 있는지 확인하고 한다"] : [])].join("\n"));
+    if (lines.length) out.add([`[${source!.scheduled ? "예약한 말" : source!.suggestion ? "제안의 답" : "브리핑에 한 대꾸"}] 대표 글 #${item.sourceId}: ${lines[0]}`, ...lines.slice(1), ...(originCut(source!) ? ["전문이 길어 뒤가 잘렸다. 조건이 더 있는지 확인하고 한다"] : [])].join("\n"));
   }
   return [...out];
 }

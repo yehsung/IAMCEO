@@ -64,7 +64,7 @@ async function real(): Promise<Stage> {
   const env = { ...process.env, IAMCEO_HOME: home, IAMCEO_PORT: "0", IAMCEO_TEST: "1", IAMCEO_CORE_BIN: coreBin, IAMCEO_CORE_SOCKET: engine.HC_SOCKET, IAMCEO_CLAUDE_BIN: cli === "claude" ? bin : nowhere, IAMCEO_CODEX_BIN: cli === "codex" ? bin : nowhere, IAMCEO_GEMINI_BIN: cli === "gemini" ? bin : nowhere };
   Object.assign(process.env, env);
   // 환경을 정한 뒤에 읽는다.
-  const [{ Bus }, { loadConfig, updateConfigFile, generateAccessCode }, { openDb }, { Store }, { startServer }, { createOrchestrator }, { listAgentTools }, { V040_READY }, { recordTools, until }, { quietReceipt }] = await Promise.all([
+  const [{ Bus }, { loadConfig, updateConfigFile, generateAccessCode }, { openDb }, { Store }, { startServer }, { createOrchestrator }, { listAgentTools }, { V040_READY }, { compactDone, recordTools }, { quietReceipt }] = await Promise.all([
     import("../../server/bus.ts"), import("../../server/config.ts"), import("../../server/db.ts"), import("../../server/store.ts"), import("../../server/http.ts"), import("../../server/orchestrator.ts"), import("../../server/agent-tools.ts"), import("../../server/project-flow.ts"), import("./drive.ts"), import("./rehearse.ts")]);
   for (const key of ["ownerMemory", "recall", "projectMemory"] as const) (V040_READY as Record<string, boolean>)[key] = on;
   updateConfigFile({ accessCode: generateAccessCode(), hosts: ["127.0.0.1"], keepAwake: false, pushRelay: false } as never, env);
@@ -98,9 +98,7 @@ async function real(): Promise<Stage> {
     prepare: (member, cwd) => { store.trustProjectFolder(member.projectId, cwd); if (opt.model || opt.effort) store.patchMember(member.id, { ...(opt.model ? { modelOverride: opt.model } : {}), ...(opt.effort ? { effortOverride: opt.effort } : {}) } as never); },
     compact: async member => {
       await orch.compactMember(member.id);
-      const phase = () => store.ensureContextState(member.id).compaction?.phase;
-      await until("압축", () => !["queued", "sending", "running"].includes(phase() ?? ""), 240_000);
-      if (phase() !== "succeeded") throw new Error(`압축이 끝나지 않음: ${phase()}`);
+      await compactDone(() => store.ensureContextState(member.id).compaction, 240_000);
     },
   };
 }

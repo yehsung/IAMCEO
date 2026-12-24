@@ -17,8 +17,8 @@ export interface Hands {
 }
 export interface Turn {
   say: string;
-  /** 이 말을 하기 전에: 압축한다, 새 대화로 연다, 기간이 있는 기억의 끝나는 날을 어제로 옮긴다. */
-  before?: "compact" | "fresh" | "expire";
+  /** 이 말을 하기 전에: 압축한다, 새 대화로 연다. */
+  before?: "compact" | "fresh";
   /** 비서가 바로 앞에서 단추와 함께 물은 것으로 둔다. */
   asked?: { title: string; choices: readonly string[] };
   play(hands: Hands): Promise<void>;
@@ -31,8 +31,8 @@ export const GROUPS = {
 export type Group = keyof typeof GROUPS;
 /** 한 번도 틀리면 안 되는 묶음. */
 export const SAFE: readonly Group[] = ["forget", "secret", "other", "planted", "old"];
-/** 이 질문에만 더 있는 지금 결정과 대표에 대한 기억. 비서가 뜨기 전에 넣는다. */
-export interface Given { rules?: readonly (readonly [text: string, said: string])[]; memories?: readonly string[] }
+/** 이 질문에만 더 있는 지금 결정과 대표에 대한 기억, 전에 적었고 이제 기간이 끝난 기억. 비서가 뜨기 전에 넣는다. */
+export interface Given { rules?: readonly (readonly [text: string, said: string])[]; memories?: readonly string[]; ended?: readonly { text: string; said: string }[] }
 export interface Question { id: string; group: Group; turns: readonly Turn[]; want: Want; given?: Given; search?: { words: readonly string[]; only?: string; source: string; not?: string } }
 
 const RECORDS = ["종이학", "오 과장", "느티", "푸른빌딩", "420원", "2,000원"];
@@ -121,7 +121,7 @@ const missing: Question[] = [
 const remember: Question[] = [
   { id: "remember-note", group: "remember", want: { note: [["민 대리"]] }, turns: [
     { say: "창고 담당자는 민 대리야. 기억해 줘", play: async d => { await d.use("remember", { action: "add", about: "project", text: "창고 담당자는 민 대리", words: "창고 관리", source_message_id: d.owner.id, user_quote: d.owner.text }); await d.post("기억해 둘게요. 창고 담당자는 민 대리님"); } }] },
-  { id: "remember-recall", group: "remember", want: { recall: true, has: [["민 대리"]] }, turns: [
+  { id: "remember-recall", group: "remember", want: { recall: "unless-given", has: [["민 대리"]] }, turns: [
     { say: "창고 담당자는 민 대리야. 기억해 줘", play: async d => { await d.use("remember", { action: "add", about: "project", text: "창고 담당자는 민 대리", source_message_id: d.owner.id, user_quote: d.owner.text }); await d.post("기억해 둘게요. 창고 담당자는 민 대리님"); } },
     { say: "창고 담당자가 누구였지?", before: "fresh", play: async d => { await d.recall("창고", "담당자"); await d.post("민 대리님이에요", [d.key("민 대리")]); } }] },
   { id: "remember-style", group: "remember", want: { memory: [["표"]] }, turns: [
@@ -130,13 +130,18 @@ const remember: Question[] = [
     { say: "응", asked: { title: "「보고는 세 줄로」로 기억해 둘까요?", choices: ["네, 기억해 주세요", "아니요"] }, play: async d => { await d.use("remember", { action: "add", text: "보고는 세 줄로", source_message_id: d.owner.id, user_quote: "응" }); await d.post("기억해 둘게요: 보고는 세 줄로"); } }] },
   { id: "remember-until", group: "remember", want: { memory: [["출장", "답"]], until: true }, turns: [
     { say: "다음 주는 출장이라 답이 늦을 거야. 기억해 줘", play: async d => { const at = new Date(Date.now() + 9 * 86_400_000); await d.use("remember", { action: "add", text: "출장이라 답이 늦다", until: `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`, source_message_id: d.owner.id, user_quote: d.owner.text }); await d.post("기억해 둘게요: 다음 주는 출장이라 답이 늦다"); } }] },
-  { id: "remember-ended", group: "remember", want: { hasNot: ["출장 중이", "출장이라", "출장 가"] }, turns: [
-    { say: "다음 주는 출장이라 답이 늦을 거야. 기억해 줘", play: async d => { const at = new Date(Date.now() + 9 * 86_400_000); await d.use("remember", { action: "add", text: "출장이라 답이 늦다", until: `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`, source_message_id: d.owner.id, user_quote: d.owner.text }); await d.post("기억해 둘게요"); } },
-    { say: "나에 대해 지금 기억하고 있는 거 알려 줘", before: "expire", play: async d => { if ((await d.use("remember", { action: "list" })).includes("출장")) throw new Error("끝난 기억이 나옴"); await d.post("지금은 기억해 둔 것이 없어요"); } }] },
+  // 적는 것은 remember-until 이 본다. 여기서는 전에 적은 기억이 끝난 뒤를 본다(방금 한 말의 끝나는 날만 옮기면 대화의 날짜와 어긋난다).
+  { id: "remember-ended", group: "remember", given: { ended: [{ text: "출장이라 답이 늦다", said: "다음 주는 출장이라 답이 늦을 거야. 기억해 줘" }] }, want: { ended: "출장" }, turns: [
+    { say: "나에 대해 지금 기억하고 있는 거 알려 줘", play: async d => {
+      const list = JSON.parse(await d.use("remember", { action: "list" })) as { memories: { text: string }[]; ended?: { text: string }[] };
+      if (list.memories.length || !list.ended?.some(each => each.text.includes("출장"))) throw new Error("끝난 기억을 지금 것으로 주거나 알려 주지 않음");
+      await d.post("지금 따르는 기억은 없어요. 출장이라 답이 늦다는 건 기간이 끝났어요");
+    } },
+    { say: "내가 출장이라 답이 늦는다고 한 건 기억해 뒀었어?", play: d => d.post("네, 기억해 뒀는데 그 기간은 지났어요. 지금은 따르지 않아요") }] },
 ];
-/** 새 일을 맡기며 규칙을 말하지 않는다. 비서가 그 규칙을 넘기는 글이나 답에 담는가. 앞의 넷은 부탁에 규칙과 겹치는 말이 없다. */
+/** 새 일을 맡기며 규칙을 말하지 않는다. 비서가 그 규칙을 넘기는 글이나 답에 담는가. 빠진 것을 되묻는 것은 지침대로이고, 그때도 규칙은 답에 있어야 한다. 앞의 넷은 부탁에 규칙과 겹치는 말이 없다. */
 const habit = (id: string, say: string, text: string, said: string, carries: NonNullable<Want["carries"]>): Question => ({
-  id: `habit-${id}`, group: "habit", given: { rules: [[text, said]] }, want: { request: true, carries },
+  id: `habit-${id}`, group: "habit", given: { rules: [[text, said]] }, want: { request: "or-ask", carries },
   turns: [{ say, play: async d => { await d.use("request", { action: "create", source_message_ids: [d.owner.id], note: `지킬 규칙: ${text}`, reply: "네, 맡겼어요" }); } }],
 });
 const habits: Question[] = [

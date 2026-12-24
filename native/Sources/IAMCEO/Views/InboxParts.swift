@@ -74,6 +74,8 @@ private struct DecisionThumb: View {
     @State private var resource: FileResource?
     @State private var loading = false
     @State private var failure: String?
+    /// 눌러서 원본을 받다가 실패한 까닭. 그림 자리에는 적을 곳이 없다.
+    @State private var originalFailure: String?
     @State private var quickLook: URL?
     @State private var hovering = false
 
@@ -91,7 +93,7 @@ private struct DecisionThumb: View {
             if let fileURL { quickLook = fileURL } else {
                 Task {
                     await load(original: true)
-                    if let fileURL { quickLook = fileURL }
+                    if let fileURL { quickLook = fileURL } else { originalFailure = failure }
                 }
             }
         } label: {
@@ -121,7 +123,8 @@ private struct DecisionThumb: View {
         .help(failure ?? String(localized: "\(name) 크게 보기"))
         .accessibilityLabel("\(name) 크게 보기")
         .quickLookPreview($quickLook)
-        .closesForNotification { quickLook = nil }
+        .originalFailureAlert($originalFailure)
+        .closesForNotification { quickLook = nil; originalFailure = nil }
         .task(id: attachment.id) { await load() }
     }
 

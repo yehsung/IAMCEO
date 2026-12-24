@@ -313,6 +313,29 @@ final class UXFilesTests: XCTestCase {
         await network.close()
     }
 
+    /// 앱을 새로 켜면 앞 연결이 없다. 그때 같은 서버인데도 남긴 그림을 지우면 켤 때마다 다시 받는다.
+    @MainActor func testStartingTheAppAgainKeepsTheSmallPictures() async throws {
+        let png = try Self.png(width: 1000, height: 500), backend = ManagementNavigationServer()
+        let network = try IsolatedTestNetwork { request in
+            if request.url?.path.hasPrefix("/files/") == true { return IsolatedTestHTTPReply(data: png) }
+            return try backend.handle(request)
+        }
+        let name = UUID().uuidString
+        let attachment = Attachment(id: name, name: "a.png", mime: "image/png", url: "/files/\(name)/a.png", isImage: true)
+        var stores: [AppStore] = []
+        for _ in 0..<2 {
+            let store = AppStore(session: network.session, persistCredentials: false)
+            store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "fixture"
+            await store.connect()
+            stores.append(store)
+            let image = try await Thumbnails.shared.image(attachment, api: try XCTUnwrap(store.api), width: .row, maxPixel: 160)
+            XCTAssertEqual(image?.width, 160)
+        }
+        XCTAssertEqual(network.requests.filter { $0.url?.path.hasPrefix("/files/") == true }.count, 1)
+        for store in stores { store.disconnect() }
+        await network.close()
+    }
+
     /// 옛 서버는 원본을 준다. 큰 원본은 줄여서 남긴다.
     @MainActor func testOldServersOriginalIsReducedBeforeItIsKept() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("iamceo-thumbs-test-" + UUID().uuidString)

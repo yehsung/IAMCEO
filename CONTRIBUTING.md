@@ -27,6 +27,7 @@ Thank you for helping improve IAMCEO. A Korean version follows the English one.
 - **Third-party code.** Keep its original license and notices. Add it to [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - **Security problems.** Do not open a public issue or pull request for a vulnerability. Report it privately as described in [SECURITY.md](SECURITY.md).
 - **Changelog.** Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) when a change matters to users.
+- **Screens and checks.** Design rules for the apps are in [docs/DESIGN.md](docs/DESIGN.md), and how to see a change work on an isolated test server is in [.claude/skills/verify/SKILL.md](.claude/skills/verify/SKILL.md) (both in Korean).
 - **Releases.** The steps for publishing the Mac and iPhone apps, and where the version number lives, are in [docs/releasing.md](docs/releasing.md) (Korean).
 
 ---
@@ -42,4 +43,5 @@ Thank you for helping improve IAMCEO. A Korean version follows the English one.
 - **외부 코드:** 원래 라이선스와 고지를 유지하고 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)에 추가해 주세요.
 - **보안 문제:** 취약점은 공개 이슈나 PR로 올리지 말고 [SECURITY.md](SECURITY.md)의 방법으로 비공개 신고해 주세요.
 - **변경 기록:** 사용자에게 의미 있는 변화는 [CHANGELOG.md](CHANGELOG.md)의 '아직 내지 않은 것'에 한 줄 더해 주세요.
+- **화면과 확인:** 앱 화면의 기준은 [docs/DESIGN.md](docs/DESIGN.md)에, 고친 것을 격리된 시험 서버에서 확인하는 순서는 [.claude/skills/verify/SKILL.md](.claude/skills/verify/SKILL.md)에 있습니다.
 - **릴리스:** Mac·iPhone 앱을 내보내는 순서와 버전 숫자를 바꾸는 곳은 [docs/releasing.md](docs/releasing.md)에 있습니다.

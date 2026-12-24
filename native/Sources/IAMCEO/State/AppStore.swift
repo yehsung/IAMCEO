@@ -1901,13 +1901,17 @@ final class AppStore: ProjectManagementStore {
 
     /// 0.4.0: 부르는 이름만 저장한다(빈 글자는 처음 값). 성공이면 nil, 실패면 보일 까닭.
     /// 그 사이 다른 설정이 바뀌어 거절되면 새 판을 읽고 한 번만 다시 보낸다: 한 칸뿐이라 덮어도 잃는 것이 없다.
-    func saveOwnerName(_ name: String) async -> String? {
+    func saveOwnerName(_ name: String) async -> String? { await saveOneSetting(SettingsPatchRequest(ownerAddress: name)) }
+    /// 0.4.0: 비서가 대표에 대해 기억하기를 켜고 끈다. 같은 방식이다.
+    func saveOwnerMemory(_ on: Bool) async -> String? { await saveOneSetting(SettingsPatchRequest(ownerMemory: on)) }
+
+    private func saveOneSetting(_ request: SettingsPatchRequest) async -> String? {
         let epoch = generation, unread = String(localized: "설정을 아직 읽지 못했습니다. 잠시 뒤 다시 눌러 주세요.")
         for retry in [false, true] {
             guard let api, canWrite else { return String(localized: "서버에 연결된 뒤에 바꿀 수 있습니다.") }
             guard strictWriteContract, let revision = writeRevisions?.settings else { return unread }
             do {
-                let saved = try await api.patchSettings(request: SettingsPatchRequest(ownerAddress: name), revision: revision)
+                let saved = try await api.patchSettings(request: request, revision: revision)
                 guard epoch == generation else { return nil }
                 acceptSettings(saved)
                 Task { await refresh() }

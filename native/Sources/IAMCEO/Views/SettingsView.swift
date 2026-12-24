@@ -600,6 +600,10 @@ struct SettingsView: View {
                     SettingsRow(OwnerNameText.label, hint: ownerNameValid ? OwnerNameText.note : OwnerNameText.invalid, hintTone: ownerNameValid ? CE.ink2 : CE.danger,
                                 hintBelowOnPhone: true) { ownerNameField }
                 }
+                if isMac, store.serverFeatures.ownerMemory {
+                    RowDivider(inset: 0)
+                    SettingsRow(store.calling(OwnerMemoryText.title), hint: OwnerMemoryText.shared) { OwnerMemoryButton() }
+                }
             }
             .disabled(!editable || saving)
             #if os(macOS)

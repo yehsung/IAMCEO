@@ -665,6 +665,8 @@ struct Message: Codable, Sendable, Identifiable, Equatable {
     var choices: [String]? = nil
     /// 0.3.1(R5): 그 턴에 비서가 남긴 결정 기록('기록함' 칩). 옛 서버·다른 글은 nil.
     var memory: MessageMemory? = nil
+    /// 0.4.0: 그 턴에 비서가 대표에 대해 기억했거나 고쳤거나 지운 것. 비서 글에만 있다.
+    var ownerMemory: MessageOwnerMemory? = nil
     /// 0.4.0: 예약한 시각에 서버가 넣은 내 글. 그 밖에는 nil.
     var scheduled: MessageScheduled? = nil
 }
@@ -709,6 +711,7 @@ extension Message {
         replyTo = c.lenient(String.self, forKey: ModelKey("replyTo"))
         choices = c.lenientArray(String.self, forKey: ModelKey("choices")).flatMap { $0.isEmpty ? nil : $0 }
         memory = c.lenient(MessageMemory.self, forKey: ModelKey("memory"))
+        ownerMemory = c.lenient(MessageOwnerMemory.self, forKey: ModelKey("ownerMemory"))
         scheduled = c.lenient(MessageScheduled.self, forKey: ModelKey("scheduled"))
     }
 }
@@ -820,6 +823,8 @@ struct Settings: Codable, Sendable, Equatable {
     var idleSleepHours: Int? = nil
     /// 0.4.0: 비서가 대표를 부르는 이름. nil 이면 처음 값(대표님)이거나 이 칸을 모르는 옛 서버다. 저장할 때 빈 글자는 처음 값으로 되돌린다.
     var ownerAddress: String? = nil
+    /// 0.4.0: 비서가 대표에 대해 기억하기. 끈 때만 false 로 온다. 켜고 끄기는 기억 화면에서 바로 저장한다(설정의 초안에 싣지 않는다).
+    var ownerMemory: Bool? = nil
     /// 0.3.5: 자동 검사 스위치. nil 이면 이 칸을 모르는 옛 서버다(줄을 그리지 않고 저장에도 싣지 않는다).
     var checks: CheckSettings? = nil
 }
@@ -844,6 +849,7 @@ extension Settings {
         notifyCliUpdates = c.lenient(Bool.self, forKey: ModelKey("notifyCliUpdates"))
         idleSleepHours = c.lenient(Int.self, forKey: ModelKey("idleSleepHours"))
         ownerAddress = c.lenient(String.self, forKey: ModelKey("ownerAddress")).flatMap { $0.isEmpty ? nil : $0 }
+        ownerMemory = c.lenient(Bool.self, forKey: ModelKey("ownerMemory"))
         checks = c.lenient(CheckSettings.self, forKey: ModelKey("checks"))
     }
 

@@ -302,7 +302,8 @@ struct ChatSecretaryRow: View {
     @ViewBuilder private func chips(showsCard: Bool) -> some View {
         let corrections = chatReportCorrections(message)
         let decisionChip = message.decisionId != nil && !showsCard
-        if decisionChip || !corrections.isEmpty || message.memory != nil {
+        let remembered = message.ownerMemory.flatMap(OwnerMemoryText.mark)
+        if decisionChip || !corrections.isEmpty || message.memory != nil || remembered != nil {
             TeamWrapLayout(spacing: 8, lineSpacing: 8) {
                 if decisionChip, let id = message.decisionId {
                     let decision = store.decisions.first { $0.id == id }
@@ -314,6 +315,7 @@ struct ChatSecretaryRow: View {
                     ChatJumpChip(title: correction.title) { router.chatMessageID = correction.messageID }
                 }
                 if let memory = message.memory { memoryChip(memory) }
+                if let remembered { ownerMemoryChip(remembered) }
             }
             .padding(.top, 2)
         }
@@ -338,6 +340,20 @@ struct ChatSecretaryRow: View {
             }
         }
         .help("비서가 결정 기록에 남긴 것 · 결정 기록에서 보기")
+    }
+    /// 0.4.0: 대표에 대해 기억한 것. 누르면 기억 화면.
+    private func ownerMemoryChip(_ mark: OwnerMemoryText.Mark) -> some View {
+        let open = { router.showOwnerMemory() }
+        return Group {
+            if ChatBubbleMetrics.messenger {
+                Button(action: open) { ChatFoldedCardLabel(icon: "heart.text.square", tint: CE.ink3, state: mark.state, title: mark.text) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(mark.title)
+            } else {
+                ChatJumpChip(title: mark.title, action: open)
+            }
+        }
+        .help(store.calling(String(localized: "대표님에 대한 기억 보기")))
     }
     static func memoryTitle(_ memory: MessageMemory) -> String { String(localized: "기록함: \(plainOneLine(memory.text))") }
 }

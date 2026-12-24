@@ -48437,6 +48437,234 @@
           }
         }
       }
+    },
+    "대표님에 대한 기억 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See what I remember about you"
+          }
+        }
+      }
+    },
+    "저장한 결과를 확인하지 못했어요. 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm it was saved. Press it again."
+          }
+        }
+      }
+    },
+    "지운 결과를 확인하지 못했어요. 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm it was deleted. Press it again."
+          }
+        }
+      }
+    },
+    "대표님에 대한 기억" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What I remember about you"
+          }
+        }
+      }
+    },
+    "대표님에 대해 기억하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remember things about you"
+          }
+        }
+      }
+    },
+    "모든 프로젝트의 비서가 함께 봐요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared by the assistants in all projects"
+          }
+        }
+      }
+    },
+    "꺼 두는 동안 비서가 보지 않아요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistants don't see these while this is off"
+          }
+        }
+      }
+    },
+    "지운 기억" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forgotten"
+          }
+        }
+      }
+    },
+    "기억함" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remembered"
+          }
+        }
+      }
+    },
+    "기억함: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remembered: %@"
+          }
+        }
+      }
+    },
+    "고쳐 기억함" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated"
+          }
+        }
+      }
+    },
+    "고쳐 기억함: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated: %@"
+          }
+        }
+      }
+    },
+    "아직 기억하는 것이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing yet"
+          }
+        }
+      }
+    },
+    "\"보고는 짧게 해 줘\"처럼 말하면 여기에 모여요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say something like \"Keep reports short\" and it shows up here"
+          }
+        }
+      }
+    },
+    "기억 고치기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit memory"
+          }
+        }
+      }
+    },
+    "기억할 내용" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What to remember"
+          }
+        }
+      }
+    },
+    "%lld자 남음" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld character left"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld characters left"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld자 남음"
+          }
+        }
+      }
+    },
+    "직접 고치셨어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You edited this"
+          }
+        }
+      }
+    },
+    "이렇게 말씀하셨어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You said"
+          }
+        }
+      }
+    },
+    "지난 대화의 글은 그대로 남아요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Past messages stay in the chat"
+          }
+        }
+      }
+    },
+    "이미 지운 기억이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This was already deleted"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

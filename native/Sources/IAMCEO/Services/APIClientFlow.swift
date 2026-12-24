@@ -19,6 +19,17 @@ extension APIClient {
         try await send("/api/decisions/\(Self.segment(decisionID))/provisional", body: ["action": action])
     }
 
+    // MARK: 대표에 대한 기억(모든 프로젝트의 비서가 함께 본다)
+    func ownerMemories() async throws -> OwnerMemoryList { try await request("/api/owner/memories") }
+    /// 그 사이 바뀌었으면 409 memory_changed 에 지금 기억이 온다(APIError.changedMemory).
+    func patchOwnerMemory(id: String, request: OwnerMemoryPatchRequest) async throws -> OwnerMemoryResult {
+        try await send("/api/owner/memories/\(Self.segment(id))", method: "PATCH", body: request)
+    }
+    /// 이미 지웠어도 성공이다.
+    func deleteOwnerMemory(id: String) async throws -> OwnerMemoryResult {
+        try await request("/api/owner/memories/\(Self.segment(id))", method: "DELETE")
+    }
+
     // MARK: 빌드 줄(이 Mac 전체)
     func buildQueue() async throws -> BuildQueueState { try await request("/api/build-queue") }
     func setBuildQueue(_ patch: BuildQueuePatch) async throws -> BuildQueueState {

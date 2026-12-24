@@ -106,3 +106,72 @@ extension OwnerRuleWriteResult {
         asleep = c.lenient(Int.self, forKey: ChatModelKey("asleep")) ?? 0
     }
 }
+
+// MARK: - 0.4.0 대표에 대한 기억(G4 0-1)
+
+/// 비서가 기억하는 것 하나. 모든 프로젝트의 비서가 함께 본다. quote 는 대표가 한 말 그대로다.
+struct OwnerMemory: Codable, Sendable, Equatable, Identifiable {
+    var id = ""
+    var text = ""
+    var quote = ""
+    var revision = 0
+    var createdAt = ""
+    var updatedAt = ""
+    /// 대표가 앱에서 고쳤다. 그때는 인용이 이 글의 근거가 아니다.
+    var editedByOwner: Bool? = nil
+}
+extension OwnerMemory {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ChatModelKey.self)
+        id = try c.decode(String.self, forKey: ChatModelKey("id"))
+        text = try c.decode(String.self, forKey: ChatModelKey("text"))
+        quote = c.lenient(String.self, forKey: ChatModelKey("quote")) ?? ""
+        revision = c.lenient(Int.self, forKey: ChatModelKey("revision")) ?? 0
+        createdAt = c.lenient(String.self, forKey: ChatModelKey("createdAt")) ?? ""
+        updatedAt = c.lenient(String.self, forKey: ChatModelKey("updatedAt")) ?? ""
+        editedByOwner = c.lenient(Bool.self, forKey: ChatModelKey("editedByOwner"))
+    }
+}
+/// GET /api/owner/memories. 새것부터.
+struct OwnerMemoryList: Decodable, Sendable, Equatable {
+    var enabled = true
+    var limit = 12
+    var memories: [OwnerMemory] = []
+}
+extension OwnerMemoryList {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ChatModelKey.self)
+        enabled = c.lenient(Bool.self, forKey: ChatModelKey("enabled")) ?? true
+        limit = c.lenient(Int.self, forKey: ChatModelKey("limit")) ?? 12
+        memories = try c.requiredLossyArray(OwnerMemory.self, forKey: ChatModelKey("memories"))
+    }
+}
+/// PATCH·DELETE 의 답.
+struct OwnerMemoryResult: Decodable, Sendable, Equatable { var memory: OwnerMemory }
+struct OwnerMemoryPatchRequest: Encodable, Sendable, Equatable {
+    var expectedRevision: Int
+    var text: String
+}
+extension APIError {
+    /// 409 memory_changed: 다른 곳에서 먼저 바뀐 지금의 기억.
+    var changedMemory: OwnerMemory? {
+        guard code == "memory_changed", let body else { return nil }
+        return (try? JSONDecoder().decode(OwnerMemoryResult.self, from: body))?.memory
+    }
+}
+
+enum OwnerMemoryChange: String, SafeStringEnum { case added, updated, removed, unknown }
+/// 비서 글의 표시(Message.ownerMemory). 지운 기억에는 글이 없다.
+struct MessageOwnerMemory: Codable, Sendable, Equatable {
+    var id = ""
+    var change = OwnerMemoryChange.unknown
+    var text: String? = nil
+}
+extension MessageOwnerMemory {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ChatModelKey.self)
+        id = try c.decode(String.self, forKey: ChatModelKey("id"))
+        change = try c.decode(OwnerMemoryChange.self, forKey: ChatModelKey("change"))
+        text = c.lenient(String.self, forKey: ChatModelKey("text"))
+    }
+}

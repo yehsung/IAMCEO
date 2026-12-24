@@ -1,6 +1,6 @@
 // 0.4.0: 대표 글이 맞장구뿐인가(server/owner-nods.ts). 다른 말이 한 마디라도 섞이면 맞장구가 아니다.
 import { expect, test } from "bun:test";
-import { nodOf, nodToOffer, pointsTo, takesIt } from "../server/owner-nods.ts";
+import { nodOf, nodToOffer, pointsTo, saysWait, takesIt } from "../server/owner-nods.ts";
 
 const CASES: Record<string, readonly string[]> = {
   yes: ["응", "네", "예", "ㅇㅇ", "ㅇㅋ", "ㅇㅋㅋㅋ", "ㅇㅇㅋㅋ", "좋아", "좋아요!", "그래", "그렇게 해 줘", "그렇게 해주세요.", "네, 좋습니다", "응 고마워", "고마워 그렇게 해", "ㅇㅇ ㄱㄱ", "오케이~", "OK", "ok, go ahead", "Sure!", "👍", "네 ㅎㅎ", "아 네네", "해 줘", "진행해 줘", "진행", "승인", "승인할게요", "하자", "그대로 해", "그대로 진행해 줘", "이대로 하자", "네 진행해 주세요", "proceed"],
@@ -30,4 +30,9 @@ test("긴 글도 바로 끝난다", () => {
   nodOf(`${"네".repeat(39)}가`);
   nodOf("어".repeat(5_000));
   expect(performance.now() - start).toBeLessThan(50);
+});
+
+test("기다리라는 말과 '나중에'·'기다리지 마'를 가른다", () => {
+  for (const text of ["기다려", "그건 기다려 줘", "잠깐 기다려요", "멈춰 줘", "그 결재는 보류", "시작하지 마", "시작하지 말아 줘", "Wait", "Hold it"]) expect({ text, it: saysWait(text) }).toEqual({ text, it: true });
+  for (const text of ["나중에", "괜찮아", "잠깐만", "응", "기다리지 마", "안 기다려도 돼", "기다려 줄 필요 없어", "보류하지 마", "don't wait", "No need to wait"]) expect({ text, it: saysWait(text) }).toEqual({ text, it: false });
 });

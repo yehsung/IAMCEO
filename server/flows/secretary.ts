@@ -15,7 +15,7 @@ import { restoreRequestDecisions, retireRequestDecisions } from "../project-rule
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
-import { nodOf, pointsTo, takesIt } from "../owner-nods.ts";
+import { nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
@@ -761,8 +761,7 @@ export class SecretaryFlows {
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
     }
     this.requireAnswerWords(source, input);
-    // 세우는 것은 답이 아니다. 브리핑 뒤의 '기다려'까지 물리치면 추천안으로 먼저 하는 일이 그대로 시작된다. 좋다는 맞장구로는 세우지 않는다.
-    if (!input.hold || ["yes", "thanks"].includes(nodOf(source.body) ?? "")) this.refuseNod(source, decision, input);
+    this.refuseNod(source, decision, input);
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
     if (input.hold) {
       if (input.choice || input.note || input.items) throw new ApiError(400, ERROR_CODES.decision_hold_alone.ko, "decision_hold_alone");
@@ -808,11 +807,14 @@ export class SecretaryFlows {
 
   /**
    * 0.4.0: 비서가 먼저 건 말에 한 짧은 답은 결재 답이 아니다: 제안의 답, 아침 브리핑 뒤의 '응'·'고마워'.
+   * 세우는 것(hold)은 답이 아니다. '기다려'까지 물리치면 추천안으로 먼저 하는 일이 그대로 시작되므로, 제안 뒤에는 기다리라는 말일 때만, 브리핑 뒤에는 좋다거나 고맙다는 맞장구가 아니면 받는다.
    * 브리핑에서 정할 것이 이 결재 하나뿐이고 추천까지 들은 뒤 '그렇게 해 줘'라고 했으면 추천으로 답할 때만 된다. 정할 것이 여럿이면 짧은 글은 이 결재를 가리키는 말이 있어야 한다('빨리 해 줘'로는 모른다).
    */
   private refuseNod(source: Message, decision: Decision, input: SecretaryAnswerInput): void {
     const refused = () => new ApiError(409, ERROR_CODES.opener_reply_not_decision.ko, "opener_reply_not_decision");
-    if (suggestionReply(this.store.db, source.id)) throw refused();
+    const suggested = suggestionReply(this.store.db, source.id);
+    if (suggested && !(input.hold && suggested.answer === "said" && saysWait(source.body))) throw refused();
+    if (input.hold && !["yes", "thanks"].includes(nodOf(source.body) ?? "")) return;
     const briefing = briefingBefore(this.store.db, source.id);
     if (!briefing) return;
     const decide = briefing.facts.decide ?? [], open = this.store.listOpenDecisions(decision.projectId).filter(d => d.kind !== "usage_limit" && d.kind !== "tool_permission");

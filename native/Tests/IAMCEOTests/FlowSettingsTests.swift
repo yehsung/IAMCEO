@@ -44,6 +44,7 @@ import XCTest
         XCTAssertEqual(try patch(), ["checks": ["text": "off"]] as NSDictionary)
         XCTAssertNotEqual(SettingsView.signature(base), SettingsView.signature(draft))
         XCTAssertTrue(SettingsView.generalEdited(draft, base))
+        XCTAssertEqual(CheckMode.allCases.map(SettingsView.checkLabel), ["끔", "지켜보기", "켬"])
         draft.checks = base.checks
         XCTAssertEqual(try patch(), [:] as NSDictionary); XCTAssertFalse(SettingsView.generalEdited(draft, base))
     }

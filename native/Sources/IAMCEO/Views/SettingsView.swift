@@ -602,12 +602,14 @@ struct SettingsView: View {
                 }
             }
             .disabled(!editable || saving)
-            if draft.checks != nil { checksGroup.disabled(!editable || saving) }
+            if showsChecks { checksGroup.disabled(!editable || saving) }
             BuildQueueGroup(editable: editable)
             SettingsProjectsGroup(editable: editable)
         }
     }
 
+    /// 비서 모드를 켠 프로젝트에서만 도는 검사라, 그런 프로젝트가 없으면 설정이 예전과 같게 숨긴다.
+    private var showsChecks: Bool { draft.checks != nil && store.projects.contains { $0.secretaryMode == true } }
     /// 0.4.0 자동 검사(A-6). 칸을 주는 서버에만 있다. 빠짐 확인을 끄면 서버는 글 확인도 돌리지 않으므로 흐리게 둔다.
     private var checksGroup: some View {
         SettingsGroup(String(localized: "자동 검사"), footnote: String(localized: "비서 모드를 켠 프로젝트에서만 돌아요. 지켜보기는 돌려보내지 않고 기록만 해요.")) {
@@ -633,7 +635,7 @@ struct SettingsView: View {
         switch mode {
         case .off: String(localized: "끔")
         case .watch: String(localized: "지켜보기")
-        case .on: String(localized: "check.mode.on", defaultValue: "켜기")
+        case .on: String(localized: "켬")
         }
     }
 

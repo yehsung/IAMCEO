@@ -262,22 +262,6 @@
         }
       }
     },
-    "check.mode.on" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "켜기"
-          }
-        }
-      }
-    },
     "claude.ai 커넥터" : {
       "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
       "localizations" : {
@@ -935,6 +919,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Build"
+          }
+        }
+      }
+    },
+    "빌드 설정 다시 확인" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the build setting again"
           }
         }
       }

@@ -140,6 +140,7 @@ struct BuildQueueGroup: View {
     let editable: Bool
     @State private var queue: BuildQueueState?
     @State private var saving = false
+    @State private var loading = false
     @State private var error: String?
 
     var body: some View {
@@ -150,28 +151,37 @@ struct BuildQueueGroup: View {
         if store.serverFeatures.buildQueue, !store.isDemo {
             SettingsGroup(store.serverIsThisMac ? String(localized: "이 Mac") : String(localized: "연결된 Mac"),
                           footnote: error ?? String(localized: "여러 팀이 동시에 빌드해 Mac이 느려지고 휴대폰 연결이 끊기는 것을 막아요. 이 Mac의 모든 프로젝트에 적용돼요."),
-                          footnoteTone: error == nil ? CE.ink2 : CE.danger, accessory: { EmptyView() }) {
-                SettingsRow(String(localized: "무거운 빌드는 한 번에 하나씩")) {
-                    Toggle("무거운 빌드는 한 번에 하나씩", isOn: Binding(get: { queue?.enabled ?? false }, set: { save(BuildQueuePatch(enabled: $0)) }))
-                        .labelsHidden().settingsSwitch()
-                }
-                if let queue, queue.enabled {
-                    RowDivider(inset: 0)
-                    SettingsRow(String(localized: "한꺼번에 돌릴 빌드")) {
-                        SettingsSegments(options: (1...3).map { SettingsSegments.Option(id: "\($0)", title: String(localized: "\($0)개")) },
-                                         selection: "\(queue.slots)", label: String(localized: "한꺼번에 돌릴 빌드")) { picked in
-                            if let slots = Int(picked) { save(BuildQueuePatch(slots: slots)) }
-                        }
-                        .fixedSize()
+                          footnoteTone: error == nil ? CE.ink2 : CE.danger, accessory: {
+                SettingsRefreshButton(label: String(localized: "빌드 설정 다시 확인"), busy: loading) { Task { await load() } }.disabled(loading || saving)
+            }) {
+                rows.disabled(!editable || saving || loading || queue == nil)
+            }
+        }
+    }
+    /// 읽는 중이거나 읽지 못한 동안에는 줄만 잠근다. 다시 확인은 눌려야 한다.
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsRow(String(localized: "무거운 빌드는 한 번에 하나씩")) {
+                Toggle("무거운 빌드는 한 번에 하나씩", isOn: Binding(get: { queue?.enabled ?? false }, set: { save(BuildQueuePatch(enabled: $0)) }))
+                    .labelsHidden().settingsSwitch()
+            }
+            if let queue, queue.enabled {
+                RowDivider(inset: 0)
+                SettingsRow(String(localized: "한꺼번에 돌릴 빌드")) {
+                    SettingsSegments(options: (1...3).map { SettingsSegments.Option(id: "\($0)", title: String(localized: "\($0)개")) },
+                                     selection: "\(queue.slots)", label: String(localized: "한꺼번에 돌릴 빌드")) { picked in
+                        if let slots = Int(picked) { save(BuildQueuePatch(slots: slots)) }
                     }
+                    .fixedSize()
                 }
             }
-            .disabled(!editable || saving || queue == nil)
         }
     }
 
     private func load() async {
         guard store.serverFeatures.buildQueue, !store.isDemo, let api = store.api else { queue = nil; return }
+        loading = true
+        defer { loading = false }
         do { queue = try await api.buildQueue(); error = nil }
         catch { if !Task.isCancelled { self.error = friendlyLoadError(error, what: "빌드 순서", verb: "확인하지") } }
     }

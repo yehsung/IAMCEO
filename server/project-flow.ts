@@ -6,7 +6,7 @@
 //    (tests/worktree-session.test.ts 와 tests/checks-off.test.ts 가 본다).
 // 2. 기능 코드는 늘 flowOn(store, projectId, "…") 으로 묻는다. 저장된 값(savedFlow)을 바로 쓰지 않는다.
 // 3. 켜고 끌 때 할 일(표시 파일 지우기·프로그램 끄기 등)은 projectFlows(store).onChange 에 건다. 비서 모드·작업본을 바꾸면 고르지 않은 칸의 값도 따라
-//    바뀌는데 그때는 부르지 않는다. 그 순간을 알아야 하면 그 모드를 바꾸는 자리에서 따로 다룬다.
+//    바뀌는데 그때는 부르지 않는다. 그 순간을 알아야 하면 그 모드를 바꾸는 자리에서 따로 다룬다(미리 보기 문은 http.ts 의 thenPreview).
 // 4. github 를 켤 때의 검사는 projectFlows(store).checkGitHub 에 넣는다. 없으면 켤 수 없다(github_not_ready).
 //
 // store.ts 가 이 파일을 부르므로 Store 는 타입으로만 쓴다.

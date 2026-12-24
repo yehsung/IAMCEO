@@ -26,6 +26,7 @@ struct ChangesView: View {
         content
             .task { await model.open(store.api, drafts: drafts) }
             .onChange(of: store.writeNamespace) { _, _ in dismiss() }
+            .closesForNotification { dismiss() }
             .onDisappear { drafts.flush() }
     }
 

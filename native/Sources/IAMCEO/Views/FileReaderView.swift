@@ -208,7 +208,7 @@ private struct FileReaderContent: View {
             InlineNotice(tone: .attention, icon: "clock.arrow.circlepath",
                          title: number.map { String(localized: "옛 판입니다 · 판 \($0)") } ?? String(localized: "옛 판입니다"),
                          detail: String(localized: "고친 판이 있습니다: \(newest.title.isEmpty ? String(localized: "제목 없는 자료") : newest.title)"),
-                         actionTitle: String(localized: "새 판 보기"), action: { router.openFile(newest.id, in: trail, panel: panel) }, wrapsAction: true)
+                         actionTitle: String(localized: "새 판 보기"), action: { router.openFileVersion(newest.id, in: trail, panel: panel) }, wrapsAction: true)
         } else {
             let older = FileVersions.previous(of: file, in: files)
             if !older.isEmpty {
@@ -216,7 +216,7 @@ private struct FileReaderContent: View {
                     Text("이전 판 \(older.count)개").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
                     // 판마다 번호와 올린 때(시각)를 먼저: 제목은 판마다 같은 일이 많아 그것만으로는 가를 수 없었다(배포 전 확인 문제 4).
                     ForEach(Array(older.enumerated()), id: \.element.id) { index, version in
-                        Button { router.openFile(version.id, in: trail, panel: panel) } label: {
+                        Button { router.openFileVersion(version.id, in: trail, panel: panel) } label: {
                             HStack(spacing: 8) {
                                 Tag(String(localized: "판 \(older.count - index)"))
                                 Text([fileTime(version.createdAt, relative: false), version.who,

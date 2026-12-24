@@ -235,6 +235,7 @@ private struct GitHubThreadsView: View {
             .ceProminentButton().disabled(!model.canSend || !store.uiCanWrite)
         }
         .interactiveDismissDisabled(model.sending)
+        .holdsForNotification(model.sending || !model.chosen.isEmpty || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .task { await model.load(store.api) }
     }
 }
@@ -303,6 +304,7 @@ struct GitHubIssuesView: View {
             Button("닫기") { dismiss() }.ceSecondaryButton()
         }
         .interactiveDismissDisabled(model.sending != nil)
+        .holdsForNotification(model.sending != nil || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .task { await model.load(store.api) }
     }
 }

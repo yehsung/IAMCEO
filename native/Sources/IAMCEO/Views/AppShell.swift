@@ -309,7 +309,6 @@ struct AppShell: View {
     /// when a tapped notification closes settings).
     private func closeSheetsForPairing() {
         if router.closeSheets() { store.returnPermissionChoiceOffer() }
-        router.showArchive = false
         #if DEBUG
         localFileSample = nil; keyBarPreview = false
         #endif

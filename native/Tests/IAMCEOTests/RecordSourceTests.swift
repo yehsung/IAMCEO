@@ -65,6 +65,19 @@ private actor FakeRecords: RecordSourceService {
         XCTAssertEqual(trail.path, [file])
     }
 
+    func testOtherVersionsReplaceTheFileInTheSheet() {
+        let trail = RecordTrail(sources: [said, file])
+        trail.open(.file, "v3")
+        for version in ["v2", "v1", "v2"] { trail.replace(.file, version) }
+        XCTAssertEqual(trail.path.map(\.id), [said.id, "v2"])
+        // 처음 고른 기록이 자료면 그것은 남기고 한 겹만 둔다.
+        trail.pick(file)
+        for version in ["v2", "v1"] { trail.replace(.file, version) }
+        XCTAssertEqual(trail.path.map(\.id), [file.id, "v1"])
+        trail.replace(.file, file.id)
+        XCTAssertEqual(trail.path, [file])
+    }
+
     func testSheetLeavesTheScreenBehindAlone() {
         let router = Router(destination: .chat, usesPhoneNavigation: true)
         router.chatMessageID = "seen"

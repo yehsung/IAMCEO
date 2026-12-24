@@ -27,7 +27,8 @@ final class SystemPushAuthorizationProvider: PushAuthorizationProvider {
     func requestAuthorization() async throws {
         _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
-    func offerNotificationSetup() async -> Bool? {
+    /// 지금 맨 위에 떠 있는 화면. 알림창이 이미 떠 있으면 nil.
+    private func topPresenter() -> UIViewController? {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive }),
               let root = scene.windows.first(where: \.isKeyWindow)?.rootViewController else { return nil }
@@ -35,6 +36,22 @@ final class SystemPushAuthorizationProvider: PushAuthorizationProvider {
         while let next = presenter.presentedViewController { presenter = next }
         guard presenter.viewIfLoaded?.window != nil, !presenter.isBeingDismissed,
               !(presenter is UIAlertController) else { return nil }
+        return presenter
+    }
+    /// 적던 시트가 떠 있는데 알림이나 위젯을 눌렀다. 닫고 옮길지 묻는다.
+    func confirmLeavingSheet() async -> Bool? {
+        guard let presenter = topPresenter() else { return nil }
+        return await withCheckedContinuation { continuation in
+            let choice = PendingSetupChoice(continuation)
+            let alert = UIAlertController(title: String(localized: "이 창을 닫고 이동할까요?"),
+                                          message: String(localized: "여기 적던 내용은 사라집니다."), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "닫고 이동"), style: .default) { _ in choice.resolve(true) })
+            alert.addAction(UIAlertAction(title: String(localized: "계속 적기"), style: .cancel) { _ in choice.resolve(false) })
+            presenter.present(alert, animated: true)
+        }
+    }
+    func offerNotificationSetup() async -> Bool? {
+        guard let presenter = topPresenter() else { return nil }
         return await withCheckedContinuation { continuation in
             // 버튼 없이 닫히면 어느 핸들러도 불리지 않는다. 그때는 choice 가 풀리며 nil 로 끝낸다.
             let choice = PendingSetupChoice(continuation)
@@ -98,6 +115,15 @@ private struct PresentationReply: @unchecked Sendable {
         }.map(\.request.identifier)
         if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
     }
+    /// 이미 답했거나 풀린 일의 알림을 지운다. `before` 는 그 상태를 읽기 시작한 때다: 그 뒤에 온 알림은 이 상태로 판단하지 않는다.
+    static func clearSettled(serverID: String, projectID: String, decisions: [Decision], members: [Member], before: Date) async {
+        let center = UNUserNotificationCenter.current()
+        let ids = await center.deliveredNotifications().filter {
+            $0.date < before && NotificationLink.parse(payload: $0.request.content.userInfo)?
+                .isSettled(serverID: serverID, projectID: projectID, decisions: decisions, members: members) == true
+        }.map(\.request.identifier)
+        if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+    }
 }
 
 @MainActor
@@ -123,7 +149,11 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         guard let link else { completionHandler([]); return }
         let complete = PresentationReply(completionHandler)
         Task { @MainActor in
-            complete.handler(NotificationInbox.shared.showsBanner?(link) == true ? [.banner, .list, .sound] : [])
+            switch NotificationInbox.shared.presentation(for: link) {
+            case .none: complete.handler([])
+            case .list: complete.handler([.list])
+            case .banner: complete.handler([.banner, .list, .sound])
+            }
             NotificationInbox.shared.receive(link, tapped: false)
         }
     }

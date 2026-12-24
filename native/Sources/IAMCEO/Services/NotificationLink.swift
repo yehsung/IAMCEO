@@ -57,7 +57,7 @@ struct NotificationLink: Sendable, Equatable {
         let validTarget = value.kind == "cli_update" ? value.target == .home && cliUpdateTarget(targetObject) : valid(value.target, keys: Set(targetObject.keys))
         guard validTarget else { return nil }
         switch (value.kind, value.target) {
-        case ("test", .home), ("decision", .inbox), ("approval_wait", .team), ("error", .team), ("report_complete", .chat),
+        case ("test", .home), ("tailnet_off", .home), ("decision", .inbox), ("approval_wait", .team), ("error", .team), ("report_complete", .chat),
              ("todo_created", .projectHome), ("report_blocked", .chat), ("secretary_reply", .chat), ("cli_update", .home): break
         default: return nil
         }
@@ -102,7 +102,30 @@ extension NotificationLink {
         guard self.serverID == serverID.lowercased(), case .chat(let project, let member, _, _) = target else { return false }
         return project == projectID && member == memberID
     }
+
+    /// 대표의 답이나 손길을 기다리는 알림(결재, 승인 대기, 오류)이면 그 프로젝트.
+    var waitingProject: String? {
+        switch (kind, target) {
+        case ("decision", .inbox(let project, _)), ("approval_wait", .team(let project, _)), ("error", .team(let project, _)): project
+        default: nil
+        }
+    }
+
+    /// 이 상태에서 이미 끝난 일의 알림인가: 답한 결재, 풀린 승인 대기, 사라진 오류. 상태에 없는 것은 아직 들어오지 않은 것일 수 있어 끝났다고 보지 않는다.
+    func isSettled(serverID: String, projectID: String, decisions: [Decision], members: [Member]) -> Bool {
+        guard self.serverID == serverID.lowercased(), waitingProject == projectID else { return false }
+        switch target {
+        case .inbox(_, let id): return decisions.first { $0.id == id }.map { $0.status != "open" } ?? false
+        case .team(_, let id):
+            guard let member = members.first(where: { $0.id == id }) else { return false }
+            return kind == "error" ? member.status != "error" && (member.lastError ?? "").isEmpty : member.status != "blocked"
+        default: return false
+        }
+    }
 }
+
+/// 앱을 보는 동안 온 알림을 어떻게 보일지.
+enum ForegroundPresentation: Equatable { case none, list, banner }
 
 /// App-scoped mailbox survives cold start and lets only one scene consume each tap.
 /// Project selection/reset and authoritative target validation belong to the W8 navigation coordinator.
@@ -114,6 +137,26 @@ final class NotificationInbox {
     @ObservationIgnored private var recent: [String] = []
     /// 0.3.4: 앱을 켜 둔 동안 온 알림을 배너로 보일지(AppStore 가 정한다). 비서의 글은 그 대화를 보고 있지 않으면 보인다.
     @ObservationIgnored var showsBanner: (@MainActor (NotificationLink) -> Bool)?
+
+    /// 답을 기다리는 알림을 배너로 보인 때(프로젝트마다).
+    @ObservationIgnored private var lastBanner: [String: Date] = [:]
+    static let bannerInterval: TimeInterval = 60
+
+    /// 다른 프로젝트의 결재나 오류가 잇달아 오면 첫 하나만 배너와 소리로 알리고, 나머지는 알림 센터에만 남긴다.
+    func presentation(for link: NotificationLink, now: Date = Date()) -> ForegroundPresentation {
+        guard showsBanner?(link) == true else { return .none }
+        guard let project = link.waitingProject else { return .banner }
+        if let last = lastBanner[project], now.timeIntervalSince(last) < Self.bannerInterval { return .list }
+        lastBanner[project] = now
+        return .banner
+    }
+
+    /// 눌러 온 'Tailscale 꺼짐' 알림을 꺼낸다. 어느 서버에도 묻지 않는다.
+    func takeTailnetOff() -> Bool {
+        let before = pending.count
+        pending.removeAll { $0.kind == "tailnet_off" }
+        return pending.count != before
+    }
 
     func receive(_ link: NotificationLink, tapped: Bool) {
         guard tapped else { refreshRevision &+= 1; return }

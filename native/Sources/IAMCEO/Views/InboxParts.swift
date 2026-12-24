@@ -74,6 +74,8 @@ private struct DecisionThumb: View {
     @State private var resource: FileResource?
     @State private var loading = false
     @State private var failure: String?
+    /// 눌러서 원본을 받다가 실패한 까닭. 그림 자리에는 적을 곳이 없다.
+    @State private var originalFailure: String?
     @State private var quickLook: URL?
     @State private var hovering = false
 
@@ -90,14 +92,15 @@ private struct DecisionThumb: View {
         Button {
             if let fileURL { quickLook = fileURL } else {
                 Task {
-                    await load()
-                    if let fileURL { quickLook = fileURL }
+                    await load(original: true)
+                    if let fileURL { quickLook = fileURL } else { originalFailure = failure }
                 }
             }
         } label: {
             Group {
                 if let image {
                     image.resizable().scaledToFill().frame(width: width, height: height)
+                        .overlay { if loading { ProgressView().controlSize(.small).padding(8).background(.regularMaterial, in: Circle()) } }
                 } else {
                     ZStack {
                         CE.wash.opacity(0.04)
@@ -120,12 +123,15 @@ private struct DecisionThumb: View {
         .help(failure ?? String(localized: "\(name) 크게 보기"))
         .accessibilityLabel("\(name) 크게 보기")
         .quickLookPreview($quickLook)
+        .originalFailureAlert($originalFailure)
+        .closesForNotification { quickLook = nil; originalFailure = nil }
         .task(id: attachment.id) { await load() }
     }
 
     /// Same authenticated download as the attachment tiles; the original is kept in a temporary file for Quick Look.
-    private func load() async {
-        guard fileURL == nil, !loading else { return }
+    /// iPhone 은 줄인 그림만 먼저 받고, 누르면 원본을 받는다.
+    private func load(original: Bool = false) async {
+        guard fileURL == nil, !loading, original || image == nil else { return }
         guard let api = store.api else {
             failure = String(localized: "서버 연결 후 원본을 불러올 수 있습니다.")
             return
@@ -133,6 +139,11 @@ private struct DecisionThumb: View {
         loading = true
         defer { loading = false }
         do {
+            if !isMac, !original, let small = try await Thumbnails.shared.image(attachment, api: api, width: .chat, maxPixel: 900) {
+                image = Image(decorative: small, scale: 1); pixelSize = CGSize(width: small.width, height: small.height)
+                failure = nil
+                return
+            }
             // 카드가 다시 만들어질 때마다 원본을 새로 받아 새 임시 폴더에 쌓지 않도록, 한도가 있는 공용 캐시를 쓴다.
             let loaded = try await FileResources.attachment(attachment, api: api)
             // 디코드는 메인 밖에서 한다.

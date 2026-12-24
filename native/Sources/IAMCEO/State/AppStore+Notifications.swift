@@ -27,8 +27,12 @@ extension AppStore {
     }
 
     /// 0.3.4: 앱을 켜 둔 동안 온 비서의 글 알림을 배너로 보일지. 그 비서 대화를 보고 있으면 화면에 글이 바로 뜨므로 보이지 않는다.
-    /// 비서 모드 프로젝트(와 비서처럼 쓰는 본사)에서 대화로 가는 알림은 비서의 글뿐이다(팀 소식은 서버가 알리지 않는다). 그 밖의 알림은 예전처럼 조용히 새로 고치기만 한다.
+    /// 비서 모드 프로젝트(와 비서처럼 쓰는 본사)에서 대화로 가는 알림은 비서의 글뿐이다(팀 소식은 서버가 알리지 않는다).
+    /// 다른 프로젝트에서 답을 기다리는 것(결재, 승인 대기, 오류)도 보인다: 보고 있는 화면에는 나오지 않는다. 보는 프로젝트의 것과 그 밖의 알림은 조용히 새로 고치기만 한다.
     func showsForegroundBanner(_ link: NotificationLink) -> Bool {
+        // 연결이 끊겼을 때 오는 알림이라, 이 서버의 id 를 아직 모를 수도 있다.
+        if link.kind == "tailnet_off" { return serverID == nil || link.serverID == serverID }
+        if let project = link.waitingProject { return link.serverID == serverID && project != selectedProjectID && projects.contains { $0.id == project } }
         guard link.serverID == serverID, case .chat(let project, _, _, _) = link.target else { return false }
         guard link.kind == "secretary_reply" || projects.first(where: { $0.id == project }).map({ opensInChat($0) }) == true else { return false }
         return !(foreground && project == selectedProjectID && !isArchive && historyVisible && isSecretaryThread(historyTarget))
@@ -119,6 +123,17 @@ extension AppStore {
         }
     }
 
+    /// 이미 답했거나 풀린 일의 알림을 알림 센터에서 지운다. 방금 받은 상태로만 판단하고, 기다리는 일이 바뀌었거나 앱이 앞으로 돌아왔을 때만 훑는다.
+    func settleDeliveredNotices(readAt: Date) {
+        guard !isDemo, !isArchive, foreground, let serverID, let project = state?.project.id, project == selectedProjectID else { return }
+        let waiting = decisions.filter { $0.status == "open" }.map(\.id)
+            + members.filter { ["blocked", "error"].contains($0.status) || !($0.lastError ?? "").isEmpty }.map { "\($0.id):\($0.status)" }
+        let key = ([foregroundGeneration.uuidString, serverID, project] + waiting.sorted()).joined(separator: "\n")
+        guard key != settledNoticeKey else { return }
+        settledNoticeKey = key
+        clearSettledNotices(serverID, project, decisions, members, readAt)
+    }
+
     /// 0.3.4: 알림을 확인하는 동안 먼저 보일 화면을 고른다(비서 모드 프로젝트의 결재면 결재함을 잠깐 비추지 않는다).
     private func opensDecisionInChat(_ target: PushTarget) -> Bool {
         guard case .inbox(let project, _) = target else { return false }
@@ -135,6 +150,8 @@ extension AppStore {
     func processNotifications(router: Router, inbox: NotificationInbox? = nil) async {
         let inbox = inbox ?? .shared
         registerRouter(router)
+        // 연결이 끊긴 채로 누르는 알림이다. 연결을 기다리지 않고 그 자리에서 알린다.
+        if inbox.takeTailnetOff() { router.navigationNotice = String(localized: "서버 Mac의 Tailscale이 꺼져 있었습니다. 연결되지 않으면 Mac에서 Tailscale을 켜 주세요.") }
         // F1: 연결 전 마지막 상태를 보는 중이면 그 화면으로만 옮긴다(알림은 남겨 두고 연결되면 평소대로 연다).
         if lastSeen != nil, api == nil { peekNotificationInLastSeen(router: router, inbox: inbox); return }
         guard !isDemo, foreground, connectionStatus == .connected || connectionLost, let api, let serverID,
@@ -144,6 +161,7 @@ extension AppStore {
         if let owner = pendingNotificationOwner, owner.router.value == nil || owner.router.value?.navigationRevision != owner.revision {
             pendingNotification = nil; pendingNotificationOwner = nil
         }
+        let retried = pendingNotification != nil
         if pendingNotification == nil { pendingNotification = inbox.consume(serverID: serverID) }
         guard let link = pendingNotification else {
             if notificationRefreshRevision != inbox.refreshRevision {
@@ -154,13 +172,30 @@ extension AppStore {
             return
         }
         guard link.serverID == serverID else { pendingNotification = nil; return }
+        /// 떠 있는 시트를 내린다. false 면 옮기지 않는다.
+        func clearCover() async -> Bool {
+            guard await router.clearCover() else {
+                // 적던 창에 남겠다고 했다. 그 사이 더 누른 알림도 나중에 불쑥 열지 않는다.
+                pendingNotification = nil
+                while inbox.consume(serverID: serverID) != nil {}
+                return false
+            }
+            return foreground && self.api === api && self.serverID == serverID
+        }
+        // 적던 시트가 떠 있거나 망 오류 뒤에 다시 확인하는 알림이면, 갈 곳이 있는지 안 다음에 내린다: 옮기지 못하면 보던 것과 적던 글이 그대로 남는다.
+        // 그 밖에는 먼저 내려, 누른 것이 바로 먹은 것으로 보이게 한다.
+        let clearsLater = router.isCovered && (router.holdsSheet || retried)
+        if !clearsLater { guard await clearCover() else { return } }
         // 지금 보는 본사에는 팀 탭이 없다. 다른 프로젝트의 직원 알림이라도 확인하는 동안에는 대화를 비춘다: 없는 탭을 고르면 화면이 대화로 되돌리며
         // 열던 알림까지 취소한다. 프로젝트를 바꾼 뒤 그 팀 탭으로 간다.
-        let opening = router.beginOpeningNotification(link.target, decisionInChat: !router.panels && opensDecisionInChat(link.target),
-                                                      memberInChat: !router.panels && (opensMemberInChat(link.target) || isHqFront(project: selectedProjectID)))
-        defer { router.finishOpeningNotification(opening) }
-        let epoch = generation, projectEpoch = projectGeneration, phase = foregroundGeneration
-        let navigation = router.navigationRevision, reset = router.projectResetRevision
+        func beginOpening() -> UUID {
+            router.beginOpeningNotification(link.target, decisionInChat: !router.panels && opensDecisionInChat(link.target),
+                                            memberInChat: !router.panels && (opensMemberInChat(link.target) || isHqFront(project: selectedProjectID)))
+        }
+        var opening = clearsLater ? nil : beginOpening()
+        defer { if let opening { router.finishOpeningNotification(opening) } }
+        let epoch = generation, projectEpoch = projectGeneration, reset = router.projectResetRevision
+        var phase = foregroundGeneration, navigation = router.navigationRevision
         pendingNotificationOwner = (WeakRouter(router), navigation)
         func valid() -> Bool {
             !Task.isCancelled && epoch == generation && phase == foregroundGeneration && foreground
@@ -237,6 +272,14 @@ extension AppStore {
             case .home, .projectHome, .unknown: break
             }
             guard valid(), projectEpoch == projectGeneration else { pendingNotification = nil; return }
+            if clearsLater {
+                guard await clearCover() else { return }
+                // 묻는 동안 연결이나 프로젝트가 바뀌었으면 방금 확인한 것이 맞지 않는다.
+                guard epoch == generation, projectEpoch == projectGeneration else { pendingNotification = nil; return }
+                opening = beginOpening()
+                phase = foregroundGeneration; navigation = router.navigationRevision
+                pendingNotificationOwner = (WeakRouter(router), navigation)
+            }
             let changed = projectID != nil && (selectedProjectID != projectID || isArchive || state?.project.id != projectID)
             let selectedEpoch = changed ? UUID() : projectEpoch
             if changed, let projectID { await selectProject(id: projectID, archived: false, navigationToken: selectedEpoch) }

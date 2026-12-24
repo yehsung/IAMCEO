@@ -159,6 +159,7 @@ struct FilesView: View {
             host = await FileHostConnection.current(store.api)
         }
         .quickLookPreview($listPreview)
+        .closesForNotification { listPreview = nil }
         .modifier(ResourceSharing(resource: $listSharing))
         .alert("자료를 열 수 없습니다", isPresented: Binding(get: { listActionError != nil }, set: { if !$0 { listActionError = nil } })) {
             Button(String(localized: "alert.ok", defaultValue: "확인"), role: .cancel) {}
@@ -693,8 +694,7 @@ private struct RowThumb: View {
 
     private func loadThumb() async {
         guard let api = store.api,
-              let resource = try? await FileResources.attachment(attachment, api: api),
-              let decoded = await PreviewImages.image(resource, maxPixel: 160) else { return }
+              let decoded = try? await Thumbnails.shared.image(attachment, api: api, width: .row, maxPixel: 160) else { return }
         guard store.stillCurrent(api), !Task.isCancelled else { return }
         thumbAPI = api; thumb = Image(decorative: decoded, scale: 1)
     }

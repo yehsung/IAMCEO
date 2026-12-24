@@ -81,6 +81,7 @@ private struct PreviewScreen: View {
         // 다른 프로젝트나 다른 서버로 옮기면 이 화면은 닫는다.
         .onChange(of: store.writeNamespace) { _, _ in dismiss() }
         .onChange(of: store.selectedProjectID) { _, _ in dismiss() }
+        .closesForNotification { dismiss() }
         .onChange(of: model.blockedDownload) { _, blocked in
             guard blocked else { return }
             notice = String(localized: "미리 보기에서는 파일을 내려받을 수 없어요"); model.blockedDownload = false
@@ -193,6 +194,7 @@ private struct PreviewFeedbackSheet: View {
                 .disabled(sending || !store.canWrite || (strokes.isEmpty && comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         }
         .interactiveDismissDisabled(sending || !strokes.isEmpty || !drawing.isEmpty || !comment.isEmpty)
+        .holdsForNotification(sending || !strokes.isEmpty || !comment.isEmpty)
     }
 
     private var canvas: some View {

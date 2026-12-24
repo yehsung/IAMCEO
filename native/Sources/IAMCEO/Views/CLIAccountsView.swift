@@ -344,6 +344,7 @@ struct CLILoginSheet: View {
             footer
         }
         .interactiveDismissDisabled(working)
+        .holdsForNotification(working || login?.active == true && !code.isEmpty)
         .task {
             // Gemini 는 경고를 본 뒤 '로그인 시작'으로 띄운다. 이미 진행 중인 로그인이면 그대로 이어 한다.
             if isGemini, store.cliAccounts.activeLogin(cli) == nil { return }

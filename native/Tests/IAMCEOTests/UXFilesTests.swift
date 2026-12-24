@@ -294,6 +294,79 @@ final class UXFilesTests: XCTestCase {
         await network.close()
     }
 
+    /// 0.4.0: 작은 그림은 줄인 것을 받고, 받은 것은 연결을 새로 하거나 앱을 다시 켜도 남는다.
+    @MainActor func testSmallPicturesAskForTheReducedOneAndStayOnTheDevice() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("iamceo-thumbs-test-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let png = try Self.png(width: 1000, height: 500)
+        let network = try IsolatedTestNetwork { _ in IsolatedTestHTTPReply(data: png) }
+        let attachment = Attachment(id: "a", name: "가 나.png", mime: "image/png", url: "/files/a/%EA%B0%80%20%EB%82%98.png", isImage: true)
+        let first = try await Thumbnails(folder: folder).image(attachment, api: network.makeAPIClient(), width: .row, maxPixel: 160)
+        XCTAssertEqual(first?.width, 160)
+        XCTAssertEqual(network.requests.first?.url?.query, "w=320")
+        // 새 연결, 새로 켠 앱.
+        let again = try await Thumbnails(folder: folder).image(attachment, api: network.makeAPIClient(), width: .row, maxPixel: 160)
+        XCTAssertEqual(again?.width, 160); XCTAssertEqual(network.requests.count, 1)
+        let shared = Thumbnails(folder: folder)
+        shared.forgetAll()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        await network.close()
+    }
+
+    /// 앱을 새로 켜면 앞 연결이 없다. 그때 같은 서버인데도 남긴 그림을 지우면 켤 때마다 다시 받는다.
+    @MainActor func testStartingTheAppAgainKeepsTheSmallPictures() async throws {
+        let png = try Self.png(width: 1000, height: 500), backend = ManagementNavigationServer()
+        let network = try IsolatedTestNetwork { request in
+            if request.url?.path.hasPrefix("/files/") == true { return IsolatedTestHTTPReply(data: png) }
+            return try backend.handle(request)
+        }
+        let name = UUID().uuidString
+        let attachment = Attachment(id: name, name: "a.png", mime: "image/png", url: "/files/\(name)/a.png", isImage: true)
+        var stores: [AppStore] = []
+        for _ in 0..<2 {
+            let store = AppStore(session: network.session, persistCredentials: false)
+            store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "fixture"
+            await store.connect()
+            stores.append(store)
+            let image = try await Thumbnails.shared.image(attachment, api: try XCTUnwrap(store.api), width: .row, maxPixel: 160)
+            XCTAssertEqual(image?.width, 160)
+        }
+        XCTAssertEqual(network.requests.filter { $0.url?.path.hasPrefix("/files/") == true }.count, 1)
+        for store in stores { store.disconnect() }
+        await network.close()
+    }
+
+    /// 옛 서버는 원본을 준다. 큰 원본은 줄여서 남긴다.
+    @MainActor func testOldServersOriginalIsReducedBeforeItIsKept() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("iamceo-thumbs-test-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var original = try Self.png(width: 1000, height: 500)
+        original.append(Data(count: 900_000))
+        let bytes = original
+        let network = try IsolatedTestNetwork { _ in IsolatedTestHTTPReply(data: bytes) }
+        let attachment = Attachment(id: "a", name: "a.png", mime: "image/png", url: "/files/a/a.png", isImage: true)
+        let image = try await Thumbnails(folder: folder).image(attachment, api: network.makeAPIClient(), width: .row, maxPixel: 160)
+        XCTAssertEqual(image?.width, 160)
+        let kept = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        XCTAssertEqual(kept.count, 1)
+        let data = try Data(contentsOf: try XCTUnwrap(kept.first))
+        XCTAssertLessThan(data.count, 100_000); XCTAssertEqual(PreviewImages.decode(data, maxPixel: 2000)?.width, 320)
+        // 한도를 넘으면 지운다.
+        Thumbnails.sweep(folder, limit: 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).count, 0)
+        await network.close()
+    }
+
+    /// 0.4.0: 컴퓨터 파일의 큰 그림은 화면 크기로 한 번만 연다. 열 수 없는 것과 아직 여는 중인 것은 다르다.
+    func testLocalPictureOpensAtScreenSize() async throws {
+        let large = await LocalPicture.open(try Self.png(width: 3000, height: 1500))
+        XCTAssertEqual(large?.image?.width, LocalPicture.maxPixel)
+        let broken = await LocalPicture.open(Data("not an image".utf8))
+        XCTAssertNotNil(broken); XCTAssertNil(broken?.image)
+        let none = await LocalPicture.open(nil)
+        XCTAssertNil(none)
+    }
+
     private static func png(width: Int, height: Int) throws -> Data {
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))

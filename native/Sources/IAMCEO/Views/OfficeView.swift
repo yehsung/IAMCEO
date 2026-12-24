@@ -357,7 +357,7 @@ struct OfficeView: View {
                     ZStack(alignment: .topLeading) {
                         if !CE.borderless { OfficeFloorDots(step: 8 * p, origin: CGPoint(x: originX + nudge.width, y: nudge.height)) }
                         if width > 0 {
-                            sceneStack(scene, list: list, revision: revision, pixel: p, size: mapSize, cadence: cadence(map: map), open: open)
+                            sceneStack(scene, list: list, revision: revision, pixel: p, size: mapSize, cadence: cadence(map: map, list: list), open: open)
                                 .padding(.leading, originX + nudge.width)
                                 .padding(.top, nudge.height)
                         }
@@ -469,12 +469,12 @@ struct OfficeView: View {
     /// '현황' 칸은 대화 옆에 늘 열려 있을 수 있다. 걷는 사람이 없으면 1초에 두 번만 그린다.
     static func restingStep(inPanel: Bool) -> Double { inPanel ? 0.5 : OfficeCadence().slow }
 
-    /// 30 fps for walking, 12 fps at rest (2 fps in the side panel); one frame when hidden, inactive, or Reduce Motion is at rest.
-    private func cadence(map: OfficeMap) -> OfficeCadence {
+    /// 30 fps for walking, 12 fps at rest (2 fps in the side panel, 4 in Low Power Mode when everyone is on a break or asleep); one frame when hidden, inactive, or Reduce Motion is at rest.
+    private func cadence(map: OfficeMap, list: [Member]) -> OfficeCadence {
         let now = Date().timeIntervalSinceReferenceDate
         var cadence = OfficeCadence()
         cadence.paused = Self.rests(visible: visible, tabVisible: tabVisible, active: sceneActive, panelMoving: panelMoving, still: reduceMotion && now > fadeUntil)
-        cadence.slow = Self.restingStep(inPanel: panel != nil)
+        cadence.slow = max(Self.restingStep(inPanel: panel != nil), OfficeCadence.rest(statuses: list.map(\.presentedStatus), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled))
         cadence.walks = plans.values.filter { $0.signature == map.layout && $0.end > now }.map { $0.start...$0.end }
         return cadence
     }

@@ -917,22 +917,12 @@ struct InboxView: View {
         let memo = (session.reviews[old]?.note ?? drafts.memo(for: old) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !memo.isEmpty {
             let existing = session.reviews[new]?.note ?? drafts.memo(for: new) ?? ""
-            let merged = existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? memo
-                : existing.contains(memo) ? existing : existing + "\n\n" + memo
+            let merged = DraftStore.mergedMemo(memo, into: existing)
             drafts.setMemo(merged, for: new)
             if session.reviews[new] != nil { session.reviews[new]?.note = merged }
             drafts.clearMemo(old)
         }
-        let oldKey = DecisionAnswerDraft.key(old), newKey = DecisionAnswerDraft.key(new)
-        let files = drafts.files(for: oldKey)
-        for file in files { drafts.addFile(file, for: newKey) }
-        if store.composerUploads.pending(for: oldKey, drafts: drafts).isEmpty && drafts.uploadFailures(for: oldKey).isEmpty {
-            if !files.isEmpty { drafts.clear(oldKey) }
-        } else {
-            // 옛 열쇠를 비우면 그 열쇠로 올리던 첨부가 끝나도 버려진다. 다 올린 것만 빼고, 올리는 중·실패한 것은 새 카드 열쇠로 받게 한다.
-            for file in files { drafts.removeFile(file.id, for: oldKey) }
-            drafts.forwardUploads(from: oldKey, to: newKey)
-        }
+        drafts.carryAnswerFiles(from: old, to: new, uploads: store.composerUploads)
     }
 
     /// 0.2.7: 서버가 다시 연 카드(전달하지 못한 답)는 직전 답의 첨부를 돌려준다. 답 첨부 초안이 비었으면 그것으로 채운다

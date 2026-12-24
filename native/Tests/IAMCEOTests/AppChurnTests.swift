@@ -263,6 +263,18 @@ private struct ChurnEncodingProbe: Encodable, Sendable {
         XCTAssertNotEqual(changed, original)
     }
 
+    /// 저전력 모드이고 모두 쉬거나 잘 때만 천천히 그린다.
+    func testRestingOfficeSlowsDownOnlyInLowPowerMode() {
+        XCTAssertEqual(OfficeCadence.rest(statuses: ["idle", "asleep", "offline"], lowPower: true), 0.25)
+        XCTAssertEqual(OfficeCadence.rest(statuses: ["idle", "asleep"], lowPower: false), 1.0 / 12)
+        for busy in ["working", "blocked", "waiting", "error", "unknown"] { XCTAssertEqual(OfficeCadence.rest(statuses: ["idle", busy], lowPower: true), 1.0 / 12, busy) }
+        var cadence = OfficeCadence(); cadence.slow = 0.25
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        cadence.walks = [1_002...1_003]
+        XCTAssertFalse(cadence.isFast(1_001)); XCTAssertTrue(cadence.isFast(1_001.8), "걷기 시작하면 바로 빠르게 그린다")
+        XCTAssertEqual(Array(cadence.entries(from: start, mode: .normal).prefix(3)).map { $0.timeIntervalSince(start) }, [0, 0.25, 0.5])
+    }
+
     #if os(macOS)
     func testNonKeyAndOccludedWindowsHaveOnlyOneTimelineEntry() {
         for (isKey, occlusion) in [(false, NSWindow.OcclusionState.visible), (true, []), (false, [])] {

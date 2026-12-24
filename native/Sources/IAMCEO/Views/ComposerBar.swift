@@ -500,6 +500,7 @@ struct ComposerBar: View {
             }
             .ignoresSafeArea()
         }
+        .closesForNotification { importing = false; choosingPhotos = false; takingPhoto = false; showTargets = false }
         #endif
         #if os(iOS)
         .onAppear { clipboardHasAttachment = ComposerPasteIntake.clipboardHasAttachment }

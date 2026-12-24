@@ -26,6 +26,11 @@ extension Router {
         if let trail { trail.open(.file, id); return }
         openFile(id, from: panel == .files ? panelOrigins[.files] : panel)
     }
+    /// 보던 자료의 다른 판. 쌓지 않고 바꿔 끼운다. 세 칸에서는 처음 온 칸을 지킨다.
+    func openFileVersion(_ id: String, in trail: RecordTrail?, panel: SidePanel?) {
+        if let trail { trail.replace(.file, id); return }
+        openFileVersion(id, from: panel == .files ? panelOrigins[.files] : panel)
+    }
 }
 
 enum FileLinks {

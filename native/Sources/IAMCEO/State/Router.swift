@@ -218,6 +218,18 @@ final class Router {
         false
         #endif
     }
+    /// 알림이나 위젯이 화면을 옮기려 한다. 화면이 스스로 띄운 시트(파일 미리보기, 바뀐 파일 등)는 이 값이 바뀌면 스스로 닫힌다. 늘기만 한다.
+    private(set) var coverDismissal = 0
+    /// 적던 것이 있는 시트들. 말없이 닫지 않고 먼저 묻는다.
+    @ObservationIgnored private var heldSheets: Set<UUID> = []
+    /// 적던 시트 위에서 알림을 열지 묻는다. 물을 수 없으면 nil(시험은 바꿔 넣는다).
+    @ObservationIgnored var askToLeaveSheet: @MainActor () async -> Bool? = {
+        #if os(iOS)
+        return await SystemPushAuthorizationProvider.shared.confirmLeavingSheet()
+        #else
+        return nil
+        #endif
+    }
     /// Member whose terminal sheet is open.
     var terminalMemberID: String?
     var showSettings = false
@@ -440,17 +452,23 @@ final class Router {
     /// `from`: 누른 칸. 뒤로가 그 칸으로 간다. 세 칸이 아니면 쓰지 않는다.
     func openMember(_ id: String, from: SidePanel? = nil) {
         move {
-            if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.member(id)) }
+            if self.usesPhoneNavigation { self.push(.member(id)) }
             else if self.panels { self.arrive(.status, from: from); self.memberID = id; self.land(.team) }
             else { self.memberID = id; if !isMac { self.destination = .team } }
         }
     }
     func openFile(_ id: String, from: SidePanel? = nil) {
         move {
-            if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.file(id)) }
+            if self.usesPhoneNavigation { self.push(.file(id)) }
             else if self.panels { self.arrive(.files, from: from); self.fileID = id; self.land(.files) }
             else { self.fileID = id; self.destination = .files }
         }
+    }
+    /// 보던 자료의 다른 판. 한 겹 더 쌓지 않고 지금 화면을 바꿔 끼운다: 몇 번을 견주어도 뒤로 가기는 한 번이다.
+    func openFileVersion(_ id: String, from: SidePanel? = nil) {
+        guard usesPhoneNavigation, let path = phonePaths[destination], case .file? = path.last else { openFile(id, from: from); return }
+        cancelPendingNavigation()
+        phonePaths[destination] = path.dropLast() + [.file(id)]
     }
     /// `messageID`: 그 글로 간다.
     func openChat(_ target: String?, messageID: String? = nil) {
@@ -748,12 +766,42 @@ final class Router {
         terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
         pendingDecisions = false; secretaryMenu = false
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
+        showArchive = false
         return wasChoosingPermission
+    }
+
+    /// 적던 것이 있는 시트가 스스로 알린다(HoldsForNotification). 닫히거나 비우면 푼다.
+    func holdSheet(_ id: UUID, _ holding: Bool) {
+        if holding { heldSheets.insert(id) } else { heldSheets.remove(id) }
+    }
+    var holdsSheet: Bool { !heldSheets.isEmpty }
+
+    /// 알림이나 위젯이 내려야 할 시트가 위에 떠 있다(clearCover).
+    var isCovered: Bool { usesPhoneNavigation && coveredBySheet() }
+
+    /// 알림이나 위젯이 화면을 옮기기 전에 위에 떠 있는 것을 모두 내린다. 남겨 두면 뒤에서만 바뀌어 눌러도 안 먹은 것처럼 보인다.
+    /// 적던 것이 있으면 먼저 묻고, 그대로 두겠다고 하면 false. 시스템 알림창처럼 사람이 답해야 닫히는 것은 조금 기다리다 그대로 옮긴다.
+    func clearCover() async -> Bool {
+        guard isCovered else { return true }
+        if holdsSheet {
+            guard let leave = await askToLeaveSheet() else { return true }
+            if !leave { return false }
+        }
+        if closeSheets() { store?.returnPermissionChoiceOffer() }
+        // 겹친 시트가 한 번에 다 내려가지 않는 일이 있어, 남은 것에 다시 알린다.
+        for _ in 0..<4 {
+            coverDismissal &+= 1
+            for _ in 0..<5 {
+                guard coveredBySheet() else { return true }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return true }
+            }
+        }
+        return true
     }
 
     func resetForConnectionChange() {
         cancelPendingNavigation(); resetForProjectChange()
-        projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
+        projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false; showArchive = false
     }
     /// Selections belong to one project; never carry them into another.
     /// 0.3.4 `chatFirst`: 비서 모드 프로젝트는 늘 비서 대화에서 시작한다(열려던 알림이 있으면 그 알림이 정한다).

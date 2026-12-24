@@ -154,6 +154,7 @@ struct NewMemberView: View {
             addButton.controlSize(.regular).keyboardShortcut(.defaultAction)
         }
         .scrollDismissesKeyboard(.interactively)
+        .holdsForNotification(!submitted && !(trimmedName.isEmpty && role.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         .task { await store.refreshModels() }
         .overlay(alignment: .top) { MemberCreationBanner(onOpen: { dismiss() }).padding() }
         .onAppear {

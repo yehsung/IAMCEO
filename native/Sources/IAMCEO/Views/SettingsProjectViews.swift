@@ -233,6 +233,7 @@ struct NewProjectView: View {
         .scrollDismissesKeyboard(.interactively)
         #endif
         .sheet(item: $loginTarget, onDismiss: { Task { await store.readDiagnostics() } }) { CLILoginSheet(cli: $0.cli) }
+        .holdsForNotification(!working && createdID == nil && partial == nil && !(settingsTrim(name).isEmpty && settingsTrim(cwd).isEmpty))
         .sheet(isPresented: $showFolderPicker) { FolderPickerView(initialPath: cwd.isEmpty ? nil : cwd) { cwd = $0; clonedRepository = nil } }
         .sheet(isPresented: $showGitHubClone) {
             GitHubCloneView { path, repositoryName in

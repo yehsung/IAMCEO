@@ -396,6 +396,7 @@ struct SettingsView: View {
         }
         .ceBar(.bottom) { saveBarHost }
         .interactiveDismissDisabled(isDirty)
+        .holdsForNotification(isDirty || saving)
     }
 
     @ToolbarContentBuilder private var phoneSettingsActions: some ToolbarContent {

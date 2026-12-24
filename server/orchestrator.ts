@@ -5801,7 +5801,7 @@ export class Orchestrator implements OrchestratorApi {
     }
 
     // 0.4.0(S6): 턴이 파일을 바꾸기 전에 지금 상태를 저장한다(켠 프로젝트의 팀장만, 짧은 상한). 기다리는 사이 바뀐 것은 아래에서 다시 본다.
-    const checkpoint = member.kind === "worker" && flowOn(this.store, member.projectId, "checkpoints") ? await this.checkpoints.begin(member).catch(e => { console.warn(`[checkpoints] ${memberId}:`, (e as Error).message); return null; }) : null;
+    const checkpoint = member.kind === "worker" && flowOn(this.store, member.projectId, "checkpoints") ? await this.checkpoints.begin(member) : null;
     const dropCheckpoint = () => { if (checkpoint) this.checkpoints.discard(checkpoint); };
     if (checkpoint && (this.closed || rt.turn !== turn || this.store.getMember(memberId)?.status === "asleep")) {
       dropCheckpoint();

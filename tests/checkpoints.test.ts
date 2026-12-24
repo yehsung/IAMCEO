@@ -37,6 +37,8 @@ function files(dir: string, at = "", out: Record<string, string> = {}): Record<s
 
 async function world(opts: Parameters<typeof mergeWorld>[1] = {}) {
   const t = await mergeWorld(closers, opts), call = await api(closers, t);
+  // 턴 앞 저장의 상한은 그것을 보는 시험만 쓴다. 다른 시험은 기계가 바빠도 저장을 끝까지 기다린다.
+  (t.orch.checkpoints as unknown as { host: { preWaitMs?: number } }).host.preWaitMs = 60_000;
   if (opts.worktrees === false) await projectFlows(t.store).set(t.project.id, { checkpoints: true });
   const get = async <T>(path: string): Promise<T> => { const r = await call("GET", path); if (!r.ok) throw new Error(`${r.status} ${await r.text()}`); return r.json() as Promise<T>; };
   const list = (m: Member) => get<CheckpointItem[]>(`/api/members/${m.id}/checkpoints`);
@@ -393,7 +395,7 @@ test("앞을 제때 저장하지 못하면 턴을 붙들지 않고 되돌릴 수
   box.host.preWaitMs = 20;
   box.snapshot = async (dir, id) => { await Bun.sleep(200); return real(dir, id); };
   await t.turn(member, "느린 앞", () => write(wt.path, { "a.txt": "1" }));
-  box.host.preWaitMs = undefined; box.snapshot = real;
+  box.host.preWaitMs = 60_000; box.snapshot = real;
   expect(await t.list(member)).toMatchObject([{ label: "느린 앞", canRestore: false, why: "missing" }]);
   await t.begin(member, "켜는 사이");
   write(wt.path, { "a.txt": "2" });

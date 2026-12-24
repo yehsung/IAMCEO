@@ -80,6 +80,11 @@ const same = (a: FileState | null, b: FileState | null) => a?.sha === b?.sha && 
 const ancestors = (path: string): string[] => { const parts = path.split("/"); return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("/")); };
 const fold = (path: string) => path.normalize("NFC").toLowerCase();
 
+/** 프로젝트를 지울 때 ref 를 지울 것이 있나. 되돌리기를 쓴 적이 없는 프로젝트는 총괄 쪽을 부르지 않고 예전처럼 지운다. */
+export function hasCheckpoints(store: Store, projectId: string): boolean {
+  return !!store.db.query("SELECT 1 FROM turn_checkpoints WHERE project_id = ?1 UNION ALL SELECT 1 FROM restores WHERE project_id = ?1 LIMIT 1").get(projectId);
+}
+
 export class Checkpoints {
   private readonly store: Store;
   private readonly git: WorktreeGit;
@@ -98,9 +103,12 @@ export class Checkpoints {
 
   /**
    * 팀장의 업무 턴을 시작하기 바로 앞. 저장하지 않는 프로젝트면 null. 기다리는 시간은 PRE_WAIT_MS 까지이고, 넘으면 늦게 끝난 저장은 버린다
-   * (그때는 이미 턴이 파일을 바꾸고 있다).
+   * (그때는 이미 턴이 파일을 바꾸고 있다). 저장하지 못한 까닭이 무엇이든 턴은 막지 않는다.
    */
   async begin(member: Member): Promise<string | null> {
+    return this.open(member).catch(error => { console.warn(`[checkpoints] ${member.id}:`, (error as Error).message); return null; });
+  }
+  private async open(member: Member): Promise<string | null> {
     const project = this.store.getProject(member.projectId);
     if (!project || member.kind !== "worker" || !member.cwd || !this.host.writable() || !flowOn(this.store, member.projectId, "checkpoints")) return null;
     const id = `ck_${randomUUID().replaceAll("-", "")}`, wt = this.store.getWorktreeForMember(member.id), dir = member.cwd;

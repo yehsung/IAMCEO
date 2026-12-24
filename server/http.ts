@@ -68,6 +68,7 @@ import { USAGE_MAX_DAYS } from "../shared/types.ts";
 import { readUsageLimits, UsageCollector, usageReport, type UsageSource } from "./usage.ts";
 import { v040Capabilities } from "./project-flow.ts";
 import { Changes } from "./changes.ts";
+import { hasCheckpoints } from "./checkpoints.ts";
 import { checkpointRoutes } from "./routes/checkpoints.ts";
 import { githubRoutes } from "./routes/github.ts";
 import { changeRoutes } from "./routes/changes.ts";
@@ -1378,7 +1379,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       // 0.4.0(S9): 켜 둔 프로그램을 먼저 끈다. 끄지 못하면 지우지 않는다(run_stop_failed).
       if (before.archived && !before.isHq) await programs.runs.forgetProject(id!);
       // 0.4.0(S6): 저장소에 남긴 되돌리기용 ref 를 지운다. 못 지워도 프로젝트는 지운다(남은 ref 는 파일을 바꾸지 않는다).
-      if (before.archived && !before.isHq) await orch.checkpoints?.forgetProject(id!).catch(e => console.warn("[checkpoints] ref 를 지우지 못했습니다:", (e as Error).message));
+      if (before.archived && !before.isHq && hasCheckpoints(store, id!)) await orch.checkpoints?.forgetProject(id!).catch(e => console.warn("[checkpoints] ref 를 지우지 못했습니다:", (e as Error).message));
       const worktrees = before.archived && !before.isHq && store.liveWorktreeCount(id!) > 0 && orch.beforeProjectDelete ? await orch.beforeProjectDelete(id!) : null;
       const deleted = store.deleteArchivedProject(id!);
       const removed = removeDeletedProjectFiles(config, deleted);

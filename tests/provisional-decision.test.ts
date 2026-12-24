@@ -177,6 +177,23 @@ describe("받는 조건", () => {
     expect(t.card(first.id)).toMatchObject({ status: "closed", provisional: { state: "ended" } });
   });
 
+  test("밖으로 내보내기·운영·돈은 riskyItem 이 모르는 말도 거른다. 목록 결재는 카드 제목과 머리글도 본다", async () => {
+    const t = await setup();
+    const item = { title: "정렬", options: [{ k: "a", label: "최근 순" }, { k: "b", label: "이름 순" }], rec: "a", recReason: "찾기 쉽다" };
+    for (const title of ["운영 DB 마이그레이션", "운영 서버 설정", "App Store 심사 제출", "TestFlight 올리기", "유료 요금제 전환", "안내 메일 전송", "Submit the build to App Store review", "Upgrade to the paid plan", "Run the production migration"]) {
+      const one = await t.ask({ title }), list = await t.ask({ title, options: undefined, rec: null, items: [item] }), each = await t.ask({ options: undefined, rec: null, items: [{ ...item, title }] });
+      const lead = await t.ask({ detail: title, options: undefined, rec: null, items: [item] });
+      expect({ title, got: [one, list, each, lead].map(r => r.decision.provisional) }).toEqual({ title, got: [undefined, undefined, undefined, undefined] });
+      expect(one.text).toContain("되돌리기 어려운");
+      expect(list.text).toContain("되돌리기 어려운");
+    }
+    for (const title of ["목록 줄 간격", "Sort order of the list", "빈 화면의 안내 문구"]) {
+      const { decision } = await t.ask({ title });
+      expect({ title, state: decision.provisional?.state }).toEqual({ title, state: "waiting" });
+      await t.orch.answerDecision(decision.id, { choice: "new" });
+    }
+  });
+
   test("공용 폴더·Codex·막기 훅 없음·서버 카드·꺼진 프로젝트는 아니다", async () => {
     const shared = await setup({ workspace: "shared" });
     expect((await shared.ask()).text).toContain("자기 작업본에서 일하는 팀장만");
@@ -344,7 +361,7 @@ describe("답", () => {
     expect(await t.merge()).toBe("ok");
   });
 
-  test("메모만 온 답도 다른 답이다. 마친 뒤의 답은 턴에 끼우지 않는다", async () => {
+  test("메모만 온 답은 물리쳤다고 적지 않고 팀장이 가르게 한다. 막기는 그대로다. 마친 뒤의 답은 턴에 끼우지 않는다", async () => {
     const t = await setup(), id = await begun(t);
     await t.done(); await t.idle();
     const offer = spyOn((t.orch as unknown as { interject: { offer(d: { id: string }): void } }).interject, "offer");
@@ -352,6 +369,12 @@ describe("답", () => {
     expect(t.card(id).provisional!.state).toBe("changed");
     expect(offer).not.toHaveBeenCalled();
     expect(t.guard()).toBe(id);
+    await until(() => t.texts().includes("금액이 큰 순으로요"), "답");
+    const text = t.texts();
+    expect(text).toContain('대표가 버튼을 고르지 않고 메모로 답했습니다(먼저 하던 추천안("최근 순")). 메모가 추천안과 맞으면 되돌리지 말고 이어 가고, 다르면');
+    expect(text).toContain("git revert");
+    expect(text).not.toContain("대표 답 바꿈");
+    expect(text).not.toContain("대표의 답과 다릅니다");
   });
 
   test("전하지 못한 답이 거둬지면 다시 답을 기다리고 막기도 돌아온다", async () => {
@@ -363,6 +386,97 @@ describe("답", () => {
     expect(t.guard()).toBe(id);
     await t.orch.answerDecision(id, { choice: "name" });
     expect(t.card(id).provisional!.state).toBe("changed");
+  });
+
+  const change = (t: T, id: string, choice: string) => t.orch.reanswerDecision(id, { expectedVersion: t.card(id).updatedAt, choice });
+  const THREE: Partial<AskInput> = { options: [...ASK.options!, { k: "sum", label: "금액 순" }] };
+  /** 비서가 대표의 말로 답한다(이 답만 대표가 앱에서 바꿀 수 있다). */
+  const viaSecretary = async (t: T, id: string, choice: string) => {
+    const said = t.store.createMessage({ projectId: t.project.id, mine: true, who: "나", kind: "나", body: "목록은 말한 순서로 해 주세요" });
+    await t.orch.answerDecisionAsSecretary(t.store.getSecretary(t.project.id)!, { decisionId: id, choice, sourceMessageId: said.id });
+  };
+  const answers = (t: T, id: string) => t.store.listDeliveriesByRef("decision", id, t.project.id).filter(d => d.kind === "answer");
+
+  test("다른 답이 아직 줄에 있을 때 또 바꾸면 되돌리라는 말을 새 답에 다시 싣고, 새 답이 들어간 뒤의 완료만 막기를 푼다", async () => {
+    const t = await setup({ secretary: true }), id = await begun(t, THREE), base = t.book.read(id)!.base!;
+    await viaSecretary(t, id, "name");
+    await change(t, id, "sum");
+    const pending = t.store.listPending(t.m.id).filter(d => d.kind === "answer");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.text).toStartWith("[대표 답 바꿈 '목록 정렬 기준']");
+    for (const part of [`커밋 ${base.slice(0, 12)}`, "git revert", '"금액 순"']) expect(pending[0]!.text).toContain(part);
+    expect(t.book.read(id)!.noticeId).toBe(pending[0]!.id);
+    await t.done("정렬을 마침");
+    expect(t.guard()).toBe(id);
+    await t.next("대표 답 바꿈");
+    await t.done("금액 순으로 바꿈");
+    expect(t.guard()).toBeUndefined();
+    expect(t.card(id).provisional!.state).toBe("changed");
+  });
+
+  test("다른 답이 들어간 뒤 또 바꾸면 앞 글의 완료로는 풀리지 않는다", async () => {
+    const t = await setup({ secretary: true }), id = await begun(t, THREE);
+    await viaSecretary(t, id, "name");
+    await t.next("대표 답 바꿈");
+    await change(t, id, "sum");
+    const last = answers(t, id).find(d => d.status !== "delivered")!;
+    expect(last.text).toContain('"금액 순"');
+    expect(t.book.read(id)!.noticeId).toBe(last.id);
+    await t.done("이름 순으로 바꿈");
+    expect(t.guard()).toBe(id);
+    await t.next('"금액 순"');
+    await t.done("금액 순으로 바꿈");
+    expect(t.guard()).toBeUndefined();
+  });
+
+  test("바로잡아 보고한 뒤 또 다른 답이면 확정이 아니라 새로 바로잡을 일이다", async () => {
+    const t = await setup({ secretary: true }), id = await begun(t, THREE);
+    await viaSecretary(t, id, "name");
+    await t.next("대표 답 바꿈"); await t.done("이름 순으로 바꿈"); await t.idle();
+    expect(t.guard()).toBeUndefined();
+    await change(t, id, "sum");
+    expect(t.card(id).provisional!.state).toBe("changed");
+    expect(t.guard()).toBe(id);
+    await until(() => t.runner.textsTo(t.m.id).some(x => x.includes('"금액 순"')), "바꾼 답");
+    await Bun.sleep(20);
+    await t.done("금액 순으로 바꿈"); await t.idle();
+    expect(t.guard()).toBeUndefined();
+    expect(t.card(id).provisional!.state).toBe("changed");
+  });
+
+  test("바로잡아 보고한 뒤 추천안으로 돌아오면 되돌린 것을 다시 넣고 보고할 때까지 막는다", async () => {
+    const t = await setup({ secretary: true }), id = await begun(t);
+    await viaSecretary(t, id, "name");
+    await t.next("대표 답 바꿈"); await t.done("이름 순으로 바꿈"); await t.idle();
+    await change(t, id, "new");
+    expect(t.card(id).provisional!.state).toBe("confirmed");
+    expect(t.guard()).toBe(id);
+    await until(() => t.runner.textsTo(t.m.id).some(x => x.includes("이 다시 대표의 답이 됐습니다. 이미 되돌린 것이 있으면 다시 넣고")), "돌아온 답");
+    await Bun.sleep(20);
+    await t.done("최근 순으로 다시 넣음");
+    expect(t.guard()).toBeUndefined();
+  });
+
+  test("다른 답을 팀장이 받기 전에 추천안으로 돌아오면 그대로 확정이다", async () => {
+    const t = await setup({ secretary: true }), id = await begun(t);
+    await viaSecretary(t, id, "name");
+    await change(t, id, "new");
+    expect(t.card(id).provisional!.state).toBe("confirmed");
+    expect(t.guard()).toBeUndefined();
+    const text = t.store.listPending(t.m.id).find(d => d.kind === "answer")!.text;
+    expect(text).toContain("먼저 진행한 추천안이 확정됐습니다");
+    expect(text).not.toContain("git revert");
+  });
+
+  test("카드 글 끝의 '먼저 진행 중' 줄은 답을 받거나 닫히면 없어진다", async () => {
+    const t = await setup(), id = await begun(t);
+    expect(t.card(id).detail).toContain("먼저 진행 중입니다");
+    await t.orch.answerDecision(id, { choice: "new" });
+    expect(t.card(id).detail).toBe(ASK.detail!);
+    t.store.reopenDecision(id);
+    expect(t.card(id).detail).toContain("먼저 진행 중입니다");
+    await t.orch.closeDecision(t.store.requireMember(t.m.id), { id, kind: "obsolete", reason: "없앰", followUp: { kind: "none", reason: "없음" } as never });
+    expect(t.card(id).detail).toBe(ASK.detail!);
   });
 
   test("비서가 전한 추천안을 대표가 앱에서 바꾸면 바로잡게 한다", async () => {
@@ -402,6 +516,23 @@ describe("목록 결재", () => {
     await t.done();
     expect(t.guard()).toBeUndefined();
   });
+  test("비서가 옮긴 항목의 다른 답을 대표가 또 바꾸면 되돌리라는 말이 새 글에 남는다", async () => {
+    const three = items.map(i => ({ ...i, options: [...i.options, { k: "c", label: "다른 것" }] }));
+    const t = await setup({ secretary: true }), id = await begun(t, { ...LIST, items: three });
+    const said = t.store.createMessage({ projectId: t.project.id, mine: true, who: "나", kind: "나", body: "1번은 이름 순, 2번은 그대로, 3번은 16" });
+    await t.orch.answerDecisionAsSecretary(t.store.getSecretary(t.project.id)!, { decisionId: id, sourceMessageId: said.id, items: [{ id: "1", choice: "b", quote: "1번은 이름 순" }, { id: "2", choice: "a", quote: "2번은 그대로" }, { id: "3", choice: "b", quote: "3번은 16" }] } as never);
+    expect(t.card(id)).toMatchObject({ provisional: { state: "changed" } });
+    await t.orch.answerDecision(id, { items: [{ id: "1", choice: "c" }] });
+    const pending = t.store.listPending(t.m.id).filter(d => d.kind === "answer");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.text).toContain("먼저 하던 항목 1, 3은 대표의 답과 다릅니다");
+    expect(pending[0]!.text).toContain("git revert");
+    expect(t.book.read(id)!.noticeId).toBe(pending[0]!.id);
+    await t.done("앞 일을 마침");
+    expect(t.guard()).toBe(id);
+    await t.next("대표 답 바꿈"); await t.done();
+    expect(t.guard()).toBeUndefined();
+  });
   test("시작하기 전에 일부만 답하면 그 항목만 빼고 시작한다", async () => {
     const t = await setup(), id = (await t.ask(LIST)).decision.id;
     await t.orch.answerDecision(id, { items: [{ id: "1", choice: "b" }] });
@@ -424,6 +555,77 @@ describe("닫힘", () => {
     await t.done("여기까지 했음");
     expect(t.guard()).toBeUndefined();
     expect(t.texts(t.lead.id)).toContain("남길지 되돌릴지 정해");
+  });
+
+  const close = (t: T, id: string, extra: object = {}) => t.orch.closeDecision(t.store.requireMember(t.m.id), { id, kind: "obsolete", reason: "화면을 없애기로 함", followUp: { kind: "none", reason: "없음" }, ...extra } as never);
+  test("대표가 정하지 않고 닫힌 카드의 커밋은 완료 보고 뒤에도 대표 원문으로만 들어간다", async () => {
+    const t = await setup({ pmMayMerge: true }), id = await begun(t);
+    commit(t, "a.txt", "정렬");
+    await close(t, id);
+    await t.next("먼저 하던 일을 멈추세요"); await t.done("여기까지 했음"); await t.idle();
+    expect(t.guard()).toBeUndefined();
+    await until(() => !!t.book.read(id)!.stop, "멈춘 커밋");
+    expect(t.texts(t.lead.id)).toContain("대표 원문이나 반영 카드로만 반영합니다");
+    expect(await t.merge()).toBe("merge_provisional_owner");
+    commit(t, "b.txt", "다른 일");
+    expect(await t.merge()).toBe("merge_provisional_owner");
+    await t.orch.sendUserMessage(t.project.id, { text: "정렬 바꾸던 것은 그대로 본판에 넣어 주세요" });
+    expect(await t.merge({ userQuote: "정렬 바꾸던 것은 그대로 본판에 넣어 주세요" })).toBe("ok");
+    // 들어간 뒤의 새 일은 예전 규칙이다.
+    commit(t, "c.txt", "새 일");
+    expect(await t.merge()).toBe("ok");
+  });
+
+  test("닫힌 카드의 커밋을 되돌렸으면 PM 이 뒤의 일을 반영할 수 있다. 되돌린 것을 다시 넣으면 아니다", async () => {
+    const t = await setup({ pmMayMerge: true }), id = await begun(t), path = t.store.getWorktreeForMember(t.m.id)!.path;
+    commit(t, "a.txt", "정렬");
+    await close(t, id);
+    await t.next("먼저 하던 일을 멈추세요"); await t.done(); await t.idle();
+    await until(() => !!t.book.read(id)!.stop, "멈춘 커밋");
+    git(path, "revert", "--no-edit", "HEAD");
+    commit(t, "b.txt", "다른 일");
+    git(path, "revert", "--no-edit", "HEAD~1");
+    expect(await t.merge()).toBe("merge_provisional_owner");
+    git(path, "revert", "--no-edit", "HEAD");
+    expect(await t.merge()).toBe("ok");
+  });
+
+  test("대표가 정한 말로 닫힌 카드는 보고하면 예전 규칙으로 반영한다", async () => {
+    const t = await setup({ pmMayMerge: true }), id = await begun(t), quote = "목록 정렬은 최근 순으로 가면 되고 더 묻지 않아도 됩니다";
+    commit(t, "a.txt", "정렬");
+    await t.orch.sendUserMessage(t.project.id, { text: quote });
+    await close(t, id, { kind: "decided", userQuote: quote });
+    await t.next("먼저 하던 일을 멈추세요"); await t.done(); await t.idle();
+    expect(await t.merge()).toBe("ok");
+  });
+
+  test("닫힌 카드를 다시 열면 막기가 돌아오고, 추천안을 고르면 풀린다", async () => {
+    const t = await setup({ pmMayMerge: true }), id = await begun(t);
+    commit(t, "a.txt", "정렬");
+    await close(t, id);
+    await t.next("먼저 하던 일을 멈추세요"); await t.done(); await t.idle();
+    expect(t.guard()).toBeUndefined();
+    await t.orch.reopenDecision(id);
+    expect(t.card(id)).toMatchObject({ status: "open", provisional: { state: "done" } });
+    expect(t.guard()).toBe(id);
+    expect(await t.merge()).toBe("merge_provisional_open");
+    await t.orch.answerDecision(id, { choice: "new" });
+    // 멈추라는 말을 들었으니 되돌렸을 수 있다. 다시 넣고 보고할 때까지 막는다.
+    expect(t.card(id).provisional!.state).toBe("confirmed");
+    expect(t.guard()).toBe(id);
+    await until(() => t.runner.textsTo(t.m.id).some(x => x.includes("다시 대표의 답이 됐습니다")), "답"); await Bun.sleep(20);
+    await t.done(); await t.idle();
+    expect(await t.merge()).toBe("ok");
+  });
+
+  test("멈추라는 글이 들어가기 전에 다시 열면 그 글을 거두고 하던 일을 잇는다", async () => {
+    const t = await setup(), id = await begun(t);
+    await close(t, id);
+    await t.orch.reopenDecision(id);
+    expect(t.card(id)).toMatchObject({ status: "open", provisional: { state: "running" } });
+    expect(t.texts()).not.toContain("먼저 하던 일을 멈추세요");
+    await t.orch.answerDecision(id, { choice: "new" });
+    expect(t.guard()).toBeUndefined();
   });
 
   test("팀장이 빠져 남은 작업본은 대표가 정한 때만 반영한다", async () => {

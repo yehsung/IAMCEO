@@ -36,7 +36,8 @@ export class ProvisionalFlows {
     this.book.hooks = {
       guardReady: member => this.readGuard(member) !== null,
       guard: (memberId, decisionId) => this.guard(memberId, decisionId),
-      started: id => void this.noteBase(id),
+      started: id => void this.noteHead(id, "Base"),
+      stopped: id => void this.noteHead(id, "Stop"),
       pump: memberId => void port.pump(memberId),
     };
     // 끄면 새로 시작하지 않는다. 시작한 것은 답을 받을 때까지 그대로다.
@@ -129,14 +130,14 @@ export class ProvisionalFlows {
     }
   }
 
-  /** 시작 글이 들어간 때의 작업본 커밋을 적는다. 읽지 못하면 비워 둔다(바로잡는 글이 시작한 시각을 대신 준다). */
-  private async noteBase(id: string): Promise<void> {
+  /** 시작 글이 들어간 때(Base)와, 닫힌 뒤 완료로 보고한 때(Stop)의 작업본 커밋을 적는다. 읽지 못하면 비워 둔다(바로잡는 글은 시작한 시각을 대신 주고, 반영은 뒤의 커밋도 먼저 한 일로 본다). */
+  private async noteHead(id: string, at: "Base" | "Stop"): Promise<void> {
     const p = this.book.read(id), wt = p ? this.port.store.getWorktree(p.worktreeId) : null;
     if (!wt) return;
     try {
       const head = await this.port.git.run(wt.path, ["rev-parse", "HEAD"], { timeoutMs: WT_TIMEOUTS.quick });
-      if (head.code === 0 && !this.port.closed()) this.book.setBase(id, head.stdout.trim());
-    } catch (e) { console.warn(`[provisional] ${id}: 기준 커밋을 읽지 못했습니다:`, (e as Error).message); }
+      if (head.code === 0 && !this.port.closed()) this.book[`set${at}`](id, head.stdout.trim());
+    } catch (e) { console.warn(`[provisional] ${id}: 작업본의 커밋을 읽지 못했습니다:`, (e as Error).message); }
   }
 }
 

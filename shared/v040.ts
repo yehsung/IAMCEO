@@ -33,6 +33,10 @@ export interface ProjectFlowResult { flow: ProjectFlow; project: Project }
 
 // ---- S2 추천안으로 먼저 진행 ----
 export interface DecisionProvisional {
+  /**
+   * waiting 시작 전, running 하는 중, done 마치고 답을 기다림, held 답할 때까지 시작하지 않음, confirmed 대표의 답이 추천안이다,
+   * changed 추천안과 다른 답이거나 버튼 없이 메모로 답했다(그 답에 맞추는 중이거나 맞췄다), ended 답 없이 닫혔다.
+   */
   state: "waiting" | "running" | "done" | "held" | "confirmed" | "changed" | "ended";
   choice: string;
   itemIds?: string[];

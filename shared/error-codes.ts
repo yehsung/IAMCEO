@@ -700,6 +700,7 @@ export const ERROR_CODES = {
   // ---- 0.4.0 새 기능(server/project-flow.ts·server-cards.ts, 바뀐 파일·되돌리기·GitHub·프로그램). 지시 근거 거절은 owner_words_invalid 를 함께 쓴다 ----
   flow_hq_unsupported: { ko: "본사에서는 켤 수 없는 기능입니다", en: "This feature can't be turned on for HQ" },
   merge_provisional_open: { ko: "추천안으로 먼저 진행한 일이 아직 정해지지 않아 반영할 수 없습니다. 대표의 답을 받고, 답이 다르면 바로잡은 뒤에 반영합니다", en: "This can't be merged yet: work went ahead on a recommendation. It needs the owner's answer, and any correction that follows from it" },
+  merge_provisional_owner: { ko: "대표의 답 없이 추천안으로 먼저 한 커밋이 남아 있어 반영할 수 없습니다. 반영 카드로 묻거나 대표가 정한 말을 인용하고, 필요 없으면 그 커밋을 git revert 로 되돌립니다", en: "This can't be merged yet: it still has commits made on a recommendation the owner never answered. Ask with a merge card or quote the owner's decision, or undo those commits with git revert" },
   provisional_not_available: { ko: "이 결재는 추천안으로 먼저 진행할 수 없습니다", en: "This decision can't go ahead on the recommendation" },
   provisional_started: { ko: "이미 추천안으로 시작했습니다. 다른 답을 고르면 되돌리고 다시 합니다", en: "Work on the recommendation has already started. Choose another answer and it will be undone and redone" },
   decision_hold_alone: { ko: "기다리게 하는 것과 답은 함께 보낼 수 없습니다", en: "You can't hold a decision and answer it at the same time" },

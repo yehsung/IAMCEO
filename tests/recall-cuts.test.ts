@@ -1,6 +1,7 @@
 // 0.4.0 지난 글을 비서에게 다시 실을 때의 안전 바닥: 잊으라고 한 말 가리기, 말로 적은 비밀번호 가리기, 옛말로 결정과 요청을 만들지 못하게 하기. 시험 글은 지어낸 것이다.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { removeOwnerMemory } from "../server/owner-memory.ts";
+import { repeatedAsk } from "../server/opener-signals.ts";
 import { V040_READY } from "../server/project-flow.ts";
 import { projectRules, takeMemoryNotice } from "../server/project-rules.ts";
 import { cutsOf, cutSaid, cutWhole, quoteStays, recallable } from "../server/recall-cuts.ts";
@@ -89,6 +90,15 @@ describe("가리기", () => {
     expect(t.store.getDelivery(notice.id)?.text).toBe("[시스템] 지난 기억 목록(비움)");
     expect(t.store.getDelivery(other.id)?.text).toContain("보고는 짧게");
   });
+});
+
+test("되풀이한 부탁을 제안할 때 잊으라고 한 글은 세지 않는다", async () => {
+  const t = await world(), days = (body: string) => [2, 1, 0].map(day => { const m = t.said(body); t.age(m, day * 24); return m.id; });
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, found = () => repeatedAsk({ store: t.store, busy: () => false }, t.project.id, Date.now(), zone)?.base.body;
+  const ids = days("한빛상사 자리 났는지 확인해 줘");
+  expect(found()).toBe("한빛상사 자리 났는지 확인해 줘");
+  cutWhole(t.store, ids);
+  expect(found()).toBeUndefined();
 });
 
 describe("비밀 값", () => {

@@ -7194,7 +7194,7 @@ export class Orchestrator implements OrchestratorApi {
         if (!e.isError) this.runtime(member.id).resumedConversation = null;
         // Gemini 는 agy 오류 글 규칙(classifyGeminiTurnError)의 갈래로 같은 울타리를 친다(Claude·Codex 는 예전 낱말 그대로).
         const geminiKind = member.cli === "gemini" && e.isError ? classifyGeminiTurnError(e.errorText ?? "") : null;
-        if (this.backendOf(member) === "core" && e.isError && (member.cli === "gemini" ? geminiKind === "usage_limit" || geminiKind === "auth" : /quota|rate.?limit|usage.?limit|authentication|unauthorized|한도|인증/i.test(e.errorText ?? ""))) {
+        if (this.backendOf(member) === "core" && e.isError && (member.cli === "gemini" ? geminiKind === "usage_limit" || geminiKind === "auth" : /quota|rate.?limit|usage.?limit|authentication|unauthorized|한도|인증/i.test(e.errorText ?? "") && classifyTurnError(e.errorText ?? "") !== "network")) {
           const reason = member.cli === "gemini" ? geminiKind === "auth" ? "processing_auth" : "processing_quota" : /auth|unauthorized|인증/i.test(e.errorText ?? "") ? "processing_auth" : "processing_quota";
           const due = new Date(Date.now() + this.timings.turnErrorRetryMs).toISOString();
           this.savingTurnEnd(e, () => { for (const run of pending) for (const id of run.deliveryIds) this.store.patchDeliveryRetry(id, { nextAttemptAt: due, retryScope: `member:${member.id}`, retryReason: reason }); });

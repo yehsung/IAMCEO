@@ -536,6 +536,13 @@ describe("결재 답을 근거로(ask 의 owner_text)", () => {
     } finally { look.mockRestore(); warn.mockRestore(); }
   }, SLOW);
 
+  test("바꾼 글이 길어도 카드에서는 자르지 않는다(대표가 못 본 글은 받아들일 수 없다)", async () => {
+    const t = await asking(), long = `${"아주 긴 설명을 덧붙이고 ".repeat(40)}끝까지 보여야 하는 문장입니다.`;
+    const file = await upload(t, "앱 소개", { html: deck({}, [long]), replaces: t.file.id });
+    await ok(t.ask({ file_id: file.id, owner_text: [{ piece: /kt_\S+:\+\d+/.exec(file.reply)![0], option: "new" }] }));
+    expect(t.cards()[0]!.detail).toEndWith(`바꾼 글: ${long}`);
+  }, SLOW);
+
   test("보고 언어가 영어면 두 줄도 영어로 붙는다", async () => {
     const t = await asking();
     t.store.patchSettings({ reportLanguage: "en" });

@@ -784,7 +784,9 @@ export async function ownerTextAsk(store: Store, member: Member, input: { detail
     }
     // 받는 이가 대표라 보고 언어로 쓴다. 글은 AI 가 옮기지 않고 서버가 원문과 자료에서 자른다.
     const [was, now, none] = textLang(store.reportLang()) === "en" ? ["Your text", "Changed text", "(none)"] : ["대표님 글", "바꾼 글", "(없음)"];
-    const lines = [...shown.values()].map(s => `${was}: ${s.was === null ? none : line(s.was)}\n${now}: ${s.now === null ? none : line(s.now)}`);
+    // 대표가 못 본 글까지 받아들인 것이 되지 않게, 길어도 자르지 않는다.
+    const whole = (text: string | null) => text === null ? none : clipLine(text, Infinity);
+    const lines = [...shown.values()].map(s => `${was}: ${whole(s.was)}\n${now}: ${whole(s.now)}`);
     return { detail: [input.detail, ...lines].filter(Boolean).join("\n\n"), note: "", save: decisionId => { look.book.notePieces(decisionId, member.id, pieces); } };
   } catch (e) {
     if (e instanceof ApiError) throw e;

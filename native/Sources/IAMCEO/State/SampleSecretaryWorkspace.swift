@@ -190,6 +190,18 @@ enum SampleSecretaryWorkspace {
                 messages.append(note)
             }
         }
+        // 0.4.0 긴 승인 카드 견본: 대화의 맨 마지막 글이 긴 화면 카드를 가리킨다.
+        if showsLongApproval {
+            decisions.append(longApprovalCard(base: live, now: now, language: language))
+            for index in 0..<max(0, longApprovalHistory) {
+                let ago = 200 + Double(longApprovalHistory - index)
+                messages.append(index.isMultiple(of: 2) ? mine("sa-old\(index)", ago, t("\(index)번 문의도 확인해 줘", "Please check ticket \(index) too"), answeredBy: nil)
+                    : secretary("sa-old\(index)", ago, kind: "답변", body: t("\(index)번 문의까지 확인했어요. 답장은 초안으로 두었어요.", "Checked up to ticket \(index). The replies are saved as drafts.")))
+            }
+            var note = secretary(longApprovalMessageID, 0.4, kind: "알림", body: t("답장 문구 터미널이 답을 기다려요.", "The Reply copy terminal is waiting for an answer."))
+            note["decisionId"] = longApprovalID
+            messages.append(note)
+        }
         messages.sort { ($0["at"] as? String ?? "") < ($1["at"] as? String ?? "") }
 
         // MARK: 요청판(GET /api/projects/:id/requests)
@@ -368,6 +380,30 @@ enum SampleSecretaryWorkspace {
         seed.state["decisions"] = decisions
         seed.state["messages"] = seed.messages
         seed.state["files"] = [file]
+    }
+
+    /// 0.4.0: 명령을 따로 읽지 못해 화면 글을 통째로 보이는 긴 승인 카드(허용·거절 둘, 약 2,000자 26줄). 비서 대화에서 '허용'을 누르면 화면이
+    /// 멈추던 모양이다. `--long-approval` 또는 시험이 켠다. `--long-approval-history <개수>` 는 앞에 지난 글을 더 넣는다. 글은 모두 지어낸 것이다.
+    nonisolated(unsafe) static var showsLongApproval = LaunchOptions.arguments.contains("--long-approval")
+    nonisolated(unsafe) static var longApprovalHistory = LaunchOptions.value(after: "--long-approval-history").flatMap(Int.init) ?? 0
+    static let longApprovalID = "d-perm-long"
+    static let longApprovalMessageID = "sa-long"
+
+    static func longApprovalCard(base: Object, now: Date, language: AppLanguage) -> Object {
+        func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
+        let at = SampleWorkspace.format(now.addingTimeInterval(-30))
+        let steps = (1...20).map { "   cp samples/reply-\($0).txt build/preview/\($0)/reply.txt && node tools/preview.js --page \($0) --out build" }
+        let window = ([" Bash command", ""] + steps + ["", " Do you want to proceed?", " ❯ 1. Yes", "   2. No"]).joined(separator: "\n")
+        var value = base
+        value["id"] = longApprovalID; value["kind"] = "tool_permission"; value["memberId"] = "m-reply"; value["who"] = t("답장 문구", "Reply copy")
+        value["title"] = t("터미널이 답을 기다립니다", "The terminal is waiting for an answer"); value["detail"] = ""
+        value["options"] = [["k": "opt1", "label": "Yes", "desc": t("터미널에서 1번을 고릅니다", "Picks option 1 in the terminal")],
+                            ["k": "opt2", "label": "No", "desc": t("터미널에서 2번을 고릅니다", "Picks option 2 in the terminal")]] as [Object]
+        value["rec"] = NSNull(); value["createdAt"] = at; value["updatedAt"] = at
+        value["toolPermission"] = ["tool": "Bash", "action": t("명령 실행", "Run a command"), "target": "", "cwd": "/Users/sample/Projects/support-bot",
+                                   "expiresAt": NSNull(), "reasonText": ["code": "card.tool_permission.why_screen", "params": Object()] as Object,
+                                   "source": "screen", "screenText": window, "truncated": false, "deletes": NSNull(), "acceptsText": false] as Object
+        return value
     }
 
     /// 0.3.4 승인 카드 네 갈래: 지우는 명령(훅), 다 보이지 않는 명령(훅), 번호 창(화면), 못 읽은 창(화면·글로 답하기).

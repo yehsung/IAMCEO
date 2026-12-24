@@ -218,14 +218,16 @@ export class Changes {
 
   /**
    * 올릴 커밋들(base 뒤부터 target 까지) 가운데 어디서든 비밀 값으로 보이는 글이나 인증 정보 파일이 들어온 적이 있는가. 뒤의 커밋에서 지웠어도 올리면 기록에 남는다.
+   * 커밋 메시지도 본다. 합치기 커밋은 어느 부모에도 없던 것(충돌을 풀며 넣은 것)만 본다: 부모에서 온 것은 그 커밋을 볼 때 걸리고, 이미 올라간 것은 새것이 아니다.
    * 읽지 못하면 null.
    */
   async secretInHistory(projectId: string, base: string | null, target: string): Promise<boolean | null> {
     const dir = this.store.requireProject(projectId).cwd, budget = new Budget(this.git, HISTORY_TIMEOUT_MS), range = [target, ...(base ? [`^${base}`] : [])];
     try {
-      const log = [...await readDiffArgs(this.git, dir, budget.left()), "-c", "log.showSignature=false", "log", "--format=", "--diff-merges=off", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--diff-filter=AMT", "--name-only", "-z"];
+      const log = [...await readDiffArgs(this.git, dir, budget.left()), "-c", "log.showSignature=false", "-c", "log.showRoot=true", "log", "--format=", "--diff-merges=combined", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--diff-filter=AMT", "--name-only", "-z"];
       const names = await budget.run(dir, [...log, ...range]);
       if (records(names.stdout, !!names.truncated).some(name => this.isHidden(dir, name.trim()))) return true;
+      if ((await budget.run(dir, ["rev-list", "--max-count=1", "--extended-regexp", `--grep=${SECRET_TEXT}`, ...range])).stdout.trim()) return true;
       return (await budget.run(dir, [...log, "-G", SECRET_TEXT, ...range])).stdout.replace(/\0/g, "").trim() !== "";
     } catch (error) { if (error instanceof ApiError) return null; throw error; }
   }

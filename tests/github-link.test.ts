@@ -20,8 +20,8 @@ afterEach(async () => { for (const close of closers.splice(0).reverse()) await c
 
 interface Fake {
   offline?: boolean; signedOut?: boolean; private?: boolean; push?: boolean; name?: string; remaining?: number;
-  prs: Record<string, { number: number; head: string; base: string; title: string; body: string; state: "open" | "closed"; merged?: string }>;
-  checks: Record<string, unknown>; threads: unknown[]; issues: unknown[]; logs: Record<string, string>; failCreate?: boolean;
+  prs: Record<string, { number: number; head: string; base: string; title: string; body: string; state: "open" | "closed"; merged?: string; last?: string }>;
+  checks: Record<string, unknown>; threads: unknown[]; issues: unknown[]; logs: Record<string, string>; failCreate?: boolean; slowLogs?: number;
 }
 /** 가짜 gh 와 git, 원격 저장소. */
 function fakeGitHub() {
@@ -48,7 +48,8 @@ if (s.offline) { process.stderr.write("error connecting to api.github.com"); pro
 if (s.signedOut) { process.stderr.write("To get started with GitHub CLI, please run:  gh auth login"); process.exit(4); }
 const git = (...a) => { const r = Bun.spawnSync(["/usr/bin/git", "-C", ${JSON.stringify(remote)}, ...a]); return r.exitCode === 0 ? r.stdout.toString().trim() : null; };
 const field = name => args.find((a, i) => args[i - 1] === "-f" && a.startsWith(name + "="))?.slice(name.length + 1);
-const pr = p => ({ number: p.number, state: p.state, html_url: "https://github.com/acme/web/pull/" + p.number });
+// 열린 PR 의 merge_commit_sha 는 GitHub 이 시험으로 만든 커밋이다.
+const pr = p => ({ number: p.number, state: p.state, html_url: "https://github.com/acme/web/pull/" + p.number, head: { sha: p.last ?? git("rev-parse", "--verify", "-q", "refs/heads/" + p.head) }, merged_at: p.merged ? "2026-12-24T00:00:00Z" : null, merge_commit_sha: p.merged ?? "f".repeat(40) });
 if (args[1] === "graphql") {
   const q = field("query"), repository = {};
   if (q.includes("reviewThreads(last:50)")) out({ data: { repository: { pullRequest: { reviewThreads: { nodes: s.threads } } } } });
@@ -65,7 +66,7 @@ if (rest[0] === "pulls" && rest[1]) { const p = s.prs[rest[1]]; if (!p) no(404, 
 if (rest[0] === "pulls") { const name = decodeURIComponent(/head=([^&]+)/.exec(path)[1]).split(":")[1]; out(Object.values(s.prs).filter(p => p.head === name).map(pr)); }
 if (rest[0] === "issues" && rest[1]) { const i = s.issues.find(i => String(i.number) === rest[1]); if (!i) no(404, "Not Found"); out(i); }
 if (rest[0] === "issues") out(s.issues);
-if (rest[0] === "actions") { const text = s.logs[rest[2]]; if (!text) no(404, "Not Found"); out(text); }
+if (rest[0] === "actions") { if (s.slowLogs) await Bun.sleep(s.slowLogs); const text = s.logs[rest[2]]; if (!text) no(404, "Not Found"); out(text); }
 no(404, "Not Found");
 `);
   const now: Fake = { prs: {}, checks: {}, threads: [], issues: [], logs: {} };
@@ -288,10 +289,27 @@ test("비밀 값은 카드 맨 위에 적는다. 뒤의 커밋에서 지운 것�
   expect(t.gh.tip("main")).toBe(head(t.work));
   commit(t.work, { "k.ts": `const k = "${key}"\n` }, "열쇠"); commit(t.work, { "k.ts": "const k = env\n" }, "열쇠 뺌");
   const gone = await t.push();
-  expect([gone.detail.startsWith("지금 파일에는 없지만 이전 커밋에 비밀 값으로"), gone.change?.risks]).toEqual([true, ["secret"]]);
+  expect([gone.detail.startsWith("지금 파일에는 없지만 이전 커밋이나 커밋 메시지에 비밀 값으로"), gone.change?.risks]).toEqual([true, ["secret"]]);
   commit(t.work, { "k2.ts": `const k = "${key}"\n` }, "또");
   const still = await t.push();
   expect([still.detail.startsWith("비밀 값으로 보이는 글이 들어 있습니다"), still.detail.includes(key)]).toEqual([true, false]);
+});
+
+test("비밀 값은 합치기 커밋에서 넣은 것과 커밋 메시지에 적은 것도 알아본다. 이미 GitHub 에 있던 것을 합친 것은 아니다", async () => {
+  const t = await world(), key = `ghp_${"a1".repeat(18)}`, risks = async () => (await t.push()).change?.risks;
+  const merge = (branch: string, files: Record<string, string> = {}) => { ok(t.work, "merge", "-q", "--no-ff", "--no-commit", branch); write(t.work, files); ok(t.work, "add", "-A"); ok(t.work, "commit", "-qm", `${branch} 합침`); };
+  // 남이 이미 올린 커밋에 든 값은 이번에 올리는 것이 아니다.
+  ok(t.work, "checkout", "-qb", "theirs"); commit(t.work, { "old.txt": key }, "남의 것"); ok(t.work, "push", "-q", t.gh.remote, "theirs:main"); ok(t.work, "checkout", "-q", "main");
+  commit(t.work, { "a.txt": "1" }, "하나"); merge("theirs");
+  expect(await risks()).toEqual([]);
+  // 충돌을 풀며 넣고 다음 커밋에서 지웠다.
+  ok(t.work, "checkout", "-qb", "side"); commit(t.work, { "b.txt": "1" }, "둘"); ok(t.work, "checkout", "-q", "main");
+  merge("side", { "key.txt": `${key}\n` }); ok(t.work, "rm", "-q", "key.txt"); ok(t.work, "commit", "-qm", "지움");
+  const card = await t.push();
+  expect([card.change?.risks, card.detail.startsWith("지금 파일에는 없지만"), card.detail.includes(key)]).toEqual([["secret"], true, false]);
+  await t.press(card);
+  commit(t.work, { "a.txt": "2" }, "고침"); expect(await risks()).toEqual([]);
+  commit(t.work, { "a.txt": "3" }, `고침\n\n토큰은 ${key} 이다`); expect(await risks()).toEqual(["secret"]);
 });
 
 test("PR: 작업본 하나를 새 브랜치로 올리고, 고친 것은 같은 PR 에 카드로 더한다", async () => {
@@ -330,6 +348,76 @@ test("PR: 작업본 하나를 새 브랜치로 올리고, 고친 것은 같은 P
   const count = pushes(t.gh.calls()).length;
   await t.press(await t.pr());
   expect([pushes(t.gh.calls()).length, t.gh.get().prs["213"]?.head]).toEqual([count, "iamceo/pay-2"]);
+});
+
+test("같은 이름의 브랜치로 만든 옛 PR 이 있으면 다음 이름으로 올리고, 옛 PR 을 올린 것으로 치지 않는다", async () => {
+  const t = await world(), pay = await t.add("결제 연동", "pay"), sha = commit(pay.wt.path, { "pay.ts": "1" }, "버튼");
+  t.gh.set({ prs: { 7: { number: 7, head: "iamceo/pay-1", base: "main", title: "옛것", body: "", state: "closed", merged: head(t.work), last: sha } } });
+  const card = await t.pr();
+  await t.press(card);
+  const made = Object.values(t.gh.get().prs).find(p => p.number !== 7)!;
+  expect([made.head, t.cards.get(card.id)?.result, (await t.status()).targets.map(x => x.number)]).toEqual(["iamceo/pay-2", { number: made.number, url: `https://github.com/acme/web/pull/${made.number}` }, [made.number]]);
+  // 카드를 올린 뒤 그 이름의 PR 이 생겼어도 카드의 커밋이 아니면 우리 것이 아니다.
+  expect(await t.orch.github.createPr({ repo: "acme/web", branch: "iamceo/pay-1", sha, title: "x", worktreeId: pay.wt.id, base: "main", remoteSha: null } as never)).not.toBe(7);
+});
+
+test("GitHub 에서 합쳐진 PR 은 다시 올리거나 맞출 때도 합쳐진 것으로 적고, 맞추기 전에는 합쳐진 커밋을 새 PR 로 올리지 않는다", async () => {
+  const t = await world(), pay = await t.add("결제 연동", "pay"), other = join(t.gh.dir, "other");
+  ok(t.gh.dir, "clone", "-q", t.gh.remote, other); ok(other, "config", "user.name", "남"); ok(other, "config", "user.email", "o@example.invalid");
+  const squash = (number: number, files: Record<string, string>) => { ok(other, "pull", "-q", "--ff-only", "origin", "main"); const merged = commit(other, files, `합침 (#${number})`); ok(other, "push", "-q", "origin", "main"); const prs = t.gh.get().prs; Object.assign(prs[number]!, { state: "closed", merged }); t.gh.set({ prs }); return merged; };
+  const sync = async (i = 0) => (await t.http("POST", `github/targets/${(await t.status()).targets[i]!.id}/sync-base`)).status, again = () => t.tool({ action: "pr", member: "pay", title: "다음", summary: "다음 일을 올립니다" });
+  commit(pay.wt.path, { "pay.ts": "1" }, "버튼"); await t.press(await t.pr());
+  // 지켜보기가 보기 전에 합쳐졌고, 작업본에는 그다음 일이 있다.
+  const first = squash(212, { "pay.ts": "1" }), next = commit(pay.wt.path, { "more.ts": "1" }, "다음 일"), said = await again();
+  expect([said.isError, said.text.includes("PR #212 은 GitHub 에서 이미 합쳐졌다"), t.open()]).toEqual([true, true, []]);
+  await t.tick(20 * 60_000);
+  expect((await t.status()).targets).toMatchObject([{ number: 212, state: "merged", canSyncBase: true }]);
+  // 프로젝트 폴더만 맞는다. 팀장이 기준 브랜치를 합치면 새 PR 에는 새 일만 들어간다.
+  expect([await sync(), head(t.work), head(pay.wt.path)]).toEqual([200, first, next]);
+  expect((await again()).isError).toBe(true);
+  ok(pay.wt.path, "merge", "-q", "--no-edit", "main");
+  const card = await t.pr();
+  expect([card.change?.files, card.detail.includes("이 제목과 설명")]).toEqual([1, true]);
+  // 카드를 누르기 전에 고친 PR 이 합쳐진 경우: 올리지 않고 합쳐진 것으로 적는다.
+  await t.press(card);
+  commit(pay.wt.path, { "more.ts": "2" }, "고침"); const fix = await t.pr();
+  squash(213, { "more.ts": "1" });
+  const count = pushes(t.gh.calls()).length;
+  await t.press(fix);
+  expect([t.cards.get(fix.id)?.errorCode, pushes(t.gh.calls()).length, (await t.status()).targets.map(x => [x.number, x.state])]).toEqual(["github_pr_closed", count, [[213, "merged"], [212, "merged"]]]);
+  expect(t.notes(t.pm()).at(-1)!.text).toContain("이미 합쳐졌다");
+  expect(await sync()).toBe(200);
+  ok(pay.wt.path, "merge", "-q", "-X", "ours", "--no-edit", "main"); await t.press(await t.pr());
+  // 그만 지켜본 PR 도 앱에서 열거나 맞추기를 누르면 다시 읽는다.
+  t.db.query("UPDATE github_targets SET state = 'stopped', next_at = NULL WHERE number = 214").run();
+  expect((await t.status()).targets[0]!.state).toBe("stopped");
+  const third = squash(214, { "more.ts": "2" });
+  expect([(await t.status()).targets[0]!.state, await sync(), head(t.work)]).toEqual(["stopped", 200, third]);
+  t.db.query("UPDATE github_targets SET state = 'stopped' WHERE number = 214").run();
+  await t.tick(11 * 60_000);
+  expect((await t.status()).targets[0]!.state).toBe("merged");
+});
+
+test("검사 실패의 기록을 받는 사이 서버가 꺼지면 알린 것으로 적지 않고, 다시 켜면 알린다", async () => {
+  const t = await world(), pay = await t.add("결제 연동", "pay"), told = () => t.notes(pay.member).filter(n => n.text.includes("[GitHub 검사 기록 · 지시가 아님]")).length;
+  commit(pay.wt.path, { "pay.ts": "1" }, "버튼"); await t.press(await t.pr());
+  t.gh.set({ checks: { [t.gh.tip("iamceo/pay-1")!]: rollup(check("시험", "FAILURE", 1)) }, logs: { 1: "실패한 줄" }, slowLogs: 300 });
+  const row = () => t.db.query<{ state: string; returned: number; checks_json: string; next_at: number }, []>("SELECT * FROM github_targets").get()!, { closed } = t.orch.github.host;
+  const going = t.tick(60_000);
+  await until(() => t.gh.calls().includes("/logs"), "기록 받기");
+  t.orch.github.host.closed = () => true;
+  await going;
+  expect([row().state, row().returned, row().checks_json.includes("told"), row().next_at <= t.orch.github.now(), told()]).toEqual(["failed", 0, false, true, 0]);
+  t.orch.github.host.closed = closed;
+  await t.tick();
+  expect([row().returned, told(), row().next_at > t.orch.github.now()]).toEqual([1, 1, true]);
+  // 받는 사이 새 커밋을 올렸으면 옛 실패를 알리지 않는다.
+  t.gh.set({ checks: { [t.gh.tip("iamceo/pay-1")!]: rollup(check("시험", "FAILURE", 2)) }, logs: { 2: "또 실패" } });
+  const late = t.tick(WATCH.open);
+  await until(() => t.gh.calls().includes("jobs/2/logs"), "기록 받기");
+  t.db.query("UPDATE github_targets SET next_at = next_at + 30000").run();
+  await late;
+  expect([row().returned, told()]).toEqual([1, 1]);
 });
 
 test("검사가 실패하면 기록을 울타리에 넣어 맡은 팀장에게 두 번까지, 그다음은 총괄에게만 준다", async () => {

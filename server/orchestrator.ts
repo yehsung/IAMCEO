@@ -1094,7 +1094,8 @@ export class Orchestrator implements OrchestratorApi {
         const member = this.store.getMember(memberId);
         if (!member || this.closed) return;
         this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake });
-        if (wake) void this.pump(memberId);
+        // 부르는 쪽의 거래가 끝난 뒤에 깨운다.
+        if (wake) queueMicrotask(() => void this.pump(memberId));
       },
       asked: (lead, decision) => this.askedCard(lead, decision),
       requireInProject: (projectId, ref) => this.requireInProject(projectId, ref),

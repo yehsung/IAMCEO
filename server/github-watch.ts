@@ -9,7 +9,7 @@ import { textRef } from "../shared/server-text.ts";
 import type { GitHubTarget, Member } from "../shared/types.ts";
 import { formatSystem, bracketed } from "./delivery-text.ts";
 import { fenced } from "./github-context.ts";
-import { type GitHubLink, pullUrl } from "./github-link.ts";
+import { type GitHubLink, type Pull, pullUrl } from "./github-link.ts";
 import { flowOn, savedFlow } from "./project-flow.ts";
 import { redactSecrets } from "./secret-mask.ts";
 import { ApiError } from "./store.ts";
@@ -68,8 +68,20 @@ export class GitHubWatch {
     return this.db.query<TargetRow, [string, string, string]>("SELECT * FROM github_targets WHERE project_id = ? AND worktree_id = ? AND repo = ? AND kind = 'pr' AND state NOT IN ('merged', 'closed') ORDER BY created_at DESC LIMIT 1").get(projectId, worktreeId, repo);
   }
   branches(projectId: string): Set<string> { return new Set(this.db.query<{ branch: string }, [string]>("SELECT branch FROM github_targets WHERE project_id = ? AND kind = 'pr'").all(projectId).map(row => row.branch)); }
-  close(projectId: string, repo: string, number: number): void {
-    this.db.query("UPDATE github_targets SET state = 'closed', next_at = NULL, updated_at = ? WHERE project_id = ? AND repo = ? AND number = ? AND state != 'merged'").run(this.link.now(), projectId, repo, number);
+  /** 다른 길로 읽은 PR 이 닫혔거나 합쳐졌다. */
+  ended(projectId: string, repo: string, pull: Pull): void {
+    for (const row of this.db.query<TargetRow, [string, string, number, string]>("SELECT * FROM github_targets WHERE project_id = ? AND repo = ? AND number = ? AND state NOT IN ('merged', ?)").all(projectId, repo, pull.number, pull.state)) {
+      const checks: Checks = { ...parse(row), ...(pull.head ? { head: pull.head } : {}), ...(pull.merged ? { merged: pull.merged } : {}) };
+      this.db.query("UPDATE github_targets SET state = ?, checks_json = ?, next_at = NULL, error_code = NULL, updated_at = ? WHERE id = ?").run(pull.state === "merged" ? "merged" : "closed", JSON.stringify(checks), this.link.now(), row.id);
+    }
+  }
+  /** 이 작업본에서 마지막으로 합쳐진 PR. */
+  lastMerged(projectId: string, worktreeId: string, repo: string): TargetRow | null {
+    return this.db.query<TargetRow, [string, string, string]>("SELECT * FROM github_targets WHERE project_id = ? AND worktree_id = ? AND repo = ? AND kind = 'pr' AND state = 'merged' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(projectId, worktreeId, repo);
+  }
+  /** 그만 지켜보는 PR 의 번호. 목록에 보이는 것만. */
+  stoppedPulls(projectId: string, repo: string): number[] {
+    return this.db.query<{ number: number }, [string, string, number, number]>("SELECT number FROM github_targets WHERE project_id = ? AND repo = ? AND kind = 'pr' AND state = 'stopped' AND number IS NOT NULL AND updated_at >= ? ORDER BY created_at DESC LIMIT ?").all(projectId, repo, this.link.now() - LIST_AGE, WATCH.perQuery).map(row => row.number);
   }
   /** 브랜치마다 마지막으로 올린 것과 PR 들. */
   list(projectId: string, repo: string): GitHubTarget[] {
@@ -143,7 +155,12 @@ export class GitHubWatch {
       const data = body?.data?.repository?.[`t${i}`];
       // 읽지 못했으면 지금 상태를 그대로 두고 나중에 다시 본다.
       if (!data || (!ok && !body?.data)) { this.db.query("UPDATE github_targets SET next_at = ?, error_code = 'github_not_ready' WHERE id = ?").run(this.link.now() + WATCH.open, row.id); continue; }
-      await this.apply(row, data);
+      try { await this.apply(row, data); }
+      catch (error) {
+        // 적지 못한 것을 곧바로 되풀이하지 않는다.
+        console.warn("[github] 검사 결과를 적지 못했습니다:", (error as Error).message);
+        this.db.query("UPDATE github_targets SET next_at = ? WHERE id = ? AND next_at IS NOT NULL").run(this.link.now() + WATCH.open, row.id);
+      }
     }
   }
 
@@ -167,19 +184,30 @@ export class GitHubWatch {
     const over = done || state === "stopped" || (!pr && state === "passed");
     // 끝까지 돈 실패만, 고칠 수 있는 것만 알린다(취소되거나 사람을 기다리는 검사는 아니다).
     const real = state === "failed" ? failed.filter(check => check.state === "failed") : [], key = `${next.head ?? row.sha}:${real.map(check => check.job ?? check.name).sort().join(",")}`, tell = (real.length > 0 || (state === "failed" && checks.more === "failed" && !failed.length)) && before.told !== key;
-    if (tell) next.told = key;
-    this.db.query("UPDATE github_targets SET state = ?, checks_json = ?, next_at = ?, error_code = NULL, returned = returned + ?, updated_at = ? WHERE id = ?")
-      .run(state, JSON.stringify(next), over ? null : now + wait, tell ? 1 : 0, updated, row.id);
-    if (tell) await this.report(row, real);
-    else if (state !== row.state && (state === "passed" || state === "merged" || state === "closed")) {
-      const lead = this.link.host.store.getConductor(row.project_id);
+    const { store } = this.link.host, later = over ? null : now + wait;
+    store.transaction(() => {
+      // 알릴 실패가 있으면 볼 때(next_at)를 그대로 둔다: 기록을 받는 사이 서버가 꺼지면 다시 켤 때 처음부터 다시 보고 알린다.
+      this.db.query("UPDATE github_targets SET state = ?, checks_json = ?, next_at = ?, error_code = NULL, updated_at = ? WHERE id = ?").run(state, JSON.stringify(next), tell ? row.next_at : later, updated, row.id);
+      if (tell || state === row.state || (state !== "passed" && state !== "merged" && state !== "closed")) return;
+      const lead = store.getConductor(row.project_id);
       if (lead) this.link.host.tell(lead.id, formatSystem(this.link.say(textRef(ENDS[state], { what: this.what(row) }))), false);
-    }
+    });
+    if (!tell) return;
+    const logs = await this.logs(row, real);
+    if (this.link.host.closed()) return;
+    // 알렸다고 적는 일과 알리는 글을 넣는 일은 함께 되거나 함께 안 된다.
+    store.transaction(() => {
+      const still = this.db.query<TargetRow, [string]>("SELECT * FROM github_targets WHERE id = ?").get(row.id);
+      // 기록을 받는 사이 새 커밋을 올렸거나, 끄거나, PR 이 닫혔다.
+      if (!still || still.sha !== row.sha || still.next_at !== row.next_at || still.state !== state) return;
+      this.db.query("UPDATE github_targets SET checks_json = ?, next_at = ?, returned = returned + 1 WHERE id = ?").run(JSON.stringify({ ...parse(still), told: key }), later, row.id);
+      this.report(still, real, logs);
+    });
   }
   private what(row: TargetRow): string { return row.number !== null ? `PR #${row.number}` : row.branch; }
 
-  /** 실패를 맡은 팀장에게(두 번까지), 그다음은 총괄에게 알린다. */
-  private async report(row: TargetRow, failed: Check[]): Promise<void> {
+  /** 실패한 검사의 기록. 저장소에서 하나씩 받으므로 오래 걸릴 수 있다. */
+  private async logs(row: TargetRow, failed: Check[]): Promise<string[]> {
     const logs: string[] = [];
     let left = LOG_BYTES;
     for (const check of failed.slice(0, LOG_JOBS)) {
@@ -187,7 +215,10 @@ export class GitHubWatch {
       left -= Buffer.byteLength(tail);
       logs.push(`■ ${check.name}${tail ? `\n${tail}` : check.url ? ` ${check.url}` : ""}`);
     }
-    if (this.link.host.closed()) return;
+    return logs;
+  }
+  /** 실패를 맡은 팀장에게(두 번까지), 그다음은 총괄에게 알린다. row 는 이번 것을 세기 전이다. */
+  private report(row: TargetRow, failed: Check[], logs: string[]): void {
     const { store } = this.link.host, member = row.returned < WATCH.returns ? this.lead(row) : null, conductor = store.getConductor(row.project_id), to = member ?? conductor;
     if (!to) return;
     const names = failed.map(check => bracketed(check.name)).slice(0, 10).join(", ") || "?", params = { what: this.what(row), names, url: row.url ?? pullsOf(row) };

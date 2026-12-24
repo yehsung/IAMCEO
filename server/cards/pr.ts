@@ -21,9 +21,12 @@ export function prCardHandler(link: GitHubLink): ServerCardHandler<"pr"> {
       const { target } = card, ends = cardEnds(link, card, nameOf(card)), wt = target.worktreeId ? store.getWorktree(target.worktreeId) : null;
       if (!wt || wt.projectId !== card.projectId || !["active", "kept"].includes(wt.state)) return ends.fail("worktree_not_found");
       if (target.number) {
-        const open = await link.prOpen(target.repo, target.number);
-        if (open === "offline") return ends.again(textRef("card.github_offline"));
-        if (!open) { link.watch.close(card.projectId, target.repo, target.number); return ends.fail("github_pr_closed"); }
+        const pull = await link.pull(target.repo, target.number);
+        if (pull === "offline") return ends.again(textRef("card.github_offline"));
+        if (pull.state !== "open") {
+          link.watch.ended(card.projectId, target.repo, pull);
+          return pull.state === "merged" ? ends.fail("github_pr_closed", link.say(textRef("github.merged_first", { number: String(target.number) }))) : ends.fail("github_pr_closed");
+        }
       }
       const stopped = await uploadCard(link, card, wt.branch, ends);
       if (stopped) return stopped;
@@ -34,7 +37,8 @@ export function prCardHandler(link: GitHubLink): ServerCardHandler<"pr"> {
     async recover(card) {
       const { target } = card, ends = cardEnds(link, card, nameOf(card));
       if (await link.ref(target.repo, target.branch) === target.sha) {
-        const found = target.number ?? await link.findPr(target.repo, target.branch).then(pr => pr && pr !== "offline" ? pr.number : null);
+        // 만든 뒤 서버가 꺼진 사이에 합쳐졌을 수도 있으므로 열려 있는지는 보지 않는다.
+        const pulls = target.number ? [] : await link.pullsOf(target.repo, target.branch), found = target.number ?? (pulls === "offline" ? null : pulls.find(pull => pull.head === target.sha)?.number);
         if (found) return finish(card, found, ends);
       }
       return ends.again(textRef("card.github_restarted"));

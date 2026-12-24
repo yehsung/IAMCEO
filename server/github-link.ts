@@ -27,7 +27,7 @@ import { ApiError, type Store } from "./store.ts";
 import { stripControls } from "./text.ts";
 import { gitFailureLine, headBranch, inProgress, LOCK_WAIT, porcelainPaths, revParse, WT_TIMEOUTS } from "./worktrees.ts";
 
-const API_TIMEOUT_MS = 20_000, PUSH_TIMEOUT_MS = 120_000, HEALTH_MS = 60_000, VERIFY_TRIES = 3;
+const API_TIMEOUT_MS = 20_000, PUSH_TIMEOUT_MS = 120_000, HEALTH_MS = 60_000, VERIFY_TRIES = 3, REREAD_MS = 10 * 60_000;
 const REPO = /^([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9_.-]{1,100})$/;
 const PASSING_TIP = /^[0-9a-f]{40,64}$/;
 
@@ -97,6 +97,8 @@ export interface GitHubHost {
   verifyWaitMs?: number;
 }
 
+/** GitHub 의 PR 하나. head 는 PR 의 마지막 커밋, merged 는 합친 커밋(합쳐진 것만). */
+export interface Pull { number: number; state: "open" | "merged" | "closed"; head?: string; merged?: string }
 export interface GitHubToolArgs { action: "push" | "pr" | "status"; member?: string; title?: string; summary?: string; issue?: number }
 const refuse = (code: ErrorCode, text: string = ERROR_CODES[code].ko, status = 409) => new ApiError(status, text, code);
 const encodeRef = (branch: string) => branch.split("/").map(encodeURIComponent).join("/");
@@ -105,6 +107,8 @@ export const pullUrl = (repo: string, number: number) => `https://github.com/${r
 export class GitHubLink {
   readonly watch: GitHubWatch;
   private readonly store: Store;
+  /** 그만 지켜보는 PR 을 마지막으로 다시 읽은 때. */
+  private readonly reread = new Map<string, number>();
   private readonly health = new Map<string, { at: number; value: Promise<Health> }>();
 
   constructor(readonly host: GitHubHost) {
@@ -319,16 +323,17 @@ export class GitHubLink {
     if (!found.ok) { if (found.conflict) return found.text; throw found.error; }
     const { wt, target: sha, commits: own } = found.plan, base = wt.baseRef;
     await this.address(project, repo, true);
-    const baseTip = await this.remoteTip(project, repo, base);
-    if (!baseTip) throw refuse("github_not_ready", this.say(textRef("github.base_missing", { branch: base })));
     const cards = serverCards(store), same = () => cards.list("pr", project.id).filter(card => card.target.worktreeId === wt.id);
     let row = this.watch.openPr(project.id, wt.id, repo);
     if (row?.number) {
-      const open = await this.prOpen(repo, row.number);
-      if (open === "offline") throw refuse("github_not_ready", this.say(textRef("github.offline")));
+      const pull = await this.pull(repo, row.number);
+      if (pull === "offline") throw refuse("github_not_ready", this.say(textRef("github.offline")));
       // GitHub 에서 닫혔거나 이미 합쳐졌다. 새 PR 로 올린다.
-      if (!open) { this.watch.close(project.id, repo, row.number); row = null; }
+      if (pull.state !== "open") { this.watch.ended(project.id, repo, pull); row = null; }
     }
+    const baseTip = await this.remoteTip(project, repo, base);
+    if (!baseTip) throw refuse("github_not_ready", this.say(textRef("github.base_missing", { branch: base })));
+    if (!row) await this.mergedFirst(project, repo, wt.id, baseTip, sha);
     const { branch, remoteSha } = row ? { branch: row.branch, remoteSha: await this.remoteTip(project, repo, row.branch) } : await this.newBranch(project, repo, wt, sha, same());
     if (row && remoteSha === sha) return this.say(textRef("github.nothing", { branch: `PR #${row.number}` }));
     if (remoteSha && !await this.contains(project, remoteSha, sha)) throw refuse("github_remote_ahead", `${ERROR_CODES.github_remote_ahead.ko}. ${this.say(textRef("github.pr_ahead", { number: String(row?.number ?? "?") }))}`);
@@ -343,6 +348,17 @@ export class GitHubLink {
       decision: { projectId: project.id, memberId: lead.id, who: lead.name, title: "", replaces: before, options: [{ k: "pr", label: "" }, { k: "fix", label: "", needsNote: true }],
         texts: { text: textRef(row ? "card.pr_again" : "card.pr", { name, number: String(row?.number ?? ""), top: extra.top, title, summary, files: String(brief.files), commits: String(brief.commits), repo, extra: langsParam(more("ko"), more("en")) }),
           options: { pr: { label: textRef(row ? "card.pr_again.option_pr" : "card.pr.option_pr") }, fix: { label: textRef("card.merge.option_fix") } } } } }), brief);
+  }
+
+  /**
+   * 이 작업본의 앞 PR 이 squash 나 rebase 로 합쳐졌으면 작업본의 커밋은 기준 브랜치에 없는 것으로 보인다. 그대로 올리면 이미 합쳐진 커밋까지 새 PR 에 들어가므로,
+   * 합쳐진 커밋이 작업본에 들어온 뒤에 올리게 한다(대표가 맞추기를 누르거나, 팀장이 기준 브랜치를 합친다).
+   */
+  private async mergedFirst(project: Project, repo: string, worktreeId: string, baseTip: string, sha: string): Promise<void> {
+    const row = this.watch.lastMerged(project.id, worktreeId, repo), commit = row && this.watch.mergeCommit(row);
+    if (!row || !commit || !await this.contains(project, commit, baseTip)) return;
+    if (await this.contains(project, commit, sha) || await this.contains(project, this.watch.head(row) ?? row.sha, baseTip)) return;
+    throw refuse("github_sync_blocked", this.say(textRef("github.merged_first", { number: String(row.number) })));
   }
 
   /** 공개될 수 있는 글에 대표 원문이나 IAMCEO 안의 번호가 들어가지 않게 한다. */
@@ -360,17 +376,19 @@ export class GitHubLink {
   }
   /** PR 마다 새 브랜치 `iamceo/<작업본>-<차례>`. 앞 카드가 올리다 만 브랜치는 이어 쓴다. */
   private async newBranch(project: Project, repo: string, wt: WorktreeRecord, sha: string, cards: ServerCard<"pr">[]): Promise<{ branch: string; remoteSha: string | null }> {
+    // 같은 이름으로 올린 PR 이 GitHub 에 이미 있으면(다른 프로젝트나 지운 프로젝트의 것) 그 이름을 다시 쓰지 않는다.
+    const pulls = async (branch: string) => { const found = await this.pullsOf(repo, branch); if (found === "offline") throw refuse("github_not_ready", this.say(textRef("github.offline"))); return found; };
     const used = this.watch.branches(project.id), half = cards.find(card => card.target.number == null && !used.has(card.target.branch) && card.target.repo === repo);
     if (half) {
       const remoteSha = await this.remoteTip(project, repo, half.target.branch);
-      if (!remoteSha || (remoteSha === half.target.sha && await this.contains(project, remoteSha, sha))) return { branch: half.target.branch, remoteSha };
+      if ((!remoteSha || (remoteSha === half.target.sha && await this.contains(project, remoteSha, sha))) && (await pulls(half.target.branch)).every(pull => pull.state === "open" && pull.head === remoteSha)) return { branch: half.target.branch, remoteSha };
     }
     for (let n = 1; n <= 200; n++) {
       const branch = `${wt.branch}-${n}`;
       if (used.has(branch)) continue;
       const tip = await this.ref(repo, branch);
       if (tip === "offline") throw refuse("github_not_ready", this.say(textRef("github.offline")));
-      if (!tip) return { branch, remoteSha: null };
+      if (!tip && !(await pulls(branch)).length) return { branch, remoteSha: null };
     }
     throw refuse("merge_unknown");
   }
@@ -408,35 +426,47 @@ export class GitHubLink {
   }
 
   // ---- PR 만들기 ----
-  /** 그 브랜치의 PR. 없으면 null, 볼 수 없으면 "offline". */
-  async findPr(repo: string, branch: string): Promise<{ number: number; open: boolean } | null | "offline"> {
-    const { ok, body } = await this.api([`repos/${repo}/pulls?state=all&per_page=1&head=${encodeURIComponent(`${repo.split("/")[0]}:${branch}`)}`]);
-    if (!ok || !Array.isArray(body)) return "offline";
-    return Number.isSafeInteger(body[0]?.number) ? { number: body[0].number, open: body[0].state === "open" } : null;
+  /** 그 브랜치로 만든 PR 들(닫힌 것도). 볼 수 없으면 "offline". */
+  async pullsOf(repo: string, branch: string): Promise<Pull[] | "offline"> {
+    const { ok, body } = await this.api([`repos/${repo}/pulls?state=all&per_page=30&head=${encodeURIComponent(`${repo.split("/")[0]}:${branch}`)}`]);
+    return ok && Array.isArray(body) ? body.map(readPull).filter(pull => pull !== null) : "offline";
   }
-  async prOpen(repo: string, number: number): Promise<boolean | "offline"> {
+  /** 번호로 읽은 PR. 없어졌으면 닫힌 것으로 본다. */
+  async pull(repo: string, number: number): Promise<Pull | "offline"> {
     const { ok, status, body } = await this.api([`repos/${repo}/pulls/${number}`]);
-    return ok ? body?.state === "open" : status === 404 ? false : "offline";
+    return ok ? readPull(body) ?? "offline" : status === 404 ? { number, state: "closed" } : "offline";
   }
-  /** 본문은 PM 의 설명, 파일 수, 닫을 이슈뿐이다. 이미 있으면 그것을 준다. */
+  /** 본문은 PM 의 설명, 파일 수, 닫을 이슈뿐이다. 카드의 커밋으로 열려 있는 PR 이 이미 있으면 그것을 준다. */
   async createPr(target: ServerCardTargets["pr"]): Promise<number | null> {
-    const found = await this.findPr(target.repo, target.branch);
+    const ours = async () => { const all = await this.pullsOf(target.repo, target.branch); return all === "offline" ? all : all.find(pull => pull.state === "open" && pull.head === target.sha)?.number ?? null; };
+    const found = await ours();
     if (found === "offline") return null;
-    if (found) return found.number;
+    if (found) return found;
     const body = [target.body ?? "", this.say(textRef("github.pr_files", { files: String(target.files ?? 0) })), ...(target.issue ? [`Closes #${target.issue}`] : [])].filter(Boolean).join("\n\n");
     const made = await this.api(["-X", "POST", `repos/${target.repo}/pulls`, "-f", `title=${target.title}`, "-f", `body=${body}`, "-f", `head=${target.branch}`, "-f", `base=${target.base}`]);
     if (made.ok && Number.isSafeInteger(made.body?.number)) return made.body.number;
     // 답을 듣지 못했어도 만들어졌을 수 있다.
-    const again = await this.findPr(target.repo, target.branch);
-    return again && again !== "offline" ? again.number : null;
+    const again = await ours();
+    return again === "offline" ? null : again;
   }
 
   // ---- 앱 ----
   async status(projectId: string): Promise<GitHubStatus> {
     const project = this.store.requireProject(projectId), repo = savedFlow(this.store, projectId).githubRepo;
     if (!flowOn(this.store, projectId, "github") || !repo) return { enabled: false, repo: null, public: null, problem: null, targets: [] };
-    const [origin, health] = await Promise.all([this.origin(project).catch(() => null), this.look(repo)]);
+    const [origin, health] = await Promise.all([this.origin(project).catch(() => null), this.look(repo), this.lateMerges(projectId, repo)]);
     return { enabled: true, repo, public: health.public, problem: sameRepo(origin?.repo ?? null, repo) ? health.problem : "repo_changed", targets: this.watch.list(projectId, repo) };
+  }
+  /** 그만 지켜보는 PR(7일 동안 변화 없음)도 그 뒤에 합쳐졌을 수 있다. 상태를 볼 때 가끔 다시 읽는다. */
+  private async lateMerges(projectId: string, repo: string): Promise<void> {
+    if (!this.host.writable()) return;
+    await Promise.all(this.watch.stoppedPulls(projectId, repo).map(async number => {
+      const key = `${repo.toLowerCase()}#${number}`;
+      if (this.now() - (this.reread.get(key) ?? 0) < REREAD_MS) return;
+      this.reread.set(key, this.now());
+      const pull = await this.pull(repo, number);
+      if (pull !== "offline" && pull.state !== "open") this.watch.ended(projectId, repo, pull);
+    }));
   }
   private async statusText(projectId: string): Promise<string> {
     const { repo, public: open, problem, targets } = await this.status(projectId);
@@ -493,9 +523,16 @@ export class GitHubLink {
   // ---- 합쳐진 뒤 맞추기 ----
   /** PR 이 GitHub 에서 합쳐진 뒤 프로젝트 폴더와 그 작업본을 맞춘다. 앞으로만 옮기고, 커밋 안 한 것이 있으면 하지 않는다. */
   async syncBase(projectId: string, targetId: string): Promise<{ base: boolean; worktree: boolean }> {
-    const row = this.watch.require(projectId, targetId);
-    if (row.kind !== "pr" || row.state !== "merged") throw refuse("github_sync_blocked", this.say(textRef("github.sync_not_merged")));
-    const { project, repo } = await this.ready(projectId);
+    let row = this.watch.require(projectId, targetId);
+    const { project, repo } = await this.ready(projectId), early = () => refuse("github_sync_blocked", this.say(textRef("github.sync_not_merged")));
+    if (row.kind !== "pr" || !row.number) throw early();
+    if (row.state !== "merged" && row.repo === repo) {
+      // 지켜보기가 아직 보지 못했을 수 있다.
+      const pull = await this.pull(repo, row.number);
+      if (pull === "offline") throw refuse("github_not_ready", this.say(textRef("github.offline")));
+      if (pull.state !== "open") { this.watch.ended(projectId, repo, pull); row = this.watch.require(projectId, targetId); }
+    }
+    if (row.state !== "merged") throw early();
     const ctx = this.host.merge(), wt = row.worktree_id ? this.store.getWorktree(row.worktree_id) : null, base = this.watch.base(row) ?? wt?.baseRef;
     if (!base || row.repo !== repo) throw refuse("github_repo_changed");
     const tip = await this.remoteTip(project, repo, base);
@@ -552,6 +589,13 @@ export class GitHubLink {
   }
 }
 
+function readPull(body: any): Pull | null {
+  if (!Number.isSafeInteger(body?.number)) return null;
+  const sha = (value: unknown) => typeof value === "string" && PASSING_TIP.test(value) ? value : undefined, head = sha(body.head?.sha), state = body.state === "open" ? "open" : body.merged_at || body.merged === true ? "merged" : "closed";
+  // merge_commit_sha 는 합쳐지기 전에는 GitHub 이 시험으로 만든 커밋이다.
+  const merged = state === "merged" ? sha(body.merge_commit_sha) : undefined;
+  return { number: body.number, state, ...(head ? { head } : {}), ...(merged ? { merged } : {}) };
+}
 function sameFolder(a: string, b: string): boolean { try { return realpathSync(a) === realpathSync(b); } catch { return false; } }
 /** GitHub 에서 온 짧은 글 한 줄. */
 function short(value: unknown, max: number): string { return typeof value === "string" ? clip(redactSecrets(stripControls(value)), max) : ""; }

@@ -14,11 +14,13 @@ import SwiftUI
 // too, so desks depend only on who has one (`OfficeSeating`) and the width, never on anyone's state.
 //
 // 0.3.4: the 비서 (secretary mode) is not one of the team. It sits at the top beside the lead, on the lead's left, at a small
-// desk whose front lines up with the lead's; it never takes a place in a band.
+// desk whose front lines up with the lead's; it never takes a place in a band. 0.4.0: when the project has picked its
+// 아잉이, that desk is a wide reception counter (`OfficeSecretary`); nobody else moves by a pixel for it.
 //
 // Nothing else is drawn: no wall, no decoration. The walk lattice (every 4px) is logical only.
 
-enum OfficeSeatRow: Sendable { case lead, top, bottom }
+/// `secretary` is the reception counter; without a picked character the 비서 sits at a `top` desk.
+enum OfficeSeatRow: Sendable { case lead, secretary, top, bottom }
 
 /// Where a nameplate goes: centred on `center` when it fits, within [minX, maxX] (its column). Top-row plates hang above
 /// the row (their bottom edge on `y`); the lead's and the bottom row's hang below it (top edge on `y`).
@@ -36,7 +38,7 @@ struct OfficeDesk: Identifiable {
     /// nil for the empty seat shown while a project has no 팀장 yet.
     let memberID: String?
     let row: OfficeSeatRow
-    /// The desk's top-left (a 28px desk, or the lead's 47px one).
+    /// The desk's top-left (a 28px desk, the secretary's 40px counter, or the lead's 47px one).
     let origin: CGPoint
     /// Anchor of the seated frames: the desk's back edge (top row, lead) or the seat point (bottom row, whether the
     /// resident faces the desk or has turned around).
@@ -221,6 +223,8 @@ struct OfficeLayoutInput {
     var skin: OfficeSkin = .current
     /// Floor between two bands, in sprite pixels.
     var aisle: CGFloat = OfficeMap.bandAisle
+    /// The 아잉이 this project picked: its secretary sits at the reception counter. nil: the small desk.
+    var character: SecretaryCharacter? = nil
 }
 
 extension OfficeMap {
@@ -243,7 +247,8 @@ extension OfficeMap {
     static let bandAisle: CGFloat = 12
     /// 오른쪽 칸: 이름이 두 줄이 되어도 위아래 띠의 이름표가 닿지 않는 사이.
     static let panelAisle: CGFloat = 18
-    /// Floor between the secretary's desk and the lead's: walkers pass through it to either seat.
+    /// Floor between the secretary's small desk and the lead's: walkers pass through it to either seat. It also sets how far
+    /// left the lead may sit, counter or not, so the lead never moves when the counter takes the small desk's place.
     static let secretaryGap: CGFloat = 16
     /// How far a desk that recedes is faded.
     static let awayOpacity = 0.55
@@ -387,9 +392,11 @@ extension OfficeMap {
             let lx = leadX
             let cx = lx + 23
             let isAway = away(lead.id)
+            // Beside a counter there is no room to pass on the left: the way in and out is on the right.
+            let approachX = secretary != nil && input.character != nil ? lx + 47 + 6 : lx - 6
             map.desks.append(OfficeDesk(
                 id: lead.id, memberID: lead.id, row: .lead, origin: CGPoint(x: lx, y: ly),
-                seat: CGPoint(x: cx, y: ly), arrive: CGPoint(x: cx, y: ly + 1), approach: CGPoint(x: lx - 6, y: ly - 2),
+                seat: CGPoint(x: cx, y: ly), arrive: CGPoint(x: cx, y: ly + 1), approach: CGPoint(x: approachX, y: ly - 2),
                 cell: CGRect(x: lx - 2, y: ly - 29, width: 51, height: 45),
                 plate: OfficePlateSlot(center: cx, minX: 2, maxX: bandArea - 2, y: ly + 16, above: false),
                 screen: nil, away: isAway))
@@ -407,9 +414,37 @@ extension OfficeMap {
             rowTop = ly + 16 + ph + 8
         }
 
-        // The secretary: a top-row style desk (13px, so 1px lower: both fronts end on one line) left of the lead. Its plate
+        // The secretary with its picked character: the reception counter, its front on the lead's front line. It lines up with
+        // the first column of the team, at least `OfficeSecretaryDesk.gap` away from the lead.
+        if let secretary, let character = input.character {
+            let sy = headY - 2
+            var x = centerX - OfficeSecretaryDesk.center
+            if leadMember != nil {
+                x = leadX - OfficeSecretaryDesk.gap - OfficeSecretaryDesk.width
+                if c > 0 { x = min(x, bandX + firstColumn(of: grid, c) + 14 - OfficeSecretaryDesk.center) }
+                x = max(1, x)
+            }
+            let origin = CGPoint(x: x, y: sy), sx = x + OfficeSecretaryDesk.center
+            let isAway = away(secretary.id)
+            let left = max(0, x - 2)
+            map.desks.append(OfficeDesk(
+                id: secretary.id, memberID: secretary.id, row: .secretary, origin: origin,
+                seat: CGPoint(x: sx, y: sy), arrive: CGPoint(x: sx, y: sy + 1), approach: CGPoint(x: sx, y: sy + 22),
+                cell: CGRect(x: left, y: sy - 22, width: x + OfficeSecretaryDesk.width + 2 - left, height: 40),
+                plate: OfficePlateSlot(center: sx, minX: 2, maxX: bandArea - 2, y: headY + 16, above: false),
+                screen: nil, away: isAway))
+            if isAway {
+                items.append(OfficeFurniture(bounds: OfficeSecretaryDesk.box.offsetBy(dx: x, dy: sy), sortY: sy + OfficeSecretaryDesk.height,
+                                             art: OfficeSecretaryLook.emptyDesk(character, skin: input.skin, at: origin)))
+            }
+            shadows.append(CGRect(x: x + 1, y: sy + 14, width: OfficeSecretaryDesk.width - 2, height: 3))
+            blockers.append(CGRect(x: x, y: sy - 22, width: OfficeSecretaryDesk.width, height: 22 + OfficeSecretaryDesk.height))
+            rowTop = headY + 16 + ph + 8
+        }
+
+        // The secretary without one: a top-row style desk (13px, so 1px lower: both fronts end on one line) left of the lead. Its plate
         // shares the lead's line and bounds, so the two names slide apart instead of overlapping. Alone, it takes the centre.
-        if let secretary {
+        if let secretary, input.character == nil {
             let sy = headY + 1
             let dx = leadMember == nil ? centerX - 14 : leadX - secretaryGap - deskWidth
             let sx = dx + 14
@@ -537,7 +572,15 @@ extension OfficeMap {
 
         map.layout = ["\(grid.width)", "\(p)", "\(grid.columns)x\(grid.cell)", input.wide ? "W" : "N",
                       "\(Int(ph))", map.desks.map(\.id).joined(separator: ",")].joined(separator: "|")
+        if map.desks.contains(where: { $0.row == .secretary }) { map.layout += "|counter" }
         return map
+    }
+
+    /// Where the desk of the team's leftmost column starts, from the left end of the grid: the first band's, which is never
+    /// shorter than the others.
+    private static func firstColumn(of grid: Grid, _ columns: Int) -> CGFloat {
+        let cell = CGFloat(grid.cell), short = max(1, grid.columns) - min(max(1, grid.columns), columns)
+        return (CGFloat(short) * cell / 2).rounded(.down) + ((cell - deskWidth) / 2).rounded(.down)
     }
 }
 

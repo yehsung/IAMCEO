@@ -1,0 +1,225 @@
+import SwiftUI
+import XCTest
+@testable import IAMCEO
+
+/// 0.4.0: 비서의 접수대. 고른 아잉이가 앉고, PM 과 팀장은 자리도 크기도 그대로다.
+@MainActor
+final class OfficeSecretaryDeskTests: XCTestCase {
+    private func member(_ id: String, _ kind: String, _ status: String = "idle") -> Member {
+        var value = Member(id: id); value.kind = kind; value.name = id; value.status = status; return value
+    }
+    private func team(_ count: Int, lead: Bool = true, secretary: Bool = true, status: String = "idle") -> [Member] {
+        (lead ? [member("pm", "conductor")] : []) + (secretary ? [member("s", "secretary", status)] : []) + (0..<count).map { member("w\($0)", "worker") }
+    }
+    private func map(_ members: [Member], width: CGFloat, wide: Bool = false, scale: CGFloat? = nil, skin: OfficeSkin = .night,
+                     character: SecretaryCharacter?, away: Set<String> = []) -> OfficeMap {
+        let decor = OfficeDecor(desks: Dictionary(uniqueKeysWithValues: members.map { ($0.id, OfficeDeskDecor(away: away.contains($0.id))) }))
+        return OfficeMap.build(OfficeLayoutInput(members: members, placeholder: false, width: width, displayScale: scale ?? (wide ? 2 : 3), wide: wide,
+                                                 decor: decor, forcedPixel: nil, skin: skin, aisle: wide && width == 480 ? OfficeMap.panelAisle : OfficeMap.bandAisle,
+                                                 character: character))
+    }
+    private func scene(_ map: OfficeMap, _ members: [Member], character: SecretaryCharacter?, skin: OfficeSkin = .night) -> OfficeScene {
+        var scene = OfficeScene(map: map, cast: .build(map: map, members: members), plans: [:], residents: [:], screens: [:], batteries: [], still: false, skin: skin)
+        scene.secretary = character.map { OfficeSecretaryLook($0, skin: skin) }
+        return scene
+    }
+    private let widths: [(CGFloat, Bool)] = [(268, false), (283, false), (323, false), (338, false), (388, false), (440, false),
+                                             (480, true), (620, true), (900, true), (1100, true)]
+
+    // MARK: 자리
+
+    /// 접수대를 놓기 전(65189e72)의 배치를 그대로 적어 둔 값. 접수대가 있든 없든 PM 과 팀장은 이 자리다.
+    func testLeadAndTeamKeepTheSeatsTheyHadBeforeTheCounter() {
+        let before: [(CGFloat, Bool, Int, CGSize, String, small: String)] = [
+            (338, false, 5, CGSize(width: 144, height: 160), "pm:49,32 w0:10,96 w1:10,113 w2:58,96 w3:58,113 w4:106,96", "5,33"),
+            (283, false, 2, CGSize(width: 121, height: 118), "pm:48,32 w0:20,96 w1:72,96", "4,33"),
+            (480, true, 6, CGSize(width: 160, height: 154), "pm:57,32 w0:14,92 w1:14,109 w2:66,92 w3:66,109 w4:118,92 w5:118,109", "13,33"),
+            (1100, true, 4, CGSize(width: 366, height: 154), "pm:160,32 w0:143,92 w1:143,109 w2:195,92 w3:195,109", "116,33"),
+        ]
+        for (width, wide, count, size, desks, small) in before {
+            for character in [nil, SecretaryCharacter.aing, .reindeer] {
+                let map = map(team(count), width: width, wide: wide, character: character)
+                XCTAssertEqual(map.size, size, "\(width)"); XCTAssertEqual(map.pixel, wide ? 3 : 7.0 / 3, accuracy: 0.001)
+                func at(_ desk: OfficeDesk) -> String { "\(Int(desk.origin.x)),\(Int(desk.origin.y))" }
+                XCTAssertEqual(map.desks.filter { $0.id != "s" }.map { "\($0.id):\(at($0))" }.joined(separator: " "), desks, "\(width)")
+                if character == nil { XCTAssertEqual(map.desks.first { $0.id == "s" }.map(at), small, "고른 아잉이가 없으면 비서도 예전 자리다") }
+            }
+        }
+    }
+
+    func testCounterMovesNobodyElse() throws {
+        for (width, wide) in widths {
+            for count in 0...10 {
+                for skin in count == 5 ? OfficeSkin.allCases : [.graphite] {
+                    let label = "폭 \(width) 팀장 \(count) \(skin)"
+                    let people = team(count), old = map(people, width: width, wide: wide, skin: skin, character: nil)
+                    let new = map(people, width: width, wide: wide, skin: skin, character: .busan)
+                    XCTAssertEqual(new.pixel, old.pixel, label); XCTAssertEqual(new.size, old.size, label); XCTAssertEqual(new.plateHeight, old.plateHeight, label)
+                    XCTAssertEqual(new.desks.map(\.id), old.desks.map(\.id), label)
+                    for (a, b) in zip(new.desks, old.desks) where a.id != "s" {
+                        XCTAssertEqual(a.origin, b.origin, label); XCTAssertEqual(a.seat, b.seat, label); XCTAssertEqual(a.arrive, b.arrive, label)
+                        XCTAssertEqual(a.cell, b.cell, label); XCTAssertEqual(a.plate, b.plate, label); XCTAssertEqual(a.screen, b.screen, label)
+                        if a.id != "pm" { XCTAssertEqual(a.approach, b.approach, label) }
+                    }
+                    // 움직이지 않는 가구: 비서의 작은 책상 하나만 빠진다.
+                    let small = try XCTUnwrap(old.desks.first { $0.id == "s" }).origin
+                    XCTAssertEqual(new.furniture.map(\.bounds), old.furniture.map(\.bounds).filter { $0.origin != CGPoint(x: small.x, y: small.y - 13) }, label)
+                    // 앉은 사람의 모습과 자리도 같다.
+                    let now = 812_000_000.4, a = scene(new, people, character: nil).actors(at: now), b = scene(old, people, character: nil).actors(at: now)
+                    for (x, y) in zip(a, b) where x.id != "s" {
+                        XCTAssertEqual(x.point, y.point, label); XCTAssertEqual(x.frame, y.frame, label); XCTAssertEqual(x.sortY, y.sortY, label)
+                    }
+                }
+            }
+        }
+    }
+
+    func testCounterStandsBesideTheLead() throws {
+        for (width, wide) in widths {
+            for count in 0...10 {
+                let label = "폭 \(width) 팀장 \(count)", map = map(team(count), width: width, wide: wide, character: .aing)
+                let lead = try XCTUnwrap(map.desks.first { $0.id == "pm" }), seat = try XCTUnwrap(map.desks.first { $0.id == "s" })
+                XCTAssertEqual(seat.row, .secretary)
+                XCTAssertEqual(seat.origin.y + 16, lead.origin.y + 14, "두 책상의 바닥 줄이 나란하다")
+                XCTAssertGreaterThanOrEqual(lead.origin.x - (seat.origin.x + 40), 7, label)
+                XCTAssertGreaterThanOrEqual(seat.origin.x, 1, label)
+                XCTAssertEqual(seat.plate, OfficePlateSlot(center: seat.origin.x + 20, minX: 2, maxX: map.size.width - 2, y: lead.plate.y, above: false))
+                // 첫 열 팀장의 가운데에 맞추고, PM 과 가까워질 때만 왼쪽으로 물러선다.
+                let column = map.desks.filter { $0.id.hasPrefix("w") }.map(\.plate.center).min()
+                let free = lead.origin.x - 47
+                XCTAssertEqual(seat.origin.x, max(1, min(free, column.map { $0 - 20 } ?? free)), label)
+                // 누르는 자리: 44pt 이상이고 장면 안이며, 누구의 자리와도 겹치지 않는다.
+                XCTAssertGreaterThanOrEqual(seat.cell.width * map.pixel, 44, label); XCTAssertGreaterThanOrEqual(seat.cell.height * map.pixel, 44, label)
+                XCTAssertGreaterThanOrEqual(seat.cell.minX, 0, label)
+                for desk in map.desks where desk.id != "s" { XCTAssertFalse(desk.cell.intersects(seat.cell), "\(label) \(desk.id)") }
+                // 접수대를 뚫지 않고 PM 과 팀장 자리를 오갈 수 있다(칸 사이가 좁아 전에도 길이 없던 자리는 그대로 없다).
+                let old = self.map(team(count), width: width, wide: wide, character: nil)
+                let oldFrom = try XCTUnwrap(old.walk.nearestOpen(to: try XCTUnwrap(old.desks.first { $0.id == "pm" }).approach))
+                let from = try XCTUnwrap(map.walk.nearestOpen(to: lead.approach)), counter = CGRect(x: seat.origin.x, y: seat.origin.y, width: 40, height: 16)
+                XCTAssertGreaterThan(lead.approach.x, lead.origin.x + 47)
+                for desk in map.desks where desk.id != "pm" {
+                    if desk.id != "s", old.walk.route(from: oldFrom, to: try XCTUnwrap(old.walk.nearestOpen(to: desk.approach))) == nil { continue }
+                    let route = try XCTUnwrap(map.walk.route(from: from, to: try XCTUnwrap(map.walk.nearestOpen(to: desk.approach))), "\(label) → \(desk.id)")
+                    for (p, q) in zip(route, route.dropFirst()) {
+                        XCTAssertFalse(counter.intersects(CGRect(x: min(p.x, q.x), y: min(p.y, q.y), width: abs(p.x - q.x) + 0.1, height: abs(p.y - q.y) + 0.1)), label)
+                    }
+                }
+            }
+        }
+    }
+
+    func testCounterWithoutALeadTakesTheCentre() throws {
+        let map = map(team(3, lead: false), width: 338, character: .gold)
+        XCTAssertEqual(try XCTUnwrap(map.desks.first { $0.id == "s" }).origin, CGPoint(x: 52, y: 30))
+    }
+
+    /// 비서가 없으면 고른 아잉이가 넘어와도 달라지는 것이 없다.
+    func testWithoutASecretaryNothingChanges() {
+        let people = team(4, secretary: false), a = map(people, width: 338, character: .aing), b = map(people, width: 338, character: nil)
+        XCTAssertEqual(a.layout, b.layout); XCTAssertEqual(a.desks.map(\.cell), b.desks.map(\.cell)); XCTAssertEqual(a.desks.map(\.approach), b.desks.map(\.approach))
+        XCTAssertEqual(a.furniture.map(\.bounds), b.furniture.map(\.bounds)); XCTAssertEqual(a.walk.open, b.walk.open)
+    }
+
+    func testOnlySecretaryProjectsOnANewServerGetTheCounter() {
+        func project(_ secretary: ProjectSecretary?, _ change: (inout Project) -> Void = { _ in }) -> Project {
+            var value = Project(id: "p"); value.secretary = secretary; change(&value); return value
+        }
+        let on = ProjectSecretary(enabled: true, character: "aing_seoul")
+        XCTAssertEqual(OfficeView.deskCharacter(project(on)), .seoul)
+        XCTAssertEqual(OfficeView.deskCharacter(project(ProjectSecretary(enabled: true, character: "aing_later"))), .aing, "더 새로운 서버의 모르는 아잉이")
+        XCTAssertNil(OfficeView.deskCharacter(project(nil)), "비서가 없는 프로젝트")
+        XCTAssertNil(OfficeView.deskCharacter(project(ProjectSecretary(enabled: false, character: "aing"))), "비서 모드가 꺼짐")
+        XCTAssertNil(OfficeView.deskCharacter(project(ProjectSecretary(enabled: true))), "아잉이를 싣지 않는 옛 서버")
+        XCTAssertNil(OfficeView.deskCharacter(project(on) { $0.archived = true }), "보관함")
+        XCTAssertNil(OfficeView.deskCharacter(project(on) { $0.isHq = true }), "본사")
+    }
+
+    // MARK: 모습
+
+    func testEveryStatusHasItsOwnLook() throws {
+        let map = map(team(1), width: 338, character: .aing)
+        func pose(_ status: String, still: Bool = true, t: Double = 812_000_000) throws -> OfficeSecretaryPose {
+            var scene = scene(map, team(1, status: status), character: nil); scene.still = still
+            return try XCTUnwrap(scene.actors(at: t).first { $0.id == "s" }?.secretary)
+        }
+        XCTAssertEqual(try pose("idle"), OfficeSecretaryPose())
+        XCTAssertEqual(try pose("working"), OfficeSecretaryPose(face: .open, sign: .talking(1)))
+        XCTAssertEqual(try pose("waiting"), OfficeSecretaryPose(face: .asking, sign: .waiting))
+        XCTAssertEqual(try pose("blocked"), OfficeSecretaryPose(face: .asking, sign: .waiting))
+        XCTAssertEqual(try pose("error"), OfficeSecretaryPose(face: .worried))
+        XCTAssertEqual(try pose("asleep"), OfficeSecretaryPose(face: .sleep, sink: 4))
+        // 움직이는 동안의 모습은 모두 미리 만들어 둔 것이고, 쉬거나 기다릴 때와 움직임 줄이기에서는 한 모습에 머문다.
+        for status in ["idle", "working", "waiting", "blocked", "error", "asleep"] {
+            var seen = Set<OfficeSecretaryPose>(), still = Set<OfficeSecretaryPose>()
+            for i in 0..<600 {
+                seen.insert(try pose(status, still: false, t: 812_000_000 + Double(i) / 12)); still.insert(try pose(status, t: 812_000_000 + Double(i) / 12))
+            }
+            XCTAssertTrue(seen.isSubset(of: OfficeSecretaryPose.all), status)
+            XCTAssertEqual(still.count, 1, status)
+            XCTAssertEqual(seen.count > 1, ["working", "asleep"].contains(status), status)
+        }
+    }
+
+    func testAnAbsentSecretaryLeavesAnEmptyCounter() throws {
+        let people = team(2, status: "offline"), map = map(people, width: 338, character: .aing, away: ["s"])
+        XCTAssertFalse(scene(map, people, character: .aing).actors(at: 0).contains { $0.id == "s" })
+        let seat = try XCTUnwrap(map.desks.first { $0.id == "s" })
+        let desk = try XCTUnwrap(map.furniture.first { $0.bounds.minX == seat.origin.x && $0.bounds.maxY == seat.origin.y + 16 })
+        XCTAssertEqual(desk.art.opacity, OfficeMap.awayOpacity)
+    }
+
+    func testSecretaryAppearsInPlaceInsteadOfWalking() throws {
+        let people = team(2), map = map(people, width: 338, character: .aing)
+        let actor = try XCTUnwrap(scene(map, people, character: .aing).actors(at: 0).first { $0.id == "pm" })
+        XCTAssertNil(OfficeStage.plan("s", from: actor, old: .hidden, to: .seat(1, .resting), map: map, t: 0, still: false))
+    }
+
+    func testTapsReachTheSecretaryAndTheLead() throws {
+        for character in SecretaryCharacter.allCases {
+            let people = team(5), map = map(people, width: 338, character: character), scene = scene(map, people, character: character)
+            let seat = try XCTUnwrap(map.desks.first { $0.id == "s" }).origin, lead = try XCTUnwrap(map.desks.first { $0.id == "pm" }).origin
+            for point in [CGPoint(x: seat.x + 20, y: seat.y - 10), CGPoint(x: seat.x + 1, y: seat.y + 14), CGPoint(x: seat.x + 39, y: seat.y + 2), CGPoint(x: seat.x + 4, y: seat.y - 12)] {
+                XCTAssertEqual(scene.hit(point, t: 0), "s", "\(character) \(point)")
+            }
+            XCTAssertEqual(scene.hit(CGPoint(x: lead.x, y: lead.y + 5), t: 0), "pm", "\(character)")
+        }
+    }
+
+    // MARK: 그림
+
+    func testEveryCharacterIsDrawnWholeInEveryLook() {
+        for character in SecretaryCharacter.allCases {
+            let person = OfficeSecretaryArt.person(character)
+            for rows in [person.rows] + person.faces.values.map(\.rows) {
+                XCTAssertEqual(Set(rows.map(\.count)).count, 1, "\(character)")
+                XCTAssertTrue(Set(rows.joined()).subtracting(["."]).isSubset(of: person.palette.keys), "\(character): 색이 없는 글자")
+            }
+            XCTAssertEqual(person.dy + person.rows.count, 0, "\(character): 몸은 접수대 윗변에서 끝난다")
+            XCTAssertTrue(OfficeSecretaryDesk.box.contains(CGRect(x: person.dx, y: person.dy, width: person.rows[0].count, height: person.rows.count)), "\(character)")
+            for skin in OfficeSkin.allCases {
+                let pictures = OfficeSecretaryPose.all.map { OfficeSecretaryLook.bitmap(character, pose: $0, skin: skin) }
+                XCTAssertEqual(Set(pictures.map(\.cells)).count, OfficeSecretaryPose.all.count, "\(character) \(skin): 모습마다 그림이 다르다")
+                XCTAssertNotNil(pictures[0].image())
+            }
+            // 쉴 때도 제 색이다: 일할 때와 견주어 얼굴 말고 달라지는 몸의 도트가 없다.
+            let rest = OfficeSecretaryLook.bitmap(character, pose: OfficeSecretaryPose(), skin: .graphite)
+            let work = OfficeSecretaryLook.bitmap(character, pose: OfficeSecretaryPose(face: .open, sign: .talking(1)), skin: .graphite)
+            for y in 0..<rest.height where y + rest.y < 0 {
+                for x in 0..<rest.width where rest.cells[y * rest.width + x] != work.cells[y * rest.width + x] {
+                    XCTAssertTrue((-11 ..< -3).contains(y + rest.y) && (12..<28).contains(x), "\(character) \(x),\(y + rest.y)")
+                }
+            }
+        }
+    }
+
+    /// 그림은 아잉이와 스킨마다 한 벌이고, 밤이 아닌 스킨은 가구만 그 색으로 바뀐다.
+    func testSkinsRecolourOnlyTheFurniture() {
+        let night = OfficeSecretaryLook.bitmap(.aing, pose: OfficeSecretaryPose(), skin: .night)
+        for skin in [OfficeSkin.paper, .graphite] {
+            let other = OfficeSecretaryLook.bitmap(.aing, pose: OfficeSecretaryPose(), skin: skin)
+            func at(_ picture: OfficeBitmap, _ x: Int, _ y: Int) -> UInt32 { picture.cells[(y - picture.y) * picture.width + x] }
+            XCTAssertEqual(at(other, 20, -12), at(night, 20, -12), "몸"); XCTAssertEqual(at(other, 5, 6), at(night, 5, 6), "아잉이 색 띠")
+            XCTAssertEqual(at(other, 20, 2), 0xFF00_0000 | skin.hex(0x5B4F98), "윗판")
+        }
+    }
+}

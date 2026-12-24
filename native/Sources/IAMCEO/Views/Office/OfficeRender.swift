@@ -20,6 +20,8 @@ struct OfficeScene {
     var still: Bool
     /// The furniture colours of the theme on screen.
     var skin: OfficeSkin = .current
+    /// The picture of the secretary at its counter (nil: it has none and is drawn like the team).
+    var secretary: OfficeSecretaryLook? = nil
 
     func actors(at t: Double) -> [OfficeActor] {
         cast.ids.compactMap { id in
@@ -29,7 +31,8 @@ struct OfficeScene {
     }
 
     func bounds(_ actor: OfficeActor) -> CGRect {
-        residents[actor.id]?.bounds(actor.frame, at: actor.point, mirrored: actor.mirrored)
+        if let pose = actor.secretary, let secretary, let d = actor.desk { return secretary.bounds(pose, at: map.desks[d].origin) }
+        return residents[actor.id]?.bounds(actor.frame, at: actor.point, mirrored: actor.mirrored)
             ?? CGRect(x: actor.point.x - 8, y: actor.point.y - 15, width: 16, height: 15)
     }
 
@@ -51,7 +54,7 @@ enum OfficeRenderer {
 
     /// A soft elliptical light: a circular gradient squeezed into `rect`, so it fades smoothly to nothing exactly at
     /// the ellipse's edge on both axes (no visible rim).
-    private static func glow(_ ctx: inout GraphicsContext, center: CGPoint, rx: CGFloat, ry: CGFloat, hex: UInt32, alpha: Double) {
+    static func glow(_ ctx: inout GraphicsContext, center: CGPoint, rx: CGFloat, ry: CGFloat, hex: UInt32, alpha: Double) {
         var c = ctx
         c.translateBy(x: center.x, y: center.y)
         c.scaleBy(x: 1, y: ry / rx)
@@ -80,6 +83,8 @@ enum OfficeRenderer {
             glow(&ctx, center: CGPoint(x: o.x + 14, y: o.y - 2), rx: work ? 16 : 14, ry: work ? 10 : 9, hex: hex, alpha: work ? 0.3 : 0.2)
         case .bottom:
             glow(&ctx, center: CGPoint(x: o.x + 14, y: o.y - 3), rx: work ? 18 : 15, ry: work ? 11 : 10, hex: hex, alpha: work ? 0.32 : 0.2)
+        case .secretary:
+            break   // `OfficeSecretaryLook.drawGlow`: the counter is lit whenever its 아잉이 is awake.
         }
     }
 
@@ -105,11 +110,14 @@ enum OfficeRenderer {
         let lit = scene.screens.filter { map.desks.indices.contains($0.key) && $0.value != .off }.sorted { $0.key < $1.key }
         // Every light first, then every screen, so no light ever washes over a screen.
         let skin = scene.skin, art = OfficePieces.of(skin)
+        if skin.lit, let secretary = scene.secretary {
+            for actor in actors { if let pose = actor.secretary, let d = actor.desk { secretary.drawGlow(&ctx, pose, at: map.desks[d].origin) } }
+        }
         if skin.lit { for (d, state) in lit { drawGlow(&ctx, desk: map.desks[d], state: state) } }
         for (d, state) in lit { drawScreen(&ctx, desk: map.desks[d], state: state, t: t, still: scene.still, skin: skin) }
         // The context warning: a low battery standing on the desk's left end, where no resident, bubble or sweat
         // drop ever goes; residents and emotes draw after it.
-        for d in scene.batteries.sorted() where map.desks.indices.contains(d) {
+        for d in scene.batteries.sorted() where map.desks.indices.contains(d) && map.desks[d].row != .secretary {
             let o = map.desks[d].origin
             art.battery.draw(&ctx, x: o.x + 1, y: o.y + 1)
         }
@@ -122,6 +130,8 @@ enum OfficeRenderer {
             let here = arrived[d]
             let turned = here.map { [.chairWait0, .chairWait1, .chairBlocked0, .chairBlocked1].contains($0.frame) } ?? false
             switch desk.row {
+            case .secretary:
+                break   // The counter is part of its picture.
             case .lead:
                 pieces.append((o.y - 8, 0, .chair(art.chairLead, CGPoint(x: desk.seat.x - 12, y: o.y - 28), clip: nil)))
                 pieces.append((o.y + 2, 2, .monitors(d)))
@@ -171,6 +181,10 @@ enum OfficeRenderer {
                 drawActor(&ctx, actors[i], scene: scene, t: t)
             }
         }
+        // On the counter the battery stands against the front panel, clear of the lamp, the sign and the bell.
+        for d in scene.batteries where map.desks.indices.contains(d) && map.desks[d].row == .secretary {
+            art.battery.draw(&ctx, x: map.desks[d].origin.x + 33, y: map.desks[d].origin.y + 8)
+        }
 
         for actor in actors where actor.alpha > 0.5 {
             if actor.sweat { drawSweat(&ctx, actor, art: art, still: scene.still, t: t) }
@@ -182,6 +196,10 @@ enum OfficeRenderer {
     // MARK: Residents
 
     private static func drawActor(_ ctx: inout GraphicsContext, _ actor: OfficeActor, scene: OfficeScene, t: Double) {
+        if let pose = actor.secretary {
+            if let d = actor.desk { scene.secretary?.draw(&ctx, pose, at: scene.map.desks[d].origin) }
+            return
+        }
         guard let resident = scene.residents[actor.id] else { return }
         let map = scene.map
         var c = ctx
@@ -286,8 +304,9 @@ enum OfficeRenderer {
         case .approval: (PixelGlyph.bang, 0xFF6B5E)
         default: (PixelGlyph.bang, 0xE8394A)
         }
-        let left = actor.point.x + (emote == .error ? 11 : 10)
-        let top = head.y - (emote == .error ? 6 : 4) + (emote == .question ? bob(actor, still: still, t: t) : 0)
+        let counter = actor.secretary != nil
+        let left = actor.point.x + (counter ? 12 : emote == .error ? 11 : 10)
+        let top = head.y - (counter ? 9 : emote == .error ? 6 : 4) + (emote == .question ? bob(actor, still: still, t: t) : 0)
         bubble(&ctx, glyph: glyph, ink: ink, left: left, top: top, tailLeft: true, skin: scene.skin)
     }
 

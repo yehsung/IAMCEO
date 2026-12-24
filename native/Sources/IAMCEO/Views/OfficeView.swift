@@ -8,7 +8,9 @@ import SwiftUI
 // with a "?", one at an approval prompt waves with a "!", an error squashes flat with dizzy eyes. Nobody leaves the
 // desk: one on a break folds its paws on it, content; an asleep one slumps onto it under drifting z's. At most
 // `OfficeSeating.workerDesks` team desks: past that the longest unused give theirs up and wait in a quiet row under the
-// scene until they work again. Sessions keep their work names; residents never carry letters or initials. Map, art,
+// scene until they work again. The 비서 sits beside the lead: with a picked 아잉이 it is that 아잉이 at a reception counter, in
+// its own colours, and its face and the sign on the counter tell its state (`OfficeSecretary`). Sessions keep their work
+// names; residents never carry letters or initials. Map, art,
 // sprites, cast and drawing live in Views/Office/.
 
 /// Help text of the 팀장 추가 button (office header, and the bare button when there is no team yet).
@@ -119,6 +121,16 @@ private final class OfficeCache {
     private var residents: [String: OfficeResident] = [:]
     /// Frames composed per accessory, kept across team changes.
     private var shapes: [OfficeAccessory: OfficeShapeSet] = [:]
+    private var secretary: OfficeSecretaryLook?
+
+    /// 비서 접수대의 그림. 고른 아잉이나 스킨이 바뀔 때만 새로 만든다.
+    func secretary(_ character: SecretaryCharacter?, skin: OfficeSkin) -> OfficeSecretaryLook? {
+        guard let character else { return nil }
+        if let secretary, secretary.character == character, secretary.skin == skin { return secretary }
+        let made = OfficeSecretaryLook(character, skin: skin)
+        secretary = made
+        return made
+    }
 
     func map(key: String, build: () -> OfficeMap) -> (OfficeMap, Int) {
         if key != self.key {
@@ -313,6 +325,13 @@ struct OfficeView: View {
         return value >= compactAt ? value : nil
     }
 
+    /// 비서가 접수대에 앉는 프로젝트에서 고른 아잉이. 비서 모드가 아니거나, 본사이거나, 보관했거나, 고른 아잉이를 싣지 않는
+    /// 옛 서버(0.3.3 까지)면 nil 이고, 사무실은 그 전과 같다.
+    static func deskCharacter(_ project: Project) -> SecretaryCharacter? {
+        guard !project.isHq, !project.archived, let picked = project.secretaryMode?.character else { return nil }
+        return SecretaryCharacter(server: picked)
+    }
+
     private var openDecisions: [String: Int] {
         Dictionary(grouping: decisions.filter { $0.status == "open" }, by: { $0.memberId ?? "" }).mapValues(\.count)
     }
@@ -329,10 +348,11 @@ struct OfficeView: View {
         let decor = decor(list)
         let wideLayout = isMac || wide
         let skin = OfficeSkin.current
+        let character = list.contains { $0.kind == "secretary" } ? Self.deskCharacter(project) : nil
         let input = OfficeLayoutInput(members: list, placeholder: placeholder, width: width, displayScale: layoutScale,
                                       wide: wideLayout, decor: decor, forcedPixel: forcedPixel, skin: skin,
-                                      aisle: panel == nil ? OfficeMap.bandAisle : OfficeMap.panelAisle)
-        let key = ["\(width)", "\(layoutScale)", wideLayout ? "W" : "N", placeholder ? "P" : "", skin.rawValue,
+                                      aisle: panel == nil ? OfficeMap.bandAisle : OfficeMap.panelAisle, character: character)
+        let key = ["\(width)", "\(layoutScale)", wideLayout ? "W" : "N", placeholder ? "P" : "", skin.rawValue, character?.rawValue ?? "",
                    list.map { "\($0.id):\($0.kind == "worker" ? "w" : $0.kind == "secretary" ? "s" : "l")" }.joined(separator: ","),
                    list.map { (decor.desks[$0.id]?.away ?? true) ? "1" : "0" }.joined()].joined(separator: "|")
         let (map, revision) = cache.map(key: key) { OfficeMap.build(input) }
@@ -344,8 +364,10 @@ struct OfficeView: View {
         // The few leftover points (less than a sprite pixel) split evenly on both sides, on the device pixel grid.
         let originX = ((max(0, width - mapSize.width) / 2) * scale).rounded(.down) / scale
         let lead = list.first { $0.kind != "worker" && $0.kind != "secretary" }?.id
+        // 접수대의 비서는 장식을 달지 않는다. 그래도 장식을 나눌 때는 함께 세어, 팀장들의 장식이 그대로 남는다.
         let scene = OfficeScene(map: map, cast: current, plans: plans, residents: cache.residents(list.map(\.id), lead: lead),
-                                screens: screens(map, list), batteries: batteries(map, list), still: reduceMotion, skin: skin)
+                                screens: screens(map, list), batteries: batteries(map, list), still: reduceMotion, skin: skin,
+                                secretary: cache.secretary(character, skin: skin))
         let _ = fadeTick
         VStack(alignment: .leading, spacing: 10) {
             // 폭은 그림과 상관없이 잰다. 화소에 맞추는 자리 밀기(nudge)가 그림을 넓히면, 넓어진 폭으로 다시 그리고 다시 미는 일이 끝없이

@@ -115,6 +115,8 @@ struct OfficeActor {
     var sortY: CGFloat
     /// Where a walk from here starts.
     var walkPoint: CGPoint
+    /// The secretary at its counter: drawn as this instead of `frame` and `tone`.
+    var secretary: OfficeSecretaryPose? = nil
 
     var desk: Int? {
         if case .atDesk(let d) = pose { return d }
@@ -125,7 +127,10 @@ struct OfficeActor {
     var onFoot: Bool { pose == .walking }
 
     /// The head point in the scene (accessories attach there; bubbles, sweat and z's go beside it).
-    var head: CGPoint { OfficeResident.head(frame, at: point, mirrored: mirrored) }
+    var head: CGPoint {
+        if secretary != nil { return CGPoint(x: point.x + 6, y: point.y - 13) }
+        return OfficeResident.head(frame, at: point, mirrored: mirrored)
+    }
 }
 
 enum OfficeStage {
@@ -188,6 +193,18 @@ enum OfficeStage {
         case .seat(let d, let mood):
             guard map.desks.indices.contains(d) else { return nil }
             let desk = map.desks[d]
+            if desk.row == .secretary {
+                let emote: OfficeEmote? = switch mood {
+                case .waiting: .question
+                case .blocked: .approval
+                case .error: .error
+                case .sleeping: .sleep
+                case .working, .resting: nil
+                }
+                return OfficeActor(id: id, point: desk.seat, frame: .deskFrontRest0, tone: tone, pose: .atDesk(d), emote: emote,
+                                   phase: phase, sortY: desk.seat.y, walkPoint: desk.arrive,
+                                   secretary: .at(mood, t: t, phase: phase, still: still))
+            }
             let front = desk.row != .bottom
             let frame: OfficeFrame
             var emote: OfficeEmote?
@@ -246,7 +263,8 @@ enum OfficeStage {
         case .hidden:
             return nil
         case .seat(let d, _):
-            guard map.desks.indices.contains(d) else { return nil }
+            // The secretary never walks: it is simply there behind its counter.
+            guard map.desks.indices.contains(d), map.desks[d].row != .secretary else { return nil }
             goal = map.desks[d].arrive
             approach = map.desks[d].approach
         }

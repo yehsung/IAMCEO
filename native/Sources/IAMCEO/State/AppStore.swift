@@ -167,6 +167,8 @@ final class AppStore: ProjectManagementStore {
     var serverSchedules = false
     /// 0.4.0: 서버가 부르는 이름을 받는가(capabilities.ownerAddress). 아니면 이름 칸이 없다.
     var serverOwnerAddress = false
+    /// 0.4.0: 서버가 아는 나머지 새 기능. 모두 꺼져 있으면(옛 서버) 화면은 지금 그대로다.
+    var serverFeatures = ServerFeatures()
     /// 0.3.4: 위젯을 눌러 들어온 화면. 연결되어 프로젝트가 열리면 옮기고 지운다(openPendingGlance).
     var pendingGlance: GlanceDestination?
     /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
@@ -676,7 +678,7 @@ final class AppStore: ProjectManagementStore {
         serverArchiveLite = false; serverSecretaryMode = false; serverSecretaryChat = false; serverSecretaryCharacters = false
         serverDecisionRecord = false; serverDecisionReanswer = false
         serverGlance = false; serverGlancePush = false; serverRequestItems = false
-        serverSchedules = false; serverOwnerAddress = false
+        serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
         if !sameServer { serverHostStatus = nil }

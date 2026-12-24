@@ -49,6 +49,8 @@ struct Project: Codable, Sendable, Identifiable, Equatable {
     var schedules: ProjectSchedules? = nil
     /// 0.4.0: 비서처럼 쓰는 본사. 프로젝트이거나 옛 서버면 nil(본사는 지금 화면 그대로다).
     var hqSecretary: HqSecretary? = nil
+    /// 0.4.0: 프로젝트마다 고른 기능. 하나라도 켜진 프로젝트에만 있다. 설정 화면은 GET /flow 로 읽는다.
+    var flow: ProjectFlow? = nil
 }
 /// 0.3.0: 프로젝트의 비서 모드(서버 shared/types.ts ProjectSecretary). 켜면 대표 글은 비서가 받고, 총괄은 PM 이 되어 '팀 소식' 칸(Message.channel 'team')에 쓴다.
 struct ProjectSecretary: Codable, Sendable, Equatable {
@@ -153,6 +155,7 @@ extension Project {
         worktrees = c.lenient(ProjectWorktrees.self, forKey: ModelKey("worktrees"))
         schedules = c.lenient(ProjectSchedules.self, forKey: ModelKey("schedules"))
         hqSecretary = c.lenient(HqSecretary.self, forKey: ModelKey("hqSecretary"))
+        flow = c.lenient(ProjectFlow.self, forKey: ModelKey("flow"))
     }
 }
 
@@ -257,6 +260,8 @@ struct Member: Codable, Sendable, Identifiable, Equatable {
     var blockedCode: String? = nil
     /// 0.3.0: 작업본 팀장이면 그 작업본(브랜치·상태·앞섬·미커밋). 기록이 없는 팀장·옛 서버는 nil 이라 화면이 지금 그대로다.
     var worktree: MemberWorktree? = nil
+    /// 0.4.0: 빌드 차례를 기다리는 동안에만 있다.
+    var buildWait: MemberBuildWait? = nil
 }
 extension Member {
     /// 오류 줄을 화면 언어로 고를 때 쓰는 코드: 보류 코드(fenceCode)가 먼저, 없으면 정해진 문장의 코드(lastErrorCode, 0.2.6 Y).
@@ -307,6 +312,7 @@ extension Member {
         lastActiveAt = try c.decodeIfPresent(String.self, forKey: ModelKey("lastActiveAt"))
         blockedCode = c.lenient(String.self, forKey: ModelKey("blockedCode"))
         worktree = c.lenient(MemberWorktree.self, forKey: ModelKey("worktree"))
+        buildWait = c.lenient(MemberBuildWait.self, forKey: ModelKey("buildWait"))
     }
 }
 
@@ -462,6 +468,10 @@ struct Decision: Codable, Sendable, Identifiable, Equatable {
     /// 0.3.5 목록 결재: 카드에 담긴 항목들과, 번호 목록을 붙이기 전의 배경 글. 옛 서버와 보통 결재는 비어 있다.
     var items: [DecisionItem] = []
     var itemsLead: String? = nil
+    /// 0.4.0: 서버가 실행하는 카드(반영·올리기·PR)가 가리키는 변경.
+    var change: DecisionChange? = nil
+    /// 0.4.0: 추천안으로 먼저 진행. 기능을 켠 프로젝트의 카드에만 있다.
+    var provisional: DecisionProvisional? = nil
 }
 extension Decision {
     init(from decoder: Decoder) throws {
@@ -515,6 +525,8 @@ extension Decision {
         // 하나라도 읽지 못하면 항목을 빠뜨린 카드를 보이지 않고, 번호 목록이 든 보통 결재로 보인다.
         items = c.lenient([DecisionItem].self, forKey: ModelKey("items")) ?? []
         itemsLead = c.lenient(String.self, forKey: ModelKey("itemsLead"))
+        change = c.lenient(DecisionChange.self, forKey: ModelKey("change"))
+        provisional = c.lenient(DecisionProvisional.self, forKey: ModelKey("provisional"))
         localizeServerText()
     }
 }
@@ -808,6 +820,8 @@ struct Settings: Codable, Sendable, Equatable {
     var idleSleepHours: Int? = nil
     /// 0.4.0: 비서가 대표를 부르는 이름. nil 이면 처음 값(대표님)이거나 이 칸을 모르는 옛 서버다. 저장할 때 빈 글자는 처음 값으로 되돌린다.
     var ownerAddress: String? = nil
+    /// 0.3.5: 자동 검사 스위치. nil 이면 이 칸을 모르는 옛 서버다(줄을 그리지 않고 저장에도 싣지 않는다).
+    var checks: CheckSettings? = nil
 }
 extension Settings {
     init(from decoder: Decoder) throws {
@@ -830,6 +844,7 @@ extension Settings {
         notifyCliUpdates = c.lenient(Bool.self, forKey: ModelKey("notifyCliUpdates"))
         idleSleepHours = c.lenient(Int.self, forKey: ModelKey("idleSleepHours"))
         ownerAddress = c.lenient(String.self, forKey: ModelKey("ownerAddress")).flatMap { $0.isEmpty ? nil : $0 }
+        checks = c.lenient(CheckSettings.self, forKey: ModelKey("checks"))
     }
 
     /// Gemini 직급표를 다른 CLI 의 표와 같은 모양으로(RankSettingsCLI.ranksKeyPath). 없으면 빈 표(전부 CLI 기본값)로 읽는다.
@@ -1564,6 +1579,8 @@ struct MessageDeliveryInfo: Codable, Sendable, Equatable {
     var waitReason: String? = nil
     var waitingSince: String? = nil
     var runLimit: DeliveryRunLimit? = nil
+    /// 0.4.0: 하던 턴이 끝나기를 기다리지 않고, 지금 하는 작업 하나가 끝나면 읽는다. 그런 전달에만 있다.
+    var interject: Bool? = nil
 }
 struct DeliveryWaitReasonCount: Codable, Sendable, Equatable {
     let waitReason: String

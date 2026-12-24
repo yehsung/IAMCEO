@@ -42,6 +42,8 @@ import worker from "./roles/worker.md" with { type: "text" };
 // 0.3.0 팀장별 작업본 전용 조각(R1~R3). 템플릿에는 넣지 않고 renderRole 이 조건에 맞는 세션에만 붙인다(켜지 않은 프로젝트의 지침은 그대로).
 import worktreeLead from "./roles/parts/worktree-lead.md" with { type: "text" };
 import worktreeLeadPm from "./roles/parts/worktree-lead-pm.md" with { type: "text" };
+import worktreeLeadOverlap from "./roles/parts/worktree-lead-overlap.md" with { type: "text" };
+import worktreeMergeCard from "./roles/parts/worktree-merge-card.md" with { type: "text" };
 import worktreeMergePm from "./roles/parts/worktree-merge-pm.md" with { type: "text" };
 import worktreeMergeQuote from "./roles/parts/worktree-merge-quote.md" with { type: "text" };
 import worktreeShared from "./roles/parts/worktree-shared.md" with { type: "text" };
@@ -88,7 +90,7 @@ export interface RoleVars {
    */
   WORKTREE?: { profile: "own"; path: string; branch: string; base: string; project: string; out: string; setup: string } | { profile: "shared" };
   /** 0.3.0(R3, ② 가 채운다): 켜진 프로젝트의 conductor(PM 포함). pmMayMerge 가 R3 의 {{WT_MERGE_BASIS}} 를 가르고, pm 이면 pm 두 줄이 붙는다. */
-  WORKTREE_LEAD?: { pmMayMerge: boolean; pm: boolean };
+  WORKTREE_LEAD?: { pmMayMerge: boolean; pm: boolean; /** 0.4.0(S5): 반영 카드와 겹침 알림을 쓴다. 없으면 지침은 0.3.5 그대로다. */ cards?: true };
 }
 
 /** 0.2.7 묶음 5: 지침에 싣는 대표 상시 규칙 한 줄의 재료. */
@@ -253,6 +255,8 @@ export const ROLE_PARTS: Readonly<Record<string, string>> = {
   "worktree-shared": worktreeShared,
   "worktree-lead": worktreeLead,
   "worktree-lead-pm": worktreeLeadPm,
+  "worktree-lead-overlap": worktreeLeadOverlap,
+  "worktree-merge-card": worktreeMergeCard,
   "worktree-merge-quote": worktreeMergeQuote,
   "worktree-merge-pm": worktreeMergePm,
 };
@@ -269,8 +273,8 @@ export function worktreeRulesText(kind: RoleKey, vars: Pick<RoleVars, "WORKTREE"
   }
   if (kind === "worker" && vars.WORKTREE?.profile === "shared") return ROLE_PARTS["worktree-shared"]!.trimEnd();
   if ((kind === "conductor" || kind === "pm") && vars.WORKTREE_LEAD) {
-    const basis = ROLE_PARTS[vars.WORKTREE_LEAD.pmMayMerge ? "worktree-merge-pm" : "worktree-merge-quote"]!.trim();
-    const lead = ROLE_PARTS["worktree-lead"]!.trimEnd().replace("{{WT_MERGE_BASIS}}", () => basis);
+    const { cards, pmMayMerge } = vars.WORKTREE_LEAD, basis = ROLE_PARTS[pmMayMerge ? "worktree-merge-pm" : cards ? "worktree-merge-card" : "worktree-merge-quote"]!.trim();
+    const lead = ROLE_PARTS["worktree-lead"]!.trimEnd().replace("{{WT_MERGE_BASIS}}", () => basis) + (cards ? `\n${ROLE_PARTS["worktree-lead-overlap"]!.trimEnd()}` : "");
     return kind === "pm" || vars.WORKTREE_LEAD.pm ? `${lead}\n${ROLE_PARTS["worktree-lead-pm"]!.trimEnd()}` : lead;
   }
   return "";

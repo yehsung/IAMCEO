@@ -120,13 +120,13 @@ import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "
 import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
-import { flowRoles } from "./project-flow.ts";
+import { flowRoles, V040_READY } from "./project-flow.ts";
 import { serverCards } from "./server-cards.ts";
 import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
 import { newWorktreeId, WorktreeFlows, type CreatedWorktree, type WorktreeDoctorFacts } from "./flows/worktree.ts";
-import { worktreeRosterFields, type TeamMergeInput } from "./flows/worktree-merge.ts";
+import { worktreeRosterFields, type MergeAskInput, type TeamMergeInput } from "./flows/worktree-merge.ts";
 import type { DiskFacts } from "./doctor.ts";
 import { probeDisk } from "./doctor.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
@@ -1008,6 +1008,21 @@ export class Orchestrator implements OrchestratorApi {
         if (lead) this.store.enqueue({ projectId, memberId: lead.id, kind: "system", text: formatSystem(this.store.renderText(ref)), wake: false });
         // §12-7: 비서 모드면 팀 소식에도 남긴다(PM 에 관한 시스템 글이라 팀 소식 칸으로 간다. 비서·대표가 본다).
         if (options?.news && lead && this.store.secretaryModeOn(projectId)) this.systemMessage(projectId, ref, lead);
+      },
+      // 0.4.0(S5): 반영 카드. 결과는 총괄(PM)을 깨워 알리고, 카드를 올린 턴에는 ask 도구로 물은 것과 같이 적는다.
+      wakeLead: (projectId, text) => {
+        const lead = this.store.getConductor(projectId);
+        if (!lead || this.closed) return;
+        this.store.enqueue({ projectId, memberId: lead.id, kind: "system", text, wake: true });
+        void this.pump(lead.id);
+      },
+      asked: (lead, decision) => {
+        const rt = this.runtime(lead.id);
+        this.store.createMessage({ projectId: lead.projectId, memberId: lead.id, who: lead.name, kind: "질문", title: decision.title, body: decision.detail, decisionId: decision.id });
+        this.store.patchMember(lead.id, { status: "waiting" });
+        rt.posted = true;
+        if (rt.turn) (rt.turn.askedDecisionIds ??= new Set()).add(decision.id);
+        this.notifyInbox(textRef("notice.decision.title", { name: lead.name }), decision.title);
       },
       activity: (memberId, ref) => { if (this.store.getMember(memberId)) this.store.appendActivity(memberId, "system", ref); },
       // ③ 반영(W11)의 근거: 대표 원문 대조는 다른 도구와 같은 길이다.
@@ -3731,6 +3746,11 @@ export class Orchestrator implements OrchestratorApi {
     this.requireActive(this.store.requireProject(lead.projectId));
     return this.worktrees.merge(lead, input);
   }
+  /** 0.4.0(S5) team_merge(ask: true): 반영하지 않고 대표에게 반영 카드를 올린다. */
+  askMerge(lead: Member, input: MergeAskInput): Promise<string> {
+    this.requireActive(this.store.requireProject(lead.projectId));
+    return this.worktrees.askMerge(lead, input);
+  }
 
   /** 정리 단계를 지금 돌린다(시험·디스크 부족). */
   sweepWorktrees(options: { now?: number; ignoreAge?: boolean } = {}): Promise<void> {
@@ -6395,7 +6415,7 @@ export class Orchestrator implements OrchestratorApi {
     const project = this.store.getProject(wt.projectId);
     if (!project) return;
     try { await this.worktreeTurnEndChecks(member, wt, project, started); }
-    finally { this.wakeMergeWaiters(memberId); }
+    finally { this.wakeMergeWaiters(memberId); this.worktrees.checkOverlaps(wt.projectId); }
   }
 
   /** W9 턴 끝 점검의 본문(onWorktreeTurnEnd). */
@@ -7704,7 +7724,7 @@ export class Orchestrator implements OrchestratorApi {
       return { WORKTREE: { profile: "own", path: wt.path, branch: wt.branch, base: wt.baseRef, project: project.cwd, out: worktreeOutPath(project.cwd, wt.dir), setup } };
     }
     if (role === "shared") return { WORKTREE: { profile: "shared" } };
-    if (role === "lead" || role === "lead-merge") return { WORKTREE_LEAD: { pmMayMerge: role === "lead-merge", pm } };
+    if (role === "lead" || role === "lead-merge") return { WORKTREE_LEAD: { pmMayMerge: role === "lead-merge", pm, ...(V040_READY.mergeCards ? { cards: true as const } : {}) } };
     return {};
   }
 

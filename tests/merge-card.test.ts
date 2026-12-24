@@ -1,0 +1,253 @@
+// 0.4.0(S5) 반영 카드: 총괄(PM)이 team_merge(ask: true) 로 올리고 대표가 누르면 서버가 반영한다(server/cards/merge.ts). 임시 저장소와 진짜 git 으로 본다.
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Decision } from "../shared/types.ts";
+import { listAgentTools } from "../server/agent-tools.ts";
+import { V040_READY } from "../server/project-flow.ts";
+import { serverCards } from "../server/server-cards.ts";
+import { api, commit, git, head, mergeWorld, ok, until, write, type MergeWorld } from "./merge-fixture.ts";
+
+setDefaultTimeout(60_000);
+const ready = V040_READY as Record<string, boolean>, closers: (() => unknown)[] = [];
+beforeEach(() => { ready.mergeCards = true; });
+afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); ready.mergeCards = false; });
+
+async function world(opts: Parameters<typeof mergeWorld>[1] = {}) {
+  const t = await mergeWorld(closers, opts), pay = await t.add("결제 연동", "pay"), http = await api(closers, t), cards = serverCards(t.store);
+  const pm = () => t.store.getConductor(t.project.id)!;
+  const ask = (summary = "결제 버튼이 새로 생깁니다") => t.call(pm(), "team_merge", { member: "pay", ask: true, summary });
+  const open = () => t.store.listDecisions(t.project.id).filter(d => d.status === "open");
+  const card = () => { expect(open()).toHaveLength(1); return open()[0]!; };
+  const answer = (decision: Decision, body: Record<string, unknown> = { choice: "merge" }) => http("POST", `/api/decisions/${decision.id}/answer`, { expectedVersion: decision.updatedAt, ...body });
+  const press = async (decision: Decision) => { const response = await answer(decision); expect(response.status).toBe(200); await cards.idle(); return t.store.requireDecision(decision.id); };
+  /** 이어서 넣은 안내까지 다 읽고 쉴 때까지. */
+  const rest = async () => { do { if (t.runner.isBusy(pay.member.id)) await t.endTurn(pay.member); await Bun.sleep(60); } while (t.runner.isBusy(pay.member.id) || t.store.requireMember(pay.member.id).status === "working"); };
+  const told = (id: string) => t.notes(pm()).filter(n => n.kind === "system" && n.text.includes(`#${id}`));
+  return { ...t, ...pay, cards, pm, ask, open, card, answer, press, rest, told };
+}
+/** 비서 모드를 켠 판. request 는 대표 글 → 비서의 요청 → PM 이 맡김. */
+async function secretary() {
+  const t = await world();
+  await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+  await until(() => t.store.getAppliedConfig(t.pm().id)?.roleMode === "pm" && !t.runner.isBusy(t.pm().id), "PM 다시 열기");
+  const seat = () => t.store.getSecretary(t.project.id)!;
+  const request = async (text: string) => {
+    const said = await t.orch.sendUserMessage(t.project.id, { text });
+    await Bun.sleep(5);
+    const { request } = await t.orch.createOwnerRequest(seat(), { sourceMessageIds: [said.id] });
+    await Bun.sleep(5);
+    expect((await t.call(t.pm(), "team_assign", { member: "pay", text, request_id: request.id })).isError).toBeFalsy();
+    await t.rest();
+    return request;
+  };
+  const cancel = async (id: string) => {
+    t.store.patchWorktree(t.wt.id, { lastAhead: 1, lastCheckedAt: Date.now() });
+    const said = await t.orch.sendUserMessage(t.project.id, { text: "그 일은 그만둬 주세요" });
+    await t.orch.cancelOwnerRequest(seat(), { requestId: id, sourceMessageIds: [said.id] });
+    expect(t.orch.ownerRequest(t.project.id, id).stage).toBe("dropped");
+  };
+  return { ...t, request, cancel };
+}
+const mergedOnce = (t: MergeWorld) => ok(t.work, "rev-list", "--merges", "--count", "HEAD");
+
+test("카드를 올리면 본판은 그대로이고, 대표가 누르면 서버가 한 번만 반영하고 PM 을 깨운다. 대표에게 새 글은 없다", async () => {
+  const t = await world();
+  commit(t.wt.path, { "pay.ts": "1\n" }, "결제 버튼");
+  const base = head(t.work), asked = await t.ask();
+  expect(asked.isError).toBeFalsy();
+  expect(head(t.work)).toBe(base);
+  const card = t.card();
+  expect(card).toMatchObject({ title: "결제 연동의 작업을 반영할까요?", memberId: t.lead.id, rec: "merge", change: { kind: "merge", source: t.wt.id, files: 1, risks: [], state: "asked" } });
+  expect(card.change!.key).toStartWith("all.");
+  expect(card.detail).toContain("결제 버튼이 새로 생깁니다");
+  expect(card.options).toMatchObject([{ k: "merge", label: "반영하기" }, { k: "fix", label: "고칠 게 있어요", needsNote: true }]);
+  expect(asked.text).toContain(`#${card.id}`);
+  expect(t.store.requireMember(t.lead.id).status).toBe("waiting");
+
+  const messages = t.store.listMessages(t.project.id).length;
+  const both = await Promise.all([t.answer(card), t.answer(card)]);
+  expect(both.map(r => r.status)).toEqual([200, 200]);
+  await t.cards.idle();
+  expect(mergedOnce(t)).toBe("1");
+  expect(t.store.requireDecision(card.id)).toMatchObject({ status: "delivered", change: { state: "done" } });
+  expect(t.store.getWorktree(t.wt.id)).toMatchObject({ mergeCommit: head(t.work), mergeStartedAt: null });
+  expect(t.told(card.id)).toHaveLength(1);
+  expect(t.told(card.id)[0]).toMatchObject({ wake: 1 });
+  expect(t.told(card.id)[0]!.text).toContain("반영했습니다");
+  expect(t.notes(t.lead).filter(n => n.kind === "answer")).toEqual([]);
+  expect(t.store.listMessages(t.project.id)).toHaveLength(messages);
+  // 누른 버튼 글을 다음 반영의 허락으로 쓸 수 없다.
+  commit(t.wt.path, { "next.ts": "1\n" }, "다음");
+  expect((await t.call(t.lead, "team_merge", { member: "pay", user_quote: "반영하기" })).isError).toBe(true);
+});
+
+test("카드를 올린 뒤 커밋이 늘면 반영하지 않고 다시 연다. 새 카드는 앞 카드를 닫고 잇는다. 본판이 앞서 나간 것은 막지 않는다", async () => {
+  const t = await world();
+  commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
+  await t.ask();
+  const first = t.card(), base = head(t.work);
+  commit(t.wt.path, { "more.ts": "1\n" }, "더");
+  const again = await t.press(first);
+  expect(again.status).toBe("open");
+  expect(again.reopenNote).toContain("작업이 더 들어와");
+  expect(head(t.work)).toBe(base);
+  expect(t.told(first.id)[0]).toMatchObject({ wake: 1 });
+  // 다시 눌러도 같은 까닭으로 열린다.
+  await t.press(again);
+  expect(head(t.work)).toBe(base);
+
+  await t.ask("결제 버튼과 영수증");
+  const second = t.card();
+  expect(second).toMatchObject({ replaces: first.id });
+  expect(t.store.requireDecision(first.id)).toMatchObject({ status: "closed", replacedBy: second.id });
+  const target = head(t.wt.path);
+  commit(t.work, { "main.txt": "본판\n" }, "본판이 앞서 감");
+  await t.press(second);
+  expect(git(t.work, "merge-base", "--is-ancestor", target, "HEAD").code).toBe(0);
+  expect((await t.answer(first)).status).toBe(409);
+  expect(mergedOnce(t)).toBe("1");
+});
+
+test("충돌·커밋 안 한 변경이면 카드를 만들지 않는다. 올린 뒤 생긴 것이면 실패로 적고 PM 을 깨운다. 일하는 중이면 다시 연다", async () => {
+  const t = await world({ files: { "a.txt": "처음\n" } });
+  write(t.wt.path, { "a.txt": "팀장\n" });
+  const dirty = await t.ask();
+  expect([dirty.isError, t.open()]).toEqual([true, []]);
+  commit(t.wt.path, { "a.txt": "팀장\n" }, "고침");
+  await t.ask();
+  const card = t.card();
+  await t.orch.sendUserMessage(t.project.id, { text: "하나 더 봐 주세요", targetMemberId: t.member.id });
+  await until(() => t.runner.isBusy(t.member.id), "일 시작");
+  const busy = await t.press(card);
+  expect(busy.status).toBe("open");
+  expect(busy.reopenNote).toContain("결제 연동이 일하는 중");
+  await t.rest();
+  const base = commit(t.work, { "a.txt": "본판\n" }, "본판");
+  await t.press(busy);
+  expect(t.store.requireDecision(card.id)).toMatchObject({ status: "delivered", change: { state: "failed" } });
+  expect(head(t.work)).toBe(base);
+  expect(git(t.work, "status", "--porcelain").out).toBe("");
+  expect(t.told(card.id).at(-1)).toMatchObject({ wake: 1 });
+  expect(t.told(card.id).at(-1)!.text).toContain("a.txt");
+  const conflict = await t.ask();
+  expect([conflict.isError ?? false, t.open()]).toEqual([false, []]);
+  expect(conflict.text).toContain("a.txt");
+});
+
+test("본판에 저장하지 않은 글이 같은 파일이면 덮지 않는다", async () => {
+  const t = await world({ files: { "a.txt": "처음\n" } });
+  commit(t.wt.path, { "a.txt": "팀장\n" }, "고침");
+  await t.ask();
+  const card = t.card(), base = head(t.work);
+  writeFileSync(join(t.work, "a.txt"), "대표가 고치던 글\n");
+  await t.press(card);
+  expect(head(t.work)).toBe(base);
+  expect(await Bun.file(join(t.work, "a.txt")).text()).toBe("대표가 고치던 글\n");
+  expect(t.store.requireDecision(card.id).change!.state).not.toBe("done");
+});
+
+test("메모로 답하면 PM 에게 그대로 간다. 확인할 것이 있으면 추천이 없다", async () => {
+  const t = await world();
+  commit(t.wt.path, { "db/migrations/2.sql": "alter table a add b\n" }, "표 바꿈");
+  await t.ask();
+  const card = t.card(), base = head(t.work);
+  expect(card.rec).toBeNull();
+  expect(card.change!.risks).toContain("database");
+  expect(card.detail).toContain("확인할 것: DB 구조");
+  expect((await t.answer(card, { choice: "fix" })).status).toBe(400);
+  expect((await t.answer(card, { choice: "fix", note: "표 이름을 바꿔 주세요" })).status).toBe(200);
+  await t.cards.idle();
+  expect(head(t.work)).toBe(base);
+  expect(t.notes(t.lead).filter(n => n.kind === "answer").map(n => n.text).join()).toContain("표 이름을 바꿔 주세요");
+});
+
+test("카드 말고 대표 원문으로 반영했거나 작업본을 정리하면 열린 카드를 거둔다", async () => {
+  const t = await world();
+  commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
+  await t.ask();
+  const card = t.card();
+  await t.orch.sendUserMessage(t.project.id, { text: "결제 그냥 반영해 주세요" });
+  expect((await t.call(t.lead, "team_merge", { member: "pay", user_quote: "결제 그냥 반영해 주세요" })).isError).toBeFalsy();
+  expect(t.store.requireDecision(card.id).status).toBe("closed");
+  commit(t.wt.path, { "next.ts": "1\n" }, "다음");
+  await t.ask();
+  const next = t.card();
+  await t.orch.closeMember(t.member.id);
+  await until(() => t.store.getWorktree(t.wt.id)?.state === "kept", "남은 작업본");
+  await t.orch.archiveWorktree(t.project.id, t.wt.id, true);
+  expect(t.store.requireDecision(next.id).status).toBe("closed");
+});
+
+test("비서 모드: 카드를 올린 뒤 취소한 요청이 있으면 반영하지 않고, 이어진 요청이 늘었으면 다시 연다", async () => {
+  const t = await secretary();
+  const first = await t.request("결제 버튼 만들어 주세요");
+  commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
+  await t.ask();
+  const card = t.card(), base = head(t.work);
+  await t.request("환불 버튼도 만들어 주세요");
+  const reopened = await t.press(card);
+  expect([reopened.status, head(t.work)]).toEqual(["open", base]);
+  await t.ask("결제와 환불");
+  const second = t.card();
+  await t.cancel(first.id);
+  await t.press(second);
+  expect(head(t.work)).toBe(base);
+  expect(t.store.requireDecision(second.id)).toMatchObject({ status: "delivered", change: { state: "failed" } });
+  expect(t.told(second.id).at(-1)!.text).toContain("취소한 요청");
+  // 취소한 일이 들어 있음을 알고 누르면 반영한다.
+  await t.ask("결제와 환불");
+  const third = t.card();
+  expect(third.rec).toBeNull();
+  expect(third.detail).toContain("취소한 일의 변경도 들어 있습니다: ");
+  await t.press(third);
+  expect(mergedOnce(t)).toBe("1");
+  expect(ok(t.work, "log", "-1", "--format=%B")).toContain(`IAMCEO-Request: ${first.id}`);
+});
+
+test("실행하던 중에 서버가 꺼졌으면 본판을 보고 정한다: 들어 있으면 끝, 아니면 다시 연다. 다시 반영하지 않는다", async () => {
+  const t = await world();
+  const target = commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
+  await t.ask();
+  const card = t.card(), base = head(t.work);
+  const died = () => { t.store.setDecisionStatus(card.id, "delivered"); t.db.run("UPDATE server_cards SET state = 'running' WHERE decision_id = ?", [card.id]); };
+  died();
+  // 반영 일지가 남아 있으면(그 git 이 아직 도는 중) 정리될 때까지 기다린다.
+  t.store.patchWorktree(t.wt.id, { mergeStartedAt: Date.now(), mergeTarget: target });
+  t.cards.recover();
+  await Bun.sleep(100);
+  expect(t.cards.get(card.id)!.state).toBe("running");
+  t.store.patchWorktree(t.wt.id, { mergeStartedAt: null, mergeTarget: null });
+  await t.cards.idle();
+  expect(t.store.requireDecision(card.id)).toMatchObject({ status: "open", change: { state: "asked" } });
+  expect(head(t.work)).toBe(base);
+
+  died();
+  ok(t.work, "merge", "-q", "--no-ff", "-m", "반영", target);
+  t.cards.recover();
+  await t.cards.idle();
+  expect(t.store.requireDecision(card.id)).toMatchObject({ status: "delivered", change: { state: "done" } });
+  expect(mergedOnce(t)).toBe("1");
+  expect(t.told(card.id).at(-1)).toMatchObject({ wake: 1 });
+});
+
+test("근거가 없으면 카드를 올리는 길을 알려 준다. 준비되기 전에는 도구·안내·지침이 그대로다", async () => {
+  const t = await world();
+  commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
+  const tool = () => listAgentTools(t.lead, t.orch).find(x => x.name === "team_merge")!;
+  const role = () => (t.orch as unknown as { rulesFor(m: unknown, p: unknown): string }).rulesFor(t.lead, t.project);
+  const refused = async () => (await t.call(t.lead, "team_merge", { member: "pay" })).text;
+  expect(Object.keys((tool().inputSchema as { properties: object }).properties)).toEqual(expect.arrayContaining(["ask", "summary"]));
+  expect(await refused()).toContain("team_merge(ask: true, summary)");
+  expect(role()).toContain("반영 카드를 올리고");
+  expect(role()).toContain("충돌 예상");
+  for (const args of [{ ask: true }, { ask: true, summary: " " }, { ask: true, summary: "글", user_quote: "반영" }, { ask: true, summary: "글", large: true }, { summary: "글" }]) {
+    expect((await t.call(t.lead, "team_merge", { member: "pay", ...args })).isError).toBe(true);
+  }
+  ready.mergeCards = false;
+  expect(Object.keys((tool().inputSchema as { properties: object }).properties)).not.toContain("ask");
+  expect(await refused()).not.toContain("ask: true");
+  expect(role()).not.toContain("반영 카드");
+  expect((await t.ask()).isError).toBe(true);
+  expect(t.open()).toEqual([]);
+});

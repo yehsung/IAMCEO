@@ -9,7 +9,7 @@ import { createStorageReferences } from "./storage-maintenance.ts";
 import { toStorageError } from "./storage-errors.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
-import { flowOn, type FlowFeature } from "./project-flow.ts";
+import { flowOn, V040_READY, type FlowFeature } from "./project-flow.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
 import type { AssignResult, Orchestrator, UrgentWaitReason } from "./orchestrator.ts";
@@ -28,6 +28,7 @@ import { checkAssignRequest } from "./flows/secretary.ts";
 import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems, type RequestItemsArgs } from "./flows/checks.ts";
 import { checkFile } from "./flows/text-checks.ts";
 import { repoFactsLine } from "./repo-facts.ts";
+import { stripControls } from "./text.ts";
 import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./secretary-conversation.ts";
 
 /**
@@ -1284,6 +1285,26 @@ type FlowArgsTable = Readonly<Record<FlowFlag, Partial<Record<ToolName, FlowArgs
 const FLOW_ARGS: FlowArgsTable = { interject: {}, provisional: {}, github: {}, programs: {} };
 const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {};
 
+/**
+ * 0.4.0(S5) 반영 카드가 준비된 서버의 team_merge: 반영하지 않고 대표에게 카드를 올리는 ask·summary 를 더한다. 프로젝트마다 고르는 기능이 아니라 FLOW_ARGS 에 두지 않는다
+ * (작업본을 쓰는 프로젝트의 총괄·PM 만 이 도구를 받는다). 준비되기 전에는 TOOLS.team_merge 그대로다.
+ */
+const TEAM_MERGE_CARDS: Tool<any> = tool(
+  `${TOOLS.team_merge.description} 대표의 허락을 아직 받지 않았으면 ask: true 와 summary 로 반영 카드를 올린다: 대표가 누르면 서버가 반영하고 결과를 알려 준다.`,
+  z.strictObject({
+    ...(TOOLS.team_merge.schema as unknown as z.ZodObject).shape,
+    ask: z.boolean().optional().describe("true 면 반영하지 않고 대표에게 반영 카드를 올린다. user_quote·large 와 함께 쓰지 않는다"),
+    summary: z.string().max(400).optional().describe("ask 일 때 필수. 무엇이 달라지는지 대표가 읽을 쉬운 말(파일 이름·코드 용어 없이 400자까지)"),
+  }).superRefine((a: any, ctx) => {
+    const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+    if ((a.member === undefined) === (a.worktree === undefined)) issue("member 와 worktree 가운데 꼭 하나만 준다");
+    if (a.ask && !stripControls(a.summary ?? "").trim()) issue("ask 로 카드를 올릴 때는 summary 를 적는다");
+    if (a.ask && (a.user_quote !== undefined || a.large)) issue("ask 는 user_quote·large 와 함께 쓰지 않는다. 대표 원문이 있으면 ask 를 뺀다");
+    if (!a.ask && a.summary !== undefined) issue("summary 는 ask: true 와 함께 쓴다");
+  }),
+  async (orch, member, a: any, signal) => a.ask ? reply(await orch.askMerge(member, { member: a.member, worktree: a.worktree, summary: stripControls(a.summary).trim() })) : TOOLS.team_merge.run(orch, member, a, signal),
+);
+
 /** 켜진 깃발이 더하는 칸을 붙인 판. 더할 것이 없으면 받은 도구 그대로다. */
 export function withFlowArgs<T extends { description: string; schema: z.ZodType }>(base: T, name: string, flags: Readonly<Record<FlowFlag, boolean>>, table: FlowArgsTable = FLOW_ARGS): T {
   const extra = (Object.keys(table) as FlowFlag[]).flatMap((flag) => (flags[flag] && table[flag][name as ToolName]) || []);
@@ -1326,6 +1347,7 @@ function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName
 }
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   if (member.kind === "secretary") return SECRETARY_VARIANTS[name] ?? TOOLS[name];
+  if (name === "team_merge" && V040_READY.mergeCards) return TEAM_MERGE_CARDS;
   if (name === "team_add" && flags.wtAdd) return flags.pm ? (flags.checks ? TEAM_ADD_WORKSPACE_PM_CHECKS : TEAM_ADD_WORKSPACE_PM) : TEAM_ADD_WORKSPACE;
   const checked = flags.checks ? (flags.pm ? PM_CHECK_VARIANTS : WORKER_CHECK_VARIANTS)[name] : undefined;
   if (checked) return checked;

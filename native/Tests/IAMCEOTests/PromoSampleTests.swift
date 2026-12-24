@@ -8,7 +8,7 @@ import XCTest
 final class PromoSampleTests: XCTestCase {
     private let project = PromoSample.projectID
     /// 언어마다의 서버 글 틀(시험 앱의 문구 표는 늘 한국어다).
-    private static let templates: [String: [String: String]] = {
+    nonisolated private static let templates: [String: [String: String]] = {
         struct Unit: Decodable { let value: String }
         struct Localization: Decodable { let stringUnit: Unit? }
         struct Entry: Decodable { let localizations: [String: Localization]? }

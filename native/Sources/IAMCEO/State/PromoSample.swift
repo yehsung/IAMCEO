@@ -23,8 +23,8 @@ enum PromoSample {
             self.init(stage)
         }
     }
-    /// 이 실행이 여는 때. 시험이 바꾼다.
-    nonisolated(unsafe) static var launch: Launch? = LaunchOptions.demo ? Launch(argument: LaunchOptions.value(after: "--promo")) : nil
+    /// 이 실행이 여는 때. 이야기는 `--tour` 로 여는 프로젝트에만 있어 둘을 함께 줄 때만 연다. 시험이 바꾼다.
+    nonisolated(unsafe) static var launch: Launch? = LaunchOptions.demo && LaunchOptions.sampleOpening == .assistant ? Launch(argument: LaunchOptions.value(after: "--promo")) : nil
 
     static let projectID = SampleSecretaryWorkspace.projectID
     static let mailID = SampleSecretaryWorkspace.mailboxID, copyID = "m-reply", checkID = "m-check"

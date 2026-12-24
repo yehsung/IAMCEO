@@ -106,7 +106,8 @@ struct VersionWatchHooks: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { UpdateChecker.shared.start() }
+            // 촬영용 견본(--promo)은 바깥으로 아무것도 묻지 않는다. 출시 앱에서 promo 는 늘 거짓이다.
+            .task { if !LaunchOptions.promo { UpdateChecker.shared.start() } }
             .task(id: key) {
                 await watch.evaluate(endpoint: store.endpoint, onThisMac: store.serverIsThisMac, connected: store.connectionStatus == .connected,
                                      demo: store.isDemo, serverVersion: store.bootstrap?.version, window: window)

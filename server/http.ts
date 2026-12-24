@@ -26,7 +26,7 @@ import { oneLineProblem, SESSION_ID_RE, stripControls } from "./text.ts";
 import { Pairing, PAIR_CODE_TTL_MS, tailnetUrls, withMagicDnsNames } from "./pairing.ts";
 import { createPushHandler, requestLanguage, type PushRoutesContext } from "./push/routes.ts";
 import { TerminalStreams, type SocketData as TerminalSocketData } from "./terminal-stream.ts";
-type SocketData = TerminalSocketData & { lite?: boolean; window?: boolean };
+type SocketData = TerminalSocketData & { lite?: boolean; window?: boolean; /** 0.4.0: 승인 카드의 설명을 아는 앱(explain-compat.ts). */ explains?: boolean };
 import { ModelCatalogReader } from "./models.ts";
 import { Folders } from "./folders.ts";
 import { checkLocalImportPath, readLocalFile } from "./local-files.ts";
@@ -49,6 +49,7 @@ import { GLANCE_PUSH_KINDS, type GlancePushRemoveResult } from "../shared/glance
 import type { CliAccountsResponse, CliLogin, CliProvider, CliUpdateInfo, CliUpdatesResponse, DiagnoseResult } from "../shared/types.ts";
 import { CLI_INFO } from "../shared/types.ts";
 import { appVersionAtLeast, compatFields, readAppClient, SeenApps } from "./app-version.ts";
+import { explainFor, knowsExplain, stripExplain, withoutExplain } from "./explain-compat.ts";
 import { serverIdentity } from "./server-identity.ts";
 import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from "./cli-version.ts";
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
@@ -1195,12 +1196,12 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       // D5: 버전 머리글을 보낸 앱에만 server·compat 을 싣는다. 앱마다 답이 다르니 캐시 열쇠에도 넣는다.
       const versionFields = compatFields(readAppClient(req.headers), VERSION, { serverId: serverIdentity(ctx) });
       // 0.3.5: 가진 칸의 지문을 보낸 앱에는 바뀐 칸만 준다(sync-parts.ts). 머리글이 없는 앱에는 예전 답 그대로다.
-      const have = readSyncMarks(req.headers.get(SYNC_PARTS_HEADER));
+      const have = readSyncMarks(req.headers.get(SYNC_PARTS_HEADER)), explains = knowsExplain(req.headers);
       return monitor.run("GET /api/sync build", () => {
         // No await from the generation check through serialization. Concurrent readers share these bytes.
         const generation = JSON.stringify([bus.epoch, bus.seq, urls(), tailnetField()]);
         if (syncGeneration !== generation) { syncCache.clear(); syncPartsCache.clear(); syncGeneration = generation; }
-        const key = JSON.stringify([requestedProjectId, lite, window, versionFields]);
+        const key = JSON.stringify([requestedProjectId, lite, window, versionFields, explains]);
         const reply = (json: string) => new Response(json, { headers: { "Content-Type": "application/json" } });
         const cached = have ? undefined : syncCache.get(key);
         if (cached !== undefined) return reply(cached);
@@ -1222,7 +1223,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
           revisions: projectStatus === "ok" ? store.syncRevisions(requestedProjectId!) : { settings: store.settingsRevision(), members: {}, todos: {} },
           cursor: bus.cursor,
         };
-        const sent = lite && body.state ? { ...body, state: { ...body.state, files: body.state.files.map(liteFile) } } : body;
+        const slim = lite && body.state ? { ...body, state: { ...body.state, files: body.state.files.map(liteFile) } } : body;
+        const sent = slim.state && !explains ? { ...slim, state: { ...slim.state, decisions: slim.state.decisions.map(one => one.toolPermission?.explainText ? withoutExplain(one) : one) } } : slim;
         // Bound arbitrary not-found project IDs and old project selections within this generation.
         const remember = <T>(cache: Map<string, T>, value: T): T => {
           if (cache.size >= 32) cache.delete(cache.keys().next().value!);
@@ -2172,7 +2174,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       if (version === "2" && url.searchParams.has("t")) return fail(400, "실시간 연결 주소에 접속 코드를 넣지 마세요", "realtime_code_in_url");
       // G: 기기 열쇠로 연 연결은 그 기기를 끊을 때 닫는다. 공용 코드로 연 연결은 지금처럼 코드 세대로 닫는다.
       const deviceId = auth.principal.kind === "device" ? auth.principal.id : undefined;
-      return server.upgrade(req, { data: { kind: "realtime", protocol: version === "2" ? 2 : 1, authGeneration, deviceId, lite: wantsLite(url), window } }) ? undefined : fail(400, "WebSocket 요청이 아닙니다", "websocket_required");
+      return server.upgrade(req, { data: { kind: "realtime", protocol: version === "2" ? 2 : 1, authGeneration, deviceId, lite: wantsLite(url), window, explains: knowsExplain(req.headers) } }) ? undefined : fail(400, "WebSocket 요청이 아닙니다", "websocket_required");
     }
     if (path.startsWith("/api/")) {
       const auth = authorize(req, server);
@@ -2212,7 +2214,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       if (path === "/api/push" || path.startsWith("/api/push/")) {
         return pushHandler ? pushHandler(req, url) : fail(501, "푸시를 지원하지 않습니다", "push_unsupported");
       }
-      return dispatch(routes, req, url);
+      const answer = dispatch(routes, req, url);
+      return path === "/api/sync" || path.endsWith("/export") ? answer : Promise.resolve(answer).then(response => explainFor(req, response));
     }
     if (path.startsWith("/files/")) {
       if (req.method !== "GET" && req.method !== "HEAD") return fail(405, "허용되지 않는 메서드입니다", "method_not_allowed");
@@ -2673,6 +2676,17 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     const v2Payload = v2 ? withCursor(payload, event, cursor) : null;
     const v2LitePayload = v2 ? (lite === event ? v2Payload : withCursor(litePayload, lite, cursor)) : null;
     const windowPayload = v2 && event.type === "work" ? JSON.stringify({ ...windowWorkEvent(event), ...cursor }) : v2LitePayload;
+    // 0.4.0: 승인 카드의 설명이 든 사건은 그 칸을 아는 앱에만 그대로 보내고, 옛 앱에는 뺀 것을 보낸다. 드문 사건이라 소켓마다 보낸다.
+    const plain = event.type === "decision" ? stripExplain(payload) : payload;
+    if (plain !== payload) {
+      const plainV2 = v2 ? withCursor(plain, event, cursor) : null;
+      for (const ws of sockets) {
+        if (ws.data.kind === "terminal" || ws.readyState !== WebSocket.OPEN) continue;
+        const text = ws.data.protocol === 2 ? ws.data.explains ? v2Payload : plainV2 : ws.data.explains ? payload : plain;
+        if (text) ws.send(text);
+      }
+      return;
+    }
     for (const server of servers) {
       server.publish(WS_TOPIC, payload);
       if (v2Payload) server.publish(WS_V2_TOPIC, v2Payload);

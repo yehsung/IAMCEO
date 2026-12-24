@@ -24,11 +24,15 @@ SwiftUI macOS / iOS ── REST sync + WS v2 ─┐
 
 | 경로 | 역할 |
 |---|---|
-| `server/orchestrator.ts` | 전달 대기열과 펌프, 멤버 수명(띄우기·잠재우기·다시 열기·닫기), 실행기 이벤트·턴 종료, 문맥 압축, 제공자·설정 교체. 아래 네 모듈을 조립한다 |
+| `server/orchestrator.ts` | 전달 대기열과 펌프, 멤버 수명(띄우기·잠재우기·다시 열기·닫기), 실행기 이벤트·턴 종료, 문맥 압축, 제공자·설정 교체. 아래 모듈을 조립한다 |
 | `server/delivery-text.ts` | 전달 글의 머리(`[대표]`·`[총괄]`·`[보고]`·`[시스템]`)와 인용 표시, 출처 접두어 위조 방지. 상태 없는 함수만 둔다 |
 | `server/flows/owner.ts`, `server/flows/member.ts` | 대표 쪽 업무 흐름(메시지·결재 답·할 일, 받을 사람 없이 멈춘 대표의 글 넘기기)과 총괄·팀장 쪽 업무 흐름(MCP 도구·지시·보고·ask·결재 닫기·수신함). 원본 저장 → 전달 의도 → 펌프만 하고, 세션 수명과 턴 상태는 포트로 부른다 |
 | `server/board-hygiene.ts` | 주기 판 정리, 묵은 할 일 알림, 대표의 '지금 판 정리', 직접 띄운 CLI 의 상태 추정 |
 | `server/terminal-control.ts` | 터미널 직접 조작(스트림·조작권·입력), 실행 엔진 상태와 런타임 정보, 새 세션·터미널 조작의 v2 작업 영수증 |
+| `server/restart-reopen.ts` | Mac·실행 엔진 재시작으로 꺼진 팀장을 같은 세션으로 다시 열기(대상·속도는 `restart-wake.ts`) |
+| `server/account-reopen.ts` | AI 계정이 바뀌었거나 CLI를 올린 뒤, 떠 있는 총괄·팀장을 같은 대화로 다시 열기 |
+| `server/usage-switch.ts` | 팀장의 모델·CLI 바꾸기, 사용 한도로 멈춘 일 이어 가기, 한도 카드의 모델 선택지 |
+| `server/secretary-turns.ts` | 비서 턴의 상태: 지금 하는 일, 꼬리 끊기, 다시 묶기, 준비 턴, 이어받기, 소식 창 타이머 |
 | `server/runner/core-client.ts` | core와 JSON-RPC 통신, 제한 시간과 오류 처리 |
 | `server/runner/core.ts` | 터미널 소유권·재연결, 상태 관측, 입력과 직접 조작 |
 | `server/runner/providers.ts` | 공식 CLI의 인자·환경과 호출별 MCP 설정 |

@@ -114,9 +114,10 @@ export class PushWorker {
           WHERE id=? AND state IN ('queued','retry') AND next_attempt_at<=? AND registration_generation=?`)
           .run(leaseUntil, row.id, at, row.registrationGeneration);
         if (!updated.changes) continue;
+        const approval = this.push.approvalOf(event!);
         return { ...row, attempts: row.attempts + 1, leaseUntil, notification: { environment,
           deviceToken: registration!.deviceToken!, deliveryId: row.id, eventId: row.eventId, serverId: this.push.serverId,
-          kind: event!.kind, target: event!.target, occurredAt: event!.occurredAt, reportSummary: event!.sourceKey.startsWith("report-group:"), lang: registration!.language,
+          kind: event!.kind, target: event!.target, occurredAt: event!.occurredAt, reportSummary: event!.sourceKey.startsWith("report-group:"), lang: registration!.language, ...(approval ? { approval } : {}),
           expiresAt: new Date(Math.min(Date.parse(row.expiresAt), Date.parse(event!.expiresAt))).toISOString() } };
       }
       return null;

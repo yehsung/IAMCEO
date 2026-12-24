@@ -640,7 +640,9 @@ export function noteDecisionDigest(store: Store, before: Decision | null, after:
     const secretary = store.getSecretary(after.projectId);
     if (secretary && store.moveDecisionLink(secretary, after.replaces, after.id)) return;
   }
-  const what = after.kind === "tool_permission" ? " (도구 승인 요청: 대표가 앱에서 직접 누른다)" : after.kind === "usage_limit" ? " (사용 한도: 대표가 앱에서 고른다)" : "";
+  // 0.4.0: 도구 승인은 카드의 머리글과 같은 설명을 함께 준다. 비서가 명령을 스스로 풀이하지 않고 무엇에 대한 승인인지 그대로 전하게.
+  const about = after.toolPermission?.explainText ? `. 무엇에 대한 승인인지: ${bracketed(clipLine(store.renderText(after.toolPermission.explainText), 200))}` : "";
+  const what = after.kind === "tool_permission" ? ` (도구 승인 요청: 대표가 앱에서 직접 누른다${about})` : after.kind === "usage_limit" ? " (사용 한도: 대표가 앱에서 고른다)" : "";
   const options = after.kind ? "" : after.items ? ` ${itemsLine(after.items, 60)}` : after.options.length
     ? ` 선택지: ${after.options.map(o => `${o.k} ${bracketed(clipLine(o.label, 40))}${o.k === after.rec ? `(추천${o.desc ? `: ${bracketed(clipLine(o.desc, 80))}` : ""})` : ""}`).join(", ")}` : "";
   const memo = after.kind ? [] : after.options.filter(o => o.needsNote).map(o => o.k);

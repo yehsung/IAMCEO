@@ -367,9 +367,9 @@ struct PermissionCardInfo: Sendable, Equatable {
     let options: [DecisionOption]
     /// 무엇을 하려는지 짧은 말(명령 실행 등).
     let action: String
-    /// 쉬운 설명 한 줄: 직원이 적은 설명, 없으면 하려는 일.
+    /// 무엇에 대한 승인인지 한 문장. 서버가 명령을 읽어 만든 설명이 먼저다. 옛 서버의 카드는 직원이 적은 설명, 없으면 하려는 일.
     let headline: String
-    /// 왜 묻는지 한 문장. 명령이면 지우는 명령이 보이는지도 사실대로 붙인다.
+    /// 왜 묻는지 한 문장. 명령이면 지우는 명령이 보이는지도 사실대로 붙인다. 머리글이 서버의 설명이면 직원이 적은 설명은 여기 다음 줄에 따로 적는다.
     let reason: String
     /// 지우는 명령이 들어 있다. 이때만 경고 색을 쓴다.
     let deletes: Bool
@@ -408,18 +408,23 @@ struct PermissionCardInfo: Sendable, Equatable {
         // 서버는 보고 언어로 그려 보낸다. 글 코드가 있으면 화면 언어로 다시 그린다.
         if case .ref(let ref)? = decision.textParams?["action"], let shown = ServerText.render(ref) { action = shown } else { action = info.action }
         let command = filled(info.command)
-        headline = filled(info.description).map(plainOneLine) ?? (command == nil ? decision.title : String(localized: "명령을 실행하려고 합니다"))
+        // 서버가 읽은 사실과 직원(AI)이 쓴 말을 섞지 않는다. 앱이 모르는 글 코드면 예전 모양으로 돌아간다.
+        // plainOneLine 을 거치지 않는다: 파일 이름의 __ 나 ** 를 꾸밈 글자로 보고 지우면 다른 이름이 된다.
+        let explained = info.explainText.flatMap { ServerText.render($0) }.flatMap(filled)
+        let written = filled(info.description).map(plainOneLine)
+        headline = explained ?? written ?? (command == nil ? decision.title : String(localized: "명령을 실행하려고 합니다"))
         truncated = info.truncated == true
         deletes = info.deletes == true
         irreversible = info.deletes == true && info.irreversible == true
         let why = info.reasonText.flatMap { ServerText.render($0) } ?? info.reason ?? ""
         let seen = info.deletes != false ? "" : info.truncated == true ? String(localized: "보이는 부분에는 지우는 명령이 없습니다.") : String(localized: "지우는 명령은 보이지 않습니다.")
-        reason = [why, seen].filter { !$0.isEmpty }.joined(separator: " ")
+        let staff = explained == nil ? nil : written.map { String(localized: "직원이 적은 설명: \($0)") }
+        reason = [[why, seen].filter { !$0.isEmpty }.joined(separator: " "), staff ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
         let screenText = filled(info.screenText).map(Self.tidyScreen)
         let body = filled(info.body)
         log = command ?? body ?? screenText ?? info.target
         masked = max(0, info.masked ?? 0)
-        described = filled(info.description) != nil
+        described = explained == nil && written != nil
         showsScreen = command == nil && body == nil && screenText != nil
         screen = command == nil && body == nil ? nil : screenText
         folder = filled(info.cwd)?.replacingOccurrences(of: "^/Users/[^/]+", with: "~", options: .regularExpression)

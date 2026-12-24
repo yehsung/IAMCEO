@@ -99,6 +99,71 @@ final class ChatThreadLayoutTests: XCTestCase {
         XCTAssertEqual(heal, ChatBlankHeal())
     }
 
+    func testBurstStopsALoopAndStartsOverOnlyAfterQuiet() {
+        var burst = ChatBurst(limit: 3)
+        let start = ContinuousClock.now
+        func at(_ ms: Int) -> ContinuousClock.Instant { start + .milliseconds(ms) }
+        XCTAssertEqual([0, 8, 16, 24].map { burst.allows(now: at($0)) }, [true, true, true, false])
+        // 값이 매번 달라도, 거절한 뒤에도 쉬지 않고 부르면 되살아나지 않는다.
+        XCTAssertFalse((3...1000).contains { burst.allows(now: at($0 * 16)) })
+        XCTAssertFalse(burst.allows(now: at(16_000 + 400)), "딱 400ms 는 아직 이어진 것")
+        XCTAssertTrue(burst.allows(now: at(16_400 + 401)), "조용해진 뒤의 새 일")
+        burst.reset()
+        XCTAssertEqual((0..<4).map { burst.allows(now: at(16_810 + $0)) }, [true, true, true, false], "글이 바뀌면 처음부터")
+    }
+
+    /// 배치 어림이 계속 흔들려 무엇을 하든 새 위치 보고가 오는 목록: 바로 맞추기는 48번, 마무리는 한 번으로 끝난다.
+    func testFollowSettlesOnlyOnceWhenTheListNeverComesToRest() {
+        var follow = ChatFollow()
+        let start = ContinuousClock.now
+        func at(_ ms: Int) -> ContinuousClock.Instant { start + .milliseconds(ms) }
+        // 화면이 하는 대로 흉내 낸다: 맞추면 8ms 뒤 새 보고. 마무리는 마지막 예약에서 400ms 뒤에 움직이고 40ms 뒤에 또 맞추며, 둘 다 새 보고를 부른다.
+        var reports = [0], due: Int?, follows = 0, settles = 0, clock = 0
+        while clock < 60_000 {
+            guard let next = (reports + [due].compactMap { $0 }).min() else { break }
+            clock = next
+            if let at0 = due, at0 == clock {
+                due = nil; settles += 1
+                follow.settle(now: at(clock))
+                reports += [clock + 8, clock + 48]
+                continue
+            }
+            reports.removeAll { $0 == clock }
+            switch follow.next(now: at(clock)) {
+            case .now: follows += 1; reports.append(clock + 8)
+            case .settle: due = clock + 400
+            case .rest: break
+            }
+        }
+        XCTAssertEqual(follows, 48)
+        XCTAssertEqual(settles, 1, "마무리가 부른 보고로 또 예약하지 않는다")
+        XCTAssertLessThan(clock, 2_000, "1분 안에 저절로 그친다")
+    }
+
+    func testFollowStartsOverAfterQuietNewRowsOrTheOwnersScroll() {
+        let start = ContinuousClock.now
+        func at(_ ms: Int) -> ContinuousClock.Instant { start + .milliseconds(ms) }
+        /// 제한까지 다 쓰고 마무리까지 한 상태(마무리는 1,000ms).
+        func spent() -> ChatFollow {
+            var follow = ChatFollow()
+            for index in 0..<48 { XCTAssertEqual(follow.next(now: at(index * 8)), .now) }
+            // 마무리를 하기 전에는 보고마다 다시 예약한다: 그 사이 카드가 더 커져도 마지막 자리에 맞춘다.
+            XCTAssertEqual(follow.next(now: at(400)), .settle)
+            XCTAssertEqual(follow.next(now: at(600)), .settle)
+            follow.settle(now: at(1_000))
+            XCTAssertEqual(follow.next(now: at(1_048)), .rest)
+            return follow
+        }
+        var quiet = spent()
+        XCTAssertEqual(quiet.next(now: at(1_048 + 400)), .rest, "딱 400ms 는 아직 이어진 것")
+        XCTAssertEqual(quiet.next(now: at(1_448 + 401)), .now, "조용해진 뒤의 새 일")
+        // 글 목록이 바뀌었거나 사람이 넘겼다(ChatConversation.watchBlank).
+        var changed = spent()
+        changed.reset()
+        for index in 0..<48 { XCTAssertEqual(changed.next(now: at(1_050 + index)), .now) }
+        XCTAssertEqual(changed.next(now: at(1_100)), .settle, "마무리도 다시 한 번 할 수 있다")
+    }
+
     func testResizeCountsHeightAndWidthButNotJitter() {
         let base = CGSize(width: 945, height: 654)
         XCTAssertTrue(ChatThreadLayout.resized(from: base, to: CGSize(width: 945, height: 594)), "iPhone 메모 띠·입력칸·키보드")

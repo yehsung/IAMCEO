@@ -2,7 +2,7 @@ import { sign } from "node:crypto";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { connect, constants } from "node:http2";
 import type { ClientHttp2Session, ClientHttp2Stream, IncomingHttpHeaders, OutgoingHttpHeaders } from "node:http2";
-import type { PushEnvironment, PushEventKind, PushProviderStatus } from "../../shared/push.ts";
+import type { PushApproval, PushEnvironment, PushEventKind, PushProviderStatus } from "../../shared/push.ts";
 import type { PushEventTarget, PushKind, PushPayload } from "./contracts.ts";
 import type { APNsConfig, APNsCredential } from "./config.ts";
 import type { TextLang } from "../../shared/server-text.ts";
@@ -24,6 +24,8 @@ export interface APNsNotification {
   reportSummary?: boolean;
   /** 0.2.6 Y: 알림 문구의 언어(그 iPhone 의 등록 언어). 없으면 한국어(예전 문구). 중계에는 본문의 lang 으로 간다. */
   lang?: TextLang;
+  /** 0.4.0: 결재(decision)가 도구 승인이면 그 일의 갈래. 없으면 예전 문구("새 결재가 도착했습니다."). */
+  approval?: PushApproval;
 }
 export type APNsTransportResult =
   | { type: "response"; status: number; headers: IncomingHttpHeaders; body: string }
@@ -98,6 +100,17 @@ function id(value: string): boolean { return /^[A-Za-z0-9_-]{1,200}$/.test(value
  * 중계(relay/functions)도 이 표로 만든다: Mac 이 직접 보낼 때와 중계가 만들 때 같은 언어면 바이트까지 같다.
  * 내용(이름·제목·본문)은 싣지 않는다. 앱이 서버에서 읽어 보여 준다.
  */
+/** 0.4.0: 도구 승인 알림의 문구. 무엇에 대한 승인인지 갈래만 말한다. */
+export const APPROVAL_BODIES: Record<TextLang, Record<PushApproval, string>> = {
+  ko: { delete: "승인 요청: 지우거나 되돌리기 어려운 작업입니다.", run: "승인 요청: 명령을 실행하는 작업입니다.", push: "승인 요청: 원격 저장소에 올리는 작업입니다.",
+    publish: "승인 요청: 외부에 배포하거나 반영하는 작업입니다.", send: "승인 요청: 외부로 데이터를 보내거나 접속하는 작업입니다.", system: "승인 요청: 이 컴퓨터의 설정이나 프로그램을 바꾸는 작업입니다.",
+    install: "승인 요청: 패키지를 설치하는 작업입니다.", git: "승인 요청: Git 저장소를 바꾸는 작업입니다.", edit: "승인 요청: 파일을 만들거나 고치는 작업입니다.",
+    get: "승인 요청: 인터넷에서 내용을 가져오는 작업입니다.", read: "승인 요청: 내용을 읽는 작업입니다." },
+  en: { delete: "Approval needed: something will be deleted or is hard to undo.", run: "Approval needed: run a command.", push: "Approval needed: push to the remote repository.",
+    publish: "Approval needed: deploy or change something online.", send: "Approval needed: send data out or connect to another computer.", system: "Approval needed: change settings or programs on this computer.",
+    install: "Approval needed: install packages.", git: "Approval needed: change a Git repository.", edit: "Approval needed: create or edit files.",
+    get: "Approval needed: fetch something from the internet.", read: "Approval needed: read something." },
+};
 export const PUSH_BODIES: Record<TextLang, Record<PushEventKind | "report_more", string>> = {
   ko: { decision: "새 결재가 도착했습니다.", approval_wait: "진행을 위해 직접 확인이 필요합니다.", error: "실행 문제를 확인해 주세요.",
     report_complete: "완료 보고가 도착했습니다.", todo_created: "대표 할 일이 생겼습니다.", report_blocked: "막힘 보고를 확인해 주세요.",
@@ -165,7 +178,8 @@ export function buildAPNsPayload(notification: APNsNotification): PushPayload {
   const lang = notification.lang === "en" ? "en" : "ko";
   const bodies = PUSH_BODIES[lang];
   const body = notification.kind === "report_complete" && notification.reportSummary ? bodies.report_more
-    : notification.kind === "cli_update" && "cli" in target ? CLI_UPDATE_BODIES[lang](CLI_UPDATE_NAMES[target.cli], target.version) : bodies[notification.kind];
+    : notification.kind === "cli_update" && "cli" in target ? CLI_UPDATE_BODIES[lang](CLI_UPDATE_NAMES[target.cli], target.version)
+    : notification.kind === "decision" && notification.approval && Object.hasOwn(APPROVAL_BODIES[lang], notification.approval) ? APPROVAL_BODIES[lang][notification.approval] : bodies[notification.kind];
   // 0.3.4: 프로젝트가 있는 알림은 iPhone 앱의 알림 확장이 기기에 남겨 둔 프로젝트 이름으로 제목을 바꿔 보인다. 이름은 싣지 않는다.
   // 중계는 Mac 의 페이로드를 받지 않고 이 함수로 스스로 만든다: 옛 중계는 이 칸 없이 보내고(제목은 IAMCEO 그대로) 다시 배포하면 싣는다.
   return { aps: { alert: { title: "IAMCEO", body }, sound: "default", "thread-id": `iamceo:${notification.serverId}`, ...("projectId" in target ? { "mutable-content": 1 as const } : {}) },

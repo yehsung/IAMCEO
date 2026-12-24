@@ -484,3 +484,22 @@ describe("token generation, recovery and shutdown", () => {
     expect(f.transport.requests).toHaveLength(1); await f.worker.shutdown();
   });
 });
+
+describe("도구 승인 알림(0.4.0)", () => {
+  test("무엇에 대한 승인인지 갈래의 고정 문구로 가고, 명령과 이름은 싣지 않는다. 설명이 없거나 모르는 카드는 예전 문구다", async () => {
+    const f = fixture(); f.enabled();
+    const send = async (json: string | null) => {
+      const event = f.event("decision");
+      const id = (event.target as { decisionId: string }).decisionId;
+      f.db.query("UPDATE decisions SET tool_permission_json=? WHERE id=?").run(json, id);
+      await f.worker.tick();
+      const body = f.transport.requests.at(-1)!.body;
+      expect(body).not.toContain("secret-name");
+      return JSON.parse(body).aps.alert.body;
+    };
+    const card = (explainText: unknown) => JSON.stringify({ tool: "Bash", action: "명령 실행", target: "rm secret-name", cwd: null, expiresAt: null, command: "rm secret-name", explainText });
+    expect(await send(card({ code: "tool.explain.delete_file", params: { name: "secret-name" } }))).toBe("승인 요청: 지우거나 되돌리기 어려운 작업입니다.");
+    expect(await send(card({ code: "tool.explain.git_push" }))).toBe("승인 요청: 원격 저장소에 올리는 작업입니다.");
+    for (const json of [null, "깨진 글", card(undefined), card({ code: "tool.explain.command" }), card(3)]) expect(await send(json)).toBe("새 결재가 도착했습니다.");
+  });
+});

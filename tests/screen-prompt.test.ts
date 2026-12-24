@@ -14,10 +14,10 @@ const fixture = (...path: string[]) => readFileSync(join(import.meta.dir, "fixtu
 const REMOVAL = fixture("screen-prompt", "claude-2.1.356-removal.txt");
 
 describe("화면 판독", () => {
-  test("Claude 2.1.356 삭제 안전 확인 창: 선택지·설명을 읽고, 화면 끝에 닿은 명령은 전문이라고 하지 않는다", () => {
+  test("Claude 2.1.356 삭제 안전 확인 창: 선택지·설명과, 화면 끝에 닿았지만 이어지는 줄이 없는 명령 전문을 읽는다", () => {
     const dialog = screenDialog(REMOVAL, "claude")!;
     expect(dialog.rows.map(row => [row.n, row.label, row.deny])).toEqual([[1, "Yes", false], [2, "No", true]]);
-    expect(dialog).toMatchObject({ selected: 1, tool: "Bash", command: null, description: "Find files named a outside none dirs and print first one", truncated: false });
+    expect(dialog).toMatchObject({ selected: 1, tool: "Bash", command: `F=$(find . -name a -not -path "*/none/*" 2>/dev/null | head -3); echo "$F"; for f in \${(f)F}; do cat $f; break; done`, description: "Find files named a outside none dirs and print first one", truncated: false });
     expect(dialog.text).toStartWith(" Bash command");
     expect(dialog.text).toContain("rule out a dangerous removal");
   });

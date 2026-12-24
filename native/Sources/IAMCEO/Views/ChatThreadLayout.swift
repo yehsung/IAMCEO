@@ -88,6 +88,52 @@ struct ChatBlankHeal: Equatable {
     mutating func reset() { attempts = 0 }
 }
 
+/// 위치 보고 안에서 하는 일의 횟수 제한. 그 일이 다시 위치 보고를 부르면 끝없이 돌 수 있어, 보고가 잇달아 오는 동안 `limit` 번까지만 한다.
+/// 부르는 것이 `quiet` 만큼 그치면 새 일로 보고 처음부터 센다. 거절한 때도 부른 것으로 치므로 도는 고리는 다시 살아나지 않는다.
+struct ChatBurst: Equatable {
+    static let quiet: Duration = .milliseconds(400)
+    let limit: Int
+    private(set) var count = 0
+    private var last: ContinuousClock.Instant?
+
+    init(limit: Int) { self.limit = limit }
+
+    mutating func allows(now: ContinuousClock.Instant = .now) -> Bool {
+        if let last, last.duration(to: now) > Self.quiet { count = 0 }
+        last = now
+        guard count < limit else { return false }
+        count += 1
+        return true
+    }
+    /// 부르지 않았어도 지금까지 이어진 것으로 친다(우리가 한 움직임 뒤의 위치 보고를 새 일로 세지 않게).
+    mutating func touch(now: ContinuousClock.Instant = .now) { last = now }
+    mutating func reset() { count = 0 }
+}
+
+/// 위치 보고 안에서 맨 아래로 맞추기. 잇달아 48번까지는 바로 맞춘다: 0.3초 남짓한 카드의 움직임(120Hz 로 40프레임)은 끝까지 따라간다.
+/// 넘으면 부르는 것이 `ChatBurst.quiet` 만큼 그친 뒤 마무리를 한 번만 한다. 마무리도 새 위치 보고를 부르므로, 그 보고로 또 예약하면
+/// 느린 되풀이가 된다. 마무리 표시는 다시 조용해지거나, 글 목록이 바뀌거나, 사람이 넘기면(reset) 지운다.
+struct ChatFollow: Equatable {
+    enum Step: Equatable {
+        /// 바로 맞춘다.
+        case now
+        /// 그친 뒤의 마무리를 (다시) 예약한다.
+        case settle
+        /// 마무리까지 했다. 아무것도 하지 않는다.
+        case rest
+    }
+    private var burst = ChatBurst(limit: 48)
+    private var settled = false
+
+    mutating func next(now: ContinuousClock.Instant = .now) -> Step {
+        if burst.allows(now: now) { settled = false; return .now }
+        return settled ? .rest : .settle
+    }
+    /// 예약한 마무리가 화면을 옮기기 바로 전에 부른다.
+    mutating func settle(now: ContinuousClock.Instant = .now) { settled = true; burst.touch(now: now) }
+    mutating func reset() { burst.reset(); settled = false }
+}
+
 /// 빈 화면 감시의 상태 상자. 몸체를 다시 그리지 않는 참조라(@State 에 한 번 담는다) 스크롤 프레임마다 바꿔도 다시 계산되지 않는다.
 @MainActor final class ChatBlankWatch {
     /// 0.3.4: 새 글을 따라 부드럽게 올라가는 중인가. 끝내기를 놓쳐도 시간이 지나면 스스로 꺼진다(맨 아래 따라가기가 멈춘 채 남지 않게).
@@ -99,6 +145,9 @@ struct ChatBlankHeal: Equatable {
         if saved.contains(value) { flipCount += 1 } else { flipCount = 0; saved = saved.suffix(1) + [value] }
         return flipCount > 4
     }
+    /// 붙어 있는 동안 자리를 잇달아 남기는 횟수. 이 쓰기는 대화 몸체를 다시 계산시켜 새 위치 보고를 부른다. 위의 두 값 번갈기만 막으면
+    /// 값이 셋 이상이거나 조금씩 다를 때 끝없이 돈다. 아예 쓰지 않으면 긴 대화가 빈 화면으로 굳으므로(12-22) 몇 번은 쓴다.
+    var pinnedWrites = ChatBurst(limit: 12)
     private var glideUntil: ContinuousClock.Instant?
     var gliding: Bool { glideUntil.map { ContinuousClock.now < $0 } ?? false }
     func beginGlide() { glideUntil = ContinuousClock.now.advanced(by: ChatThreadLayout.glideTime + .milliseconds(120)) }
@@ -109,6 +158,9 @@ struct ChatBlankHeal: Equatable {
     var save: Task<Void, Never>?
     /// 이번 되돌리기에서 맞춘 횟수.
     var restoreMoves = 0
+    /// 위치 보고 안에서 맨 아래로 다시 맞추기와, 읽던 자리를 지키려고 옮긴 횟수.
+    var follows = ChatFollow()
+    var holds = ChatBurst(limit: 48)
     /// 마지막 위치 보고(다시 판정할 때 쓴다).
     var frames: [String: CGRect] = [:]
     var heal = ChatBlankHeal()

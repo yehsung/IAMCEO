@@ -67,7 +67,35 @@ export interface MergeCtx {
 export type MergeRun = { ok: true; commit: string } | { ok: false; code: ErrorCode; files: string[] };
 
 /** 근거(W11 검사 4·5). quote 는 대표 원문으로, pm 은 설정 'PM 이 알아서 반영'으로 넘었다. requests 는 함께 반영될 이어진 요청(비서 모드 PM 일 때만). */
-interface MergeBasis { kind: "quote" | "pm"; requests: OwnerRequest[] }
+export interface MergeBasis { kind: "quote" | "pm"; requests: OwnerRequest[] }
+
+/** 검사를 모두 지난 반영 하나(inspectMerge 가 만들고 executeMerge 가 쓴다). 검사한 그 잠금 안에서만 쓴다: 잠금을 놓으면 본판·작업본이 바뀔 수 있다. */
+export interface MergePlan {
+  project: Project;
+  wt: WorktreeRecord;
+  /** 닫힌 팀장의 남은 작업본인가(state kept). */
+  kept: boolean;
+  member: Member | null;
+  /** B = 본판 브랜치 끝, T = 작업본 브랜치 끝. */
+  base: string;
+  target: string;
+  commits: number;
+  files: number;
+  /** 합친 결과로 바뀔 경로와 그 트리(merge-tree). */
+  changed: string[];
+  tree: string;
+}
+
+/**
+ * 검사의 결과. 충돌은 오류가 아니라 응답 글이라 따로 둔다. 그 밖의 거절은 부르는 쪽이 error 를 그대로 던지거나 code·text 를 보인다.
+ * basis 는 근거 검사를 건너뛰었으면 null 이다.
+ */
+export type MergeInspection =
+  | { ok: true; plan: MergePlan; basis: MergeBasis | null }
+  | { ok: false; conflict: true; files: string[]; text: string }
+  | { ok: false; conflict?: undefined; code: ErrorCode; text: string; error: ApiError };
+/** 근거를 볼지("skip" 은 근거를 아직 받지 않은 때: 크기 상한을 넘으면 늘 거절한다)와, 일하는 중이라 거절하기 직전에 부를 것. */
+export interface MergeInspectOptions { basis: "check" | "skip"; onWorking?: (memberId: string) => void }
 
 // ---- 반영(W11) ----
 
@@ -93,17 +121,39 @@ export async function teamMerge(ctx: MergeCtx, lead: Member, input: TeamMergeInp
   }
 }
 
-async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): Promise<{ text: string; kept: boolean }> {
-  const { store, git, host } = ctx;
+async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): Promise<MergeOutcome> {
+  const found = await inspectMerge(ctx, lead, input, { basis: "check", onWorking: memberId => ctx.flows.noteMergeWaiting(memberId, lead.id) });
+  if (!found.ok) {
+    if (found.conflict) return { text: found.text, kept: false };
+    throw found.error;
+  }
+  return executeMerge(ctx, lead, found.plan, found.basis!);
+}
+
+/**
+ * 반영해도 되는지 본다(W11 검사 1~8b). 잠금 안에서. 본판·작업본의 파일과 브랜치, 기록을 바꾸지 않는다(merge-tree 가 .git 에 객체만 더한다).
+ * 거절은 던지지 않고 돌려준다. 뜻밖의 오류(ApiError 가 아닌 것)만 그대로 던진다.
+ */
+export async function inspectMerge(ctx: MergeCtx, lead: Member, input: TeamMergeInput, opts: MergeInspectOptions): Promise<MergeInspection> {
+  try { return await inspectOrThrow(ctx, lead, input, opts); }
+  catch (error) {
+    if (error instanceof ApiError) return { ok: false, code: error.code, text: error.message, error };
+    throw error;
+  }
+}
+
+async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput, opts: MergeInspectOptions): Promise<MergeInspection> {
+  const { store, git } = ctx;
   const project = store.requireProject(lead.projectId);
   const render = (ref: ServerTextRef) => store.renderText(ref);
   // 1. 대상: member 면 그 팀장의 active 기록, worktree 면 이 프로젝트의 active·kept 기록. removed 는 이미 반영하고 치운 것이다.
   const wt = pickTarget(store, project, input);
   const kept = wt.state === "kept";
   const member = wt.memberId ? store.getMember(wt.memberId) : null;
-  // 2. 일하는 중이 아님(active 만. kept 는 팀장이 없다). 거절하면 '반영 기다림' 표시를 남긴다: 그 팀장의 턴 끝(W9)이 이 총괄·PM 을 한 번 깨운다.
+  // 2. 일하는 중이 아님(active 만. kept 는 팀장이 없다). 거절하면 부른 쪽이 '반영 기다림' 표시를 남긴다: 그 팀장의 턴 끝(W9)이 이 총괄·PM 을 한 번 깨운다.
+  //    표시는 돌려준 뒤가 아니라 여기서 바로 남긴다: 본 때와 표시한 때 사이에 턴이 끝나면 깨울 이가 없다.
   if (!kept && member && memberBusy(ctx, member)) {
-    ctx.flows.noteMergeWaiting(member.id, lead.id);
+    opts.onWorking?.(member.id);
     throw wtError(409, "merge_member_working");
   }
   // 3. 깨끗함(무시 파일 빼고 untracked 포함).
@@ -119,14 +169,14 @@ async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): 
   if (commits === null) throw wtError(409, "merge_unknown");
   if (commits === 0) throw wtError(409, "merge_nothing");
   // 5. 근거(대표 원문 또는 pmMayMerge, 비서 모드 PM 이면 이어진 요청과 시각을 맞춘다).
-  const basis = judgeBasis(ctx, lead, wt, input);
+  const basis = opts.basis === "check" ? judgeBasis(ctx, lead, wt, input) : null;
   // 6. 크기: 커밋 수·바뀐 파일 수·원격에서 온 커밋(자기 브랜치를 올린 원격 ref 는 빼고 센다).
   const changedFiles = await git.run(project.cwd, ["diff", "--name-only", "-z", `${B}...${T}`], { timeoutMs: WT_TIMEOUTS.read });
   const local = await countOf(git, project.cwd, ["rev-list", "--count", `${B}..${T}`, "--not", "--exclude=*/iamceo/*", "--remotes"]);
   if (changedFiles.code !== 0 || local === null) throw wtError(409, "merge_unknown");
   const files = changedFiles.stdout.split("\0").filter(Boolean).length;
   const remote = Math.max(0, commits - local);
-  if ((commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0) && !(input.large && basis.kind === "quote")) {
+  if ((commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0) && !(input.large && basis?.kind === "quote")) {
     throw new ApiError(409, `${ERROR_CODES.merge_too_large.ko} (commits ${commits}, files ${files}, remote ${remote})`, "merge_too_large");
   }
   // 7. 본판이 기준 브랜치를 checkout 하고 있고, 진행 중인 merge·rebase·cherry-pick·index.lock 이 없다.
@@ -144,7 +194,7 @@ async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): 
   if (preview.code === 1) {
     const conflicted = preview.stdout.split("\n").slice(1).map(line => line.trim()).filter(Boolean);
     const list = fileList(conflicted.length ? conflicted : ["?"]);
-    return { text: render(kept ? textRef("worktree.merge_conflict_kept", { files: list }) : textRef("worktree.merge_conflict", { files: list, base: wt.baseRef })), kept: false };
+    return { ok: false, conflict: true, files: conflicted, text: render(kept ? textRef("worktree.merge_conflict_kept", { files: list }) : textRef("worktree.merge_conflict", { files: list, base: wt.baseRef })) };
   }
   const tree = preview.stdout.split("\n")[0]?.trim() ?? "";
   if (preview.code !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) { git.note("merge-tree", preview); throw wtError(409, "merge_unknown"); }
@@ -154,6 +204,18 @@ async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): 
   const ignored = await ignoredOnDisk(git, project.cwd, changed);
   if (ignored === null) throw wtError(409, "merge_unknown");
   if (ignored.length) throw withFiles("merge_ignored_overwrite", ignored, ignored.length);
+
+  return { ok: true, plan: { project, wt, kept, member, base: B, target: T, commits, files, changed, tree }, basis };
+}
+
+/** 도구 응답 글과, 남은 작업본(kept)을 건드렸는지(대표 할 일의 수를 고쳐 쓴다). */
+export interface MergeOutcome { text: string; kept: boolean }
+
+/** 검사를 지난 반영을 실제로 합치고 뒤처리까지 한다. inspectMerge 를 부른 그 잠금 안에서 이어 부른다(본판이 그사이 움직였는지는 mergeIntoBase 가 다시 본다). */
+export async function executeMerge(ctx: MergeCtx, lead: Member, plan: MergePlan, basis: MergeBasis): Promise<MergeOutcome> {
+  const { store, git, host } = ctx;
+  const { project, wt, kept, member, base: B, target: T, commits, files, changed, tree } = plan;
+  const render = (ref: ServerTextRef) => store.renderText(ref);
 
   // ---- 실행 ----
   const subjectsAll = await commitSubjects(git, project.cwd, B, T);

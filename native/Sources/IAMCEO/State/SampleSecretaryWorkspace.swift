@@ -190,6 +190,18 @@ enum SampleSecretaryWorkspace {
                 messages.append(note)
             }
         }
+        // 0.4.0 긴 승인 카드 견본: 대화의 맨 마지막 글이 긴 화면 카드를 가리킨다.
+        if showsLongApproval {
+            decisions.append(longApprovalCard(base: live, now: now, language: language))
+            for index in 0..<max(0, longApprovalHistory) {
+                let ago = 200 + Double(longApprovalHistory - index)
+                messages.append(index.isMultiple(of: 2) ? mine("sa-old\(index)", ago, t("\(index)번 문의도 확인해 줘", "Please check ticket \(index) too"), answeredBy: nil)
+                    : secretary("sa-old\(index)", ago, kind: "답변", body: t("\(index)번 문의까지 확인했어요. 답장은 초안으로 두었어요.", "Checked up to ticket \(index). The replies are saved as drafts.")))
+            }
+            var note = secretary(longApprovalMessageID, 0.4, kind: "알림", body: t("답장 문구 터미널이 답을 기다려요.", "The Reply copy terminal is waiting for an answer."))
+            note["decisionId"] = longApprovalID
+            messages.append(note)
+        }
         messages.sort { ($0["at"] as? String ?? "") < ($1["at"] as? String ?? "") }
 
         // MARK: 요청판(GET /api/projects/:id/requests)
@@ -370,6 +382,30 @@ enum SampleSecretaryWorkspace {
         seed.state["files"] = [file]
     }
 
+    /// 0.4.0: 명령을 따로 읽지 못해 화면 글을 통째로 보이는 긴 승인 카드(허용·거절 둘, 약 2,000자 26줄). 비서 대화에서 '허용'을 누르면 화면이
+    /// 멈추던 모양이다. `--long-approval` 또는 시험이 켠다. `--long-approval-history <개수>` 는 앞에 지난 글을 더 넣는다. 글은 모두 지어낸 것이다.
+    nonisolated(unsafe) static var showsLongApproval = LaunchOptions.arguments.contains("--long-approval")
+    nonisolated(unsafe) static var longApprovalHistory = LaunchOptions.value(after: "--long-approval-history").flatMap(Int.init) ?? 0
+    static let longApprovalID = "d-perm-long"
+    static let longApprovalMessageID = "sa-long"
+
+    static func longApprovalCard(base: Object, now: Date, language: AppLanguage) -> Object {
+        func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
+        let at = SampleWorkspace.format(now.addingTimeInterval(-30))
+        let steps = (1...20).map { "   cp samples/reply-\($0).txt build/preview/\($0)/reply.txt && node tools/preview.js --page \($0) --out build" }
+        let window = ([" Bash command", ""] + steps + ["", " Do you want to proceed?", " ❯ 1. Yes", "   2. No"]).joined(separator: "\n")
+        var value = base
+        value["id"] = longApprovalID; value["kind"] = "tool_permission"; value["memberId"] = "m-reply"; value["who"] = t("답장 문구", "Reply copy")
+        value["title"] = t("터미널이 답을 기다립니다", "The terminal is waiting for an answer"); value["detail"] = ""
+        value["options"] = [["k": "opt1", "label": "Yes", "desc": t("터미널에서 1번을 고릅니다", "Picks option 1 in the terminal")],
+                            ["k": "opt2", "label": "No", "desc": t("터미널에서 2번을 고릅니다", "Picks option 2 in the terminal")]] as [Object]
+        value["rec"] = NSNull(); value["createdAt"] = at; value["updatedAt"] = at
+        value["toolPermission"] = ["tool": "Bash", "action": t("명령 실행", "Run a command"), "target": "", "cwd": "/Users/sample/Projects/support-bot",
+                                   "expiresAt": NSNull(), "reasonText": ["code": "card.tool_permission.why_screen", "params": Object()] as Object,
+                                   "source": "screen", "screenText": window, "truncated": false, "deletes": NSNull(), "acceptsText": false] as Object
+        return value
+    }
+
     /// 0.3.4 승인 카드 네 갈래: 지우는 명령(훅), 다 보이지 않는 명령(훅), 번호 창(화면), 못 읽은 창(화면·글로 답하기).
     /// 모양은 shared/types.ts ToolPermissionInfo 와 같다. 명령은 모두 지어낸 예시다.
     static func permissionCards(base: Object, now: Date, language: AppLanguage) -> [Object] {
@@ -389,6 +425,13 @@ enum SampleSecretaryWorkspace {
         let ask = [option("allow", t("허용", "Allow"), t("이번 한 번만 실행합니다", "Runs it this one time only")),
                    option("deny", t("거절", "Deny"), t("실행하지 않고 팀장에게 알립니다", "Doesn't run it and tells the staff member"))]
         let until = SampleWorkspace.format(now.addingTimeInterval(9 * 60))
+        /// 서버가 만드는 설명(server/permission-explain.ts)과 같은 모양.
+        func explain(_ what: Object, more: Object? = nil, check: String? = nil) -> Object {
+            var params: Object = ["what": what, "more": "", "admin": "", "word": "", "check": ""]
+            if let more { params["more"] = more }
+            if let check { params["check"] = ["code": check] as Object }
+            return ["code": "tool.explain.full", "params": params]
+        }
         let cleanup = """
         cd build/reports
         for month in 2026-08 2026-09 2026-10; do
@@ -424,10 +467,12 @@ enum SampleSecretaryWorkspace {
             card("d-perm-delete", member: "m-triage", who: triage, title: t("명령 실행: cd build/reports", "Run a command: cd build/reports"),
                  options: ask, why: "card.tool_permission.why_delete_guard",
                  info: ["source": "hook", "target": cleanup, "command": cleanup, "truncated": false, "deletes": true, "expiresAt": until,
+                        "explainText": explain(["code": "tool.explain.delete"], more: ["code": "tool.explain.more", "params": ["count": "2"] as Object]),
                         "description": t("지난 석 달 보고서의 초안 폴더를 지웁니다", "Deletes the draft folders of the last three monthly reports")]),
             card("d-perm-cut", member: "m-mail", who: mail, title: t("명령 실행: node scripts/import-tickets.js", "Run a command: node scripts/import-tickets.js"),
                  options: ask, why: "card.tool_permission.why_safety",
                  info: ["source": "hook", "target": long, "command": long, "truncated": true, "deletes": false, "expiresAt": until,
+                        "explainText": explain(["code": "tool.explain.command"], check: "tool.explain.check"),
                         "description": t("내보낸 문의 파일을 한꺼번에 가져옵니다", "Imports all the exported ticket files at once")]),
             card("d-perm-screen", member: "m-reply", who: reply, title: t("명령 실행: bun run report", "Run a command: bun run report"),
                  options: [option("opt1", "Yes", t("터미널에서 1번을 고릅니다", "Picks option 1 in the terminal")),
@@ -436,12 +481,14 @@ enum SampleSecretaryWorkspace {
                            option("opt3", "No", t("터미널에서 3번을 고릅니다", "Picks option 3 in the terminal"))],
                  why: "card.tool_permission.why_screen",
                  info: ["source": "screen", "target": "bun run report --month 2026-11", "command": "bun run report --month 2026-11", "truncated": false,
+                        "explainText": explain(["code": "tool.explain.run_script_named", "params": ["name": "report"] as Object], check: "tool.explain.check_script"),
                         "deletes": false, "screenText": window, "acceptsText": false]),
             card("d-perm-unread", member: "m-reply", who: reply, title: t("터미널이 답을 기다립니다", "The terminal is waiting for an answer"),
                  options: [option("enter", t("Enter 누르기", "Press Enter"), t("지금 터미널에 골라져 있는 것으로 진행합니다", "Goes ahead with what is currently selected in the terminal")),
                            option("esc", t("Esc 누르기", "Press Esc"), t("대개 창을 취소하고 하던 일을 멈춥니다", "Usually cancels the prompt and stops what it was doing"))],
                  why: "card.tool_permission.why_screen",
                  info: ["source": "screen", "tool": "terminal", "action": t("확인 창", "Prompt"), "target": "", "truncated": false,
+                        "explainText": explain(["code": "tool.explain.prompt"], check: "tool.explain.check"),
                         "screenText": question, "acceptsText": true]),
         ]
     }

@@ -36,6 +36,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **iPhone 터미널 화면이 흔들리지 않습니다.** 새 출력이 올 때마다 화면이 좌우로 밀리던 문제와, 키보드가 오르내릴 때마다 터미널 전체를 다시 그리던 문제를 고쳤습니다.
 - **터미널을 보기만 했는데 팀원의 화면 크기가 바뀌던 문제를 고쳤습니다.** Mac을 다시 켜는 등 실행 엔진이 새로 시작된 뒤부터 적용됩니다.
 - **여러 결정을 결재 카드 한 장에서 처리합니다.** 팀장이 서로 독립적인 결정을 묶어 올리면 항목별로 표시됩니다. 각 항목을 선택하고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목이 카드에 그대로 남고, 선택하던 내용은 앱을 닫았다 열어도 유지됩니다. 비서에게 `1번 3번은 추천대로, 2번은 두 번째 것으로`라고 말할 수도 있습니다. 보류한 항목은 답하지 않은 채 카드에 남고, 비서가 잘못 반영한 항목은 24시간 안에 앱에서 그 항목만 `다르게 답하기`로 바꿀 수 있습니다.
+- **무엇에 대한 승인인지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 앱 언어로 표시됩니다. 여러 명령이 이어져 있으면 가장 위험한 작업을 먼저 말하고, 확인하지 못한 부분이 있으면 그렇다고 알립니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽습니다. 팀장이 적은 설명은 아래에 따로 표시합니다.
 
 ### 0.3.4 — 2026-12-23
 
@@ -360,6 +361,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **The iPhone terminal no longer jumps around.** It used to slide sideways with every new output and redraw the whole terminal whenever the keyboard opened or closed.
 - **Just watching a terminal no longer changes its size for the staff member.** This takes effect once the runtime engine starts again, for example after restarting the Mac.
 - **Decide several things on one card.** When staff bundle decisions that don't depend on each other, each one is a row. Pick an answer and add a note per row, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. If you send only some, the rest stay on the card, and your choices are kept if you close the app. You can also tell the assistant "1 and 3 as recommended, the second option for 2". Items you put on hold stay unanswered on the card, and if the assistant passes on a wrong answer you can change just that item in the app within 24 hours with `Answer differently`.
+- **Approval cards say what you are approving, in one sentence.** The headline of a terminal approval card now reads like `Asks to delete 3 files in the folder build`, in your app language. When several commands are chained it names the riskiest one first, and it says so when some of it couldn't be identified. Commands are read by fixed rules, not by an AI. The staff member's own description is shown separately below.
 
 ### 0.3.4 — 2026-12-23
 

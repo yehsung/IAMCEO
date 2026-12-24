@@ -114,6 +114,51 @@ final class ToolPermissionCardTests: XCTestCase {
         XCTAssertEqual(try card("null").reason, "까닭.", "모르면 말하지 않는다")
     }
 
+    // MARK: 0.4.0 무엇에 대한 승인인지
+
+    private static let deleting = #""explainText":{"code":"tool.explain.full","params":{"what":{"code":"tool.explain.delete_in","params":{"folder":"build","count":"3"}},"more":{"code":"tool.explain.more","params":{"count":"1"}},"admin":"","word":"","check":""}}"#
+
+    func testHeadlineSaysWhatIsBeingApproved() throws {
+        let card = try info(#"{"tool":"Bash","action":"a","target":"x","source":"hook","command":"x","deletes":true,"reason":"까닭.",\#(Self.deleting)}"#)
+        XCTAssertEqual(card.headline, "build 폴더의 파일 3개를 지우는 요청입니다 (외 1가지)")
+        XCTAssertFalse(card.described)
+        XCTAssertEqual(card.reason, "까닭.")
+    }
+
+    func testStaffDescriptionStaysApartFromTheServersOwnWords() throws {
+        let card = try info(#"{"tool":"Bash","action":"a","target":"x","source":"hook","command":"x","reason":"까닭.","description":"그냥 목록을\n봅니다",\#(Self.deleting)}"#)
+        XCTAssertTrue(card.headline.hasPrefix("build 폴더의 파일 3개를 지우는 요청입니다"), "직원의 말이 머리글을 덮지 않는다")
+        XCTAssertFalse(card.described, "머리글은 직원의 설명이 아니다")
+        XCTAssertEqual(card.reason, "까닭.\n직원이 적은 설명: 그냥 목록을 봅니다")
+    }
+
+    func testFileNamesAreShownAsTheyAre() throws {
+        let card = try info(#"{"tool":"Edit","action":"a","target":"x","source":"hook","body":"x","explainText":{"code":"tool.explain.edit_named","params":{"name":"app/__init__.py"}}}"#)
+        XCTAssertEqual(card.headline, "app/__init__.py 파일을 고치는 요청입니다")
+    }
+
+    func testCardsWithoutAUsableExplanationKeepTheOldHeadline() throws {
+        let described = try info(#"{"tool":"Bash","action":"a","target":"x","source":"hook","command":"x","reason":"까닭.","description":"목록을 봅니다"}"#)
+        XCTAssertEqual(described.headline, "목록을 봅니다")
+        XCTAssertTrue(described.described)
+        XCTAssertEqual(described.reason, "까닭.")
+        // 더 새로운 서버의 모르는 코드, 형이 어긋난 칸.
+        for odd in [#"{"code":"tool.explain.something_new"}"#, "3", #"{"code":"tool.explain.full","params":{}}"#] {
+            let card = try info(#"{"tool":"Bash","action":"a","target":"x","source":"hook","command":"x","explainText":\#(odd)}"#)
+            XCTAssertEqual(card.headline, "명령을 실행하려고 합니다", odd)
+        }
+    }
+
+    func testExplanationFollowsTheScreenLanguage() throws {
+        let ref = try JSONDecoder().decode(ToolPermission.self, from: Data("{\(Self.deleting)}".utf8)).explainText
+        XCTAssertEqual(ServerText.render(try XCTUnwrap(ref), language: .ko), "build 폴더의 파일 3개를 지우는 요청입니다 (외 1가지)")
+        ServerText.templateOverride = { code, _ in
+            ["tool.explain.full": "{what}{more}{admin}{word}{check}", "tool.explain.delete_in": "Asks to delete {count} files in the folder {folder}", "tool.explain.more": " (and {count} more)"][code]
+        }
+        defer { ServerText.templateOverride = nil }
+        XCTAssertEqual(ServerText.render(try XCTUnwrap(ref), language: .en), "Asks to delete 3 files in the folder build (and 1 more)")
+    }
+
     func testScreenTextDropsOnlyRules() {
         XCTAssertEqual(PermissionCardInfo.tidyScreen("\n────────\n Bash command\n\n\n │ rm a\n╌╌╌╌\n ❯ 1. Yes\n\n"), " Bash command\n\n │ rm a\n ❯ 1. Yes")
     }
@@ -127,6 +172,7 @@ final class ToolPermissionCardTests: XCTestCase {
         XCTAssertEqual(infos.map(\.truncated), [false, true, false, false])
         XCTAssertEqual(infos.map(\.showsScreen), [false, false, false, true])
         XCTAssertEqual(infos.map(\.acceptsText), [false, false, false, true])
+        XCTAssertTrue(infos.allSatisfy { !$0.described }, "견본도 서버의 설명을 머리글로 쓴다")
         XCTAssertTrue(infos.allSatisfy { !$0.headline.isEmpty && !$0.reason.isEmpty && !$0.log.isEmpty })
     }
 }

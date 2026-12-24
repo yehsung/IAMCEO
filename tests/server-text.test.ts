@@ -670,6 +670,8 @@ describe("영어 문장의 쓸모", () => {
   test("서버가 만든 글 코드는 모두 어딘가에서 쓴다(죽은 항목이 없다)", () => {
     const sources = ["server/orchestrator.ts", "server/store.ts", "server/api-outage.ts", "server/tool-permission.ts", "server/delivery-recovery.ts",
       "server/terminal-stream.ts", "server/flows/owner.ts", "server/flows/member.ts", "server/flows/secretary.ts", "server/agent-tools.ts", "server/text-refs.ts", "server/runner/core.ts", "server/project-rules.ts", "server/system-watch.ts", "server/work-folders.ts",
+      // 0.4.0 에서 orchestrator.ts 에서 떼어 낸 네 파일(글 코드도 함께 옮겨 갔다).
+      "server/restart-reopen.ts", "server/account-reopen.ts", "server/usage-switch.ts", "server/secretary-turns.ts",
       // 0.3.5 목록 결재(옛 앱에 보이는 번호 목록과 버튼).
       "server/decision-items.ts",
       // 0.3.0 팀장별 작업본(② 막기 까닭·동시 상한 대기 글 코드 포함, ③ 반영·완료 보고·지시 응답 줄).
@@ -677,7 +679,10 @@ describe("영어 문장의 쓸모", () => {
     // 대화 글·카드의 제목(`<코드>.title`)은 코드에서 저절로 고른다. 나머지는 textRef("코드") 나 표(ACTION_CODES)로 쓴다.
     // card.tool_permission 은 0.3.4 전에 저장된 카드의 코드다(새 카드는 .ask). 옛 카드를 그 언어로 다시 그리는 데 쓴다.
     const stored = new Set(["card.tool_permission"]);
-    const unused = Object.keys(SERVER_TEXTS).filter(code => !code.endsWith(".title") && !stored.has(code) && !sources.includes(`"${code}"`));
+    // 0.4.0 승인 설명: 코드의 끝 이름만 표(KINDS·NAMED 등)에 적고 앞(tool.explain.)은 만들 때 붙인다.
+    const explain = readFileSync(new URL("../server/permission-explain.ts", import.meta.url), "utf8");
+    const explained = (code: string) => code.startsWith("tool.explain.") && new RegExp(`(?:"${code.slice(13)}"|\\b${code.slice(13)}(?=: ?\\[))`).test(explain);
+    const unused = Object.keys(SERVER_TEXTS).filter(code => !code.endsWith(".title") && !stored.has(code) && !sources.includes(`"${code}"`) && !explained(code));
     expect(unused).toEqual([]);
   });
   test("보고 언어 값", () => {

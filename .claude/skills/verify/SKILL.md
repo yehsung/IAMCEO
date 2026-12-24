@@ -1,0 +1,122 @@
+---
+name: verify
+description: IAMCEO의 서버·Mac 앱·iPhone 앱을 고친 뒤 실제로 되는지 눈으로 확인하는 순서. 시험 서버 띄우기, 프로젝트 바꾸기, 대화, 보내기, 결재, 자료 열기, 끌어다 놓기, 충돌 기록. 고친 것을 끝났다고 보고하기 전, 설치·배포하기 전에 쓴다.
+---
+
+# 확인 순서
+
+자동 시험이 통과해도 화면은 틀릴 수 있다. 고친 곳과 아래 흐름을 실제로 돌려 보고, 돌리지 못한 것은 보고에 못 했다고 적는다. 모든 명령은 저장소 맨 위 폴더에서 친다.
+0.4.0 기능마다 볼 것은 명세의 5-1 확인표에 있다(`SPEC-0.4.0.md`, 개발 Mac의 `.pumasi/v040/`에만 있고 git에는 없다). 여기에는 어느 기능에나 쓰는 순서만 적는다.
+
+## 지킬 것
+
+- 쓰고 있는 서버(7878 포트), 그 데이터 폴더(`~/.iamceo`), 실행 엔진, 설치된 IAMCEO 앱으로 시험하지 않는다.
+- 이 Mac을 쓰는 사람의 화면·마우스·소리를 건드리지 않는다. `open`, 화면 클릭, 시뮬레이터 창 띄우기를 하지 않는다.
+- 시험하는 Mac 앱에 서버 주소나 접속 코드를 넣지 않는다. 설치된 앱과 같은 키체인 항목을 쓴다. Mac 앱은 샘플(`--demo`)로만 본다.
+- `swift build`·`xcodebuild`·시뮬레이터는 이 Mac에서 한 번에 하나만, `nice`를 붙여 돌린다.
+- 끝낼 때는 자기가 띄운 것만 끈다. 이름으로 끄지 않는다(`pkill`은 쓰고 있는 앱과 서버까지 끈다).
+
+## 1. 서버만 빠르게
+
+```sh
+nice bun scripts/verify-server.ts --check
+```
+
+프로젝트 바꾸기, 보내기, 대화, 결재, 자료를 API로 한 번 돌린다. 몇 초 걸리고, 줄마다 `ok`가 나오고 종료 코드가 0이면 통과다.
+
+## 2. 시험 서버 띄우기
+
+```sh
+mkdir -p .tmp && (bun scripts/verify-server.ts > .tmp/verify.log 2>&1 & echo $! > .tmp/verify.pid)
+sleep 3; cat .tmp/verify.log
+```
+
+`READY http://127.0.0.1:<포트>`가 나오면 됐다. 접속 코드는 `code`이고 이 Mac 안에서만 열린다. 임시 폴더, 빈 DB, 가짜 팀장으로 돌아서 AI를 부르지 않고 알림도 보내지 않는다. 프로젝트는 '시험 하나'와 '시험 둘'이다.
+서버 코드를 고쳤으면 껐다가 다시 띄운다. 끝나면 끈다(임시 폴더도 지워진다).
+
+```sh
+kill "$(cat .tmp/verify.pid)"
+```
+
+실제 데이터에서만 나는 문제는 DB **사본**으로 본다. 쓰고 있는 DB 파일을 바로 주지 않고, 백업 파일을 준다.
+
+```sh
+nice bun run smoke:db <DB 사본>                      # 모든 프로젝트를 읽어 보고 끝낸다
+bun scripts/verify-server.ts --db <DB 사본>          # 띄워 둔다. 읽기만 되고 보내기는 막힌다. 첨부 파일은 열리지 않는다
+```
+
+## 3. API로 하나씩
+
+```sh
+B=$(sed -n 's/^READY \([^ ]*\).*/\1/p' .tmp/verify.log); H='Authorization: Bearer code'
+curl -s -H "$H" $B/api/bootstrap | python3 -c 'import json,sys; [print(p["id"], p["name"]) for p in json.load(sys.stdin)["projects"]]'
+P=<'시험 하나'의 id>
+curl -s -X POST -H "$H" -H 'Content-Type: application/json' -d '{"text":"시험 결재 올려 줘"}' $B/api/projects/$P/messages
+curl -s -H "$H" "$B/api/projects/$P/messages/page"               # 대화. 보낸 메시지의 delivery 가 delivered
+curl -s -H "$H" "$B/api/projects/$P/decisions?status=open"       # 열린 결재
+curl -s -X POST -H "$H" -H 'Content-Type: application/json' -d '{"choice":"a"}' $B/api/decisions/<결재 id>/answer
+curl -s -H "$H" "$B/api/sync?projectId=$P"                       # 앱이 프로젝트를 바꿀 때 받는 것(state.files 에 자료)
+curl -s -H "$H" $B/api/files/<자료 id>
+curl -s -H "$H" -F 'file=@README.md' "$B/api/uploads?project=$P" # 첨부. 받은 id 를 보낼 때 attachmentIds 에 넣는다
+```
+
+가짜 팀장이 알아듣는 말은 셋이다: `인사해 줘`(답), `시험 결재 올려 줘`(결재 카드), `시험 자료 올려 줘`(자료). 새 흐름이 필요하면 `scripts/verify-server.ts`의 `SCRIPT`에 더한다.
+
+## 4. iPhone 앱을 시험 서버에 붙이기
+
+1. 앱을 만든다. `nice bash scripts/check.sh ios`가 시험을 돌리고 시험용 앱을 남긴다(출시 앱과 번들 ID가 다르다).
+2. 확인용 시뮬레이터를 창 없이 켜고 앱을 넣는다. 다른 일이 쓰는 기기를 쓰지 않는다.
+   ```sh
+   U=$(xcrun simctl create iamceo-verify 'iPhone 17 Pro'); xcrun simctl boot $U; xcrun simctl bootstatus $U
+   xcrun simctl install $U .tmp/check/ios/derived/Build/Products/Debug-iphonesimulator/IAMCEO-iOS-TestHost.app
+   ```
+3. 연결 코드를 받아(5분 동안 한 번만 쓸 수 있다) 붙인다. `$B`와 `$H`는 3절과 같다.
+   ```sh
+   C=$(curl -s -X POST -H "$H" -H 'Content-Type: application/json' -d '{}' $B/api/pair/start | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])')
+   xcrun simctl launch $U com.iamceo.native.ios.testhost --pair "iamceo://pair?c=$C&u=$B"
+   xcrun simctl io $U screenshot .tmp/iphone.png
+   ```
+   서명하지 않은 앱이라 연결을 저장하지 못했다는 안내가 나올 수 있다. 연결은 그대로 되고, 앱을 다시 켜면 새 코드로 다시 붙인다.
+4. 3절의 API로 메시지·결재·자료를 만들며 화면이 따라오는지 찍어 본다. 실제로 눌러야 하는 것은 XCUITest로 한다(본보기: `native/Tests/ApproveUI/`).
+5. 끝나면 `xcrun simctl shutdown $U; xcrun simctl delete $U`
+
+연결 없이 화면만 볼 때는 `--pair` 대신 `--demo --screen <home|chat|inbox|team|files> --open <id>`로 샘플을 연다. 시험용 앱은 문구 표가 없어 다듬기 전 한국어가 보인다.
+
+## 5. Mac 앱 화면
+
+`nice bash scripts/check.sh swift`가 만든 앱을 샘플로 띄워 찍고 끝낸다. `--peek`은 창을 화면 왼쪽 밖에 두어 2pt만 남긴다. 유리 효과는 회색으로 찍히므로 배치와 글자만 본다.
+
+```sh
+mkdir -p .tmp/shots
+.tmp/check/swift/build/debug/IAMCEO -NSApplicationCrashOnExceptions NO --demo --peek --screen chat --snapshot "$PWD/.tmp/shots" --snapshot-delay 5
+```
+
+`--screen`을 바꿔 다섯 화면을 모두 찍고, 고치기 전 화면과 `docs/DESIGN.md`의 기준에 견준다. 그 밖의 샘플 옵션은 `native/Sources/IAMCEO/IAMCEOApp.swift`와 `Views/AppShell.swift`에 있다.
+
+## 6. 흐름마다 볼 것
+
+- **프로젝트 바꾸기**: 다른 프로젝트의 메시지가 섞이지 않는다. 돌아왔을 때 읽던 자리와 쓰던 글이 남아 있다. 여러 번 빠르게 바꿔도 마지막에 고른 것이 보인다.
+- **대화**: 긴 글, 표, 코드가 잘리지 않는다. 새 메시지가 와도 읽던 자리가 움직이지 않는다. 첫 화면이 비어 보이지 않는다.
+- **보내기**: 한 번만 들어가고, 전달 상태가 바뀐다. 서버를 끈 채 보내면 쓴 글이 남고 다시 보낼 수 있다.
+- **결재**: 카드가 뜨고, 답하면 바로 닫히고, 다른 기기의 화면에서도 닫힌다. 같은 카드에 두 번 답할 수 없다.
+- **자료 열기**: 문서, 표, HTML, 이미지를 하나씩 연다. 아주 긴 자료를 열고 스크롤해 멈춤이 없는지 본다.
+- **끌어다 놓기**: `IAMCEO_REQUIRE_APPKIT_TESTS=1 nice bash scripts/check.sh swift`로 확인한다. Finder에서 끌어온 파일이 업로드되고 첨부 칩이 남는지 보는 시험(`MacAttachmentUploadTests`)이 건너뛰어지면 실패로 끝난다.
+
+## 7. 충돌 기록
+
+앱이 꺼졌거나 화면이 멈췄으면 고치기 전에 기록부터 본다. 설치된 앱도 이름이 IAMCEO이므로 시각과 프로세스 번호로 시험한 것인지 가린다.
+
+```sh
+ls -lt ~/Library/Logs/DiagnosticReports | grep IAMCEO | head
+/usr/bin/log show --last 10m --style compact --predicate 'processID == <프로세스 번호>' | tail -50
+```
+
+확인을 마친 뒤에도 한 번 더 봐서 새 기록이 없는지 적는다. 기록에는 폴더 이름과 계정 이름이 들어 있으니 공개된 곳에 그대로 붙이지 않는다.
+
+## 8. 실제 AI로 볼 때
+
+가짜 팀장으로는 AI가 글을 어떻게 읽는지 알 수 없다. 지침이나 도구 설명을 고쳤으면 임시 폴더에서 실제 `claude`로 짧게 확인한다. `env -i`로 띄우지 않는다(`USER`가 없으면 로그인을 잘못 저장한다). 세션 안에서 띄울 때는 `env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_SESSION_ID claude ...`처럼 그 변수만 뺀다.
+
+## 마무리
+
+시험 서버와 시뮬레이터를 끄고, 다 쓴 `.tmp/`는 휴지통으로 옮긴다. 보고에는 돌린 명령과 결과, 찍은 화면, 못 한 것을 적는다. 이번에 새로 만든 확인 방법은 이 파일의 맞는 절에 한두 줄로 더한다.

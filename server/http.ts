@@ -936,6 +936,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
   const archivedProject = (id: string): void => {
     if (!store.requireProject(id).archived) throw new ApiError(404, "프로젝트를 찾을 수 없습니다", "project_not_found");
   };
+  /** 비서 모드·작업본·보관을 바꾸면 '프로그램 켜기'를 쓰는 프로젝트가 있는지가 달라진다: 미리 보기 문을 다시 맞춘다. 바꾸다 실패해도 맞춘다. */
+  const thenPreview = async <T>(change: Promise<T>): Promise<T> => { try { return await change; } finally { void programs.sync(); } };
   const fileSearch = (archived: boolean): Handler => (req, url, [id]) => {
     contractV2(req);
     strictQuery(url, ["q", "limit"], "INVALID_FILE_SEARCH_QUERY");
@@ -1464,7 +1466,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       activeProject(id!);
       const body = await parseBody(req, z.strictObject({ enabled: z.boolean(), cli: z.enum(["claude", "codex", "gemini"]).optional() }));
       if (!orch.setSecretaryMode) throw new ApiError(501, "비서 모드를 지원하지 않습니다", "secretary_mode_unsupported");
-      return Response.json(await orch.setSecretaryMode(id!, body));
+      return Response.json(await thenPreview(orch.setSecretaryMode(id!, body)));
     }),
     // 0.3.4: 비서의 모습(아잉이 종류)만 바꾼다. 비서 세션·모드는 건드리지 않아 일하는 중에도 된다.
     route("PUT", "/api/projects/:id/secretary/character", async (req, url, [id]) => {
@@ -1490,7 +1492,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         maxActive: z.number().int().min(1).max(4).optional(), maxWorktrees: z.number().int().min(1).max(8).optional(),
       }));
       if (!orch.setWorktreeMode) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
-      return Response.json(await orch.setWorktreeMode(id!, body) satisfies WorktreeModeResult);
+      return Response.json(await thenPreview(orch.setWorktreeMode(id!, body)) satisfies WorktreeModeResult);
     }),
     route("POST", "/api/projects/:id/worktrees/:wid/archive", async (req, url, [id, wid]) => {
       strictQuery(url, []);
@@ -1526,7 +1528,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const body = await parseBody(req, PatchProjectSchema);
       const patch = body.cwd === undefined ? body : { ...body, cwd: expandDir(body.cwd) };
       // 연결된 구현은 종료·commit·후속 hook까지 단일 진입점이 소유한다.
-      if (orch.patchProject) return Response.json(await orch.patchProject(id!, patch));
+      if (orch.patchProject) return Response.json(await thenPreview(orch.patchProject(id!, patch)));
       // 구형 v1 포트의 활성 프로젝트 메타데이터만 호환한다.
       // 보관 전환/보관된 세션과 v2는 새 진입점의 장벽 없이 처리하지 않는다.
       const project = store.requireProject(id!);

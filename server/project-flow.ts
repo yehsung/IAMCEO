@@ -6,7 +6,7 @@
 //    (tests/worktree-session.test.ts 와 tests/checks-off.test.ts 가 본다).
 // 2. 기능 코드는 늘 flowOn(store, projectId, "…") 으로 묻는다. 저장된 값(savedFlow)을 바로 쓰지 않는다.
 // 3. 켜고 끌 때 할 일(표시 파일 지우기·프로그램 끄기 등)은 projectFlows(store).onChange 에 건다. 비서 모드·작업본을 바꾸면 고르지 않은 칸의 값도 따라
-//    바뀌는데 그때는 부르지 않는다. 그 순간을 알아야 하면 그 모드를 바꾸는 자리에서 따로 다룬다.
+//    바뀌는데 그때는 부르지 않는다. 그 순간을 알아야 하면 그 모드를 바꾸는 자리에서 따로 다룬다(미리 보기 문은 http.ts 의 thenPreview).
 // 4. github 를 켤 때의 검사는 projectFlows(store).checkGitHub 에 넣는다. 없으면 켤 수 없다(github_not_ready).
 //
 // store.ts 가 이 파일을 부르므로 Store 는 타입으로만 쓴다.
@@ -124,6 +124,11 @@ export function savedFlow(store: FlowStore, projectId: string): ProjectFlow {
 /** 이 프로젝트에서 그 기능이 지금 듣는가(기능이 되고, 켜져 있음). 아직 안 되는 기능이면 DB 를 읽지 않는다. */
 export function flowOn(store: FlowStore, projectId: string, feature: FlowFeature, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): boolean {
   return ready[FEATURE_CAPABILITY[feature]] && savedFlow(store, projectId)[feature];
+}
+
+/** 반영 카드와 겹침 경고(S5)를 쓰는 프로젝트인가. 작업본을 켰다가 끈 프로젝트는 남은 작업본이 있어도 비서 모드까지 꺼져 있으면 예전의 team_merge 와 글 그대로다. */
+export function mergeCardsOn(store: Pick<Store, "secretaryModeOn" | "worktreeModeOn">, projectId: string): boolean {
+  return readyNow().mergeCards && (store.worktreeModeOn(projectId) || store.secretaryModeOn(projectId));
 }
 
 /** 지침에 넘길 켜진 기능(roles.ts RoleVars.FLOW). 하나도 없으면 빈 객체라 지침이 그대로다. */

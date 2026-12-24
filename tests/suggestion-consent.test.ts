@@ -77,6 +77,17 @@ describe("짧은 답은 물은 일에만", () => {
     expect(added.text).toContain("프로젝트 폴더 밖입니다");
   });
 
+  test("상관없는 결재의 '추천안으로 먼저'를 세우지 못한다. 기다리라고 한 말로만 세운다", async () => {
+    for (const [first, said, held] of [["괜찮아", null, false], ["제안 그만 받기", null, false], ["나중에", null, false], ["그렇게 해 줘", null, false], ["기다리지 마", null, false], ["그렇게 해 줘", "괜찮아", false],
+      ["기다려", null, true], ["버튼 색은 기다려", null, true], ["그렇게 해 줘", "기다려", true]] as const) {
+      const t = await world(), card = t.store.createDecision({ projectId: t.project.id, memberId: t.pay.id, who: t.pay.name, title: "버튼 색", options: [{ k: "a", label: "파랑" }, { k: "b", label: "회색" }] });
+      const answered = await t.answer(first), source = said ? await t.say(said) : answered;
+      expect(suggestionReply(t.store.db, source.id)).not.toBeNull();
+      // 이 카드에는 먼저 할 추천안이 없어, 근거 검사를 지나면 그 까닭으로 거절된다(세우는 일은 tests/provisional-decision.test.ts 가 본다).
+      expect([first, said, await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: card.id, hold: true, sourceMessageId: source.id }))]).toEqual([first, said, held ? "provisional_not_available" : REFUSED]);
+    }
+  });
+
   test("하던 턴을 멈추는 근거가 아니다. 제안 뒤에 쓴 '취소해'는 취소 멈춤에 듣는다", async () => {
     const t = await world();
     const blocker = (message: { id: string; body: string; at: string }, anyLength = false) => t.orch.urgentBlocker(t.store.requireMember(t.pay.id), { text: message.body, verified: true, source: ownerMessageSource(t.store.db, message) }, { anyLength });

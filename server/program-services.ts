@@ -45,7 +45,7 @@ export class ProgramServices {
   }
 
   private wanted(): boolean { return V040_READY.preview && this.store.listProjects().some(project => flowOn(this.store, project.id, "programs")); }
-  /** 듣는 주소나 설정이 바뀌었다. */
+  /** 듣는 주소나 설정이 바뀌었다. 비서 모드·작업본·보관을 바꾼 뒤에도 부른다(http.ts thenPreview): 고르지 않은 '프로그램 켜기'의 값이 따라 바뀌는데 그때는 onChange 가 오지 않는다. */
   sync(): Promise<void> { return this.preview.sync().catch(error => { console.warn("[preview] 미리 보기 문을 맞추지 못했습니다:", (error as Error).message); }); }
   /** 능력 값 preview. 켠 프로젝트가 없거나 여는 중이라 아직 열지 않은 것은 되는 것으로 보고, 열려고 했는데 열지 못했으면 false. */
   capability(): { preview: boolean } { return { preview: V040_READY.preview && !this.preview.failed }; }

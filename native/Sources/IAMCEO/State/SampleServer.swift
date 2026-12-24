@@ -293,6 +293,10 @@ final class SampleServer: @unchecked Sendable {
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             // 판 정리는 총괄에게 맡기는 일이다. 샘플에서는 맡겼다는 답만 한다(진행판은 그대로).
             return Self.json(["already": false])
+        case ("GET", "owner", 3) where s[2] == "memories":
+            // 0.4.0: 기본 견본에는 기억이 없다. 오류 대신 빈 목록을 보인다.
+            let on = (bootstrap["settings"] as? Object)?["ownerMemory"] as? Bool ?? true
+            return Self.json(["enabled": on, "limit": 12, "memories": [Any]()] as Object)
         default:
             // 샘플에 없는 기능(새 프로젝트, 터미널, 알림 기기 등). 화면은 이런 동작을 샘플에서 내보이지 않는다.
             return method == "GET" ? missing() : Self.json(["error": String(localized: "샘플에서는 할 수 없는 동작입니다. 실제 Mac에 연결하면 할 수 있습니다."), "code": "sample_unsupported"], status: 501)

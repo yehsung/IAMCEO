@@ -99,6 +99,19 @@ private actor FakeMemories: OwnerMemoryService {
         XCTAssertFalse(model.enabled); XCTAssertNil(model.failure)
     }
 
+    /// 샘플(둘러보기)에서 열면 오류가 아니라 빈 목록이 보이고, 끈 것도 그대로 읽힌다.
+    func testTheSampleServerShowsAnEmptyList() async throws {
+        let server = SampleServer(language: .ko)
+        defer { server.shutdown() }
+        let api = APIClient(endpoint: try ServerEndpoint(SampleServer.endpoint), accessCode: SampleServer.accessCode, session: server.session, liteStateEnabled: true)
+        let model = OwnerMemoryModel()
+        await model.load(api)
+        XCTAssertNil(model.failure); XCTAssertEqual(model.memories, []); XCTAssertTrue(model.enabled)
+        _ = try await api.patchSettings(request: SettingsPatchRequest(ownerMemory: false), revision: 0)
+        await model.load(api)
+        XCTAssertNil(model.failure); XCTAssertFalse(model.enabled)
+    }
+
     func testTitleFollowsTheName() {
         XCTAssertEqual(OwnerName.calling(OwnerMemoryText.title, "민수"), "민수에 대한 기억")
         XCTAssertEqual(OwnerName.calling(OwnerMemoryText.toggle, "대장"), "대장에 대해 기억하기")

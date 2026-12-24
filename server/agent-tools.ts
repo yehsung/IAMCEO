@@ -19,7 +19,7 @@ import { ERROR_CODES } from "../shared/error-codes.ts";
 import { FirstTalkSchema, mayFirstTalk, runFirstTalk, type FirstTalkArgs } from "./first-talk.ts";
 import { FIRST_TALK_DESCRIPTION } from "./opener-text.ts";
 import { openers } from "./openers.ts";
-import { flowOn, V040_READY, type FlowFeature } from "./project-flow.ts";
+import { flowOn, mergeCardsOn, type FlowFeature } from "./project-flow.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
 import type { AssignResult, Orchestrator, UrgentWaitReason } from "./orchestrator.ts";
@@ -200,6 +200,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - pm: 비서 모드의 PM(pmOf).
  * - wtAdd: 작업본을 켠 프로젝트의 총괄·PM(켜짐 기준) — team_add 에 workspace 인자와 작업본 설명.
  * - wtMerge: 작업본을 쓰는 중인 프로젝트(켜짐 또는 살아 있는 작업본 기록)의 총괄·PM(쓰는 중 기준) — team_merge 를 더 받는다.
+ * - mergeCards(0.4.0): 그 team_merge 에 반영 카드의 칸을 더한다(project-flow.ts mergeCardsOn). 작업본과 비서 모드를 둘 다 끈 프로젝트에 남은 작업본은 예전 판으로 반영한다.
  * - checks(0.3.5): 비서 모드이고 자동 검사(items)가 off 가 아닌 프로젝트의 팀장·PM — 항목에 답하는 칸과 request_items.
  * - interject·provisional·github·programs(0.4.0): 프로젝트가 고른 새 기능(project-flow.ts flowOn). 기능이 아직 안 되면 늘 거짓이다. 더하는 칸과 도구는 FLOW_ARGS·FLOW_TOOLS.
  * - schedule(0.4.0): 예약 도구를 받는 비서와 본사 AI(schedule-tool.ts maySchedule).
@@ -207,7 +208,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - first_talk(0.4.0): 먼저 거는 말을 켜고 끄는 비서(first-talk.ts mayFirstTalk).
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
+interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; mergeCards: boolean; checks: boolean }
 type FlowFlag = Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
@@ -225,6 +226,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
     checks: (pm || member.kind === "worker") && typeof store?.secretaryModeOn === "function" && store.secretaryModeOn(member.projectId) && checkModes(store as Store, member.projectId).items !== "off",
     wtAdd: lead && typeof store?.worktreeModeOn === "function" && store.worktreeModeOn(member.projectId),
     wtMerge: lead && typeof store?.worktreeInUse === "function" && store.worktreeInUse(member.projectId),
+    mergeCards: lead && typeof store?.secretaryModeOn === "function" && typeof store.worktreeModeOn === "function" && mergeCardsOn(store as Store, member.projectId),
   };
 }
 
@@ -1369,7 +1371,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
 
 /**
  * 0.4.0(S5) 반영 카드가 준비된 서버의 team_merge: 반영하지 않고 대표에게 카드를 올리는 ask·summary 를 더한다. 프로젝트마다 고르는 기능이 아니라 FLOW_ARGS 에 두지 않는다
- * (작업본을 쓰는 프로젝트의 총괄·PM 만 이 도구를 받는다). 준비되기 전에는 TOOLS.team_merge 그대로다.
+ * (작업본을 쓰는 프로젝트의 총괄·PM 만 이 도구를 받는다). 깃발(mergeCards)이 꺼져 있으면 TOOLS.team_merge 그대로다.
  */
 const TEAM_MERGE_CARDS: Tool<any> = tool(
   `${TOOLS.team_merge.description} 대표의 허락을 아직 받지 않았으면 ask: true 와 summary 로 반영 카드를 올린다: 대표가 누르면 서버가 반영하고 결과를 알려 준다.`,
@@ -1437,7 +1439,7 @@ function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   if (member.kind === "secretary" && flags.schedule && name === "decision_answer") return DECISION_ANSWER_SCHEDULE;
   if (member.kind === "secretary") return SECRETARY_VARIANTS[name] ?? TOOLS[name];
-  if (name === "team_merge" && V040_READY.mergeCards) return TEAM_MERGE_CARDS;
+  if (name === "team_merge" && flags.mergeCards) return TEAM_MERGE_CARDS;
   if (name === "team_add" && flags.wtAdd) return flags.pm ? (flags.checks ? TEAM_ADD_WORKSPACE_PM_CHECKS : TEAM_ADD_WORKSPACE_PM) : TEAM_ADD_WORKSPACE;
   const checked = flags.checks ? (flags.pm ? PM_CHECK_VARIANTS : WORKER_CHECK_VARIANTS)[name] : undefined;
   if (checked) return checked;

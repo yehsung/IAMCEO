@@ -21,7 +21,7 @@ import { ERROR_CODES, type ErrorCode } from "../../shared/error-codes.ts";
 import { langsParam, renderServerText, textRef, type ServerTextCode, type ServerTextRef } from "../../shared/server-text.ts";
 import type { ChangeRisk, Member, OwnerRequest, Project, WorktreeRecord } from "../../shared/types.ts";
 import { Changes } from "../changes.ts";
-import { V040_READY } from "../project-flow.ts";
+import { mergeCardsOn } from "../project-flow.ts";
 import { provisionalBook } from "../provisional-book.ts";
 import { secretaryBook } from "../secretary-book.ts";
 import { isPm } from "../secretary.ts";
@@ -454,14 +454,14 @@ function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: Team
   if (fresh) return { kind: "quote", requests, ...(suggested ? { suggested } : {}) };
   if (dropped.length) {
     if (quote) throw new ApiError(409, `${ERROR_CODES.merge_quote_stale.ko} (${listed(requests)})`, "merge_quote_stale");
-    throw new ApiError(409, `${ERROR_CODES.merge_quote_required.ko}${cardHint()} (${listed(dropped)})`, "merge_quote_required");
+    throw new ApiError(409, `${ERROR_CODES.merge_quote_required.ko}${cardHint(store, lead.projectId)} (${listed(dropped)})`, "merge_quote_required");
   }
   if (mode.pmMayMerge) return { kind: "pm", requests };
   if (quote) throw new ApiError(409, `${ERROR_CODES.merge_quote_stale.ko} (${listed(requests)})`, "merge_quote_stale");
-  throw wtError(409, "merge_quote_required", ERROR_CODES.merge_quote_required.ko + cardHint());
+  throw wtError(409, "merge_quote_required", ERROR_CODES.merge_quote_required.ko + cardHint(store, lead.projectId));
 }
 /** 반영 카드를 쓸 수 있으면 그 길을 함께 알린다. */
-const cardHint = (): string => V040_READY.mergeCards ? `. ${renderServerText(textRef("worktree.merge_card_hint"), "ko")}` : "";
+const cardHint = (store: Store, projectId: string): string => mergeCardsOn(store, projectId) ? `. ${renderServerText(textRef("worktree.merge_card_hint"), "ko")}` : "";
 
 /** 이 기록의 팀장에게 지난 반영(없으면 기록을 만든 때) 뒤에 이어진 요청(단계 무엇이든, 만든 차례). 시각은 ms 로 견준다(§12-7). */
 export function linkedRequests(store: Store, wt: Pick<WorktreeRecord, "memberId" | "mergedAt" | "createdAt">): OwnerRequest[] {

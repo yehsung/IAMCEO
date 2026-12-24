@@ -9,6 +9,7 @@ import { GEMINI_RULE_FILE_MAX_BYTES } from "../server/runner/gemini-inject.ts";
 import { providerLaunch } from "../server/runner/providers.ts";
 import type { RunnerMember, StartOpts } from "../server/runner/types.ts";
 import { serverCards } from "../server/server-cards.ts";
+import { worktreeOverlaps } from "../server/worktree-overlap.ts";
 import type { CheckpointItem, CliProvider, Member, RestorePlan, RestoreResult } from "../shared/types.ts";
 import { without, withoutNewFeatures } from "./fixtures/capabilities.ts";
 import { api, commit, git, head, mergeWorld, ok, until, type MergeWorld } from "./merge-fixture.ts";
@@ -45,6 +46,49 @@ describe("모두 켠 서버", () => {
     expect(added(t.secretary.id)).toEqual(["schedule", "remember", "first_talk"]);
     expect(added(t.lead.id)).toEqual(["github"]);
     expect(added(pay.member.id)).toEqual(["run"]);
+  });
+});
+
+describe("작업본을 켰다가 끈 프로젝트", () => {
+  /** 팀장 둘의 작업본이 남은 채로 작업본을 껐다. 비서 모드는 켠 적이 없다. 둘이 같은 줄을 고쳤다. */
+  async function left() {
+    const t = await mergeWorld(closers, { files: { "a.txt": "처음\n" } }), pay = await t.add("결제 연동", "pay"), login = await t.add("로그인", "login");
+    commit(pay.wt.path, { "a.txt": "결제\n" }, "결제"); commit(login.wt.path, { "a.txt": "로그인\n" }, "로그인");
+    const enabled = (on: boolean) => t.orch.setWorktreeMode(t.project.id, { enabled: on });
+    const seen = async () => {
+      const tools = listAgentTools(t.store.requireMember(t.lead.id), t.orch), before = t.notes(t.lead).length;
+      const refused = await t.call(t.lead, "team_merge", { member: "pay" }), ask = await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제 화면이 바뀝니다" });
+      t.orch.worktrees.checkOverlaps(t.project.id); await t.orch.worktrees.overlapsIdle();
+      return { tools, refused, ask, notes: t.notes(t.lead).slice(before).map(note => note.text), rules: (t.orch as unknown as { rulesFor(m: Member, p: unknown): string }).rulesFor(t.store.requireMember(t.lead.id), t.store.requireProject(t.project.id)) };
+    };
+    return { ...t, pay, login, enabled, seen };
+  }
+
+  test("남은 작업본이 있어도 도구, 거절 글, 겹침 알림, 지침이 0.4.0 기능이 없는 서버와 글자까지 같다", async () => {
+    const t = await left();
+    await t.enabled(false);
+    expect(t.store.worktreeInUse(t.project.id)).toBe(true);
+    const now = await t.seen(), before = await withoutNewFeatures(t.seen);
+    expect(now).toEqual(before);
+    // 예전 판의 team_merge 는 그대로 있고, 카드의 칸을 주면 아무것도 하지 않고 거절한다.
+    expect(now.tools.map(tool => tool.name)).toContain("team_merge");
+    expect([now.refused.isError, now.ask.isError, now.notes, t.store.listOpenDecisions(t.project.id)]).toEqual([true, true, [], []]);
+  });
+
+  test("끄기 전에 잰 겹침은 끈 뒤에 보이지 않는다. 다시 켜거나 비서 모드를 켜면 반영 카드를 쓴다", async () => {
+    const t = await left(), on = await t.seen(), overlaps = () => worktreeOverlaps(t.store).of(t.pay.wt.id).length;
+    expect(on.refused.text).toContain("ask: true");
+    expect([on.notes.length, overlaps()]).toEqual([1, 1]);
+    await t.enabled(false);
+    expect(overlaps()).toBe(0);
+    const cards = () => Object.keys((listAgentTools(t.store.requireMember(t.lead.id), t.orch).find(tool => tool.name === "team_merge")!.inputSchema as { properties: object }).properties).includes("ask");
+    expect(cards()).toBe(false);
+    await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+    expect(cards()).toBe(true);
+    await t.orch.setSecretaryMode(t.project.id, { enabled: false });
+    expect(cards()).toBe(false);
+    await t.enabled(true);
+    expect(cards()).toBe(true);
   });
 });
 

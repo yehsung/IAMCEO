@@ -8,7 +8,7 @@ import { DeviceKeys } from "../server/devices.ts";
 import { startServer } from "../server/http.ts";
 import type { OrchestratorApi } from "../server/orchestrator-api.ts";
 import { PREVIEW_LIMITS, PreviewDoor, previewHost, previewNames, type PreviewDoorDeps } from "../server/preview-proxy.ts";
-import { projectFlows } from "../server/project-flow.ts";
+import { forgetFlow, projectFlows } from "../server/project-flow.ts";
 import type { PreviewTarget } from "../server/runs.ts";
 import type { ServerCapabilities } from "../shared/operations.ts";
 import type { LeftoverList, PreviewTicket, ProgramRun } from "../shared/types.ts";
@@ -174,7 +174,11 @@ async function served(hosts = ["127.0.0.1"]) {
   const f = await fixture();
   const env = { IAMCEO_HOME: f.home, IAMCEO_PORT: "0" };
   updateConfigFile({ accessCode: "preview-code", hosts }, env);
-  const orch = { cliCommand: () => "fixture-cli", engineStatus: () => null } as unknown as OrchestratorApi;
+  // 모드와 보관은 저장만 한다(세션 일은 저마다의 시험이 본다).
+  const orch = { cliCommand: () => "fixture-cli", engineStatus: () => null,
+    setSecretaryMode: async (id: string, req: { enabled: boolean }) => ({ mode: f.store.setSecretaryMode(id, req), project: f.store.requireProject(id) }),
+    setWorktreeMode: async (id: string, req: { enabled: boolean }) => ({ mode: f.store.setWorktreeMode(id, { ...f.store.getWorktreeMode(id), ...req }), project: f.store.requireProject(id), warnings: [] }),
+    patchProject: async (id: string, patch: { archived?: boolean }) => f.store.patchProject(id, patch) } as unknown as OrchestratorApi;
   const left = fakeTable([{ pid: 700, command: "vite" }], { folders: { 700: f.work } });
   await f.runs.close();
   const server = await startServer({ config: loadConfig(env), store: f.store, bus: { epoch: "e", seq: 0, cursor: { epoch: "e", seq: 0 }, subscribe: () => () => {}, emit: () => {} } as never, orch, detectHosts: () => [],
@@ -222,6 +226,27 @@ describe("서버와 함께", () => {
     await until(t.closed, "꺼진 프로그램");
     expect((await tunnel(ticket)).status).toBe(407);
     expect((await f.api("POST", `/api/runs/${run.id}/preview`)).body.code).toBe("preview_unavailable");
+  }, 60_000);
+
+  test("비서 모드나 작업본을 끄거나 프로젝트를 보관해 쓰는 프로젝트가 없어지면 문이 닫힌다", async () => {
+    const f = await served(), path = `/api/projects/${f.project.id}`;
+    // '프로그램 켜기'를 고르지 않았다: 값이 모드를 따라간다.
+    forgetFlow(f.store, f.project.id);
+    const put = async (method: string, to: string, body: unknown) => expect((await f.api(method, to, body)).status).toBe(200);
+    const closes = async (close: () => Promise<void>) => {
+      const { run } = await f.runs.start(f.worker, { name: "web", command: f.serve });
+      const { status, body: ticket } = await f.api<PreviewTicket>("POST", `/api/runs/${run.id}/preview`), t = await tunnel(ticket);
+      expect([status, t.status]).toEqual([200, 200]);
+      await close();
+      await until(t.closed, "닫힌 문");
+      expect(await rejection(tunnel(ticket))).toBeInstanceOf(Error);
+    };
+    await put("PUT", `${path}/worktrees`, { enabled: true });
+    await closes(() => put("PUT", `${path}/worktrees`, { enabled: false }));
+    await put("PUT", `${path}/secretary`, { enabled: true });
+    await closes(() => put("PUT", `${path}/secretary`, { enabled: false }));
+    await put("PUT", `${path}/secretary`, { enabled: true });
+    await closes(() => put("PATCH", path, { archived: true }));
   }, 60_000);
 
   test("경로: 목록·기록·켜기·끄기. 명령을 보내도 받지 않고, 접속 코드가 있어야 한다", async () => {

@@ -9,6 +9,7 @@ import { lstatSync } from "node:fs";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import type { ChangeSource, WorktreeRecord } from "../shared/types.ts";
 import { isGeneratedPath, READ_ENV, readDiffArgs } from "./changes.ts";
+import { mergeCardsOn } from "./project-flow.ts";
 import type { Store } from "./store.ts";
 import { revParse, type GitResult, type WorktreeGit } from "./worktrees.ts";
 
@@ -29,7 +30,8 @@ export class WorktreeOverlaps {
   /** 이 작업본과 겹치는 것(대표 화면의 '자세히'). */
   of(worktreeId: string): NonNullable<ChangeSource["overlaps"]> {
     const wt = this.store.getWorktree(worktreeId);
-    if (!wt) return [];
+    // 작업본을 끈 뒤에는 다시 재지 않으므로 앞의 기록도 보이지 않는다.
+    if (!wt || !mergeCardsOn(this.store, wt.projectId)) return [];
     // 잰 뒤에 치웠거나 닫은 상대는 뺀다.
     const live = (id: string | null) => id === null || this.store.getWorktree(id)?.state === "active";
     return (this.pairs.get(wt.projectId) ?? []).filter(pair => (pair.a === worktreeId || pair.b === worktreeId) && live(pair.a) && live(pair.b))

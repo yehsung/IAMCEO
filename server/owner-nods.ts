@@ -68,6 +68,10 @@ export function nodToOffer(text: string): Nod | null {
 const TAKES_IT = /^(?:응|네|예|그래요?|좋아요?)?(?:(?:그렇게|[그이]대로)(?:해요?|해줘요?|해주세요|하세요|하자|진행해요?|진행해줘요?|진행해주세요|진행하자)|진행(?:해요?|해줘요?|해주세요|하세요|하자|합시다)?|승인(?:해요?|해줘요?|해주세요|합니다|할게요?)?|하자|goahead|approved?|proceed)$/;
 export const takesIt = (text: string): boolean => nodOf(text) === "yes" && TAKES_IT.test(bare(text));
 
+/** 하지 말고 두라는 말('기다려', '시작하지 마'). '나중에'와 '괜찮아'는 무엇을 미루는지 알 수 없어 아니고, '기다리지 말고'는 거꾸로다. */
+const WAIT = /기다려(?!\s*(?:도|줄))|기다리(?:세요|고\s*있)|멈춰|보류(?!\s*(?:하지|말))|시작하지\s*(?:마|말)|\b(?:wait|hold|pause)\b/i, NO_WAIT = /\b(?:don'?t|do not|no need to|stop)\s+(?:wait|hold|pause)/i;
+export const saysWait = (text: string): boolean => WAIT.test(text.normalize("NFC")) && !NO_WAIT.test(text);
+
 /** 여럿 가운데 어느 것인지 드러내는 말: 차례, 전부, 추천. */
 const WHICH = /추천|번째|첫|둘|모두|전부|마지막|\d|\b(?:first|second|third|last|both|all|every|recommend\w*)\b/i;
 /** 어느 것에나 붙는 말의 머리. 제목에 같은 낱말이 있어도 그것을 가리킨 것이 아니다. */

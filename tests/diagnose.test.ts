@@ -182,6 +182,31 @@ describe("진단 파일 만들기", () => {
     expect(database.projects[0].name).toBeUndefined();
   });
 
+  test("새로 담는 사건 줄에는 git 원문·파일 이름·폴더 경로가 없고, 무엇이 실패했는지는 남는다. 예전부터 담던 줄은 그대로다", async () => {
+    const t = seededHome();
+    cleanups.push(() => t.store.db.close());
+    const logs = join(t.home, "logs"), at = "2026-12-01T00:00:00.000Z", folder = "/Users/someone/My (Secret), Project";
+    const pairs = [
+      ["[worktree] merge failed (code 1): error: Your local changes to 'plan-secret.md' would be overwritten", "[worktree] merge failed (code 1)"],
+      ["[worktree] worktree add failed (code -1, timed out): fatal: https://user:ghp_fixture@github.com/a.git", "[worktree] worktree add failed (code -1, timed out)"],
+      [`[worktree] wt_1 (one): could not move ${folder} to .iamceo-trash`, "[worktree] wt_1 (one): could not move [경로] to .iamceo-trash"],
+      [`[worktree] wt_1: merge into ${folder} may still be running (git alive); will check again`, "[worktree] wt_1: merge into [경로] may still be running (git alive); will check again"],
+      [`[worktree] wt_1: merge left ${folder} mid-merge`, "[worktree] wt_1: merge left [경로] mid-merge"],
+      [`[worktree] ${folder}: autostash 0123abcd was not applied`, "[worktree] [경로]: autostash 0123abcd was not applied"],
+      ["[worktree] wt_1 (one): iamceo/one has commits outside origin/main and the archive; kept the branch", "[worktree] wt_1 (one): iamceo/one has commits outside origin/main and the archive; kept the branch"],
+      [`[build] 자리를 적지 못했습니다(다시 켜면 잊습니다): ENOENT: no such file or directory, rename '${folder}/a' -> '${folder}/b'`, "[build] 자리를 적지 못했습니다(다시 켜면 잊습니다): ENOENT: no such file or directory, rename '[경로]' -> '[경로]'"],
+      [`[storage] 작업 폴더를 재지 못했습니다: 모르는 문장 ${folder} 의 뒤`, "[storage] 작업 폴더를 재지 못했습니다: 모르는 문장 [경로]"],
+      ["[storage] 작업 폴더 3개 1.2GB (파일 10개를 2초에 확인)", "[storage] 작업 폴더 3개 1.2GB (파일 10개를 2초에 확인)"],
+      ["[core] socket /tmp/fixture.sock closed", "[core] socket /tmp/fixture.sock closed"],
+    ] as const;
+    for (const name of ["server.log.1", "server.err.log.1", "server.err.log"]) rmSync(join(logs, name), { force: true });
+    writeFileSync(join(logs, "server.log"), pairs.map(([line]) => `${at} ${line}\n`).join(""));
+    const made = await createDiagnostics({ home: t.home, dbPath: t.config.dbPath, config: t.config, db: t.store.db, source: "server", versions: { server: "0.4.0" }, doctor: null, service: async () => null, crashReportsDir: null });
+    const out = made.path.replace(/\.zip$/, "");
+    expect(readFileSync(join(out, "events.txt"), "utf8").trimEnd().split("\n")).toEqual(pairs.map(([, line]) => `server.log: ${at} ${line}`));
+    expect(readFileSync(join(out, "logs", "server.log.txt"), "utf8")).not.toContain("ghp_fixture");
+  });
+
   test("늘 쌓이는 줄이 드문 사건을 밀어내지 않는다. 파일마다 몫을 나누고 차례와 가리기는 그대로다", async () => {
     const t = seededHome();
     cleanups.push(() => t.store.db.close());
@@ -243,6 +268,9 @@ describe("진단 파일 만들기", () => {
 
   test("가리기와 서비스 요약, zip 모양", () => {
     expect(redact("a SECRETVALUE1 b SECRETVALUE1", ["SECRETVALUE1"])).toBe("a [가림] b [가림]");
+    // 주소 속 로그인 값. 뒤의 글과 JSON 모양은 그대로다.
+    expect(redact("fatal: https://user:ghp_fixture@github.com/a/b.git https://ghp_fixture@github.com ssh://host/a@b", [])).toBe("fatal: https://[가림]@github.com/a/b.git https://[가림]@github.com ssh://host/a@b");
+    expect(redact('{"urls":["http://127.0.0.1:7878","a@b"]}', [])).toBe('{"urls":["http://127.0.0.1:7878","a@b"]}');
     expect(redact('{"accessCode":"abcdefgh2345"} token=zzzzzzzzzz Bearer qwertyuiop', [])).toBe('{"accessCode":"[가림]"} token=[가림] Bearer [가림]');
     expect(serviceSummary("gui/1/x = {\n\tpath = /p\n\targuments = {\n\t\tstate = fake\n\t}\n\tpid = 3\n}\n")).toBe("path = /p\npid = 3");
     const zip = buildZip([{ name: "a/b.txt", data: Buffer.from("안녕 hello") }, { name: "a/c.json", data: Buffer.from("{}") }], new Date(2026, 10, 13, 3, 4, 6));

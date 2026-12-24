@@ -1028,7 +1028,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       not_ask: z.array(z.strictObject({ quote: z.string(), note: oneLine(120) })).max(60).optional().describe("시킨 말이 아닌 부분. 여러 개를 한 번에"),
       wait: z.array(z.strictObject({ item: ITEM_ID, for: oneLine(120), until: z.iso.date().optional() })).max(60).optional(),
       keep: z.array(z.strictObject({ message_id: text, from: text.optional().describe("본문의 첫 문장"), to: text.optional().describe("본문의 끝 문장") })).max(10).optional().describe("대표가 '이 글 그대로'라고 준 글. 앞뒤에 대표가 한 말이 섞였으면 from·to 로 본문만"),
-      unkeep: z.array(z.strictObject({ keep: text, reason: oneLine(120), quote: z.string() })).max(10).optional().describe("지킬 글에서 빼기. 대표가 그렇게 말한 원문이 필요하다"),
+      unkeep: z.array(z.strictObject({ keep: text, reason: oneLine(120), quote: z.string(), text: z.string().trim().min(1).optional().describe("뺄 문장(지킬 글에서 글자 그대로). 없으면 통째로 뺀다") })).max(10).optional().describe("지킬 글에서 빼기. 대표가 그렇게 말한 원문이 필요하다"),
     }),
     (orch, member, a: RequestItemsArgs) => reply(manageItems(orch.store, member, a)),
   ),

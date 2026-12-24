@@ -14,7 +14,7 @@ import { formatSystem, normalizeSpace, quotedInline, REQUEST_HEAD } from "../del
 import { clipLine, CLOSED_STAGES, secretaryBook } from "../secretary-book.ts";
 import { ApiError, type Store } from "../store.ts";
 import { decisionRequestId, turnDeliveryIds } from "./secretary.ts";
-import { fullBody, keepLater, keepsForItem, keepUnits, supersede } from "./text-checks.ts";
+import { fullBody, isKept, keepLater, keepsForItem, keepUnits, supersede } from "./text-checks.ts";
 
 /** 지시 글과 도구 답에 싣는 대표 말의 길이. */
 const QUOTE_LINE_MAX = 120;
@@ -310,13 +310,14 @@ export function assignedText(store: Store, projectId: string, items: readonly Ch
   }, "");
 }
 
-/** 지킬 글 한 줄. 문장 수는 지킬 문장, 뺀 곳은 괄호로 시킨 말이다. */
+/** 지킬 글 한 줄. 문장 수는 지킬 문장, 뺀 곳은 괄호로 시킨 말과 대표 말로 뺀 문장이다. */
 export function keepLine(store: Store, keep: KeepText): string {
   const body = checksBook(store).sourceText(keep.sourceKind, keep.sourceId) ?? "";
   const from = `${keep.sourceKind === "message" ? "대표 글" : "결재 메모"} #${keep.sourceId}`;
   if (keep.kind === "swap") return `${keep.id} 바꾸기(${from}): ${said(body.slice(keep.range.start, keep.range.end))}. 글자 그대로 바꾼다.`;
-  const us = keepUnits(store, keep, body), orders = us.filter(u => u.why === "paren").length;
-  return `${keep.id} 전문(${from}, ${us.filter(u => u.why === null || u.why === "before").length}문장). 글자 그대로 쓴다.${orders ? ` 괄호로 시킨 ${orders}곳은 뺐다.` : ""}`;
+  const us = keepUnits(store, keep, body), orders = us.filter(u => u.why === "paren").length, kept = us.filter(isKept).length;
+  const cut = checksBook(store).cuts(keep.id).length ? keepUnits(store, keep, body, []).filter(isKept).length - kept : 0;
+  return `${keep.id} 전문(${from}, ${kept}문장). 글자 그대로 쓴다.${orders ? ` 괄호로 시킨 ${orders}곳은 뺐다.` : ""}${cut ? ` 대표 말로 뺀 문장 ${cut}.` : ""}`;
 }
 
 /** 아직 항목이 덮지 않은 말 하나. blocks 는 이것이 남았으면 완료가 아닌가(시키는 말투나 물음). 아니면 PM 의 도구 답에만 보인다. */
@@ -799,7 +800,7 @@ export interface RequestItemsArgs {
   not_ask?: { quote: string; note: string }[];
   wait?: { item: string; for: string; until?: string }[];
   keep?: { message_id: string; from?: string; to?: string }[];
-  unkeep?: { keep: string; reason: string; quote: string }[];
+  unkeep?: { keep: string; reason: string; quote: string; text?: string }[];
 }
 
 /** PM 이 항목 목록을 보고 고친다. 한 번의 호출은 거래 하나다: 하나라도 틀리면 모두 되돌리고 어느 것이 틀렸는지 말한다. */
@@ -840,15 +841,19 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
       const range = keepRange(m, k), before = book.keeps(pm.projectId).filter(o => o.kind === "full" && o.sourceKind === "message" && o.sourceId === m.id);
       const { keep } = book.addKeep({ projectId: pm.projectId, sourceKind: "message", sourceId: m.id, body: m.body, kind: "full", range, addedBy: pm.id });
       // 한 글의 전문은 하나다: 범위를 다시 정하면 앞의 것을 갈음한다.
-      for (const old of before) if (old.id !== keep.id) book.dropKeep(old.id, { reason: "범위를 다시 정함" });
+      for (const old of before) if (old.id !== keep.id) { book.carryCuts(old, keep); book.dropKeep(old.id, { reason: "범위를 다시 정함" }); }
       added.push(keep.id);
     }
     for (const k of a.unkeep ?? []) {
       const keep = book.keep(k.keep);
       if (!keep || keep.projectId !== pm.projectId || !keep.on) throw new ApiError(404, `지킬 글을 찾을 수 없습니다: ${k.keep}`, "item_not_found");
       const quote = dropWords(store, keep, k.quote);
-      if (typeof quote === "string") throw new ApiError(400, `근거로 쓸 수 없는 대표 말입니다: ${said(k.quote)}. ${quote}${keep.kind === "full" ? ". unkeep 은 전문을 통째로 뺍니다. 앞뒤에 잘못 든 문장만 빼려면 keep 에 message_id 와 from·to(본문의 시작·끝)를 넣어 범위를 다시 정하세요" : ""}`, "owner_words_invalid");
-      book.dropKeep(keep.id, { reason: k.reason, quote });
+      if (typeof quote === "string") throw new ApiError(400, `근거로 쓸 수 없는 대표 말입니다: ${said(k.quote)}. ${quote}${keep.kind === "full" && k.text === undefined ? ". 이 unkeep 은 전문을 통째로 뺍니다. 가운데 문장만 빼려면 text 에 그 문장을 넣고, 앞뒤에 잘못 든 문장만 빼려면 keep 에 message_id 와 from·to(본문의 시작·끝)를 넣어 범위를 다시 정하세요" : ""}`, "owner_words_invalid");
+      if (k.text === undefined) book.dropKeep(keep.id, { reason: k.reason, quote });
+      else {
+        const { sourceId, ...range } = quote;
+        if (!book.cutKeep(keep.id, { range: cutRange(store, keep, k.text), sourceId, quote: range, addedBy: pm.id })) throw new ApiError(503, "문장만 빼는 기능을 지금 쓸 수 없습니다. 서버를 다시 켠 뒤 해 보세요", "item_not_found");
+      }
     }
     return touched;
   });
@@ -860,10 +865,13 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
   for (const id of changed) { const item = book.item(id); if (item) shown.set(item.id, item); }
   if (!request && !changed.size) for (const { item } of book.openItems(pm.projectId, "9999-12-31")) { shown.set(item.id, item); if (item.requestId && !requestIds.includes(item.requestId)) requestIds.push(item.requestId); }
   const lines = [...shown.values()].map(item => itemLine(book, item));
-  const keeps = book.keeps(pm.projectId).filter(k => !requestIds.length || [...shown.values()].some(i => i.sourceKind === k.sourceKind && i.sourceId === k.sourceId) || a.keep?.some(m => bareId(m.message_id) === k.sourceId));
+  const keeps = book.keeps(pm.projectId).filter(k => !requestIds.length || [...shown.values()].some(i => i.sourceKind === k.sourceKind && i.sourceId === k.sourceId) || a.keep?.some(m => bareId(m.message_id) === k.sourceId) || a.unkeep?.some(u => bareId(u.keep) === k.id));
   const words = requestIds.flatMap(id => unsplit(store, pm.projectId, id)).map(w => said(w.text));
+  const whole = (a.unkeep ?? []).filter(k => k.text === undefined), parts = (a.unkeep ?? []).filter(k => k.text !== undefined);
+  const waitingFor = (id: string) => { const keep = book.keep(id); return !!keep && book.itemsOfSource(keep.sourceKind, keep.sourceId).some(i => i.state === "open" && book.waiting(i.id).length > 0); };
   return [
-    ...(a.unkeep?.length ? [`지킬 글에서 뺐습니다: ${a.unkeep.map(k => bareId(k.keep)).join(", ")}`] : []),
+    ...(whole.length ? [`지킬 글에서 뺐습니다: ${whole.map(k => bareId(k.keep)).join(", ")}`] : []),
+    ...parts.map(k => `지킬 글 ${bareId(k.keep)} 에서 이 문장만 뺐습니다: ${said(k.text!)}${waitingFor(k.keep) ? ". 이미 맡긴 지시에는 앞 글이 실려 있습니다. 직원에게 알리세요" : ""}`),
     ...(lines.length ? lines : ["항목이 없습니다"]),
     ...keeps.map(k => `[지킬 글] ${keepLine(store, k)}`),
     ...added.flatMap(id => book.keep(id) ?? []).filter(k => !book.itemsOfSource(k.sourceKind, k.sourceId).some(i => i.range && (request ? i.requestId === request.id : i.state === "open")))
@@ -881,6 +889,19 @@ function keepRange(m: Message, k: { from?: string; to?: string }): Range {
   };
   const from = k.from ? find(k.from, 0) : null, to = k.to ? find(k.to, from?.start ?? 0) : null;
   return from || to ? { start: from?.start ?? Math.min(range.start, to!.start), end: to?.end ?? m.body.length } : range;
+}
+
+/** unkeep 의 text 가 가리키는 자리. 전문 안에 한 곳이어야 하고, 빼고도 지킬 문장이 남아야 한다. */
+function cutRange(store: Store, keep: KeepText, text: string): Range {
+  const refuse = (why: string) => new ApiError(400, `${said(text)}: ${why}`, "item_quote_missing");
+  if (keep.kind !== "full") throw refuse("바꾸기 한 줄에는 text 를 쓰지 않습니다. 통째로 빼려면 text 없이 부르세요");
+  const body = checksBook(store).sourceText(keep.sourceKind, keep.sourceId) ?? "", places = quotePlaces(body, text).filter(p => p.start >= keep.range.start && p.end <= keep.range.end);
+  if (!places.length) throw refuse(`지킬 글 ${keep.id} 에 없는 문장입니다. text 는 대표 글에서 글자 그대로 옮기세요`);
+  if (places.length > 1) throw refuse(`지킬 글 ${keep.id} 에 ${places.length}곳 있습니다. 앞뒤 문장을 더 넣어 한 곳만 짚으세요`);
+  const range = places[0]!, kept = keepUnits(store, keep, body).filter(isKept), hit = (u: Range) => u.start < range.end && range.start < u.end;
+  if (!kept.some(hit)) throw refuse("이미 견주지 않는 말입니다(대표 말로 뺐거나 괄호·따로 이름 붙인 지시입니다)");
+  if (kept.every(hit)) throw refuse("지킬 문장이 모두 빠집니다. 통째로 빼려면 text 없이 부르세요");
+  return range;
 }
 
 const STATE_TEXT = { open: "아직", done: "했음", answered: "답함", not_done: "못 함", not_ask: "시킨 말이 아님", replaced: "다시 나눔" } as const;

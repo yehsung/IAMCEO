@@ -107,6 +107,9 @@ export interface KeepWaiver {
   createdAt: string;
 }
 
+/** 지킬 글 가운데 대표 말로 뺀 자리. */
+export interface KeepCut { range: Range; sourceId: string; quote: Range; addedBy: string; createdAt: string }
+
 export type CheckPlace = "post" | "owner_notify" | "ask" | "file";
 export type CheckResult = "pass" | "returned" | "sent_marked" | "shown" | "not_compared" | "broken";
 export interface CheckRunInput {
@@ -745,7 +748,9 @@ export class ChecksBook {
     return this.tx(() => {
       const found = this.row("SELECT * FROM keep_texts WHERE source_kind = ? AND source_id = ? AND kind = ? AND start_at = ? AND end_at = ?", input.sourceKind, input.sourceId, input.kind, input.range.start, input.range.end);
       if (found && found.source_hash === hash && (found.state === "on" || input.addedBy === "server")) return { keep: toKeep(found), created: false };
-      // 원문이 바뀐 자리(다시 답한 결재 메모)는 새 지킬 글이다: 통과한 때·횟수·되물은 기록·풀린 곳을 비운다.
+      // 대표 말로 통째로 뺐던 글을 PM 이 다시 더하면 처음부터 다시 지킨다(그때 뺀 문장도 되살린다).
+      if (found && (found.source_hash !== hash || found.off_source_id) && this.has("cuts")) this.run("DELETE FROM keep_cuts WHERE keep_id = ?", found.id);
+      // 원문이 바뀐 자리(다시 답한 결재 메모)는 새 지킬 글이다: 통과한 때·횟수·되물은 기록·풀린 곳·뺀 문장을 비운다.
       if (found && found.source_hash !== hash) {
         this.run("DELETE FROM keep_waivers WHERE keep_id = ?", found.id);
         this.run("UPDATE keep_texts SET source_hash = ?, passed_at = NULL, returns = 0, asked_extra_json = '[]', context_file_id = ? WHERE id = ?", hash, input.contextFileId ?? null, found.id);
@@ -787,6 +792,23 @@ export class ChecksBook {
   dropKeep(id: string, input: { reason: string; quote?: { sourceId: string } & Range }, at = nowIso()): boolean {
     return this.run("UPDATE keep_texts SET state = 'off', off_reason = ?, off_source_id = ?, off_start = ?, off_end = ?, updated_at = ? WHERE id = ? AND state = 'on'",
       input.reason, input.quote?.sourceId ?? null, input.quote?.start ?? null, input.quote?.end ?? null, at, id.replace(/^#/, "")) > 0;
+  }
+
+  /** 지킬 글의 가운데 한 자리만 뺀다. quote 는 그렇게 하라고 한 대표 말의 자리다. 표가 없으면 false. */
+  cutKeep(id: string, cut: Omit<KeepCut, "createdAt">, at = nowIso()): boolean {
+    if (!this.has("cuts")) return false;
+    this.run("INSERT OR IGNORE INTO keep_cuts (keep_id, start_at, end_at, source_id, quote_start, quote_end, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      id, cut.range.start, cut.range.end, cut.sourceId, cut.quote.start, cut.quote.end, cut.addedBy, at);
+    return true;
+  }
+  /** 지킬 글에서 뺀 자리(글 차례). */
+  cuts(keepId: string): KeepCut[] {
+    if (!this.has("cuts")) return [];
+    return this.rows("SELECT * FROM keep_cuts WHERE keep_id = ? ORDER BY start_at, end_at", keepId).map(r => ({ range: { start: r.start_at, end: r.end_at }, sourceId: r.source_id, quote: { start: r.quote_start, end: r.quote_end }, addedBy: r.added_by, createdAt: r.created_at }));
+  }
+  /** 전문의 범위를 다시 정했다: 앞 전문에서 뺀 자리 가운데 새 범위 안의 것을 새 전문에도 적는다(같은 글이라 자리도 같다). */
+  carryCuts(from: KeepText, to: KeepText): void {
+    for (const c of this.cuts(from.id)) if (c.range.start >= to.range.start && c.range.end <= to.range.end) this.cutKeep(to.id, c, c.createdAt);
   }
 
   /** 처음 통과한 때를 적는다(다시 불러도 처음 때가 남는다). */

@@ -195,6 +195,7 @@ describe("지킬 본문만 지킨다", () => {
     const first = t.full();
     expect(await refused(t.manage({ keep: [{ message_id: t.said.id, from: "없는 첫 문장입니다" }] }))).toContain("그 글에 없는 문장입니다");
     expect(await refused(t.manage({ unkeep: [{ keep: first.id, reason: "앞말", quote: "그 말은 빼" }] }))).toContain("keep 에 message_id 와 from·to");
+    expect(await refused(t.manage({ unkeep: [{ keep: first.id, reason: "앞말", quote: "그 말은 빼", text: "새 안내문이야" }] }))).not.toContain("통째로 뺍니다");
     expect(await ok(t.manage({ keep: [{ message_id: t.said.id, from: NOTICE[0], to: NOTICE[8] }] }))).toContain("9문장");
     expect(t.book.keep(first.id)!.on).toBe(false);
     expect(t.said.body.slice(t.full().range.start, t.full().range.end)).toBe(BODY);
@@ -231,6 +232,63 @@ describe("지킬 본문만 지킨다", () => {
     expect(await ok(t.manage({ split: [{ quote: NOTICE[6], text: "사진 올리는 자리" }] }))).toContain("8문장");
     // 한 문장만 '시킨 말이 아니다'라고 적은 자리도 지시가 아니다.
     expect(await ok(t.manage({ not_ask: [{ quote: NOTICE[3], note: "안내문의 문장" }] }))).toContain("8문장");
+  }, SLOW);
+
+  test("대표 말로 가운데 문장만 뺀다. 뺀 문장은 자료에 남아 있어도, 없어도 되고 다른 문장은 그대로 견준다", async () => {
+    const t = await noticed(`${HEAD}\n\n${BODY}`), quote = "결제 내역 이야기는 안내문에서 빼도 괜찮아요";
+    await ok(t.manage({ keep: [{ message_id: t.said.id }] }));
+    const keep = t.full(), drop = (text: string, more: Record<string, unknown> = {}) => t.manage({ unkeep: [{ keep: keep.id, reason: "필요 없음", quote, text, ...more }] });
+    // 대표가 그렇게 말하기 전에는 통째로 빼는 것과 같은 잣대로 거절한다.
+    expect(await refused(drop(NOTICE[5]!))).toContain("대표 글에 없습니다");
+    await assigned(t, { text: "안내문 올리기", request_id: t.request.id, items: [{ quote: HEAD, text: "안내문 그대로 올리기" }] });
+    await Bun.sleep(3);
+    const said = t.store.createMessage({ projectId: t.project.id, mine: true, kind: "지시", body: quote });
+    expect(await refused(drop("없는 문장이에요"))).toContain("없는 문장입니다");
+    expect(await refused(drop("주세요."))).toContain("4곳 있습니다. 앞뒤 문장을 더 넣어 한 곳만 짚으세요");
+    expect(await refused(drop(BODY))).toContain("지킬 문장이 모두 빠집니다. 통째로 빼려면 text 없이");
+    expect(t.book.cuts(keep.id)).toEqual([]);
+    const reply = await ok(drop(NOTICE[5]!));
+    expect(reply).toContain(`지킬 글 ${keep.id} 에서 이 문장만 뺐습니다: "${NOTICE[5]}". 이미 맡긴 지시에는 앞 글이 실려 있습니다`);
+    expect(reply).toContain("8문장). 글자 그대로 쓴다. 대표 말로 뺀 문장 1.");
+    // 뺀 문장은 본문이라 '나누지 않은 말'로 다시 떠오르지 않는다.
+    expect(reply.split("아직 나누지 않은 말")[1] ?? "").not.toContain("결제 내역");
+    expect(t.book.cuts(keep.id)).toMatchObject([{ sourceId: said.id, addedBy: t.pm.id }]);
+    expect(await refused(drop(NOTICE[5]!))).toContain("이미 견주지 않는 말입니다");
+
+    const item = t.book.items(t.request.id).find(i => i.text === "안내문 그대로 올리기")!;
+    const report = (id: string) => t.call(t.worker, "post", { kind: "완료", title: "안내문을 올렸습니다", body: id, file_ids: [id], results: [{ item: item.id, state: "done", ref: `#${id}` }] });
+    const bad = await upload(t, "안내문", { html: page(NOTICE.filter((_, i) => i !== 5 && i !== 7)) });
+    const back = await refused(report(bad.id));
+    expect(back).toContain("한 곳 다릅니다");
+    expect(back).toContain(`대표 글: ${NOTICE[7]}`);
+    expect(back).not.toContain(NOTICE[5]!);
+    const whole = await upload(t, "안내문", { html: page(NOTICE), replaces: bad.id });
+    await ok(report(whole.id));
+    await rest(t, t.worker); await rest(t, t.pm);
+    await assigned(t, { text: "다시 다듬기", request_id: t.request.id, items: [{ item: item.id }] });
+    await ok(report((await upload(t, "안내문", { html: page(NOTICE.filter((_, i) => i !== 5)), replaces: whole.id })).id));
+
+    // 범위를 다시 정하면 새 범위 안의 것만 옮긴다. 대표 말로 통째로 뺐다가 다시 더하면 처음부터다.
+    await ok(t.manage({ keep: [{ message_id: t.said.id, from: NOTICE[1], to: NOTICE[8] }] }));
+    expect(t.full().id).not.toBe(keep.id);
+    expect(t.book.cuts(t.full().id)).toHaveLength(1);
+    await ok(t.manage({ keep: [{ message_id: t.said.id, from: NOTICE[0], to: NOTICE[4] }] }));
+    expect(t.book.cuts(t.full().id)).toEqual([]);
+    await ok(t.manage({ keep: [{ message_id: t.said.id }] }));
+    expect([t.full().id, t.book.cuts(keep.id).length]).toEqual([keep.id, 1]);
+    await ok(t.manage({ unkeep: [{ keep: keep.id, reason: "안 씀", quote }] }));
+    expect(await ok(t.manage({ keep: [{ message_id: t.said.id }] }))).toEndWith("9문장). 글자 그대로 쓴다.");
+    expect(t.book.cuts(keep.id)).toEqual([]);
+  }, SLOW);
+
+  test("뺀 자리의 표가 없는 DB 에서도 지킬 글은 그대로고, 문장만 빼기는 할 수 없다고 한다", async () => {
+    const t = await noticed(BODY), quote = "결제 내역 이야기는 안내문에서 빼도 괜찮아요";
+    t.db.exec("DROP TABLE keep_cuts");
+    await ok(t.manage({ keep: [{ message_id: t.said.id }] }));
+    await Bun.sleep(3);
+    t.store.createMessage({ projectId: t.project.id, mine: true, kind: "지시", body: quote });
+    expect(await refused(t.manage({ unkeep: [{ keep: t.full().id, reason: "뺌", quote, text: NOTICE[5] }] }))).toContain("지금 쓸 수 없습니다");
+    expect(await ok(t.manage({}))).toContain("9문장");
   }, SLOW);
 
   test("다른 요청의 글을 지킬 글로 더하면 저절로 견주지 않는다고 말한다", async () => {

@@ -236,25 +236,29 @@ export async function supersede(store: Store, keepId: string): Promise<void> {
  * 전문의 조각. PM 이 따로 이름 붙인, 시키는 말투의 문장('소리도 켜 줘')은 지킬 글이 아니라 지시다.
  * 고객에게 보이는 글에는 '~해 주세요'가 흔하다. 그래서 시킨 말이 아니라고(not_ask) 적은 자리와 본문을 통째로 인용한 항목은 지시로 보지 않고,
  * '올려 주세요'처럼 높여 시키는 문장은 PM 이 따로 이름 붙였을 때만 지시다. 본문으로 정한 자리(range) 밖의 말은 견주지 않는다.
+ * cuts 는 대표 말로 뺀 자리(unkeep 의 text)다. 걸친 문장은 견주지 않는다: 자료에 남아 있어도, 없어도 된다.
  */
-export function keepUnits(store: Store, keep: Pick<KeepText, "sourceKind" | "sourceId" | "kind" | "range">, body: string): Unit[] {
+export function keepUnits(store: Store, keep: Pick<KeepText, "id" | "sourceKind" | "sourceId" | "kind" | "range">, body: string, cuts: readonly { range: Range }[] = checksBook(store).cuts(keep.id)): Unit[] {
   const all = units(body), cut = (u: Range) => body.slice(u.start, u.end);
   const plainly = all.filter(u => u.why === null && !hasAsk(cut(u)));
   const named = checksBook(store).itemsOfSource(keep.sourceKind, keep.sourceId).filter(i => i.range && !i.whole && i.state !== "not_ask").map(i => i.range!)
     .filter(r => plainly.filter(u => overlaps(r, u)).length < 3);
   const marked = new Set(all.filter(u => u.why === "paren" && u.page !== null).map(u => u.page));
-  return all.map((u): Unit => {
+  const read = all.map((u): Unit => {
     if (keep.kind === "full" && u.start < keep.range.start) return { ...u, why: "head", soft: false };
     if (keep.kind === "full" && u.end > keep.range.end) return { ...u, why: hasAsk(cut(u)) ? "order" : "head", soft: false };
     const picked = named.some(r => overlaps(r, u));
     if (u.why === "order" && !picked && /주세요[.!~\s]*$/.test(cut(u))) return { ...u, why: null, soft: marked.has(u.page) };
     return u.why === null && picked && hasAsk(cut(u)) ? { ...u, why: "order" } : u;
   });
+  return cuts.length ? read.map(u => isKept(u) && cuts.some(c => overlaps(c.range, u)) ? { ...u, why: "head", soft: false } : u) : read;
 }
-/** 이 대표 말에 지금 지키는 전문이 있으면 그 본문의 조각(지시·괄호·머리는 뺀다). 나누지 않은 말을 셀 때 본문을 빼는 데 쓴다. */
+/** 글자 그대로 있어야 하는 조각인가(시킨 말·괄호·머리가 아니다). */
+export const isKept = (u: Unit): boolean => u.why === null || u.why === "before";
+/** 이 대표 말에 지금 지키는 전문이 있으면 그 본문의 조각(지시·괄호·머리는 뺀다). 나누지 않은 말을 셀 때 본문을 빼는 데 쓴다: 대표 말로 뺀 문장도 시킨 말은 아니라 여기 든다. */
 export function fullBody(store: Store, projectId: string, kind: ItemSourceKind, id: string, body: string): Unit[] {
   const full = checksBook(store).keeps(projectId).find(k => k.kind === "full" && k.sourceKind === kind && k.sourceId === id && k.sourceHash === textHash(body));
-  return full ? keepUnits(store, full, body).filter(u => u.why === null || u.why === "before") : [];
+  return full ? keepUnits(store, full, body, []).filter(isKept) : [];
 }
 const overlaps = (a: Range, b: Range) => a.start < b.end && b.start < a.end;
 

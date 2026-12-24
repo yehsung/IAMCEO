@@ -1017,7 +1017,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       source_message_id: text.describe("그렇게 답한 대표 글 번호(#msg_…)"),
     }),
     async (orch, member, a) => {
-      const decision = await orch.answerDecisionAsSecretary(member, { decisionId: a.decision_id, choice: a.choice ?? null, note: a.note ?? null, sourceMessageId: a.source_message_id,
+      const decision = await orch.answerDecisionAsSecretary(member, { decisionId: a.decision_id, choice: a.choice ?? null, note: a.note ?? null, sourceMessageId: a.source_message_id, ...("user_quote" in a && a.user_quote ? { quote: a.user_quote as string } : {}),
         ...(a.items ? { items: a.items.map(({ item, ...rest }: { item: string; choice?: string; note?: string; quote: string }) => ({ id: item, ...rest })) } : {}) });
       if (decision.items && a.items) {
         const left = openItems(decision.items);
@@ -1344,6 +1344,11 @@ const TEAM_MERGE_CARDS: Tool<any> = tool(
   async (orch, member, a: any, signal) => a.ask ? reply(await orch.askMerge(member, { member: a.member, worktree: a.worktree, summary: stripControls(a.summary).trim() })) : TOOLS.team_merge.run(orch, member, a, signal),
 );
 
+/** 0.4.0: 예약 도구를 받는 비서의 decision_answer. 결재 답과 예약이 한 글에 섞였을 때 어느 말이 답인지 준다. */
+const DECISION_ANSWER_SCHEDULE: Tool<any> = { ...TOOLS.decision_answer, schema: (TOOLS.decision_answer.schema as unknown as z.ZodObject).extend({
+  user_quote: z.string().max(2_000).optional().describe("그 글의 일부를 예약했을 때만: 이 결재에 답한 말 그대로"),
+}) };
+
 /** 켜진 깃발이 더하는 칸을 붙인 판. 더할 것이 없으면 받은 도구 그대로다. */
 export function withFlowArgs<T extends { description: string; schema: z.ZodType }>(base: T, name: string, flags: Readonly<Record<FlowFlag, boolean>>, table: FlowArgsTable = FLOW_ARGS): T {
   const extra = (Object.keys(table) as FlowFlag[]).flatMap((flag) => (flags[flag] && table[flag][name as ToolName]) || []);
@@ -1386,6 +1391,7 @@ function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName
   return name === "github" || name === "run" || name === SCHEDULE_TOOL ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);
 }
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
+  if (member.kind === "secretary" && flags.schedule && name === "decision_answer") return DECISION_ANSWER_SCHEDULE;
   if (member.kind === "secretary") return SECRETARY_VARIANTS[name] ?? TOOLS[name];
   if (name === "team_merge" && V040_READY.mergeCards) return TEAM_MERGE_CARDS;
   if (name === "team_add" && flags.wtAdd) return flags.pm ? (flags.checks ? TEAM_ADD_WORKSPACE_PM_CHECKS : TEAM_ADD_WORKSPACE_PM) : TEAM_ADD_WORKSPACE;

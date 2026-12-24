@@ -134,6 +134,8 @@ export interface SecretaryAnswerInput {
   note?: string | null;
   /** 0.3.5 목록 결재: 항목별 답. quote 는 근거 글에서 그 항목을 두고 대표가 한 말 그대로다. 있으면 choice·note 는 쓰지 않는다. */
   items?: { id: string; choice?: string | null; note?: string | null; quote: string }[];
+  /** 0.4.0: 근거 글에서 이 결재에 답한 말 그대로. 글의 일부를 예약으로 따로 잡았을 때만 필요하다. */
+  quote?: string | null;
   /** 근거인 대표 글(이 프로젝트의 대표 대화 글, 12시간 안, 다른 결재의 근거로 쓰지 않은 것). */
   sourceMessageId: string;
 }
@@ -269,12 +271,12 @@ export class SecretaryFlows {
       if (other !== null && !this.noteHanded(request, other)) {
         throw new ApiError(409, `그 대표 글은 이미 요청 #${request.id}(${request.summary})로 넘겼습니다. 이번 메모는 넘기지 않았고 대표에게 남긴 말도 없습니다. 같은 글의 남은 일이면 amend 로 덧붙이세요(request_id ${request.id}, 같은 source_message_ids, note 에 남은 일, reply). 이미 넘긴 일을 다시 부른 것이면 더 넘길 것이 없습니다`, "request_source_used");
       }
-      // 검토 뒤(flows-8): 이미 넘긴 요청이어도 reply 는 대표에게 남긴다(도구 설명대로 '턴 끝 글 없이 끝낸다'를 따른 비서의 대표 글이 답 없이 남지 않게).
-      const replied = this.replyWithoutChange(secretary, input.reply);
       // 0.4.0: 섞인 글의 예약을 놓치거나 지운 뒤 대표가 지금 하라고 했다. 첫 글이 열린 요청이라고 '이미 넘겼다'로 답하면 그 말이 아무에게도 가지 않는다.
       if (revived(this.store.db, sources, sources.filter(m => !request.sourceMessageIds.includes(m.id))).length || schedules(this.store).askedNow(sources).length) {
         throw new ApiError(409, `그 대표 글은 이미 요청 #${request.id}(${request.summary})로 넘겼습니다. 예약했던 말을 지금 하라는 글은 넘기지 않았고 대표에게 남긴 말도 없습니다. amend 로 덧붙이세요(request_id ${request.id}, 같은 source_message_ids, reply)`, "request_source_used");
       }
+      // 검토 뒤(flows-8): 이미 넘긴 요청이어도 reply 는 대표에게 남긴다(도구 설명대로 '턴 끝 글 없이 끝낸다'를 따른 비서의 대표 글이 답 없이 남지 않게).
+      const replied = this.replyWithoutChange(secretary, input.reply);
       return { request, created: false, deliveryId: this.createDeliveryOf(request), ...(replied ? { replyMessageId: replied.id } : {}) };
     }
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
@@ -479,9 +481,9 @@ export class SecretaryFlows {
       book.addSources(request.id, added.map(m => m.id), clipText(added.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
       noteRequestSources(this.store, project.id, request.id, added);
+      for (const m of again) skipScheduled(this.store, m.id);
       const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
       this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
-      for (const m of again) skipScheduled(this.store, m.id);
       return { delivery, replied };
     });
     if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} 요청을 받을 총괄을 띄우지 못했습니다:`, (e as Error).message));
@@ -750,7 +752,7 @@ export class SecretaryFlows {
     if (!source || source.projectId !== decision.projectId || !source.mine || source.channel === "team" || !source.body.trim()) {
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
     }
-    if (scheduledMark(this.store.db, source.id)) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 대표에게 이 결재를 따로 물으세요`, "scheduled_quote_not_answer");
+    this.requireAnswerWords(source, input);
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
     const note = input.note == null ? null : input.note;
     if (decision.items && !input.items) throw new ApiError(400, `${ERROR_CODES.decision_items_required.ko}. 대표가 말한 항목만 items 로 답하고, 말하지 않은 항목은 비워 두세요`, "decision_items_required");
@@ -768,7 +770,8 @@ export class SecretaryFlows {
       const quotes = input.items ? itemQuotes(decision, input.items, source.body, confirmedQuestion(this.store, source)?.text ?? null) : undefined;
       this.store.requireReachable(decision.projectId, decision.memberId ? this.store.getMember(decision.memberId) : null);
       // 0.3.1(재실측 문제 6): 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다.
-      const quote = confirmQuote(this.store, source) ?? source.body.trim();
+      // 0.4.0: 예약으로 따로 잡은 말은 물은 직원에게 전하지 않는다(지금 하지 않는 일이다).
+      const quote = confirmQuote(this.store, source) ?? withoutScheduled(this.store.db, source);
       const answered = this.port.answerDecision(decision.id, req, { secretary, sourceMessageId: source.id, quote: clipText(quote, ANSWER_QUOTE_MAX), ...(quotes ? { quotes } : {}) });
       // 동시에 온 다른 답(대표가 앱에서 누른 것)이 이 답의 결과를 받아 가지 않게 다시 본다.
       if (!this.store.checkAnswer(decision.id, req, true)) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
@@ -777,6 +780,15 @@ export class SecretaryFlows {
     this.answering.set(key, task);
     try { return await task; }
     finally { if (this.answering.get(key) === task) this.answering.delete(key); }
+  }
+
+  /** 0.4.0: 예약으로 들어온 글과 통째로 예약한 글로는 결재에 답하지 못한다. 일부만 예약한 글이면 이 결재에 답한 말을 인용해야 하고, 그 말이 예약한 부분과 겹치지 않아야 한다. */
+  private requireAnswerWords(source: Message, input: SecretaryAnswerInput): void {
+    const mark = scheduledMark(this.store.db, source.id);
+    if (!mark) return;
+    const said = input.items ? input.items.map(i => i.quote) : [input.quote ?? ""];
+    if (mark.part && said.every(words => words.trim() && !scheduledMark(this.store.db, source.id, words))) return;
+    throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. ${mark.part ? `글의 일부(${bracketed(mark.quote)})만 예약한 글입니다. 다른 부분에서 이 결재에 답했으면 그 말만 ${input.items ? "items 의 quote" : "user_quote"} 에 그대로 실어 다시 부르고, 아니면 ` : ""}대표에게 이 결재를 따로 물으세요`, "scheduled_quote_not_answer");
   }
 
   // ---- 도움 ----

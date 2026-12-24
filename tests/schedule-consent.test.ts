@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checksBook } from "../server/checks/book.ts";
 import { quoteNeedsContext, type RequestSource } from "../server/delivery-text.ts";
+import { V040_READY } from "../server/project-flow.ts";
 import { ownerMessageSource, requestSources, scheduledMark } from "../server/schedule-consent.ts";
 import { askedAbout, confirmQuote } from "../server/secretary-asked.ts";
 import before from "./fixtures/owner-quotes.json";
@@ -14,8 +15,9 @@ import { commit, mergeWorld } from "./merge-fixture.ts";
 import { ownerSays, secretaryOn, started, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
+const ready = V040_READY as Record<string, boolean>;
 const closers: (() => unknown)[] = [];
-afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
+afterEach(async () => { ready.schedules = false; for (const close of closers.splice(0).reverse()) await close(); });
 
 const CONFIRMED = "사용자 요청(원문, 서버 확인)", CONTEXT = "사용자 요청(문맥 확인 필요)";
 const DEPLOY = "내일 아침 9시에 결제 화면을 배포해 줘";
@@ -211,6 +213,20 @@ describe("막는 자리", () => {
     expect(await answer(enter(t, one).id)).toBe("scheduled_quote_not_answer");
     expect(t.store.requireDecision(card.id).status).toBe("open");
     expect(await answer((await t.say("응 배포해")).id)).toBeNull();
+  });
+
+  test("6. 결재 답과 예약이 섞인 글: 답한 말을 인용하면 받고, 물은 직원에게는 예약한 말을 전하지 않는다", async () => {
+    ready.schedules = true;
+    const t = await world(), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`), card = t.card("버튼 색을 정할까요?");
+    reserve(t, [said], DEPLOY);
+    const answer = async (args: Record<string, unknown>) => (await t.call(t.secretary, "decision_answer", { decision_id: card.id, choice: "a", source_message_id: said.id, ...args })).text;
+    expect(await answer({})).toContain("user_quote 에 그대로 실어 다시 부르고");
+    for (const quote of [DEPLOY, "파랑으로 해. 그리고 내일", "이 글에 없는 말"]) expect(await answer({ user_quote: quote })).toContain("예약으로 들어온 글은");
+    expect(t.store.requireDecision(card.id).status).toBe("open");
+    expect(await answer({ user_quote: "버튼은 파랑으로 해" })).toContain("대표 말로 답했습니다");
+    const sent = textsOf(t, t.pay.id, "answer").at(-1)!;
+    expect(sent).toContain("버튼은 파랑으로 해");
+    expect(sent).not.toContain("배포해 줘");
   });
 
   test("7. PM 이 예약으로 들어온 글을 근거로 결재를 닫지 못한다", async () => {

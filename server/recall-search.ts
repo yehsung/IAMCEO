@@ -40,7 +40,7 @@ export interface Asked {
   skip: ReadonlySet<string>;
   before: string | null;
 }
-export interface Found { hits: Hit[]; /** 시간이 모자라 다 못 본 종류. */ missed: string[]; notes: string[] }
+export interface Found { hits: Hit[]; /** 시간이 모자라 다 못 본 종류. */ missed: string[]; notes: string[]; /** 한 종류라도 한도를 넘어 새것만 봤는가. */ capped: boolean }
 
 /** 종류마다 이만큼까지만 읽어 견준다. 글은 조각마다 chunk 줄을 훑는다. */
 export const RECALL_READ = { candidates: 300, chunk: 3_000, budgetMs: 150 };
@@ -114,9 +114,10 @@ function ruleHit(store: Store, projectId: string, row: RuleRow, wanted: readonly
 export interface DecisionRow { id: string; project_id: string; title: string; detail: string; options: string; status: string; choice: string | null; note: string | null; created_at: string; answered_at: string | null; closed_at: string | null; close_kind: string | null; close_reason: string | null; close_quote: string | null; answered_by: string | null; answer_source_message_id: string | null; answer_quote: string | null; items_json: string | null; member_id: string | null }
 const parsed = <T>(json: string | null, or: T): T => { try { return json ? JSON.parse(json) as T : or; } catch { return or; } };
 const chosen = (options: readonly DecisionOption[], choice: string | null): string => choice === null ? "" : options.find(o => o.k === choice)?.label ?? choice;
+const decidedAt = (row: DecisionRow): string => row.answered_at ?? row.closed_at ?? row.created_at;
 /** 결재에서 정해진 것을 말한 이와 함께 푼 것. */
 export function decisionFacts(store: Store, row: DecisionRow): { label: string; at: string; answers: { title: string; answer: string }[]; quote: string } {
-  const at = row.answered_at ?? row.closed_at ?? row.created_at, bySecretary = row.answered_by === "secretary";
+  const at = decidedAt(row), bySecretary = row.answered_by === "secretary";
   const stays = (sourceId: string | null | undefined, quote: string | null | undefined) => quote && ownerWordsStay(store, row.project_id, sourceId, quote) ? secretFree(quote) : "";
   const quote = bySecretary ? stays(row.answer_source_message_id, row.answer_quote) : row.close_kind === "decided" ? stays(null, row.close_quote) : "";
   // 비서가 옮겨 적은 메모는 대표의 말이 아니다: 근거인 대표 글을 보인다.
@@ -139,6 +140,7 @@ function decisionHit(store: Store, row: DecisionRow, wanted: readonly Wanted[]):
 
 export interface RequestRow { id: string; summary: string; quote: string; note: string | null; stage: OwnerRequestStage; created_at: string; closed_at: string | null; close_note: string | null; source_message_ids_json: string; result_message_id: string | null }
 export const requestLabel = (row: RequestRow): string => row.stage === "done" ? "요청, 끝남" : row.stage === "dropped" ? "요청, 그만둠" : row.stage === "blocked" ? "요청, 막힘" : "요청, 하는 중";
+const requestedAt = (row: RequestRow): string => row.closed_at ?? row.created_at;
 /** 근거인 대표 글을 모두 잊으라고 했으면 그 요청도 꺼내지 않는다. */
 export const requestStays = (store: Pick<Store, "db">, row: RequestRow): boolean => {
   const ids = parsed<string[]>(row.source_message_ids_json, []);
@@ -148,17 +150,25 @@ function requestHit(store: Store, row: RequestRow, wanted: readonly Wanted[]): H
   if (!requestStays(store, row)) return null;
   const summary = secretFree(row.summary), end = secretFree(row.close_note), match = matchWords(`${summary}\n${secretFree(row.note)}\n${end}`, wanted);
   if (wanted.length && !match.words) return null;
-  return { kind: "request", source: { kind: "request", id: row.id, at: row.closed_at ?? row.created_at }, match, label: requestLabel(row), text: [`비서가 정리한 말: ${around(summary, wanted, 90)}`, ...end ? [`끝낸 말: ${around(end, wanted, 70)}`] : []].join(" / ") };
+  return { kind: "request", source: { kind: "request", id: row.id, at: requestedAt(row) }, match, label: requestLabel(row), text: [`비서가 정리한 말: ${around(summary, wanted, 90)}`, ...end ? [`끝낸 말: ${around(end, wanted, 70)}`] : []].join(" / ") };
 }
 
 /** 종류마다 나누어 찾는다. words 가 없으면 기간 안의 것을 모두 낸다. */
 export async function searchRecords(store: Store, member: { id: string; projectId: string }, asked: Asked, now = () => performance.now()): Promise<Found> {
   const { wanted } = asked, projectId = member.projectId, kinds = asked.only ? ONLY[asked.only] : wanted.length ? KINDS : TIMELINE;
-  const started = now(), late = () => now() - started > RECALL_READ.budgetMs, hits: Hit[] = [], missed: string[] = [], notes: string[] = [];
+  const started = now(), late = () => now() - started > RECALL_READ.budgetMs, hits: Hit[] = [], missed: string[] = [], older: string[] = [], notes: string[] = [];
   const breathe = () => new Promise<void>(resolve => setImmediate(resolve));
   const within = (at: string) => (!asked.from || at >= asked.from) && (!asked.to || at < asked.to);
   const keep = (hit: Hit | null) => { if (hit && within(hit.source.at)) hits.push(hit); };
   const loose = wanted.map(looseForm), any = (text: string) => loose.length ? `(${loose.map(() => `instr(${text}, ?) > 0`).join(" OR ")})` : "1";
+  /** 기간은 질의에서 거른다. 뒤에 거르면 그 뒤에 쌓인 것이 한도를 채워 그 기간의 것을 놓친다. at 은 결과의 때와 같은 식이어야 한다. */
+  const during = (at: string) => `${at} >= ? AND ${at} < ?`, span = [asked.from ?? "", asked.to ?? "9999"];
+  /** 새것부터 한도보다 하나 더 읽은 줄에서 한도까지만 쓰고, 넘쳤으면 못 본 것을 적는다. */
+  const upTo = <T,>(rows: T[], limit: number, name: string, at: (row: T) => string): T[] => {
+    if (rows.length <= limit) return rows;
+    older.push(`${name}(${dayText(at(rows[limit - 1]!))} 전)`);
+    return rows.slice(0, limit);
+  };
 
   /** 글을 새것부터 조각으로 훑는다. */
   const messages = async (where: string, name: string, make: (row: Row) => Hit | null, limit: number = RECALL_READ.candidates) => {
@@ -167,10 +177,14 @@ export async function searchRecords(store: Store, member: { id: string; projectI
       if (late()) { missed.push(looked ? `${name}(${dayText(looked)} 전)` : name); return; }
       const edge = store.db.query<{ at: string }, [string, string, string, number]>("SELECT at FROM messages WHERE project_id = ? AND at < ? AND at >= ? ORDER BY at DESC LIMIT 1 OFFSET ?").get(projectId, to, asked.from ?? "", RECALL_READ.chunk)?.at ?? null;
       const rows = store.db.query<Row, string[]>(`WITH part AS MATERIALIZED (SELECT ${ROW}, ${squashSql("title || char(10) || body")} AS s FROM messages WHERE project_id = ? AND at < ? AND at >= ? AND (${where})) SELECT ${ROW} FROM part WHERE ${any("s")} ORDER BY at DESC`).all(projectId, to, edge ?? asked.from ?? "", ...loose);
-      for (const row of rows) {
+      for (const [i, row] of rows.entries()) {
         if (asked.skip.has(row.id) || !row.mine && asked.before && row.at >= asked.before) continue;
         const hit = make(row);
-        if (hit) { keep(hit); if (++seen >= limit) return; }
+        if (!hit) continue;
+        keep(hit);
+        if (++seen < limit) continue;
+        if (edge || i < rows.length - 1) older.push(`${name}(${dayText(row.at)} 전)`);
+        return;
       }
       if (!edge) return;
       to = looked = edge;
@@ -193,11 +207,22 @@ export async function searchRecords(store: Store, member: { id: string; projectI
       if (match.words) keep({ kind: "note", source: { kind: "note", id: row.id, at: iso(row.created_at) }, match, label: "알아 둘 것", text: said(text) });
     } },
     rule: () => { for (const row of store.db.query<RuleRow, [string]>("SELECT * FROM project_rules WHERE project_id = ? AND removed_at IS NULL").all(projectId)) keep(ruleHit(store, projectId, row, wanted)); },
-    past_rule: () => { for (const row of store.db.query<RuleRow, string[]>(`SELECT * FROM project_rules WHERE project_id = ? AND removed_at IS NOT NULL AND ${any(squashSql("text || char(10) || quote || char(10) || coalesce(reason, '')"))} ORDER BY removed_at DESC LIMIT ${RECALL_READ.candidates}`).all(projectId, ...loose)) keep(ruleHit(store, projectId, row, wanted)); },
+    past_rule: () => {
+      const rows = store.db.query<RuleRow, (string | number)[]>(`SELECT * FROM project_rules WHERE project_id = ? AND removed_at IS NOT NULL AND ${during("created_at")} AND ${any(squashSql("text || char(10) || quote || char(10) || coalesce(reason, '')"))} ORDER BY created_at DESC LIMIT ?`).all(projectId, ...span, ...loose, RECALL_READ.candidates + 1);
+      for (const row of upTo(rows, RECALL_READ.candidates, KIND_NAMES.past_rule, row => row.created_at)) keep(ruleHit(store, projectId, row, wanted));
+    },
     // 단추로 물은 비서 글도 함께 본다: 대표의 답이 '네'뿐이면 물음에 그 낱말이 있다.
     owner: () => messages(`(mine = 1 OR member_id = '${secretary}' AND choices_json IS NOT NULL AND choices_json NOT IN ('', '[]'))${spokenNow(store.db)}`, KIND_NAMES.owner, pickedAfter),
-    decision: () => { for (const row of store.db.query<DecisionRow, string[]>(`SELECT * FROM decisions WHERE project_id = ? AND status <> 'open' AND usage_limit_json IS NULL AND tool_permission_json IS NULL AND ${any(squashSql("title || char(10) || detail || char(10) || options || char(10) || coalesce(choice, '') || char(10) || coalesce(note, '') || char(10) || coalesce(answer_quote, '') || char(10) || coalesce(close_quote, '') || char(10) || coalesce(items_json, '')"))} ORDER BY coalesce(answered_at, closed_at, created_at) DESC LIMIT ${RECALL_READ.candidates}`).all(projectId, ...loose)) keep(decisionHit(store, row, wanted)); },
-    request: () => { for (const row of store.db.query<RequestRow, string[]>(`SELECT * FROM owner_requests WHERE project_id = ? ${wanted.length ? "" : "AND stage IN ('done', 'dropped')"} AND ${any(squashSql("summary || char(10) || coalesce(note, '') || char(10) || coalesce(close_note, '')"))} ORDER BY coalesce(closed_at, created_at) DESC LIMIT ${RECALL_READ.candidates}`).all(projectId, ...loose)) keep(requestHit(store, row, wanted)); },
+    decision: () => {
+      const at = "coalesce(answered_at, closed_at, created_at)", text = squashSql("title || char(10) || detail || char(10) || options || char(10) || coalesce(choice, '') || char(10) || coalesce(note, '') || char(10) || coalesce(answer_quote, '') || char(10) || coalesce(close_quote, '') || char(10) || coalesce(items_json, '')");
+      const rows = store.db.query<DecisionRow, (string | number)[]>(`SELECT * FROM decisions WHERE project_id = ? AND status <> 'open' AND usage_limit_json IS NULL AND tool_permission_json IS NULL AND ${during(at)} AND ${any(text)} ORDER BY ${at} DESC LIMIT ?`).all(projectId, ...span, ...loose, RECALL_READ.candidates + 1);
+      for (const row of upTo(rows, RECALL_READ.candidates, KIND_NAMES.decision, decidedAt)) keep(decisionHit(store, row, wanted));
+    },
+    request: () => {
+      const at = "coalesce(closed_at, created_at)", text = squashSql("summary || char(10) || coalesce(note, '') || char(10) || coalesce(close_note, '')");
+      const rows = store.db.query<RequestRow, (string | number)[]>(`SELECT * FROM owner_requests WHERE project_id = ? ${wanted.length ? "" : "AND stage IN ('done', 'dropped')"} AND ${during(at)} AND ${any(text)} ORDER BY ${at} DESC LIMIT ?`).all(projectId, ...span, ...loose, RECALL_READ.candidates + 1);
+      for (const row of upTo(rows, RECALL_READ.candidates, KIND_NAMES.request, requestedAt)) keep(requestHit(store, row, wanted));
+    },
     // 결재를 올린 글은 결재 줄에 있다.
     report: () => messages(`mine = 0 AND member_id IS NOT NULL AND member_id <> '${secretary}' AND NOT (kind = '질문' AND decision_id IS NOT NULL)`, KIND_NAMES.report, row => messageHit(store, row, member.id, wanted)),
     secretary: () => messages(`mine = 0 AND member_id = '${secretary}'`, KIND_NAMES.secretary, row => messageHit(store, row, member.id, wanted)),
@@ -210,7 +235,8 @@ export async function searchRecords(store: Store, member: { id: string; projectI
         if (wanted.length && !match.words && !excerpt) return;
         keep({ kind: "file", source: { kind: "file", id, at: file.created_at, title: clip(title, 100) }, match: match.words ? match : { words: 1, exact: 0 }, label: "자료", text: `${said(title, wanted, 70)}${body ? ` · ${excerpt ? "본문" : "요약"}: ${around(body, wanted, 90)}` : ""}` });
       };
-      for (const { id } of store.db.query<{ id: string }, string[]>(`SELECT id FROM files WHERE project_id = ? AND replaced_by IS NULL AND ${any(squashSql("title || char(10) || summary"))} ORDER BY created_at DESC LIMIT ${RECALL_READ.candidates}`).all(projectId, ...loose)) make(id);
+      const rows = store.db.query<{ id: string; created_at: string }, (string | number)[]>(`SELECT id, created_at FROM files WHERE project_id = ? AND replaced_by IS NULL AND ${during("created_at")} AND ${any(squashSql("title || char(10) || summary"))} ORDER BY created_at DESC LIMIT ?`).all(projectId, ...span, ...loose, RECALL_READ.candidates + 1);
+      for (const { id } of upTo(rows, RECALL_READ.candidates, KIND_NAMES.file, row => row.created_at)) make(id);
       if (asked.only !== "files") return;
       // 자료 본문은 있는 색인으로만 찾는다(세 글자부터).
       const long = wanted.filter(w => Array.from(w.exact).length >= 3);
@@ -224,5 +250,6 @@ export async function searchRecords(store: Store, member: { id: string; projectI
     await reads[kind]();
     await breathe();
   }
-  return { hits: hits.sort((a, b) => b.match.words - a.match.words || Number(b.match.exact > 0) - Number(a.match.exact > 0) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.source.at.localeCompare(a.source.at)), missed, notes };
+  if (older.length) notes.push(`맞는 것이 많아 새것부터 봤다. 더 오래된 것은 못 봄: ${older.join(", ")}. 기간을 주거나 좁히면 볼 수 있다`);
+  return { hits: hits.sort((a, b) => b.match.words - a.match.words || Number(b.match.exact > 0) - Number(a.match.exact > 0) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.source.at.localeCompare(a.source.at)), missed, notes, capped: older.length > 0 };
 }

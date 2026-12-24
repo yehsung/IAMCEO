@@ -12,9 +12,9 @@ import type { MessageSource } from "../shared/types.ts";
 import { ownerSays, secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-const ready = V040_READY as Record<string, boolean>, budget = RECALL_READ.budgetMs, chunk = RECALL_READ.chunk;
+const ready = V040_READY as Record<string, boolean>, read = { ...RECALL_READ };
 beforeEach(() => { ready.ownerMemory = true; ready.recall = true; RECALL_READ.budgetMs = 60_000; });
-afterEach(() => { for (const key of ["ownerMemory", "recall", "projectMemory", "schedules", "briefing"]) ready[key] = false; RECALL_READ.budgetMs = budget; RECALL_READ.chunk = chunk; });
+afterEach(() => { for (const key of ["ownerMemory", "recall", "projectMemory", "schedules", "briefing"]) ready[key] = false; Object.assign(RECALL_READ, read); });
 
 const DAY = 86_400_000;
 async function world() {
@@ -211,6 +211,26 @@ describe("찾기", () => {
     t.owner("네", 10 - 6 * minute);
     expect(await t.recall({ words: ["배포"], only: "owner" })).toMatch(/\[대표가 고름\] [^\n]*배포할까요\?" → "네"/);
   });
+  test("기간 안의 것은 그 뒤에 아무리 쌓여도 나온다. 한도에 걸리면 더 오래된 것을 못 봤다고 적는다", async () => {
+    const t = await world(), day = (daysAgo: number) => { const d = new Date(Date.now() - daysAgo * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY).toISOString(), decide = (title: string, daysAgo: number) => t.decision({ title, choice: "a", created_at: iso(daysAgo), answered_at: iso(daysAgo) });
+    const ask = (summary: string, daysAgo: number) => t.store.db.query("INSERT INTO owner_requests (id, project_id, secretary_id, summary, quote, stage, source_message_id, source_message_ids_json, stage_at, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, '', 'done', ?, '[]', ?, ?, ?, ?)").run(newId("rq_"), t.project.id, t.secretary.id, summary, newId("m"), iso(daysAgo), iso(daysAgo), iso(daysAgo), iso(daysAgo));
+    const file = (title: string, daysAgo: number) => t.date(t.store.createFile({ projectId: t.project.id, title, who: "결제 연동", memberId: t.pay.id, summary: "", body: "" } as never).id, daysAgo, "files", "created_at");
+    const dropped = (text: string, daysAgo: number) => { const { id } = t.rule(text, `${text} 하자`, daysAgo); t.store.db.query("UPDATE project_rules SET removed_at = ?, removed_by = '비서' WHERE id = ?").run(iso(1), id); };
+    decide("포장 상자 고르기", 60); ask("포장 상자 주문", 60); dropped("포장은 종이로", 60); file("포장 상자 도면", 60); t.owner("포장 상자는 작게", 60);
+    RECALL_READ.candidates = 4;
+    for (let i = 0; i < 6; i++) { decide(`포장 결재 ${i}`, 20 - i); ask(`포장 요청 ${i}`, 20 - i); dropped(`포장 옛 결정 ${i}`, 20 - i); file(`포장 자료 ${i}`, 20 - i); t.owner(`포장 말 ${i}`, 20 - i); }
+    const range = { from: day(65), to: day(55) }, old = await t.recall({ words: ["포장"], ...range });
+    for (const part of ["포장 상자 고르기", "포장 상자 주문", "정리한 말: 포장은 종이로", "포장 상자 도면", "포장 상자는 작게"]) expect(old).toContain(part);
+    expect(old).not.toContain("못 봄");
+    const plain = await t.recall(range);
+    for (const part of ["포장 상자 고르기", "포장 상자 주문", "정리한 말: 포장은 종이로"]) expect(plain).toContain(part);
+    const all = await t.words("포장");
+    expect(all.split("\n")[0]).toMatch(/^2\d개 넘는 것 가운데 8개/);
+    expect(all).toMatch(/더 오래된 것은 못 봄: 결재\(\d\d-\d\d\(.\) 전\), [^\n]*지난 결정[^\n]*요청[^\n]*자료[^\n]*대표 말[^\n]*기간을 주거나 좁히면/);
+    expect(all).not.toContain("시간이 모자라");
+  });
+
   test("시간이 모자라면 멈추고 못 본 것을 적는다. 조각으로 나눠 읽어도 빠지는 글이 없다", async () => {
     const t = await world();
     for (let i = 0; i < 12; i++) t.owner(`환불 ${i}`, 30 - i);

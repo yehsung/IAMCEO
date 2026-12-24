@@ -109,7 +109,7 @@ export async function runRecall(store: Store, member: Member, a: RecallArgs): Pr
   if (a.open) return openRecord(store, member, a.open);
   const wanted = wantedWords(a.words ?? []), from = a.from ? dayStart(a.from)!.toISOString() : null, to = a.to ? dayStart(a.to, 1)!.toISOString() : null;
   const skip = new Set(turnDeliveries(store, member.id).filter(isOwnerChat).map(d => d.refId!));
-  const { hits, missed, notes } = await searchRecords(store, member, { wanted, from, to, only: a.only ?? null, skip, before: turnStartAt(store, member.id) });
+  const { hits, missed, notes, capped } = await searchRecords(store, member, { wanted, from, to, only: a.only ?? null, skip, before: turnStartAt(store, member.id) });
   const first = from ?? store.db.query<{ at: string | null }, [string]>("SELECT MIN(at) AS at FROM messages WHERE project_id = ?").get(member.projectId)?.at ?? null;
   const span = `${first ? `${dayText(first)}부터 ` : ""}${a.to ? `${dayText(dayStart(a.to)!.getTime())}까지` : "오늘까지"} 봄`, tail = [...missed.length ? [`시간이 모자라 다 못 봄: ${missed.join(", ")}. 기간을 좁히거나 only 를 주면 볼 수 있다`] : [], ...notes];
   if (!hits.length) {
@@ -125,7 +125,7 @@ export async function runRecall(store: Store, member: Member, a: RecallArgs): Pr
     if (wanted.length && size + line.length > RECALL_LIMITS.chars) break;
     size += line.length; out.push(line);
   }
-  return [`${hits.length}개 가운데 ${out.length}개 · ${span} · ${HEAD}`, ...tail, ...out].join("\n");
+  return [`${hits.length}개${capped ? " 넘는 것" : ""} 가운데 ${out.length}개 · ${span} · ${HEAD}`, ...tail, ...out].join("\n");
 }
 /** 한 종류가 넷을 넘지 않게 고른다. 자리가 남으면 넘친 것으로 채우지 않는다. */
 function best(hits: readonly Hit[]): Hit[] {

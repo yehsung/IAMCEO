@@ -13,6 +13,7 @@ import { say } from "../cli-text.ts";
 import { homeDir, loadConfig, type Config } from "../config.ts";
 import { acquireHomeOwner, HomeOwnershipError, normalizeHome } from "../home-owner.ts";
 import { CoreError, coreRpc } from "../runner/core-client.ts";
+import { stopRecordedPrograms } from "../runs.ts";
 import {
   detectInstallation, LifecycleError, readServicePlist, realLaunchctl, serviceDomain, serviceHome, servicePlistPath, serviceLoaded, stopService,
   type Launchctl, type ServiceControl, type ServicePlist,
@@ -52,6 +53,8 @@ export interface UninstallDeps {
   stopTimeoutMs?: number;
   /** 서버가 답하지 않을 때 HTTPS 주소를 끄는 tailscale(시험은 가짜). */
   tailscale?: TailscaleRunner;
+  /** 켜 둔 프로그램 끄기(시험은 가짜). */
+  stopPrograms?: typeof stopRecordedPrograms;
 }
 
 export interface UninstallOutcome {
@@ -210,6 +213,22 @@ export function purgeHome(home: string, userHome: string = homedir()): boolean {
   return true;
 }
 
+/** 끄지 못해도 멈추기는 계속한다. 확인할 수 없는 프로세스는 건드리지 않는다(runs.ts stopRecordedPrograms). */
+async function stopKeptPrograms(home: string, stop: typeof stopRecordedPrograms, log: (line: string) => void): Promise<void> {
+  const path = join(home, "iamceo.db");
+  let owner;
+  try {
+    if (!existsSync(path) || databaseSchema(path) <= 0) return;
+    owner = acquireHomeOwner(home);
+  } catch { return; }
+  try {
+    const { stopped, failed } = await stop(path, home);
+    if (stopped) log(say(`켜 둔 프로그램 ${stopped}개를 껐습니다`, `Stopped ${stopped} program(s) that were left running`));
+    if (failed) log(say(`경고: 켜 둔 프로그램 ${failed}개를 끄지 못했습니다. 활성 상태 보기에서 끄세요.`, `Warning: could not stop ${failed} program(s). Quit them in Activity Monitor.`));
+  } catch { log(say("경고: 켜 둔 프로그램이 있는지 확인하지 못했습니다", "Warning: could not check for programs that were left running")); }
+  finally { owner.release(); }
+}
+
 export async function uninstall(options: UninstallOptions, deps: UninstallDeps = {}): Promise<UninstallOutcome> {
   const env = deps.env ?? process.env;
   const dry = options.dryRun === true;
@@ -322,6 +341,8 @@ export async function uninstall(options: UninstallOptions, deps: UninstallDeps =
       await sleep(500);
     }
   }
+  // 0.4.0(S9): 서버가 켜 둔 프로그램. 서버가 내려간 뒤라 여기서 끈다(서버는 꺼질 때 일부러 남긴다). 켜 둔 것이 없으면 아무 말도 하지 않는다.
+  await stopKeptPrograms(home, deps.stopPrograms ?? stopRecordedPrograms, log);
   // 3. 실행 엔진
   if (await core.answers()) {
     outcome.core.absent = false;

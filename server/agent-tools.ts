@@ -3,12 +3,13 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, type GITHUB_TOOLS, type PROGRAM_TOOLS, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest } from "../shared/types.ts";
+import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, type GITHUB_TOOLS, type PROGRAM_TOOLS, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest, type RunToolArgs } from "../shared/types.ts";
 import { FilePublication, importPath, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, type PreparedImport, type SavedFile } from "./files.ts";
 import { createStorageReferences } from "./storage-maintenance.ts";
 import { toStorageError } from "./storage-errors.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
+import { runTool } from "./runs.ts";
 import { flowOn, type FlowFeature } from "./project-flow.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
@@ -1282,7 +1283,21 @@ function lenientCheckArgs(store: Store, member: Member, name: ToolName, schema: 
 export interface FlowArgs { shape: z.ZodRawShape; describe?: string }
 type FlowArgsTable = Readonly<Record<FlowFlag, Partial<Record<ToolName, FlowArgs>>>>;
 const FLOW_ARGS: FlowArgsTable = { interject: {}, provisional: {}, github: {}, programs: {} };
-const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {};
+const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
+  run: tool(
+    "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령(빌드·시험)에는 쓰지 않는다.",
+    z.strictObject({
+      action: z.enum(["start", "stop", "restart", "logs", "list"]),
+      name: z.string().trim().min(1).max(40).regex(/^[^\p{C}\p{Z}/\\"'`]+$/u, "띄어쓰기·따옴표 없는 짧은 이름").optional().describe("프로그램 이름(예: web). start 에는 꼭 적는다"),
+      command: z.string().max(2_000).optional().describe("start 의 셸 명령(예: npm run dev -- --port {port}). 비우면 지난번 명령"),
+      cwd: z.string().max(1_000).optional().describe("작업 폴더 안의 상대 경로"),
+      screen: z.boolean().optional().describe("브라우저로 여는 화면인가. 기본 true. tsc --watch 처럼 화면이 없으면 false"),
+      port: z.number().int().min(1_024).max(65_535).optional().describe("꼭 그 번호여야 할 때만"),
+      lines: z.number().int().min(1).max(400).optional().describe("logs 의 줄 수. 기본 80"),
+    }).refine((a) => a.action !== "start" || a.name !== undefined, "start 에는 name 이 필요하다"),
+    async (orch, member, a: RunToolArgs, signal) => reply(await runTool(orch.store, member, a, signal)),
+  ),
+};
 
 /** 켜진 깃발이 더하는 칸을 붙인 판. 더할 것이 없으면 받은 도구 그대로다. */
 export function withFlowArgs<T extends { description: string; schema: z.ZodType }>(base: T, name: string, flags: Readonly<Record<FlowFlag, boolean>>, table: FlowArgsTable = FLOW_ARGS): T {

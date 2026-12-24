@@ -97,6 +97,20 @@ function fixture(options: { serviceHome?: string; home?: (root: string) => strin
 }
 
 describe("uninstall", () => {
+  test("켜 둔 프로그램은 서버가 내려간 뒤, 실행 엔진보다 먼저 끈다. 없으면 아무 말도 하지 않는다(0.4.0 S9)", async () => {
+    const f = fixture(), seen: unknown[] = [];
+    await uninstall({ yes: true }, f.deps({ stopPrograms: async (path, home) => { seen.push([path, home, f.loaded, f.core.stopped]); return { stopped: 2, failed: 1 }; } }));
+    expect(seen).toEqual([[join(f.home, "iamceo.db"), f.home, false, 0]]);
+    expect(f.logs).toContain("켜 둔 프로그램 2개를 껐습니다");
+    expect(f.logs.some(line => line.includes("1개를 끄지 못했습니다"))).toBe(true);
+    const quiet = fixture();
+    await uninstall({ yes: true }, quiet.deps());
+    expect(quiet.logs.filter(line => line.includes("켜 둔 프로그램"))).toEqual([]);
+    const dry = fixture();
+    await uninstall({ dryRun: true }, dry.deps({ stopPrograms: async () => { throw new Error("미리 보기에서는 끄지 않는다"); } }));
+    expect(dry.logs.some(line => line.includes("확인하지 못했습니다") && line.includes("켜 둔"))).toBe(false);
+  });
+
   test("팀장 재우기 → 서비스 해제 → 실행 엔진의 터미널 종료·엔진 종료. 데이터는 남긴다", async () => {
     const f = fixture();
     const outcome = await uninstall({ yes: true }, f.deps());

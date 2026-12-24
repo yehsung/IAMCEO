@@ -13,6 +13,7 @@ import type { DiskFacts } from "../doctor.ts";
 import type { QuoteSource } from "../delivery-text.ts";
 import { ApiError, type Store } from "../store.ts";
 import { fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
+import { stopProgramsIn } from "../runs.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { langsParam, renderServerText, textRef, type ServerTextCode, type ServerTextParam, type ServerTextRef } from "../../shared/server-text.ts";
 import type { Member, Project, ProjectDeleteWorktrees, WorktreeArchiveRefusal, WorktreeArchiveResult, WorktreeListItem, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState, WorktreeWarning } from "../../shared/types.ts";
@@ -586,6 +587,8 @@ export class WorktreeFlows {
    */
   private async finishRemoval(wt: WorktreeRecord, previous: WorktreeState, mode: "safe" | "archive" | "force"): Promise<RemoveOutcome> {
     const project = this.store.requireProject(wt.projectId);
+    // 0.4.0(S9): 이 폴더에서 켜 둔 프로그램을 먼저 끈다. 끄지 못하면 지우기를 미룬다.
+    if (!await stopProgramsIn(this.store, wt.path)) return this.putBack(wt, previous, mode, "stop programs");
     await this.git.run(project.cwd, ["worktree", "unlock", wt.path], { read: false });
     if (existsSync(wt.path)) {
       if (mode !== "force" && worktreePresence(wt.path) === "broken") return this.putBack(wt, previous, mode, "git link check");

@@ -714,6 +714,11 @@ export const ERROR_CODES = {
   run_limit: { ko: "켜 둘 수 있는 프로그램 수를 넘었습니다. 쓰지 않는 것을 먼저 꺼 주세요", en: "Too many programs are running. Stop one you don't need first" },
   run_port_busy: { ko: "이미 사용 중인 포트입니다", en: "That port is already in use" },
   run_outside_folder: { ko: "프로젝트 폴더 밖에서는 프로그램을 켤 수 없습니다", en: "Programs can only run inside the project folder" },
+  run_not_found: { ko: "켜 둔 프로그램을 찾을 수 없습니다", en: "That program wasn't found" },
+  run_off: { ko: "이 프로젝트는 프로그램 켜 두기가 꺼져 있습니다", en: "Keeping programs running is turned off for this project" },
+  run_command_blocked: { ko: "이 작업본에서 실행할 수 없는 명령입니다", en: "This command isn't allowed in this worktree" },
+  run_stop_failed: { ko: "프로그램을 끄지 못했습니다. 잠시 뒤 다시 해 주세요", en: "The program couldn't be stopped. Try again in a moment" },
+  leftovers_unavailable: { ko: "이 Mac에서 실행 중인 프로그램을 읽지 못했습니다. 잠시 뒤 다시 해 주세요", en: "Couldn't read the programs running on this Mac. Try again in a moment" },
   preview_unavailable: { ko: "지금은 미리 보기를 열 수 없습니다", en: "Preview isn't available right now" },
   build_queue_off: { ko: "빌드 순서 정하기가 꺼져 있습니다", en: "Build queueing is off" },
   // ---- 끝 ----

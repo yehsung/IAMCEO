@@ -118,7 +118,7 @@ The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your p
 - **Scheduled tasks** — tell the assistant something like "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake.
 - **Morning briefing** — on days with something to tell you, the assistant sums up what finished overnight and which decisions are waiting.
 - **Changed files** — in a git repository, read what staff changed, comment on lines and send the comments back.
-- **Restore points** — in a git repository with assistant mode or per-staff worktrees on, put the files a staff member changed back to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
+- **Restore points** — in a git repository, put the files a staff member changed back to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
 - **GitHub** — in projects where you turn it on, press a card to push a branch or open a pull request, and hand issues to the team. Uses the `gh` log-in on your Mac.
 - **Preview** — open a screen the team is running in the Mac app, mark it up and send your feedback.
 - **Start with the recommendation** — in projects with per-staff worktrees, when you turn this on and your answer is late, Claude or Gemini staff start on the recommended option, for reversible work only. Nothing is merged until you answer.

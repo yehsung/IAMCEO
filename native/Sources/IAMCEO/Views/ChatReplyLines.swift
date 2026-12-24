@@ -1,0 +1,206 @@
+import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+// MARK: - Reply lines (Z 0.2.6)
+
+/// Under the last message: who is on my latest words, one line per recipient (the server's `Message.reply`).
+/// While the recipient's turn carries my message, a received-side bubble with three moving dots ("결제 총괄이 답을 쓰는 중…",
+/// after a minute "… 읽고 일하는 중 · 3분째"). While it waits (earlier work, waking, checking) or is stopped (approval, usage
+/// limit, error), the same bubble holds one status dot and the line says why, in the tone that says who can clear it.
+/// The minute count refreshes every 30 seconds; nothing here polls the server.
+struct ChatReplyIndicators: View {
+    let messages: [Message]
+    let names: [String: String]
+    /// 0.3.1(A2): 비서 칸(대표 대화)의 답 줄인가. 비서가 하는 일(doing)·경과 초·[멈추기]를 그린다(SecretaryReply).
+    var secretaryThread = false
+    /// 30초 주기의 시작점. 몸체를 다시 계산할 때마다 새로 만들지 않게 한 번만 정한다(예전 `from: .now` 는 스크롤 프레임마다 새로 생겼다).
+    static let epoch = Date()
+    var body: some View {
+        // 비서 칸은 '· 12초'를 세므로 1초마다, 다른 칸은 지금처럼 30초마다 다시 그린다(이 줄만 다시 그린다).
+        TimelineView(.periodic(from: Self.epoch, by: secretaryThread ? 1 : 30)) { timeline in
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(ChatReplyBoard.statuses(messages, names: names, now: timeline.date, secretary: secretaryThread)) { status in
+                    ChatReplyLine(status: status, secretaryThread: secretaryThread)
+                        .modifier(ChatArrivalEffect(arriving: true, mine: false, done: {}))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct ChatReplyLine: View {
+    @Environment(AppStore.self) private var store
+    let status: ChatReplyStatus
+    var secretaryThread = false
+    /// 0.3.1(A2): 지금 보이는 문구의 갈래. 일반 문구(읽는 중·생각하는 중)로 바뀔 때는 1초 동안 앞 문구(`previous`)를 그대로 둔다.
+    @State private var shownPhase: String?
+    @State private var previous: ChatReplyStatus?
+    @State private var stopping = false
+    /// 보일 줄: 일반 문구로 바뀌는 1초 동안만 앞 값, 그 밖에는 늘 지금 값(경과 초가 바뀐다). 모드가 꺼진 칸은 늦추는 일이 없어 늘 지금 값이다.
+    private var display: ChatReplyStatus {
+        guard status.holdsPrevious, let previous, let shownPhase, shownPhase != status.phase else { return status }
+        return previous
+    }
+    /// 메신저 모양에서 점 옆에 글까지 보일 줄: 오래 걸림, 막힘. 지금 하는 일은 머리의 아잉이 밑에 나온다(SecretaryStatusHeader).
+    static func showsLabel(_ line: ChatReplyStatus) -> Bool {
+        line.canStop || ![.neutral, .live].contains(line.tone)
+    }
+
+    var body: some View {
+        if secretaryThread, ChatBubbleMetrics.messenger { messengerBody } else { deskBody }
+    }
+
+    /// 0.3.4 iPhone: 답이 올 자리에 답과 같은 모양의 말풍선으로 기다린다.
+    private var messengerBody: some View {
+        let line = display
+        let calm = [.neutral, .live].contains(line.tone)
+        return HStack(spacing: 8) {
+            HStack(spacing: 9) {
+                if calm { ChatTypingDots() } else { StatusDot(tone: line.tone, size: 8) }
+                if Self.showsLabel(line) {
+                    Text(line.label).font(CEFont.tech(.footnote)).foregroundStyle(CE.ink2).lineLimit(2)
+                        .contentTransition(.numericText()).transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 37)
+            .modifier(ChatReceivedSurface())
+            if line.canStop { stopButton(line) }
+            Spacer(minLength: 0)
+        }
+        .animation(.snappy(duration: 0.28), value: Self.showsLabel(line) ? line.phase : "")
+        .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
+    }
+
+    private var deskBody: some View {
+        let line = display
+        return HStack(alignment: .center, spacing: 10) {
+            // 0.3.4: 비서 칸은 이 프로젝트의 아잉이가 답을 쓰고 있다.
+            if secretaryThread, let character = store.secretaryCharacter {
+                SecretaryAvatar(character: character, mood: line.typing || line.tone == .neutral || line.tone == .live ? .calm : .worried,
+                                size: 36, lively: line.typing).padding(.trailing, -4)
+            }
+            ChatReplyBubble(typing: line.typing, tone: line.tone)
+            Text(line.label)
+                .font(CEFont.meta)
+                .foregroundStyle(line.tone == .neutral || line.tone == .live ? CE.ink2 : line.tone.color)
+                .ceLineHeight(12.5, 1.4)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(line.accessibilityLabel)
+            if line.canStop { stopButton(line) }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 2)
+        .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
+    }
+
+    /// 두 모양이 같이 쓰는 읽어 주기와 '일반 문구는 1초 늦게' 규칙.
+    private struct ReplyLineBehavior: ViewModifier {
+        let line: ChatReplyStatus
+        let status: ChatReplyStatus
+        @Binding var shownPhase: String?
+        @Binding var previous: ChatReplyStatus?
+        func body(content: Content) -> some View {
+        content
+        .accessibilityElement(children: line.canStop ? .contain : .ignore)
+        .accessibilityLabel(line.accessibilityLabel)
+        .accessibilityAddTraits(.updatesFrequently)
+        .onAppear { if shownPhase == nil { shownPhase = status.phase; previous = status } }
+        .onChange(of: status) { _, now in
+            // 늦추지 않는 문구(구체 상태·다른 칸)와 이미 보이는 갈래는 바로 따라간다.
+            if !now.holdsPrevious || now.phase == shownPhase { shownPhase = now.phase; previous = now }
+        }
+        .task(id: status.phase) {
+            // 일반 문구(읽는 중·생각하는 중)로 바뀔 때만 1초 뒤에. 그 사이 구체 상태가 오면 이 기다림은 버려지고 구체 문구가 바로 보인다.
+            guard status.holdsPrevious, previous != nil, shownPhase != status.phase else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            shownPhase = status.phase; previous = status
+        }
+        }
+    }
+
+    /// 45초 넘게 움직임이 없는 비서 턴을 멈춘다(POST /api/members/:id/interrupt, 팀 화면의 '중단'과 같은 길).
+    @ViewBuilder private func stopButton(_ line: ChatReplyStatus) -> some View {
+        if let member = store.members.first(where: { $0.id.utf8.elementsEqual(line.memberID.utf8) }), !store.isArchive {
+            Button {
+                Task {
+                    stopping = true
+                    _ = await store.memberAction(member, action: "interrupt")
+                    stopping = false
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if stopping { ProgressView().controlSize(.mini) }
+                    Text(stopping ? String(localized: "멈추는 중") : String(localized: "멈추기"))
+                }
+            }
+            .ceSecondaryButton()
+            .controlSize(.small)
+            .fixedSize()
+            .disabled(stopping || !store.uiCanWrite)
+            .help("비서가 하던 턴을 멈춥니다. 다시 보내면 이어서 읽습니다.")
+        }
+    }
+}
+
+/// A small received-side bubble (radius 15 15 15 5: the tail points at the speaker, mirroring my bubble's 18 18 5 18) on the
+/// report card's plate. Reduce Transparency: the solid plate.
+private struct ChatReplyBubble: View {
+    let typing: Bool
+    let tone: Tone
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var body: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 15, bottomLeadingRadius: 5, bottomTrailingRadius: 15, topTrailingRadius: 15, style: .continuous)
+        Group {
+            if typing { ChatTypingDots() } else { StatusDot(tone: tone, size: 7) }
+        }
+        .frame(width: 46, height: 30)
+        .background(reduceTransparency ? CE.plateSolid : ChatPalette.cardFill, in: shape)
+        .overlay { shape.strokeBorder(reduceTransparency ? CE.lineStrong : CE.isStandard ? CE.wash.opacity(0.08) : CE.line, lineWidth: CE.borderWidth) }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Three dots that rise and brighten in turn. Reduce Motion (and a tab that is not on screen) keeps them still.
+/// 0.3.1 검토(app-ui-3): 예전에는 onAppear 에서 상태를 켜고 `.repeatForever` 애니메이션을 달았다. 처음 보일 때 부모 배치가 움직이면
+/// (답 줄이 꼬리에 붙고 맨 아래 따라가기가 여러 번 도는 때) 그 위치 이동까지 영원히 되풀이하는 애니메이션에 담겨, iPhone 에서 점 하나가
+/// 말풍선 밖 약 48pt 아래에서 깜박였다. 이제 애니메이션 없이 시각에서 바로 셈해 그린다(부모 위치는 늘 지금 배치 그대로다).
+struct ChatTypingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ceMoves) private var moves
+    /// 한 번 오르고 내리는 데 걸리는 시간(0.45초씩), 점 사이의 늦음.
+    static let period: Double = 0.9
+    static let stagger: Double = 0.15
+
+    /// 그 시각의 점 하나의 들림(0 = 쉼, 1 = 가장 높고 밝음). easeInOut 으로 0.45초 오르고 0.45초 내린다.
+    static func lift(at time: TimeInterval, index: Int) -> Double {
+        guard time.isFinite else { return 0 }
+        var phase = (time - Double(index) * stagger).truncatingRemainder(dividingBy: period)
+        if phase < 0 { phase += period }
+        let half = period / 2
+        let x = phase < half ? phase / half : (period - phase) / half
+        return x * x * (3 - 2 * x)
+    }
+
+    var body: some View {
+        let moving = ChatReplyBoard.dotsMove(reduceMotion: reduceMotion, tabVisible: moves)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { index in
+                    let lift = moving ? Self.lift(at: time, index: index) : nil
+                    Circle().fill(CE.ink2).frame(width: 6, height: 6)
+                        .opacity(lift.map { 0.3 + 0.7 * $0 } ?? 0.75)
+                        .offset(y: lift.map { -2 * $0 } ?? 0)
+                }
+            }
+        }
+    }
+}

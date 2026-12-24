@@ -12,7 +12,7 @@ test("차례가 될 때까지 켜는 중으로 있다가 앞의 빌드가 끝나
   const f = await fixture();
   readyFor("buildQueue");
   saveBuildQueueSetting(f.store, { enabled: true });
-  const lane = installBuildLane(f.store, new BuildLane({ store: f.store, runDir: join(f.home, "run"), freeBytes: () => null, ownerTurn: () => false, readyNow: () => false, resumed: () => {}, limits: { sweepMs: 100 } }));
+  const lane = installBuildLane(f.store, new BuildLane({ store: f.store, runDir: join(f.home, "run"), freeBytes: () => null, ownerTurn: () => false, readyNow: () => [], resumed: () => {}, limits: { sweepMs: 100 } }));
   cleanup(() => lane.close());
   const other = f.store.createMember({ projectId: f.project.id, handle: "ios", name: "앱 담당", kind: "worker", cwd: f.work });
   writeFileSync(join(f.work, "gradlew"), "#!/bin/sh\ntouch started\nexec sleep 60\n"); chmodSync(join(f.work, "gradlew"), 0o755);

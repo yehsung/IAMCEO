@@ -1,5 +1,5 @@
 /** 0.4.0(S3): 빌드 줄 훅(server/runner/build-hook.ts). 운영과 같은 틀(가짜 엔진 + 실제 HTTP 서버)에서 서버가 --settings 에 실은 명령을 그대로 셸로 돌린다. 진짜 빌드는 하지 않는다. */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,7 +39,7 @@ async function run(command: string, input: unknown) {
   expect(code).toBe(0); expect(error).toBe("");
   return out ? (JSON.parse(out) as { hookSpecificOutput: { hookEventName: string; updatedInput?: Record<string, unknown>; permissionDecision?: string; permissionDecisionReason?: string } }).hookSpecificOutput : null;
 }
-const call = (cwd: string, tool_input: Record<string, unknown>, id = crypto.randomUUID()) => ({ hook_event_name: "PreToolUse", session_id: "s", tool_name: "Bash", tool_use_id: id, cwd, tool_input });
+const call = (cwd: string, tool_input: Record<string, unknown>, id: string = crypto.randomUUID()) => ({ hook_event_name: "PreToolUse", session_id: "s", tool_name: "Bash", tool_use_id: id, cwd, tool_input });
 /** 서버가 준 명령을 도구가 하듯 돌린다. */
 const shell = async (command: string, cwd: string) => {
   const child = Bun.spawn(["/bin/zsh", "-c", command], { cwd, stdout: "pipe", stderr: "pipe" });
@@ -119,6 +119,14 @@ describe("Claude", () => {
     await t.waitFor("줄", () => !!t.member(second.id).buildWait);
     await t.orch.sendUserMessage(t.project.id, { text: "버튼 색부터 바꿔 주세요", targetMemberId: second.id });
     expect(await waiting).toEqual({ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "새 글이 왔습니다. 읽고 나서 필요하면 빌드를 다시 하세요." });
+  }, 30_000);
+
+  test("서브에이전트의 명령이면 그렇다고 알린다. 주 세션의 요청은 예전 칸 그대로다", async () => {
+    const t = await setup(), dev = await worker(t, "dev"), dir = temp(), hook = buildHookOf(t, dev.id)!.hooks[0]!.command, lane = buildLane(t.store)!;
+    const asked = spyOn(lane, "request");
+    expect((await run(hook, { ...call(dir, { command: "swift build" }, "a"), agent_id: "agent-1", agent_type: "builder" }))!.updatedInput).toBeTruthy();
+    await run(hook, call(dir, { command: "git status; ./x.sh" }, "b"));
+    expect(asked.mock.calls.map(c => c[1])).toEqual([{ command: "swift build", cwd: dir, toolUseId: "a", background: false, subagent: true }, { command: "git status; ./x.sh", cwd: dir, toolUseId: "b", background: false }]);
   }, 30_000);
 
   test("먼저 하게 하기(API)로 기다리던 빌드가 바로 시작한다", async () => {
@@ -210,7 +218,7 @@ describe("Gemini(agy)", () => {
     };
     return { root, run, project, injectDir, asked, hook, ask };
   };
-  test("차례를 받은 뒤 두 줄을 cd 묶음 안에 넣고, 끝나면 자리 파일을 지우며 종료 코드는 그대로다", async () => {
+  test("차례를 받은 뒤 두 줄을 cd 묶음 안에 넣고, 끝나면 자리 파일에 끝났다고 적으며 종료 코드는 그대로다", async () => {
     const root = temp(), pid = join(root, "bt_1.pid");
     const t = layout({ state: "granted", ticket: "bt_1", prefix: `echo $$ > '${pid}'; renice -n 10 -p $$ >/dev/null 2>&1\n` });
     fakeGradle(t.project, `[ -s '${pid}' ] && echo 적힘; exit 5`);
@@ -218,6 +226,10 @@ describe("Gemini(agy)", () => {
     expect(answer.decision).toBe("allow");
     expect(t.asked).toEqual([{ command: "./gradlew assembleDebug", cwd: t.project, toolUseId: "c", background: false }]);
     expect(await shell(String(answer.overwrite!.CommandLine), "/")).toEqual({ out: "적힘\n", err: "", code: 5 });
+    expect(readFileSync(pid, "utf8")).toBe("done\n");
+    // 서버가 이미 자리를 놓았으면 파일을 다시 만들지 않는다.
+    fakeGradle(t.project, `rm -f '${pid}'`);
+    expect((await shell(String(answer.overwrite!.CommandLine), "/")).code).toBe(0);
     expect(existsSync(pid)).toBe(false);
     expect(t.hook.timeout).toBe(BUILD_HOOK_TIMEOUT_S);
     expect(JSON.parse(readFileSync(geminiToolHookConfigFile(t.injectDir), "utf8")).build).toBeTruthy();

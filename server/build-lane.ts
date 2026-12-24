@@ -5,7 +5,7 @@
 //
 // 지키는 것
 // - 빌드를 못 하게 막지 않는다. 20분을 기다렸으면 그냥 시작하게 하고, 서버가 모르는 것은 통과시킨다. 도는 빌드를 멈추거나 죽이지 않는다.
-// - 거절은 둘뿐이다: 지금 바로 줄 수 있는 새 글이 왔을 때, 저장 공간이 위험할 때.
+// - 거절은 둘뿐이다: 지금 바로 줄 수 있는 새 글이 왔을 때(그 글을 받을 주 세션에 한 번만), 저장 공간이 위험할 때.
 // - 줄은 메모리에 둔다. 도는 자리만 <run>/build/<표>.json·.pid 로 남겨 서버가 다시 떠도 되찾는다. 기다리던 훅은 스스로 다시 선다.
 // - 꺼져 있으면(설정·능력 값) 묻는 훅에 늘 pass 를 준다. 파일도 타이머도 없다.
 import { randomBytes } from "node:crypto";
@@ -38,7 +38,7 @@ export const BUILD_LIMITS = {
 } as const;
 
 /** background 는 줄 세우기를 바꾸지 않는다: 백그라운드 빌드도 셸이 끝날 때까지 자리를 쥔다. */
-export interface BuildRequest { command: string; cwd: string; toolUseId: string; background: boolean }
+export interface BuildRequest { command: string; cwd: string; toolUseId: string; background: boolean; /** 서브에이전트의 명령인가. 팀장에게 온 글을 받지 못하므로 새 글이 와도 거절하지 않는다. */ subagent?: boolean }
 export interface BuildLanePort {
   store: Store;
   /** $IAMCEO_HOME/run */
@@ -47,8 +47,8 @@ export interface BuildLanePort {
   freeBytes(): number | null;
   /** 대표의 요청을 실은 턴인가. 먼저 하게 한다. */
   ownerTurn(memberId: string): boolean;
-  /** 하던 턴에 지금 바로 끼울 글이 있는가(Interjector.readyNow). */
-  readyNow(memberId: string): boolean;
+  /** 하던 턴에 지금 바로 끼울 글의 번호(Interjector.readyNow). 없으면 빈 줄이다. */
+  readyNow(memberId: string): string[];
   /** 기다림이 끝났다. 그동안 진전이 없던 것을 멈춘 것으로 보지 않게 한다. */
   resumed(memberId: string): void;
   table?: ProcessTable;
@@ -63,6 +63,7 @@ interface Entry {
   toolUseId: string | null;
   /** 켜 둔 프로그램(runs.ts)의 자리. 셸이 go 파일을 스스로 기다린다. */
   program: boolean;
+  subagent: boolean;
   grantedAt: number | null; pid: number | null; started: string | null;
   asking: number; seenAt: number;
 }
@@ -75,6 +76,8 @@ export class BuildLane {
   private readonly dir: string;
   /** 앱에 마지막으로 보인 기다림(팀장 → 글). */
   private shown = new Map<string, string>();
+  /** 새 글이 왔다고 거절한 글(팀장마다 마지막 것). 어떤 까닭으로 그 글이 아직 들어가지 않았어도 같은 글로 빌드를 거듭 막지 않는다. */
+  private readonly told = new Map<string, string[]>();
   private waiters: (() => void)[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
   private sweeping: Promise<void> | null = null;
@@ -97,7 +100,7 @@ export class BuildLane {
     if (!build) return { state: "pass" };
     const free = this.port.freeBytes();
     if (free !== null && free < DISK_CRITICAL_BYTES) return { state: "deny", reason: this.port.store.renderText(textRef("build.disk_critical", { free: formatFree(free) })) };
-    return this.answer(this.enter(member.id, build, input.toolUseId));
+    return this.answer(this.enter(member.id, build, input.toolUseId, input.subagent));
   }
 
   /** 차례가 되거나 pollMs 가 지날 때까지 기다린다. 모르는 표(서버가 다시 떴다)면 404: 훅이 처음부터 다시 선다. */
@@ -110,7 +113,7 @@ export class BuildLane {
       while (entry.state === "waiting") {
         if (this.closed) break;
         if (this.entries.get(ticket) !== entry || signal?.aborted || !this.on()) { this.drop(entry); return { state: "pass" }; }
-        if (this.port.readyNow(member.id)) { this.drop(entry); return { state: "deny", reason: this.port.store.renderText(textRef("build.new_message")) }; }
+        if (!entry.subagent && this.unread(member.id)) { this.drop(entry); return { state: "deny", reason: this.port.store.renderText(textRef("build.new_message")) }; }
         this.schedule();
         const left = until - Date.now();
         if (entry.state !== "waiting" || left <= 0) break;
@@ -122,6 +125,13 @@ export class BuildLane {
       // 차례가 된 것을 알리지 못했다. 그 셸은 시작하지 않는다.
       if (signal?.aborted && entry.state === "granted") this.drop(entry);
     }
+  }
+
+  private unread(memberId: string): boolean {
+    const ids = this.port.readyNow(memberId);
+    if (!ids.some(id => !this.told.get(memberId)?.includes(id))) return false;
+    this.told.set(memberId, ids);
+    return true;
   }
 
   // ---- 켜 둔 프로그램(runs.ts) ----
@@ -166,9 +176,9 @@ export class BuildLane {
 
   // ---- 안쪽: 줄 ----
   private on(): boolean { return buildQueueOn(this.port.store); }
-  private enter(memberId: string, build: HeavyBuild, toolUseId: string | null): Entry {
+  private enter(memberId: string, build: HeavyBuild, toolUseId: string | null, subagent = false): Entry {
     const at = this.now();
-    const entry: Entry = { ticket: `bt_${randomBytes(8).toString("hex")}`, memberId, label: build.label, holdMs: build.holdMs, since: at, state: "waiting", toolUseId, program: toolUseId === null, grantedAt: null, pid: null, started: null, asking: 0, seenAt: at };
+    const entry: Entry = { ticket: `bt_${randomBytes(8).toString("hex")}`, memberId, label: build.label, holdMs: build.holdMs, since: at, state: "waiting", toolUseId, program: toolUseId === null, subagent, grantedAt: null, pid: null, started: null, asking: 0, seenAt: at };
     this.entries.set(entry.ticket, entry);
     if (entry.program) this.save(entry);
     this.schedule();
@@ -260,6 +270,8 @@ export class BuildLane {
     const now = this.now(), written = new Map<Entry, number>();
     for (const entry of [...this.entries.values()]) {
       if (entry.state === "waiting") { if (!entry.program && !entry.asking && now - entry.seenAt >= this.limits.lostMs) this.drop(entry); continue; }
+      // 셸이 끝났다고 적었다(gemini-tool-hook.ts). 그 셸은 다음 명령을 받으며 계속 살아 있을 수 있다.
+      if (this.finished(entry.ticket)) { this.drop(entry); continue; }
       if (entry.pid === null) {
         const found = this.readPid(entry.ticket);
         if (found) { entry.pid = found.pid; written.set(entry, found.at); continue; }
@@ -285,6 +297,7 @@ export class BuildLane {
     }
     this.schedule();
   }
+  private finished(ticket: string): boolean { try { return readFileSync(this.file(ticket, "pid"), "utf8").trim() === "done"; } catch { return false; } }
   private readPid(ticket: string): { pid: number; at: number } | null {
     try {
       const path = this.file(ticket, "pid"), text = readFileSync(path, "utf8").trim(), pid = Number(text);
@@ -310,7 +323,7 @@ export class BuildLane {
       try {
         const saved = JSON.parse(readFileSync(join(this.dir, name), "utf8")) as Pick<Entry, "memberId" | "label" | "holdMs" | "since" | "grantedAt" | "program">;
         if (typeof saved.memberId !== "string" || typeof saved.label !== "string" || !(saved.holdMs > 0) || !(now - (saved.grantedAt ?? saved.since) < (saved.grantedAt === null ? this.limits.waitMs : saved.holdMs))) continue;
-        this.entries.set(ticket, { ticket, memberId: saved.memberId, label: saved.label, holdMs: saved.holdMs, since: saved.since, grantedAt: saved.grantedAt, program: saved.program === true,
+        this.entries.set(ticket, { ticket, memberId: saved.memberId, label: saved.label, holdMs: saved.holdMs, since: saved.since, grantedAt: saved.grantedAt, program: saved.program === true, subagent: false,
           state: saved.grantedAt === null ? "waiting" : "granted", toolUseId: null, pid: null, started: null, asking: 0, seenAt: now });
       } catch { /* 깨진 줄은 버린다 */ }
     }

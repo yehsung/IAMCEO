@@ -56,6 +56,13 @@ describe("명령 글", () => {
     expect(heavyBuild("swift run App", { cwd: root })?.holdMs).toBe(RUN_HOLD_MS);
     expect(heavyBuild("swift run Tool; swift build", { cwd: root })).toEqual({ label: "swift build", holdMs: BUILD_HOLD_MS });
   });
+  test("빌드한 것을 이어서 켜도 짧게 쥔다. 켠 뒤에 다시 빌드하면 길게다", () => {
+    for (const command of ["swift build && swift run Server", "swift build && .build/debug/App", "cd a && swift build; ./.build/arm64-apple-macosx/debug/App --port 1", "cargo build --release && target/release/tool", "xcodebuild build -derivedDataPath out && ./out/Build/Products/Debug/App.app/Contents/MacOS/App"])
+      expect({ command, holdMs: heavyBuild(command, { cwd: root })?.holdMs }).toEqual({ command, holdMs: RUN_HOLD_MS });
+    expect(heavyBuild("swift build && .build/debug/App", { cwd: root })?.label).toBe("swift build");
+    for (const command of [".build/debug/App; swift build", "swift build && .build/debug/Gen && swift build", "swift build && ls .build/debug"]) expect(heavyBuild(command, { cwd: root })?.holdMs).toBe(BUILD_HOLD_MS);
+    expect(heavyBuild(".build/debug/App", { cwd: root })).toBeNull();
+  });
 });
 
 describe("스크립트 안의 빌드", () => {

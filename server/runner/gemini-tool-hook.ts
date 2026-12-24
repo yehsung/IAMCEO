@@ -274,7 +274,7 @@ const BUILD_BLOCK = String.raw`  if (isObject(config.build) && name === 'run_com
     if (slot && slot.state === 'deny') finish(JSON.stringify({ decision: 'deny', reason: slot.reason.slice(0, 2000) }));
     const file = slot && /^echo \$\$ > ('(?:[^']|'\\'')*');/.exec(slot.prefix)?.[1];
     if (file) {
-      const line = 'cd ' + shq(shown.Cwd) + ' && {\n' + slot.prefix + command + '\n\n}; iamceo_rc=$?; rm -f ' + file + '; (exit $iamceo_rc)';
+      const line = 'cd ' + shq(shown.Cwd) + ' && {\n' + slot.prefix + command + '\n\n}; iamceo_rc=$?; [ -e ' + file + ' ] && echo done > ' + file + '; (exit $iamceo_rc)';
       finish(JSON.stringify({ decision: 'allow', overwrite: { ...overwrite, CommandLine: line } }));
     }
   }`;

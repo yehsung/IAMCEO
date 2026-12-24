@@ -36,14 +36,19 @@ function readScript(path: string): string | null {
 
 export function heavyBuild(command: string, options: DetectOptions): HeavyBuild | null {
   if (command.length > SCRIPT_BYTES || !/\S/.test(command)) return null;
-  const found: Found = { builds: [], waits: false, scripts: 0, read: options.readFile ?? readScript, home: options.home ?? process.env.HOME ?? "/" };
+  const found: Found = { builds: [], runs: false, waits: false, scripts: 0, read: options.readFile ?? readScript, home: options.home ?? process.env.HOME ?? "/" };
   try { new Walk(found, options.cwd, [], null, 0).text(command, 0); }
   catch (error) { console.warn("[build] 명령을 읽지 못해 줄 세우지 않습니다:", (error as Error).message); return null; }
   if (found.waits || !found.builds.length) return null;
-  return found.builds.find(build => build.holdMs === BUILD_HOLD_MS) ?? found.builds[0]!;
+  const build = found.builds.find(build => build.holdMs === BUILD_HOLD_MS) ?? found.builds[0]!;
+  // 빌드한 것을 이어서 켜면 그 프로그램이 끝날 때까지 셸이 산다.
+  return found.runs ? { ...build, holdMs: RUN_HOLD_MS } : build;
 }
 
-interface Found { builds: HeavyBuild[]; waits: boolean; scripts: number; read: (path: string) => string | null; home: string }
+/** 빌드해서 나온 프로그램이 있는 곳. */
+const PRODUCT = /(?:^|\/)(?:\.build|Build\/Products|target\/(?:[\w.-]+\/)?(?:debug|release))\//;
+/** runs: 마지막 빌드 뒤에 그 결과를 켰다. */
+interface Found { builds: HeavyBuild[]; runs: boolean; waits: boolean; scripts: number; read: (path: string) => string | null; home: string }
 
 const ASSIGN = /^([A-Za-z_]\w*)(\+?)=/;
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
@@ -315,7 +320,8 @@ class Walk {
     if (base === "source" || base === ".") { if (args[0]) this.open(args[0], args.length > 1 ? args.slice(1) : this.args, true, true, nest); return; }
     if (SHELLS.has(base)) { this.shell(args, item, nest); return; }
     const build = judge(base, args);
-    if (build) { this.found.builds.push(build); return; }
+    if (build) { this.found.builds.push(build); this.found.runs = build.holdMs === RUN_HOLD_MS; return; }
+    if (PRODUCT.test(name)) { this.found.runs = this.found.builds.length > 0; return; }
     if ((name.includes("/") || /\.(?:sh|bash|zsh|command)$/.test(name)) && !/^gradlew?$/.test(base)) this.open(name, args, false, false, nest);
   }
 
@@ -345,7 +351,7 @@ class Walk {
     if (basename(path) === "check.sh" && basename(dirname(path)) === "scripts" && ownRepository(dirname(dirname(path)))) {
       // 이 저장소의 확인 스크립트는 단계 이름으로 안다(제 안에 이 Mac 의 잠금을 기다리는 되풀이문이 있다).
       const step = args.length ? args[0] : "all";
-      if (step && CHECK_HEAVY.has(step)) this.found.builds.push({ label: `check.sh ${step}`, holdMs: BUILD_HOLD_MS });
+      if (step && CHECK_HEAVY.has(step)) { this.found.builds.push({ label: `check.sh ${step}`, holdMs: BUILD_HOLD_MS }); this.found.runs = false; }
       return;
     }
     if (this.level >= SCRIPT_LEVELS || ++this.found.scripts > SCRIPTS_MAX) return;

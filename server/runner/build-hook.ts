@@ -95,7 +95,7 @@ try {
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   const args = input && input.hook_event_name === 'PreToolUse' && input.tool_name === 'Bash' ? input.tool_input : null;
   if (args && typeof args === 'object' && typeof args.command === 'string' && typeof input.cwd === 'string') {
-    const slot = await buildSlot(configPath, { command: args.command, cwd: input.cwd, toolUseId: String(input.tool_use_id || crypto.randomUUID()).slice(0, 128), background: args.run_in_background === true });
+    const slot = await buildSlot(configPath, { command: args.command, cwd: input.cwd, toolUseId: String(input.tool_use_id || crypto.randomUUID()).slice(0, 128), background: args.run_in_background === true, ...(input.agent_id ? { subagent: true } : {}) });
     if (slot && slot.state === 'granted') finish(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...args, command: slot.prefix + args.command } } }));
     else if (slot) finish(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: slot.reason.slice(0, 2000) } }));
   }

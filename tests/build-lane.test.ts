@@ -25,9 +25,9 @@ function setup(options: { slots?: 1 | 2 | 3; on?: boolean; real?: boolean; limit
   const project = store.createProject({ name: "시범 앱", cwd: home });
   const [a, b, c] = ["하나", "둘", "셋"].map((name, i) => store.createMember({ projectId: project.id, handle: `m${i}`, name, kind: "worker", cwd: home }));
   saveBuildQueueSetting(store, { enabled: options.on !== false, slots: options.slots ?? 1 });
-  const world = { at: Date.now(), free: 100 * GiB as number | null, owner: new Set<string>(), ready: new Set<string>(), procs: [] as Proc[] | null, resumed: [] as string[] };
+  const world = { at: Date.now(), free: 100 * GiB as number | null, owner: new Set<string>(), ready: new Map<string, string[]>(), procs: [] as Proc[] | null, resumed: [] as string[] };
   const open = () => {
-    const lane = installBuildLane(store, new BuildLane({ store, runDir: run, freeBytes: () => world.free, ownerTurn: id => world.owner.has(id), readyNow: id => world.ready.has(id), resumed: id => { world.resumed.push(id); },
+    const lane = installBuildLane(store, new BuildLane({ store, runDir: run, freeBytes: () => world.free, ownerTurn: id => world.owner.has(id), readyNow: id => world.ready.get(id) ?? [], resumed: id => { world.resumed.push(id); },
       now: () => options.real ? Date.now() : world.at, limits: { pollMs: 40, checkMs: 10, ...options.limits, ...(options.real ? {} : { sweepMs: 3_600_000 }) },
       ...(options.real ? {} : { table: { list: async pids => world.procs && world.procs.filter(p => !pids || pids.includes(p.pid)), listening: async () => [], folders: async () => new Map(), commands: async () => new Map(), signal: () => { throw new Error("신호를 보내면 안 된다"); } } }) }));
     store.setBuildWait(id => lane.waitOf(id));
@@ -185,12 +185,39 @@ describe("빌드를 막지 않는다", () => {
 
 test("새 글이 왔을 때만 기다림을 끝내고 거절한다. 줄 수 없으면 계속 기다린다", async () => {
   const t = setup(), first = t.ask(t.a), second = t.ask(t.b);
-  t.world.ready.add(t.a.id);
+  t.world.ready.set(t.a.id, ["d1"]);
   expect(first.state).toBe("granted");
   expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "queued" });
-  t.world.ready.add(t.b.id);
+  t.world.ready.set(t.b.id, ["d2"]);
   expect(await t.lane.wait(t.b, ticketOf(second))).toEqual({ state: "deny", reason: "새 글이 왔습니다. 읽고 나서 필요하면 빌드를 다시 하세요." });
   expect(t.lane.state().waiting).toEqual([]);
+  // 같은 글로는 다시 거절하지 않는다. 새 글이 더 오면 한 번 더 알린다.
+  const again = t.ask(t.b);
+  expect(await t.lane.wait(t.b, ticketOf(again))).toMatchObject({ state: "queued" });
+  t.world.ready.set(t.b.id, ["d2", "d3"]);
+  expect(await t.lane.wait(t.b, ticketOf(again))).toMatchObject({ state: "deny" });
+});
+
+test("서브에이전트의 빌드는 새 글이 와도 거절하지 않는다. 주 세션의 빌드는 그 뒤에도 거절한다", async () => {
+  const t = setup(); t.ask(t.a);
+  t.world.ready.set(t.b.id, ["d1"]);
+  const sub = t.lane.request(t.b, { command: "swift build", cwd: t.home, toolUseId: "sub", background: false, subagent: true });
+  expect(await t.lane.wait(t.b, ticketOf(sub))).toMatchObject({ state: "queued" });
+  expect(await t.lane.wait(t.b, ticketOf(t.ask(t.b)))).toMatchObject({ state: "deny" });
+});
+
+test("끝났다고 적으면 셸이 살아 있어도 자리를 놓는다: 살피기 전에 끝난 짧은 빌드와 돌던 빌드", async () => {
+  const t = setup({ slots: 2 }), short = t.ask(t.a), long = t.ask(t.b);
+  const done = (ticket: BuildTicket) => writeFileSync(join(t.run, "build", `${ticketOf(ticket)}.pid`), "done\n");
+  t.start(short, 900); done(short);
+  t.start(long, 901);
+  await t.lane.sweep();
+  expect(t.lane.state().running.map(one => one.memberId)).toEqual([t.b.id]);
+  done(long);
+  await t.lane.sweep();
+  expect(t.lane.state().running).toEqual([]);
+  expect(t.world.procs!.map(p => p.pid)).toEqual([900, 901]);
+  expect(readdirSync(join(t.run, "build"))).toEqual([]);
 });
 
 test("저장 공간이 3GB 아래면 거절하고, 모르면 막지 않는다", () => {

@@ -131,10 +131,10 @@ export class Interjector {
     return !!member && this.on(member) && !!this.codeOf(member.id) && this.wanted(delivery, member) && this.line(member).some(d => d.id === delivery.id);
   }
 
-  /** 지금 훅이 물으면 줄 글이 있는가(빌드 줄이 기다림을 풀지 정할 때도 쓴다). 아무것도 바꾸지 않는다. */
-  readyNow(memberId: string): boolean {
+  /** 지금 훅이 물으면 줄 글의 번호(빌드 줄이 기다림을 풀지 정할 때 쓴다). 아무것도 바꾸지 않는다. */
+  readyNow(memberId: string): string[] {
     const member = this.port.store.getMember(memberId);
-    return !!member && this.open(member) && this.pick(member).length > 0;
+    return member && this.open(member) ? this.pick(member).map(d => d.id) : [];
   }
 
   /** 바쁜 팀장의 줄이 바뀔 때마다 부른다. 끼울 글이 있으면 표시 파일을 두고 없으면 지운다. 실패해도 전달은 막지 않는다. */

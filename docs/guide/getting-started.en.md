@@ -94,6 +94,24 @@ After you send a message, a line at the bottom of the conversation (under your l
 
 If you wrote to several staff members, each gets their own line. When the lead hands your request to another staff member instead of answering and ends its turn, that counts as a reply, and Chat shows "the lead handed it to …". The line appears in Chat only, not in the conversation list or on Home. With Reduce Motion (Accessibility) on, the dots stay still. Servers on 0.2.5 or earlier do not show it.
 
+## Staff work folders
+
+When several staff edit the same files in one folder, their work gets mixed up. So in projects that use git, IAMCEO gives each staff member a copy of the project at `.worktrees/<name>`. There is no setting to turn this on or off.
+
+- **Finished work is merged after you say yes.** What a staff member changes in their folder doesn't show up in the project folder right away. When the work is done you get a card asking whether to merge it. Press **반영하기** (Merge), or say so in the chat, and it goes into the project folder. Pushing and deploying are asked separately. If the same place was changed in two different ways, nothing is merged; that staff member sorts it out and brings it back.
+- **Staff who were already there keep their conversation.** They get a folder the next time they need to change files.
+- **Folders are cleared for you.** After the work is merged and the staff member has been idle for a long time, the folder is cleared, and made again in the same place when they wake. A folder with unmerged work is never deleted.
+- **When folders can't be separate, staff share the project folder.** Work goes on as usual and the screen shows why ([Troubleshooting](troubleshooting.en.md#a-staff-member-does-not-get-their-own-work-folder)).
+- A copy doesn't include uncommitted changes or build results from the project folder, so the first build in a new folder can take a while.
+
+| Where | What you see |
+|---|---|
+| Project settings → **팀장별 작업 폴더** (Staff work folders) | Whether folders are separate, why not if they're shared, and the branch finished work goes into |
+| Project settings → **작업 폴더 목록** (Work folders) | Each staff member's folder, marked **아직 프로젝트에 합치지 않은 일이 있어요** (Has work that isn't in your project yet) when something is waiting. **남겨 둠** (Kept) is a folder with unmerged work from staff you closed: ask to have it merged, or use **보관 후 삭제** (Archive and clear) |
+| Staff details → folder | The folder that staff member really works in, and its state |
+
+If you had turned on merging without asking in an earlier version, that stays on. Turn off **묻지 않고 합치기** (Merge without asking) in project settings and save to be asked first again.
+
 ## Terms
 
 | Here | Korean label | What it is |
@@ -101,6 +119,7 @@ If you wrote to several staff members, each gets their own line. When the lead h
 | Assistant (Aing) | 비서(아잉이) | The one you talk to in a project with assistant mode on. Passes requests to the PM and brings you news. |
 | Lead · PM | 총괄 · PM | One per project. Splits the work, hands it to staff and gathers their reports. It does not edit code itself. Called the PM in assistant mode. |
 | Staff | 팀장 | A session that does the actual work, one per kind of job. |
+| Work folder | 작업 폴더 | The copy of the project each staff member gets in projects that use git. Also called a worktree. |
 | Sub-agent | 서브에이전트 | A helper a staff session starts inside its own CLI. It reports to that staff session only. |
 | HQ | 본사 | The entry that belongs to no project. Its agent (본사 AI) creates projects and handles one-off jobs. Its working folder is your home folder. |
 | Inbox | 결재함 | Where questions and approvals wait for your answer. |

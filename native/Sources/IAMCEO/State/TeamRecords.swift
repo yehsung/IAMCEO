@@ -108,7 +108,7 @@ extension Router {
             return
         }
         if phonePaths[destination]?.last == .member(id), aingStage == nil { dockFocus &+= 1; return }
-        openMember(id)
+        openPerson(id)
         let revision = projectResetRevision
         Task { [weak self] in
             // 상세가 밀려 들어온 뒤에야 그 화면의 입력칸이 있다. 아잉이 화면이 닫히는 동안에는 조금 더 기다린다.
@@ -118,6 +118,11 @@ extension Router {
                 if self.phonePaths[self.destination]?.last == .member(id) { self.dockFocus &+= 1; return }
             }
         }
+    }
+
+    /// 팀장·PM 상세로. iPhone 에서 이미 그 상세를 보고 있으면(그 위의 터미널이나 아잉이 화면에서 왔다) 같은 화면을 한 겹 더 쌓지 않는다.
+    private func openPerson(_ id: String) {
+        if usesPhoneNavigation { move { self.showMember(id) } } else { openMember(id) }
     }
 
     /// 앞 판의 대화 칸으로 가던 길을 새 자리로 잇는다(openChat 이 부른다).
@@ -131,7 +136,7 @@ extension Router {
             // 대화가 그 글을 찾다가 팀의 글임을 알았으면 찾기를 끝내고 읽던 자리로 둔다.
             if chatMessageID.map({ $0.utf8.elementsEqual(id.utf8) }) == true { chatMessageID = nil }
             showRecord(messageID: id)
-        case .member(let id): openMember(id)
+        case .member(let id): openPerson(id)
         case .team: go(.team)
         }
     }

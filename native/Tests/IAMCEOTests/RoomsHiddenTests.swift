@@ -12,6 +12,9 @@ private actor FakePages: MemberRecordService {
     }
 }
 
+/// 앱 위에 떠 있는 시트.
+@MainActor private final class Cover { var up = true }
+
 /// 0.4.1: 지난 기록 찾기(capabilities.recall)를 켠 비서 모드에서 팀 소식 칸과 팀장 대화방을 없앤다. 꺼진 서버는 앞 판과 같다.
 @MainActor final class RoomsHiddenTests: XCTestCase {
     private let mode = ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: "pm")
@@ -165,6 +168,66 @@ private actor FakePages: MemberRecordService {
         for target in ["w", "pm"] { XCTAssertEqual(tap(target, "\(target)1").recordSource?.messageID, "\(target)1") }
         let answer = tap(nil, "ans"); XCTAssertNil(answer.recordSource); XCTAssertEqual(answer.chatMessageID, "ans")
         let gone = tap(nil, nil, notice: "보고를 찾을 수 없습니다."); XCTAssertNil(gone.recordSource); XCTAssertEqual(gone.navigationNotice, "보고를 찾을 수 없습니다.")
+    }
+
+    /// 화면이 스스로 띄운 시트(보낼 글 목록, 계정·사용량) 위에서 누른 알림: 얼마 뒤에 닫든 그 글이 열린다.
+    func testRecordWaitsUntilTheSheetOnTopIsClosed() async throws {
+        let store = try makeStore(secretary: mode); defer { store.prepareForReplacement() }
+        func tap(_ message: String) -> (Router, Cover) {
+            let router = phone(store), cover = Cover()
+            router.coveredBySheet = { cover.up }
+            router.applyNotification(NotificationRoute(target: .chat(projectId: "p", memberId: "w", messageId: message), chatTarget: "w", chatMessageID: message),
+                                     afterProjectChange: false, resetRevision: router.projectResetRevision)
+            XCTAssertEqual(router.destination, .chat); XCTAssertNil(router.recordSource)
+            return (router, cover)
+        }
+        let (router, cover) = tap("w1")
+        try await Task.sleep(for: .milliseconds(2300))
+        XCTAssertNil(router.recordSource, "시트가 덮은 동안에는 띄우지 않는다")
+        router.leaveForeground()
+        cover.up = false
+        await pollUntil("닫은 뒤 그 글") { router.recordSource?.messageID == "w1" }
+        // 기다리는 동안 다른 글을 열면 나중 것만 뜬다.
+        let (twice, lid) = tap("w1")
+        twice.showRecord(messageID: "w2"); lid.up = false
+        await pollUntil("나중 것") { twice.recordSource != nil }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(twice.recordSource?.messageID, "w2")
+        // 다른 곳으로 옮겼거나 프로젝트가 바뀌었으면 뜨지 않는다.
+        let leavers: [(Router) -> Void] = [{ $0.go(.files) }, { $0.resetForProjectChange() }, { $0.resetForConnectionChange() }]
+        for leave in leavers {
+            let (gone, top) = tap("w1")
+            leave(gone); top.up = false
+            try await Task.sleep(for: .milliseconds(250))
+            XCTAssertNil(gone.recordSource)
+        }
+    }
+
+    /// 팀장 상세에서 연 터미널의 '최근 보고 보기', 상세 위에 연 아잉이 화면의 직접 쓰기: 같은 상세를 한 겹 더 쌓지 않는다.
+    func testAnOpenDetailIsNotPushedTwice() throws {
+        let store = try makeStore(secretary: mode); defer { store.prepareForReplacement() }
+        let terminal = phone(store)
+        terminal.showMember("w"); terminal.openChat("w")
+        XCTAssertEqual(terminal.phonePaths[.chat], [.member("w")])
+        terminal.openChat("pm"); XCTAssertEqual(terminal.phonePaths[.chat], [.member("w"), .member("pm")], "다른 사람은 그 위에 연다")
+        let stage = phone(store)
+        stage.showMember("w"); stage.openAingStage(); stage.writeDirectly(to: "w")
+        XCTAssertNil(stage.aingStage); XCTAssertEqual(stage.phonePaths[.chat], [.member("w")])
+    }
+
+    /// iPhone 팀 탭의 '목록': 자도 위에 남는 PM 과, 쓰던 글이나 보류된 말이 있는 팀장이 잠든 사람들 사이에 또 나오지 않는다.
+    func testSleepersKeptOnTopAreListedOnce() throws {
+        var people = roster + [Member(id: "held", projectId: "p", name: "자료", kind: "worker"), Member(id: "zz", projectId: "p", name: "시험", kind: "worker")]
+        for i in people.indices { people[i].status = "asleep" }
+        for recall in [true, false] {
+            let store = try makeStore(recall: recall, secretary: mode); defer { store.prepareForReplacement() }
+            store.state?.members = people
+            store.state?.messages = messages + [team("x", to: "held", at: "7", delivery: "held")]
+            store.drafts.setText("쓰던 글", for: DraftStore.key(project: "p", target: "w"))
+            let stays: (Member) -> Bool = { OfficeRoomText.staysListed($0, store: store) }
+            XCTAssertEqual(OfficeView.nowList(people, staysListed: stays).map(\.id), recall ? ["pm", "w", "held"] : [])
+            XCTAssertEqual(OfficeView.wholeList(people, staysListed: stays).map(\.id), recall ? ["pm", "w", "held", "s", "zz"] : ["pm", "s", "w", "held", "zz"])
+        }
     }
 
     func testRequestBoardJumps() throws {

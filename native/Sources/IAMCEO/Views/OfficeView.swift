@@ -247,7 +247,7 @@ struct OfficeView: View {
                 .accessibilityLabel("팀 보기")
             OfficePhoneCounts(counts: Self.counts(list)).padding(.horizontal, 4)
             if showsList {
-                OfficeNowList(members: nowList(list) + list.filter { $0.status == "asleep" }, decisions: openDecisions, selected: router.memberID,
+                OfficeNowList(members: wholeList(list), decisions: openDecisions, selected: router.memberID,
                               compactAt: compactAt, hover: { _, _ in }) { router.openMember($0) }
             } else {
                 stage(list)
@@ -393,21 +393,33 @@ struct OfficeView: View {
     /// Who the 지금 list shows: everyone not asleep, the lead first, then who needs the CEO first (승인 창 앞, 내 답
     /// 기다림, 오류), then who works, rests or is missing. Same order as the web's member cards.
     private func nowList(_ list: [Member]) -> [Member] {
+        Self.nowList(list) { OfficeRoomText.staysListed($0, store: store) }
+    }
+    static func nowList(_ list: [Member], staysListed: (Member) -> Bool) -> [Member] {
         let rank = ["blocked": 0, "waiting": 1, "error": 2, "working": 3, "idle": 4, "offline": 5]
-        let awake = list.enumerated().filter { $0.element.status != "asleep" || OfficeRoomText.staysListed($0.element, store: store) }
+        let awake = list.enumerated().filter { $0.element.status != "asleep" || staysListed($0.element) }
         return awake.sorted { a, b in
-            let la = Self.tier(a.element), lb = Self.tier(b.element)
+            let la = tier(a.element), lb = tier(b.element)
             if la != lb { return la < lb }
             let ra = rank[a.element.presentedStatus] ?? 6, rb = rank[b.element.presentedStatus] ?? 6
             return ra != rb ? ra < rb : a.offset < b.offset
         }.map(\.element)
     }
 
+    /// 모두 한 번씩: 위의 목록, 그 뒤에 거기 없는 잠든 사람. 자도 위에 남는 사람을 뒤에서 다시 넣지 않는다.
+    static func wholeList(_ list: [Member], staysListed: (Member) -> Bool) -> [Member] {
+        nowList(list, staysListed: staysListed) + list.filter { $0.status == "asleep" && !staysListed($0) }
+    }
+
     #if os(iOS)
+    private func wholeList(_ list: [Member]) -> [Member] {
+        Self.wholeList(list) { OfficeRoomText.staysListed($0, store: store) }
+    }
+
     /// Under the scene: the awake list, then whoever sleeps. The 비서 has its own chat and its desk in the scene, so it is
     /// listed here only when something is wrong with it.
     private func phoneList(_ list: [Member]) -> [Member] {
-        (nowList(list) + list.filter { $0.status == "asleep" && !OfficeRoomText.staysListed($0, store: store) }).filter {
+        wholeList(list).filter {
             $0.kind != "secretary" || MemberStatusInfo.isUncertain($0) || !["working", "idle", "asleep"].contains($0.presentedStatus)
         }
     }

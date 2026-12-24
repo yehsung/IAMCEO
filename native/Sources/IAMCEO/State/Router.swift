@@ -179,6 +179,16 @@ final class Router {
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
     @ObservationIgnored private var pendingRoute: NotificationRoute?
+    /// 화면이 스스로 띄운 시트가 닫히기를 기다리는 원래 기록 한 장(presentRecord). 다른 곳으로 옮기거나 프로젝트가 바뀌면 없던 일이다.
+    @ObservationIgnored private var recordWait: Task<Void, Never>?
+    /// 지금 앱 위에 시트나 알림창이 떠 있는가. iPhone 에서만 묻는다(시험은 바꿔 넣는다).
+    @ObservationIgnored var coveredBySheet: @MainActor () -> Bool = {
+        #if os(iOS)
+        !PresentedSheets.isEmpty
+        #else
+        false
+        #endif
+    }
     /// Member whose terminal sheet is open.
     var terminalMemberID: String?
     var showSettings = false
@@ -327,20 +337,23 @@ final class Router {
         recordSource = RecordSourceSelection(messageID: message.id, projectID: projectID, sources: sources)
     }
     /// 원래 기록 한 장을 띄운다. 요청판과 '결재 모아 보기' 위에는 그대로 겹쳐 뜨고(그 시트가 스스로 띄운다), 다른 시트가 떠 있으면
-    /// 먼저 내린 뒤에 띄운다: iPhone 은 시트가 내려가는 중에 다른 시트를 띄우면 뜨지 않는다.
+    /// 먼저 내린 뒤에 띄운다: iPhone 은 시트가 내려가는 중에 다른 시트를 띄우면 뜨지 않는다. 화면이 스스로 띄운 시트(보낼 글 목록, 계정·사용량)는
+    /// 여기서 내릴 수 없으므로 대표가 닫을 때까지 기다렸다가 띄운다. 연결 확인 창이 기다리고 있으면 그 창이 먼저다.
     func presentRecord(_ selection: RecordSourceSelection) {
-        #if os(iOS)
-        if !requestBoardSheet, !pendingDecisions, !PresentedSheets.isEmpty {
+        recordWait?.cancel(); recordWait = nil
+        if !requestBoardSheet, !pendingDecisions, coveredBySheet() {
             projectRules = nil; projectManagement = nil; secretaryCharacter = nil; ownerMemory = false; requestItems = nil; decisionSheet = nil
             terminalMemberID = nil; showSettings = false; secretaryMenu = false; recordSource = nil
-            let revision = navigationRevision, started = ContinuousClock.now
-            Task {
-                guard await PresentedSheets.waitUntilNone(), navigationRevision == revision, ContinuousClock.now - started < .seconds(2) else { return }
-                recordSource = selection
+            recordWait = Task { [weak self] in
+                while let self, self.coveredBySheet() || self.store?.pairingRequest != nil {
+                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.recordWait = nil
+                self.recordSource = selection
             }
             return
         }
-        #endif
         recordSource = selection
     }
     /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 은 칸이 들어갈 폭이면 대화 오른쪽 칸을 펼치고, 아니면(좁은 창) 시트.
@@ -434,14 +447,18 @@ final class Router {
     }
 
     /// 앱이 앞에서 물러났다(알림 센터·전화·앱 바꾸기). 열던 알림은 버리지만, 아잉이 화면이 닫히는 사이에 물러났으면 누른 이동은 바로 끝낸다:
-    /// 버리면 화면만 닫히고 누른 곳으로 가지 않는다.
+    /// 버리면 화면만 닫히고 누른 곳으로 가지 않는다. 시트가 닫히기를 기다리는 기록 한 장도 그대로 둔다(알림은 이미 열었다).
     func leaveForeground() {
         if afterAingStage?.revision == navigationRevision { finishAingStage() }
+        let waiting = recordWait
+        recordWait = nil
         cancelPendingNavigation()
+        recordWait = waiting
     }
 
     func cancelPendingNavigation() {
         navigationRevision &+= 1; pendingRoute = nil
+        recordWait?.cancel(); recordWait = nil
         notificationOpeningID = nil; isOpeningNotification = false
     }
     @discardableResult func beginOpeningNotification(_ target: PushTarget, decisionInChat: Bool = false, memberInChat: Bool = false) -> UUID {
@@ -530,6 +547,7 @@ final class Router {
     /// Selections belong to one project; never carry them into another.
     /// 0.3.4 `chatFirst`: 비서 모드 프로젝트는 늘 비서 대화에서 시작한다(열려던 알림이 있으면 그 알림이 정한다).
     func resetForProjectChange(chatFirst: Bool = false) {
+        recordWait?.cancel(); recordWait = nil
         inboxReview = InboxReviewState()
         inlineFieldFocused = false
         closeAingStage(.now)

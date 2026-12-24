@@ -21,6 +21,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **비서가 필요한 일을 먼저 제안합니다.** 대화 중에 하루 한 번까지만 묻고, 답하기 전에는 시작하지 않습니다. 끌 수 있습니다.
 - **비서가 말투와 보고받는 방식을 기억합니다.** '대표님에 대한 기억'에 12개까지 적어 두면 모든 프로젝트의 비서가 함께 씁니다. Mac은 설정에서, iPhone은 아잉이를 크게 연 뒤 이름을 누르면 나오는 화면에서 보고, 고치고, 지우고, 끌 수 있습니다.
 - **본사에서도 아잉이와 대화합니다(iPhone).** 비서 모드를 켠 프로젝트가 하나라도 있으면 본사 화면도 비서 모드와 같은 형태로 바뀝니다.
+- **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다.
 - **비서가 약 1초 빨리 답하기 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다.
 - **한 메시지로 맡긴 일이 빠지거나 멈추던 문제를 고쳤습니다.** 두 번째 일이 PM에게 전달되지 않았는데 '둘 다 맡겼어요'라고 답하던 문제와, Antigravity CLI 화면의 되감기 안내 때문에 메시지가 입력되지 않던 문제입니다.
 
@@ -375,6 +376,7 @@ Working with the assistant
 - **Suggestions.** The assistant may suggest something useful during a chat, at most once a day, and starts nothing until you answer. You can turn this off.
 - **The assistant remembers how you like things.** "What I remember about you" holds up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. See, edit, delete or turn it off in Settings on the Mac; on iPhone, tap Aing at the top and then its name.
 - **Aing in HQ too (iPhone).** Once any project uses assistant mode, HQ has the same layout.
+- **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line.
 - **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message.
 - **Work given in one message no longer gets lost or stuck.** The assistant could say it had passed both things on when the second never reached the PM, and messages could be held while a rewind hint was left on the Antigravity CLI screen.
 

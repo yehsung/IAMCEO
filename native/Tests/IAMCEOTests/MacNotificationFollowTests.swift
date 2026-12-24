@@ -11,6 +11,10 @@ private final class FollowServer: @unchecked Sendable {
     private var projects = [ProjectSummary(id: "p")]
     private var decisions: [Decision] = []
     private var reads: [String] = []
+    private var asked = 0, answers = false
+    /// 앞부분을 물은 수. 답은 시험이 answerPreviews 를 부를 때까지 미룬다.
+    var previewReads: Int { lock.withLock { asked } }
+    func answerPreviews() { lock.withLock { answers = true } }
     /// 상태를 읽은 프로젝트(알림의 기준을 잡거나 끊긴 동안의 일을 찾을 때, 앱이 화면을 읽을 때).
     var stateReads: Int { lock.withLock { reads.count } }
     func become(_ next: String) { lock.withLock { id = next } }
@@ -26,7 +30,7 @@ private final class FollowServer: @unchecked Sendable {
             var settings = Settings(); settings.macScriptNotifications = false
             let path = request.url!.path
             if path == "/api/bootstrap" { return try reply(Bootstrap(settings: settings, projects: projects)) }
-            if path == "/api/capabilities" { return try reply(ServerCapabilities(contractVersion: 2, capabilities: CapabilityFlags(realtime: false))) }
+            if path == "/api/capabilities" { return try reply(ServerCapabilities(contractVersion: 2, capabilities: CapabilityFlags(realtime: false, noticePreview: true))) }
             if path == "/api/runtime" { return try reply(RuntimeDiagnostics()) }
             if path == "/api/push/status" { return try reply(PushStatus(serverId: id, supported: true, providers: [])) }
             if path == "/api/settings" { return try reply(settings) }
@@ -35,6 +39,12 @@ private final class FollowServer: @unchecked Sendable {
                 reads.append(parts[2])
                 return try reply(ProjectState(project: Project(id: parts[2]), decisions: decisions.filter { $0.projectId == parts[2] }))
             }
+            if parts.count == 4, parts[1] == "messages", parts[3] == "preview" {
+                asked += 1
+                return IsolatedTestHTTPReply(data: Data(#"{"text":"로그인 화면을 고쳤어요."}"#.utf8), beforeDelivery: { [self] in
+                    while !lock.withLock({ answers }), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+                })
+            }
             return IsolatedTestHTTPReply(status: 404)
         }
     }
@@ -42,8 +52,9 @@ private final class FollowServer: @unchecked Sendable {
 
 @MainActor private final class FollowDelivery: MacNotificationDelivering {
     private(set) var identifiers: [String] = []
+    private(set) var texts: [String] = []
     func requestPermission() async throws -> Bool { true }
-    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws { identifiers.append(identifier) }
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws { identifiers.append(identifier); texts.append(title + "\n" + body) }
     func deliverNotice(identifier: String, title: String, body: String) async throws { identifiers.append(identifier) }
     func clear() {}
 }
@@ -85,9 +96,10 @@ private final class FollowServer: @unchecked Sendable {
             let socket = try XCTUnwrap(last, file: file, line: line)
             try await socket.enqueue(.success(Data(#"{"type":"hello","protocol":2,"epoch":"E","seq":0,"heartbeatMs":15000,"staleAfterMs":45000}"#.utf8)))
         }
-        func send(_ decision: Decision, seq: Int = 1) async throws {
-            let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(decision))
-            let frame = try JSONSerialization.data(withJSONObject: ["type": "decision", "epoch": "E", "seq": seq, "decision": value])
+        func send(_ decision: Decision, seq: Int = 1) async throws { try await send("decision", decision, seq: seq) }
+        func send(_ type: String, _ item: some Encodable, seq: Int = 1) async throws {
+            let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(item))
+            let frame = try JSONSerialization.data(withJSONObject: ["type": type, "epoch": "E", "seq": seq, type: value])
             try await sockets.sockets.last?.enqueue(.success(frame))
         }
         func close() async {
@@ -230,6 +242,35 @@ private final class FollowServer: @unchecked Sendable {
         try await rig.greet(3)
         try await rig.send(decision("d3"))
         await pollUntil("다시 연결한 뒤의 알림") { rig.delivery.identifiers.last == "\(FollowServer.first):decision:d3" }
+        await rig.close()
+    }
+
+    /// 0.4.0: 앞부분을 기다리는 사이 연결이 새로 맺어지면 그 알림을 버리지 않고 정해진 문구로 띄운다. 새 연결은 그 글을 기준으로만 잡는다.
+    func testAConnectionReplacedWhileWaitingForThePreviewStillNotifies() async throws {
+        let rig = try Rig()
+        rig.server.add(ProjectSummary(id: "s", name: "가게", secretaryMode: true))
+        rig.service.setShowsPreview(true)
+        await rig.service.setEnabled(true)
+        rig.service.follow(store: rig.store, router: rig.router)
+        await rig.connect()
+        try await rig.greet(1)
+        await pollUntil("서버의 기능") { rig.store.serverNoticePreview }
+        func report(_ id: String) -> Message { Message(id: id, projectId: "s", at: "2026-01-01T00:00:00.000Z", memberId: "m", who: "비서", kind: "완료") }
+        try await rig.send("message", report("m1"))
+        await pollUntil("앞부분을 묻는다") { rig.server.previewReads == 1 }
+        XCTAssertEqual(rig.delivery.identifiers, [])
+        rig.store.disconnect()
+        await rig.connect()
+        try await rig.greet(2)
+        await pollUntil("기다리던 알림") { rig.delivery.identifiers == ["\(FollowServer.first):report_complete:m1"] }
+        XCTAssertEqual(rig.delivery.texts, ["가게\n" + String(localized: "완료 보고가 도착했습니다")], "앞부분 없이 정해진 문구다")
+
+        // 연결이 그대로면 앞부분이 보인다.
+        rig.server.answerPreviews()
+        await pollUntil("다시 붙은 서버의 기능") { rig.store.serverNoticePreview }
+        try await rig.send("message", report("m2"))
+        await pollUntil("앞부분이 든 알림") { rig.delivery.texts.count == 2 }
+        XCTAssertEqual(rig.delivery.texts.last?.hasSuffix("\n로그인 화면을 고쳤어요."), true)
         await rig.close()
     }
 

@@ -20,6 +20,14 @@ enum PhonePushSwitch {
     }
 }
 
+/// 0.4.0: '비서 글 미리 보기'의 글. iPhone 과 Mac 이 같다.
+enum NoticePreviewText {
+    static var title: String { String(localized: "비서 글 미리 보기") }
+    static var off: String { String(localized: "비서가 보낸 글의 앞부분을 알림에 보입니다. 잠금화면에 내용이 보일 수 있습니다.") }
+    static var on: String { String(localized: "잠금화면에 내용이 보일 수 있습니다. 답하지 않은 결재가 있거나 Mac에 연결되지 않으면 정해진 문구만 보입니다.") }
+    static var outdated: String { String(localized: "서버를 업데이트하면 쓸 수 있습니다.") }
+}
+
 /// iPhone notifications, in settings › 알림. The server says in one line whether it can send to iPhones (and, when it
 /// cannot, the one thing to do on the server computer) and lists the registered iPhones with their choices; an iPhone
 /// turns notifications on for itself and picks what it hears about. Push key states stay folded under "자세히".
@@ -393,11 +401,32 @@ struct PushSettingsView: View {
                 }
                 .padding(.bottom, 10)
             }
+            if on, let preview = store.noticePreview {
+                RowDivider(inset: 0)
+                previewRow(preview, hidden: phone.systemSettings?.hidesPreviews == true)
+            }
             if let mine {
                 RowDivider(inset: 0)
                 PushDeviceRow(device: mine, editable: connected, isThisDevice: true, showsPreferences: on)
                     .id("\(store.pushSettings.generation):\(mine.id)")
             }
+        }
+    }
+
+    /// 0.4.0: 비서 글의 앞부분을 알림에 보이기. 켜기 전에도 잠금 화면에 보일 수 있다는 것이 늘 적혀 있다.
+    private func previewRow(_ preview: NoticePreviewService, hidden: Bool) -> some View {
+        let outdated = store.capabilitiesLoaded && !store.capabilityProbeFailed && !store.serverNoticePreview
+        let notice: String? = outdated ? NoticePreviewText.outdated : !preview.isOn ? nil
+            : preview.failed ? String(localized: "Mac에 설정을 알리지 못했습니다. 다시 연결되면 저절로 맞춥니다.")
+            : hidden ? String(localized: "iPhone 설정의 ‘미리 보기 표시’가 ‘안 함’이라 보이지 않습니다.") : nil
+        return SettingsRow(NoticePreviewText.title, hint: notice ?? (preview.isOn ? NoticePreviewText.on : NoticePreviewText.off),
+                           hintTone: notice == nil || outdated ? CE.ink2 : CE.attention) {
+            Toggle(NoticePreviewText.title, isOn: Binding(get: { preview.isOn }, set: { on in
+                Task { await preview.setOn(on, link: store.noticePreviewLink, supported: store.serverNoticePreview) }
+            }))
+            .labelsHidden()
+            .settingsSwitch()
+            .disabled(!preview.isOn && (!connected || !store.serverNoticePreview))
         }
     }
 

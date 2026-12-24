@@ -535,6 +535,23 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
     }
 }
 
+/// 0.4.0: 알림에 보일 비서 글의 앞부분(capabilities.noticePreview 인 서버만).
+extension APIClient: NoticePreviewKeys {
+    private struct Done: Decodable, Sendable { let ok: Bool }
+    func setPreviewKey(deviceID: String, key: String) async throws {
+        let _: Done = try await send("/api/push/devices/\(Self.segment(deviceID))/preview", method: "PUT", body: ["key": key])
+    }
+    func clearPreviewKey(deviceID: String) async throws {
+        let _: Done = try await request("/api/push/devices/\(Self.segment(deviceID))/preview", method: "DELETE")
+    }
+    /// Mac 앱의 알림에 보일 앞부분. 보이지 않을 글이거나 제때 읽지 못하면 nil(알림은 정해진 문구로 뜬다).
+    func messagePreview(id: String) async -> String? {
+        struct Answer: Decodable, Sendable { let text: String? }
+        guard let answer = try? await request("/api/messages/\(Self.segment(id))/preview", timeout: 3) as Answer, let text = answer.text, !text.isEmpty else { return nil }
+        return text
+    }
+}
+
 struct SendMessageRequest: Encodable, Sendable {
     let id: String
     let text: String

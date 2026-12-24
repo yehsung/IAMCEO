@@ -131,3 +131,5 @@ export interface PushPayload {
   iamceo: { v: 1; serverId: string; eventId: string; kind: PushEventKind; target: PushEventTarget };
 }
 export type PushDeliveryState = "queued" | "sending" | "retry" | "accepted" | "cancelled" | "invalid" | "expired" | "failed" | "unknown";
+/** 0.4.0: `GET /api/messages/:id/preview`(앱의 접속 자격)와 `GET /api/push/preview/:eventId`(그 기기의 좁은 열쇠, 보일 것이 없으면 204)의 답. */
+export interface MessagePreview { text: string | null }

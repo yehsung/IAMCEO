@@ -88,7 +88,9 @@ extension AppStore {
             pushRetryAttempt = 0
             pushRetryTask?.cancel(); pushRetryTask = nil
             syncGlance()
+            pushNotifications?.onRegistered = { [weak self] in Task { await self?.syncNoticePreview() } }
             await pushNotifications?.foreground()
+            await syncNoticePreview()
         } catch {
             guard epoch == generation, phase == foregroundGeneration else { return }
             // Unsupported or unhealthy push is not a failure of the application connection.

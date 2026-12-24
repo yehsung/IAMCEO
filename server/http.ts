@@ -45,7 +45,9 @@ import { defaultHostStatusDeps, HostStatusReader, type HostStatusDeps } from "./
 import { GlanceReader } from "./glance.ts";
 import { GlancePusher, type GlancePusherDeps } from "./push/glance.ts";
 import { GlanceSubscriptions } from "./push/glance-store.ts";
+import { NoticePreview, secretaryPreview } from "./push/preview.ts";
 import { GLANCE_PUSH_KINDS, type GlancePushRemoveResult } from "../shared/glance.ts";
+import type { MessagePreview } from "../shared/push.ts";
 import type { CliAccountsResponse, CliLogin, CliProvider, CliUpdateInfo, CliUpdatesResponse, DiagnoseResult } from "../shared/types.ts";
 import { CLI_INFO } from "../shared/types.ts";
 import { appVersionAtLeast, compatFields, readAppClient, SeenApps } from "./app-version.ts";
@@ -1114,6 +1116,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         syncParts: true,
         // 0.4.0: 터미널의 지난 내용 보기 연결(…/terminal/stream?mode=control&size=core&purpose=read). 옛 서버는 모르는 조회 이름을 400 으로 거절한다.
         terminalReading: true,
+        // 0.4.0: 알림에 보일 비서 글의 앞부분(GET /api/messages/:id/preview, 푸시를 쓰면 PUT·DELETE /api/push/devices/:id/preview).
+        noticePreview: true,
         // 0.4.0: 새 기능 열 가지. 그 기능이 실제로 될 때 project-flow.ts 의 V040_READY 에서 연다.
         ...v040Capabilities(store.db),
         ...programs.capability(),
@@ -1217,6 +1221,12 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const query = validateBody(Object.fromEntries(url.searchParams), GlancePushRemoveSchema);
       const result: GlancePushRemoveResult = { ok: true, removed: glance.pusher?.remove(query.deviceId, query.kind ?? null, query.activityId ?? null) ?? 0 };
       return Response.json(result);
+    }),
+    // 0.4.0: Mac 앱의 알림에 보일 비서 글의 앞부분. 보이지 않을 글이면 text 가 null 이다(iPhone 과 같은 규칙).
+    route("GET", "/api/messages/:id/preview", (_req, url, [id]) => {
+      strictQuery(url, []);
+      const body: MessagePreview = { text: secretaryPreview(store, id!, config.accessCode) };
+      return Response.json(body, { headers: { "Cache-Control": "no-store" } });
     }),
     route("GET", "/api/sync", async (req, url) => {
       strictQuery(url, ["projectId", "lite", "window"]);
@@ -2197,7 +2207,9 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   const programs = new ProgramServices(store, config, { port: () => boundPort, hosts: () => hosts, detect: () => detect() }, ctx.programs);
   const routes = apiRoutes(ctx, () => reachableUrls(hosts, boundPort), pairing, monitor, tailnetField, stillAuthorized, principalOf,
     { host: hostStatus, reader: glanceReader, pusher: glancePusher }, programs, () => tailnetHttps.pairingUrl());
-  const pushHandler = ctx.push ? createPushHandler(ctx.push) : null;
+  // 0.4.0: 알림에 보일 비서 글의 앞부분. iPhone 의 알림 확장이 이 일만의 열쇠로 읽는다.
+  const noticePreview = ctx.push ? new NoticePreview(ctx.push.store, store, () => config.accessCode) : null;
+  const pushHandler = ctx.push && noticePreview ? createPushHandler({ ...ctx.push, preview: noticePreview }) : null;
   const sockets = new Set<ServerWebSocket<SocketData>>();
   const v2Sockets = new Set<ServerWebSocket<SocketData>>();
   const requests = new Set<Promise<Response | undefined>>();
@@ -2246,6 +2258,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       const deviceId = auth.principal.kind === "device" ? auth.principal.id : undefined;
       return server.upgrade(req, { data: { kind: "realtime", protocol: version === "2" ? 2 : 1, authGeneration, deviceId, lite: wantsLite(url), window, explains: knowsExplain(req.headers) } }) ? undefined : fail(400, "WebSocket 요청이 아닙니다", "websocket_required");
     }
+    // 접속 코드가 아니라 그 기기의 좁은 열쇠로만 여는 길이라 접속 코드 검사 앞에 둔다.
+    if (noticePreview && path.startsWith("/api/push/preview/")) return noticePreview.read(req, url);
     if (path.startsWith("/api/")) {
       const auth = authorize(req, server);
       if (!auth.ok) return refuseAuth(auth);
@@ -2282,7 +2296,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       if ((path === "/api/file-tidy" || path.startsWith("/api/file-tidy/")) && !isLocalRequest(server.requestIP(req)?.address, req.headers)) return fail(403, "판 정리는 이 Mac 에서만 할 수 있습니다", "LOCAL_ONLY");
       if (path === "/api/artifact-pictures" && !isLocalRequest(server.requestIP(req)?.address, req.headers)) return fail(403, "이 Mac 안에서만 쓸 수 있는 경로입니다", "LOCAL_ONLY");
       if (path === "/api/push" || path.startsWith("/api/push/")) {
-        return pushHandler ? pushHandler(req, url) : fail(501, "푸시를 지원하지 않습니다", "push_unsupported");
+        return pushHandler ? pushHandler(req, url, { deviceId: auth.principal.kind === "device" ? auth.principal.id : null, current: () => stillAuthorized(req) }) : fail(501, "푸시를 지원하지 않습니다", "push_unsupported");
       }
       const answer = dispatch(routes, req, url);
       return path === "/api/sync" || path.endsWith("/export") ? answer : Promise.resolve(answer).then(response => explainFor(req, response));

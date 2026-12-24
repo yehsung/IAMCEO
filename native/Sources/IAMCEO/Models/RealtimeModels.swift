@@ -121,6 +121,8 @@ struct CapabilityFlags: Codable, Sendable {
     var glance: Bool? = nil
     /// 0.3.4: 잠금화면 실시간 표시를 직접 고쳐 줄 수 있는 서버(자기 APNs 키가 있다). 없거나 false 면 켜기를 숨긴다.
     var glancePush: Bool? = nil
+    /// 0.4.0: 알림에 보일 비서 글의 앞부분을 주는 서버. 옛 서버는 없다(그 설정을 켤 수 없다).
+    var noticePreview: Bool? = nil
     /// 0.3.5: 요청 항목(GET /api/projects/:id/requests/:requestId/items, OwnerRequest.itemCounts, Decision.textCheck)을 주는 서버. 옛 서버는 없다(그 줄과 목록을 그리지 않는다).
     var requestItems: Bool? = nil
     /// 0.3.5: 상태 동기화에서 바뀐 칸만 주는 서버(SyncParts). 옛 서버는 없다(예전처럼 전체를 받는다).

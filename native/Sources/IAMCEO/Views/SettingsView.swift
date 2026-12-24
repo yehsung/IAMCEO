@@ -1112,6 +1112,21 @@ struct SettingsView: View {
         }
     }
 
+    #if os(macOS)
+    /// 0.4.0: 이 Mac 만의 설정이라 '저장'을 기다리지 않는다.
+    private var macPreviewRow: some View {
+        let service = MacNotificationService.shared, outdated = store.capabilitiesLoaded && !store.capabilityProbeFailed && !store.serverNoticePreview
+        return Group {
+            RowDivider(inset: 0)
+            SettingsRow(NoticePreviewText.title, hint: outdated ? NoticePreviewText.outdated : service.showsPreview ? NoticePreviewText.on : NoticePreviewText.off) {
+                Toggle(NoticePreviewText.title, isOn: Binding(get: { service.showsPreview }, set: { service.setShowsPreview($0) }))
+                    .labelsHidden().settingsSwitch()
+                    .disabled(!service.showsPreview && !store.serverNoticePreview)
+            }
+        }
+    }
+    #endif
+
     @ViewBuilder private var macNotifyGroup: some View {
         #if os(macOS)
         SettingsGroup("Mac") {
@@ -1119,6 +1134,7 @@ struct SettingsView: View {
                 Toggle("Mac 알림", isOn: $macAlerts).labelsHidden().settingsSwitch()
             }
             if let message = MacNotificationService.shared.permissionNotice { MetaText([message]) }
+            if macAlerts { macPreviewRow }
         }
         .disabled(!editable || saving)
         #else

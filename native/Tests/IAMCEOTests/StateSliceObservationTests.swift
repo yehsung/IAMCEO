@@ -102,6 +102,25 @@ private final class SliceServer: @unchecked Sendable {
         await network.close()
     }
 
+    /// 0.4.0: 본사 비서와 예약 조각은 그 값이 바뀔 때만 알린다(직원 상태나 다른 칸이 바뀌어도 비서 틀이 다시 그려지지 않게).
+    func testHqAndScheduleSlicesFollowOnlyTheirOwnValues() {
+        let store = AppStore(persistCredentials: false)
+        store.showsHqFront = true
+        var project = Project(id: "hq", name: "본사"); project.isHq = true
+        project.hqSecretary = HqSecretary(memberId: "r", character: "aing_gold"); project.schedules = ProjectSchedules(active: 1, revision: 1)
+        store.state = ProjectState(project: project, members: [Member(id: "r", projectId: "hq", status: "idle")])
+        let front = SliceCounter(), schedules = SliceCounter()
+        withObservationTracking { _ = store.secretaryFront } onChange: { front.increment() }
+        withObservationTracking { _ = store.projectSchedules } onChange: { schedules.increment() }
+        store.state?.members[0].status = "working"
+        store.state?.project.now = "정리하는 중"
+        XCTAssertEqual([front.count, schedules.count], [0, 0])
+        store.state?.project.schedules?.revision = 2
+        XCTAssertEqual([front.count, schedules.count], [0, 1])
+        store.state?.project.hqSecretary?.character = "aing_ruby"
+        XCTAssertEqual(front.count, 1); XCTAssertEqual(store.secretaryCharacter, .ruby)
+    }
+
     /// 판정이 `state` 전체를 읽지 않으므로, 확인이 끝나는 순간(확인한 세대가 지금 세대가 되는 때)이 그 값을 읽는 화면에 알려져야 한다.
     func testFinishingValidationReachesWriteGateReaders() async throws {
         let network = try IsolatedTestNetwork(handler: SliceServer().handle)

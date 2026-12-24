@@ -536,6 +536,7 @@ struct AppShell: View {
 
     private var secretaryPhone: some View {
         @Bindable var router = router
+        let tabs = Router.secretaryTabs(hq: store.isHqFront(project: store.selectedProjectID))
         return TabView(selection: router.secretaryTab) {
             secretaryChat
                 .modifier(TabVisibleUntilGone(selected: router.destination == .chat))
@@ -544,7 +545,7 @@ struct AppShell: View {
                     Text(SecretaryCharacter.name)
                 }
                 .tag(Destination.chat)
-            ForEach(Router.secretaryTabs.filter { $0 != .chat }) { tab in
+            ForEach(tabs.filter { $0 != .chat }) { tab in
                 NavigationStack(path: router.path(for: tab)) {
                     destinationView(tab)
                         .modifier(underSecretaryTop)
@@ -559,6 +560,8 @@ struct AppShell: View {
                 .tag(tab)
             }
         }
+        // 본사에는 팀 탭이 없다. 지난번 자리나 다른 화면의 단추가 그리로 보내면 대화로 연다.
+        .onChange(of: tabs.contains(router.destination), initial: true) { _, shown in if !shown { router.restoreDestination(.chat) } }
         .sensoryFeedback(.selection, trigger: router.secretaryTab.wrappedValue)
         // 글은 모두 대화에서 쓴다: 다른 화면의 '지시'는 대화를 열고 입력칸에 커서를 둔다.
         .onChange(of: router.focusComposer) { _, _ in

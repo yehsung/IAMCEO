@@ -33947,6 +33947,146 @@
         }
       }
     },
+    "오류가 났어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something went wrong"
+          }
+        }
+      }
+    },
+    "현황으로" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Status"
+          }
+        }
+      }
+    },
+    "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The approval prompt could not be confirmed. See Status for what is known."
+          }
+        }
+      }
+    },
+    "새 프로젝트나 다른 일을 말해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask for a new project or anything else"
+          }
+        }
+      }
+    },
+    "안녕하세요, 본사 아잉이예요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi, I'm Aing at HQ"
+          }
+        }
+      }
+    },
+    "새 프로젝트를 만들거나, 프로젝트와 상관없는 일을 맡겨 보세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a new project, or hand me something that isn't tied to one."
+          }
+        }
+      }
+    },
+    "새 프로젝트 만들어 줘" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a new project"
+          }
+        }
+      }
+    },
+    "할 수 있는 일 알려 줘" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What can you do?"
+          }
+        }
+      }
+    },
+    "하고 있는 일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working on"
+          }
+        }
+      }
+    },
+    "지금 하는 일이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing in progress"
+          }
+        }
+      }
+    },
+    "최근에 끝낸 일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently finished"
+          }
+        }
+      }
+    },
+    "그 글로 갑니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes to that message"
+          }
+        }
+      }
+    },
+    "터미널과 모델, 깨우기를 봅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the terminal, model and wake controls"
+          }
+        }
+      }
+    },
+    "%@부터 하는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Started %@"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

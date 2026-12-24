@@ -141,6 +141,10 @@ final class AppStore: ProjectManagementStore {
     private(set) var stateWindow: ProjectStateWindow?
     /// 0.3.0: 지금 프로젝트의 비서 모드(켜졌을 때만). nil 이면 모드가 꺼졌거나 옛 서버라 대화 화면은 지금 그대로다.
     private(set) var projectSecretary: ProjectSecretary?
+    /// 0.4.0: 지금 프로젝트가 비서처럼 쓰는 본사면 그 값(Project.hqSecretary). 화면은 이 값이 아니라 secretaryFront 를 본다.
+    private(set) var projectHqSecretary: HqSecretary?
+    /// 본사도 비서 틀로 보이는 기기인가(iPhone). Mac 의 본사는 지금 화면 그대로다. 시험이 바꾼다.
+    @ObservationIgnored var showsHqFront = !isMac
     /// 0.3.1(R2): 지금 프로젝트의 요청판 요약(Project.secretary.requests). 0.3.0 서버·모드 꺼짐은 nil. 바뀔 때만 다시 넣는다.
     private(set) var requestSummary: OwnerRequestSummary?
     /// 0.3.1(R3): 지금 프로젝트의 결정 기록 판(Project.secretary.recordRevision). 바뀌면 열린 결정 기록 화면이 다시 읽는다.
@@ -582,6 +586,7 @@ final class AppStore: ProjectManagementStore {
         // 0.3.1: 요청판 요약·결정 기록 판은 빼고 담는다(바뀔 때마다 비서 칸을 보는 화면이 다시 계산되지 않게. 필요한 화면은 state 에서 읽는다).
         let secretary = project?.secretaryMode?.modeOnly
         if projectSecretary != secretary { projectSecretary = secretary }
+        if projectHqSecretary != project?.hqSecretary { projectHqSecretary = project?.hqSecretary }
         let summary = project?.secretaryMode?.requests
         if requestSummary != summary { requestSummary = summary }
         let revision = project?.secretaryMode?.recordRevision

@@ -119,17 +119,14 @@ struct SecretaryAvatar: View {
 }
 
 extension AppStore {
-    /// 지금 프로젝트 비서의 모습. 비서 모드가 아니면 nil.
-    var secretaryCharacter: SecretaryCharacter? {
-        guard let mode = projectSecretary else { return nil }
-        return SecretaryCharacter(server: mode.character)
-    }
-    /// 목록의 한 프로젝트가 비서 모드면 그 비서의 모습.
+    /// 지금 프로젝트 비서의 모습. 비서 틀이 아니면 nil.
+    var secretaryCharacter: SecretaryCharacter? { secretaryFront?.character }
+    /// 목록의 한 프로젝트가 비서 틀로 열리면 그 비서의 모습. 본사는 iPhone 에서만 있다.
     func secretaryCharacter(of project: ProjectSummary) -> SecretaryCharacter? {
-        guard project.secretaryMode == true, !project.isHq else { return nil }
+        guard opensInChat(project) else { return nil }
         // 고른 프로젝트는 상태가 먼저 바뀐다(목록은 뒤따라온다).
         if stateProjectID == project.id, let now = secretaryCharacter { return now }
-        return SecretaryCharacter(server: project.secretaryCharacter)
+        return SecretaryCharacter(server: project.pickedCharacter)
     }
     /// 아잉이를 바꾼다. 성공이면 nil, 실패면 보일 까닭.
     func pickSecretaryCharacter(_ character: SecretaryCharacter, projectID: String) async -> String? {
@@ -137,14 +134,23 @@ extension AppStore {
         do {
             let result = try await api.setSecretaryCharacter(projectID: projectID, character: character.rawValue)
             guard stillCurrent(api) else { return nil }
-            if state?.project.id == projectID { state?.project.secretary?.character = result.project.secretary?.character }
+            if state?.project.id == projectID {
+                state?.project.secretary?.character = result.project.secretary?.character
+                state?.project.hqSecretary?.character = result.project.hqSecretary?.character
+            }
             if let index = bootstrap?.projects.firstIndex(where: { $0.id == projectID }) {
                 bootstrap?.projects[index].secretaryCharacter = result.project.secretary?.character
+                bootstrap?.projects[index].hqSecretary?.character = result.project.hqSecretary?.character
             }
             return nil
         } catch let failure as APIError { return friendlyError(failure.message, code: failure.code) }
         catch { return String(localized: "바꾸지 못했습니다. 잠시 뒤 다시 해 주세요.") }
     }
+}
+
+extension ProjectSummary {
+    /// 서버에 저장된 아잉이. 비서처럼 쓰는 본사는 따로 싣는다.
+    var pickedCharacter: String? { hqSecretary?.character ?? secretaryCharacter }
 }
 
 struct SecretaryCharacterSelection: Identifiable, Equatable {
@@ -164,8 +170,8 @@ struct SecretaryCharacterSheet: View {
 
     /// 아잉이 → 그 아잉이를 쓰는 다른 프로젝트 이름.
     static func users(_ projects: [ProjectSummary], except id: String) -> [SecretaryCharacter: String] {
-        projects.filter { $0.id != id && $0.secretaryMode == true && !$0.isHq }
-            .reduce(into: [:]) { $0[SecretaryCharacter(server: $1.secretaryCharacter), default: $1.name] = $1.name }
+        projects.filter { $0.id != id && ($0.secretaryMode == true || $0.hqSecretary != nil) }
+            .reduce(into: [:]) { $0[SecretaryCharacter(server: $1.pickedCharacter), default: $1.name] = $1.name }
     }
 
     var body: some View {

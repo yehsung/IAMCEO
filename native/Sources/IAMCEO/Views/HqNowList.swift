@@ -1,0 +1,86 @@
+import SwiftUI
+
+// 0.4.0 본사의 '지금 일'. 본사에는 요청 기록이 없어(PM 도 팀도 없다) 앱이 이미 가진 것으로 보인다: 본사 AI 가 적은 지금 하는 일과 최근 완료 글.
+
+/// 화면 없이 시험하는 판단.
+enum HqNow {
+    static let limit = 5
+    /// 지금 하는 일. 쉬면 nil. 턴이 끝났는데 남은 글은 지난 일이다.
+    static func doing(_ member: Member?) -> (text: String, since: String?)? {
+        guard let member, member.presentedStatus == "working" else { return nil }
+        let text = member.status == "working" ? plainOneLine(member.now) : ""
+        return (text.isEmpty ? String(localized: "일하는 중") : text, member.executionState?.startedAt ?? member.nowAt)
+    }
+    /// 최근에 끝낸 일: 본사 AI 의 완료 글, 새것부터.
+    static func finished(_ messages: [Message]) -> [Message] {
+        Array(messages.filter { !$0.mine && $0.kind == "완료" }.suffix(limit).reversed())
+    }
+    static func title(_ message: Message) -> String {
+        let title = plainOneLine(message.title)
+        return title.isEmpty ? plainOneLine(message.body) : title
+    }
+}
+
+#if os(iOS)
+struct HqNowList: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        let finished = HqNow.finished(store.messages)
+        VStack(alignment: .leading, spacing: 10) {
+            header(String(localized: "하고 있는 일"))
+            if let doing = HqNow.doing(store.secretaryMember) {
+                HqNowRow(text: doing.text, at: doing.since, live: true)
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(ListRowPlate())
+            } else {
+                Text("지금 하는 일이 없어요").font(CEFont.body).foregroundStyle(CE.ink2).padding(.vertical, 4)
+            }
+            if !finished.isEmpty {
+                header(String(localized: "최근에 끝낸 일")).padding(.top, 14)
+                ForEach(finished) { message in
+                    Button { router.openChat(nil, messageID: message.id) } label: {
+                        HqNowRow(text: HqNow.title(message), at: message.at)
+                            .padding(.horizontal, 16).padding(.vertical, 14)
+                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                            .modifier(ListRowPlate())
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("그 글로 갑니다")
+                }
+            }
+        }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title).font(CEFont.section).foregroundStyle(CE.ink).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 시각은 줄이 스스로 맞춘다: 부모만 다시 그리면 값이 그대로인 줄은 'n분 전'이 남는다.
+private struct HqNowRow: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.ceTabVisible) private var tabVisible
+    let text: String
+    let at: String?
+    var live = false
+
+    var body: some View {
+        let _ = followRelativeTimes(store, visible: tabVisible)
+        let time = relativeTime(at)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if live { StatusDot(tone: .live, pulsing: true, size: 7) }
+                Text(text).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(live ? 3 : 2).multilineTextAlignment(.leading)
+            }
+            if !time.isEmpty {
+                Text(live ? String(localized: "\(time)부터 하는 중") : time).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+#endif

@@ -69,6 +69,8 @@ struct NotificationRoute {
     /// 아직 없으면(결재가 먼저 알려지고 비서 글은 조금 뒤에 온다) 대화 위에 답 시트(decision)를 띄운다.
     var decisionInChat = false
     var decision: Decision? = nil
+    /// 0.4.0 비서 틀의 본사: 팀 탭이 없으므로 본사 AI 의 승인·오류 알림은 대화 위에 그 상세를 연다.
+    var memberInChat = false
     /// 0.3.4: 위젯을 눌렀을 때. 항목이 아니라 화면만 연다(target 은 쓰지 않는다).
     var screen: Destination? = nil
     /// 그 알림의 CLI. 있으면 그 CLI 의 확인 창까지 띄운다(올릴 수 있을 때).
@@ -184,6 +186,8 @@ final class Router {
 
     /// 0.3.4: iPhone 비서 모드의 탭. 비서 대화가 첫 탭(메인)이고, 홈 자리는 맨 오른쪽의 '현황'(컴퓨터·AI 한도·이 프로젝트)이다.
     static let secretaryTabs: [Destination] = [.chat, .inbox, .team, .files, .home]
+    /// 0.4.0: 본사에는 팀이 없다.
+    static func secretaryTabs(hq: Bool) -> [Destination] { hq ? secretaryTabs.filter { $0 != .team } : secretaryTabs }
     var secretaryTab: Binding<Destination> {
         Binding(get: { self.destination }, set: { tab in
             // 이미 보고 있는 대화 탭을 다시 누르면 비서 대화의 맨 아래(최신)로 간다.
@@ -341,13 +345,13 @@ final class Router {
         navigationRevision &+= 1; pendingRoute = nil
         notificationOpeningID = nil; isOpeningNotification = false
     }
-    @discardableResult func beginOpeningNotification(_ target: PushTarget, decisionInChat: Bool = false) -> UUID {
+    @discardableResult func beginOpeningNotification(_ target: PushTarget, decisionInChat: Bool = false, memberInChat: Bool = false) -> UUID {
         cancelPendingNavigation()
         closeAingStage(.now)
         switch target {
         case .home, .projectHome: destination = .home
         case .inbox: destination = decisionInChat ? .chat : .inbox
-        case .team: destination = .team
+        case .team: destination = memberInChat ? .chat : .team
         case .chat: destination = .chat
         case .unknown: break
         }
@@ -386,6 +390,10 @@ final class Router {
                 if route.chatMessageID == nil, let decision = route.decision { decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
             } else { openDecision(id) }
         case .team(_, let id):
+            if route.memberInChat {
+                destination = .chat; phonePaths[.chat] = [.member(id)]
+                break
+            }
             destination = .team
             if usesPhoneNavigation { phonePaths[.team] = [.member(id)] }
             else { openMember(id) }

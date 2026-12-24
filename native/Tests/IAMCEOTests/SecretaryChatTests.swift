@@ -458,7 +458,7 @@ final class SecretaryChatTests: XCTestCase {
     }
 
     func testWelcomeOffersThreeSuggestionsThatSendAsMyWords() {
-        XCTAssertEqual(ChatBubbleMetrics.welcomeSuggestions, ["지금 상황 알려 줘", "진행 중인 일", "결재할 것 있어?"])
+        XCTAssertEqual(ChatBubbleMetrics.welcomeSuggestions(), ["지금 상황 알려 줘", "진행 중인 일", "결재할 것 있어?"])
     }
 
     // MARK: A10 기억 칩

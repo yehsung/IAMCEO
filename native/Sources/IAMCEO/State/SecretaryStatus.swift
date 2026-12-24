@@ -14,7 +14,8 @@ struct SecretaryStatus: Equatable {
     var generic = false
 
     /// 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
-    static func resolve(offline: Bool = false, preparing: Bool = false, reply: ChatReplyStatus? = nil, members: [Member] = [],
+    /// 0.4.0 `hq`: 비서 틀의 본사 AI. 스스로 일도 하므로 팀원으로 세지 않고, 일하는 중이면 적어 둔 '지금 하는 일'을 그 아잉이의 일로 보인다.
+    static func resolve(offline: Bool = false, preparing: Bool = false, reply: ChatReplyStatus? = nil, hq: Member? = nil, members: [Member] = [],
                         decisions: Int = 0, requests: OwnerRequestSummary? = nil) -> SecretaryStatus {
         if offline { return SecretaryStatus(kind: .stuck, text: String(localized: "연결 끊김")) }
         if preparing { return SecretaryStatus(kind: .working, text: String(localized: "준비하는 중"), generic: true) }
@@ -23,7 +24,11 @@ struct SecretaryStatus: Equatable {
             let calm = [.neutral, .live].contains(reply.tone)
             return SecretaryStatus(kind: calm ? .working : reply.tone == .danger ? .stuck : .waitsForMe, text: reply.label, generic: calm && (reply.holdsPrevious || !reply.typing))
         }
-        let busy = members.filter { $0.kind != "secretary" && ($0.presentedStatus == "working" || $0.subagentsAtWorkLine != nil) }
+        if let hq, hq.presentedStatus == "working" {
+            let doing = hq.status == "working" ? plainOneLine(hq.now) : ""
+            return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "일하는 중") : doing, generic: doing.isEmpty)
+        }
+        let busy = members.filter { $0.kind != "secretary" && $0.id != hq?.id && ($0.presentedStatus == "working" || $0.subagentsAtWorkLine != nil) }
             .sorted { ($0.nowAt ?? "", $0.id) > ($1.nowAt ?? "", $1.id) }
         if let lead = busy.first {
             // 턴이 끝나고 서브에이전트만 일하면 적어 둔 글은 지난 일이다.
@@ -31,6 +36,7 @@ struct SecretaryStatus: Equatable {
             return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "\(lead.name) 일하는 중") : doing, others: busy.count - 1, who: lead.name)
         }
         if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중")) }
+        if hq?.status == "error" { return SecretaryStatus(kind: .stuck, text: String(localized: "오류가 났어요")) }
         if let broken = members.first(where: { $0.status == "error" }) { return SecretaryStatus(kind: .stuck, text: String(localized: "\(broken.name) 오류"), who: broken.name) }
         let open = max(0, requests?.open ?? 0), blocked = min(open, max(0, requests?.blocked ?? 0))
         if blocked > 0 { return SecretaryStatus(kind: .stuck, text: String(localized: "막힌 요청 \(blocked)건")) }
@@ -65,7 +71,7 @@ extension AppStore {
             reply = ChatReplyBoard.statuses(Array(messages.suffix(80)), names: [secretary.id: replyName(secretary)], now: .distantPast, secretary: true)
                 .last { $0.memberID == secretary.id }
         }
-        return .resolve(offline: showsOffline, preparing: secretaryPreparing, reply: reply, members: members,
+        return .resolve(offline: showsOffline, preparing: secretaryPreparing, reply: reply, hq: isHqFront ? secretaryMember : nil, members: members,
                         decisions: openDecisions.count, requests: requestSummary)
     }
 }

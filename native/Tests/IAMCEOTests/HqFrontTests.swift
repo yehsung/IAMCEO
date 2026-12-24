@@ -1,0 +1,140 @@
+import Foundation
+import XCTest
+@testable import IAMCEO
+
+/// 0.4.0 본사 비서: iPhone 의 본사가 다른 프로젝트의 비서와 같은 틀로 보이고, Mac·옛 서버·비서 모드 프로젝트는 예전 그대로다.
+/// iPhone 갈래(showsHqFront)를 켜서 Mac 시험에서도 본다.
+@MainActor
+final class HqFrontTests: XCTestCase {
+    private func root(_ status: String = "idle", now: String = "") -> Member {
+        var value = Member(id: "r", projectId: "hq"); value.kind = "root"; value.name = "본사 AI"; value.status = status; value.now = now
+        return value
+    }
+    private func makeStore(phone: Bool = true, hq: HqSecretary? = HqSecretary(memberId: "r", character: "aing_gold"), members: [Member]? = nil, messages: [Message] = []) -> AppStore {
+        let store = AppStore(persistCredentials: false)
+        store.showsHqFront = phone
+        var summary = ProjectSummary(id: "hq", name: "본사"); summary.isHq = true; summary.hqSecretary = hq
+        store.bootstrap = Bootstrap(projects: [summary])
+        store.selectedProjectID = "hq"
+        var project = Project(id: "hq", name: "본사"); project.isHq = true; project.hqSecretary = hq
+        store.state = ProjectState(project: project, members: members ?? [root()], messages: messages)
+        return store
+    }
+    private func message(_ id: String, kind: String = "답변", mine: Bool = false, title: String = "", decision: String? = nil) -> Message {
+        var value = Message(id: id, projectId: "hq"); value.mine = mine; value.kind = kind; value.title = title; value.decisionId = decision
+        value.memberId = mine ? nil : "r"; value.who = "본사 AI"
+        return value
+    }
+
+    func testHqLooksLikeTheSecretaryOnThePhone() {
+        let store = makeStore()
+        XCTAssertEqual(store.secretaryFront, SecretaryFront(memberID: "r", character: .gold, isHq: true))
+        XCTAssertTrue(store.chatFirst); XCTAssertEqual(store.frontMember?.id, "r")
+        XCTAssertEqual(store.replyName(store.members[0]), SecretaryCharacter.name)
+        XCTAssertTrue(store.isSecretaryThread(nil)); XCTAssertTrue(store.isSecretaryThread("r")); XCTAssertFalse(store.isSecretaryThread("someone"))
+        XCTAssertEqual(store.secretaryMemberIDs, ["r"])
+        XCTAssertTrue(AppStore.isSecretaryMessage(message("m1"), secretaryIDs: store.secretaryMemberIDs, members: store.members))
+        XCTAssertFalse(AppStore.isSecretaryMessage(message("m2", kind: "시스템"), secretaryIDs: store.secretaryMemberIDs, members: store.members))
+        XCTAssertEqual(store.teamLink.destination, .home)
+    }
+
+    /// 본사에는 PM·팀 소식·요청 기록이 없다.
+    func testHqHasNoTeamSide() {
+        let store = makeStore()
+        XCTAssertNil(store.projectSecretary); XCTAssertNil(store.secretaryPMID); XCTAssertNil(store.requestBoardReloadKey); XCTAssertNil(store.secretaryHeadline)
+        XCTAssertFalse(store.isTeamTarget("r"))
+        XCTAssertEqual(Router.secretaryTabs(hq: true), [.chat, .inbox, .files, .home])
+        XCTAssertEqual(Router.secretaryTabs(hq: false), Router.secretaryTabs)
+    }
+
+    func testMacAndOldServersKeepTheHqScreen() {
+        for store in [makeStore(phone: false), makeStore(hq: nil)] {
+            XCTAssertNil(store.secretaryFront); XCTAssertFalse(store.chatFirst); XCTAssertFalse(store.isSecretaryThread(nil))
+            XCTAssertNil(store.secretaryCharacter); XCTAssertNil(store.secretaryCharacter(of: store.projects[0]))
+            XCTAssertEqual(store.frontMember?.id, "r"); XCTAssertEqual(store.replyName(store.members[0]), chatReplyName(store.members[0]))
+            XCTAssertEqual(store.teamLink.destination, .team); XCTAssertFalse(store.isHqFront(project: "hq"))
+        }
+    }
+
+    /// 고르는 동안(상태가 아직 앞 프로젝트의 것)에는 목록의 값으로 안다.
+    func testListKnowsHqBeforeItsStateArrives() {
+        let store = makeStore()
+        store.state = ProjectState(project: Project(id: "p"))
+        XCTAssertFalse(store.isHqFront); XCTAssertTrue(store.isHqFront(project: "hq")); XCTAssertTrue(store.chatFirst)
+        XCTAssertEqual(store.secretaryCharacter(of: store.projects[0]), .gold)
+    }
+
+    func testMissingHqMemberIsNotStillPreparing() {
+        let store = makeStore(hq: HqSecretary(character: "aing"), members: [])
+        XCTAssertFalse(store.secretaryPreparing, "본사 AI 는 첫 글을 보낼 때 만들어진다")
+        XCTAssertEqual(store.secretaryStatus.kind, .idle)
+    }
+
+    /// 본사 AI 의 일은 남의 일처럼 '○○ 일하는 중'이라 하지 않는다.
+    func testHqSaysItsOwnWork() {
+        XCTAssertEqual(makeStore(members: [root("working", now: "새 폴더를 만드는 중")]).secretaryStatus.text, "새 폴더를 만드는 중")
+        let quiet = makeStore(members: [root("working")]).secretaryStatus
+        XCTAssertEqual(quiet.text, String(localized: "일하는 중")); XCTAssertEqual(quiet.others, 0); XCTAssertTrue(quiet.generic)
+        XCTAssertEqual(makeStore(members: [root("error")]).secretaryStatus.kind, .stuck)
+        XCTAssertEqual(makeStore(members: [root("idle", now: "지난 일")]).secretaryStatus.kind, .idle)
+    }
+
+    func testNowListShowsCurrentWorkAndLatestResults() {
+        XCTAssertNil(HqNow.doing(root("idle", now: "지난 일"))); XCTAssertNil(HqNow.doing(nil))
+        XCTAssertEqual(HqNow.doing(root("working", now: "**표**를 만드는 중"))?.text, "표를 만드는 중")
+        let rows = (1...7).map { message("m\($0)", kind: "완료", title: "일 \($0)") } + [message("x", kind: "알림"), message("y", kind: "완료", mine: true)]
+        XCTAssertEqual(HqNow.finished(rows).map(\.id), ["m7", "m6", "m5", "m4", "m3"])
+        var untitled = message("z", kind: "완료"); untitled.body = "# 끝냈어요\n자세한 글"
+        XCTAssertEqual(HqNow.title(untitled), "끝냈어요 자세한 글")
+    }
+
+    // MARK: 알림
+
+    /// 팀 탭이 없으니 승인 대기·오류 알림은 대화 위에 그 상세를 연다.
+    func testMemberNotificationOpensOverTheChat() {
+        var route = NotificationRoute(target: .team(projectId: "hq", memberId: "r"))
+        route.memberInChat = true
+        let router = Router(destination: .files, usesPhoneNavigation: true)
+        _ = router.beginOpeningNotification(route.target, memberInChat: true)
+        XCTAssertEqual(router.destination, .chat, "확인하는 동안 빈 팀 탭을 비추지 않는다")
+        router.applyNotification(route, afterProjectChange: false, resetRevision: router.projectResetRevision)
+        XCTAssertEqual(router.destination, .chat); XCTAssertEqual(router.phonePaths[.chat], [.member("r")])
+        let team = Router(destination: .files, usesPhoneNavigation: true)
+        team.applyNotification(NotificationRoute(target: .team(projectId: "p", memberId: "r")), afterProjectChange: false, resetRevision: team.projectResetRevision)
+        XCTAssertEqual(team.destination, .team); XCTAssertEqual(team.phonePaths[.team], [.member("r")])
+    }
+
+    func testHqDecisionIsFoundInTheHqMessages() {
+        let messages = [message("m1", decision: "d"), message("m2", decision: "d")]
+        XCTAssertEqual(AppStore.decisionMessage("d", in: messages, members: [root()], hq: true)?.id, "m2")
+        XCTAssertNil(AppStore.decisionMessage("d", in: messages, members: [root()]))
+    }
+
+    func testBannerForHqMessagesFollowsTheScreen() throws {
+        let server = "11111111-1111-4111-8111-111111111111"
+        let payload = "{\"v\":1,\"serverId\":\"\(server)\",\"eventId\":\"22222222-2222-4222-8222-222222222222\",\"kind\":\"report_complete\",\"target\":{\"screen\":\"chat\",\"projectId\":\"hq\",\"memberId\":\"r\",\"messageId\":\"m1\"}}"
+        let link = try XCTUnwrap(NotificationLink.parse(metadata: Data(payload.utf8)))
+        let phone = makeStore(); phone.serverID = server
+        XCTAssertTrue(phone.showsForegroundBanner(link))
+        let mac = makeStore(phone: false); mac.serverID = server
+        XCTAssertFalse(mac.showsForegroundBanner(link))
+    }
+
+    // MARK: 글과 캐릭터
+
+    func testHqWords() {
+        func text(_ hq: Bool, _ secretary: Bool) -> String {
+            ComposerBar.placeholder(missingTarget: false, hq: hq, secretaryThread: secretary, recipientName: nil, namesLead: false, leadName: "본사 AI", projectName: nil).text
+        }
+        XCTAssertEqual(text(true, true), String(localized: "새 프로젝트나 다른 일을 말해 주세요"))
+        XCTAssertEqual(text(true, false), String(localized: "본사 AI에게 — 새 프로젝트 만들기 등"))
+        XCTAssertEqual(ChatBubbleMetrics.welcomeSuggestions(hq: true).count, 2)
+    }
+
+    func testPickerCountsHqToo() {
+        var hq = ProjectSummary(id: "hq", name: "본사"); hq.isHq = true; hq.hqSecretary = HqSecretary(character: "aing_gold")
+        var shop = ProjectSummary(id: "p", name: "가게"); shop.secretaryMode = true; shop.secretaryCharacter = "aing"
+        XCTAssertEqual(SecretaryCharacterSheet.users([hq, shop], except: "p"), [.gold: "본사"])
+        XCTAssertEqual(SecretaryCharacterSheet.users([hq, shop], except: "hq"), [.aing: "가게"])
+    }
+}

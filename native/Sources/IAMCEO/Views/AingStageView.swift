@@ -100,7 +100,7 @@ private struct AingStagePane: View {
                         case .now:
                             VStack(alignment: .leading, spacing: 14) {
                                 if !store.openDecisions.isEmpty { AingStageDecisions().modifier(SheetSource(id: AingStageDecisions.source, space: space)) }
-                                RequestBoardList()
+                                if store.isHqFront { HqNowList() } else { RequestBoardList() }
                             }
                             .transition(.opacity)
                         case .schedules: AingStageSchedules().transition(.opacity)

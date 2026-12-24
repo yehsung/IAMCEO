@@ -42,7 +42,8 @@ enum ChatBubbleMetrics {
     /// 빠른 답 알약 높이(Mac 28, iPhone 32).
     static var pillHeight: CGFloat { isMac ? 28 : 32 }
     /// 비서 칸 첫 만남의 제안 셋.
-    static var welcomeSuggestions: [String] {
+    static func welcomeSuggestions(hq: Bool = false) -> [String] {
+        hq ? [String(localized: "새 프로젝트 만들어 줘"), String(localized: "할 수 있는 일 알려 줘")] :
         [String(localized: "지금 상황 알려 줘"), String(localized: "진행 중인 일"), String(localized: "결재할 것 있어?")]
     }
 }
@@ -503,6 +504,7 @@ struct ChatQuickReplies: View {
         let key = DraftStore.key(project: store.selectedProjectID, target: router.chatTarget)
         guard !drafts.hasContent(for: key) else { return nil }
         let ids = store.secretaryMemberIDs, members = store.members
+        // 본사의 글에는 칸(channel)이 없어 모두 이 대화의 글이다.
         let thread = store.messages.filter { MessageScope.owner.includes($0) }
         return SecretaryQuickReplies.choices(thread) { AppStore.isSecretaryMessage($0, secretaryIDs: ids, members: members) }
     }
@@ -567,14 +569,16 @@ struct ChatSecretaryWelcome: View {
 
     var body: some View {
         let blocked = SecretaryQuickSend.blockReason(store: store, target: targetMemberID)
+        let hq = store.isHqFront
         VStack(spacing: 16) {
             if let character = store.secretaryCharacter {
                 // iPhone 은 머리에 큰 아잉이가 이미 있다.
                 if isMac { SecretaryAvatar(character: character, size: 120, lively: true) }
-                Text("안녕하세요, 아잉이예요").font(CEFont.pageTitle).foregroundStyle(CE.ink)
+                Text(hq ? "안녕하세요, 본사 아잉이예요" : "안녕하세요, 아잉이예요").font(CEFont.pageTitle).foregroundStyle(CE.ink)
             }
             // 웹 빈 화면(.empty)의 본문 줄과 같은 14 / 1.55.
-            Text("할 일이나 궁금한 것을 편하게 말씀해 주세요. 일은 제가 PM에게 맡기고, 진행과 결재를 여기서 알려 드릴게요.")
+            Text(hq ? "새 프로젝트를 만들거나, 프로젝트와 상관없는 일을 맡겨 보세요."
+                 : "할 일이나 궁금한 것을 편하게 말씀해 주세요. 일은 제가 PM에게 맡기고, 진행과 결재를 여기서 알려 드릴게요.")
                 .font(ChatFont.emptyBody).foregroundStyle(CE.ink2)
                 .ceLineHeight(14, 1.55)
                 .multilineTextAlignment(.center)
@@ -590,7 +594,7 @@ struct ChatSecretaryWelcome: View {
     }
 
     @ViewBuilder private func suggestions(blocked: String?) -> some View {
-        ForEach(ChatBubbleMetrics.welcomeSuggestions, id: \.self) { text in
+        ForEach(ChatBubbleMetrics.welcomeSuggestions(hq: store.isHqFront), id: \.self) { text in
             Button {
                 guard !sending else { return }
                 sending = true

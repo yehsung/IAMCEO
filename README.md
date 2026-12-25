@@ -4,7 +4,9 @@
 
 # IAMCEO
 
-**Talk to one assistant. It hands the work to your AI team and asks you only for decisions.**
+**Your AI assistant. Your dev team.**
+
+Talk to one assistant. Your AI team splits up the work and asks you only for decisions.
 
 Run several Claude Code, Codex and Gemini sessions on your Mac as one team,<br/>
 and give instructions and approvals from your iPhone or Mac.
@@ -20,7 +22,9 @@ and give instructions and approvals from your iPhone or Mac.
 </div>
 
 - **Just tell the assistant** — Aing, your assistant, turns what you say into a request for the PM, and the PM hands it to the right staff. Aing tells you in the chat when work is done or stuck.
-- **Only decisions reach you** — staff questions and approvals collect in the Inbox as cards with background, the outcome of each option and a recommendation.
+- **Only decisions reach you** — staff questions and approvals collect in the Inbox as cards with background, the outcome of each option and a recommendation. When there are several things to decide, answer them on one card and send them together.
+- **It remembers, and looks things up** — ask "How many days did we set for refunds?" and the assistant searches that project's past chats, decisions, reports and files, and shows what the answer is based on. It also remembers your preferred tone and how you like reports.
+- **Not only code** — hand over sorting support questions, research or writing documents the same way, and schedule recurring work just by asking.
 - **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Status and Team on iPhone, Now and Status on the right side on Mac.
 - **Open results in the app** — documents, tables, images, videos and HTML pages collect in Files.
 - **Keep going away from the desk** — the team keeps working while your Mac is awake, and you instruct and approve from your iPhone.
@@ -117,6 +121,7 @@ The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your p
 
 - **Scheduled tasks** — tell the assistant something like "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake.
 - **Morning briefing** — on days with something to tell you, the assistant sums up what finished overnight and which decisions are waiting.
+- **What I remember about you** — up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. You can see, edit and delete them, or turn this off.
 - **Changed files** — in a git repository, read what staff changed, comment on lines and send the comments back.
 - **Restore points** — in a git repository, put the files a staff member changed back to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
 - **GitHub** — in projects where you turn it on, press a card to push a branch or open a pull request, and hand issues to the team. Uses the `gh` log-in on your Mac.

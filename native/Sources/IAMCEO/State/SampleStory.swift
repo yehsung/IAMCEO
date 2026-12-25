@@ -231,21 +231,45 @@ enum SampleStory {
     static func addUsage(to usage: inout Object, summary: Object, members: [Object], now: Date) {
         // Claude 와 Gemini 는 비용까지, Codex 는 토큰만 보고한다.
         let spent: [(id: String, cost: Double?, input: Int, output: Int, ago: Double)] = [
-            (SampleSecretaryWorkspace.pmID, 2.04, 348_600, 44_210, 2), ("m-reply", 1.37, 234_100, 29_690, 1), (mailbox, 0.98, 167_500, 21_240, 24),
-            ("m-triage", 0.71, 121_300, 15_390, 61), ("m-check", 0.22, 37_600, 4_770, 200), (SampleSecretaryWorkspace.secretaryID, 0.09, 58_200, 3_160, 2), ("m-faq", nil, 268_900, 34_100, 4),
+            (SampleSecretaryWorkspace.pmID, 2.04, 2_788_000, 14_210, 2), ("m-reply", 1.37, 1_872_800, 9_690, 1), (mailbox, 0.98, 1_340_000, 6_240, 24),
+            ("m-triage", 0.71, 970_400, 5_390, 61), ("m-check", 0.22, 300_800, 1_770, 200), (SampleSecretaryWorkspace.secretaryID, 0.09, 465_600, 1_160, 2), ("m-faq", nil, 2_151_200, 11_100, 4),
         ]
+        /// 입력 가운데 앞의 대화를 다시 읽은 몫(캐시 읽기)이 거의 전부다. 네 값의 합은 늘 입력 + 출력이다.
+        func tokens(_ input: Int, _ output: Int) -> Object {
+            let write = input / 20, fresh = input / 250
+            return ["input": fresh, "cacheWrite": write, "cacheRead": input - write - fresh, "output": output]
+        }
+        func sum(_ a: Any?, _ b: Object) -> Object {
+            let a = a as? Object ?? [:]
+            return b.merging(a) { new, old in (new as? Int ?? 0) + (old as? Int ?? 0) }
+        }
         let rows: [Object] = spent.compactMap { one in
             guard let member = members.first(where: { $0["id"] as? String == one.id }) else { return nil }
             return ["memberId": one.id, "projectId": project, "name": member["name"] ?? "", "kind": member["kind"] ?? "worker", "providers": [member["cli"] as? String ?? "claude"], "removed": false,
-                    "lastAt": SampleWorkspace.format(now.addingTimeInterval(-one.ago * 60)), "costUsd": one.cost.map { $0 as Any } ?? NSNull(), "inputTokens": one.input, "outputTokens": one.output]
+                    "lastAt": SampleWorkspace.format(now.addingTimeInterval(-one.ago * 60)), "costUsd": one.cost.map { $0 as Any } ?? NSNull(), "inputTokens": one.input, "outputTokens": one.output, "tokens": tokens(one.input, one.output)]
         }
         func cents(_ value: Double) -> Double { (value * 100).rounded() / 100 }
         let cost = cents(spent.reduce(0) { $0 + ($1.cost ?? 0) }), input = spent.reduce(0) { $0 + $1.input }, output = spent.reduce(0) { $0 + $1.output }
+        let split = rows.reduce(into: Object()) { $0 = sum($0, $1["tokens"] as? Object ?? [:]) }
         func add(_ row: Any?) -> Object {
             var row = row as? Object ?? [:]
+            row["tokens"] = sum(row["tokens"], split)
             row["costUsd"] = cents((row["costUsd"] as? Double ?? 0) + cost)
             row["inputTokens"] = (row["inputTokens"] as? Int ?? 0) + input; row["outputTokens"] = (row["outputTokens"] as? Int ?? 0) + output
             return row
+        }
+        /// 그날의 AI 별 몫에 이 프로젝트의 것을 더한다.
+        func addProviders(_ value: Any?) -> [Object] {
+            var all = value as? [Object] ?? []
+            for row in rows {
+                let cli = (row["providers"] as? [String])?.first ?? "claude"
+                let at = all.firstIndex { $0["provider"] as? String == cli } ?? all.endIndex
+                if at == all.endIndex { all.append(["provider": cli, "costUsd": NSNull(), "inputTokens": 0, "outputTokens": 0]) }
+                if let cost = row["costUsd"] as? Double { all[at]["costUsd"] = cents((all[at]["costUsd"] as? Double ?? 0) + cost) }
+                for key in ["inputTokens", "outputTokens"] { all[at][key] = (all[at][key] as? Int ?? 0) + (row[key] as? Int ?? 0) }
+                all[at]["tokens"] = sum(all[at]["tokens"], row["tokens"] as? Object ?? [:])
+            }
+            return all
         }
         /// 서버의 차례: 비용이 큰 것부터, 비용이 없는 것은 그 뒤에 토큰이 많은 것부터.
         func larger(_ a: Object, _ b: Object) -> Bool {
@@ -255,11 +279,14 @@ enum SampleStory {
         for days in usage.keys {
             guard var report = usage[days] as? Object else { continue }
             report["members"] = ((report["members"] as? [Object] ?? []) + rows).sorted(by: larger)
-            let own: Object = ["projectId": project, "name": summary["name"] ?? "", "archived": false, "members": rows.count, "costUsd": cost, "inputTokens": input, "outputTokens": output]
+            let own: Object = ["projectId": project, "name": summary["name"] ?? "", "archived": false, "members": rows.count, "costUsd": cost, "inputTokens": input, "outputTokens": output, "tokens": split]
             report["projects"] = ((report["projects"] as? [Object] ?? []) + [own]).sorted(by: larger)
             report["totals"] = add(report["totals"])
             var daily = report["daily"] as? [Object] ?? []
-            if let today = daily.indices.last { daily[today] = add(daily[today]) }
+            if let today = daily.indices.last {
+                daily[today] = add(daily[today])
+                daily[today]["providers"] = addProviders(daily[today]["providers"])
+            }
             report["daily"] = daily
             usage[days] = report
         }

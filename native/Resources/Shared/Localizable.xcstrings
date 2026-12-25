@@ -1779,41 +1779,6 @@
         }
       }
     },
-    "비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 보고합니다. 날짜는 서버가 수치를 받은 때로 나누고, %lld일 동안 보관합니다." : {
-      "comment" : "0.2.10 Gemini(Antigravity CLI) 지원. 설정 → AI 모델 → 사용량의 묶음 아래 설명(보고에 Gemini 수치가 있을 때)",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Costs are exactly what Claude Code and Antigravity CLI (Gemini) reported and may differ from your actual bill on a subscription plan. Codex reports token counts only. Days follow when the server received the numbers, which are kept for %lld day."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Costs are exactly what Claude Code and Antigravity CLI (Gemini) reported and may differ from your actual bill on a subscription plan. Codex reports token counts only. Days follow when the server received the numbers, which are kept for %lld days."
-                }
-              }
-            }
-          }
-        },
-        "ko" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 보고합니다. 날짜는 서버가 수치를 받은 시점 기준으로 나누고, %lld일 동안 보관합니다."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "알 수 없는 CLI" : {
       "comment" : "0.2.10 Gemini(Antigravity CLI) 지원",
       "localizations" : {
@@ -2956,17 +2921,6 @@
         }
       }
     },
-    "%@ 사용 한도" : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. CLI 별 한도 줄 제목(Claude 사용 한도)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ usage limits"
-          }
-        }
-      }
-    },
     "%@ 새 세션을 열었습니다." : {
       "localizations" : {
         "en" : {
@@ -3207,17 +3161,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "View %@"
-          }
-        }
-      }
-    },
-    "%@ 한도 %@ 초기화" : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. 가장 가까운 한도 초기화 시각(예: 5시간 한도 14:20 초기화)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ limit resets %2$@"
           }
         }
       }
@@ -12246,41 +12189,6 @@
         }
       }
     },
-    "비용은 Claude Code가 보고한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 보고합니다. 날짜는 서버가 수치를 받은 때로 나누고, %lld일 동안 보관합니다." : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. 묶음 아래 설명",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Costs are exactly what Claude Code reported and may differ from your actual bill on a subscription plan. Codex reports token counts only. Days follow when the server received the numbers, which are kept for %lld day."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Costs are exactly what Claude Code reported and may differ from your actual bill on a subscription plan. Codex reports token counts only. Days follow when the server received the numbers, which are kept for %lld days."
-                }
-              }
-            }
-          }
-        },
-        "ko" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "비용은 Claude Code가 전달한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 제공합니다. 날짜는 서버가 수치를 받은 시각 기준으로 구분하며, %lld일 동안 보관합니다."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "빈자리, 아직 팀장이 없습니다. 일을 맡기면 생깁니다." : {
       "localizations" : {
         "en" : {
@@ -20085,17 +19993,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't confirm where you were reading. Load earlier messages again in a moment."
-          }
-        }
-      }
-    },
-    "입력 %@ · 출력 %@" : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. 입력·출력 토큰 수",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In %1$@ · Out %2$@"
           }
         }
       }
@@ -41734,6 +41631,316 @@
         }
       }
     },
+    "보는 단위" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show by"
+          }
+        }
+      }
+    },
+    "비용 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cost"
+          }
+        }
+      }
+    },
+    "토큰" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tokens"
+          }
+        }
+      }
+    },
+    "비용" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cost"
+          }
+        }
+      }
+    },
+    "지난 기록의 토큰을 다시 세고 있습니다. 끝나면 숫자가 늘어납니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recounting tokens in past records. The numbers will go up when it finishes."
+          }
+        }
+      }
+    },
+    "Codex는 비용을 알려 주지 않아 여기에 없습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex doesn't report costs, so it isn't shown here."
+          }
+        }
+      }
+    },
+    "위에서 고른 기간과 상관없는 지금 값입니다. 같은 계정으로 다른 곳에서 쓴 양도 들어 있습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current values, whatever period you picked above. They include use of the same account elsewhere."
+          }
+        }
+      }
+    },
+    "캐시 읽기" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache reads"
+          }
+        }
+      }
+    },
+    "캐시 쓰기" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache writes"
+          }
+        }
+      }
+    },
+    "새 입력" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New input"
+          }
+        }
+      }
+    },
+    "출력" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        }
+      }
+    },
+    "일을 이어 가려고 앞의 대화를 다시 읽은 양입니다. 값이 쌉니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier conversation read again to carry on with the work. These tokens are cheap."
+          }
+        }
+      }
+    },
+    "다음에 싸게 다시 읽으려고 저장한 양" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved so it can be read again cheaply"
+          }
+        }
+      }
+    },
+    "저장된 것 없이 새로 읽은 양" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read fresh, with nothing saved to reuse"
+          }
+        }
+      }
+    },
+    "AI가 생각하고 쓴 글과 코드" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thinking, text and code the AI produced"
+          }
+        }
+      }
+    },
+    "기록 없음" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No records"
+          }
+        }
+      }
+    },
+    "하루 평균 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a day on average"
+          }
+        }
+      }
+    },
+    "날짜별 사용량" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage by day"
+          }
+        }
+      }
+    },
+    "AI별" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By AI"
+          }
+        }
+      }
+    },
+    "무엇에 썼나" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where the tokens went"
+          }
+        }
+      }
+    },
+    "캐시 읽기를 뺀 나머지 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything except cache reads: %@"
+          }
+        }
+      }
+    },
+    "IAMCEO에서 일한 AI가 쓴 양만 셉니다. 터미널이나 다른 앱에서 쓴 양까지 세는 앱과는 숫자가 다를 수 있습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Counts only the AI that works in IAMCEO. Apps that also count your terminal or other apps may show different numbers."
+          }
+        }
+      }
+    },
+    "비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액이며, 구독 요금제라면 실제로 내는 돈과 다릅니다. Codex는 비용을 알려 주지 않습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Costs are what Claude Code and Antigravity CLI (Gemini) reported. On a subscription plan they differ from what you actually pay. Codex doesn't report costs."
+          }
+        }
+      }
+    },
+    "비용은 Claude Code가 보고한 금액이며, 구독 요금제라면 실제로 내는 돈과 다릅니다. Codex는 비용을 알려 주지 않습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Costs are what Claude Code reported. On a subscription plan they differ from what you actually pay. Codex doesn't report costs."
+          }
+        }
+      }
+    },
+    "기록은 %lld일 동안 보관합니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Records are kept for %lld day."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Records are kept for %lld days."
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "기록은 %lld일 동안 보관합니다."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "연결된 Mac의 IAMCEO가 옛 버전이라 토큰을 실제보다 적게 셉니다. 업데이트하면 정확한 토큰 수가 보입니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO on the connected Mac is an older version that undercounts tokens. Update it to see accurate token counts."
+          }
+        }
+      }
+    },
     "설정 › AI 모델에서 업데이트할 수 있습니다." : {
       "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
       "localizations" : {
@@ -42136,6 +42343,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "토큰은 %@부터 셌습니다. 그 전은 비용으로만 볼 수 있습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tokens are counted from %@. Earlier days show cost only."
           }
         }
       }

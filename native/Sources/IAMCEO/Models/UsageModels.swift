@@ -2,29 +2,57 @@ import Foundation
 import Observation
 
 // T(F6): 설정 → AI 모델의 '사용량'(GET /api/usage). 팀원·프로젝트·날짜별로 CLI 가 보고한 값을 그대로 보인다.
+// 0.4.0: 토큰은 네 갈래(새 입력·캐시 쓰기·캐시 읽기·출력)로 오고, 날짜마다 AI 별 몫이 있다. 갈래가 없는 옛 서버의 토큰은 실제보다 훨씬 적다.
 // 비용은 Claude Code 가(Gemini 팀장은 Antigravity CLI 가) 보고한 금액이고 Codex 는 토큰만 보고한다. 앱은 아무것도 계산해 채우지 않는다(없으면 없다고 보인다).
 // 옛 서버는 경로를 모른다(404): 그때 이 묶음은 보이지 않는다.
+
+/// 0.4.0: 토큰의 네 갈래. 합계는 네 값의 합이다.
+struct UsageTokens: Decodable, Sendable, Equatable {
+    /// 캐시에 없어 새로 읽은 입력.
+    var input = 0
+    /// 다음에 다시 읽으려고 저장한 입력.
+    var cacheWrite = 0
+    /// 앞의 대화를 다시 읽은 몫. 보통 가장 크고 값이 싸다.
+    var cacheRead = 0
+    var output = 0
+
+    var total: Int { input + cacheWrite + cacheRead + output }
+
+    private enum Keys: String, CodingKey { case input, cacheWrite, cacheRead, output }
+    init(input: Int = 0, cacheWrite: Int = 0, cacheRead: Int = 0, output: Int = 0) {
+        self.input = input; self.cacheWrite = cacheWrite; self.cacheRead = cacheRead; self.output = output
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        func count(_ key: Keys) throws -> Int { max(0, try c.decode(Int.self, forKey: key)) }
+        input = try count(.input); cacheWrite = try count(.cacheWrite); cacheRead = try count(.cacheRead); output = try count(.output)
+    }
+}
 
 /// CLI 가 보고한 값의 합. 그 범위에서 보고한 기록이 없으면 nil(0 과 다르다).
 struct UsageAmounts: Sendable, Equatable {
     var costUsd: Double?
     var inputTokens: Int?
     var outputTokens: Int?
+    /// 0.4.0 서버의 네 갈래. 옛 서버이거나 토큰을 보고한 기록이 없으면 nil.
+    var split: UsageTokens?
 
-    init(costUsd: Double? = nil, inputTokens: Int? = nil, outputTokens: Int? = nil) {
-        self.costUsd = costUsd; self.inputTokens = inputTokens; self.outputTokens = outputTokens
+    init(costUsd: Double? = nil, inputTokens: Int? = nil, outputTokens: Int? = nil, split: UsageTokens? = nil) {
+        self.costUsd = costUsd; self.inputTokens = inputTokens; self.outputTokens = outputTokens; self.split = split
     }
 
-    fileprivate enum Keys: String, CodingKey { case costUsd, inputTokens, outputTokens }
+    fileprivate enum Keys: String, CodingKey { case costUsd, inputTokens, outputTokens, tokens }
     fileprivate init(_ decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         costUsd = c.lenient(Double.self, forKey: .costUsd).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         inputTokens = c.lenient(Int.self, forKey: .inputTokens).flatMap { $0 >= 0 ? $0 : nil }
         outputTokens = c.lenient(Int.self, forKey: .outputTokens).flatMap { $0 >= 0 ? $0 : nil }
+        split = c.lenient(UsageTokens.self, forKey: .tokens)
     }
 
-    /// 입력·출력 토큰의 합. 둘 다 없으면 nil.
-    var tokens: Int? { inputTokens == nil && outputTokens == nil ? nil : (inputTokens ?? 0) + (outputTokens ?? 0) }
+    /// 토큰의 합. 보고한 것이 없으면 nil.
+    var tokens: Int? { split?.total ?? legacyTokens }
+    private var legacyTokens: Int? { inputTokens == nil && outputTokens == nil ? nil : (inputTokens ?? 0) + (outputTokens ?? 0) }
 }
 
 struct UsageMemberRow: Decodable, Sendable, Equatable, Identifiable {
@@ -85,13 +113,29 @@ struct UsageDayRow: Decodable, Sendable, Equatable, Identifiable {
     /// 서버가 도는 Mac 의 날짜(YYYY-MM-DD).
     var day: String
     var amounts: UsageAmounts
+    /// 0.4.0: 그날의 AI 별 몫. 옛 서버면 비어 있다.
+    var providers: [UsageProviderAmounts]
     var id: String { day }
 
-    enum CodingKeys: String, CodingKey { case day }
-    init(day: String, amounts: UsageAmounts) { self.day = day; self.amounts = amounts }
+    enum CodingKeys: String, CodingKey { case day, providers }
+    init(day: String, amounts: UsageAmounts, providers: [UsageProviderAmounts] = []) { self.day = day; self.amounts = amounts; self.providers = providers }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         day = try c.decode(String.self, forKey: .day)
+        amounts = try UsageAmounts(decoder)
+        providers = c.lenientArray(UsageProviderAmounts.self, forKey: .providers) ?? []
+    }
+}
+
+/// 한 AI 의 몫.
+struct UsageProviderAmounts: Decodable, Sendable, Equatable {
+    var provider: String
+    var amounts: UsageAmounts
+
+    enum CodingKeys: String, CodingKey { case provider }
+    init(provider: String, amounts: UsageAmounts) { self.provider = provider; self.amounts = amounts }
+    init(from decoder: Decoder) throws {
+        provider = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .provider)
         amounts = try UsageAmounts(decoder)
     }
 }
@@ -154,14 +198,20 @@ struct UsageReport: Decodable, Sendable, Equatable {
     var daily: [UsageDayRow]
     /// 서버의 limitWindows(초기화된 창도 있다). 그 칸이 없는 옛 서버면 limits.
     var limits: [UsageLimitWindow]
+    /// 0.4.0: 이 날짜부터 토큰을 센다. 그 앞의 날은 비용만 있다. 이 기간에 그런 날이 없으면 nil.
+    var tokensFrom: String?
+    /// 0.4.0: 지난 기록의 토큰을 다시 세는 중이다.
+    var tokensPending: Bool
 
-    enum CodingKeys: String, CodingKey { case generatedAt, days, from, to, retentionDays, totals, members, projects, daily, limits, limitWindows }
+    enum CodingKeys: String, CodingKey { case generatedAt, days, from, to, retentionDays, totals, members, projects, daily, limits, limitWindows, tokensFrom, tokensPending }
     private struct Totals: Decodable { let value: UsageAmounts; init(from decoder: Decoder) throws { value = try UsageAmounts(decoder) } }
 
     init(generatedAt: String = "", days: Int = 7, from: String = "", to: String = "", retentionDays: Int = 90, totals: UsageAmounts = UsageAmounts(),
-         members: [UsageMemberRow] = [], projects: [UsageProjectRow] = [], daily: [UsageDayRow] = [], limits: [UsageLimitWindow] = []) {
+         members: [UsageMemberRow] = [], projects: [UsageProjectRow] = [], daily: [UsageDayRow] = [], limits: [UsageLimitWindow] = [],
+         tokensFrom: String? = nil, tokensPending: Bool = false) {
         self.generatedAt = generatedAt; self.days = days; self.from = from; self.to = to; self.retentionDays = retentionDays
         self.totals = totals; self.members = members; self.projects = projects; self.daily = daily; self.limits = limits
+        self.tokensFrom = tokensFrom; self.tokensPending = tokensPending
     }
 
     init(from decoder: Decoder) throws {
@@ -177,6 +227,37 @@ struct UsageReport: Decodable, Sendable, Equatable {
         projects = c.lenientArray(UsageProjectRow.self, forKey: .projects) ?? []
         daily = c.lenientArray(UsageDayRow.self, forKey: .daily) ?? []
         limits = c.lenientArray(UsageLimitWindow.self, forKey: .limitWindows) ?? c.lenientArray(UsageLimitWindow.self, forKey: .limits) ?? []
+        tokensFrom = c.lenient(String.self, forKey: .tokensFrom)
+        tokensPending = c.lenient(Bool.self, forKey: .tokensPending) ?? false
+    }
+
+    /// 토큰이 믿을 만한가: 갈래가 오는 서버이거나, 이 기간에 토큰을 보고한 기록이 아예 없다. 옛 서버의 토큰은 실제보다 훨씬 적어 크게 보이지 않는다.
+    var tokensReliable: Bool { totals.split != nil || totals.tokens == nil }
+}
+
+/// 무엇으로 볼지.
+enum UsageMetric: String, CaseIterable, Hashable, Sendable {
+    case tokens, cost
+    var title: String {
+        switch self {
+        case .tokens: String(localized: "토큰")
+        case .cost: String(localized: "비용")
+        }
+    }
+    static var items: [(value: UsageMetric, title: String)] { allCases.map { ($0, $0.title) } }
+    var other: UsageMetric { self == .tokens ? .cost : .tokens }
+
+    func number(_ amounts: UsageAmounts) -> Double? {
+        switch self {
+        case .tokens: amounts.tokens.map(Double.init)
+        case .cost: amounts.costUsd
+        }
+    }
+
+    /// 이 보고를 볼 수 있는 단위. 옛 서버의 토큰은 바르지 않아 비용이 있으면 비용만, 비용을 보고한 AI 가 없으면 토큰만이다.
+    static func choices(_ report: UsageReport) -> [UsageMetric] {
+        if report.totals.costUsd == nil { return [.tokens] }
+        return report.tokensReliable && report.totals.tokens != nil ? [.tokens, .cost] : [.cost]
     }
 }
 
@@ -190,23 +271,40 @@ enum UsageText {
         return "$" + usd.formatted(.number.precision(.fractionLength(2)).locale(locale))
     }
 
-    /// 토큰 수를 짧게(한국어 "120만", 영어 "1.2M").
+    /// 큰 수를 읽기 쉽게: 한국어 "34.5억"·"2,186만", 영어 "3.45B"·"21.9M".
     static func tokenCount(_ count: Int, locale: Locale = .current) -> String {
-        count.formatted(.number.notation(.compactName).locale(locale))
+        guard locale.language.languageCode == .korean, count >= 10_000 else {
+            return count.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)).locale(locale))
+        }
+        let (value, unit) = count < 100_000_000 ? (Double(count) / 10_000, "만") : (Double(count) / 100_000_000, "억")
+        // 100 이 안 되면 소수 한 자리, 억이 한 자릿수면 두 자리(1.26억).
+        let digits = value >= 100 ? 0 : unit == "억" && value < 10 ? 2 : 1
+        // 9,999.7만은 반올림하면 10,000만이다: 그때는 1억으로 적는다.
+        if unit == "만", value.rounded() >= 10_000 { return "1억" }
+        return value.formatted(.number.precision(.fractionLength(0...digits)).locale(locale)) + unit
     }
 
-    /// 줄 오른쪽의 큰 글자: 비용이 있으면 비용, 없으면(Codex) 토큰.
-    static func primary(_ amounts: UsageAmounts, locale: Locale = .current) -> String {
-        if let cost = amounts.costUsd { return Self.cost(cost, locale: locale) }
-        if let tokens = amounts.tokens { return String(localized: "토큰 \(tokenCount(tokens, locale: locale))") }
-        return "—"
+    static func tokens(_ count: Int, locale: Locale = .current) -> String { String(localized: "토큰 \(tokenCount(count, locale: locale))") }
+
+    /// 고른 단위의 값: "34.5억", "$5.50". 보고한 것이 없으면 "—".
+    static func value(_ amounts: UsageAmounts, _ metric: UsageMetric, locale: Locale = .current) -> String {
+        switch metric {
+        case .tokens: amounts.tokens.map { tokenCount($0, locale: locale) } ?? "—"
+        case .cost: amounts.costUsd.map { cost($0, locale: locale) } ?? "—"
+        }
+    }
+    static func value(_ number: Double, _ metric: UsageMetric, locale: Locale = .current) -> String {
+        metric == .cost ? cost(number, locale: locale) : tokenCount(Int(number), locale: locale)
     }
 
-    /// 그 아래 작은 글자: 비용을 보였으면 토큰 합, 토큰을 보였으면 입력·출력.
-    static func secondary(_ amounts: UsageAmounts, locale: Locale = .current) -> String? {
-        if amounts.costUsd != nil { return amounts.tokens.map { String(localized: "토큰 \(tokenCount($0, locale: locale))") } }
-        guard let input = amounts.inputTokens, let output = amounts.outputTokens else { return nil }
-        return String(localized: "입력 \(tokenCount(input, locale: locale)) · 출력 \(tokenCount(output, locale: locale))")
+    /// 전체에서 차지하는 몫: "95.7%", 아주 작으면 "<0.1%".
+    static func share(_ part: Double, of whole: Double, locale: Locale = .current) -> String {
+        guard whole > 0, part > 0 else { return "0%" }
+        let percent = part / whole * 100
+        if percent < 0.05 { return "<0.1%" }
+        // 100% 가 아닌데 100% 로 적지 않는다.
+        let shown = part < whole ? min(percent, 99.9) : percent
+        return shown.formatted(.number.precision(.fractionLength(0...1)).locale(locale)) + "%"
     }
 
     /// 창 길이의 이름: "5시간", "주간", "2시간". 모르는 길이면 nil.
@@ -252,43 +350,43 @@ enum UsageText {
     }
 
     /// 줄 제목이 모델 이름을 이미 적은 자리의 창 이름(길이만).
-    private static func shortLabel(_ limit: UsageLimitWindow) -> String? {
+    static func shortLabel(_ limit: UsageLimitWindow) -> String? {
         limit.separateModels == nil ? windowLabel(limit) : lengthName(limit.minutes)
-    }
-
-    /// "5시간 23% · 주간 41%". 아는 창만.
-    static func limitsValue(_ limits: [UsageLimitWindow], now: Date = Date()) -> String {
-        limits.compactMap { limit in shortLabel(limit).map { "\($0) \(used(limit, now: now))" } }.joined(separator: " · ")
-    }
-
-    /// "3분 전 기준 · 5시간 한도 14:20 초기화". 초기화 시각은 가장 가까운 것 하나만. 보일 값이 모두 초기화됐으면 그 설명.
-    static func limitsHint(_ limits: [UsageLimitWindow], now: Date = Date()) -> String {
-        var parts: [String] = []
-        if !limits.isEmpty, limits.allSatisfy({ $0.isReset(at: now) }) { return resetNote }
-        if case let seen = relativeTime(observedAt(limits, now: now), now: now), !seen.isEmpty { parts.append(String(localized: "\(seen) 기준")) }
-        let next = limits.compactMap { limit -> (Date, String)? in
-            guard let at = parseISODate(limit.resetsAt), at > now, let label = shortLabel(limit) else { return nil }
-            return (at, label)
-        }.min { $0.0 < $1.0 }
-        if let (at, label) = next {
-            let calendar = Calendar.current
-            let when = calendar.isDate(at, inSameDayAs: now) ? koTime(at) : "\(appFormatted(at, ko: "M월 d일", en: "MMMd")) \(koTime(at))"
-            parts.append(String(localized: "\(label) 한도 \(when) 초기화"))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    static func limitsTitle(_ provider: String) -> String {
-        String(localized: "\(providerName(provider)) 사용 한도")
     }
 
     /// 날짜 줄 이름: 오늘 · 어제 · 11월 12일 (목).
     static func dayLabel(_ day: String, now: Date = Date()) -> String {
-        let parts = day.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3, let date = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) else { return day }
+        guard let date = noon(day) else { return day }
         if Calendar.current.isDate(date, inSameDayAs: now) { return String(localized: "오늘") }
         if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now), Calendar.current.isDate(date, inSameDayAs: yesterday) { return String(localized: "어제") }
         return appFormatted(date, ko: "M월 d일 (E)", en: "EEEMMMd")
+    }
+
+    /// 그래프 아래의 짧은 날짜: 오늘 · 12/19.
+    static func axisDay(_ day: String, now: Date = Date()) -> String {
+        guard let date = noon(day) else { return day }
+        return Calendar.current.isDate(date, inSameDayAs: now) ? String(localized: "오늘") : appFormatted(date, ko: "M/d", en: "Md")
+    }
+
+    private static let gregorian = Calendar(identifier: .gregorian)
+    /// "YYYY-MM-DD" 의 한낮(이 기기 시간). 날짜 글자를 만드는 데만 쓴다.
+    private static func noon(_ day: String) -> Date? {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return gregorian.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+    }
+
+    /// 첫날부터 끝날까지 하루도 빠짐없이. 쓰지 않은 날도 그래프에 자리가 있다.
+    static func days(from: String, to: String) -> [String] {
+        guard let first = noon(from), let last = noon(to), first <= last else { return [] }
+        var days: [String] = [], at = first
+        while at <= last, days.count < 400 {
+            let part = gregorian.dateComponents([.year, .month, .day], from: at)
+            days.append(String(format: "%04d-%02d-%02d", part.year ?? 0, part.month ?? 0, part.day ?? 0))
+            guard let next = gregorian.date(byAdding: .day, value: 1, to: at) else { break }
+            at = next
+        }
+        return days
     }
 
     /// `pm`: 그 프로젝트에 비서가 있어 총괄이 PM 인가.
@@ -312,12 +410,19 @@ enum UsageText {
         report.from.isEmpty || report.from == report.to ? dayLabel(report.to, now: now) : "\(dayLabel(report.from, now: now)) – \(dayLabel(report.to, now: now))"
     }
 
-    /// `gemini`: 이 보고에 Gemini 의 수치가 들어 있다. 그때만 Antigravity CLI 를 함께 적는다(없으면 예전 문장 그대로다).
+    /// 묶음 아래 설명. 다른 앱의 숫자와 다를 수 있는 까닭이 먼저다. `gemini`: 이 보고에 Gemini 의 수치가 있을 때만 Antigravity CLI 를 함께 적는다.
     static func footnote(retentionDays: Int, gemini: Bool = false) -> String {
-        if gemini {
-            return String(localized: "비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 보고합니다. 날짜는 서버가 수치를 받은 때로 나누고, \(retentionDays)일 동안 보관합니다.")
-        }
-        return String(localized: "비용은 Claude Code가 보고한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 보고합니다. 날짜는 서버가 수치를 받은 때로 나누고, \(retentionDays)일 동안 보관합니다.")
+        let scope = String(localized: "IAMCEO에서 일한 AI가 쓴 양만 셉니다. 터미널이나 다른 앱에서 쓴 양까지 세는 앱과는 숫자가 다를 수 있습니다.")
+        let cost = gemini
+            ? String(localized: "비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액이며, 구독 요금제라면 실제로 내는 돈과 다릅니다. Codex는 비용을 알려 주지 않습니다.")
+            : String(localized: "비용은 Claude Code가 보고한 금액이며, 구독 요금제라면 실제로 내는 돈과 다릅니다. Codex는 비용을 알려 주지 않습니다.")
+        return "\(scope) \(cost) \(String(localized: "기록은 \(retentionDays)일 동안 보관합니다."))"
+    }
+
+    /// 토큰이 없거나 바르지 않은 날이 이 기간에 있으면 그 설명.
+    static func tokensNote(_ report: UsageReport, now: Date = Date()) -> String? {
+        if !report.tokensReliable { return String(localized: "연결된 Mac의 IAMCEO가 옛 버전이라 토큰을 실제보다 적게 셉니다. 업데이트하면 정확한 토큰 수가 보입니다.") }
+        return report.tokensFrom.map { String(localized: "토큰은 \(dayLabel($0, now: now))부터 셌습니다. 그 전은 비용으로만 볼 수 있습니다.") }
     }
 
     /// 이 보고에 Gemini 의 수치(팀원 줄이나 한도)가 있는가.

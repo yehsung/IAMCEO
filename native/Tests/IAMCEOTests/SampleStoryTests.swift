@@ -126,6 +126,10 @@ final class SampleStoryTests: XCTestCase {
             XCTAssertEqual(report.totals.inputTokens, report.members.reduce(0) { $0 + ($1.amounts.inputTokens ?? 0) })
             XCTAssertEqual(report.totals.costUsd ?? 0, report.members.reduce(0) { $0 + ($1.amounts.costUsd ?? 0) }, accuracy: 0.011)
             XCTAssertEqual(report.daily.last?.day, report.to)
+            // 토큰 네 갈래와 AI 별 몫도 합이 맞는다: 견본 화면의 그래프가 서로 다른 값을 말하지 않는다.
+            XCTAssertEqual(report.totals.tokens, report.members.reduce(0) { $0 + ($1.amounts.tokens ?? 0) })
+            XCTAssertEqual(report.totals.split?.total, (report.totals.inputTokens ?? 0) + (report.totals.outputTokens ?? 0))
+            for day in report.daily { XCTAssertEqual(day.amounts.tokens, day.providers.reduce(0) { $0 + ($1.amounts.tokens ?? 0) }, day.day) }
         }
     }
 

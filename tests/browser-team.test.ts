@@ -52,6 +52,15 @@ describe("다리", () => {
     expect((await t.ask("Page.navigate", { url: "http://192.168.0.1/" }, "L1")).result.errorText).toContain("BLOCKED");
     expect(t.chrome.sent("Page.navigate").some(m => m.params.url.includes("192.168"))).toBe(false);
   });
+  test("다른 출처 프레임을 다 붙은 뒤에 한 번 더 알리고, 떨어진 것은 알리지 않는다", async () => {
+    const t = await setup(), told = () => t.heard.filter(m => m.method === "Target.attachedToTarget" && m.params.targetInfo.type === "iframe").map(m => [m.params.sessionId, m.sessionId]);
+    void t.ask("Target.attachToTarget", { targetId: t.mine.targetId, flatten: true }); await until(() => t.chrome.sent("Target.attachToTarget").length > 0, "붙기");
+    t.chrome.event("Target.attachedToTarget", { sessionId: "L1", targetInfo: { targetId: t.mine.targetId, type: "page", url: "" } });
+    for (const id of ["F1", "F2"]) t.chrome.event("Target.attachedToTarget", { sessionId: id, waitingForDebugger: false, targetInfo: { targetId: `frame-${id}`, type: "iframe", url: "" } }, "L1");
+    await until(() => told().length === 2, "처음 소식");
+    t.chrome.event("Target.detachedFromTarget", { sessionId: "F1", targetId: "frame-F1" }, "L1"); await until(() => !t.link.sessions.has("F1"), "떨어짐");
+    t.link.again(); await until(() => told().length === 3, "다시 알림"); expect(told()).toEqual([["F1", "L1"], ["F2", "L1"], ["F2", "L1"]]);
+  });
   test("비밀 값이 없거나 틀리거나 웹 화면이 보낸 것이면 붙지 못하고, 하나만 붙는다", async () => {
     const t = await setup(), to = t.url.replace("ws:", "http:");
     for (const headers of [{}, { ...t.headers, "x-iamceo-browser": "x" }, { ...t.headers, origin: "https://a.example" }, t.headers]) expect((await fetch(to, { headers })).status).toBe(404);

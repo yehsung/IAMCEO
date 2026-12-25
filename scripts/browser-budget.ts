@@ -180,7 +180,7 @@ async function ads(): Promise<void> {
     ["새 창으로 열기(보통 화면을 연 뒤 누르기까지)", async () => { const page = await use({ action: "open", url: `${base}/ads-window` }); await use({ action: "click", n: refAt(page, "광고 많은 새 창", /\[(e\d+)\]/g) }); return use({ action: "read", from: 0 }); }],
   ];
   const took = ways.map((): number[] => []), bad = ways.map((): string[] => []);
-  for (let i = 0; i < times; i++) for (const [k, [, way]] of ways.entries()) { const at = performance.now(), text = await way(); took[k]!.push(Math.round(performance.now() - at)); if (!all(text)) bad[k]!.push(text.slice(-160)); }
+  for (let i = 0; i < times; i++) for (const [k, [, way]] of ways.entries()) { const at = performance.now(), text = await way().catch(error => `안 됨: ${(error as Error).message}`); took[k]!.push(Math.round(performance.now() - at)); if (!all(text)) bad[k]!.push(text.slice(-160)); }
   for (const [k, [name]] of ways.entries()) check(`광고 프레임 여섯, ${name} ${times}번: 늘 열리고 프레임 안까지 읽힌다(가운데 ${middle(took[k]!)}ms, 가장 긴 것 ${Math.max(...took[k]!)}ms)`, !bad[k]!.length && Math.max(...took[k]!) < 10_000, [bad[k]!.length, bad[k]!.slice(0, 2)]);
   await team.stop();
 }

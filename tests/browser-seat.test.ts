@@ -74,6 +74,10 @@ describe("읽고 누르기", () => {
     expect((await t.team.run(t.who("a"), { action: "click", n: "e2" })).text).toContain("글만 읽었다");
     expect((await t.team.run(t.who("a"), { action: "read", find: "T-1" })).text).toContain("3,000");
   });
+  test("데몬이 붙은 뒤에 연다: 겹치면 광고 프레임이 많은 화면이 끝까지 뜨지 않는 때가 있다", async () => {
+    let before = -1; const t = setup({ start: (async (...args: Parameters<typeof AgentDaemon.start>) => { await Bun.sleep(50); before = t.chrome.sent("Page.navigate").length; return t.agent.start(...args); }) as typeof AgentDaemon.start });
+    expect((await t.open()).isError).toBeUndefined(); expect([before, t.chrome.sent("Page.navigate").length]).toEqual([0, 1]);
+  });
   test("여러 동작은 차례로 하고, 안 되는 데서 멈춰 몇째인지 말한다", async () => {
     const t = setup(); await t.open(); t.agent.commands.length = 0;
     const out = await t.team.run(t.who("a"), { steps: [{ action: "type", n: "e3", text: "가" }, { action: "click", n: "e99" }, { action: "click", n: "e2" }] });

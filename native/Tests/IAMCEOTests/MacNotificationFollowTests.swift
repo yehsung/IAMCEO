@@ -12,6 +12,10 @@ private final class FollowServer: @unchecked Sendable {
     private var decisions: [Decision] = []
     private var reads: [String] = []
     private var asked = 0, answers = false
+    /// 스크립트 알림을 아직 서버가 맡고 있는 서버. 끄는 요청은 처음 refusals 번 실패한다.
+    private var scripted = false, refusals = 0, patches: [String?] = []
+    var settingsPatches: [String?] { lock.withLock { patches } }
+    func keepScriptNotifications(failing count: Int) { lock.withLock { scripted = true; refusals = count } }
     /// 앞부분을 물은 수. 답은 시험이 answerPreviews 를 부를 때까지 미룬다.
     var previewReads: Int { lock.withLock { asked } }
     func answerPreviews() { lock.withLock { answers = true } }
@@ -27,13 +31,25 @@ private final class FollowServer: @unchecked Sendable {
                 IsolatedTestHTTPReply(data: try JSONEncoder().encode(value))
             }
             // 앱이 알림을 맡은 서버(스크립트 알림 꺼짐)다.
-            var settings = Settings(); settings.macScriptNotifications = false
+            var settings = Settings(); settings.macScriptNotifications = scripted
             let path = request.url!.path
             if path == "/api/bootstrap" { return try reply(Bootstrap(settings: settings, projects: projects)) }
             if path == "/api/capabilities" { return try reply(ServerCapabilities(contractVersion: 2, capabilities: CapabilityFlags(realtime: false, noticePreview: true))) }
             if path == "/api/runtime" { return try reply(RuntimeDiagnostics()) }
             if path == "/api/push/status" { return try reply(PushStatus(serverId: id, supported: true, providers: [])) }
-            if path == "/api/settings" { return try reply(settings) }
+            if path == "/api/settings" {
+                if request.httpMethod == "PATCH" {
+                    patches.append(request.value(forHTTPHeaderField: "If-Match"))
+                    if refusals > 0 { refusals -= 1; return IsolatedTestHTTPReply(status: 503) }
+                    scripted = false; settings.macScriptNotifications = false
+                    if request.value(forHTTPHeaderField: "If-Match") != nil { return try reply(SettingsWriteResult(settings: settings, revision: 8)) }
+                }
+                return try reply(settings)
+            }
+            if path == "/api/sync" {
+                return try reply(SyncSnapshot(protocolVersion: 2, cursor: SyncCursor(epoch: "E", seq: 1), requestedProjectId: nil, projectStatus: .none,
+                                              bootstrap: Bootstrap(settings: settings, projects: projects), state: nil, revisions: SyncRevisions(settings: 7)))
+            }
             let parts = path.split(separator: "/").map(String.init)
             if parts.count == 4, parts[1] == "projects", parts[3] == "state" {
                 reads.append(parts[2])
@@ -220,6 +236,23 @@ private final class FollowServer: @unchecked Sendable {
         try await rig.greet(3)
         try await rig.send(decision("again"))
         await pollUntil("다시 켠 뒤의 알림") { rig.delivery.identifiers.last == "\(FollowServer.first):decision:again" }
+        await rig.close()
+    }
+
+    /// 서버의 스크립트 알림을 끄는 요청이 한 번 실패해도, 서버의 지금 값을 읽고 다시 맡아 알림이 온다.
+    func testTakingOverNotificationsRecoversFromOneFailure() async throws {
+        let rig = try Rig()
+        await rig.service.setEnabled(true)
+        rig.server.keepScriptNotifications(failing: 1)
+        rig.service.follow(store: rig.store, router: rig.router)
+        await rig.connect()
+        await pollUntil("실패한 까닭") { rig.service.permissionNotice != nil }
+        await pollUntil("다시 맡음", timeout: .seconds(20)) { rig.server.settingsPatches.count == 2 }
+        XCTAssertEqual(rig.server.settingsPatches, [nil, "\"7\""], "두 번째는 방금 읽은 판 번호로 보낸다")
+        try await rig.greet(1)
+        await pollUntil("까닭을 지운다") { rig.service.permissionNotice == nil }
+        try await rig.send(decision("d1"))
+        await pollUntil("알림") { rig.delivery.identifiers == ["\(FollowServer.first):decision:d1"] }
         await rig.close()
     }
 

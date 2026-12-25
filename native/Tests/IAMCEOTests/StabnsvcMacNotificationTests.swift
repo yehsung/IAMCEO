@@ -61,6 +61,34 @@ final class StabnsvcMacNotificationTests: XCTestCase {
         XCTAssertEqual(try tracker.event(event("decision", Decision(id: "d3", projectId: "p", status: "open")))?.sourceID, "d3")
     }
 
+    /// 연결된 뒤 보관에서 꺼낸 프로젝트: 다시 연결할 때 옛 보고·결재·할 일을 새것으로 알리지 않는다. 끊긴 동안 생긴 것은 알린다.
+    func testProjectThatAppearedLaterReportsOnlyWhatIsNewerThanTheLastWord() throws {
+        let heard = try XCTUnwrap(parseISODate("2026-11-10T03:00:00.000Z"))
+        let old = "2026-11-01T00:00:00.000Z", fresh = "2026-11-10T04:00:00.000Z"
+        func snapshot(withNew: Bool) -> ProjectState {
+            var decision = Decision(id: "d-old", projectId: "p", status: "open"), todo = Todo(id: "t-old", projectId: "p")
+            decision.createdAt = old; todo.createdAt = old
+            var waiting = Member(id: "m", projectId: "p", status: "blocked", blockedReason: "permission"); waiting.updatedAt = old
+            var value = state(decisions: [decision], members: [waiting], todos: [todo],
+                              messages: (0..<30).map { Message(id: "r\($0)", projectId: "p", at: old, memberId: "m", kind: "완료") })
+            if withNew {
+                var newDecision = Decision(id: "d-new", projectId: "p", status: "open"), newTodo = Todo(id: "t-new", projectId: "p")
+                newDecision.createdAt = fresh; newTodo.createdAt = fresh
+                value.decisions.append(newDecision); value.todos.append(newTodo)
+                value.messages.append(Message(id: "r-new", projectId: "p", at: fresh, memberId: "m", kind: "막힘"))
+            }
+            return value
+        }
+        var quiet = MacNotificationTracker()
+        XCTAssertEqual(quiet.reconcile(snapshot(withNew: false), heardUntil: heard), [])
+        XCTAssertEqual(quiet.reconcile(snapshot(withNew: true), heardUntil: heard).map(\.sourceID), ["d-new", "t-new", "r-new"], "기준이 잡힌 뒤로는 새것을 알린다")
+        var made = MacNotificationTracker()
+        XCTAssertEqual(made.reconcile(snapshot(withNew: true), heardUntil: heard).map(\.sourceID), ["d-new", "t-new", "r-new"])
+        XCTAssertEqual(made.reconcile(snapshot(withNew: true), heardUntil: heard), [], "두 번 알리지 않는다")
+        var unknown = MacNotificationTracker()
+        XCTAssertEqual(unknown.reconcile(snapshot(withNew: true)), [], "언제까지 들었는지 모르면 기준만 잡는다")
+    }
+
     func testReconnectDelayBacksOffToOneMinute() {
         XCTAssertEqual((0...8).map { MacNotificationPolicy.reconnectDelay(failures: $0) },
                        [3, 3, 6, 12, 24, 48, 60, 60, 60].map { Duration.seconds($0) })

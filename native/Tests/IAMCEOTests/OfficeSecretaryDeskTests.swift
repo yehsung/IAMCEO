@@ -260,6 +260,23 @@ final class OfficeSecretaryDeskTests: XCTestCase {
         XCTAssertEqual(asked, ["aing_gold-calm 96.0 2.0", "aing_gold-worried 96.0 2.0"])
     }
 
+    /// 잠든 그림은 어두운 테마에서 어둡게, 밝은 테마에서는 옅게 가라앉는다(어둡게 하면 흰 바탕에 얼룩이 진다). 빈 곳은 그대로 비어 있다.
+    func testSleepingPictureFadesTheWayTheThemeDoes() throws {
+        func center(_ picture: CGImage) throws -> (light: Int, corner: UInt8) {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+            let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self), at = (40 * 64 + 32) * 4
+            return (Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]), bytes[3])
+        }
+        let awake = try file("aing_gold-calm"), before = try center(awake).light
+        for skin in OfficeSkin.allCases {
+            let after = try center(XCTUnwrap(OfficeSecretaryLook.asleep(awake, skin: skin)))
+            if skin == .paper { XCTAssertGreaterThan(after.light, before) } else { XCTAssertLessThan(after.light, before, "\(skin)") }
+            XCTAssertEqual(after.corner, 0, "\(skin)")
+        }
+    }
+
     /// 간판과 잠은 가구 그림에서도 갈리고, 밤이 아닌 스킨은 가구만 그 색으로 바뀐다(띠는 아잉이 색 그대로).
     func testFurnitureFollowsTheSignAndTheSkin() {
         typealias Look = OfficeSecretaryLook

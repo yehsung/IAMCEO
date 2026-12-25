@@ -104,7 +104,7 @@ final class OfficeSecretaryLook: Sendable {
             guard let picture = Self.picture(character, mood, load: { load($0, OfficeSecretaryDesk.face * pixel, scale) }) else { continue }
             faces[Face(mood: mood, asleep: false)] = Image(decorative: picture, scale: 1).interpolation(.high)
             // 잘 때는 걱정하지 않는다.
-            if mood == .calm { faces[Face(mood: mood, asleep: true)] = Image(decorative: Self.asleep(picture) ?? picture, scale: 1).interpolation(.high) }
+            if mood == .calm { faces[Face(mood: mood, asleep: true)] = Image(decorative: Self.asleep(picture, skin: skin) ?? picture, scale: 1).interpolation(.high) }
         }
         self.faces = faces
         var desks: [Desk: Image] = [:]
@@ -147,7 +147,8 @@ final class OfficeSecretaryLook: Sendable {
         if case .talking = pose.sign { strength = 0.24 }
         OfficeRenderer.glow(&c, center: CGPoint(x: origin.x + OfficeSecretaryDesk.center, y: origin.y - 7), rx: 17, ry: 14,
                             hex: OfficeSecretaryArt.accent(character).base, alpha: strength)
-        OfficeRenderer.glow(&c, center: CGPoint(x: origin.x + 4, y: origin.y - 7), rx: 10, ry: 10, hex: 0xF5C98B, alpha: 0.24)
+        // 스탠드는 장면 왼쪽 끝 가까이에 서서, 불빛이 거기서 칼로 자른 듯 끊기지 않게 그만큼 좁힌다.
+        OfficeRenderer.glow(&c, center: CGPoint(x: origin.x + 4, y: origin.y - 7), rx: min(10, origin.x + 4), ry: 10, hex: 0xF5C98B, alpha: 0.24)
     }
 
     // MARK: 조립
@@ -182,8 +183,11 @@ final class OfficeSecretaryLook: Sendable {
     /// 가구의 색(OfficeSecretaryArt 의 글자마다). 책상은 스킨을 따르고 띠·갓·간판은 고른 아잉이의 색이다.
     private static func furniture(_ accent: OfficeSecretaryArt.Accent, sign: OfficeSecretaryPose.Sign, asleep: Bool,
                                   skin: OfficeSkin) -> [Character: UInt32] {
-        // 밝은 테마에서 어둡게 가라앉히면 얼룩처럼 보여, 거기서는 옅게 한다.
-        func dim(_ hex: UInt32) -> UInt32 { !asleep ? hex : skin == .paper ? mix(hex, 0xD3D2DC, 0.55) : sleeping(hex) }
+        func dim(_ hex: UInt32) -> UInt32 {
+            guard asleep else { return hex }
+            let veil = veil(skin)
+            return mix(hex, veil.hex, veil.share)
+        }
         let line = skin.hex(0x1A1433), light = dim(accent.light), base = dim(accent.base), shade = dim(accent.shade)
         var colors: [Character: UInt32] = [
             "K": line, "T": skin.hex(0x7466B4), "D": skin.hex(0x5B4F98), "d": skin.hex(0x4E4388),
@@ -199,20 +203,19 @@ final class OfficeSecretaryLook: Sendable {
         return colors
     }
 
-    /// 잠: 색을 버리지 않고 밤빛으로 가라앉힌다(어느 아잉이인지는 알아본다).
-    private static let night: UInt32 = 0x2B2850, nightShare = 0.46
-    private static func sleeping(_ hex: UInt32) -> UInt32 { mix(hex, night, nightShare) }
+    /// 잠: 색을 버리지 않고 이 빛으로 가라앉힌다(어느 아잉이인지는 알아본다). 밝은 테마에서 어둡게 가라앉히면 얼룩처럼 보여, 거기서는 옅게 한다.
+    private static func veil(_ skin: OfficeSkin) -> (hex: UInt32, share: Double) { skin == .paper ? (0xD3D2DC, 0.55) : (0x2B2850, 0.46) }
 
-    /// 자는 아잉이의 그림: 가구와 같은 밤빛을 그림이 있는 곳에만 얹는다.
-    private static func asleep(_ picture: CGImage) -> CGImage? {
-        let all = CGRect(x: 0, y: 0, width: picture.width, height: picture.height)
+    /// 자는 아잉이의 그림: 가구와 같은 빛을 그림이 있는 곳에만 얹는다.
+    static func asleep(_ picture: CGImage, skin: OfficeSkin) -> CGImage? {
+        let all = CGRect(x: 0, y: 0, width: picture.width, height: picture.height), veil = veil(skin)
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.draw(picture, in: all)
         context.setBlendMode(.sourceAtop)
-        let channel = { (shift: UInt32) in CGFloat((night >> shift) & 255) / 255 }
-        context.setFillColor(CGColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: nightShare))
+        let channel = { (shift: UInt32) in CGFloat((veil.hex >> shift) & 255) / 255 }
+        context.setFillColor(CGColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: veil.share))
         context.fill(all)
         return context.makeImage()
     }

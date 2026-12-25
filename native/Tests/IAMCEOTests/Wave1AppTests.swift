@@ -369,7 +369,7 @@ private final class Wave1Bodies: @unchecked Sendable {
                        ["mac.tail0000.ts.net", "100.64.0.7"])
         let first = PairingRequest(link: link, device: "iPhone", replacesCurrent: false)
         XCTAssertEqual(first.title, "이 Mac에 연결할까요?")
-        XCTAssertEqual(first.message, "주소: mac.tail0000.ts.net, 100.64.0.7")
+        XCTAssertEqual(first.message, "주소: mac.tail0000.ts.net, 100.64.0.7\n내 Mac의 IAMCEO 설정에서 만든 QR인지 확인하세요. 다른 곳에서 받은 링크면 연결하지 마세요.")
         XCTAssertEqual(first.confirmTitle, "연결")
         let swap = PairingRequest(link: link, device: "iPhone", replacesCurrent: true)
         XCTAssertEqual(swap.title, "연결할 Mac을 바꿀까요?")

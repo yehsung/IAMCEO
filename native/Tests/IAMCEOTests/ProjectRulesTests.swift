@@ -32,7 +32,7 @@ import XCTest
         XCTAssertEqual(ProjectRulesText.count(2), "규칙 2개")
         XCTAssertEqual(ProjectRulesText.emptyDetail(isHq: false), "대화에서 \"앞으로는 늘 ~해\"라고 하면 여기에 남습니다.")
         XCTAssertEqual(ProjectRulesText.emptyDetail(isHq: true), "대화에서 \"앞으로는 늘 ~해\"라고 하면 본사 AI가 여기에 남깁니다.")
-        XCTAssertTrue(ProjectRulesText.confirmMessage(decoded.rules[1]).hasPrefix("“소리를 내지 않는다”\n총괄과 팀장은 다음 일부터"))
+        XCTAssertTrue(ProjectRulesText.confirmMessage(decoded.rules[1]).hasPrefix("“소리를 내지 않는다”\n팀은 다음 일부터 이 규칙을 따르지 않습니다."))
 
         // 모르는 칸·어긋난 원소는 그 원소만 버리고, 부가 정보가 어긋나도 읽는다. 규칙 목록이 없으면 이 경로의 답이 아니다.
         let odd = try decode(OwnerRuleList.self, #"{"rules":[{"id":"r_x","text":"x","extra":1,"quote":7},{"text":"id 없음"},{"id":"r_y"}],"limit":"many"}"#)

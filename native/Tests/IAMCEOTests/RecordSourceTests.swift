@@ -197,6 +197,6 @@ private actor FakeRecords: RecordSourceService {
         plain.seedSecretaryProject()
         let old = APIClient(endpoint: try ServerEndpoint(SampleServer.endpoint), accessCode: SampleServer.accessCode, session: plain.session, liteStateEnabled: true)
         let flags: ServerCapabilities = try await old.request("/api/capabilities")
-        XCTAssertFalse(ServerFeatures(flags.capabilities).recall)
+        XCTAssertTrue(ServerFeatures(flags.capabilities).recall, "둘러보기는 실제 서버가 켠 기능을 그대로 따른다")
     }
 }

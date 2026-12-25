@@ -14,16 +14,16 @@ final class SampleScheduleTests: XCTestCase {
         server.seedSecretaryProject()
         let api = try client(server), pid = SampleSecretaryWorkspace.projectID, now = Date()
         let list = try await api.schedules(projectID: pid).schedules
-        XCTAssertEqual(list.map(\.state).last, .paused); XCTAssertEqual(list.count, 3)
+        XCTAssertEqual(list.map(\.state).last, .paused); XCTAssertEqual(list.count, 4, "예약 셋과 챙기기로 한 약속 하나")
         for one in list where one.state == .active { XCTAssertGreaterThan(try XCTUnwrap(parseISODate(one.nextAt)), now) }
         let resting = try XCTUnwrap(list.last)
         XCTAssertLessThan(try XCTUnwrap(parseISODate(resting.nextAt)), now, "이틀 전에 멈춘 예약이다")
         XCTAssertTrue(["오늘 19:00", "내일 19:00"].contains(ScheduleText.time(resting, now: now, twelve: false)))
         XCTAssertEqual(list.first { $0.repeat == .once }.map { ScheduleText.time($0, now: now, twelve: false) }, "내일 09:00")
         let all = try await api.allSchedules().schedules
-        XCTAssertEqual(all.count, 4); XCTAssertEqual(all.filter { $0.projectId == "hq" }.map(\.repeat), [.daily])
+        XCTAssertEqual(all.count, 5); XCTAssertEqual(all.filter { $0.projectId == "hq" }.map(\.repeat), [.daily])
         let state: ProjectState = try await api.request("/api/projects/\(pid)/state")
-        XCTAssertEqual(state.project.schedules?.active, 2); XCTAssertEqual(state.project.schedules?.missed, 0); XCTAssertNotNil(state.project.schedules?.nextAt)
+        XCTAssertEqual(state.project.schedules?.active, 3); XCTAssertEqual(state.project.schedules?.missed, 0); XCTAssertNotNil(state.project.schedules?.nextAt)
         let plain: ProjectState = try await api.request("/api/projects/sample-pay/state")
         XCTAssertNil(plain.project.schedules, "예약을 만든 적이 없는 프로젝트에는 싣지 않는다")
     }

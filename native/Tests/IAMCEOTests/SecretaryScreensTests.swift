@@ -547,15 +547,15 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertTrue(grown)
         let pinned = await pollUntil("카드까지 보이게 다시 맞춤", timeout: .seconds(3)) { (bottomGap() ?? 99) <= pinnedGap + 2 }
         XCTAssertTrue(pinned, "맨 아래 표시가 붙어 있던 자리로 돌아온다(차이 \(bottomGap() ?? -1), 기준 \(pinnedGap))")
-        // 같은 카드가 끝으로 고쳐지면 Mac 은 끝 한 줄과 '결과 보기'만큼(80pt 여유보다 작게) 커지고, iPhone 은 한 줄로 접혀 작아진다(0.3.4). 그래도 다시 붙는다.
+        // 같은 카드가 끝으로 고쳐지면 한 줄로 접혀 작아진다(iPhone 0.3.4, Mac 0.4.0). 그래도 다시 붙는다.
         let card = try XCTUnwrap(frames.value[last]?.height)
         server.moveOwnerRequest("rq_sample2", to: "done", closeNote: "환불 답장 초안 3개를 다듬었어요", resultMessageID: "sa-a2")
         let again = await pollUntil("카드가 끝으로 고쳐짐", timeout: .seconds(10)) { window.layout(); return abs((frames.value[last]?.height ?? card) - card) > 10 }
         XCTAssertTrue(again)
-        if isMac { XCTAssertLessThan(abs((frames.value[last]?.height ?? card) - card), 80, "이 시험의 전제: '붙어 있음' 여유 안에서 커짐") }
-        XCTAssertEqual((frames.value[last]?.height ?? card) > card, isMac, "Mac 은 커지고 iPhone 은 접힌다")
+        if isMac { XCTAssertLessThan(abs((frames.value[last]?.height ?? card) - card), 80, "이 시험의 전제: '붙어 있음' 여유 안에서 바뀜") }
+        XCTAssertLessThan(frames.value[last]?.height ?? card, card, "끝난 카드는 Mac 과 iPhone 모두 한 줄로 접힌다(0.4.0)")
         let repinned = await pollUntil("다시 맞춤", timeout: .seconds(3)) { (bottomGap() ?? 99) <= pinnedGap + 2 }
-        XCTAssertTrue(repinned, "여유 안에서 커져도 카드 아래까지 보인다(차이 \(bottomGap() ?? -1), 기준 \(pinnedGap))")
+        XCTAssertTrue(repinned, "높이가 바뀌어도 카드 아래까지 보인다(차이 \(bottomGap() ?? -1), 기준 \(pinnedGap))")
     }
 
     // MARK: A9 결정 기록

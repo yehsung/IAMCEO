@@ -154,7 +154,7 @@ struct SiteLoginBrowserView: View {
                 if let picture = viewer.picture {
                     Image(decorative: picture, scale: 1).resizable().interpolation(.high)
                         .frame(width: place.width, height: place.height).offset(x: place.minX, y: place.minY)
-                        .animation(.easeOut(duration: 0.2), value: typing)
+                        .animation(CEMotion.fade, value: typing)
                 }
                 stateOverlay
             }

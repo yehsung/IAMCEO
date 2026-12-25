@@ -4,9 +4,9 @@ import XCTest
 
 /// 0.4.0 칸 기억: 프로젝트마다 마지막 칸과 열림. 옛 화면의 탭 기억은 건드리지 않는다.
 @MainActor final class PanelMemoryTests: XCTestCase {
-    private var name = "", defaults: UserDefaults!, stores: [AppStore] = []
-    override func setUp() async throws { name = "panel-\(UUID().uuidString)"; defaults = UserDefaults(suiteName: name) }
-    override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = []; defaults.removePersistentDomain(forName: name) }
+    private var suite = "", defaults: UserDefaults!, stores: [AppStore] = []
+    override func setUp() async throws { suite = "panel-\(UUID().uuidString)"; defaults = UserDefaults(suiteName: suite) }
+    override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = []; defaults.removePersistentDomain(forName: suite) }
     private func store() -> AppStore { let store = DeskFixture.store(defaults: defaults); stores.append(store); return store }
     private var saved: [String: Any] { defaults.dictionary(forKey: "iamceo.navigation.v1.server") ?? [:] }
 

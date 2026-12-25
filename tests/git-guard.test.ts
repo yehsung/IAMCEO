@@ -92,6 +92,14 @@ describe("판정 표(W8)", () => {
       [`git -C /tmp config -f ${project}/.git/config pull.rebase true`, wt, "no"], [`git -C /tmp config --file=${project}/.git/worktrees/pay/config.worktree x.y z`, wt, "no"],
       ["git -C /tmp config -f ~/.gitconfig user.name x", wt, "no"], ["git -C /tmp config -f ~/.config/git/config alias.s stash", wt, "no"],
       [`git -C /tmp config -f ${project}/.git/config --get core.hooksPath`, wt, "ok"], ["git -C /tmp config -f /tmp/other.cfg a.b c", wt, "ok"],
+      // 0.5.0 점검: 받아 오면서 브랜치를 옮기는 꼴, 목적지를 달리 적은 push, 줄여 적은 긴 옵션, env 로 옮긴 폴더, 파일로 내보내는 읽기 명령.
+      ["git fetch", wt, "ok"], ["git fetch --all --prune", wt, "ok"], ["git fetch origin main", wt, "ok"], ["git fetch origin +refs/heads/*:refs/remotes/origin/*", wt, "ok"], ["git fetch origin refs/tags/v1:refs/tags/v1", wt, "ok"],
+      ["git fetch https://example.invalid/x.git main", wt, "ok"], ["git fetch . HEAD:main", wt, "no"], ["git fetch origin x:refs/heads/y", wt, "no"], ["git fetch origin pull/1/head:pr-1", wt, "no"], ["git fetch -u origin main", wt, "no"],
+      ["git fetch origin --refmap=refs/heads/*:refs/heads/* main", wt, "no"],
+      ["git push origin HEAD:heads/main", wt, "no"], ["git push origin refs/heads/*:refs/heads/*", wt, "no"], ["git push origin HEAD:heads/iamceo/pay", wt, "ok"],
+      ["git push origin --del iamceo/pay", wt, "no"], ["git push --forc origin iamceo/pay", wt, "no"], ["git push --mirr", wt, "no"], ["git push --dry-run origin iamceo/pay", wt, "ok"], ["git push --follow-tags origin iamceo/pay", wt, "ok"],
+      [`env -C ${project} git commit -m x`, wt, "no"], [`env --chdir=${project} git commit -m x`, wt, "no"], [`env -C ${project} git log`, wt, "ok"], [`env -C ${project} rm -rf src`, wt, "no"], [`env -C ${wt} git commit -m x`, project, "ok"],
+      [`git diff --output=${project}/src/a.ts`, wt, "no"], ["git diff --output=/tmp/a.patch", wt, "ok"], ["git log --output=notes.txt", wt, "ok"],
     ];
     for (const [command, dir, want] of rows) expect({ command, got: verdict(judgeShell(command, dir, own)) }).toEqual({ command, got: want });
   });
@@ -117,7 +125,11 @@ describe("판정 표(W8)", () => {
       // config -f.
       [`git -C /tmp config -f ${project}/.git/config core.hooksPath /tmp/h`, "/tmp", "no"], [`cd /tmp && git config -f ${project}/.git/config alias.s stash`, project, "no"],
       [`git -C /tmp config -f ${project}/.git/config pull.rebase true`, "/tmp", "ok"], ["git -C /tmp config -f ~/.gitconfig alias.s stash", "/tmp", "no"],
-      ["git config -f /tmp/x.cfg alias.s stash", "/tmp", "ok"], [`git config -f ${project}/.git/config --list`, "/tmp", "ok"],
+      ["git config -f /tmp/x.cfg alias.s stash", "/tmp", "ok"],
+      // 0.5.0 점검: 공용 세션은 기준 브랜치와 팀장 브랜치로 받는 것만 막는다.
+      ["git fetch", project, "ok"], ["git fetch origin pull/1/head:pr-1", project, "ok"], ["git fetch origin x:iamceo/pay", project, "no"], ["git fetch . x:heads/main", project, "no"], ["git fetch origin refs/heads/*:refs/heads/*", project, "no"],
+      ["git fetch origin +refs/heads/*:refs/remotes/origin/*", project, "ok"], ["git pull origin main", project, "ok"], ["git branch --del iamceo/pay", project, "no"], ["git branch --list", project, "ok"], [`env -C ${project} git stash`, "/tmp", "no"],
+      [`git config -f ${project}/.git/config --list`, "/tmp", "ok"],
     ];
     for (const [command, dir, want] of rows) expect({ command, got: verdict(judgeShell(command, dir, shared)) }).toEqual({ command, got: want });
   });
@@ -345,7 +357,8 @@ describe("생성한 훅 스크립트가 서버 함수와 같은 답을 낸다", 
 
   test("Codex git shim: 막으면 까닭을 표준 오류에 쓰고 1, 아니면 진짜 git 을 돌린다", async () => {
     const repo = tempDir("iamceo-guard-repo-");
-    const env = { PATH: "/usr/bin:/bin", HOME: repo, GIT_CONFIG_NOSYSTEM: "1" };
+    // 홈은 저장소 밖에 둔다: Bun 1.4 는 큰 스크립트를 돌릴 때 홈의 Library/Caches 에 캐시를 만든다.
+    const env = { PATH: "/usr/bin:/bin", HOME: tempDir("iamceo-guard-home-"), GIT_CONFIG_NOSYSTEM: "1" };
     for (const args of [["init", "-q", "-b", "main"], ["config", "user.name", "t"], ["config", "user.email", "t@example.invalid"]]) Bun.spawnSync(["git", "-C", repo, ...args], { env });
     writeFileSync(join(repo, "a.txt"), "a\n");
     Bun.spawnSync(["git", "-C", repo, "add", "-A"], { env });

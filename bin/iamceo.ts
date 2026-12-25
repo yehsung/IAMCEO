@@ -294,7 +294,7 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     // 이 Mac 의 키(apns.json)가 있으면 직접, production 키가 없으면 알림 중계(config.json 의 pushRelay:false 로 끔). 뜰 때는 중계에 접속하지 않는다.
     // 시험 모드(IAMCEO_TEST=1)는 pushRelayUrl 을 직접 적었을 때만 중계를 쓴다(serverPushRelayOptions).
     client ??= createPushClient({ home: config.home, ...serverPushRelayOptions(config) });
-    const push = new PushStore(db, { providers: () => client!.status() });
+    const push = new PushStore(db, { providers: () => client!.status(), sharedCode: () => config.accessCode });
     const bus = new Bus();
     const store = new Store(db, bus, new PushEventRecorder(push));
     store.fillRankEfforts(process.env.IAMCEO_TEST === "1" ? "high" : savedClaudeEffort());

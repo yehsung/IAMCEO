@@ -98,7 +98,7 @@ export class PushWorker {
         let terminal: PushDeliveryState | undefined;
         if (Date.parse(row.expiresAt) <= this.now() || (event && Date.parse(event.expiresAt) <= this.now())) terminal = "expired";
         else if (!event || !registration || registration.registrationGeneration !== row.registrationGeneration ||
-          registration.device.state !== "active" || !registration.deviceToken || !registration.device.enabled ||
+          registration.device.state !== "active" || !registration.deviceToken || !registration.device.enabled || !this.push.hasAccess(row.deviceId) ||
           !["authorized", "provisional", "ephemeral"].includes(registration.device.authorization) ||
           Date.parse(registration.device.expiresAt) <= this.now() ||
           (pushPreferenceOf(event.kind) !== null && !registration.device.preferences[pushPreferenceOf(event.kind)!]) || !this.push.isEventCurrent(event)) terminal = "cancelled";
@@ -142,7 +142,7 @@ export class PushWorker {
     const event = this.push.getEvent(claim.eventId);
     if (this.stopping || !registration || registration.registrationGeneration !== claim.registrationGeneration ||
       registration.deviceToken !== claim.notification.deviceToken || registration.device.state !== "active" ||
-      !registration.device.enabled || !["authorized", "provisional", "ephemeral"].includes(registration.device.authorization) ||
+      !registration.device.enabled || !this.push.hasAccess(claim.deviceId) || !["authorized", "provisional", "ephemeral"].includes(registration.device.authorization) ||
       Date.parse(registration.device.expiresAt) <= this.now() || !event || !this.push.isEventCurrent(event) ||
       (pushPreferenceOf(event.kind) !== null && !registration.device.preferences[pushPreferenceOf(event.kind)!])) {
       this.finish(claim, "cancelled", "cancelled");
@@ -189,7 +189,7 @@ export class PushWorker {
         const registration = this.push.getRegistration(claim.deviceId);
         const event = this.push.getEvent(claim.eventId);
         if (Date.parse(claim.notification.expiresAt) <= this.now()) { this.finish(claim, "expired", reason, status); return; }
-        if (!registration || registration.registrationGeneration !== claim.registrationGeneration || !registration.device.enabled ||
+        if (!registration || registration.registrationGeneration !== claim.registrationGeneration || !registration.device.enabled || !this.push.hasAccess(claim.deviceId) ||
           registration.device.state !== "active" || !registration.deviceToken ||
           !["authorized", "provisional", "ephemeral"].includes(registration.device.authorization) ||
           Date.parse(registration.device.expiresAt) <= this.now() || !event || !this.push.isEventCurrent(event) ||

@@ -1,5 +1,5 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { DEFAULT_PUSH_BUNDLE_ID, PUSH_REPORT_GROUP_WINDOW_MS, pushPreferenceOf } from "../../shared/push.ts";
 import type { PushApproval, PushAuthorization, PushDeliveryState, PushEnvironment, PushEventKind, PushProviderStatus, PushReportGroup, RegisterPushDeviceRequest } from "../../shared/push.ts";
 import type { Message, ToolPermissionInfo } from "../../shared/types.ts";
@@ -22,7 +22,13 @@ export interface PushStoreOptions {
   now?: () => number;
   /** No configured provider is the fail-closed default; no secret files are read here. */
   providers?: () => readonly PushProviderStatus[];
+  /** 지금의 공용 접속 코드. 그 코드로 올린 등록이 아직 유효한지 볼 때만 쓴다(DB 에는 해시만 둔다). */
+  sharedCode?: () => string;
 }
+/** 등록을 올린 접속 자격: 기기 열쇠면 그 ID, 공용 접속 코드면 null. */
+export interface PushCredential { deviceId: string | null }
+/** 자격이 적히지 않은 옛 등록 가운데, 코드를 바꾸거나 기기를 모두 끊어 더는 보내지 않는 것. 그 iPhone 이 다시 붙으면 새로 적힌다. */
+const ACCESS_LOST = "lost";
 export interface PushEvent {
   id: string; sourceKey: string; kind: PushEventKind; projectId: string | null; memberId: string | null;
   target: PushEventTarget; occurredAt: string; expiresAt: string;
@@ -44,7 +50,7 @@ interface DeviceRow {
   authorization: PushAuthorization; enabled: number; preferences: string; state: PushDevice["state"]; revision: number;
   registration_generation: number; registered_at: string; last_seen_at: string; expires_at: string;
   revoked_at: string | null; invalidated_at: string | null; last_accepted_at: string | null; last_failure: PushDevice["lastFailure"];
-  language?: string | null;
+  language?: string | null; access_ref?: string | null;
 }
 interface EventRow { id: string; source_key: string; kind: PushEvent["kind"]; project_id: string | null; member_id: string | null; target: string; occurred_at: string; expires_at: string }
 interface GroupRow { id: string; project_id: string; member_id: string; opened_at: string; closes_at: string; last_message_id: string; state: PushReportGroup["state"]; event_id: string | null; closed_at: string | null }
@@ -78,9 +84,11 @@ function revision(value: number): void {
 export class PushStore implements PushReportGroupStore {
   private readonly now: () => number;
   private readonly providers: () => readonly PushProviderStatus[];
+  private readonly sharedCode: () => string;
   constructor(readonly db: Database, options: PushStoreOptions = {}) {
     this.now = options.now ?? Date.now;
     this.providers = options.providers ?? (() => []);
+    this.sharedCode = options.sharedCode ?? (() => "");
     this.transaction(() => {
       extendPushSchema(this.db);
       this.run("INSERT OR IGNORE INTO push_meta(id,server_id,created_at) VALUES(1,?,?)", randomUUID(), this.timestamp());
@@ -119,11 +127,40 @@ export class PushStore implements PushReportGroupStore {
     return this.providers().find((p) => p.environment === environment && p.bundleId === bundleId);
   }
   private ready(row: DeviceRow): boolean { return providerUsable(this.provider(row.bundle_id, row.environment)); }
+  private accessRef(credential: PushCredential): string {
+    return credential.deviceId !== null ? `device:${credential.deviceId}`
+      : `shared:${createHash("sha256").update(JSON.stringify(["push-access", this.sharedCode()])).digest("hex")}`;
+  }
+  /** 그 등록을 올린 자격이 지금도 살아 있는가. 모르는 옛 등록은 살아 있다고 본다. 읽지 못한 저장소 오류로 알림을 끊지 않는다. */
+  private accessValid(row: DeviceRow): boolean {
+    const ref = row.access_ref ?? null;
+    if (ref === null) return true;
+    if (!ref.startsWith("device:")) return ref === this.accessRef({ deviceId: null });
+    try { return !!this.one("SELECT 1 FROM auth_devices WHERE id=? AND revoked_at IS NULL", ref.slice("device:".length)); } catch { return true; }
+  }
+  /** 보내기 직전에 다시 본다(PushWorker). */
+  hasAccess(id: string): boolean { const row = this.row(id); return !!row && this.accessValid(row); }
+  /** 그 iPhone 이 지금 쓰는 자격을 적는다. 같으면 쓰지 않는다. 판(revision)은 올리지 않는다(앱이 보는 칸이 아니다). */
+  recordAccess(id: string, credential: PushCredential): void {
+    const ref = this.accessRef(credential);
+    if ((this.row(id)?.access_ref ?? null) !== ref) this.run("UPDATE push_devices SET access_ref=? WHERE id=? AND state='active'", ref, id);
+  }
+  /**
+   * 기기를 끊었거나 접속 코드를 바꿨다. 자격을 잃은 등록의 아직 나가지 않은 알림을 거둔다. 등록과 스위치는 남겨 두어
+   * 다시 연결하면 그대로 이어진다. unknown: 자격이 적히지 않은 옛 등록에도 더는 보내지 않는다(코드 교체·모두 끊기).
+   */
+  accessRevoked(unknown: boolean): void {
+    this.transaction(() => {
+      if (unknown) this.run("UPDATE push_devices SET access_ref=? WHERE access_ref IS NULL AND state='active'", ACCESS_LOST);
+      const at = this.timestamp();
+      for (const row of this.all<DeviceRow>("SELECT * FROM push_devices WHERE state='active'")) if (!this.accessValid(row)) this.cancelDevice(row.id, at);
+    });
+  }
   private eligible(row: DeviceRow, kind: PushEvent["kind"], at: string): boolean {
-    return row.state === "active" && !!row.token && !!row.enabled && authorized(row.authorization) && row.expires_at > at &&
+    return this.accessValid(row) && row.state === "active" && !!row.token && !!row.enabled && authorized(row.authorization) && row.expires_at > at &&
       this.ready(row) && (pushPreferenceOf(kind) === null || storedPushPreferences(row.preferences)[pushPreferenceOf(kind)!]);
   }
-  registerDevice(id: string, request: RegisterPushDeviceRequest, language: TextLang | null = null): PushDevice {
+  registerDevice(id: string, request: RegisterPushDeviceRequest, language: TextLang | null = null, credential?: PushCredential): PushDevice {
     uuid(id);
     if (request.label !== undefined) label(request.label);
     if (request.platform !== "ios" || !["sandbox", "production"].includes(request.environment) || !authorized(request.authorization) ||
@@ -157,6 +194,7 @@ export class PushStore implements PushReportGroupStore {
       }
       // Y: 알림 언어. 모르면(머리글 없음) 저장된 값을 그대로 둔다. 판(revision)은 올리지 않는다(앱이 보는 칸이 아니다).
       if (language) this.run("UPDATE push_devices SET language=? WHERE id=?", language, id);
+      if (credential) this.recordAccess(id, credential);
       return this.requireDevice(id);
     });
   }

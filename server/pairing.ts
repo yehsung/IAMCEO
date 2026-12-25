@@ -7,6 +7,8 @@ export const PAIR_CODE_TTL_MS = 5 * 60_000;
 const MAX_OPEN_CODES = 5;
 const FAIL_WINDOW_MS = 5 * 60_000;
 const MAX_FAILS = 10;
+/** 실패를 따로 세는 주소 수. 창이 지난 주소는 지우고, 그래도 넘치면 가장 오래된 것부터 잊는다. */
+export const MAX_FAIL_ADDRESSES = 1_024;
 
 export type ClaimResult = "ok" | "invalid" | "limited";
 export type PairStatus = "pending" | "claimed" | "connected" | "expired";
@@ -53,14 +55,33 @@ export class Pairing {
     return { code, expiresAt };
   }
 
+  private recentFailures(from: string): number[] {
+    const t = this.now();
+    return (this.failures.get(from) ?? []).filter((at) => t - at < FAIL_WINDOW_MS);
+  }
+
+  /** 이 주소가 지금 막혀 있는가. 본문을 읽기 전에 본다(세지 않는다). */
+  limited(from: string): boolean { return this.recentFailures(from).length >= MAX_FAILS; }
+
+  private rememberFailures(from: string, recent: number[]): void {
+    // 다시 넣어 가장 최근에 틀린 주소를 맨 뒤로 보낸다.
+    this.failures.delete(from);
+    if (this.failures.size >= MAX_FAIL_ADDRESSES) {
+      const t = this.now();
+      for (const [address, times] of this.failures) if (t - times.at(-1)! >= FAIL_WINDOW_MS) this.failures.delete(address);
+      while (this.failures.size >= MAX_FAIL_ADDRESSES) this.failures.delete(this.failures.keys().next().value!);
+    }
+    this.failures.set(from, recent);
+  }
+
+  /** 실패를 기억하는 주소 수(시험·점검용). */
+  get trackedFailures(): number { return this.failures.size; }
+
   /** 교환은 한 번만 허용하되, 교환과 실제 인증 완료를 구분해 보존한다. */
   claim(raw: string, from: string): ClaimResult {
     const t = this.now();
-    const recent = (this.failures.get(from) ?? []).filter((at) => t - at < FAIL_WINDOW_MS);
-    if (recent.length >= MAX_FAILS) {
-      this.failures.set(from, recent);
-      return "limited";
-    }
+    const recent = this.recentFailures(from);
+    if (recent.length >= MAX_FAILS) return "limited";
     this.prune();
     const code = normalizePairCode(raw);
     const entry = this.codes.get(code);
@@ -71,7 +92,7 @@ export class Pairing {
       return "ok";
     }
     recent.push(t);
-    this.failures.set(from, recent);
+    this.rememberFailures(from, recent);
     return "invalid";
   }
 

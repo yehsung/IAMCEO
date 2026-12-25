@@ -235,10 +235,10 @@ export class Relay {
     if (!allowed.ok) { this.count(`limited_${allowed.scope}`); return this.limited(allowed, now); }
     let outcome: SendOutcome;
     try { outcome = await this.#apns.send(parsed.value); } catch { outcome = { kind: "unknown" }; }
-    return this.answer(installationId, outcome);
+    return this.answer(installationId, outcome, parsed.value.token);
   }
 
-  private answer(installationId: string, outcome: SendOutcome): RelayResponse {
+  private answer(installationId: string, outcome: SendOutcome, token: string): RelayResponse {
     const now = this.#now();
     this.count(outcome.kind === "retry" ? `retry_${outcome.reason}` : outcome.kind);
     const note = (reason: string) => this.#log({ severity: "WARNING", message: "apns_result", installationId, reason });
@@ -246,7 +246,7 @@ export class Relay {
       case "accepted": return json(200, { state: "accepted" });
       case "invalid": {
         note(outcome.reason);
-        const until = this.#limits.recordTokenError(installationId, now);
+        const until = this.#limits.recordTokenError(installationId, now, token);
         if (until !== undefined) this.#log({ severity: "WARNING", message: "installation_suspended", installationId, reason: "error_budget", until: new Date(until).toISOString() });
         return json(410, { state: "invalid", reason: outcome.reason, ...(outcome.timestamp !== undefined ? { timestamp: outcome.timestamp } : {}) });
       }

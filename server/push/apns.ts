@@ -135,6 +135,8 @@ export const CLI_UPDATE_BODIES: Record<TextLang, (name: string, version: string)
 };
 const CLI_UPDATE_NAMES: Record<CliProvider, string> = { claude: CLI_INFO.claude.name, codex: CLI_INFO.codex.name, gemini: CLI_INFO.gemini.name };
 const CLI_UPDATE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
+/** 알림 글에 그대로 적는 판: 숫자와 흔한 시험판 이름뿐이다. 다른 낱말이 든 판은 알리되 글에 적지 않는다(중계는 누가 보낸 판인지 모른다). */
+const CLI_UPDATE_SHOWN = /^\d{1,6}\.\d{1,6}\.\d{1,8}(?:-(?:(?:alpha|beta|rc|preview|nightly|canary|dev)(?:[.-]?\d{1,10})?|\d{1,10})(?:\.\d{1,10}){0,3})?$/;
 
 /** Reconstruct allowlisted fields; extra properties from persisted objects never escape. */
 export function buildAPNsPayload(notification: APNsNotification): PushPayload {
@@ -178,7 +180,7 @@ export function buildAPNsPayload(notification: APNsNotification): PushPayload {
   const lang = notification.lang === "en" ? "en" : "ko";
   const bodies = PUSH_BODIES[lang];
   const body = notification.kind === "report_complete" && notification.reportSummary ? bodies.report_more
-    : notification.kind === "cli_update" && "cli" in target ? CLI_UPDATE_BODIES[lang](CLI_UPDATE_NAMES[target.cli], target.version)
+    : notification.kind === "cli_update" && "cli" in target && CLI_UPDATE_SHOWN.test(target.version) ? CLI_UPDATE_BODIES[lang](CLI_UPDATE_NAMES[target.cli], target.version)
     : notification.kind === "decision" && notification.approval && Object.hasOwn(APPROVAL_BODIES[lang], notification.approval) ? APPROVAL_BODIES[lang][notification.approval] : bodies[notification.kind];
   // 0.3.4: 프로젝트가 있는 알림은 iPhone 앱의 알림 확장이 기기에 남겨 둔 프로젝트 이름으로 제목을 바꿔 보인다. 이름은 싣지 않는다.
   // 중계는 Mac 의 페이로드를 받지 않고 이 함수로 스스로 만든다: 옛 중계는 이 칸 없이 보내고(제목은 IAMCEO 그대로) 다시 배포하면 싣는다.

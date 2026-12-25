@@ -32,7 +32,7 @@ App Store 에서 받은 IAMCEO iPhone 앱으로 알림을 보내려면 IAMCEO �
 
 처리하는 곳: 함수는 `us-central1`(미국 아이오와)에서 돕니다. 알림은 Apple(미국)로 갑니다. 처리하는 회사: Google LLC(Firebase·Google Cloud), Apple Inc.
 
-한도는 최선 노력입니다. 모든 수와 정지는 함수 인스턴스의 메모리에만 있어 인스턴스가 쉬어 내려가거나 다시 배포하면 처음부터 셉니다. 인스턴스 상한(1개)도 Cloud Run 이 요청이 몰릴 때 잠깐 넘길 수 있습니다(https://docs.cloud.google.com/run/docs/configuring/max-instances).
+한도는 최선 노력입니다. 모든 수와 정지는 함수 인스턴스의 메모리에만 있어 인스턴스가 쉬어 내려가거나 다시 배포하면 처음부터 셉니다. 인스턴스 상한(1개)도 Cloud Run 이 요청이 몰릴 때 잠깐 넘길 수 있습니다(https://docs.cloud.google.com/run/docs/configuring/max-instances). 본문 크기 한도(4,096바이트)는 함수 틀이 본문을 모두 읽은 뒤에 보므로, 큰 본문이 한꺼번에 몰리면 메모리가 찰 수 있습니다.
 
 ### 주소와 경로(프로토콜 1)
 
@@ -198,7 +198,7 @@ The payload is built by the same function the Mac uses when sending with its own
 
 Location: the function runs in `us-central1` (Iowa, USA); notifications go to Apple (USA). Processors: Google LLC (Firebase, Google Cloud) and Apple Inc.
 
-Limits are best effort. Every counter and suspension lives in the instance's memory and starts over when the instance idles out or is redeployed, and Cloud Run can briefly exceed the one-instance cap during traffic spikes (https://docs.cloud.google.com/run/docs/configuring/max-instances).
+Limits are best effort. Every counter and suspension lives in the instance's memory and starts over when the instance idles out or is redeployed, and Cloud Run can briefly exceed the one-instance cap during traffic spikes (https://docs.cloud.google.com/run/docs/configuring/max-instances). The body limit (4,096 bytes) is checked after the function framework has read the whole body, so many large bodies at once could fill the memory.
 
 ### Address and endpoints (protocol 1)
 

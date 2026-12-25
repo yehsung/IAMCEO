@@ -72,7 +72,7 @@ export const RELAY_LIMITS = Object.freeze({
   errorBudget: 20,
   errorWindowMs: 60 * 60_000,
   errorSuspendMs: 24 * 60 * 60_000,
-  /** 메모리 표 한 개의 최대 항목 수. 차면 지난 항목을 지우고, 그래도 차 있으면 거절한다(IP 표만은 IP 한도를 건너뛴다). */
+  /** 메모리 표 한 개의 최대 항목 수. 차면 지난 항목을 지우고, 그래도 차 있으면 거절한다(IP·토큰 표는 그 한도를 건너뛴다). */
   maxEntries: 50_000,
 });
 

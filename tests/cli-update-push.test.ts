@@ -41,6 +41,11 @@ describe("cli_update 알림 글", () => {
       expect(() => buildAPNsPayload(notification(target))).toThrow("invalid_payload");
     }
   });
+  test("시험판은 흔한 이름만 글에 적는다. 다른 낱말이 든 판은 고정 문구로 알린다", () => {
+    const body = (version: string) => buildAPNsPayload(notification({ screen: "home", cli: "claude", version })).aps.alert.body;
+    for (const version of ["2.1.332-beta.1", "0.9.0-rc1", "0.3.0-nightly.20261201.2", "1.0.0-3"]) expect(body(version)).toBe(`Claude Code ${version} 업데이트가 있습니다.`);
+    for (const version of ["1.0.0-call.this.number", "1.0.0-example.com", "1.0.0-betax"]) expect(body(version)).toBe("AI 도구 새 판이 나왔습니다.");
+  });
   test("기기의 종류별 설정과 상관없이(알림을 켠 기기면) 보낸다", () => {
     expect(pushPreferenceOf("cli_update")).toBeNull();
   });

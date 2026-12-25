@@ -249,10 +249,13 @@ enum SampleSecretaryWorkspace {
         project["cwd"] = "/Users/sample/Projects/support-bot"; project["now"] = headline; project["nowAt"] = at(2); project["updatedAt"] = at(2)
         project["createdAt"] = at(300)
         project["secretary"] = ["enabled": true, "cli": "gemini", "memberId": secretaryID, "pmId": pmID,
-                                "requests": ["open": 2, "blocked": 1, "updatedAt": at(25)] as Object, "recordRevision": "1"] as Object
+                                "requests": ["open": 2, "blocked": 1, "updatedAt": at(25)] as Object, "recordRevision": "1",
+                                // 0.4.0 서버는 고르지 않은 프로젝트에도 기본 아잉이를 싣는다. 빠지면 팀 화면이 옛 서버로 보고 작은 도트 책상을 그린다.
+                                "character": "aing"] as Object
         var summary = summaryTemplate
         summary["id"] = projectID; summary["name"] = project["name"]; summary["cwd"] = project["cwd"]; summary["now"] = headline
         summary["secretaryMode"] = true
+        summary["secretaryCharacter"] = "aing"
         var notices: Any = ["version": 2, "unassignedItems": [Any](), "reportNotices": [Any](), "members": [Any]()] as Object
         if var template = noticeTemplate, let first = (template["members"] as? [Object])?.first {
             template["members"] = members.compactMap { $0["id"] as? String }.map { id -> Object in var entry = first; entry["memberId"] = id; return entry }

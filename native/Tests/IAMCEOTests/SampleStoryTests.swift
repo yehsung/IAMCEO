@@ -150,6 +150,7 @@ final class SampleStoryTests: XCTestCase {
         let board = try read(server, "/api/projects/\(project)/requests", as: OwnerRequestList.self)
         XCTAssertEqual(board.open.last?.id, SampleStory.meetingRequestID); XCTAssertEqual(board.open.last?.replyMessageId, answer.id)
         XCTAssertEqual(store.state?.project.secretaryMode?.requests?.open, 4)
+        XCTAssertEqual(store.state.flatMap { OfficeView.deskCharacter($0.project) }, .aing, "고르지 않은 프로젝트도 진짜 아잉이가 접수대에 앉는다")
         XCTAssertEqual(store.members.first { $0.id == SampleSecretaryWorkspace.pmID }?.now, SampleStory.meetingHandedOver(.ko), "PM 은 더는 누구에게 맡길지 고르지 않는다")
         XCTAssertEqual(store.secretaryMember?.status, "idle", "답을 마친 비서는 일하는 중으로 남지 않는다")
     }

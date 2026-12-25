@@ -111,29 +111,25 @@ struct ActivityList: View {
     /// Web .tm-act: time and kind in an 84pt column, then the text (tool output monospaced, long text clamped to 3 lines).
     /// The column widens to the widest time and kind of the language (English) and never wraps them.
     private func row(_ item: Activity) -> some View {
-        let long = item.text.count > 180 || item.text.contains("\n")
         let open = expanded.contains(item.id)
         let mono = item.kind == "tool" || item.kind == "tool_result"
         // Web .tm-act: text 13.5 / 1.5 (tool output 12.5 monospaced), meta 12 in an 84pt column.
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             metaLabels(time: clockTime(item.at), kind: item.kind)
                 .frame(minWidth: max(metaWidth, metaFit), alignment: .leading)
-            VStack(alignment: .leading, spacing: 3) {
+            ClampedText(limit: 3, open: open, spacing: 3) {
                 Text(item.text.isEmpty ? "—" : item.text)
                     .font(mono ? CEFont.mono : CEFont.note)
                     .lineSpacing(mono ? CELeading.spacing(12.5, 1.5) : CELeading.spacing(13.5, 1.5))
                     .foregroundStyle(textColor(item.kind))
-                    .lineLimit(open ? nil : 3)
-                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                if long {
-                    Button(open ? "접기" : "더 보기") {
-                        if open { expanded.remove(item.id) } else { expanded.insert(item.id) }
-                    }
-                    .buttonStyle(.plain)
-                    .font(CEFont.meta)
-                    .foregroundStyle(CE.accent)
+            } more: {
+                Button(open ? "접기" : "더 보기") {
+                    if open { expanded.remove(item.id) } else { expanded.insert(item.id) }
                 }
+                .buttonStyle(.plain)
+                .font(CEFont.meta)
+                .foregroundStyle(CE.accent)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

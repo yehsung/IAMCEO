@@ -646,16 +646,17 @@ struct RequestBoardRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(request.sourceMessageIds.count > 1 ? RequestBoardText.ownerWordsCount(request.sourceMessageIds.count) : RequestBoardText.ownerWords)
                         .font(CEFont.secondary).foregroundStyle(CE.ink2)
-                    Text(request.quote).font(CEFont.body).foregroundStyle(CE.ink).lineSpacing(CELeading.body)
-                        .lineLimit(fullQuote ? nil : 6)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    if !fullQuote && request.quote.count > 240 {
-                        Button { fullQuote = true } label: {
-                            Text(RequestBoardText.showAll).font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.accent)
-                                .padding(.vertical, 2).quietHitArea()
+                    ClampedText(limit: 6, open: fullQuote) {
+                        Text(request.quote).font(CEFont.body).foregroundStyle(CE.ink).lineSpacing(CELeading.body)
+                            .textSelection(.enabled)
+                    } more: {
+                        if !fullQuote {
+                            Button { fullQuote = true } label: {
+                                Text(RequestBoardText.showAll).font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.accent)
+                                    .padding(.vertical, 2).quietHitArea()
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -693,13 +694,14 @@ struct RequestBoardRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(request.sourceMessageIds.count > 1 ? RequestBoardText.ownerWordsCount(request.sourceMessageIds.count) : RequestBoardText.ownerWords)
                         .font(CEFont.caption.weight(.semibold)).foregroundStyle(CE.ink3)
-                    Text(request.quote).font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
-                        .lineLimit(fullQuote ? nil : 6)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    if !fullQuote && request.quote.count > 240 {
-                        Button(RequestBoardText.showAll) { fullQuote = true }
-                            .buttonStyle(.plain).font(CEFont.caption.weight(.semibold)).foregroundStyle(CE.accent)
+                    ClampedText(limit: 6, open: fullQuote, spacing: 3) {
+                        Text(request.quote).font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
+                            .textSelection(.enabled)
+                    } more: {
+                        if !fullQuote {
+                            Button(RequestBoardText.showAll) { fullQuote = true }
+                                .buttonStyle(.plain).font(CEFont.caption.weight(.semibold)).foregroundStyle(CE.accent)
+                        }
                     }
                 }
             }

@@ -200,6 +200,8 @@ struct RequestItemsList: View {
             } else if let error = panel.error {
                 InlineNotice(tone: .attention, title: RequestItemsText.loadFailed, detail: error, actionTitle: String(localized: "다시 시도"),
                              action: { retry += 1 }, wrapsAction: true)
+            } else if store.connectionStatus != .connected {
+                Text("연결되면 불러옵니다").font(CEFont.secondary).foregroundStyle(CE.ink2).frame(minHeight: 28)
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)

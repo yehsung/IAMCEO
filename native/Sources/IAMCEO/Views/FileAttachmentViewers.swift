@@ -531,6 +531,7 @@ struct AttachmentTextBody: View {
     let data: Data
     var spacing: CGFloat = 0
     @State private var chunks: [String]?
+    @State private var cut = false
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
             if let chunks {
@@ -539,13 +540,17 @@ struct AttachmentTextBody: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if cut {
+                    Text("앞 10만 자만 보입니다. 전체는 ‘열기’에서 보세요.").font(CEFont.meta).foregroundStyle(CE.ink2)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                }
             } else { ProgressView().controlSize(.small) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: data.count) {
             let source = data
-            let made = await Task.detached(priority: .userInitiated) { AttachmentText.chunks(source) }.value
-            if !Task.isCancelled { chunks = made }
+            let made = await Task.detached(priority: .userInitiated) { (AttachmentText.chunks(source), AttachmentText.isCut(source)) }.value
+            if !Task.isCancelled { (chunks, cut) = made }
         }
     }
 }
@@ -555,6 +560,7 @@ enum AttachmentText {
     static let limit = 100_000
     /// 한 줄이 아주 긴 글(줄바꿈 없는 JSON)도 한 조각이 이보다 길지 않게 나눈다.
     static let chunkLimit = 8_000
+    static func isCut(_ data: Data) -> Bool { data.count > limit && String(decoding: data, as: UTF8.self).count > limit }
     static func chunks(_ data: Data) -> [String] {
         let text = String(String(decoding: data, as: UTF8.self).prefix(limit))
         // 200줄 조각은 자료 미리보기와 같은 규칙이다. 그 줄 수 한도(5,000줄)에 걸리지 않게 줄을 직접 묶는다.
@@ -599,31 +605,20 @@ struct FileCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(attachment.displayName)
-                        .font(CEFont.rowTitle).foregroundStyle(CE.ink)
-                        .lineSpacing(CELeading.spacing(14.5, 1.35))
-                        .lineLimit(2).truncationMode(.middle)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(meta).font(CEFont.meta).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1)
+            // 이름이 140pt 도 못 받으면(iPhone, 큰 글자, 단추 넷) 단추를 이름 아래로 내린다.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    title.frame(minWidth: 140, idealWidth: 140, maxWidth: .infinity, alignment: .leading)
+                    if source.loading { ProgressView().controlSize(.small) }
+                    HStack(spacing: 6) { actions }.fixedSize().disabled(source.loading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if source.loading { ProgressView().controlSize(.small) }
-                HStack(spacing: 6) {
-                    if isTextual {
-                        Button(showText ? "접기" : "텍스트 보기") { Task { await toggleText() } }
-                            .buttonStyle(ViewerButtonStyle(on: showText))
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        title.frame(maxWidth: .infinity, alignment: .leading)
+                        if source.loading { ProgressView().controlSize(.small) }
                     }
-                    Button("열기") { Task { await open() } }
-                        .buttonStyle(ViewerButtonStyle())
-                        .help("원본을 받아 미리 봅니다")
-                        .accessibilityLabel("\(attachment.displayName) 열기")
-                    SaveButton(attachment: attachment, name: attachment.name)
-                    AttachmentShareButton(attachment: attachment)
+                    ChipFlow(spacing: 6) { actions }.disabled(source.loading)
                 }
-                .fixedSize()
-                .disabled(source.loading)
             }
             if showText, let text {
                 AttachmentTextBody(data: text, spacing: CELeading.spacing(12.5, 1.5))
@@ -644,6 +639,30 @@ struct FileCard: View {
         .quickLookPreview($preview)
         .closesForNotification { preview = nil }
         .modifier(AttachmentActions(attachment: attachment))
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(attachment.displayName)
+                .font(CEFont.rowTitle).foregroundStyle(CE.ink)
+                .lineSpacing(CELeading.spacing(14.5, 1.35))
+                .lineLimit(2).truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(meta).font(CEFont.meta).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if isTextual {
+            Button(showText ? "접기" : "텍스트 보기") { Task { await toggleText() } }
+                .buttonStyle(ViewerButtonStyle(on: showText))
+        }
+        Button("열기") { Task { await open() } }
+            .buttonStyle(ViewerButtonStyle())
+            .help("원본을 받아 미리 봅니다")
+            .accessibilityLabel("\(attachment.displayName) 열기")
+        SaveButton(attachment: attachment, name: attachment.name)
+        AttachmentShareButton(attachment: attachment)
     }
 
     private func open() async {

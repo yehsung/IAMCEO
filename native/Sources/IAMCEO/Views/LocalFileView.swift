@@ -246,6 +246,8 @@ struct LocalFileView: View {
     @State private var picture: LocalPicture?
     @State private var failure: String?
     @State private var publishing = false
+    /// 파일은 읽었지만 자료에 올리지 못했다.
+    @State private var publishFailure: String?
     @State private var copied = false
     @State private var host: FileHostConnection?
     @State private var html: String?
@@ -264,6 +266,9 @@ struct LocalFileView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let failure {
                     InlineNotice(title: String(localized: "파일을 열 수 없습니다"), detail: failure)
+                }
+                if let publishFailure {
+                    InlineNotice(title: String(localized: "자료에 올리지 못했습니다"), detail: publishFailure)
                 }
                 #if os(macOS)
                 if let editorNote { MetaText([editorNote]) }
@@ -307,7 +312,7 @@ struct LocalFileView: View {
             }
         }
         .task(id: "\(projectID):\(path):\(memberID ?? ""):\(store.api.map { String(describing: ObjectIdentifier($0)) } ?? "")") {
-            preview = nil; html = nil; rule = nil; host = nil; failure = nil
+            preview = nil; html = nil; rule = nil; host = nil; failure = nil; publishFailure = nil
             if let sample { preview = sample; return }
             guard let api = store.api else { failure = String(localized: "서버에 연결된 뒤에 열 수 있습니다"); return }
             host = await FileHostConnection.current(api)
@@ -429,7 +434,7 @@ struct LocalFileView: View {
 
     @MainActor private func publish() async {
         guard !publishing, store.canWrite, store.selectedProjectID == projectID, let api = store.api else { return }
-        publishing = true
+        publishing = true; publishFailure = nil
         defer { publishing = false }
         do {
             // 팀장 힌트로 찾은 파일은 서버가 찾은 절대 경로로 올린다(올리기 API 는 힌트를 받지 않는다. 옛 서버도 같다).
@@ -439,7 +444,7 @@ struct LocalFileView: View {
             guard store.stillCurrent(api, project: projectID) else { return }
             if file.reused == true { reusedFileID = file.id }
             else { dismiss(); router.openFile(file.id, in: trail, panel: panel) }
-        } catch { if store.stillCurrent(api, project: projectID) { failure = friendlyLoadError(error, what: "자료", verb: "올리지") } }
+        } catch { if store.stillCurrent(api, project: projectID) { publishFailure = friendlyLoadError(error, what: "자료", verb: "올리지") } }
     }
 }
 

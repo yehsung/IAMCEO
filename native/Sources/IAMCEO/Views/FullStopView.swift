@@ -9,9 +9,12 @@ import Observation
 /// 소스 체크아웃이나 옛 명령줄 설치의 서비스는 이 앱이 내리지 않는다(LocalHostService 의 판정과 같다).
 @MainActor @Observable
 final class FullStopRunner {
+    /// 앱에 하나. 설정 창을 닫았다 열어도 멈추는 중임과 결과가 남고, 두 번 돌지 않는다.
+    static let shared = FullStopRunner()
     enum Busy: Equatable { case stop, purge }
     private(set) var busy: Busy?
     private(set) var stopped = false
+    @ObservationIgnored private var stoppedAt: Date?
     private(set) var purged = false
     private(set) var message: String?
     private(set) var failed = false
@@ -92,12 +95,22 @@ final class FullStopRunner {
         let removedAppService = Self.registeredService() != nil
         let result = await Self.run(Self.arguments(purge: false))
         if result.status == 0 {
-            stopped = true
+            stopped = true; stoppedAt = Date()
             message = Self.stoppedMessage(removedAppService: removedAppService)
         } else {
             failed = true
             message = result.reason ?? String(localized: "완전히 멈추지 못했습니다(종료 코드 \(result.status)). 잠시 뒤 다시 해 보세요.")
         }
+    }
+
+    nonisolated static func restarted(stoppedAt: Date?, answeredAt: Date?) -> Bool {
+        guard let stoppedAt, let answeredAt else { return false }
+        return answeredAt > stoppedAt
+    }
+    /// 멈춘 뒤 이 Mac 의 서버와 다시 맞췄다(다시 켰다). 켜져 있는 서버 옆에 '모두 멈췄습니다'와 '데이터도 지우기'를 두지 않는다.
+    func serverAnswered(at date: Date?) {
+        guard busy == nil, stopped, Self.restarted(stoppedAt: stoppedAt, answeredAt: date) else { return }
+        stopped = false; purged = false; self.stoppedAt = nil; message = nil; failed = false
     }
 
     func purge() async -> Bool {
@@ -152,7 +165,9 @@ struct FullStopGroup: View {
     @Environment(AppStore.self) private var store
     /// 데이터를 지운 뒤 이 기기의 저장된 연결도 정리한다(설정의 '나가기'와 같은 동작). 이 Mac 의 서버에 붙어 있을 때만 부른다.
     let onDataDeleted: () -> Void
-    @State private var runner = FullStopRunner()
+    /// 멈춘 뒤 연결 화면으로 간다. 설정의 '나가기'처럼 먼저 묻는다.
+    var onLeave: () -> Void = {}
+    private var runner: FullStopRunner { .shared }
     @State private var confirmStop = false
     @State private var confirmPurge = false
 
@@ -169,7 +184,11 @@ struct FullStopGroup: View {
 
     var body: some View {
         // 이 앱이 관리하지 않는 서비스(소스에서 도는 서버, 옛 설치)가 등록돼 있으면 줄을 보이지 않는다. 멈춘 뒤에는 '데이터도 지우기'를 위해 남긴다.
-        if runner.stopped || FullStopRunner.offered() { group }
+        if runner.stopped || FullStopRunner.offered() {
+            group.onChange(of: store.connectionStatus == .connected && store.serverIsThisMac ? store.lastUpdated : nil, initial: true) { _, at in
+                runner.serverAnswered(at: at)
+            }
+        }
     }
 
     private var group: some View {
@@ -187,6 +206,13 @@ struct FullStopGroup: View {
                 .disabled(store.isDemo || runner.busy != nil || runner.purged)
             }
             if runner.stopped && !runner.purged {
+                // 연결 화면에 '이 Mac에서 시작'이 있다. 스스로 옮기지는 않는다(나가면 이 서버에 보내려던 글이 지워진다).
+                if store.serverIsThisMac {
+                    RowDivider(inset: 0)
+                    SettingsRow(String(localized: "다시 시작하려면"), hint: String(localized: "연결 화면의 ‘이 Mac에서 시작’으로 켭니다")) {
+                        Button("연결 화면으로") { onLeave() }.ceSecondaryButton().ceCompactControl().fixedSize().disabled(runner.busy != nil)
+                    }
+                }
                 RowDivider(inset: 0)
                 SettingsRow(String(localized: "데이터도 지우기"), hint: Self.purgeHint(serverIsThisMac: store.serverIsThisMac)) {
                     Button { confirmPurge = true } label: {

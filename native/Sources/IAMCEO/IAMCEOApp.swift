@@ -238,7 +238,11 @@ struct IAMCEOApp: App {
         #if DEBUG
         PromoDirector.start(store)
         #endif
-        _session = State(initialValue: AppSession(store: store, router: LaunchOptions.makeRouter()))
+        let router = LaunchOptions.makeRouter()
+        #if os(macOS)
+        router.bringMainWindow = { MainWindowOpener.shared.show() }
+        #endif
+        _session = State(initialValue: AppSession(store: store, router: router))
         // 지난 실행이 임시 폴더에 남긴 첨부 캐시를 치운다. 화면 준비를 기다리게 하지 않는다.
         Task.detached(priority: .utility) { TemporaryFiles.sweepStale() }
     }
@@ -317,10 +321,21 @@ final class AppSession {
         replaceStore(makeConnectionStore())
     }
 
+    /// 샘플을 둘러보다 연 연결 링크. 어디로 연결할지 보고 좋다고 한 뒤에만 부른다.
+    func connectToMac(with request: PairingRequest) async {
+        guard store.isDemo else { return }
+        // 지난 코드로는 연결되지 않는다. 샘플을 끝내지 않고 알린다.
+        guard !request.isExpired() else { await store.confirmPairing(request); return }
+        connectToMac()
+        await store.confirmPairing(request)
+    }
+
     private func replaceStore(_ next: AppStore) {
         store.prepareForReplacement()
         router.cancelPendingNavigation()
+        let bringMainWindow = router.bringMainWindow
         router = Router()
+        router.bringMainWindow = bringMainWindow
         router.store = next
         store = next
     }
@@ -408,7 +423,8 @@ private struct MainWindow: View {
             // Sidebar ≤320 + detail ≥560 fit inside this minimum (see AppShell.desk).
             .frame(minWidth: 1040, minHeight: 680)
             .background { AppWindowReader { window in
-                window?.identifier = NSUserInterfaceItemIdentifier("IAMCEO.MainWindow")
+                window?.identifier = MainWindowOpener.identifier
+                if let window { MainWindowOpener.shared.adopt(window) }
                 #if DEBUG
                 if let window, let size = LaunchOptions.windowSize {
                     window.setFrame(NSRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height), display: true)
@@ -456,6 +472,7 @@ enum MacMove: Equatable, Identifiable {
 private struct MacCommands: Commands {
     let store: AppStore
     let router: Router
+    @Environment(\.openWindow) private var openWindow
 
     /// The rail's order: 본사 first, then the projects.
     private var projects: [ProjectSummary] { store.projects.filter(\.isHq) + store.projects.filter { !$0.isHq } }
@@ -475,6 +492,7 @@ private struct MacCommands: Commands {
     }
 
     var body: some Commands {
+        let _ = MainWindowOpener.shared.install { openWindow(id: "main") }
         CommandGroup(replacing: .newItem) {
             Button("새 프로젝트…") { router.showMainWindow(); router.showNewProject = true }
                 .keyboardShortcut("n", modifiers: .command)
@@ -521,7 +539,6 @@ private struct SettingsWindow: View {
     let store: AppStore
     let drafts: DraftStore
     let router: Router
-    @Environment(\.openWindow) private var openWindow
     @State private var settingsWindow: NSWindow?
     var body: some View {
         SettingsView()
@@ -530,13 +547,9 @@ private struct SettingsWindow: View {
             .environment(drafts)
             .themeRoot()
             .background { AppWindowReader { settingsWindow = $0 } }
+            // 주 창은 MainWindowOpener 가 앞으로 부른다. 저장하지 않은 변경이 있으면 설정 창은 그 뒤에 남겨 둔다.
             .onChange(of: router.mainWindowRequest) { _, _ in
-                if let main = NSApp.windows.first(where: { $0.identifier?.rawValue == "IAMCEO.MainWindow" }) {
-                    if main.isMiniaturized { main.deminiaturize(nil) }
-                    main.makeKeyAndOrderFront(nil)
-                } else { openWindow(id: "main") }
-                settingsWindow?.close()
-                NSApp.activate(ignoringOtherApps: true)
+                if settingsWindow?.isDocumentEdited != true { settingsWindow?.close() }
             }
     }
 }

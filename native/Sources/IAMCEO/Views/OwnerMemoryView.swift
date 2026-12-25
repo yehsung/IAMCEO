@@ -167,7 +167,11 @@ private struct OwnerMemoryEditSheet: View {
     @State private var working = false
     @State private var notice: String?
     @State private var gone = false
+    /// 다른 곳에서 먼저 바뀌었다. 지금 내용은 memory 에 있다.
+    @State private var overtaken = false
     @FocusState private var focused: Bool
+
+    private var dirty: Bool { OwnerMemoryModel.cleaned(text) != memory.text }
 
     init(memory: OwnerMemory, model: OwnerMemoryModel) {
         self.model = model
@@ -176,9 +180,19 @@ private struct OwnerMemoryEditSheet: View {
 
     var body: some View {
         let left = OwnerMemoryModel.maxLength - OwnerMemoryModel.cleaned(text).count, connected = store.connectionStatus == .connected
-        CESheet(String(localized: "기억 고치기"), width: 420) {
+        CESheet(String(localized: "기억 고치기"), width: 420, escapeCloses: !working && (gone || !dirty)) {
             VStack(alignment: .leading, spacing: 16) {
+                if overtaken {
+                    InlineNotice(tone: .attention, title: String(localized: "방금 다른 곳에서 바뀌었어요"), detail: String(localized: "지금 내용: \(memory.text)"),
+                                 actionTitle: dirty ? String(localized: "지금 내용 쓰기") : nil, action: { text = memory.text }, actionDisabled: working, wrapsAction: true)
+                }
                 if let notice { InlineNotice(tone: .attention, title: notice) }
+                if gone, dirty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("쓰시던 글").font(CEFont.note).foregroundStyle(CE.ink2)
+                        Text(verbatim: text).font(CEFont.body).foregroundStyle(CE.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 if !gone {
                     VStack(alignment: .leading, spacing: 6) {
                         TextField("기억할 내용", text: $text, axis: .vertical).lineLimit(1...3).focused($focused).ceField(focused: focused).disabled(working)
@@ -211,8 +225,8 @@ private struct OwnerMemoryEditSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         #endif
-        .interactiveDismissDisabled(working)
-        .holdsForNotification(working || text != memory.text)
+        .interactiveDismissDisabled(working || !gone && dirty)
+        .holdsForNotification(working || !gone && dirty)
     }
 
     private func save() {
@@ -221,8 +235,11 @@ private struct OwnerMemoryEditSheet: View {
         Task {
             switch await model.save(text, of: memory, service: store.api) {
             case .done: dismiss()
-            case .changed(let now): memory = now; text = now.text; notice = String(localized: "방금 다른 곳에서 바뀌었어요")
-            case .gone: gone = true; notice = String(localized: "이미 지운 기억이에요")
+            case .changed(let now):
+                // 쓰던 글은 남기고 판만 지금 줄로 바꾼다. 손대지 않은 글이면 지금 내용을 보인다.
+                if !dirty { text = now.text }
+                memory = now; overtaken = true
+            case .gone: gone = true; overtaken = false; notice = String(localized: "이미 지운 기억이에요")
             case .failed(let reason): notice = reason
             }
             working = false

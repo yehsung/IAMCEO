@@ -232,6 +232,24 @@ final class SiteLoginTests: XCTestCase {
         XCTAssertEqual(model.password, ""); XCTAssertEqual(model.loginID, ""); XCTAssertFalse(desk.model("d", card: card) === model)
     }
 
+    /// 서버가 상태 조회를 거절했으면(4xx) 확인하는 중인 카드라도 더 묻지 않는다. 카드가 바뀌거나 다시 읽히면 잇는다.
+    func testRefusedReadStopsAsking() async {
+        var checking = card; checking.state = .checking
+        let server = FakeSiteLogin(state(.checking)), model = SiteLoginModel(id: "d", card: checking)
+        await server.failRead(APIError(status: 404, message: "없음"))
+        XCTAssertEqual(model.pollSeconds, 1)
+        await model.refresh(server)
+        XCTAssertNil(model.pollSeconds)
+        await server.failRead(APIError(status: 503, message: "잠시"))
+        await model.refresh(server)
+        XCTAssertNil(model.pollSeconds)
+        var moved = checking; moved.reason = "다른 자료"
+        model.adopt(moved)
+        XCTAssertNotNil(model.pollSeconds)
+        await server.failRead(nil); await model.refresh(server)
+        XCTAssertFalse(model.refused); XCTAssertEqual(model.pollSeconds, 1)
+    }
+
     func testUnsureNeedsTheOwnersWord() async {
         let server = FakeSiteLogin(state(.unsure, .unclear)), model = SiteLoginModel(id: "d", card: card)
         await model.refresh(server)
@@ -416,6 +434,8 @@ private actor FakeSiteLogin: SiteLoginService {
     private var frame: SiteLoginFrame?
     private var frameError: (any Error)?
     private var textError: (any Error)?
+    private var readError: (any Error)?
+    private(set) var reads = 0
     private(set) var submits: [Submit] = []
     private(set) var checks: [Bool] = []
     private(set) var texts: [Text] = []
@@ -429,7 +449,12 @@ private actor FakeSiteLogin: SiteLoginService {
     func failFrame(_ error: any Error) { frameError = error }
     func failText(_ error: (any Error)?) { textError = error }
 
-    func siteLogin(id: String) async throws -> SiteLoginState { now }
+    func failRead(_ error: (any Error)?) { readError = error }
+    func siteLogin(id: String) async throws -> SiteLoginState {
+        reads += 1
+        if let readError { throw readError }
+        return now
+    }
     func submitSiteLogin(id: String, head: SiteLoginSubmitHead, secret: Data) async throws -> SiteLoginState {
         submits.append(Submit(head: head, secret: String(decoding: secret, as: UTF8.self)))
         return try reply?.get() ?? now

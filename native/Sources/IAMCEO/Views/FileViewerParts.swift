@@ -90,7 +90,7 @@ struct ViewerButtonStyle: ButtonStyle {
                 .lineLimit(1)
                 .foregroundStyle(!isEnabled ? CE.ink3 : on ? CE.onSelection : CE.ink)
                 .padding(.horizontal, 13)
-                .frame(height: 34)
+                .frame(minHeight: 34).frame(height: isMac ? 34 : nil)
                 .background(on ? CE.borderless ? CE.selectionFill : CE.violet.opacity(0.42) : CE.wash.opacity(fill), in: shape)
                 .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
                 // iPhone: 44pt touch target around the 34pt button.

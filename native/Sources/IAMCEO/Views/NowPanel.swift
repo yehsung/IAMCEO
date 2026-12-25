@@ -92,6 +92,7 @@ struct NowPanel: View {
                 .coordinateSpace(name: PanelPlace.space)
             }
             .modifier(NowRefresh())
+            .modifier(SchedulesLoading())
             .modifier(ProgramsLoading())
             .modifier(GitHubLoading())
         } detail: { route in
@@ -143,6 +144,14 @@ private struct NowClearLine: View {
     }
 }
 
+/// 예약을 따라 읽는다. 예약이 하나도 없어 묶음이 비어 있는 동안에도 돌게 늘 있는 바깥 화면에 단다.
+struct SchedulesLoading: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View {
+        content.task(id: "\(store.scheduleReloadKey ?? "-")|\(store.connectionStatus == .connected)") { await store.syncSchedules() }
+    }
+}
+
 /// 다음 예약 둘. 나머지는 '모두 보기'에 있다.
 private struct NowSchedules: View {
     @Environment(AppStore.self) private var store
@@ -154,14 +163,11 @@ private struct NowSchedules: View {
             let read = panel.showsList(for: store.api, projectID: store.selectedProjectID)
             let rows = Array(panel.live.prefix(NowContents.nextSchedules))
             let expected = store.projectSchedules.map { min($0.active + $0.missed, NowContents.nextSchedules) } ?? 0
-            Group {
-                if read ? !rows.isEmpty : expected > 0 {
-                    SidePanelSection(AingStageText.schedules, actionTitle: String(localized: "모두 보기"), action: { router.openSchedules() }) {
-                        if read { ForEach(rows) { row($0) } } else { ForEach(0..<expected, id: \.self) { _ in NowRowPlaceholder() } }
-                    }
+            if read ? !rows.isEmpty : expected > 0 {
+                SidePanelSection(AingStageText.schedules, actionTitle: String(localized: "모두 보기"), action: { router.openSchedules() }) {
+                    if read { ForEach(rows) { row($0) } } else { ForEach(0..<expected, id: \.self) { _ in NowRowPlaceholder() } }
                 }
             }
-            .task(id: "\(store.scheduleReloadKey ?? "-")|\(store.connectionStatus == .connected)") { await store.syncSchedules() }
         }
     }
 

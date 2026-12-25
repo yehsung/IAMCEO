@@ -18,6 +18,7 @@ final class ManagementNavigationServer: @unchecked Sendable {
     var losePatchResponse = false
     var applyPatch = true
     var loseCompactResponse = false
+    var dropCompactRequest = false
     var compactCalls = 0
     var archiveStatus: Int?
     var pushStatus = 200
@@ -76,6 +77,7 @@ final class ManagementNavigationServer: @unchecked Sendable {
         }
         if path == "/api/members/m/compact" {
             compactCalls += 1
+            if dropCompactRequest { throw URLError(.networkConnectionLost) }
             member.contextState?.compaction = ContextCompaction(id: "compact-1", trigger: "manual", phase: .queued, reason: "working")
             if loseCompactResponse { throw URLError(.timedOut) }
             return try reply(member)
@@ -327,6 +329,56 @@ final class ManagementNavigationServer: @unchecked Sendable {
         await store.refresh()
         XCTAssertFalse(store.contextChecking.contains("m"))
         XCTAssertEqual(server.read { $0.compactCalls }, 1)
+    }
+    /// 서버가 받지 못한 압축: 요청 제한 시간을 넉넉히 넘긴 뒤 읽은 상태에 흔적이 없으면 풀린다(앱을 다시 켜도). 저절로 다시 보내지 않는다.
+    func testCompactionTheServerNeverReceivedUnlocksAfterItsTimeLimit() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("iamceo-compact-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storage = directory.appendingPathComponent("writes.json")
+        let server = ManagementNavigationServer(), network = try IsolatedTestNetwork { try server.handle($0) }
+        let start = Date().timeIntervalSince1970
+        var store = await connected(network, storage: storage)
+        store.wallClock = { start }
+        server.change { $0.dropCompactRequest = true }
+        let sent = await store.compactMember(try XCTUnwrap(store.members.first { $0.id == "m" }))
+        XCTAssertFalse(sent); XCTAssertTrue(store.contextChecking.contains("m"))
+        store.wallClock = { start + 179 }
+        await store.refresh()
+        XCTAssertTrue(store.contextChecking.contains("m"), "제한 시간 안에는 아직 도착할 수 있다")
+        store.disconnect()
+        store = await connected(network, storage: storage)
+        defer { store.disconnect() }
+        XCTAssertTrue(store.contextChecking.contains("m"), "앱을 다시 켜도 보낸 때를 기억한다")
+        store.wallClock = { start + 181 }
+        await store.refresh()
+        XCTAssertFalse(store.contextChecking.contains("m"))
+        XCTAssertTrue(store.projectNotice?.contains("접수되지 않았습니다") == true)
+        XCTAssertEqual(server.read { $0.compactCalls }, 1, "닫을 때 다시 보내지 않는다")
+        server.change { $0.dropCompactRequest = false }
+        let again = await store.compactMember(try XCTUnwrap(store.members.first { $0.id == "m" }))
+        XCTAssertTrue(again)
+    }
+    /// 응답만 잃고 서버는 받았다: 시간이 지나도 진행 중이면 그대로 잠겨 있다.
+    func testCompactionTheServerAcceptedStaysLockedPastTheTimeLimit() async throws {
+        let server = ManagementNavigationServer(), network = try IsolatedTestNetwork { try server.handle($0) }
+        let start = Date().timeIntervalSince1970
+        let store = await connected(network); defer { store.disconnect() }
+        store.wallClock = { start }
+        server.change { $0.loseCompactResponse = true }
+        _ = await store.compactMember(try XCTUnwrap(store.members.first { $0.id == "m" }))
+        store.wallClock = { start + 3_600 }
+        await store.refresh()
+        XCTAssertTrue(store.contextChecking.contains("m"))
+        XCTAssertNil(store.projectNotice)
+        server.change { $0.member.contextState?.compaction?.phase = .succeeded }
+        await store.refresh()
+        XCTAssertFalse(store.contextChecking.contains("m"))
+    }
+    /// 시각이 없는 옛 기록은 처음 본 때부터 센다.
+    func testOldCompactionRecordWithoutATimeCountsFromFirstSight() throws {
+        let old = try JSONDecoder().decode(PendingContextRequest.self, from: Data(#"{"namespace":"n","memberID":"m"}"#.utf8))
+        XCTAssertNil(old.createdAt)
     }
     func testLatePatchCannotApplyToNewHostOrResetItsRouter() async throws {
         let server = ManagementNavigationServer(), network = try IsolatedTestNetwork { try server.handle($0) }

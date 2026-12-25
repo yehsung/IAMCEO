@@ -165,11 +165,16 @@ final class PushNotificationService {
     func enable() async {
         guard let key = hostKey else { state = .needsHost; return }
         guard operation == nil else { return }
-        if local.hosts[key]?.revocationPending == true { await revoke(); return }
-        if local.hosts[key]?.disablePending == true { await disable(); return }
+        if local.hosts[key]?.revocationPending == true {
+            // 해지를 먼저 마친다. 마치지 못했거나 그 사이 다른 일이 시작됐으면 켜지 않는다.
+            await revoke()
+            guard hostKey == key, operation == nil, state == .disabled, local.hosts[key]?.revocationPending != true else { return }
+        }
         guard environment != .unknown else { state = .unsupported; return }
         generation = UUID(); let id = generation
         operation = id; enabling = id; uploaded = nil
+        // 지난번에 마치지 못한 끄기는 버린다. 방금 켠 것이 지금 뜻이고, 이 요청이 서버의 값을 덮는다.
+        local.hosts[key]?.disablePending = false
         local.hosts[key]?.optedIn = true; persist()
         defer { finishOperation(id) }
         do {

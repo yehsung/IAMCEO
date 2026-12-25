@@ -694,16 +694,19 @@ extension AppStore {
     }
 
     /// 실행 환경(설치·로그인)을 다시 읽는다. 새 프로젝트 창이 로그인 뒤에도 부른다.
-    func readDiagnostics() async {
-        guard foreground, let api else { return }
+    /// 이 읽기가 실패했으면 그 까닭. 연결이 바뀌어 버린 답은 실패로 치지 않는다.
+    @discardableResult func readDiagnostics() async -> (any Error)? {
+        guard foreground, let api else { return nil }
         let epoch = generation, phase = foregroundGeneration, token = coordinatorGeneration
         do {
             let result: RuntimeDiagnostics = try await api.request("/api/runtime")
-            guard !Task.isCancelled, epoch == generation, phase == foregroundGeneration, token == coordinatorGeneration else { return }
+            guard !Task.isCancelled, epoch == generation, phase == foregroundGeneration, token == coordinatorGeneration else { return nil }
             runtime = result
+            return nil
         } catch {
-            guard !Task.isCancelled, epoch == generation, phase == foregroundGeneration else { return }
+            guard !Task.isCancelled, epoch == generation, phase == foregroundGeneration else { return nil }
             if (error as? APIError)?.status == 401 { handle(error) }
+            return error
         }
     }
 }

@@ -51,6 +51,28 @@ private struct FastClock: RealtimeClock {
         XCTAssertEqual(server.read { $0.settingsBodies.map { Set($0.keys) } }, [["ownerMemory"], ["compactAtPct"]])
     }
 
+    /// 저장하는 사이 연결이 바뀌고 그 요청이 실패했다: 저장된 것으로 알리지 않는다.
+    func testSettingLostWhileTheConnectionChangedIsNotReportedAsSaved() async throws {
+        let server = WriteTestServer(), entered = expectation(description: "저장 요청"), gate = DispatchSemaphore(value: 0)
+        let network = try IsolatedTestNetwork { request in
+            if request.url!.path == "/api/settings", request.httpMethod == "PUT" {
+                return IsolatedTestHTTPReply(status: 503, beforeDelivery: {
+                    entered.fulfill()
+                    await withCheckedContinuation { done in DispatchQueue.global().async { _ = gate.wait(timeout: .now() + 5); done.resume() } }
+                })
+            }
+            return try server.handle(request)
+        }
+        let store = await connect(network)
+        defer { store.disconnect() }
+        let saving = Task { await store.saveOwnerMemory(false) }
+        await fulfillment(of: [entered], timeout: 3)
+        store.accessCode = "changed"; await store.connect()
+        gate.signal()
+        let failure = await saving.value
+        XCTAssertNotNil(failure)
+    }
+
     /// 고치던 사이 다른 기기가 다른 설정을 바꿨으면 지금처럼 다시 검토하게 한다. 방금 저장한 이름은 고치던 저장이 되돌리지 않는다.
     func testMySwitchKeepsTheReviewWhenSomeoneElseChangedSettings() async throws {
         let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)

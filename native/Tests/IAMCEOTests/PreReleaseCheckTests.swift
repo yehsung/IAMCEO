@@ -171,6 +171,23 @@ import UIKit
         #endif
     }
 
+    /// 글자 수가 아니라 실제 줄로 가른다: 줄바꿈이 많은 짧은 글도, 좁은 화면의 100자 글도 단추가 나온다.
+    func testClampedTextOffersMoreOnlyWhenLinesAreHidden() async throws {
+        func well(_ text: String, open: Bool = false) -> some View {
+            ClampedText(limit: 3, open: open) { Text(verbatim: text) } more: { Text(verbatim: "더").layoutProbe("more") }
+                .frame(width: 200, alignment: .leading).layoutProbe("well")
+        }
+        let size = CGSize(width: 240, height: 600)
+        let short = try await probeFrames(well("한 줄"), size: size, waitFor: ["well"])
+        XCTAssertNil(short["more"], "다 보이는 글에는 단추가 없다")
+        for text in [String(repeating: "짧은 글입니다 ", count: 14), "가\n나\n다\n라"] {
+            let cut = try await probeFrames(well(text), size: size, waitFor: ["well", "more"])
+            XCTAssertNotNil(cut["more"], "잘린 글에는 펴는 단추가 있다")
+        }
+        let opened = try await probeFrames(well("가\n나\n다\n라", open: true), size: size, waitFor: ["well", "more"])
+        XCTAssertNotNil(opened["more"], "편 뒤에는 접을 수 있다")
+    }
+
     // MARK: 0.2.7 화면 재확인(verify/live-copy-2.md) N1 — 자료 › 옛 판 안내: 단추 글·제목을 자르거나 꺾지 않는다
 
     #if os(macOS)

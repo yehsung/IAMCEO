@@ -241,6 +241,8 @@ enum ConnectedDevicesText {
 
 /// 설정 → 연결의 '연결된 기기' 묶음(Mac·iPhone 같은 모양). 옛 서버면 아무것도 그리지 않는다.
 struct ConnectedDevicesGroup: View {
+    /// 설정 창의 QR 창이 떠 있나. 닫히면 새 기기가 붙었을 수 있어 다시 읽는다.
+    var pairing = false
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
@@ -270,7 +272,7 @@ struct ConnectedDevicesGroup: View {
 
     /// 연결이 바뀌거나 Mac 의 QR 창이 닫히면(새 기기가 붙었을 수 있다) 다시 읽는다.
     private var reloadKey: String {
-        "\(store.api.map { "\(ObjectIdentifier($0).hashValue)" } ?? "none")|\(router.showPairing)"
+        "\(store.api.map { "\(ObjectIdentifier($0).hashValue)" } ?? "none")|\(router.showPairing)|\(pairing)"
     }
 
     @ViewBuilder private var content: some View {

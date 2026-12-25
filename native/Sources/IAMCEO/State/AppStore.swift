@@ -867,7 +867,8 @@ final class AppStore: ProjectManagementStore {
     }
 
     func scheduleConnectRetry(immediately: Bool = false) {
-        guard foreground, api == nil, connectionStatus == .failed, let target = retryableConnect else { return }
+        // QR 로 새로 연결하는 동안에는 저장된 연결을 다시 시도하지 않는다. 겹치면 받은 접속 코드를 버리고 한 번 쓰는 QR 만 없어진다.
+        guard foreground, !isPairing, api == nil, connectionStatus == .failed, let target = retryableConnect else { return }
         connectRetryTask?.cancel()
         if immediately { connectRetryAttempt = 0 }
         let cap: Double = Self.isLoopback(target.endpoint) ? 3 : 15
@@ -878,7 +879,7 @@ final class AppStore: ProjectManagementStore {
             do { try await syncClock.sleep(for: .seconds(delay)) } catch { return }
             // 그사이 주소나 코드를 고쳤으면 옛 값으로 다시 붙지 않는다.
             guard let self, !Task.isCancelled, epoch == generation, phase == foregroundGeneration, foreground,
-                  api == nil, connectionStatus == .failed,
+                  !isPairing, api == nil, connectionStatus == .failed,
                   endpoint == target.endpoint, accessCode == target.code else { return }
             connectRetryTask = nil
             await establishConnection()
@@ -1669,7 +1670,7 @@ final class AppStore: ProjectManagementStore {
     /// Every pairing link or QR comes in here. A link opened from outside the app always waits for a yes; a QR the
     /// owner scanned inside the app waits only when it would replace a Mac that is already connected or saved.
     func receivePairingLink(_ link: PairingLink, device: String, external: Bool) async {
-        guard !isDemo else { errorMessage = String(localized: "샘플 모드에서는 연결하지 않습니다."); return }
+        if isDemo { holdPairingRequest(PairingRequest(link: link, device: device, replacesCurrent: false, endsSample: true)); return }
         let current = currentServerEndpoint
         let replaces = PairingRequest.replaces(currentEndpoint: current, serverAddresses: current.map { serverAddresses(for: $0) } ?? [], link: link)
         if external || replaces {
@@ -1794,7 +1795,9 @@ final class AppStore: ProjectManagementStore {
         guard !isPairing else { return false }
         errorMessage = nil
         isPairing = true
-        defer { isPairing = false }
+        connectRetryTask?.cancel(); connectRetryTask = nil
+        // 연결하지 못했으면 멈춰 둔 저장된 연결의 재시도를 잇는다(연결됐으면 아무 일도 하지 않는다).
+        defer { isPairing = false; scheduleConnectRetry() }
         let pairingEpoch = generation
         do {
             let result = try await PairingClient.claim(link, device: device, session: injectedSession, tailnetConnected: tailnetConnected)
@@ -2064,7 +2067,7 @@ final class AppStore: ProjectManagementStore {
                 Task { await refresh() }
                 return nil
             } catch {
-                guard epoch == generation else { return nil }
+                guard epoch == generation else { return String(localized: "연결이 바뀌어 저장됐는지 확인하지 못했습니다.") }
                 let refusal = error as? APIError
                 if !retry, refusal?.status == 409 { await refreshWriteContext(); continue }
                 return refusal.map { friendlyError($0.message, code: $0.code) } ?? String(localized: "저장하지 못했습니다.")
@@ -2769,13 +2772,13 @@ final class AppStore: ProjectManagementStore {
         guard !pendingActions.contains(key), journal.contextRequests?[trackedKey] == nil else {
             errorMessage = String(localized: "압축 결과 확인 중입니다. 다시 전송하지 않습니다."); return false
         }
-        if let phase = current.contextState?.compaction?.phase, [.queued, .sending, .running, .uncertain, .unknown].contains(phase) { return false }
+        if Self.compactionInProgress(current.contextState?.compaction) { return false }
         let epoch = generation, projectEpoch = projectGeneration
         do {
             try saveJournal {
                 if $0.contextRequests == nil { $0.contextRequests = [:] }
                 $0.contextRequests?[trackedKey] = PendingContextRequest(namespace: writeNamespace, memberID: member.id,
-                    sessionID: current.sessionId, previousCompactionID: current.contextState?.compaction?.id)
+                    sessionID: current.sessionId, previousCompactionID: current.contextState?.compaction?.id, createdAt: wallClock())
             }
         } catch { handle(error); return false }
         pendingActions.insert(key); contextChecking.insert(member.id)
@@ -2808,7 +2811,12 @@ final class AppStore: ProjectManagementStore {
         }
     }
 
+    /// 압축 요청의 제한 시간(150초)을 넉넉히 넘긴 때. 그 뒤에 읽은 상태에도 흔적이 없으면 서버가 받지 못한 요청이다.
+    private static let lostCompactionLimit: Double = 180
+
+    /// 방금 읽은 최신 상태로 보낸 압축의 결과를 맞춘다. 다시 보내지는 않는다.
     func reconcileContextChanges() {
+        let now = wallClock()
         for (key, tracked) in journal.contextRequests ?? [:] where tracked.namespace == writeNamespace {
             guard let member = members.first(where: { $0.id == tracked.memberID }) else { continue }
             let compaction = member.contextState?.compaction
@@ -2816,8 +2824,23 @@ final class AppStore: ProjectManagementStore {
                 && compaction?.phase.map { [.succeeded, .failed].contains($0) } == true) {
                 do { try saveJournal { $0.contextRequests?.removeValue(forKey: key) }; contextChecking.remove(member.id) }
                 catch { handle(error) }
-            } else { contextChecking.insert(member.id) }
+            } else if !pendingActions.contains("member:\(member.id)"), let created = tracked.createdAt, now - created >= Self.lostCompactionLimit,
+                      compaction?.id == tracked.previousCompactionID, !Self.compactionInProgress(compaction) {
+                do {
+                    try saveJournal { $0.contextRequests?.removeValue(forKey: key) }
+                    contextChecking.remove(member.id)
+                    projectNotice = String(localized: "\(member.name)의 압축 요청이 접수되지 않았습니다. 필요하면 다시 눌러 주세요.")
+                } catch { handle(error) }
+            } else {
+                // 예전 기록에는 시각이 없다. 처음 본 때부터 센다.
+                if tracked.createdAt == nil { _ = try? saveJournal { $0.contextRequests?[key]?.createdAt = now } }
+                contextChecking.insert(member.id)
+            }
         }
+    }
+
+    private static func compactionInProgress(_ compaction: ContextCompaction?) -> Bool {
+        compaction?.phase.map { [.queued, .sending, .running, .uncertain, .unknown].contains($0) } ?? false
     }
 
     private func resetReadCollections() {

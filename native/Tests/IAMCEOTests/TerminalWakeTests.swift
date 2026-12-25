@@ -97,6 +97,72 @@ import XCTest
         XCTAssertTrue(wake.members.isEmpty)
     }
 
+    /// 서버는 깨웠다고 했는데 터미널이 오지 않으면 끝없이 기다리지 않는다. 답 자체가 늦는 동안은 세지 않는다.
+    func testWaitingAfterTheReplyEndsButASlowReplyIsNotCut() async throws {
+        let wake = TerminalWake(patience: .milliseconds(60)), member = sleeping()
+        let gone = await wake.wake(memberID: member.id, resume: { nil }, current: { member }, allowed: { true })
+        XCTAssertEqual(gone, .timedOut); XCTAssertTrue(wake.members.isEmpty)
+        var reply: TestDeadlineContinuation<String?, Never>?
+        let task = Task {
+            await wake.wake(memberID: member.id, resume: { await withTestDeadline(fallback: "늦음") { reply = $0 } }, current: { member }, allowed: { true })
+        }
+        try await eventually { reply != nil }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(wake.members.contains(member.id), "답을 기다리는 시간은 자르지 않는다")
+        reply?.resume(returning: nil)
+        let late = await task.value
+        XCTAssertEqual(late, .timedOut)
+    }
+
+    func testWakingThatFallsAsleepAgainFailsAtOnce() async throws {
+        final class Polls { var count = 0 }
+        let polls = Polls()
+        let wake = TerminalWake(pause: { _ in polls.count += 1; await Task.yield() })
+        var member = sleeping(), resumed = false
+        let task = Task { await wake.wake(memberID: member.id, resume: { resumed = true; return nil }, current: { member }, allowed: { true }) }
+        try await eventually { resumed }
+        var seen = polls.count
+        try await eventually { polls.count >= seen + 3 }
+        XCTAssertTrue(wake.members.contains(member.id), "아직 깨어나지 않은 것은 실패가 아니다")
+        member.status = "idle"
+        seen = polls.count
+        try await eventually { polls.count >= seen + 3 }
+        member.status = "offline"
+        let result = await task.value
+        XCTAssertEqual(result.message, "깨우지 못했습니다: 깨어났다가 곧 다시 꺼졌습니다")
+    }
+
+    func testTerminalPlaceSaysWhyItIsEmpty() {
+        var member = sleeping(); member.name = "결제 연동"
+        XCTAssertEqual(TerminalView.sleepText(member), "결제 연동 세션이 잠들어 있습니다")
+        member.status = "offline"
+        XCTAssertEqual(TerminalView.sleepText(member), "결제 연동 세션이 꺼져 있습니다")
+        member.status = "working"; member.paneId = "pane"
+        XCTAssertEqual(TerminalView.sleepText(member), "터미널 연결이 끊겼습니다")
+    }
+
+    /// 직원은 일하는데 터미널만 없다고 한 뒤: 깨울 것이 없어도 '다시 연결'이 같은 터미널에 다시 붙는다.
+    func testReattachOpensTheSamePaneAgain() async throws {
+        let server = WriteTestServer()
+        var member = sleeping("working"); member.paneId = "pane"
+        server.change { $0.state.members = [member] }
+        let network = try IsolatedTestNetwork(handler: server.handle)
+        let store = await connect(network)
+        var connections = 0
+        let session = TerminalSession(platform: .iPhone) { _, _, _, _, _, _, _ in connections += 1 }
+        session.appear(store: store, member: member, active: true)
+        try await eventually { connections == 1 }
+        session.client.accept(.closed(reason: "refused", message: "No core terminal for member"))
+        session.streamChanged(store: store, member: member)
+        try await eventually { session.missingTerminal && !session.ending }
+        XCTAssertEqual(connections, 1, "같은 터미널이라 스스로 다시 붙지는 않는다")
+        session.reattach(store: store, member: member)
+        XCTAssertFalse(session.missingTerminal)
+        XCTAssertEqual(connections, 2)
+        session.disappear(store: store, member: member)
+        store.disconnect()
+    }
+
     func testLiveTerminalOpensEvenWhenResumeReplyIsDelayed() async throws {
         let wake = TerminalWake()
         var member = sleeping()

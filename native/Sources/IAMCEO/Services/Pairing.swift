@@ -99,6 +99,8 @@ struct PairingRequest: Sendable, Equatable, Identifiable {
     let device: String
     /// A Mac is already connected (or saved) and this link leads to a different one.
     let replacesCurrent: Bool
+    /// 샘플을 둘러보는 중에 연 링크. 좋다고 하면 샘플을 끝내고 연결한다.
+    var endsSample = false
     var receivedAt = Date()
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
@@ -110,9 +112,10 @@ struct PairingRequest: Sendable, Equatable, Identifiable {
         var seen: Set<String> = []
         return link.urls.compactMap(\.host).filter { seen.insert($0).inserted }.joined(separator: ", ")
     }
-    var title: String { replacesCurrent ? String(localized: "연결할 Mac을 바꿀까요?") : String(localized: "이 Mac에 연결할까요?") }
+    var title: String { endsSample ? String(localized: "샘플을 끝내고 이 Mac에 연결할까요?") : replacesCurrent ? String(localized: "연결할 Mac을 바꿀까요?") : String(localized: "이 Mac에 연결할까요?") }
     var message: String {
         String(localized: "주소: \(addresses)") + (replacesCurrent ? String(localized: "\n지금 연결된 Mac을 끊고 이 서버로 바꿉니다.") : "")
+            + (endsSample ? "\n" + String(localized: "샘플에서 바꾼 내용은 사라집니다.") : "")
     }
     var confirmTitle: String { replacesCurrent ? String(localized: "이 서버로 바꾸기") : String(localized: "연결") }
 

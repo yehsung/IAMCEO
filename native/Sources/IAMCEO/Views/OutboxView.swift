@@ -22,6 +22,7 @@ struct OutboxSheet: View {
     @State private var error: String?
     /// V: 방금 복사한 다른 서버 몫의 글(단추가 잠깐 '복사됨').
     @State private var copiedID: String?
+    @State private var unfolded: Set<String> = []
 
     private var items: [QueuedMessage] { store.queuedMessages }
     /// 보관했거나 지운 프로젝트에 둔 글. 보낼 곳이 없어 읽고 지우기만 한다(4차 리뷰 data-5).
@@ -182,6 +183,16 @@ struct OutboxSheet: View {
         .padding(.top, 4)
     }
 
+    /// 여기서 보낼 수 없는 글. 여섯 줄이 넘으면 '전체 보기'로 편다(지우기 전에 다 읽을 수 있게).
+    private func strandedText(_ item: QueuedMessage) -> some View {
+        let open = unfolded.contains(item.id)
+        return ClampedText(limit: 6, open: open) {
+            Text(item.text).font(CEFont.body).foregroundStyle(CE.ink2).lineSpacing(CELeading.body).textSelection(.enabled)
+        } more: {
+            action(open ? String(localized: "접기") : String(localized: "전체 보기")) { unfolded.formSymmetricDifference([item.id]) }
+        }
+    }
+
     private func elsewhereRow(_ item: QueuedMessage) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -191,11 +202,7 @@ struct OutboxSheet: View {
                 Spacer(minLength: 8)
                 meta(item)
             }
-            Text(item.text).font(CEFont.body).foregroundStyle(CE.ink2)
-                .lineSpacing(CELeading.body)
-                .lineLimit(6).truncationMode(.tail)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            strandedText(item)
             HStack(spacing: 16) {
                 action(copiedID == item.id ? String(localized: "복사됨") : String(localized: "복사")) { copy(item) }
                 action(String(localized: "지우기"), color: CE.danger) { confirmDelete = item }
@@ -254,12 +261,11 @@ struct OutboxSheet: View {
                             Spacer(minLength: 8)
                             meta(item)
                         }
-                        Text(item.text).font(CEFont.body).foregroundStyle(CE.ink2)
-                            .lineSpacing(CELeading.body)
-                            .lineLimit(6).truncationMode(.tail)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                        action(String(localized: "지우기"), color: CE.danger) { confirmDelete = item }
+                        strandedText(item)
+                        HStack(spacing: 16) {
+                            action(copiedID == item.id ? String(localized: "복사됨") : String(localized: "복사")) { copy(item) }
+                            action(String(localized: "지우기"), color: CE.danger) { confirmDelete = item }
+                        }
                     }
                     .padding(.vertical, 12)
                     .accessibilityElement(children: .contain)

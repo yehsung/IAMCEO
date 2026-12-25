@@ -351,6 +351,42 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(restored.state, .disabled); XCTAssertEqual(device.enabled, false)
     }
 
+    /// 끄기가 실패한 뒤 바로 켜면 켜진다. 못다 한 끄기만 마치고 멈추지 않는다.
+    func testTurningOnAfterAFailedTurnOffTurnsOn() async throws {
+        let defaults = MemoryPushDefaults(); let api = MockPushAPI(server); let os = MockPushOS()
+        let service = PushNotificationService(provider: os, environment: .sandbox, defaults: defaults)
+        service.setHost(try host(api)); await service.enable()
+        await service.receiveToken(Data([1]), generation: service.generation)
+        XCTAssertEqual(service.state, .enabled)
+        await api.setFailure(503); await service.disable()
+        XCTAssertEqual(service.state, .failed)
+        await api.setFailure(nil); await service.enable()
+        await service.receiveToken(Data([1]), generation: service.generation)
+        XCTAssertEqual(service.state, .enabled)
+        let device = try await api.pushDevice(id: service.installationID)
+        XCTAssertEqual(device.enabled, true)
+        // 앱을 다시 켜도 지난 끄기를 마저 보내지 않는다.
+        let restored = PushNotificationService(provider: MockPushOS(), environment: .sandbox, defaults: defaults)
+        restored.setHost(try host(api)); await restored.foreground()
+        let after = try await api.pushDevice(id: service.installationID)
+        XCTAssertEqual(after.enabled, true)
+    }
+
+    /// 해지는 먼저 마친다. 마치지 못하면 켜지 않고, 마치면 이어서 켠다.
+    func testTurningOnFinishesAPendingRevocationFirst() async throws {
+        let api = MockPushAPI(server); let os = MockPushOS()
+        let service = PushNotificationService(provider: os, environment: .sandbox, defaults: nil)
+        service.setHost(try host(api)); await service.enable()
+        await service.receiveToken(Data([1]), generation: service.generation)
+        await api.setFailure(503); await service.revoke(); await service.enable()
+        XCTAssertEqual(service.state, .revocationPending)
+        XCTAssertEqual(os.registrations.count, 1)
+        await api.setFailure(nil); await service.enable()
+        let revocations = await api.revocations; XCTAssertEqual(revocations, 1)
+        XCTAssertTrue(service.pendingRevocations.isEmpty)
+        XCTAssertEqual(os.registrations.count, 2, "해지를 마치면 켜기를 잇는다")
+    }
+
     func testRegistrationFailureAndUnknownEnvironmentCannotBecomeEnabled() async throws {
         let api = MockPushAPI(server); let os = MockPushOS()
         let service = PushNotificationService(provider: os, environment: .sandbox, defaults: nil)

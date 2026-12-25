@@ -47,6 +47,8 @@ struct MacNotificationTracker {
     private var reports: Set<String> = []
     private var reportOrder: [String] = []
     private var held: Set<String> = []
+    /// 기준을 잡은 프로젝트. 연결된 뒤에 나타난 프로젝트(보관에서 꺼냄, 새로 만듦)는 여기 없다.
+    private var baselined: Set<String> = []
     private var latestMessageAt: [String: String] = [:]
     /// 0.3.1(A12): 비서(kind secretary)인 직원(프로젝트:id). 비서가 대표 대화에 쓴 답도 알린다.
     private var secretaries: Set<String> = []
@@ -59,17 +61,29 @@ struct MacNotificationTracker {
         for member in state.members { members[key(project, member.id)] = approvalState(member); noteKind(member, project: project) }
         for todo in state.todos { todos.insert(key(project, todo.id)) }
         for message in state.messages { rememberReport(key(project, message.id)); sawMessage(project, at: message.at) }
-        held.remove(project)
+        held.remove(project); baselined.insert(project)
     }
 
     /// 기준 상태를 읽지 못한 프로젝트. 다시 읽을 때까지 그 프로젝트의 이벤트는 기록만 하고 알리지 않는다(이미 있던 것을 새것으로 알리지 않게).
     mutating func hold(projectID: String) { held.insert(projectID) }
     func isHeld(_ projectID: String) -> Bool { held.contains(projectID) }
 
-    /// 다시 연결한 뒤 읽은 상태를 기준과 견줘, 끊긴 동안 새로 생긴 것만 돌려준다. 기준이 없던 프로젝트는 조용히 기준만 잡는다.
-    mutating func reconcile(_ state: ProjectState) -> [MacNotificationEvent] {
+    /// 다시 연결한 뒤 읽은 상태를 기준과 견줘, 끊긴 동안 새로 생긴 것만 돌려준다. 기준이 없던 프로젝트는 기준만 잡고,
+    /// 마지막으로 서버의 말을 들은 때(`heardUntil`)보다 뒤에 생긴 것만 알린다: 보관에서 꺼낸 프로젝트의 옛 일을 새 일로 알리지 않는다.
+    mutating func reconcile(_ state: ProjectState, heardUntil: Date? = nil) -> [MacNotificationEvent] {
         let project = state.project.id
         guard !held.contains(project) else { seed(state); return [] }
+        guard baselined.contains(project) else {
+            func recent(_ at: String) -> Bool { heardUntil.map { heard in parseISODate(at).map { $0 > heard } ?? false } ?? false }
+            var fresh: [MacNotificationEvent] = []
+            for member in state.members { noteKind(member, project: project) }
+            for decision in state.decisions where recent(decision.createdAt) { if let event = note(decision, project: project) { fresh.append(event) } }
+            for member in state.members where recent(member.updatedAt) { if let event = note(member, project: project) { fresh.append(event) } }
+            for todo in state.todos where recent(todo.createdAt) { if let event = note(todo, project: project) { fresh.append(event) } }
+            for message in state.messages where recent(message.at) { if let event = note(message, project: project) { fresh.append(event) } }
+            seed(state)
+            return fresh
+        }
         var found: [MacNotificationEvent] = []
         for member in state.members { noteKind(member, project: project) }
         for decision in state.decisions { if let event = note(decision, project: project) { found.append(event) } }
@@ -422,37 +436,33 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         realtime = client
         listener = Task { [weak self] in
             if self?.enabled == true, store.bootstrap?.settings.macScriptNotifications != false {
-                do { try await api.setMacScriptNotifications(false) }
-                catch {
-                    if let self, self.hostGeneration == id {
-                        self.permissionNotice = friendlyLoadError(error, what: "이전 서버 알림 설정", verb: "바꾸지")
-                    }
-                    return // An uncertain settings PATCH is never replayed by the reconnect loop.
-                }
+                guard let taken = await self?.takeOverScriptNotifications(api: api, generation: id), taken else { return }
             }
             // 알림을 꺼 두면 기준 상태를 읽지 않는다. 이 소켓은 앱이 뒤에 있을 때의 Dock 배지만 맡는다.
             var seeded = false, failures = 0
             var unread: Set<String> = []
             var retryUnreadAt = ContinuousClock.now
+            var lastHeard: Date?
             while !Task.isCancelled {
                 var greeted = false
+                let heardUntil = lastHeard
                 do {
                     let stream = try await client.connect(api: api)
                     if self?.enabled == true {
                         // 처음에는 기준만 잡고, 다시 연결한 뒤에는 끊긴 동안 생긴 것을 알린다.
-                        guard let read = await self?.readStates(store.projects.map(\.id), baseline: !seeded, api: api, serverID: serverID, generation: id) else { return }
+                        guard let read = await self?.readStates(store.projects.map(\.id), baseline: !seeded, heardUntil: heardUntil, api: api, serverID: serverID, generation: id) else { return }
                         unread = read; seeded = true
                         retryUnreadAt = ContinuousClock.now + .seconds(60)
                     }
                     for try await event in stream {
                         guard let self, self.hostGeneration == id, !Task.isCancelled else { return }
-                        greeted = true
+                        greeted = true; lastHeard = Date()
                         if let projects = event.projects { NSApp.dockTile.badgeLabel = MacNotificationPolicy.badge(projects) }
                         guard self.enabled, seeded else { continue }
                         if let notice = self.tracker.event(event) { await self.post(notice, serverID: serverID, generation: id) }
                         if !unread.isEmpty, ContinuousClock.now >= retryUnreadAt {
                             // 읽지 못한 프로젝트만 가끔 다시 읽는다. 실패 하나가 전체 재연결로 번지지 않는다.
-                            guard let read = await self.readStates(unread.sorted(), baseline: false, api: api, serverID: serverID, generation: id) else { return }
+                            guard let read = await self.readStates(unread.sorted(), baseline: false, heardUntil: heardUntil, api: api, serverID: serverID, generation: id) else { return }
                             unread = read
                             retryUnreadAt = ContinuousClock.now + .seconds(60)
                         }
@@ -465,15 +475,43 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// 서버의 스크립트 알림을 끄고 이 앱이 알림을 맡는다. 결과를 모르는 요청을 그대로 되풀이하지 않는다: 잠시 뒤 서버의 지금 값을 읽어
+    /// 이미 꺼졌으면 넘어가고, 아직 켜져 있으면 읽은 판 번호로 한 번 더 보낸다. 연결이 바뀌었거나 서버가 분명히 거절하면 false.
+    private func takeOverScriptNotifications(api: APIClient, generation: UUID) async -> Bool {
+        var failures = 0, notice: String?
+        while true {
+            do {
+                if failures == 0 { try await api.setMacScriptNotifications(false) }
+                else {
+                    let now = try await api.sync(projectID: nil)
+                    guard hostGeneration == generation, !Task.isCancelled else { return false }
+                    if now.bootstrap.settings.macScriptNotifications != false, enabled {
+                        guard let revision = now.revisions?.settings else { return false }
+                        try await api.setMacScriptNotifications(false, revision: revision)
+                    }
+                }
+                guard hostGeneration == generation, !Task.isCancelled else { return false }
+                if let notice, permissionNotice == notice { permissionNotice = nil }
+                return true
+            } catch {
+                guard hostGeneration == generation, !Task.isCancelled else { return false }
+                notice = friendlyLoadError(error, what: "이전 서버 알림 설정", verb: "바꾸지"); permissionNotice = notice
+                if let status = (error as? APIError)?.status, (400..<500).contains(status), status != 409 { return false }
+                failures += 1
+                do { try await Task.sleep(for: MacNotificationPolicy.reconnectDelay(failures: failures)) } catch { return false }
+            }
+        }
+    }
+
     /// 프로젝트 상태를 읽어 기준을 잡거나(baseline) 끊긴 동안 생긴 것을 알린다. 읽지 못한 프로젝트 ID를 돌려주고, 연결이 바뀌었으면 nil.
-    private func readStates(_ projectIDs: [String], baseline: Bool, api: APIClient, serverID: String, generation: UUID) async -> Set<String>? {
+    private func readStates(_ projectIDs: [String], baseline: Bool, heardUntil: Date?, api: APIClient, serverID: String, generation: UUID) async -> Set<String>? {
         var unread: Set<String> = []
         for projectID in projectIDs {
             do {
                 let snapshot: ProjectState = try await api.request("/api/projects/\(APIClient.segment(projectID))/state")
                 guard hostGeneration == generation, !Task.isCancelled else { return nil }
                 if baseline { tracker.seed(snapshot) }
-                else { for notice in tracker.reconcile(snapshot) { await post(notice, serverID: serverID, generation: generation) } }
+                else { for notice in tracker.reconcile(snapshot, heardUntil: heardUntil) { await post(notice, serverID: serverID, generation: generation) } }
             } catch {
                 guard hostGeneration == generation, !Task.isCancelled else { return nil }
                 if let failure = error as? APIError, failure.status == 404 { continue } // 지워졌거나 보관된 프로젝트
@@ -600,6 +638,8 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor in
                 NSApp.activate(ignoringOtherApps: true)
                 SettingsNavigation.shared.requestUpdate(cli: cli)
+                // 설정 창은 주 창이 연다. 닫혀 있으면 주 창부터 연다.
+                if MainWindowOpener.shared.window == nil { self.router?.showMainWindow() }
                 self.router?.showSettings = true
             }
         }

@@ -190,6 +190,16 @@ import XCTest
         XCTAssertFalse(ArchiveExport.canExport(serverIsThisMac: false))
     }
 
+    /// 멈춘 결과는 설정 창을 닫았다 열어도 남고, 서버를 다시 켜 답을 받은 뒤에만 지운다.
+    func testStoppedStateIsSharedAndEndsOnlyWhenTheServerAnswersLater() {
+        XCTAssertTrue(FullStopRunner.shared === FullStopRunner.shared)
+        let stopped = Date(timeIntervalSince1970: 100)
+        XCTAssertFalse(FullStopRunner.restarted(stoppedAt: stopped, answeredAt: nil))
+        XCTAssertFalse(FullStopRunner.restarted(stoppedAt: stopped, answeredAt: Date(timeIntervalSince1970: 99)), "멈추기 전에 받은 답은 다시 켠 것이 아니다")
+        XCTAssertTrue(FullStopRunner.restarted(stoppedAt: stopped, answeredAt: Date(timeIntervalSince1970: 101)))
+        XCTAssertFalse(FullStopRunner.restarted(stoppedAt: nil, answeredAt: stopped))
+    }
+
     func testFullStopRefusesWithoutTheBundledServer() async {
         let runner = FullStopRunner()
         guard FullStopRunner.daemon() == nil else { return }

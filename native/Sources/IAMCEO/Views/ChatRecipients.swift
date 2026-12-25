@@ -190,7 +190,7 @@ struct ChatRecipientChips: View {
             }
             .foregroundStyle(selected ? CE.ink : CE.ink2)
             .padding(.horizontal, 13)
-            .frame(height: 34)
+            .frame(minHeight: 34)
             .background { ChatSelectionFill(shape: CECapsule(), selected: selected, rest: 0.06) }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -216,7 +216,7 @@ struct ChatRecipientChips: View {
             }
             .foregroundStyle(selected ? CE.ink : CE.ink2)
             .padding(.horizontal, 13)
-            .frame(height: 34)
+            .frame(minHeight: 34)
             .background { ChatSelectionFill(shape: CECapsule(), selected: selected, rest: 0.06) }
             .frame(minHeight: 44)
             .contentShape(Rectangle())

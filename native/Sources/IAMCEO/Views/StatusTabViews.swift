@@ -29,6 +29,20 @@ enum StatusLimits {
     }
 }
 
+/// 계정과 사용량. 연결 전에는 읽을 것이 없어 두 묶음이 비므로 그렇다고 말한다.
+struct AccountsUsageSheet: View {
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        CESheet(String(localized: "AI 계정과 사용량")) {
+            VStack(alignment: .leading, spacing: 22) {
+                if store.api == nil, !store.isDemo {
+                    EmptyTile(icon: "wifi.slash", title: String(localized: "연결되면 계정과 사용량을 보여 드립니다"), framed: false)
+                } else { CLIAccountsGroup(); UsageGroup() }
+            }
+        }
+    }
+}
+
 #if os(macOS)
 /// '현황' 칸의 두 단: 왼쪽 메인 컴퓨터, 오른쪽 AI 한도. 값이 오기 전에도 이 서버에서 지난번에 그린 만큼 같은 높이의 자리를 둔다.
 struct StatusMachine: View {
@@ -46,9 +60,7 @@ struct StatusMachine: View {
                 limits(status).frame(maxWidth: .infinity)
             }
             .sheet(isPresented: $accounts) {
-                CESheet(String(localized: "AI 계정과 사용량")) {
-                    VStack(alignment: .leading, spacing: 22) { CLIAccountsGroup(); UsageGroup() }
-                }
+                AccountsUsageSheet()
             }
         }
     }
@@ -216,9 +228,7 @@ struct StatusLimitsCard: View {
                 }
             }
             .sheet(isPresented: $accounts) {
-                CESheet(String(localized: "AI 계정과 사용량")) {
-                    VStack(alignment: .leading, spacing: 22) { CLIAccountsGroup(); UsageGroup() }
-                }
+                AccountsUsageSheet()
             }
         }
     }

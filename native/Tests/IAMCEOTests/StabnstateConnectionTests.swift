@@ -120,6 +120,50 @@ final class StabSwitch: @unchecked Sendable {
         XCTAssertEqual(edited.connectionStatus, .failed)
     }
 
+    /// QR 로 연결하는 동안 저장된 연결의 재시도가 끼어들면 받은 접속 코드를 버리고 일회용 코드만 쓴다.
+    func testSavedConnectionRetryWaitsWhilePairing() async throws {
+        let helper = RealtimeNetworkTests()
+        for claimed in [true, false] {
+            let server = CoordinatorServer(), clock = CoordinatorClock(), gate = StabGate(), mode = StabSwitch()
+            mode.down = true
+            let network = try IsolatedTestNetwork { request in
+                if request.url!.path == "/pair/claim" {
+                    return IsolatedTestHTTPReply(status: claimed ? 200 : 410, data: Data((claimed ? #"{"accessCode":"new-code"}"# : #"{"error":"used"}"#).utf8),
+                                                 beforeDelivery: { await gate.wait() })
+                }
+                if mode.down { throw URLError(.cannotConnectToHost) }
+                return try server.handle(request)
+            }
+            let store = plainStore(network, clock, saved: true)
+            await store.connect()
+            await helper.eventually { await clock.deadlines.count == 1 }
+            let link = PairingLink(code: "ABCDEFGH", urls: [network.endpoint.url])
+            let pairing = Task { await store.pair(with: link, device: "iPhone") }
+            await helper.eventually { self.count(network, "/pair/claim") == 1 }
+            let before = count(network, "/api/bootstrap")
+            await clock.advance(.seconds(30))
+            store.networkPathChanged(satisfied: false); store.networkPathChanged(satisfied: true)
+            await helper.settle()
+            XCTAssertEqual(count(network, "/api/bootstrap"), before, "짝 맺는 동안 옛 연결을 다시 시도하지 않는다")
+            XCTAssertTrue(store.isPairing)
+            if claimed { mode.down = false }
+            await gate.open()
+            let linked = await pairing.value
+            XCTAssertEqual(linked, claimed)
+            XCTAssertEqual(count(network, "/pair/claim"), 1)
+            if claimed {
+                XCTAssertEqual(store.accessCode, "new-code")
+            } else {
+                XCTAssertNotNil(store.errorMessage)
+                mode.down = false
+                await helper.eventually { await clock.deadlines.count == 1 }
+                await clock.advance(.seconds(30))
+                await helper.eventually { store.connectionStatus == .connected }
+            }
+            store.disconnect(); await network.close()
+        }
+    }
+
     func testReturningToTheAppOrRestoredNetworkRetriesAtOnce() async throws {
         let helper = RealtimeNetworkTests()
         for trigger in ["foreground", "path"] {

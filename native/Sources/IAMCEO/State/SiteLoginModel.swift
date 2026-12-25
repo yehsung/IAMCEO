@@ -79,6 +79,8 @@ enum SiteLoginStage: Equatable {
     private(set) var asking: String?
     /// 상태를 읽지 못하고 있다.
     private(set) var unreachable = false
+    /// 서버가 이 카드의 상태 조회를 거절했다(4xx). 카드가 바뀔 때까지 스스로 다시 묻지 않는다.
+    private(set) var refused = false
 
     var loginID = ""
     var password = "" { didSet { if notice == .cleared, !password.isEmpty { notice = nil } } }
@@ -121,6 +123,7 @@ enum SiteLoginStage: Equatable {
 
     /// 다시 물어볼 간격. nil 이면 묻지 않는다.
     var pollSeconds: Int? {
+        if refused { return nil }
         if asking != nil { return 2 }
         if unreachable { return 5 }
         switch state?.phase {
@@ -160,7 +163,7 @@ enum SiteLoginStage: Equatable {
     func adopt(_ next: DecisionSiteLogin) {
         guard next != card else { return }
         if state == nil, next.origin != card.origin { clearSecrets(); confirmedOrigin = nil; confirming = false }
-        card = next
+        card = next; refused = false
         if next.state == .done || next.state == .closed { finish() }
     }
     private func finish() {
@@ -175,7 +178,7 @@ enum SiteLoginStage: Equatable {
             asking = nil
         }
         state = next
-        unreachable = false
+        unreachable = false; refused = false
         if next.origin != before { clearSecrets(); confirmedOrigin = nil; confirming = false }
         if next.reason == .moved || next.reason == .tooMany { clearSecrets() }
         if ![.ready, .ended, .code].contains(next.phase) { confirming = false }
@@ -197,7 +200,7 @@ enum SiteLoginStage: Equatable {
         } catch {
             guard ticket == epoch, !Self.cancelled(error) else { return }
             // 서버가 분명히 거절했으면(지워진 카드 등) 계속 묻지 않는다.
-            if let refusal = error as? APIError, (400..<500).contains(refusal.status) { asking = nil; unreachable = false } else { unreachable = true }
+            if let refusal = error as? APIError, (400..<500).contains(refusal.status) { asking = nil; unreachable = false; refused = true } else { unreachable = true }
         }
     }
     /// 화면에 있는 동안. 바뀔 일이 있을 때만 다시 묻는다.
@@ -242,7 +245,7 @@ enum SiteLoginStage: Equatable {
                 apply(next)
             } catch let refusal as APIError where Self.refusedForSure(refusal) { throw refusal } catch {
                 // 갔는지 모른다(중간 장비의 502 도 그렇다). 다시 보내지 않고 차례만 물어본다.
-                asking = now.attempt
+                asking = now.attempt; refused = false
             }
         }
     }

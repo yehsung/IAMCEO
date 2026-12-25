@@ -70,6 +70,13 @@ function geminiLogReason(evidence: DeliveryEvidence | undefined): "log_missing" 
   if (evidence?.source !== "gemini_log" || evidence.verdict !== "unknown") return null;
   return GEMINI_LOG_MISSING.includes(evidence.code) ? "log_missing" : GEMINI_LOG_INCOMPLETE.includes(evidence.code) ? "log_incomplete" : null;
 }
+/** Claude·Codex 세션 기록 파일을 읽지 못한 까닭(readJsonlRange 의 코드). 앱이 아는 두 사유로 옮긴다: 안내가 보이고 대표가 다시 보내기를 고를 수 있다. */
+const LOG_MISSING = ["path_unavailable", "file_unreadable"];
+const LOG_UNREAD = ["file_changed", "path_changed", "invalid_offset", "invalid_baseline", "invalid_budget", "invalid_cursor", "short_read", "corrupt_log"];
+function sessionLogReason(evidence: DeliveryEvidence | undefined): "log_missing" | "log_incomplete" | null {
+  if (!evidence || !["claude_log", "codex_log"].includes(evidence.source) || evidence.verdict !== "unknown") return null;
+  return LOG_MISSING.includes(evidence.code) ? "log_missing" : LOG_UNREAD.includes(evidence.code) ? "log_incomplete" : null;
+}
 const CHECK_NOTE = ERROR_CODES.note_checking.ko;
 const requestSchema = z.discriminatedUnion("action", [
   z.strictObject({ operationId: z.uuid(), expectedVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), action: z.literal("recheck") }),
@@ -785,7 +792,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
     const scanning = code === "scan_pending" && r.phase !== "needs_owner";
     const reason = absent ? (r.autoAttempts >= 3 ? "retry_exhausted" : "complete_range_without_marker")
       : ["identity_changed", "session_unbound", "unsupported_schema"].includes(code) ? code
-      : ["file_missing", "permission_denied"].includes(code) ? "log_missing" : geminiLogReason(inspection.evidence[0]) ?? "log_incomplete";
+      : ["file_missing", "permission_denied"].includes(code) ? "log_missing" : geminiLogReason(inspection.evidence[0]) ?? sessionLogReason(inspection.evidence[0]) ?? "log_incomplete";
     this.store.updateDeliveryRecovery(d.id, r.version, { phase: scanning ? "checking" : "needs_owner", reason: scanning ? r.reason ?? "inflight_unsettled" : reason, checkCount: r.checkCount + 1,
       lastCheckedAt: this.iso(), nextCheckAt: this.iso(this.now() + (scanning ? CHECK_MS[0] : 60_000)), evidence: inspection.evidence });
     this.projectStatus(d, "held", scanning ? CHECK_NOTE : note(reason, inspection.evidence));
@@ -875,7 +882,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
     if (["partial_log", "partial_line", "scan_incomplete"].includes(reason)) reason = "log_incomplete";
     if (["file_missing", "permission_denied"].includes(reason)) reason = "log_missing";
     // Gemini(Antigravity CLI): 훅 기록에서 표지를 찾지 못한 까닭도 같은 두 사유로 옮긴다(대표가 다시 보내기를 고를 수 있게).
-    reason = geminiLogReason(inspection.evidence[0]) ?? reason;
+    reason = geminiLogReason(inspection.evidence[0]) ?? sessionLogReason(inspection.evidence[0]) ?? reason;
     if (dispatch && s && !this.sameTerminal(dispatch, s.identity) || s?.status === "gone") reason = "session_lost";
     let phase: DeliveryRecoveryRecord["phase"] = r.phase === "needs_owner" ? "needs_owner" : "checking";
     let nextCheckAt = this.iso(this.now() + (scanning ? CHECK_MS[0] : CHECK_MS[Math.min(r.checkCount, CHECK_MS.length - 1)]));

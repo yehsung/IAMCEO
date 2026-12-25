@@ -33,6 +33,9 @@ struct AppShell: View {
     /// 왼쪽 목록을 접고 펴는 일과 세 칸의 폭 셈.
     @State private var keeper = DeskSidebarKeeper(hidden: LaunchOptions.sidebarHidden)
     #endif
+    #if os(iOS)
+    @Environment(\.appSession) private var appSession
+    #endif
     private var needsConnection: Bool { store.bootstrap == nil && !store.isDemo }
 
     var body: some View {
@@ -109,7 +112,7 @@ struct AppShell: View {
             openWindow(id: "terminal", value: id)
         }
         // Settings is its own window on Mac.
-        .onChange(of: router.showSettings) { _, show in
+        .onChange(of: router.showSettings, initial: true) { _, show in
             guard show else { return }
             router.showSettings = false
             openSettings()
@@ -147,10 +150,10 @@ struct AppShell: View {
         // sent to its address until the owner has seen where it leads and said yes (a link must not be able to move the
         // app to another server by itself).
         .onOpenURL { url in
-            guard !store.isDemo else { return }
-            if let glance = GlanceDestination(url: url) { store.pendingGlance = glance; return }
+            // 샘플을 둘러보는 중에는 위젯과 알림의 링크를 받지 않는다. 연결 링크는 받는다(샘플을 끝내고 연결할지 묻는다).
+            if let glance = GlanceDestination(url: url) { if !store.isDemo { store.pendingGlance = glance }; return }
             if let notification = NotificationLink(url: url) {
-                NotificationInbox.shared.receive(notification, tapped: true)
+                if !store.isDemo { NotificationInbox.shared.receive(notification, tapped: true) }
                 return
             }
             guard PairingLink.isPairingURL(url) else { return }
@@ -179,7 +182,12 @@ struct AppShell: View {
                }),
                presenting: pairingAlert) { request in
             // The request is captured: the alert clears the pending one as it closes, before this runs.
-            Button(request.confirmTitle) { Task { await store.confirmPairing(request) } }
+            Button(request.confirmTitle) {
+                Task {
+                    if request.endsSample, let appSession { await appSession.connectToMac(with: request) }
+                    else { await store.confirmPairing(request) }
+                }
+            }
             Button("취소", role: .cancel) { store.cancelPairing(request) }
         } message: { request in
             Text(request.message)
@@ -1483,6 +1491,7 @@ extension View {
 struct StatusStrips: View {
     @Environment(AppStore.self) private var store
     @Environment(\.appSession) private var appSession
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
@@ -1704,7 +1713,9 @@ struct StatusStrips: View {
         let full = item.detail.map { "\(item.text) (\($0))" } ?? item.text
         let palette = Palette(warm: item.tone == .attention, tone: item.tone)
         let hasAction = item.actionTitle != nil && item.action != nil
-        return HStack(spacing: 12) {
+        // 접근성 글자 크기에서는 단추를 글 아래에 둔다(글이 단추 옆 좁은 칸에서 한두 자씩 꺾이지 않게).
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
+        return row {
             HStack(spacing: 8) {
                 if item.busy {
                     ProgressView().controlSize(.small).tint(item.tone.color).frame(width: 14, height: 14)
@@ -1712,13 +1723,13 @@ struct StatusStrips: View {
                     Image(systemName: item.icon).font(.ceSystem(size: 12.5, weight: .semibold)).foregroundStyle(item.tone.color)
                 }
                 // web 13.5px at line-height 1.35.
-                Text(item.text).font(CEFont.note).foregroundStyle(item.id == "connection-check" ? CE.ink2 : palette.text)
+                UnfoldingText(item.text, limit: isMac ? 1 : item.lines)
+                    .font(CEFont.note).foregroundStyle(item.id == "connection-check" ? CE.ink2 : palette.text)
                     .lineSpacing(CELeading.spacing(13.5, 1.35))
-                    .lineLimit(isMac ? 1 : item.lines).truncationMode(.tail)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(full)
-            Spacer(minLength: 6)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
             if let title = item.actionTitle, let action = item.action {
                 Button(title, action: action)
                     .buttonStyle(StripActionStyle(color: palette.action))
@@ -1735,6 +1746,8 @@ struct StatusStrips: View {
                 .accessibilityLabel("닫기")
             }
         }
+        // 세로로 쌓으면 Spacer 가 없어 띠가 글 너비로 줄어든다. 너비를 그대로 채운다.
+        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, alignment: .leading)
         // web: padding 8 8 8 14 around a 32pt button. iPhone: the button's 44pt hit area sets the height.
         .padding(.leading, 14).padding(.trailing, hasAction ? 8 : 14)
         .padding(.vertical, hasAction && !isMac ? 2 : 8)
@@ -1773,7 +1786,7 @@ private struct StripActionStyle: ButtonStyle {
                 .font(isMac ? .ceSystem(size: 13, weight: .semibold) : CEFont.secondary.weight(.semibold))
                 .foregroundStyle(color)
                 .lineLimit(1)
-                .padding(.horizontal, 12).frame(height: 32)
+                .padding(.horizontal, 12).frame(minHeight: 32).frame(height: isMac ? 32 : nil)
                 .background(CE.wash.opacity(configuration.isPressed ? 0.22 : hovering ? 0.17 : 0.1), in: CECapsule())
                 .animation(.linear(duration: 0.12), value: hovering)
                 .frame(minHeight: isMac ? nil : 44)
@@ -1961,7 +1974,7 @@ private struct ComposerPill: View {
                     if hasDraft { Circle().fill(CE.accent).frame(width: 6, height: 6) }
                 }
                 .foregroundStyle(CE.ink)
-                .padding(.horizontal, 16).frame(height: 40)
+                .padding(.horizontal, 16).frame(minHeight: 40)
                 .glassPanel(CECapsule())
                 .frame(minHeight: 44)
                 .contentShape(CECapsule())

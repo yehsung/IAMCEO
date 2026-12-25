@@ -123,6 +123,32 @@ describe("영속 확인과 안전 fence", () => {
     expect(f.writes).toHaveLength(0);
   });
 
+  // 0.5.0: 세션 기록 파일이 바뀌거나 읽히지 않은 까닭의 코드는 앱이 모르는 말이다. 훅 전달과 같은 두 사유로 옮겨 안내와 다시 보내기가 나오게 한다.
+  test.each([
+    ["path_unavailable", "log_missing"], ["file_unreadable", "log_missing"],
+    ["file_changed", "log_incomplete"], ["path_changed", "log_incomplete"], ["invalid_offset", "log_incomplete"], ["invalid_baseline", "log_incomplete"], ["corrupt_log", "log_incomplete"],
+  ] as const)("세션 기록을 읽지 못한 까닭 %s 는 아는 사유 %s 로 묻는다", async (code, reason) => {
+    const f = setup(), d = f.enqueue(); f.envelope([d]);
+    f.inspect = async (_m, q) => f.observation(q, { evidence: [{ source: "claude_log", verdict: "unknown", location: "none", code, complete: false, checkedAt: new Date(f.now).toISOString() }] });
+    for (let i = 0; i < 8 && f.r(d.id).phase !== "needs_owner"; i++) await f.due(d.id);
+    expect(f.r(d.id)).toMatchObject({ phase: "needs_owner", reason });
+    expect(f.r(d.id).evidence[0]).toMatchObject({ code });
+    const asked = f.service.memberNotices(f.member.id).items.find(item => item.id === d.id)!;
+    expect(asked.allowedActions).toEqual(["recheck", "retry_with_risk", "stop_retry"]);
+    expect(f.writes).toHaveLength(0);
+    // 기록이 아니라 전송에서 온 같은 코드는 그대로 둔다.
+    const g = setup(), other = g.enqueue(); g.envelope([other]);
+    g.inspect = async (_m, q) => g.observation(q, { evidence: [{ source: "transport", verdict: "unknown", location: "none", code, complete: false, checkedAt: new Date(g.now).toISOString() }] });
+    await g.due(other.id);
+    expect(g.r(other.id).reason).toBe(code);
+  });
+  test.each(["identity_changed", "session_unbound", "unsupported_schema"] as const)("신원·형식 사유 %s 는 기록 사유로 바꾸지 않는다", async code => {
+    const f = setup(), d = f.enqueue(); f.envelope([d]);
+    f.inspect = async (_m, q) => f.observation(q, { evidence: [{ source: "claude_log", verdict: "unknown", location: "none", code, complete: false, checkedAt: new Date(f.now).toISOString() }] });
+    await f.due(d.id);
+    expect(f.r(d.id).reason).toBe(code);
+  });
+
   test("확인 간격 1/3/10/30/60초와 2분 예산은 재시작에도 남는다", async () => {
     const f = setup(); const d = f.enqueue(); f.envelope([d]);
     for (const delay of [1_000, 3_000, 10_000, 30_000, 60_000, 60_000]) {

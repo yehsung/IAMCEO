@@ -169,7 +169,7 @@ private struct GitHubTargetRow: View {
                 }
                 .font(CEFont.secondary).foregroundStyle(CE.ink2)
             }
-            HStack(spacing: 8) {
+            ChipFlow(spacing: 8, lineSpacing: 8) {
                 if target.threads > 0, target.kind == .pr { Button("의견 \(target.threads)개 보기", action: onThreads).ceSecondaryButton().controlSize(.small) }
                 if target.canSyncBase == true {
                     Button { Task { await store.github.sync(target, service: store.api) } } label: {
@@ -178,7 +178,6 @@ private struct GitHubTargetRow: View {
                     .ceSecondaryButton().controlSize(.small).disabled(syncing != nil || !store.uiCanWrite)
                 }
                 if let url = GitHubLinks.url(target.url) { Button("GitHub에서 보기") { openURL(url) }.ceSecondaryButton().controlSize(.small) }
-                Spacer(minLength: 0)
             }
         }
         .padding(.vertical, 4)

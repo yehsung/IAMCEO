@@ -400,7 +400,7 @@ struct ToolPermissionPanel: View {
             if inChat, let limit {
                 PermissionLogWindow(text: card.log, folder: card.folder, lines: limit, unread: $unread, openFull: openFull)
             } else {
-                PermissionLogWell(text: card.log, folder: card.folder, limit: limit, startsUnfolded: startsUnfolded,
+                PermissionLogWell(text: card.log, folder: card.folder, limit: limit, startsUnfolded: startsUnfolded, unread: $unread,
                                   unfolded: picked.map { !card.denies($0) } ?? false)
             }
             if card.masked > 0 {
@@ -485,9 +485,10 @@ struct ToolPermissionPanel: View {
 
     @ViewBuilder private func button(_ option: DecisionOption) -> some View {
         let filled = option.k == card.primary
+        let atOnce = card.allowsAtOnce(option) && !unread
         let press = Button {
             typing = false; choice = option.k
-            if card.allowsAtOnce(option), !unread { onSubmit(false) }
+            if atOnce { onSubmit(false) }
         } label: { Text(option.label) }
         Group {
             if !isMac { press.buttonStyle(DecisionPillStyle(filled: filled)) }
@@ -495,7 +496,7 @@ struct ToolPermissionPanel: View {
         }
         .disabled(card.locks(option))
         .help(option.desc ?? option.label)
-        .accessibilityHint(card.locks(option) ? "내용이 다 보이지 않아 잠겼습니다" : "고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
+        .accessibilityHint(card.locks(option) ? "내용이 다 보이지 않아 잠겼습니다" : atOnce ? "누르면 바로 허용됩니다" : "고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
         .layoutProbe("permission.option.\(option.k)")
     }
 
@@ -568,6 +569,8 @@ private struct PermissionLogWell: View {
     let folder: String?
     let limit: Int?
     var startsUnfolded = false
+    /// 접혀서 안 보이는 줄이 있다.
+    var unread: Binding<Bool> = .constant(false)
     /// 허용을 고르면 접힌 줄을 모두 펼친다(안 본 줄을 두고 허용하지 않게).
     var unfolded = false
     @State private var expanded = false
@@ -615,6 +618,7 @@ private struct PermissionLogWell: View {
         .overlay { if !CE.borderless { shape.strokeBorder(CE.line) } }
         .layoutProbe("permission.log")
         .onAppear { if startsUnfolded { expanded = true } }
+        .onChange(of: folds && !expanded, initial: true) { _, hidden in unread.wrappedValue = hidden }
         .onChange(of: unfolded) { _, open in if open, folds { withAnimation(motion) { expanded = true } } }
     }
 }

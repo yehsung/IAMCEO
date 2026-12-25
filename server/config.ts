@@ -44,6 +44,8 @@ export interface ConfigFile {
 
 export interface Config {
   home: string;
+  /** IAMCEO_BROWSER_PATH: 받지 않고 쓸 Chrome for Testing·Chromium 의 실행 파일(막힌 회사망, 시험). */
+  browserPath?: string;
   configPath: string;
   dbPath: string;
   uploadsDir: string;
@@ -450,6 +452,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ?? (extraPath?.length && !command.includes("/") ? Bun.which(command, { PATH: extraPath.join(":") }) : null);
   return {
     home,
+    browserPath: env.IAMCEO_BROWSER_PATH?.trim() || undefined,
     configPath,
     dbPath: join(home, "iamceo.db"),
     uploadsDir,

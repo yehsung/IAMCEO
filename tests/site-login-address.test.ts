@@ -1,7 +1,6 @@
 // 사이트 로그인의 주소 검사(server/site-login/address.ts)와 됐는지 정하는 규칙(judge.ts), 화면 합치기(page-code.ts).
 import { expect, test } from "bun:test";
 import { cleanReason, registrableDomain, safeOrigin, siteUrl } from "../server/site-login/address.ts";
-import { isAsideWork, readMark } from "../server/site-login/aside.ts";
 import { alreadyIn, baselineOf, BUSY_PAGE_MS, judge, SAME_PAGE_MS, verdict } from "../server/site-login/judge.ts";
 import { mergeLooks, viewOnlyOf, type FrameLook } from "../server/site-login/page-code.ts";
 import { DATA, LOGIN, ORIGIN, page, signIn } from "./site-login-fixture.ts";
@@ -100,12 +99,4 @@ test("칸이 든 프레임의 주소를 쓰고, 칸으로 안 되는 화면을 �
   expect(mergeLooks([frame(DATA), { ...inner, area: 100 }])!.origin).toBe("https://www.example.co.kr");
   expect(mergeLooks([])).toBeNull();
   expect([signIn(), signIn({ passwords: 0, id: false }), signIn({ keypad: true }), signIn({ captcha: true }), signIn({ passwords: 2 }), signIn({ passwords: 0 }), signIn({ action: false })].map(viewOnlyOf)).toEqual([undefined, "no_form", "keypad", "captcha", "many_passwords", undefined, "insecure"]);
-});
-
-test("다른 aside 작업만 바쁨으로 보고, 자식의 출력은 표시한 줄만 읽는다", () => {
-  for (const yes of ["aside repl --file a.ts", "/Users/x/.local/bin/aside exec 자료 찾기", "aside 자료 찾기", "/Users/x/.aside/cli/Aside CLI.app/Contents/MacOS/aside repl --file a.ts", "aside update 된 자료 찾기", "aside session resume ses_1 이어서", "aside history 화면을 정리해 줘"]) expect(isAsideWork(yes), yes).toBe(true);
-  for (const no of ["aside mcp", "/usr/local/bin/aside mcp", "aside", "aside session list --json", "aside session", "aside mcp --agent other", "aside history search 자료", "/Users/x/.aside/cli/Aside CLI.app/Contents/MacOS/aside mcp", "/Users/x/.aside/cli/Aside CLI.app/Contents/MacOS/aside", "aside --help", "/Applications/Aside.app/Contents/MacOS/Aside --restart", "Aside Daemon", "grep aside repl", "vim beside repl"]) expect(isAsideWork(no), no).toBe(false);
-  expect(readMark("잡음\nIAMCEO:{\"r\":\"sent\"}\n뒤")).toEqual({ r: "sent" });
-  expect(readMark("Error: 칸의 글")).toBeUndefined();
-  expect(readMark("IAMCEO:{깨짐")).toBeUndefined();
 });

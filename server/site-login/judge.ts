@@ -1,5 +1,5 @@
 // 0.4.0: 대화창에서 사이트 로그인 — 화면 요약을 보고 정하는 규칙(순수 함수). 추측으로 됐다고 하지 않는다: 처음과 견준 것이 없으면 모른다고 한다.
-import type { Seen } from "./aside.ts";
+import type { Seen } from "./port.ts";
 import type { PageLook } from "./page-code.ts";
 
 /** 카드를 만들 때 본 화면. server_cards.target_json 에 남는다(값은 없다). at 은 연 주소(origin 과 path)에 그대로 머물렀는가, code 는 인증번호 칸이 있는가. */

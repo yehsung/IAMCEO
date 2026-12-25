@@ -1,9 +1,9 @@
-// 사이트 로그인 시험이 함께 쓰는 가짜 사이트와 가짜 브라우저. 진짜 Aside 는 부르지 않는다(진짜로 돌려 보는 것은 scripts/site-login-smoke.ts).
+// 사이트 로그인 시험이 함께 쓰는 가짜 사이트와 가짜 브라우저. 진짜 브라우저는 띄우지 않는다(진짜로 돌려 보는 것은 scripts/site-login-smoke.ts).
 import { createHash } from "node:crypto";
 import type { Member, SiteLoginInput, SiteLoginState, SiteLoginSubmitHead } from "../shared/types.ts";
 import { startServer } from "../server/http.ts";
 import { ApiError } from "../server/store.ts";
-import { PageFailed, type PutInput, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "../server/site-login/aside.ts";
+import { PageFailed, type BrowserProblem, type BrowserReady, type PutInput, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "../server/site-login/port.ts";
 import type { PageLook } from "../server/site-login/page-code.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
@@ -29,7 +29,14 @@ export class FakeSite implements SiteBrowser {
   after: (() => PageLook) | null = null;
   login = (): PageLook => this.signed ? page(DATA, { logout: true }) : signIn();
   data = (): PageLook => this.signed ? page(DATA, { logout: true }) : signIn();
-  work: { folder: string } | null = null;
+  /** 브라우저의 준비. 받는 중이면 done(problem) 으로 끝난 것을 알린다. */
+  ready: BrowserReady = { ready: true };
+  private heard: ((problem: BrowserProblem | null) => void)[] = [];
+  /** 로그인 상태를 남기라고 한 번 수, 그때 살아 있던 탭 수. */
+  kept: number[] = [];
+  windowed = false;
+  /** 사이트가 되묻는 창을 띄워 멈춰 있다. */
+  asking = false;
   puts: { input: PutInput; digest: string }[] = [];
   /** 넣는 호출에 건네진 바이트. 끝난 뒤 0 인지 본다. */
   handed: Uint8Array[] = [];
@@ -49,7 +56,10 @@ export class FakeSite implements SiteBrowser {
   /** Mac 의 인터넷이 끊겼다. */
   offline = false;
   available() { return this.here; }
-  async busy() { return this.work; }
+  prepare() { return this.ready; }
+  onSettled(heard: (problem: BrowserProblem | null) => void) { this.heard.push(heard); }
+  done(problem: BrowserProblem | null = null) { this.ready = problem ? { ready: false, problem } : { ready: true }; for (const heard of this.heard) heard(problem); }
+  async keep() { this.kept.push(this.live); }
   visit(url: string): PageLook { if (this.offline) throw new PageFailed(); this.opened.push(url); return url === DATA ? this.data() : this.login(); }
   async session(): Promise<SiteTab> { await this.opening; this.live++; return new FakeTab(this); }
 }
@@ -85,6 +95,7 @@ class FakeTab implements SiteTab {
     return "sent";
   }
   async clear() {}
+  asking() { return this.site.asking; }
   async size() {}
   async shot(): Promise<ViewShot> { return { image: "anBlZw==", origin: this.now!.origin, path: this.now!.path, focus: this.site.focus, look: this.now, popup: false, dialog: null, ...this.site.view }; }
   async markFocus() { return this.site.focus; }

@@ -40070,22 +40070,92 @@
         }
       }
     },
-    "Mac 앞에 있으면 Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
+    "Mac 앞에 있으면 로그인 창을 열어 직접 로그인할 수 있어요. 끝나면 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you're at your Mac, sign in yourself in Aside there, then tap “I've Signed In”. Don't write your password in a note or in chat."
+            "value" : "If you're at your Mac, you can open a sign-in window and sign in there. When you're done, tap “I've Signed In”. Don't write your password in a note or in chat."
           }
         }
       }
     },
-    "Mac의 Aside에서 열기" : {
+    "Mac에 로그인 창 열기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open in Aside on Mac"
+            "value" : "Open Sign-In Window on Mac"
+          }
+        }
+      }
+    },
+    "Mac의 저장 공간이 모자라 브라우저를 받지 못했어요. 3GB 넘게 비우면 저절로 다시 받아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There isn't enough storage on your Mac to download the browser. Free up at least 3 GB and it will try again."
+          }
+        }
+      }
+    },
+    "Mac이 인터넷에서 브라우저를 받지 못했어요. 연결되면 저절로 다시 받아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac couldn't download the browser. It will try again once it's back online."
+          }
+        }
+      }
+    },
+    "이 Mac에서 전용 브라우저를 켜지 못했어요. 잠시 뒤 저절로 다시 해 봐요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The browser IAMCEO uses couldn't start on this Mac. It will try again in a moment."
+          }
+        }
+      }
+    },
+    "전용 브라우저를 업데이트하는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating the browser IAMCEO uses"
+          }
+        }
+      }
+    },
+    "전용 브라우저를 업데이트하는 중이에요 (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating the browser IAMCEO uses (%@)"
+          }
+        }
+      }
+    },
+    "전용 브라우저를 받는 중이에요. 약 200MB이고 처음 한 번만 받아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading the browser IAMCEO uses. It's about 200 MB, one time only."
+          }
+        }
+      }
+    },
+    "전용 브라우저를 받는 중이에요 (%@). 약 200MB이고 처음 한 번만 받아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading the browser IAMCEO uses (%@). It's about 200 MB, one time only."
           }
         }
       }
@@ -40130,12 +40200,12 @@
         }
       }
     },
-    "Mac의 Aside에서 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
+    "지금은 이 Mac에서 사이트에 로그인할 수 없어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in yourself in Aside on your Mac, then tap below. Don't write your password in a note or in chat."
+            "value" : "You can't sign in to websites on this Mac right now."
           }
         }
       }
@@ -40640,22 +40710,22 @@
         }
       }
     },
-    "Mac의 Aside에 로그인 화면을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
+    "Mac에 'Google Chrome for Testing' 창을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The sign-in page is open in Aside on your Mac. Sign in within 20 minutes, then tap “I've Signed In”"
+            "value" : "A “Google Chrome for Testing” window is open on your Mac. Sign in within 20 minutes, then tap “I've Signed In”"
           }
         }
       }
     },
-    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요" : {
+    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac에 로그인 창을 열어 직접 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This site sends passwords without encryption, so you can't enter one here. If you really need to, sign in yourself in Aside on your Mac"
+            "value" : "This site sends passwords without encryption, so you can't enter one here. If you really need to, open the sign-in window on your Mac and sign in there"
           }
         }
       }
@@ -54930,13 +55000,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in the Aside browser on the server Mac, then tap the button. Don't write your password in a note or in the chat."
+            "value" : "{name} says it's for: {reason}\n\nSign-in needed for **{host}**. Update the IAMCEO app to the latest version to sign in right from this card. Don't write your password in a note or in the chat."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} 적은 이유: {reason}\n\n서버 Mac의 Aside 브라우저에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."
+            "value" : "{name:이} 적은 이유: {reason}\n\n**{host}** 로그인이 필요해요. IAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 로그인할 수 있어요. 비밀번호를 메모나 대화에 적지 마세요."
           }
         }
       }
@@ -54975,36 +55045,36 @@
         }
       }
     },
-    "server.text.card.site_login_not_yet" : {
+    "server.text.card.site_login_update" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not signed in yet"
+            "value" : "Not signed in yet. Update the app to sign in from this card"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "아직 로그인되지 않았어요"
+            "value" : "아직 로그인되지 않았어요. 앱을 업데이트하면 이 카드에서 로그인할 수 있어요"
           }
         }
       }
     },
-    "server.text.card.site_login_unsure" : {
+    "server.text.card.site_login_gone" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't confirm the sign-in. If you're signed in, tap once more"
+            "value" : "Withdrawn because this card can't be used to sign in"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "로그인됐는지 확인하지 못했어요. 로그인된 것이 맞으면 한 번 더 눌러 주세요"
+            "value" : "이 카드로는 로그인할 수 없어 거두었어요"
           }
         }
       }

@@ -110,7 +110,7 @@ export function checkField(name: string, origin: string, onlyPassword: boolean, 
   const el = find(document, name);
   if (!el) return "none";
   if (location.origin !== origin) return "moved";
-  if (location.protocol !== "https:" && !(allowLocal && location.hostname === "127.0.0.1")) return "insecure";
+  if (location.protocol !== "https:" && !(allowLocal && /^127\.0\.0\.1$|\.iamceo\.test$/.test(location.hostname))) return "insecure";
   if (el.form) {
     const go = find(document, `go-${name.slice(name.indexOf("-") + 1)}`), first = Array.from(el.form.elements).find((e: any) => e.type === "submit") as any;
     for (const to of [el.form.getAttribute("action"), go?.form && go.form !== el.form ? go.form.getAttribute("action") : null, (go ?? first)?.getAttribute("formaction")]) if (to) try { const at = new URL(to, location.href); if (!/^(?:https|javascript):$/.test(at.protocol) && at.origin !== location.origin) return "insecure"; } catch { return "insecure"; }
@@ -140,21 +140,43 @@ export function focusOf(mark?: string): { kind: "frame" } | { kind: "field"; ori
   return { kind: "field", origin: location.origin, password: el.type === "password" };
 }
 
-/**
- * 사이트가 되묻는 창(confirm)을 대신 받는다: 글을 적어 두고 정해 둔 답(처음은 '취소')을 준다. 그냥 두면 Aside 가 묻지 않고 '확인'으로 답한다.
- * 맨 바깥 화면에서만 된다: 프레임의 evaluate 는 사이트와 떨어진 세계에서 돌아 confirm 을 바꾸지 못한다(다른 함수들은 화면만 읽으므로 상관없다).
- */
-export function holdDialogs(): void {
-  const win = window as any;
-  if (win.__iamceoAsk) return;
-  const ask = win.__iamceoAsk = { text: null as string | null, next: false };
-  win.confirm = (message: unknown) => { const answer = ask.next; ask.next = false; ask.text = answer ? null : String(message ?? "").slice(0, 300); return answer; };
+/** 표시를 단 요소(그림자 안까지). 누를 단추를 찾을 때 쓴다. */
+export function markedField(name: string): unknown {
+  const find = (root: any): any => {
+    const here = root.querySelector(`[data-iamceo="${name}"]`);
+    if (here) return here;
+    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot); if (inner) return inner; }
+    return null;
+  };
+  return find(document);
 }
-export function takeDialog(next: boolean | null): string | null {
-  const ask = (window as any).__iamceoAsk;
-  if (!ask) return null;
-  if (next !== null) { ask.next = next; ask.text = null; }
-  return ask.text;
+/** 표시를 단 칸에 초점을 준다. all 이면 있던 글을 골라 새 글로 바뀌게 한다. 초점이 그 칸에 갔으면 지금 든 글자 수, 아니면 -1. */
+export function readyField(name: string, all: boolean): number {
+  const find = (root: any): any => {
+    const here = root.querySelector(`[data-iamceo="${name}"]`);
+    if (here) return here;
+    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot); if (inner) return inner; }
+    return null;
+  };
+  const el = find(document);
+  if (!el) return -1;
+  const now = (): any => { let at = document.activeElement as any; while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement; return at; };
+  if (now() !== el) el.focus();
+  if (all) try { el.select?.(); } catch { /* 고를 수 없는 칸 */ }
+  return now() === el ? (el.value ?? el.textContent ?? "").length : -1;
+}
+/** 표시를 단 칸에 든 글자 수(값은 돌려주지 않는다)와 아직 초점이 있는지. */
+export function filledField(name: string): { length: number; focused: boolean } {
+  let at = document.activeElement as any;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  const find = (root: any): any => {
+    const here = root.querySelector(`[data-iamceo="${name}"]`);
+    if (here) return here;
+    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot); if (inner) return inner; }
+    return null;
+  };
+  const el = find(document);
+  return { length: el ? (el.value ?? el.textContent ?? "").length : 0, focused: !!el && el === at };
 }
 /* eslint-enable */
 

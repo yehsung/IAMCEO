@@ -1,9 +1,9 @@
 // 비밀번호와 인증번호가 어디에도 남지 않는가. 지어낸 표식을 여러 길로 넣은 뒤 DB 의 모든 표, 자료 폴더의 모든 파일, 서버 기록, 팀장·비서에게 간 글, HTTP 답, 넣는 호출의 인자를 뒤진다.
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AsideBrowser } from "../server/site-login/aside.ts";
+import { FakeChrome } from "./site-browser-fixture.ts";
 import { bytes, CODE, loginApi, loginFixture, ORIGIN, PASSWORD, until, WHO, type LoginFixture } from "./site-login-fixture.ts";
 
 setDefaultTimeout(30_000);
@@ -71,43 +71,28 @@ test("성공, 틀림, 인증번호, 화면 보기, 오류, 잘못된 요청, 메
   } finally { await api.stop(); for (const spy of spies) spy.mockRestore(); }
 });
 
-// 진짜 Aside 대신 같은 명령을 받는 가짜 실행 파일을 띄워, 비밀 값이 프로세스 인자·환경·쥔 세션에 실리지 않는지 본다.
-test("넣는 호출: 비밀 값은 표준 입력으로만 가고 인자·환경·쥔 세션의 코드에는 없다", async () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-aside-"))), log = join(dir, "log.jsonl"), bin = join(dir, "aside");
-  writeFileSync(join(dir, "fake.ts"), `import { appendFileSync } from "node:fs";
-const args = process.argv.slice(2), note = (o: unknown) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(o) + "\\n");
-const frame = { origin: ${JSON.stringify(ORIGIN)}, path: "/", doc: 1, loaded: true, passwords: 1, id: true, code: false, codeBoxes: 0, change: false, logout: false, captcha: false, keypad: false, action: true, area: 100000 };
-if (args[0] === "mcp") {
-  note({ kind: "mcp", args, env: process.env });
-  for await (const line of console) {
-    const m = JSON.parse(line);
-    if (m.id === undefined) continue;
-    const code = m.params?.arguments?.code ?? ""; note({ kind: "code", code });
-    const value = code.includes("iamTab.targetId }") ? { id: "TAB" } : code.includes("openTab") ? { frames: [frame] } : code.includes("r = 'sent'") ? { r: "sent" } : 1;
-    console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "잡음\\nIAMCEO:" + JSON.stringify(value) }] } }));
-  }
-} else {
-  const got = await new Response(Bun.stdin.stream()).bytes();
-  note({ kind: "repl", args, env: process.env, sha: new Bun.CryptoHasher("sha256").update(got).digest("hex") });
-  console.error("오류에 섞인 값 " + new TextDecoder().decode(got));
-  console.log("화면 글 " + new TextDecoder().decode(got) + '\\nIAMCEO:{"r":"sent"}');
-}`);
-  writeFileSync(bin, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(join(dir, "fake.ts"))} "$@"\n`);
-  chmodSync(bin, 0o755);
+// 진짜 브라우저 대신 같은 명령을 받는 가짜를 관에 물려, 비밀 값이 프로세스의 인자·환경·디스크에 실리지 않는지 본다.
+test("넣는 호출: 비밀 값은 관으로 한 번만 가고 인자·환경·기록·프로필에는 없다", async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-leak-"))), logs: string[] = [], spies = (["log", "warn", "error"] as const).map(k => spyOn(console, k).mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(" ")); }));
+  const chrome = new FakeChrome(), browser = chrome.browser(home);
   try {
-    const tab = await new AsideBrowser({ bin }).session(), secret = bytes(PASSWORD);
+    const tab = await browser.session(), secret = bytes(PASSWORD);
     expect((await tab.open(`${ORIGIN}/`)).origin).toBe(ORIGIN);
     expect(await tab.fillId({ mark: "abc", origin: ORIGIN, id: WHO, press: false })).toBe("sent");
     expect(await tab.put({ field: "pw", mark: "abc", origin: ORIGIN }, secret)).toBe("sent");
+    // 관이 넣다가 화면이 사라져도 오류 글에 값이 없다.
+    chrome.failInsert = true;
+    const error = await tab.put({ field: "pw", mark: "abc", origin: ORIGIN }, bytes(PASSWORD)).then(r => r, e => `${(e as Error).stack} ${(e as Error).message}`);
+    expect(String(error)).not.toContain(PASSWORD);
     await tab.close();
-    const rows = readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line) as { kind: string; args?: string[]; sha?: string });
-    const repl = rows.filter(r => r.kind === "repl");
-    expect(repl).toHaveLength(1);
-    expect(repl[0]!.sha).toBe(new Bun.CryptoHasher("sha256").update(PASSWORD).digest("hex"));
-    expect(repl[0]!.args!.slice(0, 7)).toEqual(["repl", "--agent", "other", "--title", "사이트 로그인", "--secret", "v=-"]);
-    expect(repl[0]!.args!.at(-1)).toContain("secret('v')");
-    expect(readFileSync(log, "utf8")).not.toContain(PASSWORD);
-    // 아이디는 쥔 세션의 코드(표준 입력)에만 있고 인자에는 없다.
-    expect(JSON.stringify(rows.filter(r => r.args).map(r => r.args))).not.toContain(WHO);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    const holds = chrome.lines.filter(line => line.includes(PASSWORD));
+    expect(holds.length).toBeGreaterThanOrEqual(1);
+    expect(holds.every(line => JSON.parse(line).method === "Input.insertText")).toBe(true);
+    // 인자와 환경에는 비밀번호도 아이디도 없고, 환경에는 이 서버의 것이 하나도 넘어가지 않는다.
+    expect(JSON.stringify(chrome.starts)).not.toContain(PASSWORD); expect(JSON.stringify(chrome.starts)).not.toContain(WHO);
+    expect(Object.keys(chrome.starts[0]!.env).filter(key => /^(IAMCEO|CLAUDE|ANTHROPIC|CHROME)/.test(key))).toEqual([]);
+    await browser.close();
+    for (const path of files(home)) expect(readFileSync(path, "latin1"), path).not.toContain(Buffer.from(PASSWORD).toString("latin1"));
+    expect(logs.join("\n")).not.toContain(PASSWORD); expect(logs.join("\n")).not.toContain(WHO);
+  } finally { await browser.close(); for (const spy of spies) spy.mockRestore(); rmSync(home, { recursive: true, force: true }); }
 });

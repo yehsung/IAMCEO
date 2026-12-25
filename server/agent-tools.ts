@@ -210,7 +210,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - remember(0.4.0): 대표에 대한 기억을 남기는 비서와 본사 AI(owner-memory-read.ts mayRemember).
  * - first_talk(0.4.0): 먼저 거는 말을 켜고 끄는 비서(first-talk.ts mayFirstTalk).
  * - recall(0.4.0): 지난 기록을 찾는 비서(recall-may.ts mayRecall). 비서의 post 에 sources 칸도 함께 생긴다.
- * - site_login(0.4.0): 비서 모드 프로젝트의 PM·팀장이고, 이 Mac 에서 Aside 를 찾았다.
+ * - site_login(0.4.0): 비서 모드 프로젝트의 PM·팀장이고, 사이트 로그인을 끄지 않았다(IAMCEO_SITE_LOGIN=0). 브라우저를 아직 받지 않았어도 있다.
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
 interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; /** 프로젝트 폴더에 세션이 열린 팀장(0.4.0). */ wtGive: boolean; mergeCards: boolean; checks: boolean; siteLogin: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean; /** 대표의 약속을 챙기는 비서(0.4.0). */ promises: boolean }
@@ -1374,7 +1374,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
     async (orch, member, a: GitHubToolArgs) => reply(await orch.github.run(member, a)),
   ),
   site_login: tool(
-    "브라우저로 일하다 로그인 화면에서 막혔을 때 대표에게 로그인 카드를 올린다. 대표가 카드에 아이디와 비밀번호를 넣으면 서버가 이 Mac 의 Aside 에 직접 넣고, 됐는지 확인한 뒤 [시스템] 글로 너를 깨운다. 부르고 나면 턴을 끝낸다. 비밀번호는 너에게 보이지 않으며, 로그인을 todo·ask·post 로 부탁하지 않는다. 이 도구가 오류로 끝난 때(https 가 아닌 주소, 브라우저가 화면을 열지 못함)만 todo 로 올린다.",
+    "브라우저로 일하다 로그인 화면에서 막혔을 때 대표에게 로그인 카드를 올린다. 대표가 카드에 아이디와 비밀번호를 넣으면 서버가 이 Mac 의 IAMCEO 브라우저에 직접 넣고, 됐는지 확인한 뒤 [시스템] 글로 너를 깨운다. 부르고 나면 턴을 끝낸다. 비밀번호는 너에게 보이지 않으며, 로그인을 todo·ask·post 로 부탁하지 않는다.",
     z.strictObject({
       login_url: z.string().min(1).max(2_000).describe("지금 막힌 로그인 화면의 주소(https). 대표가 시킨 일을 하다 직접 연 화면의 주소만 쓴다"),
       return_url: z.string().min(1).max(2_000).optional().describe("로그인한 뒤 이어서 할 화면의 주소. 있으면 됐는지를 더 잘 확인한다"),

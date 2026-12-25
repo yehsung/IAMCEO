@@ -57,12 +57,12 @@ describe("카드", () => {
     expect(names(t)).not.toContain("site_login");
   });
 
-  test("부탁할 수 없는 때에는 todo 로 올리라고 알려 준다: https 가 아님, 화면이 열리지 않음", async () => {
+  test("부탁할 수 없는 때에는 다른 길을 알려 준다: https 가 아님, 화면이 열리지 않음", async () => {
     const t = await loginFixture();
-    expect(JSON.stringify(await t.ask({ login_url: "http://printer.local/" }))).toContain("todo 로 올린다");
+    expect(JSON.stringify(await t.ask({ login_url: "http://printer.local/" }))).toContain("로그인 없이 되는 길을 찾고");
     t.site.offline = true;
     const said = JSON.stringify(await t.ask());
-    expect(said).toContain("화면을 열지 못했습니다"); expect(said).toContain("todo 로 올린다"); expect(said).not.toContain("https로 시작하는");
+    expect(said).toContain("화면을 열지 못했습니다"); expect(said).toContain("로그인 없이 되는 길을 찾고"); expect(said).not.toContain("https로 시작하는");
     expect(t.site.live).toBe(0);
   });
 
@@ -112,6 +112,8 @@ describe("넣기", () => {
     expect(t.site.puts.map(p => [p.input.field, p.input.origin])).toEqual([["pw", ORIGIN]]);
     expect(t.site.ids).toEqual([WHO]);
     expect(t.site.live).toBe(0);
+    // 탭을 닫은 뒤에 로그인 상태를 남긴다.
+    expect(t.site.kept).toEqual([0]);
     expect(t.store.requireDecision(card.id)).toMatchObject({ status: "delivered", choice: "done", siteLogin: { state: "done", doneBy: "form" } });
     await until(() => t.runner.textsTo(t.lead.id).some(x => x.includes(`${HOST} 로그인이 끝났다`)), "팀장 깨움");
     // 팀장에게 '로그인했어요' 라는 답 글이 따로 가지 않는다.
@@ -353,14 +355,76 @@ describe("주소와 다른 작업", () => {
     expect(t.site.puts).toHaveLength(0);
   });
 
-  test("다른 작업이 브라우저를 쓰면 넣지 않고 어느 프로젝트인지 알린다. 비면 같은 차례로 다시 누를 수 있다", async () => {
-    const t = await loginFixture(), card = await t.card(), { attempt } = await t.logins.state(card.id);
-    t.site.work = { folder: t.work };
-    expect(await codeOf(() => t.submit(card.id, PASSWORD))).toBe("site_login_busy");
-    expect(await t.logins.state(card.id)).toMatchObject({ phase: "ready", attempt, busy: { project: "시범 웹" } });
-    expect(t.site.puts).toHaveLength(0);
-    t.site.work = null;
+  test("누르자 사이트가 되물으면 틀렸다고 하지 않고 화면을 보며 답하게 한다", async () => {
+    const t = await loginFixture(), card = await t.card();
+    t.site.asking = true;
+    expect(await t.send(card.id, PASSWORD)).toMatchObject({ phase: "unsure", reason: "unclear" });
+    expect(t.site.live).toBe(1);
+    const { state } = await t.logins.view(card.id, { width: 390, height: 700 }, "폰");
+    expect(state.phase).toBe("view");
+    t.site.asking = false;
+    await t.logins.check(card.id, false);
+    expect(await t.settle(card.id)).toMatchObject({ phase: "done" });
+  });
+});
+
+describe("브라우저를 받는 동안", () => {
+  const told = (t: Awaited<ReturnType<typeof loginFixture>>, words: string) => t.runner.textsTo(t.lead.id).concat(t.store.listPending(t.lead.id).map(d => d.text)).filter(x => x.includes(words)).length;
+  const waiting = async (ready: FakeSite["ready"] = { ready: false }) => { const site = new FakeSite(); site.ready = ready; const t = await loginFixture({ site }); return { t, site, said: JSON.stringify(await t.ask()), card: t.cards()[0]! }; };
+  test("카드를 먼저 올려 받는 모습을 보이고, 값은 받지 않고, 다 받으면 열어 보고 칸을 그린다", async () => {
+    const { t, site, said, card } = await waiting();
+    expect(said).toContain("처음 한 번 받는 중"); expect(site.opened).toEqual([]);
+    expect(await t.logins.state(card.id)).toMatchObject({ phase: "preparing", progress: {}, origin: ORIGIN });
+    site.ready = { ready: false, percent: 42 };
+    expect(await t.logins.state(card.id)).toMatchObject({ phase: "preparing", progress: { percent: 42 } });
+    for (const work of [() => t.submit(card.id, PASSWORD), () => t.logins.view(card.id, { width: 390, height: 700 }, "폰"), () => t.logins.show(card.id)]) expect(await codeOf(work)).toBe("site_login_stale");
+    expect(site.puts).toHaveLength(0);
+    // 같은 사이트를 또 불러도 카드는 하나다.
+    await t.ask(); expect(t.cards()).toHaveLength(1);
+    site.login = () => site.signed ? page(DATA, { logout: true }) : signIn({ passwords: 0 });
+    site.done(); await t.logins.idle();
+    expect(await t.logins.state(card.id)).toMatchObject({ phase: "ready", fields: { id: true, password: false } });
+    expect(serverCards(t.store).get(card.id)!.target).not.toHaveProperty("pending");
+  });
+  test("다 받고 보니 이미 로그인되어 있거나 https 가 아니면 카드를 거두고 까닭을 알린다", async () => {
+    for (const [look, words] of [[() => page(DATA, { logout: true }), "이미 로그인되어 있는"], [() => page("http://login.example.co.kr/", { passwords: 1 }), "https로 시작하는"]] as const) {
+      const { t, site, card } = await waiting();
+      site.login = site.data = look;
+      site.done(); await t.logins.idle();
+      expect(t.cards()).toHaveLength(0);
+      expect(told(t, words)).toBe(1);
+      expect(serverCards(t.store).get(card.id)!.state).not.toBe("asked");
+    }
+  });
+  test("받지 못하면 까닭이 카드에 보이고 팀장에게 한 번만 알리며, 되면 이어진다. '안 할래요'는 그때도 된다", async () => {
+    const { t, site, card } = await waiting();
+    site.done("no_internet"); site.done("no_internet");
+    expect(await t.logins.state(card.id)).toMatchObject({ phase: "preparing", reason: "no_internet" });
+    expect(told(t, "인터넷이 끊겼거나")).toBe(1);
+    site.done(); await t.logins.idle();
     expect((await t.send(card.id, PASSWORD)).phase).toBe("done");
+    const other = await waiting({ ready: false, problem: "no_space" });
+    expect(other.said).toContain("3GB");
+    await other.t.orch.answerDecision(other.card.id, { choice: "skip" });
+    expect(other.t.cards()).toHaveLength(0);
+    other.site.done(); await other.t.logins.idle();
+    expect(other.site.opened).toEqual([]);
+  });
+  test("서버가 다시 켜져도 열어 보지 않은 카드를 이어 연다", async () => {
+    const { t, site, card } = await waiting();
+    site.ready = { ready: true };
+    t.logins.boot(); await t.logins.idle();
+    expect(await t.logins.state(card.id)).toMatchObject({ phase: "ready" });
+  });
+  test("있던 브라우저를 바꾸는 중이면 비밀번호를 받지 않고 기다리게 한다. 대표가 로그인 창을 쓰는 동안에는 새로 부탁하지 않는다", async () => {
+    const t = await loginFixture(), card = await t.card();
+    t.site.ready = { ready: false, updating: true };
+    expect(await t.logins.state(card.id)).toMatchObject({ phase: "preparing", progress: { updating: true } });
+    expect(await codeOf(() => t.submit(card.id, PASSWORD))).toBe("site_login_stale");
+    t.site.ready = { ready: true };
+    expect((await t.send(card.id, PASSWORD)).phase).toBe("done");
+    t.site.windowed = true; t.site.signed = false;
+    expect(JSON.stringify(await t.ask({ login_url: "https://other.example.net/login" }))).toContain("로그인 창을 쓰는 중");
   });
 });
 
@@ -381,9 +445,6 @@ describe("화면 보며 로그인", () => {
     t.site.focus = { origin: "http://login.example.co.kr", password: true };
     expect(await codeOf(() => text({ origin: "http://login.example.co.kr" }))).toBe("site_login_insecure");
     t.site.focus = { origin: ORIGIN, password: true };
-    t.site.work = { folder: "" };
-    expect(await codeOf(text)).toBe("site_login_busy");
-    t.site.work = null;
     // 카드의 칸이 아니어도 처음 보는 주소는 한 번 묻는다. 다른 사이트로 넘어가면 또 묻는다.
     expect(await codeOf(text)).toBe("site_login_confirm_new");
     expect(t.site.puts).toHaveLength(0);
@@ -427,7 +488,7 @@ describe("옛 앱의 '로그인했어요'", () => {
     const t = await loginFixture(), card = await t.card();
     for (let i = 0; i < 2; i++) {
       await t.orch.answerDecision(card.id, { choice: "done" }); await settled(t, card.id);
-      expect(t.store.requireDecision(card.id)).toMatchObject({ status: "open", reopenNote: "아직 로그인되지 않았어요" });
+      expect(t.store.requireDecision(card.id)).toMatchObject({ status: "open", reopenNote: "아직 로그인되지 않았어요. 앱을 업데이트하면 이 카드에서 로그인할 수 있어요" });
     }
     t.site.signed = true;
     await t.orch.answerDecision(card.id, { choice: "done" }); await settled(t, card.id);
@@ -435,14 +496,14 @@ describe("옛 앱의 '로그인했어요'", () => {
     await until(() => t.store.listPending(t.lead.id).concat().some(d => d.text.includes("로그인이 끝났다")) || t.runner.textsTo(t.lead.id).some(x => x.includes("로그인이 끝났다")), "팀장에게 알림");
   });
 
-  test("견줄 것이 없으면 두 번째 누름을 대표의 말로 받는다(끝없이 되묻지 않는다)", async () => {
+  test("견줄 것이 없어도 대표의 말로 받지 않는다: 옛 앱에는 로그인할 칸이 없다", async () => {
     const t = await loginFixture();
     t.site.login = () => page(LOGIN);
     const card = await t.card({ return_url: undefined });
     await t.orch.answerDecision(card.id, { choice: "done" }); await settled(t, card.id);
-    expect(t.store.requireDecision(card.id).reopenNote).toContain("한 번 더 눌러");
+    expect(t.store.requireDecision(card.id).reopenNote).toContain("앱을 업데이트하면");
     await t.orch.answerDecision(card.id, { choice: "done" }); await settled(t, card.id);
-    expect(t.store.requireDecision(card.id).siteLogin).toMatchObject({ state: "done", doneBy: "owner_said" });
+    expect(t.store.requireDecision(card.id)).toMatchObject({ status: "open", siteLogin: { state: "asked" } });
   });
 
   test("비서는 이 카드에 답할 수 없다", async () => {

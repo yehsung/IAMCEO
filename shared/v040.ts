@@ -251,17 +251,19 @@ export interface SiteLoginCard {
   doneBy?: SiteLoginBy;
 }
 /**
+ * preparing 전용 브라우저를 받거나 바꾸는 중(progress. 아직 화면을 열어 보지 않아 origin 은 팀장이 준 주소다. 칸을 그리지 않고 아무 값도 받지 않는다. 까닭이 붙으면 받지 못한 것이고 저절로 다시 받는다),
  * ready 칸을 그린다, sending 넣는 중, checking 확인하는 중, code 인증번호 칸, view 화면 보며 로그인, unsure 확인하지 못함,
  * ended 이번 시도가 끝남(다시 시작할 수 있다), done 로그인됨, closed 카드가 닫힘.
  */
-export type SiteLoginPhase = "ready" | "sending" | "checking" | "code" | "view" | "unsure" | "ended" | "done" | "closed";
+export type SiteLoginPhase = "preparing" | "ready" | "sending" | "checking" | "code" | "view" | "unsure" | "ended" | "done" | "closed";
 /**
  * phase 에 덧붙는 까닭. wrong 로그인되지 않음, wrong_code 인증번호가 맞지 않음, moved 화면의 주소가 카드와 달라 넣지 않음, too_many 세 번 틀려 칸을 닫음,
  * password_next 아이디를 넣었고 이제 비밀번호, change_password 비밀번호를 바꾸라는 화면, blocked 그림 문자나 보안 키패드가 나옴, unclear 견줄 것이 없음,
  * still_out 다시 열어도 로그인 화면, expired 시간이 지남, failed 브라우저가 답하지 않음(넣기 전이다. 넣은 뒤면 unsure 의 unclear), code_locked 인증번호가 세 번 틀려 칸을 닫음.
  * too_many 는 틀린 것과 결과를 모르는 것을 더해 센다.
+ * no_space·no_internet·browser_failed 는 preparing 에만: Mac 의 빈 공간이 3GB 아래, 받는 곳에 닿지 못함, 이 Mac 에서 켜지지 않음.
  */
-export type SiteLoginReason = "wrong" | "wrong_code" | "moved" | "too_many" | "password_next" | "change_password" | "blocked" | "unclear" | "still_out" | "expired" | "failed" | "code_locked";
+export type SiteLoginReason = "wrong" | "wrong_code" | "moved" | "too_many" | "password_next" | "change_password" | "blocked" | "unclear" | "still_out" | "expired" | "failed" | "code_locked" | "no_space" | "no_internet" | "browser_failed";
 /** GET /api/site-logins/:id (:id 는 결재 번호). submit·view·text·check·show·DELETE 도 이것을 준다. */
 export interface SiteLoginState {
   id: string;
@@ -281,7 +283,9 @@ export interface SiteLoginState {
   wrong: number;
   /** 두 번 틀렸거나 결과를 모른다. 사이트가 계정을 잠글 수 있다고 알린다. */
   lockWarning?: true;
-  /** 다른 작업이 브라우저를 쓰고 있어 지금은 넣지 않는다. project 는 그 작업의 프로젝트 이름(알 때만). */
+  /** preparing 에만. percent 는 받은 만큼(0~100, 아직 모르면 없다), updating 은 있던 것을 새 판으로 바꾸는 중. */
+  progress?: { percent?: number; updating?: true };
+  /** 이제 싣지 않는다: 로그인은 IAMCEO 의 브라우저에서 하므로 다른 작업과 겹치지 않는다. */
   busy?: { project?: string };
   /** 칸이나 화면이 닫히는 때(ISO). code·view 에만. */
   expiresAt?: string;

@@ -692,7 +692,7 @@ enum ServerErrorText {
         "memory_private": (ko: "사적인 내용이라 적지 않았습니다", en: "Not saved because it's private"),
         "memory_address": (ko: "부르는 이름은 앱의 아잉이 화면에서 바꿉니다", en: "Change what you're called in the app"),
         "memory_full": (ko: "기억은 12개까지 둘 수 있습니다", en: "You can keep up to 12 memories"),
-        "site_login_no_browser": (ko: "이 Mac에서 Aside 브라우저를 찾지 못했습니다", en: "The Aside browser wasn't found on this Mac"),
+        "site_login_no_browser": (ko: "이 Mac에서 전용 브라우저를 켜지 못했습니다. 잠시 뒤 다시 해 주세요", en: "The browser IAMCEO uses couldn't start on this Mac. Try again in a moment"),
         "site_login_no_answer": (ko: "브라우저에서 화면을 열지 못했습니다. 잠시 뒤 다시 해 주세요", en: "Couldn't open the page in the browser. Try again in a moment"),
         "site_login_bad_address": (ko: "로그인할 수 있는 주소가 아닙니다. https로 시작하는 웹사이트만 됩니다", en: "You can't sign in at this address. Only websites starting with https work"),
         "site_login_stale": (ko: "화면이 바뀌었습니다. 다시 확인하고 눌러 주세요", en: "This changed. Check it and try again"),

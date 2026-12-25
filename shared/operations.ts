@@ -91,7 +91,7 @@ export interface ServerCapabilities {
      * hqSecretary 본사 비서(Project.hqSecretary) · briefing 아침 브리핑(ProjectFlow.briefing·briefingTime) · suggestions 먼저 제안하기(ProjectFlow.suggestions) ·
      * ownerMemory 대표에 대한 기억(/api/owner/memories, Settings.ownerMemory, Message.ownerMemory) ·
      * recall 비서가 지난 기록 찾기(Message.sources, GET …/rules/:rule·…/requests/:rid) · projectMemory 이 프로젝트에서 알아 둘 것(/api/projects/:id/notes) ·
-     * siteLogin 대화창에서 사이트 로그인(Decision.siteLogin, /api/site-logins/:id. 이 Mac 에서 Aside 를 찾았을 때만) ·
+     * siteLogin 대화창에서 사이트 로그인(Decision.siteLogin, /api/site-logins/:id. macOS 에서 IAMCEO_SITE_LOGIN=0 으로 끄지 않았을 때. 브라우저를 아직 받지 않았어도 true) ·
      * siteLoginView 그 가운데 화면 보며 로그인(…/view·frame·input·text).
      */
     interject?: boolean;

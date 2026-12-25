@@ -128,6 +128,8 @@ export interface OrchestratorApi {
   github?: import("./github-link.ts").GitHubLink;
   /** 0.4.0: 대화창에서 사이트 로그인. */
   siteLogins?: import("./site-login/sessions.ts").SiteLogins;
+  /** 0.4.0: IAMCEO 브라우저. 기능을 끈 서버와 시험에는 없다. */
+  siteBrowser?: import("./site-browser/browser.ts").OwnBrowser | null;
   beforeProjectDelete?(projectId: string): Promise<import("../shared/types.ts").ProjectDeleteWorktrees | null>;
   /** 0.2.11: 그 CLI 로 떠 있는 총괄·팀장 수와 새 판으로 다시 열기를 기다리는 수. */
   cliUpdateStatus?(cli: CliProvider): { live: number; pending: number };

@@ -141,7 +141,8 @@ import { talksAsSecretary, turnOnHqSecretary } from "./hq-secretary.ts";
 import { Checkpoints, turnLabel } from "./checkpoints.ts";
 import { GitHubLink } from "./github-link.ts";
 import { siteLoginCardHandler } from "./cards/site-login.ts";
-import { AsideBrowser, NO_BROWSER, type SiteBrowser } from "./site-login/aside.ts";
+import { OwnBrowser } from "./site-browser/browser.ts";
+import { NO_BROWSER, type SiteBrowser } from "./site-login/port.ts";
 import { SiteLogins, siteLoginOff, type SiteLoginPort } from "./site-login/sessions.ts";
 import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
@@ -331,7 +332,7 @@ export interface OrchestratorDeps {
   /** 0.4.0(S7): gh 와, GitHub 와 이야기하는 git 의 환경(기본 worktreeEnv). 시험이 가짜 gh 를 PATH 에 둔다. */
   githubEnv?: NodeJS.ProcessEnv;
   /**
-   * 0.4.0: 사이트 로그인이 부르는 브라우저. 넣지 않으면 기능이 꺼져 있다: 운영 조립(createOrchestrator)만 진짜 Aside 를 넘기고, 시험은 가짜를 넘긴다.
+   * 0.4.0: 사이트 로그인이 부르는 브라우저. 넣지 않으면 기능이 꺼져 있다: 운영 조립(createOrchestrator)만 진짜(site-browser/browser.ts)를 넘기고, 시험은 가짜를 넘긴다.
    */
   siteLogin?: { browser: SiteBrowser } & Pick<SiteLoginPort, "allowLocal" | "timings" | "now"> | null;
   /** 0.4.0: 모든 프로젝트가 비서와 일하는가. 넣지 않으면 secretary-adopt.ts 의 SECRETARY_ALWAYS 다. 시험만 넣는다. */
@@ -714,13 +715,13 @@ export function createOrchestrator(config: Config, store: Store, overrides: Asse
     // still be running; see Orchestrator.dispatchQuiescence for when it is over.
     quiescence: (memberId, dispatch) => orchestrator?.dispatchQuiescence(memberId, dispatch) ?? { originalWrite: dispatch.transportState === "rejected" ? "rejected" : dispatch.transportState === "accepted" ? "settled" : "unresolved", externalInput: null },
   }));
-  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), loginState, siteLogin: siteBrowser(), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
+  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), loginState, siteLogin: siteBrowser(config, store), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
   return orchestrator;
 }
 
-/** 0.4.0: 진짜 Aside. 시험(IAMCEO_TEST=1, NODE_ENV=test)에서는 만들지 않는다: 대표가 쓰는 브라우저를 시험이 건드리면 안 된다. */
-function siteBrowser(): OrchestratorDeps["siteLogin"] {
-  return process.env.IAMCEO_TEST === "1" || process.env.NODE_ENV === "test" || siteLoginOff() ? null : { browser: new AsideBrowser() };
+/** 0.4.0: IAMCEO 브라우저. 만들기만 하고 켜거나 받지 않는다. 시험(IAMCEO_TEST=1, NODE_ENV=test)에서는 만들지 않는다: 시험이 인터넷에서 받거나 브라우저를 띄우면 안 된다. */
+function siteBrowser(config: Config, store: Store): OrchestratorDeps["siteLogin"] {
+  return process.env.IAMCEO_TEST === "1" || process.env.NODE_ENV === "test" || siteLoginOff() ? null : { browser: new OwnBrowser({ home: config.home, explicit: config.browserPath, lang: () => textLang(store.getSettings().reportLanguage) }) };
 }
 
 /**
@@ -864,6 +865,8 @@ export class Orchestrator implements OrchestratorApi {
   readonly github: GitHubLink;
   /** 0.4.0: 대화창에서 사이트 로그인. */
   readonly siteLogins: SiteLogins;
+  /** 0.4.0: IAMCEO 브라우저. 팀의 도구도 이것을 쓴다(team…). 기능을 끈 서버와 시험에는 없다. */
+  readonly siteBrowser: OwnBrowser | null;
   /** 0.3.5(디스크-1·4): 오래된 작업 폴더·서브에이전트 기록 정리(server/work-folders.ts). */
   readonly workFolders: WorkFolders;
   /** 0.3.0: 같은 이름 team_add 를 묶는 표(부른 이에게 턴이 없을 때, 진행 중인 호출만). 열쇠 = 프로젝트·부른 이·이름. */
@@ -1241,6 +1244,7 @@ export class Orchestrator implements OrchestratorApi {
       requireInProject: (projectId, ref) => this.requireInProject(projectId, ref),
       sendOwner: (projectId, req, note) => this.ownerFlows.sendGitHub(projectId, req, note),
     });
+    this.siteBrowser = deps.siteLogin?.browser instanceof OwnBrowser ? deps.siteLogin.browser : null;
     this.siteLogins = new SiteLogins({
       store: this.store, browser: NO_BROWSER, ...deps.siteLogin,
       asked: (lead, decision) => this.askedCard(lead, decision),
@@ -1250,11 +1254,6 @@ export class Orchestrator implements OrchestratorApi {
         if (!member) return;
         this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true });
         queueMicrotask(() => { if (!this.closed) void this.pump(memberId); });
-      },
-      projectAt: folder => {
-        const inside = (root: string) => folder === root || folder.startsWith(`${root}/`);
-        const projectId = this.store.listAllWorktrees(["active", "closing", "kept"]).find(wt => inside(wt.path))?.projectId;
-        return (projectId ? this.store.getProject(projectId) : this.store.listProjects().find(project => !!project.cwd && inside(project.cwd)))?.name ?? null;
       },
     });
     serverCards(this.store).register(siteLoginCardHandler(this.siteLogins));
@@ -2370,6 +2369,8 @@ export class Orchestrator implements OrchestratorApi {
       // 0.4.0(S6): 되돌리다 죽은 것을 앞 상태로 돌려놓는다.
       await this.checkpoints.recover().catch(e => console.warn("되돌리기 기동 점검 실패:", (e as Error).message));
       this.github.watch.schedule();
+      // 0.4.0: 앞 서버가 남긴 브라우저를 치우고, 받다 만 것을 기다리는 이가 있으면 이어 받는다. 기다리지 않는다.
+      void this.siteBrowser?.boot().then(() => this.siteLogins.boot()).catch(e => console.warn("브라우저 기동 점검 실패:", (e as Error).message));
       // 봉투는 쓰기 직전에야 write_started 가 된다. 이전 프로세스가 prepared 로 남긴 것은 쓴 적이 없으니 거절로 닫아 다시 보내게 한다.
       for (const dispatch of this.store.listPreparedDispatches()) this.recoverStep(`봉투 ${dispatch.dispatchId}`, () => {
         if (dispatch.baseline.serverEpoch !== this.deliveryEpoch) this.store.updateDispatch(dispatch.dispatchId, "prepared", "rejected");
@@ -2842,8 +2843,9 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.0: 작업본 잠금 안에서 도는 일(본판 반영·지우기)은 끊지 않고 상한까지 기다린다. 반영 git 은 분리된 프로세스라 서버가 먼저 끝나면
     // 훅을 마저 돈 뒤 아무도 모르는 합치는 중 상태를 남길 수 있다(그래도 남으면 반영 일지를 기동 복구·틱이 다시 본다).
     this.github.watch.stop();
-    await this.siteLogins.close();
-    await Promise.all([this.drainPumps(), this.drainWorktreeWork(), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
+    // 로그인과 브라우저를 끄는 데 9초를 넘기지 않는다: 작업본 기다리기와 함께 돌려 감독자의 15초 안에 끝낸다.
+    const browser = briefly(this.siteLogins.close().then(() => this.siteBrowser?.close()), 9_000, () => undefined).catch(e => console.warn("브라우저 끄기 실패:", (e as Error).message));
+    await Promise.all([browser, this.drainPumps(), this.drainWorktreeWork(), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
     await Promise.all([...this.eventQueues.values()]);
@@ -3595,7 +3597,7 @@ export class Orchestrator implements OrchestratorApi {
     return this.ownerFlows.answerDecision(decisionId, req);
   }
 
-  /** 0.4.0: 켜진 기능의 지침 조각. 사이트 로그인은 비서 모드 프로젝트이고 이 Mac 에서 Aside 를 찾았을 때만. */
+  /** 0.4.0: 켜진 기능의 지침 조각. 사이트 로그인은 비서 모드 프로젝트에만. */
   private flowVars(projectId: string, secretaryMode: boolean): ReturnType<typeof flowRoles> {
     const flow = flowRoles(this.store, projectId);
     return secretaryMode && this.siteLogins.available() ? { FLOW: { ...flow.FLOW, siteLogin: true, siteLoginTalk: true } } : flow;

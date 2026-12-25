@@ -1,0 +1,250 @@
+// 0.4.0: IAMCEO 브라우저의 탭 하나. 화면을 읽고, 누르고, 치고, 그림을 받는다. 로그인 탭(login-tab.ts)과 팀의 도구가 함께 쓴다.
+//
+// - 우리 코드는 사이트와 떨어진 세계(createIsolatedWorld)에서 돈다. 사이트의 스크립트가 보거나 바꾸지 못한다.
+// - 로그인 탭에서는 Runtime.enable·Log.enable·Fetch.enable 을 부르지 않는다. 콘솔 글과 requestPaused 에 비밀번호가 실려 온다.
+// - 새 창과 다른 출처 프레임은 멈춘 채로 붙는다. 필요한 명령을 한꺼번에 쓰고 끝에 runIfWaitingForDebugger 를 쓴다(답을 기다리면 영영 멈춘다).
+import { CdpError, PIPE_LIMITS, type CdpEvent, type SendOptions } from "./pipe.ts";
+
+/** 탭의 주인. 새 창은 연 탭의 주인을 물려받는다. */
+export type TabOwner = "login" | `team:${string}`;
+export interface TabHost {
+  send(method: string, params: Record<string, unknown>, sessionId?: string, options?: SendOptions): Promise<any>;
+  secret(sessionId: string, bytes: Uint8Array): Promise<void>;
+  /** 이 탭이 여는 문서의 주소를 보내기 전에 본다(팀 탭만). */
+  allowed(tab: Tab, url: string): Promise<boolean>;
+}
+/** 화면 하나 안의 프레임. 부를 때마다 새로 찾는다. */
+export interface TabFrame { sessionId: string; frameId: string; contextId: number }
+export interface TabDialog { text: string; kind: "confirm" | "prompt" }
+/** 내려받는 파일. path 는 브라우저가 놓은 자리(guid 이름)이고 state 가 done 일 때 온전하다. */
+export interface TabDownload { guid: string; name: string; bytes: number; state: "going" | "done" | "failed" | "too_big"; path: string }
+
+const WORLD = "iamceo", KEYS = {
+  enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" },
+  tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
+  backspace: { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 },
+} as const;
+export type TabKey = keyof typeof KEYS;
+/** 화면 안에서 돌 함수를 글로 만든다. */
+export const inPage = (fn: (...args: any[]) => unknown, ...args: unknown[]): string => `(${String(fn)})(${args.map(arg => arg === undefined ? "undefined" : JSON.stringify(arg)).join(", ")})`;
+
+/* eslint-disable */
+/** 누를 자리가 정말 그 요소인가(다른 것이 덮고 있지 않은가). */
+function uncovered(this: any): boolean {
+  const box = this.getBoundingClientRect(), root = this.getRootNode(), at = (root.elementFromPoint ? root : document).elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return !!at && (at === this || this.contains(at));
+}
+/* eslint-enable */
+
+export class Tab {
+  closed = false;
+  dialog: TabDialog | null = null;
+  usedAt = Date.now();
+  readonly downloads = new Map<string, TabDownload>();
+  /** 이 탭이 지금까지 보낸 요청 수. */
+  requests = 0;
+  private dialogSession = "";
+  private readonly going = new Set<string>();
+  /** 맨 앞이 탭, 그 뒤가 다른 출처 프레임의 세션. */
+  private readonly sessions: string[];
+  private readonly frameIds = new Set<string>();
+  private readonly loaded: string[] = [];
+  private readonly watchers = new Set<() => void>();
+  constructor(private readonly host: TabHost, readonly targetId: string, readonly sessionId: string, readonly owner: TabOwner, readonly openerId?: string) {
+    this.sessions = [sessionId];
+    this.frameIds.add(targetId);
+    void this.prepare(sessionId, true);
+  }
+  get team(): boolean { return this.owner !== "login"; }
+  /** 아직 끝나지 않은 요청이 있는가. */
+  get busy(): boolean { return this.going.size > 0; }
+  owns(sessionId: string): boolean { return this.sessions.includes(sessionId); }
+  hasFrame(frameId: string): boolean { return this.frameIds.has(frameId); }
+
+  // ---- 사건 ----
+  private async prepare(sessionId: string, main: boolean): Promise<void> {
+    const send = (method: string, params: Record<string, unknown> = {}) => this.host.send(method, params, sessionId, { soft: true }).catch(() => undefined);
+    await Promise.all([
+      send("Page.enable"), send("Page.setLifecycleEventsEnabled", { enabled: true }),
+      send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 }),
+      send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }, { exclude: true }] }),
+      ...(main ? [send("Emulation.setFocusEmulationEnabled", { enabled: true })] : []),
+      ...(this.team ? [send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }] }), ...(main ? [send("Page.setInterceptFileChooserDialog", { enabled: true })] : [])] : []),
+      send("Runtime.runIfWaitingForDebugger"),
+    ]);
+  }
+  addFrame(sessionId: string, frameId: string): void { this.sessions.push(sessionId); this.frameIds.add(frameId); void this.prepare(sessionId, false); }
+  /** 프레임이 사라졌으면 true, 탭 자체면 false. */
+  dropFrame(sessionId: string): boolean {
+    const at = this.sessions.indexOf(sessionId);
+    if (at <= 0) return false;
+    this.sessions.splice(at, 1);
+    return true;
+  }
+  /** 다음 일이 생길 때(화면이 뜸, 되묻는 창, 내려받기, 닫힘)나 ms 뒤에 끝난다. */
+  changed(ms: number): Promise<void> {
+    return new Promise(done => {
+      const end = () => { clearTimeout(timer); this.watchers.delete(end); done(); }, timer = setTimeout(end, Math.max(0, ms));
+      this.watchers.add(end);
+    });
+  }
+  /** 되묻는 창이 뜨면 화면 안의 코드는 답하지 않는다. 그때는 기다리지 않고 null 을 준다. */
+  async unlessAsked<T>(start: () => Promise<T>): Promise<T | null> {
+    if (this.dialog) return null;
+    const work = start().then(value => ({ value }));
+    work.catch(() => undefined);
+    for (;;) {
+      const got = await Promise.race([work, this.changed(PIPE_LIMITS.tabMs).then(() => null)]);
+      if (got) return got.value;
+      if (this.dialog) return null;
+      if (this.closed) throw new CdpError("탭", "gone");
+    }
+  }
+  wake(): void { for (const work of [...this.watchers]) work(); }
+  end(): void { if (!this.closed) { this.closed = true; this.dialog = null; this.wake(); } }
+  network(name: string, requestId: string): void {
+    if (name === "requestWillBeSent") { this.going.add(requestId); this.requests++; } else if (name === "loadingFinished" || name === "loadingFailed") this.going.delete(requestId);
+  }
+  event({ method, params, sessionId }: CdpEvent): void {
+    switch (method) {
+      case "Page.lifecycleEvent":
+        // 화면을 맡은 프로세스가 바뀌면 문서 요청이 끝났다는 소식이 오지 않는다. 문서 요청의 번호는 loaderId 다.
+        this.going.delete(params.loaderId);
+        if (params.name === "load" && params.frameId === this.targetId) { this.loaded.push(params.loaderId); if (this.loaded.length > 20) this.loaded.shift(); this.wake(); }
+        return;
+      case "Page.frameAttached": this.frameIds.add(params.frameId); return;
+      case "Page.frameNavigated":
+        this.frameIds.add(params.frame.id);
+        // 앞 화면이 보내던 요청은 끝났다는 소식이 오지 않기도 한다.
+        if (params.frame.id === this.targetId) this.going.clear();
+        return;
+      case "Page.javascriptDialogOpening": {
+        const kind = params.type as string;
+        if (kind !== "confirm" && kind !== "prompt") { void this.host.send("Page.handleJavaScriptDialog", { accept: true }, sessionId, { soft: true }).catch(() => undefined); return; }
+        this.dialog = { text: String(params.message ?? "").slice(0, 300), kind };
+        this.dialogSession = sessionId ?? this.sessionId;
+        return this.wake();
+      }
+      case "Page.javascriptDialogClosed": this.dialog = null; return this.wake();
+      case "Fetch.requestPaused": void this.gate(params.requestId, String(params.request?.url ?? ""), sessionId!); return;
+    }
+  }
+  private async gate(requestId: string, url: string, sessionId: string): Promise<void> {
+    const ok = await this.host.allowed(this, url).catch(() => false);
+    await this.host.send(ok ? "Fetch.continueRequest" : "Fetch.failRequest", { requestId, ...(ok ? {} : { errorReason: "BlockedByClient" }) }, sessionId, { soft: true }).catch(() => undefined);
+  }
+
+  // ---- 화면 ----
+  async send(method: string, params: Record<string, unknown> = {}, options?: SendOptions): Promise<any> {
+    for (const until = Date.now() + 3_000; ;) {
+      // 열리지 않은 주소에서는 이동의 답이 온 뒤에야 오류 화면으로 바뀐다. 그사이에는 아무 명령도 받지 않는다.
+      try { return await this.host.send(method, params, this.sessionId, options); } catch (error) { if (!(error instanceof CdpError && error.away) || this.closed || Date.now() > until) throw error; }
+      await Bun.sleep(50);
+    }
+  }
+  /** 열고 다 뜰 때까지(ms 까지) 기다린다. 다 뜨지 않았어도 넘어갔으면 ok 다. */
+  async navigate(url: string, ms: number): Promise<"ok" | "failed" | "download"> {
+    const until = Date.now() + ms;
+    let got: { loaderId?: string; errorText?: string; isDownload?: boolean };
+    try { got = await this.send("Page.navigate", { url }, { timeoutMs: ms, soft: true }); } catch (error) { if (error instanceof CdpError && error.why !== "gone") return "failed"; throw error; }
+    if (got.isDownload) return "download";
+    if (got.errorText) return "failed";
+    while (got.loaderId && !this.loaded.includes(got.loaderId) && !this.closed && !this.dialog && Date.now() < until) await this.changed(until - Date.now());
+    return "ok";
+  }
+  /** 오가는 요청이 잠깐 멎을 때까지(ms 까지). 화면이 뜬 뒤에 스크립트가 칸을 그리거나 다른 주소로 넘기는 사이트가 많다. */
+  async quiet(ms: number, still = 400): Promise<void> {
+    const until = Date.now() + ms;
+    for (let since = Date.now(); Date.now() < until && !this.closed && !this.dialog;) {
+      if (this.busy) since = Date.now();
+      if (Date.now() - since >= still) return;
+      await Bun.sleep(50);
+    }
+  }
+  /** 프레임들. 첫째가 맨 바깥 화면이다. 넘어가는 중이라 맨 바깥 화면이 없으면 빈 목록. */
+  async frames(): Promise<TabFrame[]> {
+    type Tree = { frame: { id: string }; childFrames?: Tree[] };
+    const ids = (tree: Tree): string[] => [tree.frame.id, ...(tree.childFrames ?? []).flatMap(ids)];
+    const all = await Promise.all([...this.sessions].map(async (sessionId, i): Promise<(TabFrame | null)[]> => {
+      try {
+        const { frameTree } = await this.host.send("Page.getFrameTree", {}, sessionId) as { frameTree: Tree };
+        return await Promise.all(ids(frameTree).map(frameId => this.host.send("Page.createIsolatedWorld", { frameId, worldName: WORLD }, sessionId).then(({ executionContextId }) => ({ sessionId, frameId, contextId: executionContextId as number }), () => null)));
+      } catch (error) { if (!i && error instanceof CdpError && error.why !== "refused") throw error; return []; }
+    }));
+    return all[0]?.[0] ? all.flat().filter(frame => frame !== null) : [];
+  }
+  private async evaluate(frame: TabFrame, expression: string, returnByValue: boolean): Promise<any> {
+    const got = await this.host.send("Runtime.evaluate", { expression, contextId: frame.contextId, returnByValue }, frame.sessionId);
+    // 오류의 글에는 화면의 글이 섞인다. 싣지 않는다.
+    if (got.exceptionDetails) throw new CdpError("Runtime.evaluate", "refused");
+    return returnByValue ? got.result?.value : got.result?.objectId;
+  }
+  run<T>(frame: TabFrame, fn: (...args: any[]) => T, ...args: unknown[]): Promise<Awaited<T>> { return this.evaluate(frame, inPage(fn, ...args), true); }
+  /** 모든 프레임에서 부른다. 부르지 못한 프레임은 null. */
+  each<T>(frames: readonly TabFrame[], fn: (...args: any[]) => T, ...args: unknown[]): Promise<(Awaited<T> | null)[]> { return Promise.all(frames.map(frame => this.run(frame, fn, ...args).catch(() => null))); }
+
+  // ---- 누르고 치기 ----
+  /** 요소를 돌려주는 함수로 찾아 가운데를 누른다. 없거나 다른 것에 덮여 있으면 false. */
+  async click(frame: TabFrame, find: (...args: any[]) => unknown, ...args: unknown[]): Promise<boolean> {
+    const objectId = await this.evaluate(frame, inPage(find, ...args), false) as string | undefined;
+    if (!objectId) return false;
+    const at = frame.sessionId;
+    try {
+      await this.host.send("DOM.scrollIntoViewIfNeeded", { objectId }, at);
+      const { quads } = await this.host.send("DOM.getContentQuads", { objectId }, at) as { quads: number[][] };
+      const quad = quads.find(q => Math.abs((q[2]! - q[0]!) * (q[5]! - q[1]!)) > 1), hit = await this.host.send("Runtime.callFunctionOn", { objectId, functionDeclaration: String(uncovered), returnByValue: true }, at);
+      if (!quad || hit.result?.value !== true) return false;
+      await this.press((quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4, (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4, at);
+      return true;
+    } catch (error) { if (error instanceof CdpError && error.why === "refused") return false; throw error; }
+  }
+  /** 답을 기다리되, 화면이 넘어가거나 되묻는 창이 뜨면 답이 오지 않으므로 그만 기다린다. */
+  private async input(work: Promise<unknown>[]): Promise<void> {
+    const all = Promise.allSettled(work);
+    for (const until = Date.now() + 5_000; ;) {
+      const done = await Promise.race([all.then(() => true), this.changed(until - Date.now()).then(() => false)]);
+      if (done || this.dialog || this.closed || Date.now() >= until) return;
+    }
+  }
+  async press(x: number, y: number, sessionId = this.sessionId): Promise<void> {
+    const mouse = (type: string, more: Record<string, unknown> = {}) => this.host.send("Input.dispatchMouseEvent", { type, x, y, ...more }, sessionId, { soft: true });
+    await this.input([mouse("mouseMoved"), mouse("mousePressed", { button: "left", buttons: 1, clickCount: 1 }), mouse("mouseReleased", { button: "left", clickCount: 1 })]);
+  }
+  async wheel(x: number, y: number, deltaY: number): Promise<void> { await this.input([this.host.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY }, this.sessionId, { soft: true })]); }
+  async key(name: TabKey, sessionId = this.sessionId): Promise<void> {
+    const key = KEYS[name], send = (type: string, more: Record<string, unknown>) => this.host.send("Input.dispatchKeyEvent", { type, ...more }, sessionId, { soft: true });
+    await this.input([send("text" in key ? "keyDown" : "rawKeyDown", key), send("keyUp", { key: key.key, code: key.code, windowsVirtualKeyCode: key.windowsVirtualKeyCode })]);
+  }
+  /** 초점이 있는 칸에 친다. 비밀 값은 secret 으로만 친다. */
+  async type(text: string, sessionId = this.sessionId): Promise<void> { await this.host.send("Input.insertText", { text }, sessionId); }
+  secret(bytes: Uint8Array, sessionId = this.sessionId): Promise<void> { return this.host.secret(sessionId, bytes); }
+
+  // ---- 그 밖에 ----
+  async size(width: number, height: number, scale = 2): Promise<void> { await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false }); }
+  async viewport(): Promise<{ width: number; height: number }> {
+    const { cssLayoutViewport: v } = await this.send("Page.getLayoutMetrics") as { cssLayoutViewport: { clientWidth: number; clientHeight: number } };
+    return { width: v.clientWidth, height: v.clientHeight };
+  }
+  /** jpeg 의 base64. 되묻는 창이 떠 있거나 그사이 뜨면 null: 그동안은 그림이 오지 않는다. */
+  shot(quality = 60): Promise<string | null> {
+    return this.unlessAsked(async () => (await this.send("Page.captureScreenshot", { format: "jpeg", quality, optimizeForSpeed: true })).data as string);
+  }
+  async answer(ok: boolean): Promise<void> {
+    if (!this.dialog) return;
+    const at = this.dialogSession;
+    this.dialog = null;
+    await this.host.send("Page.handleJavaScriptDialog", { accept: ok }, at, { soft: true }).catch(() => undefined);
+  }
+  /** 쉬는 탭을 얼린다. 얼리지 않으면 광고와 움직이는 그림이 CPU 를 계속 쓴다. 초점 흉내가 켜져 있으면 얼지 않는다(재 봄). */
+  async freeze(on: boolean): Promise<void> {
+    const focus = () => this.send("Emulation.setFocusEmulationEnabled", { enabled: !on });
+    if (on) await focus();
+    await this.send("Page.setWebLifecycleState", { state: on ? "frozen" : "active" });
+    if (!on) await focus();
+  }
+  /** 지금 주소. 기록하거나 상태에 싣지 않는다(양식에 넣은 값이 ? 뒤에 있을 수 있다). */
+  async url(): Promise<string> {
+    const { currentIndex, entries } = await this.send("Page.getNavigationHistory") as { currentIndex: number; entries: { url: string }[] };
+    return entries[currentIndex]?.url ?? "";
+  }
+}

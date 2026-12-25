@@ -1138,7 +1138,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         // 0.4.0: 새 기능 열 가지. 그 기능이 실제로 될 때 project-flow.ts 의 V040_READY 에서 연다.
         ...v040Capabilities(store.db),
         ...programs.capability(),
-        // 0.4.0: 대화창에서 사이트 로그인. 이 Mac 에서 Aside 를 찾았을 때만.
+        // 0.4.0: 대화창에서 사이트 로그인. 끄지 않았을 때(IAMCEO_SITE_LOGIN=0). 브라우저를 아직 받지 않았어도 켠다.
         ...(orch.siteLogins?.capability?.() ?? { siteLogin: false, siteLoginView: false }),
       } };
       return Response.json(body);

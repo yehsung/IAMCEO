@@ -114,9 +114,9 @@ final class SecretaryScreensTests: XCTestCase {
         let moved = await pollUntil("같은 카드가 끝으로 고쳐짐", timeout: .seconds(15)) {
             window.layout()
             guard store.requestBoard.request("rq_sample2")?.stage == .done else { return false }
-            // 0.3.4: iPhone 은 끝난 카드를 한 줄(누를 자리 44)로 접는다. Mac 은 '결과 보기'가 붙는다.
+            // iPhone 은 끝난 카드를 한 줄(높이 36, 누를 자리는 위아래 4씩 더해 44)로 접는다. Mac 은 '결과 보기'가 붙는다.
             if isMac { return probes.value["request.card.result.rq_sample2"] != nil }
-            return probes.value["request.card.rq_sample2"].map { $0.height >= 43.5 && $0.height < 60 } == true
+            return probes.value["request.card.rq_sample2"].map { $0.height >= 35.5 && $0.height < 60 } == true
         }
         XCTAssertTrue(moved)
         XCTAssertNotNil(probes.value["request.card.rq_sample2"], "카드는 그 자리에 하나")

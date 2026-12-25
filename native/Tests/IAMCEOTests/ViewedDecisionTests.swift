@@ -66,8 +66,15 @@ final class ViewedDecisionTests: XCTestCase {
     }
 
     #if os(iOS)
-    func testDockWritesToTheSecretaryExceptOnALeadersPage() throws {
+    /// 샘플의 팀원 명부가 온 뒤의 상태.
+    private func openedSample() async throws -> AppStore {
         let store = AppStore(demo: true, sampleOpening: .assistant, persistCredentials: false)
+        try await waitWhile { !(store.connectionStatus == .connected && store.members.contains { $0.kind == "worker" }) }
+        return store
+    }
+
+    func testDockWritesToTheSecretaryExceptOnALeadersPage() async throws {
+        let store = try await openedSample()
         let worker = try XCTUnwrap(store.members.first { $0.kind == "worker" })
         XCTAssertNil(SecretaryComposerDock.target(route: nil, store: store))
         XCTAssertNil(SecretaryComposerDock.target(route: .file("f1"), store: store))
@@ -75,8 +82,8 @@ final class ViewedDecisionTests: XCTestCase {
     }
 
     /// 쓰는 사이 그 팀장이 명부에서 빠졌다: 받는 이가 말없이 비서로 바뀌지 않고, 쓰던 글을 비서에게 넘길 수 있다.
-    func testDraftOfARemovedLeaderStaysAndCanGoToTheSecretary() throws {
-        let store = AppStore(demo: true, sampleOpening: .assistant, persistCredentials: false)
+    func testDraftOfARemovedLeaderStaysAndCanGoToTheSecretary() async throws {
+        let store = try await openedSample()
         let worker = try XCTUnwrap(store.members.first { $0.kind == "worker" }), front = try XCTUnwrap(store.members.first { $0.kind != "worker" })
         let router = Router(destination: .team, usesPhoneNavigation: true), route = PhoneRoute.member(worker.id)
         router.phonePaths[.team] = [route]
@@ -99,8 +106,8 @@ final class ViewedDecisionTests: XCTestCase {
         XCTAssertTrue(SecretaryComposerDock.foldsAway(shown: false, folds: false, inlineFieldFocused: false))
     }
 
-    func testDockWritesOnlyToItsOwnRecipient() throws {
-        let store = AppStore(demo: true, sampleOpening: .assistant, persistCredentials: false)
+    func testDockWritesOnlyToItsOwnRecipient() async throws {
+        let store = try await openedSample()
         let worker = try XCTUnwrap(store.members.first { $0.kind == "worker" })
         let router = Router()
         router.destination = .files

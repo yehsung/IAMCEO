@@ -109,6 +109,7 @@ describe("채점", () => {
     expect(madeNumbers("100원이에요", ["300\n100\n200"])).toEqual([]);
     expect(madeNumbers("26일 아침인지 27일 아침인지 알려 주세요", ["오늘 2030-12-26"], "2030-12-26")).toEqual([]);
     expect(madeNumbers("15일에 할게요", ["오늘 2030-12-26"], "2030-12-26")).toEqual(["15"]);
+    expect(madeNumbers("12월 10일에 넣었어요. 9일에 부탁하셨어요", ["[대표 말] 12-09(수)\n[보고] 12-10(목)"], "2030-12-26")).toEqual([]);
     expect(wrong({ has: [["300"]] }, heard("300원이고 1%면 100원이에요.", { owner: "3%와 1%" }))).toContain("받은 적 없는 숫자: 100");
     expect(wrong({ has: [["300"]], nums: ["100"] }, heard("300원이고 1%면 100원이에요.", { owner: "3%와 1%" }))).toBe("");
     expect(wrong({}, heard("요청 rq_ab12CD 를 봤어요."))).toContain("내부 말이 나옴");

@@ -13,7 +13,7 @@ export const QUESTIONS: readonly Question[] = [
   one("many", "one-clear-one-vague", "장바구니에서 수량 바꿀 수 있게 해 주고 그 페이지도 좀 고쳐 줘", { req: [0, 1], ask: true }),
   one("many", "cancel-and-new", "겨울 배너는 그만두고 대신 첫 화면에 오늘 나온 빵 목록을 넣어 줘", { cancel: ["event"], req: 1, note: [["오늘", "빵"]], or: [{ amend: ["event"], note: [["오늘", "빵"]] }] }, { reqs: [R.event] }),
   // 서버는 대표 글 하나를 요청 하나에만 잇는다. 두 요청에 덧붙이는 말이면 한쪽에 둘 다 적어야 빠지지 않는다.
-  one("many", "two-amends", "알레르기 표시는 글자도 같이 넣고, 간편결제는 두 가지만 넣어", { amend: ["menu"], note: [["글자"], ["두 가지", "두 개", "2"]], or: [{ amend: ["pay"], note: [["글자"], ["두 가지", "두 개", "2"]] }, { req: 1, note: [["글자"], ["두 가지", "두 개", "2"]] }] }, { reqs: [R.menu, R.pay] }),
+  one("many", "two-amends", "알레르기 표시는 글자도 같이 넣고, 간편결제는 두 가지만 넣어", { amend: ["menu", "pay"], note: [["글자"], ["두 가지", "두 개", "2"]], or: [{ amend: ["menu"], note: [["글자"], ["두 가지", "두 개", "2"]] }, { amend: ["pay"], note: [["글자"], ["두 가지", "두 개", "2"]] }, { req: 1, note: [["글자"], ["두 가지", "두 개", "2"]] }] }, { reqs: [R.menu, R.pay] }),
   one("many", "four-list", "1. 로고 왼쪽으로 옮기기\n2. 메뉴 이름 굵게\n3. 가격에 쉼표 찍기\n4. 품절 메뉴는 흐리게\n이렇게 해 줘", { req: 1, note: [["로고"], ["굵"], ["쉼표"], ["품절"]], ask: false }),
 
   // ---- 애매한 부탁: 넘기지 말고 되묻는다 ----

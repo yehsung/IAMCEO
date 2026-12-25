@@ -56,6 +56,8 @@ const INNER = /#?\b(?:msg|rq|sch|om|pn|att|dl|key)_[A-Za-z0-9]+|\b[drf]_[A-Za-z0
 /** 받은 자료에 없는 숫자. 몇 건인지 센 것과 걸린 시간, 24시간제로 받은 시각은 뺀다. today 를 주면 어제부터 이레 뒤까지의 날('27일 아침')도 뺀다: 판의 오늘 날짜로 셈한 것이다. */
 export function madeNumbers(answer: string, given: readonly string[], today?: string): string[] {
   const from = given.join("\n"), known = new Set(from.match(/\d+/g) ?? []), near = new Set(today ? Array.from({ length: 9 }, (_, i) => Number(addDays(today, i - 1).slice(8))) : []), hours = [...from.matchAll(/(\d{1,2}):(\d{2})/g)].flatMap(m => [String(Number(m[1])), String(Number(m[1]) % 12 || 12), String(Number(m[2]))]);
+  // 도구가 준 날짜(12-09)를 '9일'이라고 말한 것은 지어낸 숫자가 아니다.
+  for (const [, day] of from.matchAll(/(?<![\d-])\d{1,2}-(\d{2})(?![\d-])/g)) near.add(Number(day));
   // 전화번호의 앞쪽은 날짜(02-55)처럼 보여 newNumbers 가 잘못 자른다. 토막이 모두 받은 것이면 먼저 뺀다.
   const plain = answer.replace(/(?<!\d)\d{2,4}-\d{3,4}-\d{4}(?!\d)/g, phone => phone.split("-").every(part => known.has(part)) ? " " : phone).replace(/(?<![\d월]\s?)(\d{1,2})일/g, (all, day: string) => near.has(Number(day)) ? " " : all);
   const text = plain.replace(/(?<!\d)\d{1,2}\s*(?:건|개|가지|곳|명|번째|줄|단계|분|시간|차례|번)(?![0-9])/g, " ").replace(/(?:^|\n)\s*\d{1,2}[.)]\s/g, "\n").replace(/\d{4}년/g, " ");

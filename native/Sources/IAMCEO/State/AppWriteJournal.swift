@@ -96,6 +96,7 @@ struct PendingContextRequest: Codable {
     let memberID: String
     let sessionID: String?
     let previousCompactionID: String?
+    var createdAt: Double? = nil // 예전 기록에는 없다. 서버가 받지 못한 요청을 닫을 때의 기준 시각(초).
 }
 struct PendingUnassignedRecovery: Codable {
     let id: String

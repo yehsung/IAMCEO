@@ -234,6 +234,29 @@ import XCTest
         Data("{\"v\":1,\"serverId\":\"\(server)\",\"eventId\":\"\(event)\",\"kind\":\"\(kind)\",\"target\":\(target)}".utf8)
     }
 
+    /// 답을 기다리는 사이 다른 서버로 바꿨다: 앞 서버의 답(값·404·오류)은 새 서버의 설정에 섞이지 않는다.
+    func testLateAnswerFromThePreviousServerIsDropped() async throws {
+        for status in [200, 404] {
+            let entered = expectation(description: "앞 서버가 받음 \(status)"), gate = DispatchSemaphore(value: 0)
+            let slow = try IsolatedTestNetwork { _ in
+                IsolatedTestHTTPReply(status: status, data: Data(#"{"updates":[{"cli":"claude","installed":"1.0.0","latest":"1.1.0"}]}"#.utf8), beforeDelivery: {
+                    entered.fulfill()
+                    await withCheckedContinuation { done in DispatchQueue.global().async { _ = gate.wait(timeout: .now() + 5); done.resume() } }
+                })
+            }
+            let next = try IsolatedTestNetwork { _ in IsolatedTestHTTPReply(data: Data(#"{"updates":[]}"#.utf8)) }
+            let old = slow.makeAPIClient(), new = next.makeAPIClient(), panel = CLIUpdatesPanel()
+            panel.attach(old)
+            let reading = Task { await panel.load(old) }
+            await fulfillment(of: [entered], timeout: 3)
+            panel.attach(new); gate.signal(); await reading.value
+            XCTAssertTrue(panel.local.isEmpty); XCTAssertFalse(panel.unsupported)
+            await panel.load(new)
+            XCTAssertEqual(next.requests.count, 1, "새 서버에는 묻는다")
+            await slow.close(); await next.close()
+        }
+    }
+
     func testCLIUpdatePushNeedsExactlyScreenCLIAndVersion() throws {
         let link = try XCTUnwrap(NotificationLink.parse(metadata: metadata(target: #"{"screen":"home","cli":"claude","version":"2.1.332"}"#)))
         XCTAssertEqual(link.kind, "cli_update")

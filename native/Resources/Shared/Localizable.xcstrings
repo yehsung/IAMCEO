@@ -33519,6 +33519,16 @@
         }
       }
     },
+    "%@의 압축 요청이 접수되지 않았습니다. 필요하면 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@'s compaction request didn't go through. Try again if you still need it."
+          }
+        }
+      }
+    },
     "되돌리기 어려운 명령이 들어 있습니다" : {
       "comment" : "0.3.4 iPhone 비서 대화 새 모양",
       "localizations" : {
@@ -39814,6 +39824,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connection lost. The page will come back when you're reconnected"
+          }
+        }
+      }
+    },
+    "연결이 바뀌어 저장됐는지 확인하지 못했습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection changed, so we couldn't confirm the change was saved."
           }
         }
       }

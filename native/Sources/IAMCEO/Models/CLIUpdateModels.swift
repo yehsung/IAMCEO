@@ -352,6 +352,9 @@ struct CLIUpdateNoticeTracker {
         if id != owner { reset(); owner = id }
     }
 
+    /// 답을 기다리는 사이 다른 서버로 바꿨으면 앞 서버의 답은 버린다.
+    private func owns(_ api: APIClient) -> Bool { owner == ObjectIdentifier(api) }
+
     func reset() { local = [:]; starting = []; errors = [:]; unsupported = false }
 
     func shown(_ cli: String, server: [CLIUpdateInfo]?) -> CLIUpdateInfo? {
@@ -370,9 +373,10 @@ struct CLIUpdateNoticeTracker {
         guard let api, !unsupported else { return }
         do {
             let result = try await api.cliUpdates(refresh: refresh)
+            guard owns(api) else { return }
             for info in result.updates { local[info.cli] = info }
         } catch let failure as APIError where [404, 405, 501].contains(failure.status) {
-            unsupported = true
+            if owns(api) { unsupported = true }
         } catch {
             // 읽기 실패는 서버 스냅샷 값을 그대로 보이게 둔다(다음 소식 때 다시 읽는다).
         }
@@ -381,18 +385,21 @@ struct CLIUpdateNoticeTracker {
     func start(_ info: CLIUpdateInfo, api: APIClient?) async {
         guard let api, !starting.contains(info.cli) else { return }
         starting.insert(info.cli); errors[info.cli] = nil
-        defer { starting.remove(info.cli) }
+        defer { if owns(api) { starting.remove(info.cli) } }
         do {
             let run = try await api.startCLIUpdate(cli: info.cli, to: info.latest)
+            guard owns(api) else { return }
             var mine = local[info.cli] ?? info
             mine.run = run
             local[info.cli] = mine
         } catch let failure as APIError {
+            guard owns(api) else { return }
             errors[info.cli] = failure.localizedDescription
             // 최신 판이 바뀌었거나 이미 도는 업데이트가 있으면 지금 값을 다시 읽는다.
             if ["cli_update_changed", "cli_update_running", "cli_update_none"].contains(failure.code ?? "") { await load(api) }
         } catch is CancellationError {
         } catch {
+            guard owns(api) else { return }
             errors[info.cli] = error is URLError ? String(localized: "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.") : String(localized: "업데이트를 시작하지 못했습니다.")
         }
     }

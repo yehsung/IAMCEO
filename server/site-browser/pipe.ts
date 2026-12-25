@@ -10,8 +10,8 @@ export interface PipeIO {
   /** 다 내보낸 뒤에 끝난다. */
   write(bytes: Uint8Array): Promise<void>;
 }
-/** late 답이 늦음, refused 브라우저가 거절함, gone 관이나 탭이 닫힘. */
-export type CdpFailure = "late" | "refused" | "gone";
+/** late 답이 늦음, refused 브라우저가 거절함, gone 관이나 탭이 닫힘, big 답이 너무 커서 버림. */
+export type CdpFailure = "late" | "refused" | "gone" | "big";
 /** away 는 화면을 맡은 프로세스가 바뀌는 중이라 거절한 것. 곧 다시 하면 된다. */
 export class CdpError extends Error { constructor(readonly method: string, readonly why: CdpFailure, readonly away = false) { super(`${method} ${why}`); } }
 
@@ -26,7 +26,7 @@ export interface CdpHooks {
   paused?(sessionId: string): boolean;
   /** 탭에 보낸 명령이 늦었다. 그 탭만 닫는다. */
   stuck?(sessionId: string, method: string): void;
-  /** 관이 끊겼거나, 답이 너무 크거나, 브라우저에 보낸 명령이 늦었다. 한 번만 부른다. */
+  /** 관이 끊겼거나 브라우저에 보낸 명령이 늦었다. 한 번만 부른다. */
   gone(): void;
 }
 /** 시험이 바꿔 넣는 시계. */
@@ -36,6 +36,8 @@ const realClock: PipeClock = { now: Date.now, after: (ms, work) => { const timer
 export const PIPE_LIMITS = { message: 64 * 1024 * 1024, tabMs: 20_000, browserMs: 20_000, overslept: 5_000 } as const;
 export interface SendOptions { timeoutMs?: number; /** 늦어도 탭을 닫지 않는다(오지 않을 수 있는 답). */ soft?: boolean }
 
+/** 모으는 자리의 처음 크기와, 다 읽은 뒤에도 쥐고 있을 크기. */
+const FIRST = 64 * 1024, KEEP = 4 * 1024 * 1024;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const HEAD = encoder.encode('{"method":"Network.');
 const latin = (bytes: Uint8Array): string => String.fromCharCode(...bytes);
@@ -46,9 +48,11 @@ export class CdpPipe {
   private seq = 0;
   private over = false;
   private readonly waits = new Map<number, Wait>();
-  private held = new Uint8Array(64 * 1024);
+  private held = new Uint8Array(FIRST);
   private used = 0;
-  constructor(private readonly io: PipeIO, private readonly hooks: CdpHooks, private readonly clock: PipeClock = realClock) {
+  /** 너무 큰 메시지를 버리는 중이다. 끝(0 바이트)이 올 때까지 모으지 않는다. */
+  private skipping = false;
+  constructor(private readonly io: PipeIO, private readonly hooks: CdpHooks, private readonly clock: PipeClock = realClock, private readonly most: number = PIPE_LIMITS.message) {
     void this.read().catch(() => undefined).finally(() => this.end());
   }
   get closed(): boolean { return this.over; }
@@ -123,9 +127,16 @@ export class CdpPipe {
 
   // ---- 읽기 ----
   private async read(): Promise<void> {
-    for await (const chunk of this.io.readable) {
+    for await (let chunk of this.io.readable) {
       if (this.over) { chunk.fill(0); return; }
-      if (this.used + chunk.length > PIPE_LIMITS.message) { chunk.fill(0); return; }
+      if (!this.skipping && this.used + chunk.length > this.most) this.skip(chunk);
+      if (this.skipping) {
+        const end = chunk.indexOf(0);
+        if (end < 0) { chunk.fill(0); continue; }
+        this.skipping = false;
+        chunk.fill(0, 0, end);
+        chunk = chunk.subarray(end + 1);
+      }
       if (this.used + chunk.length > this.held.length) {
         const more = new Uint8Array(Math.max(this.held.length * 2, this.used + chunk.length));
         more.set(this.held.subarray(0, this.used));
@@ -145,8 +156,18 @@ export class CdpPipe {
         this.held.copyWithin(0, start, this.used);
         this.held.fill(0, this.used - start, this.used);
         this.used -= start;
+        // 큰 화면을 한 번 읽었다고 그만한 자리를 계속 쥐고 있지 않는다.
+        if (this.held.length > KEEP && this.used <= FIRST) { const less = new Uint8Array(FIRST); less.set(this.held.subarray(0, this.used)); this.held = less; }
       }
     }
+  }
+  /** 화면 하나가 너무 크다고 브라우저를 통째로 끄지 않는다: 그 답 하나만 버리고 기다리던 쪽에 알린다. */
+  private skip(chunk: Uint8Array): void {
+    const id = Number(/^\{"id":(\d+),/.exec(latin((this.used ? this.held.subarray(0, this.used) : chunk).subarray(0, 40)))?.[1]), wait = this.waits.get(id);
+    this.held.fill(0);
+    this.held = new Uint8Array(FIRST);
+    this.used = 0; this.skipping = true;
+    if (wait) { this.waits.delete(id); wait.cancel(); wait.reject(new CdpError(wait.method, "big")); }
   }
   private message(bytes: Uint8Array): void {
     if (bytes.length > HEAD.length && HEAD.every((b, i) => bytes[i] === b)) {

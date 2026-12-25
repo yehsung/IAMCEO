@@ -4,7 +4,7 @@
 // - 표는 `칸 | 칸` 한 줄이고 빈 칸도 자리를 지킨다. 넘치면 줄 사이에서 나누고, 이어지는 조각에는 표 머리를 다시 적는다.
 // - 사이트의 글이 우리의 울타리나 번호를 흉내 내지 못하게 대괄호를 바꾼다.
 import { stripControls } from "../text.ts";
-import { SECRET_MARK } from "./bridge.ts";
+import { SECRET_MARK, URL_MARK } from "./bridge.ts";
 import type { SecretKind } from "./secret.ts";
 
 export interface PageNode {
@@ -17,7 +17,7 @@ export interface PageLine { text: string; head?: string }
 export interface PageText { lines: PageLine[]; /** 값을 싣지 않은 칸의 갈래. */ secrets: SecretKind[]; /** 안을 읽지 못한 프레임 수. */ emptyFrames: number; /** 접혀 있다고 적힌 것의 수. */ folded: number; canvases: number }
 
 // ---- 읽어 들이기 ----
-const LINE = /^( *)- (\S+?)(?: ("(?:[^"\\]|\\.)*"))?(?: \[((?:(?!url=)[^\]])*)(?:url=(\S+))?\])?(?: hint="((?:[^"\\]|\\.)*)")?(?: (clickable|focusable|editable) \[[^\]]*\])?(?:: ([\s\S]*))?$/;
+const LINE = /^( *)- (\S+?)(?: ("(?:[^"\\]|\\.)*"))?(?: \[([^\]]*)\])?(?: hint="((?:[^"\\]|\\.)*)")?(?: (clickable|focusable|editable) \[[^\]]*\])?(?:: ([\s\S]*))?$/;
 export function parseSnapshot(tree: string): PageNode {
   const root: PageNode = node("root"), stack: { depth: number; node: PageNode }[] = [{ depth: -1, node: root }];
   for (const line of tree.split("\n")) {
@@ -30,7 +30,8 @@ export function parseSnapshot(tree: string): PageNode {
       if (key === "ref") one.ref = value; else if (key === "level") one.level = Number(value) || 0; else if (key === "checked") one.checked = value === "true" || value === "false" ? value : "mixed";
       else if (key === "expanded") one.expanded = value === "true"; else if (key === "selected") one.selected = true; else if (key === "disabled") one.disabled = true; else if (key === "required") one.required = true;
     }
-    one.url = m[5] ?? ""; one.hint = (m[6] ?? "").replace(/\\(.)/g, "$1"); one.click = m[7] === "clickable"; one.value = m[8] ?? "";
+    one.hint = (m[5] ?? "").replace(/\\(.)/g, "$1"); one.click = m[6] === "clickable"; one.value = m[7] ?? "";
+    if (one.role === "link" && one.value.startsWith(URL_MARK)) { one.url = one.value.slice(1); one.value = ""; }
     while (stack.at(-1)!.depth >= depth) stack.pop();
     stack.at(-1)!.node.children.push(one);
     stack.push({ depth, node: one });
@@ -44,8 +45,8 @@ const node = (role: string): PageNode => ({ role, name: "", value: "", ref: "", 
 export const siteText = (raw: string): string => stripControls(raw).replace(/\[(?=\s*(?:웹 화면|e\d+\s*\]))/g, "(").replace(/\s+/g, " ").trim();
 const norm = (text: string): string => text.replace(/\s+/g, "").toLowerCase();
 const INLINE_IN = /^(?:paragraph|listitem|cell|gridcell|columnheader|rowheader|heading|link|button|LabelText|caption|figcaption|Figcaption|term|definition|DescriptionListTerm|DescriptionListDetail|DescriptionListDetails|emphasis|strong|code|mark|subscript|superscript|insertion|deletion|time|option|menuitem|tab|treeitem|DisclosureTriangle|LayoutTableCell|blockquote|Legend|legend|Abbr|Ruby|note|status|alert)$/;
-const ROW = /^(?:row|LayoutTableRow)$/, CELL = /^(?:cell|gridcell|columnheader|rowheader|LayoutTableCell)$/, FIELD = /^(?:textbox|searchbox|spinbutton|slider)$/, PRESS = /^(?:link|button|tab|menuitem|treeitem|option|DisclosureTriangle|ColorWell)$/, TICK = /^(?:checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/;
-const SKIP = /^(?:separator|LineBreak|ListMarker|MenuListPopup|none|presentation)$/;
+const TABLE = /^(?:table|grid|treegrid|LayoutTable)$/, ROW = /^(?:row|LayoutTableRow)$/, CELL = /^(?:cell|gridcell|columnheader|rowheader|LayoutTableCell)$/, FIELD = /^(?:textbox|searchbox|spinbutton|slider)$/, PRESS = /^(?:link|button|tab|menuitem|treeitem|option|DisclosureTriangle|ColorWell)$/, TICK = /^(?:checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/;
+const SKIP = /^(?:separator|LineBreak|MenuListPopup|none|presentation)$/;
 const SECRET_NAMES: Record<SecretKind, string> = { password: "비밀번호 칸", code: "인증번호 칸", card: "카드 칸", secret: "가린 칸" };
 const OPTIONS = 60;
 
@@ -91,6 +92,8 @@ class Writer {
     const { role } = n, name = siteText(n.name);
     if (SKIP.test(role)) return { shown: "", plain: "" };
     if (role === "StaticText") return said && said.includes(norm(name)) ? { shown: "", plain: "" } : { shown: name, plain: name };
+    // 목록의 번호('3.', '나.')는 글이다. 점만 찍는 것은 뺀다.
+    if (role === "ListMarker") { const mark = name || this.inline(n.children, "").plain; return /[\p{L}\p{N}]/u.test(mark) ? { shown: mark, plain: mark } : { shown: "", plain: "" }; }
     if (FIELD.test(role)) return this.field(n);
     if (role === "combobox" && (n.value || n.children.length || !n.name)) return n.value.startsWith(SECRET_MARK) ? this.field(n) : this.choose(n);
     if (role === "combobox") return this.field(n);
@@ -120,6 +123,7 @@ class Writer {
     return { shown: got.map(p => p.shown).join(glue), plain: got.map(p => p.plain).join(" ") };
   }
   private hasPress(n: PageNode): boolean { return !!n.ref && (PRESS.test(n.role) || TICK.test(n.role) || FIELD.test(n.role) || n.role === "combobox" || n.click) || n.children.some(c => this.hasPress(c)); }
+  private hasTable(n: PageNode): boolean { return n.children.some(c => TABLE.test(c.role) || this.hasTable(c)); }
   private frame(n: PageNode): string { if (!n.children.length) { this.out.emptyFrames++; return ""; } return this.inline(n.children, "").shown; }
 
   // ---- 여러 줄 ----
@@ -134,11 +138,12 @@ class Writer {
     }
     if (role === "heading") { const got = this.join(name, this.inline(n.children, name), ""); return this.line(`${pad}${"#".repeat(Math.min(6, n.level || 2))} ${n.click ? this.ref(n) : ""}${got.shown}`, head); }
     if (role === "LabelText" && !n.children.some(c => this.hasPress(c))) { const got = this.join(name, this.inline(n.children, name), ""); if (this.labels.has(norm(got.plain).replace(/[*:：]$/, "")) || this.labels.has(norm(got.plain))) return; return this.line(pad + got.shown, head); }
-    if (/^(?:table|grid|treegrid|LayoutTable)$/.test(role)) return this.table(n, pad);
+    if (TABLE.test(role)) return this.table(n, pad);
     if (ROW.test(role)) return this.line(pad + this.row(n), head);
     if (role === "listitem") {
       const flat = n.children.filter(c => !this.isBlock(c)), got = this.join(nested ? "" : name, this.inline(flat, nested ? "" : name), "");
-      if (got.shown) this.line(`${pad}- ${n.click ? this.ref(n) : ""}${got.shown}`, head);
+      const numbered = flat[0]?.role === "ListMarker" && !!this.one(flat[0], "").shown;
+      if (got.shown) this.line(`${pad}${numbered ? "" : "- "}${n.click ? this.ref(n) : ""}${got.shown}`, head);
       for (const c of n.children) if (this.isBlock(c)) this.put(c, `${pad}  `, head);
       return;
     }
@@ -164,10 +169,13 @@ class Writer {
   private table(n: PageNode, pad: string): void {
     const name = siteText(n.name), rows: PageNode[] = [], other: PageNode[] = [], walk = (x: PageNode) => { for (const c of x.children) if (ROW.test(c.role)) rows.push(c); else if (/^(?:rowgroup|generic|LayoutTableSection|RowGroup)$/.test(c.role) && c.children.some(k => ROW.test(k.role))) walk(c); else other.push(c); };
     walk(n);
-    this.line(`${pad}표${name ? ` ${name}` : ""}${rows.length ? ` (${rows.length}줄)` : ""}`);
+    // 칸 안에 표가 또 있으면(옛 사이트는 화면을 표로 짠다) 한 줄로 이으면 안쪽 표의 칸이 섞인다. 그 줄은 칸마다 풀어 적는다.
+    const nests = rows.map(r => r.children.some(c => this.hasTable(c)));
+    if (n.role !== "LayoutTable" || !nests.some(Boolean)) this.line(`${pad}표${name ? ` ${name}` : ""}${rows.length ? ` (${rows.length}줄)` : ""}`);
     for (const c of other) if (norm(siteText(c.name) || this.plain(c)) !== norm(name)) this.put(c, pad, undefined);
     let head: string | undefined;
     for (const [i, r] of rows.entries()) {
+      if (nests[i]) { for (const c of r.children) if (this.hasTable(c)) this.block(c, pad, undefined); else this.line(pad + this.one(c, "").shown); continue; }
       const text = pad + this.row(r), isHead = r.children.some(c => c.role === "columnheader") && !r.children.some(c => /^(?:cell|gridcell)$/.test(c.role)) || i === 0 && rows.length > 1 && !r.children.some(c => c.click || c.children.some(k => k.ref && k.role !== "StaticText"));
       // 모든 칸이 빈 줄도 자리는 지킨다.
       this.out.lines.push({ text: text.trimEnd() || `${pad}|`, ...(head === undefined || isHead && r.children.some(c => c.role === "columnheader") ? {} : { head }) });

@@ -8,7 +8,7 @@
 // - 명령과 화면의 글은 기록하지 않는다.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Server, ServerWebSocket } from "bun";
-import type { CdpEvent } from "./pipe.ts";
+import { CdpError, type CdpEvent } from "./pipe.ts";
 import { secretKind, type SecretKind } from "./secret.ts";
 import type { Tab } from "./tab.ts";
 
@@ -43,6 +43,10 @@ interface AxNode { nodeId: string; ignored?: boolean; role?: { value?: unknown }
 /** 비밀 칸의 자리에 넣는 글. 글로 옮길 때(page-text.ts) 알아본다. 사이트의 글에는 나올 수 없는 글자다. */
 export const SECRET_MARK = "\u0001";
 export const secretMark = (kind: SecretKind): string => `${SECRET_MARK}${kind}`;
+/** 링크의 값 자리에 넣는 주소의 표시. agent-browser 에게 주소를 묻게 하면(urls) 링크마다 두 번씩 오간다. 구조에 이미 들어 있는 주소를 그대로 얹는다. */
+export const URL_MARK = "\u0002";
+/** agent-browser 가 읽는 속성. 나머지는 다리에서 뺀다. */
+const PROPERTIES = new Set(["level", "checked", "expanded", "selected", "disabled", "required", "modal"]);
 
 /** 직원 하나가 다리에 붙은 것. */
 export class TeamLink {
@@ -54,12 +58,14 @@ export class TeamLink {
   readonly refused: string[] = [];
   /** 비밀 칸에 쓰려고 했다. 이 명령이 끝날 때까지 누르기와 치기를 모두 막는다. */
   secretHit = false;
+  /** 화면의 구조가 너무 커서 넘기지 못했다. */
+  tooBig = false;
   private typing = false;
   private secrets = new WeakMap<Tab, Promise<Map<number, SecretKind> | null>>();
   constructor(readonly memberId: string, private readonly host: BridgeHost) {}
 
   /** 명령 하나를 시작한다. typing 이면 칸에 쓰는 명령이다. */
-  begin(typing: boolean): void { this.typing = typing; this.secretHit = false; this.secrets = new WeakMap(); }
+  begin(typing: boolean): void { this.typing = typing; this.secretHit = false; this.tooBig = false; this.secrets = new WeakMap(); }
   send(text: string): void { this.ws?.send(text); }
   event(method: string, params: unknown, sessionId?: string): void { if (this.ws) this.send(JSON.stringify({ method, params, ...(sessionId ? { sessionId } : {}) })); }
 
@@ -118,7 +124,8 @@ export class TeamLink {
           return await pass();
         }
         case "Accessibility.getFullAXTree": {
-          const [rest, secrets] = await Promise.all([this.host.relay(method, params, sessionId, RELAY_MS), this.secretsOf(tab)]);
+          const big = (error: unknown) => { if (error instanceof CdpError && error.why === "big") this.tooBig = true; throw error; };
+          const [rest, secrets] = await Promise.all([this.host.relay(method, params, sessionId, RELAY_MS).catch(big), this.secretsOf(tab)]);
           return answer(rest.startsWith('"result"') ? await this.trimTree(rest, sessionId, secrets) : rest);
         }
       }
@@ -149,13 +156,14 @@ export class TeamLink {
     for (const [node, kind] of kinds) { drop(node.childIds); node.childIds = []; node.value = { value: secretMark(kind) }; }
     const nodesOut = nodes.filter(node => !gone.has(node) && node.role?.value !== "InlineTextBox").map(node => ({
       nodeId: node.nodeId, ignored: node.ignored, role: node.role && { type: "role", value: node.role.value }, name: node.name && { type: "computedString", value: node.name.value },
-      // 여러 줄로 쓴 값이 결과의 줄을 흉내 내지 못하게 한 줄로 만든다.
-      ...(node.value ? { value: { type: "string", value: typeof node.value.value === "string" ? node.value.value.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " / ") : node.value.value } } : {}),
-      ...(node.properties ? { properties: node.properties } : {}), childIds: node.childIds, backendDOMNodeId: node.backendDOMNodeId,
+      // 여러 줄로 쓴 값이 결과의 줄을 흉내 내지 못하게 한 줄로 만든다. 링크에는 값이 없으므로 그 자리에 주소를 얹는다.
+      ...(node.role?.value === "link" ? linkUrl(node) : node.value ? { value: { type: "string", value: typeof node.value.value === "string" ? node.value.value.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " / ") : node.value.value } } : {}),
+      ...(node.properties ? { properties: node.properties.filter(one => PROPERTIES.has(one.name)) } : {}), childIds: node.childIds, backendDOMNodeId: node.backendDOMNodeId,
     }));
     return `"result":${JSON.stringify({ nodes: nodesOut })},"sessionId":${JSON.stringify(sessionId)}}`;
   }
 }
+const linkUrl = (node: AxNode) => { const url = node.properties?.find(one => one.name === "url")?.value?.value; return typeof url === "string" && url ? { value: { type: "string", value: `${URL_MARK}${url.replace(/\s+/g, "%20").slice(0, 2_000)}` } } : {}; };
 const FIELDS = new Set(["textbox", "searchbox", "spinbutton", "combobox", "textField", "TextField", "TextArea", "SearchBox"]);
 const info = (tab: Tab, url: string) => ({ targetId: tab.targetId, type: "page", title: "", url, attached: true, canAccessOpener: false });
 const same = (a: string, b: string): boolean => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };

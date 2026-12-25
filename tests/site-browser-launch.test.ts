@@ -83,6 +83,18 @@ test("관: 조각나고 붙어 온 답을 맞추고, Network 사건은 풀지 �
   expect(Buffer.from((t.cdp as unknown as { held: Uint8Array }).held).every(b => b === 0)).toBe(true);
 });
 
+test("관: 답 하나가 너무 크면 그 답만 버리고, 뒤에 온 것과 다른 탭은 그대로 돈다", async () => {
+  const io = new FakePipe(() => {}), events: string[] = []; let gone = 0;
+  const cdp = new CdpPipe(io, { event: e => { events.push(e.method); }, gone: () => { gone++; } }, undefined, 1_000), big = cdp.send("Accessibility.getFullAXTree", {}, "S1").catch(e => (e as CdpError).why), next = cdp.send("B.two", {}, "S2");
+  const all = Buffer.concat([raw({ id: 1, result: { nodes: "가".repeat(3_000) }, sessionId: "S1" }), raw({ id: 2, result: { ok: 1 }, sessionId: "S2" }), raw({ method: "Page.loadEventFired", params: {}, sessionId: "S2" })]);
+  for (let i = 0; i < all.length; i += 300) io.give(new Uint8Array(all.subarray(i, i + 300)));
+  expect([await big, await next, gone]).toEqual(["big", { ok: 1 }, 0]);
+  // 기다리는 이가 없는 큰 사건도 버리고 이어 간다.
+  io.give(raw({ method: "Page.frameNavigated", params: { url: "x".repeat(5_000) }, sessionId: "S2" })); const last = cdp.send("C.three"); io.give(raw({ id: 3, result: { ok: 3 } }));
+  expect([await last, events, gone]).toEqual([{ ok: 3 }, ["Page.loadEventFired"], 0]);
+  cdp.end();
+});
+
 test("관: 비밀 값의 따옴표·역슬래시·한글이 그대로 가고, 거절한 답의 글은 오류에 싣지 않는다", async () => {
   const t = pipe(), value = `지"어\\낸{}'\u{1F600}`;
   const sent = t.cdp.sendSecret("S1", new TextEncoder().encode(value));

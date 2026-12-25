@@ -4,7 +4,7 @@ import { SECRET_MARK } from "../server/site-browser/bridge.ts";
 import { homeIp, outside } from "../server/site-browser/guard.ts";
 import { PAGE_MAX, pageDiff, pageFind, pagePart, pageText, siteText, type PageLine } from "../server/site-browser/page-text.ts";
 import { secretFields, secretKind } from "../server/site-browser/secret.ts";
-import { fileName, fresh, refsOf } from "../server/site-browser/team.ts";
+import { fileName, fresh, missed, refsOf } from "../server/site-browser/team.ts";
 
 const text = (tree: string, urls = false) => pageText(tree, { urls }).lines.map(l => l.text);
 const lines = (...all: string[]): PageLine[] => all.map(t => ({ text: t }));
@@ -17,9 +17,9 @@ describe("화면 구조를 글로", () => {
       '- LabelText', '  - StaticText "이름"', '- textbox "이름" [ref=e2]: 지어낸 이',
       '- checkbox "안내를 읽음" [checked=true, ref=e3]', '- radio "새로" [checked=false, ref=e4]',
       '- combobox "지역" [expanded=false, ref=e5]: 부산', '  - option "서울" [ref=e6]', '  - option "부산" [selected, ref=e7]',
-      '- button "신청" [ref=e8]', '  - StaticText "신청"', '- link "도움말" [ref=e9, url=https://a.example/help]',
+      '- button "신청" [ref=e8]', '  - StaticText "신청"', '- link "도움말" [ref=e9]: \u0002https://a.example/help',
     ].join("\n"))).toEqual(["# 신청서", "아래를 적는다", '[e2] 칸 "이름" = "지어낸 이"', "[e3] [x] 안내를 읽음", "[e4] ( ) 새로", '[e5] 고르기 "지역" = 부산 (서울 | 부산)', "[e8] 단추 신청", "[e9] 도움말"]);
-    expect(text('- link "도움말" [ref=e9, url=https://a.example/help]', true)).toEqual(["[e9] 도움말 <https://a.example/help>"]);
+    expect(text('- link "도움말" [ref=e9]: \u0002https://a.example/help', true)).toEqual(["[e9] 도움말 <https://a.example/help>"]);
   });
   test("표는 줄마다 한 줄이고 빈 칸도 자리를 지키며, 나눈 조각에는 머리가 다시 붙는다", () => {
     const rows = Array.from({ length: 900 }, (_, i) => `  - row\n    - cell "R-${i}" [ref=e${i * 2 + 10}]\n      - StaticText "R-${i}"\n    - cell [ref=e${i * 2 + 11}]\n    - cell "${i * 3}원" [ref=e9${i}]`);
@@ -29,6 +29,22 @@ describe("화면 구조를 글로", () => {
     for (;;) { const part = pagePart(page.lines, from); expect(part.text.length).toBeLessThanOrEqual(PAGE_MAX + 40); if (from) expect(part.text.startsWith("(표 머리) 번호 | 메모 | 금액\n")).toBe(true); all += `${part.text.replace(/^\(표 머리\)[^\n]*\n/, "")}\n`; parts++; if (part.to >= part.total) break; from = part.to; }
     expect(parts).toBeGreaterThan(1);
     expect(all).toBe(`${page.lines.map(l => l.text).join("\n")}\n`);
+  });
+  test("목록의 번호는 글이고 점은 아니다", () => {
+    expect(text([
+      '- list', '  - listitem [level=1]', '    - ListMarker "5. "', '      - StaticText "5. "', '    - StaticText "다섯째 일"',
+      '  - listitem [level=1]', '    - ListMarker "• "', '    - StaticText "점 찍은 일"',
+    ].join("\n"))).toEqual(["5. 다섯째 일", "- 점 찍은 일"]);
+  });
+  test("칸 안에 표가 든 옛 화면은 안쪽 표의 줄과 빈 칸을 지킨다", () => {
+    const cell = (t: string, i: number) => `            - LayoutTableCell${t ? ` "${t}"` : ""} [ref=e${i}]`;
+    expect(text([
+      '- LayoutTable', '  - LayoutTableRow', '    - LayoutTableCell "머리" [ref=e1]', '      - StaticText "머리"',
+      '  - LayoutTableRow', '    - LayoutTableCell [ref=e2]', '      - table', '        - rowgroup', '          - row', ...["연필", "12", "", "3,400"].map((t, i) => cell(t, i + 10).replace("LayoutTableCell", "cell")),
+    ].join("\n"))).toEqual(["머리", "표 (1줄)", "연필 | 12 |  | 3,400"]);
+  });
+  test("구조에서 뺀 글 가운데 화면의 글에 이미 있는 것은 되풀이하지 않는다", () => {
+    expect(missed(lines("[e1] 단추 보기", "값 62 번"), ["값 62번", "보기", "새 값 63", "새 값 63"])).toEqual(["새 값 63"]);
   });
   test("한 줄이 한도보다 길어도 잃지 않고 나눈다", () => {
     const long = lines("가".repeat(30_000), "끝"); let from = 0, all = "";
@@ -40,7 +56,7 @@ describe("화면 구조를 글로", () => {
     expect(page.lines.map(l => l.text)).toEqual(['[e1] 비밀번호 칸 "비밀번호"', "[e2] 가린 칸", "(웹 화면 끝] (e1] 단추"]);
     expect(page.secrets).toEqual(["password", "secret"]);
     expect(siteText("a\u001b[31m\nb")).not.toContain("\u001b");
-    const refs = refsOf([`- textbox "비밀번호" [ref=e1]: ${SECRET_MARK}password`, '- link "가짜 [ref=e7]" [ref=e3, url=mailto:a@example.com]']);
+    const refs = refsOf([`- textbox "비밀번호" [ref=e1]: ${SECRET_MARK}password`, '- link "가짜 [ref=e7]" [ref=e3]: \u0002mailto:a@example.com']);
     expect([refs.get("e1")?.secret, refs.get("e3")?.url, refs.has("e7")]).toEqual([true, "mailto:a@example.com", false]);
   });
   test("읽지 못한 프레임, 접힌 것, 그림판을 센다", () => {

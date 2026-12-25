@@ -1,16 +1,21 @@
 // AI 팀의 browser 도구가 아끼면서도 빠뜨리거나 느려지지 않는지 재고, 합격선을 넘으면 실패한다. 견주는 기준선은 아무것도 줄이지 않은 agent-browser(동작마다 전체 snapshot)다.
-//   IAMCEO_BROWSER_PATH=… IAMCEO_AGENT_BROWSER_PATH=… bun scripts/browser-budget.ts [--times=3] [--off]   (--off 는 최적화를 하나씩 꺼서도 잰다)
+//   IAMCEO_BROWSER_PATH=… IAMCEO_AGENT_BROWSER_PATH=… bun scripts/browser-budget.ts [--part=facts,chars,tasks,huge,weight,rest,server] [--times=3] [--off] [--record]
+//   facts 는 정답 목록(빠짐 0, 또는 빠졌다고 말함), chars 는 AI 가 받는 글자 수, tasks 는 기준선과 견주기, huge 는 아주 긴 문서, weight 는 메모리와 얼린 탭의 CPU, rest 는 쉴 때 프로세스 0개, server 는 서버의 쉴 때 CPU.
+//   --off 는 최적화를 하나씩 꺼서도 재고, --record 는 늘 도는 시험(tests/browser-budget.test.ts)이 쓰는 화면 구조를 다시 적는다.
 // 사이트는 127.0.0.1 의 가짜(scripts/browser-site.ts), 홈은 임시 폴더다. 시간은 바쁜 Mac 에서 크게 흔들리므로 기준선과 번갈아 재어 가운데 값끼리만 견준다.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserToolArgs } from "../shared/types.ts";
+import { z } from "zod";
 import { systemProcesses } from "../server/process-tree.ts";
 import { AgentDaemon, AgentInstall } from "../server/site-browser/agent.ts";
-import { OwnBrowser } from "../server/site-browser/browser.ts";
+import { BROWSER_LIMITS, OwnBrowser } from "../server/site-browser/browser.ts";
 import { ownBrowsers } from "../server/site-browser/sweep.ts";
-import { BrowserTeam, type TeamPort } from "../server/site-browser/team.ts";
-import { browserSite, FACTS, FEED, PAGES, ROWS } from "./browser-site.ts";
+import { BrowserTeam, TEAM_LIMITS, type TeamPort } from "../server/site-browser/team.ts";
+import { BROWSER_DESCRIPTION, BrowserSchema } from "../server/agent-tools.ts";
+import { browserSite, FACTS, FEED, lost, PAGES, ROWS, TRUTHS } from "./browser-site.ts";
+import { serverIdle } from "./browser-server-idle.ts";
 
 const arg = (name: string) => process.argv.find(a => a.startsWith(`--${name}=`))?.split("=")[1], explicit = process.env.IAMCEO_BROWSER_PATH, agentPath = process.env.IAMCEO_AGENT_BROWSER_PATH;
 if (!explicit || !agentPath) { console.log("IAMCEO_BROWSER_PATH 와 IAMCEO_AGENT_BROWSER_PATH 로 실행 파일을 주세요"); process.exit(2); }
@@ -84,16 +89,119 @@ const check = (name: string, ok: boolean, more: unknown = "") => { if (!ok) fail
 const load = () => Bun.spawnSync(["/usr/sbin/sysctl", "-n", "vm.loadavg"]).stdout.toString().trim();
 const merge = (runs: Score[][]): Score[] => runs[0]!.map((_, i) => ({ ok: Math.min(...runs.map(r => r[i]!.ok)), ms: middle(runs.map(r => r[i]!.ms)), calls: middle(runs.map(r => r[i]!.calls)), chars: middle(runs.map(r => r[i]!.chars)), longest: middle(runs.map(r => r[i]!.longest)) }));
 const sum = (s: Score[], key: keyof Score) => s.reduce((n, x) => n + x[key], 0);
-/** 겹쳐 세지 않은 메모리(MB). */
-const footprint = async () => { const pids = (await ownBrowsers(systemProcesses, [browser.install.current()!.root], profile)).map(p => p.pid); return { count: pids.length, mb: pids.reduce((n, pid) => { const m = /phys_footprint:\s*([\d.]+)\s*(KB|MB|GB)/i.exec(Bun.spawnSync(["/usr/bin/footprint", "-p", String(pid)]).stdout.toString()) ?? /Footprint:\s*([\d.]+)\s*(KB|MB|GB)/i.exec(Bun.spawnSync(["/usr/bin/footprint", "-p", String(pid)]).stdout.toString()); return n + (m ? Number(m[1]) * ({ KB: 1 / 1024, MB: 1, GB: 1024 } as Record<string, number>)[m[2]!.toUpperCase()]! : 0); }, 0) }; };
-const cpuTime = async () => { const pids = (await ownBrowsers(systemProcesses, [browser.install.current()!.root], profile)).map(p => p.pid); return new Map(Bun.spawnSync(["/bin/ps", "-o", "pid=,time=", "-p", pids.join(",")]).stdout.toString().trim().split("\n").map(line => { const [pid = "", t = ""] = line.trim().split(/\s+/), [m = "0", sec = "0"] = t.split(":"); return [pid, Number(m) * 60 + Number(sec)] as const; })); };
-try {
+const ours = () => ownBrowsers(systemProcesses, [browser.install.current()!.root], profile);
+/** 겹쳐 세지 않은 메모리(MB)와 프로세스의 갈래. */
+const footprint = async () => {
+  const found = await ours(), kinds = new Map<string, number>();
+  let mb = 0;
+  for (const { pid, command } of found) {
+    const m = /(?:phys_footprint|Footprint):\s*([\d.]+)\s*(KB|MB|GB)/i.exec(Bun.spawnSync(["/usr/bin/footprint", "-p", String(pid)]).stdout.toString()), size = m ? Number(m[1]) * ({ KB: 1 / 1024, MB: 1, GB: 1024 } as Record<string, number>)[m[2]!.toUpperCase()]! : 0, kind = /--type=([\w-]+)/.exec(command)?.[1] ?? "browser";
+    mb += size; kinds.set(kind, (kinds.get(kind) ?? 0) + size);
+  }
+  return { count: found.length, mb: Math.round(mb), kinds: [...kinds].sort((x, y) => y[1] - x[1]).map(([kind, size]) => `${kind} ${Math.round(size)}`).join(", ") };
+};
+const cpuTime = async () => { const pids = (await ours()).map(p => p.pid); return new Map(Bun.spawnSync(["/bin/ps", "-o", "pid=,time=", "-p", pids.join(",")]).stdout.toString().trim().split("\n").map(line => { const [pid = "", t = ""] = line.trim().split(/\s+/), [m = "0", sec = "0"] = t.split(":"); return [pid, Number(m) * 60 + Number(sec)] as const; })); };
+const cpuFor = async (ms: number) => { const before = await cpuTime(); await Bun.sleep(ms); return [...await cpuTime()].reduce((n, [pid, t]) => n + t - (before.get(pid) ?? 0), 0); };
+/** 그동안 이 프로세스(운영에서는 IAMCEO 서버)가 다른 일을 못 한 가장 긴 시간. */
+const stall = async <T>(work: () => Promise<T>): Promise<{ got: T; ms: number; stuck: number }> => { let last = performance.now(), stuck = 0; const at = last, timer = setInterval(() => { const now = performance.now(); stuck = Math.max(stuck, now - last - 5); last = now; }, 5); try { const got = await work(); return { got, ms: Math.round(performance.now() - at), stuck: Math.round(Math.max(stuck, performance.now() - last)) }; } finally { clearInterval(timer); } };
+const fresh = (id: string, more: Partial<TeamPort> = {}) => { const cwd = join(work, id); mkdirSync(cwd, { recursive: true }); const team = new BrowserTeam({ browser, agent, sessionKey: () => "1", busy: () => true, tell: () => {}, ...more }); return { team, use: async (args: BrowserToolArgs, as = id) => { const at = join(work, as); mkdirSync(at, { recursive: true }); const got = await team.run({ id: as, cwd: at }, args); return got.text; } }; };
+/** 브라우저를 껐다가 새로 켜게 한다. */
+const cold = () => (browser as unknown as { stop(): Promise<void> }).stop();
+const comma = (n: number) => n.toLocaleString("en-US");
+const LIMIT = { answer: 13_500, same: 200, small: 500, find: 1_500, save: 1_500, stuck: 250 } as const;
+
+/** 화면마다 정답 목록. 줄이지 않은 것에서도 재어 무엇이 원래 없던 것인지 함께 적는다. */
+async function facts(): Promise<void> {
+  const { team, use } = fresh("facts"), record: Record<string, string> = {};
+  await browser.openTeam("base"); const { link: _, ...to } = browser.bridge.open("base"), daemon = await AgentDaemon.start(agentPath!, browser.dir, to), only = arg("only");
+  say("\n| 화면 | 기준선: 말없이 빠짐 | 우리 것: 말없이 빠짐 | 기준선 글자 | 우리 글자 |\n|---|---|---|---|---|");
+  let base0 = 0, ours0 = 0;
+  for (const truth of TRUTHS.filter(t => !only || t.path.includes(only))) {
+    browser.bridge.link("base")!.begin(false); await daemon.call({ action: "navigate", url: base + truth.path }); await Bun.sleep(1_500);
+    browser.bridge.link("base")!.begin(false); const raw = String((await daemon.call({ action: "snapshot" })).data?.snapshot ?? ""); record[truth.path] = raw;
+    let part = await use({ action: "open", url: base + truth.path }), text = part, chars = part.length;
+    for (let next; (next = /이어서 read from=(\d+)/.exec(part)?.[1]);) { part = await use({ action: "read", from: Number(next) }); chars += part.length; text += `\n${part}`; }
+    // 기준선은 빠졌다고 말하는 법이 없다. 남의 글과 견주려고 told 와 extra 도 빠진 것으로 센다.
+    const plain = lost(truth, raw, true), was = plain.gone.length + lost({ path: "", facts: [...truth.told?.facts ?? [], ...truth.extra ?? []] }, raw, true).gone.length, now = lost(truth, text), n = now.gone.length + now.untold.length;
+    base0 += was; ours0 += n;
+    say(`| ${truth.path} | ${was} | ${n} | ${comma(raw.length)} | ${comma(chars)} |`);
+    if (n) { check(`정답: ${truth.path}`, false, JSON.stringify([now, text.slice(0, 1_500)])); if (process.argv.includes("--raw")) say(raw.slice(0, 3_000)); }
+  }
+  check(`정답 목록: 말없이 빠진 것 ${ours0}개(기준선 ${base0}개)`, ours0 === 0);
+  await daemon.stop(); browser.bridge.close("base"); await browser.closeTeam("base"); await team.stop();
+  if (process.argv.includes("--record")) { const keep = ["/enter", "/list?p=2", "/news", "/form", "/values", "/frames", "/shadow", "/folded", "/canvas", "/rules", "/nested", "/marks"]; writeFileSync(join(import.meta.dir, "../tests/fixtures/browser-trees.json"), `${JSON.stringify(Object.fromEntries(keep.map(path => [path, record[path]!.replaceAll(base, "http://a.test").replaceAll(site.far, "http://b.test")])), null, 1)}\n`); say("tests/fixtures/browser-trees.json 을 다시 적었다"); }
+}
+
+/** 동작마다 AI 가 받는 글자 수. */
+async function chars(): Promise<void> {
+  const { team, use } = fresh("chars"), { $schema: _, ...schema } = z.toJSONSchema(BrowserSchema) as Record<string, unknown>, part = (name: string) => readFileSync(join(import.meta.dir, "../server/roles/parts", name), "utf8").length;
+  const always = { 설명: BROWSER_DESCRIPTION.length, 도구: BROWSER_DESCRIPTION.length + JSON.stringify(schema).length, 지침: part("site-login-own.md") };
+  say(`\n웹 일을 하지 않아도 늘 실리는 것: browser 도구 ${comma(always.도구)}자(설명 ${always.설명}자), 지침 두 줄 ${always.지침}자, 로그인 지침 ${part("site-login.md")}자`);
+  check("늘 실리는 것: 설명 700자, 도구 2,300자, 지침 두 줄 안쪽", always.설명 < 700 && always.도구 < 2_300 && readFileSync(join(import.meta.dir, "../server/roles/parts/site-login-own.md"), "utf8").trim().split("\n").length <= 2, always);
+  const n = (text: string, name: string) => refAt(text, name, /\[(e\d+)\]/g), rows: [string, string, number, number][] = [], add = (page: string, name: string, text: string, most: number) => { rows.push([page, name, text.length, most]); return text; };
+  for (const path of ["/like", "/form", "/news", "/table", "/doc"]) {
+    const page = add(path, "열기", await use({ action: "open", url: base + path }), LIMIT.answer);
+    add(path, "다시 읽기(그대로)", await use({ action: "read" }), LIMIT.same);
+    if (path === "/like") { add(path, "누르기", await use({ action: "click", n: n(page, "단추 좋아요") }), LIMIT.small); add(path, "누르기(바뀐 것 없음)", await use({ action: "click", n: n(page, "아무 일 없음") }), LIMIT.same); }
+    if (path === "/form") { add(path, "쓰기", await use({ action: "type", n: n(page, '칸 "이름"'), text: "지어낸 이" }), LIMIT.small); add(path, "고르기", await use({ action: "select", n: n(page, '고르기 "지역"'), text: "부산" }), LIMIT.small); }
+    if (path === "/table") { add(path, "이어 읽기", await use({ action: "read", from: Number(/이어서 read from=(\d+)/.exec(page)![1]) }), LIMIT.answer); add(path, "찾기", await use({ action: "read", find: "T-1433" }), LIMIT.find); add(path, "파일로", await use({ action: "read", save: true }), LIMIT.save); }
+    if (path === "/doc") add(path, "열면서 찾기", await use({ action: "open", url: base + path, find: "37개월" }), LIMIT.find);
+  }
+  say("\n| 화면 | 동작 | 글자 | 한도 |\n|---|---|---|---|"); for (const [page, name, got, most] of rows) say(`| ${page} | ${name} | ${comma(got)} | ${comma(most)} |`);
+  check("동작마다 글자 수가 한도 안이다", rows.every(([, , got, most]) => got <= most), rows.filter(([, , got, most]) => got > most));
+  await team.stop();
+}
+
+/** 아주 긴 문서: 멈추지 않고, 함께 쓰는 다른 직원의 탭과 서버를 붙들지 않는다. */
+async function huge(): Promise<void> {
+  const { team, use } = fresh("huge"), sizes = (arg("sizes") ?? "6000,20000,60000").split(",").map(Number);
+  await use({ action: "open", url: `${base}/like` }, "other");
+  say("\n| 항목 | 열기 | 찾기 | 글자 | 서버가 멈춘 가장 긴 시간 | 읽은 길 |\n|---|---|---|---|---|---|");
+  for (const size of sizes) {
+    const one = await stall(() => use({ action: "open", url: `${base}/huge?n=${size}` })), two = await stall(() => use({ action: "read", find: "마지막 줄 777" })), other = await use({ action: "read" }, "other");
+    say(`| ${comma(size)} | ${one.ms}ms | ${two.ms}ms | ${/전체 ([\d,]+)자/.exec(one.got)?.[1] ?? "?"} | ${one.stuck}ms, ${two.stuck}ms | ${one.got.includes("글만 읽었다") ? "글만" : "구조"} |`);
+    check(`아주 긴 문서 ${comma(size)}: 맨 끝의 글을 찾고, 다른 직원의 화면은 그대로다`, one.got.includes("[웹 화면 끝]") && two.got.includes("마지막 줄 777") && other.includes("앞서 준 화면과 같다"), [one.got.slice(0, 300), two.got.slice(0, 300), other.slice(0, 300)]);
+    if (Math.max(one.stuck, two.stuck) > LIMIT.stuck) say(`  목표(${LIMIT.stuck}ms)를 넘게 서버를 붙들었다`);
+  }
+  await team.stop();
+}
+
+/** 메모리와 얼린 탭의 CPU. 메모리는 목표일 뿐이라 넘어도 실패로 치지 않고 적는다. */
+async function weight(): Promise<void> {
+  await cold(); const { team, use } = fresh("w"), pages = ["/news", "/table", "/doc", "/form", "/enter", "/frames"], far = (i: number) => site.far.replace("login.", `w${i}.`);
+  say("\n| 탭 | 프로세스 | 메모리 | 갈래(MB) |\n|---|---|---|---|");
+  const at: Record<number, number> = {};
+  for (const [i, path] of pages.entries()) { await use({ action: "open", url: far(i) + path }, `w${i}`); if (![1, 3, 6].includes(i + 1)) continue; await Bun.sleep(1_500); const now = await footprint(); at[i + 1] = now.mb; say(`| ${i + 1} | ${now.count} | ${now.mb}MB | ${now.kinds} |`); }
+  say(`탭 하나 ${at[1]}MB(목표 600), 하나 더마다 ${Math.round((at[6]! - at[1]!) / 5)}MB(목표 200)`);
+  await Bun.sleep(17_000); const frozen = await footprint(); say(`여섯을 모두 얼린 뒤 ${frozen.mb}MB (${frozen.kinds})`);
+  check("얼린 탭 여섯: 60초 동안 CPU 1초 안쪽", await cpuFor(60_000).then(sec => { say(`얼린 탭 여섯, 60초 동안 CPU ${sec.toFixed(2)}초`); return sec < 1; }));
+  await team.clear(); await Bun.sleep(500);
+  await use({ action: "open", url: `${base}/ads` }, "w0"); const awake = await cpuFor(8_000); await Bun.sleep(9_500); const asleep = await cpuFor(60_000);
+  check(`움직이는 화면: 깨어 있을 때 8초에 CPU ${awake.toFixed(1)}초, 얼린 뒤 60초에 ${asleep.toFixed(2)}초(1초 안쪽)`, asleep < 1);
+  for (let i = 0; i < 30; i++) await use({ action: "open", url: base + pages[i % pages.length]! }, "w0");
+  await Bun.sleep(1_500); const long = await footprint(); await Bun.sleep(17_000); const after = await footprint(); say(`한 탭에서 화면 30개를 연 뒤 ${long.mb}MB (${long.kinds}), 쉬어서 얼린 뒤 ${after.mb}MB (${after.kinds})`);
+  await team.stop();
+}
+
+/** 턴이 끝나고 시간이 지나면 브라우저도 데몬도 남지 않는다. 시간만 짧게 줄여 본다. */
+async function rest(): Promise<void> {
+  const daemons: AgentDaemon[] = [], small = new OwnBrowser({ home, explicit, allowLocal: true, install: { created: () => {} }, limits: { restMs: 1_000 } }); let busy = true;
+  await cold();
+  const team = new BrowserTeam({ browser: small, agent, sessionKey: () => "1", busy: () => busy, tell: () => {}, limits: { daemonMs: 1_000, tabMs: 1_000 }, start: async (bin, dir, to) => { const one = await AgentDaemon.start(bin, dir, to); daemons.push(one); return one; } });
+  check("쉬기: 만들기만 해서는 아무것도 켜지 않는다", (await ours()).length === 0);
+  await team.run({ id: "a", cwd: work }, { action: "open", url: `${base}/like` }); await Bun.sleep(17_000);
+  check("쉬기: 턴이 이어지는 동안에는 끄지 않는다", (await ours()).length > 0 && daemons.some(d => !d.closed));
+  busy = false; const at = Date.now(); while (((await ours()).length || daemons.some(d => !d.closed)) && Date.now() - at < 60_000) await Bun.sleep(500);
+  check(`쉬기: 턴이 끝나고 쉬면 프로세스 0개(${Math.round((Date.now() - at) / 1_000)}초, 운영에서는 데몬 ${TEAM_LIMITS.daemonMs / 60_000}분·탭 ${TEAM_LIMITS.tabMs / 60_000}분·브라우저 ${BROWSER_LIMITS.restMs / 60_000}분 뒤)`, (await ours()).length === 0 && daemons.every(d => d.closed), [(await ours()).length]);
+  await team.stop(); await small.close();
+}
+
+async function tasks(): Promise<void> {
   const times = Number(arg("times") ?? 3), only = arg("only"), tasks = TASKS.filter(([name]) => !only || name.includes(only));
-  say(`부하 ${load()}`);
   const ours: Score[][] = [], plain: Score[][] = [];
   for (let i = 0; i < times; i++) { plain.push(await round("plain", tasks)); ours.push(await round("ours", tasks)); }
   const a = merge(plain), b = merge(ours);
-  say("| 과제 | 기준선 | 우리 것 |\n|---|---|---|");
+  say("\n| 과제 | 기준선 | 우리 것 |\n|---|---|---|");
   tasks.forEach(([name], i) => say(`| ${name} | ${a[i]!.ok ? "됨" : "안 됨"} ${a[i]!.ms}ms 부름 ${a[i]!.calls} ${a[i]!.chars.toLocaleString("en-US")}자 | ${b[i]!.ok ? "됨" : "안 됨"} ${b[i]!.ms}ms 부름 ${b[i]!.calls} ${b[i]!.chars.toLocaleString("en-US")}자 |`));
   say(`| 합 | ${sum(a, "ok")}개 ${sum(a, "ms")}ms 부름 ${sum(a, "calls")} ${sum(a, "chars").toLocaleString("en-US")}자 | ${sum(b, "ok")}개 ${sum(b, "ms")}ms 부름 ${sum(b, "calls")} ${sum(b, "chars").toLocaleString("en-US")}자 |`);
   check("해낸 수가 같거나 많다", sum(b, "ok") >= sum(a, "ok") && sum(b, "ok") === tasks.length, [sum(a, "ok"), sum(b, "ok")]);
@@ -107,17 +215,11 @@ try {
   check("걸린 시간의 합과 가운데 값이 같거나 짧다(부름마다 AI 1초)", slow.reduce((x, y) => x + y) <= base0.reduce((x, y) => x + y) && middle(slow) <= middle(base0), [base0, slow]);
   for (const [i, ms] of slow.entries()) if (ms > base0[i]!) say(`  더 걸린 과제: ${tasks[i]![0]} ${base0[i]}ms → ${ms}ms`);
   if (process.argv.includes("--off")) for (const key of ["delta"] as const) { const runs: Score[][] = []; for (let i = 0; i < times; i++) runs.push(await round("ours", tasks, { [key]: true })); const c = merge(runs); say(`${key} 를 끄면: ${sum(c, "ok")}개 ${sum(c, "ms")}ms 부름 ${sum(c, "calls")} ${sum(c, "chars").toLocaleString("en-US")}자 (켠 것 ${sum(b, "ms")}ms ${sum(b, "chars").toLocaleString("en-US")}자)`); }
-  if (!only) {
-    // 아주 긴 문서(칸 3만 개): 12초를 넘기면 구역으로 나누어 읽어야 한다(설계 16장).
-    { const cwd = join(work, "huge"), team = new BrowserTeam({ browser, agent, sessionKey: () => "1", busy: () => true, tell: () => {} }); mkdirSync(cwd, { recursive: true }); const at = performance.now(), got = await team.run({ id: "huge", cwd }, { action: "open", url: `${base}/huge` }), ms = Math.round(performance.now() - at), t2 = performance.now(), found = await team.run({ id: "huge", cwd }, { action: "read", find: "마지막 줄 777" }), ms2 = Math.round(performance.now() - t2); check(`아주 긴 문서: 열기 ${ms}ms, 찾기 ${ms2}ms, ${/전체 ([\d,]+)자/.exec(got.text)?.[1] ?? "?"}자`, !got.isError && found.text.includes("마지막 줄 777"), [got.text.slice(0, 300), found.text.slice(0, 300)]); await team.clear(); }
-    // 무게. 목표일 뿐이라 넘어도 실패로 치지 않고 적는다.
-    const cwd = join(work, "w"), team = new BrowserTeam({ browser, agent, sessionKey: () => "1", busy: () => true, tell: () => {} }); mkdirSync(cwd, { recursive: true });
-    await team.run({ id: "w1", cwd }, { action: "open", url: `${base}/news` }); await Bun.sleep(1_000); const one = await footprint();
-    await team.run({ id: "w2", cwd }, { action: "open", url: `${base}/table` }); await Bun.sleep(1_000); const two = await footprint();
-    await Bun.sleep(17_000); const before = await cpuTime(); await Bun.sleep(30_000); const after = await cpuTime();
-    say(`무게: 탭 하나 프로세스 ${one.count}개 ${Math.round(one.mb)}MB(목표 600), 하나 더 ${Math.round(two.mb - one.mb)}MB(목표 200), 얼린 채 30초 동안 CPU ${[...after].reduce((n, [pid, t]) => n + t - (before.get(pid) ?? 0), 0).toFixed(2)}초(목표 0.5)`);
-    await team.stop();
-  }
+}
+const PARTS = { facts, chars, tasks, huge, weight, rest, server: () => serverIdle(explicit!, agentPath!, say, check) };
+try {
+  say(`부하 ${load()}`);
+  for (const name of (arg("part") ?? Object.keys(PARTS).join(",")).split(",") as (keyof typeof PARTS)[]) await PARTS[name]();
 } finally {
   await browser.close(); site.stop();
   const left = (await ownBrowsers(systemProcesses, [browser.install.current()!.root], profile)).length; check("끝: 남은 브라우저가 없다", left === 0, left);

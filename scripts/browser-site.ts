@@ -15,6 +15,40 @@ export const NEWS = Array.from({ length: 90 }, (_, i) => ({ title: `지역 소�
 export const PAGES = Array.from({ length: 6 }, (_, p) => Array.from({ length: 12 }, (_, i) => ({ no: `R-${p * 12 + i + 1}`, city: ["서울", "부산", "대전", "광주"][(p + i) % 4]!, count: 100 + p * 31 + i * 7 })));
 export const FACTS = ["접힌 글: 환불은 14일 안에", "펼친 글: 배송은 3일", "단추로 접힌 글: 교환은 7일"];
 
+/** 화면마다 정답. facts 는 한 번 열어 끝까지(이어 읽기까지) 읽은 글에 그대로 있어야 하는 것이고, told 는 화면에 바로 나오지 않아 빠질 수 있지만 그때는 결과가 그렇다고 말해야 하는 것이다. row 는 줄 그대로 있어야 한다. */
+export interface Truth { path: string; facts?: string[]; rows?: string[]; told?: { say: RegExp; facts: string[] }; /** 줄이지 않은 agent-browser 도 주지 않는 것. */ extra?: string[] }
+export const TRUTHS: Truth[] = [
+  { path: "/enter", facts: ["거래 자료실", "담당 지어낸이 님, 받을 파일이 1개 있습니다."], rows: ["날짜 | 이름 | 금액 | 상태", "2026-12-01 | 겨울 정산 | 1,204,500 | 완료", "2026-12-08 | 창고 이전 | 88,000 | 보류"] },
+  { path: "/table", facts: ["2026년 거래"], rows: ROWS.map(r => `${r.no} | ${r.day} | ${r.who} | ${r.sum} | ${r.state} | ${r.memo}`) },
+  { path: "/list?p=2", rows: PAGES[1]!.map(r => `${r.no} | ${r.city} | ${r.count}`) },
+  { path: "/news", facts: NEWS.flatMap(n => [n.title, n.body, n.by, n.time]) },
+  { path: "/doc", facts: DOC.flatMap(d => [d.title, d.text.trim()]) },
+  { path: "/form", facts: ["이름", "전화", "지역", "서울", "부산", "대전", "새로", "이어서", "안내를 읽음", "내용", "신청"] },
+  { path: "/values", facts: ["지어낸 값 71", "2026-12-25", "고른 도시 부산", "켜 둔 알림", "꺼 둔 알림", "진행 72", "여러 줄 첫째", "여러 줄 둘째"], extra: ["예: 010-0000-0000"] },
+  { path: "/frames", facts: ["바깥 글 11번", "프레임 1 속 글 11번", "프레임 2 속 글 22번", "srcdoc 속 글 33번"] },
+  { path: "/shadow", facts: ["그림자 속 글 44번", "그림자 값 45"] },
+  { path: "/folded", facts: [FACTS[1]!, "환불", "배송", "교환"], told: { say: /접힌 곳 2군데/, facts: [FACTS[0]!, FACTS[2]!] } },
+  { path: "/canvas", facts: ["아래 설명 55번"], told: { say: /그림판 1개/, facts: ["그림 속 글 56번"] } },
+  { path: "/feed", facts: FEED.slice(0, 20), told: { say: /read all: true/, facts: FEED.slice(20) } },
+  { path: "/windowed", facts: WINDOWED.slice(0, 15), told: { say: /read all: true/, facts: WINDOWED.slice(24) } },
+  { path: "/rules", facts: ["다섯째 일", "여섯째 일", "작은 일 하나", "점 찍은 일"], rows: ["5. 다섯째 일", "6. 여섯째 일"] },
+  { path: "/nested", facts: ["옛 화면 머리", "옛 화면 꼬리"], rows: ["품목 | 수 | 비고 | 값", "연필 | 12 |  | 3,400", "공책 |  | 품절 | 5,600"] },
+  { path: "/spans", facts: ["서울", "강남 81", "서초 82"], told: { say: /세로로 합친 칸 1개/, facts: ["서울 | 서초 82"] } },
+  { path: "/veiled", facts: ["보통 글 61번"], extra: ["화면에만 보이는 값 62번", "세는 중 63개"] },
+  { path: "/modal", facts: ["동의 창 글 64번"], told: { say: /창이 떠 있어/, facts: ["창 뒤의 글 65번"] } },
+  { path: "/dialog", facts: ["진짜 창 글 67번"], told: { say: /창이 떠 있어/, facts: ["창 뒤의 글 68번"] } },
+  { path: "/late", facts: ["늦게 온 제목 88번", "본문 89번", "끝 90번"] },
+  { path: "/marks", facts: ["H2O", "코드 둘째 줄 = 5", "낱말 뜻풀이", "인용한 글 74번", "그림 설명 75번", "표 밖 글 76번", "지운 값 9,900", "새 값 8,800"] },
+];
+/** 정답 가운데 글에 없는 것. 빈칸 차이는 보지 않는다. rows 는 번호를 뺀 줄이 똑같아야 한다. */
+export function lost(truth: Truth, text: string, plain = false): { gone: string[]; untold: string[] } {
+  const flat = (t: string) => t.replace(/\[e\d+\] /g, "").replace(/\s+/g, ""), all = flat(plain ? text.replace(/^ *- [\w-]+ ?|"|\[(?:ref|level)=[^\]]*\]/gm, "") : text), lines = new Set(text.split("\n").map(l => l.replace(/^[+-] (?=\d+\. )/, "").replace(/\[e\d+\] /g, "").trim()));
+  const no = (facts: readonly string[] = []) => facts.filter(f => !all.includes(flat(f)));
+  // 줄이지 않은 구조에는 줄 모양이 없다. 칸마다 있는지만 본다.
+  const rows = (truth.rows ?? []).filter(r => plain ? r.split(/ \| |\. /).some(cell => cell && !all.includes(flat(cell))) : !lines.has(r.trim()));
+  return { gone: [...no(truth.facts), ...rows, ...(plain ? [] : no(truth.extra))], untold: truth.told && !truth.told.say.test(text) ? no(truth.told.facts) : [] };
+}
+
 export interface Site { base: string; far: string; stop(): void; /** 양식으로 받은 것. */ posted: Record<string, string>[]; hits: Map<string, number>; signed(): boolean; out(): void; puts: number }
 export function browserSite(): Site {
   let sid = "";
@@ -34,7 +68,7 @@ export function browserSite(): Site {
     if (path === "/table") return page("긴 표", `<h1>거래 목록</h1><table><caption>2026년 거래</caption><thead><tr><th>번호<th>날짜<th>거래처<th>금액<th>상태<th>메모<tbody>${ROWS.map(r => `<tr><td>${r.no}<td>${r.day}<td><a href="/one/${r.no}">${r.who}</a><td>${r.sum}<td><img alt=${r.state} width=10 height=10><td>${r.memo}`).join("")}</table>`);
     if (path.startsWith("/one/")) return page("거래 하나", `<h1>${path.slice(5)}</h1><p>거래 하나의 화면</p>`);
     if (path === "/feed") return page("끝없는 목록", `<h1>소식</h1><ul id=l></ul><script>let n=0,busy=0;async function more(){if(busy||n>=${FEED.length})return;busy=1;const r=await fetch('/feed-api?from='+n);for(const t of await r.json()){const li=document.createElement('li');li.textContent=t;li.style.height='60px';l.append(li);n++}busy=0;if(document.documentElement.scrollHeight-innerHeight-scrollY<300)more()}addEventListener('scroll',()=>{if(document.documentElement.scrollHeight-innerHeight-scrollY<300)more()});more()</script>`);
-    if (path === "/huge") return page("아주 긴 문서", `<h1>모음</h1>${Array.from({ length: 6_000 }, (_, i) => `<p><b>항목 ${i}</b> 설명 글 ${i} <a href="/one/${i}">자세히 ${i}</a><sup>[${i}]</sup></p>`).join("")}<p>마지막 줄 777</p>`);
+    if (path === "/huge") return page("아주 긴 문서", `<h1>모음</h1>${Array.from({ length: Number(url.searchParams.get("n") ?? 6_000) }, (_, i) => `<p><b>항목 ${i}</b> 설명 글 ${i} <a href="/one/${i}">자세히 ${i}</a><sup>[${i}]</sup></p>`).join("")}<p>마지막 줄 777</p>`);
     if (path === "/feed-api") { await Bun.sleep(120); const from = Number(url.searchParams.get("from")); return Response.json(FEED.slice(from, from + 20)); }
     if (path === "/windowed") return page("보이는 줄만 두는 목록", `<h1>재고</h1><div id=v style="height:500px;overflow-y:auto;position:relative"><div id=s style="position:relative;height:${WINDOWED.length * 30}px"></div></div><script>const D=${JSON.stringify(WINDOWED)};function draw(){const a=Math.max(0,Math.floor(v.scrollTop/30)-3);s.innerHTML=D.slice(a,a+24).map((t,i)=>'<div style="position:absolute;height:30px;top:'+(a+i)*30+'px">'+t+'</div>').join('')}v.addEventListener('scroll',draw);draw()</script>`);
     if (path === "/folded") return page("접힌 글", `<h1>자주 묻는 것</h1><details><summary>환불</summary><p>${FACTS[0]}</p></details><details open><summary>배송</summary><p>${FACTS[1]}</p></details><button aria-expanded=false onclick="this.setAttribute('aria-expanded','true');x.hidden=false">교환</button><div id=x hidden><p>${FACTS[2]}</p></div>`);
@@ -42,6 +76,17 @@ export function browserSite(): Site {
     if (path === "/inner") { const n = url.searchParams.get("n"); return page("안", `<p>프레임 ${n} 속 글 ${n}${n}번</p><button onclick="o.textContent='프레임 ${n} 눌림'">프레임 ${n} 단추</button><p id=o></p>`); }
     if (path === "/shadow") return page("그림자", `<h1>그림자</h1><x-card></x-card><script>customElements.define('x-card',class extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'open'});r.innerHTML='<p>그림자 속 글 44번</p><input placeholder="그림자 칸" value="그림자 값 45"><button>그림자 단추</button><p id=o></p>';r.querySelector('button').onclick=()=>{r.querySelector('#o').textContent='그림자 눌림'}}})</script>`);
     if (path === "/canvas") return page("그림판", `<h1>그래프</h1><canvas id=c width=600 height=300></canvas><p>아래 설명 55번</p><script>const x=c.getContext('2d');x.font='30px sans-serif';x.fillText('그림 속 글 56번',40,100)</script>`);
+    if (path === "/values") return page("채워진 칸", `<h1>내 설정</h1><label>별명 <input value="지어낸 값 71"></label><label>날 <input type=date value=2026-12-25></label><label>도시 <select><option>서울<option selected>고른 도시 부산</select></label><label><input type=checkbox checked> 켜 둔 알림</label><button role=switch aria-checked=false>꺼 둔 알림</button><progress aria-label="진행 72" value=72 max=100></progress><label>메모 <textarea>여러 줄 첫째\n여러 줄 둘째</textarea></label><label>전화번호 <input name=t placeholder="예: 010-0000-0000"></label>`);
+    if (path === "/rules") return page("번호 목록", `<h1>할 일</h1><ol start=5><li>다섯째 일<li>여섯째 일<ol type=a><li>작은 일 하나</ol></ol><ul><li>점 찍은 일</ul>`);
+    if (path === "/nested") return page("옛 화면", `<table width=800 cellpadding=0><tr><td>옛 화면 머리</td></tr><tr><td><table border=1><tr><th>품목<th>수<th>비고<th>값<tr><td>연필<td>12<td><td>3,400<tr><td>공책<td><td>품절<td>5,600</table></td></tr><tr><td>옛 화면 꼬리</td></tr></table>`);
+    if (path === "/spans") return page("합친 칸", `<h1>지점</h1><table border=1><tr><th>도시<th>구<tr><td rowspan=2>서울<td>강남 81<tr><td>서초 82</table>`);
+    if (path === "/veiled") return page("숨긴 글", `<h1>숨긴 글</h1><p>보통 글 61번</p><div aria-hidden=true>화면에만 보이는 값 62번</div><span aria-hidden=true style="font-family:icons">arrow_forward</span><p aria-hidden=true>세는 중 <b>63</b>개</p><p aria-hidden=true>보통 글 61번</p>`);
+    if (path === "/modal") return page("동의 창", `<h1>본문</h1><p>창 뒤의 글 65번</p><div role=dialog aria-modal=true aria-label=동의 style="position:fixed;inset:100px;background:#fff"><p>동의 창 글 64번</p><button onclick="this.parentElement.remove()">닫기</button></div>`);
+    if (path === "/dialog") return page("진짜 창", `<h1>본문</h1><p>창 뒤의 글 68번</p><dialog id=d><p>진짜 창 글 67번</p><button onclick="d.close()">닫기</button></dialog><script>d.showModal()</script>`);
+    if (path === "/marks") return page("여러 가지 글", `<h1>여러 가지</h1><p>H<sub>2</sub>O 는 물이다</p><pre>코드 첫 줄\n코드 둘째 줄 = 5</pre><dl><dt>낱말<dd>낱말 뜻풀이</dl><blockquote><p>인용한 글 74번</p></blockquote><figure><img alt="그림 설명 75번" width=20 height=20><figcaption>그림</figcaption></figure><p><del>지운 값 9,900</del> <ins>새 값 8,800</ins></p>표 밖 글 76번`);
+    // 광고처럼 쉬지 않고 움직이는 화면: 움직이는 그림, 0.05초마다 도는 계산, 다른 출처의 광고 프레임 여섯.
+    if (path === "/ads") return page("움직이는 화면", `<style>@keyframes r{to{transform:rotate(1turn)}}.s{width:80px;height:80px;background:linear-gradient(red,blue);animation:r 1s linear infinite}</style><h1>기사</h1><p>기사 글 77번</p><div class=s></div><canvas id=c width=300 height=200></canvas><script>let n=0;const x=c.getContext('2d');(function draw(){x.clearRect(0,0,300,200);for(let i=0;i<200;i++)x.fillRect((n+i*7)%300,i,5,5);n++;requestAnimationFrame(draw)})();setInterval(()=>{let s=0;for(let i=0;i<2e5;i++)s+=Math.sqrt(i);window.s=s},50)</script>${[0, 1, 2, 3, 4, 5].map(i => `<iframe width=300 height=120 src="http://login.iamceo.test:${far.port}/ad?i=${i}"></iframe>`).join("")}`);
+    if (path === "/ad") return page("광고", `<style>@keyframes m{to{margin-left:200px}}p{animation:m 1s infinite alternate}</style><p>광고 ${url.searchParams.get("i")}</p><script>setInterval(()=>{let s=0;for(let i=0;i<1e5;i++)s+=Math.sin(i);window.s=s},50)</script>`);
     if (path === "/form") {
       if (req.method === "POST") { const f = Object.fromEntries([...(await req.formData()).entries()].map(([k, v]) => [k, String(v)])); posted.push(f); return page("접수됨", `<h1>접수됨</h1><p>접수 번호 A-${posted.length}</p><dl>${Object.entries(f).map(([k, v]) => `<dt>${k}<dd>${v}`).join("")}</dl>`); }
       return page("신청서", `<h1>신청서</h1><form method=post action=/form><p><label>이름 <input name=name></label><p><label>전화 <input name=tel type=tel></label><p><label>지역 <select name=city><option value=s>서울<option value=b>부산<option value=d>대전</select></label><p><label><input type=radio name=kind value=new> 새로</label><label><input type=radio name=kind value=again checked> 이어서</label><p><label><input type=checkbox name=agree value=yes> 안내를 읽음</label><p><label>내용 <textarea name=body></textarea></label><p><button>신청</button></form>`);

@@ -27,6 +27,8 @@ export class FakeChrome {
   /** 관으로 온 명령 그대로(글자). */
   lines: string[] = [];
   failInsert = false;
+  /** 화면에서 돈 우리 함수(pageFacts·pageWords 등)의 답. */
+  page: Record<string, unknown> = {};
   /** 답하지 않는 명령. */
   mute = new Set<string>();
   cookies: Record<string, unknown>[] = [];
@@ -84,6 +86,7 @@ export class FakeChrome {
   private inPage(code: string, url: string): unknown {
     const name = /^\(function (\w+)/.exec(code)?.[1];
     if (name === "lookFrame") { const { origin, pathname: path } = new URL(url); return { origin, path, doc: 1, loaded: true, passwords: 1, id: true, code: false, codeBoxes: 0, change: false, logout: false, captcha: false, keypad: false, action: true, area: 100_000 }; }
+    if (name && name in this.page) return this.page[name];
     return name === "checkField" ? "ok" : name === "readyField" ? 0 : name === "filledField" ? { length: 5, focused: true } : null;
   }
   /** 이 가짜를 띄우는 브라우저. 실행 파일 자리에는 빈 파일을 둔다. */

@@ -383,7 +383,10 @@ export class ApiRecovery {
       const stalled = p.members.filter(m => !m.awaitingResult);
       return { since: p.since, affectedMemberIds: stalled.map(m => m.memberId), lastProbeAt: null, cause: "provider", cli: p.cli, retryAt: stalled.map(m => m.retryAt).sort()[0]! };
     }
-    return o?.active ? { since: o.since, affectedMemberIds: o.affected.filter(a => !a.carried).map(a => a.memberId), lastProbeAt: o.lastProbeAt } : null;
+    if (!o?.active) return null;
+    // 인터넷이 끊긴 동안 AI 회사 장애로 멈춘 팀장도 함께 센다. 둘 다 멈춰 기다리는 팀장이고, 화면의 줄은 하나다.
+    const stopped = [...o.affected.filter(a => !a.carried).map(a => a.memberId), ...(this.state.providers ?? []).flatMap(p => p.members.filter(m => !m.awaitingResult).map(m => m.memberId))];
+    return { since: o.since, affectedMemberIds: [...new Set(stopped)], lastProbeAt: o.lastProbeAt };
   }
   // ---- 0.5.0: AI 회사 장애. 인터넷 끊김(outage)과 따로 둔다: 탐침이 아니라 다시 해 본 결과로만 끝난다. ----
   /** 턴이 AI 회사 서버의 문제(529·5xx·붐빔)로 끝났다. 대화에는 CLI 마다 한 번만 알리고, 될 때까지 간격을 늘려 가며 이어 본다. */

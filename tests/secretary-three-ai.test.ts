@@ -116,7 +116,10 @@ for (const cli of ALL) describe(`${cli} 비서`, () => {
     expect(t.orch.apiRecovery.usageLimited(t.secretary.id)).toBe(false);
     await Bun.sleep(100);
     expect(t.runner.textsTo(t.secretary.id)).toHaveLength(sent);
-    expect(t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.textCode === "chat.member_error").map(m => m.body).join("\n")).toContain(error);
+    expect(t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.textCode === "chat.member_error").map(m => m.body).join("\n"))
+      .toContain(cli === "claude" ? error : `${cli === "gemini" ? "Gemini" : "Codex"}에 로그인하면 이어 갑니다`);
+    // 0.5.0: 로그인이 풀린 것은 대화에 할 일로 적고 원문은 활동에 남긴다(API 키 문제는 로그인으로 풀리지 않아 원문 그대로다).
+    if (cli !== "claude") expect(t.store.listActivity(t.secretary.id).map(a => a.text).join("\n")).toContain(error);
     expect(t.store.getSecretaryMode(t.project.id).cli).toBe(cli);
     // 앱에서 다시 로그인하면(계정이 바뀐 때) 같은 AI 의 같은 대화로 다시 열리고, 다시 한 말에 답한다.
     const launched = starts(t).length;

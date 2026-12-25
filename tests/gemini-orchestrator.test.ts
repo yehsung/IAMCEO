@@ -1196,12 +1196,14 @@ describe("Gemini 팀장의 설정 변경·압축·한도", () => {
     await failTurn("translate", busy.id, transient);
     await until("용량 제한은 장애", () => t.orch.apiRecovery.outage()?.affectedMemberIds.includes(busy.id) ?? false);
     expect(t.orch.apiRecovery.usageLimited(busy.id)).toBe(false);
-    // 로그인 글은 지금처럼 일반 오류로 알린다(한도·장애로 보류하지 않는다).
+    // 로그인 글은 일반 오류로 알린다(한도·장애로 보류하지 않는다).
     await failTurn("review", login.id, auth);
     await until("인증 오류", () => t.store.requireMember(login.id).status === "error");
     expect(t.store.requireMember(login.id).lastError).toBe(auth);
     expect(t.orch.apiRecovery.holdReason(login.id)).toBeNull();
-    expect(t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.textCode === "chat.member_error").map(m => m.body).join("\n")).toContain("Verification required");
+    expect(t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.textCode === "chat.member_error").map(m => m.body).join("\n")).toContain("Gemini에 로그인하면 이어 갑니다");
+    // 대화에는 할 일을 적고(0.5.0), 원문은 상태(lastError)와 활동에 남는다.
+    expect(t.store.listActivity(login.id).map(a => a.text).join("\n")).toContain("Verification required");
   });
 
   test("429 글인데 그 갈래의 칸 하나가 남은 비율 없이 왔다(agy 의 omitempty): 바닥났는지 모르므로 장애로 바꾸지 않고 사용 한도로 둔다", async () => {

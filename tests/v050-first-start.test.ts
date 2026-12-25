@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { coreSetup, type CoreEnv } from "./fixtures/core-harness.ts";
+import { rejection } from "./fixtures/settle.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close().catch(() => {}); });
@@ -56,5 +57,5 @@ test("작업 폴더가 없으면 그 폴더를 말한다", async () => {
   mkdirSync(cwd);
   const project = await t.orch.createProject({ name: "폴더 시험", cwd });
   rmSync(cwd, { recursive: true });
-  await expect(t.orch.createMember(project.id, { name: "문서 정리" })).rejects.toMatchObject({ code: "session_start_failed", reason: "launch_cwd_missing", message: `작업 폴더가 없습니다: ${cwd}` });
+  expect(await rejection(t.orch.createMember(project.id, { name: "문서 정리" }))).toMatchObject({ code: "session_start_failed", reason: "launch_cwd_missing", message: `작업 폴더가 없습니다: ${cwd}` });
 }, 30_000);

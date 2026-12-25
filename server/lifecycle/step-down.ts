@@ -198,9 +198,9 @@ function readRunningPrograms(path: string, home: string, processes: ProgramProce
       }).map(row => row.name);
   } finally { db.close(); }
 }
-/** DB 를 사본으로 되돌리기 앞에 켜 둔 프로그램을 끈다. 끈 수를 준다. 홈 잠금을 쥔 쪽만 부른다. */
-export async function stopRunningPrograms(owner: HomeOwner, deps: StepDownDeps = {}): Promise<number> {
-  const db = new Database(join(owner.home, "iamceo.db"), { readwrite: true, create: false });
+/** DB 를 사본으로 되돌리기 앞에 켜 둔 프로그램을 끈다. 끈 수를 준다. 홈 잠금을 쥔 쪽만 부른다. path: 끊긴 되돌리기가 이미 옆으로 빼 둔 DB. */
+export async function stopRunningPrograms(owner: HomeOwner, deps: StepDownDeps = {}, path = join(owner.home, "iamceo.db")): Promise<number> {
+  const db = new Database(path, { readwrite: true, create: false });
   try { db.exec("PRAGMA busy_timeout = 5000"); return await stopPrograms(db, owner.home, deps); } finally { db.close(); }
 }
 

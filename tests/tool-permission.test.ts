@@ -127,6 +127,19 @@ describe("ToolPermissions: 카드를 띄우고 대표의 답을 훅에 돌려준
     expect(store.listActivity(member.id).map(a => a.text).join("\n")).toContain("허용했습니다");
   });
 
+  test("0.5.0: 제목에서는 맡은 폴더만 뺀다. 밖으로 cd 한 채 쓰려는 파일은 제목과 알림에 어디인지 남는다", async () => {
+    const { store, member, dir } = storeFixture();
+    const { tp } = permissions(store);
+    const at = async (path: string, cwd: string) => {
+      const pending = tp.request(member, { toolName: "Write", toolInput: { file_path: path, content: "x" }, sessionId: "s", cwd });
+      const card = store.listOpenToolPermissions()[0]!;
+      tp.answer(card.id, { choice: "deny" }); await pending;
+      return card.title;
+    };
+    expect(await at("/etc/periodic/daily/clean", "/etc/periodic/daily")).toBe("파일 쓰기: /etc/periodic/daily/clean (1자)");
+    expect(await at(join(dir, "앱", "a.ts"), join(dir, "앱"))).toBe("파일 쓰기: 앱/a.ts (1자)");
+  });
+
   test("거절·메모: 거절 글에 메모를 싣고, 메모만 보내도 거절이다. 허용+메모는 다음 입력으로 보낸다", async () => {
     const { store, member } = storeFixture();
     const { tp, notes } = permissions(store);

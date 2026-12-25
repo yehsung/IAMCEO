@@ -174,6 +174,8 @@ export function renderDecisionText(ref: ServerTextRef, lang: TextLang, title: st
  */
 export const LAST_ERROR_CODES: ReadonlyMap<string, ErrorCode> = new Map<string, ErrorCode>([
   ["인터넷 연결 문제로 멈춤", "last_error_api_outage"],
+  ["AI 회사 서버 문제로 멈춤", "last_error_provider_outage"],
+  [ERROR_CODES.last_error_storage_full.ko, "last_error_storage_full"],
   [RESTART_EXIT_NOTE, "last_error_restart_exit"],
   ["이전 실행기의 세션입니다. 새 core 세션으로 명시적으로 전환해야 합니다", "last_error_legacy_session"],
   ["실행기에 연결할 수 없습니다", "last_error_backend_unreachable"],

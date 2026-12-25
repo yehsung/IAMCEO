@@ -180,8 +180,9 @@ export interface DomainRecorder {
   decisionTouched?(before: Decision, after: Decision): void;
   /** context.repeated(0.4.0): 비서가 말하지 못하던 동안 이미 알린 소식을 비서가 이제 전하는 글이다. 다시 알리지 않는다. */
   message(message: Message, context?: { secretarySilent?: boolean; repeated?: boolean }): void;
+  /** context.loginError(0.5.0): 로그인이 풀려 난 오류. 한 계정으로 여럿이 함께 멈추므로 CLI 마다 잠깐 동안 한 번만 알린다. */
   /** context.restartOwned: 재시작으로 꺼져 서버가 스스로 다시 여는 중인 팀장(그 오류는 묶음으로 알린다, D2-4·D4-2). */
-  member(before: Member, after: Member, context?: { restartOwned?: boolean }): void;
+  member(before: Member, after: Member, context?: { restartOwned?: boolean; loginError?: boolean }): void;
   /** 재시작 다시 열기 묶음에서 열지 못한 팀장들. 오류 알림을 한 번만 낸다. */
   restartFailures?(members: readonly Member[]): void;
   /** 아직 막혀 있는 팀장의 '승인 대기'를 한 번 더 알린다(다른 창으로 넘어갔는데 카드로 올릴 수 없다). */

@@ -162,7 +162,7 @@ export interface OrchestratorApi {
   refreshConnection?(): Promise<void>;
   /** 연결 상태만 다시 보고 뒤따르는 정리는 기다리지 않는다. 없으면 refreshConnection 을 쓴다. */
   refreshHealth?(): Promise<void>;
-  startConductor(projectId: string): Promise<Member>;
+  startConductor(projectId: string, cli?: CliProvider): Promise<Member>;
   /** http.ts 가 프로젝트·대상·첨부·멱등(같은 id 재전송)을 먼저 걸러 준다. */
   sendUserMessage(projectId: string, req: SendMessageReq): Promise<Message>;
   /** 0.4.0(S4): 코드 줄에 단 의견을 글 하나로 보낸다. http.ts 가 멱등과 그 줄의 코드를 먼저 챙긴다. */

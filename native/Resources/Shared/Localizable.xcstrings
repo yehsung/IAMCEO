@@ -40178,16 +40178,6 @@
         }
       }
     },
-    "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 터미널을 열어 로그인하거나, 설정 › AI 모델 › AI 계정에서 로그인한 뒤 팀장을 재웠다가 다시 깨워 주세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It may be stuck because you're not signed in. Open the terminal and sign in, or sign in from Settings › AI models › AI accounts, then put this staff member to sleep and wake them again."
-          }
-        }
-      }
-    },
     "서버 Mac에서 로그인 기록을 찾지 못했습니다. 로그인하지 않았다면 총괄이 일을 시작하지 못합니다. API 키 등 다른 방법으로 쓰고 있다면 그대로 만들어도 됩니다." : {
       "localizations" : {
         "en" : {
@@ -43562,6 +43552,146 @@
         }
       }
     },
+    "AI 회사 서버 장애로 멈춤" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped: AI provider outage"
+          }
+        }
+      }
+    },
+    "인터넷 문제가 아닙니다. 서버가 다시 답할 때까지 간격을 두고 다시 해 보고, 되면 이어 갑니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This isn't your internet. IAMCEO keeps trying at intervals and picks up once the provider's servers respond."
+          }
+        }
+      }
+    },
+    "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 설정 › AI 모델 › AI 계정이나 터미널에서 로그인하면 저절로 이어 갑니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may be stuck because you're not signed in. Sign in from Settings › AI models › AI accounts or in the terminal, and it continues on its own."
+          }
+        }
+      }
+    },
+    "로그인 필요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in needed"
+          }
+        }
+      }
+    },
+    "로그인이 풀려 멈췄습니다. 설정 › AI 모델 › AI 계정에서 다시 로그인하면 같은 대화로 이어 갑니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped because you were signed out. Sign in again from Settings › AI models › AI accounts to pick up in the same conversation."
+          }
+        }
+      }
+    },
+    "로그인하면 전달" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivered once you sign in"
+          }
+        }
+      }
+    },
+    "AI 회사 서버가 다시 답하면 전달" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivered when the AI provider's servers respond"
+          }
+        }
+      }
+    },
+    "AI 회사" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI provider"
+          }
+        }
+      }
+    },
+    "%@ 서버 장애(인터넷은 정상) · 팀원 %lld명 대기 중 · %@에 다시 해 봅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ servers are down (your internet is fine) · %2$lld waiting · trying again at %3$@"
+          }
+        }
+      }
+    },
+    "%@ 서버 장애(인터넷은 정상) · 팀원 %lld명 대기 중 · 되면 자동으로 이어 갑니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ servers are down (your internet is fine) · %2$lld waiting · continues automatically"
+          }
+        }
+      }
+    },
+    "%@%@ 로그인을 기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ is waiting for you to sign in"
+          }
+        }
+      }
+    },
+    "%@%@ AI 회사 서버가 다시 답하기를 기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ is waiting for the AI provider's servers to respond"
+          }
+        }
+      }
+    },
+    " 위에서 다른 AI를 골라도 됩니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " You can also pick another AI above."
+          }
+        }
+      }
+    },
+    "설치 방법 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to install"
+          }
+        }
+      }
+    },
     "push.receiving" : {
       "comment" : "설정 › 알림: iPhone 이 알림을 받는 상태. 파일을 받는 중(Downloading)과 가른다.",
       "localizations" : {
@@ -45348,6 +45478,23 @@
         }
       }
     },
+    "server.text.chat.secretary_arrived_legacy" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM is still in a session opened the old way and can't take new work. Open the PM in Team and press 'Continue in a new session' and I'll carry on.{waiting}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM은 예전 방식으로 열린 세션이라 새 일을 받지 못하고 있어요. 팀 화면에서 PM을 열고 '새 세션으로 이어가기'를 누르면 이어서 할게요.{waiting}"
+          }
+        }
+      }
+    },
     "server.text.chat.secretary_arrived_stopped" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -45565,6 +45712,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다."
+          }
+        }
+      }
+    },
+    "server.text.chat.provider_outage" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{cli}'s servers are down or overloaded right now, so members stopped. This isn't a problem with this Mac's internet. IAMCEO tries again after 1 minute, then at longer intervals until it works."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 {cli} 서버에 장애가 있거나 사용자가 몰려 팀원이 멈췄습니다. 이 Mac의 인터넷 문제는 아닙니다. 1분 뒤부터 간격을 늘려 가며 될 때까지 자동으로 다시 시도합니다."
+          }
+        }
+      }
+    },
+    "server.text.chat.provider_recovered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{cli}'s servers are responding again, and the members that stopped are working again."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{cli} 서버가 다시 응답해 팀원들이 이어서 일합니다."
           }
         }
       }
@@ -47962,6 +48143,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "남은 공간이 더 줄어 더 급한 할 일로 바꿨습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.login_needed.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{cli} needs you to sign in"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{cli} 로그인이 필요합니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.login_needed.detail" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count} waiting for you to sign in: {names}. Sign in to {cli} from Settings > AI models > AI accounts and they all pick up in the same conversation. This closes by itself."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count}명이 로그인을 기다리며 멈춰 있습니다: {names}. 설정 > AI 모델 > AI 계정에서 {cli}에 로그인하면 모두 같은 대화로 이어 가고, 이 할 일은 저절로 닫힙니다."
+          }
+        }
+      }
+    },
+    "server.text.todo.closed.login_recovered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No one is waiting for a sign-in anymore"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인을 기다리는 사람이 더 없습니다"
           }
         }
       }
@@ -54116,6 +54348,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "원인 미확인"
+          }
+        }
+      }
+    },
+    "server.text.word.error_login" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stopped because you need to sign in. Sign in to {cli} from Settings › AI models › AI accounts to continue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인이 필요해 멈췄습니다. 설정 › AI 모델 › AI 계정에서 {cli}에 로그인하면 이어 갑니다"
+          }
+        }
+      }
+    },
+    "server.text.word.error_storage_full" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stopped because this Mac is out of storage. Free up disk space and it will continue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간이 부족해 멈췄습니다. Mac의 디스크 공간을 비우면 이어서 합니다"
           }
         }
       }

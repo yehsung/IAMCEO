@@ -4,7 +4,7 @@
 // 턴을 열고 닫는 일과 전달 펌프는 Orchestrator 가 맡는다. 여기서는 SecretaryTurnsPort 로만 묻고 부른다.
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import type { Delivery, Member, SecretaryDoing } from "../shared/types.ts";
-import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
+import { API_RESUME_TEXT, PROVIDER_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
 import { openers } from "./openers.ts";
 import type { AgentToolResult } from "./orchestrator-api.ts";
 import { geminiHookEventsDir, geminiTurnWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./runner/gemini-hooks.ts";
@@ -732,7 +732,7 @@ export class SecretaryTurns {
    */
   resumesPrep(member: Member, pending: readonly Delivery[]): boolean {
     const wake = pending.filter(d => d.wake);
-    if (!wake.length || !wake.every(d => d.kind === "system" && (d.text === USAGE_RESUME_TEXT || d.text === API_RESUME_TEXT))) return false;
+    if (!wake.length || !wake.every(d => d.kind === "system" && (d.text === USAGE_RESUME_TEXT || d.text === API_RESUME_TEXT || d.text === PROVIDER_RESUME_TEXT))) return false;
     const last = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
     return !!last && this.prepOnlyRun(last);
   }

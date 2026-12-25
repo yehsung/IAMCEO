@@ -10,6 +10,8 @@ export function pushErrorDigest(error: string | null): string | null {
   const normalized = error?.normalize("NFKC").trim().replace(/\s+/gu, " ");
   return normalized ? createHash("sha256").update(normalized).digest("hex") : null;
 }
+/** 같은 CLI 의 로그인 오류를 다시 알리지 않는 시간. */
+export const LOGIN_ERROR_QUIET_MS = 10 * 60_000;
 type ApprovalState = Pick<Member, "status" | "blockedReason"> & Partial<Pick<Member, "statusObservation">>;
 export function isPushApproval(member: ApprovalState): boolean {
   return member.status === "blocked" && (member.blockedReason === "permission" || member.blockedReason === "selection" ||
@@ -35,6 +37,7 @@ export class PushEventRecorder implements DomainRecorder {
       }
     });
   }
+  private readonly loginErrorAt = new Map<Member["cli"], number>();
   private requireDomainTransaction(): void {
     if (!this.push.db.inTransaction) throw new Error("PushEventRecorder requires the domain transaction on the same database");
   }
@@ -94,7 +97,7 @@ export class PushEventRecorder implements DomainRecorder {
    * 그동안의 오류(꺼짐 안내, 다시 열기 실패)는 이 팀장 하나로 알리지 않고 사건 상태만 적는다. 한 번의 재시작으로 팀장 수만큼 '오류' 알림이 갔다
    * (11-13 두 번, 각 15건 — 1분 안에 모두 다시 열렸다). 다시 열기에 실패한 팀장이 있으면 그 묶음이 끝날 때 한 번만 알린다(restartFailures).
    */
-  member(before: Member, after: Member, context: { restartOwned?: boolean } = {}): void {
+  member(before: Member, after: Member, context: { restartOwned?: boolean; loginError?: boolean } = {}): void {
     this.requireDomainTransaction();
     this.push.transaction(() => {
       const episode = this.push.getEpisode(after.id) ?? baseline(before);
@@ -103,7 +106,10 @@ export class PushEventRecorder implements DomainRecorder {
       const digest = pushErrorDigest(after.lastError);
       const error = after.status === "error" || digest !== null;
       const newBlocked = blocked && !episode.blockedActive;
-      const newError = error && (!episode.errorActive || (digest !== null && digest !== episode.errorDigest)) && !context.restartOwned;
+      // 0.5.0: 로그인이 풀리면 그 계정을 쓰는 사람이 모두 멈춘다. 첫 사람만 알린다(나머지는 '로그인이 필요합니다' 할 일에 모인다).
+      const loginAt = this.loginErrorAt.get(after.cli) ?? 0, sameLogin = !!context.loginError && Date.now() - loginAt < LOGIN_ERROR_QUIET_MS;
+      const newError = error && (!episode.errorActive || (digest !== null && digest !== episode.errorDigest)) && !context.restartOwned && !sameLogin;
+      if (newError && context.loginError) this.loginErrorAt.set(after.cli, Date.now());
       if (newBlocked) episode.blockedGeneration++;
       if (newError) episode.errorGeneration++;
       episode.blockedActive = blocked;

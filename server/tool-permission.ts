@@ -419,6 +419,34 @@ export function describeToolBody(toolName: string, toolInput: unknown): ToolBody
   return { targets, command: command === null ? null : targets.ko, truncated, masked, deletes: risk?.word ?? null, irreversible: risk?.undo ?? false };
 }
 
+/** 파일 하나를 다루는 도구의 경로 칸(rawTarget 과 같은 차례). */
+const FILE_TOOLS: ReadonlySet<string> = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content", "sed_file", "notebook_edit", "read_file", "view_file"]);
+const PATH_FIELDS = ["file_path", "notebook_path", "path", "Path", "TargetFile", "AbsolutePath", "FilePath"];
+/**
+ * 0.5.0: 카드 제목의 대상. 긴 경로를 앞에서부터 보이면 가장 중요한 파일 이름이 잘린다. 맡은 폴더 안의 파일은 그 폴더를 빼고, 그래도 길면 가운데를 줄인다.
+ * 본문과 '어디에'(target)에는 온전한 경로가 그대로 있다. '..' 가 든 경로는 어디인지 헷갈리지 않게 줄이지 않는다.
+ */
+export function titleTargets(toolName: string, toolInput: unknown, cwd: string | null, targets: ToolTargets): ToolTargets {
+  const input = toolInput && typeof toolInput === "object" && !Array.isArray(toolInput) ? toolInput as Record<string, unknown> : {};
+  const path = FILE_TOOLS.has(toolName) ? PATH_FIELDS.map(key => str(input[key])).find(value => value !== null) ?? null : null;
+  if (!path || wasCut(path) || path.split("/").includes("..")) return targets;
+  const root = cwd?.replace(/\/+$/, ""), inside = !!root && path.startsWith(`${root}/`), shown = homeShort(path);
+  const short = (lang: TextLang): string => {
+    const target = targets[lang];
+    // 가리거나 자른 대상은 그대로 둔다: 가린 글이 제목에서 드러나지 않게.
+    if (!target.startsWith(shown)) return target;
+    const rest = target.slice(shown.length), room = MAX_TITLE_TARGET - Array.from(rest).length;
+    const name = inside ? path.slice(root!.length + 1) : shown, chars = Array.from(name);
+    if (chars.length <= room) return name + rest;
+    const file = Array.from(`/${name.split("/").at(-1)!}`), head = room - file.length - 1;
+    if (head > 0) return `${chars.slice(0, head).join("")}…${file.join("")}${rest}`;
+    // 파일 이름만으로도 길다: 앞과 끝(확장자)을 남긴다.
+    const half = Math.floor((room - 1) / 2);
+    return `${file.slice(1, 1 + half).join("")}…${file.slice(-half).join("")}${rest}`;
+  };
+  return { ko: short("ko"), en: short("en") };
+}
+
 /** 두 언어의 대상(ko 는 describeToolRequest 그대로). */
 export function describeToolTargets(toolName: string, toolInput: unknown): ToolTargets {
   return { ko: describeToolRequest(toolName, toolInput, "ko").target, en: describeToolRequest(toolName, toolInput, "en").target };
@@ -640,6 +668,8 @@ export class ToolPermissions {
     const body = describeToolBody(input.toolName, input.toolInput);
     const target = targets[lang];
     const cwd = str(input.cwd) ?? member.cwd ?? null;
+    // 훅의 폴더(cwd)는 AI 가 cd 한 곳이라 쓰지 않는다: 밖에 나가 있으면 제목과 알림에서 어디의 파일인지가 사라진다.
+    const title = titleTargets(input.toolName, input.toolInput, member.cwd ?? null, targets);
     const expiresAt = this.now() + this.ttl;
     // 코드가 이미 예전 60자 자르기를 담는다(toolActionRef). 한국어로 그리면 예전 clip(oneLine(action), 60) 과 같다.
     const actionRef = toolActionRef(input.toolName);
@@ -650,12 +680,12 @@ export class ToolPermissions {
       source: "hook", truncated: body.truncated, masked: body.masked, reason: store.renderText(reasonText), reasonText, explainText: explained.ref,
       ...(body.command === null ? { body: body.targets[lang] } : { command: body.targets[lang], ...risk.fields, ...(written ? { description: describeLine(written, lang) } : {}) }) };
     const decision = store.createToolPermissionDecision({ projectId: member.projectId, memberId: member.id, who: member.name, title: "", options: TOOL_PERMISSION_OPTIONS, toolPermission: info,
-      texts: toolPermissionCardTexts(member, info, this.ttl, body.targets, body.command === null ? null : risk.word, body.command === null ? targets : body.targets), ...(taken ? { continues: taken.id } : {}) });
+      texts: toolPermissionCardTexts(member, info, this.ttl, body.targets, body.command === null ? null : risk.word, body.command === null ? title : body.targets), ...(taken ? { continues: taken.id } : {}) });
     const entry: Entry = { id: decision.id, memberId: member.id, expiresAt, inflight: 0, targets, lastSeen: this.now(), answer: null, closed: false,
       sawBlocked: member.status === "blocked", terminalAnswerable: !gemini, grace: null, wake: new Set() };
     this.entries.set(decision.id, entry);
     store.appendActivity(member.id, "system", textRef("activity.tool_requested", { action: actionRef, target: activityTarget("activity.tool_requested", actionRef, targets) }));
-    if (!taken) this.deps.notify(textRef("notice.tool_permission.title", { name: member.name }), textRef("card.tool_permission.title", { action: actionRef, titleTarget: oneLine(target) }));
+    if (!taken) this.deps.notify(textRef("notice.tool_permission.title", { name: member.name }), textRef("card.tool_permission.title", { action: actionRef, titleTarget: oneLine(title[lang]) }));
     return this.waitOn(entry, signal);
   }
 

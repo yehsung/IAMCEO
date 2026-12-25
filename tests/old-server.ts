@@ -1,7 +1,7 @@
 // 옛 판 서버의 DB 를 지어내는 틀. 세 가지 길이 있다.
 // - historicalDb: 지금 코드의 이주를 앞에서부터 그 판까지만 돌린다(빠르다. 보통 시험).
 // - OLD_SHAPES: 공개한 판들이 남긴 DB 의 여섯 모양(판 번호와 보조 표가 있고 없음).
-// - oldCode: 공개 태그의 진짜 코드를 임시 폴더에 꺼내 그 openDb 로 연다(태그마다 1초 안. 보통 시험은 SAMPLE_TAGS 만, 17개 모두는 scripts/old-server-db.ts).
+// - oldCode: 공개 태그의 진짜 코드를 임시 폴더에 꺼내 그 openDb 로 연다(태그마다 1초 안. 보통 시험은 SAMPLE_TAGS 만, 모든 판은 scripts/old-server-db.ts).
 // 넣는 글은 모두 지어낸 것이다. 실제 서버나 AI CLI 는 부르지 않는다.
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { ensureErrorCodeColumns, ensureProjectRules, ensureRevisionColumns, ensu
 const ROOT = realpathSync(join(import.meta.dir, ".."));
 
 /** 공개한 판. */
-export const RELEASED_TAGS = ["v0.1.0", "v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3", "v0.2.4", "v0.2.5", "v0.2.6", "v0.2.7", "v0.2.8", "v0.2.9", "v0.2.10", "v0.2.11", "v0.2.12", "v0.2.13", "v0.3.3", "v0.3.4"] as const;
+export const RELEASED_TAGS = ["v0.1.0", "v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3", "v0.2.4", "v0.2.5", "v0.2.6", "v0.2.7", "v0.2.8", "v0.2.9", "v0.2.10", "v0.2.11", "v0.2.12", "v0.2.13", "v0.3.3", "v0.3.4", "v0.4.0"] as const;
 /** 보통 시험에서 여는 대표 판: 실행 기록이 없던 때, 상시 규칙이 없던 때, 비서가 없던 마지막 판, 비서를 끌 수 있던 마지막 판. */
 export const SAMPLE_TAGS = ["v0.1.0", "v0.2.6", "v0.2.13", "v0.3.4"] as const;
 
@@ -156,6 +156,11 @@ export function fillOldServer(db: Database, opts: FillOptions = {}): void {
     insertRow(db, "work", { id: "w_now", project_id: "shop", sec: "doing", title: "영수증 만들기", sort_order: 0, created_at: ago(200), updated_at: ago(200) });
     insertRow(db, "project_rules", { id: "r_one", project_id: "shop", added_by: "가게 총괄", text: "글은 짧게 쓴다", quote: "글은 짧게", source_id: "m_ask", created_at: ago(3_000) });
 
+    // 0.4.0 부터 있는 예약과 그 실행 기록. 표가 없는 판에는 넣지 않는다.
+    insertRow(db, "schedules", { id: "sch_week", project_id: "shop", title: "주간 보고", quote: "월요일마다 매출을 정리해 줘", source_ids_json: '["m_ask"]', repeat: "weekly", weekdays_json: "[1]", local_time: "09:00", time_zone: "Asia/Seoul",
+      next_at: now + 3 * 86_400_000, state: "active", revision: 1, ever_repeat: 1, create_key: "fixture-week", created_by: "lead", created_at: now - 9 * 86_400_000, updated_at: now - 86_400_000 });
+    insertRow(db, "schedule_runs", { id: "sr_week", schedule_id: "sch_week", project_id: "shop", due_at: now - 4 * 86_400_000, repeat: "weekly", outcome: "sent", message_id: "m_ask", created_at: now - 4 * 86_400_000 });
+
     project("blog", "블로그", { runner_by_adopt: 1 });
     message("b_ask", "blog", 20_000, { mine: 1, who: "나", kind: "나", body: "글 목록을 보여 줘", delivery: "delivered" });
     project("empty", "빈 곳");
@@ -178,6 +183,7 @@ export function keepsake(db: Database): Record<string, unknown[]> {
   return {
     messages: table("messages", "id, project_id, at, mine, member_id, who, kind, title, body, attachments", "WHERE kind <> '알림'"),
     decisions: table("decisions", "id, status, title, note"), todos: table("todos", "id, title, done"), work: table("work", "id, sec, title"), rules: table("project_rules", "id, text"),
+    schedules: table("schedules", "id, title, quote, repeat, local_time, next_at, state"), scheduleRuns: table("schedule_runs", "id, schedule_id, due_at, outcome, message_id"),
     members: table("members", "id, handle, name, kind, cli, session_id", "WHERE kind <> 'secretary'"),
   };
 }

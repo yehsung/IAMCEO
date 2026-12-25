@@ -16,6 +16,7 @@ import { recallable } from "./recall-cuts.ts";
 import { repoFactsLine } from "./repo-facts.ts";
 import { clipLine, itemsLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
 import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
+import { loginStopped } from "./member-stops.ts";
 import type { Store } from "./store.ts";
 import { workSince } from "./worktrees.ts";
 
@@ -345,7 +346,7 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
       const doing = m.now?.trim() ? (m.status === "working" ? ` · 지금 ${bracketed(clipLine(m.now, 60))}` : finished ? ` · 마지막 일 ${bracketed(clipLine(finished, 60))} 끝남` : ` · 마지막 일 ${bracketed(clipLine(m.now, 60))}`) : "";
       // 0.4.0: 옛 실행기(0.1.0)의 세션은 다시 열 수 없다. 그대로 두면 비서가 맡겼다고 말한 일이 시작되지 않는다.
       const stalled = m.kind === "conductor" && !!m.backend && m.backend !== "core" && !!(m.sessionId || m.paneId) ? " · 옛 세션이라 맡긴 일을 시작하지 못함(대표가 앱의 비서 대화 위 '바꾸기'를 눌러야 한다)" : "";
-      const text = `- ${name} · ${STATUS_TEXT[m.status] ?? m.status}${stalled}${doing}`;
+      const text = `- ${name} · ${loginStopped(m) ? "로그인이 필요해 멈춤" : STATUS_TEXT[m.status] ?? m.status}${stalled}${doing}`;
       lines.push({ text, key: text });
     }
   }

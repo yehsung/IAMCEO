@@ -97,6 +97,15 @@ enum SubagentTier {
 
 /// CLI 가 깔려 있는지(서버의 실행 환경 응답으로).
 enum CLIInstall {
+    /// 만든 회사의 설치 안내. README 의 '필요한 것'과 같은 주소다.
+    static func guide(_ cli: String) -> URL? {
+        switch RankSettingsCLI(cli: cli) {
+        case .claude: URL(string: "https://claude.com/claude-code")
+        case .codex: URL(string: "https://github.com/openai/codex")
+        case .gemini: URL(string: "https://antigravity.google/docs/getting-started")
+        case nil: nil
+        }
+    }
     /// 깔려 있지 않다고 아는가. 실행 환경을 아직 못 읽었으면 false(모른다).
     /// Claude·Codex 는 서버가 미설치라고 알려 줄 때만이다. Gemini 는 서버가 깔려 있을 때만 그 줄을 보내므로, 줄이 없으면 미설치다.
     static func missing(_ cli: String, runtime: RuntimeDiagnostics?) -> Bool {

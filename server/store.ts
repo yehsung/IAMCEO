@@ -93,9 +93,11 @@ import { deliveryNoteCode, RESTORE_HELD_REASON } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
 import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
+import { stopCause } from "./member-stops.ts";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
 import { formatSystem, isResumeWork, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
-import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
+import { classifyGeminiTurnError } from "./gemini-errors.ts";
+import { classifyTurnError, API_RESUME_TEXT, PROVIDER_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
 import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
 import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
 
@@ -112,7 +114,7 @@ export const RETIRED_TEXT_CODES = ["chat.request_handed_queued"] as const;
 // Z(0.2.6): 답 상태가 '이 실행을 잇는 서버 글'을 가려내는 규칙.
 /** 끊긴 턴을 잇는 서버 글(사용 한도·인터넷이 풀림, 재시작 뒤 다시 엶). api-outage.ts 가 이 모듈을 불러오므로 모듈을 읽을 때가 아니라 부를 때 본다. */
 function resumeText(text: string): boolean {
-  return text === USAGE_RESUME_TEXT || text === API_RESUME_TEXT || text === RESTART_RESUME_TEXT;
+  return text === USAGE_RESUME_TEXT || text === API_RESUME_TEXT || text === PROVIDER_RESUME_TEXT || text === RESTART_RESUME_TEXT;
 }
 /** 그 실행들 가운데 하나에 서버가 요청한 보고 보완이다(orchestrator requestMissingReport 의 글 머리). */
 function supplementFor(text: string, runs: ExecutionJournal[]): boolean {
@@ -204,6 +206,8 @@ export type MemberPatch = Partial<
 
 /** 지금 세션에 실제로 들어간 설정. 값이 달라지면 쉴 때 세션을 다시 연다. */
 export interface AppliedConfig {
+  /** 0.5.0: 프로젝트 폴더가 바뀌어 옮겨 가야 할 폴더(desiredConfig 에만, 옮길 때까지). */
+  cwd?: string;
   model: string | null;
   effort: Effort | null;
   staffModel: string | null;
@@ -593,6 +597,8 @@ const isSettingKey = (key: string): boolean => key in DEFAULT_SETTINGS || (OPTIO
 const FOLDER_TRUST_KEY = "folderTrust";
 /** 0.2.13: 프로젝트 id → 팀장에게 싣는 개인 도구(MemberTools). 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다). */
 const MEMBER_TOOLS_KEY = "memberTools";
+/** 0.5.0: 프로젝트마다 앞서 쓰던 폴더(flows/folder-move.ts). { [프로젝트 id]: [{ cwd, at }] } */
+const FORMER_FOLDERS_KEY = "projectFormerFolders";
 /**
  * 0.3.0: 프로젝트 id → 비서 모드 설정(SecretaryModeSetting). memberTools 와 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다:
  * 옛 서버로 되돌리면 모든 프로젝트가 지금처럼 총괄과 대화한다).
@@ -1520,7 +1526,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const verdict = this.pumpVerdict(delivery.memberId);
     // 기한을 넘긴 판정(일한다는데 CLI 는 쉬는 중, 끝나지 않는 깨우는 중)은 '이유 없는 대기'로 읽어 정체 알림과 '다시 확인'이 닿게 한다.
     const judged: DeliveryWaitReason | null = !verdict ? null : verdict.overdueAt && WATCHED_WAITS.has(verdict.waitReason) ? "unknown" : verdict.waitReason;
-    if (judged && MEMBER_GATE_WAITS.has(judged)) return { waitReason: judged, waitingSince };
+    if (judged && MEMBER_GATE_WAITS.has(judged)) {
+      const member = judged === "approval" || judged === "api_outage" ? this.getMember(delivery.memberId) : null, cause = member && stopCause(member);
+      return { waitReason: judged, waitingSince, ...(cause && (cause === "login") === (judged === "approval") ? { stopCause: cause } : {}) };
+    }
     // 이 전달 자신의 수신 확인. 거절이 이어져 다시 보낼 때를 기다리는 것은 수신 확인이 아니다.
     const recovery = this.getDeliveryRecovery(delivery.id);
     const backoff = recovery?.phase === "waiting" && recovery.reason === "input_busy";
@@ -1814,7 +1823,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const member = delivery ? this.getMember(delivery.memberId) : null;
       if (!delivery || !member || member.projectId !== message.projectId) return null;
       const facts: ReplyFacts = { memberId: member.id, delivery,
-        member: { status: member.status, blockedReason: member.blockedReason ?? null, fenceCode: member.fenceCode, observationError: member.statusObservation?.error?.code ?? null } };
+        member: { status: member.status, blockedReason: member.blockedReason ?? null, fenceCode: member.fenceCode, observationError: member.statusObservation?.error?.code ?? null, stopCause: stopCause(member) } };
       // 3차 실측 N9: 비서가 이미 읽은 글을 다시 묶은 사본(같은 비서에게 간 같은 글의 앞 전달이 들어갔다)이면 처음 읽은 때를 그대로 두고, 사본이 줄에 서는 동안에도
       // '읽는 중'(working)이다(예전에는 working → behind → queued → working 으로 되돌아가 '읽는 중'이 1초쯤 꺼졌다가 다시 켜졌다). 막힘(한도·승인 등)은 그대로 보인다.
       const firstRead = member.kind === "secretary" ? this.secretaryFirstRead(message.id, delivery) : null;
@@ -2174,6 +2183,27 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   private memberToolsMap(): Record<string, Partial<MemberTools>> {
     const row = this.row("SELECT value FROM settings WHERE key = ?", MEMBER_TOOLS_KEY);
+    try {
+      const value = row ? JSON.parse(row.value) : null;
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  }
+
+  /** 0.5.0: 이 프로젝트가 앞서 쓰던 폴더들과 바꾼 시각(flows/folder-move.ts). */
+  formerProjectFolders(projectId: string): { cwd: string; at: string }[] {
+    const value = this.formerFolderMap()[projectId];
+    return Array.isArray(value) ? value.filter(f => typeof f?.cwd === "string" && typeof f.at === "string") : [];
+  }
+  noteFormerProjectFolder(projectId: string, cwd: string): void {
+    this.transaction(() => {
+      const known = new Set(this.rows("SELECT id FROM projects").map(row => row.id));
+      const map = Object.fromEntries(Object.entries(this.formerFolderMap()).filter(([id]) => known.has(id)));
+      map[projectId] = [...this.formerProjectFolders(projectId).filter(f => f.cwd !== cwd), { cwd, at: nowIso() }].slice(-20);
+      this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", FORMER_FOLDERS_KEY, JSON.stringify(map));
+    });
+  }
+  private formerFolderMap(): Record<string, { cwd: string; at: string }[]> {
+    const row = this.row("SELECT value FROM settings WHERE key = ?", FORMER_FOLDERS_KEY);
     try {
       const value = row ? JSON.parse(row.value) : null;
       return value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -3550,7 +3580,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (observationOnly) return member;
       // API incidents and usage cards own their notifications; avoid one generic error push per employee.
       // D2-4·D4-2: 재시작으로 꺼져 서버가 스스로 다시 여는 중인 팀장의 오류는 그 묶음이 끝날 때 한 번만 알린다(restartOwned).
-      if (!["network_outage", "network_retry", "usage_limit"].includes(member.statusObservation?.error?.code ?? "")) this.recorder?.member(before, member, { restartOwned: this.restartOwned(id) });
+      if (!["network_outage", "network_retry", "usage_limit"].includes(member.statusObservation?.error?.code ?? "")) this.recorder?.member(before, member, { restartOwned: this.restartOwned(id), loginError: !!member.lastError && member.lastError !== before.lastError && (member.cli === "gemini" ? classifyGeminiTurnError : classifyTurnError)(member.lastError) === "auth" });
       this.emit({ type: "member", member });
       // 0.2.7: 서브에이전트가 일하기 시작하거나 다 끝나면 프로젝트 요약의 subagentWorkingCount 가 바뀐다.
       if (member.status !== before.status || member.blockedReason !== before.blockedReason || (member.subagents > 0) !== (before.subagents > 0)) this.emitProjects();
@@ -4852,6 +4882,19 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     // 0.4.0: 비서와 일하기 앞에 받은 대표 글의 답은 팀 소식이 아니라 대표 대화에 남는다(secretary-carry.ts).
     if (answersCarried(this, input.projectId, input.memberId ?? input.about)) return null;
     return this.messageChannelFor(input.projectId, input.memberId ?? input.about);
+  }
+
+  /** 0.5.0: 이미 남긴 시스템 글의 값만 고친다(같은 코드일 때만). 글이 지워졌으면 아무것도 하지 않는다. */
+  retextSystemMessage(id: string, ref: ServerTextRef): void {
+    this.transaction(() => {
+      const current = this.getMessage(id);
+      if (!current || current.textCode !== ref.code) return;
+      const lang = this.reportLang(), body = mustRender(ref, lang);
+      if (current.body === body) return;
+      this.run("UPDATE messages SET body = ?, text_ref = ? WHERE id = ?", body, storedText(ref, lang), id);
+      this.bumpBoard(current.projectId);
+      this.emit({ type: "message", message: this.requireMessage(id) });
+    });
   }
 
   private decisionAnswerColumns?: boolean;

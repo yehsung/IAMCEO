@@ -132,6 +132,8 @@ This returns to the version before the last `iamceo upgrade`. Quit the app first
 - Otherwise, if the new version upgraded the database structure, the database copy taken before the upgrade is restored too. That needs `--yes` to proceed.
 - In that case **conversations and decisions made after the upgrade are not in the restored database.** They are not deleted; they are kept aside in `~/.iamceo/upgrades/<id>/after-upgrade-<time>/`, and that folder is never removed when old upgrade records are cleaned up. The rollback tells you where it is.
 - A rollback puts the app (or the commit, for a source checkout) back first and then the database. If anything fails on the way, it puts everything back as it was and starts the server again. The record is left as it was, so you can run `iamceo rollback` again once the cause is fixed. A source checkout with uncommitted changes is refused before the server is stopped.
+- **When a rollback restores the database copy, staff sessions opened after the upgrade are ended.** The older database does not know them, and left running they would keep staff from receiving messages. Sessions from before the upgrade carry on.
+- If the Mac shut down or Terminal closed in the middle of an upgrade or a rollback, run the same command again. It picks up where it stopped. If a rollback stopped after the app had already been switched to the older version, that version's `iamceo rollback` may refuse with "The previous app is missing". In that case run `iamceo upgrade` to start the new version again, then roll back. Your data is unchanged.
 - The two most recent upgrade records (`~/.iamceo/upgrades`) are kept whole; older ones lose their large copies (the previous app, the pre-upgrade database copy). An upgrade that was rolled back once is not rolled back again.
 - Automatic rollback happens only when a new version fails to start. Whether to roll back a version that is already running well is your call.
 - **If an assistant, PM or staff member uses Gemini, switch them to another CLI or close them before rolling back to 0.2.9 or earlier.** Servers on 0.2.9 or earlier do not know Gemini (the Antigravity CLI). The database stays as it is, so those sessions remain on the team list and the older server tries to start them on Codex.
@@ -176,7 +178,7 @@ When you move to a new Mac or reinstall macOS, bring conversations, decisions an
 
    Messages that were still waiting when the backup was made may already have been delivered, so they are not sent automatically. Resend them or stop sending from the delivery notice in the app.
 4. Open the IAMCEO app and press **Start on this Mac**. The server is registered as a login item with the restored data and access code, and the app connects right away.
-5. Put each project's folder (your code) at the same place on the new Mac, or change the project's folder in Project settings. CLI session records are not in the backup, so staff start new sessions.
+5. Put each project's folder (your code) at the same place on the new Mac, or change the project's folder in Project settings. The assistant, the PM and staff move to the new folder too. HQ opens in the new Mac's home folder without any setting. CLI session records are not in the backup, so staff start new sessions.
 6. The iPhone's address has changed: connect it again with a new QR code. A restored server switches every notification device off, so turn notifications on again on each device that used them.
 
 ## How long records are kept

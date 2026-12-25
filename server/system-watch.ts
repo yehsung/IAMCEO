@@ -8,7 +8,7 @@
 // 알리는 길: 본사(없으면 첫 프로젝트)에 '대표 할 일'을 하나 연다. 할 일은 이미 iPhone 알림(todo_created)과 앱의 할 일 목록으로 가므로
 // 앱·알림 중계를 바꾸지 않는다. 같은 일로는 할 일을 하나만 열고(서버를 다시 켜도), 나아지면 스스로 닫는다. Mac 알림도 한 번 띄운다.
 // 판정·전달은 바꾸지 않는다. 읽기만 하고 알리기만 한다.
-import type { Todo } from "../shared/types.ts";
+import { CLI_PROVIDERS, type CliProvider, type Todo } from "../shared/types.ts";
 import type { Store } from "./store.ts";
 import { type DiskFacts, isSpaceCause } from "./doctor.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
@@ -32,6 +32,7 @@ export const BACKUP_FAILING_MS = 48 * 3_600_000;
 /** 한 번의 실패로는 알리지 않는다(Mac 을 며칠 껐다 켠 직후의 첫 시도가 실패해도 곧 다시 한다). */
 const BACKUP_FAILURES_MIN = 2;
 const STATE_KEY = "system_watch";
+export const LOGIN_NAMES: Record<CliProvider, string> = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
 
 export interface EngineFault { at: number; message: string }
 /** 정기 백업의 상태(BackupManager.status). 서버를 다시 켜면 실패 수는 0 부터 다시 센다. */
@@ -45,17 +46,24 @@ export interface SystemWatchOptions {
   notify: (title: string, body: string) => void;
   /** 0.4.0: 정기 백업의 상태. 아직 모르면 null, 없으면 백업을 지켜보지 않는다. */
   backup?: () => BackupHealth | null;
+  /** 0.5.0: 로그인을 기다리며 멈춘 사람의 이름(CLI 마다). 없으면 보지 않는다. */
+  loginWaiting?: () => Partial<Record<CliProvider, string[]>>;
   now?: () => number;
   /** 0 이면 타이머 없이 tick() 을 직접 부른다(시험). 기본 1분. */
   intervalMs?: number;
   /** 0.3.0(W12-3): 저장 공간이 10GB·3GB 아래로 내려갈 때마다 한 번 부른다. 잠든 팀장의 안전한 작업본을 치운다. 없으면 아무것도 하지 않는다. */
   onDiskLow?: () => void;
+  /** 0.5.0: 저장 공간 할 일이 나아져 닫힐 때 한 번 부른다. 자리가 없어 멈춘 직원을 이어 하게 한다. */
+  onDiskRecovered?: () => void;
+  /** 0.5.0: 볼 때마다 급한 만큼(3GB) 모자라지 않으면 부른다. 조금만 비웠거나 할 일이 열리기 전에 비웠을 때도 멈춘 직원을 잇는다. */
+  onDiskRoom?: () => void;
   /** 0.3.0(W12-3): 저장 공간 할 일 상세 끝에 덧붙일 줄. 살아 있는 작업본 기록이 없으면 null 이라 글은 지금과 같다. */
   diskDetailExtra?: () => ServerTextRef | ServerTextRef[] | null;
 }
 interface Opened { todoId: string; since: string }
 interface WatchState { disk?: (Opened & { level: "low" | "critical" }) | null; /** 마지막으로 작업본을 치운 단계. */ cleaned?: "low" | "critical" | null; engine?: Opened | null; engineClearSince?: number | null;
-  backup?: Opened | null; /** 성공한 백업이 하나도 없을 때, 실패하기 시작한 시각. */ backupFailingSince?: number | null }
+  backup?: Opened | null; /** 성공한 백업이 하나도 없을 때, 실패하기 시작한 시각. */ backupFailingSince?: number | null;
+  login?: Partial<Record<CliProvider, Opened>> }
 
 export function formatFree(bytes: number): string {
   return `${(bytes / GiB).toFixed(bytes < 10 * GiB ? 1 : 0)}GB`;
@@ -80,11 +88,16 @@ export class SystemWatch {
     try {
       const state = this.load();
       const disk = this.options.disk(this.options.home);
-      if (disk) { this.watchDisk(state, disk.freeBytes); this.cleanUp(state, disk.freeBytes); }
+      if (disk) { this.watchDisk(state, disk.freeBytes); this.cleanUp(state, disk.freeBytes); if (disk.freeBytes >= DISK_CRITICAL_BYTES) this.resumeStopped(this.options.onDiskRoom); }
       this.watchEngine(state, disk?.freeBytes ?? null);
       this.watchBackup(state);
+      this.watchLogin(state);
       this.save(state);
     } catch (error) { console.warn("[system] 저장 공간·엔진 감시를 하지 못했습니다:", (error as Error).message); }
+  }
+
+  private resumeStopped(resume?: () => void): void {
+    try { resume?.(); } catch (error) { console.warn("[system] 저장 공간이 없어 멈춘 직원을 잇지 못했습니다:", (error as Error).message); }
   }
 
   private watchDisk(state: WatchState, free: number): void {
@@ -92,6 +105,7 @@ export class SystemWatch {
     if (opened && free >= DISK_RECOVERED_BYTES) {
       this.close(opened.todoId, textRef("todo.closed.disk_recovered", { free: formatFree(free) }));
       state.disk = null;
+      this.resumeStopped(this.options.onDiskRecovered);
       return;
     }
     const level = free < DISK_CRITICAL_BYTES ? "critical" : free < DISK_LOW_BYTES ? "low" : null;
@@ -155,6 +169,25 @@ export class SystemWatch {
     if (!todo) return;
     state.backup = { todoId: todo, since: new Date(this.now()).toISOString() };
     console.warn(`[system] 정기 백업이 이어서 실패해 대표 할 일을 열었습니다(${backup.cause ?? "unknown"})`);
+  }
+
+  /** 0.5.0: 한 계정의 로그인이 풀리면 여럿이 함께 멈춘다. CLI 마다 할 일 하나로 묶어 어디서 로그인하는지 알리고, 기다리는 사람이 없어지면 닫는다. */
+  private watchLogin(state: WatchState): void {
+    const waiting = this.options.loginWaiting?.();
+    if (!waiting) return;
+    for (const cli of CLI_PROVIDERS) {
+      const names = waiting[cli] ?? [], opened = state.login?.[cli];
+      if (!names.length === !opened) continue;
+      const login = { ...state.login };
+      if (opened) { this.close(opened.todoId, textRef("todo.closed.login_recovered")); delete login[cli]; }
+      else {
+        const params = { cli: LOGIN_NAMES[cli] };
+        const todo = this.open(textRef("todo.login_needed.title", params), textRef("todo.login_needed.detail", { ...params, count: String(names.length), names: `${names.slice(0, 5).join(", ")}${names.length > 5 ? " …" : ""}` }));
+        if (!todo) return;
+        login[cli] = { todoId: todo, since: new Date(this.now()).toISOString() };
+      }
+      state.login = login;
+    }
   }
 
   /** 할 일을 적지 못한 채 Mac 알림만 낸 글의 코드. */

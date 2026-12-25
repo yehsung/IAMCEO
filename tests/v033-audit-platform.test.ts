@@ -1,5 +1,5 @@
 /** 0.3.2 점검(12-22)에서 재현한 데이터 안전 문제: 첨부 원본, 되돌리기, 로그, 복원 경로, 가득 찬 디스크 알림. */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,6 +77,12 @@ describe("0.3.2 점검: 데이터 안전", () => {
       const snap = join(root, "snap.db"); fs.copyFileSync(live, snap);
       restoreDatabase(owner, snap, join(root, "aside2"));
       expect(fs.existsSync(live) && fs.existsSync(join(root, "aside2", "iamceo.db"))).toBe(true);
+      // 바꾸는 동안 DB 가 없는 순간이 없다: 그때 꺼지면 옛 판이 빈 DB 로 뜬다.
+      const real = fs.renameSync, missing: string[] = [];
+      const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => { real(from, to); if (!fs.existsSync(live)) missing.push(String(from)); });
+      try { restoreDatabase(owner, snap, join(root, "aside3")); } finally { spy.mockRestore(); }
+      expect(missing).toEqual([]);
+      expect(fs.existsSync(join(root, "aside3", "iamceo.db"))).toBe(true);
     } finally { owner.release(); }
   });
 

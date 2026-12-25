@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { CLI_INFO, type ApiOutageState, type CliProvider, type Decision, type DecisionOption, type Delivery, type Member } from "../shared/types.ts";
 import { ApiError, type Store } from "./store.ts";
-import { API_OUTAGE_NOTE, USAGE_WAIT_NOTE } from "./hold-codes.ts";
+import { API_OUTAGE_NOTE, PROVIDER_OUTAGE_NOTE, USAGE_WAIT_NOTE } from "./hold-codes.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
-import { GEMINI_PROBE_URL } from "./gemini-errors.ts";
+import { GEMINI_PROBE_URL, geminiServerError } from "./gemini-errors.ts";
 import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
 
 function usageLimitTitle(text: string): boolean {
@@ -24,6 +24,15 @@ export function classifyTurnError(text: string): TurnErrorKind {
   return "error";
 }
 
+/**
+ * 0.5.0: 장애(network)로 가른 턴 오류가 AI 회사 서버의 답인가(529·5xx·붐빔). 서버가 답했으니 이 Mac 의 인터넷은 멀쩡하다:
+ * 연결 탐침이 성공해도 풀렸다는 뜻이 아니라, 간격을 늘려 가며 다시 해 본다(ApiRecovery.providerFailure).
+ */
+export function providerOutageText(cli: CliProvider, text: string): boolean {
+  if (cli === "gemini") return geminiServerError(text);
+  return TEMPORARY_LIMIT.test(text) || /overloaded|\b529\b|API Error:\s*5\d\d\b/i.test(text);
+}
+
 function localParts(at: number, timeZone: string): number[] {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" }).formatToParts(at);
   return ["year", "month", "day", "hour", "minute", "second"].map(key => Number(parts.find(p => p.type === key)!.value));
@@ -37,6 +46,17 @@ function zonedTime(parts: number[], zone: string): number | null {
     at = target - offset;
   }
   return localParts(at, zone).slice(0, 5).every((n, i) => n === parts[i]) ? at : null;
+}
+/** 5시간 한도의 글인가. 풀리는 때가 5시간보다 멀 수 없다. */
+const FIVE_HOUR = /\b(?:5|five)[\s-]?hour\b/i;
+const FIVE_HOURS_MS = 5 * 3_600_000 + 10 * 60_000;
+/** 날짜 없이 온 시각이 이만큼 안에 지났으면, 내일이 아니라 이미 풀린 것일 수 있다(서버가 꺼졌거나 Mac 이 자는 사이 풀린 한도). */
+const RECENT_RESET_MS = 6 * 3_600_000;
+/** 날짜 없는 한도 시각이 몇 시간 안에 이미 지났는가. 지났으면 하루를 기다리기 전에 먼저 한 번 해 본다. */
+function resetJustPassed(text: string, now: number): boolean {
+  if (/(?:resets|try again at)\s+[A-Za-z]{3}\s+\d/i.test(text)) return false;
+  const at = Date.parse(parseUsageReset(text, now) ?? "");
+  return at > now && at - 86_400_000 >= now - RECENT_RESET_MS;
 }
 /** Unknown/invalid dates stay visible as raw evidence instead of inventing a reset. */
 export function parseUsageReset(text: string, now = Date.now(), serverZone = Intl.DateTimeFormat().resolvedOptions().timeZone): string | null {
@@ -66,6 +86,14 @@ export function parseUsageReset(text: string, now = Date.now(), serverZone = Int
     if (!match[1] && at < now) {
       const tomorrow = new Date(Date.UTC(parts[0]!, parts[1]! - 1, parts[2]! + 1));
       parts.splice(0, 3, tomorrow.getUTCFullYear(), tomorrow.getUTCMonth() + 1, tomorrow.getUTCDate());
+      const passed = at;
+      at = zonedTime(parts, zone);
+      // 5시간 한도인데 다음 때가 5시간보다 멀면 내일이 아니라 이미 지난 시각이다: 한도는 풀렸다.
+      if (at !== null && at - now > FIVE_HOURS_MS && FIVE_HOUR.test(text)) at = passed;
+    } else if (!match[1] && at - now > FIVE_HOURS_MS && FIVE_HOUR.test(text)) {
+      // 자정 전에 풀린 한도를 자정 뒤에 읽었다: 오늘 밤이 아니라 어젯밤이다.
+      const yesterday = new Date(Date.UTC(parts[0]!, parts[1]! - 1, parts[2]! - 1));
+      parts.splice(0, 3, yesterday.getUTCFullYear(), yesterday.getUTCMonth() + 1, yesterday.getUTCDate());
       at = zonedTime(parts, zone);
     }
     return at === null ? null : new Date(at).toISOString();
@@ -93,6 +121,8 @@ export function networkRetryScreen(screen: string): boolean {
   return /Waiting for API response[\s\S]*check your network/i.test(screen);
 }
 export const API_RESUME_TEXT = "[시스템] 인터넷 연결이 끊겨 하던 턴이 중단됐습니다. 연결이 돌아왔습니다. 중단된 일을 이어서 하세요. 이미 끝낸 부분은 다시 하지 말고, 다 끝났으면 결과만 post 하세요.";
+/** 0.5.0: AI 회사 서버의 장애·붐빔으로 끊긴 턴을 잇는다. */
+export const PROVIDER_RESUME_TEXT = "[시스템] AI 회사 서버에 문제가 있어 하던 턴이 중단됐습니다. 인터넷 문제가 아닙니다. 중단된 일을 이어서 하세요. 이미 끝낸 부분은 다시 하지 말고, 다 끝났으면 결과만 post 하세요.";
 export const USAGE_RESUME_TEXT = "[시스템] 사용 한도로 하던 턴이 멈췄습니다. 이제 이어서 할 수 있습니다. 중단된 일을 이어서 하세요. 이미 끝낸 부분은 다시 하지 말고, 다 끝났으면 결과만 post 하세요.";
 /** 사용 한도로 보류한 직원의 lastError. 한도가 풀리면 이 보류(fenceCode usage_wait)일 때만 지운다. 정의는 server/hold-codes.ts. */
 export { USAGE_WAIT_NOTE } from "./hold-codes.ts";
@@ -154,15 +184,22 @@ export const LOGIN_RESUME_TEXT = "[시스템] 로그인(계정) 오류로 하던
 export function usageModelResumeText(model: string): string {
   return `[시스템] 사용 한도로 하던 일이 중간에 멈췄습니다. 모델을 ${withRo(model)} 바꿔 같은 대화를 이어 엽니다. 멈추기 직전까지 한 일을 먼저 확인하고(파일, 명령 결과, 외부 서비스의 상태), 끝나지 않은 부분만 이어서 하세요. 이미 끝낸 일을 다시 하지 마세요. 끝나면 평소처럼 보고하세요.`;
 }
+/** 0.5.0: 디스크가 가득 차 끝난 턴. 자리가 돌아온 뒤 한 번 넣는다. */
+export const STORAGE_RESUME_TEXT = "[시스템] Mac의 저장 공간이 가득 차 하던 일이 중간에 멈췄습니다. 이제 자리가 생겼습니다. 멈추기 직전에 쓴 파일이 온전한지 먼저 확인하고, 끝나지 않은 부분만 이어서 하세요. 이미 끝낸 일을 다시 하지 말고, 다 끝났으면 결과만 post 하세요.";
+const STORAGE_ERROR = /\bENOSPC\b|\bEDQUOT\b|no space left on device|disk quota exceeded|database or disk is full/i;
+/** 턴이 이 Mac 의 저장 공간이 없어 끝났는가. */
+export const storageError = (text: string): boolean => STORAGE_ERROR.test(text);
 
 /** 끊긴 턴을 잇는 서버 글인가(사용 한도·인터넷·로그인·모델 바꿈·재시작). 이어가기 글을 더하면 여기에도 더한다. */
 export function isResumeText(text: string): boolean {
-  return [API_RESUME_TEXT, USAGE_RESUME_TEXT, USAGE_ACCOUNT_RESUME_TEXT, LOGIN_RESUME_TEXT, RESTART_RESUME_TEXT].includes(text) || MODEL_RESUME.test(text);
+  return [API_RESUME_TEXT, PROVIDER_RESUME_TEXT, USAGE_RESUME_TEXT, USAGE_ACCOUNT_RESUME_TEXT, LOGIN_RESUME_TEXT, STORAGE_RESUME_TEXT, RESTART_RESUME_TEXT].includes(text) || MODEL_RESUME.test(text);
 }
 const MODEL_RESUME = /^\[시스템\] 사용 한도로 하던 일이 중간에 멈췄습니다\. 모델을 .+ 바꿔 같은 대화를 이어 엽니다\. /;
 
 /** 이어가기 3회 실패 뒤에도 영영 멈추지는 않는다. 장애가 끝난 채 이만큼 지나면 한 번씩 다시 이어 본다. */
 const EXHAUSTED_RETRY_MS = [15 * 60_000, 30 * 60_000, 60 * 60_000, 120 * 60_000];
+/** 0.5.0: AI 회사 장애로 멈춘 팀장이 다시 해 보는 간격. 포기하지 않는다. */
+const PROVIDER_RETRY_MS = [60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000];
 /** 한도 자동 이어가기를 시도조차 못했을 때(화면 읽기 실패·창 닫기 실패) 다시 해 보는 간격. */
 const USAGE_RETRY_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
 /** 초기화 시각을 모르거나, 이어갔는데 다시 한도에 걸렸을 때 다시 이어 보는 간격. */
@@ -201,10 +238,10 @@ interface Affected { memberId: string; ended: boolean; attempts: number; resumeI
   carried?: boolean;
   /** 잠든 채라 이어가기를 넣지 않고 미뤘다. 깨어날 때 이어가기 글을 먼저 넣는다(resumeWoken). */
   slept?: boolean }
-interface Outage { id: string; since: string; active: boolean; lastProbeAt: string | null; successes: number; revision?: number; affected: Affected[]; notifiedProjects?: string[]; recoveredProjects?: string[]; recoveryNotified?: boolean }
+interface Outage { id: string; since: string; active: boolean; lastProbeAt: string | null; successes: number; revision?: number; noticeIds?: Record<string, string>; affected: Affected[]; notifiedProjects?: string[]; recoveredProjects?: string[]; recoveryNotified?: boolean }
 interface Limited { memberId: string; fingerprint: string | null; raw: string; resetsAt: string | null; resumeId: string | null; awaitingResult: boolean; autoAttempted: string | null; failure: string | null; dismissStarted?: boolean; errorKey?: string;
   /** 자동 이어가기 일정. 한 번 실패했다고 멈추지 않도록 다음 시도 시각과 횟수를 둔다. */
-  limitedAt?: string; autoAttempts?: number; autoNextAt?: string | null; relimits?: number }
+  limitedAt?: string; checkSoon?: boolean; autoAttempts?: number; autoNextAt?: string | null; relimits?: number }
 interface LimitGroup { cli: CliProvider; decisionId: string; stillLimited: boolean; members: Limited[]; rawEvidence?: string[];
   /** 대표가 카드에서 고른 마지막 모델 선택지(`model:<값>`). 같은 답이 다시 오면 한 번만 한다. */
   answered?: string;
@@ -215,7 +252,12 @@ interface LimitGroup { cli: CliProvider; decisionId: string; stillLimited: boole
    * 다시 선택지로 내지 않는다(모델을 바꿔 또 걸린 팀장이 앞서 걸린 모델을 다시 보게 되던 것).
    */
   blockedModels?: string[] }
-interface RecoveryState { outage: Outage | null; limits: LimitGroup[]; resumeOrder?: string[]; continuations?: Record<string, string> }
+/** 0.5.0: AI 회사 장애로 멈춘 팀장. failedAt: 마지막으로 멈춘 때, attempts: 이어가기를 넣은 수. */
+interface Stalled { memberId: string; errorKey?: string; failedAt: string; retryAt: string; attempts: number; resumeId: string | null; awaitingResult: boolean }
+interface ProviderOutage { cli: CliProvider; since: string; members: Stalled[]; notifiedProjects: string[] }
+interface RecoveryState { providers?: ProviderOutage[];
+  /** 0.5.0: AI 회사 장애로 턴이 끊긴 뒤 잠든 팀장. 깨어날 때 이어가기 글을 먼저 넣는다(resumeWoken). 인터넷 장애의 slept 와 같다. */
+  providerSlept?: string[]; outage: Outage | null; limits: LimitGroup[]; resumeOrder?: string[]; continuations?: Record<string, string> }
 export interface ApiRecoveryOptions {
   store: Store;
   probe?: (url: string, signal: AbortSignal) => Promise<unknown>;
@@ -223,7 +265,7 @@ export interface ApiRecoveryOptions {
   urls?: string[];
   intervalMs?: number; probeTimeoutMs?: number;
   /** 대화의 시스템 글(+Mac 알림). 0.2.6 Y: 서버가 정한 글은 코드로 넘겨 보고 언어로 그리게 한다. */
-  notify: (projectId: string, text: string | ServerTextRef, alertOwner?: boolean) => void;
+  notify: (projectId: string, text: string | ServerTextRef, alertOwner?: boolean) => unknown;
   pump: (memberId: string) => void | Promise<void>;
   /** quiet: CLI 는 working 으로 알리지만 입력칸 앞에 있다(Claude 뒤 작업만 남음). 일하는 중으로 보지 않는다. */
   inspect: (member: Member) => Promise<{ menu: UsageMenu | null; state: string | null; quiet?: boolean }>;
@@ -293,6 +335,12 @@ export class ApiRecovery {
       delete this.state.continuations![memberId];
       changed = true;
     }
+    if (this.state.providers?.some(p => p.members.some(m => !exists(m.memberId)))) {
+      for (const p of this.state.providers) p.members = p.members.filter(m => exists(m.memberId));
+      this.state.providers = this.state.providers.filter(p => p.members.length > 0);
+      changed = true;
+    }
+    if (this.state.providerSlept?.some(id => !exists(id))) { this.state.providerSlept = this.state.providerSlept.filter(exists); changed = true; }
     const o = this.state.outage;
     if (o?.affected.some(a => !exists(a.memberId))) { o.affected = o.affected.filter(a => exists(a.memberId)); changed = true; }
     const limits = this.state.limits.filter(group => {
@@ -330,9 +378,83 @@ export class ApiRecovery {
     });
   }
   outage(): ApiOutageState | null {
-    const o = this.state.outage;
+    const o = this.state.outage, p = this.state.providers?.find(p => p.members.some(m => !m.awaitingResult));
+    if (!o?.active && p) {
+      const stalled = p.members.filter(m => !m.awaitingResult);
+      return { since: p.since, affectedMemberIds: stalled.map(m => m.memberId), lastProbeAt: null, cause: "provider", cli: p.cli, retryAt: stalled.map(m => m.retryAt).sort()[0]! };
+    }
     return o?.active ? { since: o.since, affectedMemberIds: o.affected.filter(a => !a.carried).map(a => a.memberId), lastProbeAt: o.lastProbeAt } : null;
   }
+  // ---- 0.5.0: AI 회사 장애. 인터넷 끊김(outage)과 따로 둔다: 탐침이 아니라 다시 해 본 결과로만 끝난다. ----
+  /** 턴이 AI 회사 서버의 문제(529·5xx·붐빔)로 끝났다. 대화에는 CLI 마다 한 번만 알리고, 될 때까지 간격을 늘려 가며 이어 본다. */
+  providerFailure(member: Member, errorKey?: string): void {
+    const store = this.options.store;
+    this.transaction(() => {
+      let p = this.state.providers?.find(p => p.cli === member.cli);
+      let m = p?.members.find(m => m.memberId === member.id);
+      if (errorKey && m?.errorKey === errorKey) return;
+      const at = new Date(this.now()).toISOString();
+      if (!p) { p = { cli: member.cli, since: at, members: [], notifiedProjects: [] }; (this.state.providers ??= []).push(p); }
+      if (!m) { m = { memberId: member.id, failedAt: at, retryAt: at, attempts: 0, resumeId: null, awaitingResult: false }; p.members.push(m); }
+      if (errorKey) m.errorKey = errorKey;
+      m.awaitingResult = false;
+      m.failedAt = at;
+      m.retryAt = new Date(this.now() + step(PROVIDER_RETRY_MS, m.attempts)).toISOString();
+      store.patchMember(member.id, { status: "idle", lastError: "AI 회사 서버 문제로 멈춤", statusObservation: { source: member.backend ?? "core", observedAt: at, freshness: "fresh", ownership: member.statusObservation?.ownership ?? "verified", consecutiveFailures: 0, error: { code: "network_outage", note: "AI 회사 서버 문제로 멈춤" } } });
+      this.holdPending(member.id, "api_outage");
+      const first = p.notifiedProjects.length === 0, tell = !p.notifiedProjects.includes(member.projectId);
+      if (tell) p.notifiedProjects.push(member.projectId);
+      this.save();
+      if (this.started) this.start();
+      if (tell) this.options.notify(member.projectId, textRef("chat.provider_outage", { cli: usageCliName(member.cli) }), first);
+    });
+  }
+  private stalled(memberId: string): Stalled | null {
+    for (const p of this.state.providers ?? []) for (const m of p.members) if (m.memberId === memberId) return m;
+    return null;
+  }
+  /** AI 회사 장애로 멈춰 다시 해 볼 때를 기다리는가(보류 문장을 가른다). */
+  providerHeld(memberId: string): boolean { return this.stalled(memberId)?.awaitingResult === false; }
+  private resumeStalled(m: Stalled): void {
+    const member = this.options.store.getMember(m.memberId)!;
+    this.transaction(() => {
+      m.attempts++;
+      if (member.status === "asleep") {
+        // 재운 팀장은 깨우지 않는다. 표시만 남기고 놓아주어, 깨어날 때 이어가기 글을 먼저 넣는다(resumeWoken).
+        this.dropStalled(m.memberId);
+        (this.state.providerSlept ??= []).push(m.memberId);
+      } else {
+        m.resumeId = this.enqueueResume(member, m.resumeId, PROVIDER_RESUME_TEXT);
+        m.awaitingResult = true;
+      }
+      if (member.statusObservation?.error?.code === "network_outage") this.options.store.patchMember(member.id, { lastError: null, statusObservation: { ...member.statusObservation, error: null } });
+      this.save();
+    });
+  }
+  private dropStalled(memberId: string): ProviderOutage | null {
+    this.wokenProvider(memberId);
+    const p = this.state.providers?.find(p => p.members.some(m => m.memberId === memberId));
+    if (!p) return null;
+    p.members = p.members.filter(m => m.memberId !== memberId);
+    if (!p.members.length) this.state.providers = this.state.providers!.filter(other => other !== p);
+    return p;
+  }
+  /** 잠든 채 AI 회사 장애에서 놓아준 팀장의 표시를 지운다. 있었으면 true. */
+  private wokenProvider(memberId: string): boolean {
+    if (!this.state.providerSlept?.includes(memberId)) return false;
+    this.state.providerSlept = this.state.providerSlept.filter(id => id !== memberId);
+    return true;
+  }
+  private retryStalled(): void {
+    const due = (this.state.providers ?? []).flatMap(p => p.members).filter(m => !m.awaitingResult && this.now() >= Date.parse(m.retryAt));
+    for (const m of due) {
+      const member = this.options.store.getMember(m.memberId);
+      if (this.closed || !member || this.options.store.requireProject(member.projectId).archived) continue;
+      this.resumeStalled(m);
+      this.options.pump(m.memberId);
+    }
+  }
+
   networkFailure(member: Member, ended = true, errorKey?: string): void {
     const store = this.options.store;
     this.transaction(() => {
@@ -360,6 +482,7 @@ export class ApiRecovery {
       a.succeeded = false;
       if (ended && a.attempts >= 3 && !a.exhausted) this.exhaust(a, member);
       this.state.outage = o;
+      if (ended) this.dropStalled(member.id);
       if (ended) store.patchMember(member.id, { status: "idle", lastError: "인터넷 연결 문제로 멈춤", statusObservation: { source: member.backend ?? "core", observedAt: new Date(this.now()).toISOString(), freshness: "fresh", ownership: member.statusObservation?.ownership ?? "verified", consecutiveFailures: 0, error: { code: "network_outage", note: "인터넷 연결 문제로 멈춤" } } });
       this.holdPending(member.id, "api_outage");
       const notifyProject = !o.notifiedProjects.includes(member.projectId);
@@ -367,9 +490,13 @@ export class ApiRecovery {
       if (notifyProject) o.notifiedProjects.push(member.projectId);
       this.save();
       if (this.started) this.start();
+      const stopped = () => o.affected.filter(a => !a.carried && store.getMember(a.memberId)?.projectId === member.projectId).length;
       if (notifyProject) {
-        const count = o.affected.filter(a => !a.carried && store.getMember(a.memberId)?.projectId === member.projectId).length;
-        this.options.notify(member.projectId, textRef("chat.api_outage", { count: String(count) }), alertOwner);
+        const messageId = this.options.notify(member.projectId, textRef("chat.api_outage", { count: String(stopped()) }), alertOwner);
+        if (typeof messageId === "string") { (o.noticeIds ??= {})[member.projectId] = messageId; this.save(); }
+      } else if (newFailure && o.noticeIds?.[member.projectId]) {
+        // 첫 팀장이 멈춘 순간의 수로 굳지 않게, 뒤이어 멈춘 팀장이 있으면 같은 글의 수를 고친다.
+        store.retextSystemMessage(o.noticeIds[member.projectId]!, textRef("chat.api_outage", { count: String(stopped()) }));
       }
     });
   }
@@ -401,6 +528,7 @@ export class ApiRecovery {
     return cli === "gemini" ? clis.has("gemini") : !this.geminiOnly(clis);
   }
   holdReason(memberId: string): "api_outage" | "usage_limit" | null {
+    if (this.providerHeld(memberId)) return "api_outage";
     if (this.state.outage?.affected.some(a => a.memberId === memberId && (this.state.outage!.active && !a.carried || a.exhausted))) return "api_outage";
     return this.state.limits.some(g => g.members.some(m => m.memberId === memberId && !m.awaitingResult)) ? "usage_limit" : null;
   }
@@ -409,7 +537,7 @@ export class ApiRecovery {
     for (const d of this.options.store.listPending(memberId)) {
       if (heldAsleep(member, d)) continue;
       this.options.store.markHeld(d.id, reason);
-      if (d.refType === "message" && d.refId) this.options.store.setMessageDelivery(d.refId, "held", reason === "api_outage" ? API_OUTAGE_NOTE : USAGE_WAIT_NOTE);
+      if (d.refType === "message" && d.refId) this.options.store.setMessageDelivery(d.refId, "held", reason !== "api_outage" ? USAGE_WAIT_NOTE : this.providerHeld(memberId) ? PROVIDER_OUTAGE_NOTE : API_OUTAGE_NOTE);
     }
   }
   /** 이 직원이 사용 한도로 보류 중인가(한도가 풀려 이어가기를 넣고 결과를 기다리는 중이면 아니다). */
@@ -473,7 +601,8 @@ export class ApiRecovery {
     } finally { this.menuClosing.delete(member.id); }
   }
   preservesOrder(memberId: string): boolean { return this.state.resumeOrder?.includes(memberId) ?? false; }
-  finishNetwork(memberId: string): void {
+  finishNetwork(memberId: string, provider = true): void {
+    if (provider && this.dropStalled(memberId)) this.save();
     const a = this.state.outage?.affected.find(a => a.memberId === memberId);
     if (a?.awaitingResult) { a.awaitingResult = false; a.ended = false; this.save(); }
   }
@@ -482,6 +611,8 @@ export class ApiRecovery {
    * 장애가 진행 중이면 그대로 둔다(앞 장애에서 옮겨 온 팀장은 이 장애에 걸린 것이 아니므로 푼다). 풀린 뒤 또 실패하면 새 사고로 다시 센다.
    */
   releaseExhausted(memberId: string): boolean {
+    const stalled = this.stalled(memberId);
+    if (stalled && !stalled.awaitingResult) { this.resumeStalled(stalled); return true; }
     const o = this.state.outage, a = o?.affected.find(a => a.memberId === memberId);
     if (!o || o.active && !a?.carried || !a?.exhausted) return false;
     a.exhausted = false; a.exhaustedAt = null; a.ended = false; a.awaitingResult = false;
@@ -492,6 +623,8 @@ export class ApiRecovery {
   }
   /** 포기한 뒤에 대표가 새로 보낸 말·결재 답이 기다리고 있으면 푼다. */
   releaseForOwnerInput(memberId: string, pending: Delivery[]): boolean {
+    const stalled = this.stalled(memberId);
+    if (stalled) return pending.some(d => (d.kind === "user_message" || d.kind === "answer" || d.kind === "request") && d.createdAt > stalled.failedAt) && this.releaseExhausted(memberId);
     const o = this.state.outage, a = o?.affected.find(a => a.memberId === memberId);
     if (!o || o.active && !a?.carried || !a?.exhausted) return false;
     const since = a.exhaustedAt ?? "";
@@ -522,13 +655,15 @@ export class ApiRecovery {
       }
       let limited = group.members.find(m => m.memberId === member.id);
       if (!menu && errorKey && limited?.errorKey === errorKey) return;
-      if (!limited) { limited = { memberId: member.id, fingerprint: menu?.fingerprint ?? null, raw, resetsAt: menu?.resetsAt ?? hinted ?? parseUsageReset(raw, this.now()), resumeId: null, awaitingResult: false, autoAttempted: null, failure: null, limitedAt: new Date(this.now()).toISOString() }; group.members.push(limited); }
+      if (!limited) { limited = { memberId: member.id, fingerprint: menu?.fingerprint ?? null, raw, resetsAt: menu?.resetsAt ?? hinted ?? parseUsageReset(raw, this.now()), resumeId: null, awaitingResult: false, autoAttempted: null, failure: null, limitedAt: new Date(this.now()).toISOString() }; group.members.push(limited);
+        if (limited.resetsAt && !hinted && resetJustPassed(raw, this.now())) limited.checkSoon = true; }
       else {
         const before = limited.resetsAt;
         const again = limited.awaitingResult;
-        // 이미 아는 창을 다시 읽었다(서버를 다시 켬, 실행 엔진 연결이 돌아옴). 날짜 없는 'resets 3pm' 을 3시가 지난 뒤 다시 계산하면 내일 3시가 돼
-        // 자동 이어가기가 하루 늦어졌다. 같은 창이면 처음 읽은 시각을 지킨다. 이어간 뒤 다시 걸린 것이면 새로 읽는다.
-        const sameMenu = !again && !!menu && menu.fingerprint === limited.fingerprint && !!limited.resetsAt;
+        const passed = !again && !hinted && resetJustPassed(raw, this.now());
+        // 이미 아는 한도를 다시 읽었다(서버를 다시 켬, 실행 엔진 연결이 돌아옴). 날짜 없는 'resets 3pm' 을 3시가 지난 뒤 다시 계산하면 내일 3시가 돼
+        // 자동 이어가기가 하루 늦어졌다. 같은 창이거나(지문), 턴 오류로 먼저 안 시각이 이미 지났으면 처음 읽은 시각을 지킨다. 이어간 뒤 다시 걸린 것이면 새로 읽는다.
+        const known = !again && !!before && (!!menu && menu.fingerprint === limited.fingerprint || passed && Date.parse(before) <= this.now());
         if (again) {
           group.stillLimited = true; limited.awaitingResult = false; if (!menu) limited.fingerprint = null;
           // 이어갔는데 다시 걸렸다. 한 번으로 끝내지 않고 간격을 벌려 가며 다시 이어 본다.
@@ -539,7 +674,9 @@ export class ApiRecovery {
         limited.raw = raw;
         // Relative reset text is parsed once per occurrence, never moved forward by polling.
         // A failed continuation is a new occurrence, so its text is read again.
-        if (!sameMenu) limited.resetsAt = menu?.resetsAt ?? hinted ?? (again ? parseUsageReset(raw, this.now()) ?? limited.resetsAt : limited.resetsAt ?? parseUsageReset(raw, this.now()));
+        if (!known) limited.resetsAt = menu?.resetsAt ?? hinted ?? (again ? parseUsageReset(raw, this.now()) ?? limited.resetsAt : limited.resetsAt ?? parseUsageReset(raw, this.now()));
+        // 처음 알게 된 시각이 방금 지난 때면(서버가 꺼진 사이 풀렸을 수 있다) 내일을 기다리기 전에 곧 한 번 해 본다.
+        if (passed && !before) limited.checkSoon = true;
         // 새 초기화 시각이 나왔으면 그 시각에 맞춰 처음부터 다시 센다.
         if (limited.resetsAt && limited.resetsAt !== before && Date.parse(limited.resetsAt) > this.now()) { limited.autoAttempts = 0; limited.autoNextAt = null; limited.relimits = 0; }
       }
@@ -672,6 +809,7 @@ export class ApiRecovery {
   /** 초기화 시각 +1분(모르면 처음 걸린 지 한 시간) 뒤이고, 앞선 시도가 정한 다음 시각도 지났는가. */
   private autoDue(limited: Limited): boolean {
     const now = this.now();
+    if (limited.checkSoon && now >= Date.parse(limited.limitedAt ?? "") + 60_000 && (!limited.autoNextAt || now >= Date.parse(limited.autoNextAt))) return true;
     const base = limited.resetsAt ? Date.parse(limited.resetsAt) + 60_000 : Date.parse(limited.limitedAt ?? "") + step(USAGE_PROBE_MS, 0);
     return now >= base && (!limited.autoNextAt || now >= Date.parse(limited.autoNextAt));
   }
@@ -742,6 +880,7 @@ export class ApiRecovery {
             this.options.store.clearUsageRetry(member.id);
             limited.resumeId = this.enqueueResume(member, limited.resumeId, USAGE_RESUME_TEXT);
             limited.awaitingResult = true;
+            delete limited.checkSoon;
             limited.dismissStarted = false;
             limited.failure = null;
             this.options.store.patchMember(member.id, { ...(gone ? {} : { status: "idle" as const }), blockedReason: null, lastError: null, statusObservation: member.statusObservation ? { ...member.statusObservation, error: null } : null });
@@ -774,6 +913,7 @@ export class ApiRecovery {
    * 느린 응답 화면 한 번으로 장애가 열린 팀장이 1분 뒤 턴을 성공했는데도 장애가 12분 이어져 그 팀장의 전달이 보류됐다(11-16 01:52).
    */
   completed(memberId: string): void {
+    this.providerSucceeded(memberId);
     const a = this.state.outage?.affected.find(a => a.memberId === memberId);
     if (!a && !this.preservesOrder(memberId) && !this.state.limits.some(g => g.members.some(m => m.memberId === memberId))) return;
     if (a) { a.awaitingResult = false; a.ended = false; a.exhausted = false; a.exhaustedAt = null; a.attempts = 0; a.slowRetries = 0; a.exhaustNotified = false; a.succeeded = true; delete a.slept; }
@@ -794,6 +934,18 @@ export class ApiRecovery {
       return;
     }
     this.save();
+  }
+  /** 이 팀장의 턴이 성공했다: AI 회사 서버가 다시 답한다. 같은 CLI 로 기다리던 팀장도 바로 이어 보게 하고, 모두 풀렸을 때 한 번만 알린다. */
+  private providerSucceeded(memberId: string): void {
+    if (!this.stalled(memberId)) return;
+    const now = new Date(this.now()).toISOString();
+    this.transaction(() => {
+      const p = this.dropStalled(memberId)!;
+      for (const m of p.members) if (!m.awaitingResult && m.retryAt > now) m.retryAt = now;
+      this.save();
+      const told = p.members.length ? [] : p.notifiedProjects;
+      told.forEach((projectId, i) => { if (this.options.store.getProject(projectId)) this.options.notify(projectId, textRef("chat.provider_recovered", { cli: usageCliName(p.cli) }), i === 0); });
+    });
   }
   /**
    * 장애를 닫는다: 영향받은 팀장의 연결 표시를 지우고, 턴이 끊긴 팀장에게는 이어가기를 넣고(3번 넘게 실패했으면 포기), 알린 프로젝트에 복구를 알린다.
@@ -832,8 +984,12 @@ export class ApiRecovery {
     a.ended = false;
     delete a.slept;
   }
-  /** 잠든 채 장애가 끝난 팀장이 깨어났다. 끊긴 일의 이어가기 글을 다른 전달보다 먼저 넣는다. 넣었으면 true. */
+  /** 잠든 채 장애가 끝난(AI 회사 장애면 다시 해 볼 때가 지난) 팀장이 깨어났다. 끊긴 일의 이어가기 글을 다른 전달보다 먼저 넣는다. 넣었으면 true. */
   resumeWoken(member: Member): boolean {
+    if (this.state.providerSlept?.includes(member.id)) {
+      this.transaction(() => { this.wokenProvider(member.id); this.enqueueResume(member, null, PROVIDER_RESUME_TEXT); this.save(); });
+      return true;
+    }
     const o = this.state.outage, a = o?.affected.find(a => a.memberId === member.id);
     if (!a?.slept || o!.active && !a.carried) return false;
     this.transaction(() => { this.resumeOne(a, member); this.save(); });
@@ -842,7 +998,7 @@ export class ApiRecovery {
   start(): void {
     this.started = true;
     if (this.staleCards.size && !this.closed) this.rewriteStaleCards();
-    if (this.timer || this.closed || !this.state.outage?.active && !this.state.limits.some(g => g.members.length)) return;
+    if (this.timer || this.closed || !this.state.providers?.length && !this.state.outage?.active && !this.state.limits.some(g => g.members.length)) return;
     const interval = this.options.intervalMs ?? Number(process.env.IAMCEO_API_PROBE_INTERVAL_MS ?? 30_000);
     this.timer = setInterval(() => { void this.tick().catch(error => console.warn("API recovery tick failed", error)); }, Math.min(Number.isFinite(interval) && interval > 0 ? interval : 30_000, 5000));
     this.timer.unref?.();
@@ -898,6 +1054,7 @@ export class ApiRecovery {
       } else this.save();
     }
     this.retryExhausted();
+    this.retryStalled();
     if (this.now() - this.lastUsageCheck < 5000) return;
     this.lastUsageCheck = this.now();
     for (const group of [...this.state.limits]) {

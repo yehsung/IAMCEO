@@ -1152,6 +1152,7 @@ async function restoreNow(args: string[]): Promise<void> {
     const { reconcileRestoredHome, resumeRestoredHome } = await import("../server/restore.ts");
     const result = args[0] === "reconcile" ? reconcileRestoredHome(homeDir()) : resumeRestoredHome(homeDir());
     const paused = result.pausedSchedules;
+    if (result.outboundEnabled) await endSessionsUnknownTo(result.home);
     console.log(result.outboundEnabled
       ? say(`복원 발신 재개 허용: ${result.home}\n${startRestoredHome(result.home, "ko")} 보류했던 전달은 다시 보내지 않고, 알림 기기도 저절로 켜지 않습니다.`,
         `Outgoing delivery allowed for the restored home: ${result.home}\n${startRestoredHome(result.home, "en")} Held deliveries are not resent and notification devices are not switched back on automatically.`)
@@ -1172,6 +1173,16 @@ async function restoreNow(args: string[]): Promise<void> {
   printMissingAttachments(readBackupJson(join(resolve(positionals[0]!), "manifest.json")) as { missingAttachments?: { name: string }[] });
   console.log(say(`복원 검증 완료: ${result.home}\n발신 꺼짐: ${usual ? "" : `IAMCEO_HOME=${shellQuote(result.home)} 으로 지정하고 `}iamceo restore reconcile → iamceo restore resume 순서로 실행한 뒤 ${usual ? "IAMCEO 앱에서 ‘이 Mac에서 시작’을 누르세요(앱 없이 쓰면 iamceo service install)" : "같은 IAMCEO_HOME 으로 iamceo service install 을 실행하세요"}. 기존 전달 기록은 그대로 두며, 알림 기기는 다시 등록해 켜야 합니다.`,
     `Restore checked: ${result.home}\nOutgoing delivery is off: ${usual ? "" : `set IAMCEO_HOME=${shellQuote(result.home)}, then `}run iamceo restore reconcile and then iamceo restore resume, then ${usual ? "press 'Start on this Mac' in the IAMCEO app (without the app: iamceo service install)" : "run iamceo service install with the same IAMCEO_HOME"}. Earlier delivery records are kept; notification devices must be registered and switched on again.`));
+}
+
+/** 0.5.0: 같은 자리에 되살렸고 실행 엔진이 켜져 있으면, 되살린 DB 가 모르는 세션을 서버를 켜기 전에 끝낸다. 다른 홈과 함께 쓰는 소켓이면 건드리지 않는다. */
+async function endSessionsUnknownTo(home: string): Promise<void> {
+  const config = loadConfig(), own = join(home, "run", "core.sock"), socket = config.coreSocket ?? own;
+  if (socket !== own || !existsSync(own)) return;
+  const [{ endStraySessions }, { defaultCoreControl }, { acquireHomeOwner }] = await Promise.all([import("../server/lifecycle/stray-sessions.ts"), import("../server/lifecycle/uninstall.ts"), import("../server/home-owner.ts")]);
+  const owner = acquireHomeOwner(home);
+  try { await endStraySessions(defaultCoreControl(own, Bun.which(config.coreBin ?? "herdr-core"), home), join(home, "iamceo.db"), console.log); }
+  finally { owner.release(); }
 }
 
 /** 복원 홈이 앱이 쓰는 기본 자리(~/.iamceo)인가. 아니면 앱의 '이 Mac에서 시작'이 그 홈을 쓰지 않는다. */
@@ -1710,6 +1721,9 @@ if (import.meta.main) {
     console.error(e instanceof CliError || code?.startsWith("ERR_PARSE_ARGS") ? (e as Error).message
       : code === "home_in_use" ? say(`데이터 폴더를 다른 작업(켜져 있는 서버 등)이 사용 중입니다: ${(e as { home?: string }).home ?? homeDir()}. 서버를 끈 뒤 다시 실행하세요.`,
         `Another process (such as the running server) is using the data folder: ${(e as { home?: string }).home ?? homeDir()}. Stop the server and run this again.`)
+      // 0.5.0: 저장 공간이 없어 켜지 못한 것은 할 일부터 적는다(코드 조각과 'disk I/O error' 만 남았다).
+      : code === "storage_full" ? say(`저장 공간이 부족해 켜지 못했습니다. Mac 의 디스크 공간을 비운 뒤 다시 켜 주세요. 저장된 내용은 그대로입니다. (${(e as Error).message})`,
+        `Could not start: this Mac is out of storage. Free up disk space and start again. Your data is unchanged. (${(e as Error).message})`)
       : e);
     process.exit(1);
   }

@@ -2,17 +2,19 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { launchdPlist } from "../bin/iamceo.ts";
 import { updateConfigFile } from "../server/config.ts";
 import { MIGRATIONS } from "../server/db.ts";
+import type { CoreTerminalInfo } from "../server/lifecycle/uninstall.ts";
 import { LifecycleError } from "../server/lifecycle/launchd.ts";
 import { releaseSource, type ReleaseTools } from "../server/lifecycle/release.ts";
 import type { RehearsalResult } from "../server/lifecycle/rehearse.ts";
+import * as runtime from "../server/lifecycle/runtime.ts";
 import * as state from "../server/lifecycle/state.ts";
-import { listUpgradeRecords, latestRollbackTarget } from "../server/lifecycle/state.ts";
+import { listUpgradeRecords, latestRollbackTarget, markRollingBack, saveUpgradeRecord, upgradeDir, type UpgradeRecord } from "../server/lifecycle/state.ts";
 import { readinessBudget, rollback, upgrade, type CommandRunner, type LifecycleDeps } from "../server/lifecycle/upgrade.ts";
 
 // 이 파일의 단언은 한국어 문구를 본다. bun 은 여러 시험 파일을 한 프로세스에서 돌리므로 끝나면 원래 값으로 돌려 놓는다.
@@ -406,7 +408,8 @@ describe("설치판 업그레이드", () => {
   for (const when of ["서비스를 내린", "앱을 옮긴"]) test(`${when} 뒤 기록을 쓰지 못해도(디스크 가득 참) 원래 판으로 서비스를 다시 올린다`, async () => {
     const f = releaseFixture();
     let filled = false;
-    recordsFailWhen(() => filled ||= when === "앱을 옮긴" ? !existsSync(f.app) : !f.service.loaded);
+    // 옮기기 전에 자리를 적어 두므로(0.5.0), 옮긴 뒤의 첫 기록은 새 앱을 놓은 다음이다.
+    recordsFailWhen(() => filled ||= when === "앱을 옮긴" ? !existsSync(f.app) || versionAt(f.app) !== "0.2.3" : !f.service.loaded);
     await expect(upgrade({ from: f.release("0.2.4") }, f.deps())).rejects.toThrow("ENOSPC");
     expect(filled).toBe(true);
     expect(f.service.current).toBe("0.2.3");
@@ -721,5 +724,125 @@ describe("git 체크아웃 업그레이드", () => {
     expect(f.service.loaded).toBe(true);
     expect(f.service.current).toBe("0.2.3");
     expect(listUpgradeRecords(f.home)[0]!.phase).toBe("rolled_back");
+  });
+});
+
+// 0.5.0 올리는 사람 점검: 업그레이드·되돌리기 도중에 Mac 이 꺼져도 다시 실행하면 이어서 끝난다. 끊긴 순간의 디스크 모양을 만들어 놓고 다시 부른다.
+describe("도중에 끊긴 업그레이드와 되돌리기", () => {
+  const upgraded = async (bump = false) => {
+    const f = releaseFixture();
+    if (bump) f.onStart(version => { if (version === "0.2.4" && schemaOf(join(f.home, "iamceo.db")) === MIGRATIONS.length) bumpSchema(join(f.home, "iamceo.db")); });
+    const source = f.release("0.2.4");
+    await upgrade({ from: source }, f.deps());
+    const record = listUpgradeRecords(f.home)[0]!;
+    const cut = (patch: Partial<UpgradeRecord>) => { const next = { ...record, ...patch }; delete next.finishedAt; saveUpgradeRecord(next); f.service.launchctl("bootout"); };
+    return { f, source, record, dir: upgradeDir(f.home, record.id), cut };
+  };
+
+  test("새 앱을 놓고 서버를 켜기 전에 끊기면, 다시 upgrade 할 때 서버를 켜고 기록을 마친다", async () => {
+    for (const phase of ["stopped", "replaced"] as const) {
+      const { f, source, cut } = await upgraded();
+      cut({ phase });
+      expect(f.service.loaded).toBe(false);
+      expect(await upgrade({ from: source }, f.deps())).toMatchObject({ status: "current", to: "0.2.4" });
+      expect(f.service.current).toBe("0.2.4");
+      expect(listUpgradeRecords(f.home).map(r => r.phase)).toEqual(["done"]);
+      expect(f.logs.at(-1)).toContain("끝나지 않았던 업그레이드를 마치고");
+      // 그 뒤에는 예전처럼 rollback 할 수 있다.
+      expect(await rollback({ yes: true }, f.deps())).toMatchObject({ status: "rolled_back", to: "0.2.3" });
+    }
+  });
+
+  test("되돌리다 앱을 바꾸기 전에 끊긴 뒤 upgrade 로 새 판을 켜면, 되돌리는 중이라는 표시가 남지 않는다", async () => {
+    const { f, source, record, dir } = await upgraded();
+    f.service.launchctl("bootout");
+    markRollingBack(f.home, record.id, true);
+    expect(await upgrade({ from: source }, f.deps())).toMatchObject({ status: "current", to: "0.2.4" });
+    expect([f.service.current, existsSync(join(dir, "rolling-back"))]).toEqual(["0.2.4", false]);
+  });
+
+  test("옛 앱을 옮긴 직후 끊겨 앱이 없어도 upgrade 와 rollback 이 모두 된다", async () => {
+    for (const next of ["upgrade", "rollback"] as const) {
+      const { f, source, cut } = await upgraded();
+      cut({ phase: "stopped" });
+      rmSync(f.app, { recursive: true });
+      if (next === "upgrade") expect(await upgrade({ from: source }, f.deps())).toMatchObject({ status: "upgraded", from: "0.2.3", to: "0.2.4" });
+      else expect(await rollback({ yes: true }, f.deps())).toMatchObject({ status: "rolled_back", to: "0.2.3" });
+      expect(versionAt(f.app)).toBe(next === "upgrade" ? "0.2.4" : "0.2.3");
+      expect(f.service.current).toBe(next === "upgrade" ? "0.2.4" : "0.2.3");
+    }
+  });
+
+  test("되돌리다 끊기면 다시 rollback 할 때 이어서 끝낸다(앱만 바꾼 뒤, DB 를 옆으로 뺀 뒤, DB 까지 바꾼 뒤)", async () => {
+    for (const at of ["app", "aside", "database"] as const) {
+      const { f, record, dir } = await upgraded(true), db = join(f.home, "iamceo.db");
+      f.service.launchctl("bootout");
+      markRollingBack(f.home, record.id, true);
+      renameSync(f.app, join(dir, "rolled-back-20261226T000000Z.app"));
+      renameSync(record.previousApp!, f.app);
+      if (at !== "app") {
+        mkdirSync(join(dir, "after-upgrade-20261226T000000Z"));
+        for (const suffix of ["", "-wal", "-shm"]) if (existsSync(db + suffix)) renameSync(db + suffix, join(dir, "after-upgrade-20261226T000000Z", `iamceo.db${suffix}`));
+        if (at === "database") cpSync(record.database!, db);
+      }
+      expect(await rollback({ yes: true }, f.deps())).toMatchObject({ status: "rolled_back", to: "0.2.3" });
+      expect(f.service.current).toBe("0.2.3");
+      expect(schemaOf(db)).toBe(MIGRATIONS.length);
+      expect(listUpgradeRecords(f.home)[0]!.phase).toBe("rolled_back");
+      // 업그레이드 뒤에 쌓인 DB 는 옆에 남아 있다.
+      const aside = readdirSync(dir).filter(name => name.startsWith("after-upgrade-"));
+      expect(aside).toHaveLength(1);
+      expect(schemaOf(join(dir, aside[0]!, "iamceo.db"))).toBe(MIGRATIONS.length + 1);
+      expect(existsSync(join(dir, "rolling-back"))).toBe(false);
+    }
+  });
+
+  test("끊긴 되돌리기를 이을 때도 켜 둔 프로그램을 알리고, --stop-programs 면 끈다(이미 옆으로 뺀 DB 에서 읽는다)", async () => {
+    for (const [at, stopPrograms] of [["aside", false], ["aside", true], ["database", false], ["database", true]] as const) {
+      const { f, record, dir } = await upgraded(true), path = join(f.home, "iamceo.db"), aside = join(dir, "after-upgrade-20261226T000000Z");
+      const db = new Database(path);
+      db.query("INSERT INTO member_runs (id, project_id, member_name, name, command, cwd, state, pid, proc_started, home, updated_at) SELECT 'run', id, 'x', 'web', 'x', '/x', 'running', 4321, 'then', ?, 1 FROM projects WHERE is_hq = 0").run(f.home);
+      db.close();
+      f.service.launchctl("bootout");
+      markRollingBack(f.home, record.id, true);
+      mkdirSync(aside);
+      for (const suffix of ["", "-wal", "-shm"]) if (existsSync(path + suffix)) renameSync(path + suffix, join(aside, `iamceo.db${suffix}`));
+      if (at === "database") cpSync(record.database!, path);
+      let alive = true;
+      f.logs.length = 0;
+      await rollback({ yes: true, stopPrograms }, f.deps({ processes: { startedAt: () => alive ? "then" : null, signal: () => { alive = false; } } }));
+      expect([at, stopPrograms, alive, f.logs.join("\n").includes("프로그램 1개가 계속 돕니다: web")]).toEqual([at, stopPrograms, !stopPrograms, !stopPrograms]);
+    }
+  });
+
+  test("바꾸다 실패했는데 옮긴 앱도 돌려놓지 못했으면, 기록을 남겨 다음 upgrade 가 그 앱을 찾아 돌려놓는다", async () => {
+    const f = releaseFixture(), source = f.release("0.2.4"), real = runtime.moveBundle;
+    const spy = spyOn(runtime, "moveBundle").mockImplementation((from, to) => { if (to === f.app) throw new Error("EIO"); real(from, to); });
+    try { await expect(upgrade({ from: source }, f.deps())).rejects.toThrow("EIO"); } finally { spy.mockRestore(); }
+    expect(existsSync(f.app)).toBe(false);
+    expect(await upgrade({ from: source }, f.deps())).toMatchObject({ status: "upgraded", from: "0.2.3", to: "0.2.4" });
+    expect(f.service.current).toBe("0.2.4");
+  });
+
+  test("끊긴 업그레이드가 남긴 앱 사본과 빈 기록은 다음 업그레이드가 치운다. 지금 도는 것은 두고, 끝나지 않은 옛 기록도 정리한다", async () => {
+    const f = releaseFixture(), id = (n: number) => `u-20261101T00000${n}Z-0000000${n}`;
+    for (const n of [1, 2]) { makeApp(join(f.apps, `.iamceo-upgrade-${id(n)}`, "IAMCEO.app"), "0.2.4"); mkdirSync(upgradeDir(f.home, id(n)), { recursive: true }); }
+    writeFileSync(join(upgradeDir(f.home, id(2)), "pid"), `${process.pid}\n`); // 지금 도는 업그레이드
+    mkdirSync(upgradeDir(f.home, id(3)), { recursive: true });
+    saveUpgradeRecord({ format: 1, id: id(3), mode: "release", phase: "stopped", startedAt: "2026-11-01T00:00:03.000Z", home: f.home, from: { version: "0.2.2", buildId: null, schemaVersion: null }, to: { version: "0.2.3", buildId: null }, plist: f.plistPath, database: null });
+    await upgrade({ from: f.release("0.2.4") }, f.deps());
+    expect(readdirSync(f.apps).sort()).toEqual([`.iamceo-upgrade-${id(2)}`, "IAMCEO.app"]);
+    expect(existsSync(upgradeDir(f.home, id(1)))).toBe(false);
+    await upgrade({ from: f.release("0.2.5") }, f.deps());
+    expect(listUpgradeRecords(f.home).map(r => r.phase)).toEqual(["done", "done"]);
+  });
+
+  test("DB 를 사본으로 되돌리면, 그 DB 가 모르는 팀장 세션을 옛 판을 켜기 전에 끝낸다", async () => {
+    const { f } = await upgraded(true), order: string[] = [];
+    const core = { answers: async () => true, stop: async () => { order.push("stop"); return true; }, kill: async (address: string) => { order.push(`kill ${address} ${f.service.loaded}`); },
+      terminals: async () => [{ address: "t1", state: "finished", labels: { "iamceo.member": "m_a" } }, { address: "t3", state: "live", labels: { "iamceo.member": "m_a" } }, { address: "t4", state: "live" }] as CoreTerminalInfo[] };
+    await rollback({ yes: true }, f.deps({ core }));
+    expect(order).toEqual(["kill t3 false"]);
+    expect(f.logs.join("\n")).toContain("업그레이드 뒤에 새로 연 팀장 세션은");
   });
 });

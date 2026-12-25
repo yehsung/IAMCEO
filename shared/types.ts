@@ -647,7 +647,8 @@ export interface DecisionItemAnswer {
 }
 export interface DecisionItemReply { id: string; choice?: string | null; note?: string | null }
 export interface UsageLimit { cli: CliProvider; resetsAt: string | null; memberIds: string[]; stillLimited: boolean }
-export interface ApiOutageState { since: string; affectedMemberIds: string[]; lastProbeAt: string | null }
+/** 0.5.0: cause "provider" 면 인터넷이 아니라 AI 회사 서버(cli)의 장애다. retryAt: 다음에 다시 해 볼 때. 옛 앱은 이 칸들을 모른 채 예전처럼 보인다. */
+export interface ApiOutageState { since: string; affectedMemberIds: string[]; lastProbeAt: string | null; cause?: "provider"; cli?: CliProvider; retryAt?: string }
 /**
  * K(E2): 팀장의 CLI 가 도구 승인 창 앞에 서며 올린 요청(PermissionRequest 훅). kind "tool_permission" 결재 카드에 실린다.
  * 비밀로 보이는 값은 서버가 가린 뒤에만 싣고 저장한다. 훅 카드(source "hook")의 선택지는 늘 allow(허용, 이번 한 번만)·deny(거절) 둘이다.
@@ -979,7 +980,14 @@ export interface FileDoc {
 /** 대기 중인 동안의 연속 대기 시작 시각. runLimit은 run_limit일 때만 있다. */
 /** retry_wait: 거절이 이어져 다시 보낼 시각을 기다리는 중. 모르는 값은 앱이 '전달을 기다리는 중'으로 보여 준다. */
 export type DeliveryWaitReason = "next_turn" | "run_limit" | "member_busy" | "waking" | "receipt_check" | "approval" | "manual_control" | "runner_off" | "archived" | "api_outage" | "usage_limit" | "retry_wait" | "unknown";
+/**
+ * 0.5.0: 넓은 까닭 안의 진짜 까닭. login 은 로그인이 필요해 멈춤(waitReason·reason 은 옛 앱이 아는 approval 그대로), provider 는 AI 회사 서버의 장애(api_outage 그대로).
+ * 모르는 값이면 앱은 waitReason·reason 만 본다.
+ */
+export type StopCause = "login" | "provider";
 export interface DeliveryWaitInfo {
+  /** 0.5.0: waitReason 이 approval·api_outage 일 때 진짜 까닭(알 때만). */
+  stopCause?: StopCause;
   waitReason: DeliveryWaitReason;
   waitingSince: string;
   /** 0.3.0: scope "worktree" 면 프로젝트의 작업본 팀장 동시 상한(W15)이다. 작업본 기록이 없는 세션에는 칸이 없다. */
@@ -1009,6 +1017,8 @@ export interface MessageReply {
   since: string;
   /** queued·behind·waking·checking·blocked 일 때만. */
   reason?: ReplyReason;
+  /** 0.5.0: reason 이 approval·api_outage 일 때 진짜 까닭(알 때만). */
+  stopCause?: StopCause;
   // 0.3.1(R1): 아래 칸은 받는 이가 비서(kind secretary)일 때만 싣는다. 모드가 꺼진 글의 reply 는 0.3.0 과 같다. 앱은 셈하지 않고 그린다.
   /** 이 글을 실은 턴이 시작한 때(서버 시각). working 의 since 와 같고, replied·no_reply 뒤에도 남는다('읽음 14:02'). */
   readAt?: string;

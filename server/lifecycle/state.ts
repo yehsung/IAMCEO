@@ -95,15 +95,16 @@ export const KEPT_ASIDE_PREFIXES = ["after-upgrade-", "rollback-attempt-"] as co
 const keptAside = (name: string) => KEPT_ASIDE_PREFIXES.some(prefix => name.startsWith(prefix));
 
 /**
- * 오래된 업그레이드 폴더(앱·DB 사본이 커서)는 최근 keep 개만 남긴다. 진행 중이던 것은 지우지 않는다.
+ * 오래된 업그레이드 폴더(앱·DB 사본이 커서)는 최근 keep 개만 남긴다. 도중에 끊긴 기록은 그 뒤에 끝난 업그레이드가 있을 때만 지운다(0.5.0. 그 전에는 영영 남았다).
  * 옆으로 빼 둔 DB 가 든 폴더는 통째로 지우지 않고, 그 DB 와 기록(upgrade.json)만 남긴 채 큰 사본(앱·업그레이드 전 DB)만 지운다.
  * 돌려주는 값은 통째로 지운 기록의 id.
  */
 export function pruneUpgradeRecords(home: string, keep = 2): string[] {
   const removed: string[] = [];
   const records = listUpgradeRecords(home);
-  for (const record of records.slice(keep)) {
-    if (!["done", "rolled_back", "aborted"].includes(record.phase)) continue;
+  const finished = records.findIndex(record => record.phase === "done");
+  for (const [index, record] of records.entries()) {
+    if (index < keep || !["done", "rolled_back", "aborted"].includes(record.phase) && !(finished >= 0 && finished < index && record.phase !== "rollback_failed")) continue;
     const dir = upgradeDir(home, record.id);
     try {
       const entries = readdirSync(dir);
@@ -113,6 +114,40 @@ export function pruneUpgradeRecords(home: string, keep = 2): string[] {
   }
   return removed;
 }
+
+/** 이 업그레이드를 하고 있는 프로세스. 앱 옆의 임시 폴더(.iamceo-upgrade-<id>)와 기록 없는 폴더를 치워도 되는지 이것으로 안다. */
+export function claimUpgrade(home: string, id: string): void { writeFileSync(join(upgradeDir(home, id), "pid"), `${process.pid}\n`, { mode: 0o600 }); }
+function upgradeAlive(home: string, id: string): boolean {
+  try {
+    const pid = Number(readFileSync(join(upgradeDir(home, id), "pid"), "utf8"));
+    if (!Number.isSafeInteger(pid) || pid <= 1) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+/** 끊긴 업그레이드가 남긴 앱 옆의 받은 사본과, 기록을 남기기 전에 끊긴 빈 폴더를 치운다. 지금 도는 업그레이드의 것은 두고, 돌려주는 값은 치운 수. */
+export function clearUnfinishedUpgrades(home: string, appsDir: string): number {
+  const id = /^(?:\.iamceo-upgrade-)?(u-\d{8}T\d{6}Z-[a-f0-9]{8})$/;
+  let cleared = 0;
+  for (const dir of [appsDir, upgradesRoot(home)]) {
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      const found = id.exec(name)?.[1];
+      if (!found || upgradeAlive(home, found) || (dir === appsDir) !== name.startsWith(".") || dir !== appsDir && readdirSync(join(dir, name)).some(entry => entry !== "pid")) continue;
+      try { rmSync(join(dir, name), { recursive: true }); cleared++; } catch { /* 다음 업그레이드가 다시 치운다 */ }
+    }
+  }
+  return cleared;
+}
+
+/** 되돌리는 중이라는 표시. 도중에 꺼지면 남아, 다시 rollback 할 때 끊긴 자리부터 잇게 한다. 기록(upgrade.json)의 모양은 옛 판도 읽으므로 바꾸지 않는다. */
+const ROLLING_BACK = "rolling-back";
+export function markRollingBack(home: string, id: string, on: boolean): void {
+  const path = join(upgradeDir(home, id), ROLLING_BACK);
+  if (on) writeFileSync(path, "", { mode: 0o600 }); else rmSync(path, { force: true });
+}
+export function isRollingBack(home: string, id: string): boolean { return existsSync(join(upgradeDir(home, id), ROLLING_BACK)); }
 
 /** 이 기록 폴더 안에 남아 있는 옆 사본 폴더들(절대 경로). */
 export function keptAsideCopies(home: string, id: string): string[] {

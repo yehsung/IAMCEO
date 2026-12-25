@@ -75,6 +75,24 @@ describe("SystemWatch", () => {
     expect([19, 10, 9.9, 9, 14.9, 9, 2.9, 5, 15, 9, 30, 2.9].map(at)).toEqual([0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1]);
   });
 
+  test("로그인: 같은 CLI 로 여럿이 멈춰도 할 일·알림은 하나, 기다리는 사람이 없어지면 닫는다", () => {
+    const f = fixture(), notices: string[] = [];
+    let waiting: { claude?: string[]; codex?: string[] } = {};
+    const tick = () => new SystemWatch({ store: f.store, home: "/fake", disk: () => null, engineFault: () => null, notify: title => notices.push(title), intervalMs: 0, loginWaiting: () => waiting }).tick();
+    tick();
+    waiting = { claude: ["결제 연동", "화면 다듬기", "시험"] };
+    tick(); tick();
+    waiting = { claude: ["시험"], codex: ["문서"] };
+    tick();
+    const open = () => f.todos().filter(t => !t.done);
+    expect(open().map(t => t.title).sort()).toEqual(["Claude 로그인이 필요합니다", "Codex 로그인이 필요합니다"]);
+    expect(open().find(t => t.title.startsWith("Claude"))!.detail).toContain("3명이 로그인을 기다리며 멈춰 있습니다: 결제 연동, 화면 다듬기, 시험");
+    expect(notices).toHaveLength(2);
+    waiting = { codex: ["문서"] };
+    tick();
+    expect(open().map(t => t.title)).toEqual(["Codex 로그인이 필요합니다"]);
+  });
+
   test("대표가 할 일을 닫았으면 나아지기 전에는 같은 수준으로 다시 열지 않는다", () => {
     const f = fixture();
     f.free = DISK_LOW_BYTES - 1;

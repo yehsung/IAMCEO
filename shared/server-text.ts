@@ -157,6 +157,8 @@ export const SERVER_TEXTS = {
   "chat.secretary_arrived_hello": { ko: "안녕하세요, 이제부터 제가 말씀을 받을게요.", en: "Hi, I'll be taking your messages from now on." },
   "chat.secretary_arrived_again": { ko: "다시 인사드려요. 이제 모든 프로젝트에서 제가 말씀을 받아요.", en: "Hi again. I now take your messages in every project." },
   "chat.secretary_arrived_going": { ko: "하던 일은 그대로 이어지고 있어요.{waiting}", en: "Everything in progress is still going.{waiting}" },
+  // 0.1.0 때 herdr 로 연 총괄. 지금 방식으로 스스로 옮기지 않는다(그 터미널이 살아 있을 수 있다).
+  "chat.secretary_arrived_legacy": { ko: "PM은 예전 방식으로 열린 세션이라 새 일을 받지 못하고 있어요. 팀 화면에서 PM을 열고 '새 세션으로 이어가기'를 누르면 이어서 할게요.{waiting}", en: "The PM is still in a session opened the old way and can't take new work. Open the PM in Team and press 'Continue in a new session' and I'll carry on.{waiting}" },
   // 실행을 꺼 둔 프로젝트. 이어지는 일이 없고 비서도 시작한 뒤에 답한다.
   "chat.secretary_arrived_stopped": { ko: "지금은 실행이 꺼져 있어요. 팀 화면에서 시작하면 제가 답할게요.{waiting}", en: "This project is stopped right now. Press Start in Team and I'll be able to answer.{waiting}" },
   "chat.secretary_arrived_kept": { ko: "보관해 두신 내용은 모두 그대로예요.{waiting}", en: "Everything you archived is just as you left it.{waiting}" },
@@ -174,6 +176,9 @@ export const SERVER_TEXTS = {
   "chat.api_resume_failed": { ko: "인터넷 연결 복구 후 {name}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
   "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.", en: "The internet connection is unstable, so some members stopped ({count}). They continue automatically when it is back." },
   "chat.api_recovered": { ko: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.", en: "The internet connection is back, and the members that stopped are working again ({count})." },
+  // 0.5.0: AI 회사 서버의 장애(529·5xx). 인터넷 끊김과 나눈다.
+  "chat.provider_outage": { ko: "지금 {cli} 서버에 장애가 있거나 사용자가 몰려 팀원이 멈췄습니다. 이 Mac의 인터넷 문제는 아닙니다. 1분 뒤부터 간격을 늘려 가며 될 때까지 자동으로 다시 시도합니다.", en: "{cli}'s servers are down or overloaded right now, so members stopped. This isn't a problem with this Mac's internet. IAMCEO tries again after 1 minute, then at longer intervals until it works." },
+  "chat.provider_recovered": { ko: "{cli} 서버가 다시 응답해 팀원들이 이어서 일합니다.", en: "{cli}'s servers are responding again, and the members that stopped are working again." },
   // 0.2.7(D2-4·D4-2): 재시작(Mac·실행 엔진)으로 꺼진 팀원을 서버가 다시 연 한 묶음의 요약. 팀원마다 '오류' 알림을 보내던 것을 대신한다.
   "chat.restart_reopened_summary": { ko: "Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 {count}명의 세션을 다시 열었습니다.", en: "The Mac or the engine restarted. Closed sessions reopened: {count}." },
   "chat.restart_reopen_failed_summary": { ko: "Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 {total}명 가운데 {opened}명의 세션을 다시 열었습니다. 다시 열지 못한 팀원: {names}. 팀 화면에서 깨워 주세요.", en: "The Mac or the engine restarted; closed sessions reopened: {opened} of {total}. Couldn't reopen: {names}. Wake them in Team." },
@@ -340,6 +345,9 @@ export const SERVER_TEXTS = {
   "todo.backup_failing.detail_other": { ko: "원인: {cause}. 서버 Mac의 ~/.iamceo/logs/server.err.log에서 [backup]이 적힌 줄을 확인해 주세요. 다시 성공하면 이 할 일은 저절로 닫힙니다.", en: "Cause: {cause}. Check the lines marked [backup] in ~/.iamceo/logs/server.err.log on the server Mac. This closes by itself once a backup succeeds." },
   "todo.closed.disk_recovered": { ko: "저장 공간이 {free}로 돌아왔습니다", en: "Free space is back to {free}" },
   "todo.closed.disk_escalated": { ko: "남은 공간이 더 줄어 더 급한 할 일로 바꿨습니다", en: "Replaced with a more urgent to-do as free space dropped further" },
+  "todo.login_needed.title": { ko: "{cli} 로그인이 필요합니다", en: "{cli} needs you to sign in" },
+  "todo.login_needed.detail": { ko: "{count}명이 로그인을 기다리며 멈춰 있습니다: {names}. 설정 > AI 모델 > AI 계정에서 {cli}에 로그인하면 모두 같은 대화로 이어 가고, 이 할 일은 저절로 닫힙니다.", en: "{count} waiting for you to sign in: {names}. Sign in to {cli} from Settings > AI models > AI accounts and they all pick up in the same conversation. This closes by itself." },
+  "todo.closed.login_recovered": { ko: "로그인을 기다리는 사람이 더 없습니다", en: "No one is waiting for a sign-in anymore" },
   "todo.closed.backup_recovered": { ko: "백업이 다시 성공했습니다", en: "Backups are working again" },
   "todo.closed.engine_recovered": { ko: "실행 엔진이 다시 정상으로 답합니다", en: "The engine is answering normally again" },
   "activity.claude_login_required": { ko: "Claude 로그인(계정) 오류로 이 턴이 끝났습니다. 터미널에서 /login 으로 다시 로그인하세요. 다음 턴이 정상으로 돌 때까지 이 팀장에게 가는 전달은 보류합니다", en: "This turn ended with a Claude sign-in (account) error. Run /login in the terminal to sign in again. Deliveries to this staff member are held until the next turn runs normally" },
@@ -731,6 +739,9 @@ export const SERVER_TEXTS = {
   // ---- 낱말 ----
   "word.unknown": { ko: "알 수 없음", en: "unknown" },
   "word.unknown_cause": { ko: "원인 미확인", en: "unknown cause" },
+  // 0.5.0: chat.member_error 의 {error} 자리. CLI 의 영어 원문은 활동에 남긴다.
+  "word.error_login": { ko: "로그인이 필요해 멈췄습니다. 설정 › AI 모델 › AI 계정에서 {cli}에 로그인하면 이어 갑니다", en: "stopped because you need to sign in. Sign in to {cli} from Settings › AI models › AI accounts to continue" },
+  "word.error_storage_full": { ko: "저장 공간이 부족해 멈췄습니다. Mac의 디스크 공간을 비우면 이어서 합니다", en: "stopped because this Mac is out of storage. Free up disk space and it will continue" },
   // 0.2.7 묶음 1: chat.owner_delivery_behind 의 {what}
   "word.owner_answer": { ko: "대표 결재 답", en: "your decision answer" },
   "word.owner_message": { ko: "대표 메시지", en: "your message" },

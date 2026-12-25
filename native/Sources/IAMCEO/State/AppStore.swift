@@ -1622,10 +1622,14 @@ final class AppStore: ProjectManagementStore {
         if let result { receiveHistoryMessage(result); await refresh() }
         return result != nil
     }
-    @discardableResult func startConductor() async -> Bool {
+    /// cli: 고른 AI 가 없어 띄우지 못했을 때 다른 AI 로 다시 시작한다(0.5.0 서버부터. 옛 서버는 이 칸을 보지 않고 만들 때의 AI 로 다시 해 본다).
+    @discardableResult func startConductor(cli: String? = nil) async -> Bool {
+        struct Body: Encodable, Sendable { let cli: String }
         guard let projectID = selectedProjectID else { return false }
         let result: Member? = await mutate("conductor-start") { api in
-            try await api.request("/api/projects/\(APIClient.segment(projectID))/conductor/start", method: "POST", timeout: 150)
+            let path = "/api/projects/\(APIClient.segment(projectID))/conductor/start"
+            if let cli { return try await api.send(path, body: Body(cli: cli), timeout: 150) }
+            return try await api.request(path, method: "POST", timeout: 150)
         }
         return result != nil
     }

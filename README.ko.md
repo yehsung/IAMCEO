@@ -42,19 +42,20 @@ brew install --cask yehsung/tap/iamceo
 
 또는 `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | sh` · [릴리스에서 DMG 받기](https://github.com/yehsung/IAMCEO/releases/latest)
 
-**필요한 것:** Apple Silicon Mac(macOS 14 이상), 설치하고 로그인한 [Claude Code](https://claude.com/claude-code). [Codex CLI](https://github.com/openai/codex)와 Gemini를 쓰는 [Antigravity CLI](https://antigravity.google/docs/getting-started)는 선택입니다. AI는 각자의 계정과 사용 한도로 돌고, 내가 쓴 글과 일에 필요한 파일 내용은 고른 AI의 회사로 갑니다. 새 프로젝트의 비서는 기본으로 Gemini(Antigravity CLI)를 쓰고, Gemini를 쓸 수 없으면 로그인된 Claude나 Codex를 골라 둡니다. 프로젝트를 만들 때 고르고, 나중에도 바꿀 수 있습니다.
+**필요한 것:** Apple Silicon Mac(macOS 14 이상), 설치하고 로그인한 [Claude Code](https://claude.com/claude-code). 본사와 PM이 기본으로 Claude Code를 씁니다. [Codex CLI](https://github.com/openai/codex)와 Gemini를 쓰는 [Antigravity CLI](https://antigravity.google/docs/getting-started)는 선택입니다. AI는 각자의 계정과 사용 한도로 돌고, 내가 쓴 글과 일에 필요한 파일 내용은 고른 AI의 회사로 갑니다. 새 프로젝트의 비서는 기본으로 Gemini(Antigravity CLI)를 쓰고, Gemini를 바로 쓸 수 없으면 PM과 같은 AI를 골라 둡니다. 프로젝트를 만들 때 고르고, 나중에도 바꿀 수 있습니다.
 
 **시작하기 전에 알아 둘 것:** 비서와 PM, 팀장은 기본으로 승인 창에서 멈추지 않고 명령을 실행합니다(Claude Code는 `bypassPermissions` 방식, Codex는 승인과 샌드박스를 건너뛰는 방식, Antigravity CLI는 `--dangerously-skip-permissions`). 이 Mac에서 처음 시작할 때 세 가지 중 하나를 고릅니다. 묻지 않기(기본 선택), 위험할 때만 묻기, 매번 묻기입니다. 나중에 설정에서 바꿀 수 있습니다. 서버가 강제하는 것과 약속일 뿐인 것은 [누가 결정하나](#누가-결정하나)에, 무엇을 믿고 무엇을 막는지는 [보안 설명서](docs/security.md)에 있습니다.
 
 ## 빠른 시작
 
 1. IAMCEO를 열고 **이 Mac에서 시작**을 누릅니다. 서버가 로그인 항목으로 등록되고 바로 연결됩니다.
-2. **새 프로젝트**에서 작업 폴더를 고릅니다(새 폴더를 만들거나 GitHub에서 가져올 수도 있습니다). 프로젝트마다 비서와 PM이 하나씩 생깁니다.
-3. **비서가 쓸 AI**와 PM이 쓸 AI를 고릅니다. 둘 다 나중에 바꿀 수 있습니다.
-4. 아잉이에게 원하는 일을 말합니다. 아잉이가 PM에게 넘기고, PM이 팀장에게 나눠 맡깁니다.
+2. **새 프로젝트**를 처음 누르면 AI가 명령을 실행하기 전에 물을지부터 고릅니다. 묻지 않기(기본 선택), 위험할 때만 묻기, 매번 묻기입니다.
+3. 작업 폴더를 고릅니다(새 폴더를 만들거나 GitHub에서 가져올 수도 있습니다). 프로젝트마다 비서와 PM이 하나씩 생깁니다.
+4. **비서가 쓸 AI**와 PM이 쓸 AI를 고릅니다. 둘 다 나중에 바꿀 수 있습니다.
+5. 아잉이에게 원하는 일을 말합니다. 아잉이가 PM에게 넘기고, PM이 팀장에게 나눠 맡깁니다.
    > 나: 결제 실패 화면 문구에 고객센터 번호를 넣어 줘<br/>
    > 아잉이: 네, PM에게 맡겼어요.
-5. 결정할 일은 **결재함**, 결과물은 **자료**에 모입니다. 내가 직접 할 일은 iPhone은 **현황**, Mac은 **지금**에 있습니다.
+6. 결정할 일은 **결재함**, 결과물은 **자료**에 모입니다. 내가 직접 할 일은 iPhone은 **현황**, Mac은 **지금**에 있습니다.
 
 **iPhone:** Mac과 iPhone을 [Tailscale](https://tailscale.com)에 연결한 뒤 Mac 앱의 **iPhone 연결** QR을 찍습니다. iPhone 앱은 [App Store에서 받습니다](https://apps.apple.com/app/id6831782194). 쓰던 iPhone이 연결되지 않으면 Mac의 Tailscale이 켜져 있는지 확인해 주세요. 꺼져 있으면 Mac 앱이 알려 줍니다. → [iPhone 연결](docs/guide/iphone.md)
 

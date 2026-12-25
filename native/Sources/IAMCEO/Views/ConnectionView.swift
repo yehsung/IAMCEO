@@ -195,7 +195,7 @@ struct ConnectionView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
                 .accessibilityAddTraits(.isHeader)
-            Text(isMac ? "접속 코드는 이 기기에 저장되어 다음부터는 묻지 않습니다." : "한 번 연결하면 다음부터는 자동으로 연결합니다.")
+            Text("한 번 연결하면 다음부터는 자동으로 연결합니다.")
                 .font(SetupFont.lead).foregroundStyle(CE.ink2)
                 .ceLineHeight(14.5, 1.55)
                 .fixedSize(horizontal: false, vertical: true)
@@ -251,7 +251,8 @@ struct ConnectionView: View {
             orDivider
             DisclosureGroup("다른 컴퓨터의 서버에 연결", isExpanded: $showManual) { manualFields }
             #endif
-            foot
+            // 0.5.0: 처음 쓰는 사람은 '이 Mac에서 시작'만 누르면 된다. 접속 코드를 찾는 명령은 다른 서버에 연결하거나 연결이 안 될 때만 보인다.
+            if !isMac || showManual || connectionError != nil { foot }
             #if os(iOS)
             HStack(alignment: .center, spacing: 12) {
                 Link("개인정보 처리방침", destination: URL(string: "https://github.com/yehsung/IAMCEO/blob/main/PRIVACY.md")!)

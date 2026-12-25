@@ -152,6 +152,26 @@ struct PermissionChoiceSheet: View {
 
 // MARK: - New project (sheet)
 
+/// 고른 AI 가 깔려 있지 않다는 안내 아래에 붙는 두 가지: 설치 방법과, 설치한 뒤 이 창을 닫지 않고 다시 확인하기.
+struct MissingCLIHelp: View {
+    @Environment(AppStore.self) private var store
+    let cli: String
+    @State private var checking = false
+    var body: some View {
+        HStack(spacing: 10) {
+            if let guide = CLIInstall.guide(cli) {
+                Link("설치 방법 보기", destination: guide).ceSecondaryButton()
+            }
+            Button(checking ? "확인하는 중" : "다시 확인") {
+                checking = true
+                Task { await store.readDiagnostics(); await store.refreshModels(); checking = false }
+            }
+            .ceSecondaryButton().disabled(checking || store.connectionStatus != .connected)
+        }
+        .controlSize(.small)
+    }
+}
+
 struct NewProjectView: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
@@ -310,6 +330,10 @@ struct NewProjectView: View {
                     if showsFolderTrust { folderTrustRow }
                 }
                 if withSecretary { secretaryAIField }
+            }
+            .disabled(partial != nil || createdID != nil || working)
+            // 프로젝트는 생겼는데 고른 AI 를 띄우지 못했으면(partial) 다른 AI 로 바꿔 다시 시도할 수 있다.
+            Group {
                 SetupField(leadAITitle, hint: store.missingCLINote(store.offeredCLIs.map(\.rawValue))) {
                     // 칸에는 짧은 이름만 둔다(세 칸이 iPhone 폭에 들어가게). 깔려 있지 않은 CLI 는 칸 아래 줄에 적는다.
                     SettingsSegments(options: store.offeredCLIs.map { SettingsSegments.Option(id: $0.rawValue, title: $0.title) },
@@ -322,6 +346,7 @@ struct NewProjectView: View {
                                  actionTitle: String(localized: "실행 환경 보기"), action: {
                         SettingsView.showRuntime(); dismiss(); router.showSettings = true
                     })
+                    MissingCLIHelp(cli: provider)
                 } else if CLIInstall.signedOut(provider, runtime: store.runtime) {
                     InlineNotice(tone: .attention, icon: "person.crop.circle.badge.exclamationmark", title: String(localized: "\(providerFullName(provider)) 로그인이 필요할 수 있습니다"),
                                  detail: withSecretary
@@ -333,7 +358,7 @@ struct NewProjectView: View {
                     InlineNotice(tone: .accent, icon: "info.circle", title: GeminiText.firstUseTitle, detail: GeminiText.firstUseDetail)
                 }
             }
-            .disabled(partial != nil || createdID != nil || working)
+            .disabled(createdID != nil || working)
             if working {
                 InlineNotice(title: String(localized: "프로젝트를 만드는 중입니다"), detail: String(localized: "이 창을 닫아도 만들기는 계속됩니다. 결과는 안내 띠로 알려 드립니다."))
             }
@@ -351,7 +376,7 @@ struct NewProjectView: View {
             }
             if let partial {
                 InlineNotice(tone: .danger, icon: "exclamationmark.triangle", title: withSecretary ? String(localized: "프로젝트는 만들었지만 PM을 띄우지 못했습니다") : String(localized: "프로젝트는 만들었지만 총괄을 띄우지 못했습니다"),
-                             detail: partial.detail + (withSecretary ? String(localized: " 다시 시도하면 같은 프로젝트에 PM만 다시 띄웁니다.") : String(localized: " 다시 시도하면 같은 프로젝트에 총괄만 다시 띄웁니다.")),
+                             detail: partial.detail + String(localized: " 위에서 다른 AI를 골라도 됩니다.") + (withSecretary ? String(localized: " 다시 시도하면 같은 프로젝트에 PM만 다시 띄웁니다.") : String(localized: " 다시 시도하면 같은 프로젝트에 총괄만 다시 띄웁니다.")),
                              actionTitle: String(localized: "프로젝트로 가기"), action: { Task { await openPartial() } }, actionDisabled: working)
             }
             if let error { SetupError(error) }
@@ -451,7 +476,7 @@ struct NewProjectView: View {
         defer { working = false }
         if store.selectedProjectID != target.id { await store.selectProject(id: target.id) }
         guard namespace == store.writeNamespace, store.selectedProjectID == target.id else { return }
-        if await store.startConductor() {
+        if await store.startConductor(cli: provider) {
             guard namespace == store.writeNamespace else { return }
             createdID = target.id; partial = nil
             ProjectCreationNotice.shared.finish(projectID: target.id, message: withSecretary ? String(localized: "비서와 PM이 준비되었습니다. 첫 일을 맡겨 보세요.") : String(localized: "총괄이 준비되었습니다. 첫 일을 맡겨 보세요."))

@@ -7,7 +7,7 @@
 // - 데몬이 스스로 여는 화면 중계 포트(StreamServer)는 뜨자마자 끈다.
 // - 서버가 갑자기 죽어도 남지 않는다: 감싼 셸이 stdin 이 끊긴 것을 보고 데몬을 끝낸다.
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -172,19 +172,27 @@ export class AgentDaemon {
   }
   async stop(): Promise<void> {
     this.end();
-    if (await Promise.race([this.child.exited.then(() => true), Bun.sleep(3_000).then(() => false)])) return;
-    this.child.kill();
+    if (!await Promise.race([this.child.exited.then(() => true), Bun.sleep(3_000).then(() => false)])) this.child.kill();
+    // 데몬은 붙은 주소와 보던 탭을 적은 파일을 남긴다.
+    tidyRun(this.run, `${this.name}.`);
   }
 }
 function spawnDaemon(bin: string, env: Record<string, string>) {
   const child = Bun.spawn(["/bin/sh", "-c", WRAP, bin], { env, cwd: "/", stdin: "pipe", stdout: "ignore", stderr: "ignore" });
   return { pid: child.pid, exited: child.exited, closeInput: () => { void Promise.resolve(child.stdin.end()).catch(() => undefined); }, kill: () => { try { child.kill("SIGKILL"); } catch { /* 이미 끝남 */ } } };
 }
-/** 유닉스 소켓의 경로는 104바이트까지다. 홈이 길면 임시 폴더에 둔다. */
-let short: string | null = null;
+/** 유닉스 소켓의 경로는 104바이트까지다. 홈이 길면 임시 폴더에 둔다. 홈마다 하나라 서버를 다시 켜도 늘지 않는다. */
 function socketDir(dir: string): string {
-  const near = join(dir, "agent", "run");
-  if (Buffer.byteLength(near) < 80) { mkdirSync(near, { recursive: true, mode: 0o700 }); return near; }
-  if (!short || !existsSync(short)) short = mkdtempSync(join(tmpdir(), "iamceo-ab-"));
-  return short;
+  const near = join(dir, "agent", "run"), run = Buffer.byteLength(near) < 80 ? near : join(tmpdir(), `iamceo-ab-${createHash("sha256").update(dir).digest("hex").slice(0, 12)}`);
+  mkdirSync(run, { recursive: true, mode: 0o700 });
+  // 임시 폴더를 여럿이 쓰는 자리라면 남이 먼저 만들어 둔 것일 수 있다.
+  const at = lstatSync(run);
+  if (!at.isDirectory() || at.uid !== process.getuid?.() || at.mode & 0o077) throw new AgentGone();
+  // 갑자기 끝난 서버가 남긴 것은 처음 쓸 때 치운다. 홈 하나에 서버는 하나다.
+  if (!tidied.has(run)) { tidied.add(run); tidyRun(run, ""); }
+  return run;
+}
+const tidied = new Set<string>();
+function tidyRun(run: string, start: string): void {
+  try { for (const name of readdirSync(run)) if (name.startsWith(start)) rmSync(join(run, name), { force: true, recursive: true }); } catch { /* 이미 없음 */ }
 }

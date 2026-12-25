@@ -121,7 +121,7 @@ try {
 } finally {
   await browser.close(); site.stop();
   const left = (await ownBrowsers(systemProcesses, [browser.install.current()!.root], profile)).length; check("끝: 남은 브라우저가 없다", left === 0, left);
-  rmSync(home, { recursive: true, force: true }); rmSync(work, { recursive: true, force: true });
+  rmSync(join(tmpdir(), `iamceo-ab-${new Bun.CryptoHasher("sha256").update(browser.dir).digest("hex").slice(0, 12)}`), { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); rmSync(work, { recursive: true, force: true });
 }
 say(`${failed ? `실패 ${failed}개` : "모두 통과"} (부하 ${load()})`);
 process.exit(failed ? 1 : 0);

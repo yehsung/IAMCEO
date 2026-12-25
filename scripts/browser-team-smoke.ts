@@ -1,7 +1,7 @@
 // AI 팀의 browser 도구를 진짜 Chrome for Testing 과 진짜 agent-browser 로 끝까지 돌려 본다. 자동 시험(check.sh)에는 들어 있지 않다.
 //   IAMCEO_BROWSER_PATH=… IAMCEO_AGENT_BROWSER_PATH=… bun scripts/browser-team-smoke.ts [--only=<글>]
 // 홈과 프로필은 임시 폴더이고 사이트는 127.0.0.1 의 가짜(scripts/browser-site.ts)다. 대표의 브라우저와 라이브 서버는 건드리지 않는다. 끝나면 우리가 띄운 것이 남지 않았는지 스스로 본다.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserToolArgs } from "../shared/types.ts";
@@ -119,6 +119,7 @@ try {
 } finally {
   await team.stop(); await browser.close(); site.stop();
   const left = await alive(), dead = daemons.every(d => d.closed); check("끝: 브라우저도 데몬도 남지 않았다", left === 0 && dead, [left, dead]);
+  const run = join(tmpdir(), `iamceo-ab-${new Bun.CryptoHasher("sha256").update(browser.dir).digest("hex").slice(0, 12)}`), kept = [run, join(browser.dir, "agent/run")].flatMap(d => existsSync(d) ? readdirSync(d).filter(f => f.startsWith(`s${process.pid.toString(36)}`)) : []); check("끝: 데몬이 적은 파일(붙은 주소와 탭)도 남지 않았다", !kept.length, kept); rmSync(run, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true }); rmSync(work, { recursive: true, force: true });
 }
 say(`${failed ? `실패 ${failed}개` : "모두 통과"} (${Math.round((Date.now() - started) / 1_000)}초, 부하 ${load()})`);

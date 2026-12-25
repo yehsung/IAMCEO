@@ -711,28 +711,19 @@ import UIKit
         let groups = UsageText.limitGroups([flash, codex, unnamed, claude, neon])
         XCTAssertEqual(groups.map(\.provider), ["claude", "codex", "gemini", "gemini"], "Claude, Codex, 그다음 Gemini 묶음들(서버가 준 순서)")
         XCTAssertEqual(groups.map(\.id), ["claude", "codex", "gemini.gemini-3.8-flash", "gemini.gemini-4-neon"])
-        XCTAssertEqual(UsageText.limitsTitle("gemini"), "Gemini 사용 한도")
-        // 값은 사용률만, 묶음 이름은 줄 아래 글에.
-        XCTAssertEqual(UsageText.limitsValue(groups[2], now: now), "83%")
-        XCTAssertEqual(UsageText.limitsHint(groups[2], now: now), "gemini-3.8-flash · 1분 전 기준")
-        XCTAssertEqual(UsageText.limitsValue(groups[3], now: now), "42%")
-        let hint = UsageText.limitsHint(groups[3], now: now)
-        XCTAssertTrue(hint.hasPrefix("3분 전 기준 · gemini-4-neon 한도 "), hint)
-        XCTAssertTrue(hint.hasSuffix(" 초기화"), hint)
-        XCTAssertEqual(hint.components(separatedBy: "gemini-4-neon").count, 2, "이름은 한 번만 적는다")
-        // Claude·Codex 줄은 예전 그대로다.
-        XCTAssertEqual(UsageText.limitsValue(groups[0], now: now), "5시간 22%")
-        XCTAssertEqual(UsageText.limitsHint(groups[0], now: now), UsageText.limitsHint(groups[0].limits, now: now))
-        XCTAssertEqual(UsageText.limitsValue(groups[1], now: now), "5시간 18%")
+        XCTAssertEqual(groups[2].limits.map { UsageText.shortLabel($0) }, ["gemini-3.8-flash"], "모르는 묶음은 막대에 제 이름이 있다")
+        XCTAssertEqual(groups.map { $0.limits.map { UsageText.used($0, now: now) } }, [["22%"], ["18%"], ["83%"], ["42%"]])
+        XCTAssertNil(HostStatusText.limitHint(flash, now: now), "초기화 시각을 모르면 적지 않는다")
+        XCTAssertTrue(try XCTUnwrap(HostStatusText.limitHint(neon, now: now)).contains(" 초기화 · 2시간"))
         // 실제 묶음 ID: 5시간·주간은 다른 AI 처럼 한 줄, 따로 세는 모델들은 제 이름의 줄이다. 초기화된 창은 지난 사용률을 보이지 않는다.
         func bucket(_ window: String, _ used: Double, resets: String = "2026-11-21T06:00:00.000Z") -> UsageLimitWindow {
             UsageLimitWindow(provider: "gemini", window: window, windowMinutes: nil, usedPct: used, resetsAt: resets, observedAt: "2026-11-21T02:59:00.000Z")
         }
         let real = UsageText.limitGroups([bucket("3p-5h", 0), bucket("3p-weekly", 3), bucket("gemini-weekly", 96.1, resets: "2026-11-21T02:59:30.000Z"), bucket("gemini-5h", 9.8),
                                           bucket("gemini-argon-wtu-weekly", 5, resets: "2026-11-21T02:59:30.000Z")])
-        XCTAssertEqual(real.map(UsageText.limitsTitle), ["Gemini 사용 한도", "Antigravity Claude·GPT 사용 한도", "Gemini 4 Argon 사용 한도"])
-        XCTAssertEqual(real.map { UsageText.limitsValue($0, now: now) }, ["5시간 10% · 주간 초기화됨", "5시간 0% · 주간 3%", "주간 초기화됨"])
-        XCTAssertEqual(UsageText.limitsHint(real[2], now: now), UsageText.resetNote)
+        XCTAssertEqual(real.map { $0.models ?? providerName($0.provider) }, ["Gemini", "Antigravity Claude·GPT", "Gemini 4 Argon"])
+        XCTAssertEqual(real.map { $0.limits.map { "\(UsageText.shortLabel($0) ?? "") \(UsageText.used($0, now: now))" } }, [["5시간 10%", "주간 초기화됨"], ["5시간 0%", "주간 3%"], ["주간 초기화됨"]])
+        XCTAssertEqual(HostStatusText.limitHint(real[2].limits[0], now: now), UsageText.resetNote)
         XCTAssertEqual(Set(real.map(\.id)).count, 3)
         // 서버가 Gemini 한도를 보내지 않으면 줄이 없다.
         XCTAssertEqual(UsageText.limitGroups([claude, codex]).map(\.id), ["claude", "codex"])
@@ -752,13 +743,13 @@ import UIKit
         """#)
         XCTAssertEqual(report.members.first?.providers, ["gemini"])
         XCTAssertNil(report.members.first?.amounts.costUsd, "집계가 없으면 0 이 아니라 없음")
-        XCTAssertEqual(UsageText.primary(try XCTUnwrap(report.members.first).amounts), "—")
+        XCTAssertEqual(UsageText.value(try XCTUnwrap(report.members.first).amounts, .cost), "—")
         XCTAssertEqual(UsageText.limitGroups(report.limits).map(\.id), ["gemini.gemini-4-neon"])
-        // 묶음 아래 설명: 보고에 Gemini 수치가 있을 때만 Antigravity CLI 를 함께 적는다. 없으면 예전 문장 그대로다.
+        // 묶음 아래 설명: 보고에 Gemini 수치가 있을 때만 Antigravity CLI 를 함께 적는다.
         XCTAssertTrue(UsageText.reportsGemini(report))
         XCTAssertFalse(UsageText.reportsGemini(UsageReport(days: 1, from: "2026-11-21", to: "2026-11-21")))
         let withGemini = UsageText.footnote(retentionDays: 90, gemini: true)
-        XCTAssertTrue(withGemini.hasPrefix("비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액 그대로이며, "), withGemini)
+        XCTAssertTrue(withGemini.contains("비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액이며, "), withGemini)
         XCTAssertEqual(withGemini.replacingOccurrences(of: "와 Antigravity CLI(Gemini)", with: ""), UsageText.footnote(retentionDays: 90), "이름 말고는 같은 설명이다")
         XCTAssertEqual(UsageText.footnote(retentionDays: 90, gemini: false), UsageText.footnote(retentionDays: 90))
     }

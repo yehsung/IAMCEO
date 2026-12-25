@@ -159,6 +159,8 @@ interface Track {
   restorePending: boolean;
   /** The Codex rollout file of this session, once found. */
   logFile: { sessionId: string; path: string } | null;
+  /** 이 터미널에 마지막으로 넣은(넣는 중인) 전달 묶음의 표지. 저장소가 받아들임을 적기 전에 끝난 턴의 글을 찾는 데 쓴다(turnMarkers). */
+  sentMarker?: string | null;
   /** The status report is gone but the turn is known to be over (decided by observe, which also reads the screen). */
   lost: boolean;
   /** When a live terminal's status report first went missing (pollNow). */
@@ -1093,6 +1095,9 @@ export class CoreRunner implements FullRunner {
         for (const item of dispatch.markers) out.add(item.marker);
       }
     } catch { /* 저장소를 읽지 못했다: 아래 근거만 쓴다 */ }
+    // 0.4.0: 넣은 글을 저장소가 '받아들임'으로 적기 전에 턴이 끝날 수 있다. 그때 저장소의 봉투는 앞 턴의 것이거나 없다. 그것으로 읽으면 이 턴의 답을 잃거나
+    // 앞 턴의 답을 다시 읽으므로, 방금 넣은 묶음의 표지만 쓴다.
+    if (providerFor(track.member) !== "gemini" && track.sentMarker && !out.has(track.sentMarker)) return [track.sentMarker];
     if (providerFor(track.member) === "gemini") {
       const pre = track.geminiTurn?.pending.findLast(record => record.event === "PreInvocation" && (!track.sessionId || !record.conversationId || record.conversationId === track.sessionId) && record.markers?.length);
       for (const marker of pre?.markers ?? []) if (marker.startsWith("#iamceo_b_")) out.add(marker);
@@ -1658,6 +1663,7 @@ export class CoreRunner implements FullRunner {
       deliveryAttempted = true;
       // Antigravity CLI: 이 터미널에 넣는 전달 묶음의 표지를 적어 둔다. 훅 기록에서 이 터미널의 대화 id 를 가려내는 열쇠다(geminiHookConversation).
       this.noteGeminiSent(track, opts.marker);
+      if (opts.marker) track.sentMarker = opts.marker;
       // 그런 Claude 는 core 에게 working 이다. if:"working" 으로 그 사이 승인 창(blocked)·끝남(idle)으로 바뀌었으면 넣지 않게 한다.
       const sendText = () => this.call<{ turn: number; started?: boolean | null }>("terminal.send", { terminal: terminal.address, text: cleaned, ...(state === "idle" ? { if: "idle" } : quietInput ? { if: "working" } : {}), force: false, wait: false }, this.sendTimeoutMs);
       const epoch = track.epoch;
@@ -1679,7 +1685,7 @@ export class CoreRunner implements FullRunner {
       return { ok: true, started: result.started ?? null, turn: result.turn };
     } catch (error) {
       if (track && deliveryAttempted && (!(error instanceof CoreError) || error.uncertain)) { track.pending = false; track.uncertain = true; if (!opts.marker) { track.controlUncertain = true; track.screenFence = null; } return { ...unsupported(`Delivery may have occurred; do not resend automatically. ${error instanceof Error ? error.message : String(error)}`), deliveryEffect: "unknown" }; }
-      if (track && deliveryAttempted) track.pending = false;
+      if (track && deliveryAttempted) { track.pending = false; track.sentMarker = null; }
       if (error instanceof CoreError && ["blocked", "status_mismatch", "busy"].includes(error.kind)) return { ok: false, reason: error.kind === "blocked" ? "blocked" : "busy", retryable: true, detail: error.message, deliveryEffect: deliveryAttempted ? "rejected" : "not_written" };
       return { ok: false, reason: error instanceof CoreError && error.deliveryEffect === "not_written" ? "down" : "error", retryable: error instanceof CoreError && error.deliveryEffect === "not_written", deliveryEffect: !deliveryAttempted ? "not_written" : error instanceof CoreError ? error.deliveryEffect : "unknown", detail: error instanceof Error ? error.message : String(error) };
     } finally { this.sending.delete(member.id); }

@@ -193,7 +193,7 @@ describe("거절된 전달과 준비 신호", () => {
 
 describe("압축 예약이 전달을 굶기지 않는다", () => {
   for (const trigger of ["manual", "auto"] as const) test(`${trigger} 압축을 입력칸 글 때문에 계속 못 넣으면 접고 기다리던 전달을 보낸다`, async () => {
-    const f = fixture({ retryMs: 2, inputBusyLimitMs: 30 }), w = f.worker();
+    const f = fixture({ retryMs: 2, inputBusyLimitMs: 600 }), w = f.worker();
     f.store.ensureContextState(w.id);
     f.fake.compactImpl = async () => ({ ok: false, reason: "input_busy", retryable: true, deliveryEffect: "not_written" });
     if (trigger === "manual") await f.orch.compactMember(w.id, "초점");

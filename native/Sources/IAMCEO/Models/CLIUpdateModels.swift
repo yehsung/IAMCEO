@@ -166,9 +166,15 @@ enum CLIUpdateText {
         fresh.count == 1 && fresh[0].canStart ? fresh[0] : nil
     }
 
-    static var macNotificationBody: String { String(localized: "설정 › AI 모델 › 실행 환경에서 업데이트할 수 있습니다.") }
+    static var macNotificationBody: String { String(localized: "설정 › AI 모델에서 업데이트할 수 있습니다.") }
 
-    /// 점검표 줄의 새 판 한 줄. 확인한 판인지 함께 적는다.
+    /// 0.4.0: 지금 깔린 버전 한 줄. 업데이트가 도는 중이거나 버전을 모르면 없다.
+    static func current(_ info: CLIUpdateInfo) -> String? {
+        guard let current = info.current, !current.isEmpty, info.run?.active != true else { return nil }
+        return !info.available && info.latest == current ? String(localized: "버전 \(current) · 최신") : String(localized: "버전 \(current)")
+    }
+
+    /// 새 판 한 줄. 확인한 판인지 함께 적는다.
     static func newVersion(_ info: CLIUpdateInfo) -> String {
         let latest = info.latest ?? ""
         return info.latestVerified ? String(localized: "새 판 \(latest) · IAMCEO가 확인한 판")

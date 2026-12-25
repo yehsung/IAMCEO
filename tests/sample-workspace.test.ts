@@ -26,6 +26,7 @@ import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerMember, SendResult } from "../server/runner/types.ts";
 import { Store } from "../server/store.ts";
 import { UsageLedger } from "../server/usage.ts";
+import { addTokens, localDay } from "../server/usage-tokens.ts";
 import type { ActivityKind, MemberOrigin, MemberStatus } from "../shared/types.ts";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 
@@ -475,7 +476,7 @@ async function buildSample(lang: Lang): Promise<string> {
     at(60 * 2);
     store.patchProject(deck.id, { now: t("재무 요약 슬라이드 작성 중", "Writing the financial summary slides") });
 
-    // ---- 사용량(T): CLI 가 보고한 세션 누적값을 지난 2주 동안 날마다 넣는다. Claude 는 비용·토큰, Codex 는 토큰만 ----
+    // ---- 사용량(T): 지난 2주 동안 날마다 CLI 가 보고한 누적 비용(Claude 만)과 대화 기록에서 센 토큰을 넣는다 ----
     const ledger = new UsageLedger(store.db);
     const sessionOf = (key: string) => store.requireMember(id(key)).sessionId!;
     const usageSeats: Array<[string, "claude" | "codex", number]> = [
@@ -486,20 +487,24 @@ async function buildSample(lang: Lang): Promise<string> {
       const member = store.requireMember(id(key));
       // 서버가 띄운 세션이다(0.2.7 D4-9: 처음 보는 세션의 누적값은 기준값일 뿐이라, 띄울 때 0 에서 시작으로 적는다).
       ledger.registerFreshSession(cli, sessionOf(key), { id: member.id, projectId: member.projectId, name: member.name, kind: member.kind }, BASE - 14 * 86_400_000);
-      let cost = 0, input = 0, output = 0;
+      let cost = 0;
       for (let daysAgo = 13; daysAgo >= 0; daysAgo--) {
         // 주말(이틀)은 덜 쓴다. 숫자는 정해 두어 자료가 실행마다 같다.
         const quiet = daysAgo % 7 === 5 || daysAgo % 7 === 6;
         const share = weight * (quiet ? 0.3 : 1) * (1 + ((daysAgo * 7 + key.length) % 5) / 10);
-        cost += Math.round(share * 2.4 * 100) / 100; input += Math.round(share * 410_000); output += Math.round(share * 52_000);
+        cost += Math.round(share * 2.4 * 100) / 100;
         const sampleAt = BASE - daysAgo * 86_400_000 - 30 * 60_000;
+        // 실제처럼 입력의 대부분은 앞의 대화를 다시 읽은 몫(캐시 읽기)이다.
+        const input = Math.round(share * 3_300_000), cacheWrite = cli === "claude" ? Math.round(input / 20) : 0, fresh = Math.round(input / (cli === "claude" ? 250 : 12));
+        addTokens(store.db, localDay(sampleAt), cli, { id: member.id, projectId: member.projectId, name: member.name, kind: member.kind },
+          { input: fresh, cacheWrite, cacheRead: input - cacheWrite - fresh, output: Math.round(share * 17_000) }, sampleAt);
         const limits = daysAgo === 0 ? (cli === "claude"
           ? [{ window: "five_hour", windowMinutes: 300, usedPct: 34, resetsAt: new Date(BASE + 2 * 3_600_000).toISOString() },
             { window: "seven_day", windowMinutes: 10_080, usedPct: 18, resetsAt: new Date(BASE + 3 * 86_400_000).toISOString() }]
           : [{ window: "primary", windowMinutes: 300, usedPct: 22, resetsAt: new Date(BASE + 3 * 3_600_000).toISOString() },
             { window: "secondary", windowMinutes: 10_080, usedPct: 9, resetsAt: new Date(BASE + 4 * 86_400_000).toISOString() }]) : [];
         ledger.ingest({ provider: cli, sessionId: sessionOf(key), at: sampleAt, costUsd: cli === "claude" ? Math.round(cost * 100) / 100 : null,
-          inputTokens: input, outputTokens: output, limits }, { id: member.id, projectId: member.projectId, name: member.name, kind: member.kind }, BASE);
+          inputTokens: null, outputTokens: null, limits }, { id: member.id, projectId: member.projectId, name: member.name, kind: member.kind }, BASE);
       }
     }
 

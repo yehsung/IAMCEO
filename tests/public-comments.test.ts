@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 // 이 저장소는 공개된다. 코드와 시험의 주석에는 까닭만 적고, 사용자가 한 말을 따옴표로 옮기지 않는다.
 const root = join(import.meta.dir, '..')
-const QUOTED = /대표(님)?( ?\d{1,2}-\d{1,2})? ?["“]/
+const QUOTED = /대표(님)?( ?\d{1,2}-\d{1,2})?\s?:?\s?["“]/
 
 test('주석에 대표의 말을 따옴표로 옮겨 적지 않는다', () => {
   const files = Bun.spawnSync(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '*.swift', '*.ts', '*.tsx', '*.css', '*.sh'], { cwd: root })
@@ -23,6 +23,6 @@ test('주석에 대표의 말을 따옴표로 옮겨 적지 않는다', () => {
 })
 
 test('검사가 실제로 잡아낸다', () => {
-  for (const line of ['대표 1-2 "예"', '대표님 “예”', '(대표 11-30 "예")']) expect(QUOTED.test(line)).toBe(true)
+  for (const line of ['대표 1-2 "예"', '대표님 “예”', '(대표 11-30 "예")', '(대표 1-2: "예")']) expect(QUOTED.test(line)).toBe(true)
   for (const line of ['대표 1-2: 까닭', '대표 원문 “예”']) expect(QUOTED.test(line)).toBe(false)
 })

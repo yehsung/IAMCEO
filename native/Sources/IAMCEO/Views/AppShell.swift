@@ -1594,12 +1594,12 @@ struct StatusStrips: View {
             // 설정 › 알림의 'AI 도구 새 판 알림'을 꺼 두었으면 띠를 내지 않는다(실행 환경의 새 판 표시·업데이트 단추는 그대로).
             let fresh = CLIUpdateSeen.shared.strip(server: server, store.bootstrap?.cliUpdates, settings: store.bootstrap?.settings)
             if !fresh.isEmpty {
-                // 새 판이 하나이고 서버가 올릴 수 있으면 '업데이트': 실행 환경을 열고 그 CLI 의 확인 창을 바로 띄운다. 그 밖은 '보기'.
+                // 새 판이 하나이고 서버가 올릴 수 있으면 '업데이트': AI 계정 묶음을 열고 그 CLI 의 확인 창을 바로 띄운다. 그 밖은 '보기'(같은 묶음만 연다).
                 let one = CLIUpdateText.oneClickTarget(fresh)
                 items.append(Strip(id: "cli-update", tone: .accent, icon: "arrow.down.circle", text: CLIUpdateText.available(fresh),
                                    actionTitle: one == nil ? String(localized: "보기") : String(localized: "업데이트"), action: {
                     CLIUpdateSeen.shared.markSeen(server: server, fresh)
-                    if let one { SettingsNavigation.shared.requestUpdate(cli: one.cli) } else { SettingsView.showRuntime() }
+                    SettingsNavigation.shared.requestUpdate(cli: one?.cli)
                     router.showSettings = true
                 }, lines: 2))
             }

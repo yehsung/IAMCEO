@@ -462,4 +462,4 @@ test("출시 앱이 읽는 실제 응답과 실시간 사건을 빠짐없이 받
     store.db.close();
     await isolated.stop();
   }
-}, 30_000);
+}, 120_000);

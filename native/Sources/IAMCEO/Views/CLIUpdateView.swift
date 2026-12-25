@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 0.2.11: 설정 › AI 모델 › 실행 환경의 Claude Code·Codex·Gemini 줄 아래에 붙는 새 판·업데이트 줄(CLIUpdateModels.swift).
+// 0.2.11: 설정 › AI 모델의 Claude Code·Codex·Gemini 줄 아래에 붙는 버전·새 판·업데이트 줄(CLIUpdateModels.swift). 0.4.0: 점검표에서 AI 계정 묶음으로 옮겼다.
 // 새 판이 있으면 판과 확인 여부, 서버가 돌릴 수 있는 설치면 '업데이트' 단추 → 확인 창 → POST /api/cli-updates/:cli.
 // 도는 동안은 단계(내려받는 중·설치 중·확인 중), 끝나면 올린 판과 '적용 중: N명 남음', 실패하면 까닭과 직접 할 명령.
 // 서버가 돌릴 수 없는 설치는 직접 할 명령만 안내한다.
@@ -13,6 +13,7 @@ struct CLIUpdateLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let current = CLIUpdateText.current(info) { line(current, tone: CE.ink2) }
             status
             if info.available, info.run?.active != true {
                 line(CLIUpdateText.newVersion(info), tone: info.latestVerified ? CE.ink2 : CE.attention)

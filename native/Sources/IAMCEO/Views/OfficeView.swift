@@ -270,7 +270,7 @@ struct OfficeView: View {
 
     #if os(iOS)
     /// iPhone: the screen's title already says 팀, so the page starts with the 사무실/목록 switch and one line of counts.
-    /// 0.4.0: 지금 하는 일이 먼저, 장면은 그 아래(쉬는 사람은 한 줄로 접는다). 장면은 제 판 위에 있다. 팀장 추가 is the "+" in the bar, there only when it works.
+    /// 사무실 장면이 먼저, 지금 하는 일은 그 아래(쉬는 사람은 한 줄로 접는다). 장면은 제 판 위에 있다. 팀장 추가 is the "+" in the bar, there only when it works.
     private func phone(_ list: [Member]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             CESegmentPill(selection: listSelection, items: [(false, String(localized: "사무실")), (true, String(localized: "목록"))])
@@ -280,10 +280,10 @@ struct OfficeView: View {
                 OfficeNowList(members: wholeList(list), decisions: openDecisions, selected: router.memberID,
                               compactAt: compactAt, hover: { _, _ in }) { router.openMember($0) }
             } else {
+                stage(list)
                 // One list instead of a bench, a bubble and a list: whoever is awake at work first, the resting ones folded.
                 OfficeNowList(members: listed(list), decisions: openDecisions, selected: router.memberID, compactAt: compactAt, foldsResting: true,
                               hover: { _, _ in }) { id in router.showMember(id) }
-                stage(list)
             }
         }
         .toolbar {

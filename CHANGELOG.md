@@ -14,7 +14,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **그 브라우저에서 이어서 일합니다.** 팀이 화면을 읽고, 누르고, 칸을 채우고, 파일을 받습니다. 사이트에 파일을 올리는 일은 아직 하지 못합니다. 평소 쓰는 브라우저의 창과 로그인은 건드리지 않습니다.
 - **웹 일에 쓸 브라우저를 고릅니다.** 설정 → 일반에서 따로 설치할 것이 없는 IAMCEO 브라우저(기본), Mac에 설치된 Aside, 직접 정하기 가운데 고릅니다. 직접 정하면 적어 둔 이름의 브라우저를 팀이 쓰고, 로그인은 Mac에서 직접 합니다.
 
-### 0.4.0 — 준비 중
+### 0.4.0 — 2026-12-25
 
 - **비서 없이 쓰던 프로젝트도 비서와 일합니다.** 이제 모든 프로젝트에서 비서(아잉이)가 말씀을 받고, 총괄은 PM이 되어 팀장에게 일을 나눠 줍니다. 업데이트하면 저절로 바뀌고, 프로젝트마다 비서를 켜거나 끄던 스위치는 없어집니다.
   - **기록과 하던 일은 그대로입니다.** 지난 대화, 결재, 할 일, 자료가 남고 팀장은 하던 일을 이어서 합니다. PM에게 직접 말할 수도 있습니다.
@@ -43,7 +43,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **프로젝트에서 알아 둘 것을 기억해 둡니다.** "인쇄소 담당자는 김 과장이야. 기억해 줘"라고 말하면 적어 두었다가 물을 때 답합니다. 그 프로젝트를 연 채 '대표님에 대한 기억' 화면 아래쪽에서 보고, 고치고, 지울 수 있습니다.
 - **직접 하겠다고 한 일을 챙겨 줍니다.** "견적서는 내가 금요일까지 보낼게"라고 하면 그날 알려 드릴지 묻고, 좋다고 할 때만 알려 줍니다. 제안이 꺼져 있으면 묻지 않습니다. 비서 없이 쓰다 업데이트한 프로젝트는 처음에 꺼져 있습니다.
 - **본사에서도 아잉이와 대화합니다(iPhone, Mac).** 본사 화면도 다른 프로젝트와 같은 형태로 바뀝니다.
-- **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다.
+- **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다. 알림 중계를 쓰는 iPhone에는 중계가 업데이트된 뒤부터 보입니다.
 - **결정 기록의 '빼기'를 '더는 따르지 않기'로 바꿨습니다.** 누르면 비서와 팀이 다음 일부터 그 기록을 따르지 않습니다. 기록은 지난 기록에 남고, 이미 끝난 일과 코드는 그대로입니다. 나중에 `다시 따르기`로 되돌릴 수 있습니다.
 - **비서가 약 1초 빨리 답하기 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다.
 - **한 메시지로 맡긴 일이 빠지거나 멈추던 문제를 고쳤습니다.** 두 번째 일이 PM에게 전달되지 않았는데 '둘 다 맡겼어요'라고 답하던 문제와, Antigravity CLI 화면의 되감기 안내 때문에 메시지가 입력되지 않던 문제입니다.
@@ -53,13 +53,14 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **전송이 확인되지 않은 메시지를 알아서 챙깁니다(iPhone, Mac).** '확인 중'으로 표시하고 한 번 저절로 다시 보내며, 뒤에 쓴 글은 순서를 지켜 기다립니다. iPhone에서 앱을 닫은 뒤에도 보내지 못한 글이 남아 있으면 30분 뒤 알려 줍니다.
 - **어디까지 읽었는지 대화에 줄로 표시합니다.** 말풍선에서 필요한 부분만 골라 복사할 수도 있습니다.
 - **끝난 일에 덧붙인 말을 취소하면 덧붙인 부분만 취소합니다.** 앞서 끝난 일은 그대로 둡니다.
+- **팀 소식과 팀장 대화방이 없어지고, 팀의 보고는 팀 화면에서 봅니다.** 지난 글은 지우지 않고 그대로 두며, 비서에게 물으면 찾아 줍니다. PM에게 직접 말하려면 팀 화면에서 PM 아래의 'PM에게 직접 말하기'를 누릅니다.
 - **팀 화면의 사무실에서 고른 아잉이가 안내 데스크에 앉습니다.** 다른 화면에서 보던 아잉이 모습 그대로입니다. 비서 책상이 더 커졌고, 책상 색도 아잉이를 따라갑니다. 답을 기다리면 책상 앞 말풍선이 주황색으로 바뀝니다. PM과 팀장의 자리는 그대로입니다.
 
 결재
 
 - **자료를 보면서 결재에 답합니다.** 답을 기다리는 결재에 붙은 자료를 열면 입력칸에 `결재 답으로 보내기`가 나옵니다. 켜고 보내면 결재함으로 돌아가지 않아도 답이 됩니다. 켜지 않고 보낸 글은 대화이며, 그 글만으로는 결재가 닫히지 않습니다. 비서가 보기에 답 같으면 먼저 확인을 받습니다.
 - **여러 결정을 결재 카드 한 장에서 처리합니다.** 항목마다 고르고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목은 카드에 남습니다. 비서에게 "1번 3번은 추천대로"라고 말해도 됩니다. 비서가 잘못 반영한 항목은 24시간 안에 `다르게 답하기`로 바꿉니다.
-- **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림에서도 지우기·올리기 같은 작업 종류를 알려 줍니다. 알림 중계를 거쳐 쓰는 환경에서는 중계도 이번 버전(0.4.0)으로 다시 배포한 뒤부터 적용됩니다.
+- **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림에서도 지우기·올리기 같은 작업 종류를 알려 줍니다. 알림 중계를 쓰는 iPhone에는 중계가 업데이트된 뒤부터 보입니다.
 - **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 자기 작업 폴더에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 합치기·push·배포를 하지 않도록 막습니다(실수를 막기 위한 안전장치이며 완벽한 차단은 아닙니다).
 - **내용이 긴 승인 카드에서 앱이 멈추던 문제와, iPhone에서 빠른 답변 버튼이 눌리지 않던 문제를 고쳤습니다.**
 - **결재함에서 붙인 첨부가 대화의 결재 카드로 답해도 함께 갑니다.** 팀장이 카드를 고쳐 다시 올리면 쓰던 메모와 첨부를 새 카드로 옮길 수 있습니다.
@@ -88,6 +89,12 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **오래 밀려 있던 지난 안내는 새 소식처럼 전하지 않고 정리합니다.**
 - **팀장이 정상으로 일하고 있는데 '30분 넘게 전달되지 않았습니다'라고 알리던 문제를 고쳤습니다.** 대화를 압축하는 몇 분이나 서브에이전트를 오래 쓰는 동안에는 경고하지 않습니다. 압축을 마치고 바로 다음 일을 시작한 팀장을 계속 '압축 중'으로 보던 것도 고쳤습니다.
 - **설치나 로그인이 안 된 AI CLI를 어떻게 준비하는지 알려 줍니다.** API 키나 게이트웨이로 Claude를 쓰는 경우에는 로그인하라고 하지 않습니다.
+
+사용량과 AI 설정
+
+- **사용량을 그래프로 봅니다.** 날짜별 사용량을 AI마다 다른 색 막대로 보여 주고, 막대를 고르면 그날의 값이 나옵니다. 어느 팀원과 프로젝트가 많이 썼는지, 5시간·주간 한도가 얼마나 찼고 언제 초기화되는지도 막대로 보여 줍니다. 토큰과 비용 중 무엇으로 볼지 고를 수 있습니다.
+- **토큰을 실제보다 훨씬 적게 세던 문제를 고쳤습니다.** 앞의 대화를 다시 읽은 양(캐시 읽기)까지 셉니다. 이 양이 보통 전체의 90%를 넘기 때문에 숫자가 크게 늘어나 보이지만, 실제로 더 쓰는 것은 아닙니다. 비용은 원래 맞게 나왔습니다. 업데이트하면 지난 30일치도 남아 있는 대화 기록에서 다시 세고, 토큰을 무엇에 썼는지 네 가지로 나눠 보여 줍니다.
+- **AI 모델 설정에서 할 일이 있는 것만 먼저 보여 줍니다.** 무엇이 안 되는지와 어떻게 하면 되는지를 쉬운 말로 적고, 나머지는 한 줄로 접었습니다. 접은 것 가운데 참고할 것이나 확인하지 못한 것이 있으면 몇 개인지 알리고 맨 위에 보여 줍니다. 폴더 경로 같은 기술 정보는 '자세히'를 눌러 봅니다. '서비스 PATH에 추가' 버튼은 '팀장도 Java 쓰게 하기'처럼 도구 이름으로 바꿨습니다.
 
 iPhone
 
@@ -406,7 +413,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **The team keeps working in that browser.** Staff read pages, tap, fill in fields and download files. They can't upload files to a site yet. The windows and sign-ins of the browser you normally use aren't touched.
 - **Choose the browser for web tasks.** Under Settings → General, pick the IAMCEO browser (default, nothing to install), Aside if it's on your Mac, or your own. If you choose your own, the team uses the browser you name and you sign in yourself on your Mac.
 
-### 0.4.0 — In progress
+### 0.4.0 — 2026-12-25
 
 - **Projects that had no assistant now have one.** In every project the assistant (Aing) takes your messages, and the lead becomes the PM who splits the work among staff. This happens on its own when you update, and the switch that turned the assistant on or off per project is gone.
   - **Your records and current work stay.** Past chats, decisions, to-dos and files are kept, and staff carry on with what they were doing. You can still talk to the PM directly.
@@ -435,7 +442,7 @@ Working with the assistant
 - **The assistant keeps notes about the project.** Say "Kim is our contact at the printer. Remember that" and it writes it down and answers when you ask. With that project open, you can view, edit and delete these notes at the bottom of "What I remember about you".
 - **It looks after things you said you'd do.** Say "I'll send the quote by Friday" and it asks whether to remind you that day. It reminds you only if you say yes, and doesn't ask at all if suggestions are off, as they are at first in projects updated from a version without the assistant.
 - **Aing in HQ too (iPhone, Mac).** HQ now has the same layout as your other projects.
-- **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line.
+- **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line. On iPhones that use the notification relay, this works once the relay has been updated.
 - **"Remove" in the decision record is now "Stop following".** The assistant and team stop following that record from their next task. It stays in past records, and finished work and code don't change. You can follow it again later.
 - **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message.
 - **Work given in one message no longer gets lost or stuck.** The assistant could say it had passed both things on when the second never reached the PM, and messages could be held while a rewind hint was left on the Antigravity CLI screen.
@@ -445,13 +452,14 @@ Working with the assistant
 - **Messages that weren't confirmed are looked after (iPhone, Mac).** They show as being checked and are resent once automatically, and later messages wait their turn. If something is still unsent after you leave the iPhone app, you are reminded 30 minutes later.
 - **A line in the chat shows where you left off.** You can also select just part of a message to copy.
 - **Canceling something you added to finished work cancels only the addition.** The work that was already done stays.
+- **Team news and the separate staff chats are gone; team reports are on the team screen.** Past messages are kept, not deleted, and the assistant can find them when you ask. To talk to the PM directly, press Talk to the PM directly under the PM on the team screen.
 - **The Aing you picked now sits at a reception desk in the office on the Team screen.** It's the same Aing you see everywhere else in the app. The assistant's desk is bigger and takes on your Aing's colors, and the speech bubble on its front turns orange while it waits for your answer. The PM and staff stay where they were.
 
 Decisions
 
 - **Answer a decision while reading its file.** Open a file attached to a waiting decision and the message box offers `Send as decision answer`. Turn it on and your message is the answer, with no trip back to the Inbox. Without it the message is just chat and can't close the decision on its own. If it looks like an answer, the assistant asks you first.
 - **Decide several things on one card.** Pick an answer and add a note for each item, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. Items you leave out stay on the card. You can also tell the assistant "1 and 3 as recommended". If the assistant passes on a wrong answer, change that item within 24 hours with `Answer differently`.
-- **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or uploading. Installations that go through the notification relay get this after the relay is redeployed with this version.
+- **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or uploading. On iPhones that use the notification relay, this appears once the relay has been updated.
 - **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own work folder start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).
 - **Fixed the app freezing on long approval cards, and quick replies on iPhone that didn't respond to taps.**
 - **Files attached in the Inbox are sent even when you answer from the card in the chat.** If a staff member replaces the card, you can carry your note and files over to the new one.
@@ -480,6 +488,12 @@ Team
 - **Old notices that waited too long are withdrawn instead of arriving as if they were new.**
 - **Fixed "not delivered for over 30 minutes" warnings while staff were working normally.** There is no warning during the few minutes it takes to compact a conversation, or during long subagent work. Staff who went straight on to the next task after compacting are no longer shown as still compacting.
 - **If an AI CLI isn't installed or signed in, the app shows how to set it up.** You are no longer told to sign in when you use Claude with an API key or a gateway.
+
+Usage and AI settings
+
+- **Usage now comes as charts.** Each day is a bar with one color per AI; pick a bar to see that day's numbers. Bars also show which staff and projects used the most, how full your 5-hour and weekly limits are, and when they reset. Choose tokens or cost.
+- **Fixed tokens being counted far too low.** Earlier conversation that is read again (cache reads) is now counted. It is usually over 90% of the total, so the number looks much bigger, but you aren't using more than before. Costs were right all along. After you update, the last 30 days are counted again from the conversation records that remain, and you can see what the tokens went to, in four parts.
+- **AI model settings show what needs your attention first.** Each item says in plain words what isn't working and what to do, and the rest is folded into one line. If anything there is worth knowing or couldn't be checked, the line says how many and lists them first. Technical details such as folder paths are under Details. "Add to service PATH" now names the tool, as in "Let staff use Java".
 
 iPhone
 

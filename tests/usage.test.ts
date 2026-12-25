@@ -15,6 +15,7 @@ import { readContextRecord, writeStatuslineWrapper } from "../server/runner/stat
 import { RECORD_RETENTION_MS } from "../server/storage-maintenance.ts";
 import { Store } from "../server/store.ts";
 import { localDay, parseClaudeUsageRecord, parseCodexUsageEvent, readCodexUsageFile, shownLimits, UsageCollector, UsageLedger, usageReport, type UsageSample } from "../server/usage.ts";
+import { addTokens } from "../server/usage-tokens.ts";
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -199,9 +200,10 @@ describe("모으기", () => {
     expect(f.db.query("SELECT count(*) AS n FROM usage_sessions WHERE session_id = 'stranger'").get()).toEqual({ n: 0 });
 
     const report = usageReport(f.db, { days: 7, now: NOW });
-    expect(report.totals).toEqual({ costUsd: 5.75, inputTokens: 6000, outputTokens: 800 });
+    // 상태줄의 토큰은 그 순간의 문맥 크기라 싣지 않는다(0.4.0). 토큰은 대화 기록에서 센 것만이다(usage-tokens.test.ts).
+    expect(report.totals).toEqual({ costUsd: 5.75, inputTokens: 5000, outputTokens: 700, tokens: { input: 5000, cacheWrite: 0, cacheRead: 0, output: 700 } });
     expect(report.members.map(m => [m.name, m.costUsd, m.inputTokens, m.providers])).toEqual([
-      ["결제 연동", 5.5, 1000, ["claude"]], ["화면 정리", 0.25, null, ["claude"]], ["정산 검토", null, 5000, ["codex"]]]);
+      ["결제 연동", 5.5, null, ["claude"]], ["화면 정리", 0.25, null, ["claude"]], ["정산 검토", null, 5000, ["codex"]]]);
     expect(report.projects.map(p => [p.name, p.costUsd, p.members])).toEqual([["결제 앱", 5.5, 2], ["홈페이지", 0.25, 1]]);
     expect(report.daily.map(d => [d.day, d.costUsd])).toEqual([[localDay(noon(11, 10)), 4], [localDay(NOW), 1.75]]);
     expect(report.limits.map(l => [l.provider, l.window, l.windowMinutes, l.usedPct])).toEqual([["claude", "five_hour", 300, 22], ["codex", "primary", 300, 18]]);
@@ -209,7 +211,7 @@ describe("모으기", () => {
     // 새 기록이 오면 늘어난 몫만 더한다.
     f.context("lead-now", { at: NOW + 60_000, cost_usd: 2, input_tokens_total: 1600, output_tokens_total: 160 });
     expect(collector.tick(NOW + 120_000)).toMatchObject({ claude: 1 });
-    expect(usageReport(f.db, { days: 1, now: NOW }).members.find(m => m.memberId === f.lead.id)).toMatchObject({ costUsd: 2, inputTokens: 1600, outputTokens: 160 });
+    expect(usageReport(f.db, { days: 1, now: NOW }).members.find(m => m.memberId === f.lead.id)).toMatchObject({ costUsd: 2, inputTokens: null, outputTokens: null });
   });
 
   test("닫은 팀장의 사용량은 이름과 함께 남고, 프로젝트를 지우면 함께 지워진다", () => {
@@ -369,15 +371,18 @@ describe("GET /api/usage", () => {
     const ledger = new UsageLedger(t.store.db), ref = { id: member.id, projectId: project.id, name: member.name, kind: member.kind };
     ledger.registerFreshSession("claude", "s", ref);
     ledger.ingest(claude("s", Date.now() - 1000, 1.23, 100, 10), ref);
+    const tokens = { input: 2, cacheWrite: 30, cacheRead: 400, output: 10 };
+    addTokens(t.store.db, localDay(Date.now() - 1000), "claude", ref, tokens, Date.now() - 1000);
     const response = await t.request("/api/usage?days=7");
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const report = await response.json() as UsageReport;
     expect(t.refreshes()).toBe(1);
     expect(Object.keys(report).sort()).toEqual(["daily", "days", "from", "generatedAt", "limitWindows", "limits", "members", "projectId", "projects", "retentionDays", "timeZone", "to", "totals"]);
-    expect(report.totals).toEqual({ costUsd: 1.23, inputTokens: 100, outputTokens: 10 });
+    expect(report.totals).toEqual({ costUsd: 1.23, inputTokens: 432, outputTokens: 10, tokens });
     expect(report.members[0]).toEqual({ memberId: member.id, projectId: project.id, name: "결제 연동", kind: "worker", providers: ["claude"], removed: false,
-      lastAt: expect.any(String), costUsd: 1.23, inputTokens: 100, outputTokens: 10 });
+      lastAt: expect.any(String), costUsd: 1.23, inputTokens: 432, outputTokens: 10, tokens });
+    expect(report.daily).toEqual([{ day: expect.any(String), costUsd: 1.23, inputTokens: 432, outputTokens: 10, tokens, providers: [{ provider: "claude", costUsd: 1.23, inputTokens: 432, outputTokens: 10, tokens }] }]);
     expect((await (await t.request(`/api/usage?projectId=${project.id}`)).json() as UsageReport).days).toBe(7);
   });
 

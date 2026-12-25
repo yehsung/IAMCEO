@@ -116,8 +116,9 @@ describe("모으기", () => {
     expect(collector.tick(NOW + 1000)).toMatchObject({ claude: 0, codex: 0, gemini: 0 });
 
     let report = usageReport(f.db, { days: 7, now: NOW });
-    expect(report.totals).toEqual({ costUsd: 0.4312, inputTokens: 48_213, outputTokens: 1_902 });
-    expect(report.members.map(m => [m.name, m.costUsd, m.inputTokens, m.outputTokens, m.providers])).toEqual([["시장 조사", 0.4312, 48_213, 1_902, ["gemini"]]]);
+    // 상태줄의 토큰은 보고에 싣지 않는다(0.4.0: 토큰은 대화 기록에서 센다, usage-tokens.test.ts). 비용만이다.
+    expect(report.totals).toEqual({ costUsd: 0.4312, inputTokens: null, outputTokens: null });
+    expect(report.members.map(m => [m.name, m.costUsd, m.inputTokens, m.outputTokens, m.providers])).toEqual([["시장 조사", 0.4312, null, null, ["gemini"]]]);
     expect(report.daily.map(d => [d.day, d.costUsd])).toEqual([[localDay(NOW), 0.4312]]);
     expect(report.limits.map(l => [l.provider, l.window, l.windowMinutes, l.usedPct, l.resetsAt]))
       .toEqual([["gemini", "gemini-pro", null, 18, new Date(NOW + 5 * HOUR).toISOString()]]);
@@ -127,7 +128,7 @@ describe("모으기", () => {
       quota: { "gemini-pro": { remaining_fraction: 0.75, reset_time: new Date(NOW + 5 * HOUR).toISOString() } } });
     expect(collector.tick(NOW + 2000)).toMatchObject({ gemini: 1 });
     report = usageReport(f.db, { days: 7, now: NOW });
-    expect(report.totals).toEqual({ costUsd: 1, inputTokens: 60_000, outputTokens: 2_500 });
+    expect(report.totals).toEqual({ costUsd: 1, inputTokens: null, outputTokens: null });
     expect(report.limits.map(l => [l.window, l.usedPct])).toEqual([["gemini-pro", 25]]);
     // 다른 CLI 의 칸에는 아무것도 들어가지 않았다.
     expect(f.db.query("SELECT DISTINCT provider FROM usage_daily").all()).toEqual([{ provider: "gemini" }]);
@@ -146,7 +147,7 @@ describe("모으기", () => {
     f.setSession(f.gemini.id, CONVERSATION);
     f.ledger.registerFreshSession("gemini", CONVERSATION, f.ref(f.gemini), NOW);
     expect(collector.tick(NOW + 1000)).toMatchObject({ gemini: 1 });
-    expect(usageReport(f.db, { days: 1, now: NOW }).totals).toEqual({ costUsd: 0.4312, inputTokens: 48_213, outputTokens: 1_902 });
+    expect(usageReport(f.db, { days: 1, now: NOW }).totals).toEqual({ costUsd: 0.4312, inputTokens: null, outputTokens: null });
     expect(collector.tick(NOW + 2000)).toMatchObject({ gemini: 0 });
   });
 
@@ -181,7 +182,7 @@ describe("모으기", () => {
     expect(usageReport(f.db, { days: 7, now: NOW }).totals).toEqual({ costUsd: null, inputTokens: null, outputTokens: null });
     f.status(f.gemini.id, NOW - 30_000, { cost: { total_usd: 40.5 }, context_window: { total_input_tokens: 9_010_000, total_output_tokens: 80_400 } });
     expect(collector.tick(NOW + 1000)).toMatchObject({ gemini: 1 });
-    expect(usageReport(f.db, { days: 7, now: NOW }).totals).toEqual({ costUsd: 0.5, inputTokens: 10_000, outputTokens: 400 });
+    expect(usageReport(f.db, { days: 7, now: NOW }).totals).toEqual({ costUsd: 0.5, inputTokens: null, outputTokens: null });
   });
 
   test("Gemini 세션을 조용히 버리지 않는다: 지난 세션(CLI 를 바꾼 팀장)의 마지막 몫도 그 팀장에 든다", () => {

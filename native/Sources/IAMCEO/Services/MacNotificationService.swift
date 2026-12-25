@@ -593,13 +593,13 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let envelope {
             Task { @MainActor in self.receiveTap(envelope) }
         } else if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let notice, notice.contains(":cli_update:") {
-            // 0.2.11: CLI 새 판 알림은 설정 › 실행 환경을 연다.
+            // 0.2.11: CLI 새 판 알림은 설정 › AI 모델의 AI 계정을 연다.
             // 알림 id(<서버>:cli_update:<cli>:<판>)의 CLI 확인 창까지 띄운다(올릴 수 있을 때).
             let parts = notice.components(separatedBy: ":")
             let cli = parts.count >= 4 ? parts[parts.count - 2] : nil
             Task { @MainActor in
                 NSApp.activate(ignoringOtherApps: true)
-                if let cli { SettingsNavigation.shared.requestUpdate(cli: cli) } else { SettingsView.showRuntime() }
+                SettingsNavigation.shared.requestUpdate(cli: cli)
                 self.router?.showSettings = true
             }
         }

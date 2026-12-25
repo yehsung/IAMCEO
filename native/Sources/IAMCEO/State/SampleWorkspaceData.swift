@@ -3472,8 +3472,14 @@ enum SampleWorkspaceData {
    "retentionDays": 90,
    "totals": {
     "costUsd": 15.72,
-    "inputTokens": 4358300,
-    "outputTokens": 552760
+    "inputTokens": 35079000,
+    "outputTokens": 180710,
+    "tokens": {
+     "input": 1208460,
+     "cacheWrite": 1080750,
+     "cacheRead": 32789790,
+     "output": 180710
+    }
    },
    "members": [
     {
@@ -3487,8 +3493,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 5.47,
-     "inputTokens": 934800,
-     "outputTokens": 118560
+     "inputTokens": 7524000,
+     "outputTokens": 38760,
+     "tokens": {
+      "input": 30096,
+      "cacheWrite": 376200,
+      "cacheRead": 7117704,
+      "output": 38760
+     }
     },
     {
      "memberId": "m-copy",
@@ -3501,8 +3513,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 3.43,
-     "inputTokens": 586300,
-     "outputTokens": 74360
+     "inputTokens": 4719000,
+     "outputTokens": 24310,
+     "tokens": {
+      "input": 18876,
+      "cacheWrite": 235950,
+      "cacheRead": 4464174,
+      "output": 24310
+     }
     },
     {
      "memberId": "m-research",
@@ -3515,8 +3533,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 2.16,
-     "inputTokens": 369000,
-     "outputTokens": 46800
+     "inputTokens": 2970000,
+     "outputTokens": 15300,
+     "tokens": {
+      "input": 11880,
+      "cacheWrite": 148500,
+      "cacheRead": 2809620,
+      "output": 15300
+     }
     },
     {
      "memberId": "m-ir-chief",
@@ -3529,8 +3553,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 1.92,
-     "inputTokens": 328000,
-     "outputTokens": 41600
+     "inputTokens": 2640000,
+     "outputTokens": 13600,
+     "tokens": {
+      "input": 10560,
+      "cacheWrite": 132000,
+      "cacheRead": 2497440,
+      "output": 13600
+     }
     },
     {
      "memberId": "m-ir-deck",
@@ -3543,8 +3573,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 1.68,
-     "inputTokens": 287000,
-     "outputTokens": 36400
+     "inputTokens": 2310000,
+     "outputTokens": 11900,
+     "tokens": {
+      "input": 9240,
+      "cacheWrite": 115500,
+      "cacheRead": 2185260,
+      "output": 11900
+     }
     },
     {
      "memberId": "m-mail",
@@ -3557,8 +3593,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 1.06,
-     "inputTokens": 180400,
-     "outputTokens": 22880
+     "inputTokens": 1452000,
+     "outputTokens": 7480,
+     "tokens": {
+      "input": 5808,
+      "cacheWrite": 72600,
+      "cacheRead": 1373592,
+      "output": 7480
+     }
     },
     {
      "memberId": "m-card",
@@ -3571,8 +3613,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 721600,
-     "outputTokens": 91520
+     "inputTokens": 5808000,
+     "outputTokens": 29920,
+     "tokens": {
+      "input": 484000,
+      "cacheWrite": 0,
+      "cacheRead": 5324000,
+      "output": 29920
+     }
     },
     {
      "memberId": "m-pg",
@@ -3585,8 +3633,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 631400,
-     "outputTokens": 80080
+     "inputTokens": 5082000,
+     "outputTokens": 26180,
+     "tokens": {
+      "input": 423500,
+      "cacheWrite": 0,
+      "cacheRead": 4658500,
+      "output": 26180
+     }
     },
     {
      "memberId": "m-funnel",
@@ -3599,8 +3653,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 319800,
-     "outputTokens": 40560
+     "inputTokens": 2574000,
+     "outputTokens": 13260,
+     "tokens": {
+      "input": 214500,
+      "cacheWrite": 0,
+      "cacheRead": 2359500,
+      "output": 13260
+     }
     }
    ],
    "projects": [
@@ -3610,8 +3670,14 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 7,
      "costUsd": 12.12,
-     "inputTokens": 3743300,
-     "outputTokens": 474760
+     "inputTokens": 30129000,
+     "outputTokens": 155210,
+     "tokens": {
+      "input": 1188660,
+      "cacheWrite": 833250,
+      "cacheRead": 28107090,
+      "output": 155210
+     }
     },
     {
      "projectId": "sample-ir",
@@ -3619,16 +3685,54 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 2,
      "costUsd": 3.6,
-     "inputTokens": 615000,
-     "outputTokens": 78000
+     "inputTokens": 4950000,
+     "outputTokens": 25500,
+     "tokens": {
+      "input": 19800,
+      "cacheWrite": 247500,
+      "cacheRead": 4682700,
+      "output": 25500
+     }
     }
    ],
    "daily": [
     {
      "day": "2026-01-05",
      "costUsd": 15.72,
-     "inputTokens": 4358300,
-     "outputTokens": 552760
+     "inputTokens": 35079000,
+     "outputTokens": 180710,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 15.72,
+       "inputTokens": 21615000,
+       "outputTokens": 111350,
+       "tokens": {
+        "input": 86460,
+        "cacheWrite": 1080750,
+        "cacheRead": 20447790,
+        "output": 111350
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13464000,
+       "outputTokens": 69360,
+       "tokens": {
+        "input": 1122000,
+        "cacheWrite": 0,
+        "cacheRead": 12342000,
+        "output": 69360
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1208460,
+      "cacheWrite": 1080750,
+      "cacheRead": 32789790,
+      "output": 180710
+     }
     }
    ],
    "limits": [
@@ -3710,8 +3814,14 @@ enum SampleWorkspaceData {
    "retentionDays": 90,
    "totals": {
     "costUsd": 93.62,
-    "inputTokens": 25089540,
-    "outputTokens": 3182088
+    "inputTokens": 201940200,
+    "outputTokens": 1040298,
+    "tokens": {
+     "input": 6617365,
+     "cacheWrite": 6435495,
+     "cacheRead": 188887340,
+     "output": 1040298
+    }
    },
    "members": [
     {
@@ -3725,8 +3835,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 30.92,
-     "inputTokens": 5281620,
-     "outputTokens": 669864
+     "inputTokens": 42510600,
+     "outputTokens": 218994,
+     "tokens": {
+      "input": 170043,
+      "cacheWrite": 2125530,
+      "cacheRead": 40215027,
+      "output": 218994
+     }
     },
     {
      "memberId": "m-copy",
@@ -3739,8 +3855,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 20.97,
-     "inputTokens": 3581760,
-     "outputTokens": 454272
+     "inputTokens": 28828800,
+     "outputTokens": 148512,
+     "tokens": {
+      "input": 115315,
+      "cacheWrite": 1441440,
+      "cacheRead": 27272045,
+      "output": 148512
+     }
     },
     {
      "memberId": "m-research",
@@ -3753,8 +3875,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 14.39,
-     "inputTokens": 2457540,
-     "outputTokens": 311688
+     "inputTokens": 19780200,
+     "outputTokens": 101898,
+     "tokens": {
+      "input": 79121,
+      "cacheWrite": 989010,
+      "cacheRead": 18712069,
+      "output": 101898
+     }
     },
     {
      "memberId": "m-ir-chief",
@@ -3767,8 +3895,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 12.79,
-     "inputTokens": 2184480,
-     "outputTokens": 277056
+     "inputTokens": 17582400,
+     "outputTokens": 90576,
+     "tokens": {
+      "input": 70330,
+      "cacheWrite": 879120,
+      "cacheRead": 16632950,
+      "output": 90576
+     }
     },
     {
      "memberId": "m-ir-deck",
@@ -3781,8 +3915,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 8.1,
-     "inputTokens": 1383750,
-     "outputTokens": 175500
+     "inputTokens": 11137500,
+     "outputTokens": 57375,
+     "tokens": {
+      "input": 44550,
+      "cacheWrite": 556875,
+      "cacheRead": 10536075,
+      "output": 57375
+     }
     },
     {
      "memberId": "m-mail",
@@ -3795,8 +3935,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 6.45,
-     "inputTokens": 1102080,
-     "outputTokens": 139776
+     "inputTokens": 8870400,
+     "outputTokens": 45696,
+     "tokens": {
+      "input": 35481,
+      "cacheWrite": 443520,
+      "cacheRead": 8391399,
+      "output": 45696
+     }
     },
     {
      "memberId": "m-card",
@@ -3809,8 +3955,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 4408320,
-     "outputTokens": 559104
+     "inputTokens": 35481600,
+     "outputTokens": 182784,
+     "tokens": {
+      "input": 2956800,
+      "cacheWrite": 0,
+      "cacheRead": 32524800,
+      "output": 182784
+     }
     },
     {
      "memberId": "m-pg",
@@ -3823,8 +3975,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 3044250,
-     "outputTokens": 386100
+     "inputTokens": 24502500,
+     "outputTokens": 126225,
+     "tokens": {
+      "input": 2041875,
+      "cacheWrite": 0,
+      "cacheRead": 22460625,
+      "output": 126225
+     }
     },
     {
      "memberId": "m-funnel",
@@ -3837,8 +3995,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 1645740,
-     "outputTokens": 208728
+     "inputTokens": 13246200,
+     "outputTokens": 68238,
+     "tokens": {
+      "input": 1103850,
+      "cacheWrite": 0,
+      "cacheRead": 12142350,
+      "output": 68238
+     }
     }
    ],
    "projects": [
@@ -3848,8 +4012,14 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 7,
      "costUsd": 72.73,
-     "inputTokens": 21521310,
-     "outputTokens": 2729532
+     "inputTokens": 173220300,
+     "outputTokens": 892347,
+     "tokens": {
+      "input": 6502485,
+      "cacheWrite": 4999500,
+      "cacheRead": 161718315,
+      "output": 892347
+     }
     },
     {
      "projectId": "sample-ir",
@@ -3857,52 +4027,282 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 2,
      "costUsd": 20.89,
-     "inputTokens": 3568230,
-     "outputTokens": 452556
+     "inputTokens": 28719900,
+     "outputTokens": 147951,
+     "tokens": {
+      "input": 114880,
+      "cacheWrite": 1435995,
+      "cacheRead": 27169025,
+      "output": 147951
+     }
     }
    ],
    "daily": [
     {
      "day": "2025-12-30",
      "costUsd": 5.38,
-     "inputTokens": 1396050,
-     "outputTokens": 177060
+     "inputTokens": 11236500,
+     "outputTokens": 57885,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 5.38,
+       "inputTokens": 7385400,
+       "outputTokens": 38046,
+       "tokens": {
+        "input": 29542,
+        "cacheWrite": 369270,
+        "cacheRead": 6986588,
+        "output": 38046
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 3851100,
+       "outputTokens": 19839,
+       "tokens": {
+        "input": 320925,
+        "cacheWrite": 0,
+        "cacheRead": 3530175,
+        "output": 19839
+       }
+      }
+     ],
+     "tokens": {
+      "input": 350467,
+      "cacheWrite": 369270,
+      "cacheRead": 10516763,
+      "output": 57885
+     }
     },
     {
      "day": "2025-12-31",
      "costUsd": 4.72,
-     "inputTokens": 1307490,
-     "outputTokens": 165828
+     "inputTokens": 10523700,
+     "outputTokens": 54213,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 4.72,
+       "inputTokens": 6484500,
+       "outputTokens": 33405,
+       "tokens": {
+        "input": 25938,
+        "cacheWrite": 324225,
+        "cacheRead": 6134337,
+        "output": 33405
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 4039200,
+       "outputTokens": 20808,
+       "tokens": {
+        "input": 336600,
+        "cacheWrite": 0,
+        "cacheRead": 3702600,
+        "output": 20808
+       }
+      }
+     ],
+     "tokens": {
+      "input": 362538,
+      "cacheWrite": 324225,
+      "cacheRead": 9836937,
+      "output": 54213
+     }
     },
     {
      "day": "2026-01-01",
      "costUsd": 17.02,
-     "inputTokens": 4637100,
-     "outputTokens": 588120
+     "inputTokens": 37323000,
+     "outputTokens": 192270,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.02,
+       "inputTokens": 23397000,
+       "outputTokens": 120530,
+       "tokens": {
+        "input": 93588,
+        "cacheWrite": 1169850,
+        "cacheRead": 22133562,
+        "output": 120530
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13926000,
+       "outputTokens": 71740,
+       "tokens": {
+        "input": 1160500,
+        "cacheWrite": 0,
+        "cacheRead": 12765500,
+        "output": 71740
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1254088,
+      "cacheWrite": 1169850,
+      "cacheRead": 34899062,
+      "output": 192270
+     }
     },
     {
      "day": "2026-01-02",
      "costUsd": 16.51,
-     "inputTokens": 4403400,
-     "outputTokens": 558480
+     "inputTokens": 35442000,
+     "outputTokens": 182580,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.51,
+       "inputTokens": 22704000,
+       "outputTokens": 116960,
+       "tokens": {
+        "input": 90816,
+        "cacheWrite": 1135200,
+        "cacheRead": 21477984,
+        "output": 116960
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12738000,
+       "outputTokens": 65620,
+       "tokens": {
+        "input": 1061500,
+        "cacheWrite": 0,
+        "cacheRead": 11676500,
+        "output": 65620
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1152316,
+      "cacheWrite": 1135200,
+      "cacheRead": 33154484,
+      "output": 182580
+     }
     },
     {
      "day": "2026-01-03",
      "costUsd": 16.37,
-     "inputTokens": 4333700,
-     "outputTokens": 549640
+     "inputTokens": 34881000,
+     "outputTokens": 179690,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.37,
+       "inputTokens": 22506000,
+       "outputTokens": 115940,
+       "tokens": {
+        "input": 90024,
+        "cacheWrite": 1125300,
+        "cacheRead": 21290676,
+        "output": 115940
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12375000,
+       "outputTokens": 63750,
+       "tokens": {
+        "input": 1031250,
+        "cacheWrite": 0,
+        "cacheRead": 11343750,
+        "output": 63750
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1121274,
+      "cacheWrite": 1125300,
+      "cacheRead": 32634426,
+      "output": 179690
+     }
     },
     {
      "day": "2026-01-04",
      "costUsd": 17.9,
-     "inputTokens": 4653500,
-     "outputTokens": 590200
+     "inputTokens": 37455000,
+     "outputTokens": 192950,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.9,
+       "inputTokens": 24618000,
+       "outputTokens": 126820,
+       "tokens": {
+        "input": 98472,
+        "cacheWrite": 1230900,
+        "cacheRead": 23288628,
+        "output": 126820
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12837000,
+       "outputTokens": 66130,
+       "tokens": {
+        "input": 1069750,
+        "cacheWrite": 0,
+        "cacheRead": 11767250,
+        "output": 66130
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1168222,
+      "cacheWrite": 1230900,
+      "cacheRead": 35055878,
+      "output": 192950
+     }
     },
     {
      "day": "2026-01-05",
      "costUsd": 15.72,
-     "inputTokens": 4358300,
-     "outputTokens": 552760
+     "inputTokens": 35079000,
+     "outputTokens": 180710,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 15.72,
+       "inputTokens": 21615000,
+       "outputTokens": 111350,
+       "tokens": {
+        "input": 86460,
+        "cacheWrite": 1080750,
+        "cacheRead": 20447790,
+        "output": 111350
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13464000,
+       "outputTokens": 69360,
+       "tokens": {
+        "input": 1122000,
+        "cacheWrite": 0,
+        "cacheRead": 12342000,
+        "output": 69360
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1208460,
+      "cacheWrite": 1080750,
+      "cacheRead": 32789790,
+      "output": 180710
+     }
     }
    ],
    "limits": [
@@ -3984,8 +4384,14 @@ enum SampleWorkspaceData {
    "retentionDays": 90,
    "totals": {
     "costUsd": 187.01,
-    "inputTokens": 50096670,
-    "outputTokens": 6353724
+    "inputTokens": 403217100,
+    "outputTokens": 2077179,
+    "tokens": {
+     "input": 13203802,
+     "cacheWrite": 12855645,
+     "cacheRead": 377157653,
+     "output": 2077179
+    }
    },
    "members": [
     {
@@ -3999,8 +4405,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 61.56,
-     "inputTokens": 10516500,
-     "outputTokens": 1333800
+     "inputTokens": 84645000,
+     "outputTokens": 436050,
+     "tokens": {
+      "input": 338580,
+      "cacheWrite": 4232250,
+      "cacheRead": 80074170,
+      "output": 436050
+     }
     },
     {
      "memberId": "m-copy",
@@ -4013,8 +4425,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 41.75,
-     "inputTokens": 7131540,
-     "outputTokens": 904488
+     "inputTokens": 57400200,
+     "outputTokens": 295698,
+     "tokens": {
+      "input": 229601,
+      "cacheWrite": 2870010,
+      "cacheRead": 54300589,
+      "output": 295698
+     }
     },
     {
      "memberId": "m-research",
@@ -4027,8 +4445,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 28.97,
-     "inputTokens": 4948290,
-     "outputTokens": 627588
+     "inputTokens": 39827700,
+     "outputTokens": 205173,
+     "tokens": {
+      "input": 159311,
+      "cacheWrite": 1991385,
+      "cacheRead": 37677004,
+      "output": 205173
+     }
     },
     {
      "memberId": "m-ir-chief",
@@ -4041,8 +4465,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 25.75,
-     "inputTokens": 4398480,
-     "outputTokens": 557856
+     "inputTokens": 35402400,
+     "outputTokens": 182376,
+     "tokens": {
+      "input": 141610,
+      "cacheWrite": 1770120,
+      "cacheRead": 33490670,
+      "output": 182376
+     }
     },
     {
      "memberId": "m-ir-deck",
@@ -4055,8 +4485,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 16.13,
-     "inputTokens": 2755200,
-     "outputTokens": 349440
+     "inputTokens": 22176000,
+     "outputTokens": 114240,
+     "tokens": {
+      "input": 88704,
+      "cacheWrite": 1108800,
+      "cacheRead": 20978496,
+      "output": 114240
+     }
     },
     {
      "memberId": "m-mail",
@@ -4069,8 +4505,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 12.85,
-     "inputTokens": 2194320,
-     "outputTokens": 278304
+     "inputTokens": 17661600,
+     "outputTokens": 90984,
+     "tokens": {
+      "input": 70646,
+      "cacheWrite": 883080,
+      "cacheRead": 16707874,
+      "output": 90984
+     }
     },
     {
      "memberId": "m-card",
@@ -4083,8 +4525,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 8777280,
-     "outputTokens": 1113216
+     "inputTokens": 70646400,
+     "outputTokens": 363936,
+     "tokens": {
+      "input": 5887200,
+      "cacheWrite": 0,
+      "cacheRead": 64759200,
+      "output": 363936
+     }
     },
     {
      "memberId": "m-pg",
@@ -4097,8 +4545,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 6061440,
-     "outputTokens": 768768
+     "inputTokens": 48787200,
+     "outputTokens": 251328,
+     "tokens": {
+      "input": 4065600,
+      "cacheWrite": 0,
+      "cacheRead": 44721600,
+      "output": 251328
+     }
     },
     {
      "memberId": "m-funnel",
@@ -4111,8 +4565,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 3313620,
-     "outputTokens": 420264
+     "inputTokens": 26670600,
+     "outputTokens": 137394,
+     "tokens": {
+      "input": 2222550,
+      "cacheWrite": 0,
+      "cacheRead": 24448050,
+      "output": 137394
+     }
     }
    ],
    "projects": [
@@ -4122,8 +4582,14 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 7,
      "costUsd": 145.13,
-     "inputTokens": 42942990,
-     "outputTokens": 5446428
+     "inputTokens": 345638700,
+     "outputTokens": 1780563,
+     "tokens": {
+      "input": 12973488,
+      "cacheWrite": 9976725,
+      "cacheRead": 322688487,
+      "output": 1780563
+     }
     },
     {
      "projectId": "sample-ir",
@@ -4131,94 +4597,548 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 2,
      "costUsd": 41.88,
-     "inputTokens": 7153680,
-     "outputTokens": 907296
+     "inputTokens": 57578400,
+     "outputTokens": 296616,
+     "tokens": {
+      "input": 230314,
+      "cacheWrite": 2878920,
+      "cacheRead": 54469166,
+      "output": 296616
+     }
     }
    ],
    "daily": [
     {
      "day": "2025-12-23",
      "costUsd": 4.95,
-     "inputTokens": 1321020,
-     "outputTokens": 167544
+     "inputTokens": 10632600,
+     "outputTokens": 54774,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 4.95,
+       "inputTokens": 6811200,
+       "outputTokens": 35088,
+       "tokens": {
+        "input": 27245,
+        "cacheWrite": 340560,
+        "cacheRead": 6443395,
+        "output": 35088
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 3821400,
+       "outputTokens": 19686,
+       "tokens": {
+        "input": 318450,
+        "cacheWrite": 0,
+        "cacheRead": 3502950,
+        "output": 19686
+       }
+      }
+     ],
+     "tokens": {
+      "input": 345695,
+      "cacheWrite": 340560,
+      "cacheRead": 9946345,
+      "output": 54774
+     }
     },
     {
      "day": "2025-12-24",
      "costUsd": 4.92,
-     "inputTokens": 1300110,
-     "outputTokens": 164892
+     "inputTokens": 10464300,
+     "outputTokens": 53907,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 4.92,
+       "inputTokens": 6751800,
+       "outputTokens": 34782,
+       "tokens": {
+        "input": 27007,
+        "cacheWrite": 337590,
+        "cacheRead": 6387203,
+        "output": 34782
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 3712500,
+       "outputTokens": 19125,
+       "tokens": {
+        "input": 309375,
+        "cacheWrite": 0,
+        "cacheRead": 3403125,
+        "output": 19125
+       }
+      }
+     ],
+     "tokens": {
+      "input": 336382,
+      "cacheWrite": 337590,
+      "cacheRead": 9790328,
+      "output": 53907
+     }
     },
     {
      "day": "2025-12-25",
      "costUsd": 17.9,
-     "inputTokens": 4653500,
-     "outputTokens": 590200
+     "inputTokens": 37455000,
+     "outputTokens": 192950,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.9,
+       "inputTokens": 24618000,
+       "outputTokens": 126820,
+       "tokens": {
+        "input": 98472,
+        "cacheWrite": 1230900,
+        "cacheRead": 23288628,
+        "output": 126820
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12837000,
+       "outputTokens": 66130,
+       "tokens": {
+        "input": 1069750,
+        "cacheWrite": 0,
+        "cacheRead": 11767250,
+        "output": 66130
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1168222,
+      "cacheWrite": 1230900,
+      "cacheRead": 35055878,
+      "output": 192950
+     }
     },
     {
      "day": "2025-12-26",
      "costUsd": 15.72,
-     "inputTokens": 4358300,
-     "outputTokens": 552760
+     "inputTokens": 35079000,
+     "outputTokens": 180710,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 15.72,
+       "inputTokens": 21615000,
+       "outputTokens": 111350,
+       "tokens": {
+        "input": 86460,
+        "cacheWrite": 1080750,
+        "cacheRead": 20447790,
+        "output": 111350
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13464000,
+       "outputTokens": 69360,
+       "tokens": {
+        "input": 1122000,
+        "cacheWrite": 0,
+        "cacheRead": 12342000,
+        "output": 69360
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1208460,
+      "cacheWrite": 1080750,
+      "cacheRead": 32789790,
+      "output": 180710
+     }
     },
     {
      "day": "2025-12-27",
      "costUsd": 17.02,
-     "inputTokens": 4637100,
-     "outputTokens": 588120
+     "inputTokens": 37323000,
+     "outputTokens": 192270,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.02,
+       "inputTokens": 23397000,
+       "outputTokens": 120530,
+       "tokens": {
+        "input": 93588,
+        "cacheWrite": 1169850,
+        "cacheRead": 22133562,
+        "output": 120530
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13926000,
+       "outputTokens": 71740,
+       "tokens": {
+        "input": 1160500,
+        "cacheWrite": 0,
+        "cacheRead": 12765500,
+        "output": 71740
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1254088,
+      "cacheWrite": 1169850,
+      "cacheRead": 34899062,
+      "output": 192270
+     }
     },
     {
      "day": "2025-12-28",
      "costUsd": 16.51,
-     "inputTokens": 4403400,
-     "outputTokens": 558480
+     "inputTokens": 35442000,
+     "outputTokens": 182580,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.51,
+       "inputTokens": 22704000,
+       "outputTokens": 116960,
+       "tokens": {
+        "input": 90816,
+        "cacheWrite": 1135200,
+        "cacheRead": 21477984,
+        "output": 116960
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12738000,
+       "outputTokens": 65620,
+       "tokens": {
+        "input": 1061500,
+        "cacheWrite": 0,
+        "cacheRead": 11676500,
+        "output": 65620
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1152316,
+      "cacheWrite": 1135200,
+      "cacheRead": 33154484,
+      "output": 182580
+     }
     },
     {
      "day": "2025-12-29",
      "costUsd": 16.37,
-     "inputTokens": 4333700,
-     "outputTokens": 549640
+     "inputTokens": 34881000,
+     "outputTokens": 179690,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.37,
+       "inputTokens": 22506000,
+       "outputTokens": 115940,
+       "tokens": {
+        "input": 90024,
+        "cacheWrite": 1125300,
+        "cacheRead": 21290676,
+        "output": 115940
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12375000,
+       "outputTokens": 63750,
+       "tokens": {
+        "input": 1031250,
+        "cacheWrite": 0,
+        "cacheRead": 11343750,
+        "output": 63750
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1121274,
+      "cacheWrite": 1125300,
+      "cacheRead": 32634426,
+      "output": 179690
+     }
     },
     {
      "day": "2025-12-30",
      "costUsd": 5.38,
-     "inputTokens": 1396050,
-     "outputTokens": 177060
+     "inputTokens": 11236500,
+     "outputTokens": 57885,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 5.38,
+       "inputTokens": 7385400,
+       "outputTokens": 38046,
+       "tokens": {
+        "input": 29542,
+        "cacheWrite": 369270,
+        "cacheRead": 6986588,
+        "output": 38046
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 3851100,
+       "outputTokens": 19839,
+       "tokens": {
+        "input": 320925,
+        "cacheWrite": 0,
+        "cacheRead": 3530175,
+        "output": 19839
+       }
+      }
+     ],
+     "tokens": {
+      "input": 350467,
+      "cacheWrite": 369270,
+      "cacheRead": 10516763,
+      "output": 57885
+     }
     },
     {
      "day": "2025-12-31",
      "costUsd": 4.72,
-     "inputTokens": 1307490,
-     "outputTokens": 165828
+     "inputTokens": 10523700,
+     "outputTokens": 54213,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 4.72,
+       "inputTokens": 6484500,
+       "outputTokens": 33405,
+       "tokens": {
+        "input": 25938,
+        "cacheWrite": 324225,
+        "cacheRead": 6134337,
+        "output": 33405
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 4039200,
+       "outputTokens": 20808,
+       "tokens": {
+        "input": 336600,
+        "cacheWrite": 0,
+        "cacheRead": 3702600,
+        "output": 20808
+       }
+      }
+     ],
+     "tokens": {
+      "input": 362538,
+      "cacheWrite": 324225,
+      "cacheRead": 9836937,
+      "output": 54213
+     }
     },
     {
      "day": "2026-01-01",
      "costUsd": 17.02,
-     "inputTokens": 4637100,
-     "outputTokens": 588120
+     "inputTokens": 37323000,
+     "outputTokens": 192270,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.02,
+       "inputTokens": 23397000,
+       "outputTokens": 120530,
+       "tokens": {
+        "input": 93588,
+        "cacheWrite": 1169850,
+        "cacheRead": 22133562,
+        "output": 120530
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13926000,
+       "outputTokens": 71740,
+       "tokens": {
+        "input": 1160500,
+        "cacheWrite": 0,
+        "cacheRead": 12765500,
+        "output": 71740
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1254088,
+      "cacheWrite": 1169850,
+      "cacheRead": 34899062,
+      "output": 192270
+     }
     },
     {
      "day": "2026-01-02",
      "costUsd": 16.51,
-     "inputTokens": 4403400,
-     "outputTokens": 558480
+     "inputTokens": 35442000,
+     "outputTokens": 182580,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.51,
+       "inputTokens": 22704000,
+       "outputTokens": 116960,
+       "tokens": {
+        "input": 90816,
+        "cacheWrite": 1135200,
+        "cacheRead": 21477984,
+        "output": 116960
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12738000,
+       "outputTokens": 65620,
+       "tokens": {
+        "input": 1061500,
+        "cacheWrite": 0,
+        "cacheRead": 11676500,
+        "output": 65620
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1152316,
+      "cacheWrite": 1135200,
+      "cacheRead": 33154484,
+      "output": 182580
+     }
     },
     {
      "day": "2026-01-03",
      "costUsd": 16.37,
-     "inputTokens": 4333700,
-     "outputTokens": 549640
+     "inputTokens": 34881000,
+     "outputTokens": 179690,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.37,
+       "inputTokens": 22506000,
+       "outputTokens": 115940,
+       "tokens": {
+        "input": 90024,
+        "cacheWrite": 1125300,
+        "cacheRead": 21290676,
+        "output": 115940
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12375000,
+       "outputTokens": 63750,
+       "tokens": {
+        "input": 1031250,
+        "cacheWrite": 0,
+        "cacheRead": 11343750,
+        "output": 63750
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1121274,
+      "cacheWrite": 1125300,
+      "cacheRead": 32634426,
+      "output": 179690
+     }
     },
     {
      "day": "2026-01-04",
      "costUsd": 17.9,
-     "inputTokens": 4653500,
-     "outputTokens": 590200
+     "inputTokens": 37455000,
+     "outputTokens": 192950,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.9,
+       "inputTokens": 24618000,
+       "outputTokens": 126820,
+       "tokens": {
+        "input": 98472,
+        "cacheWrite": 1230900,
+        "cacheRead": 23288628,
+        "output": 126820
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12837000,
+       "outputTokens": 66130,
+       "tokens": {
+        "input": 1069750,
+        "cacheWrite": 0,
+        "cacheRead": 11767250,
+        "output": 66130
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1168222,
+      "cacheWrite": 1230900,
+      "cacheRead": 35055878,
+      "output": 192950
+     }
     },
     {
      "day": "2026-01-05",
      "costUsd": 15.72,
-     "inputTokens": 4358300,
-     "outputTokens": 552760
+     "inputTokens": 35079000,
+     "outputTokens": 180710,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 15.72,
+       "inputTokens": 21615000,
+       "outputTokens": 111350,
+       "tokens": {
+        "input": 86460,
+        "cacheWrite": 1080750,
+        "cacheRead": 20447790,
+        "output": 111350
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13464000,
+       "outputTokens": 69360,
+       "tokens": {
+        "input": 1122000,
+        "cacheWrite": 0,
+        "cacheRead": 12342000,
+        "output": 69360
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1208460,
+      "cacheWrite": 1080750,
+      "cacheRead": 32789790,
+      "output": 180710
+     }
     }
    ],
    "limits": [
@@ -7763,8 +8683,14 @@ enum SampleWorkspaceData {
    "retentionDays": 90,
    "totals": {
     "costUsd": 15.72,
-    "inputTokens": 4358300,
-    "outputTokens": 552760
+    "inputTokens": 35079000,
+    "outputTokens": 180710,
+    "tokens": {
+     "input": 1208460,
+     "cacheWrite": 1080750,
+     "cacheRead": 32789790,
+     "output": 180710
+    }
    },
    "members": [
     {
@@ -7778,8 +8704,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 5.47,
-     "inputTokens": 934800,
-     "outputTokens": 118560
+     "inputTokens": 7524000,
+     "outputTokens": 38760,
+     "tokens": {
+      "input": 30096,
+      "cacheWrite": 376200,
+      "cacheRead": 7117704,
+      "output": 38760
+     }
     },
     {
      "memberId": "m-copy",
@@ -7792,8 +8724,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 3.43,
-     "inputTokens": 586300,
-     "outputTokens": 74360
+     "inputTokens": 4719000,
+     "outputTokens": 24310,
+     "tokens": {
+      "input": 18876,
+      "cacheWrite": 235950,
+      "cacheRead": 4464174,
+      "output": 24310
+     }
     },
     {
      "memberId": "m-research",
@@ -7806,8 +8744,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 2.16,
-     "inputTokens": 369000,
-     "outputTokens": 46800
+     "inputTokens": 2970000,
+     "outputTokens": 15300,
+     "tokens": {
+      "input": 11880,
+      "cacheWrite": 148500,
+      "cacheRead": 2809620,
+      "output": 15300
+     }
     },
     {
      "memberId": "m-ir-chief",
@@ -7820,8 +8764,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 1.92,
-     "inputTokens": 328000,
-     "outputTokens": 41600
+     "inputTokens": 2640000,
+     "outputTokens": 13600,
+     "tokens": {
+      "input": 10560,
+      "cacheWrite": 132000,
+      "cacheRead": 2497440,
+      "output": 13600
+     }
     },
     {
      "memberId": "m-ir-deck",
@@ -7834,8 +8784,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 1.68,
-     "inputTokens": 287000,
-     "outputTokens": 36400
+     "inputTokens": 2310000,
+     "outputTokens": 11900,
+     "tokens": {
+      "input": 9240,
+      "cacheWrite": 115500,
+      "cacheRead": 2185260,
+      "output": 11900
+     }
     },
     {
      "memberId": "m-mail",
@@ -7848,8 +8804,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 1.06,
-     "inputTokens": 180400,
-     "outputTokens": 22880
+     "inputTokens": 1452000,
+     "outputTokens": 7480,
+     "tokens": {
+      "input": 5808,
+      "cacheWrite": 72600,
+      "cacheRead": 1373592,
+      "output": 7480
+     }
     },
     {
      "memberId": "m-card",
@@ -7862,8 +8824,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 721600,
-     "outputTokens": 91520
+     "inputTokens": 5808000,
+     "outputTokens": 29920,
+     "tokens": {
+      "input": 484000,
+      "cacheWrite": 0,
+      "cacheRead": 5324000,
+      "output": 29920
+     }
     },
     {
      "memberId": "m-pg",
@@ -7876,8 +8844,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 631400,
-     "outputTokens": 80080
+     "inputTokens": 5082000,
+     "outputTokens": 26180,
+     "tokens": {
+      "input": 423500,
+      "cacheWrite": 0,
+      "cacheRead": 4658500,
+      "output": 26180
+     }
     },
     {
      "memberId": "m-funnel",
@@ -7890,8 +8864,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 319800,
-     "outputTokens": 40560
+     "inputTokens": 2574000,
+     "outputTokens": 13260,
+     "tokens": {
+      "input": 214500,
+      "cacheWrite": 0,
+      "cacheRead": 2359500,
+      "output": 13260
+     }
     }
    ],
    "projects": [
@@ -7901,8 +8881,14 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 7,
      "costUsd": 12.12,
-     "inputTokens": 3743300,
-     "outputTokens": 474760
+     "inputTokens": 30129000,
+     "outputTokens": 155210,
+     "tokens": {
+      "input": 1188660,
+      "cacheWrite": 833250,
+      "cacheRead": 28107090,
+      "output": 155210
+     }
     },
     {
      "projectId": "sample-ir",
@@ -7910,16 +8896,54 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 2,
      "costUsd": 3.6,
-     "inputTokens": 615000,
-     "outputTokens": 78000
+     "inputTokens": 4950000,
+     "outputTokens": 25500,
+     "tokens": {
+      "input": 19800,
+      "cacheWrite": 247500,
+      "cacheRead": 4682700,
+      "output": 25500
+     }
     }
    ],
    "daily": [
     {
      "day": "2026-01-05",
      "costUsd": 15.72,
-     "inputTokens": 4358300,
-     "outputTokens": 552760
+     "inputTokens": 35079000,
+     "outputTokens": 180710,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 15.72,
+       "inputTokens": 21615000,
+       "outputTokens": 111350,
+       "tokens": {
+        "input": 86460,
+        "cacheWrite": 1080750,
+        "cacheRead": 20447790,
+        "output": 111350
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13464000,
+       "outputTokens": 69360,
+       "tokens": {
+        "input": 1122000,
+        "cacheWrite": 0,
+        "cacheRead": 12342000,
+        "output": 69360
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1208460,
+      "cacheWrite": 1080750,
+      "cacheRead": 32789790,
+      "output": 180710
+     }
     }
    ],
    "limits": [
@@ -8001,8 +9025,14 @@ enum SampleWorkspaceData {
    "retentionDays": 90,
    "totals": {
     "costUsd": 93.62,
-    "inputTokens": 25089540,
-    "outputTokens": 3182088
+    "inputTokens": 201940200,
+    "outputTokens": 1040298,
+    "tokens": {
+     "input": 6617365,
+     "cacheWrite": 6435495,
+     "cacheRead": 188887340,
+     "output": 1040298
+    }
    },
    "members": [
     {
@@ -8016,8 +9046,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 30.92,
-     "inputTokens": 5281620,
-     "outputTokens": 669864
+     "inputTokens": 42510600,
+     "outputTokens": 218994,
+     "tokens": {
+      "input": 170043,
+      "cacheWrite": 2125530,
+      "cacheRead": 40215027,
+      "output": 218994
+     }
     },
     {
      "memberId": "m-copy",
@@ -8030,8 +9066,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 20.97,
-     "inputTokens": 3581760,
-     "outputTokens": 454272
+     "inputTokens": 28828800,
+     "outputTokens": 148512,
+     "tokens": {
+      "input": 115315,
+      "cacheWrite": 1441440,
+      "cacheRead": 27272045,
+      "output": 148512
+     }
     },
     {
      "memberId": "m-research",
@@ -8044,8 +9086,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 14.39,
-     "inputTokens": 2457540,
-     "outputTokens": 311688
+     "inputTokens": 19780200,
+     "outputTokens": 101898,
+     "tokens": {
+      "input": 79121,
+      "cacheWrite": 989010,
+      "cacheRead": 18712069,
+      "output": 101898
+     }
     },
     {
      "memberId": "m-ir-chief",
@@ -8058,8 +9106,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 12.79,
-     "inputTokens": 2184480,
-     "outputTokens": 277056
+     "inputTokens": 17582400,
+     "outputTokens": 90576,
+     "tokens": {
+      "input": 70330,
+      "cacheWrite": 879120,
+      "cacheRead": 16632950,
+      "output": 90576
+     }
     },
     {
      "memberId": "m-ir-deck",
@@ -8072,8 +9126,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 8.1,
-     "inputTokens": 1383750,
-     "outputTokens": 175500
+     "inputTokens": 11137500,
+     "outputTokens": 57375,
+     "tokens": {
+      "input": 44550,
+      "cacheWrite": 556875,
+      "cacheRead": 10536075,
+      "output": 57375
+     }
     },
     {
      "memberId": "m-mail",
@@ -8086,8 +9146,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 6.45,
-     "inputTokens": 1102080,
-     "outputTokens": 139776
+     "inputTokens": 8870400,
+     "outputTokens": 45696,
+     "tokens": {
+      "input": 35481,
+      "cacheWrite": 443520,
+      "cacheRead": 8391399,
+      "output": 45696
+     }
     },
     {
      "memberId": "m-card",
@@ -8100,8 +9166,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 4408320,
-     "outputTokens": 559104
+     "inputTokens": 35481600,
+     "outputTokens": 182784,
+     "tokens": {
+      "input": 2956800,
+      "cacheWrite": 0,
+      "cacheRead": 32524800,
+      "output": 182784
+     }
     },
     {
      "memberId": "m-pg",
@@ -8114,8 +9186,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 3044250,
-     "outputTokens": 386100
+     "inputTokens": 24502500,
+     "outputTokens": 126225,
+     "tokens": {
+      "input": 2041875,
+      "cacheWrite": 0,
+      "cacheRead": 22460625,
+      "output": 126225
+     }
     },
     {
      "memberId": "m-funnel",
@@ -8128,8 +9206,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 1645740,
-     "outputTokens": 208728
+     "inputTokens": 13246200,
+     "outputTokens": 68238,
+     "tokens": {
+      "input": 1103850,
+      "cacheWrite": 0,
+      "cacheRead": 12142350,
+      "output": 68238
+     }
     }
    ],
    "projects": [
@@ -8139,8 +9223,14 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 7,
      "costUsd": 72.73,
-     "inputTokens": 21521310,
-     "outputTokens": 2729532
+     "inputTokens": 173220300,
+     "outputTokens": 892347,
+     "tokens": {
+      "input": 6502485,
+      "cacheWrite": 4999500,
+      "cacheRead": 161718315,
+      "output": 892347
+     }
     },
     {
      "projectId": "sample-ir",
@@ -8148,52 +9238,282 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 2,
      "costUsd": 20.89,
-     "inputTokens": 3568230,
-     "outputTokens": 452556
+     "inputTokens": 28719900,
+     "outputTokens": 147951,
+     "tokens": {
+      "input": 114880,
+      "cacheWrite": 1435995,
+      "cacheRead": 27169025,
+      "output": 147951
+     }
     }
    ],
    "daily": [
     {
      "day": "2025-12-30",
      "costUsd": 5.38,
-     "inputTokens": 1396050,
-     "outputTokens": 177060
+     "inputTokens": 11236500,
+     "outputTokens": 57885,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 5.38,
+       "inputTokens": 7385400,
+       "outputTokens": 38046,
+       "tokens": {
+        "input": 29542,
+        "cacheWrite": 369270,
+        "cacheRead": 6986588,
+        "output": 38046
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 3851100,
+       "outputTokens": 19839,
+       "tokens": {
+        "input": 320925,
+        "cacheWrite": 0,
+        "cacheRead": 3530175,
+        "output": 19839
+       }
+      }
+     ],
+     "tokens": {
+      "input": 350467,
+      "cacheWrite": 369270,
+      "cacheRead": 10516763,
+      "output": 57885
+     }
     },
     {
      "day": "2025-12-31",
      "costUsd": 4.72,
-     "inputTokens": 1307490,
-     "outputTokens": 165828
+     "inputTokens": 10523700,
+     "outputTokens": 54213,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 4.72,
+       "inputTokens": 6484500,
+       "outputTokens": 33405,
+       "tokens": {
+        "input": 25938,
+        "cacheWrite": 324225,
+        "cacheRead": 6134337,
+        "output": 33405
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 4039200,
+       "outputTokens": 20808,
+       "tokens": {
+        "input": 336600,
+        "cacheWrite": 0,
+        "cacheRead": 3702600,
+        "output": 20808
+       }
+      }
+     ],
+     "tokens": {
+      "input": 362538,
+      "cacheWrite": 324225,
+      "cacheRead": 9836937,
+      "output": 54213
+     }
     },
     {
      "day": "2026-01-01",
      "costUsd": 17.02,
-     "inputTokens": 4637100,
-     "outputTokens": 588120
+     "inputTokens": 37323000,
+     "outputTokens": 192270,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.02,
+       "inputTokens": 23397000,
+       "outputTokens": 120530,
+       "tokens": {
+        "input": 93588,
+        "cacheWrite": 1169850,
+        "cacheRead": 22133562,
+        "output": 120530
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13926000,
+       "outputTokens": 71740,
+       "tokens": {
+        "input": 1160500,
+        "cacheWrite": 0,
+        "cacheRead": 12765500,
+        "output": 71740
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1254088,
+      "cacheWrite": 1169850,
+      "cacheRead": 34899062,
+      "output": 192270
+     }
     },
     {
      "day": "2026-01-02",
      "costUsd": 16.51,
-     "inputTokens": 4403400,
-     "outputTokens": 558480
+     "inputTokens": 35442000,
+     "outputTokens": 182580,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.51,
+       "inputTokens": 22704000,
+       "outputTokens": 116960,
+       "tokens": {
+        "input": 90816,
+        "cacheWrite": 1135200,
+        "cacheRead": 21477984,
+        "output": 116960
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12738000,
+       "outputTokens": 65620,
+       "tokens": {
+        "input": 1061500,
+        "cacheWrite": 0,
+        "cacheRead": 11676500,
+        "output": 65620
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1152316,
+      "cacheWrite": 1135200,
+      "cacheRead": 33154484,
+      "output": 182580
+     }
     },
     {
      "day": "2026-01-03",
      "costUsd": 16.37,
-     "inputTokens": 4333700,
-     "outputTokens": 549640
+     "inputTokens": 34881000,
+     "outputTokens": 179690,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.37,
+       "inputTokens": 22506000,
+       "outputTokens": 115940,
+       "tokens": {
+        "input": 90024,
+        "cacheWrite": 1125300,
+        "cacheRead": 21290676,
+        "output": 115940
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12375000,
+       "outputTokens": 63750,
+       "tokens": {
+        "input": 1031250,
+        "cacheWrite": 0,
+        "cacheRead": 11343750,
+        "output": 63750
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1121274,
+      "cacheWrite": 1125300,
+      "cacheRead": 32634426,
+      "output": 179690
+     }
     },
     {
      "day": "2026-01-04",
      "costUsd": 17.9,
-     "inputTokens": 4653500,
-     "outputTokens": 590200
+     "inputTokens": 37455000,
+     "outputTokens": 192950,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.9,
+       "inputTokens": 24618000,
+       "outputTokens": 126820,
+       "tokens": {
+        "input": 98472,
+        "cacheWrite": 1230900,
+        "cacheRead": 23288628,
+        "output": 126820
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12837000,
+       "outputTokens": 66130,
+       "tokens": {
+        "input": 1069750,
+        "cacheWrite": 0,
+        "cacheRead": 11767250,
+        "output": 66130
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1168222,
+      "cacheWrite": 1230900,
+      "cacheRead": 35055878,
+      "output": 192950
+     }
     },
     {
      "day": "2026-01-05",
      "costUsd": 15.72,
-     "inputTokens": 4358300,
-     "outputTokens": 552760
+     "inputTokens": 35079000,
+     "outputTokens": 180710,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 15.72,
+       "inputTokens": 21615000,
+       "outputTokens": 111350,
+       "tokens": {
+        "input": 86460,
+        "cacheWrite": 1080750,
+        "cacheRead": 20447790,
+        "output": 111350
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13464000,
+       "outputTokens": 69360,
+       "tokens": {
+        "input": 1122000,
+        "cacheWrite": 0,
+        "cacheRead": 12342000,
+        "output": 69360
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1208460,
+      "cacheWrite": 1080750,
+      "cacheRead": 32789790,
+      "output": 180710
+     }
     }
    ],
    "limits": [
@@ -8275,8 +9595,14 @@ enum SampleWorkspaceData {
    "retentionDays": 90,
    "totals": {
     "costUsd": 187.01,
-    "inputTokens": 50096670,
-    "outputTokens": 6353724
+    "inputTokens": 403217100,
+    "outputTokens": 2077179,
+    "tokens": {
+     "input": 13203802,
+     "cacheWrite": 12855645,
+     "cacheRead": 377157653,
+     "output": 2077179
+    }
    },
    "members": [
     {
@@ -8290,8 +9616,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 61.56,
-     "inputTokens": 10516500,
-     "outputTokens": 1333800
+     "inputTokens": 84645000,
+     "outputTokens": 436050,
+     "tokens": {
+      "input": 338580,
+      "cacheWrite": 4232250,
+      "cacheRead": 80074170,
+      "output": 436050
+     }
     },
     {
      "memberId": "m-copy",
@@ -8304,8 +9636,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 41.75,
-     "inputTokens": 7131540,
-     "outputTokens": 904488
+     "inputTokens": 57400200,
+     "outputTokens": 295698,
+     "tokens": {
+      "input": 229601,
+      "cacheWrite": 2870010,
+      "cacheRead": 54300589,
+      "output": 295698
+     }
     },
     {
      "memberId": "m-research",
@@ -8318,8 +9656,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 28.97,
-     "inputTokens": 4948290,
-     "outputTokens": 627588
+     "inputTokens": 39827700,
+     "outputTokens": 205173,
+     "tokens": {
+      "input": 159311,
+      "cacheWrite": 1991385,
+      "cacheRead": 37677004,
+      "output": 205173
+     }
     },
     {
      "memberId": "m-ir-chief",
@@ -8332,8 +9676,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 25.75,
-     "inputTokens": 4398480,
-     "outputTokens": 557856
+     "inputTokens": 35402400,
+     "outputTokens": 182376,
+     "tokens": {
+      "input": 141610,
+      "cacheWrite": 1770120,
+      "cacheRead": 33490670,
+      "output": 182376
+     }
     },
     {
      "memberId": "m-ir-deck",
@@ -8346,8 +9696,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 16.13,
-     "inputTokens": 2755200,
-     "outputTokens": 349440
+     "inputTokens": 22176000,
+     "outputTokens": 114240,
+     "tokens": {
+      "input": 88704,
+      "cacheWrite": 1108800,
+      "cacheRead": 20978496,
+      "output": 114240
+     }
     },
     {
      "memberId": "m-mail",
@@ -8360,8 +9716,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": 12.85,
-     "inputTokens": 2194320,
-     "outputTokens": 278304
+     "inputTokens": 17661600,
+     "outputTokens": 90984,
+     "tokens": {
+      "input": 70646,
+      "cacheWrite": 883080,
+      "cacheRead": 16707874,
+      "output": 90984
+     }
     },
     {
      "memberId": "m-card",
@@ -8374,8 +9736,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 8777280,
-     "outputTokens": 1113216
+     "inputTokens": 70646400,
+     "outputTokens": 363936,
+     "tokens": {
+      "input": 5887200,
+      "cacheWrite": 0,
+      "cacheRead": 64759200,
+      "output": 363936
+     }
     },
     {
      "memberId": "m-pg",
@@ -8388,8 +9756,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 6061440,
-     "outputTokens": 768768
+     "inputTokens": 48787200,
+     "outputTokens": 251328,
+     "tokens": {
+      "input": 4065600,
+      "cacheWrite": 0,
+      "cacheRead": 44721600,
+      "output": 251328
+     }
     },
     {
      "memberId": "m-funnel",
@@ -8402,8 +9776,14 @@ enum SampleWorkspaceData {
      "removed": false,
      "lastAt": "2026-01-05T08:30:00.000Z",
      "costUsd": null,
-     "inputTokens": 3313620,
-     "outputTokens": 420264
+     "inputTokens": 26670600,
+     "outputTokens": 137394,
+     "tokens": {
+      "input": 2222550,
+      "cacheWrite": 0,
+      "cacheRead": 24448050,
+      "output": 137394
+     }
     }
    ],
    "projects": [
@@ -8413,8 +9793,14 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 7,
      "costUsd": 145.13,
-     "inputTokens": 42942990,
-     "outputTokens": 5446428
+     "inputTokens": 345638700,
+     "outputTokens": 1780563,
+     "tokens": {
+      "input": 12973488,
+      "cacheWrite": 9976725,
+      "cacheRead": 322688487,
+      "output": 1780563
+     }
     },
     {
      "projectId": "sample-ir",
@@ -8422,94 +9808,548 @@ enum SampleWorkspaceData {
      "archived": false,
      "members": 2,
      "costUsd": 41.88,
-     "inputTokens": 7153680,
-     "outputTokens": 907296
+     "inputTokens": 57578400,
+     "outputTokens": 296616,
+     "tokens": {
+      "input": 230314,
+      "cacheWrite": 2878920,
+      "cacheRead": 54469166,
+      "output": 296616
+     }
     }
    ],
    "daily": [
     {
      "day": "2025-12-23",
      "costUsd": 4.95,
-     "inputTokens": 1321020,
-     "outputTokens": 167544
+     "inputTokens": 10632600,
+     "outputTokens": 54774,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 4.95,
+       "inputTokens": 6811200,
+       "outputTokens": 35088,
+       "tokens": {
+        "input": 27245,
+        "cacheWrite": 340560,
+        "cacheRead": 6443395,
+        "output": 35088
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 3821400,
+       "outputTokens": 19686,
+       "tokens": {
+        "input": 318450,
+        "cacheWrite": 0,
+        "cacheRead": 3502950,
+        "output": 19686
+       }
+      }
+     ],
+     "tokens": {
+      "input": 345695,
+      "cacheWrite": 340560,
+      "cacheRead": 9946345,
+      "output": 54774
+     }
     },
     {
      "day": "2025-12-24",
      "costUsd": 4.92,
-     "inputTokens": 1300110,
-     "outputTokens": 164892
+     "inputTokens": 10464300,
+     "outputTokens": 53907,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 4.92,
+       "inputTokens": 6751800,
+       "outputTokens": 34782,
+       "tokens": {
+        "input": 27007,
+        "cacheWrite": 337590,
+        "cacheRead": 6387203,
+        "output": 34782
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 3712500,
+       "outputTokens": 19125,
+       "tokens": {
+        "input": 309375,
+        "cacheWrite": 0,
+        "cacheRead": 3403125,
+        "output": 19125
+       }
+      }
+     ],
+     "tokens": {
+      "input": 336382,
+      "cacheWrite": 337590,
+      "cacheRead": 9790328,
+      "output": 53907
+     }
     },
     {
      "day": "2025-12-25",
      "costUsd": 17.9,
-     "inputTokens": 4653500,
-     "outputTokens": 590200
+     "inputTokens": 37455000,
+     "outputTokens": 192950,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.9,
+       "inputTokens": 24618000,
+       "outputTokens": 126820,
+       "tokens": {
+        "input": 98472,
+        "cacheWrite": 1230900,
+        "cacheRead": 23288628,
+        "output": 126820
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12837000,
+       "outputTokens": 66130,
+       "tokens": {
+        "input": 1069750,
+        "cacheWrite": 0,
+        "cacheRead": 11767250,
+        "output": 66130
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1168222,
+      "cacheWrite": 1230900,
+      "cacheRead": 35055878,
+      "output": 192950
+     }
     },
     {
      "day": "2025-12-26",
      "costUsd": 15.72,
-     "inputTokens": 4358300,
-     "outputTokens": 552760
+     "inputTokens": 35079000,
+     "outputTokens": 180710,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 15.72,
+       "inputTokens": 21615000,
+       "outputTokens": 111350,
+       "tokens": {
+        "input": 86460,
+        "cacheWrite": 1080750,
+        "cacheRead": 20447790,
+        "output": 111350
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13464000,
+       "outputTokens": 69360,
+       "tokens": {
+        "input": 1122000,
+        "cacheWrite": 0,
+        "cacheRead": 12342000,
+        "output": 69360
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1208460,
+      "cacheWrite": 1080750,
+      "cacheRead": 32789790,
+      "output": 180710
+     }
     },
     {
      "day": "2025-12-27",
      "costUsd": 17.02,
-     "inputTokens": 4637100,
-     "outputTokens": 588120
+     "inputTokens": 37323000,
+     "outputTokens": 192270,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.02,
+       "inputTokens": 23397000,
+       "outputTokens": 120530,
+       "tokens": {
+        "input": 93588,
+        "cacheWrite": 1169850,
+        "cacheRead": 22133562,
+        "output": 120530
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13926000,
+       "outputTokens": 71740,
+       "tokens": {
+        "input": 1160500,
+        "cacheWrite": 0,
+        "cacheRead": 12765500,
+        "output": 71740
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1254088,
+      "cacheWrite": 1169850,
+      "cacheRead": 34899062,
+      "output": 192270
+     }
     },
     {
      "day": "2025-12-28",
      "costUsd": 16.51,
-     "inputTokens": 4403400,
-     "outputTokens": 558480
+     "inputTokens": 35442000,
+     "outputTokens": 182580,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.51,
+       "inputTokens": 22704000,
+       "outputTokens": 116960,
+       "tokens": {
+        "input": 90816,
+        "cacheWrite": 1135200,
+        "cacheRead": 21477984,
+        "output": 116960
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12738000,
+       "outputTokens": 65620,
+       "tokens": {
+        "input": 1061500,
+        "cacheWrite": 0,
+        "cacheRead": 11676500,
+        "output": 65620
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1152316,
+      "cacheWrite": 1135200,
+      "cacheRead": 33154484,
+      "output": 182580
+     }
     },
     {
      "day": "2025-12-29",
      "costUsd": 16.37,
-     "inputTokens": 4333700,
-     "outputTokens": 549640
+     "inputTokens": 34881000,
+     "outputTokens": 179690,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.37,
+       "inputTokens": 22506000,
+       "outputTokens": 115940,
+       "tokens": {
+        "input": 90024,
+        "cacheWrite": 1125300,
+        "cacheRead": 21290676,
+        "output": 115940
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12375000,
+       "outputTokens": 63750,
+       "tokens": {
+        "input": 1031250,
+        "cacheWrite": 0,
+        "cacheRead": 11343750,
+        "output": 63750
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1121274,
+      "cacheWrite": 1125300,
+      "cacheRead": 32634426,
+      "output": 179690
+     }
     },
     {
      "day": "2025-12-30",
      "costUsd": 5.38,
-     "inputTokens": 1396050,
-     "outputTokens": 177060
+     "inputTokens": 11236500,
+     "outputTokens": 57885,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 5.38,
+       "inputTokens": 7385400,
+       "outputTokens": 38046,
+       "tokens": {
+        "input": 29542,
+        "cacheWrite": 369270,
+        "cacheRead": 6986588,
+        "output": 38046
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 3851100,
+       "outputTokens": 19839,
+       "tokens": {
+        "input": 320925,
+        "cacheWrite": 0,
+        "cacheRead": 3530175,
+        "output": 19839
+       }
+      }
+     ],
+     "tokens": {
+      "input": 350467,
+      "cacheWrite": 369270,
+      "cacheRead": 10516763,
+      "output": 57885
+     }
     },
     {
      "day": "2025-12-31",
      "costUsd": 4.72,
-     "inputTokens": 1307490,
-     "outputTokens": 165828
+     "inputTokens": 10523700,
+     "outputTokens": 54213,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 4.72,
+       "inputTokens": 6484500,
+       "outputTokens": 33405,
+       "tokens": {
+        "input": 25938,
+        "cacheWrite": 324225,
+        "cacheRead": 6134337,
+        "output": 33405
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 4039200,
+       "outputTokens": 20808,
+       "tokens": {
+        "input": 336600,
+        "cacheWrite": 0,
+        "cacheRead": 3702600,
+        "output": 20808
+       }
+      }
+     ],
+     "tokens": {
+      "input": 362538,
+      "cacheWrite": 324225,
+      "cacheRead": 9836937,
+      "output": 54213
+     }
     },
     {
      "day": "2026-01-01",
      "costUsd": 17.02,
-     "inputTokens": 4637100,
-     "outputTokens": 588120
+     "inputTokens": 37323000,
+     "outputTokens": 192270,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.02,
+       "inputTokens": 23397000,
+       "outputTokens": 120530,
+       "tokens": {
+        "input": 93588,
+        "cacheWrite": 1169850,
+        "cacheRead": 22133562,
+        "output": 120530
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13926000,
+       "outputTokens": 71740,
+       "tokens": {
+        "input": 1160500,
+        "cacheWrite": 0,
+        "cacheRead": 12765500,
+        "output": 71740
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1254088,
+      "cacheWrite": 1169850,
+      "cacheRead": 34899062,
+      "output": 192270
+     }
     },
     {
      "day": "2026-01-02",
      "costUsd": 16.51,
-     "inputTokens": 4403400,
-     "outputTokens": 558480
+     "inputTokens": 35442000,
+     "outputTokens": 182580,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.51,
+       "inputTokens": 22704000,
+       "outputTokens": 116960,
+       "tokens": {
+        "input": 90816,
+        "cacheWrite": 1135200,
+        "cacheRead": 21477984,
+        "output": 116960
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12738000,
+       "outputTokens": 65620,
+       "tokens": {
+        "input": 1061500,
+        "cacheWrite": 0,
+        "cacheRead": 11676500,
+        "output": 65620
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1152316,
+      "cacheWrite": 1135200,
+      "cacheRead": 33154484,
+      "output": 182580
+     }
     },
     {
      "day": "2026-01-03",
      "costUsd": 16.37,
-     "inputTokens": 4333700,
-     "outputTokens": 549640
+     "inputTokens": 34881000,
+     "outputTokens": 179690,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 16.37,
+       "inputTokens": 22506000,
+       "outputTokens": 115940,
+       "tokens": {
+        "input": 90024,
+        "cacheWrite": 1125300,
+        "cacheRead": 21290676,
+        "output": 115940
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12375000,
+       "outputTokens": 63750,
+       "tokens": {
+        "input": 1031250,
+        "cacheWrite": 0,
+        "cacheRead": 11343750,
+        "output": 63750
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1121274,
+      "cacheWrite": 1125300,
+      "cacheRead": 32634426,
+      "output": 179690
+     }
     },
     {
      "day": "2026-01-04",
      "costUsd": 17.9,
-     "inputTokens": 4653500,
-     "outputTokens": 590200
+     "inputTokens": 37455000,
+     "outputTokens": 192950,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 17.9,
+       "inputTokens": 24618000,
+       "outputTokens": 126820,
+       "tokens": {
+        "input": 98472,
+        "cacheWrite": 1230900,
+        "cacheRead": 23288628,
+        "output": 126820
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 12837000,
+       "outputTokens": 66130,
+       "tokens": {
+        "input": 1069750,
+        "cacheWrite": 0,
+        "cacheRead": 11767250,
+        "output": 66130
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1168222,
+      "cacheWrite": 1230900,
+      "cacheRead": 35055878,
+      "output": 192950
+     }
     },
     {
      "day": "2026-01-05",
      "costUsd": 15.72,
-     "inputTokens": 4358300,
-     "outputTokens": 552760
+     "inputTokens": 35079000,
+     "outputTokens": 180710,
+     "providers": [
+      {
+       "provider": "claude",
+       "costUsd": 15.72,
+       "inputTokens": 21615000,
+       "outputTokens": 111350,
+       "tokens": {
+        "input": 86460,
+        "cacheWrite": 1080750,
+        "cacheRead": 20447790,
+        "output": 111350
+       }
+      },
+      {
+       "provider": "codex",
+       "costUsd": null,
+       "inputTokens": 13464000,
+       "outputTokens": 69360,
+       "tokens": {
+        "input": 1122000,
+        "cacheWrite": 0,
+        "cacheRead": 12342000,
+        "output": 69360
+       }
+      }
+     ],
+     "tokens": {
+      "input": 1208460,
+      "cacheWrite": 1080750,
+      "cacheRead": 32789790,
+      "output": 180710
+     }
     }
    ],
    "limits": [

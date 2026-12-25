@@ -126,6 +126,10 @@ final class SampleStoryTests: XCTestCase {
             XCTAssertEqual(report.totals.inputTokens, report.members.reduce(0) { $0 + ($1.amounts.inputTokens ?? 0) })
             XCTAssertEqual(report.totals.costUsd ?? 0, report.members.reduce(0) { $0 + ($1.amounts.costUsd ?? 0) }, accuracy: 0.011)
             XCTAssertEqual(report.daily.last?.day, report.to)
+            // 토큰 네 갈래와 AI 별 몫도 합이 맞는다: 견본 화면의 그래프가 서로 다른 값을 말하지 않는다.
+            XCTAssertEqual(report.totals.tokens, report.members.reduce(0) { $0 + ($1.amounts.tokens ?? 0) })
+            XCTAssertEqual(report.totals.split?.total, (report.totals.inputTokens ?? 0) + (report.totals.outputTokens ?? 0))
+            for day in report.daily { XCTAssertEqual(day.amounts.tokens, day.providers.reduce(0) { $0 + ($1.amounts.tokens ?? 0) }, day.day) }
         }
     }
 
@@ -146,6 +150,7 @@ final class SampleStoryTests: XCTestCase {
         let board = try read(server, "/api/projects/\(project)/requests", as: OwnerRequestList.self)
         XCTAssertEqual(board.open.last?.id, SampleStory.meetingRequestID); XCTAssertEqual(board.open.last?.replyMessageId, answer.id)
         XCTAssertEqual(store.state?.project.secretaryMode?.requests?.open, 4)
+        XCTAssertEqual(store.state.flatMap { OfficeView.deskCharacter($0.project) }, .aing, "고르지 않은 프로젝트도 진짜 아잉이가 접수대에 앉는다")
         XCTAssertEqual(store.members.first { $0.id == SampleSecretaryWorkspace.pmID }?.now, SampleStory.meetingHandedOver(.ko), "PM 은 더는 누구에게 맡길지 고르지 않는다")
         XCTAssertEqual(store.secretaryMember?.status, "idle", "답을 마친 비서는 일하는 중으로 남지 않는다")
     }

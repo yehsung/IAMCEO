@@ -1483,6 +1483,7 @@ extension View {
 struct StatusStrips: View {
     @Environment(AppStore.self) private var store
     @Environment(\.appSession) private var appSession
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
@@ -1704,7 +1705,9 @@ struct StatusStrips: View {
         let full = item.detail.map { "\(item.text) (\($0))" } ?? item.text
         let palette = Palette(warm: item.tone == .attention, tone: item.tone)
         let hasAction = item.actionTitle != nil && item.action != nil
-        return HStack(spacing: 12) {
+        // 접근성 글자 크기에서는 단추를 글 아래에 둔다(글이 단추 옆 좁은 칸에서 한두 자씩 꺾이지 않게).
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
+        return row {
             HStack(spacing: 8) {
                 if item.busy {
                     ProgressView().controlSize(.small).tint(item.tone.color).frame(width: 14, height: 14)
@@ -1712,13 +1715,13 @@ struct StatusStrips: View {
                     Image(systemName: item.icon).font(.ceSystem(size: 12.5, weight: .semibold)).foregroundStyle(item.tone.color)
                 }
                 // web 13.5px at line-height 1.35.
-                Text(item.text).font(CEFont.note).foregroundStyle(item.id == "connection-check" ? CE.ink2 : palette.text)
+                UnfoldingText(item.text, limit: isMac ? 1 : item.lines)
+                    .font(CEFont.note).foregroundStyle(item.id == "connection-check" ? CE.ink2 : palette.text)
                     .lineSpacing(CELeading.spacing(13.5, 1.35))
-                    .lineLimit(isMac ? 1 : item.lines).truncationMode(.tail)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(full)
-            Spacer(minLength: 6)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 6) }
             if let title = item.actionTitle, let action = item.action {
                 Button(title, action: action)
                     .buttonStyle(StripActionStyle(color: palette.action))
@@ -1773,7 +1776,7 @@ private struct StripActionStyle: ButtonStyle {
                 .font(isMac ? .ceSystem(size: 13, weight: .semibold) : CEFont.secondary.weight(.semibold))
                 .foregroundStyle(color)
                 .lineLimit(1)
-                .padding(.horizontal, 12).frame(height: 32)
+                .padding(.horizontal, 12).frame(minHeight: 32).frame(height: isMac ? 32 : nil)
                 .background(CE.wash.opacity(configuration.isPressed ? 0.22 : hovering ? 0.17 : 0.1), in: CECapsule())
                 .animation(.linear(duration: 0.12), value: hovering)
                 .frame(minHeight: isMac ? nil : 44)
@@ -1961,7 +1964,7 @@ private struct ComposerPill: View {
                     if hasDraft { Circle().fill(CE.accent).frame(width: 6, height: 6) }
                 }
                 .foregroundStyle(CE.ink)
-                .padding(.horizontal, 16).frame(height: 40)
+                .padding(.horizontal, 16).frame(minHeight: 40)
                 .glassPanel(CECapsule())
                 .frame(minHeight: 44)
                 .contentShape(CECapsule())

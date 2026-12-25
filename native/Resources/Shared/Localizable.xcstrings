@@ -12386,6 +12386,16 @@
         }
       }
     },
+    "앞 10만 자만 보입니다. 전체는 ‘열기’에서 보세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the first 100,000 characters are shown. Use Open to see the whole file."
+          }
+        }
+      }
+    },
     "앞 글을 확인하는 중 · 보내면 확인된 뒤 차례로 보냅니다" : {
       "localizations" : {
         "en" : {
@@ -38238,6 +38248,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Click to send it as a chat message instead"
+          }
+        }
+      }
+    },
+    "누르면 바로 허용됩니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allows it right away"
           }
         }
       }

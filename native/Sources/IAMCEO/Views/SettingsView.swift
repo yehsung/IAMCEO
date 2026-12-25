@@ -1338,19 +1338,22 @@ struct SettingsView: View {
     @ViewBuilder private var saveBar: some View {
         if isDirty || savedNotice {
             // web .st-bar: 60 tall, padding 8 8 8 18, gap 10, text 13.5 at 1.4 ink-2, buttons .gbtn--m (44).
-            HStack(spacing: 10) {
+            // 접근성 글자 크기에서는 두 단추를 글 아래에 둔다.
+            let large = typeSize.isAccessibilitySize
+            let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
+            row {
                 if isDirty {
                     VStack(alignment: .leading, spacing: 2) {
                         // iPhone: the short form fits beside 되돌리기 and 저장.
                         Text(isMac ? "저장하지 않은 변경이 있습니다" : "저장하지 않은 변경").font(CEFont.note.weight(.medium)).foregroundStyle(CE.ink2).lineLimit(1)
                         if let problem = saveError ?? firstModelError {
-                            Text(problem).font(CEFont.caption).foregroundStyle(CE.danger).lineLimit(2)
+                            UnfoldingText(problem, limit: 2).font(CEFont.caption).foregroundStyle(CE.danger)
                                 .ceLineHeight(12, 1.4)
                         } else if let lockNotice {
-                            Text(lockNotice.title).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
+                            UnfoldingText(lockNotice.title, limit: 1).font(CEFont.caption).foregroundStyle(CE.ink3)
                         }
                     }
-                    Spacer(minLength: CESpace.s)
+                    if !large { Spacer(minLength: CESpace.s) }
                     Button("되돌리기") { revert() }
                         .ceSecondaryButton()
                         .controlSize(.regular)
@@ -1372,7 +1375,7 @@ struct SettingsView: View {
                     Text(savedRanks ? "저장했습니다. 쉬는 팀장부터 같은 대화로 차례로 다시 엽니다." : "저장했습니다.")
                         .font(CEFont.note).foregroundStyle(CE.success).lineLimit(2)
                         .ceLineHeight(13.5, 1.4)
-                    Spacer(minLength: 0)
+                    if !large { Spacer(minLength: 0) }
                 }
             }
             .padding(.leading, isMac ? 18 : 14).padding(.trailing, 8).padding(.vertical, 8)

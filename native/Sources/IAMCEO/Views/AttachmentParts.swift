@@ -44,7 +44,7 @@ struct DraftAttachmentChips: View {
         }
         .font(CEFont.meta.weight(.medium))
         .foregroundStyle(CE.ink)
-        .padding(.leading, 9).frame(height: 28)
+        .padding(.leading, 9).frame(minHeight: 28).frame(height: isMac ? 28 : nil)
         .background(CE.wash.opacity(0.08), in: CECapsule())
         .overlay { CECapsule().strokeBorder(CE.wash.opacity(0.1)) }
         .help(file.name)
@@ -64,7 +64,7 @@ struct DraftAttachmentChips: View {
         }
         .font(CEFont.meta.weight(.medium))
         .foregroundStyle(CE.ink)
-        .padding(.horizontal, 9).frame(height: 28)
+        .padding(.horizontal, 9).frame(minHeight: 28).frame(height: isMac ? 28 : nil)
         .background(CE.wash.opacity(0.08), in: CECapsule())
         .overlay { CECapsule().strokeBorder(CE.wash.opacity(0.1)) }
         .accessibilityElement(children: .combine)
@@ -81,7 +81,7 @@ struct DraftAttachmentChips: View {
             Button { store.composerUploads.cancel(failure.id, drafts: drafts) } label: { Image(systemName: "xmark") }
                 .buttonStyle(ChipRemoveStyle()).accessibilityLabel("\(failure.name) 빼기")
         }
-        .font(CEFont.meta).padding(.leading, 9).frame(height: 28)
+        .font(CEFont.meta).padding(.leading, 9).frame(minHeight: 28).frame(height: isMac ? 28 : nil)
         .background(CE.wash.opacity(0.08), in: CECapsule())
         .help(friendlyLoadError(APIError(status: 0, message: failure.detail), what: "첨부", verb: "올리지"))
     }

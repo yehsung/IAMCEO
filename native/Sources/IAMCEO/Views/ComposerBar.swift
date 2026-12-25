@@ -586,7 +586,7 @@ struct ComposerBar: View {
             if let block = quietBlock {
                 HStack(spacing: 5) {
                     Image(systemName: queueMode ? "clock" : "wifi.exclamationmark").font(.ceSystem(size: 10.5, weight: .semibold))
-                    Text(block.text).lineLimit(1).truncationMode(.tail)
+                    UnfoldingText(block.text, limit: 1)
                 }
                 .font(hintFont).foregroundStyle(block.tone.color)
                 .padding(.leading, 4)
@@ -677,11 +677,11 @@ struct ComposerBar: View {
                 Image(systemName: "chevron.down").font(.ceSystem(size: 8.5, weight: .bold))
             }
             .foregroundStyle(direct ? CE.onSelection : missingTarget ? CE.danger : CE.ink2)
-            .padding(.horizontal, 10).frame(height: 28)
+            .padding(.horizontal, 10).frame(minHeight: 28)
             .background(direct ? CE.violet.opacity(0.42) : CE.wash.opacity(0.08), in: CECapsule())
             .overlay { CECapsule().strokeBorder(direct ? CE.violet.opacity(0.95) : missingTarget ? CE.danger.opacity(0.6) : CE.wash.opacity(0.1)) }
             .frame(maxWidth: 220)
-            .frame(height: 44)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
@@ -771,8 +771,7 @@ struct ComposerBar: View {
                     Text("보내지 못한 글 · \(failure.failurePreview)")
                         .fontWeight(.semibold).foregroundStyle(CE.ink)
                         .lineLimit(1).truncationMode(.tail)
-                    Text(reason).foregroundStyle(CE.ink2)
-                        .lineLimit(isMac ? 1 : 2).truncationMode(.tail)
+                    UnfoldingText(reason, limit: isMac ? 1 : 2).foregroundStyle(CE.ink2)
                     HStack(spacing: 16) {
                         failureAction(String(localized: "다시 보내기"), disabled: !store.canWrite || sending || checkingAttempt || missingTarget) {
                             Task { await store.retryFailedMessage(id: failure.id) }
@@ -788,10 +787,10 @@ struct ComposerBar: View {
                     }
                     .padding(.top, 1)
                 } else {
-                    Text(String(localized: "보내지 못했습니다: \(reason)")
-                         + (failure.failureDisposition == .restored ? (reason.hasSuffix(".") ? " " : ". ") + String(localized: "글은 입력칸에 되돌려 두었습니다") : ""))
+                    UnfoldingText(String(localized: "보내지 못했습니다: \(reason)")
+                         + (failure.failureDisposition == .restored ? (reason.hasSuffix(".") ? " " : ". ") + String(localized: "글은 입력칸에 되돌려 두었습니다") : ""),
+                                  limit: isMac ? 1 : 3)
                         .foregroundStyle(CE.danger)
-                        .lineLimit(isMac ? 1 : 3).truncationMode(.tail)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -819,7 +818,7 @@ struct ComposerBar: View {
     private func notice(_ text: String, icon: String, color: Color, actionTitle: String? = nil, action: (() -> Void)? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: icon).font(.ceSystem(size: 11.5, weight: .semibold))
-            Text(text).lineLimit(isMac ? 1 : 3).truncationMode(.tail)
+            UnfoldingText(text, limit: isMac ? 1 : 3)
                 .lineSpacing(CELeading.spacing(13, 1.4))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let actionTitle, let action {

@@ -1061,7 +1061,7 @@ private struct FilterChipStyle: ButtonStyle {
                 .font(isMac ? .ceSystem(size: 13.5, weight: .medium) : CEFont.note.weight(.medium))
                 .foregroundStyle(on ? CE.onSelection : hovering ? CE.ink : CE.ink2)
                 .padding(.horizontal, 13)
-                .frame(height: isMac ? 36 : 34)
+                .frame(minHeight: isMac ? 36 : 34).frame(height: isMac ? 36 : nil)
                 .background(on ? CE.borderless ? CE.selectionFill : CE.violet.opacity(0.42)
                                 : CE.wash.opacity(configuration.isPressed ? 0.13 : hovering ? 0.10 : CE.borderless ? 0 : 0.05), in: CECapsule())
                 .overlay { CECapsule().strokeBorder(CE.setupRim(on ? CE.wash.opacity(0.16) : CE.line)) }

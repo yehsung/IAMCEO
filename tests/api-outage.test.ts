@@ -786,3 +786,110 @@ describe("Gemini 한도: 화면 밖에서 안 초기화 시각과 모델 묶음 
     expect(f.store.listPending(waiting.id).map(d => d.text)).toEqual([USAGE_RESUME_TEXT]);
   });
 });
+
+describe("0.5.0 다지기: 이미 아는 시각·앞 장애의 팀장·끊긴 창 닫기", () => {
+  const MIN = 60_000;
+  const limitMenu = (reset: string, now: number) => usageLimitMenu(menuText(reset), now)!;
+
+  test("초기화가 막 지난 뒤 같은 창을 다시 읽어도 아는 시각을 지켜 그날 이어간다(서버를 다시 켬, 연결이 돌아옴)", async () => {
+    const f = fixture();
+    const at = "2026-11-10T06:00:00.000Z", reset = "3pm (Asia/Seoul)";
+    f.now = Date.parse(at) - 60 * MIN;
+    const first = limitMenu(reset, f.now);
+    f.inspect = async () => ({ menu: first, state: "blocked" });
+    f.service.usageFailure(f.member, first.raw, first);
+    expect(f.card().usageLimit!.resetsAt).toBe(at);
+    f.now = Date.parse(at) + 20_000;
+    f.restart();
+    const again = limitMenu(reset, f.now);
+    expect(again.resetsAt).toBe("2026-11-11T06:00:00.000Z");
+    f.service.usageFailure(f.member, again.raw, again);
+    expect(f.card().usageLimit!.resetsAt).toBe(at);
+    f.now += MIN;
+    await f.service.tick();
+    expect(f.store.listPending(f.member.id).map(d => d.text)).toEqual([USAGE_RESUME_TEXT]);
+    // 이어갔는데 같은 창에 다시 걸렸으면 새로 읽는다(내일 3시).
+    f.store.markDelivered(f.store.listPending(f.member.id)[0]!.id);
+    const relimited = limitMenu(reset, f.now);
+    f.service.usageFailure(f.member, relimited.raw, relimited);
+    expect(f.card().usageLimit!.resetsAt).toBe("2026-11-11T06:00:00.000Z");
+  });
+
+  test("새 장애가 열려도 앞 장애에서 포기해 둔 팀장의 느린 재시도는 살아 있고, 새 장애의 인원에는 세지 않는다", async () => {
+    const f = fixture(), other = f.makeMember("other");
+    f.service.networkFailure(f.member);
+    for (let i = 0; i < 3; i++) {
+      await f.recover();
+      f.store.markDelivered(f.store.listPending(f.member.id).at(-1)!.id);
+      f.service.networkFailure(f.member); f.now += 30_000;
+    }
+    await f.recover();
+    expect(f.service.outage()).toBeNull();
+    const resumes = (id: string) => f.store.listDeliveries(f.project.id).filter(d => d.memberId === id && d.text === API_RESUME_TEXT).length;
+    expect(resumes(f.member.id)).toBe(3);
+    f.now += MIN;
+    f.service.networkFailure(other);
+    expect(f.service.outage()?.affectedMemberIds).toEqual([other.id]);
+    expect(f.service.holdReason(f.member.id)).toBe("api_outage");
+    expect(f.notices.at(-1)).toContain("팀원 1명");
+    f.restart();
+    await f.recover();
+    expect(f.service.outage()).toBeNull();
+    expect(f.notices.at(-1)).toContain("팀원 1명이 이어서");
+    expect(resumes(f.member.id)).toBe(3);
+    f.now += 15 * MIN;
+    await f.service.tick();
+    expect(resumes(f.member.id)).toBe(4);
+    expect(f.notices.filter(n => n.includes("3회 실패"))).toHaveLength(1);
+
+    // 새 장애의 팀장이 모두 턴을 성공하면 옮겨 온 팀장 때문에 닫기가 늦어지지 않는다.
+    f.store.markDelivered(f.store.listPending(f.member.id).at(-1)!.id);
+    f.service.networkFailure(f.member); f.now += 30_000; await f.recover();
+    f.service.completed(other.id); f.now += MIN;
+    f.service.networkFailure(other);
+    f.service.completed(other.id);
+    expect(f.service.outage()).toBeNull();
+    expect(f.service.holdReason(f.member.id)).toBe("api_outage");
+    // 새 장애가 진행 중이어도 옮겨 온 팀장은 대표의 다시 확인으로 풀린다.
+    f.now += MIN; f.service.networkFailure(other);
+    expect(f.service.releaseExhausted(f.member.id)).toBe(true);
+    expect(f.service.holdReason(f.member.id)).toBeNull();
+    expect(f.service.holdReason(other.id)).toBe("api_outage");
+  });
+
+  test("한도 창을 자동으로 닫던 중 서버가 꺼지면, 다시 뜬 뒤 그 팀장만 마저 잇고 아직 안 풀린 잠든 팀장은 두고 간다", async () => {
+    const f = fixture(), sleeper = f.makeMember("sleeper");
+    const soon = limitMenu("Nov 10 at 3pm (Asia/Seoul)", f.now), late = limitMenu("Nov 13 at 10am (Asia/Seoul)", f.now);
+    f.service.usageFailure(f.member, soon.raw, soon);
+    f.service.usageFailure(sleeper, late.raw, late);
+    f.store.patchMember(sleeper.id, { status: "asleep" });
+    f.inspect = async m => ({ menu: m.id === sleeper.id ? late : soon, state: "blocked" });
+    f.now += 2 * MIN;
+    f.dismiss = () => new Promise(() => {}); // Esc 를 보낸 뒤 서버가 꺼졌다.
+    void f.service.tick();
+    await Bun.sleep(5);
+    expect(f.dismissed).toEqual([soon.fingerprint]);
+    f.restart();
+    f.dismiss = async () => ({ ok: true });
+    f.inspect = async m => m.id === sleeper.id ? { menu: late, state: "blocked" } : { menu: null, state: "idle" };
+    await f.service.tick();
+    expect(f.store.listPending(f.member.id).map(d => d.text)).toEqual([USAGE_RESUME_TEXT]);
+    expect(f.store.listPending(sleeper.id)).toEqual([]);
+    expect(f.dismissed).toEqual([soon.fingerprint]);
+  });
+
+  test("대표가 누른 이어가기가 도중에 끊겼으면 다시 뜬 뒤 남은 팀장까지 마저 잇는다", async () => {
+    const f = fixture(), second = f.makeMember("second");
+    const late = limitMenu("Nov 13 at 10am (Asia/Seoul)", f.now);
+    f.service.usageFailure(f.member, late.raw, late); f.service.usageFailure(second, late.raw, late);
+    f.inspect = async () => ({ menu: late, state: "blocked" });
+    f.dismiss = () => new Promise(() => {});
+    void f.service.resumeUsage(f.card().id);
+    await Bun.sleep(5);
+    f.restart();
+    f.dismiss = async () => ({ ok: true });
+    f.now += 6_000;
+    await f.service.tick();
+    expect([f.member, second].map(m => f.store.listPending(m.id).map(d => d.text))).toEqual([[USAGE_RESUME_TEXT], [USAGE_RESUME_TEXT]]);
+  });
+});

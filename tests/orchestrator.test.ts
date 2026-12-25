@@ -759,7 +759,9 @@ describe("잠재우기·다시 열기", () => {
     expect(t.store.requireDecision(d.id).status).toBe("closed");
     expect(t.store.requireMessage(q.id).delivery).toBe("failed");
     await Bun.sleep(50); // '없음'을 보는 대기.
-    expect(t.turns().length).toBe(1);
+    // 닫은 팀장의 남은 글로 턴이 돌지 않는다. 쉬던 총괄은 중단 알림을 바로 받는다(0.5.0).
+    expect(t.turns().slice(1).every((c) => c.prompt.includes("이 중단되었습니다"))).toBe(true);
+    expect(t.turns().length).toBe(2);
   });
 
   test("다른 프로젝트 직원은 찾지 못한다, 핸들·이름 중복은 거부", async () => {

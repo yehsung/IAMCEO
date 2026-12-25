@@ -186,9 +186,21 @@ export class NoTerminalError extends Error {
   constructor() { super("세션 터미널이 없습니다"); }
 }
 
+/**
+ * 재울 때 보류한 전달인가. 그 팀장이 잠든 동안에는 이 까닭을 다른 보류(장애·한도·실행 끔·실행기 없음)로 덮지 않는다:
+ * 덮으면 그 보류가 풀릴 때 새 깨움으로 읽혀, 재운 팀장이 깨어나 남은 일을 시작했다.
+ */
+export function heldAsleep(member: Pick<Member, "status"> | null, d: Pick<Delivery, "status" | "holdReason">): boolean {
+  return !!member && (member.status === "asleep" || member.status === "offline") && d.status === "held" && d.holdReason === "asleep";
+}
+
 interface Affected { memberId: string; ended: boolean; attempts: number; resumeId: string | null; awaitingResult: boolean; exhausted: boolean; errorKey?: string; exhaustedAt?: string | null; slowRetries?: number; exhaustNotified?: boolean;
   /** 0.2.7(D2-6): 이 장애 뒤에 이 팀장이 턴을 성공으로 끝냈다(마지막 실패 뒤). 영향받은 팀장이 모두 그렇다면 탐침을 기다리지 않고 장애를 닫는다. */
-  succeeded?: boolean }
+  succeeded?: boolean;
+  /** 앞 장애에서 포기해 둔(또는 잠들어 미뤄 둔) 팀장을 새 장애 기록으로 옮겨 왔다. 이 장애에 걸린 것은 아니다: 인원·탐침·닫기 판정에 세지 않는다. */
+  carried?: boolean;
+  /** 잠든 채라 이어가기를 넣지 않고 미뤘다. 깨어날 때 이어가기 글을 먼저 넣는다(resumeWoken). */
+  slept?: boolean }
 interface Outage { id: string; since: string; active: boolean; lastProbeAt: string | null; successes: number; revision?: number; affected: Affected[]; notifiedProjects?: string[]; recoveredProjects?: string[]; recoveryNotified?: boolean }
 interface Limited { memberId: string; fingerprint: string | null; raw: string; resetsAt: string | null; resumeId: string | null; awaitingResult: boolean; autoAttempted: string | null; failure: string | null; dismissStarted?: boolean; errorKey?: string;
   /** 자동 이어가기 일정. 한 번 실패했다고 멈추지 않도록 다음 시도 시각과 횟수를 둔다. */
@@ -196,6 +208,8 @@ interface Limited { memberId: string; fingerprint: string | null; raw: string; r
 interface LimitGroup { cli: CliProvider; decisionId: string; stillLimited: boolean; members: Limited[]; rawEvidence?: string[];
   /** 대표가 카드에서 고른 마지막 모델 선택지(`model:<값>`). 같은 답이 다시 오면 한 번만 한다. */
   answered?: string;
+  /** 대표가 누른 '이어가기'를 처리하는 중이다. 도중에 서버가 꺼지면 다시 뜬 뒤 남은 팀장까지 마저 잇는다(자동으로 닫던 중이면 그 팀장만). */
+  manualResume?: boolean;
   /**
    * 이 카드에서 한 번이라도 한도에 걸린 모델(모델 목록의 값, 소문자). 그 팀장이 모델을 바꿔 카드에서 빠져도 그 모델의 한도는 그대로라,
    * 다시 선택지로 내지 않는다(모델을 바꿔 또 걸린 팀장이 앞서 걸린 모델을 다시 보게 되던 것).
@@ -317,7 +331,7 @@ export class ApiRecovery {
   }
   outage(): ApiOutageState | null {
     const o = this.state.outage;
-    return o?.active ? { since: o.since, affectedMemberIds: o.affected.map(a => a.memberId), lastProbeAt: o.lastProbeAt } : null;
+    return o?.active ? { since: o.since, affectedMemberIds: o.affected.filter(a => !a.carried).map(a => a.memberId), lastProbeAt: o.lastProbeAt } : null;
   }
   networkFailure(member: Member, ended = true, errorKey?: string): void {
     const store = this.options.store;
@@ -326,7 +340,11 @@ export class ApiRecovery {
       const previous = o?.affected.find(a => a.memberId === member.id);
       if (errorKey && previous?.errorKey === errorKey) return;
       const starting = !o || !o.active && !previous?.awaitingResult && !previous?.exhausted;
-      if (!o || !o.active && !previous?.awaitingResult && !previous?.exhausted) o = { id: randomUUID(), since: new Date(this.now()).toISOString(), active: true, lastProbeAt: null, successes: 0, affected: [] };
+      if (!o || !o.active && !previous?.awaitingResult && !previous?.exhausted) {
+        // 앞 장애에서 포기해 둔 팀장은 옮겨 담는다. 새 기록으로 덮으면 그 팀장의 느린 재시도가 사라져 끊긴 일을 한 채 영영 멈췄다.
+        const carried = (o?.affected ?? []).filter(a => a.memberId !== member.id && (a.exhausted || a.slept) && store.getMember(a.memberId)).map(a => ({ ...a, carried: true }));
+        o = { id: randomUUID(), since: new Date(this.now()).toISOString(), active: true, lastProbeAt: null, successes: 0, affected: carried, notifiedProjects: [] };
+      }
       // Older recovery state only announced the first affected project.
       o.notifiedProjects ??= o.affected.length ? [store.getMember(o.affected[0]!.memberId)?.projectId].filter((id): id is string => !!id) : [];
       o.active = true;
@@ -335,6 +353,7 @@ export class ApiRecovery {
       const newFailure = !a || ended && !a.ended;
       if (newFailure) { o.successes = 0; o.revision = (o.revision ?? 0) + 1; }
       if (!a) { a = { memberId: member.id, ended, attempts: 0, resumeId: null, awaitingResult: false, exhausted: false }; o.affected.push(a); }
+      delete a.carried; delete a.slept;
       if (errorKey) a.errorKey = errorKey;
       a.ended ||= ended;
       a.awaitingResult = false;
@@ -349,7 +368,7 @@ export class ApiRecovery {
       this.save();
       if (this.started) this.start();
       if (notifyProject) {
-        const count = o.affected.filter(a => store.getMember(a.memberId)?.projectId === member.projectId).length;
+        const count = o.affected.filter(a => !a.carried && store.getMember(a.memberId)?.projectId === member.projectId).length;
         this.options.notify(member.projectId, textRef("chat.api_outage", { count: String(count) }), alertOwner);
       }
     });
@@ -361,6 +380,7 @@ export class ApiRecovery {
   private outageClis(o: Outage): Set<CliProvider> {
     const clis = new Set<CliProvider>();
     for (const a of o.affected) {
+      if (a.carried) continue;
       const member = this.options.store.getMember(a.memberId);
       if (member && !this.options.store.getProject(member.projectId)?.archived) clis.add(member.cli);
     }
@@ -381,11 +401,13 @@ export class ApiRecovery {
     return cli === "gemini" ? clis.has("gemini") : !this.geminiOnly(clis);
   }
   holdReason(memberId: string): "api_outage" | "usage_limit" | null {
-    if (this.state.outage?.affected.some(a => a.memberId === memberId && (this.state.outage!.active || a.exhausted))) return "api_outage";
+    if (this.state.outage?.affected.some(a => a.memberId === memberId && (this.state.outage!.active && !a.carried || a.exhausted))) return "api_outage";
     return this.state.limits.some(g => g.members.some(m => m.memberId === memberId && !m.awaitingResult)) ? "usage_limit" : null;
   }
   private holdPending(memberId: string, reason: string): void {
+    const member = this.options.store.getMember(memberId);
     for (const d of this.options.store.listPending(memberId)) {
+      if (heldAsleep(member, d)) continue;
       this.options.store.markHeld(d.id, reason);
       if (d.refType === "message" && d.refId) this.options.store.setMessageDelivery(d.refId, "held", reason === "api_outage" ? API_OUTAGE_NOTE : USAGE_WAIT_NOTE);
     }
@@ -457,11 +479,11 @@ export class ApiRecovery {
   }
   /**
    * 이어가기를 포기해 멈춰 둔 직원을 대표의 뜻으로 다시 푼다(전달 '다시 확인', 그 직원에게 새로 보낸 말).
-   * 장애가 진행 중이면 그대로 둔다. 풀린 뒤 또 실패하면 새 사고로 다시 센다.
+   * 장애가 진행 중이면 그대로 둔다(앞 장애에서 옮겨 온 팀장은 이 장애에 걸린 것이 아니므로 푼다). 풀린 뒤 또 실패하면 새 사고로 다시 센다.
    */
   releaseExhausted(memberId: string): boolean {
     const o = this.state.outage, a = o?.affected.find(a => a.memberId === memberId);
-    if (!o || o.active || !a?.exhausted) return false;
+    if (!o || o.active && !a?.carried || !a?.exhausted) return false;
     a.exhausted = false; a.exhaustedAt = null; a.ended = false; a.awaitingResult = false;
     const member = this.options.store.getMember(memberId);
     if (member && ["network_outage", "network_retry"].includes(member.statusObservation?.error?.code ?? "")) this.options.store.patchMember(member.id, { lastError: null, statusObservation: { ...member.statusObservation!, error: null } });
@@ -471,7 +493,7 @@ export class ApiRecovery {
   /** 포기한 뒤에 대표가 새로 보낸 말·결재 답이 기다리고 있으면 푼다. */
   releaseForOwnerInput(memberId: string, pending: Delivery[]): boolean {
     const o = this.state.outage, a = o?.affected.find(a => a.memberId === memberId);
-    if (!o || o.active || !a?.exhausted) return false;
+    if (!o || o.active && !a?.carried || !a?.exhausted) return false;
     const since = a.exhaustedAt ?? "";
     // 0.3.0: 비서가 PM 에게 넘긴 대표 요청(request)도 대표가 새로 보낸 말이다(모드가 꺼진 프로젝트에는 이 종류가 없다).
     return pending.some(d => (d.kind === "user_message" || d.kind === "answer" || d.kind === "request") && d.createdAt > since) && this.releaseExhausted(memberId);
@@ -504,6 +526,9 @@ export class ApiRecovery {
       else {
         const before = limited.resetsAt;
         const again = limited.awaitingResult;
+        // 이미 아는 창을 다시 읽었다(서버를 다시 켬, 실행 엔진 연결이 돌아옴). 날짜 없는 'resets 3pm' 을 3시가 지난 뒤 다시 계산하면 내일 3시가 돼
+        // 자동 이어가기가 하루 늦어졌다. 같은 창이면 처음 읽은 시각을 지킨다. 이어간 뒤 다시 걸린 것이면 새로 읽는다.
+        const sameMenu = !again && !!menu && menu.fingerprint === limited.fingerprint && !!limited.resetsAt;
         if (again) {
           group.stillLimited = true; limited.awaitingResult = false; if (!menu) limited.fingerprint = null;
           // 이어갔는데 다시 걸렸다. 한 번으로 끝내지 않고 간격을 벌려 가며 다시 이어 본다.
@@ -514,7 +539,7 @@ export class ApiRecovery {
         limited.raw = raw;
         // Relative reset text is parsed once per occurrence, never moved forward by polling.
         // A failed continuation is a new occurrence, so its text is read again.
-        limited.resetsAt = menu?.resetsAt ?? hinted ?? (again ? parseUsageReset(raw, this.now()) ?? limited.resetsAt : limited.resetsAt ?? parseUsageReset(raw, this.now()));
+        if (!sameMenu) limited.resetsAt = menu?.resetsAt ?? hinted ?? (again ? parseUsageReset(raw, this.now()) ?? limited.resetsAt : limited.resetsAt ?? parseUsageReset(raw, this.now()));
         // 새 초기화 시각이 나왔으면 그 시각에 맞춰 처음부터 다시 센다.
         if (limited.resetsAt && limited.resetsAt !== before && Date.parse(limited.resetsAt) > this.now()) { limited.autoAttempts = 0; limited.autoNextAt = null; limited.relimits = 0; }
       }
@@ -663,6 +688,7 @@ export class ApiRecovery {
     if (!group) throw new ApiError(404, "사용 한도 알림을 찾을 수 없습니다", "usage_notice_not_found");
     if (this.resuming.has(group.cli)) return this.options.store.requireDecision(decisionId);
     this.resuming.add(group.cli);
+    if (!automatic) group.manualResume = true;
     try {
       for (const limited of [...group.members]) {
         if (this.closed || limited.awaitingResult) continue;
@@ -673,9 +699,11 @@ export class ApiRecovery {
         // 장애 중이면 기다린다. 다만 그 팀장의 CLI 가 이 장애에 묶일 때만이다(0.2.10: Gemini 팀장만 걸린 장애는 Claude·Codex 한도를 막지 않는다).
         if (this.options.store.requireProject(member.projectId).archived || this.outageHolds(member.cli)) continue;
         // 잠든 팀장(대표나 총괄이 재운 것)은 스스로 깨우지 않는다(재시작 깨우기와 같은 원칙). 카드에 남아 있어 '이어가기'·모델 변경으로 깨울 수 있다.
-        if (automatic && member.status === "asleep") continue;
-        if (automatic && !this.autoDue(limited)) continue;
-        if (automatic) {
+        // 창을 닫던 중 서버가 꺼졌던 팀장(dismissStarted)은 때를 따지지 않고 마저 처리한다. 같은 카드의 다른 팀장은 자기 때를 기다린다.
+        const waits = automatic && !limited.dismissStarted;
+        if (waits && member.status === "asleep") continue;
+        if (waits && !this.autoDue(limited)) continue;
+        if (waits) {
           // 시도 전에 다음 시각을 적어 둔다. 이번에 못 하면(화면 읽기 실패 등) 그때 다시 한다.
           const tried = limited.autoAttempts ?? 0;
           limited.autoAttempts = tried + 1;
@@ -722,10 +750,12 @@ export class ApiRecovery {
           await this.options.pump(member.id);
         } catch { limited.failure = "창을 닫지 못했습니다"; }
       }
+      // 끄는 중에 멈췄으면 표시를 남긴다. 다시 뜬 뒤 대표가 누른 이어가기를 마저 한다.
+      if (!this.closed) delete group.manualResume;
       this.updateCard(group);
       this.save();
       return this.options.store.requireDecision(decisionId);
-    } finally { this.resuming.delete(group.cli); }
+    } finally { this.resuming.delete(group.cli); if (!this.closed) delete group.manualResume; }
   }
   /**
    * 0.2.14: Claude 훅이 이 팀장의 턴을 성공으로 끝냈다고 남겼다(at: 훅 기록 시각). 그 턴이 한도에 걸린 뒤의 것이면 한도가 풀렸다는 증거다:
@@ -746,7 +776,7 @@ export class ApiRecovery {
   completed(memberId: string): void {
     const a = this.state.outage?.affected.find(a => a.memberId === memberId);
     if (!a && !this.preservesOrder(memberId) && !this.state.limits.some(g => g.members.some(m => m.memberId === memberId))) return;
-    if (a) { a.awaitingResult = false; a.ended = false; a.exhausted = false; a.exhaustedAt = null; a.attempts = 0; a.slowRetries = 0; a.exhaustNotified = false; a.succeeded = true; }
+    if (a) { a.awaitingResult = false; a.ended = false; a.exhausted = false; a.exhaustedAt = null; a.attempts = 0; a.slowRetries = 0; a.exhaustNotified = false; a.succeeded = true; delete a.slept; }
     if (!this.options.store.listPending(memberId).length) this.state.resumeOrder = this.state.resumeOrder?.filter(id => id !== memberId);
     for (const g of this.state.limits) {
       const mine = g.members.filter(m => m.memberId === memberId);
@@ -758,7 +788,7 @@ export class ApiRecovery {
       this.updateCard(g);
     }
     const o = this.state.outage;
-    if (o?.active && a && o.affected.every(x => x.succeeded || !this.options.store.getMember(x.memberId))) {
+    if (o?.active && a && !a.carried && o.affected.every(x => x.carried || x.succeeded || !this.options.store.getMember(x.memberId))) {
       this.transaction(() => this.closeOutage(o));
       for (const x of o.affected) void this.options.pump(x.memberId);
       return;
@@ -773,28 +803,41 @@ export class ApiRecovery {
     o.active = false;
     for (const a of o.affected) {
       const member = this.options.store.getMember(a.memberId);
-      if (!member) continue;
+      if (!member || a.carried) continue;
       if (!a.exhausted && ["network_outage", "network_retry"].includes(member.statusObservation?.error?.code ?? "")) this.options.store.patchMember(member.id, { lastError: null, statusObservation: { ...member.statusObservation!, error: null } });
       if (!a.ended) continue;
       if (a.attempts >= 3) {
         if (!a.exhausted) this.exhaust(a, member);
         continue;
       }
-      a.resumeId = this.enqueueResume(member);
-      a.attempts++;
-      a.awaitingResult = true;
-      a.ended = false;
+      // 장애 중에 재운 팀장은 스스로 깨우지 않는다(한도 자동 이어가기와 같다). 표시만 남겨 깨어날 때 이어가기 글을 먼저 넣는다.
+      if (member.status === "asleep") { a.slept = true; continue; }
+      this.resumeOne(a, member);
     }
     o.recoveredProjects ??= [];
     const notifications = [...new Set([...(o.notifiedProjects ?? []), ...o.affected.map(a => this.options.store.getMember(a.memberId)?.projectId).filter((id): id is string => !!id)])]
       .filter(id => !o.recoveredProjects!.includes(id))
-      .map(projectId => ({ projectId, count: o.affected.filter(a => this.options.store.getMember(a.memberId)?.projectId === projectId).length, alertOwner: false }))
+      .map(projectId => ({ projectId, count: o.affected.filter(a => !a.carried && !a.slept && this.options.store.getMember(a.memberId)?.projectId === projectId).length, alertOwner: false }))
       // 그 프로젝트의 영향받은 팀원이 모두 지워졌으면 '팀원 0명이 이어서 일합니다'를 쓰지 않는다(D4-12).
       .filter(n => n.count > 0);
     if (notifications.length && !o.recoveryNotified) { notifications[0]!.alertOwner = true; o.recoveryNotified = true; }
     o.recoveredProjects.push(...notifications.map(n => n.projectId));
     this.save();
     for (const n of notifications) this.options.notify(n.projectId, textRef("chat.api_recovered", { count: String(n.count) }), n.alertOwner);
+  }
+  private resumeOne(a: Affected, member: Member): void {
+    a.resumeId = this.enqueueResume(member);
+    a.attempts++;
+    a.awaitingResult = true;
+    a.ended = false;
+    delete a.slept;
+  }
+  /** 잠든 채 장애가 끝난 팀장이 깨어났다. 끊긴 일의 이어가기 글을 다른 전달보다 먼저 넣는다. 넣었으면 true. */
+  resumeWoken(member: Member): boolean {
+    const o = this.state.outage, a = o?.affected.find(a => a.memberId === member.id);
+    if (!a?.slept || o!.active && !a.carried) return false;
+    this.transaction(() => { this.resumeOne(a, member); this.save(); });
+    return true;
   }
   start(): void {
     this.started = true;
@@ -877,7 +920,7 @@ export class ApiRecovery {
       this.save();
       // 한 팀장의 메뉴를 재우기·모델 변경이 닫는 중이면 이번 틱에는 이 카드를 이어 가지 않는다. 수동인지 자동인지는 저장된 dismissStarted 로만 정한다.
       if (group.members.some(m => this.menuClosing.has(m.memberId))) continue;
-      await this.resumeUsage(group.decisionId, !group.members.some(m => m.dismissStarted));
+      await this.resumeUsage(group.decisionId, !group.manualResume);
     }
   }
   /** 이어가기를 포기한 직원: 장애가 끝난 채로 충분히 지났으면 이어가기를 한 번 더 넣는다. 또 실패하면 간격을 벌린다. */
@@ -892,6 +935,8 @@ export class ApiRecovery {
         const member = this.options.store.getMember(a.memberId);
         if (!member || this.options.store.requireProject(member.projectId).archived) continue;
         a.exhausted = false; a.exhaustedAt = null;
+        // 잠든 팀장은 깨우지 않는다. 포기해 둔 보류만 풀고, 깨어날 때 이어간다(resumeWoken).
+        if (member.status === "asleep") { a.slept = true; a.ended = true; resumed.push(member.id); continue; }
         a.slowRetries = (a.slowRetries ?? 0) + 1;
         a.resumeId = this.enqueueResume(member);
         a.awaitingResult = true;

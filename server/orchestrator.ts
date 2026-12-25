@@ -11,7 +11,7 @@ import { GeminiQuotaReader, geminiStatusExhausted } from "./gemini-quota.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
 import { geminiTranscriptPath, geminiTranscriptRoot } from "./runner/gemini-transcript.ts";
 import { defaultGeminiHome } from "./config.ts";
-import { ApiRecovery, classifyTurnError, modelScopedLimit, NoTerminalError, USAGE_MODEL_PREFIX, type ApiRecoveryOptions, type TurnErrorKind } from "./api-outage.ts";
+import { ApiRecovery, classifyTurnError, heldAsleep, isResumeText, modelScopedLimit, NoTerminalError, USAGE_MODEL_PREFIX, type ApiRecoveryOptions, type TurnErrorKind } from "./api-outage.ts";
 import { DeliveryRecovery, type RecoveryRunner } from "./delivery-recovery.ts";
 import { verdictRejudged, type PumpVerdictCode } from "./pump-verdict.ts";
 import { writeStatuslineWrapper } from "./runner/statusline.ts";
@@ -1051,7 +1051,8 @@ export class Orchestrator implements OrchestratorApi {
     this.idleSleeper = new IdleSleeper({
       members: () => this.closed || this.recovering ? [] : this.store.listAllMembers(),
       hours: () => this.store.getSettings().idleSleepHours,
-      resumable: (member) => this.runnerOf(member).sessionExists?.(this.runnerMember(member, this.store.requireProject(member.projectId))) !== false,
+      // 인터넷 장애로 일이 끊긴 팀장은 스스로 재우지 않는다(잠든 팀장은 복구가 깨우지 않는다).
+      resumable: (member) => this.apiRecovery.holdReason(member.id) !== "api_outage" && this.runnerOf(member).sessionExists?.(this.runnerMember(member, this.store.requireProject(member.projectId))) !== false,
       sleep: (member) => this.sleepMember(member.id),
       slept: (member, hours) => { this.store.appendActivity(member.id, "system", textRef("activity.idle_slept", { hours: String(hours) })); },
     });
@@ -2035,6 +2036,8 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.0(S6): 비서가 당한 것은 PM 에게 보내지 않는다(대표 대화에 남는다).
     const conductor = this.teamLead(member);
     if (conductor) this.store.enqueue({ projectId: member.projectId, memberId: conductor.id, kind: "system", text: formatSystem(`${member.name}의 실행 ${run.runId}이 중단되었습니다. 전달 ${run.deliveryIds.join(", ")}. 기존 변경과 보고를 확인한 뒤 후속 지시를 결정하세요.`), wake: true });
+    // 쉬고 있는 총괄이 다음 점검(30초)까지 기다리지 않게 바로 민다.
+    if (conductor) this.store.afterCommit(() => void this.pump(conductor.id));
   }
 
   // ---- 재시작(Mac 또는 실행 엔진)으로 꺼진 팀장을 서버가 스스로 다시 열기: restart-reopen.ts 가 맡는다 ----
@@ -5739,7 +5742,7 @@ export class Orchestrator implements OrchestratorApi {
     // 실행기와 통신하다 난 오류만 '실행기에 연결할 수 없음'이다. 그 밖의 내부 오류에 그 사유를 붙이면 대표가 멀쩡한 실행기를 의심한다.
     if (error instanceof CoreError) {
       for (const delivery of this.store.listPending(memberId)) {
-        if (delivery.attempts === 0 && this.store.getDeliveryRecovery(delivery.id)?.phase === "none") this.hold(delivery, "backend_down");
+        if (delivery.attempts === 0 && !heldAsleep(this.store.getMember(memberId), delivery) && this.store.getDeliveryRecovery(delivery.id)?.phase === "none") this.hold(delivery, "backend_down");
       }
       this.judged(memberId, "runner_off");
       return;
@@ -6012,7 +6015,9 @@ export class Orchestrator implements OrchestratorApi {
     let outageHold = this.apiRecovery.holdReason(memberId);
     // 이어가기를 포기해 멈춰 둔 직원에게 대표가 새로 말을 걸었다. 장애가 끝난 뒤라면 그 말은 보낸다.
     if (outageHold === "api_outage" && this.apiRecovery.releaseForOwnerInput(memberId, this.store.listPending(memberId))) outageHold = this.apiRecovery.holdReason(memberId);
-    if (outageHold) { for (const d of this.store.listPending(memberId)) this.hold(d, outageHold); return this.judged(memberId, outageHold); }
+    if (outageHold) { for (const d of this.store.listPending(memberId)) if (!heldAsleep(member, d)) this.hold(d, outageHold); return this.judged(memberId, outageHold); }
+    // 잠든 채 장애가 끝난 팀장이 깨어났다. 끊긴 일의 이어가기 글을 먼저 넣는다.
+    if (member.status !== "asleep" && member.status !== "offline") this.apiRecovery.resumeWoken(member);
     let pending = this.store.listPending(memberId);
     if (member.backend && member.backend !== "core" && (member.sessionId || member.paneId)) {
       for (const d of pending) this.hold(d, "legacy_session");
@@ -6070,14 +6075,14 @@ export class Orchestrator implements OrchestratorApi {
       return this.judged(memberId, "archived");
     }
     if (!project.runnerEnabled) {
-      for (const d of pending) this.hold(d, "runner_disabled");
+      for (const d of pending) if (!heldAsleep(member, d)) this.hold(d, "runner_disabled");
       return this.judged(memberId, "runner_off");
     }
     // 세션이 없거나 잠들었으면 새로 연다: 전역 실행 방식을 따른다. 살아 있는 세션은 시작한 실행기로 계속 다룬다.
     const opening = member.status === "asleep" || member.status === "offline" || (!member.sessionId && !member.paneId);
     let runner = this.runners.get(opening ? this.store.effectiveBackend() : this.backendOf(member));
     if (!runner) {
-      for (const d of pending) this.hold(d, "backend_down");
+      for (const d of pending) if (!heldAsleep(member, d)) this.hold(d, "backend_down");
       return this.judged(memberId, "runner_off");
     }
 
@@ -6115,6 +6120,7 @@ export class Orchestrator implements OrchestratorApi {
       runner = this.runnerOf(member);
       this.checkAwakeLimit(member.projectId);
       opened = true;
+      if (this.apiRecovery.resumeWoken(member)) pending = this.sendablePending(memberId);
     }
 
     // 턴 도중 승인 창에 걸려도 보류로 보여 준다. isBusy 보다 먼저 본다(§6).
@@ -6809,8 +6815,11 @@ export class Orchestrator implements OrchestratorApi {
     if (review) run.reason = `board_review:${review.requestedRevision}:pending`;
     this.store.transaction(() => {
       this.store.saveExecutionJournal(run);
-      // 준비 턴은 설정 바꾸기 인계 글을 일부러 두고 간다(N11). 그 글이 기다리는 '다음 턴'은 이 턴이 아니라 그 뒤의 턴이다.
-      if (run.deliveryIds.some(id => isPrepTurn(this.store.requireDelivery(id)))) this.store.passOverPassive(run.runId);
+      // 준비 턴은 설정 바꾸기 인계 글을 일부러 두고 간다(N11). 끊긴 일의 이어가기 글도 기다리던 안내 글을 두고 혼자 나간다(sendablePending).
+      // 그 글들이 기다리는 '다음 턴'은 이 턴이 아니라 그 뒤의 턴이다. 일부러 두고 간 때만 미룬다: 진짜로 빠뜨린 글의 정체 알림은 살린다.
+      const restartResume = this.store.getRestartWake(member.id)?.resumeId;
+      const leavesNotices = (d: Delivery) => isPrepTurn(d) || d.id === restartResume || d.kind === "system" && isResumeText(d.text);
+      if (run.deliveryIds.some(id => leavesNotices(this.store.requireDelivery(id)))) this.store.passOverPassive(run.runId);
       this.store.beginDelegationAck(run.runId, member.id, run.deliveryIds.map(id => this.store.requireDelivery(id)));
     });
     let original: Promise<SendResult> | null = null;

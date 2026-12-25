@@ -1139,7 +1139,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         ...v040Capabilities(store.db),
         ...programs.capability(),
         // 0.4.0: 대화창에서 사이트 로그인. 이 Mac 에서 Aside 를 찾았을 때만.
-        ...(orch.siteLogins?.capability() ?? { siteLogin: false, siteLoginView: false }),
+        ...(orch.siteLogins?.capability?.() ?? { siteLogin: false, siteLoginView: false }),
       } };
       return Response.json(body);
     }),

@@ -201,7 +201,7 @@ const CLAUDE_LAUNCH_CONCURRENCY = 3;
 const CLAUDE_LAUNCH_SETTLE_MS = 10_000;
 /** 0.2.12: 자리를 기다리는 가장 긴 시간(CoreRunnerDeps.launchSlotWaitMs). */
 const CLAUDE_LAUNCH_SLOT_WAIT_MS = 20_000;
-/** core 가 아무것도 치지 않고 거절하는 말: "tN is still starting: its output has not settled: nothing was typed; …"(0.1.18). */
+/** core 가 아무것도 치지 않고 거절하는 말: "tN is still starting: its output has not settled: nothing was typed; …". */
 const STILL_STARTING = /\bstill starting\b.*\bnothing was typed\b/i;
 const REQUIRED_METHODS = ["terminal.run", "terminal.list", "terminal.get", "terminal.read", "terminal.send", "terminal.interrupt", "terminal.kill"];
 /** herdr-core actually sends permission, question and auth; the other words are legacy. */

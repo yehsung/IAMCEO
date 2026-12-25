@@ -510,10 +510,11 @@ export async function awaitDoneTurnEnd(ctx: MergeCtx, lead: Member, input: TeamM
 
 /** 이 대표 원문이 이 작업본의 반영 카드에 말로 한 답이면 그 카드(여럿이면 마지막). '고칠 것이 있어요'를 고른 글은 카드의 커밋을 허락한 것이 아니라 지금처럼 원문으로만 본다. */
 function answeredCard(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: TeamMergeInput): ServerCard<"merge"> | null {
-  const source = input.userQuote?.trim() ? ctx.host.findQuoteSource?.(lead.projectId, input.userQuote)?.id : null;
+  const cards = input.userQuote?.trim() ? serverCards(ctx.store).list("merge", lead.projectId).filter(card => card.target.worktreeId === wt.id) : [];
+  const source = cards.length ? ctx.host.findQuoteSource?.(lead.projectId, input.userQuote!)?.id : null;
   if (!source) return null;
-  return serverCards(ctx.store).list("merge", lead.projectId).filter(card => {
-    const decision = card.target.worktreeId === wt.id ? ctx.store.getDecision(card.decisionId) : null;
+  return cards.filter(card => {
+    const decision = ctx.store.getDecision(card.decisionId);
     return !!decision && (decision.id === source || decision.answerSourceMessageId === source) && (!decision.choice || decision.choice === decision.options[0]?.k);
   }).sort((a, b) => a.createdAt - b.createdAt).at(-1) ?? null;
 }

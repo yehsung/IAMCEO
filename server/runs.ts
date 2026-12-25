@@ -28,7 +28,7 @@ import { programEnv } from "./runner/env.ts";
 import { maskSecrets } from "./secret-mask.ts";
 import { serverCards, type ServerCard, type ServerCardOutcome } from "./server-cards.ts";
 import { ApiError, type Store } from "./store.ts";
-import { configRemotes, isInside, outPath, realish } from "./worktrees.ts";
+import { configRemotes, isInside, outPath, realish, workFolder } from "./worktrees.ts";
 
 export const RUN_LIMITS = { member: 3, server: 8, portFrom: 43_000, portTo: 43_099, readyMs: 25_000, idleMs: 24 * 3_600_000, logMax: 2 * 1024 * 1024, logKeep: 512 * 1024, lines: 80, linesMax: 400 } as const;
 const SWEEP_MS = 5_000;
@@ -332,7 +332,9 @@ export class ProgramRuns {
 
   /** 실제 경로로 팀장의 작업 폴더 안인지 보고, 작업본을 쓰는 프로젝트면 셸 명령과 같은 막기를 거친다. */
   private place(projectId: string, memberId: string | null, command: string, folder = "."): string {
-    const project = this.store.requireProject(projectId), member = memberId ? this.store.getMember(memberId) : null, own = member ? this.store.getWorktreeForMember(member.id) : null;
+    const project = this.store.requireProject(projectId), member = memberId ? this.store.getMember(memberId) : null, found = member ? this.store.getWorktreeForMember(member.id) : null;
+    // 작업본을 치웠거나 이번에는 공용으로 열려 프로젝트 폴더에서 일하는 팀장이면 그 폴더에서 공용 규칙으로 켠다. 치우는 중(removing)이거나 세션이 작업본에 열린 팀장은 작업본으로 본다.
+    const own = found && (found.state === "removed" || found.state === "active") && workFolder(this.store, member!) !== found.path ? null : found;
     const root = realish(own ? own.path : member?.cwd || project.cwd), cwd = realish(resolve(root, folder));
     let directory = false;
     try { directory = statSync(cwd).isDirectory(); } catch { directory = false; }

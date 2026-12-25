@@ -138,12 +138,12 @@ export class Checkpoints {
   private async open(member: Member): Promise<string | null> {
     const project = this.store.getProject(member.projectId);
     if (!project || member.kind !== "worker" || !member.cwd || !this.host.writable() || !flowOn(this.store, member.projectId, "checkpoints")) return null;
-    const id = `ck_${randomUUID().replaceAll("-", "")}`, wt = this.store.getWorktreeForMember(member.id), dir = wt?.path ?? member.cwd;
+    const id = `ck_${randomUUID().replaceAll("-", "")}`, { dir, worktreeId } = this.placeOf(member);
     this.settle(member.id);
     const background = this.host.background(member);
     const insert = (at: number, snap: Snapshot | null, note?: Note) => {
       this.store.db.query(`INSERT INTO turn_checkpoints (id, project_id, member_id, member_name, cwd, worktree_id, label, pre_tree, pre_head, skipped_json, state, started_at)
-        VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)`).run(id, member.projectId, member.id, member.name, dir, wt?.id ?? null, snap?.tree ?? null, snap?.head ?? null,
+        VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)`).run(id, member.projectId, member.id, member.name, dir, worktreeId, snap?.tree ?? null, snap?.head ?? null,
         JSON.stringify({ ...note, ...(snap ? { pre: side(snap) } : {}) }), snap ? "open" : "missed", at);
     };
     let low = false;
@@ -176,6 +176,12 @@ export class Checkpoints {
     return id;
   }
 
+  /** 이 팀장이 지금 일하는 폴더. 작업본을 다시 만들지 못해 프로젝트 폴더에서 열렸으면 그 폴더이고, 그때는 작업본의 기록이 아니다. */
+  private placeOf(member: Member): { dir: string; worktreeId: string | null } {
+    const wt = this.store.getWorktreeForMember(member.id), dir = workFolder(this.store, member);
+    return { dir, worktreeId: wt?.path === dir ? wt.id : null };
+  }
+
   /** 그 턴에 넣은 글의 짧은 이름. */
   label(id: string, text: string): void { this.store.db.query("UPDATE turn_checkpoints SET label = ? WHERE id = ?").run(text, id); }
 
@@ -202,7 +208,7 @@ export class Checkpoints {
    */
   private joinable(memberId: string): Row | null {
     const row = this.store.db.query<Row, [string]>("SELECT * FROM turn_checkpoints WHERE member_id = ? ORDER BY started_at DESC LIMIT 1").get(memberId), member = this.store.getMember(memberId);
-    if (!row || row.state !== "closed" || row.ended_at === null || member?.cwd !== row.cwd || this.now() - row.ended_at > JOIN_MS) return null;
+    if (!row || row.state !== "closed" || row.ended_at === null || !member || workFolder(this.store, member) !== row.cwd || this.now() - row.ended_at > JOIN_MS) return null;
     if (parse<Note>(row.skipped_json, {}).more !== this.sessionOf(memberId)) return null;
     return this.store.db.query("SELECT 1 FROM restores WHERE cwd = ? AND created_at > ?").get(row.cwd, row.ended_at) ? null : row;
   }
@@ -266,7 +272,7 @@ export class Checkpoints {
    */
   private unseen(memberId: string, since?: string): void {
     const member = this.store.getMember(memberId);
-    const cwd = member ? workFolder(this.store, member) : "";
+    const { dir: cwd, worktreeId } = member ? this.placeOf(member) : { dir: "", worktreeId: null };
     if (!member || !cwd || !this.host.writable() || !flowOn(this.store, member.projectId, "checkpoints")) return;
     const before = this.store.db.query<{ at: number | null }, [string]>("SELECT MAX(ended_at) AS at FROM turn_checkpoints WHERE member_id = ?").get(memberId)?.at
       ?? this.store.db.query<{ at: number | null }, [string]>("SELECT MIN(started_at) AS at FROM turn_checkpoints WHERE cwd = ?").get(cwd)?.at;
@@ -275,7 +281,7 @@ export class Checkpoints {
       const inside = await this.git.run(cwd, ["rev-parse", "--is-inside-work-tree"]);
       if (inside.code !== 0 || this.host.closed() || !this.store.getProject(member.projectId)) return;
       this.store.db.query("INSERT INTO turn_checkpoints (id, project_id, member_id, member_name, cwd, worktree_id, label, state, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'missed', ?, ?)")
-        .run(`ck_${randomUUID().replaceAll("-", "")}`, member.projectId, member.id, member.name, cwd, this.store.getWorktreeForMember(member.id)?.id ?? null, this.store.renderText(textRef("checkpoint.no_label")), Math.min(start, end), end);
+        .run(`ck_${randomUUID().replaceAll("-", "")}`, member.projectId, member.id, member.name, cwd, worktreeId, this.store.renderText(textRef("checkpoint.no_label")), Math.min(start, end), end);
     }).catch(error => console.warn(`[checkpoints] ${memberId}:`, (error as Error).message));
   }
 

@@ -39,13 +39,19 @@ export function mergeCardHandler(ctx: MergeCtx): ServerCardHandler<"merge"> {
     return code === 0 ? true : code === 1 ? false : null;
   };
 
+  /** 브랜치가 카드의 커밋에서 움직였어도 새 커밋이 없는가. 서버가 다시 켜지며 반영을 마저 적으면 쉬는 팀장의 브랜치가 본판의 끝으로 옮겨 간다. */
+  const nothingNew = async (card: Card, tip: string): Promise<boolean> => {
+    const wt = store.getWorktree(card.target.worktreeId)!, project = store.requireProject(card.projectId);
+    return (await git.run(project.cwd, ["merge-base", "--is-ancestor", tip, `refs/heads/${intoOf(card) ?? wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read })).code === 0;
+  };
+
   async function locked(card: Card, lead: Member): Promise<Outcome> {
     const { target } = card, wt = store.getWorktree(target.worktreeId);
     const fail = (code: ErrorCode, text: string = ERROR_CODES[code].ko): Outcome => { tell(card, "worktree.merge_card_failed", text); return { state: "failed", errorCode: code }; };
     const moved = (): Outcome => { tell(card, "worktree.merge_card_moved"); return { state: "changed", reason: textRef("card.merge_moved") }; };
     if (!wt || wt.projectId !== card.projectId) return fail("worktree_not_found");
     const tip = await flows.branchHead(wt);
-    if ((!tip || tip === target.target) && await merged(card)) { tell(card, "worktree.merge_card_already"); return { state: "done", result: { already: true } }; }
+    if ((!tip || tip === target.target || await nothingNew(card, tip)) && await merged(card)) { tell(card, "worktree.merge_card_already"); return { state: "done", result: { already: true } }; }
     if (tip && tip !== target.target) return moved();
 
     const requests = isPm(store, lead) ? linkedRequests(store, wt) : [];

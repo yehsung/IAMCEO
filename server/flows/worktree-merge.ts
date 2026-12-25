@@ -456,6 +456,17 @@ async function firstCommitsLeft(git: WorktreeGit, cwd: string, B: string, T: str
   return false;
 }
 
+/**
+ * 반영된 작업본에 더 물을 것을 거둔다: 끝난 일 알림, 이 팀장의 '반영 기다림' 표시(턴 끝에 깨우지 않는다), 열린 반영 카드(카드가 아닌 길로 반영했을 때).
+ * 답을 받아 도는 카드는 그대로 두고 그 카드의 실행·복구가 끝낸다.
+ */
+function settleMerged(ctx: MergeCtx, wt: WorktreeRecord): void {
+  const { store } = ctx;
+  saveNag(store, wt.id, null);
+  if (wt.memberId && store.getMember(wt.memberId)) ctx.flows.clearMergeWaiting(wt.memberId);
+  for (const card of serverCards(store).list("merge", wt.projectId)) if (card.target.worktreeId === wt.id) serverCards(store).withdraw(card.decisionId, textRef("card.merge_already"));
+}
+
 /** 도구 응답 글과, 남은 작업본(kept)을 건드렸는지(대표 할 일의 수를 고쳐 쓴다). */
 export interface MergeOutcome { text: string; kept: boolean }
 
@@ -484,16 +495,12 @@ export async function executeMerge(ctx: MergeCtx, lead: Member, plan: MergePlan,
   // ---- 성공 뒤 ----
   const sha = run.commit.slice(0, 9);
   const now = ctx.now();
-  saveNag(store, wt.id, null);
   const requestList = basis.requests.map(r => `#${r.id}(${r.stage})`).join(", ");
   // 다른 브랜치에 넣은 일은 그 브랜치가 지워지면 가리키는 것이 없다. 끝 커밋을 남긴다.
   if (plan.onto) await saveRef(git, project.cwd, "merged", wt.dir, T, now);
   // 완료 보고는 방금 넣은 일의 것이다. 비우지 않으면 다음 일의 중간 커밋이 '끝난 일'로 보인다(undelivered).
   store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: run.commit, mergeBaseBefore: B, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: !kept && !!member, doneHead: null, ...(plan.onto ? { baseRef: plan.onto.branch } : {}) });
-  // 반영됐다: 이 팀장의 '반영 기다림' 표시는 할 일을 마쳤다(턴 끝에 깨우지 않는다).
-  if (member) ctx.flows.clearMergeWaiting(member.id);
-  // 카드가 아닌 길(대표 원문·'PM 이 알아서 반영')로 반영했으면 이 작업본의 열린 카드는 더 물을 까닭이 없다.
-  for (const card of serverCards(store).list("merge", project.id)) if (card.target.worktreeId === wt.id) serverCards(store).withdraw(card.decisionId, textRef("card.merge_already"));
+  settleMerged(ctx, wt);
   const activity = textRef("worktree.merge_activity", { sha, commits: String(commits), files: String(files), requests: requestList || "-" });
   host.activity(lead.id, activity);
   if (member && member.id !== lead.id) host.activity(member.id, activity);
@@ -652,12 +659,15 @@ export function mergesWithoutAsking(store: Store, projectId: string): boolean {
 /** 반영 카드를 쓸 수 있으면 그 길을 함께 알린다. */
 const cardHint = (store: Store, projectId: string): string => mergeCardsOn(store, projectId) ? `. ${renderServerText(textRef("worktree.merge_card_hint"), "ko")}` : "";
 
-/** 이 기록의 팀장에게 지난 반영(없으면 기록을 만든 때, 일하던 도중 폴더를 붙여 받았으면 그 일이 이어진 때) 뒤에 이어진 요청(단계 무엇이든, 만든 차례). 시각은 ms 로 견준다(§12-7). */
+/**
+ * 이 기록의 팀장에게 지난 반영(없으면 기록을 만든 때, 일하던 도중 폴더를 붙여 받았으면 그 일이 이어진 때) 뒤에 이어진 요청(단계 무엇이든, 만든 차례). 시각은 ms 로 견준다(§12-7).
+ * 0.5.0: 지시가 팀장에게 들어간 때로 센다. 아직 들어가지 않은 지시로만 이어진 요청은 이번에 든 일이 아니고, 들어간 뒤의 반영이 센다(취소 확인도 그때 걸린다).
+ */
 export function linkedRequests(store: Store, wt: Pick<WorktreeRecord, "memberId" | "mergedAt" | "createdAt" | "setup">): OwnerRequest[] {
   if (!wt.memberId) return [];
   const since = workSince(wt);
   const book = secretaryBook(store);
-  const ids = [...new Set(book.memberLinks(wt.memberId).filter(l => Date.parse(l.createdAt) > since).map(l => l.requestId))];
+  const ids = [...new Set(book.memberLinks(wt.memberId).filter(l => l.entered && Date.parse(l.enteredAt ?? l.createdAt) > since).map(l => l.requestId))];
   return ids.map(id => book.request(id)).filter((r): r is OwnerRequest => !!r).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }
 
@@ -835,6 +845,7 @@ export async function recoverMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<v
     const stands = mainBranch(project.cwd), into = stands && stands !== wt.baseRef && !stands.startsWith(BRANCH_PREFIX) ? stands : null;
     if (into) await saveRef(git, project.cwd, "merged", wt.dir, T, now);
     store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: commit, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: wt.state === "active" && alive, doneHead: null, ...(into ? { baseRef: into } : {}) });
+    settleMerged(ctx, wt);
     host.notifyLead(project.id, textRef("worktree.merge_recovered", { name, branch: wt.branch, base: into ?? wt.baseRef, sha: commit.slice(0, 9) }));
     // 맞추기: 팀장이 쉬는 중이면 지금, 아니면 턴 끝(W9)이 한다.
     if (wt.state === "active" && alive) await fastForwardAfterMerge(ctx, store.getWorktree(wt.id)!);

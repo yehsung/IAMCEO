@@ -194,6 +194,7 @@ describe("반영", () => {
       const id = book.insertRequest({ projectId: t.project.id, sourceMessageIds: [source.id], secretaryId: null, pmId: t.lead.id, summary, quote: source.body, note: null, recordMessageId: null, deliveryId: null, at: iso(at) });
       const delivery = t.store.enqueue({ projectId: t.project.id, memberId: pay.member.id, kind: "instruction", wake: false, text: summary });
       book.addLink(id, delivery.id, pay.member.id, iso(at));
+      t.store.setDeliveryStatus(delivery.id, "delivered");
       return id;
     };
     const ids = requests.map(summary => add(summary));

@@ -277,6 +277,11 @@ describe("생성한 훅 스크립트가 서버 함수와 같은 답을 낸다", 
       if (want.ok) expect({ name, input, out: result.out }).toEqual({ name, input, out: "" });
       else expect({ name, out: JSON.parse(result.out) }).toEqual({ name, out: { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: want.reason } } });
     }
+    // 훅의 앞 거르기가 판정 함수가 막는 명령을 그냥 보내지 않는다.
+    for (const command of ["mv .git .git.bak", "mv .git .git.bak && ls", `/bin/mv ${project}/.git /tmp/x`, "mv a b", `rm -rf ${project}/src`, `/usr/bin/trash ${other}`]) {
+      const out = (await runScript(hooks.PreToolUse[0]!.hooks[0]!.command, JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: wt, session_id: "s" }))).out;
+      expect({ command, blocked: out !== "" }).toEqual({ command, blocked: !judgeTool("Bash", { command }, wt, own).ok });
+    }
     // 설정이 없거나 입력이 이상하면 통과(출력 없음, 0).
     rmSync(join(run, "m_pay.git-guard.json"));
     expect(await runScript(command, JSON.stringify({ tool_name: "Bash", tool_input: { command: "git stash" }, cwd: wt }))).toEqual({ code: 0, out: "", err: "" });

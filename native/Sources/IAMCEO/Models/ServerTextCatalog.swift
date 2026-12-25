@@ -676,6 +676,7 @@ enum ServerTextCatalog {
         case "worktree.disk_todo_extra": return String(localized: "server.text.worktree.disk_todo_extra", defaultValue: "작업 폴더: 합치지 않고 남은 폴더 {kept}개 · 빌드 결과가 큰 폴더 {top}")
         case "worktree.archive_commit": return String(localized: "server.text.worktree.archive_commit", defaultValue: "IAMCEO 보관: {name}")
         case "worktree.delete_left": return String(localized: "server.text.worktree.delete_left", defaultValue: "작업 폴더 {left}개는 지우지 않고 잠금만 풀어 보통 git 작업 폴더로 남겼습니다(지운 폴더 {removed}개). 터미널에서 git worktree list 로 볼 수 있습니다")
+        case "worktree.delete_branches": return String(localized: "server.text.worktree.delete_branches", defaultValue: "폴더 없이 남은 브랜치 {count}개는 지우지 않았습니다. 합치지 않은 커밋이 있을 수 있습니다: {names}")
         case "worktree.op_in_progress": return String(localized: "server.text.worktree.op_in_progress", defaultValue: "네 작업본에 진행 중인 rebase·merge·cherry-pick 이 있다({ops}). --continue 로 끝내거나 --abort 로 그만둔다")
         case "worktree.branch_changed": return String(localized: "server.text.worktree.branch_changed", defaultValue: "작업본 브랜치가 {branch}가 아니다(지금 {head}). 그 위에서 만든 커밋이 있으면 sha 를 적어 두고, git switch {branch} 로 돌아간 뒤 git merge <sha> 로 가져온다. 브랜치를 바꾸지 마라")
         case "worktree.wrote_base": return String(localized: "server.text.worktree.wrote_base", defaultValue: "네 턴 동안 본판(프로젝트 폴더)에서 {files} 이 바뀌었다. 네가 한 것이면 같은 변경을 네 작업본 {worktree} 의 같은 상대 경로에 하고, 본판 쪽은 되돌리지 말고 보고에 적는다")

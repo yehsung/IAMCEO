@@ -796,6 +796,7 @@ export const SERVER_TEXTS = {
   "worktree.disk_todo_extra": { ko: "작업 폴더: 합치지 않고 남은 폴더 {kept}개 · 빌드 결과가 큰 폴더 {top}", en: "Work folders: {kept} left unmerged · largest build results {top}" },
   "worktree.archive_commit": { ko: "IAMCEO 보관: {name}", en: "IAMCEO archive: {name}" },
   "worktree.delete_left": { ko: "작업 폴더 {left}개는 지우지 않고 잠금만 풀어 보통 git 작업 폴더로 남겼습니다(지운 폴더 {removed}개). 터미널에서 git worktree list 로 볼 수 있습니다", en: "{left} work folders weren't deleted; they were only unlocked and left as plain git worktrees ({removed} deleted). See them in Terminal with git worktree list" },
+  "worktree.delete_branches": { ko: "폴더 없이 남은 브랜치 {count}개는 지우지 않았습니다. 합치지 않은 커밋이 있을 수 있습니다: {names}", en: "{count} branches without a work folder weren't deleted. They may have commits that weren't merged: {names}" },
   // ---- 0.3.0 팀장별 작업본 ②: 턴 끝 점검(W9)·동시 상한 대기(W15)·위험한 git·파일 쓰기 막기의 까닭(W8, 훅 설정 파일에 그 언어의 틀을 박는다) ----
   "worktree.op_in_progress": { ko: "네 작업본에 진행 중인 rebase·merge·cherry-pick 이 있다({ops}). --continue 로 끝내거나 --abort 로 그만둔다", en: "Your worktree has a rebase, merge or cherry-pick in progress ({ops}). Finish it with --continue or stop it with --abort" },
   "worktree.branch_changed": { ko: "작업본 브랜치가 {branch}가 아니다(지금 {head}). 그 위에서 만든 커밋이 있으면 sha 를 적어 두고, git switch {branch} 로 돌아간 뒤 git merge <sha> 로 가져온다. 브랜치를 바꾸지 마라", en: "The worktree branch isn't {branch} (now {head}). If you made commits there, note their sha, go back with git switch {branch}, then bring them in with git merge <sha>. Don't change branches" },

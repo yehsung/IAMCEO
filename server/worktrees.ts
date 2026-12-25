@@ -815,7 +815,12 @@ export async function ensureScratchExcluded(git: WorktreeGit, cwd: string): Prom
 
 /** 브랜치가 있는가. */
 export async function branchExists(git: WorktreeGit, cwd: string, branch: string): Promise<boolean> {
-  return (await git.run(cwd, ["show-ref", "--verify", "-q", `refs/heads/${branch}`])).code === 0;
+  return (await branchState(git, cwd, branch)) === "present";
+}
+/** 브랜치가 있는가. show-ref 는 있으면 0, 없으면 1 로 끝난다. 그 밖(시간 초과·git 오류)은 모름이고, 없다고 보고 이름을 쓰거나 지우면 안 된다. */
+export async function branchState(git: WorktreeGit, cwd: string, branch: string): Promise<"present" | "absent" | "unknown"> {
+  const { code } = await git.run(cwd, ["show-ref", "--verify", "-q", `refs/heads/${branch}`]);
+  return code === 0 ? "present" : code === 1 ? "absent" : "unknown";
 }
 
 /** 커밋 sha(못 읽으면 null). */

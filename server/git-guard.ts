@@ -929,8 +929,8 @@ try {
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   const name = input && typeof input.tool_name === 'string' ? input.tool_name : '';
   const toolInput = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-  // git·rm·trash 가 없는 셸 명령은 판정하지 않는다. 추천안으로 먼저 하는 동안에는 모두 본다(배포 명령).
-  const usual = name !== 'Bash' || /(^|[^A-Za-z0-9_.-])(git|rm|trash)([^A-Za-z0-9_-]|$)/.test(String(toolInput.command || ''));
+  // git·rm·mv·trash 가 없는 셸 명령은 판정하지 않는다(judgeShell 이 막는 낱말과 같아야 한다). 추천안으로 먼저 하는 동안에는 모두 본다(배포 명령).
+  const usual = name !== 'Bash' || /(^|[^A-Za-z0-9_.-])(git|rm|mv|trash)([^A-Za-z0-9_-]|$)/.test(String(toolInput.command || ''));
   const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   if (!config || config.v !== 1 || !config.ctx || (!usual && !config.ctx.provisional)) finish();
   const guard = FACTORY({ realpath: (p) => realpathSync(p), home: process.env.HOME || '/', readFile: (p) => readFileSync(p, 'utf8') }, config.texts || {});

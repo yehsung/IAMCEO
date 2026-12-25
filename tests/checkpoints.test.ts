@@ -329,6 +329,46 @@ describe("뒤 작업을 남기고 끝난 지시", () => {
   });
 });
 
+describe("일하던 도중 폴더를 붙여 받은 팀장", () => {
+  const attached = async () => {
+    const t = await world({ files: { "first.txt": "0", "later.txt": "0" } }), added = await t.orch.addMember(t.project.id, { name: "검색 화면", handle: "find", cli: "claude", workspace: "shared" });
+    await t.orch.pump(added.member.id);
+    const member = t.store.requireMember(added.member.id);
+    if (t.runner.isBusy(member.id)) await t.finish(member);
+    await t.call(member, "workspace", {});
+    return { t, member, wt: t.store.getWorktreeForMember(member.id)! };
+  };
+  test("뒤 작업이 고친 파일도 그 지시와 함께 되돌린다", async () => {
+    const { t, member, wt } = await attached();
+    await t.begin(member, "화면 고치기");
+    write(wt.path, { "first.txt": "a" });
+    await t.call(member, "post", { kind: "완료", title: "뒤에서 이어 합니다" });
+    t.runner.busy.delete(member.id);
+    t.runner.cb({ type: "turn_end", memberId: member.id, finalText: "", isError: false, reason: "claude_background_task" });
+    await until(() => !t.runner.isBusy(member.id), "턴 끝"); await Bun.sleep(20); await t.orch.checkpoints.idle();
+    write(wt.path, { "later.txt": "a" });
+    t.runner.cb({ type: "turn_end", memberId: member.id, finalText: "", isError: false });
+    await Bun.sleep(100); await t.orch.checkpoints.idle();
+    const items = await t.list(member);
+    expect(items.map(i => [i.label, i.files, i.canRestore])).toEqual([["화면 고치기", 2, true]]);
+    expect(paths(await t.plan(items[0]!.id))).toEqual(["first.txt", "later.txt"]);
+  });
+
+  test("그 폴더를 다시 만들지 못해 프로젝트 폴더에서 일하면 거기의 변경을 저장하고 되돌린다", async () => {
+    const { t, member, wt } = await attached();
+    t.store.patchMember(member.id, { status: "asleep", paneId: null });
+    expect((await t.orch.worktrees.withLock(t.project.id, 5_000, () => t.orch.worktrees.removeWorktree(t.store.getWorktree(wt.id)!, "safe"))).removed).toBe(true);
+    // 그 자리에 다른 저장소가 있다.
+    mkdirSync(wt.path, { recursive: true }); ok(wt.path, "init", "-q", "-b", "main"); write(wt.path, { "other.txt": "남의 것" });
+    await t.begin(member, "프로젝트 폴더에서 고치기");
+    write(t.work, { "first.txt": "b" });
+    await t.finish(member);
+    const items = await t.list(member);
+    expect(items.map(i => [i.label, i.files, i.canRestore])).toEqual([["프로젝트 폴더에서 고치기", 1, true]]);
+    expect(t.db.query("SELECT cwd, worktree_id FROM turn_checkpoints WHERE member_id = ? ORDER BY started_at DESC LIMIT 1").get(member.id)).toEqual({ cwd: t.work, worktree_id: null });
+  });
+});
+
 test("앞을 저장하지 않고 시작한 턴(터미널에 직접 친 글)이 바꾼 파일을 다른 팀장의 것으로 보지 않는다", async () => {
   const t = await world({ worktrees: false, files: { "a.txt": "0", "b.txt": "0" } });
   const add = async (name: string, handle: string) => { const { member } = await t.orch.addMember(t.project.id, { name, handle }); await t.orch.pump(member.id); return t.store.requireMember(member.id); };

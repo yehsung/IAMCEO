@@ -53882,6 +53882,23 @@
         }
       }
     },
+    "server.text.worktree.delete_branches" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count} branches without a work folder weren't deleted. They may have commits that weren't merged: {names}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 없이 남은 브랜치 {count}개는 지우지 않았습니다. 합치지 않은 커밋이 있을 수 있습니다: {names}"
+          }
+        }
+      }
+    },
     "server.text.worktree.op_in_progress" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

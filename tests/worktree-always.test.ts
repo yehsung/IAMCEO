@@ -51,6 +51,8 @@ const request = (t: MergeWorld, summary: string, member: Member) => {
   const id = book.insertRequest({ projectId: t.project.id, sourceMessageIds: [source.id], secretaryId: null, pmId: t.lead.id, summary, quote: source.body, note: null, recordMessageId: null, deliveryId: null, at });
   const delivery = t.store.enqueue({ projectId: t.project.id, memberId: member.id, kind: "instruction", wake: false, text: summary });
   book.addLink(id, delivery.id, member.id, at);
+  // 팀장에게 들어간 지시다. 들어가지 않은 지시의 요청은 반영에 세지 않는다(tests/v050-worktree.test.ts).
+  t.store.setDeliveryStatus(delivery.id, "delivered");
   return id;
 };
 

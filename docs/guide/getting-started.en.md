@@ -9,9 +9,9 @@ IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The se
 ## Before you start
 
 - [ ] **An Apple Silicon Mac on macOS 14 (Sonoma) or later.** Intel Macs are not supported.
-- [ ] **Claude Code, installed and signed in.** Install it from [claude.com/claude-code](https://claude.com/claude-code), then run `claude` once in Terminal and sign in. Without a sign-in, staff stop right after starting.
+- [ ] **Claude Code, installed and signed in.** Install it from [claude.com/claude-code](https://claude.com/claude-code), then run `claude` once in Terminal and sign in. HQ and the PM use Claude Code by default. Without a sign-in, staff stop right after starting.
 - [ ] **(Optional) Codex CLI.** To run staff on Codex, install it and run `codex` once in Terminal to sign in.
-- [ ] **(Optional) Antigravity CLI.** To run the assistant, PM or staff on Gemini (in a new project the assistant uses Gemini by default, or Claude or Codex if Gemini isn't available), install the [Antigravity CLI](https://antigravity.google/docs/getting-started) and run `agy` once in Terminal to sign in and finish the first-run setup (terms). You do the sign-in and accept the terms yourself; IAMCEO never does it for you.
+- [ ] **(Optional) Antigravity CLI.** To run the assistant, PM or staff on Gemini (in a new project the assistant uses Gemini by default, or the same AI as the PM if Gemini isn't ready to use), install the [Antigravity CLI](https://antigravity.google/docs/getting-started) and run `agy` once in Terminal to sign in and finish the first-run setup (terms). You do the sign-in and accept the terms yourself; IAMCEO never does it for you.
 - [ ] **(For the iPhone) Tailscale.** Install [Tailscale](https://tailscale.com) on the Mac and the iPhone and sign in with the same account. See [Connecting an iPhone](iphone.en.md).
 - [ ] **You understand the permission mode.** By default the assistant, PM and staff run commands without stopping at approval prompts ("don't ask"). You pick one of three modes on first start. What is blocked and what is not is in [Security](../security.en.md).
 
@@ -33,11 +33,19 @@ Or download the DMG from the [latest release](https://github.com/yehsung/IAMCEO/
 
 The install script checks the download against the release's SHA-256, then checks that the app carries the IAMCEO publisher's signature and Apple's notarization. Only then does it install; if a check fails, the app you already have is left untouched. Its messages follow your terminal's language (`LANG`); set `IAMCEO_LANG=en` or `IAMCEO_LANG=ko` to choose.
 
+If your account is not an administrator and cannot write to Applications, install into the Applications folder in your home instead:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | IAMCEO_INSTALL_DIR="$HOME/Applications" sh
+```
+
 ## First start
 
 1. **Open IAMCEO and press 이 Mac에서 시작 (Start on this Mac).** The server registers as a login item and the app connects. The server starts on its own whenever the Mac starts.
 2. **Choose how staff run commands.** 묻지 않기 (Don't ask, preselected), 위험할 때만 묻기 (Ask only when risky) or 매번 묻기 (Ask every time). Change it later in 설정 → 일반 → 권한 (Settings → General → Permissions). A change applies to sessions opened after it.
 3. **Create a project.** Press 새 프로젝트 (New project) and pick a working folder; you can also make a new folder or bring in a GitHub repository. You also choose the AI for the assistant (**비서가 쓸 AI**) and the AI for the PM here. With "이 폴더를 신뢰하고 AI가 이 안에서 명령을 실행하게 합니다" (Trust this folder and let the AI run commands in it) on, which is the default, the server answers the folder-trust prompt that the CLI shows the first time in that folder.
+   - You can pick folders inside the home folder of the Mac that runs the server. External disks, folders outside your home and the home folder itself cannot be picked. iCloud Drive is at the top of the list.
+   - HQ (본사) works in your home folder. If you have never used Claude Code there, it asks whether to trust the home folder the first time you talk to HQ. If you trust it, the HQ agent can read and change files and run commands there. You answer once. Until you do, your other projects work as usual.
 4. **Tell Aing, your assistant, what you want.** Aing passes it to the PM, the PM hands it to the right staff, and Aing tells you when work is done or stuck → [Working with the assistant](#working-with-the-assistant)
 5. **Decisions collect in 결재함 (Inbox), deliverables in 자료 (Files), and your own to-dos in 현황 (Status) on iPhone or 지금 (Now) on Mac.** 팀 (Team) on iPhone and 현황 (Status) on Mac show each staff member as working, idle, at an approval prompt or asleep, and open their real terminal so you can type into it.
 

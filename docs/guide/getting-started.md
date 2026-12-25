@@ -7,9 +7,9 @@ IAMCEO는 내 Mac에서 도는 서버와 Mac·iPhone 앱으로 이루어집니�
 ## 시작하기 전에 확인할 것
 
 - [ ] **Apple Silicon Mac, macOS 14(Sonoma) 이상.** Intel Mac은 지원하지 않습니다.
-- [ ] **Claude Code를 설치하고 로그인했습니다.** [claude.com/claude-code](https://claude.com/claude-code)에서 설치한 뒤, 터미널에서 `claude`를 한 번 실행해 로그인합니다. 로그인하지 않으면 팀장이 시작하자마자 멈춥니다.
+- [ ] **Claude Code를 설치하고 로그인했습니다.** [claude.com/claude-code](https://claude.com/claude-code)에서 설치한 뒤, 터미널에서 `claude`를 한 번 실행해 로그인합니다. 본사와 PM이 기본으로 Claude Code를 씁니다. 로그인하지 않으면 팀장이 시작하자마자 멈춥니다.
 - [ ] **(선택) Codex CLI.** 팀장을 Codex로 돌리려면 설치하고 터미널에서 `codex`를 한 번 실행해 로그인합니다.
-- [ ] **(선택) Antigravity CLI.** 비서·PM·팀장을 Gemini로 돌리려면(새 프로젝트의 비서는 기본으로 Gemini를 쓰고, 쓸 수 없으면 Claude나 Codex를 씁니다) [Antigravity CLI](https://antigravity.google/docs/getting-started)를 설치하고 터미널에서 `agy`를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝냅니다. 로그인과 약관 동의는 직접 해야 합니다(IAMCEO가 대신 누르지 않습니다).
+- [ ] **(선택) Antigravity CLI.** 비서·PM·팀장을 Gemini로 돌리려면(새 프로젝트의 비서는 기본으로 Gemini를 쓰고, 바로 쓸 수 없으면 PM과 같은 AI를 씁니다) [Antigravity CLI](https://antigravity.google/docs/getting-started)를 설치하고 터미널에서 `agy`를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝냅니다. 로그인과 약관 동의는 직접 해야 합니다(IAMCEO가 대신 누르지 않습니다).
 - [ ] **(iPhone을 쓸 때) Tailscale.** Mac과 iPhone에 [Tailscale](https://tailscale.com)을 설치하고 같은 계정으로 켭니다. 자세한 것은 [iPhone 연결](iphone.md)에 있습니다.
 - [ ] **권한 방식을 이해했습니다.** 기본으로 비서와 PM, 팀장은 승인 창에서 멈추지 않고 명령을 실행합니다(묻지 않기). 처음 시작할 때 세 가지 중에서 고릅니다. 무엇을 막고 무엇을 막지 못하는지는 [보안 설명서](../security.md)에 있습니다.
 
@@ -31,11 +31,19 @@ curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | sh
 
 설치 스크립트는 받은 파일의 SHA-256을 릴리스의 값과 대조하고, 앱이 IAMCEO 배포자의 서명과 Apple 공증을 받았는지 확인한 뒤에만 설치합니다. 확인에 실패하면 이미 깔린 앱은 그대로 둡니다. 안내 문구는 터미널의 언어(`LANG`)를 따라 한국어나 영어로 나옵니다. `IAMCEO_LANG=ko` 또는 `IAMCEO_LANG=en`으로 정할 수 있습니다.
 
+관리자 계정이 아니라서 응용 프로그램 폴더에 쓸 수 없으면 내 홈의 응용 프로그램 폴더에 설치합니다.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | IAMCEO_INSTALL_DIR="$HOME/Applications" sh
+```
+
 ## 처음 시작
 
 1. **IAMCEO를 열고 이 Mac에서 시작을 누릅니다.** 서버가 로그인 항목으로 등록되고 앱이 바로 연결됩니다. Mac을 다시 켜도 서버는 스스로 뜹니다.
 2. **팀장이 명령을 실행하는 방식을 고릅니다.** 묻지 않기(처음 선택), 위험할 때만 묻기, 매번 묻기 가운데 하나입니다. 나중에 설정 → 일반 → 권한에서 바꿉니다. 바꾼 값은 새로 여는 세션부터 적용됩니다.
 3. **새 프로젝트를 만듭니다.** 새 프로젝트를 눌러 작업 폴더를 고릅니다. 새 폴더를 만들거나 GitHub 저장소를 가져올 수도 있습니다. **비서가 쓸 AI**와 PM이 쓸 AI도 여기서 고릅니다. '이 폴더를 신뢰하고 AI가 이 안에서 명령을 실행하게 합니다'를 켜 두면(처음 값 켜짐), CLI가 그 폴더에서 처음 묻는 폴더 신뢰 창에 서버가 대신 답합니다.
+   - 고를 수 있는 곳은 서버가 도는 Mac의 홈 폴더 안입니다. 외장 디스크, 홈 폴더 밖, 홈 폴더 자체는 고를 수 없습니다. iCloud Drive는 목록 맨 위에 있습니다.
+   - 본사는 홈 폴더에서 일합니다. Claude Code를 홈 폴더에서 쓴 적이 없으면 본사에 처음 말을 걸 때 홈 폴더를 신뢰할지 묻습니다. 신뢰한다고 답하면 본사 AI가 홈 폴더의 파일을 읽고 고치고 명령을 실행할 수 있습니다. 한 번 답하면 다시 묻지 않습니다. 답하지 않아도 다른 프로젝트는 그대로 쓸 수 있습니다.
 4. **비서 아잉이에게 원하는 일을 말합니다.** 아잉이가 PM에게 넘기고, PM이 맞는 팀장에게 맡깁니다. 끝난 일과 막힌 일은 아잉이가 알려 줍니다 → [비서와 일하기](#비서와-일하기)
 5. **결정할 일은 결재함, 결과물은 자료, 내가 직접 할 일은 iPhone의 현황이나 Mac의 지금에 모입니다.** iPhone의 팀 화면과 Mac의 현황에서는 팀장마다 일하는 중·쉬는 중·승인 대기 중·잠듦이 보이고, 실제 터미널을 열어 직접 입력할 수 있습니다.
 

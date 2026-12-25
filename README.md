@@ -42,19 +42,20 @@ brew install --cask yehsung/tap/iamceo
 
 Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | sh` · [download the DMG](https://github.com/yehsung/IAMCEO/releases/latest)
 
-**Requires** an Apple Silicon Mac on macOS 14+ and [Claude Code](https://claude.com/claude-code), installed and logged in. [Codex CLI](https://github.com/openai/codex) and, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started) are optional. Each CLI runs under your own account and its usage limits, and what you write, plus the file contents a job needs, goes to the company behind the AI you chose. In a new project the assistant uses Gemini (the Antigravity CLI) by default. If Gemini isn't available, Claude or Codex is selected instead, whichever is signed in. You choose when you create the project and can switch later.
+**Requires** an Apple Silicon Mac on macOS 14+ and [Claude Code](https://claude.com/claude-code), installed and logged in: HQ and the PM use it by default. [Codex CLI](https://github.com/openai/codex) and, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started) are optional. Each CLI runs under your own account and its usage limits, and what you write, plus the file contents a job needs, goes to the company behind the AI you chose. In a new project the assistant uses Gemini (the Antigravity CLI) by default. If Gemini isn't ready to use, the same AI as the PM is selected instead. You choose when you create the project and can switch later.
 
 **Know this before you start:** by default, the assistant, PM and staff run commands without stopping at approval prompts (Claude Code in `bypassPermissions` mode, Codex with approvals and its sandbox bypassed, the Antigravity CLI with `--dangerously-skip-permissions`). The first time you start on a Mac you choose one of three — don't ask (the default choice), ask only when risky, or ask every time — and you can change it later in Settings. What the server enforces and what is only a promise is in [Who decides](#who-decides); the trust model is in [Security](docs/security.en.md).
 
 ## Quick start
 
 1. Open IAMCEO and choose **Start on this Mac**. The server registers as a login service and connects right away.
-2. Create a **New project** from a folder (or a new folder, or a GitHub repository). Every project gets an assistant and a PM.
-3. Pick the **AI for the assistant** and the one for the PM. You can change both later.
-4. Tell Aing what you want. Aing passes it to the PM, and the PM splits the work among staff.
+2. The first time you press **New project**, choose whether the AI asks before running commands: don't ask (the default choice), ask only when risky, or ask every time.
+3. Pick a folder (or make a new one, or bring in a GitHub repository). Every project gets an assistant and a PM.
+4. Pick the **AI for the assistant** and the one for the PM. You can change both later.
+5. Tell Aing what you want. Aing passes it to the PM, and the PM splits the work among staff.
    > You: Add the support number to the payment-failure screen<br/>
    > Aing: Got it, I've passed it to the PM.
-5. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are in **Status** on iPhone and **Now** on Mac.
+6. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are in **Status** on iPhone and **Now** on Mac.
 
 **iPhone:** join your Mac and iPhone to [Tailscale](https://tailscale.com), then scan the **Connect iPhone** QR in the Mac app. Get the iPhone app [on the App Store](https://apps.apple.com/app/id6831782194). If an iPhone that used to connect no longer does, check that Tailscale is on on the Mac; the Mac app tells you when it is off. → [Connecting an iPhone](docs/guide/iphone.en.md)
 

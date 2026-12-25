@@ -2612,7 +2612,8 @@ export class CoreRunner implements FullRunner {
       if (track && sent) this.saveStopped(track, { ...this.stoppedState(track), stopped: { ...sent, why, keyed: false } });
       const result = await this.call<{ outcome: string }>("terminal.interrupt", { terminal: terminal.address, timeout: 3 }, 6000);
       if (!["stopped", "exited"].includes(result.outcome)) throw new CoreError("not_stopped", `CLI interrupt outcome: ${result.outcome}`);
-      if (track?.compact) { this.saveCompact(track, { ...track.compact, phase: "failed" }); track.pending = false; track.controlUncertain = false; track.uncertain = track.dispatches.length > 0; }
+      // 이미 끝난 압축(이 터미널에서 앞서 끝난 것)은 건드리지 않는다. 다음 압축이 예약돼 있으면 그 저장이 409 로 거절돼, 턴은 멈췄는데 '중단'이 실패로 보였다.
+      if (track?.compact && !["failed", "succeeded"].includes(track.compact.phase)) { this.saveCompact(track, { ...track.compact, phase: "failed" }); track.pending = false; track.controlUncertain = false; track.uncertain = track.dispatches.length > 0; }
     } finally { release(); }
   }
   /**

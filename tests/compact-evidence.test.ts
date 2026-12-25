@@ -277,3 +277,25 @@ describe("0.4.0: 압축이 끝나자마자 Claude 가 스스로 새 턴을 연 �
     expect(t.store.listActivity(w.id).filter((a) => a.text === "압축 완료")).toHaveLength(1);
   }, 40_000);
 });
+
+test("압축이 한 번 끝난 터미널에서 다음 압축을 예약해 둔 채 '중단'하면 성공으로 답하고 예약한 압축도 닫는다", async () => {
+  const t = await setup();
+  const w = await worker(t);
+  const compaction = () => t.store.getContextState(w.id)?.compaction;
+  await t.orch.compactMember(w.id);
+  await eventually(t, w.id, "첫 압축 끝", () => compaction()?.phase === "succeeded");
+  const first = compaction()!.id;
+  await t.idle(w.id);
+  await t.orch.assign(t.project.id, w.handle, { text: "큰 일 @fake:hold" });
+  await t.waitFor("일하는 중", () => t.core.held(w.id) && t.member(w.id).status === "working");
+  await t.orch.compactMember(w.id);
+  expect(compaction()).toMatchObject({ phase: "queued" });
+  expect(compaction()!.id).not.toBe(first);
+  const sent = () => t.core.calls.filter((c) => c.method === "terminal.send" && String(c.params.text).startsWith("/compact")).length;
+  const before = sent();
+  await t.orch.memberInterrupt(w.id);
+  expect(t.core.calls.filter((c) => c.method === "terminal.interrupt")).toHaveLength(1);
+  expect(compaction()).toMatchObject({ phase: "failed", reason: "interrupted" });
+  await Bun.sleep(QUIET_MS);
+  expect(sent()).toBe(before);
+}, 40_000);

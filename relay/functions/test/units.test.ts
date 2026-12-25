@@ -140,6 +140,35 @@ describe("한도(메모리)", () => {
     expect(limits.allowSend("c", TOKEN, day + 60_000).ok).toBe(false);
     expect(limits.allowSend("c", TOKEN, day + 86_400_000).ok).toBe(true);
   });
+  test("토큰 표가 차도 다른 iPhone 의 알림은 받는다. 쓸 수 없는 토큰과 전체 한도에 막힌 요청은 자리를 차지하지 않는다", () => {
+    const token = (i: number) => i.toString(16).padStart(64, "0");
+    const limits = new RelayLimits({ maxEntries: 3, installationPerMinute: 100, tokenPerDay: 2 });
+    for (let i = 0; i < 6; i++) expect(limits.allowSend("a", token(i), day).ok).toBe(true);
+    expect(limits.allowSend("b", TOKEN, day).ok).toBe(true);
+    // 표에 든 토큰의 한도는 그대로 지킨다.
+    expect(limits.allowSend("a", token(0), day).ok).toBe(true);
+    expect(limits.allowSend("a", token(0), day)).toMatchObject({ ok: false, scope: "token" });
+    expect(limits.kept.tokens).toBe(3);
+    limits.recordTokenError("a", day, token(1));
+    expect(limits.kept.tokens).toBe(2);
+    // 받아 준 적이 있는 토큰은 오류 한 번으로 하루 수가 처음으로 돌아가지 않는다. 그 한 건만 뺀다.
+    limits.recordTokenError("a", day, token(0));
+    expect(limits.allowSend("b", token(0), day).ok).toBe(true);
+    expect(limits.allowSend("b", token(0), day)).toMatchObject({ ok: false, scope: "token" });
+    const busy = new RelayLimits({ sendsPerMinute: 1, installationPerMinute: 100 });
+    expect(busy.allowSend("a", token(1), day).ok).toBe(true);
+    for (let i = 2; i < 9; i++) expect(busy.allowSend("a", token(i), day)).toMatchObject({ ok: false, scope: "global" });
+    expect(busy.kept.tokens).toBe(1);
+  });
+  test("날이 바뀌면 지난 설치 번호와 오류 기록을 메모리에서 지운다. 아직 정지 중인 설치는 그대로 정지다", () => {
+    const limits = new RelayLimits({ errorBudget: 1 }), late = Date.UTC(2026, 10, 13, 23, 0), next = Date.UTC(2026, 10, 14, 1, 0);
+    limits.allowSend("a", TOKEN, late); limits.allowSend("b", TOKEN, late);
+    limits.recordTokenError("a", late); limits.recordTokenError("a", late); limits.recordTokenError("b", late);
+    expect(limits.kept).toMatchObject({ installations: 4, errors: 2 });
+    expect(limits.allowSend("c", TOKEN, next + 1).ok).toBe(true);
+    expect(limits.kept).toEqual({ installations: 2, tokens: 1, errors: 1 });
+    expect(limits.suspendedUntil("a", next + 1)).toBe(late + 86_400_000);
+  });
 });
 
 function direct(body: Record<string, unknown>, now: number): string {

@@ -17,7 +17,7 @@ interface Window { start: number; count: number }
 
 /**
  * 고정 창 계수기. 표가 차면 지난 창을 지우고, 그래도 차 있으면 기본은 거절한다(실패하면 닫는 쪽).
- * failOpen 이면 그때 세지 않고 통과시킨다(IP 표: 남이 표를 채워 정상 사용자를 막지 못하게).
+ * failOpen 이면 그때 세지 않고 통과시킨다(IP·토큰 표: 남이 표를 채워 정상 사용자를 막지 못하게).
  */
 class Counter {
   readonly #entries = new Map<string, Window>();
@@ -46,6 +46,10 @@ class Counter {
   private prune(start: number): void {
     for (const [key, entry] of this.#entries) if (entry.start !== start) this.#entries.delete(key);
   }
+  /** 지난 창의 칸을 지운다. */
+  sweep(now: number): void { this.prune(Math.floor(now / this.windowMs) * this.windowMs); }
+  /** 센 것 한 건을 되돌린다. 남은 것이 없으면 칸을 지운다. */
+  undo(key: string): void { const entry = this.#entries.get(key); if (entry && --entry.count <= 0) this.#entries.delete(key); }
   clear(): void { this.#entries.clear(); }
   get size(): number { return this.#entries.size; }
 }
@@ -79,6 +83,12 @@ class ErrorBudget {
     this.#errors.set(installationId, recent);
     return false;
   }
+  /** 창을 벗어난 오류 기록과 풀린 정지를 지운다. 아직 정지 중인 것은 남긴다. */
+  sweep(now: number): void {
+    for (const [key, times] of this.#errors) if (!times.some((at) => at > now - this.windowMs)) this.#errors.delete(key);
+    for (const [key, until] of this.#suspended) if (until <= now) this.#suspended.delete(key);
+  }
+  get size(): number { return this.#errors.size + this.#suspended.size; }
 }
 
 /**
@@ -169,7 +179,7 @@ export class RelayLimits {
     const o = { ...RELAY_LIMITS, ...options };
     this.#installationMinute = new Counter(MINUTE, o.installationPerMinute, o.maxEntries);
     this.#installationDay = new Counter(DAY, o.installationPerDay, o.maxEntries);
-    this.#tokenDay = new Counter(DAY, o.tokenPerDay, o.maxEntries);
+    this.#tokenDay = new Counter(DAY, o.tokenPerDay, o.maxEntries, true);
     this.#ipDay = new Counter(DAY, o.createPerIpPerDay, o.maxEntries, true);
     this.#createHour = new Counter(HOUR, o.createPerHour, 1);
     this.#sendMinute = new Counter(MINUTE, o.sendsPerMinute, 1);
@@ -177,7 +187,7 @@ export class RelayLimits {
     this.#randomKey = options.randomKey ?? (() => randomBytes(32));
   }
 
-  /** 오늘의 HMAC 열쇠. 날이 바뀌면 새로 만들고, 지난 날의 토큰·IP 표를 비운다. */
+  /** 오늘의 HMAC 열쇠. 날이 바뀌면 새로 만들고, 지난 날의 토큰·IP 표를 비우고, 설치별 표의 지난 칸도 지운다. */
   private digest(value: string, now: number): string {
     const day = Math.floor(now / DAY);
     if (day !== this.#day) {
@@ -185,6 +195,9 @@ export class RelayLimits {
       this.#dayKey = this.#randomKey();
       this.#tokenDay.clear();
       this.#ipDay.clear();
+      this.#installationMinute.sweep(now);
+      this.#installationDay.sweep(now);
+      this.#errors.sweep(now);
     }
     return createHmac("sha256", this.#dayKey).update(value).digest().subarray(0, 16).toString("base64url");
   }
@@ -217,20 +230,28 @@ export class RelayLimits {
     return this.#errors.suspendedUntil(installationId, now);
   }
 
-  /** 보내기 한 건을 센다. 설치(분·날) → 토큰(날) → 인스턴스 전체(분) 순서. */
+  /** 메모리에 남아 있는 칸 수(시험용). */
+  get kept(): { installations: number; tokens: number; errors: number } {
+    return { installations: this.#installationMinute.size + this.#installationDay.size, tokens: this.#tokenDay.size, errors: this.#errors.size };
+  }
+
+  /** 보내기 한 건을 센다. 설치(분·날) → 인스턴스 전체(분) → 토큰(날) 순서. 전체 한도에 막힌 것은 토큰 표에 칸을 만들지 않는다. */
   allowSend(installationId: string, token: string, now: number): LimitResult {
     const minute = this.#installationMinute.take(installationId, now);
     if (!minute.ok) return { ok: false, scope: "installation", retryAt: minute.retryAt };
     const day = this.#installationDay.take(installationId, now);
     if (!day.ok) return { ok: false, scope: "installation", retryAt: day.retryAt };
-    const perToken = this.#tokenDay.take(this.digest(`token:${token.toLowerCase()}`, now), now);
-    if (!perToken.ok) return { ok: false, scope: "token", retryAt: perToken.retryAt };
+    const key = this.digest(`token:${token.toLowerCase()}`, now), left = this.#tokenDay.peek(key, now);
+    if (!left.ok) return { ok: false, scope: "token", retryAt: left.retryAt };
     const global = this.#sendMinute.take("all", now);
-    return global.ok ? { ok: true } : { ok: false, scope: "global", retryAt: global.retryAt };
+    if (!global.ok) return { ok: false, scope: "global", retryAt: global.retryAt };
+    this.#tokenDay.take(key, now);
+    return { ok: true };
   }
 
-  /** 영구 토큰 오류 한 건. 이번 오류로 정지되면 그 풀리는 시각. */
-  recordTokenError(installationId: string, now: number): number | undefined {
+  /** 영구 토큰 오류 한 건. 이번 오류로 정지되면 그 풀리는 시각. 그 한 건은 토큰 표에서 뺀다(꾸며 낸 토큰이 자리를 차지하지 않게). 앞서 센 수는 남긴다. */
+  recordTokenError(installationId: string, now: number, token?: string): number | undefined {
+    if (token) this.#tokenDay.undo(this.digest(`token:${token.toLowerCase()}`, now));
     return this.#errors.record(installationId, now) ? this.#errors.suspendedUntil(installationId, now) : undefined;
   }
 }

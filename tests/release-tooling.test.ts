@@ -40,17 +40,43 @@ test("cask: 릴리스 틀의 머리 주석(틀이니 올리지 말라)은 tap �
 test(".bun-version: 한 줄의 X.Y.Z 이고, 워크플로는 그 파일에서 Bun 을 고르며 숫자를 따로 적지 않는다", () => {
   const pinned = parseBunVersion(text(".bun-version"));
   expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
+  // 서버 실행 파일에 함께 들어가는 Bun 이다. 보안 수정이 빠진 1.4.5 아래로 내리지 않는다.
+  expect(Bun.semver.order(pinned, "1.4.5")).toBeGreaterThanOrEqual(0);
   for (const bad of ["", "1.3", "latest", "1.3.14\n1.3.15"]) expect(() => parseBunVersion(bad)).toThrow();
   for (const workflow of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
     const yml = text(workflow);
     // 어느 setup-bun 도 숫자를 직접 적지 않는다: 바꿀 곳은 .bun-version 하나다.
     expect(yml, workflow).not.toMatch(/bun-version:\s*\d/);
-    const setups = yml.match(/oven-sh\/setup-bun@v\d+\n\s+with:\n\s+bun-version-file: \.bun-version/g) ?? [];
+    const setups = yml.match(/oven-sh\/setup-bun@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+bun-version-file: \.bun-version/g) ?? [];
     expect(setups.length, workflow).toBe((yml.match(/oven-sh\/setup-bun@/g) ?? []).length);
   }
   // CLI 자산을 만드는 스크립트와 DMG 를 만드는 스크립트가 같은 파일을 본다.
   expect(text("scripts/build-release.ts")).toContain('".bun-version"');
   expect(text("scripts/release-mac.ts")).toContain(":.bun-version`");
+});
+
+test("워크플로: 저장소에 쓰는 권한은 초안을 만드는 작업에만 있고, 그 작업은 저장소 코드와 의존성을 돌리지 않는다. 액션은 커밋으로 고정한다", () => {
+  type Job = { permissions?: Record<string, string>; steps: { uses?: string; run?: string; with?: Record<string, unknown> }[] };
+  type Workflow = { permissions: Record<string, string>; jobs: Record<string, Job> };
+  const [ci, release] = ["ci", "release"].map(name => Bun.YAML.parse(text(`.github/workflows/${name}.yml`)) as Workflow) as [Workflow, Workflow];
+  for (const { permissions, jobs } of [ci, release]) {
+    expect(permissions).toEqual({ contents: "read" });
+    for (const [name, job] of Object.entries(jobs)) {
+      const writes = Object.values(job.permissions ?? {}).includes("write");
+      expect(writes, name).toBe(name === "draft");
+      for (const step of job.steps) {
+        if (step.uses) expect(step.uses, name).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+        if (step.uses?.startsWith("actions/checkout@")) expect(step.with?.["persist-credentials"], name).toBe(false);
+        if (writes) expect(step.uses ?? step.run, name).not.toMatch(/checkout|\bbun\b|scripts\/|npm|brew/);
+      }
+    }
+  }
+  // 넘긴 이름과 올리는 이름이 같다.
+  const passed = release.jobs.release!.steps.find(step => step.uses?.includes("upload-artifact"))!.with as { name: string; path: string };
+  const [take, , publish] = release.jobs.draft!.steps;
+  expect(take!.with!.name).toBe(passed.name);
+  for (const file of passed.path.trim().split("\n")) expect(publish!.run).toContain(` ${file.trim().replace("dist/release/", "")} `);
+  expect(publish!.run).toContain(" --draft ");
 });
 
 test("tap 작성자: GitHub noreply 주소만 받는다. 환경 변수가 먼저, 없으면 릴리스 커밋의 작성자", () => {

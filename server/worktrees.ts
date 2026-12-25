@@ -328,7 +328,7 @@ export class WorktreeGit {
   /** 실패한 git 의 원문은 서버 기록에만. */
   note(what: string, result: GitResult): void {
     if (result.code === 0) return;
-    this.log(`[worktree] ${what} failed (code ${result.code}${result.timedOut ? ", timed out" : ""}): ${(result.stderr || result.stdout).trim().slice(0, 400)}`);
+    this.log(`[worktree] ${what} failed (code ${result.code}${result.timedOut ? ", timed out" : ""}): ${redactSecrets((result.stderr || result.stdout).trim().slice(0, 20_000)).slice(0, 400)}`);
   }
 
   /**

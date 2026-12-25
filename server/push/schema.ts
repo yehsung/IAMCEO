@@ -16,7 +16,8 @@ export function extendPushSchema(db: Database): void {
   if (!db.query<{ name: string }, []>("PRAGMA table_info(push_devices)").all().some(c => c.name === "language")) db.exec("ALTER TABLE push_devices ADD COLUMN language TEXT");
   // 0.4.0: 알림에 비서 글의 앞부분을 보일 기기의 열쇠(preview.ts)와 그 열쇠를 맡긴 기기 열쇠의 ID(공용 접속 코드면 NULL). 해시만 둔다. 열만 더한다(판 번호 없음).
   const columns = new Set(db.query<{ name: string }, []>("PRAGMA table_info(push_devices)").all().map(c => c.name));
-  for (const name of ["preview_hash", "preview_auth_device"]) if (!columns.has(name)) db.exec(`ALTER TABLE push_devices ADD COLUMN ${name} TEXT`);
+  // 0.5.0: 그 등록을 올린 접속 자격(store.ts PushCredential). 끊은 기기와 옛 접속 코드로 올린 등록에는 보내지 않는다. 옛 행은 NULL(모름).
+  for (const name of ["preview_hash", "preview_auth_device", "access_ref"]) if (!columns.has(name)) db.exec(`ALTER TABLE push_devices ADD COLUMN ${name} TEXT`);
   if (!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='push_todo_observations'").get()) {
     db.exec("CREATE TABLE push_todo_observations (todo_id TEXT PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE)");
     // One-time installation baseline: existing work must not produce old alerts.

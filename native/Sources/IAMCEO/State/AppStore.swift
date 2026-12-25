@@ -766,7 +766,7 @@ final class AppStore: ProjectManagementStore {
             let validated = try ServerEndpoint(endpoint)
             guard !accessCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw APIError(status: 0, message: String(localized: "접속 코드를 넣어 주세요.")) }
             let client = APIClient(endpoint: validated, accessCode: accessCode.trimmingCharacters(in: .whitespacesAndNewlines), session: injectedSession, liteStateEnabled: true,
-                                   tailnetConnected: tailnetConnected)
+                                   tailnetConnected: tailnetConnected, checksLocalServer: injectedSession == nil)
             let task = Task { try await client.request("/api/bootstrap") as Bootstrap }
             initialTask = task
             let initial = try await task.value

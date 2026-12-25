@@ -116,6 +116,7 @@ struct PairingRequest: Sendable, Equatable, Identifiable {
     var message: String {
         String(localized: "주소: \(addresses)") + (replacesCurrent ? String(localized: "\n지금 연결된 Mac을 끊고 이 서버로 바꿉니다.") : "")
             + (endsSample ? "\n" + String(localized: "샘플에서 바꾼 내용은 사라집니다.") : "")
+            + String(localized: "\n내 Mac의 IAMCEO 설정에서 만든 QR인지 확인하세요. 다른 곳에서 받은 링크면 연결하지 마세요.")
     }
     var confirmTitle: String { replacesCurrent ? String(localized: "이 서버로 바꾸기") : String(localized: "연결") }
 

@@ -3,6 +3,8 @@
 # DMG와 설치를 확인한 다음 gh release edit vX.Y.Z --draft=false --latest 로 공개한다.
 # release-mac.ts --upload --publish 는 확인을 마친 감독자용 선택 경로다.
 # 순서: 출시 가지에서 ci 통과 → 같은 커밋을 main 으로 → 태그(docs/releasing.md 2절·6절). 같은 커밋에서 ci 가 통과했으면 여기서 호환 검사와 서버 시험을 다시 돌리지 않는다.
+# 저장소에 쓰는 권한은 초안을 만드는 draft 작업에만 있다. 그 작업은 저장소 코드와 의존성을 돌리지 않고, release 가 넘긴 파일만 올린다.
+# 액션은 40자리 커밋으로 고정한다(태그는 옮길 수 있다). 올릴 때는 커밋과 뒤의 판 번호를 함께 바꾼다.
 name: release
 on:
   push:
@@ -10,7 +12,7 @@ on:
   # 실패한 태그를 다시 돌릴 때: gh workflow run release.yml --ref vX.Y.Z (태그가 아니면 버전 확인에서 멈춘다)
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   ci:
     # 이 태그의 커밋에서 ci 워크플로가 이미 통과했는가. 확실할 때만 true 다. 이 작업이 실패해도 아래 검사는 그대로 돈다.
@@ -22,7 +24,9 @@ jobs:
     outputs:
       passed: ${{ steps.look.outputs.passed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
@@ -35,15 +39,16 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           # 출시 태그의 앱 소스를 git 에서 꺼낸다. 얕은 체크아웃에는 태그가 없다.
           fetch-depth: 0
       - name: Xcode 고르기
         run: |
           sudo xcode-select -s /Applications/Xcode_27.2.app
           swift --version
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
@@ -56,9 +61,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       # CLI 자산은 .bun-version 의 Bun 으로 만든다. 감독자 Mac 의 release-mac.ts 도 같은 파일로 DMG 안 데몬의 Bun 을 확인한다.
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - name: Bun 이 .bun-version 과 같은지
@@ -74,7 +81,34 @@ jobs:
         run: bun run test:server
       - run: bun run build:release
       - run: test "$(dist/release/iamceo-darwin-arm64 version)" = "${GITHUB_REF_NAME#v}"
+      - run: cp LICENSE THIRD-PARTY-NOTICES.md dist/release/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-assets
+          path: |
+            dist/release/iamceo-darwin-arm64
+            dist/release/iamceo-darwin-x64
+            dist/release/SHA256SUMS
+            dist/release/LICENSE
+            dist/release/THIRD-PARTY-NOTICES.md
+          if-no-files-found: error
+          retention-days: 3
+  draft:
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-assets
+          path: assets
+      - name: 넘겨받은 파일이 만든 것과 같은지
+        run: cd assets && sha256sum --check --strict SHA256SUMS
       - name: 릴리스
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/release/iamceo-darwin-arm64 dist/release/iamceo-darwin-x64 dist/release/SHA256SUMS LICENSE THIRD-PARTY-NOTICES.md --draft --title "$GITHUB_REF_NAME" --generate-notes
+          GH_REPO: ${{ github.repository }}
+        run: cd assets && gh release create "$GITHUB_REF_NAME" iamceo-darwin-arm64 iamceo-darwin-x64 SHA256SUMS LICENSE THIRD-PARTY-NOTICES.md --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes

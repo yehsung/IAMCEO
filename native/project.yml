@@ -19,7 +19,8 @@ settings:
 packages:
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm
-    exactVersion: 1.18.0
+    # 1.18.0. Package.resolved 와 같은 커밋이다(태그는 옮길 수 있다). 올릴 때 Package.swift 도 함께 바꾼다.
+    revision: 7691f85b222a67a66b58499e1b2647443cf0dda7
 targets:
   AttachmentException-macOS:
     type: framework.static

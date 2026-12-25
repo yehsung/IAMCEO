@@ -28,7 +28,7 @@ Mac 앱과 iPhone 앱을 내보내는 순서를 한 장에 적었습니다. 스�
 
 한 곳이라도 다르면 `tests/w1-tooling-version.test.ts`가 실패합니다. 바꾼 뒤 바로 확인합니다.
 
-실행 파일을 컴파일하는 Bun의 버전은 `.bun-version` 한 곳에 적습니다. CI(서버 시험, CLI 자산을 만드는 `release.yml`)는 이 파일로 Bun을 설치하고, `release-mac.ts`는 이 파일과 지금 Bun이 다르면 빌드하지 않습니다. 그래서 한 릴리스의 CLI 자산과 DMG 안 서버가 같은 Bun으로 만들어집니다. Bun을 올릴 때는 이 파일만 바꾸고, 감독자 Mac의 Bun도 같은 버전으로 맞춥니다.
+실행 파일을 컴파일하는 Bun의 버전은 `.bun-version` 한 곳에 적습니다. CI(서버 시험, CLI 자산을 만드는 `release.yml`)는 이 파일로 Bun을 설치하고, `release-mac.ts`는 이 파일과 지금 Bun이 다르면 빌드하지 않습니다. 그래서 한 릴리스의 CLI 자산과 DMG 안 서버가 같은 Bun으로 만들어집니다. Bun을 올릴 때는 이 파일만 바꾸고, 감독자 Mac의 Bun도 같은 버전으로 맞춥니다. 출시하기 전에 [Bun 보안 공지](https://github.com/oven-sh/bun/security/advisories)를 보고, 이 버전에 해당하는 것이 있으면 먼저 올립니다. 실행 파일에 든 Bun은 다시 만들어야 고쳐집니다.
 
 ```sh
 bash scripts/check.sh server tests/w1-tooling-version.test.ts
@@ -62,7 +62,7 @@ bash scripts/check.sh server tests/w1-tooling-version.test.ts
    ```sh
    git tag v0.0.0 && git push origin v0.0.0
    ```
-3. **(자동)** `.github/workflows/release.yml`이 태그의 커밋에서 `ci` 워크플로가 이미 통과했는지 먼저 봅니다(`ci` 작업, `scripts/ci-passed.sh`). 통과했으면 출시 앱 호환 검사와 서버 시험을 다시 돌리지 않습니다. 통과하지 않았거나, 아직 돌고 있거나, 확인하지 못했으면 출시 앱 호환 검사(`compat` 작업, §5)와 서버 시험을 여기서 모두 돌립니다. 그 밖의 단계(태그와 `package.json` 버전 대조, 타입 검사)는 늘 돌고, 끝나면 CLI 실행 파일 두 개와 `SHA256SUMS`를 붙인 **초안(draft)** 릴리스를 만듭니다. 초안은 "최신 릴리스"를 바꾸지 않습니다.
+3. **(자동)** `.github/workflows/release.yml`이 태그의 커밋에서 `ci` 워크플로가 이미 통과했는지 먼저 봅니다(`ci` 작업, `scripts/ci-passed.sh`). 통과했으면 출시 앱 호환 검사와 서버 시험을 다시 돌리지 않습니다. 통과하지 않았거나, 아직 돌고 있거나, 확인하지 못했으면 출시 앱 호환 검사(`compat` 작업, §5)와 서버 시험을 여기서 모두 돌립니다. 그 밖의 단계(태그와 `package.json` 버전 대조, 타입 검사)는 늘 돌고, 끝나면 따로 도는 `draft` 작업이 CLI 실행 파일 두 개와 `SHA256SUMS`를 붙인 **초안(draft)** 릴리스를 만듭니다. 저장소에 쓰는 권한은 이 작업에만 있습니다. 초안은 "최신 릴리스"를 바꾸지 않습니다.
    - 워크플로가 실패하면 원인을 고친 뒤 `gh workflow run release.yml --ref v0.0.0`으로 다시 돌립니다.
 4. **(스크립트)** 먼저 무엇을 할지 봅니다. 아무것도 만들거나 올리지 않습니다.
    ```sh

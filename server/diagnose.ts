@@ -14,6 +14,7 @@ import type { Config } from "./config.ts";
 import { pictureStatus, plainSchemaVersion } from "./artifact-pictures.ts";
 import { HOOK_COMPARE_FILE, hookEventsDir } from "./runner/hooks.ts";
 import { pushRelaySecrets, pushRelaySummary } from "./push/relay.ts";
+import { MASK as HIDDEN, redactAll } from "./secret-mask.ts";
 
 export const DIAGNOSTICS_DIR = "diagnostics";
 /** 진단 묶음을 몇 개까지 남기나. 오래된 것부터 지운다. */
@@ -82,14 +83,34 @@ function collectSecrets(input: DiagnoseInput): { secrets: string[]; complete: bo
 export function redact(text: string, secrets: readonly string[], keep: readonly string[] = []): string {
   let out = text;
   for (const secret of secrets) out = out.split(secret).join(MASK);
-  return out
+  // 남길 값은 빼 두었다가 되돌린다(긴 조각 규칙이 함께 가린다).
+  const spare = keep.filter(value => value.length >= 8);
+  spare.forEach((value, i) => { out = out.split(value).join(`\ue000${i}\ue000`); });
+  out = redactShapes(out)
     // 주소 속 로그인 값(https://이름:값@호스트). 이름만 있는 것도 토큰일 수 있어 함께 가린다.
     .replace(/(:\/\/)[^\s\/@"'<>]+@/g, `$1${MASK}@`)
+    // 메일 주소. 주소 속 로그인 자리는 바로 위에서 가렸다. 판 번호(이름@1.2.3)는 아니다.
+    .replace(/[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g, MASK)
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi, `$1${MASK}`)
     .replace(/((?:IAMCEO_TOKEN|accessCode|access_code|token|password|secret|api[_-]?key)["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/-]{8,}/gi, `$1${MASK}`)
     // DB 에서 이미 지워진 옛 값은 목록에 없다. 팀장 열쇠와 기기 알림 토큰(16진수)은 모양으로도 가린다.
     .replace(/tk_[A-Za-z0-9]{16,}/g, MASK)
-    .replace(/[0-9a-f]{64,}/gi, value => keep.includes(value) ? value : MASK);
+    .replace(/[0-9a-f]{64,}/gi, MASK);
+  return out.replace(/\ue000(\d+)\ue000/g, (_all, i: string) => spare[Number(i)] ?? "");
+}
+/** 이름을 모르는 비밀을 모양으로 가린다. JSON 은 값마다 보아 구조를 지키고, 기록은 줄마다 본다(개인 키는 여러 줄이라 먼저 본다). */
+function redactShapes(text: string): string {
+  const plain = (one: string) => redactAll(one).replaceAll(HIDDEN, MASK);
+  if (/^\s*[[{]/.test(text)) {
+    try {
+      const walk = (value: unknown): unknown => typeof value === "string" ? plain(value) : Array.isArray(value) ? value.map(walk)
+        : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, one]) => [plain(key), walk(one)])) : value;
+      const shown = JSON.stringify(walk(JSON.parse(text)), null, /^\s*[[{]\n/.test(text) ? 2 : undefined);
+      return text.endsWith("\n") ? shown + "\n" : shown;
+    } catch { /* 글로 본다 */ }
+  }
+  return text.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----|(?:\r?\n[A-Za-z0-9+/=:, -]*(?=\r?\n|$))*)/g, MASK)
+    .replace(/^[A-Za-z0-9+/]{60,}={0,2}$/gm, MASK).split("\n").map(plain).join("\n");
 }
 
 // ---- 모으기 ----
@@ -384,11 +405,11 @@ const README = `IAMCEO 진단 파일 · IAMCEO diagnostics
 
 들어 있는 것 · Included
 - summary.json      버전, 서버 상태, 비밀이 아닌 설정 값 · versions, server state, non-secret settings
-- doctor.json/.txt  점검표 · the self-check report
+- doctor.json/.txt  점검표(프로젝트·팀원 이름이 남을 수 있음) · the self-check report (may contain project and member names)
 - service.txt       자동 시작(launchd) 상태 · login item (launchd) state
 - database.json     DB 요약: ID·상태·시각·개수만 · DB summary: ids, states, times, counts only
 - backups.json      백업 목록 · backup list
-- logs/             서버 로그의 끝부분(아는 비밀은 가림) · log tails (known secrets masked)
+- logs/             서버 로그의 끝부분(비밀과 메일 주소로 보이는 글은 가림. 파일 경로와 프로젝트·팀원 이름은 남을 수 있음) · log tails (secrets and email addresses masked; may contain file paths, project and member names)
 - events.txt        시작·종료·멈춤·지연·백업·저장 공간 등 사건 줄(종류마다 최근 것) · startup, shutdown, stall, delay, backup and storage lines (latest of each kind)
 - crash-reports.txt 충돌 보고 파일 이름·시각 · crash report names and times
 - hook-compare.json CLI 훅 기록과 지금 판정의 일치 수(숫자만) · CLI hook records vs current judgement, counts only

@@ -38,12 +38,16 @@ test("version: the app bundles take their version from the build, not from a fou
   expect(text("scripts/release-mac.ts")).toContain('throw new Error("Built app version differs from release version")');
 });
 
-test("project: the SwiftTerm version pinned for Xcode builds equals the one pinned for swift test", () => {
+test("project: the SwiftTerm commit pinned for Xcode builds equals the one resolved for swift test", () => {
   // Tests run through Package.swift, the shipped apps through project.yml: a different pin would test one library and ship another.
-  const xcode = (Bun.YAML.parse(projectYml) as { packages: { SwiftTerm: { exactVersion: string } } }).packages.SwiftTerm.exactVersion;
+  // A tag can be moved, so the shipped apps are pinned to the commit in Package.resolved.
+  const xcode = (Bun.YAML.parse(projectYml) as { packages: { SwiftTerm: { revision: string } } }).packages.SwiftTerm.revision;
+  const resolved = (JSON.parse(text("native/Package.resolved")) as { pins: { identity: string; state: { revision: string; version: string } }[] }).pins.find(pin => pin.identity === "swiftterm")!.state;
   const swiftpm = text("native/Package.swift").match(/SwiftTerm",\s*exact:\s*"([^"]+)"/)?.[1];
-  expect(xcode).toMatch(/^\d+\.\d+\.\d+$/);
-  expect(swiftpm).toBe(xcode);
+  expect(xcode).toMatch(/^[0-9a-f]{40}$/);
+  expect(xcode).toBe(resolved.revision);
+  expect(swiftpm).toBe(resolved.version);
+  expect(projectYml).toContain(`# ${resolved.version}. `);
 });
 
 test.skipIf(process.platform !== "darwin").each(["IAMCEO-iOS", "IAMCEO-macOS"])("project: the committed Info.plist of %s carries every property project.yml declares", name => {

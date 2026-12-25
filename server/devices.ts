@@ -24,13 +24,15 @@ const DAY_MS = 86_400_000;
 const DUMMY_HASH = Buffer.alloc(32);
 
 export interface AccessLogLimits {
-  retentionDays: number; maxEvents: number; failureWindowMs: number; failureFlushMs: number; touchEveryMs: number;
+  retentionDays: number; maxEvents: number; maxFailureEvents: number; failureWindowMs: number; failureFlushMs: number; touchEveryMs: number;
   unusedKeyMs: number; failureDays: number; listEvents: number; trackedAddresses: number;
 }
 export const ACCESS_LOG_LIMITS: Readonly<AccessLogLimits> = Object.freeze({
   /** 기록을 두는 날수와 줄 수. */
   retentionDays: 90,
   maxEvents: 2_000,
+  /** 그 가운데 틀린 시도가 차지할 수 있는 줄 수. 시도가 몰려도 연결·끊기·코드 교체 기록이 밀려나지 않게 한다. */
+  maxFailureEvents: 1_000,
   /** 같은 주소의 실패를 한 줄로 묶는 시간. 대입 시도가 DB 를 채우지 못하게 한다. */
   failureWindowMs: 10 * 60_000,
   /** 묶인 실패 수를 DB 에 쓰는 최소 간격. */
@@ -113,6 +115,7 @@ export class DeviceKeys {
   private readonly dirty = new Set<string>();
   private readonly failing = new Map<string, PendingFailure>();
   private lastPrune = 0;
+  private insertedSincePrune = 0;
 
   constructor(private readonly db: Database, options: DeviceKeysOptions = {}) {
     this.now = options.now ?? Date.now;
@@ -292,7 +295,7 @@ export class DeviceKeys {
     const at = event.at ?? this.iso();
     const result = this.db.query(`INSERT INTO auth_events (kind, at, last_at, count, reason, address, device_id, device_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(kind, at, event.lastAt ?? at, event.count ?? 1, event.reason ?? null, event.address ?? null, event.deviceId ?? null, event.deviceName ?? null);
-    if (this.now() - this.lastPrune >= 3_600_000) this.prune();
+    if (++this.insertedSincePrune >= this.limits.maxFailureEvents || this.now() - this.lastPrune >= 3_600_000) this.prune();
     return Number(result.lastInsertRowid);
   }
 
@@ -300,12 +303,15 @@ export class DeviceKeys {
   prune(): void {
     const now = this.now();
     this.lastPrune = now;
+    this.insertedSincePrune = 0;
     const cutoff = this.iso(now - this.limits.retentionDays * DAY_MS);
     this.quietly(undefined, () => {
       const unused = this.db.query<{ id: string }, [string]>("SELECT id FROM auth_devices WHERE revoked_at IS NULL AND last_seen_at IS NULL AND created_at < ?")
         .all(this.iso(now - this.limits.unusedKeyMs));
       for (const { id } of unused) if (!this.seen.has(`device:${id}`)) this.revoke(id, null, "unused");
       this.db.query("DELETE FROM auth_events WHERE last_at < ?").run(cutoff);
+      this.db.query(`DELETE FROM auth_events WHERE kind IN ('auth_failed','pair_failed') AND id NOT IN
+        (SELECT id FROM auth_events WHERE kind IN ('auth_failed','pair_failed') ORDER BY last_at DESC, id DESC LIMIT ?)`).run(this.limits.maxFailureEvents);
       this.db.query(`DELETE FROM auth_events WHERE id NOT IN (SELECT id FROM auth_events ORDER BY last_at DESC, id DESC LIMIT ?)`).run(this.limits.maxEvents);
       this.db.query("DELETE FROM auth_devices WHERE revoked_at IS NOT NULL AND revoked_at < ?").run(cutoff);
       this.db.query("DELETE FROM auth_shared_seen WHERE last_seen_at < ?").run(cutoff);

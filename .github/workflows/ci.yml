@@ -5,6 +5,7 @@
 # Bun 은 .bun-version 하나에서 읽는다(로컬 릴리스의 DMG 안 데몬, release.yml 의 CLI 자산과 같은 Bun).
 # iPhone 시험(check.sh ios)은 여기서 돌리지 않는다: xcode-27 이미지에 어떤 iPhone 시뮬레이터가 있는지 확인하지 못했다.
 # 로컬에서만 돈다(check.sh all). 넣으려면 그 이미지의 `xcrun simctl list devices available` 을 먼저 확인한다(docs/releasing.md).
+# 액션은 40자리 커밋으로 고정한다(태그는 옮길 수 있다). 올릴 때는 커밋과 뒤의 판 번호를 함께 바꾼다.
 name: ci
 on:
   push:
@@ -22,8 +23,10 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - name: Bun 이 .bun-version 과 같은지
@@ -38,11 +41,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: 중계 시험
@@ -53,8 +58,9 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           # 출시 앱 호환 검사(scripts/check.sh compat)가 출시 태그의 앱 소스를 git 에서 꺼낸다. 얕은 체크아웃에는 태그가 없다.
           fetch-depth: 0
       - name: Xcode 고르기
@@ -64,7 +70,7 @@ jobs:
           xcodebuild -version
           swift --version
       # 앱 시험 일부는 실제 서버를 bun 으로 띄워 붙는다(ReleaseScenarioTests).
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
@@ -81,12 +87,14 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Xcode 고르기
         run: |
           sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile

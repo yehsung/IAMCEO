@@ -26,6 +26,17 @@ const BEFORE = new RegExp(`(${VALUE})(?=\\s?(?:이|가|은|는|로|으로|라고
 /** 기억에 적을 때는 이름 가까이에 숫자가 섞인 말이 있기만 해도 적지 않는다. 인증번호와 OTP 는 기능 이름으로도 자주 쓰고 값이 늘 숫자라 가려지는 것만 거절한다. */
 const NEAR = new RegExp(`(?:${PASS}|${KEY})[^\\n]{0,20}?(?=${CHAR}*\\d)${CHAR}{4,}`, "i");
 const ANY = new RegExp(NAMES, "iu");
+/**
+ * 이 서버의 접속 코드(config.ts 의 CODE_ALPHABET 열여섯 자, 넷씩 띄어 쓴 것도). 이름은 기능을 말할 때도 쓰므로('접속 코드를 어디서 봐?') 코드 모양이 있을 때만 가린다.
+ */
+const ACCESS_NAME = "(?:접속\\s*(?:코드|번호|키)|access[\\s_-]*(?:code|key))", ACCESS_VALUE = "(?<![A-Za-z0-9])(?:[2-9a-km-np-z]{4}[ -]?){3}[2-9a-km-np-z]{4}(?![A-Za-z0-9])";
+const ACCESS_AFTER = new RegExp(`(${ACCESS_NAME}[^\\n]{0,20}?)${ACCESS_VALUE}`, "giu"), ACCESS_BEFORE = new RegExp(`${ACCESS_VALUE}(?=[^\\n]{0,8}?${ACCESS_NAME})`, "giu");
+/** 띄어 쓴 꼴은 숫자가 있을 때만 코드로 본다(영어 네 글자 낱말이 이어진 것이 아니다). */
+const isCode = (value: string): boolean => !/[ -]/.test(value) || /\d/.test(value);
+export function hideAccessCode(text: string): string {
+  if (!/접속|access/i.test(text)) return text;
+  return text.replace(ACCESS_AFTER, (all, before: string) => isCode(all.slice(before.length)) ? before + MASK : all).replace(ACCESS_BEFORE, value => isCode(value) ? MASK : value);
+}
 const DATE = /^(?:19|20)\d\d-\d\d?-\d\d?(?: \d\d?)?$/, PHONE = /^0\d{1,2}[ -]?\d{3,4}[ -]?\d{4}$/, IS_CODE = new RegExp(`^(?:${CODE})`, "iu");
 /** 비밀번호의 값일 리 없는 것: 날짜, 번호를 받을 전화. 토큰은 쓴 양을 말할 때가 많아 숫자뿐이면 둔다('토큰 40000개'). */
 const notValue = (name: string, value: string): boolean => DATE.test(value) || IS_CODE.test(name) && PHONE.test(value) || /^(?:토큰|token)/i.test(name) && /^[\d _-]+$/.test(value);
@@ -96,7 +107,7 @@ export const hasSecret = (text: string): boolean => hideSecrets(text) !== text.n
 
 /** 비밀 값을 가린 글. 자르기 전의 글에 쓴다(자른 값은 모양이 달라져 지나친다). */
 export function hideSecrets(text: string): string {
-  let out = redactSecrets(text.normalize("NFC"));
+  let out = hideAccessCode(redactSecrets(text.normalize("NFC")));
   if (!ANY.test(out)) return out;
   if (out.includes("|")) out = hideCells(out);
   // 한 번에 하나씩 바뀌므로('비번은 a1b2, 예전 것은 c3d4') 더 바뀌지 않을 때까지 한다.

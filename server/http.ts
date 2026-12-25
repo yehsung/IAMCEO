@@ -24,6 +24,8 @@ import type { ErrorCode } from "../shared/error-codes.ts";
 import { classifyStorageError } from "./storage-errors.ts";
 import { oneLineProblem, SESSION_ID_RE, stripControls } from "./text.ts";
 import { Pairing, PAIR_CODE_TTL_MS, tailnetUrls, withMagicDnsNames } from "./pairing.ts";
+import { readSmallBody } from "./read-body.ts";
+import { LOCAL_PROOF_NONCE, LOCAL_PROOF_PATH, localProof } from "./local-proof.ts";
 import { createPushHandler, requestLanguage, type PushRoutesContext } from "./push/routes.ts";
 import { TerminalStreams, type SocketData as TerminalSocketData } from "./terminal-stream.ts";
 type SocketData = TerminalSocketData & { lite?: boolean; window?: boolean; /** 0.4.0: 승인 카드의 설명을 아는 앱(explain-compat.ts). */ explains?: boolean };
@@ -126,6 +128,8 @@ export interface ServerContext {
   cliVersions?: CliVersionSource;
   /** N(C8): HTTPS 주소(tailscale serve)의 명령 실행기·시계. 시험이 가짜 tailscale 을 넣는다. */
   tailnetHttps?: Partial<Pick<TailnetHttpsDeps, "run" | "now" | "log">>;
+  /** 시험만: QR 교환 본문을 기다리는 시간. */
+  pairBodyTimeoutMs?: number;
   /** T(F6): 사용량 모으기. 없으면 서버가 만들어 1분마다 모은다. 시험(IAMCEO_TEST)에서는 넣은 것만 쓴다(진짜 Codex 기록을 읽지 않는다). */
   usage?: UsageSource;
   /** 0.2.8: AI 계정 로그인(server/cli-login.ts). 없으면 서버가 만든다. 시험(IAMCEO_TEST)에서는 넣은 것만 쓴다: 진짜 CLI 로 로그인하지 않는다. */
@@ -281,6 +285,9 @@ export function isIpAllowed(rawIp: string | null | undefined, rule: IpRule): boo
   return ip === "::1" || (rule.tailnet && isTailscaleV6(ip)) || rule.exact.has(ip);
 }
 
+/** QR 교환 본문의 한도. 출시된 앱은 코드와 기기 이름만 보낸다. */
+const PAIR_BODY_BYTES = 8 * 1024;
+const PAIR_BODY_TIMEOUT_MS = 10_000;
 /** 프록시가 대신 전한 요청에 붙는 헤더. 하나라도 있으면 이 Mac 안에서 온 요청으로 보지 않는다(tailscale serve 같은 대리 연결). */
 const FORWARDED_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "tailscale-user-login"];
 let ownAddresses: { at: number; set: Set<string> } | null = null;
@@ -2245,13 +2252,19 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     const v4 = peer ? v4ToInt(peer) : null;
     return peer === "::1" || (v4 !== null && inSubnet(v4, LOOPBACK_V4.base, LOOPBACK_V4.mask));
   };
-  /** 자격을 잃은 기기의 위젯·실시간 표시 등록을 지운다. 실패해도 끊기를 막지 않는다(보내기 전에 다시 거른다). */
-  const revokeGlance = (sharedCode = false): void => { try { glancePusher?.accessRevoked(sharedCode); } catch { console.error("위젯 등록 정리 실패"); } };
+  /**
+   * 자격을 잃은 기기의 위젯·실시간 표시 등록을 지우고, 아직 나가지 않은 알림을 거둔다. 실패해도 끊기를 막지 않는다(보내기 전에 다시 거른다).
+   * sharedCode: 공용 접속 코드를 바꿨다. unknown: 어느 자격으로 올렸는지 모르는 옛 알림 등록에도 보내지 않는다(그 iPhone 이 다시 붙으면 이어진다).
+   */
+  const revokePushes = (sharedCode = false, unknown = sharedCode): void => {
+    try { glancePusher?.accessRevoked(sharedCode); } catch { console.error("위젯 등록 정리 실패"); }
+    try { ctx.push?.store.accessRevoked(unknown); } catch { console.error("알림 등록 정리 실패"); }
+  };
   /** 기기 열쇠를 모두 끊은 뒤: 그 열쇠로 연 실시간 연결·터미널 스트림을 닫고 열려 있는 QR 도 무른다. */
   const afterRevokeAll = (): void => {
     pairing.invalidate();
     dropSockets(data => !!data.deviceId, "이 기기의 연결이 끊겼습니다. 다시 연결하세요");
-    revokeGlance();
+    revokePushes(false, true);
   };
   const grantIsCurrent = (grant: { principal: Principal; generation: number } | undefined): boolean =>
     !!grant && (grant.principal.kind === "device" ? deviceKeys.isActive(grant.principal.id) : grant.generation === authGeneration);
@@ -2301,6 +2314,13 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     if (stopping) return starting();
     if (ctx.daemon?.().ready === false && path === "/api/health") return starting();
     if (path === "/api/health") return Response.json({ ok: true, version: VERSION });
+    // 이 Mac 의 앱과 명령줄이 접속 코드를 보내기 전에 내 서버인지 확인하는 길(local-proof.ts). 다른 기기에는 없는 경로로 답한다.
+    if (path === LOCAL_PROOF_PATH) {
+      const nonce = url.searchParams.get("n") ?? "";
+      if (!fromLoopback(req, server)) return fail(404, "없는 경로입니다", "route_not_found");
+      if (req.method !== "GET" || !LOCAL_PROOF_NONCE.test(nonce)) return fail(400, "조회 조건이 잘못되었습니다", "invalid_query");
+      return Response.json({ proof: localProof(config.accessCode, nonce, server.port ?? 0, peerAddress(req, server) ?? "") }, { headers: { "Cache-Control": "no-store" } });
+    }
     // 짝 맺기 코드를 낸 폰에만 접속 코드를 준다. 코드 자체가 인증이라 접속 코드 검사 앞에 둔다.
     if (path === "/pair/claim") return handlePairClaim(req, server);
     if (path === "/ws") {
@@ -2330,7 +2350,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
         strictQuery(url, ["mode", "cols", "rows", "lease", "size", "purpose"]);
         const grant = grants.get(req);
         const deviceId = auth.principal.kind === "device" ? auth.principal.id : undefined;
-        return terminalStreams.prepare(decodeURIComponent(terminal[1]!), url).then(async stream => {
+        return terminalStreams.prepare(decodeParams(terminal)[0]!, url).then(async stream => {
           // G: 준비하는 사이 공용 코드가 바뀌었거나(공용 코드로 연 경우) 이 기기를 끊었으면(기기 열쇠로 연 경우) 열지 않는다.
           if (!grantIsCurrent(grant) || stopPromise) {
             await stream.close();
@@ -2563,7 +2583,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     pairing.invalidate();
     // G: 공용 코드로 연 연결만 닫는다. 기기 열쇠로 붙은 기기(새 QR 로 연결한 iPhone)는 그대로다.
     dropSockets(data => !data.deviceId, "접속 코드가 바뀌었습니다. 다시 연결하세요");
-    revokeGlance(true);
+    revokePushes(true);
     deviceKeys.recordRotation(peer);
     const result: AuthRotateResult = { accessCode, version: VERSION, ...(revokedDevices !== undefined ? { revokedDevices } : {}) };
     return durabilityUnknown ? fail(500, "교체된 설정의 디스크 동기화를 확인하지 못했습니다. 이 Mac에서 iamceo open으로 현재 코드를 확인하세요", "AUTH_ROTATION_OUTCOME_UNKNOWN") : Response.json(result);
@@ -2572,12 +2592,28 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   const handlePairClaim = async (req: Request, server: Server<SocketData>): Promise<Response> => {
     if (req.method !== "POST") return fail(405, "허용되지 않는 메서드입니다", "method_not_allowed");
     const generation = authGeneration;
-    const body = (await req.json().catch(() => null)) as { code?: unknown; device?: unknown } | null;
+    const from = clientAddress(req, server);
+    // 접속 코드 없이 닿는 길이다. 막힌 주소인지를 먼저 보고, 본문은 작은 것만 짧게 기다려 받는다. 본문을 다 읽지 않고 답하면 연결도 닫는다.
+    const limited = (): Response => { deviceKeys.recordFailure("pair_failed", from); return fail(429, "너무 많이 시도했습니다. 잠시 뒤 Mac에서 새 QR을 만들어 다시 찍어 주세요", "pair_limited"); };
+    const hangUp = (response: Response): Response => { response.headers.set("Connection", "close"); server.timeout(req, 1); return response; };
+    if (pairing.limited(from ?? "unknown")) return hangUp(limited());
+    let body: { code?: unknown; device?: unknown } | null;
+    try {
+      const text = await readSmallBody(req, PAIR_BODY_BYTES, {
+        length: () => new ApiError(400, ERROR_CODES.invalid_body.ko, "invalid_body"),
+        tooLarge: () => new ApiError(413, ERROR_CODES.invalid_body.ko, "invalid_body"),
+        unreadable: () => new ApiError(400, "짝 맺기 코드가 필요합니다", "pair_code_missing"),
+        slow: () => new ApiError(408, ERROR_CODES.invalid_body.ko, "invalid_body"),
+      }, ctx.pairBodyTimeoutMs ?? PAIR_BODY_TIMEOUT_MS);
+      try { body = JSON.parse(text) as typeof body; } catch { body = null; }
+    } catch (error) {
+      if (error instanceof ApiError) return hangUp(fail(error.status, error.message, error.code));
+      throw error;
+    }
     if (generation !== authGeneration) return fail(401, "접속 코드가 바뀌었습니다. Mac에서 새 QR을 만들어 주세요", "auth_changed");
     if (!body || typeof body.code !== "string") return fail(400, "짝 맺기 코드가 필요합니다", "pair_code_missing");
-    const from = clientAddress(req, server);
     const result = pairing.claim(body.code, from ?? "unknown");
-    if (result === "limited") { deviceKeys.recordFailure("pair_failed", from); return fail(429, "너무 많이 시도했습니다. 잠시 뒤 Mac에서 새 QR을 만들어 다시 찍어 주세요", "pair_limited"); }
+    if (result === "limited") return limited();
     if (result === "invalid") { deviceKeys.recordFailure("pair_failed", from); return fail(401, "QR이 맞지 않거나 시간이 지났습니다. Mac에서 새 QR을 만들어 주세요", "pair_expired"); }
     // G: 그 기기만의 열쇠를 accessCode 칸에 담는다. 출시된 앱도 이 값을 접속 코드로 알고 그대로 쓴다.
     const issued = deviceKeys.issue({ name: body.device, address: from, platform: readAppClient(req.headers)?.platform ?? null });
@@ -2630,7 +2666,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     if (!device) return fail(404, ERROR_CODES.device_not_found.ko, "device_not_found");
     // 그 기기의 실시간 연결과 터미널 스트림을 바로 닫는다. HTTP 는 다음 요청부터 401 device_revoked.
     dropSockets(data => data.deviceId === id, "이 기기의 연결이 끊겼습니다. 다시 연결하세요");
-    revokeGlance();
+    revokePushes();
     // 그 기기가 만든 QR 도 무른다(지금은 QR 을 공용 코드로만 만들 수 있지만, 그 약속이 바뀌어도 끊은 기기의 QR 이 남지 않게).
     pairing.invalidateOwner(principalKey({ kind: "device", id: id! }));
     const result: DeviceRevokeResult = { ok: true, device: { ...device, current: grant.principal.kind === "device" && grant.principal.id === id } };
@@ -2639,15 +2675,18 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
 
   const compressor = new JsonCompressor();
   const handleRequest = async (req: Request, server: Server<SocketData>): Promise<Response | undefined> => {
-    const url = new URL(req.url);
+    // 주소·Host·출처 검사를 먼저 한다. 풀지 못하는 주소는 기록 없이 400 으로 답한다(되풀이된 요청이 서버 기록을 밀어내지 않게).
+    const refuse = (response: Response): Response => { response.headers.set("Cache-Control", "no-store"); return response; };
+    if (!isIpAllowed(server.requestIP(req)?.address, ipRule)) return refuse(fail(403, "허용되지 않은 주소입니다", "address_not_allowed"));
+    if (!isHostAllowed(req.headers.get("host"), config.hosts)) return refuse(fail(403, "허용되지 않은 주소입니다", "address_not_allowed"));
+    if (!originMatchesHost(req)) return refuse(fail(403, "허용되지 않은 출처입니다", "origin_not_allowed"));
+    let url: URL;
+    try { url = new URL(req.url); } catch { return refuse(fail(400, ERROR_CODES.invalid_path.ko, "invalid_path")); }
     // 인증 실패와 검증 오류도 사용자 데이터처럼 캐시에 남기지 않는다.
     const noStore = (response: Response | undefined): Response | undefined => {
       if (response && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/agent/") || url.pathname.startsWith("/pair/") || url.pathname === "/ws")) response.headers.set("Cache-Control", "no-store");
       return response;
     };
-    if (!isIpAllowed(server.requestIP(req)?.address, ipRule)) return noStore(fail(403, "허용되지 않은 주소입니다", "address_not_allowed"));
-    if (!isHostAllowed(req.headers.get("host"), config.hosts)) return noStore(fail(403, "허용되지 않은 주소입니다", "address_not_allowed"));
-    if (!originMatchesHost(req)) return noStore(fail(403, "허용되지 않은 출처입니다", "origin_not_allowed"));
     try {
       const response = await route(req, url, server);
       // 0.2.9: 큰 JSON 답은 gzip 으로 보낸다(server/compress.ts). 이 Mac 안에서 온 요청은 줄여도 얻는 것이 없어 그대로 둔다.

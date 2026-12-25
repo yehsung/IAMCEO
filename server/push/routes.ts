@@ -2,8 +2,10 @@ import { z } from "zod";
 import { DEFAULT_PUSH_BUNDLE_ID } from "../../shared/push.ts";
 import type { PushProviderStatus, PushTestResult } from "../../shared/push.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
+import { readAppClient } from "../app-version.ts";
+import { readSmallBody } from "../read-body.ts";
 import { ApiError } from "../store.ts";
-import type { PushStore } from "./store.ts";
+import type { PushCredential, PushStore } from "./store.ts";
 import type { NoticePreview } from "./preview.ts";
 import type { TextLang } from "../../shared/server-text.ts";
 
@@ -17,6 +19,8 @@ export interface PushRoutesContext {
 }
 /** 이 요청의 자격. deviceId: 기기 열쇠면 그 ID, 공용 접속 코드면 null. current: 본문을 기다리는 사이 자격을 잃지 않았는가. */
 export interface PushAccess { deviceId: string | null; current: () => boolean }
+/** 등록에 적을 자격. 이 요청이 어느 열쇠로 왔는지 모르면(접속 검사를 거치지 않은 시험) 적지 않는다. */
+const credentialOf = (access: PushAccess | undefined): PushCredential | undefined => access ? { deviceId: access.deviceId } : undefined;
 
 const MAX_BODY_BYTES = 8 * 1024;
 
@@ -60,32 +64,12 @@ function parse<T>(value: unknown, schema: z.ZodType<T>): T {
 }
 
 /** Bound actual UTF-8 bytes, including chunked bodies and bodies on read/delete routes. */
-async function body(req: Request): Promise<string> {
-  const length = req.headers.get("content-length");
-  if (length !== null) {
-    if (!/^\d+$/.test(length)) throw new ApiError(400, "본문 길이가 올바르지 않습니다", "push_invalid_length");
-    if (Number(length) > MAX_BODY_BYTES) throw new ApiError(413, "푸시 요청 본문은 8KiB 이하여야 합니다", "push_body_too_large");
-  }
-  if (!req.body) return "";
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_BODY_BYTES) {
-        void reader.cancel().catch(() => {});
-        throw new ApiError(413, "푸시 요청 본문은 8KiB 이하여야 합니다", "push_body_too_large");
-      }
-      chunks.push(value);
-    }
-    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError(400, "푸시 요청 본문을 읽을 수 없습니다", "push_body_unreadable");
-  } finally { reader.releaseLock(); }
+function body(req: Request): Promise<string> {
+  return readSmallBody(req, MAX_BODY_BYTES, {
+    length: () => new ApiError(400, "본문 길이가 올바르지 않습니다", "push_invalid_length"),
+    tooLarge: () => new ApiError(413, "푸시 요청 본문은 8KiB 이하여야 합니다", "push_body_too_large"),
+    unreadable: () => new ApiError(400, "푸시 요청 본문을 읽을 수 없습니다", "push_body_unreadable"),
+  });
 }
 
 function json<T>(text: string, schema: z.ZodType<T>): T {
@@ -145,10 +129,18 @@ export function createPushHandler(ctx: PushRoutesContext): (req: Request, url: U
       }
       if (listPath) return response({ devices: push.listDevices() });
       if (targetPath) return response(push.eventTarget(id));
-      if (req.method === "GET") return response(push.requireDevice(id));
+      if (req.method === "GET") {
+        const found = push.requireDevice(id);
+        // 이 조회는 그 iPhone 이 붙을 때마다 자기 등록을 볼 때만 온다(출시된 앱 모두). 같은 토큰은 하루 안에 다시 올리지 않으므로,
+        // 새 QR 로 다시 연결한 iPhone 의 자격을 여기서도 새로 적는다. Mac 앱은 남의 줄을 볼 수 있어 적지 않는다.
+        if (access?.current() && readAppClient(req.headers)?.platform !== "macos") push.recordAccess(id, { deviceId: access.deviceId });
+        return response(found);
+      }
       if (req.method === "PUT") {
         const request = json(text, register);
-        const saved = push.registerDevice(id, request, requestLanguage(req));
+        // 본문을 기다리는 사이 끊긴 기기의 자격으로 등록하지 않는다.
+        if (access && !access.current()) throw new ApiError(401, ERROR_CODES.auth_changed.ko, "auth_changed");
+        const saved = push.registerDevice(id, request, requestLanguage(req), credentialOf(access));
         return response(saved, request.expectedRevision === null ? 201 : 200);
       }
       // 언어는 PUT 에서만 정한다(PATCH 는 다른 앱이 남의 기기 줄을 바꿀 때도 온다).

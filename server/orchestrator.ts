@@ -168,7 +168,7 @@ import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 // 전달 글(§4)은 delivery-text.ts 가 만든다. 예전처럼 이 파일에서 가져가는 곳(시험)을 위해 같은 이름으로 내보낸다.
 import { isTidyNote, tidyNote, tidyNotices } from "./stale-notices.ts";
 import { partialAnswerOf } from "./decision-items.ts";
-import { bracketed, quotedInline, isResumeWork, RESUME_WORK, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
+import { bracketed, quotedInline, isResumeWork, RESUME_WORK, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatProjectNow, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
 export { formatAnswer, formatInstruction, formatReport, formatSystem, formatTidy, formatTodoDone, formatTodoUndone, formatUserMessage, guardLines, normalizeSpace, quoteNeedsContext, TIDY_HEAD } from "./delivery-text.ts";
 export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
 
@@ -4171,7 +4171,7 @@ export class Orchestrator implements OrchestratorApi {
       cli: this.store.chiefCli(project.id),
     }, retainOnFailure);
     if (project.now) {
-      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now, this.store.secretaryModeOn(project.id))}`), wake: false });
+      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatProjectNow(project.now, this.store.secretaryModeOn(project.id)), wake: false });
     }
     return spawn;
   }
@@ -4481,7 +4481,7 @@ export class Orchestrator implements OrchestratorApi {
     const mode = this.store.getSecretaryMode(project.id);
     const spawn = this.beginSpawn(project, { kind: "secretary", handle: freeHandle("secretary"), name: this.store.freeSecretaryName(project.id, project.name, lang), role: SECRETARY_NAMES[lang].role, cli: mode.cli, ...this.secretaryOverrides(mode, mode.cli) }, retainOnFailure);
     if (project.now) {
-      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now, this.store.secretaryModeOn(project.id))}`), wake: false });
+      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatProjectNow(project.now, this.store.secretaryModeOn(project.id)), wake: false });
     }
     return spawn;
   }

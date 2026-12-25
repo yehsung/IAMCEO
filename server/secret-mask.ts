@@ -12,6 +12,10 @@ const PRIVATE_KEY: Record<TextLang, string> = { ko: "[가린 개인 키]", en: "
 interface Span { start: number; end: number; key?: boolean }
 interface Rule { re: RegExp; /** 값 앞에 남길 글의 묶음 수(1 부터 이어진 묶음). */ keep?: number; /** 값 뒤에 남길 글자 수. */ tail?: number; key?: boolean; test?(value: string): boolean }
 
+let accessCode: () => string = () => "";
+/** 서버가 켜질 때 한 번 알려 준다: 지금의 공용 접속 코드와 같은 글자는 이름이 없어도 가린다. 짧은 값은 평범한 낱말까지 지워 보지 않는다. */
+export function maskAccessCode(read: () => string): void { accessCode = read; }
+
 /** 흔히 쓰이는 비밀 모양. 지나치게 가리더라도 새는 것보다 낫다. */
 const RULES: Rule[] = [
   { re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, key: true },
@@ -24,6 +28,10 @@ const RULES: Rule[] = [
   { re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { re: /\bAIza[0-9A-Za-z_-]{30,}/g },
   { re: /\bnpm_[A-Za-z0-9]{30,}/g },
+  // 이 서버의 기기·알림·팀장 열쇠, 로그인 토큰(JWT)
+  { re: /\b[dn]k1\.[\w-]+\.[\w-]{8,}/g },
+  { re: /\btk_[A-Za-z0-9_-]{16,}/g },
+  { re: /\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?/g },
   // 주소 안의 사용자:비밀번호@
   { re: /(\/\/[^/\s:@]+:)[^@\s/]+@/g, keep: 1, tail: 1 },
   // 이름이 비밀을 뜻하는 값: TOKEN=…, "password": "따옴표 안 글", api_key: …
@@ -155,12 +163,13 @@ function plainParts(value: string): [number, number][] {
   return parts.filter(([a, b]) => /[^\s"'|;&]{3,}/.test(value.slice(a, b)));
 }
 
-/** 가릴 자리(겹치는 것은 합친다). */
-function secretSpans(text: string): Span[] {
+/** 가릴 자리(겹치는 것은 합친다). all: 실행되는 글인지 보지 않고 모두 가린다(명령을 읽고 정할 사람이 없는 진단 파일). */
+function secretSpans(text: string, all = false): Span[] {
   const flow = new Flow(text), spans: Span[] = [];
   /** 여러 줄이면 그 줄만으로도 한 번 더 본다: 앞줄의 짝 없는 따옴표가 뒷줄의 파이프를 가리지 않게. */
   const lines = new Map<number, Flow>();
   const runs = (start: number, end: number): boolean => {
+    if (all) return false;
     if (flow.runs(start, end)) return true;
     const from = text.lastIndexOf("\n", start - 1) + 1, stop = text.indexOf("\n", end), to = stop < 0 ? text.length : stop;
     if (from === 0 && to === text.length) return false;
@@ -176,8 +185,10 @@ function secretSpans(text: string): Span[] {
     if (/["']/.test(text[start] ?? "") && end - start > 1 && text[end - 1] === text[start]) { start++; end--; }
     if (rule.key) { spans.push({ start, end, key: true }); continue; }
     if (runs(start, end)) continue;
-    for (const [a, b] of plainParts(text.slice(start, end))) spans.push({ start: start + a, end: start + b });
+    for (const [a, b] of all ? [[0, end - start] as const] : plainParts(text.slice(start, end))) spans.push({ start: start + a, end: start + b });
   }
+  const code = accessCode();
+  if (code.length >= 8) for (let at = text.indexOf(code); at >= 0; at = text.indexOf(code, at + code.length)) if (!runs(at, at + code.length)) spans.push({ start: at, end: at + code.length });
   return merged(spans);
 }
 function merged(spans: Span[]): Span[] {
@@ -200,6 +211,8 @@ export function maskSecrets(text: string, lang: TextLang = "ko"): { text: string
   return { text: cover(text, spans, lang), masked: spans.length };
 }
 export function redactSecrets(text: string, lang: TextLang = "ko"): string { return maskSecrets(text, lang).text; }
+/** 진단 파일처럼 밖으로 보내는 글: 셸로 이어지는 값도 가린다. */
+export function redactAll(text: string): string { return cover(text, secretSpans(text, true), "ko"); }
 
 const GUTTER = /^\s*(?:[│┃]\s?\s*)?/;
 const OWN_LINE = /^[\s│┃]*(?:[─━╌]{5,}|[╭╰┌└])|^\s*(?:[│┃]\s*)?[❯›>]?\s*\d{1,2}\.\s/;

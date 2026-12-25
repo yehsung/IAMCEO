@@ -6,6 +6,7 @@ import { GLANCE_DOING_MAX, GLANCE_HEADLINE_MAX, GLANCE_ITEM_LIMIT, GLANCE_NAME_M
 import type { Glance, GlanceHost, GlanceItem, GlanceLimit, GlanceLimits, GlanceWork } from "../shared/glance.ts";
 import type { HostStatusReader } from "./host-status.ts";
 import { isPushApproval } from "./push/events.ts";
+import { hideAccessCode } from "./said-secrets.ts";
 import { MASK, redactSecrets } from "./secret-mask.ts";
 import type { Store } from "./store.ts";
 import { shownLimits } from "./usage.ts";
@@ -20,7 +21,8 @@ const COMMAND_ROW = /^(?:[-*+>]\s+)*[$%❯➜]\s+[^\s\d]/;
 export function glanceLine(text: string | null | undefined, max: number): string {
   if (!text) return "";
   // JWT 는 긴 조각 규칙이 가운데만 가리기 전에 통째로 가린다.
-  let line = redactSecrets(text.slice(0, 2_000).replace(JWT, MASK))
+  // 자른 자리에 걸친 값은 모양이 달라져 지나치므로 가린 뒤에 자른다.
+  let line = hideAccessCode(redactSecrets(text.slice(0, 20_000).replace(JWT, MASK))).slice(0, 2_000)
     .replace(KEY_VALUE, (_all, name: string, value: string) => name + (/^["']/.test(value) ? value[0] + MASK + value[0] : MASK))
     .replace(/```[\s\S]*?(?:```|$)/g, "\n");
   line = line.split(/\r?\n/).map(row => row.trim()).find(row => /[\p{L}\p{N}]/u.test(row) && !COMMAND_ROW.test(row)) ?? "";

@@ -1,4 +1,4 @@
-// 0.4.0: 대화창에서 사이트 로그인 — 브라우저에 바라는 것(타입과 오류). 진짜는 server/site-browser/, 시험은 tests/site-login-fixture.ts 의 가짜다.
+// 0.4.0: 대화창에서 사이트 로그인 — 브라우저에 바라는 것(타입과 오류). 진짜는 server/site-browser/(처음 값)와 aside.ts(대표가 고른 때), 무엇을 쓸지는 chosen.ts, 시험은 tests/site-login-fixture.ts 의 가짜다.
 import type { SiteLoginInput } from "../../shared/types.ts";
 import type { PageLook } from "./page-code.ts";
 
@@ -7,8 +7,8 @@ export class BrowserGone extends Error { constructor(what: string) { super(`브�
 /** 화면을 열지 못했다(인터넷이 끊김, 사이트가 답하지 않음). 세션은 살아 있다. 브라우저의 오류 화면을 사이트의 화면으로 읽으면 안 된다. */
 export class PageFailed extends BrowserGone { constructor() { super("화면을 열지 못함"); } }
 
-/** 브라우저를 쓸 수 없는 까닭: Mac 의 빈 공간이 모자람, 받는 곳에 닿지 못함, 이 Mac 에서 켜지지 않음. */
-export type BrowserProblem = "no_space" | "no_internet" | "browser_failed";
+/** 브라우저를 쓸 수 없는 까닭: Mac 의 빈 공간이 모자람, 받는 곳에 닿지 못함, 이 Mac 에서 켜지지 않음, 고른 Aside 가 이 Mac 에 없음. */
+export type BrowserProblem = "no_space" | "no_internet" | "browser_failed" | "no_aside";
 /** updating 은 있는 것을 새 판으로 바꾸는 중. percent 는 받은 만큼(아직 모르면 없다). problem 이 있으면 지금은 받고 있지 않다. */
 export type BrowserReady = { ready: true } | { ready: false; percent?: number; updating?: true; problem?: BrowserProblem };
 
@@ -66,6 +66,8 @@ export interface SiteBrowser {
   /** 대표가 Mac 에 연 로그인 창을 쓰는 중인가. 그동안은 session 을 줄 수 없다. */
   readonly windowed?: boolean;
   session(): Promise<SiteTab>;
+  /** 다른 작업이 같은 브라우저를 쓰고 있으면 그 작업의 폴더(모르면 빈 글). 겹치지 않는 브라우저에는 없다. */
+  busy?(): Promise<{ folder: string } | null>;
   /** 로그인이 됐다. 브라우저를 껐다 켜도 남게 한다. */
   keep?(): Promise<void>;
 }

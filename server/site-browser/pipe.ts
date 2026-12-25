@@ -40,7 +40,7 @@ const encoder = new TextEncoder(), decoder = new TextDecoder();
 const HEAD = encoder.encode('{"method":"Network.');
 const latin = (bytes: Uint8Array): string => String.fromCharCode(...bytes);
 
-interface Wait { method: string; sessionId?: string; resolve(value: any): void; reject(error: CdpError): void; cancel(): void }
+interface Wait { method: string; sessionId?: string; raw?: boolean; resolve(value: any): void; reject(error: CdpError): void; cancel(): void }
 
 export class CdpPipe {
   private seq = 0;
@@ -57,6 +57,12 @@ export class CdpPipe {
   send(method: string, params: Record<string, unknown> = {}, sessionId?: string, options: SendOptions = {}): Promise<any> {
     const { id, answer } = this.expect(method, sessionId, options);
     if (!this.over) this.write(encoder.encode(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`)).catch(() => this.end());
+    return answer;
+  }
+  /** 다리(bridge.ts)가 agent-browser 의 명령을 그대로 넘길 때만 쓴다. 답에서 번호만 뗀 글(`"result":…`이나 `"error":…`, 끝의 } 포함)을 준다: 큰 답을 풀었다 다시 묶지 않는다. 브라우저의 오류 글이 들어 있으니 기록하지 않는다. */
+  relay(method: string, params: unknown, sessionId: string | undefined, timeoutMs: number): Promise<string> {
+    const { id, answer } = this.expect(method, sessionId, { timeoutMs, soft: true }, true);
+    if (!this.over) this.write(encoder.encode(`${JSON.stringify({ id, method, params: params ?? {}, ...(sessionId ? { sessionId } : {}) })}\0`)).catch(() => this.end());
     return answer;
   }
   /** 초점이 있는 칸에 비밀 값을 친다(Input.insertText). secret 은 부른 쪽이 지운다. 줄바꿈과 제어 글자는 부르기 전에 걸러져 있어야 한다. */
@@ -76,7 +82,7 @@ export class CdpPipe {
   }
   private async write(bytes: Uint8Array): Promise<void> { await this.io.write(bytes); }
 
-  private expect(method: string, sessionId: string | undefined, options: SendOptions): { id: number; answer: Promise<any> } {
+  private expect(method: string, sessionId: string | undefined, options: SendOptions, raw?: boolean): { id: number; answer: Promise<any> } {
     const id = ++this.seq, ms = options.timeoutMs ?? (sessionId ? PIPE_LIMITS.tabMs : PIPE_LIMITS.browserMs);
     const answer = new Promise<any>((resolve, reject) => {
       if (this.over) return reject(new CdpError(method, "gone"));
@@ -94,7 +100,7 @@ export class CdpPipe {
           if (sessionId) this.hooks.stuck?.(sessionId, method); else this.end();
         });
       };
-      this.waits.set(id, { method, sessionId, resolve, reject, cancel: () => stop() });
+      this.waits.set(id, { method, sessionId, raw, resolve, reject, cancel: () => stop() });
       arm();
     });
     // 기다리지 않는 명령의 실패가 서버의 '처리되지 않은 오류'가 되지 않게 한다. 기다리는 쪽에는 그대로 간다.
@@ -152,8 +158,10 @@ export class CdpPipe {
         return;
       }
     }
+    const text = decoder.decode(bytes), relayed = Number(/^\{"id":(\d+),/.exec(text)?.[1]), raw = this.waits.get(relayed);
+    if (raw?.raw) { this.waits.delete(relayed); raw.cancel(); raw.resolve(text.slice(text.indexOf(",") + 1)); return; }
     let got: { id?: number; method?: string; params?: any; sessionId?: string; result?: any; error?: { message?: string } };
-    try { got = JSON.parse(decoder.decode(bytes)); } catch { return; }
+    try { got = JSON.parse(text); } catch { return; }
     if (got.id !== undefined) {
       const wait = this.waits.get(got.id);
       if (!wait) return;

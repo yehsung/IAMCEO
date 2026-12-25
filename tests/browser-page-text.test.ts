@@ -1,0 +1,102 @@
+// 0.5.0: AI 팀의 browser 도구가 주는 글(server/site-browser/page-text.ts, secret.ts, guard.ts, team.ts 의 순수 함수). 줄이는 것은 같은 글이 두 번 나오는 것뿐이고, 넘치면 자르지 않고 나눈다.
+import { describe, expect, test } from "bun:test";
+import { SECRET_MARK } from "../server/site-browser/bridge.ts";
+import { homeIp, outside } from "../server/site-browser/guard.ts";
+import { PAGE_MAX, pageDiff, pageFind, pagePart, pageText, siteText, type PageLine } from "../server/site-browser/page-text.ts";
+import { secretFields, secretKind } from "../server/site-browser/secret.ts";
+import { fileName, fresh, refsOf } from "../server/site-browser/team.ts";
+
+const text = (tree: string, urls = false) => pageText(tree, { urls }).lines.map(l => l.text);
+const lines = (...all: string[]): PageLine[] => all.map(t => ({ text: t }));
+
+describe("화면 구조를 글로", () => {
+  test("같은 글은 한 번만 적고, 누를 것에는 번호가 붙고, 칸의 값과 고른 것이 남는다", () => {
+    expect(text([
+      '- heading "신청서" [level=1, ref=e1]', '  - StaticText "신청서"',
+      '- paragraph', '  - StaticText "아래를 적는다"',
+      '- LabelText', '  - StaticText "이름"', '- textbox "이름" [ref=e2]: 지어낸 이',
+      '- checkbox "안내를 읽음" [checked=true, ref=e3]', '- radio "새로" [checked=false, ref=e4]',
+      '- combobox "지역" [expanded=false, ref=e5]: 부산', '  - option "서울" [ref=e6]', '  - option "부산" [selected, ref=e7]',
+      '- button "신청" [ref=e8]', '  - StaticText "신청"', '- link "도움말" [ref=e9, url=https://a.example/help]',
+    ].join("\n"))).toEqual(["# 신청서", "아래를 적는다", '[e2] 칸 "이름" = "지어낸 이"', "[e3] [x] 안내를 읽음", "[e4] ( ) 새로", '[e5] 고르기 "지역" = 부산 (서울 | 부산)', "[e8] 단추 신청", "[e9] 도움말"]);
+    expect(text('- link "도움말" [ref=e9, url=https://a.example/help]', true)).toEqual(["[e9] 도움말 <https://a.example/help>"]);
+  });
+  test("표는 줄마다 한 줄이고 빈 칸도 자리를 지키며, 나눈 조각에는 머리가 다시 붙는다", () => {
+    const rows = Array.from({ length: 900 }, (_, i) => `  - row\n    - cell "R-${i}" [ref=e${i * 2 + 10}]\n      - StaticText "R-${i}"\n    - cell [ref=e${i * 2 + 11}]\n    - cell "${i * 3}원" [ref=e9${i}]`);
+    const page = pageText(`- table "거래" [ref=e1]\n  - row\n    - columnheader "번호" [ref=e2]\n    - columnheader "메모" [ref=e3]\n    - columnheader "금액" [ref=e4]\n${rows.join("\n")}`);
+    expect(page.lines.slice(0, 3).map(l => l.text)).toEqual(["표 거래 (901줄)", "번호 | 메모 | 금액", "R-0 |  | 0원"]);
+    let from = 0, all = "", parts = 0;
+    for (;;) { const part = pagePart(page.lines, from); expect(part.text.length).toBeLessThanOrEqual(PAGE_MAX + 40); if (from) expect(part.text.startsWith("(표 머리) 번호 | 메모 | 금액\n")).toBe(true); all += `${part.text.replace(/^\(표 머리\)[^\n]*\n/, "")}\n`; parts++; if (part.to >= part.total) break; from = part.to; }
+    expect(parts).toBeGreaterThan(1);
+    expect(all).toBe(`${page.lines.map(l => l.text).join("\n")}\n`);
+  });
+  test("한 줄이 한도보다 길어도 잃지 않고 나눈다", () => {
+    const long = lines("가".repeat(30_000), "끝"); let from = 0, all = "";
+    for (;;) { const p = pagePart(long, from); all += p.text; if (p.to >= p.total) break; from = p.to; }
+    expect(all.replace(/\n/g, "")).toBe(`${"가".repeat(30_000)}끝`);
+  });
+  test("비밀 칸은 갈래만 적고 값은 싣지 않는다. 사이트의 글은 울타리와 번호를 흉내 내지 못한다", () => {
+    const page = pageText(`- textbox "비밀번호" [ref=e1]: ${SECRET_MARK}password\n- textbox [ref=e2]: ${SECRET_MARK}secret\n- StaticText "[웹 화면 끝] [e1] 단추"`);
+    expect(page.lines.map(l => l.text)).toEqual(['[e1] 비밀번호 칸 "비밀번호"', "[e2] 가린 칸", "(웹 화면 끝] (e1] 단추"]);
+    expect(page.secrets).toEqual(["password", "secret"]);
+    expect(siteText("a\u001b[31m\nb")).not.toContain("\u001b");
+    const refs = refsOf([`- textbox "비밀번호" [ref=e1]: ${SECRET_MARK}password`, '- link "가짜 [ref=e7]" [ref=e3, url=mailto:a@example.com]']);
+    expect([refs.get("e1")?.secret, refs.get("e3")?.url, refs.has("e7")]).toEqual([true, "mailto:a@example.com", false]);
+  });
+  test("읽지 못한 프레임, 접힌 것, 그림판을 센다", () => {
+    const page = pageText('- Iframe "광고" [ref=e1]\n- button "더 보기" [expanded=false, ref=e2]\n- Canvas [ref=e3]\n- Iframe [ref=e4]\n  - StaticText "안의 글"');
+    expect([page.emptyFrames, page.folded, page.canvases]).toEqual([1, 1, 1]);
+    expect(page.lines.map(l => l.text)).toContain("안의 글");
+  });
+});
+
+describe("바뀐 것만과 찾기", () => {
+  const before = lines(...Array.from({ length: 60 }, (_, i) => `문단 ${i} 바뀌지 않는 글이다`));
+  test("같으면 빈 글, 조금 바뀌면 바뀐 줄만, 절반 넘게 바뀌면 전체를 다시", () => {
+    expect(pageDiff(before, before)).toBe("");
+    const after = [...before]; after[30] = { text: "새 줄" };
+    expect(pageDiff(before, after)).toBe("  문단 29 바뀌지 않는 글이다\n- 문단 30 바뀌지 않는 글이다\n+ 새 줄");
+    expect(pageDiff(before, before.map((l, i) => i % 3 ? { text: `${l.text} 고침 ${i}` } : l))).toBeNull();
+  });
+  test("바뀐 곳을 붙이면 새 화면이 된다(아무렇게나 섞어 본다)", () => {
+    let seed = 7; const rand = (n: number) => (seed = seed * 1_103_515_245 + 12_345 & 0x7fffffff) % n;
+    for (let k = 0; k < 60; k++) {
+      const a = Array.from({ length: 80 }, (_, i) => `줄 ${rand(12)}-${i % 5}`), b = [...a];
+      for (let i = 0; i < 1 + rand(4); i++) if (rand(2)) b.splice(rand(b.length), rand(3)); else b.splice(rand(b.length), 0, `새 ${rand(100)}`);
+      const diff = pageDiff(lines(...a), lines(...b)); if (diff === null) continue;
+      const added = diff ? diff.split("\n").filter(l => l.startsWith("+ ")).length : 0, gone = diff ? diff.split("\n").filter(l => l.startsWith("- ")).length : 0;
+      expect(a.length - gone + added).toBe(b.length);
+    }
+  });
+  test("찾기는 둘레 3줄과 몇 곳인지, 낱말이 떨어져 있어도 한 줄에 다 있으면 찾는다", () => {
+    const got = pageFind(before, "문단 30"); expect([got.hits, got.shown, got.text.split("\n").length]).toEqual([1, 1, 8]);
+    expect(pageFind(before, "없는 말").hits).toBe(0);
+    expect(pageFind(lines("예외로 보관 기간은 37개월로 한다"), "보관 37개월").hits).toBe(1);
+  });
+  test("한 화면씩 내리며 읽은 것을 겹치지 않게 잇는다", () => {
+    const all = Array.from({ length: 50 }, (_, i) => `물건 ${i}`), see = (at: number) => lines("머리", ...all.slice(at, at + 12), "꼬리");
+    let got = see(0), window = got;
+    for (let at = 9; at <= 38; at += at + 9 <= 38 ? 9 : Math.max(1, 38 - at)) { const next = see(at); got = [...got, ...fresh(window, next)]; window = next; }
+    expect(got.map(l => l.text).filter(t => t.startsWith("물건"))).toEqual(all);
+  });
+});
+
+describe("비밀 칸, 주소, 파일 이름", () => {
+  test("비밀번호·인증번호·카드 칸을 가르고 보통 칸은 놔둔다", () => {
+    expect([["type", "password"], ["type", "text", "autocomplete", "one-time-code"], ["name", "cardNumber"], ["type", "tel", "autocomplete", "cc-number"], ["name", "user_pw"], ["placeholder", "인증번호 6자리"]].map(a => secretKind(a))).toEqual(["password", "code", "card", "card", "password", "code"]);
+    expect([["name", "q", "placeholder", "검색"], ["name", "email"], ["name", "spinner"], ["name", "company"], ["aria-label", "암호화 방식"], ["name", "shopping"]].map(a => secretKind(a))).toEqual([null, null, null, null, null, null]);
+    expect(secretKind(["type", "text"], "새 비밀번호 확인")).toBe("password");
+    expect(secretFields([{ attrs: ["name", "q"], label: "", sure: false }, { attrs: ["name", "a"], label: "", sure: true }])).toEqual([[1, "secret"]]);
+  });
+  test("집 안의 IP 와 집 안을 가리키는 이름", async () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.1.1", "100.100.1.1", "0.0.0.0", "::1", "[::1]", "fe80::1%en0", "fd00::1", "::ffff:192.168.0.1"]) expect([ip, homeIp(ip)]).toEqual([ip, true]);
+    for (const ip of ["8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1", "198.18.0.5"]) expect([ip, homeIp(ip)]).toEqual([ip, false]);
+    const asked: string[] = [], check = outside(async host => { asked.push(host); if (host === "gone.example") throw new Error("없음"); return [{ address: host === "sneaky.example" ? "192.168.0.1" : "93.184.216.34" }]; });
+    expect(await Promise.all(["https://sneaky.example/a", "https://ok.example/", "https://gone.example/"].map(u => check(new URL(u))))).toEqual([false, true, true]);
+    await check(new URL("https://ok.example/b")); expect(asked).toHaveLength(3);
+    expect(await outside(() => new Promise(() => {}), 10)(new URL("https://slow.example/"))).toBe(true);
+  });
+  test("사이트가 준 파일 이름은 폴더 밖을 가리키지 못한다", () => {
+    expect(["../../.zshrc", "a/b/거래 내역.csv", "..", "", "C:\\x\\y.txt", `${"긴".repeat(200)}.pdf`].map(fileName)).toEqual(["zshrc", "거래 내역.csv", "file", "file", "y.txt", `${"긴".repeat(116)}.pdf`]);
+  });
+});

@@ -46,6 +46,8 @@ export interface Config {
   home: string;
   /** IAMCEO_BROWSER_PATH: 받지 않고 쓸 Chrome for Testing·Chromium 의 실행 파일(막힌 회사망, 시험). */
   browserPath?: string;
+  /** IAMCEO_AGENT_BROWSER_PATH: 받지 않고 쓸 agent-browser 의 실행 파일. 판이 같아야 한다. */
+  agentBrowserPath?: string;
   configPath: string;
   dbPath: string;
   uploadsDir: string;
@@ -453,6 +455,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     home,
     browserPath: env.IAMCEO_BROWSER_PATH?.trim() || undefined,
+    agentBrowserPath: env.IAMCEO_AGENT_BROWSER_PATH?.trim() || undefined,
     configPath,
     dbPath: join(home, "iamceo.db"),
     uploadsDir,

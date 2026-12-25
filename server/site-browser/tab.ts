@@ -4,6 +4,7 @@
 // - 로그인 탭에서는 Runtime.enable·Log.enable·Fetch.enable 을 부르지 않는다. 콘솔 글과 requestPaused 에 비밀번호가 실려 온다.
 // - 새 창과 다른 출처 프레임은 멈춘 채로 붙는다. 필요한 명령을 한꺼번에 쓰고 끝에 runIfWaitingForDebugger 를 쓴다(답을 기다리면 영영 멈춘다).
 import { CdpError, PIPE_LIMITS, type CdpEvent, type SendOptions } from "./pipe.ts";
+import { listFields, pickFields, secretFields, veilFields, type SecretKind } from "./secret.ts";
 
 /** 탭의 주인. 새 창은 연 탭의 주인을 물려받는다. */
 export type TabOwner = "login" | `team:${string}`;
@@ -19,7 +20,7 @@ export interface TabDialog { text: string; kind: "confirm" | "prompt" }
 /** 내려받는 파일. path 는 브라우저가 놓은 자리(guid 이름)이고 state 가 done 일 때 온전하다. */
 export interface TabDownload { guid: string; name: string; bytes: number; state: "going" | "done" | "failed" | "too_big"; path: string }
 
-const WORLD = "iamceo", KEYS = {
+const WORLD = "iamceo", SCALE = 2, KEYS = {
   enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" },
   tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
   backspace: { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 },
@@ -40,7 +41,15 @@ export class Tab {
   closed = false;
   dialog: TabDialog | null = null;
   usedAt = Date.now();
+  /** 이 Mac 이나 집 안을 가리키는 주소여서 닫았다. */
+  barred = false;
+  /** 맨 바깥 화면이 막힌 주소로 가려 해 보내지 않았다. */
+  denied = false;
   readonly downloads = new Map<string, TabDownload>();
+  /** 문서를 하나 부탁했고 아직 답이 오지 않았다. */
+  private asked: string | null = null;
+  private turning = false;
+  private readonly sockets = new Set<string>();
   /** 이 탭이 지금까지 보낸 요청 수. */
   requests = 0;
   private dialogSession = "";
@@ -58,6 +67,10 @@ export class Tab {
   get team(): boolean { return this.owner !== "login"; }
   /** 아직 끝나지 않은 요청이 있는가. */
   get busy(): boolean { return this.going.size > 0; }
+  /** 다른 화면으로 넘어가는 중인가(문서를 기다리거나 아직 다 뜨지 않음). */
+  get moving(): boolean { return this.asked !== null || this.turning; }
+  /** 소켓으로 갱신되는 화면인가. */
+  get live(): boolean { return this.sockets.size > 0; }
   owns(sessionId: string): boolean { return this.sessions.includes(sessionId); }
   hasFrame(frameId: string): boolean { return this.frameIds.has(frameId); }
 
@@ -73,6 +86,8 @@ export class Tab {
       send("Runtime.runIfWaitingForDebugger"),
     ]);
   }
+  /** 부탁한 문서가 파일이었다. 화면은 그대로 있다. */
+  stayed(): void { this.asked = null; this.turning = false; this.wake(); }
   addFrame(sessionId: string, frameId: string): void { this.sessions.push(sessionId); this.frameIds.add(frameId); void this.prepare(sessionId, false); }
   /** 프레임이 사라졌으면 true, 탭 자체면 false. */
   dropFrame(sessionId: string): boolean {
@@ -103,6 +118,8 @@ export class Tab {
   wake(): void { for (const work of [...this.watchers]) work(); }
   end(): void { if (!this.closed) { this.closed = true; this.dialog = null; this.wake(); } }
   network(name: string, requestId: string): void {
+    if (name === "webSocketCreated") this.sockets.add(requestId); else if (name === "webSocketClosed") this.sockets.delete(requestId);
+    if (requestId === this.asked && (name === "loadingFinished" || name === "loadingFailed")) { this.asked = null; this.wake(); }
     if (name === "requestWillBeSent") { this.going.add(requestId); this.requests++; } else if (name === "loadingFinished" || name === "loadingFailed") this.going.delete(requestId);
   }
   event({ method, params, sessionId }: CdpEvent): void {
@@ -116,8 +133,10 @@ export class Tab {
       case "Page.frameNavigated":
         this.frameIds.add(params.frame.id);
         // 앞 화면이 보내던 요청은 끝났다는 소식이 오지 않기도 한다.
-        if (params.frame.id === this.targetId) this.going.clear();
+        if (params.frame.id === this.targetId) { this.going.clear(); this.sockets.clear(); this.asked = null; this.wake(); }
         return;
+      case "Page.frameStartedLoading": if (params.frameId === this.targetId) this.turning = true; return;
+      case "Page.frameStoppedLoading": if (params.frameId === this.targetId) { this.turning = false; this.asked = null; this.wake(); } return;
       case "Page.javascriptDialogOpening": {
         const kind = params.type as string;
         if (kind !== "confirm" && kind !== "prompt") { void this.host.send("Page.handleJavaScriptDialog", { accept: true }, sessionId, { soft: true }).catch(() => undefined); return; }
@@ -126,11 +145,15 @@ export class Tab {
         return this.wake();
       }
       case "Page.javascriptDialogClosed": this.dialog = null; return this.wake();
-      case "Fetch.requestPaused": void this.gate(params.requestId, String(params.request?.url ?? ""), sessionId!); return;
+      case "Fetch.requestPaused":
+        if (params.frameId === this.targetId) this.asked = String(params.networkId ?? "");
+        void this.gate(params.requestId, String(params.request?.url ?? ""), sessionId!, params.frameId === this.targetId);
+        return;
     }
   }
-  private async gate(requestId: string, url: string, sessionId: string): Promise<void> {
+  private async gate(requestId: string, url: string, sessionId: string, main: boolean): Promise<void> {
     const ok = await this.host.allowed(this, url).catch(() => false);
+    if (!ok && main) this.denied = true;
     await this.host.send(ok ? "Fetch.continueRequest" : "Fetch.failRequest", { requestId, ...(ok ? {} : { errorReason: "BlockedByClient" }) }, sessionId, { soft: true }).catch(() => undefined);
   }
 
@@ -156,11 +179,13 @@ export class Tab {
   async quiet(ms: number, still = 400): Promise<void> {
     const until = Date.now() + ms;
     for (let since = Date.now(); Date.now() < until && !this.closed && !this.dialog;) {
-      if (this.busy) since = Date.now();
-      if (Date.now() - since >= still) return;
-      await Bun.sleep(50);
+      const left = this.busy ? 25 : still - (Date.now() - since);
+      if (this.busy) since = Date.now(); else if (left <= 0) return;
+      await Bun.sleep(Math.min(25, left));
     }
   }
+  /** 다른 화면으로 넘어가는 중이면 다 뜰 때까지(ms 까지). */
+  async settled(ms: number): Promise<void> { for (const until = Date.now() + ms; this.moving && !this.closed && !this.dialog && Date.now() < until;) await this.changed(Math.min(250, until - Date.now())); }
   /** 프레임들. 첫째가 맨 바깥 화면이다. 넘어가는 중이라 맨 바깥 화면이 없으면 빈 목록. */
   async frames(): Promise<TabFrame[]> {
     type Tree = { frame: { id: string }; childFrames?: Tree[] };
@@ -174,7 +199,7 @@ export class Tab {
     return all[0]?.[0] ? all.flat().filter(frame => frame !== null) : [];
   }
   private async evaluate(frame: TabFrame, expression: string, returnByValue: boolean): Promise<any> {
-    const got = await this.host.send("Runtime.evaluate", { expression, contextId: frame.contextId, returnByValue }, frame.sessionId);
+    const got = await this.host.send("Runtime.evaluate", { expression, contextId: frame.contextId, returnByValue, awaitPromise: returnByValue }, frame.sessionId);
     // 오류의 글에는 화면의 글이 섞인다. 싣지 않는다.
     if (got.exceptionDetails) throw new CdpError("Runtime.evaluate", "refused");
     return returnByValue ? got.result?.value : got.result?.objectId;
@@ -182,6 +207,31 @@ export class Tab {
   run<T>(frame: TabFrame, fn: (...args: any[]) => T, ...args: unknown[]): Promise<Awaited<T>> { return this.evaluate(frame, inPage(fn, ...args), true); }
   /** 모든 프레임에서 부른다. 부르지 못한 프레임은 null. */
   each<T>(frames: readonly TabFrame[], fn: (...args: any[]) => T, ...args: unknown[]): Promise<(Awaited<T> | null)[]> { return Promise.all(frames.map(frame => this.run(frame, fn, ...args).catch(() => null))); }
+
+  /** 비밀 칸(비밀번호·인증번호·카드)의 자리(backendNodeId)와 갈래. 값은 읽지 않는다. 읽지 못한 프레임이 있으면 던진다. */
+  async secretNodes(): Promise<Map<number, SecretKind>> {
+    const out = new Map<number, SecretKind>();
+    await Promise.all((await this.frames()).map(async frame => {
+      const found = secretFields(await this.run(frame, listFields));
+      if (!found.length) return;
+      const at = frame.sessionId, list = await this.evaluate(frame, inPage(pickFields, found.map(([i]) => i)), false) as string;
+      const { result } = await this.host.send("Runtime.getProperties", { objectId: list, ownProperties: true }, at) as { result: { name: string; value?: { objectId?: string } }[] };
+      await Promise.all(result.filter(item => /^\d+$/.test(item.name) && item.value?.objectId).map(async item => {
+        const { node } = await this.host.send("DOM.describeNode", { objectId: item.value!.objectId }, at) as { node: { backendNodeId: number } };
+        out.set(node.backendNodeId, found[Number(item.name)]![1]);
+      }));
+      void this.host.send("Runtime.releaseObject", { objectId: list }, at, { soft: true }).catch(() => undefined);
+    }));
+    return out;
+  }
+  /** 비밀 칸의 글을 가린 그림. 가리지 못한 프레임이 있으면 던진다. */
+  async veiledShot(quality: number, longest: number): Promise<string | null> {
+    const frames = await this.frames(), veiled: TabFrame[] = [];
+    try {
+      await Promise.all(frames.map(async frame => { const found = secretFields(await this.run(frame, listFields)); if (found.length) { veiled.push(frame); await this.run(frame, veilFields, found.map(([i]) => i), true); } }));
+      return await this.shot(quality, longest);
+    } finally { await Promise.all(veiled.map(frame => this.run(frame, veilFields, [], false).catch(() => undefined))); }
+  }
 
   // ---- 누르고 치기 ----
   /** 요소를 돌려주는 함수로 찾아 가운데를 누른다. 없거나 다른 것에 덮여 있으면 false. */
@@ -226,9 +276,14 @@ export class Tab {
     const { cssLayoutViewport: v } = await this.send("Page.getLayoutMetrics") as { cssLayoutViewport: { clientWidth: number; clientHeight: number } };
     return { width: v.clientWidth, height: v.clientHeight };
   }
-  /** jpeg 의 base64. 되묻는 창이 떠 있거나 그사이 뜨면 null: 그동안은 그림이 오지 않는다. */
-  shot(quality = 60): Promise<string | null> {
-    return this.unlessAsked(async () => (await this.send("Page.captureScreenshot", { format: "jpeg", quality, optimizeForSpeed: true })).data as string);
+  /** jpeg 의 base64. 되묻는 창이 떠 있거나 그사이 뜨면 null: 그동안은 그림이 오지 않는다. longest 를 주면 긴 변이 그 픽셀을 넘지 않게 줄인다. */
+  shot(quality = 60, longest?: number): Promise<string | null> {
+    return this.unlessAsked(async () => {
+      const size = longest ? await this.viewport() : null;
+      // 화면은 두 배로 그려진다(launch.ts). clip 의 scale 은 그 위에 곱해진다.
+      const clip = size && { clip: { x: 0, y: 0, width: size.width, height: size.height, scale: Math.min(1, longest! / (Math.max(size.width, size.height) * SCALE)) } };
+      return (await this.send("Page.captureScreenshot", { format: "jpeg", quality, optimizeForSpeed: true, ...clip })).data as string;
+    });
   }
   async answer(ok: boolean): Promise<void> {
     if (!this.dialog) return;

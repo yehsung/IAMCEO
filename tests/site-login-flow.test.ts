@@ -53,7 +53,7 @@ describe("카드", () => {
     // 그래도 막혔다고 다시 부르면 카드를 올린다.
     expect(JSON.stringify(await t.ask())).toContain("카드를 올렸다");
     t.site.here = false;
-    expect(t.logins.capability()).toEqual({ siteLogin: false, siteLoginView: false });
+    expect(t.logins.capability()).toEqual({ siteLogin: false, siteLoginView: false, webBrowserChoice: false });
     expect(names(t)).not.toContain("site_login");
   });
 

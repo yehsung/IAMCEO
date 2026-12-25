@@ -32,7 +32,7 @@ function setup(more: Partial<InstallOptions> = {}, home = realpathSync(mkdtempSy
     const { status = range ? 206 : 200, headers = {}, send = body.length, then = "end" }: Reply = s.reply?.(body) ?? {};
     res.writeHead(status, { "content-length": body.length - from, "x-goog-hash": hashOf(body), "x-goog-generation": "1", ...(range ? { "content-range": `bytes ${from}-${body.length - 1}/${body.length}` } : {}), ...headers });
     if (send >= body.length) return void res.end(body.subarray(from));
-    res.write(body.subarray(from, from + send), () => { if (then === "cut") setTimeout(() => res.destroy(), 20); });
+    res.write(body.subarray(from, from + send), () => { if (then === "cut") setTimeout(() => req.socket.destroy(), 20); }); // res.destroy() 는 Bun 에서 몸 끝에 머리글 조각을 덧붙이기도 한다
   });
   server.listen(0, "127.0.0.1");
   cleanup.push(() => { server.closeAllConnections(); server.close(); });

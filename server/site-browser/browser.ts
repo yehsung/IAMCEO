@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { systemProcesses, type ProcessTable } from "../process-tree.ts";
 import { BrowserGone, type BrowserProblem, type BrowserReady, type SiteBrowser, type SiteTab } from "../site-login/port.ts";
+import { CdpBridge, passedNetwork, type TeamLink } from "./bridge.ts";
 import { teamUrl } from "./guard.ts";
 import { BrowserInstall, type InstallOptions } from "./install.ts";
 import { launchArgs, launchCommand, launchEnv, scrubProfile, writePreferences } from "./launch.ts";
@@ -44,6 +45,8 @@ export interface OwnBrowserOptions {
   allowLocal?: boolean;
   /** 팀의 탭이 여는 문서의 주소를 보내기 전에 하나 더 본다(teamUrl 을 지난 것만 온다). */
   allow?: (url: URL) => Promise<boolean>;
+  /** 팀의 탭이 받은 문서가 온 IP. false 면 그 탭을 닫는다. 없으면 보지 않는다. */
+  peer?: (ip: string) => boolean;
   spawn?: SpawnBrowser;
   table?: ProcessTable;
   install?: Partial<InstallOptions>;
@@ -63,10 +66,18 @@ interface Live {
   asked: boolean;
   /** 창 모드에서 열려 있는 화면들. */
   windows: Set<string>;
+  /** 다리가 팀에게 준 세션. 우리 탭의 세션과 따로다. */
+  linked: Map<string, TeamLink>;
 }
 
 export class OwnBrowser implements SiteBrowser {
   readonly install: BrowserInstall;
+  /** 팀의 agent-browser 가 붙는 자리. 부르기 전에는 포트를 열지 않는다. */
+  readonly bridge = new CdpBridge({
+    teamAll: memberId => { const main = this.teamMain(memberId); return main ? [main, ...this.popups(main)] : []; }, openTeam: memberId => this.openTeam(memberId), dropTab: tab => this.dropTab(tab),
+    relay: (method, params, sessionId, ms) => this.live && !this.live.dead ? this.live.cdp.relay(method, params, sessionId, ms) : Promise.reject(new BrowserGone("꺼짐")),
+    mayOpen: raw => this.mayOpen(raw),
+  });
   readonly dir: string;
   private readonly profile: string;
   private readonly incoming: string;
@@ -98,6 +109,10 @@ export class OwnBrowser implements SiteBrowser {
       ...options.install, settled: problem => { options.install?.settled?.(problem); for (const heard of this.settled) heard(problem); },
     });
   }
+
+  get allowLocal(): boolean { return !!this.options.allowLocal; }
+  /** 팀의 탭이 열어도 되는 주소인가. 문서를 부탁할 때마다(넘겨 줄 때도) 본다. */
+  async mayOpen(raw: string): Promise<boolean> { const url = teamUrl(raw, { allowLocal: this.options.allowLocal }); return !!url && (!this.options.allow || await this.options.allow(url)); }
 
   // ---- 쓸 수 있는가 ----
   available(): boolean { return !this.closed && process.platform === "darwin"; }
@@ -146,10 +161,11 @@ export class OwnBrowser implements SiteBrowser {
       writePreferences(this.profile, allowLocal);
       rmSync(this.incoming, { recursive: true, force: true });
       mkdirSync(this.incoming, { recursive: true, mode: 0o700 });
-      const live: Live = { mode, root: now.root, tabs: new Map(), sessions: new Map(), fresh: new Map(), creating: 0, steady: false, asked: false, dead: false, windows: new Set() } as unknown as Live;
+      const live: Live = { mode, root: now.root, tabs: new Map(), sessions: new Map(), fresh: new Map(), creating: 0, steady: false, asked: false, dead: false, windows: new Set(), linked: new Map() } as unknown as Live;
       Object.assign(live, this.open(launchCommand(now.bin, launchArgs({ profile: this.profile, mode, version: now.version, lang, allowLocal })), {
         event: event => this.event(live, event),
         network: (name, requestId, sessionId) => live.sessions.get(sessionId)?.network(name, requestId),
+        openNetwork: (name, sessionId) => passedNetwork(name) && live.linked.has(sessionId) || !!this.options.peer && name === "responseReceived" && !!live.sessions.get(sessionId)?.team,
         paused: sessionId => !!live.sessions.get(sessionId)?.dialog,
         stuck: (sessionId, method) => { const tab = live.sessions.get(sessionId); if (tab) { console.warn(`[browser] 답하지 않는 화면을 닫습니다(${method})`); void this.closeTab(live, tab); } },
         gone: () => this.gone(live),
@@ -191,7 +207,8 @@ export class OwnBrowser implements SiteBrowser {
   private gone(live: Live): void {
     live.dead = true;
     for (const tab of live.tabs.values()) tab.end();
-    live.tabs.clear(); live.sessions.clear(); live.fresh.clear();
+    live.tabs.clear(); live.sessions.clear(); live.fresh.clear(); live.linked.clear();
+    this.bridge.end();
     if (this.live !== live) return;
     this.live = null;
     if (live.asked) return;
@@ -231,9 +248,27 @@ export class OwnBrowser implements SiteBrowser {
     this.restTimer = setTimeout(() => { if (this.live && !this.window && !this.logins && !this.working && !this.live.tabs.size) void this.stop(); }, this.limits.restMs);
     this.restTimer.unref?.();
   }
+  /** 지울 로그인 상태가 있을 수 있는가. */
+  get hasProfile(): boolean { return existsSync(this.profile); }
+  /** 남은 로그인 상태를 모두 지운다: 끄고 프로필을 통째로 없앤다. 받아 둔 브라우저는 그대로다. */
+  async clearLogins(): Promise<void> {
+    if (this.window || this.logins) throw new BrowserGone("로그인하는 중");
+    await this.stop();
+    while (this.stopping) await this.stopping;
+    const work = (async () => {
+      if (!await this.sweep()) throw new BrowserGone("브라우저가 끝나지 않음");
+      rmSync(this.profile, { recursive: true, force: true });
+      this.lastUrls.clear();
+    })();
+    // 지우는 동안에는 켜지 않는다.
+    const held = work.catch(() => undefined).finally(() => { if (this.stopping === held) this.stopping = null; });
+    this.stopping = held;
+    await work;
+  }
   /** 서버가 꺼진다. 받는 중이면 끊는다(받은 조각은 남는다). */
   async close(): Promise<void> {
     this.closed = true;
+    this.bridge.end();
     this.install.stop();
     if (this.restTimer) clearTimeout(this.restTimer);
     await this.stop(3_000);
@@ -264,9 +299,24 @@ export class OwnBrowser implements SiteBrowser {
 
   // ---- 탭 ----
   private event(live: Live, event: CdpEvent): void {
-    const { method, params, sessionId } = event;
+    const { method, params, sessionId } = event, link = sessionId ? live.linked.get(sessionId) : undefined;
+    if (link) {
+      // 다리가 붙인 세션에서 붙은 프레임도 그 직원의 것이다.
+      if (method === "Target.attachedToTarget") { live.linked.set(params.sessionId, link); link.sessions.set(params.sessionId, link.sessions.get(sessionId!)!); link.event(method, params, sessionId); }
+      else if (method === "Target.detachedFromTarget") this.unlink(live, params.sessionId, params.targetId, sessionId);
+      else link.heard(event);
+      return;
+    }
     switch (method) {
       case "Target.attachedToTarget": {
+        const again = sessionId ? undefined : live.tabs.get(params.targetInfo.targetId);
+        // 이미 우리 탭인 것에 또 붙었다: 다리가 그 직원에게 준 세션이다.
+        if (again) {
+          const to = again.team ? this.bridge.link(again.owner.slice(5)) : undefined;
+          if (!to) { void live.cdp.send("Target.detachFromTarget", { sessionId: params.sessionId }).catch(() => undefined); return; }
+          live.linked.set(params.sessionId, to); to.sessions.set(params.sessionId, again); to.event(method, params);
+          return;
+        }
         const { targetInfo, sessionId: at } = params, parent = sessionId ? live.sessions.get(sessionId) : undefined;
         if (targetInfo.type === "iframe") {
           if (parent) { live.sessions.set(at, parent); parent.addFrame(at, targetInfo.targetId); } else void live.cdp.send("Runtime.runIfWaitingForDebugger", {}, at, { soft: true }).catch(() => undefined);
@@ -277,13 +327,14 @@ export class OwnBrowser implements SiteBrowser {
         if (opener) {
           const tab = this.adopt(live, targetInfo.targetId, at, opener.owner, opener.targetId);
           if ([...live.tabs.values()].filter(x => x.owner === opener.owner && x.openerId).length > BROWSER_LIMITS.popups) void this.closeTab(live, tab);
-          else opener.wake();
+          else { opener.wake(); if (tab.team) this.bridge.link(tab.owner.slice(5))?.opened(tab, String(targetInfo.url ?? "")); }
         } else if (live.creating) { live.fresh.set(targetInfo.targetId, at); }
         // 주인을 모르는 탭은 두지 않는다.
         else void live.cdp.send("Target.closeTarget", { targetId: targetInfo.targetId }).catch(() => undefined);
         return;
       }
       case "Target.detachedFromTarget": {
+        if (this.unlink(live, params.sessionId, params.targetId)) return;
         const tab = live.sessions.get(params.sessionId);
         live.sessions.delete(params.sessionId);
         live.cdp.drop(params.sessionId);
@@ -298,19 +349,30 @@ export class OwnBrowser implements SiteBrowser {
       case "Browser.downloadWillBegin": return this.downloading(live, params);
       case "Browser.downloadProgress": return this.progress(live, params);
     }
-    if (sessionId) live.sessions.get(sessionId)?.event(event);
+    const tab = sessionId ? live.sessions.get(sessionId) : undefined;
+    if (method === "Network.responseReceived") { if (tab && params.type === "Document" && this.options.peer?.(String(params.response?.remoteIPAddress ?? "")) === false) { console.warn("[browser] 이 Mac 이나 집 안을 가리키는 주소라 탭을 닫습니다"); tab.barred = true; void this.closeTab(live, tab); } return; }
+    tab?.event(event);
+  }
+  /** 다리가 준 세션이 떨어졌다. 다리의 것이 아니면 false. */
+  private unlink(live: Live, sessionId: string, targetId: string, parent?: string): boolean {
+    const link = live.linked.get(sessionId);
+    if (!link) return false;
+    live.linked.delete(sessionId); live.cdp.drop(sessionId);
+    if (link.sessions.delete(sessionId)) link.event("Target.detachedFromTarget", { sessionId, targetId }, parent);
+    return true;
   }
   private adopt(live: Live, targetId: string, sessionId: string, owner: TabOwner, openerId?: string): Tab {
     const tab = new Tab({
       send: (method, params, at, options) => live.cdp.send(method, params, at, options),
       secret: (at, bytes) => live.cdp.sendSecret(at, bytes),
-      allowed: async (_tab, raw) => { const url = teamUrl(raw, { allowLocal: this.options.allowLocal }); return !!url && (!this.options.allow || await this.options.allow(url)); },
+      allowed: (_tab, raw) => this.mayOpen(raw),
     }, targetId, sessionId, owner, openerId);
     live.tabs.set(targetId, tab); live.sessions.set(sessionId, tab);
     return tab;
   }
   private forget(live: Live, tab: Tab): void {
     live.tabs.delete(tab.targetId);
+    if (tab.team) this.bridge.link(tab.owner.slice(5))?.closed(tab);
     for (const [sessionId, owner] of live.sessions) if (owner === tab) { live.sessions.delete(sessionId); live.cdp.drop(sessionId); }
     tab.end();
     this.rest();
@@ -416,6 +478,7 @@ export class OwnBrowser implements SiteBrowser {
     if (tab.downloads.has(guid)) return;
     const item: TabDownload = { guid, name: String(suggestedFilename ?? ""), bytes: 0, state: "going", path: join(this.incoming, guid) };
     tab.downloads.set(guid, item);
+    if (frameId === tab.targetId) tab.stayed();
     for (let at = tab; at.openerId;) { const opener = live.tabs.get(at.openerId); if (!opener) break; opener.downloads.set(guid, item); opener.wake(); at = opener; }
     tab.wake();
   }

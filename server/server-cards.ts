@@ -18,7 +18,7 @@
 import type { Database } from "bun:sqlite";
 import { isErrorCode, type ErrorCode } from "../shared/error-codes.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
-import type { AnswerReq, Decision, DecisionChange, DecisionOption, SiteLoginBy, SiteLoginCard, SiteLoginFields, SiteLoginViewOnly } from "../shared/types.ts";
+import type { AnswerReq, Decision, DecisionChange, DecisionOption, SiteLoginBy, SiteLoginCard, SiteLoginFields, SiteLoginViewOnly, WebBrowserChoice } from "../shared/types.ts";
 import type { Baseline } from "./site-login/judge.ts";
 import type { NewDecision, Store } from "./store.ts";
 import { hostOf } from "./site-login/address.ts";
@@ -41,7 +41,7 @@ export interface ServerCardTargets {
    * 비밀번호·인증번호·아이디는 여기에도 result 에도 적지 않는다.
    */
   site_login: { memberId: string; loginUrl: string; returnUrl?: string; origin: string; domain: string; from?: string; reason: string; newSite: boolean; fields: SiteLoginFields; viewOnly?: SiteLoginViewOnly;
-    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[]; pending?: boolean };
+    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[]; pending?: boolean; /** 0.5.0: 이 로그인을 하는 브라우저. IAMCEO 브라우저면 칸이 없다. */ browser?: WebBrowserChoice };
 }
 export type ServerCardKind = keyof ServerCardTargets;
 export type ServerCardState = "asked" | "running" | "done" | "failed" | "closed";
@@ -243,9 +243,9 @@ export class ServerCards {
   siteLoginOf(decisionId: string, who: string, open: boolean): SiteLoginCard | null {
     const card = this.get(decisionId) as ServerCard<"site_login"> | null;
     if (card?.kind !== "site_login") return null;
-    const { origin, domain, from, reason, newSite, fields, viewOnly } = card.target, by = (card.result as { by?: SiteLoginBy } | null)?.by;
+    const { origin, domain, from, reason, newSite, fields, viewOnly, browser } = card.target, by = (card.result as { by?: SiteLoginBy } | null)?.by;
     const state = card.state === "done" ? "done" : card.state === "running" ? "checking" : card.state === "asked" && open ? "asked" : "closed";
-    return { origin, host: hostOf(origin), domain, ...(from ? { from } : {}), reason, by: who, ...(newSite ? { newSite: true as const } : {}), fields, ...(viewOnly ? { viewOnly } : {}), state, ...(state === "done" && by ? { doneBy: by } : {}) };
+    return { origin, host: hostOf(origin), domain, ...(from ? { from } : {}), reason, by: who, ...(newSite ? { newSite: true as const } : {}), fields, ...(viewOnly ? { viewOnly } : {}), state, ...(state === "done" && by ? { doneBy: by } : {}), ...(browser ? { browser } : {}) };
   }
 
   // ---- 다시 켜졌을 때 ----

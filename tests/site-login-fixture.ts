@@ -56,6 +56,9 @@ export class FakeSite implements SiteBrowser {
   opening: Promise<void> | null = null;
   /** Mac 의 인터넷이 끊겼다. */
   offline = false;
+  /** 다른 작업이 쓰는 중(Aside). */
+  busyAt: { folder: string } | null = null;
+  async busy() { return this.busyAt; }
   available() { return this.here; }
   prepare() { this.prepared++; return this.ready; }
   prepared = 0;
@@ -109,9 +112,9 @@ class FakeTab implements SiteTab {
 export const codeOf = async (work: () => unknown): Promise<string | null> => { try { await work(); return null; } catch (e) { return (e as ApiError).code ?? `던짐: ${(e as Error).message}`; } };
 
 /** 비서 모드 프로젝트에 팀장 하나. 브라우저는 가짜, 저장소·전달·도구·카드는 진짜다. */
-export async function loginFixture(opts: { site?: FakeSite; now?: () => number; timings?: SiteLoginTimings } = {}) {
+export async function loginFixture(opts: { site?: FakeSite; aside?: FakeSite; now?: () => number; timings?: SiteLoginTimings } = {}) {
   const site = opts.site ?? new FakeSite();
-  const t = await secretaryOn({ siteLogin: { browser: site, now: opts.now, timings: { pollMs: 1, frameMs: 1, ...opts.timings } } });
+  const t = await secretaryOn({ siteLogin: { browser: site, ...(opts.aside ? { aside: opts.aside } : {}), now: opts.now, timings: { pollMs: 1, frameMs: 1, ...opts.timings } } });
   const lead = await withWorker(t, "자료 정리", "data"), logins = t.orch.siteLogins;
   const ask = (args: Record<string, unknown> = {}, member: Member = lead) => t.call(member, "site_login", { login_url: LOGIN, return_url: DATA, reason: "거래 자료 내려받기", ...args });
   const cards = () => t.store.listOpenDecisions(t.project.id).filter(d => d.siteLogin);

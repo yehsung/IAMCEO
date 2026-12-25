@@ -83,7 +83,7 @@ import { flowRoutes } from "./routes/flow.ts";
 import { agentBuildRoutes, buildQueueRoutes } from "./routes/build-queue.ts";
 import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
-import { siteLoginRoutes } from "./routes/site-logins.ts";
+import { siteBrowserRoutes, siteLoginRoutes } from "./routes/site-logins.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
 import { projectNoteRoutes } from "./routes/project-notes.ts";
@@ -531,6 +531,8 @@ const SettingsSchema = z
     ownerAddress: z.string().max(200),
     // 0.4.0: 대표에 대한 기억. false 면 끄고, true 면 저장한 줄을 지운다(처음 값이 켜짐이다).
     ownerMemory: z.boolean(),
+    // 0.5.0: 웹 일에 쓸 브라우저. 이름의 규칙과 바꿔도 되는 때는 저장할 때 본다(web_browser_name·web_browser_busy·web_browser_no_aside).
+    webBrowser: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("own") }), z.strictObject({ kind: z.literal("aside") }), z.strictObject({ kind: z.literal("custom"), name: z.string().max(400) })]),
   })
   .partial()
   .strict();
@@ -1139,7 +1141,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         ...v040Capabilities(store.db),
         ...programs.capability(),
         // 0.4.0: 대화창에서 사이트 로그인. 끄지 않았을 때(IAMCEO_SITE_LOGIN=0). 브라우저를 아직 받지 않았어도 켠다.
-        ...(orch.siteLogins?.capability?.() ?? { siteLogin: false, siteLoginView: false }),
+        ...(orch.siteLogins?.capability?.() ?? { siteLogin: false, siteLoginView: false, webBrowserChoice: false }),
       } };
       return Response.json(body);
     }),
@@ -1579,6 +1581,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       resend: async (id, existing) => { if (!orch.resendMessage) return existing; await requireReachable(id, existing.targetMemberId); return orch.resendMessage(existing); } }),
     ...programRoutes(kit, { runs: programs.runs, leftovers: programs.leftovers, preview: programs.preview, stillAuthorized,
       deviceOf: req => { const principal = principalOf(req); return principal?.kind === "device" ? principal.id : undefined; } }),
+    ...siteBrowserRoutes(kit, { info: () => orch.webBrowserInfo?.(), clear: async () => orch.clearWebLogins?.() }),
     ...siteLoginRoutes(kit, { logins: orch.siteLogins, viewerOf: req => { const principal = principalOf(req); return principal?.kind === "device" ? `device:${principal.id}` : "shared"; } }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);

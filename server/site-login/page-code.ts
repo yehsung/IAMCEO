@@ -140,6 +140,22 @@ export function focusOf(mark?: string): { kind: "frame" } | { kind: "field"; ori
   return { kind: "field", origin: location.origin, password: el.type === "password" };
 }
 
+/**
+ * 사이트가 되묻는 창(confirm)을 대신 받는다: 글을 적어 두고 정해 둔 답(처음은 '취소')을 준다. Aside 에서만 쓴다. 그냥 두면 Aside 가 묻지 않고 '확인'으로 답한다.
+ * 맨 바깥 화면에서만 된다: 프레임의 evaluate 는 사이트와 떨어진 세계에서 돌아 confirm 을 바꾸지 못한다(다른 함수들은 화면만 읽으므로 상관없다).
+ */
+export function holdDialogs(): void {
+  const win = window as any;
+  if (win.__iamceoAsk) return;
+  const ask = win.__iamceoAsk = { text: null as string | null, next: false };
+  win.confirm = (message: unknown) => { const answer = ask.next; ask.next = false; ask.text = answer ? null : String(message ?? "").slice(0, 300); return answer; };
+}
+export function takeDialog(next: boolean | null): string | null {
+  const ask = (window as any).__iamceoAsk;
+  if (!ask) return null;
+  if (next !== null) { ask.next = next; ask.text = null; }
+  return ask.text;
+}
 /** 표시를 단 요소(그림자 안까지). 누를 단추를 찾을 때 쓴다. */
 export function markedField(name: string): unknown {
   const find = (root: any): any => {

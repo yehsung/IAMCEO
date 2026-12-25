@@ -1,6 +1,7 @@
 // 직원 쪽 업무 흐름(H): MCP 도구, 지시(team_assign), 보고(post), ask, 결재 닫기·할 일 정리, 직접 띄운 CLI 의 수신함과 대기.
 // orchestrator.ts 에서 옮겨 왔다(동작은 그대로다). 원본을 저장소에 쓰고 전달 의도를 줄 세운 뒤 펌프를 민다.
 // 턴 상태는 Orchestrator 의 것을 TurnContext 로만 읽고 쓴다. 세션 수명·펌프는 Orchestrator 가 맡고, 여기서는 포트로만 부른다.
+import { createHash } from "node:crypto";
 import type { AgentOperationContext, ManualInboxAckRequest, ManualInboxAckResult, ManualInboxBatch } from "../../shared/operations.ts";
 import type { Attachment, Decision, DecisionCloseFollowUp, DecisionCloseKind, DecisionOption, Delivery, Member, Message, MessageKind, MessageMemory, Project, Todo, TodoOutcome, WorkItem, WorkSec } from "../../shared/types.ts";
 import { attachmentLines, formatAnswer, formatAnswerFor, formatInstruction, formatReport, formatSystem, isTidy, normalizeQuote, normalizeSpace, QUOTE_SCAN_PAGES, quotedInline, quoteMatches, quoteNeedsContext, type QuoteSource, type VerifiedQuote } from "../delivery-text.ts";
@@ -406,6 +407,7 @@ export class MemberFlows {
       this.agentOperations.set(key, reading);
       return reading;
     }
+    if (name === "browser") return this.browserOperation(current, args, context.operationId, signal);
     let reserved = false;
     const previous = this.store.agentOperation(current.id, name, context.operationId, args, () => {
       reserved = true;
@@ -427,6 +429,30 @@ export class MemberFlows {
     ).finally(() => { this.agentOperations.delete(context.operationId); });
     this.agentOperations.set(context.operationId, execution);
     return execution;
+  }
+
+  /**
+   * 0.5.0: browser 도구의 영수증. 인자에는 칸에 쓴 글이, 결과에는 로그인한 화면의 글이 있어 DB 에는 어떤 동작이었는지만 남긴다.
+   * 결과는 메모리에 2분, 50개까지만 두어 연결이 끊겨 다시 온 같은 부름에 그대로 준다. 그 뒤에 온 것은 다시 하지 않고 화면을 읽으라고 답한다.
+   */
+  private readonly browserResults = new Map<string, { print: string; result: Promise<AgentToolResult>; at: number }>();
+  private async browserOperation(member: Member, args: Record<string, unknown>, operationId: string, signal?: AbortSignal): Promise<AgentToolResult> {
+    const key = `${member.id}:${operationId}`, print = createHash("sha256").update(JSON.stringify(args)).digest("base64"), was = this.browserResults.get(key);
+    if (was) {
+      if (was.print !== print) throw new ApiError(409, "다른 요청에 사용된 operationId입니다", "OPERATION_CONFLICT");
+      return was.result;
+    }
+    let reserved = false;
+    const action = typeof args.action === "string" ? args.action.slice(0, 20) : Array.isArray(args.steps) ? "steps" : "read";
+    const kept = this.store.agentOperation(member.id, "browser", operationId, { action }, (): AgentToolResult => { reserved = true; return { text: "이 동작은 앞서 받았고 다시 하지 않았다. 화면 글은 남겨 두지 않는다. read 로 지금 화면을 확인한다" }; });
+    if (!reserved) return kept;
+    // 부른 쪽이 끊어도 하던 동작은 끝난다. 결과를 버리지 않게 끊는 신호를 넘기지 않고, 기다리기만 여기서 그만둔다.
+    const result = this.handleAgentTool(member, "browser", args), one = { print, result, at: Date.now() };
+    this.browserResults.set(key, one);
+    result.catch(() => undefined).finally(() => { one.at = Date.now(); const timer = setTimeout(() => { if (this.browserResults.get(key) === one) this.browserResults.delete(key); }, 2 * 60_000); timer.unref?.(); });
+    for (const old of this.browserResults.keys()) { if (this.browserResults.size <= 50) break; this.browserResults.delete(old); }
+    void signal;
+    return result;
   }
 
   /** Called at the board read boundary; completion only covers the requested revision. */

@@ -130,6 +130,11 @@ export interface OrchestratorApi {
   siteLogins?: import("./site-login/sessions.ts").SiteLogins;
   /** 0.4.0: IAMCEO 브라우저. 기능을 끈 서버와 시험에는 없다. */
   siteBrowser?: import("./site-browser/browser.ts").OwnBrowser | null;
+  /** 0.5.0: AI 팀의 browser 도구. */
+  browserTeam?: import("./site-browser/team.ts").BrowserTeam | null;
+  /** 0.5.0: 웹 일에 쓸 브라우저(GET /api/site-browser)와 남은 로그인 지우기. */
+  webBrowserInfo?(): import("../shared/types.ts").WebBrowserInfo;
+  clearWebLogins?(): Promise<import("../shared/types.ts").WebBrowserInfo>;
   beforeProjectDelete?(projectId: string): Promise<import("../shared/types.ts").ProjectDeleteWorktrees | null>;
   /** 0.2.11: 그 CLI 로 떠 있는 총괄·팀장 수와 새 판으로 다시 열기를 기다리는 수. */
   cliUpdateStatus?(cli: CliProvider): { live: number; pending: number };

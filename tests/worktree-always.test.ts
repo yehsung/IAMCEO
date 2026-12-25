@@ -3,9 +3,11 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Member, WorktreeRecord } from "../shared/types.ts";
+import type { Member, Project, WorktreeRecord } from "../shared/types.ts";
 import { MERGE_RULES } from "../server/flows/worktree-merge.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { judgeTool, writeGitGuardConfig, type GitGuardConfig } from "../server/git-guard.ts";
+import { ROLE_PARTS } from "../server/roles.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
 import { unmergedWorktrees } from "../server/secretary-conversation.ts";
 import { ApiError } from "../server/store.ts";
@@ -14,8 +16,7 @@ import { api, commit, git, head, mergeWorld, ok, repo, until, write, type MergeW
 
 setDefaultTimeout(120_000);
 const closers: (() => unknown)[] = [];
-const rules = { ...MERGE_RULES };
-afterEach(async () => { Object.assign(MERGE_RULES, rules); for (const close of closers.splice(0).reverse()) await close(); });
+afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 const codeOf = async (work: Promise<unknown>) => { try { await work; return "ok"; } catch (e) { return e instanceof ApiError ? e.code : (e as Error).message; } };
 const world = (opts: Parameters<typeof mergeWorld>[1] = {}) => mergeWorld(closers, opts);
 
@@ -62,6 +63,9 @@ describe("설정 없이 나눈다", () => {
     expect(wt).toMatchObject({ state: "active", baseRef: "main", path: join(t.work, ".worktrees", "second") });
     const news = t.store.listMessages(t.project.id).filter(m => JSON.stringify(m).includes("작업 폴더를 따로 써요"));
     expect(news.length).toBe(1);
+    // 합치는 방법까지 사실대로 적는다. 앱에도 같은 값을 준다.
+    expect(JSON.stringify(news)).toContain("끝난 일은 묻지 않고 프로젝트에 합친 뒤 알려 드릴게요");
+    expect(t.store.requireProject(t.project.id).worktrees?.mergesWithoutAsking).toBe(true);
     expect(t.notes(t.lead).filter(n => n.text.includes("tsconfig.json")).length).toBe(1);
   });
 
@@ -367,7 +371,6 @@ describe("이미 있는 팀장", () => {
   });
 
   test("붙인 뒤 취소한 요청이 있으면 묻지 않는 반영이 거절되고, 그 폴더를 '아직 반영 안 함'으로 센다", async () => {
-    MERGE_RULES.withoutAsking = true;
     const t = await world();
     t.store.setSecretaryMode(t.project.id, { enabled: true });
     const member = await shared(t), id = request(t, "검색 화면", member);
@@ -398,17 +401,125 @@ describe("이미 있는 팀장", () => {
 });
 
 describe("합치기", () => {
-  test("지금은 끝난 일도 대표의 말이나 카드를 거친다", async () => {
-    const t = await world();
+  /** 묻지 않고 합치는 프로젝트의 팀장이 일 하나를 끝내 완료로 보고했다. */
+  async function finished(files: Record<string, string> = { "pay.ts": "1\n" }, seed: Record<string, string> = {}) {
+    const t = await world({ files: seed });
     t.store.setSecretaryMode(t.project.id, { enabled: true });
-    const { member, wt } = await t.add("결제 연동", "pay");
-    commit(wt.path, { "pay.ts": "1\n" }, "결제");
-    await done(t, member);
-    expect(await codeOf(t.orch.teamMerge(t.store.requireMember(t.lead.id), { member: "pay" }))).toBe("merge_quote_required");
+    const { member, wt } = await t.add("결제 연동", "pay"), lead = () => t.store.requireMember(t.lead.id);
+    const merge = (userQuote?: string) => t.orch.teamMerge(lead(), { member: "pay", ...(userQuote ? { userQuote } : {}) });
+    const refused = async (word: string, code = "merge_needs_card", quote?: string) => {
+      const before = head(t.work), e = await merge(quote).catch((e: ApiError) => e) as ApiError;
+      expect([e.code, e.message]).toEqual([code, expect.stringContaining(word)]);
+      expect(head(t.work)).toBe(before);
+    };
+    const again = async () => { await t.orch.assign(t.project.id, "pay", { text: "마저" }, lead()); await until(() => t.runner.isBusy(member.id), "턴"); await done(t, member); };
+    const owner = async (text: string) => { await Bun.sleep(5); const m = await t.orch.sendUserMessage(t.project.id, { text }); await Bun.sleep(5); return m; };
+    if (Object.keys(files).length) { commit(wt.path, files, "결제"); await done(t, member); }
+    return { ...t, member, wt, merge, refused, again, owner, pm: lead };
+  }
+
+  test("커밋을 묻기로 한 프로젝트와 '묻지 않고 합치기'를 켰다가 끈 프로젝트는 늘 묻고, 지침·프로젝트 값·첫 소식도 그렇게 말한다", async () => {
+    expect(MERGE_RULES.withoutAsking).toBe(true);
+    const t = await finished(), rules = () => (t.orch as unknown as { rulesFor(m: Member, p: Project): string }).rulesFor(t.pm(), t.store.requireProject(t.project.id));
+    const auto = ROLE_PARTS["worktree-merge-auto"]!.trim(), card = ROLE_PARTS["worktree-merge-card"]!.trim();
+    expect(rules()).toContain(auto);
+    projectFlows(t.store).save(t.project.id, { commitWithoutAsking: false });
+    await t.refused("", "merge_quote_required");
+    expect(t.store.requireProject(t.project.id).worktrees).not.toHaveProperty("mergesWithoutAsking");
+    expect([rules().includes(auto), rules().includes(card)]).toEqual([false, true]);
+    projectFlows(t.store).save(t.project.id, { commitWithoutAsking: true });
+    await t.orch.setWorktreeMode(t.project.id, { enabled: true, pmMayMerge: true });
+    // 서버가 그쪽으로 보므로 지침도 예전에 켠 쪽이다.
+    expect([rules().includes(auto), rules().includes(ROLE_PARTS["worktree-merge-pm"]!.trim())]).toEqual([false, true]);
+    await t.orch.setWorktreeMode(t.project.id, { enabled: true, pmMayMerge: false });
+    await t.refused("", "merge_quote_required");
+    expect(t.store.requireProject(t.project.id).worktrees).not.toHaveProperty("mergesWithoutAsking");
+
+    const asks = await world();
+    asks.store.setSecretaryMode(asks.project.id, { enabled: true });
+    projectFlows(asks.store).save(asks.project.id, { commitWithoutAsking: false });
+    await asks.add("결제 연동", "pay");
+    expect(JSON.stringify(asks.store.listMessages(asks.project.id))).toContain("작업 폴더를 따로 써요");
+    expect(JSON.stringify(asks.store.listMessages(asks.project.id))).not.toContain("묻지 않고 프로젝트에 합친");
+  });
+
+  test("묻지 않고 넣으면 한 번 알리고 되돌리는 법을 PM 에게 준다. 의존성은 묻지 않되 그 알림에 적게 한다", async () => {
+    const t = await finished({ "pay.ts": "1\n" }), plain = await t.merge(), sha = head(t.work);
+    expect(plain).toContain("대표에게 묻지 않고 반영했다. owner_notify");
+    expect(plain).toContain(`git revert -m 1 ${sha.slice(0, 9)}`);
+    expect(plain).not.toContain("의존성이 바뀌었다");
+    commit(t.wt.path, { "package.json": '{"dependencies":{"pay":"1.0.0"}}\n' }, "결제 꾸러미");
+    await t.again();
+    expect(await t.merge()).toContain("의존성이 바뀌었다");
+    // 적어 준 대로 작업본에서 되돌려 다시 넣는다. 파일이 지워지는 되돌리기는 다른 삭제처럼 카드로 묻는다.
+    ok(t.wt.path, "revert", "--no-edit", "-m", "1", sha);
+    await t.again();
+    await t.refused("지운 파일");
+  });
+
+  test("대표의 답을 기다리는 카드나 그 팀장의 결재가 있으면 답 전에 넣지 않는다. 고칠 게 있다고 한 일은 고친 뒤에도 카드로 묻는다", async () => {
+    const t = await finished();
+    const asked = t.store.createDecision({ projectId: t.project.id, memberId: t.member.id, who: t.member.name, title: "버튼 색", text: "파랑으로 할까요?", options: [{ k: "a", label: "네" }, { k: "b", label: "아니요" }] } as never);
+    await t.refused(`#${asked.id}`, "merge_owner_waiting");
+    t.store.closeDecision(asked.id, { kind: "obsolete", reason: "", by: "시험" } as never);
+    expect((await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제를 붙였어요" })).isError).toBeFalsy();
+    const card = t.store.listDecisions(t.project.id).find(d => d.status === "open")!;
+    await t.refused(`#${card.id}`, "merge_owner_waiting");
+    await t.orch.answerDecision(card.id, { choice: "fix", note: "글자를 키워 주세요" } as never);
+    commit(t.wt.path, { "pay.ts": "2\n" }, "글자");
+    if (t.runner.isBusy(t.member.id)) await t.endTurn(t.member);
+    await t.again();
+    await t.refused("아직 좋다고 하지 않음");
+    // 고친 것을 본 대표의 말이면 카드 없이도 된다.
+    await t.owner("이제 좋아요, 결제는 프로젝트에 합쳐 주세요");
+    expect(await t.merge("이제 좋아요, 결제는 프로젝트에 합쳐 주세요")).toContain("반영했습니다");
+  });
+
+  test("일을 시킨 말로는 삭제를 넣지 못한다. 끝난 것을 알린 뒤의 말이면 된다", async () => {
+    const t = await finished({}, { "old.ts": "1\n" });
+    await t.owner("옛 결제 화면은 정리해 주세요");
+    ok(t.wt.path, "rm", "-q", "old.ts"); ok(t.wt.path, "commit", "-q", "-m", "정리");
+    await done(t, t.member);
+    await t.refused("지운 파일", "merge_needs_card", "옛 결제 화면은 정리해 주세요");
+    await t.owner("지워진 것 확인했어요, 합쳐 주세요");
+    expect(await t.merge("지워진 것 확인했어요, 합쳐 주세요")).toContain("반영했습니다");
+  });
+
+  test("넣었다 지운 비밀 값, 그사이 옮긴 브랜치, 닫은 팀장의 남은 폴더는 카드로 묻는다", async () => {
+    const t = await finished({});
+    commit(t.wt.path, { "pay.ts": `const key = "${["sk", "live", "a1B2c3D4e5F6g7H8i9J0k1L2"].join("_")}";\n` }, "열쇠");
+    commit(t.wt.path, { "pay.ts": "const key = process.env.PAY;\n" }, "열쇠 뺌");
+    await done(t, t.member);
+    await t.refused("중간 커밋에 비밀 값");
+    expect((await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제를 붙였어요" })).isError).toBeFalsy();
+    expect(JSON.stringify(t.store.listDecisions(t.project.id))).toContain("앞선 커밋에 비밀 값으로 보이는 글이 있습니다");
+
+    const moved = await finished();
+    ok(moved.work, "checkout", "-q", "-b", "next");
+    await moved.refused("다른 브랜치로 옮겨 감");
+
+    const kept = await finished();
+    kept.store.patchWorktree(kept.wt.id, { state: "kept" });
+    const e = await kept.orch.teamMerge(kept.pm(), { worktree: kept.wt.id }).catch((e: ApiError) => e) as ApiError;
+    expect([e.code, e.message]).toEqual(["merge_needs_card", expect.stringContaining("닫은 팀장")]);
+  });
+
+  test("저장 안 된 변경과 충돌은 묻지 않는 길에서도 그대로 막고, 본판은 앞 그대로다", async () => {
+    const t = await finished({ "README.md": "# 결제\n" });
+    write(t.wt.path, { "rest.ts": "하던 것\n" });
+    await t.refused("", "merge_dirty");
+    rmSync(join(t.wt.path, "rest.ts"));
+    const before = commit(t.work, { "README.md": "# 다른 고침\n" }, "본판 고침");
+    // 충돌은 오류가 아니라 그 팀장에게 풀게 하라는 답이다. 반영한 것처럼 알리라고 하지 않는다.
+    const conflict = await t.merge();
+    expect(conflict).toContain("README.md");
+    expect(conflict).not.toContain("반영했다");
+    expect(t.store.getWorktree(t.wt.id)!.mergedAt).toBeNull();
+    expect(head(t.work)).toBe(before);
+    expect(ok(t.work, "status", "--porcelain", "--untracked-files=no")).toBe("");
   });
 
   test("묻지 않는 반영은 끝난 안전한 일만 들어간다. 완료 뒤 새 커밋·삭제·DB 는 카드, 뒤처진 본판은 PR 이나 카드다", async () => {
-    MERGE_RULES.withoutAsking = true;
     const t = await world({ files: { "old.ts": "1\n" } }), merge = () => t.orch.teamMerge(t.store.requireMember(t.lead.id), { member: "pay" });
     const { member, wt } = await t.add("결제 연동", "pay");
     commit(wt.path, { "pay.ts": "1\n" }, "결제");
@@ -475,7 +586,6 @@ describe("합치기", () => {
   });
 
   test("끝난 일이 남은 채 PM 의 턴이 끝나면 완료한 커밋마다 한 번 묻고, 막혔던 까닭이 풀리면 한 번 더 묻는다", async () => {
-    MERGE_RULES.withoutAsking = true;
     const t = await world();
     t.store.setSecretaryMode(t.project.id, { enabled: true });
     const { member, wt } = await t.add("결제 연동", "pay"), asked = (word: string) => t.notes(t.lead).filter(n => n.text.includes(word) && n.wake).length;

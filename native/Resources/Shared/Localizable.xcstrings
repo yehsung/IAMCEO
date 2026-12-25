@@ -40882,6 +40882,17 @@
         }
       }
     },
+    "끄면 커밋할 때와 끝난 일을 프로젝트에 합칠 때 늘 먼저 물어봐요. 자기 작업 폴더 안에서는 묻지 않고 커밋해요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When off, the team always asks before committing and before merging finished work into your project. Inside their own work folder, staff commit without asking."
+          }
+        }
+      }
+    },
     "이름·폴더는 저장했지만 비서 설정은 바꾸지 못했습니다." : {
       "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
       "localizations" : {
@@ -41560,6 +41571,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Finished work goes into your project without asking."
+          }
+        }
+      }
+    },
+    "지운 파일이나 DB, 비밀 값처럼 확인할 것이 있거나 변경이 크면 카드로 먼저 여쭤봐요." : {
+      "comment" : "0.4.0 팀장별 작업 폴더(프로젝트 설정의 상태와 목록, 팀장 상세). '작업본'(git worktree)을 화면에서는 '작업 폴더'라고 한다",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If files were deleted, the database or a secret is involved, or the change is large, you get a card first."
           }
         }
       }
@@ -50249,6 +50271,23 @@
         }
       }
     },
+    "server.text.card.merge.secret_history" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An earlier commit has text that looks like a secret, even though the files no longer do. Merging keeps it in the history"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 파일에는 없지만 앞선 커밋에 비밀 값으로 보이는 글이 있습니다. 합치면 기록에 남습니다"
+          }
+        }
+      }
+    },
     "server.text.card.merge.incoming" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -52612,6 +52651,23 @@
         }
       }
     },
+    "server.text.worktree.first_folder_auto" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each staff member now has their own work folder. Finished work goes into your project without asking, and you'll be told when it does. If files were deleted, the database or a secret is involved, or the change is large, you'll get a card first."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이제 팀장마다 작업 폴더를 따로 써요. 끝난 일은 묻지 않고 프로젝트에 합친 뒤 알려 드릴게요. 지운 파일이나 DB, 비밀 값처럼 확인할 것이 있거나 변경이 크면 카드로 먼저 여쭤볼게요."
+          }
+        }
+      }
+    },
     "server.text.worktree.first_folder" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -54091,6 +54147,40 @@
         }
       }
     },
+    "server.text.worktree.merge_auto_tell" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged without asking the owner. Tell them once with owner_notify (done for a request, otherwise a notice) what changed and that it's in the project. If they want it undone, have that lead run git revert -m 1 {sha} in the worktree, then merge again after the done report"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표에게 묻지 않고 반영했다. owner_notify(맡은 요청이면 완료, 아니면 알림)로 무엇이 달라졌고 프로젝트에 합쳤다는 것을 한 번 알린다. 대표가 되돌려 달라고 하면 그 팀장에게 작업본에서 git revert -m 1 {sha} 를 맡기고, 완료 보고를 받아 다시 반영한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_auto_dependency" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dependencies changed. Say in that notice what was added or changed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "의존성이 바뀌었다. 그 알림에 무엇이 더해지거나 바뀌었는지 함께 적는다"
+          }
+        }
+      }
+    },
     "server.text.worktree.merge_revert_hint" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -54257,6 +54347,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "마지막 커밋까지 완료로 보고하지 않음"
+          }
+        }
+      }
+    },
+    "server.text.worktree.card_why.kept" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "it's a closed lead's kept worktree"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫은 팀장의 남은 작업 폴더임"
+          }
+        }
+      }
+    },
+    "server.text.worktree.card_why.branch" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the project folder moved to another branch after the work started"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일을 시작한 뒤 프로젝트 폴더가 다른 브랜치로 옮겨 감"
+          }
+        }
+      }
+    },
+    "server.text.worktree.card_why.dropped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "it includes a request the owner canceled"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소한 요청의 일이 들어 있음"
+          }
+        }
+      }
+    },
+    "server.text.worktree.card_why.held" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the owner was asked about merging this and hasn't agreed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 이 일을 합치자는 물음에 아직 좋다고 하지 않음"
+          }
+        }
+      }
+    },
+    "server.text.worktree.card_why.secret_history" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an earlier commit has text that looks like a secret, or couldn't be checked"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중간 커밋에 비밀 값으로 보이는 글이 있거나 확인하지 못함"
           }
         }
       }

@@ -11,11 +11,11 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 - **비서 없이 쓰던 프로젝트도 비서와 일합니다.** 이제 모든 프로젝트에서 비서(아잉이)가 말씀을 받고, 총괄은 PM이 되어 팀장에게 일을 나눠 줍니다. 업데이트하면 저절로 바뀌고, 프로젝트마다 비서를 켜거나 끄던 스위치는 없어집니다.
   - **기록과 하던 일은 그대로입니다.** 지난 대화, 결재, 할 일, 자료가 남고 팀장은 하던 일을 이어서 합니다. PM에게 직접 말할 수도 있습니다.
-  - **커밋은 예전처럼 먼저 묻고, 아침 브리핑과 제안은 꺼 둡니다.** 프로젝트 설정에서 바꿉니다. 자기 작업 폴더에서 일하는 팀장은 그 폴더 안에서만 묻지 않고 커밋하고, 프로젝트에 합치기 전에 묻습니다. 이미 비서와 일하던 프로젝트의 설정은 그대로입니다.
+  - **커밋은 예전처럼 먼저 묻고, 아침 브리핑과 제안은 꺼 둡니다.** 프로젝트 설정에서 바꿉니다. 자기 작업 폴더에서 일하는 팀장은 그 폴더 안에서만 묻지 않고 커밋하고, 프로젝트에 합치기 전에 늘 묻습니다. '묻지 않고 커밋하기'를 켜면 끝난 작은 일을 합칠 때도 묻지 않습니다. 이미 비서와 일하던 프로젝트의 설정은 그대로입니다.
   - **비서는 그 프로젝트에서 쓰던 AI로 시작합니다.** 쓴 적 없는 AI 회사로는 직접 고르기 전에 아무것도 보내지 않습니다. 비서도 AI를 쓰므로 사용량이 늘어납니다.
   - **예전 버전으로 돌아갈 수 있습니다.** 0.3.3·0.3.4로 돌아가면 대화가 그대로 남고 앱에서 비서를 끌 수 있습니다. 그보다 옛 버전은 업데이트 직전에 남긴 데이터로 돌아가므로, 업데이트한 뒤의 대화는 옛 앱에 보이지 않습니다. 방법은 [업그레이드 안내](docs/guide/upgrade-backup-uninstall.md#비서-없이-쓰던-버전에서-올릴-때)에 있습니다.
 - **팀장마다 작업 폴더를 따로 씁니다.** git을 쓰는 프로젝트면 켜지 않아도 됩니다. 여러 팀장이 같은 파일을 고쳐도 서로의 일이 섞이지 않습니다.
-  - **끝난 일은 카드로 묻고 합칩니다.** `합치기`를 누르면 카드에 적힌 브랜치에만 합칩니다. push와 배포는 따로 묻습니다. 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
+  - **끝난 작은 일은 묻지 않고 프로젝트에 합친 뒤 알려 줍니다.** 지운 파일, DB 구조, 환경이나 배포 설정, 비밀 값, 큰 파일이 들어 있거나 변경이 크면 먼저 카드로 묻습니다. `합치기`를 누르면 카드에 적힌 브랜치에만 합칩니다. 늘 먼저 묻게 하려면 프로젝트 설정의 '묻지 않고 커밋하기'를 끕니다. push와 배포는 따로 묻습니다. 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
   - **전부터 있던 팀장은 다음에 파일을 고칠 때 폴더를 받습니다.** 하던 대화는 그대로 이어집니다.
   - **오래 쉰 팀장의 폴더는 치우고, 깨우면 다시 만듭니다.** 합치지 않은 일은 지우지 않습니다. 닫은 팀장이 남긴 산출물은 프로젝트 설정에서 한 번에 지울 수 있습니다.
   - **폴더를 나눌 수 없으면 한 폴더에서 함께 일하고 이유를 알려 줍니다.** git 저장소가 아니거나, 서브모듈이 있거나, 저장 공간이 모자랄 때입니다.
@@ -396,11 +396,11 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 - **Projects that had no assistant now have one.** In every project the assistant (Aing) takes your messages, and the lead becomes the PM who splits the work among staff. This happens on its own when you update, and the switch that turned the assistant on or off per project is gone.
   - **Your records and current work stay.** Past chats, decisions, to-dos and files are kept, and staff carry on with what they were doing. You can still talk to the PM directly.
-  - **You are still asked before commits, and the morning briefing and suggestions stay off.** Change this in Project settings. Staff working in their own work folder commit inside it without asking, and ask before the work is merged. Projects that already had an assistant keep their settings.
+  - **You are still asked before commits, and the morning briefing and suggestions stay off.** Change this in Project settings. Staff working in their own work folder commit inside it without asking, and always ask before the work is merged. If you turn on Commit without asking, small finished work is merged without asking too. Projects that already had an assistant keep their settings.
   - **The assistant starts on an AI you already use in that project.** Nothing goes to an AI company you haven't used until you choose it. The assistant uses AI too, so your usage goes up.
   - **You can go back.** Going back to 0.3.3 or 0.3.4 keeps your chats, and you can turn the assistant off there. For older versions you return to the data saved just before the update, so chats made after it don't show in the old app. See the [upgrade guide](docs/guide/upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant).
 - **Each staff member has their own work folder.** In projects that use git there is nothing to turn on. Several people can change the same file without mixing up their work.
-  - **Finished work is merged after you say yes on a card.** Press Merge and it goes only into the branch named on the card. Pushing and deploying are asked separately. You are told early when two staff members are changing the same file.
+  - **Small finished work goes into your project without asking, and you're told when it does.** If it deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card first. Press Merge and it goes only into the branch named on the card. To be asked every time, turn off Commit without asking in Project settings. Pushing and deploying are asked separately. You are told early when two staff members are changing the same file.
   - **Staff you already have get a folder the next time they change files.** Their conversation carries on.
   - **Folders of staff who have rested for a long time are cleared and made again when they wake.** Unmerged work is never deleted. Output files left by staff you closed can be deleted at once in Project settings.
   - **When folders can't be separate, staff share the project folder and you see why.** This happens when the project isn't a git repository, uses submodules, or storage is low.

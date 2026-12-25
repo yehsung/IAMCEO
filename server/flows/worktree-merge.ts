@@ -22,6 +22,7 @@ import { langsParam, renderServerText, textRef, type ServerTextCode, type Server
 import type { ChangeRisk, Member, OwnerRequest, Project, WorktreeRecord } from "../../shared/types.ts";
 import { Changes } from "../changes.ts";
 import { asksToCommit, mergeCardsOn } from "../project-flow.ts";
+import { mergeOfferDeclined } from "../opener-consent.ts";
 import { provisionalBook } from "../provisional-book.ts";
 import { secretaryBook } from "../secretary-book.ts";
 import { isPm } from "../secretary.ts";
@@ -34,10 +35,10 @@ import { saveRef } from "./worktree-land.ts";
 /** 크기 상한(W11 검사 8): 이보다 크거나 원격에서 온 커밋이 있으면 대표 원문과 large 가 둘 다 있거나, 대표가 크기를 적은 카드를 눌러야 한다. */
 export const MERGE_MAX_COMMITS = 100, MERGE_MAX_FILES = 300;
 /**
- * 0.4.0: 끝난 일을 PM 이 대표에게 묻지 않고 반영해도 되는가. 삭제·DB·배포 설정·비밀 값·큰 변경 등은 참이어도 카드로 묻는다(autoCheck).
- * 대표가 정하기 전까지 거짓이다: 모든 반영이 대표 원문이나 카드를 거친다. 'PM 이 알아서 반영'(pmMayMerge)을 전에 켠 프로젝트는 이 값과 상관없이 그대로다.
+ * 0.4.0(12-25 대표가 허락): 끝난 작은 일은 PM 이 대표에게 묻지 않고 반영한다. 삭제·DB·배포 설정·비밀 값·큰 변경 등은 카드로 묻는다(autoCheck).
+ * 듣지 않는 곳: 커밋도 묻기로 한 프로젝트, 묻지 않고 합치기를 끈 프로젝트(mergesWithoutAsking). 'PM 이 알아서 반영'(pmMayMerge)을 전에 켠 프로젝트는 이 값과 상관없이 그대로다.
  */
-export const MERGE_RULES = { withoutAsking: false };
+export const MERGE_RULES = { withoutAsking: true };
 /** 지금 막혔어도 저절로 풀릴 수 있는 까닭. 적어 두고 풀리면 PM 에게 한 번 더 묻는다(recheckBlocked). */
 const TEMPORARY: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["merge_local_changes", "merge_project_busy", "merge_ignored_overwrite", "merge_base_not_checked_out", "worktree_busy"]);
 /** 끝난 일을 다시 물은 기록(api_recovery_state): 작업본 id → 물은 커밋과, 그 뒤 잠깐 막힌 까닭. */
@@ -82,7 +83,7 @@ export interface MergeCtx {
 export type MergeRun = { ok: true; commit: string } | { ok: false; code: ErrorCode; files: string[] };
 
 /** 근거(W11 검사 4·5). quote 는 대표 원문으로, pm 은 설정 'PM 이 알아서 반영'으로, card 는 대표가 누른 반영 카드(server/cards/merge.ts)로 넘었다. requests 는 함께 반영될 이어진 요청(비서 모드 PM 일 때만). suggested 는 비서의 제안에 답한 글이다: 물음에 크기가 없었으므로 큰 반영(large)은 넘지 못한다. */
-export interface MergeBasis { kind: "quote" | "pm" | "card"; requests: OwnerRequest[]; suggested?: boolean; /** 묻지 않고 반영하는 길(MERGE_RULES)이라 autoCheck 를 지나야 한다. */ auto?: boolean }
+export interface MergeBasis { kind: "quote" | "pm" | "card"; requests: OwnerRequest[]; suggested?: boolean; /** 묻지 않고 반영하는 길(MERGE_RULES)이라 autoCheck 를 지나야 한다. */ auto?: boolean; /** auto 일 때 autoCheck 가 본, 묻지는 않지만 대표에게 알릴 것(의존성). */ risks?: ChangeRisk[] }
 
 /** 검사를 모두 지난 반영 하나(inspectMerge 가 만들고 executeMerge 가 쓴다). 검사한 그 잠금 안에서만 쓴다: 잠금을 놓으면 본판·작업본이 바뀔 수 있다. */
 export interface MergePlan {
@@ -175,17 +176,21 @@ export async function askMerge(ctx: MergeCtx, lead: Member, input: MergeAskInput
       throw found.error;
     }
     const { wt, base, target, commits, since, incoming, onto } = found.plan, cards = serverCards(store);
-    const brief = await new Changes({ store, git: ctx.git }).mergeBrief(lead.projectId, wt.id, since, target);
+    const changes = new Changes({ store, git: ctx.git }), brief = await changes.mergeBrief(lead.projectId, wt.id, since, target);
     if (!brief) throw new ApiError(409, `${ERROR_CODES.changes_unreadable.ko}. ${renderServerText(textRef("worktree.merge_card_unreadable"), "ko")}`, "changes_unreadable");
     const requests = isPm(store, lead) ? linkedRequests(store, wt) : [], dropped = requests.filter(r => r.stage === "dropped"), { files, risks } = brief;
     const stands = store.getWorktree(wt.id)?.doneHead ?? null, afterDone = stands && stands !== target ? await countOf(ctx.git, found.plan.project.cwd, ["rev-list", "--count", `${stands}..${target}`]) : 0;
+    const big = commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES;
+    // '확인할 것'은 지금 내용만 본다. 넣었다 지운 비밀 값은 바뀐 파일에 보이지 않으니 따로 알린다. 큰 것은 훑는 데 오래 걸려 보지 않는다(양이 많다고 적는다).
+    const buried = !big && !risks.includes("secret") && await changes.secretInHistory(lead.projectId, since, target) === true;
     const extra = (lang: "ko" | "en") => [
       ...(onto && !onto.follows ? [] : [textRef("card.merge.into", { branch: wt.baseRef })]),
       ...(!stands ? [textRef("card.merge.not_done")] : afterDone === null ? [textRef("card.merge.after_done_unknown")] : afterDone ? [textRef("card.merge.after_done", { count: String(afterDone) })] : []),
-      ...(commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES ? [textRef("card.merge.big")] : []),
+      ...(big ? [textRef("card.merge.big")] : []),
       ...(incoming ? [textRef("card.merge.incoming", { count: String(incoming) })] : []),
       ...(onto && !onto.follows ? [textRef("card.merge.onto", { from: onto.from, to: onto.branch })] : []),
       ...(risks.length ? [textRef("card.merge.risks", { list: risks.map(risk => renderServerText(textRef(RISK_NAMES[risk]), lang)).join(", ") })] : []),
+      ...(buried ? [textRef("card.merge.secret_history")] : []),
       // 이미 취소한 일도 이 브랜치에 있으면 함께 들어간다. 대표가 알고 눌러야 한다.
       ...(dropped.length ? [textRef("card.merge.dropped", { list: dropped.map(r => clip(r.summary, 60)).join(" / ") })] : []),
     ].map(ref => `\n${renderServerText(ref, lang)}`).join("");
@@ -196,7 +201,7 @@ export async function askMerge(ctx: MergeCtx, lead: Member, input: MergeAskInput
       if (same.some(card => card.state === "running")) throw wtError(409, "worktree_busy");
       const before = same.filter(card => card.state === "asked" && store.getDecision(card.decisionId)?.status === "open");
       const decision = cards.ask({ kind: "merge", target: { worktreeId: wt.id, base, target, requestIds: requests.map(r => r.id), into: wt.baseRef },
-        change: { source: wt.id, key: brief.key, files, risks }, recommend: !dropped.length,
+        change: { source: wt.id, key: brief.key, files, risks }, recommend: !dropped.length && !buried,
         decision: { projectId: lead.projectId, memberId: lead.id, who: lead.name, title: "", replaces: before[0]?.decisionId ?? null,
           options: [{ k: "merge", label: "" }, { k: "fix", label: "", needsNote: true }],
           texts: { text: textRef("card.merge", { name: (wt.memberId && store.getMember(wt.memberId)?.name) || wt.memberName, summary: input.summary, files: String(files), commits: String(commits), extra: langsParam(extra("ko"), extra("en")) }),
@@ -286,7 +291,7 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
     if (T !== answered.target.target || linked.some(r => !seen.includes(r.id) || r.stage === "dropped" && Date.parse(r.closedAt ?? r.createdAt) >= answered.createdAt)) throw cardChanged(store, "worktree.merge_card_said_moved");
   }
   // 5. 근거(대표 원문 또는 pmMayMerge, 비서 모드 PM 이면 이어진 요청과 시각을 맞춘다).
-  const basis = opts.basis === "check" ? judgeBasis(ctx, lead, wt, input) : null;
+  const basis = opts.basis === "check" ? judgeBasis(ctx, lead, wt, input, !!answered) : null;
   // 5b. 대표가 정하지 않은 채 카드가 닫힌, 먼저 한 커밋이 남아 있으면 'PM 이 알아서 반영'으로는 넣지 않는다. 카드(basis 없음)는 대표가 보고 누른다.
   if (basis && basis.kind !== "quote") {
     if (keptOpen) throw refuseOpen();
@@ -304,7 +309,7 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (own === 0) throw wtError(409, "merge_nothing");
   const files = changedFiles.stdout.split("\0").filter(Boolean).length;
   const remote = Math.max(0, own - local), big = own > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0;
-  if (basis?.auto) await autoCheck(ctx, project, wt, { since, target: T, behind, big });
+  if (basis?.auto) basis.risks = await autoCheck(ctx, project, wt, { since, target: T, behind, big, member, moved: !!onto, requests: basis.requests });
   // 카드(basis 없음)에는 크기를 적어 대표가 보고 누른다.
   else if (basis && big && !answered && !(input.large && basis.kind === "quote" && !basis.suggested)) {
     throw new ApiError(409, `${ERROR_CODES.merge_too_large.ko} (commits ${own}, files ${files}, remote ${remote})${cardHint(store, project.id)}`, "merge_too_large");
@@ -341,20 +346,46 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
 
 const behindError = (store: Store, projectId: string) => wtError(409, "merge_base_behind", ERROR_CODES.merge_base_behind.ko + cardHint(store, projectId));
 /**
- * 0.4.0: 대표에게 묻지 않고 넣어도 되는 반영인가(MERGE_RULES.withoutAsking). 아니면 까닭을 적어 카드로 묻게 한다. 의존성 변경만으로는 묻지 않는다(완료 소식에 적는다).
- * 본판이 원격보다 뒤처졌거나 이 작업본의 PR 이 열려 있으면 PR 로 합치는 저장소다: 여기서 합치면 원격과 갈라진다.
+ * 0.4.0: 대표에게 묻지 않고 넣어도 되는 반영인가(MERGE_RULES.withoutAsking). 아니면 까닭을 적어 카드로 묻게 한다. 의존성 변경만으로는 묻지 않는다: 돌려주어 완료 소식에 적게 한다.
+ * - 대표의 답을 기다리는 카드(이 작업본의 합치기·PR 카드, 그 팀장의 결재)가 있으면 넣지 않는다. 물어 놓고 답 전에 넣으면 카드가 '이미 합쳤습니다'로 닫힌다.
+ * - 본판이 원격보다 뒤처졌거나 이 작업본의 PR 이 열려 있으면 PR 로 합치는 저장소다: 여기서 합치면 원격과 갈라진다.
+ * - 닫은 팀장의 남은 폴더와 그사이 브랜치를 옮긴 프로젝트 폴더는 대표가 정할 것이다: 앞의 것은 이어진 요청(취소 포함)을 알 수 없고, 뒤의 것은 대표가 하던 브랜치에 들어간다.
+ * - 대표가 이 일을 합치자는 물음에 좋다고 하지 않은 적이 있으면(카드의 '고칠 게 있어요', '지금 합칠까요?'에 마다함) 고친 뒤에도 다시 보인다.
+ * - 비밀 값은 지금 내용만이 아니라 중간 커밋도 본다. 합치면 기록에 남는다.
  */
-async function autoCheck(ctx: MergeCtx, project: Project, wt: WorktreeRecord, seen: { since: string; target: string; behind: boolean; big: boolean }): Promise<void> {
-  const { store, git } = ctx;
+async function autoCheck(ctx: MergeCtx, project: Project, wt: WorktreeRecord, seen: { since: string; target: string; behind: boolean; big: boolean; member: Member | null; moved: boolean; requests: OwnerRequest[] }): Promise<ChangeRisk[]> {
+  const { store, git } = ctx, waiting = waitingCard(store, wt, seen.member);
+  if (waiting) throw new ApiError(409, `${ERROR_CODES.merge_owner_waiting.ko} (#${waiting})`, "merge_owner_waiting");
   if (seen.behind) throw behindError(store, project.id);
   const why: ServerTextCode[] = [];
+  if (wt.state === "kept") why.push("worktree.card_why.kept");
+  if (seen.moved) why.push("worktree.card_why.branch");
+  if (seen.requests.some(r => r.stage === "dropped")) why.push("worktree.card_why.dropped");
+  if (heldByOwner(store, wt, seen.requests)) why.push("worktree.card_why.held");
   if (hasOpenPr(store, wt)) why.push("worktree.card_why.pr");
   if (wt.doneHead !== seen.target) why.push("worktree.card_why.not_done");
   if (seen.big) why.push("worktree.card_why.big");
-  const brief = await new Changes({ store, git }).mergeBrief(project.id, wt.id, seen.since, seen.target);
-  if (!brief) throw new ApiError(409, ERROR_CODES.changes_unreadable.ko, "changes_unreadable");
+  const changes = new Changes({ store, git }), brief = await changes.mergeBrief(project.id, wt.id, seen.since, seen.target);
+  if (!brief) throw new ApiError(409, `${ERROR_CODES.changes_unreadable.ko}${cardHint(store, project.id)}`, "changes_unreadable");
   why.push(...brief.risks.filter(risk => risk !== "dependency").map(risk => RISK_NAMES[risk]));
+  // 큰 것은 이미 카드로 간다. 읽지 못했으면 없다고 하지 않는다.
+  if (!seen.big && !brief.risks.includes("secret") && await changes.secretInHistory(project.id, seen.since, seen.target) !== false) why.push("worktree.card_why.secret_history");
   if (why.length) throw new ApiError(409, `${ERROR_CODES.merge_needs_card.ko} (${why.map(code => renderServerText(textRef(code), "ko")).join(", ")})`, "merge_needs_card");
+  return brief.risks;
+}
+/** 이 일을 두고 대표의 답을 기다리는 결재의 id. 이 작업본의 합치기·PR 카드(실행 중 포함)와 그 팀장이 물은 것이다. */
+function waitingCard(store: Store, wt: WorktreeRecord, member: Member | null): string | null {
+  const cards = serverCards(store), own = [...cards.list("merge", wt.projectId), ...cards.list("pr", wt.projectId)]
+    .find(card => card.target.worktreeId === wt.id && (card.state === "running" || card.state === "asked" && store.getDecision(card.decisionId)?.status === "open"));
+  return own?.decisionId ?? (member ? store.listOpenDecisionsByMember(member.id)[0]?.id : null) ?? null;
+}
+/** 지난 반영 뒤로 대표가 이 일을 합치자는 물음에 '합치기'나 '그렇게 해 줘'가 아닌 답을 했는가. */
+function heldByOwner(store: Store, wt: WorktreeRecord, requests: OwnerRequest[]): boolean {
+  if (serverCards(store).list("merge", wt.projectId).some(card => {
+    const decision = card.target.worktreeId === wt.id && card.createdAt > workSince(wt) ? store.getDecision(card.decisionId) : null;
+    return !!decision && decision.status !== "open" && decision.status !== "closed" && decision.choice !== decision.options[0]?.k;
+  })) return true;
+  return requests.some(r => mergeOfferDeclined(store.db, r.projectId, r.id));
 }
 /** 이 작업본에서 올린, 아직 끝나지 않은 PR 이 있는가(서버가 지켜보는 것만). */
 function hasOpenPr(store: Store, wt: Pick<WorktreeRecord, "id" | "projectId">): boolean {
@@ -448,6 +479,11 @@ export async function executeMerge(ctx: MergeCtx, lead: Member, plan: MergePlan,
     lines.push(render(outcome.removed ? textRef("worktree.merge_kept_cleared") : textRef("worktree.merge_kept_left", { reasons: (outcome.judge?.reasons ?? [outcome.reason ?? "?"]).join(", ") })));
     keptTouched = true;
   }
+  // 묻지 않고 넣었으면 대표는 이 소식으로만 안다. 되돌리는 길도 PM 이 알고 있어야 한다.
+  if (basis.auto) {
+    lines.push(render(textRef("worktree.merge_auto_tell", { sha })));
+    if (basis.risks?.includes("dependency")) lines.push(render(textRef("worktree.merge_auto_dependency")));
+  }
   lines.push(render(textRef("worktree.merge_revert_hint", { sha })));
   return { text: lines.join("\n"), kept: keptTouched };
 }
@@ -525,8 +561,10 @@ const cardChanged = (store: Store, code: "worktree.merge_card_said_moved" | "wor
  * 근거(W11 검사 4·5, §12-1 ③). 대표 원문(findQuoteSource 로 확인된 글)이 '새것'이면 quote, 아니면 pmMayMerge 면 pm.
  * 비서 모드 PM 이면 이 기록의 팀장에게 지난 반영 뒤 이어진 요청(단계 무엇이든)을 모두 함께 반영한다: 원문은 그 요청들 가운데 가장 늦게 생긴 것보다 뒤의
  * 대표 글이거나 그 요청 자신의 원문이어야 새것이다. 이어진 요청에 취소(dropped)가 있으면 pmMayMerge 로는 넘지 못하고 취소 뒤의 원문이 있어야 한다.
+ * 묻지 않고 반영하는 프로젝트에서는 새것이라도 끝난 일을 보고 한 말(saidOfResult)이나 카드에 한 답이 아니면 묻지 않는 길(auto)로 본다: 일을 시킨 말만 싣고
+ * 삭제·DB·비밀 값 검사를 건너뛰지 못하게 한다. 비서의 제안에 '응' 한 것도 물음에 확인할 것이 없었으므로 같다.
  */
-function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: TeamMergeInput): MergeBasis {
+function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: TeamMergeInput, answered: boolean): MergeBasis {
   const { store } = ctx;
   const mode = store.getWorktreeMode(lead.projectId);
   const found = input.userQuote?.trim() ? ctx.host.findQuoteSource?.(lead.projectId, input.userQuote) ?? null : null;
@@ -542,18 +580,31 @@ function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: Team
   const fresh = !!quote && (!latest || after(latest.createdAt) || (latest.stage !== "dropped" && latest.sourceMessageIds.includes(quote.id)))
     && dropped.every(r => after(r.closedAt ?? r.createdAt));
   const listed = (list: OwnerRequest[]) => list.map(r => `#${r.id}(${r.stage}) ${clip(r.summary, 60)}`).join("; ");
+  const auto = !mode.pmMayMerge && mergesWithoutAsking(store, lead.projectId);
+  if (fresh && auto && !answered && (suggested || !saidOfResult(store, wt, requests, quote!))) return { kind: "pm", requests, auto };
   if (fresh) return { kind: "quote", requests, ...(suggested ? { suggested } : {}) };
   if (dropped.length) {
     if (quote) throw new ApiError(409, `${ERROR_CODES.merge_quote_stale.ko} (${listed(requests)})`, "merge_quote_stale");
     throw new ApiError(409, `${ERROR_CODES.merge_quote_required.ko}${cardHint(store, lead.projectId)} (${listed(dropped)})`, "merge_quote_required");
   }
   if (mode.pmMayMerge) return { kind: "pm", requests };
-  if (mergesWithoutAsking(store, lead.projectId)) return { kind: "pm", requests, auto: true };
+  if (auto) return { kind: "pm", requests, auto };
   if (quote) throw new ApiError(409, `${ERROR_CODES.merge_quote_stale.ko} (${listed(requests)})`, "merge_quote_stale");
   throw wtError(409, "merge_quote_required", ERROR_CODES.merge_quote_required.ko + cardHint(store, lead.projectId));
 }
-/** 끝난 일을 묻지 않고 반영하는 프로젝트인가. 커밋을 묻기로 한 프로젝트는 반영도 묻는다. */
-export function mergesWithoutAsking(store: Store, projectId: string): boolean { return MERGE_RULES.withoutAsking && store.secretaryModeOn(projectId) && !asksToCommit(store, projectId); }
+/** 대표가 끝난 일을 두고 한 말인가: 마지막 완료 보고 뒤의 글이다. 완료 보고가 없으면 이 일을 시작한 뒤의 글이고, 일을 시킨 그 글은 아니다. */
+function saidOfResult(store: Store, wt: WorktreeRecord, requests: OwnerRequest[], quote: { id: string; at?: string | null }): boolean {
+  const at = quote.at ? Date.parse(quote.at) : NaN, done = wt.memberId ? store.lastDoneAt(wt.projectId, wt.memberId) : null, since = workSince(wt);
+  if (done && Date.parse(done) > since) return at > Date.parse(done);
+  return at > since && !requests.some(r => r.sourceMessageIds.includes(quote.id));
+}
+/**
+ * 끝난 작은 일을 묻지 않고 반영하는 프로젝트인가. 커밋을 묻기로 한 프로젝트(비서 없이 쓰다 올린 곳의 처음 값)는 반영도 묻고,
+ * '묻지 않고 합치기'를 켰다가 끈 프로젝트는 먼저 물어 달라고 고른 것이라 늘 묻는다.
+ */
+export function mergesWithoutAsking(store: Store, projectId: string): boolean {
+  return MERGE_RULES.withoutAsking && store.secretaryModeOn(projectId) && !asksToCommit(store, projectId) && !store.worktreeMergeDeclined(projectId);
+}
 /** 반영 카드를 쓸 수 있으면 그 길을 함께 알린다. */
 const cardHint = (store: Store, projectId: string): string => mergeCardsOn(store, projectId) ? `. ${renderServerText(textRef("worktree.merge_card_hint"), "ko")}` : "";
 

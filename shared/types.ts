@@ -107,6 +107,8 @@ export interface ProjectWorktrees {
   maxActive: number;
   maxWorktrees: number;
   writable: boolean;
+  /** 0.4.0: 끝난 작은 일을 묻지 않고 합치는 프로젝트. 삭제·DB·배포 설정·비밀 값·큰 변경 등은 그래도 묻는다. 아니면 없다. */
+  mergesWithoutAsking?: true;
 }
 /** 프로젝트의 작업본 설정. 0.4.0 부터 enabled 는 고르는 값이 아니라 서버가 저장소를 보고 정하고, maxActive·maxWorktrees 는 옛 앱이 읽을 값(4·8)일 뿐이다. pmMayMerge 만 저장한다. */
 export interface WorktreeModeSetting { enabled: boolean; base: string; pmMayMerge: boolean; maxActive: number; maxWorktrees: number }

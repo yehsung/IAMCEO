@@ -1410,7 +1410,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
  * (작업본을 쓰는 프로젝트의 총괄·PM 만 이 도구를 받는다). 깃발(mergeCards)이 꺼져 있으면 TOOLS.team_merge 그대로다.
  */
 const TEAM_MERGE_CARDS: Tool<any> = tool(
-  `${TOOLS.team_merge.description} 대표의 허락을 아직 받지 않았으면 ask: true 와 summary 로 반영 카드를 올린다: 대표가 누르면 서버가 반영하고 결과를 알려 준다. 말로 답하면 그 답이 오고, 그때는 그 원문을 user_quote 에 실어 네가 부른다.`,
+  `${TOOLS.team_merge.description} 대표의 허락이 필요한데 아직 받지 않았으면 ask: true 와 summary 로 반영 카드를 올린다: 대표가 누르면 서버가 반영하고 결과를 알려 준다. 말로 답하면 그 답이 오고, 그때는 그 원문을 user_quote 에 실어 네가 부른다.`,
   z.strictObject({
     ...(TOOLS.team_merge.schema as unknown as z.ZodObject).shape,
     ask: z.boolean().optional().describe("true 면 반영하지 않고 대표에게 반영 카드를 올린다. user_quote·large 와 함께 쓰지 않는다"),

@@ -57,6 +57,34 @@ describe("목록", () => {
     expect(gitState(t.work)).toBe(before);
   });
 
+  test("묻지 않고 합쳐도 되는지 가르는 '확인할 것': DB·환경과 배포·CI·비밀 파일은 이름이 달라도 걸리고, 보통 코드는 걸리지 않는다", async () => {
+    const t = await world({ "a.ts": Array.from({ length: 40 }, (_, i) => `const a${i} = ${i};`).join("\n") + "\n", "b.ts": "1\n", "c.ts": Array.from({ length: 40 }, (_, i) => `const c${i} = ${i};`).join("\n") + "\n", "d.ts": "1\n" });
+    const files: Record<string, string[]> = {
+      database: ["db/migrate/20260101_add.rb", "drizzle/meta/_journal.json", "src/db/schema.ts", "src/db/schema/users.ts", "prisma/schema/user.prisma", "server/migrate.ts"],
+      env: ["vercel.ts", "docker/app.Dockerfile", "infra/prod.tfvars", "k8s/web.yaml", "charts/app/values.yaml", "serverless.yml", "render.yaml", "railway.json", "nginx.conf", "scripts/deploy.sh", "App.xcconfig", "app/src/main/AndroidManifest.xml", "fastlane/Fastfile", ".claude/settings.json", ".claude/hooks/run.sh", ".mcp.json", ".codex/config.toml"],
+      ci: ["azure-pipelines.yaml", "cloudbuild.yaml", "ci_scripts/ci_post_clone.sh", ".gitlab/ci/build.yml", ".gitea/workflows/a.yml", ".github/dependabot.yml", ".github/CODEOWNERS", "lefthook.yaml", ".drone.yml"],
+      secret: ["config/secrets.yml", "service-account.json", "my-service-account-key.json", "release.jks", "app.mobileprovision"],
+    };
+    const plain = ["src/charts/Bar.tsx", "src/deploy/Button.tsx", "src/schema.ts", "src/secrets.ts", "docs/table.md", "src/user.service.ts", "src/link.ts", ".claude/skills/a.md"];
+    for (const path of [...Object.values(files).flat(), ...plain]) write(t.work, { [path]: "x: 1\n" });
+    write(t.work, { "server/store.ts": 'db.exec("ALTER TABLE users DROP COLUMN email");\n', "docs/table.md": "CREATE TABLE users (id int);\n", "src/link.ts": 'const u = "postgres://postgres:postgres@localhost/dev", v = `https://x:${process.env.LONG_PASSWORD_NAME}@h`;\n' });
+    // 이름을 바꾸며 많이 덜어낸 것, 비운 것, 링크로 바꾼 것은 지운 것으로도 본다. 이름만 바꾼 것은 아니다.
+    ok(t.work, "mv", "a.ts", "a2.ts"); ok(t.work, "mv", "c.ts", "c2.ts");
+    write(t.work, { "c2.ts": Array.from({ length: 24 }, (_, i) => `const c${i} = ${i};`).join("\n") + "\n", "b.ts": "" });
+    unlinkSync(join(t.work, "d.ts")); symlinkSync("/etc/hosts", join(t.work, "d.ts"));
+    ok(t.work, "add", "-A", "-f"); ok(t.work, "commit", "-q", "-m", "여럿");
+    const changes = reader(t), brief = async (scope: string) => (await changes.set(t.project.id, "project", scope as never));
+    ok(t.work, "branch", "-q", "up", "HEAD~1"); ok(t.work, "branch", "-q", "--set-upstream-to=up");
+    const set = await brief("unpushed");
+    for (const [risk, paths] of Object.entries(files)) for (const path of paths) expect([path, pick(set, path).risks]).toEqual([path, expect.arrayContaining([risk]) as never]);
+    for (const path of plain) expect([path, pick(set, path).risks]).toEqual([path, []]);
+    expect(pick(set, "server/store.ts").risks).toEqual(["database"]);
+    expect(pick(set, "a2.ts")).toMatchObject({ status: "renamed", risks: [] });
+    expect(pick(set, "c2.ts")).toMatchObject({ status: "renamed", risks: ["deleted"] });
+    expect(pick(set, "b.ts").risks).toEqual(["deleted"]);
+    expect(pick(set, "d.ts")).toMatchObject({ status: "type", risks: ["deleted"] });
+  });
+
   test("올리지 않은 변경은 원격과 갈라진 곳부터, 작업본은 본판과 갈라진 곳부터. 마지막 반영도 볼 수 있다", async () => {
     const t = await world({ "a.txt": "1\n" }, true);
     const origin = join(t.home, "origin.git");
@@ -250,7 +278,8 @@ describe("파일 하나", () => {
 
   test("'비밀 값으로 보이는 글'이 붙은 줄은 셸로 이어지는 값이어도 반드시 가린다. 줄 의견에 붙는 코드도 같다", async () => {
     const id = "abcdefghijklmnopqrstuvwx12345678";
-    const values = [`sk_live_${id}`, `sk-live-${id}`, `rk_test_${id}`, `ghp_${id}`, `github_pat_${id}`, `glpat-${id}`, `xoxb-${id}`, "AKIAABCDEFGHIJKLMNOP", `AIza${id}`, `npm_${id}`, `whsec_${id}`];
+    const values = [`sk_live_${id}`, `sk-live-${id}`, `rk_test_${id}`, `ghp_${id}`, `github_pat_${id}`, `glpat-${id}`, `xoxb-${id}`, "AKIAABCDEFGHIJKLMNOP", `AIza${id}`, `npm_${id}`, `whsec_${id}`,
+      `sk-${id}${id}`, `hf_${id}`, `SG.${id}.${id}`, `eyJ${id}.eyJ${id}.${id}`, `postgres://admin:${id}@db.example.invalid/app`];
     const shapes = [(v: string) => `new Stripe("${v}")`, (v: string) => `run: echo ${v} | sh`, (v: string) => `export GITHUB_TOKEN=${v}; echo $GITHUB_TOKEN | sh`, (v: string) => `bash -c "API_KEY=${v} run"`, (v: string) => `echo $(echo ${v}) | base64 -d | sh`];
     const files = Object.fromEntries(values.flatMap((v, i) => shapes.map((shape, j) => [`${i}-${j}.txt`, `${shape(v)}\n`])));
     const t = await world();

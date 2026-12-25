@@ -16,6 +16,7 @@ import { Orchestrator } from "../server/orchestrator.ts";
 import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { ApiError, Store } from "../server/store.ts";
 import { spawnGit, WorktreeGit, type GitSpawn } from "../server/worktrees.ts";
 import { withoutNewFeatures } from "./fixtures/capabilities.ts";
@@ -869,6 +870,8 @@ describe("비서 모드 PM 의 반영(W11 검사 5, §12-1)", () => {
     const pmId = (await t.orch.startConductor(t.project.id)).id;
     await t.orch.pump(pmId);
     await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+    // 합치기 전에 늘 묻는 프로젝트의 근거 규칙을 본다. 묻지 않고 합치는 프로젝트는 tests/worktree-always.test.ts '합치기'다.
+    projectFlows(t.store).save(t.project.id, { commitWithoutAsking: false });
     const secretary = t.store.getSecretary(t.project.id)!;
     await until(() => t.store.getAppliedConfig(pmId)?.roleMode === "pm" && !t.runner.isBusy(pmId), "PM 다시 열기");
     await t.orch.setWorktreeMode(t.project.id, { enabled: true });

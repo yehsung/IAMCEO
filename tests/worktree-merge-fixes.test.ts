@@ -80,7 +80,7 @@ test("충돌 파일의 한글 이름과 빈칸을 그대로 알린다", async ()
 
 /** 이 Mac 이 바쁘면 ps 가 3초를 넘겨 '아직 도는지 모름'이 된다. 그 git 은 끝난 것으로 답한다. */
 const quietPs: GitSpawn = async (argv, o) => argv[0] === "/bin/ps" ? { code: 0, stdout: "launchd\n", stderr: "", timedOut: false } : impatient(argv, o);
-/** merge.autostash: 대표가 고치던 README.md 를 git 이 치워 둔 채 훅에서 멈춘다. */
+/** merge.autostash 를 켠 저장소에서 대표가 README.md 를 고치던 중이고 훅에서 멈춘다. 서버의 반영은 치우지 않지만(--no-autostash), 옛 서버가 하던 반영은 치워 두었을 수 있다(interrupted). */
 async function autostash(name: "post-merge" | "pre-merge-commit", during = "") {
   const t = await mergeWorld(closers, { pmMayMerge: true, spawn: quietPs, files: { "b.txt": "처음\n" } }), { wt } = await t.add("결제 연동", "pay");
   commit(t.work, { "main.txt": "본판\n" }, "본판 고침");
@@ -89,7 +89,15 @@ async function autostash(name: "post-merge" | "pre-merge-commit", during = "") {
   writeFileSync(join(t.work, "README.md"), "# 고치던 중\n");
   hook(t.work, name, `${during}\n${SLOW}`);
   const readme = () => readFileSync(join(t.work, "README.md"), "utf8"), left = () => ["MERGE_HEAD", "MERGE_AUTOSTASH"].filter(file => existsSync(join(t.work, ".git", file)));
-  return { ...t, wt, base, target, readme, left, stash: () => ok(t.work, "stash", "list"), todos: () => t.store.listTodos(t.project.id) };
+  /** 치워 둔 채 서버가 꺼진 옛 서버의 반영을 만들고, 다시 켰을 때처럼 마저 적게 한다. */
+  const interrupted = async (meanwhile = () => {}) => {
+    await impatient(["/usr/bin/git", "-C", t.work, "merge", "--no-ff", "--no-edit", target], { env: { ...process.env, HOME: t.home, GIT_CONFIG_NOSYSTEM: "1" }, timeoutMs: 60_000 });
+    expect(left()).toEqual(["MERGE_HEAD", "MERGE_AUTOSTASH"]);
+    meanwhile();
+    t.store.patchWorktree(wt.id, { mergeStartedAt: Date.now(), mergeTarget: target, mergeBaseBefore: base });
+    await t.orch.worktrees.withLock(t.project.id, 1_000, () => recoverMerge(t.ctx(), t.store.getWorktree(wt.id)!));
+  };
+  return { ...t, wt, base, target, readme, left, interrupted, stash: () => ok(t.work, "stash", "list"), todos: () => t.store.listTodos(t.project.id) };
 }
 
 test("merge.autostash: 훅이 시간을 넘겨도 대표가 고치던 글을 폴더에 되돌린다. 반영이 끝난 뒤든 끝나기 전이든 같다", async () => {
@@ -104,7 +112,8 @@ test("merge.autostash: 훅이 시간을 넘겨도 대표가 고치던 글을 폴
 
 for (const [how, add] of [["", ""], [" stage 까지 했어도 같다", " && git add README.md"]]) test(`merge.autostash: 그사이 같은 파일을 또 고쳐 되돌릴 수 없으면 덮지 않고 stash 에 둔 채 대표 할 일로 알린다.${how}`, async () => {
   const t = await autostash("post-merge", `case "$PWD" in */.worktrees/*) ;; *) echo "# 새로 쓴 글" > README.md${add};; esac`);
-  expect(await t.orch.teamMerge(t.lead, { member: "pay" })).toContain("반영했습니다");
+  await t.interrupted();
+  expect(t.store.getWorktree(t.wt.id)).toMatchObject({ mergeCommit: head(t.work), mergeStartedAt: null });
   expect([t.readme(), t.left(), git(t.work, "status", "--porcelain").out.slice(-9)]).toEqual(["# 새로 쓴 글\n", [], "README.md"]);
   expect(ok(t.work, "show", "stash@{0}:README.md")).toBe("# 고치던 중");
   expect(t.todos()).toHaveLength(1);
@@ -115,13 +124,11 @@ for (const [how, add] of [["", ""], [" stage 까지 했어도 같다", " && git 
 
 test("merge.autostash: 훅 도중에 서버가 꺼졌다 켜져도 되돌린다. 훅 동안 대표가 stage 한 것은 그대로다", async () => {
   const t = await autostash("post-merge");
-  // 서버가 없는 사이 git 만 훅에서 멈춘 모습을 만든다.
-  await impatient(["/usr/bin/git", "-C", t.work, "merge", "--no-ff", "--no-edit", t.target], { env: { ...process.env, HOME: t.home, GIT_CONFIG_NOSYSTEM: "1" }, timeoutMs: 60_000 });
-  expect([t.left(), t.readme()]).toEqual([["MERGE_HEAD", "MERGE_AUTOSTASH"], "# 시험\n"]);
-  writeFileSync(join(t.work, "b.txt"), "그사이 stage\n");
-  ok(t.work, "add", "b.txt");
-  t.store.patchWorktree(t.wt.id, { mergeStartedAt: Date.now(), mergeTarget: t.target, mergeBaseBefore: t.base });
-  await t.orch.worktrees.withLock(t.project.id, 1_000, () => recoverMerge(t.ctx(), t.store.getWorktree(t.wt.id)!));
+  await t.interrupted(() => {
+    expect(t.readme()).toBe("# 시험\n");
+    writeFileSync(join(t.work, "b.txt"), "그사이 stage\n");
+    ok(t.work, "add", "b.txt");
+  });
   expect(t.store.getWorktree(t.wt.id)).toMatchObject({ mergeCommit: head(t.work), mergeStartedAt: null });
   expect([t.readme(), t.stash(), t.left(), t.todos()]).toEqual(["# 고치던 중\n", "", [], []]);
   expect(git(t.work, "show", ":b.txt").out).toBe("그사이 stage");

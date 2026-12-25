@@ -7,15 +7,19 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.5.0 — 준비 중
+
+- **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac에서 대신 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. 비밀번호는 저장하지 않습니다. 처음 쓸 때 전용 브라우저(약 200MB)를 구글에서 한 번 받습니다.
+
 ### 0.4.0 — 준비 중
 
 - **비서 없이 쓰던 프로젝트도 비서와 일합니다.** 이제 모든 프로젝트에서 비서(아잉이)가 말씀을 받고, 총괄은 PM이 되어 팀장에게 일을 나눠 줍니다. 업데이트하면 저절로 바뀌고, 프로젝트마다 비서를 켜거나 끄던 스위치는 없어집니다.
   - **기록과 하던 일은 그대로입니다.** 지난 대화, 결재, 할 일, 자료가 남고 팀장은 하던 일을 이어서 합니다. PM에게 직접 말할 수도 있습니다.
-  - **커밋은 예전처럼 먼저 묻고, 아침 브리핑과 제안은 꺼 둡니다.** 프로젝트 설정에서 바꿉니다. 자기 작업 폴더에서 일하는 팀장은 그 폴더 안에서만 묻지 않고 커밋하고, 프로젝트에 합치기 전에 묻습니다. 이미 비서와 일하던 프로젝트의 설정은 그대로입니다.
+  - **커밋은 예전처럼 먼저 묻고, 아침 브리핑과 제안은 꺼 둡니다.** 프로젝트 설정에서 바꿉니다. 자기 작업 폴더에서 일하는 팀장은 그 폴더 안에서만 묻지 않고 커밋하고, 프로젝트에 합치기 전에 늘 묻습니다. '묻지 않고 커밋하기'를 켜면 끝난 작은 일을 합칠 때도 묻지 않습니다. 이미 비서와 일하던 프로젝트의 설정은 그대로입니다.
   - **비서는 그 프로젝트에서 쓰던 AI로 시작합니다.** 쓴 적 없는 AI 회사로는 직접 고르기 전에 아무것도 보내지 않습니다. 비서도 AI를 쓰므로 사용량이 늘어납니다.
   - **예전 버전으로 돌아갈 수 있습니다.** 0.3.3·0.3.4로 돌아가면 대화가 그대로 남고 앱에서 비서를 끌 수 있습니다. 그보다 옛 버전은 업데이트 직전에 남긴 데이터로 돌아가므로, 업데이트한 뒤의 대화는 옛 앱에 보이지 않습니다. 방법은 [업그레이드 안내](docs/guide/upgrade-backup-uninstall.md#비서-없이-쓰던-버전에서-올릴-때)에 있습니다.
 - **팀장마다 작업 폴더를 따로 씁니다.** git을 쓰는 프로젝트면 켜지 않아도 됩니다. 여러 팀장이 같은 파일을 고쳐도 서로의 일이 섞이지 않습니다.
-  - **끝난 일은 카드로 묻고 합칩니다.** `합치기`를 누르면 카드에 적힌 브랜치에만 합칩니다. push와 배포는 따로 묻습니다. 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
+  - **끝난 작은 일은 묻지 않고 프로젝트에 합친 뒤 알려 줍니다.** 지운 파일, DB 구조, 환경이나 배포 설정, 비밀 값, 큰 파일이 들어 있거나 변경이 크면 먼저 카드로 묻습니다. `합치기`를 누르면 카드에 적힌 브랜치에만 합칩니다. 늘 먼저 묻게 하려면 프로젝트 설정의 '묻지 않고 커밋하기'를 끕니다. push와 배포는 따로 묻습니다. 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
   - **전부터 있던 팀장은 다음에 파일을 고칠 때 폴더를 받습니다.** 하던 대화는 그대로 이어집니다.
   - **오래 쉰 팀장의 폴더는 치우고, 깨우면 다시 만듭니다.** 합치지 않은 일은 지우지 않습니다. 닫은 팀장이 남긴 산출물은 프로젝트 설정에서 한 번에 지울 수 있습니다.
   - **폴더를 나눌 수 없으면 한 폴더에서 함께 일하고 이유를 알려 줍니다.** git 저장소가 아니거나, 서브모듈이 있거나, 저장 공간이 모자랄 때입니다.
@@ -27,7 +31,6 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 - **어느 화면에서나 아잉이에게 메시지를 보냅니다(iPhone).** 결재함·팀·자료·현황에도 입력칸이 다시 생겼습니다. 자료를 보며 보내면 어떤 자료를 보고 있었는지 함께 전달됩니다.
 - **비서(아잉이)를 누르면 화면 가득 커집니다(iPhone).** 지금 하는 일, 기다리는 결재, 막히거나 진행 중인 요청을 한 화면에서 보고 그 자리에서 답합니다.
-- **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac에서 대신 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. 비밀번호는 저장하지 않습니다. 처음 쓸 때 전용 브라우저(약 200MB)를 구글에서 한 번 받습니다.
 - **나를 부르는 이름을 정합니다.** 설정 → 일반에서 '대표님' 대신 쓸 이름을 12자까지 적습니다. 모든 프로젝트에 적용됩니다.
 - **비서에게 말해 일을 예약합니다.** "매일 아침 9시에 문의를 정리해 줘"처럼 말하면 그 시각에 일을 시작합니다. Mac이 깨어 있어야 하고, 예정 시각이 두 시간 넘게 지나면 바로 실행하지 않고 먼저 묻습니다.
 - **아침 브리핑을 보냅니다.** 알릴 것이 있는 날에만 밤사이 끝난 일과 정할 일을 하루 한 번 모아 줍니다. 기본 시각은 오전 10시이며 프로젝트마다 바꾸거나 끌 수 있습니다. 비서 없이 쓰다 업데이트한 프로젝트에서는 꺼져 있습니다.
@@ -47,6 +50,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **전송이 확인되지 않은 메시지를 알아서 챙깁니다(iPhone, Mac).** '확인 중'으로 표시하고 한 번 저절로 다시 보내며, 뒤에 쓴 글은 순서를 지켜 기다립니다. iPhone에서 앱을 닫은 뒤에도 보내지 못한 글이 남아 있으면 30분 뒤 알려 줍니다.
 - **어디까지 읽었는지 대화에 줄로 표시합니다.** 말풍선에서 필요한 부분만 골라 복사할 수도 있습니다.
 - **끝난 일에 덧붙인 말을 취소하면 덧붙인 부분만 취소합니다.** 앞서 끝난 일은 그대로 둡니다.
+- **팀 화면의 사무실에서 고른 아잉이가 안내 데스크에 앉습니다.** 다른 화면에서 보던 아잉이 모습 그대로입니다. 비서 책상이 더 커졌고, 책상 색도 아잉이를 따라갑니다. 답을 기다리면 책상 앞 말풍선이 주황색으로 바뀝니다. PM과 팀장의 자리는 그대로입니다.
 
 결재
 
@@ -392,15 +396,19 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 ## English
 
+### 0.5.0 — In progress
+
+- **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac signs in for you and the work picks up again. For app approvals or QR codes, view the page and tap through it. Your password isn't saved. The first time, your Mac downloads a separate browser (about 200 MB) from Google.
+
 ### 0.4.0 — In progress
 
 - **Projects that had no assistant now have one.** In every project the assistant (Aing) takes your messages, and the lead becomes the PM who splits the work among staff. This happens on its own when you update, and the switch that turned the assistant on or off per project is gone.
   - **Your records and current work stay.** Past chats, decisions, to-dos and files are kept, and staff carry on with what they were doing. You can still talk to the PM directly.
-  - **You are still asked before commits, and the morning briefing and suggestions stay off.** Change this in Project settings. Staff working in their own work folder commit inside it without asking, and ask before the work is merged. Projects that already had an assistant keep their settings.
+  - **You are still asked before commits, and the morning briefing and suggestions stay off.** Change this in Project settings. Staff working in their own work folder commit inside it without asking, and always ask before the work is merged. If you turn on Commit without asking, small finished work is merged without asking too. Projects that already had an assistant keep their settings.
   - **The assistant starts on an AI you already use in that project.** Nothing goes to an AI company you haven't used until you choose it. The assistant uses AI too, so your usage goes up.
   - **You can go back.** Going back to 0.3.3 or 0.3.4 keeps your chats, and you can turn the assistant off there. For older versions you return to the data saved just before the update, so chats made after it don't show in the old app. See the [upgrade guide](docs/guide/upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant).
 - **Each staff member has their own work folder.** In projects that use git there is nothing to turn on. Several people can change the same file without mixing up their work.
-  - **Finished work is merged after you say yes on a card.** Press Merge and it goes only into the branch named on the card. Pushing and deploying are asked separately. You are told early when two staff members are changing the same file.
+  - **Small finished work goes into your project without asking, and you're told when it does.** If it deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card first. Press Merge and it goes only into the branch named on the card. To be asked every time, turn off Commit without asking in Project settings. Pushing and deploying are asked separately. You are told early when two staff members are changing the same file.
   - **Staff you already have get a folder the next time they change files.** Their conversation carries on.
   - **Folders of staff who have rested for a long time are cleared and made again when they wake.** Unmerged work is never deleted. Output files left by staff you closed can be deleted at once in Project settings.
   - **When folders can't be separate, staff share the project folder and you see why.** This happens when the project isn't a git repository, uses submodules, or storage is low.
@@ -412,7 +420,6 @@ Working with the assistant
 
 - **Message Aing from any screen (iPhone).** The message box is back on Inbox, Team, Files and Status. When you write while reading a file, the assistant is told which file it was.
 - **Tap Aing to fill the screen (iPhone).** See current work, decisions waiting for you, and requests that are stuck or in progress, and answer right there.
-- **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac signs in for you and the work picks up again. For app approvals or QR codes, view the page and tap through it. Your password isn't saved. The first time, your Mac downloads a separate browser (about 200 MB) from Google.
 - **Choose what the team calls you.** Enter a name of up to 12 characters in Settings → General. It applies to every project.
 - **Schedule work by telling the assistant.** Say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake; if a time is missed by more than two hours, the assistant asks first instead of running it.
 - **Morning briefing.** On days with something to tell you, the assistant sums up what finished overnight and what needs a decision, once a day. It starts at 10:00; change the time or turn it off per project. It is off in projects updated from a version without the assistant.
@@ -432,6 +439,7 @@ Working with the assistant
 - **Messages that weren't confirmed are looked after (iPhone, Mac).** They show as being checked and are resent once automatically, and later messages wait their turn. If something is still unsent after you leave the iPhone app, you are reminded 30 minutes later.
 - **A line in the chat shows where you left off.** You can also select just part of a message to copy.
 - **Canceling something you added to finished work cancels only the addition.** The work that was already done stays.
+- **The Aing you picked now sits at a reception desk in the office on the Team screen.** It's the same Aing you see everywhere else in the app. The assistant's desk is bigger and takes on your Aing's colors, and the speech bubble on its front turns orange while it waits for your answer. The PM and staff stay where they were.
 
 Decisions
 

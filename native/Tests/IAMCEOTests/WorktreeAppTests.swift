@@ -91,6 +91,11 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertEqual(WorktreeText.explanation(on, off: nil, mergesFreely: false),
                        "끝난 일은 먼저 여쭤본 뒤 프로젝트에 합쳐요. 합치는 곳은 프로젝트 폴더의 main 브랜치예요. 전부터 있던 팀장은 파일을 고칠 일이 오면 그때 폴더를 받아요.")
         XCTAssertEqual(WorktreeText.explanation(on, off: nil, mergesFreely: true)?.hasPrefix("끝난 일은 묻지 않고 프로젝트에 합쳐요."), true)
+        // 0.4.0 의 처음 동작: 작은 일만 묻지 않는다. 예전에 켠 '묻지 않고 합치기'가 있으면 그쪽 글이다.
+        XCTAssertEqual(WorktreeText.explanation(on, off: nil, mergesFreely: false, mergesSmall: true)?.hasPrefix("끝난 일은 묻지 않고 프로젝트에 합쳐요. 지운 파일이나 DB, 비밀 값처럼 확인할 것이 있거나 변경이 크면 카드로 먼저 여쭤봐요."), true)
+        XCTAssertEqual(WorktreeText.explanation(on, off: nil, mergesFreely: true, mergesSmall: true)?.contains("카드로"), false)
+        XCTAssertFalse(try decode(ProjectWorktrees.self, #"{"enabled":true}"#).mergesWithoutAsking, "옛 서버는 늘 묻는다")
+        XCTAssertTrue(try decode(ProjectWorktrees.self, #"{"enabled":true,"mergesWithoutAsking":true}"#).mergesWithoutAsking)
 
         let project = try decode(Project.self, #"{"id":"p","worktreesOff":{"code":"worktree_not_git","text":"서버가 준 글"}}"#)
         XCTAssertEqual(project.worktreesOff, WorktreesOff(code: "worktree_not_git", text: "서버가 준 글"))

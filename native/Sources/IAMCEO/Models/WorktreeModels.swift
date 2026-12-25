@@ -24,6 +24,8 @@ struct ProjectWorktrees: Codable, Sendable, Equatable {
     var maxWorktrees = 4
     /// 이 서버가 저장소에 쓸 수 있는가(라이브 홈의 서버만). false 면 '보관하고 치우기'가 회색이고 서버도 거절한다.
     var writable = false
+    /// 0.4.0: 끝난 작은 일을 묻지 않고 합친다. 지운 파일·DB·비밀 값·큰 변경 등은 그래도 묻는다. 옛 서버는 보내지 않는다(늘 묻는다).
+    var mergesWithoutAsking = false
 }
 extension ProjectWorktrees {
     init(from decoder: Decoder) throws {
@@ -34,6 +36,7 @@ extension ProjectWorktrees {
         maxActive = c.lenient(Int.self, forKey: WorktreeKey("maxActive")) ?? 2
         maxWorktrees = c.lenient(Int.self, forKey: WorktreeKey("maxWorktrees")) ?? 4
         writable = c.lenient(Bool.self, forKey: WorktreeKey("writable")) ?? false
+        mergesWithoutAsking = c.lenient(Bool.self, forKey: WorktreeKey("mergesWithoutAsking")) ?? false
     }
 }
 
@@ -268,9 +271,11 @@ enum WorktreeText {
     }
 
     /// 상태 줄 아래의 설명. 나누는 프로젝트면 끝난 일이 언제 어디에 합쳐지는지와 전부터 있던 팀장, 아니면 나누지 못한 까닭(모르면 nil).
-    static func explanation(_ info: ProjectWorktrees?, off: WorktreesOff?, mergesFreely: Bool) -> String? {
+    /// mergesFreely 는 예전에 켜 둔 '묻지 않고 합치기', mergesSmall 은 끝난 작은 일만 묻지 않고 합치는 0.4.0 의 처음 동작이다.
+    static func explanation(_ info: ProjectWorktrees?, off: WorktreesOff?, mergesFreely: Bool, mergesSmall: Bool = false) -> String? {
         guard let info, info.enabled else { return off.map { String(localized: "따로 나누지 못한 이유: \(offReason($0))") } }
-        var lines = [mergesFreely ? String(localized: "끝난 일은 묻지 않고 프로젝트에 합쳐요.") : String(localized: "끝난 일은 먼저 여쭤본 뒤 프로젝트에 합쳐요.")]
+        var lines = [mergesFreely || mergesSmall ? String(localized: "끝난 일은 묻지 않고 프로젝트에 합쳐요.") : String(localized: "끝난 일은 먼저 여쭤본 뒤 프로젝트에 합쳐요.")]
+        if mergesSmall, !mergesFreely { lines.append(String(localized: "지운 파일이나 DB, 비밀 값처럼 확인할 것이 있거나 변경이 크면 카드로 먼저 여쭤봐요.")) }
         if !info.base.isEmpty { lines.append(String(localized: "합치는 곳은 프로젝트 폴더의 \(info.base) 브랜치예요.")) }
         lines.append(String(localized: "전부터 있던 팀장은 파일을 고칠 일이 오면 그때 폴더를 받아요."))
         return lines.joined(separator: " ")

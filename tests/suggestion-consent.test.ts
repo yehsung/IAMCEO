@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { quoteNeedsContext, type RequestSource } from "../server/delivery-text.ts";
 import { MERGE_MAX_COMMITS } from "../server/flows/worktree-merge.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { SAID_FRESH_MS, SHORT_SAID_MAX, suggestionReply } from "../server/opener-consent.ts";
 import { ownerMessageSource, requestSources } from "../server/schedule-consent.ts";
 import { CONFIRM_FRESH_MS, SHORT_CONFIRM_MAX } from "../server/secretary-asked.ts";
@@ -11,7 +12,7 @@ import { ERROR_CODES } from "../shared/error-codes.ts";
 import type { SuggestionFacts } from "../server/suggestions.ts";
 import { HOUR, iso, offer } from "./fixtures/openers.ts";
 import { codeOf, textsOf } from "./fixtures/schedule-rows.ts";
-import { commit, mergeWorld } from "./merge-fixture.ts";
+import { commit, git, mergeWorld } from "./merge-fixture.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
@@ -180,9 +181,11 @@ describe("비서가 다시 말하기 전에 또 보낸 글", () => {
 
 describe("반영", () => {
   /** 비서 모드 PM, 팀장 작업본 하나, 거기에 이은 요청들. */
-  async function built(requests: readonly string[], commits = 1) {
+  async function built(requests: readonly string[], commits = 1, asks = true) {
     const t = await mergeWorld(closers), pay = await t.add("결제 연동", "pay");
     await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+    // 합치기 전에 늘 묻는 프로젝트(비서 없이 쓰다 올린 곳의 처음 값)에서 무엇이 근거가 되는지 본다. 묻지 않는 프로젝트는 맨 아래 시험이다.
+    if (asks) projectFlows(t.store).save(t.project.id, { commitWithoutAsking: false });
     await until(() => t.store.getAppliedConfig(t.lead.id)?.roleMode === "pm" && !t.runner.isBusy(t.lead.id), "PM 다시 열기");
     const book = secretaryBook(t.store);
     t.store.db.query("UPDATE member_worktrees SET created_at = 0").run();
@@ -261,5 +264,22 @@ describe("반영", () => {
     const t = await built(["메뉴"], MERGE_MAX_COMMITS + 1);
     await t.answer("unmerged");
     expect(await t.merge(true)).toBe("merge_too_large");
+  });
+
+  test("묻지 않고 합치는 프로젝트: 작은 일은 제안의 답과 상관없이 들어간다. 좋다고 했어도 물음에 없던 삭제는 카드로 묻고, 마다했으면 작은 일도 묻는다", async () => {
+    const plain = await built(["메뉴"], 1, false);
+    await plain.answer("quiet");
+    expect(await plain.merge()).toBeNull();
+
+    const risky = await built(["메뉴"], 1, false);
+    git(risky.pay.wt.path, "rm", "-q", "README.md"); git(risky.pay.wt.path, "commit", "-q", "-m", "안내 글 지움");
+    await risky.orch.recordPost(risky.store.requireMember(risky.pay.member.id), { kind: "완료", title: "지웠습니다", body: "" });
+    await Bun.sleep(3);
+    await risky.answer("unmerged");
+    expect(await risky.merge()).toBe("merge_needs_card");
+
+    const no = await built(["메뉴"], 1, false);
+    await no.answer("unmerged", undefined, "괜찮아");
+    expect(await no.merge()).toBe("merge_needs_card");
   });
 });

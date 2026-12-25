@@ -100,3 +100,9 @@ test("칸이 든 프레임의 주소를 쓰고, 칸으로 안 되는 화면을 �
   expect(mergeLooks([])).toBeNull();
   expect([signIn(), signIn({ passwords: 0, id: false }), signIn({ keypad: true }), signIn({ captcha: true }), signIn({ passwords: 2 }), signIn({ passwords: 0 }), signIn({ action: false })].map(viewOnlyOf)).toEqual([undefined, "no_form", "keypad", "captcha", "many_passwords", undefined, "insecure"]);
 });
+
+test("사이트 로그인은 켜져 있고 IAMCEO_SITE_LOGIN=0 일 때만 꺼진다", async () => {
+  const { siteLoginOff } = await import("../server/site-login/sessions.ts");
+  expect(siteLoginOff({})).toBe(false);
+  expect(siteLoginOff({ IAMCEO_SITE_LOGIN: "0" })).toBe(true);
+});

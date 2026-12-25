@@ -2385,6 +2385,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   worktreeWritable: (projectId: string) => boolean = () => false;
   /** 작업본이 있지만 이번에는 프로젝트 폴더에서 열린 팀장인가(폴더를 다시 만들지 못했다). WorktreeFlows 가 갈아 끼운다. */
   worktreeShared: (memberId: string) => boolean = () => false;
+  /** 끝난 작은 일을 묻지 않고 합치는 프로젝트인가(flows/worktree-merge.ts mergesWithoutAsking). WorktreeFlows 가 갈아 끼운다. */
+  worktreeMergesAlone: (projectId: string) => boolean = () => false;
 
   /** 이 프로젝트의 작업본 설정. enabled 는 고르는 값이 아니라 worktreeModeOn 이다. 동시 상한 둘은 0.4.0 부터 쓰지 않고 옛 앱이 읽을 값만 준다. */
   getWorktreeMode(projectId: string): WorktreeModeSetting {
@@ -2433,6 +2435,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /** '묻지 않고 합치기'를 켰다가 끈 프로젝트인가. 켠 적 없는 것(처음 값)과 가른다: 끈 것은 먼저 물어 달라는 뜻이다. */
+  worktreeMergeDeclined(projectId: string): boolean { const saved = this.worktreeModeMap()[projectId]; return saved?.pmChosen === true && saved.pmMayMerge !== true; }
+
   private worktreeModeMap(): Record<string, SavedWorktreeMode> { return this.settingMap(WORKTREE_MODE_KEY); }
   private settingMap<T>(key: string): Record<string, T> {
     const row = this.row("SELECT value FROM settings WHERE key = ?", key);
@@ -2458,7 +2463,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const mode = this.getWorktreeMode(projectId);
     let writable = false;
     try { writable = this.worktreeWritable(projectId); } catch { writable = false; }
-    return { enabled: mode.enabled, base: mode.base, pmMayMerge: mode.pmMayMerge, maxActive: mode.maxActive, maxWorktrees: mode.maxWorktrees, writable };
+    return { enabled: mode.enabled, base: mode.base, pmMayMerge: mode.pmMayMerge, maxActive: mode.maxActive, maxWorktrees: mode.maxWorktrees, writable, ...(this.worktreeMergesAlone(projectId) ? { mergesWithoutAsking: true as const } : {}) };
   }
 
   createWorktree(input: NewWorktree): WorktreeRecord {
@@ -5648,6 +5653,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const row = this.row(`SELECT kind FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND who <> '시스템'
       ORDER BY at COLLATE BINARY DESC, id COLLATE BINARY DESC LIMIT 1`, projectId, memberId);
     return row?.kind === "완료";
+  }
+
+  /** 그 팀장의 마지막 완료 보고 때. 없으면 null. */
+  lastDoneAt(projectId: string, memberId: string): string | null {
+    return (this.row("SELECT MAX(at) AS at FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND who <> '시스템' AND kind = '완료'", projectId, memberId)?.at as string | null | undefined) ?? null;
   }
 
   /** 대표가 이 프로젝트에서 보낸 글에 그 첨부가 붙어 있는가. 다른 프로젝트의 첨부를 지시로 끌어오지 못하게 한다. */

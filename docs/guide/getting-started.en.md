@@ -81,7 +81,7 @@ Project settings also holds the following. Some rows may be missing, depending o
 | 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On |
 | GitHub 연결 (GitHub) | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` log-in on this Mac | Off |
 
-**묻지 않고 커밋하기** (Commit without asking) in Project settings decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. Pushing and deploying are always asked about.
+**묻지 않고 커밋하기** (Commit without asking) in Project settings decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. When it's off, they also always ask before merging finished work into your project. Pushing and deploying are always asked about.
 
 To schedule work, tell the assistant, for example "sort the support questions every morning at 9". The Mac has to be awake; a scheduled time missed by more than two hours is not run until you say so.
 
@@ -105,7 +105,8 @@ If you wrote to several staff members, each gets their own line. When the PM han
 
 When several staff edit the same files in one folder, their work gets mixed up. So in projects that use git, IAMCEO gives each staff member a copy of the project at `.worktrees/<name>`. There is no setting to turn this on or off.
 
-- **Finished work is merged after you say yes.** What a staff member changes in their folder doesn't show up in the project folder right away. When the work is done you get a card asking whether to merge it. Press **합치기** (Merge), or say so in the chat, and it goes into the project folder. Pushing and deploying are asked separately. If the same place was changed in two different ways, nothing is merged; that staff member sorts it out and brings it back.
+- **Small finished work is merged without asking, and you're told when it is.** What a staff member changes in their folder goes into the project folder only when the work is done. If you want it undone, tell the assistant.
+- **You're asked first when something needs a look.** If the work deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card asking whether to merge it. Press **합치기** (Merge), or say so in the chat, and it goes into the project folder. You're also asked when the project folder doesn't have GitHub's latest changes or has moved to another branch, when it includes work you canceled or another staff member's unmerged work, or when you answered an earlier card with **고칠 게 있어요** (Something needs fixing). To be asked every time, turn off **묻지 않고 커밋하기** (Commit without asking) in Project settings; it starts off in projects updated from a version without the assistant. Pushing and deploying are asked separately. If the same place was changed in two different ways, nothing is merged; that staff member sorts it out and brings it back.
 - **Staff who were already there keep their conversation.** They get a folder the next time they need to change files.
 - **Folders are cleared for you.** After the work is merged and the staff member has been idle for a long time, the folder is cleared, and made again in the same place when they wake. A folder with unmerged work is never deleted. If you change the project's folder in settings, cleared folders move along; only unmerged work stops the change, and you're told whose it is.
 - **When folders can't be separate, staff share the project folder.** Work goes on as usual and the screen shows why ([Troubleshooting](troubleshooting.en.md#a-staff-member-does-not-get-their-own-work-folder)).
@@ -117,7 +118,7 @@ When several staff edit the same files in one folder, their work gets mixed up. 
 | Project settings → **작업 폴더 목록** (Work folders) | Each staff member's folder, marked **아직 프로젝트에 합치지 않은 일이 있어요** (Has work that isn't in your project yet) when something is waiting. **남겨 둠** (Kept) is a folder with unmerged work from staff you closed: ask to have it merged, or use **보관 후 삭제** (Archive and clear). Reports, screenshots and temporary files left by staff you closed are one row: clear them with **산출물 삭제** (Delete output files). Anything added to Files stays |
 | Staff details → folder | The folder that staff member really works in, and its state |
 
-If you had turned on merging without asking in an earlier version, that stays on. Turn off **묻지 않고 합치기** (Merge without asking) in project settings and save to be asked first again.
+If you had turned on merging without asking in an earlier version, that stays on, and you aren't asked even when files were deleted or something else needs a look. Large changes are still asked about. If you turn off **묻지 않고 합치기** (Merge without asking) in Project settings and save, that project always asks first, even for small work.
 
 ## Terms
 

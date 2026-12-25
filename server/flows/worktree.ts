@@ -14,7 +14,7 @@ import type { QuoteSource } from "../delivery-text.ts";
 import { ApiError, WORKTREE_OFF_TEXT, type Store, type WorktreeAuto } from "../store.ts";
 import { baseTargets, clearableBuilds, holdsWork, landedAs, madeInBuilds, parkFiles, pruneLeftFiles, pruneMergedRefs, saveRef, unparkFiles, worthKeeping, type Landed } from "./worktree-land.ts";
 import { clearHalf, leftoverOf, neverCheckedOut } from "./worktree-remake.ts";
-import { listOf, mergeWaiting, recheckBlocked, askMerge, fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeAskInput, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
+import { listOf, mergesWithoutAsking, mergeWaiting, recheckBlocked, askMerge, fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeAskInput, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
 import { mergeCardHandler } from "../cards/merge.ts";
 import { mergeCardsOn } from "../project-flow.ts";
 import { serverCards } from "../server-cards.ts";
@@ -164,6 +164,7 @@ export class WorktreeFlows {
     this.now = host.now ?? Date.now;
     this.log = host.log ?? (line => console.warn(line));
     this.store.worktreeShared = memberId => this.sharedFor(memberId);
+    this.store.worktreeMergesAlone = projectId => mergesWithoutAsking(this.store, projectId);
     serverCards(this.store).register(mergeCardHandler(this.mergeCtx()));
   }
 
@@ -436,7 +437,8 @@ export class WorktreeFlows {
     const map = this.store.loadApiRecovery<Record<string, number>>(FIRST_FOLDER_KEY) ?? {};
     if (map[project.id]) return;
     this.store.saveApiRecovery(FIRST_FOLDER_KEY, { ...map, [project.id]: this.now() });
-    this.host.news?.(project.id, textRef("worktree.first_folder"));
+    // 예전에 '묻지 않고 합치기'를 켠 프로젝트는 이미 작업 폴더를 쓰던 곳이고 아래 두 글의 합치는 방법과 다르다. 새 소식이 아니다.
+    if (!this.store.getWorktreeMode(project.id).pmMayMerge) this.host.news?.(project.id, textRef(mergesWithoutAsking(this.store, project.id) ? "worktree.first_folder_auto" : "worktree.first_folder"));
     const files = watcherFiles(project.cwd);
     if (files.length) this.host.notifyLead(project.id, textRef("worktree.watchers", { files: files.join(", ") }));
   }

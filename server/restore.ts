@@ -10,6 +10,7 @@ import { openDb } from "./db.ts";
 import { PICTURE_DIR, pictureInventory, pictureName } from "./artifact-pictures.ts";
 import { generateAccessCode } from "./config.ts";
 import { revokeAllDeviceKeys } from "./devices.ts";
+import { RESTORE_HELD_REASON } from "./hold-codes.ts";
 import { acquireHomeOwner, normalizeHome } from "./home-owner.ts";
 import { toStorageError } from "./storage-errors.ts";
 
@@ -32,11 +33,13 @@ const reconciliationSchema = z.object({
   snapshotId: z.string(), restoredAt: z.iso.datetime({ precision: 3 }), mode: z.enum(["same-host", "clone"]),
   reconciliationRequired: z.boolean(), outboundEnabled: z.boolean(), enabledProjects: z.array(z.string()),
   reconciledAt: z.iso.datetime({ precision: 3 }).optional(), resumedAt: z.iso.datetime({ precision: 3 }).optional(),
+  pausedSchedules: z.number().int().positive().optional(),
 }).passthrough().refine((state) => state.reconciliationRequired
   ? !state.outboundEnabled && !state.reconciledAt && !state.resumedAt
   : !!state.reconciledAt && (state.outboundEnabled ? !!state.resumedAt : !state.resumedAt), "Invalid restore transition");
 
-export interface RestoreOperationResult { home: string; snapshotId: string; reconciliationRequired: false; outboundEnabled: boolean }
+/** pausedSchedules: 복제하며 멈춰 둔 예약의 수(재개한 복제본만). */
+export interface RestoreOperationResult { home: string; snapshotId: string; reconciliationRequired: false; outboundEnabled: boolean; pausedSchedules?: number }
 
 function reconciliationState(db: Database) {
   const row = db.query<{ value: string }, []>("SELECT value FROM settings WHERE key='restoreReconciliation'").get();
@@ -89,7 +92,8 @@ export function resumeRestoredHome(home: string, now = new Date()): RestoreOpera
     if (state.reconciliationRequired) throw new Error("복원 조정이 끝나지 않았습니다. iamceo restore reconcile 을 먼저 실행하세요");
     if (!state.outboundEnabled) {
       if (db.query(`SELECT 1 FROM projects WHERE runner_enabled != 0
-        UNION ALL SELECT 1 FROM deliveries WHERE status IN ('queued','delivering','failed')
+        UNION ALL SELECT 1 FROM deliveries d WHERE d.status IN ('queued','delivering')
+          OR d.status = 'failed' AND NOT EXISTS (SELECT 1 FROM delivery_recovery r WHERE r.delivery_id = d.id AND r.phase = 'stopped')
         UNION ALL SELECT 1 FROM push_devices WHERE enabled != 0
         UNION ALL SELECT 1 FROM push_deliveries WHERE state IN ('queued','retry','sending')
         UNION ALL SELECT 1 FROM push_report_groups WHERE state='open'
@@ -103,7 +107,8 @@ export function resumeRestoredHome(home: string, now = new Date()): RestoreOpera
         ...state, outboundEnabled: true, resumedAt: now.toISOString(),
       }));
     }
-    return { home, snapshotId: state.snapshotId, reconciliationRequired: false, outboundEnabled: true };
+    return { home, snapshotId: state.snapshotId, reconciliationRequired: false, outboundEnabled: true,
+      ...(state.pausedSchedules ? { pausedSchedules: state.pausedSchedules } : {}) };
   });
 }
 
@@ -184,13 +189,18 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
 /** This changes only the restored copy. It does not infer delivery from elapsed time. */
 function quarantineOutbound(db: Database, at: string): void {
   db.query("UPDATE projects SET runner_enabled = 0").run();
+  // 0.5.0: 이미 실패로 끝난 전달과 글은 실패 그대로 둔다(줄에 선 것으로 되돌리면 그 글을 기다리는 되풀이 예약이 계속 건너뛴다).
+  // 아직 확인 중이던 실패는 끝난 것이 아니라 함께 격리한다.
   db.query(`UPDATE deliveries SET status='held', hold_reason='delivery_unknown', next_attempt_at=NULL,
-    last_error='restore_reconciliation_required' WHERE status IN ('queued','held','delivering','failed')`).run();
+    last_error='${RESTORE_HELD_REASON}' WHERE status IN ('queued','held','delivering')
+    OR status='failed' AND id IN (SELECT delivery_id FROM delivery_recovery WHERE phase IN ('checking','waiting','retry_wait','needs_owner'))`).run();
+  // 끝난 실패도 복구 단계는 stopped 로 적는다. 비워 두면 서버가 뜬 뒤 전달 복구가 옛 실패를 다시 살핀다.
   db.query(`INSERT INTO delivery_recovery (delivery_id,phase,reason,updated_at)
-    SELECT id,'stopped','restore_reconciliation_required',? FROM deliveries WHERE status='held'
-    ON CONFLICT(delivery_id) DO UPDATE SET phase='stopped',reason='restore_reconciliation_required',
+    SELECT id,'stopped','${RESTORE_HELD_REASON}',? FROM deliveries WHERE status IN ('held','failed')
+    ON CONFLICT(delivery_id) DO UPDATE SET phase='stopped',reason='${RESTORE_HELD_REASON}',
     version=version+1,next_check_at=NULL,updated_at=excluded.updated_at`).run(at);
-  db.query("UPDATE messages SET delivery='held',delivery_note='복원 후 수신 증거 조정 대기' WHERE delivery IN ('queued','held','failed')").run();
+  db.query("UPDATE deliveries SET next_attempt_at=NULL WHERE status='failed'").run();
+  db.query("UPDATE messages SET delivery='held',delivery_note='복원 후 수신 증거 조정 대기' WHERE delivery IN ('queued','held')").run();
   // Preserve wire_text/hash, native IDs, baselines, leases, and receipts as evidence.
   db.query("UPDATE lifecycle_journal SET phase='unknown',reason='restore_reconciliation_required',updated_at=? WHERE phase IN ('prepared','started')").run(at);
   db.query("UPDATE execution_journal SET phase='unknown',reason='restore_reconciliation_required',updated_at=? WHERE phase IN ('received','starting','running')").run(at);
@@ -208,6 +218,7 @@ function quarantineOutbound(db: Database, at: string): void {
 function quarantine(db: Database, manifest: BackupManifest, mode: "same-host" | "clone", at: string): string | null {
   const enabledProjects = db.query<{ id: string }, []>("SELECT id FROM projects WHERE runner_enabled = 1").all().map((row) => row.id);
   quarantineOutbound(db, at);
+  let pausedSchedules = 0;
   if (mode === "clone") {
     db.query(`INSERT INTO push_meta (id,server_id,created_at) VALUES (1,?,?)
       ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id`).run(randomUUID(), at);
@@ -215,11 +226,14 @@ function quarantine(db: Database, manifest: BackupManifest, mode: "same-host" | 
       registration_generation=registration_generation+1`).run(at);
     // G(C3): 복제본은 원본 Mac 에 붙어 있던 기기의 열쇠를 받아들이지 않는다(공용 접속 코드도 새로 만든다: restoreBackup).
     revokeAllDeviceKeys(db, at, "clone");
+    // 0.5.0: 원본도 같은 예약을 계속 돌린다. 복제본의 켜진 예약은 멈춰 두고 사람이 켜게 한다. 다음 시각은 그대로 둔다(멈춘 예약의 규칙).
+    pausedSchedules = db.query("UPDATE schedules SET state='paused',revision=revision+1,updated_at=? WHERE state='active'").run(Date.parse(at)).changes;
   }
   const serverId = db.query<{ server_id: string }, []>("SELECT server_id FROM push_meta WHERE id=1").get()?.server_id ?? null;
   db.query("INSERT OR REPLACE INTO settings (key,value) VALUES ('restoreReconciliation',?)").run(JSON.stringify({
     snapshotId: manifest.id, restoredAt: at, mode, reconciliationRequired: true, outboundEnabled: false,
     enabledProjects, sourceHome: manifest.sourceHome, externalSecrets: manifest.externalSecrets,
+    ...(pausedSchedules ? { pausedSchedules } : {}),
   }));
   return serverId;
 }

@@ -4805,7 +4805,7 @@ export class Orchestrator implements OrchestratorApi {
 
   /** 명부에서 빼기 전에 그 직원 앞으로 줄 선 대표의 말을 보류로 남긴다(CASCADE 로 전달 항목이 사라진다). */
   private abandonSpawn(memberId: string): void {
-    for (const d of this.store.listPending(memberId)) {
+    for (const d of [...this.store.listRestoredHeld(memberId), ...this.store.listPending(memberId)]) {
       if (d.refType === "message" && d.refId) this.store.setMessageDelivery(d.refId, "held", HOLD_NOTES.backend_down);
     }
     const rt = this.runtimes.get(memberId);
@@ -5419,7 +5419,7 @@ export class Orchestrator implements OrchestratorApi {
       const dropped: string[] = [];
       const doneTodos: Todo[] = [];
       const undelivered: Delivery[] = [];
-      for (const d of this.store.listPending(memberId)) {
+      for (const d of [...this.store.listRestoredHeld(memberId), ...this.store.listPending(memberId)]) {
         if (d.refType === "message" && d.refId) {
           this.store.setMessageDelivery(d.refId, "failed", `${josa(member.name, "이")} 닫혔습니다`);
           if (d.kind === "user_message") dropped.push(`대표 글 #${d.refId} '${quotedInline(this.store.getMessage(d.refId)?.body ?? "")}'`);

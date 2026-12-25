@@ -89,7 +89,7 @@ import { hqSecretaryField, hqSecretaryOn, talksAsSecretary } from "./hq-secretar
 import { schedules } from "./schedules.ts";
 import { attachmentColumns, attachmentRefs } from "./attachment-refs.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
-import { deliveryNoteCode } from "./hold-codes.ts";
+import { deliveryNoteCode, RESTORE_HELD_REASON } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
 import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
@@ -676,7 +676,9 @@ const MAX_ACTIVITY_TEXT = 4000;
 /** 0.3.0: 팀원 응답의 작업본 칸(Member.worktree). 작업본 표가 없는 DB(이주 도중에 바로 넘겨받은 DB)에서는 NULL 로 읽는다. */
 const MEMBER_WORKTREE_COLUMN = `(SELECT json_object('id', w.id, 'dir', w.dir, 'path', w.path, 'branch', w.branch, 'base', w.base_ref, 'state', w.state, 'ahead', w.last_ahead, 'dirty', w.last_dirty)
     FROM member_worktrees w WHERE w.member_id = m.id AND w.state IN ${CURRENT_WORKTREE_SQL} ORDER BY w.created_at DESC LIMIT 1) AS worktree_json`;
-const MEMBER_SELECT_HEAD = `SELECT m.*, (SELECT COUNT(*) FROM deliveries d WHERE d.member_id = m.id AND d.status IN ('queued','held')) AS queued_count,`;
+/** 0.5.0: 그만 보내기로 한 전달(복구 단계 stopped)이 아닌가. 백업에서 되살려 격리한 전달은 상태가 held 라도 기다리는 줄이 아니다. */
+const NOT_STOPPED = "NOT EXISTS (SELECT 1 FROM delivery_recovery nr WHERE nr.delivery_id = d.id AND nr.phase = 'stopped')";
+const MEMBER_SELECT_HEAD = `SELECT m.*, (SELECT COUNT(*) FROM deliveries d WHERE d.member_id = m.id AND d.status IN ('queued','held') AND ${NOT_STOPPED}) AS queued_count,`;
 const MEMBER_SELECT = `${MEMBER_SELECT_HEAD}
   ${MEMBER_WORKTREE_COLUMN},
   (SELECT c.measurement_json FROM member_context_state c WHERE c.member_id = m.id AND c.generation = m.session_generation) AS measurement_json,
@@ -3219,7 +3221,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return !!this.row(`SELECT 1 FROM delivery_recovery r CROSS JOIN deliveries d ON d.id = r.delivery_id WHERE r.phase = 'needs_owner' AND d.project_id = ?
       UNION ALL SELECT 1 FROM delivery_stalls s CROSS JOIN delivery_recovery r ON r.delivery_id = s.delivery_id CROSS JOIN deliveries d ON d.id = s.delivery_id
         WHERE s.resolved_at IS NULL AND r.phase IN ('none','resolved') AND d.project_id = ?
-      LIMIT 1`, projectId, projectId);
+      UNION ALL SELECT 1 FROM delivery_recovery r CROSS JOIN deliveries d ON d.id = r.delivery_id
+        WHERE r.phase = 'stopped' AND r.reason = ? AND d.status = 'held' AND d.wake = 1 AND d.project_id = ?
+      LIMIT 1`, projectId, projectId, RESTORE_HELD_REASON, projectId);
   }
 
   projectSummaries(): ProjectSummary[] {
@@ -5379,24 +5383,43 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 아직 전달되지 않은 것(queued·held), 넣은 순서대로. */
   /** 아직 들어가지 못한 전달이 있는가. 다시 넣어 보는 짧은 동안('delivering')도 센다. */
   hasUndelivered(memberId: string): boolean {
-    return !!this.row("SELECT 1 FROM deliveries WHERE member_id = ? AND status IN ('queued','held','delivering') LIMIT 1", memberId);
+    return !!this.row(`SELECT 1 FROM deliveries d WHERE d.member_id = ? AND d.status IN ('queued','held','delivering') AND ${NOT_STOPPED} LIMIT 1`, memberId);
   }
 
+  /** 백업에서 되살려 격리한 전달(NOT_STOPPED)은 뺀다: 스스로 나가지 않으므로 팀장을 깨우거나 재우기를 막지 않는다. */
   listPending(memberId: string): Delivery[] {
-    return this.rows("SELECT * FROM deliveries WHERE member_id = ? AND status IN ('queued','held') ORDER BY rowid", memberId).map(toDelivery);
+    return this.rows(`SELECT d.* FROM deliveries d WHERE d.member_id = ? AND d.status IN ('queued','held') AND ${NOT_STOPPED} ORDER BY d.rowid`, memberId).map(toDelivery);
+  }
+  /** 0.5.0: 이 팀장 앞의 격리한 전달. 팀장을 명부에서 뺄 때 함께 정리한다. */
+  listRestoredHeld(memberId: string): Delivery[] {
+    return this.rows(`SELECT d.* FROM deliveries d JOIN delivery_recovery r ON r.delivery_id = d.id
+      WHERE d.member_id = ? AND d.status = 'held' AND r.phase = 'stopped' AND r.reason = ? ORDER BY d.rowid`, memberId, RESTORE_HELD_REASON).map(toDelivery);
+  }
+  /** 0.5.0: 격리한 전달을 대표가 다시 보내기로 했다. 처음 넣은 것처럼 줄에 세운다(옛 봉투는 거절된 것으로 닫는다: 중복 위험은 대표가 받아들였다). */
+  releaseRestoredHeld(id: string, expectedVersion: number): DeliveryRecoveryRecord {
+    return this.transaction(() => {
+      const d = this.requireDelivery(id);
+      for (const dispatch of this.listDispatchesFor(d.memberId, id)) if (dispatch.transportState !== "rejected") this.updateDispatch(dispatch.dispatchId, dispatch.transportState, "rejected");
+      this.run("UPDATE deliveries SET attempts = 0 WHERE id = ?", id);
+      const next = this.updateDeliveryRecovery(id, expectedVersion, { phase: "none", reason: null, nextCheckAt: null });
+      this.setDeliveryStatus(id, "queued", { lastError: null });
+      if (d.refType === "message" && d.refId && this.getMessage(d.refId)) this.setMessageDelivery(d.refId, "queued");
+      this.emitProjects();
+      return next;
+    });
   }
 
   listSendablePending(memberId: string): Delivery[] {
-    return this.rows(`SELECT d.* FROM deliveries d WHERE d.member_id = ? AND d.status IN ('queued','held')
+    return this.rows(`SELECT d.* FROM deliveries d WHERE d.member_id = ? AND d.status IN ('queued','held') AND ${NOT_STOPPED}
       AND NOT EXISTS (SELECT 1 FROM delivery_recovery r WHERE r.delivery_id = d.id AND r.phase = 'needs_owner' AND r.reason = 'stale_instruction') ORDER BY d.rowid`, memberId).map(toDelivery);
   }
 
   /** 서버 재시작 복구용: 프로젝트 전체의 미전달 + 전달 중이던 것. */
   listUndelivered(projectId?: string): Delivery[] {
-    const statuses = "status IN ('queued','held','delivering')";
+    const statuses = `d.status IN ('queued','held','delivering') AND ${NOT_STOPPED}`;
     const rows = projectId
-      ? this.rows(`SELECT * FROM deliveries WHERE project_id = ? AND ${statuses} ORDER BY rowid`, projectId)
-      : this.rows(`SELECT * FROM deliveries WHERE ${statuses} ORDER BY rowid`);
+      ? this.rows(`SELECT d.* FROM deliveries d WHERE d.project_id = ? AND ${statuses} ORDER BY d.rowid`, projectId)
+      : this.rows(`SELECT d.* FROM deliveries d WHERE ${statuses} ORDER BY d.rowid`);
     return rows.map(toDelivery);
   }
 
@@ -5434,7 +5457,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   reassignPending(memberId: string, rebuild: (delivery: Delivery) => NewDelivery | null, pick: (delivery: Delivery) => boolean = () => true): Delivery[] {
     return this.transaction(() => {
       const rows = this.rows(`SELECT * FROM deliveries WHERE member_id = ? AND status IN ('queued','held')
-        AND NOT EXISTS (SELECT 1 FROM delivery_recovery r WHERE r.delivery_id = deliveries.id AND r.phase NOT IN ('none','resolved','stopped')
+        AND NOT EXISTS (SELECT 1 FROM delivery_recovery r WHERE r.delivery_id = deliveries.id AND r.phase NOT IN ('none','resolved')
           AND NOT (r.phase = 'waiting' AND r.reason = 'input_busy'))
         AND NOT EXISTS (SELECT 1 FROM delivery_dispatch_items i JOIN delivery_dispatches x ON x.id = i.dispatch_id WHERE i.delivery_id = deliveries.id AND x.transport_state != 'rejected')
         AND NOT EXISTS (SELECT 1 FROM manual_inbox_items i JOIN manual_inbox_batches b ON b.id = i.batch_id WHERE i.delivery_id = deliveries.id AND b.acknowledged_at IS NULL)

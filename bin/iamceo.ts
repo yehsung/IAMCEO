@@ -1146,9 +1146,12 @@ async function restoreNow(args: string[]): Promise<void> {
       "iamceo restore reconcile | iamceo restore resume (point IAMCEO_HOME at the restored home; the server must be stopped)"));
     const { reconcileRestoredHome, resumeRestoredHome } = await import("../server/restore.ts");
     const result = args[0] === "reconcile" ? reconcileRestoredHome(homeDir()) : resumeRestoredHome(homeDir());
+    const paused = result.pausedSchedules;
     console.log(result.outboundEnabled
       ? say(`복원 발신 재개 허용: ${result.home}\n${startRestoredHome(result.home, "ko")} 보류했던 전달은 다시 보내지 않고, 알림 기기도 저절로 켜지 않습니다.`,
         `Outgoing delivery allowed for the restored home: ${result.home}\n${startRestoredHome(result.home, "en")} Held deliveries are not resent and notification devices are not switched back on automatically.`)
+        + (paused ? say(`\n예약 ${paused}개를 멈춰 두었습니다(원래 서버와 같은 일을 두 번 하지 않게). 이 서버에서 할 예약은 앱에서 켜세요.`,
+          `\n${paused} schedule(s) were paused so this server and the original don't both do the same work. Turn on the ones this server should run in the app.`) : "")
       : say(`복원 홈 조정 완료: ${result.home} (보내던 글과 알림을 안전하게 정리했습니다)\n발신 꺼짐: iamceo restore resume 으로 직접 재개하세요.`,
         `Restored home settled: ${result.home} (pending messages and notifications were tidied up safely)\nOutgoing delivery is off: run iamceo restore resume to allow it.`));
     return;

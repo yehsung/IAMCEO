@@ -102,12 +102,12 @@ export class ScheduleRunner {
     return this.send(schedule, due);
   }
 
-  /** 앞서 들어간 글이 아직 끝나지 않았는가. 전달이 실패로 끝났으면 막지 않는다. */
+  /** 앞서 들어간 글이 아직 끝나지 않았는가. 전달이 실패로 끝났거나 백업에서 되살려 격리한 것이면(스스로 나가지 않는다) 막지 않는다. */
   private waitsFor(messageId: string): "delivery" | "request" | null {
     const message = this.store.getMessage(messageId);
     if (!message) return null;
     const deliveries = this.store.listDeliveriesByRef("message", messageId, message.projectId).filter(d => d.kind === "user_message");
-    const states = deliveries.length ? deliveries.map(d => d.status) : [message.delivery];
+    const states = deliveries.length ? deliveries.filter(d => this.store.getDeliveryRecovery(d.id)?.phase !== "stopped").map(d => d.status) : [message.delivery];
     if (states.some(state => state === "queued" || state === "held" || state === "delivering")) return "delivery";
     const request = secretaryBook(this.store).requestIdContaining(message.projectId, messageId);
     return request && RUNNING_STAGES.has(secretaryBook(this.store).request(request)?.stage ?? "") ? "request" : null;

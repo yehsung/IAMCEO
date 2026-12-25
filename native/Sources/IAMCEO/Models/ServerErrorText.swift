@@ -435,6 +435,7 @@ enum ServerErrorText {
         "note_after_api_outage": (ko: "인터넷 연결이 돌아오면 보냅니다", en: "Sends when the internet connection is back"),
         "note_after_usage_limit": (ko: "사용 한도가 풀리면 보냅니다", en: "Sends when the usage limit resets"),
         "note_stalled": (ko: "전달이 진행되지 않고 있습니다. 다시 확인해 주세요", en: "Delivery is not moving. Please check it again"),
+        "note_restored": (ko: "백업에서 되살린 글입니다. 백업 전에 이미 전달됐을 수 있어 자동으로 보내지 않았습니다. 다시 보내거나 그만 보내기를 골라 주세요", en: "This message came back from a backup. It may already have been delivered before the backup, so it wasn't sent automatically. Resend it or stop sending"),
         "note_queued": (ko: "전달 대기", en: "Queued"),
         "note_recheck": (ko: "다시 확인", en: "Check again"),
         "approval_folder_trust": (ko: "폴더 신뢰 확인", en: "Trust this folder?"),

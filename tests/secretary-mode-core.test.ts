@@ -450,7 +450,8 @@ describe("S6 비서 자신의 사건은 대표 쪽으로", () => {
     const t = await secretaryOn();
     const w = (await t.orch.addMember(t.project.id, { name: "자료 정리", handle: "docs" })).member;
     const notice = (t.orch as unknown as { noticeInterrupted(member: Member, run: { runId: string; deliveryIds: string[] }, why: string): void }).noticeInterrupted.bind(t.orch);
-    const pmSystem = () => t.store.listPending(t.pm.id).filter(d => d.kind === "system" && d.text.includes("이 중단되었습니다"));
+    // 쉬는 PM 에게는 바로 나가므로(0.5.0) 줄이 아니라 전달 기록에서 본다.
+    const pmSystem = () => t.store.listDeliveries(t.project.id).filter(d => d.memberId === t.pm.id && d.kind === "system" && d.text.includes("이 중단되었습니다"));
     t.store.transaction(() => notice(t.store.requireMember(t.secretary.id), { runId: "run_sec", deliveryIds: ["dl_a"] }, "시험으로 끊음"));
     expect(pmSystem()).toHaveLength(0);
     const items = () => t.store.listMessagePage(t.project.id, { limit: 500 }).items;

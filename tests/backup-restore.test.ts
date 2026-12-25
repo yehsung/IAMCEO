@@ -337,7 +337,7 @@ describe("separate-home restore and outbound reconciliation", () => {
       { id: "archived", runner_enabled: 0 }, { id: "p", runner_enabled: 1 },
     ]);
     expect(db.query("SELECT id,status FROM deliveries ORDER BY id").all()).toEqual([
-      { id: "delivered", status: "delivered" }, { id: "delivering", status: "held" }, { id: "failed", status: "held" },
+      { id: "delivered", status: "delivered" }, { id: "delivering", status: "held" }, { id: "failed", status: "failed" },
       { id: "held", status: "held" }, { id: "queued", status: "held" },
     ]);
     expect(db.query("SELECT wire_text,transport_state FROM delivery_dispatches").get()).toEqual({ wire_text: "immutable wire", transport_state: "write_started" });
@@ -502,7 +502,10 @@ describe("separate-home restore and outbound reconciliation", () => {
     const db = readDb(f.destination);
     expect(db.query("SELECT id,status,hold_reason FROM deliveries ORDER BY id").all()).toEqual([
       { id: "delivered", status: "delivered", hold_reason: null },
-      ...["delivering", "failed", "held", "queued"].map((id) => ({ id, status: "held", hold_reason: "delivery_unknown" })),
+      { id: "delivering", status: "held", hold_reason: "delivery_unknown" },
+      // 끝난 실패는 실패 그대로 둔다. 복구 단계만 stopped 라 서버가 뜬 뒤 다시 살피지 않는다(0.5.0).
+      { id: "failed", status: "failed", hold_reason: null },
+      ...["held", "queued"].map((id) => ({ id, status: "held", hold_reason: "delivery_unknown" })),
     ]);
     expect(db.query("SELECT DISTINCT phase,reason FROM delivery_recovery").all()).toEqual([{ phase: "stopped", reason: "restore_reconciliation_required" }]);
     expect(db.query("SELECT wire_text,wire_sha256,transport_state FROM delivery_dispatches").get()).toEqual({ wire_text: "immutable wire", wire_sha256: "a".repeat(64), transport_state: "write_started" });

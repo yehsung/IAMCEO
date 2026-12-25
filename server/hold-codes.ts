@@ -54,6 +54,9 @@ export const REOPEN_RETRY_NOTE = "새 설정으로 다시 여는 데 실패해 �
 /** 0.4.0: 비서가 쓸 AI 가 없어 기다린다. 앱을 올리지 않은 사람에게는 이 글이 유일한 안내다(Project.secretary.setup 을 모른다). */
 export const SECRETARY_NEEDS_AI_NOTE = ERROR_CODES.held_secretary_ai.ko;
 
+/** 0.5.0: 백업에서 되살린 홈이 격리한 전달의 복구 사유(server/restore.ts). 단계는 stopped 다. 스스로 다시 보내지 않고, 대표가 다시 보내거나 그만둔다. */
+export const RESTORE_HELD_REASON = "restore_reconciliation_required";
+
 /** 0.2.6 Y: 문장이 곧 ERROR_CODES 의 대표 문장(ko)인 전달 메모. */
 export const NOTE_CODES = [
   "note_source_changed_unsent", "note_not_connected", "note_stopped", "note_checking", "note_retry_busy", "note_retry_blocked", "note_retry_unreachable",

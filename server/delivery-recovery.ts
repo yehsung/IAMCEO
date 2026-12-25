@@ -5,6 +5,7 @@ import { ApiError, type Store } from "./store.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { textRef } from "../shared/server-text.ts";
 import { partialAnswerOf } from "./decision-items.ts";
+import { RESTORE_HELD_REASON } from "./hold-codes.ts";
 import type { DeliveryDispatch, DeliveryRecoveryRecord, DeliveryRecoveryService } from "./service-contracts.ts";
 import type { DeliveryBaseline, DeliveryInspection, DeliveryRepair, Runner, RunnerMember, RunnerTerminalIdentity, SendResult } from "./runner/types.ts";
 
@@ -13,7 +14,7 @@ export type DeliveryRecoveryStore = Pick<Store,
   "legacyAssignedMember" | "getConductor" | "getOwnerFacing" | "unassignedMessageOperation" | "setNeedsOwnerCounter" | "transaction" | "afterCommit" | "requireProject" | "listProjects" | "requireMember" | "getMember" | "listMembers" | "memberRevisions" | "getSettings" |
   "listDeliveries" | "requireDelivery" | "getDelivery" | "enqueue" | "getDeliveryRecovery" | "updateDeliveryRecovery" | "listDeliveryRecoveries" |
   "withDeliveryRead" | "deliveryNoticePreviews" | "listUnlinkedFailedMessages" | "listDeliveryRecoveryCandidates" | "hasDeliveryAttention" |
-  "getDeliveryRetry" | "patchDeliveryRetry" | "saveDispatch" | "getDispatch" | "listDispatches" | "latestDispatchFor" | "updateDispatch" | "inputState" |
+  "releaseRestoredHeld" | "getDeliveryRetry" | "patchDeliveryRetry" | "saveDispatch" | "getDispatch" | "listDispatches" | "latestDispatchFor" | "updateDispatch" | "inputState" |
   "listLiveDeliveries" | "listDeliveriesByRef" | "hasLaterSameSource" | "listFenceCandidates" | "listPhysicalDispatches" | "listDispatchesFor" | "listDispatchesTouching" | "lastDispatch" |
   "deliveryRecoveryOperation" | "markDelivered" | "markHeld" | "markFailed" | "setDeliveryStatus" | "setMessageDelivery" |
   "listMissingReportNotices" | "deliveryWait" | "detectDeliveryStalls" | "deliveryStalled" | "recheckPendingDelivery" | "getMessage" | "requireMessage" | "listMessagePage" | "getDecision" | "setDecisionStatus" | "reopenDecision" | "withdrawUndeliveredItems" | "getTodo" | "todoRevision" | "appendActivity">;
@@ -375,6 +376,17 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
     this.activeProject(d.projectId);
     return this.store.deliveryRecoveryOperation(deliveryId, request.operationId, request, () => {
       const r = this.record(deliveryId);
+      if (this.restoredHeld(d, r)) {
+        if (this.closed || r.version !== request.expectedVersion || this.mutations.has(d.memberId) || !this.actions(d, r).includes(request.action)) throw new ApiError(409, "전달 상태가 바뀌었습니다. 다시 확인해 주세요", "delivery_state_changed");
+        if (request.action === "stop_retry") {
+          this.projectStatus(d, "failed", STOP_NOTE);
+          this.stoppedAnswer(d);
+          return { operationId: request.operationId, deliveryId, outcome: "stopped", committedVersion: this.store.updateDeliveryRecovery(d.id, r.version, { reason: "withdrawn" }).version };
+        }
+        const next = this.store.releaseRestoredHeld(d.id, r.version);
+        this.store.recheckPendingDelivery(d.memberId);
+        return { operationId: request.operationId, deliveryId, outcome: "retry_scheduled", committedVersion: next.version };
+      }
       if (["recheck", "stop_retry"].includes(request.action) && ["queued", "held"].includes(d.status) && r.phase !== "stopped" && (!this.latest(d) || this.latest(d)?.transportState === "rejected")) {
         if (this.closed || r.version !== request.expectedVersion || this.mutations.has(d.memberId)) throw new ApiError(409, "전달 상태가 바뀌었습니다. 다시 확인해 주세요", "delivery_state_changed");
         const next = this.store.updateDeliveryRecovery(d.id, r.version, { phase: request.action === "stop_retry" ? "stopped" : this.latest(d) ? "resolved" : "none", reason: this.latest(d) ? "not_received" : null, lastCheckedAt: this.iso(), nextCheckAt: null });
@@ -953,7 +965,12 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
     } finally { this.mutations.delete(dispatch.memberId); }
   }
 
+  /** 0.5.0: 백업에서 되살려 격리한 전달. 스스로 다시 보내지 않으므로 대표에게 보이고, 다시 보내거나 그만두게 한다. 깨우지 않는 안내는 다시 보낼 일이 없어 보이지 않는다. */
+  private restoredHeld(d: Delivery, r: DeliveryRecoveryRecord): boolean {
+    return d.status === "held" && !!d.wake && r.phase === "stopped" && r.reason === RESTORE_HELD_REASON;
+  }
   private actions(d: Delivery, r: DeliveryRecoveryRecord): DeliveryNoticeItem["allowedActions"] {
+    if (this.restoredHeld(d, r)) return this.sourceRevision(d) === null ? ["stop_retry"] : ["retry_with_risk", "stop_retry"];
     if (["queued", "held"].includes(d.status) && !["needs_owner", "stopped"].includes(r.phase)) return ["recheck", "stop_retry"];
     if (["resolved", "stopped", "none"].includes(r.phase)) return [];
     if (r.phase !== "needs_owner") return ["recheck", "stop_retry"];
@@ -1012,11 +1029,16 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
   }
   private item(d: Delivery, previews: Map<string, string>): DeliveryNoticeItem | null {
     const r = this.record(d.id);
-    if (r.phase === "resolved" && !(r.reason === "not_received" && ["queued", "held"].includes(d.status)) || r.phase === "stopped" || d.status === "delivered" && r.reason !== "duplicate_draft") return null;
+    if (r.phase === "resolved" && !(r.reason === "not_received" && ["queued", "held"].includes(d.status)) || d.status === "delivered" && r.reason !== "duplicate_draft") return null;
     const wait = this.store.deliveryWait(d);
     const stalled = wait.waitReason === "unknown" && this.store.deliveryStalled(d.id) && ["none", "resolved"].includes(r.phase);
     const sourceKey = `${d.refType}:${d.refId}`;
     const preview = previews.get(sourceKey) ?? ({ user_message: "대표 메시지", answer: "결재 답변", todo_done: "업무 완료 알림", instruction: "업무 지시", report: "보고 전달", system: "시스템 지시", compact: "문맥 정리", request: "비서 요청", news: "비서 소식" }[d.kind]);
+    // 사유는 앱이 아는 값(legacy_unknown)으로 준다: 모르는 사유면 앱이 '다시 보내기'를 숨긴다.
+    if (r.phase === "stopped") return !this.restoredHeld(d, r) ? null : { ...wait, id: d.id, deliveryId: d.id, messageId: d.refType === "message" && previews.has(sourceKey) ? d.refId : null, memberId: d.memberId, projectId: d.projectId, kind: d.kind, status: d.status,
+      phase: "needs_owner", holdReason: d.holdReason, reason: "legacy_unknown", note: ERROR_CODES.note_restored.ko, version: r.version, createdAt: d.createdAt, lastCheckedAt: r.lastCheckedAt, nextCheckAt: null,
+      autoAttempts: r.autoAttempts, evidence: r.evidence, recommendation: { code: "legacy_unknown", text: ERROR_CODES.note_restored.ko }, allowedActions: this.actions(d, r),
+      ref: d.refType && d.refId ? { type: d.refType, id: d.refId } : null, preview: preview.length > 160 ? preview.slice(0, 157) + "..." : preview };
     return { ...wait, id: d.id, deliveryId: d.id, messageId: d.refType === "message" && previews.has(sourceKey) ? d.refId : null, memberId: d.memberId, projectId: d.projectId, kind: d.kind, status: d.status,
       phase: stalled ? "needs_owner" : r.phase === "resolved" ? "none" : r.phase, holdReason: d.holdReason, reason: stalled ? "stalled" : r.reason, note: wait.waitReason === "api_outage" ? ERROR_CODES.note_after_api_outage.ko : wait.waitReason === "usage_limit" ? ERROR_CODES.note_after_usage_limit.ko : stalled ? ERROR_CODES.note_stalled.ko : r.phase === "none" ? d.status === "failed" ? note("legacy_unknown") : ERROR_CODES.note_queued.ko : note(r.reason, r.evidence),
       version: r.version, createdAt: d.createdAt, lastCheckedAt: r.lastCheckedAt, nextCheckAt: r.nextCheckAt, autoAttempts: r.autoAttempts, evidence: r.evidence,
@@ -1063,7 +1085,9 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
       if (["checking", "waiting", "retry_wait"].includes(item.phase)) summary.checkingCount++;
       if (item.phase === "needs_owner") summary.needsOwnerCount++;
       if (fence && item.phase === "none" && ["held", "queued"].includes(item.status)) summary.waitingBehindCount++;
-      if (item.reason !== "stalled" && (item.phase !== "none" || item.status === "delivering" || item.holdReason === "delivery_unknown")) fence = true;
+      // 격리한 옛 전달은 뒤의 글을 막지 않는다.
+      const restored = !!item.deliveryId && this.record(item.deliveryId).phase === "stopped";
+      if (!restored && item.reason !== "stalled" && (item.phase !== "none" || item.status === "delivering" || item.holdReason === "delivery_unknown")) fence = true;
       if (summary.oldestAt === null || compare(item.createdAt, summary.oldestAt) < 0) summary.oldestAt = item.createdAt;
       if (item.waitReason && item.waitingSince) {
         const wait = summary.waitReasons!.find(wait => wait.waitReason === item.waitReason);

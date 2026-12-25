@@ -157,6 +157,8 @@ export const SERVER_TEXTS = {
   "chat.secretary_arrived_hello": { ko: "안녕하세요, 이제부터 제가 말씀을 받을게요.", en: "Hi, I'll be taking your messages from now on." },
   "chat.secretary_arrived_again": { ko: "다시 인사드려요. 이제 모든 프로젝트에서 제가 말씀을 받아요.", en: "Hi again. I now take your messages in every project." },
   "chat.secretary_arrived_going": { ko: "하던 일은 그대로 이어지고 있어요.{waiting}", en: "Everything in progress is still going.{waiting}" },
+  // 0.1.0 때 herdr 로 연 총괄. 지금 방식으로 스스로 옮기지 않는다(그 터미널이 살아 있을 수 있다).
+  "chat.secretary_arrived_legacy": { ko: "PM은 예전 방식으로 열린 세션이라 새 일을 받지 못하고 있어요. 팀 화면에서 PM을 열고 '새 세션으로 이어가기'를 누르면 이어서 할게요.{waiting}", en: "The PM is still in a session opened the old way and can't take new work. Open the PM in Team and press 'Continue in a new session' and it'll carry on.{waiting}" },
   // 실행을 꺼 둔 프로젝트. 이어지는 일이 없고 비서도 시작한 뒤에 답한다.
   "chat.secretary_arrived_stopped": { ko: "지금은 실행이 꺼져 있어요. 팀 화면에서 시작하면 제가 답할게요.{waiting}", en: "This project is stopped right now. Press Start in Team and I'll be able to answer.{waiting}" },
   "chat.secretary_arrived_kept": { ko: "보관해 두신 내용은 모두 그대로예요.{waiting}", en: "Everything you archived is just as you left it.{waiting}" },

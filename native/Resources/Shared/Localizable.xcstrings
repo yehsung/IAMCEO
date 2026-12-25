@@ -42602,6 +42602,26 @@
         }
       }
     },
+    " 위에서 다른 AI를 골라도 됩니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " You can also pick another AI above."
+          }
+        }
+      }
+    },
+    "설치 방법 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to install"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -44213,6 +44233,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "하던 일은 그대로 이어지고 있어요.{waiting}"
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_arrived_legacy" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM is still in a session opened the old way and can't take new work. Open the PM in Team and press 'Continue in a new session' and it'll carry on.{waiting}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM은 예전 방식으로 열린 세션이라 새 일을 받지 못하고 있어요. 팀 화면에서 PM을 열고 '새 세션으로 이어가기'를 누르면 이어서 할게요.{waiting}"
           }
         }
       }

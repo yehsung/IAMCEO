@@ -127,9 +127,8 @@ export function restoreDatabase(owner: HomeOwner, snapshot: string, aside: strin
     copyFileSync(snapshot, temp, constants.COPYFILE_EXCL);
     chmodSync(temp, 0o600);
     fsyncFile(temp);
-    mkdirSync(aside, { recursive: true, mode: 0o700 });
     for (const suffix of ["", "-wal", "-shm"]) {
-      if (existsSync(live + suffix)) { renameSync(live + suffix, join(aside, `iamceo.db${suffix}`)); moved.push(suffix); }
+      if (existsSync(live + suffix)) { mkdirSync(aside, { recursive: true, mode: 0o700 }); renameSync(live + suffix, join(aside, `iamceo.db${suffix}`)); moved.push(suffix); }
     }
     renameSync(temp, live);
   } catch (error) {

@@ -5,18 +5,19 @@ import { SecretaryGate, SecretaryNeedsAi, type GatedStart } from "./secretary-ga
 import { adoptionOf } from "./secretary-carry.ts";
 import { allowedSecretaryAis, readSecretaryAiTrace } from "./secretary-setup.ts";
 import { SECRETARY_ALWAYS } from "./secretary-adopt.ts";
-import { CONTROL_UNKNOWN_NOTE, CORE_RECONNECT_HELD_NOTE, HOLD_NOTES, LOGIN_NOTE, PROVIDER_OUTAGE_NOTE, REOPEN_RETRY_NOTE, startingUnknownNote, stopCheckHeldNote } from "./hold-codes.ts";
+import { CONTROL_UNKNOWN_NOTE, CORE_RECONNECT_HELD_NOTE, HOLD_NOTES, launchHoldNote, LOGIN_NOTE, PROVIDER_OUTAGE_NOTE, REOPEN_RETRY_NOTE, startingUnknownNote, stopCheckHeldNote } from "./hold-codes.ts";
 import { classifyGeminiTurnError, geminiTransientLimit } from "./gemini-errors.ts";
 import { GeminiQuotaReader, geminiStatusExhausted } from "./gemini-quota.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
 import { geminiTranscriptPath, geminiTranscriptRoot } from "./runner/gemini-transcript.ts";
 import { defaultGeminiHome } from "./config.ts";
-import { ApiRecovery, classifyTurnError, modelScopedLimit, NoTerminalError, providerOutageText, USAGE_MODEL_PREFIX, type ApiRecoveryOptions, type TurnErrorKind } from "./api-outage.ts";
+import { ApiRecovery, classifyTurnError, modelScopedLimit, NoTerminalError, providerOutageText, storageError, STORAGE_RESUME_TEXT, USAGE_MODEL_PREFIX, type ApiRecoveryOptions, type TurnErrorKind } from "./api-outage.ts";
 import { DeliveryRecovery, type RecoveryRunner } from "./delivery-recovery.ts";
 import { verdictRejudged, type PumpVerdictCode } from "./pump-verdict.ts";
 import { writeStatuslineWrapper } from "./runner/statusline.ts";
 import { emptyBunfig } from "./runner/bun-script.ts";
 import { endedByRestart, RESTART_WAKE_PACING, type RestartWake, type RestartWakePacing } from "./restart-wake.ts";
+import { FolderMove } from "./flows/folder-move.ts";
 import { RestartReopen } from "./restart-reopen.ts";
 export { restartWakeOrder } from "./restart-reopen.ts";
 import { AccountReopener, type AccountReopen } from "./account-reopen.ts";
@@ -405,7 +406,7 @@ export interface RosterEntry {
 /** 세션을 띄우지 못한 까닭을 문장 뒤에 붙인다. CLI 를 찾지 못한 것이면 무엇을 할지 적은 고정 문장만 싣고 reason 으로 가른다(영어 화면이 그 코드의 영어 문장으로 바꾼다). */
 function launchFailure(status: number, code: ErrorCode, prefix: string, error: unknown): ApiError {
   const reason = error instanceof CoreError ? error.reason : undefined, message = (error as Error).message;
-  return reason && (Object.values(CLI_NOT_INSTALLED) as ErrorCode[]).includes(reason) ? new ApiError(status, message, code, reason) : new ApiError(status, `${prefix}: ${message}`, code);
+  return reason && (reason === "launch_cwd_missing" || (Object.values(CLI_NOT_INSTALLED) as ErrorCode[]).includes(reason)) ? new ApiError(status, message, code, reason) : new ApiError(status, `${prefix}: ${message}`, code);
 }
 function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root" || kind === "secretary"; }
 /** 0.5.0: 같은 CLI 의 로그인 알림을 다시 내지 않는 시간. */
@@ -875,6 +876,7 @@ export class Orchestrator implements OrchestratorApi {
   private readonly terminal: TerminalControl;
   /** 재시작으로 꺼진 팀장을 스스로 다시 열기(restart-reopen.ts). */
   private readonly restartReopen: RestartReopen;
+  private readonly folders: FolderMove;
   /** 계정이 바뀌었거나 CLI 를 올린 뒤 떠 있는 팀장을 다시 열기(account-reopen.ts). */
   private readonly accounts: AccountReopener;
   /** 팀장의 모델·CLI 바꾸기와 사용 한도로 멈춘 팀장 이어 가기(usage-switch.ts). */
@@ -957,6 +959,7 @@ export class Orchestrator implements OrchestratorApi {
       if (before.interject !== after.interject) this.interject.sweep();
       if ((before.commitWithoutAsking ?? true) !== (after.commitWithoutAsking ?? true)) noteCommitRuleChange(this.store, projectId);
     });
+    this.folders = new FolderMove({ store: this.store, unsettled: memberId => !!this.pendingLifecycle(memberId) });
     this.restartReopen = new RestartReopen({
       store: this.store,
       timings: () => this.timings,
@@ -2366,6 +2369,8 @@ export class Orchestrator implements OrchestratorApi {
       for (const receipt of this.store.listPendingOperations()) if (receipt.status === "pending") this.store.finishOperation({ ...receipt, status: "unknown", code: "RESTART_UNKNOWN", error: "서버 재시작으로 작업 결과를 확인할 수 없습니다. 같은 입력을 재생하지 않습니다" });
       this.recoverStep("바로 말 전하기 표시", () => this.interject.sweep());
       await this.recoverStops();
+      // 0.5.0: 프로젝트 폴더가 바뀐 뒤 앞 폴더에 남은 직원을 다시 열기 전에 옮긴다(예전 판에서 어긋난 것 포함).
+      for (const project of this.store.listProjects()) this.recoverStep(`${project.id} 작업 폴더`, () => { this.folders.findDrift(project); this.folders.settleProject(project); });
       // 0.4.0: 비서 모드를 정한 뒤, 세션을 다시 열기 전에 어느 프로젝트가 팀장마다 폴더를 나눌 수 있는지 본다. 뒤에 하면 세션을 두 번 다시 연다.
       if (this.worktrees.writesAllowed()) await this.worktrees.refreshAll().catch(e => console.warn("작업본 자격 확인 실패:", (e as Error).message));
       // 0.3.0(W6 기동): 작업본 기록이 있거나 켜진 프로젝트만, 쓰기 서버만. 세션을 다시 열기 전에 지우는 중·닫는 중을 마저 한다.
@@ -2389,6 +2394,11 @@ export class Orchestrator implements OrchestratorApi {
         if (member.subagents !== 0 || member.subagentState?.quality !== "unknown") this.store.patchMember(member.id, this.subagentsDown(member.id));
         if (member.origin === "manual") return;
         const project = this.store.requireProject(member.projectId);
+        // 0.5.0: 0.1.0 의 기본 방식(headless)은 턴마다 claude 를 따로 띄웠다. 남은 터미널도 프로세스도 없으니 같은 대화를 지금 방식으로 이어 연다(다음 글이 오면 열린다).
+        if (member.backend === "headless" && member.origin === "runner" && member.cli === "claude" && member.sessionId) {
+          this.store.patchMember(member.id, { backend: "core", paneId: null, lastError: null, ...(member.status === "asleep" ? {} : { status: "offline" as const }) });
+          return;
+        }
         // 지워진 옛 실행기(herdr·headless)가 띄운 세션이다. 이어 열지도 넘겨받지도 않고, 대표가 새 세션으로 바꿀 때까지 전달을 세워 둔다.
         if (member.backend !== "core" && (member.sessionId || member.paneId)) {
           for (const d of this.store.listPending(member.id)) this.hold(d, "legacy_session");
@@ -2623,9 +2633,22 @@ export class Orchestrator implements OrchestratorApi {
         notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs, backup: () => this.backupHealth?.() ?? null, loginWaiting: () => this.loginWaiting(),
         // 0.3.0(W12-3): 디스크 부족 단계에 들어서면 잠든 팀장의 안전한 작업본을 치우고, 기록이 있을 때만 할 일 상세에 작업본 줄을 덧붙인다.
         onDiskLow: () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.onDiskLow().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); },
+        onDiskRecovered: () => this.continueAfterStorage(),
         diskDetailExtra: () => [this.workFolders.biggest(), this.worktrees.diskTodoExtra()].filter(line => line !== null) });
       this.systemWatch.start();
       this.workFolders.start();
+    }
+  }
+
+  /** 저장 공간이 없어 오류로 끝난 직원에게 이어가기를 한 번 넣는다. 그 뒤에 말을 걸어 다시 일하는 직원은 오류가 아니라 걸리지 않는다. */
+  continueAfterStorage(): void {
+    for (const member of this.store.listAllMembers()) {
+      if (member.status !== "error" || member.lastError !== ERROR_CODES.last_error_storage_full.ko || member.origin === "manual") continue;
+      const project = this.store.getProject(member.projectId);
+      if (!project || project.archived || !project.runnerEnabled) continue;
+      this.apiRecovery.continueAfter(member, STORAGE_RESUME_TEXT);
+      this.store.patchMember(member.id, { lastError: null });
+      void this.pump(member.id);
     }
   }
 
@@ -2918,7 +2941,13 @@ export class Orchestrator implements OrchestratorApi {
       const saved = this.store.patchProject(projectId, validated);
       const moved = saved.cwd !== project.cwd;
       if ((moved || project.archived && !saved.archived) && this.worktrees.writesAllowed()) await this.worktrees.refreshEligibility(projectId, { moved });
-      if (moved) await this.worktrees.followMove(saved, project.cwd);
+      if (moved) {
+        await this.worktrees.followMove(saved, project.cwd);
+        this.store.noteFormerProjectFolder(projectId, project.cwd);
+        const followed = this.folders.settleProject(saved);
+        this.restartReopen.kickRestartWakes();
+        for (const member of followed) void this.pump(member.id);
+      }
       if (project.archived && !saved.archived || !project.runnerEnabled && saved.runnerEnabled) this.openers.skipPassed(projectId);
       if (project.archived && !saved.archived) this.adoption.unarchived(projectId);
       await this.onProjectPatched(saved, patch);
@@ -3121,7 +3150,7 @@ export class Orchestrator implements OrchestratorApi {
    * 보류를 푼 뒤에 새 터미널 기동만 실패하면(같은 CLI) 던지지 않는다: 설정은 미뤄 두었고 펌프가 곧 새 설정으로 다시 연다(outcome.opened "later").
    * outcome: 실제로 한 일을 부른 쪽에 알린다(총괄의 team_model 답).
    */
-  private async switchProvider(member: Member, patch: PatchMemberReq, fromPump = false, freshSession = false, usage: UsageStop | null = null, outcome?: ConfigOutcome, account?: AccountReopen): Promise<Member> {
+  private async switchProvider(member: Member, patch: PatchMemberReq & { cwd?: string }, fromPump = false, freshSession = false, usage: UsageStop | null = null, outcome?: ConfigOutcome, account?: AccountReopen): Promise<Member> {
     const project = this.store.requireProject(member.projectId);
     this.requireActive(project);
     const rt = this.runtime(member.id);
@@ -3488,7 +3517,8 @@ export class Orchestrator implements OrchestratorApi {
     if (patch.archived === true && this.store.listWorktrees(project.id, LIVE_WORKTREE_STATES).length) void this.worktrees.onProjectArchived(project.id).catch(e => console.warn("작업본 정리 실패:", (e as Error).message));
   }
 
-  async startConductor(projectId: string): Promise<Member> {
+  /** cli(0.5.0): 만들 때 고른 AI 로 총괄을 띄우지 못한 프로젝트에서 다른 AI 를 골라 다시 시작한다. 이미 떠 있는 총괄에는 쓰지 않는다(AI 바꾸기는 따로 있다). */
+  async startConductor(projectId: string, cli?: CliProvider): Promise<Member> {
     const project = this.store.requireProject(projectId);
     this.requireActive(project);
     // 먼저 본다. 실행기가 없는데 켜 두면 연결된 것처럼 보인다.
@@ -3499,6 +3529,11 @@ export class Orchestrator implements OrchestratorApi {
     if (!available.ok) throw new ApiError(503, available.detail ?? "실행기를 쓸 수 없습니다", "backend_unavailable");
     this.requireActive(this.store.requireProject(projectId));
     if (!project.runnerEnabled) { this.store.patchProject(projectId, { runnerEnabled: true }); this.openers.skipPassed(projectId); }
+    if (cli) {
+      const lead = this.store.getConductor(projectId);
+      if (!lead) this.store.setChiefCli(projectId, cli);
+      else if (lead.cli !== cli && !lead.sessionId && !lead.paneId) await this.patchMemberConfig(lead.id, { cli });
+    }
     const conductor = await this.ensureConductor(projectId);
     if (conductor.status === "asleep") await this.resumeMember(conductor.id);
     // 0.3.0: 비서 모드면 대표 글을 받을 비서도 띄운다(잠들었으면 깨운다). 멈춘 대표 글은 아래 enableProject 가 비서에게 넘긴다.
@@ -5267,6 +5302,7 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   private async reopenOnce(member: Member): Promise<Member | null> {
+    member = this.folders.settle(member);
     const project = this.store.requireProject(member.projectId);
     const runner = this.openRunner(member);
     // 세션도 터미널도 없는 넘겨받은 명부(가져온 팀)는 넘겨받을 것이 없다. 서버가 새 세션을 띄운다. 실행기는 남의 터미널을 건드리지 않으려고
@@ -6465,10 +6501,12 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.0 팀장별 작업본(W8): 막기·지침(R1~R3)·Codex 인자가 달라지는 세션만 칸을 둔다(꺼진 프로젝트·비서·본사 AI 는 예전 적용 기록과 글자까지 같다).
     const worktreeRole = this.worktreeRoleOf(member);
     const talkRole = talkRoleOf(this.store, member);
+    // 0.5.0: 프로젝트 폴더가 바뀌었는데 이 세션은 앞 폴더에서 떠 있다. 옮길 때까지만 칸을 둔다(flows/folder-move.ts).
+    const folder = this.folders.target(member);
     return { model, effort, staffModel: staff.model, staffEffort: staff.effort, ...(account ? { account } : {}), ...geminiMode, ...(cliUpdate ? { cliUpdate } : {}),
       ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}), ...roleMode,
       ...(this.refusesPeers(member) ? { peerInbound: "refuse" as const } : {}), ...(worktreeRole ? { worktreeRole } : {}),
-      ...(talkRole ? { talkRole } : {}) };
+      ...(talkRole ? { talkRole } : {}), ...(folder ? { cwd: folder } : {}) };
   }
 
   /**
@@ -6668,12 +6706,12 @@ export class Orchestrator implements OrchestratorApi {
       // 못하고, Claude 는 대표가 바꾼 계정을 쓰지 않는다. 실패한 설정의 재시도와 같은 간격(configRetryMs, 두 번째부터 5배)이 지나면 다시 해 본다.
       // 0.2.11: 새 판만 다른 세션도 같다(옛 판으로 남으면 대표가 올린 판을 쓰지 않는다).
       // 재실측 문제 9: 비서 모드의 PM ↔ 총괄 지침 바꾸기도 같다(옛 지침으로 남으면 비서 모드인데 PM 이 총괄로 일한다).
-      if (!(deferred?.failed && deferred.signature === JSON.stringify(want) && (this.accounts.accountOnlyPending(member) || this.accounts.updateOnlyPending(member) || this.roleSwitchPending(member)))) return false;
+      if (!(deferred?.failed && deferred.signature === JSON.stringify(want) && (this.accounts.accountOnlyPending(member) || this.accounts.updateOnlyPending(member) || this.roleSwitchPending(member) || !!want.cwd))) return false;
       const retryAt = (Date.parse(deferred.failedAt ?? "") || 0) + this.timings.configRetryMs * ((deferred.attempts ?? 1) > 1 ? 5 : 1);
       if (Date.now() < retryAt) return false;
     }
     const have = this.store.getAppliedConfig(member.id);
-    return want.model !== (have?.model ?? null) || want.effort !== (have?.effort ?? null) || want.staffModel !== (have?.staffModel ?? null) || want.staffEffort !== (have?.staffEffort ?? null)
+    return !!want.cwd || want.model !== (have?.model ?? null) || want.effort !== (have?.effort ?? null) || want.staffModel !== (have?.staffModel ?? null) || want.staffEffort !== (have?.staffEffort ?? null)
       // 0.2.8: 앱에서 다른 계정으로 로그인했다. 이 세션은 이전 계정으로 떠 있다.
       || (want.account ?? 0) !== (have?.account ?? 0)
       // 0.2.10: Gemini 의 auto 가 들지 않아 대신하는 모드로 바꾼다(또는 서버를 다시 켜 auto 를 다시 해 본다).
@@ -6718,7 +6756,8 @@ export class Orchestrator implements OrchestratorApi {
       return true;
     }
     try {
-      await this.switchProvider(member, { cli: member.cli }, true);
+      // 폴더가 바뀐 Codex 는 앞 폴더의 기록을 이어 열 수 없어 새 세션으로 연다(flows/folder-move.ts).
+      await this.switchProvider(member, { cli: member.cli, ...(want.cwd ? { cwd: want.cwd } : {}) }, true, !!want.cwd && member.cli === "codex");
       return true;
     } catch (e) {
       if (e instanceof SecretaryNeedsAi) {
@@ -7143,8 +7182,8 @@ export class Orchestrator implements OrchestratorApi {
   /** 보류 문장. 넓은 까닭(blocked·api_outage) 안의 진짜 까닭(로그인·AI 회사 장애)을 알면 그것을 적는다. */
   private holdNote(memberId: string, reason: string): string {
     if (reason === "api_outage" && this.apiRecovery.providerHeld(memberId)) return PROVIDER_OUTAGE_NOTE;
-    const member = reason === "blocked" ? this.store.getMember(memberId) : null;
-    return member && loginStopped(member) ? LOGIN_NOTE : HOLD_NOTES[reason] ?? reason;
+    const member = ["blocked", "backend_down", "offline"].includes(reason) ? this.store.getMember(memberId) : null;
+    return (reason === "blocked" ? member && loginStopped(member) && LOGIN_NOTE : launchHoldNote(member?.lastError)) || (HOLD_NOTES[reason] ?? reason);
   }
   private hold(d: Delivery, reason: string): void {
     this.store.markHeld(d.id, reason);
@@ -8133,6 +8172,8 @@ export class Orchestrator implements OrchestratorApi {
       return;
     }
     if (kind !== "auth" && this.secretaryTurns.onSecretaryTurnError(member, errorText, turn, posted)) return;
+    // 0.5.0: 디스크가 가득 차 끝난 턴은 영어 오류 대신 할 일을 적는다. 원문은 활동에 남긴다. 자리가 돌아오면 continueAfterStorage 가 잇는다.
+    if (storageError(errorText)) { this.store.appendActivity(member.id, "error", textRef("chat.member_error", { name: member.name, error: errorText })); errorText = ERROR_CODES.last_error_storage_full.ko; }
     this.store.patchMember(member.id, { status: "error", lastError: errorText });
     const text = textRef("chat.member_error", { name: member.name, error: errorText });
     this.systemMessage(member.projectId, text, member);

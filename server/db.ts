@@ -1,12 +1,13 @@
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { chmodSync, constants, copyFileSync, existsSync, lstatSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, lstatSync, readdirSync, rmSync, statfsSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileSearchMigration, scheduleFileSearchBackfill } from "./store.ts";
 import { reconcileHoldCodes } from "./hold-codes.ts";
 import { ensureArtifactPictureSchema, plainSchemaVersion } from "./artifact-pictures.ts";
 import { dbErrorCode, ensureV34Columns, retryNote, V34_TABLES } from "./db-v34.ts";
 import { cloneDatabase } from "./db-copy.ts";
+import { isStorageFull, StorageError } from "./storage-errors.ts";
 
 export const MIGRATIONS: string[] = [
   `
@@ -1495,7 +1496,26 @@ function soundDatabase(db: Database): boolean {
   try { return db.query<{ quick_check: string }, []>("PRAGMA quick_check(1)").get()?.quick_check === "ok"; } catch { return false; }
 }
 
+/** 0.5.0: 디스크가 꽉 차 못 연 것을 알아보게 바꾼다(storage_full). 꽉 찬 디스크에서 SQLite 는 'disk I/O error'·'unable to open' 으로도 답해, 남은 자리를 함께 본다. */
+export function openFailure(error: unknown, path: string, free = freeBytes(path)): unknown {
+  if (error instanceof StorageError || !(error instanceof Error)) return error;
+  let full = isStorageFull(error);
+  if (!full && /^SQLITE_(IOERR|CANTOPEN)/.test(String((error as { code?: unknown }).code ?? (error.cause as { code?: unknown } | undefined)?.code))) {
+    full = free !== null && free < OPEN_NEEDS_FREE;
+  }
+  return full ? new StorageError("storage_full", error.message, error) : error;
+}
+const OPEN_NEEDS_FREE = 16 * 1024 * 1024;
+/** 모르면 null: 원래 오류를 그대로 둔다. */
+function freeBytes(path: string): number | null {
+  try { const disk = statfsSync(dirname(path)); return Number(disk.bavail) * Number(disk.bsize); } catch { return null; }
+}
+
 export function openDb(path: string): Database {
+  try { return openDatabase(path); } catch (error) { throw openFailure(error, path); }
+}
+
+function openDatabase(path: string): Database {
   let backup: string | undefined;
   // 읽기/쓰기 연결은 close만으로도 남아 있던 WAL을 checkpoint할 수 있다.
   // 기존 DB의 버전 검사와 이주 전 백업은 읽기 전용 연결에서 끝내야 실패 시 원본이 그대로다.
@@ -1530,8 +1550,8 @@ export function openDb(path: string): Database {
           chmodSync(target, 0o600);
         } catch (e) {
           // 만들다 만 사본은 되돌리는 데 쓸 수 없고 디스크만 차지한다.
-          if (fresh) try { unlinkSync(target); } catch { /* 만들어지지 않았다. */ }
-          throw new Error(`마이그레이션 전 백업을 만들지 못했습니다. 원본은 변경하지 않았습니다: ${(e as Error).message}`);
+          if (fresh) for (const file of [target, `${target}-journal`]) try { unlinkSync(file); } catch { /* 만들어지지 않았다. */ }
+          throw new Error(`마이그레이션 전 백업을 만들지 못했습니다. 원본은 변경하지 않았습니다: ${(e as Error).message}`, { cause: e });
         }
         backup = target;
         // 실패한 이주는 그 단계를 되돌려 같은 버전에 머문다. 다시 뜰 때마다 쌓이지 않게 같은 버전의 앞선 사본은 방금 것으로 갈음한다.

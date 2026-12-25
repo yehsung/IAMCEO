@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // 공개한 판마다 그 판의 진짜 코드로 DB 를 만들고, 지금 코드로 열어 비서와 일하는 서버로 옮겨 본다. 출시 앞에 손으로 한 번 돌린다(몇 초).
-//   bun scripts/old-server-db.ts                 공개한 판 17개 모두
+//   bun scripts/old-server-db.ts                 공개한 판 모두
 //   bun scripts/old-server-db.ts v0.2.13         그 판만(여러 개 적어도 된다)
 //   bun scripts/old-server-db.ts --keep <폴더> v0.2.13   옮기기 전의 DB 를 그 폴더에 남긴다(격리 서버에 앱을 붙여 볼 때)
 // 태그의 코드와 DB 는 임시 폴더에만 두고 끝나면 지운다. 라이브 서버와 AI CLI 는 건드리지 않는다.

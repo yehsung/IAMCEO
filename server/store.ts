@@ -203,6 +203,8 @@ export type MemberPatch = Partial<
 
 /** 지금 세션에 실제로 들어간 설정. 값이 달라지면 쉴 때 세션을 다시 연다. */
 export interface AppliedConfig {
+  /** 0.5.0: 프로젝트 폴더가 바뀌어 옮겨 가야 할 폴더(desiredConfig 에만, 옮길 때까지). */
+  cwd?: string;
   model: string | null;
   effort: Effort | null;
   staffModel: string | null;
@@ -592,6 +594,8 @@ const isSettingKey = (key: string): boolean => key in DEFAULT_SETTINGS || (OPTIO
 const FOLDER_TRUST_KEY = "folderTrust";
 /** 0.2.13: 프로젝트 id → 팀장에게 싣는 개인 도구(MemberTools). 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다). */
 const MEMBER_TOOLS_KEY = "memberTools";
+/** 0.5.0: 프로젝트마다 앞서 쓰던 폴더(flows/folder-move.ts). { [프로젝트 id]: [{ cwd, at }] } */
+const FORMER_FOLDERS_KEY = "projectFormerFolders";
 /**
  * 0.3.0: 프로젝트 id → 비서 모드 설정(SecretaryModeSetting). memberTools 와 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다:
  * 옛 서버로 되돌리면 모든 프로젝트가 지금처럼 총괄과 대화한다).
@@ -2169,6 +2173,27 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   private memberToolsMap(): Record<string, Partial<MemberTools>> {
     const row = this.row("SELECT value FROM settings WHERE key = ?", MEMBER_TOOLS_KEY);
+    try {
+      const value = row ? JSON.parse(row.value) : null;
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  }
+
+  /** 0.5.0: 이 프로젝트가 앞서 쓰던 폴더들과 바꾼 시각(flows/folder-move.ts). */
+  formerProjectFolders(projectId: string): { cwd: string; at: string }[] {
+    const value = this.formerFolderMap()[projectId];
+    return Array.isArray(value) ? value.filter(f => typeof f?.cwd === "string" && typeof f.at === "string") : [];
+  }
+  noteFormerProjectFolder(projectId: string, cwd: string): void {
+    this.transaction(() => {
+      const known = new Set(this.rows("SELECT id FROM projects").map(row => row.id));
+      const map = Object.fromEntries(Object.entries(this.formerFolderMap()).filter(([id]) => known.has(id)));
+      map[projectId] = [...this.formerProjectFolders(projectId).filter(f => f.cwd !== cwd), { cwd, at: nowIso() }].slice(-20);
+      this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", FORMER_FOLDERS_KEY, JSON.stringify(map));
+    });
+  }
+  private formerFolderMap(): Record<string, { cwd: string; at: string }[]> {
+    const row = this.row("SELECT value FROM settings WHERE key = ?", FORMER_FOLDERS_KEY);
     try {
       const value = row ? JSON.parse(row.value) : null;
       return value && typeof value === "object" && !Array.isArray(value) ? value : {};

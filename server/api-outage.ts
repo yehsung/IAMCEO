@@ -184,10 +184,15 @@ export const LOGIN_RESUME_TEXT = "[시스템] 로그인(계정) 오류로 하던
 export function usageModelResumeText(model: string): string {
   return `[시스템] 사용 한도로 하던 일이 중간에 멈췄습니다. 모델을 ${withRo(model)} 바꿔 같은 대화를 이어 엽니다. 멈추기 직전까지 한 일을 먼저 확인하고(파일, 명령 결과, 외부 서비스의 상태), 끝나지 않은 부분만 이어서 하세요. 이미 끝낸 일을 다시 하지 마세요. 끝나면 평소처럼 보고하세요.`;
 }
+/** 0.5.0: 디스크가 가득 차 끝난 턴. 자리가 돌아온 뒤 한 번 넣는다. */
+export const STORAGE_RESUME_TEXT = "[시스템] Mac의 저장 공간이 가득 차 하던 일이 중간에 멈췄습니다. 이제 자리가 생겼습니다. 멈추기 직전에 쓴 파일이 온전한지 먼저 확인하고, 끝나지 않은 부분만 이어서 하세요. 이미 끝낸 일을 다시 하지 말고, 다 끝났으면 결과만 post 하세요.";
+const STORAGE_ERROR = /\bENOSPC\b|\bEDQUOT\b|no space left on device|disk quota exceeded|database or disk is full/i;
+/** 턴이 이 Mac 의 저장 공간이 없어 끝났는가. */
+export const storageError = (text: string): boolean => STORAGE_ERROR.test(text);
 
 /** 끊긴 턴을 잇는 서버 글인가(사용 한도·인터넷·로그인·모델 바꿈·재시작). 이어가기 글을 더하면 여기에도 더한다. */
 export function isResumeText(text: string): boolean {
-  return [API_RESUME_TEXT, PROVIDER_RESUME_TEXT, USAGE_RESUME_TEXT, USAGE_ACCOUNT_RESUME_TEXT, LOGIN_RESUME_TEXT, RESTART_RESUME_TEXT].includes(text) || MODEL_RESUME.test(text);
+  return [API_RESUME_TEXT, PROVIDER_RESUME_TEXT, USAGE_RESUME_TEXT, USAGE_ACCOUNT_RESUME_TEXT, LOGIN_RESUME_TEXT, STORAGE_RESUME_TEXT, RESTART_RESUME_TEXT].includes(text) || MODEL_RESUME.test(text);
 }
 const MODEL_RESUME = /^\[시스템\] 사용 한도로 하던 일이 중간에 멈췄습니다\. 모델을 .+ 바꿔 같은 대화를 이어 엽니다\. /;
 

@@ -230,6 +230,7 @@ struct NewMemberView: View {
             if store.cliMissing(selection.provider) {
                 InlineNotice(tone: .attention, icon: "exclamationmark.triangle", title: String(localized: "\(providerFullName(selection.provider))가 설치돼 있지 않습니다"),
                              detail: String(localized: "설정의 실행 환경을 확인하세요."))
+                MissingCLIHelp(cli: selection.provider)
             } else if selection.cli == .gemini {
                 InlineNotice(tone: .accent, icon: "info.circle", title: GeminiText.firstUseTitle, detail: GeminiText.firstUseDetail)
             }

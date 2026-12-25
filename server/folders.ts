@@ -64,6 +64,12 @@ export class Folders {
         entries.push({ name: child.name, path: canonical });
       } catch { /* inaccessible folders and external symlinks stay invisible */ }
     }
+    if (path === home) {
+      // 0.5.0: iCloud Drive 는 Library 깊숙이 있어 찾기 어렵다. 홈에서는 맨 위에 바로 가는 줄을 두고, 프로젝트를 둘 일이 없는 Library 는 끝으로 보낸다.
+      entries.sort((a, b) => Number(a.name === "Library") - Number(b.name === "Library"));
+      const cloud = await this.directory(join(home, "Library", "Mobile Documents", "com~apple~CloudDocs")).catch(() => null);
+      if (cloud && !entries.some(entry => entry.path === cloud)) entries.unshift({ name: "iCloud Drive", path: cloud });
+    }
     return { path, parent: path === home ? null : dirname(path), home, entries, ...(truncated ? { truncated: true } : {}) };
   }
   async create(parent: string, input: string): Promise<{ name: string; path: string }> {

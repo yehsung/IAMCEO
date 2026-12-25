@@ -136,6 +136,7 @@ export const ERROR_CODES = {
   session_id_unknown: { ko: "아직 native 세션을 확인하지 못했습니다", en: "The native session hasn't been confirmed yet" },
   session_start_failed: { ko: "세션을 띄우지 못했습니다", en: "Couldn't start the session" },
   // 0.4.0: AI CLI 를 찾지 못해 세션을 띄우지 못했다(session_start_failed 의 reason). 이름을 끼우지 않고 CLI 마다 문장을 두어 영어 화면에서도 온전히 바뀐다.
+  launch_cwd_missing: { ko: "작업 폴더가 없습니다", en: "The working folder doesn't exist" },
   claude_not_installed: { ko: "서버 Mac에서 Claude Code를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Claude Code on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
   codex_not_installed: { ko: "서버 Mac에서 Codex CLI를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Codex CLI on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
   gemini_not_installed: { ko: "서버 Mac에서 Antigravity CLI(Gemini)를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Antigravity CLI (Gemini) on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
@@ -385,6 +386,10 @@ export const ERROR_CODES = {
   held_legacy_session: { ko: "이전 실행기의 세션입니다. 새 core 세션이 필요합니다", en: "This is a session from the previous runner. A new core session is needed" },
   held_blocked: { ko: "승인 창 앞에서 멈춤", en: "Stopped at an approval prompt" },
   held_login: { ko: "로그인이 필요해 기다립니다. 설정 › AI 모델 › AI 계정에서 로그인하면 이어 갑니다", en: "Waiting because you need to sign in. Sign in from Settings › AI models › AI accounts to continue" },
+  held_claude_missing: { ko: "이 Mac에 Claude Code가 없어 시작하지 못했습니다. 설치하고 로그인하거나 팀 화면에서 다른 AI로 바꾸면 전달합니다", en: "Couldn't start because Claude Code isn't on this Mac. Install it and sign in, or switch to another AI in Team, and this will be delivered" },
+  held_codex_missing: { ko: "이 Mac에 Codex CLI가 없어 시작하지 못했습니다. 설치하고 로그인하거나 팀 화면에서 다른 AI로 바꾸면 전달합니다", en: "Couldn't start because Codex CLI isn't on this Mac. Install it and sign in, or switch to another AI in Team, and this will be delivered" },
+  held_gemini_missing: { ko: "이 Mac에 Antigravity CLI(Gemini)가 없어 시작하지 못했습니다. 설치하고 로그인하거나 팀 화면에서 다른 AI로 바꾸면 전달합니다", en: "Couldn't start because Antigravity CLI (Gemini) isn't on this Mac. Install it and sign in, or switch to another AI in Team, and this will be delivered" },
+  held_folder_missing: { ko: "작업 폴더가 없어 시작하지 못했습니다. 폴더를 되돌려 놓거나 프로젝트 설정에서 폴더를 바꾸면 전달합니다", en: "Couldn't start because the working folder doesn't exist. Put it back, or change the folder in the project's settings, and this will be delivered" },
   held_input_busy: { ko: "입력칸에 넣지 못함(선택 창 등)", en: "Couldn't put it in the input box (a choice prompt or similar)" },
   held_asleep: { ko: "잠듦", en: "Asleep" },
   held_offline: { ko: "세션이 보이지 않음", en: "The session isn't visible" },
@@ -465,6 +470,8 @@ export const ERROR_CODES = {
   /** 팀장의 lastError(Member.lastErrorCode). 문장은 server/text-refs.ts LAST_ERROR_CODES 와 짝이다. */
   last_error_api_outage: { ko: "인터넷 연결 문제로 멈춤", en: "Stopped by an internet connection problem" },
   last_error_provider_outage: { ko: "AI 회사 서버 문제로 멈춤", en: "Stopped by a problem on the AI provider's servers" },
+  /** 0.5.0: 디스크가 가득 차 하던 일이 오류로 끝났다. 자리가 돌아오면 서버가 이어가기를 한 번 넣는다. */
+  last_error_storage_full: { ko: "저장 공간이 부족해 멈췄습니다. Mac의 디스크 공간을 비우면 이어서 합니다", en: "Stopped because this Mac is out of storage. Free up disk space and it will continue" },
   last_error_restart_exit: { ko: "Mac이나 실행 엔진이 다시 시작되어 세션이 꺼졌습니다. 말을 걸거나 깨우면 하던 대화를 이어서 엽니다", en: "The Mac or the engine restarted and the session closed. Message it or wake it to reopen the same conversation" },
   last_error_legacy_session: { ko: "이전 실행기의 세션입니다. 새 core 세션으로 명시적으로 전환해야 합니다", en: "This is a session from the previous runner. Switch it to a new core session explicitly" },
   last_error_backend_unreachable: { ko: "실행기에 연결할 수 없습니다", en: "Can't connect to the engine" },

@@ -26,7 +26,7 @@ import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, CLA
 import { defaultClaudeHome, findSessionFile } from "./session-files.ts";
 import { claudeSubagentWrittenAt, readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type CodexSubagentState, type SubagentReading } from "./subagents.ts";
 import { CoreError, coreRpc, coreSocketPath, type CoreHello, type CoreTerminal } from "./core-client.ts";
-import { GEMINI_LAUNCH_LABEL, providerFor, providerLaunch, isProviderArgv, type CoreProvider, type ProviderBins } from "./providers.ts";
+import { CLI_NOT_INSTALLED, GEMINI_LAUNCH_LABEL, providerFor, providerLaunch, isProviderArgv, type CoreProvider, type ProviderBins } from "./providers.ts";
 import { codexBindingMarker, discoverCodexSession, observeCompactBoundary, type CodexBindingCursor, type CompactBoundaryBaseline, type CompactBoundaryCursor } from "./core-context.ts";
 import { readDeliveryEvidence, readJsonlRange, parseCodexSessionMeta, providerLogPath, type DeliveryEvidenceCursor, type JsonlCursor } from "./delivery-evidence.ts";
 import type { DeliveryDispatch, InterruptReason, RunnerRecoveryStore, StoppedInputState, TerminalLease } from "../service-contracts.ts";
@@ -214,6 +214,15 @@ const BLOCKED_KINDS: Record<string, "permission" | "selection" | "setup"> = { pe
 const SILENT_SETTLE_MS = 750;
 /** 0.3.1(C3): 비서 턴이 끝났다는 보고 뒤 그 턴의 끝 글이 대화 기록에 쓰이기를 기다리는 가장 긴 시간(CoreRunnerDeps.secretaryFinalWaitMs). */
 const SECRETARY_FINAL_WAIT_MS = 1_500;
+/**
+ * 0.5.0: 엔진은 실행 파일이 없을 때와 작업 폴더가 없을 때 똑같이 `cannot start "…": No such file or directory … check the program name and cwd` 라고 거절한다.
+ * 어느 쪽인지 보고 사람이 할 일을 알 수 있는 말로 바꾼다. 둘 다 있으면(다른 까닭) 그대로 둔다.
+ */
+function startRefusal(error: unknown, bin: string, member: RunnerMember): unknown {
+  if (!(error instanceof CoreError) || error.uncertain || !/No such file or directory|os error 2\b/i.test(error.message)) return error;
+  const folder = !existsSync(member.cwd), code = folder ? "launch_cwd_missing" : bin.includes("/") && !existsSync(bin) ? CLI_NOT_INSTALLED[providerFor(member)] : null;
+  return code ? new CoreError(error.kind, folder ? `${ERROR_CODES[code].ko}: ${member.cwd}` : ERROR_CODES[code].ko, false, error.deliveryEffect, error.causeCode, code) : error;
+}
 const unsupported = (detail: string): Extract<SendResult, { ok: false }> => ({ ok: false, reason: "error", retryable: false, deliveryEffect: "not_written", detail });
 
 /**
@@ -749,7 +758,7 @@ export class CoreRunner implements FullRunner {
       no_parent: true, outlive_parent: true, no_notify: true, keep: false, rm: false, wait: false,
     }, this.sendTimeoutMs);
       if (!terminal?.address || !terminal.labels || !Array.isArray(terminal.argv) || terminal.cwd !== member.cwd || !this.owns(terminal, member) || (terminal.turn !== undefined && (!Number.isSafeInteger(terminal.turn) || terminal.turn < 0))) throw new CoreError("protocol", "Invalid terminal.run identity; creation may have occurred", true);
-    } catch (error) { slot?.(); if (!(error instanceof CoreError) || error.uncertain) this.unknownStarts.add(member.id); throw error; }
+    } catch (error) { slot?.(); if (!(error instanceof CoreError) || error.uncertain) this.unknownStarts.add(member.id); throw startRefusal(error, launch.argv[0]!, member); }
     // A timed-out run may have spawned a holder. A later start first searches
     // the stable member labels/name, rather than replaying terminal.run.
     let track: Track;
@@ -1554,7 +1563,7 @@ export class CoreRunner implements FullRunner {
       const record = this.geminiStatus(track);
       return record && record.conversationId === track.sessionId ? record.at : null;
     }
-    if (providerFor(track.member) === "claude") path = transcriptPath(track.member.cwd, track.sessionId, this.providerHome(track.member));
+    if (providerFor(track.member) === "claude") path = findSessionFile(this.providerHome(track.member), track.member.cwd, track.sessionId);
     else if (track.logFile?.sessionId === track.sessionId) path = track.logFile.path;
     else {
       const matches = track.binding?.files.filter(file => file.matched && !file.invalid && file.meta?.sessionId === track.sessionId) ?? [];
@@ -1572,7 +1581,7 @@ export class CoreRunner implements FullRunner {
   subagentWrittenAt(memberId: string): number | null {
     const track = this.tracks.get(memberId);
     if (!track?.sessionId || providerFor(track.member) !== "claude") return null;
-    return claudeSubagentWrittenAt(join(this.providerHome(track.member), "projects"), transcriptPath(track.member.cwd, track.sessionId, this.providerHome(track.member)), track.sessionId);
+    return claudeSubagentWrittenAt(join(this.providerHome(track.member), "projects"), findSessionFile(this.providerHome(track.member), track.member.cwd, track.sessionId) ?? transcriptPath(track.member.cwd, track.sessionId, this.providerHome(track.member)), track.sessionId);
   }
   private turnBusy(track: Track): boolean {
     return track.pending || track.uncertain || track.restorePending || track.completing || track.status === "working" || !!track.compact && !["failed", "succeeded"].includes(track.compact.phase);

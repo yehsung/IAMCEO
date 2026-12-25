@@ -92,7 +92,7 @@ describe("옛 판에서 올라오기", () => {
   }
   for (const shape of OLD_SHAPES) test(`T1·T2·T4 ${shape.name}`, () => moved(old(shape), !shape.fill?.oldBackend));
 
-  // 17개 모두는 bun scripts/old-server-db.ts 로 돌린다.
+  // 모든 판은 bun scripts/old-server-db.ts 로 돌린다.
   for (const tag of SAMPLE_TAGS) test.skipIf(!hasTag(tag))(`T1·T30 ${tag} 의 진짜 코드가 만든 DB`, () => {
     const code = oldCode(tag);
     closers.push(() => code.remove());

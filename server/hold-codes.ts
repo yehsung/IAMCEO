@@ -50,6 +50,12 @@ export const HOLD_NOTES: Record<string, string> = {
   api_outage: "인터넷 연결 복구를 기다립니다",
   send_error: ERROR_CODES.held_send_error.ko,
 };
+/** 0.5.0: 띄우지 못한 까닭(그 팀장의 lastError)을 알면 '실행기에 연결할 수 없음' 대신 무엇을 할지 적는다. */
+const LAUNCH_NOTES = [["claude_not_installed", "held_claude_missing"], ["codex_not_installed", "held_codex_missing"], ["gemini_not_installed", "held_gemini_missing"], ["launch_cwd_missing", "held_folder_missing"]] as const satisfies readonly (readonly [ErrorCode, ErrorCode])[];
+export function launchHoldNote(lastError: string | null | undefined): string | null {
+  const found = LAUNCH_NOTES.find(([code]) => lastError?.includes(ERROR_CODES[code].ko));
+  return found ? ERROR_CODES[found[1]].ko : null;
+}
 /** 가져온 못 읽은 말. 총괄을 시작하면 전달하기로 약속했으므로 실행이 꺼져도 실패로 돌리지 않는다. */
 export const IMPORT_HOLD_NOTE = "총괄을 시작하면 전달됩니다";
 export const API_OUTAGE_NOTE = HOLD_NOTES.api_outage!;
@@ -75,6 +81,7 @@ const DELIVERY_NOTE_CODES: ReadonlyMap<string, ErrorCode> = new Map<string, Erro
   [HOLD_NOTES.legacy_session!, "held_legacy_session"],
   [HOLD_NOTES.blocked!, "held_blocked"],
   [LOGIN_NOTE, "held_login"],
+  ...LAUNCH_NOTES.map(([, held]) => [ERROR_CODES[held].ko, held] as const),
   [HOLD_NOTES.input_busy!, "held_input_busy"],
   [HOLD_NOTES.asleep!, "held_asleep"],
   [HOLD_NOTES.offline!, "held_offline"],

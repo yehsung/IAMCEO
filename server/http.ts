@@ -455,6 +455,7 @@ const TerminalControlSchema = z.strictObject({
   if (value.action === "input" && !value.text) ctx.addIssue({ code: "custom", message: "text가 필요합니다" });
   if (value.action === "key" && !value.key) ctx.addIssue({ code: "custom", message: "key가 필요합니다" });
 });
+const StartConductorSchema = z.object({ cli: cliProvider.optional() });
 const SendMessageSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
   text: z.string(),
@@ -1603,9 +1604,11 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         return Response.json(store.requireProject(id!));
       } finally { legacyProjectPatches.delete(id!); }
     }),
-    route("POST", "/api/projects/:id/conductor/start", async (_req, _url, [id]) => {
+    route("POST", "/api/projects/:id/conductor/start", async (req, _url, [id]) => {
       store.requireProject(id!);
-      return Response.json(await orch.startConductor(id!));
+      // 옛 앱은 본문 없이 부른다.
+      const body = validateBody(await req.json().catch(() => ({})) ?? {}, StartConductorSchema);
+      return Response.json(await orch.startConductor(id!, body.cli));
     }),
     route("POST", "/api/projects/:id/messages", async (req, _url, [id]) => {
       store.requireProject(id!);

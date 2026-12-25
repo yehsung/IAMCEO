@@ -53,6 +53,8 @@ export interface SystemWatchOptions {
   intervalMs?: number;
   /** 0.3.0(W12-3): 저장 공간이 10GB·3GB 아래로 내려갈 때마다 한 번 부른다. 잠든 팀장의 안전한 작업본을 치운다. 없으면 아무것도 하지 않는다. */
   onDiskLow?: () => void;
+  /** 0.5.0: 저장 공간 할 일이 나아져 닫힐 때 한 번 부른다. 자리가 없어 멈춘 직원을 이어 하게 한다. */
+  onDiskRecovered?: () => void;
   /** 0.3.0(W12-3): 저장 공간 할 일 상세 끝에 덧붙일 줄. 살아 있는 작업본 기록이 없으면 null 이라 글은 지금과 같다. */
   diskDetailExtra?: () => ServerTextRef | ServerTextRef[] | null;
 }
@@ -97,6 +99,7 @@ export class SystemWatch {
     if (opened && free >= DISK_RECOVERED_BYTES) {
       this.close(opened.todoId, textRef("todo.closed.disk_recovered", { free: formatFree(free) }));
       state.disk = null;
+      try { this.options.onDiskRecovered?.(); } catch (error) { console.warn("[system] 저장 공간이 없어 멈춘 직원을 잇지 못했습니다:", (error as Error).message); }
       return;
     }
     const level = free < DISK_CRITICAL_BYTES ? "critical" : free < DISK_LOW_BYTES ? "low" : null;

@@ -101,6 +101,7 @@ enum ServerTextCatalog {
         case "chat.secretary_arrived_hello": return String(localized: "server.text.chat.secretary_arrived_hello", defaultValue: "안녕하세요, 이제부터 제가 말씀을 받을게요.")
         case "chat.secretary_arrived_again": return String(localized: "server.text.chat.secretary_arrived_again", defaultValue: "다시 인사드려요. 이제 모든 프로젝트에서 제가 말씀을 받아요.")
         case "chat.secretary_arrived_going": return String(localized: "server.text.chat.secretary_arrived_going", defaultValue: "하던 일은 그대로 이어지고 있어요.{waiting}")
+        case "chat.secretary_arrived_legacy": return String(localized: "server.text.chat.secretary_arrived_legacy", defaultValue: "PM은 예전 방식으로 열린 세션이라 새 일을 받지 못하고 있어요. 팀 화면에서 PM을 열고 '새 세션으로 이어가기'를 누르면 이어서 할게요.{waiting}")
         case "chat.secretary_arrived_stopped": return String(localized: "server.text.chat.secretary_arrived_stopped", defaultValue: "지금은 실행이 꺼져 있어요. 팀 화면에서 시작하면 제가 답할게요.{waiting}")
         case "chat.secretary_arrived_kept": return String(localized: "server.text.chat.secretary_arrived_kept", defaultValue: "보관해 두신 내용은 모두 그대로예요.{waiting}")
         case "chat.secretary_arrived_decision": return String(localized: "server.text.chat.secretary_arrived_decision", defaultValue: " 답을 기다리는 결재가 {count}건 있어요.")

@@ -256,7 +256,7 @@ function adopt(port: AdoptPort, projectId: string, via: SecretaryAdoption["via"]
   step(7);
 
   // 8. 첫 인사. 지난 대화가 없는 프로젝트에는 남기지 않는다(처음 쓰는 사람의 화면이 그대로 나온다).
-  const greetingId = greet(store, secretary, { lead: !!lead, again: !!existing, stopped: !store.requireProject(projectId).runnerEnabled, via });
+  const greetingId = greet(store, secretary, { lead: !!lead, legacy: legacyLead && !(lead.backend === "headless" && lead.cli === "claude"), again: !!existing, stopped: !store.requireProject(projectId).runnerEnabled, via });
   step(8);
 
   // 9. 기록.
@@ -317,7 +317,7 @@ function moveQueued(port: AdoptPort, lead: Member, secretary: Member): string[] 
 }
 
 /** 첫 인사 글을 남기고 그 번호를 준다. 푸시는 가지 않는다(push/events.ts 가 이 코드를 거른다). */
-function greet(store: Store, secretary: Member, who: { lead: boolean; again: boolean; stopped: boolean; via: SecretaryAdoption["via"] }): string | null {
+function greet(store: Store, secretary: Member, who: { lead: boolean; legacy: boolean; again: boolean; stopped: boolean; via: SecretaryAdoption["via"] }): string | null {
   const { projectId } = secretary;
   if (!store.db.query("SELECT 1 FROM messages WHERE project_id = ? LIMIT 1").get(projectId)) return null;
   const count = store.listOpenDecisions(projectId).filter(d => d.kind !== "usage_limit" && d.kind !== "tool_permission").length;
@@ -325,7 +325,7 @@ function greet(store: Store, secretary: Member, who: { lead: boolean; again: boo
   return store.createMessage({ projectId, memberId: secretary.id, who: secretary.name, kind: "알림", text: textRef("chat.secretary_arrived", {
     hello: textRef(who.again ? "chat.secretary_arrived_again" : "chat.secretary_arrived_hello"),
     // 보관하면 팀이 모두 잠든다. 꺼낸 프로젝트와 실행을 꺼 둔 프로젝트에 '하던 일이 이어지고 있다'고 하지 않는다. 실행이 꺼져 있으면 비서도 뜨지 않는다.
-    work: textRef(who.via === "unarchive" ? "chat.secretary_arrived_kept" : who.stopped ? "chat.secretary_arrived_stopped" : "chat.secretary_arrived_going", { waiting }),
+    work: textRef(who.via === "unarchive" ? "chat.secretary_arrived_kept" : who.stopped ? "chat.secretary_arrived_stopped" : who.legacy ? "chat.secretary_arrived_legacy" : "chat.secretary_arrived_going", { waiting }),
     past: textRef(who.lead ? "chat.secretary_arrived_lead" : "chat.secretary_arrived_no_lead"),
   }) }).id;
 }

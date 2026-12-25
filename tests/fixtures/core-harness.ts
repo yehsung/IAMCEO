@@ -24,6 +24,7 @@ import { startServer, type RunningServer } from "../../server/http.ts";
 import { createOrchestrator, type AgentToolsImpl, type AssemblyOverrides, type Orchestrator, type OrchestratorTimings } from "../../server/orchestrator.ts";
 import type { CoreRunner, CoreRunnerDeps } from "../../server/runner/core.ts";
 import type { CoreTerminal } from "../../server/runner/core-client.ts";
+import { findSessionFile } from "../../server/runner/session-files.ts";
 import { transcriptPath } from "../../server/runner/transcript.ts";
 import { geminiStatusFromPayload, geminiStatusPath } from "../../server/runner/gemini-status.ts";
 import { geminiStatusLineLaunch } from "../../server/runner/gemini-statusline.ts";
@@ -136,6 +137,8 @@ export interface FakeCoreOptions {
   endState?: "done" | "idle";
   /** 새로 띄운 CLI 의 첫 상태 보고. null 이면 준비를 알리지 않은 CLI(폴더 신뢰 창 등)다. */
   startState?: "idle" | null;
+  /** 실행 파일이나 작업 폴더가 없으면 실제 엔진처럼 거절한다. 기본은 보지 않는다(없는 경로를 쓰는 시험이 많다). */
+  checksStart?: boolean;
   /**
    * 가짜 agy 의 상태줄이 무엇을 남기는가. 실제 agy 의 상태줄 입력은 아직 본 적이 없다(대화형 화면이 있어야 한다): 설계와 다르게 오는 경우를 시험한다.
    * "full"(기본): 대화 id 를 실어 그린다. "no_conversation": 그리되 대화 id 는 늘 빈 글이다(서버는 훅 기록으로만 id 를 알 수 있다).
@@ -261,7 +264,8 @@ export async function startFakeCore(options: FakeCoreOptions) {
   function record(holder: Holder, entry: Record<string, unknown>) {
     const session = holder.run.sessionId;
     if (!session || holder.run.cli !== "claude") return;
-    const path = transcriptPath(holder.terminal.cwd, session, options.claudeHome);
+    // 다른 폴더에서 이어 연 세션은 처음 만든 기록 파일에 이어 쓴다(실제 Claude 2.1.353 으로 확인, 12-26).
+    const path = findSessionFile(options.claudeHome, holder.terminal.cwd, session) ?? transcriptPath(holder.terminal.cwd, session, options.claudeHome);
     mkdirSync(dirname(path), { recursive: true });
     appendFileSync(path, `${JSON.stringify({ uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), sessionId: session, cwd: holder.terminal.cwd, ...entry })}\n`);
   }
@@ -436,6 +440,7 @@ export async function startFakeCore(options: FakeCoreOptions) {
     if (call.method === "terminal.list") return { result: { terminals: [...holders.values()].map(h => h.terminal).filter(t => Object.entries(p.labels ?? {}).every(([key, value]) => t.labels[key] === value)) } };
     if (call.method === "terminal.run") {
       if (!Array.isArray(p.argv) || !p.argv.length || typeof p.cwd !== "string") return { error: { kind: "invalid", message: "argv·cwd 가 필요합니다" } };
+      if (options.checksStart && (!existsSync(p.argv[0]) || !existsSync(p.cwd))) return { error: { kind: "failed", message: `cannot start ${JSON.stringify(p.argv[0])}: No such file or directory (os error 2): check the program name and cwd` } };
       const labels: Record<string, string> = p.labels ?? {};
       const cli = labels["iamceo.cli"] ?? "claude";
       const sessionFlag = flagOf(p.argv, "--session-id"), resumeFlag = flagOf(p.argv, "--resume");
@@ -457,7 +462,7 @@ export async function startFakeCore(options: FakeCoreOptions) {
         if (resumed) geminiStatus(holder);
       }
       // 실제 Claude 는 기록이 없는 세션을 이어 열라고 하면 한 줄 남기고 끝난다.
-      if (cli === "claude" && resumeFlag && !existsSync(transcriptPath(p.cwd, resumeFlag, options.claudeHome))) {
+      if (cli === "claude" && resumeFlag && !findSessionFile(options.claudeHome, p.cwd, resumeFlag)) {
         holder.history = `No conversation found with session ID: ${resumeFlag}\n`;
         terminal.state = "finished"; terminal.reason = "exited"; terminal.exit_code = 1; terminal.status = null;
       }
@@ -665,7 +670,7 @@ export interface CoreSetupOptions {
   notifier?: (title: string, body: string) => void;
   /** CoreRunner 의 간격·제한 시간. 기본은 빠른 시험용 값(pollMs 20 등)이다. */
   runnerDeps?: AssemblyOverrides["runnerDeps"];
-  fake?: Pick<FakeCoreOptions, "version" | "endState" | "startState" | "geminiStatus" | "geminiAutoUnavailable" | "geminiCompact">;
+  fake?: Pick<FakeCoreOptions, "version" | "endState" | "startState" | "checksStart" | "geminiStatus" | "geminiAutoUnavailable" | "geminiCompact">;
   /**
    * 옛 herdr 소켓 설정 자리. 주면 환경 변수(IAMCEO_HERDR_SOCKET)와 설정 파일(herdrSocket) 양쪽에 적는다.
    * 서버는 이 값을 읽지 않는다: 적혀 있어도 그 소켓을 열지 않는다는 것을 시험할 때 쓴다.

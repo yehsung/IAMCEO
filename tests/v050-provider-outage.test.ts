@@ -1,7 +1,7 @@
 // 0.5.0: AI 회사 장애(529·5xx)와 인터넷 끊김을 나눈다. 이미 풀린 한도, 멈춘 사람 수, 보류 문장도 함께 본다.
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { ApiRecovery, API_RESUME_TEXT, isResumeText, parseUsageReset, PROVIDER_RESUME_TEXT, providerOutageText, USAGE_RESUME_TEXT, type ApiRecoveryOptions } from "../server/api-outage.ts";
+import { ApiRecovery, API_RESUME_TEXT, isResumeText, parseUsageReset, PROVIDER_RESUME_TEXT, providerOutageText, usageLimitMenu, USAGE_RESUME_TEXT, type ApiRecoveryOptions } from "../server/api-outage.ts";
 import { Bus } from "../server/bus.ts";
 import { openDb } from "../server/db.ts";
 import { deliveryNoteCode, HOLD_NOTES } from "../server/hold-codes.ts";
@@ -137,6 +137,21 @@ describe("이미 풀린 한도(bad-2)", () => {
     const late = fixture("2026-11-10T13:00:00Z"); late.service.usageFailure(late.member, raw);
     late.now += 2 * MIN; await late.service.tick(); expect(late.resumes(USAGE_RESUME_TEXT)).toHaveLength(0);
   });
+});
+
+test("이미 아는 한도의 창을 시각이 지난 뒤 다시 읽어도(서버를 다시 켬) 내일로 미루지 않는다", async () => {
+  for (const known of [true, false]) {
+    const f = fixture("2026-11-10T05:00:00Z"), raw = "You've hit your weekly limit · resets 3pm (Asia/Seoul)";
+    const read = () => usageLimitMenu(`${raw}\nWhat do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Upgrade your plan\nEnter to confirm · Esc to cancel`, f.now)!;
+    f.options.inspect = async () => ({ menu: read(), state: "blocked" });
+    f.restart();
+    // 창으로 처음 알았거나, 턴 오류로 먼저 알고 창은 나중에 읽었다.
+    if (known) f.service.usageFailure(f.member, read().raw, read()); else f.service.usageFailure(f.member, raw);
+    f.now = Date.parse("2026-11-10T06:30:00Z"); f.restart();
+    f.service.usageFailure(f.member, read().raw, read());
+    for (let n = 0; n < 3; n++) { f.now += MIN; await f.service.tick(); }
+    expect([known, f.resumes(USAGE_RESUME_TEXT).length]).toEqual([known, 1]);
+  }
 });
 
 test("bad-5: 뒤이어 멈춘 팀장이 있으면 대화에 남긴 사람 수를 고친다", () => {

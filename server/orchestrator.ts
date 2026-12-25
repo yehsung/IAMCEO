@@ -129,7 +129,8 @@ import { pickSecretaryAi, secretaryAiBlocked, secretaryDefaultModel } from "./se
 export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/member.ts";
 import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "./text.ts";
 import { mustRender, sinceParam, textLang, textRef, type ServerTextParam, type ServerTextRef } from "../shared/server-text.ts";
-import { type BackupHealth, SystemWatch } from "./system-watch.ts";
+import { LOGIN_ERROR_QUIET_MS } from "./push/events.ts";
+import { type BackupHealth, LOGIN_NAMES, SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
 import { lateReason, NEEDS_OVERDUE } from "./late-reason.ts";
 import { BuildLane, installBuildLane } from "./build-lane.ts";
@@ -2634,18 +2635,23 @@ export class Orchestrator implements OrchestratorApi {
         // 0.3.0(W12-3): 디스크 부족 단계에 들어서면 잠든 팀장의 안전한 작업본을 치우고, 기록이 있을 때만 할 일 상세에 작업본 줄을 덧붙인다.
         onDiskLow: () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.onDiskLow().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); },
         onDiskRecovered: () => this.continueAfterStorage(),
+        onDiskRoom: () => this.continueAfterStorage(false),
         diskDetailExtra: () => [this.workFolders.biggest(), this.worktrees.diskTodoExtra()].filter(line => line !== null) });
       this.systemWatch.start();
       this.workFolders.start();
     }
   }
 
-  /** 저장 공간이 없어 오류로 끝난 직원에게 이어가기를 한 번 넣는다. 그 뒤에 말을 걸어 다시 일하는 직원은 오류가 아니라 걸리지 않는다. */
-  continueAfterStorage(): void {
+  private readonly storageResumedAt = new Map<string, number>();
+  /** 저장 공간이 없어 오류로 끝난 직원에게 이어가기를 한 번 넣는다. 그 뒤에 말을 걸어 다시 일하는 직원은 오류가 아니라 걸리지 않는다.
+   * 넉넉하지 않을 때(plenty=false)는 한 직원에게 한 시간에 한 번만 넣는다. 자리가 모자란 일을 1분마다 되풀이하지 않게 한다. */
+  continueAfterStorage(plenty = true): void {
     for (const member of this.store.listAllMembers()) {
       if (member.status !== "error" || member.lastError !== ERROR_CODES.last_error_storage_full.ko || member.origin === "manual") continue;
       const project = this.store.getProject(member.projectId);
       if (!project || project.archived || !project.runnerEnabled) continue;
+      if (!plenty && Date.now() - (this.storageResumedAt.get(member.id) ?? 0) < 3_600_000) continue;
+      this.storageResumedAt.set(member.id, Date.now());
       this.apiRecovery.continueAfter(member, STORAGE_RESUME_TEXT);
       this.store.patchMember(member.id, { lastError: null });
       void this.pump(member.id);
@@ -8149,6 +8155,9 @@ export class Orchestrator implements OrchestratorApi {
     return member.cli === "gemini" ? classifyGeminiTurnError(errorText) : classifyTurnError(errorText);
   }
 
+  /** 0.5.0: 로그인 오류를 대화에 적은 때(프로젝트와 CLI 마다). */
+  private readonly loginErrorAt = new Map<string, number>();
+
   private async onTurnError(member: Member, errorText: string, errorKey?: string, turn: Turn | null = null, posted = false): Promise<void> {
     let kind = this.turnErrorKind(member, errorText);
     // Gemini: 429·rate limit·RESOURCE_EXHAUSTED 만 말하는 글인데 상태줄 기록의 한도 묶음(그 팀장 모델의 갈래, 모르면 전부)이 하나도 바닥나지 않았으면
@@ -8172,12 +8181,17 @@ export class Orchestrator implements OrchestratorApi {
       return;
     }
     if (kind !== "auth" && this.secretaryTurns.onSecretaryTurnError(member, errorText, turn, posted)) return;
-    // 0.5.0: 디스크가 가득 차 끝난 턴은 영어 오류 대신 할 일을 적는다. 원문은 활동에 남긴다. 자리가 돌아오면 continueAfterStorage 가 잇는다.
-    if (storageError(errorText)) { this.store.appendActivity(member.id, "error", textRef("chat.member_error", { name: member.name, error: errorText })); errorText = ERROR_CODES.last_error_storage_full.ko; }
+    // 0.5.0: 디스크가 가득 차거나 로그인이 풀려 끝난 턴은 영어 오류 대신 할 일을 적는다. 원문은 활동에 남긴다. 디스크는 자리가 돌아오면 continueAfterStorage 가 잇는다.
+    const full = storageError(errorText), login = kind === "auth" && !/api.?key/i.test(errorText);
+    if (full || login) this.store.appendActivity(member.id, "error", textRef("chat.member_error", { name: member.name, error: errorText }));
+    if (full) errorText = ERROR_CODES.last_error_storage_full.ko;
     this.store.patchMember(member.id, { status: "error", lastError: errorText });
-    const text = textRef("chat.member_error", { name: member.name, error: errorText });
-    this.systemMessage(member.projectId, text, member);
-    this.noteMemberAlert(member, text);
+    // 로그인이 풀리면 그 계정을 쓰는 사람이 모두 멈춘다. 대화에는 첫 사람만 적는다(푸시와 같다. 모두의 이름은 '로그인이 필요합니다' 할 일에 모인다).
+    const account = `${member.projectId}:${member.cli}`, again = login && Date.now() - (this.loginErrorAt.get(account) ?? 0) < LOGIN_ERROR_QUIET_MS;
+    if (login && !again) this.loginErrorAt.set(account, Date.now());
+    const text = textRef("chat.member_error", { name: member.name, error: full ? textRef("word.error_storage_full") : login ? textRef("word.error_login", { cli: LOGIN_NAMES[member.cli] }) : errorText });
+    if (!again) this.systemMessage(member.projectId, text, member);
+    this.noteMemberAlert(member, text); // 비서에게는 누가 멈췄는지 모두 알린다
     if (member.kind === "worker") await this.reportToConductor(member, "막힘", "(자동) 턴 오류", errorText, true);
   }
 

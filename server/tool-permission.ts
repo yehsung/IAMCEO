@@ -423,7 +423,7 @@ export function describeToolBody(toolName: string, toolInput: unknown): ToolBody
 const FILE_TOOLS: ReadonlySet<string> = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content", "sed_file", "notebook_edit", "read_file", "view_file"]);
 const PATH_FIELDS = ["file_path", "notebook_path", "path", "Path", "TargetFile", "AbsolutePath", "FilePath"];
 /**
- * 0.5.0: 카드 제목의 대상. 긴 경로를 앞에서부터 보이면 가장 중요한 파일 이름이 잘린다. 일하는 폴더 안의 파일은 그 폴더를 빼고, 그래도 길면 가운데를 줄인다.
+ * 0.5.0: 카드 제목의 대상. 긴 경로를 앞에서부터 보이면 가장 중요한 파일 이름이 잘린다. 맡은 폴더 안의 파일은 그 폴더를 빼고, 그래도 길면 가운데를 줄인다.
  * 본문과 '어디에'(target)에는 온전한 경로가 그대로 있다. '..' 가 든 경로는 어디인지 헷갈리지 않게 줄이지 않는다.
  */
 export function titleTargets(toolName: string, toolInput: unknown, cwd: string | null, targets: ToolTargets): ToolTargets {
@@ -667,7 +667,9 @@ export class ToolPermissions {
     const targets = describeToolTargets(input.toolName, input.toolInput);
     const body = describeToolBody(input.toolName, input.toolInput);
     const target = targets[lang];
-    const cwd = str(input.cwd) ?? member.cwd ?? null, title = titleTargets(input.toolName, input.toolInput, cwd, targets);
+    const cwd = str(input.cwd) ?? member.cwd ?? null;
+    // 훅의 폴더(cwd)는 AI 가 cd 한 곳이라 쓰지 않는다: 밖에 나가 있으면 제목과 알림에서 어디의 파일인지가 사라진다.
+    const title = titleTargets(input.toolName, input.toolInput, member.cwd ?? null, targets);
     const expiresAt = this.now() + this.ttl;
     // 코드가 이미 예전 60자 자르기를 담는다(toolActionRef). 한국어로 그리면 예전 clip(oneLine(action), 60) 과 같다.
     const actionRef = toolActionRef(input.toolName);

@@ -89,3 +89,15 @@ describe("로그인하지 않아 시작하지 못한 총괄·팀장", () => {
     expect(t.store.getMessage(messageId)!.reply?.stopCause).toBeUndefined();
   }, 30_000);
 });
+
+test("한 계정의 로그인이 풀려 여럿이 멈춰도 대화에는 쉬운 말로 한 번만 적고, 원문은 저마다의 활동에 남긴다", async () => {
+  const t = await coreSetup({ timings: FAST });
+  cleanups.push(() => t.close());
+  const staff = [await t.orch.createMember(t.project.id, { name: "결제 연동" }), await t.orch.createMember(t.project.id, { name: "문서 정리" })];
+  for (const m of staff) await t.orch.sendUserMessage(t.project.id, { text: "해 줘 @fake:error=authentication_failed:token-expired", targetMemberId: m.id });
+  for (const m of staff) await t.waitFor("오류", () => !!t.member(m.id).lastError);
+  await Bun.sleep(300);
+  const errors = t.store.listMessages(t.project.id, { limit: 50 }).filter(m => m.body.includes(" 오류: "));
+  expect(errors.map(m => m.body.replace(/^.+? 오류: /, ""))).toEqual(["로그인이 필요해 멈췄습니다. 설정 › AI 모델 › AI 계정에서 Claude에 로그인하면 이어 갑니다"]);
+  for (const m of staff) expect(t.store.listActivity(m.id).some(row => row.text.includes("authentication_failed:token-expired"))).toBe(true);
+}, 30_000);

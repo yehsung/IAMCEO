@@ -53026,6 +53026,40 @@
         }
       }
     },
+    "server.text.word.error_login" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stopped because you need to sign in. Sign in to {cli} from Settings › AI models › AI accounts to continue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인이 필요해 멈췄습니다. 설정 › AI 모델 › AI 계정에서 {cli}에 로그인하면 이어 갑니다"
+          }
+        }
+      }
+    },
+    "server.text.word.error_storage_full" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stopped because this Mac is out of storage. Free up disk space and it will continue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간이 부족해 멈췄습니다. Mac의 디스크 공간을 비우면 이어서 합니다"
+          }
+        }
+      }
+    },
     "server.text.word.owner_answer" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

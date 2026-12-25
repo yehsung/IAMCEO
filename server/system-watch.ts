@@ -32,7 +32,7 @@ export const BACKUP_FAILING_MS = 48 * 3_600_000;
 /** 한 번의 실패로는 알리지 않는다(Mac 을 며칠 껐다 켠 직후의 첫 시도가 실패해도 곧 다시 한다). */
 const BACKUP_FAILURES_MIN = 2;
 const STATE_KEY = "system_watch";
-const LOGIN_NAMES: Record<CliProvider, string> = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
+export const LOGIN_NAMES: Record<CliProvider, string> = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
 
 export interface EngineFault { at: number; message: string }
 /** 정기 백업의 상태(BackupManager.status). 서버를 다시 켜면 실패 수는 0 부터 다시 센다. */
@@ -55,6 +55,8 @@ export interface SystemWatchOptions {
   onDiskLow?: () => void;
   /** 0.5.0: 저장 공간 할 일이 나아져 닫힐 때 한 번 부른다. 자리가 없어 멈춘 직원을 이어 하게 한다. */
   onDiskRecovered?: () => void;
+  /** 0.5.0: 볼 때마다 급한 만큼(3GB) 모자라지 않으면 부른다. 조금만 비웠거나 할 일이 열리기 전에 비웠을 때도 멈춘 직원을 잇는다. */
+  onDiskRoom?: () => void;
   /** 0.3.0(W12-3): 저장 공간 할 일 상세 끝에 덧붙일 줄. 살아 있는 작업본 기록이 없으면 null 이라 글은 지금과 같다. */
   diskDetailExtra?: () => ServerTextRef | ServerTextRef[] | null;
 }
@@ -86,7 +88,7 @@ export class SystemWatch {
     try {
       const state = this.load();
       const disk = this.options.disk(this.options.home);
-      if (disk) { this.watchDisk(state, disk.freeBytes); this.cleanUp(state, disk.freeBytes); }
+      if (disk) { this.watchDisk(state, disk.freeBytes); this.cleanUp(state, disk.freeBytes); if (disk.freeBytes >= DISK_CRITICAL_BYTES) this.resumeStopped(this.options.onDiskRoom); }
       this.watchEngine(state, disk?.freeBytes ?? null);
       this.watchBackup(state);
       this.watchLogin(state);
@@ -94,12 +96,16 @@ export class SystemWatch {
     } catch (error) { console.warn("[system] 저장 공간·엔진 감시를 하지 못했습니다:", (error as Error).message); }
   }
 
+  private resumeStopped(resume?: () => void): void {
+    try { resume?.(); } catch (error) { console.warn("[system] 저장 공간이 없어 멈춘 직원을 잇지 못했습니다:", (error as Error).message); }
+  }
+
   private watchDisk(state: WatchState, free: number): void {
     const opened = state.disk ?? null;
     if (opened && free >= DISK_RECOVERED_BYTES) {
       this.close(opened.todoId, textRef("todo.closed.disk_recovered", { free: formatFree(free) }));
       state.disk = null;
-      try { this.options.onDiskRecovered?.(); } catch (error) { console.warn("[system] 저장 공간이 없어 멈춘 직원을 잇지 못했습니다:", (error as Error).message); }
+      this.resumeStopped(this.options.onDiskRecovered);
       return;
     }
     const level = free < DISK_CRITICAL_BYTES ? "critical" : free < DISK_LOW_BYTES ? "low" : null;

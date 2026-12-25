@@ -670,7 +670,8 @@ describe("로그인 오류로 끝난 Claude 턴", () => {
       statusObservation: { error: { code: "login_required", note: ERROR_CODES.observation_login_required.ko } } });
     // 기존 오류 알림 경로: 팀장 오류 글(대화)과 lastError(오류 푸시).
     expect(t.member(w.id).lastError).toContain("authentication_failed");
-    expect(t.texts().some(m => m.textCode === "chat.member_error" && m.body.includes("Please run /login"))).toBe(true);
+    expect(t.texts().some(m => m.textCode === "chat.member_error" && m.body.includes("AI 계정에서 Claude에 로그인하면") && !m.body.includes("/login"))).toBe(true);
+    expect(t.store.listActivity(w.id).some(row => row.text.includes("Please run /login"))).toBe(true);
     expect(activityCodes(t, w.id).filter(code => code === "activity.claude_login_required")).toHaveLength(1);
     // 이 동안의 전달은 실패하지 않고 보류된다. 승인 창이라는 알림은 가지 않는다.
     const held = (await t.orch.assign(t.project.id, w.handle, { text: "로그인 뒤에 할 일" })).delivery.id;

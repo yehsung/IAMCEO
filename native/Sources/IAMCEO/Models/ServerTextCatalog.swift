@@ -618,6 +618,8 @@ enum ServerTextCatalog {
         case "card.items_all_rec_desc": return String(localized: "server.text.card.items_all_rec_desc", defaultValue: "남은 {count}개를 모두 추천대로 정합니다")
         case "word.unknown": return String(localized: "server.text.word.unknown", defaultValue: "알 수 없음")
         case "word.unknown_cause": return String(localized: "server.text.word.unknown_cause", defaultValue: "원인 미확인")
+        case "word.error_login": return String(localized: "server.text.word.error_login", defaultValue: "로그인이 필요해 멈췄습니다. 설정 › AI 모델 › AI 계정에서 {cli}에 로그인하면 이어 갑니다")
+        case "word.error_storage_full": return String(localized: "server.text.word.error_storage_full", defaultValue: "저장 공간이 부족해 멈췄습니다. Mac의 디스크 공간을 비우면 이어서 합니다")
         case "word.owner_answer": return String(localized: "server.text.word.owner_answer", defaultValue: "대표 결재 답")
         case "word.owner_message": return String(localized: "server.text.word.owner_message", defaultValue: "대표 메시지")
         case "word.owner_todo_done": return String(localized: "server.text.word.owner_todo_done", defaultValue: "할 일 완료 소식")

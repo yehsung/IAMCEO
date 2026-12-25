@@ -11,7 +11,7 @@ export function pushErrorDigest(error: string | null): string | null {
   return normalized ? createHash("sha256").update(normalized).digest("hex") : null;
 }
 /** 같은 CLI 의 로그인 오류를 다시 알리지 않는 시간. */
-const LOGIN_ERROR_QUIET_MS = 10 * 60_000;
+export const LOGIN_ERROR_QUIET_MS = 10 * 60_000;
 type ApprovalState = Pick<Member, "status" | "blockedReason"> & Partial<Pick<Member, "statusObservation">>;
 export function isPushApproval(member: ApprovalState): boolean {
   return member.status === "blocked" && (member.blockedReason === "permission" || member.blockedReason === "selection" ||

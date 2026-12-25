@@ -36,6 +36,26 @@ describe("디스크가 꽉 차 멈춘 팀장", () => {
     expect(isResumeText(STORAGE_RESUME_TEXT)).toBe(true);
   }, 60_000);
 
+  test("조금만 비워도, 할 일이 열리기 전에 비워도 잇는다. 또 가득 차면 되풀이하지 않고 넉넉해질 때를 기다린다", async () => {
+    const t = await coreSetup({ timings });
+    cleanups.push(() => t.close());
+    const GB = 1024 ** 3, m = await t.orch.createMember(t.project.id, { name: "결제 연동" });
+    let free = 12 * GB;
+    const watch = new SystemWatch({ store: t.store, home: "/fake", disk: () => ({ freeBytes: free, totalBytes: 500 * GB }), engineFault: () => null, notify: () => {}, intervalMs: 0,
+      onDiskRecovered: () => t.orch.continueAfterStorage(), onDiskRoom: () => t.orch.continueAfterStorage(false) });
+    const fill = async () => {
+      await t.orch.sendUserMessage(t.project.id, { text: "써 줘 @fake:error=ENOSPC:no-space-left-on-device,write", targetMemberId: m.id });
+      await t.waitFor("오류", () => t.member(m.id).status === "error");
+    };
+    const resumes = () => t.store.listDeliveries(t.project.id).filter(d => d.text === STORAGE_RESUME_TEXT).length;
+    await fill();
+    free = 1 * GB; watch.tick(); expect(resumes()).toBe(0);
+    free = 12 * GB; watch.tick(); expect(resumes()).toBe(1);
+    await t.waitFor("이어서 끝냄", () => t.member(m.id).status === "idle");
+    await fill(); watch.tick(); watch.tick(); expect(resumes()).toBe(1);
+    free = DISK_RECOVERED_BYTES + 1; watch.tick(); expect(resumes()).toBe(2);
+  }, 60_000);
+
   test("저장 공간 오류만 가려낸다", () => {
     for (const text of ["ENOSPC: no space left on device, write", "write /x: No space left on device (os error 28)", "database or disk is full"]) expect(storageError(text)).toBe(true);
     for (const text of ["API Error: 529 Overloaded", "usage limit reached", "context window is full"]) expect(storageError(text)).toBe(false);

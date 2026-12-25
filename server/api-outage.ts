@@ -639,6 +639,8 @@ export class ApiRecovery {
         // Relative reset text is parsed once per occurrence, never moved forward by polling.
         // A failed continuation is a new occurrence, so its text is read again.
         limited.resetsAt = menu?.resetsAt ?? hinted ?? (again ? parseUsageReset(raw, this.now()) ?? limited.resetsAt : limited.resetsAt ?? parseUsageReset(raw, this.now()));
+        // 0.5.0: 같은 한도를 다시 읽었을 뿐인데(서버를 다시 켜 창을 또 봄) 그사이 시각이 지났으면 내일로 미루지 않는다.
+        if (!again && !hinted && resetJustPassed(raw, this.now())) { if (before && Date.parse(before) <= this.now()) limited.resetsAt = before; else if (!before) limited.checkSoon = true; }
         // 새 초기화 시각이 나왔으면 그 시각에 맞춰 처음부터 다시 센다.
         if (limited.resetsAt && limited.resetsAt !== before && Date.parse(limited.resetsAt) > this.now()) { limited.autoAttempts = 0; limited.autoNextAt = null; limited.relimits = 0; }
       }

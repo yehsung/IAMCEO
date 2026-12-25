@@ -734,6 +734,9 @@ export const SERVER_TEXTS = {
   // ---- 낱말 ----
   "word.unknown": { ko: "알 수 없음", en: "unknown" },
   "word.unknown_cause": { ko: "원인 미확인", en: "unknown cause" },
+  // 0.5.0: chat.member_error 의 {error} 자리. CLI 의 영어 원문은 활동에 남긴다.
+  "word.error_login": { ko: "로그인이 필요해 멈췄습니다. 설정 › AI 모델 › AI 계정에서 {cli}에 로그인하면 이어 갑니다", en: "stopped because you need to sign in. Sign in to {cli} from Settings › AI models › AI accounts to continue" },
+  "word.error_storage_full": { ko: "저장 공간이 부족해 멈췄습니다. Mac의 디스크 공간을 비우면 이어서 합니다", en: "stopped because this Mac is out of storage. Free up disk space and it will continue" },
   // 0.2.7 묶음 1: chat.owner_delivery_behind 의 {what}
   "word.owner_answer": { ko: "대표 결재 답", en: "your decision answer" },
   "word.owner_message": { ko: "대표 메시지", en: "your message" },

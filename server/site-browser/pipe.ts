@@ -22,7 +22,7 @@ export interface CdpHooks {
   network?(name: string, requestId: string, sessionId: string): void;
   /** 이 Network 사건은 풀어 event 로 준다(보낸 몸이 실리지 않는 것만 고른다). */
   openNetwork?(name: string, sessionId: string): boolean;
-  /** 탭이 되묻는 창을 띄워 멈춰 있는가. 그동안은 늦은 것으로 치지 않는다. */
+  /** 탭이 되묻는 창을 띄워 멈춰 있는가. 그동안은 늦은 것으로 치지 않는다(PIPE_LIMITS.pausedMs 까지. 넘으면 그 명령만 놓고 탭은 둔다). */
   paused?(sessionId: string): boolean;
   /** 탭에 보낸 명령이 늦었다. 그 탭만 닫는다. */
   stuck?(sessionId: string, method: string): void;
@@ -33,7 +33,7 @@ export interface CdpHooks {
 export interface PipeClock { now(): number; after(ms: number, work: () => void): () => void }
 const realClock: PipeClock = { now: Date.now, after: (ms, work) => { const timer = setTimeout(work, ms); return () => clearTimeout(timer); } };
 
-export const PIPE_LIMITS = { message: 64 * 1024 * 1024, tabMs: 20_000, browserMs: 20_000, overslept: 5_000 } as const;
+export const PIPE_LIMITS = { message: 64 * 1024 * 1024, tabMs: 20_000, browserMs: 20_000, overslept: 5_000, pausedMs: 5 * 60_000 } as const;
 export interface SendOptions { timeoutMs?: number; /** 늦어도 탭을 닫지 않는다(오지 않을 수 있는 답). */ soft?: boolean }
 
 /** 모으는 자리의 처음 크기와, 다 읽은 뒤에도 쥐고 있을 크기. */
@@ -90,17 +90,18 @@ export class CdpPipe {
     const id = ++this.seq, ms = options.timeoutMs ?? (sessionId ? PIPE_LIMITS.tabMs : PIPE_LIMITS.browserMs);
     const answer = new Promise<any>((resolve, reject) => {
       if (this.over) return reject(new CdpError(method, "gone"));
-      let stop = () => {}, again = false;
+      let stop = () => {}, again = false, paused = 0;
       const arm = () => {
         const due = this.clock.now() + ms;
         stop = this.clock.after(ms, () => {
           if (!this.waits.has(id)) return;
           // Mac 이 잠들었다 깨면 시간이 한꺼번에 지난다. 한 번 더 기다린다.
           if (!again && this.clock.now() - due > PIPE_LIMITS.overslept) { again = true; return arm(); }
-          if (sessionId && this.hooks.paused?.(sessionId)) return arm();
+          const asking = !!sessionId && !!this.hooks.paused?.(sessionId);
+          if (asking && (paused += ms) < PIPE_LIMITS.pausedMs) return arm();
           this.waits.delete(id);
           reject(new CdpError(method, "late"));
-          if (options.soft) return;
+          if (options.soft || asking) return;
           if (sessionId) this.hooks.stuck?.(sessionId, method); else this.end();
         });
       };

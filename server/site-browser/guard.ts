@@ -15,6 +15,9 @@ export function teamUrl(raw: string, options: { allowLocal?: boolean } = {}): UR
   return isPrivateHost(url.hostname) ? null : url;
 }
 
+/** 다른 앱을 여는 주소면 그 스킴(mailto, kakaotalk). 웹 주소와 브라우저의 주소면 빈 글. */
+export function appScheme(raw: string): string { const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(raw)?.[1]?.toLowerCase() ?? ""; return /^(?:https?|wss?|about|data|blob|javascript|file|filesystem|view-source|chrome|chrome-error|devtools)$/.test(scheme) ? "" : scheme; }
+
 /** 이 Mac 이나 집 안의 IP 인가. 198.18/15 는 막지 않는다: 일부 VPN 이 공개 사이트에 준다. */
 export function homeIp(raw: string): boolean {
   const ip = raw.replace(/^\[|\]$/g, "").replace(/%.*$/, "").toLowerCase(), v4 = /^(?:::ffff:)?(\d+)\.(\d+)\.\d+\.\d+$/.exec(ip);

@@ -2,7 +2,8 @@
 //
 // 바꾸기 전에 볼 것(모두 진짜로 재서 정했다)
 // - 관은 /bin/sh 를 거쳐 fd 3·4 로 연다. node:child_process 의 stdio[3]·[4] 로 열면 가끔 관이 끊겨 브라우저가 스스로 끝난다.
-// - policy.url_blocklist 에 chrome: 을 넣지 않는다. 막힌 주소의 오류 화면에서 chrome: 으로 이동하면 브라우저 전체가 죽는다.
+// - policy.url_blocklist 에 chrome: 이 걸리면 안 된다. 막힌 주소의 오류 화면에서 chrome: 으로 이동하면 브라우저 전체가 죽는다. 그래서 허용 목록에 chrome: 을 넣는다(사이트는 어차피 열지 못한다).
+// - 창 없이 켤 때는 모든 스킴을 막고 웹 주소만 허락한다. 그러지 않으면 mailto: 는 묻지도 않고 대표의 메일 앱을 열고, 다른 앱 주소는 보이지 않는 '앱을 열까요' 창이 그 탭의 누르기를 모두 삼킨다. 스킴을 하나씩 막으면 그 창이 그대로 뜬다.
 // - 두 배 화면은 --force-device-scale-factor 로 만든다. CDP 로 화면만 두 배로 흉내 내면(deviceScaleFactor: 2) 다른 사이트의 프레임이 반으로 그려져 누른 자리가 어긋난다.
 // - --remote-debugging-port 와 기록을 남기는 플래그(--enable-logging, --v), --no-sandbox 는 쓰지 않는다.
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +12,7 @@ import { join } from "node:path";
 
 /** 이 Mac 과 집 안의 주소. 이름으로도 번호로도 열지 못한다. */
 const NEAR = ["127.*", "10.*.*.*", "192.168.*.*", "169.254.*.*", "0.0.0.0", "localhost", "*.localhost", "*.local", "*.ts.net"];
-const BLOCKED = ["file://*", "localhost", "127.0.0.1", "0.0.0.0", "[::1]"];
+const BLOCKED = ["file://*", "localhost", "127.0.0.1", "0.0.0.0", "[::1]"], WEB = ["http://*", "https://*", "about:*", "data:*", "blob:*", "chrome:*"];
 
 export interface LaunchOptions {
   profile: string;
@@ -51,7 +52,7 @@ export function launchEnv(base: Record<string, string | undefined> = process.env
   return { HOME: base.HOME || homedir(), USER: name, LOGNAME: name, TMPDIR: base.TMPDIR || tmpdir(), LANG: base.LANG || "ko_KR.UTF-8", PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
 }
 
-export const preferences = (allowLocal = false) => ({
+export const preferences = (allowLocal = false, mode: LaunchOptions["mode"] = "headless") => ({
   credentials_enable_service: false, credentials_enable_autosignin: false,
   profile: { password_manager_enabled: false, password_manager_leak_detection: false },
   autofill: { enabled: false, profile_enabled: false, credit_card_enabled: false },
@@ -61,7 +62,10 @@ export const preferences = (allowLocal = false) => ({
   // http 만 되는 사이트를 팀이 읽을 수 있게 한다. 로그인은 https 만 받는다(address.ts).
   https_only_mode_enabled: false, https_first_balanced_mode_enabled: false,
   webrtc: { ip_handling_policy: "disable_non_proxied_udp" },
-  policy: { url_blocklist: BLOCKED.filter(host => !(allowLocal && host === "127.0.0.1")) },
+  // 창으로 켤 때는 대표가 간편 인증 앱을 열 수 있어야 한다. 같은 프로필이라 앞서 적은 값을 빈 목록으로 덮는다.
+  policy: { url_blocklist: [...mode === "headless" ? ["*"] : [], ...BLOCKED.filter(host => !(allowLocal && host === "127.0.0.1"))], url_allowlist: mode === "headless" ? WEB : [] },
+  // PDF 뷰어의 글은 구조에 나오지 않는다. 파일로 받아 작업 폴더에 둔다(browser.ts). 창에서는 그대로 보인다.
+  plugins: { always_open_pdf_externally: mode === "headless" },
 });
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
@@ -86,11 +90,11 @@ export function scrubProfile(profile: string): void {
   for (const name of readdirSync(main)) if (isTrace(name)) rmSync(join(main, name), { recursive: true, force: true });
   rmSync(join(profile, "segmentation_platform"), { recursive: true, force: true });
 }
-export function writePreferences(profile: string, allowLocal = false): void {
+export function writePreferences(profile: string, allowLocal = false, mode: LaunchOptions["mode"] = "headless"): void {
   const main = join(profile, "Default"), path = join(main, "Preferences"), temp = `${path}.iamceo`;
   mkdirSync(main, { recursive: true, mode: 0o700 });
   let old: unknown = null;
   try { old = JSON.parse(readFileSync(path, "utf8")); } catch { /* 처음이거나 깨졌다: 새로 만든다 */ }
-  writeFileSync(temp, JSON.stringify(mergePreferences(old, preferences(allowLocal))), { mode: 0o600 });
+  writeFileSync(temp, JSON.stringify(mergePreferences(old, preferences(allowLocal, mode))), { mode: 0o600 });
   renameSync(temp, path);
 }

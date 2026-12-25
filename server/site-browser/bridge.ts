@@ -9,7 +9,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Server, ServerWebSocket } from "bun";
 import { CdpError, type CdpEvent } from "./pipe.ts";
-import { secretKind, type SecretKind } from "./secret.ts";
+import { fieldMark, secretKind, type SecretKind, type SecretScene } from "./secret.ts";
 import type { Tab } from "./tab.ts";
 
 /** 다리가 브라우저에게 바라는 것(browser.ts). */
@@ -62,7 +62,7 @@ export class TeamLink {
   /** 화면의 구조가 너무 커서 넘기지 못했다. */
   tooBig = false;
   private typing = false;
-  private secrets = new WeakMap<Tab, Promise<Map<number, SecretKind> | null>>();
+  private secrets = new WeakMap<Tab, Promise<Map<string, SecretScene> | null>>();
   constructor(readonly memberId: string, private readonly host: BridgeHost) {}
 
   /** 명령 하나를 시작한다. typing 이면 칸에 쓰는 명령이다. */
@@ -132,7 +132,7 @@ export class TeamLink {
         }
         case "Accessibility.getFullAXTree": {
           const big = (error: unknown) => { if (error instanceof CdpError && error.why === "big") this.tooBig = true; throw error; };
-          const [rest, secrets] = await Promise.all([this.host.relay(method, params, sessionId, RELAY_MS).catch(big), this.secretsOf(tab)]);
+          const [rest, secrets] = await Promise.all([this.host.relay(method, params, sessionId, RELAY_MS).catch(big), this.secretsOf(tab, sessionId)]);
           return answer(rest.startsWith('"result"') ? await this.trimTree(rest, sessionId, secrets) : rest);
         }
       }
@@ -140,27 +140,44 @@ export class TeamLink {
     } catch { no("Session with given id not found."); }
   }
 
-  /** 이 명령 동안 한 번만 찾는다. 읽지 못했으면 null: 그때는 글을 쓰는 칸의 값을 모두 싣지 않는다. */
-  private secretsOf(tab: Tab): Promise<Map<number, SecretKind> | null> {
+  /** 이 세션이 맡은 화면(탭이나 다른 출처 프레임). 칸의 번호는 화면마다 따로 센 것이라 이것과 함께 본다. */
+  private targetOf(sessionId: string): string { return this.frames.get(sessionId)?.params.targetInfo.targetId ?? this.sessions.get(sessionId)?.targetId ?? ""; }
+  /** 이 세션의 비밀 칸. 이 명령 동안 한 번만 찾는다. 읽지 못했으면 null: 그때는 글을 쓰는 칸의 값을 모두 싣지 않는다. */
+  private async secretsOf(tab: Tab, sessionId: string): Promise<SecretScene | null> {
     let found = this.secrets.get(tab);
     if (!found) this.secrets.set(tab, found = tab.secretNodes().catch(() => null));
-    return found;
+    return (await found)?.get(this.targetOf(sessionId)) ?? null;
   }
   private async isSecret(backendNodeId: number, sessionId: string): Promise<boolean> {
     const tab = this.sessions.get(sessionId);
-    if (!tab || (await this.secretsOf(tab))?.has(backendNodeId)) return true;
+    if (!tab || (await this.secretsOf(tab, sessionId))?.nodes.has(backendNodeId)) return true;
     const rest = await this.host.relay("DOM.describeNode", { backendNodeId }, sessionId, 20_000);
     return rest.startsWith('"result"') && secretKind((JSON.parse(`{${rest}`) as { result: { node?: { attributes?: string[] } } }).result.node?.attributes ?? []) !== null;
   }
   /** 비밀 칸의 값을 지우고, 글자 자리만 적은 조각(InlineTextBox)과 agent-browser 가 읽지 않는 칸을 뺀다. 글은 하나도 빠지지 않는다: InlineTextBox 는 위의 StaticText 와 같은 글이다. */
-  private async trimTree(rest: string, sessionId: string, secrets: Map<number, SecretKind> | null): Promise<string> {
+  private async trimTree(rest: string, sessionId: string, secrets: SecretScene | null): Promise<string> {
     const got = JSON.parse(`{${rest}`) as { result: { nodes: AxNode[] } }, { nodes } = got.result, fields = nodes.filter(node => FIELDS.has(String(node.role?.value)));
+    const byId = new Map(nodes.map(node => [node.nodeId, node])), gone = new Set<AxNode>(), kinds = new Map<AxNode, SecretKind>(), text = (one: AxNode["name"]) => typeof one?.value === "string" ? one.value : "";
+    // 역할이 칸이 아니어도(글을 고칠 수 있는 묶음) 비밀 칸이면 값과 아래의 글을 지운다.
+    if (secrets?.nodes.size) for (const node of nodes) { const kind = secrets.nodes.get(node.backendDOMNodeId ?? -1); if (kind) kinds.set(node, kind); }
     // 고립된 세계의 목록에 없어도 칸의 이름표를 한 번 더 본다(그사이 새로 생긴 칸).
-    const kinds = new Map<AxNode, SecretKind>();
-    for (const node of fields) { const kind = secrets ? secrets.get(node.backendDOMNodeId ?? -1) ?? secretKind([], String(node.name?.value ?? "")) : "secret"; if (kind) kinds.set(node, kind); }
-    const byId = new Map(nodes.map(node => [node.nodeId, node])), gone = new Set<AxNode>();
+    for (const node of fields) if (!kinds.has(node)) { const kind = secrets ? secretKind([], text(node.name)) : "secret"; if (kind) kinds.set(node, kind); }
+    // 값이 있는데 우리가 센 칸에 그 값이 없다: 들어가지 못한 곳(닫힌 그림자)의 칸이다. 하나씩 확인한다.
+    const counted = new Map(secrets?.counted), strange = secrets ? fields.filter(node => { const mark = kinds.has(node) ? 0 : fieldMark(text(node.value)), left = counted.get(mark) ?? 0; if (left) counted.set(mark, left - 1); return !!mark && !left && node.backendDOMNodeId !== undefined; }) : [], tab = this.sessions.get(sessionId);
+    if (tab) await Promise.all(strange.map(async node => { const kind = await tab.kindOf(this.targetOf(sessionId), node.backendDOMNodeId!, text(node.name)); if (kind) kinds.set(node, kind); }));
+    const said = (ids: string[] | undefined): string => (ids ?? []).map(id => byId.get(id)).map(node => node ? `${node.role?.value === "StaticText" ? text(node.name) : ""}${said(node.childIds)}` : "").join("");
+    // 칸의 값이 다른 요소의 이름에 실리기도 한다(aria-labelledby, 바뀐 화면). 그 값과 같거나 품은 이름에서 지운다. 화면에 따로 적힌 글이면 그대로 둔다.
+    const values = [...new Set([...kinds.keys()].flatMap(node => [text(node.value), said(node.childIds)]).map(value => value.trim()).filter(value => value.length >= 4 && !/^[•●*∙·]+$/.test(value)))];
     const drop = (ids: string[] | undefined) => { for (const id of ids ?? []) { const node = byId.get(id); if (node && !gone.has(node)) { gone.add(node); drop(node.childIds); } } };
-    for (const [node, kind] of kinds) { drop(node.childIds); node.childIds = []; node.value = { value: secretMark(kind) }; }
+    for (const [node, kind] of kinds) { drop(node.childIds); node.childIds = []; node.value = { value: secretMark(kind) }; if (!FIELDS.has(String(node.role?.value))) node.role = { value: "textbox" }; }
+    if (values.length || secrets?.known.size) for (const node of nodes) {
+      const name = text(node.name);
+      if (!name || gone.has(node)) continue;
+      if (name.replace(/\s+/g, "").length >= 6 && secrets?.known.has(fieldMark(name))) { node.name = { value: HIDDEN_NAME }; continue; }
+      if (node.role?.value === "StaticText") continue;
+      const held = values.filter(value => name.includes(value));
+      if (held.length) { const own = said(node.childIds); for (const value of held) if (!own.includes(value)) node.name = { value: text(node.name).replaceAll(value, HIDDEN_NAME) }; }
+    }
     const nodesOut = nodes.filter(node => !gone.has(node) && node.role?.value !== "InlineTextBox").map(node => ({
       nodeId: node.nodeId, ignored: node.ignored, role: node.role && { type: "role", value: node.role.value }, name: node.name && { type: "computedString", value: node.name.value },
       // 여러 줄로 쓴 값이 결과의 줄을 흉내 내지 못하게 한 줄로 만든다. 링크에는 값이 없으므로 그 자리에 주소를 얹는다.
@@ -171,6 +188,8 @@ export class TeamLink {
   }
 }
 const linkUrl = (node: AxNode) => { const url = node.properties?.find(one => one.name === "url")?.value?.value; return typeof url === "string" && url ? { value: { type: "string", value: `${URL_MARK}${url.replace(/\s+/g, "%20").slice(0, 2_000)}` } } : {}; };
+/** 비밀 칸의 값이 있던 자리. */
+const HIDDEN_NAME = "(가린 값)";
 const FIELDS = new Set(["textbox", "searchbox", "spinbutton", "combobox", "textField", "TextField", "TextArea", "SearchBox"]);
 const info = (tab: Tab, url: string) => ({ targetId: tab.targetId, type: "page", title: "", url, attached: true, canAccessOpener: false });
 const same = (a: string, b: string): boolean => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };

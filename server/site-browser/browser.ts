@@ -20,7 +20,7 @@ import { CdpPipe, type CdpEvent, type CdpHooks, type PipeIO } from "./pipe.ts";
 import { sweepBrowsers } from "./sweep.ts";
 import { Tab, type TabDownload, type TabOwner } from "./tab.ts";
 
-export const BROWSER_LIMITS = { restMs: 3 * 60_000, keepMs: 60_000, windowKeepMs: 5_000, cookieMs: 30 * 86_400_000, crashes: 3, crashMs: 10 * 60_000, download: 200 * 1024 * 1024, popups: 3, startMs: 40_000, closeMs: 10_000 } as const;
+export const BROWSER_LIMITS = { restMs: 3 * 60_000, keepMs: 60_000, windowKeepMs: 5_000, cookieMs: 30 * 86_400_000, crashes: 3, crashMs: 10 * 60_000, download: 200 * 1024 * 1024, downloads: 20, downloadAll: 1024 * 1024 * 1024, popups: 3, startMs: 40_000, closeMs: 10_000 } as const;
 
 /** 띄운 프로세스. signal 은 신호로 죽었을 때. */
 export interface BrowserProcess { pid: number; io: PipeIO; exited: Promise<{ code: number | null; signal: string | null }>; closeInput(): void; kill(): void }
@@ -158,7 +158,7 @@ export class OwnBrowser implements SiteBrowser {
       if (!await this.sweep()) throw new BrowserGone("앞서 켠 것이 끝나지 않음");
       mkdirSync(this.profile, { recursive: true, mode: 0o700 });
       scrubProfile(this.profile);
-      writePreferences(this.profile, allowLocal);
+      writePreferences(this.profile, allowLocal, mode);
       rmSync(this.incoming, { recursive: true, force: true });
       mkdirSync(this.incoming, { recursive: true, mode: 0o700 });
       const live: Live = { mode, root: now.root, tabs: new Map(), sessions: new Map(), fresh: new Map(), creating: 0, steady: false, asked: false, dead: false, windows: new Set(), linked: new Map() } as unknown as Live;
@@ -372,6 +372,12 @@ export class OwnBrowser implements SiteBrowser {
   }
   private forget(live: Live, tab: Tab): void {
     live.tabs.delete(tab.targetId);
+    // 새 창이 또 새 창을 열고 자기는 닫히면, 남은 창은 그 앞의 탭에 잇는다. 첫 탭이 닫혔으면 가장 먼저 열린 것이 첫 탭이 된다. 끊어 두면 아무도 닫지 못한다.
+    const kids = [...live.tabs.values()].filter(one => one.openerId === tab.targetId), to = tab.openerId ?? kids[0]?.targetId;
+    for (const kid of kids) kid.openerId = kid.targetId === to ? undefined : to;
+    const heir = to && !tab.openerId ? live.tabs.get(to) : undefined;
+    if (heir) { for (const [guid, item] of tab.downloads) heir.downloads.set(guid, item); heir.skipped += tab.skipped; }
+    if (!tab.openerId && !heir) for (const item of tab.downloads.values()) { if (item.state === "going") void live.cdp.send("Browser.cancelDownload", { guid: item.guid }).catch(() => undefined); if (item.state !== "taken") rmSync(item.path, { force: true }); }
     if (tab.team) this.bridge.link(tab.owner.slice(5))?.closed(tab);
     for (const [sessionId, owner] of live.sessions) if (owner === tab) { live.sessions.delete(sessionId); live.cdp.drop(sessionId); }
     tab.end();
@@ -408,7 +414,7 @@ export class OwnBrowser implements SiteBrowser {
     if (this.windowed) throw new BrowserGone("대표가 로그인 창을 쓰는 중");
     this.logins++;
     let over = false;
-    const done = () => { if (!over) { over = true; this.logins--; this.rest(); } };
+    const done = () => { if (!over) { over = true; if (!--this.logins && this.live) for (const tab of this.live.tabs.values()) if (!tab.team) void this.closeTab(this.live, tab); this.rest(); } };
     try { await this.ensure(); return new LoginTab(this, done, !!this.options.allowLocal); } catch (error) { done(); throw error; }
   }
   /** 세션 쿠키의 만료만 30일 뒤로 바꿔 다시 넣는다: 브라우저를 껐다 켜도 로그인이 남는다. 값은 프로필 밖에 두지 않고, 개수도 이름도 기록하지 않는다. */
@@ -476,6 +482,14 @@ export class OwnBrowser implements SiteBrowser {
     // 로그인 화면이나 주인을 모르는 화면의 내려받기는 받지 않는다.
     if (!tab?.team) { void live.cdp.send("Browser.cancelDownload", { guid }).catch(() => undefined); return; }
     if (tab.downloads.has(guid)) return;
+    const waiting = new Map([...live.tabs.values()].filter(one => one.owner === tab.owner).flatMap(one => [...one.downloads.values()]).filter(item => item.state === "going" || item.state === "done").map(item => [item.guid, item]));
+    if (waiting.size >= BROWSER_LIMITS.downloads || [...waiting.values()].reduce((sum, item) => sum + item.bytes, 0) >= BROWSER_LIMITS.downloadAll) {
+      void live.cdp.send("Browser.cancelDownload", { guid }).catch(() => undefined);
+      let root = tab;
+      for (let at: Tab | undefined = tab; at; at = at.openerId ? live.tabs.get(at.openerId) : undefined) root = at;
+      root.skipped++; tab.stayed(); root.wake();
+      return;
+    }
     const item: TabDownload = { guid, name: String(suggestedFilename ?? ""), bytes: 0, state: "going", path: join(this.incoming, guid) };
     tab.downloads.set(guid, item);
     if (frameId === tab.targetId) tab.stayed();
@@ -483,9 +497,12 @@ export class OwnBrowser implements SiteBrowser {
     tab.wake();
   }
   private progress(live: Live, { guid, receivedBytes, totalBytes, state }: { guid: string; receivedBytes: number; totalBytes: number; state: string }): void {
-    for (const tab of live.tabs.values()) {
+    const held = [...live.tabs.values()].filter(tab => tab.downloads.has(guid));
+    // 받지 않기로 했거나 화면이 닫힌 뒤에 끝난 파일은 아무도 가져가지 않는다.
+    if (!held.length && state !== "inProgress" && /^[\w-]+$/.test(guid)) rmSync(join(this.incoming, guid), { force: true });
+    for (const tab of held) {
       const item = tab.downloads.get(guid);
-      if (!item || item.state === "too_big") continue;
+      if (!item || item.state === "too_big" || item.state === "taken") continue;
       item.bytes = receivedBytes;
       if (Math.max(receivedBytes, totalBytes) > BROWSER_LIMITS.download) { item.state = "too_big"; void live.cdp.send("Browser.cancelDownload", { guid }).catch(() => undefined); }
       else if (state === "completed") item.state = "done"; else if (state === "canceled") item.state = "failed";

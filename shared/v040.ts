@@ -348,6 +348,8 @@ export interface SiteLoginFrame {
   popup?: true;
   /** 사이트가 되묻는 말. input 의 answer 로 고른다. 고르기 전에는 '취소'로 답해 둔다. */
   dialog?: { text: string };
+  /** 0.5.0: 사이트가 다른 앱(간편 인증, 보안 프로그램)을 열려 해 막았다. 앱은 'Mac에서 직접'을 권한다. 다음에 누를 때까지 남는다. */
+  app?: true;
 }
 /** POST …/input. x·y 는 그림에 대한 비율(0~1), dy 는 화면 높이에 대한 비율(아래가 +). */
 export type SiteLoginInput =

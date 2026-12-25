@@ -26,6 +26,8 @@ export interface ViewShot {
   image: string; origin: string; path: string;
   focus: { origin: string; password: boolean } | null;
   look: PageLook | null; popup: boolean; dialog: string | null;
+  /** 화면이 다른 앱을 열려 했고 막았다(간편 인증 앱). 다음에 누를 때까지 남는다. */
+  app?: boolean;
 }
 
 /** busy 는 아직 끝나지 않은 요청이 있는가, requests 는 이 탭이 지금까지 보낸 요청 수(주소도 몸도 읽지 않는다). */

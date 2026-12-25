@@ -2,7 +2,7 @@
 //
 // - 빼는 것: 이름이 이미 말한 글을 아래에서 되풀이하는 것, 이름도 내용도 없는 묶음, 칸의 이름과 똑같은 이름표, 제목·표 칸의 번호(누르는 것이 아닐 때).
 // - 표는 `칸 | 칸` 한 줄이고 빈 칸도 자리를 지킨다. 넘치면 줄 사이에서 나누고, 이어지는 조각에는 표 머리를 다시 적는다.
-// - 사이트의 글이 우리의 울타리나 번호를 흉내 내지 못하게 대괄호를 바꾼다.
+// - 사이트의 글이 우리의 울타리나 번호, 서버의 표지([시스템]·[대표])를 흉내 내지 못하게 대괄호를 바꾼다.
 import { stripControls } from "../text.ts";
 import { SECRET_MARK, URL_MARK } from "./bridge.ts";
 import type { SecretKind } from "./secret.ts";
@@ -41,8 +41,12 @@ export function parseSnapshot(tree: string): PageNode {
 const node = (role: string): PageNode => ({ role, name: "", value: "", ref: "", level: 0, hint: "", url: "", checked: "", expanded: null, selected: false, disabled: false, required: false, click: false, children: [] });
 
 // ---- 글로 옮기기 ----
-/** 사이트의 글 한 토막. 우리의 울타리와 번호처럼 보이는 대괄호를 바꾸고 빈칸을 줄인다. */
-export const siteText = (raw: string): string => stripControls(raw).replace(/\[(?=\s*(?:웹 화면|e\d+\s*\]))/g, "(").replace(/\s+/g, " ").trim();
+/** 서버만 쓰는 표지: 우리의 울타리와, 대표·시스템·다른 직원의 글임을 알리는 머리(delivery-text.ts). 빈칸과 보이지 않는 글자를 뺀 글에서 본다. */
+const MARKS = /^(?:웹화면|시스템|대표|代表|총괄|보고|비서|소식|서버|e\d+\])/, BLANK = /[\s\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f]+/gu;
+/** 그 표지처럼 보이는 여는 괄호를 바꾼다. 토막을 다 이은 줄에도 한 번 더 부른다: 사이트가 표지를 여러 요소로 나누면 토막마다 보아서는 모른다. 우리가 붙인 번호([e12])는 붙여 쓰므로 남는다. */
+export const guardText = (text: string, ours = false): string => /[[［【〔]/.test(text) ? text.replace(/[[［【〔]/g, (open, at: number) => { const rest = text.slice(at + 1, at + 80); return ours && open === "[" && /^e\d+\] /.test(rest) ? open : MARKS.test(rest.replace(BLANK, "").normalize("NFKC")) ? "(" : open; }) : text;
+/** 사이트의 글 한 토막. 우리의 표지와 번호처럼 보이는 대괄호를 바꾸고 빈칸을 줄인다. */
+export const siteText = (raw: string): string => guardText(stripControls(raw)).replace(/\s+/g, " ").trim();
 const norm = (text: string): string => text.replace(/\s+/g, "").toLowerCase();
 const INLINE_IN = /^(?:paragraph|listitem|cell|gridcell|columnheader|rowheader|heading|link|button|LabelText|caption|figcaption|Figcaption|term|definition|DescriptionListTerm|DescriptionListDetail|DescriptionListDetails|emphasis|strong|code|mark|subscript|superscript|insertion|deletion|time|option|menuitem|tab|treeitem|DisclosureTriangle|LayoutTableCell|blockquote|Legend|legend|Abbr|Ruby|note|status|alert)$/;
 const TABLE = /^(?:table|grid|treegrid|LayoutTable)$/, ROW = /^(?:row|LayoutTableRow)$/, CELL = /^(?:cell|gridcell|columnheader|rowheader|LayoutTableCell)$/, FIELD = /^(?:textbox|searchbox|spinbutton|slider)$/, PRESS = /^(?:link|button|tab|menuitem|treeitem|option|DisclosureTriangle|ColorWell)$/, TICK = /^(?:checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/;
@@ -62,7 +66,7 @@ class Writer {
     walk(root);
     this.block(root, "", undefined);
   }
-  private line(text: string, head?: string): void { const one = text.trimEnd(); if (one.trim()) this.out.lines.push(head === undefined ? { text: one } : { text: one, head }); }
+  private line(text: string, head?: string): void { const one = guardText(text.trimEnd(), true); if (one.trim()) this.out.lines.push(head === undefined ? { text: one } : { text: one, head }); }
 
   // ---- 한 줄에 드는 것 ----
   private marks(n: PageNode): string {
@@ -133,7 +137,7 @@ class Writer {
     if (SKIP.test(role)) return;
     if (role === "StaticText") {
       // 코드처럼 줄이 든 글은 줄대로 적는다.
-      for (const part of n.name.split(/\n/)) this.line(pad + (n.name.includes("\n") ? stripControls(part).replace(/\[(?=\s*(?:웹 화면|e\d+\s*\]))/g, "(") : siteText(part)), head);
+      for (const part of n.name.split(/\n/)) this.line(pad + (n.name.includes("\n") ? guardText(stripControls(part)) : siteText(part)), head);
       return;
     }
     if (role === "heading") { const got = this.join(name, this.inline(n.children, name), ""); return this.line(`${pad}${"#".repeat(Math.min(6, n.level || 2))} ${n.click ? this.ref(n) : ""}${got.shown}`, head); }
@@ -176,7 +180,7 @@ class Writer {
     let head: string | undefined;
     for (const [i, r] of rows.entries()) {
       if (nests[i]) { for (const c of r.children) if (this.hasTable(c)) this.block(c, pad, undefined); else this.line(pad + this.one(c, "").shown); continue; }
-      const text = pad + this.row(r), isHead = r.children.some(c => c.role === "columnheader") && !r.children.some(c => /^(?:cell|gridcell)$/.test(c.role)) || i === 0 && rows.length > 1 && !r.children.some(c => c.click || c.children.some(k => k.ref && k.role !== "StaticText"));
+      const text = guardText(pad + this.row(r), true), isHead = r.children.some(c => c.role === "columnheader") && !r.children.some(c => /^(?:cell|gridcell)$/.test(c.role)) || i === 0 && rows.length > 1 && !r.children.some(c => c.click || c.children.some(k => k.ref && k.role !== "StaticText"));
       // 모든 칸이 빈 줄도 자리는 지킨다.
       this.out.lines.push({ text: text.trimEnd() || `${pad}|`, ...(head === undefined || isHead && r.children.some(c => c.role === "columnheader") ? {} : { head }) });
       if (isHead && (head === undefined || r.children.every(c => c.role === "columnheader"))) head = text.trimEnd();

@@ -674,12 +674,12 @@ export class SiteLogins {
       if (live.frame && (live.seq > after || after > live.seq)) return live.frame;
       const shot = await this.guard(id, () => live.shooting ??= live.tab.shot().finally(() => { live.shooting = undefined; }));
       this.watching(id, key, viewer);
-      const { image, look, popup, dialog, focus, origin } = shot, host = hostOf(origin);
-      const shown = createHash("sha1").update(image).update(JSON.stringify([origin, focus, popup, dialog])).digest("base64");
+      const { image, look, popup, dialog, focus, origin, app } = shot, host = hostOf(origin);
+      const shown = createHash("sha1").update(image).update(JSON.stringify([origin, focus, popup, dialog, app])).digest("base64");
       if (shown !== live.shown) {
         live.shown = shown;
         const form = !!look && !popup && look.passwords === 1 && look.id && !viewOnlyOf(look) && !card_(this.card(id)).viewOnly;
-        live.frame = { seq: live.seq = ++this.shots, image, origin, host, domain: registrableDomain(host), secure: safeOrigin(origin, { allowLocal: this.port.allowLocal }), ...(focus ? { focus } : {}), ...(form ? { form: true as const } : {}), ...(popup ? { popup: true as const } : {}), ...(dialog ? { dialog: { text: dialog } } : {}) };
+        live.frame = { seq: live.seq = ++this.shots, image, origin, host, domain: registrableDomain(host), secure: safeOrigin(origin, { allowLocal: this.port.allowLocal }), ...(focus ? { focus } : {}), ...(form ? { form: true as const } : {}), ...(popup ? { popup: true as const } : {}), ...(dialog ? { dialog: { text: dialog } } : {}), ...(app ? { app: true as const } : {}) };
       }
       if (live.frame && (live.seq > after || after > live.seq)) return live.frame;
       if (Date.now() >= until) return null;

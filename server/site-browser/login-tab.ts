@@ -24,6 +24,8 @@ export class LoginTab implements SiteTab {
   private readonly sized = new WeakSet<Tab>();
   /** markFocus 가 표시를 단 탭. */
   private at: Tab | null = null;
+  /** 마지막으로 누른 뒤 화면이 다른 앱을 열려다 막혔다. */
+  private app = false;
   private last: { image: string; origin: string; path: string } | null = null;
   constructor(private readonly browser: OwnBrowser, private readonly done: () => void, private readonly allowLocal: boolean) {}
 
@@ -163,13 +165,17 @@ export class LoginTab implements SiteTab {
     return null;
   }
   async shot(): Promise<ViewShot> {
-    const tab = await this.now(), popup = tab !== this.tab;
+    let tab = await this.now();
     try {
+      // 앱을 여는 새 창은 오류 화면만 남는다. 닫고 앞 화면을 보인다. 화면이 통째로 넘어갔으면 앞 화면으로 돌린다.
+      if (tab.lost) { this.app = true; tab.lost = ""; if (tab !== this.tab) { await this.browser.dropTab(tab); tab = await this.now(); } else if (await tab.goBack()) await tab.settled(3_000); }
+      const popup = tab !== this.tab;
       await this.fit(tab);
-      const image = await tab.shot(), look = image ? await this.lookAt(tab) : null, focus = image ? await tab.unlessAsked(() => this.focus(tab)).catch(() => null) : null;
+      const image = await tab.shot(), look = image ? await this.lookAt(tab) : null, at = tab, focus = image ? await tab.unlessAsked(() => this.focus(at)).catch(() => null) : null;
+      if (image && await tab.unlessAsked(async () => at.triedApp(await at.frames())).catch(() => "")) { this.app = true; tab.tried = ""; }
       if (image) this.last = { image, origin: look?.top.origin ?? "", path: look?.top.path ?? "" };
       // 되묻는 창이 떠 있는 동안에는 그림이 오지 않는다. 앞 그림 위에 물음을 보인다.
-      return { ...(this.last ?? { image: BLANK, origin: "", path: "" }), focus, look, popup, dialog: tab.dialog?.text ?? null };
+      return { ...(this.last ?? { image: BLANK, origin: "", path: "" }), focus, look, popup, dialog: tab.dialog?.text ?? null, ...(this.app ? { app: true } : {}) };
     } catch (error) { throw plain(error); }
   }
   async markFocus(mark: string): Promise<{ origin: string; password: boolean } | null> {
@@ -181,6 +187,7 @@ export class LoginTab implements SiteTab {
     try {
       if (input.kind === "answer") return await tab.answer(input.ok);
       if (tab.dialog) return;
+      if (input.kind !== "scroll") this.app = false;
       if (input.kind === "key") return await tab.key(input.key);
       const { width, height } = await tab.viewport(), x = Math.min(width - 1, width * input.x), y = Math.min(height - 1, height * input.y);
       if (input.kind === "tap") await tab.press(x, y); else await tab.wheel(x, y, height * input.dy);

@@ -107,7 +107,7 @@ describe("비밀 칸, 주소, 파일 이름", () => {
     expect([["type", "password"], ["type", "text", "autocomplete", "one-time-code"], ["name", "cardNumber"], ["type", "tel", "autocomplete", "cc-number"], ["name", "user_pw"], ["placeholder", "인증번호 6자리"]].map(a => secretKind(a))).toEqual(["password", "code", "card", "card", "password", "code"]);
     expect([["name", "q", "placeholder", "검색"], ["name", "email"], ["name", "spinner"], ["name", "company"], ["aria-label", "암호화 방식"], ["name", "shopping"]].map(a => secretKind(a))).toEqual([null, null, null, null, null, null]);
     expect(secretKind(["type", "text"], "새 비밀번호 확인")).toBe("password");
-    expect(secretFields([{ attrs: ["name", "q"], label: "", sure: false }, { attrs: ["name", "a"], label: "", sure: true }])).toEqual([[1, "secret"]]);
+    expect(secretFields([{ attrs: ["name", "q"], label: "", sure: false, mark: 0 }, { attrs: ["name", "a"], label: "", sure: true, mark: 0 }])).toEqual([[1, "secret"]]);
   });
   test("집 안의 IP 와 집 안을 가리키는 이름", async () => {
     for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.1.1", "100.100.1.1", "0.0.0.0", "::1", "[::1]", "fe80::1%en0", "fd00::1", "::ffff:192.168.0.1"]) expect([ip, homeIp(ip)]).toEqual([ip, true]);

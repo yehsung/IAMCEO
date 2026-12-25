@@ -1,6 +1,7 @@
 import SwiftUI
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import AVFoundation
 #if os(iOS)
 import UIKit
 import VisionKit
@@ -259,6 +260,21 @@ struct MacPairingSheet: View {
 }
 #endif
 
+/// 앱 안에서 QR 을 찍을 수 있는가. 기기가 못 하는 것과 권한이 꺼진 것을 나눠 말한다.
+enum ScanReadiness: Equatable {
+    case ready, ask, denied, unavailable, unsupported
+    init(supported: Bool, authorization: AVAuthorizationStatus, available: Bool) {
+        guard supported else { self = .unsupported; return }
+        switch authorization {
+        case .notDetermined: self = .ask
+        case .denied: self = .denied
+        case .authorized: self = available ? .ready : .unavailable
+        default: self = .unavailable
+        }
+    }
+    var canStart: Bool { self == .ready || self == .ask }
+}
+
 // MARK: - iPhone: Tailscale check + scan
 
 #if os(iOS)
@@ -272,7 +288,18 @@ struct PhonePairingSection: View {
     @State private var scanned: String?
     @Environment(\.openURL) private var openURL
     @State private var macLinkCopied = false
-    private var canScanInApp: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
+    @State private var scan = Self.readiness()
+    private static func readiness() -> ScanReadiness {
+        ScanReadiness(supported: DataScannerViewController.isSupported, authorization: AVCaptureDevice.authorizationStatus(for: .video),
+                      available: DataScannerViewController.isAvailable)
+    }
+    private func startScan() {
+        Task {
+            if scan == .ask { _ = await AVCaptureDevice.requestAccess(for: .video) }
+            scan = Self.readiness()
+            if scan == .ready { scanning = true }
+        }
+    }
 
     /// App Store 에서 이 앱을 먼저 받은 사람에게: Mac 앱과 Tailscale 을 어디서 받는지. Mac 에서 열 주소라 복사해 준다.
     private var preparation: some View {
@@ -314,7 +341,7 @@ struct PhonePairingSection: View {
                 .font(CEFont.note).foregroundStyle(CE.ink2)
                 .lineSpacing(CELeading.note)
                 .fixedSize(horizontal: false, vertical: true)
-            Button { scanning = true } label: {
+            Button { startScan() } label: {
                 HStack(spacing: 7) {
                     if store.isPairing { ProgressView().tint(CE.onAccent) } else { Image(systemName: "qrcode.viewfinder") }
                     Text(store.isPairing ? String(localized: "연결하는 중") : String(localized: "QR 스캔"))
@@ -324,16 +351,23 @@ struct PhonePairingSection: View {
             }
             .ceProminentButton()
             .controlSize(.large)
-            .disabled(store.isPairing || !tailnetUp || !canScanInApp)
-            if !canScanInApp {
-                Text("이 기기에서는 앱 안 스캔을 쓸 수 없습니다. 기본 카메라 앱으로 QR을 비추면 IAMCEO가 열립니다.")
+            .disabled(store.isPairing || !tailnetUp || !scan.canStart)
+            if scan == .denied {
+                InlineNotice(tone: .attention, icon: "camera", title: String(localized: "카메라 권한이 꺼져 있습니다"),
+                             detail: String(localized: "설정에서 카메라를 켜면 여기서 찍을 수 있습니다. 기본 카메라 앱으로 QR을 비춰도 연결됩니다."),
+                             actionTitle: String(localized: "설정 열기")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            } else if !scan.canStart {
+                Text(scan == .unsupported ? "이 기기에서는 앱 안 스캔을 쓸 수 없습니다. 기본 카메라 앱으로 QR을 비추면 IAMCEO가 열립니다."
+                     : "지금은 앱에서 카메라를 쓸 수 없습니다. 기본 카메라 앱으로 QR을 비추면 IAMCEO가 열립니다.")
                     .font(CEFont.meta).foregroundStyle(CE.ink2)
                     .lineSpacing(CELeading.spacing(12.5, 1.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
             preparation
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { tailnetUp = Tailnet.isConnected() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { tailnetUp = Tailnet.isConnected(); scan = Self.readiness() } }
         .task(id: macLinkCopied) {
             guard macLinkCopied else { return }
             try? await Task.sleep(for: .seconds(1.6))
@@ -361,14 +395,16 @@ struct PhonePairingSection: View {
 /// VisionKit live QR scanner, framed like every other popup (inline title, round close).
 struct QRScannerSheet: View {
     let onScan: (String) -> Void
+    @State private var failed = false
     var body: some View {
         CESheet(String(localized: "QR 스캔"), scrolls: false) {
             VStack(spacing: CESpace.m) {
-                QRScannerView(onScan: onScan)
+                QRScannerView(onScan: onScan, onFail: { failed = true })
                     .clipShape(RoundedRectangle(cornerRadius: CERadius.r(20), style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: CERadius.r(20), style: .continuous).strokeBorder(CE.line) }
-                Text("Mac 화면의 QR을 비추세요.")
-                    .font(CEFont.note).foregroundStyle(CE.ink2)
+                Text(failed ? "카메라를 켜지 못했습니다. 닫고 다시 스캔하거나 기본 카메라 앱으로 QR을 비춰 주세요." : "Mac 화면의 QR을 비추세요.")
+                    .font(CEFont.note).foregroundStyle(failed ? CE.danger : CE.ink2)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.bottom, CESpace.l)
         }
@@ -377,14 +413,18 @@ struct QRScannerSheet: View {
 
 private struct QRScannerView: UIViewControllerRepresentable {
     let onScan: (String) -> Void
+    let onFail: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan) }
+    func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan, onFail: onFail) }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let controller = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], qualityLevel: .balanced,
                                                    recognizesMultipleItems: false, isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true)
         controller.delegate = context.coordinator
-        try? controller.startScanning()
+        do { try controller.startScanning() } catch {
+            let onFail = onFail
+            Task { @MainActor in onFail() } // 화면을 만드는 중에는 상태를 바꾸지 않는다.
+        }
         return controller
     }
 
@@ -392,8 +432,12 @@ private struct QRScannerView: UIViewControllerRepresentable {
 
     @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let onScan: (String) -> Void
+        let onFail: () -> Void
         private var done = false
-        init(onScan: @escaping (String) -> Void) { self.onScan = onScan }
+        init(onScan: @escaping (String) -> Void, onFail: @escaping () -> Void) { self.onScan = onScan; self.onFail = onFail }
+        func dataScanner(_ dataScanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            if !done { onFail() }
+        }
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
             guard !done else { return }
             for item in addedItems {

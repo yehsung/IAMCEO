@@ -33,6 +33,9 @@ struct AppShell: View {
     /// 왼쪽 목록을 접고 펴는 일과 세 칸의 폭 셈.
     @State private var keeper = DeskSidebarKeeper(hidden: LaunchOptions.sidebarHidden)
     #endif
+    #if os(iOS)
+    @Environment(\.appSession) private var appSession
+    #endif
     private var needsConnection: Bool { store.bootstrap == nil && !store.isDemo }
 
     var body: some View {
@@ -147,10 +150,10 @@ struct AppShell: View {
         // sent to its address until the owner has seen where it leads and said yes (a link must not be able to move the
         // app to another server by itself).
         .onOpenURL { url in
-            guard !store.isDemo else { return }
-            if let glance = GlanceDestination(url: url) { store.pendingGlance = glance; return }
+            // 샘플을 둘러보는 중에는 위젯과 알림의 링크를 받지 않는다. 연결 링크는 받는다(샘플을 끝내고 연결할지 묻는다).
+            if let glance = GlanceDestination(url: url) { if !store.isDemo { store.pendingGlance = glance }; return }
             if let notification = NotificationLink(url: url) {
-                NotificationInbox.shared.receive(notification, tapped: true)
+                if !store.isDemo { NotificationInbox.shared.receive(notification, tapped: true) }
                 return
             }
             guard PairingLink.isPairingURL(url) else { return }
@@ -179,7 +182,12 @@ struct AppShell: View {
                }),
                presenting: pairingAlert) { request in
             // The request is captured: the alert clears the pending one as it closes, before this runs.
-            Button(request.confirmTitle) { Task { await store.confirmPairing(request) } }
+            Button(request.confirmTitle) {
+                Task {
+                    if request.endsSample, let appSession { await appSession.connectToMac(with: request) }
+                    else { await store.confirmPairing(request) }
+                }
+            }
             Button("취소", role: .cancel) { store.cancelPairing(request) }
         } message: { request in
             Text(request.message)

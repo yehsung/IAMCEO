@@ -554,12 +554,33 @@ private final class Wave1Bodies: @unchecked Sendable {
         XCTAssertFalse(router.showPermissionChoice)
     }
 
-    func testSampleNeverTakesAPairingLink() async throws {
-        let network = try IsolatedTestNetwork()
+    /// 샘플을 둘러보는 중에 연 연결 링크는 샘플을 끝낼지 묻고, 좋다고 하기 전에는 어디에도 보내지 않는다.
+    func testSampleAsksBeforeAPairingLinkEndsIt() async throws {
+        let network = try IsolatedTestNetwork { _ in
+            IsolatedTestHTTPReply(status: 401, data: Data(#"{"error":"만료","code":"EXPIRED"}"#.utf8))
+        }
         let demo = AppStore(demo: true, session: network.session, persistCredentials: false)
-        await demo.receivePairingLink(PairingLink(code: "ABCDEFGH", urls: [network.endpoint.url]), device: "iPhone", external: true)
-        XCTAssertNil(demo.pairingRequest)
+        let session = AppSession(store: demo, makeConnectionStore: {
+            AppStore(session: network.session, persistCredentials: false, restoreCredentials: false)
+        })
+        let link = PairingLink(code: "ABCDEFGH", urls: [network.endpoint.url])
+        await demo.receivePairingLink(link, device: "iPhone", external: true)
+        let request = try XCTUnwrap(demo.pairingRequest)
+        XCTAssertTrue(request.endsSample)
+        XCTAssertNil(demo.errorMessage)
+        XCTAssertTrue(request.message.contains("샘플에서 바꾼 내용은 사라집니다"))
         XCTAssertTrue(network.requests.isEmpty)
+
+        var old = request; old.receivedAt = Date(timeIntervalSinceNow: -3600)
+        await session.connectToMac(with: old)
+        XCTAssertTrue(session.store === demo, "지난 코드로는 샘플을 끝내지 않는다")
+        XCTAssertEqual(demo.errorMessage, PairingRequest.expiredMessage)
+        XCTAssertTrue(network.requests.isEmpty)
+
+        await session.connectToMac(with: request)
+        XCTAssertFalse(session.store.isDemo)
+        XCTAssertTrue(network.requests.contains { $0.url?.path == "/pair/claim" }, "새 연결이 그 링크로 이어진다")
+        session.store.prepareForReplacement()
         await network.close()
     }
 

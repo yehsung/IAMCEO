@@ -321,6 +321,15 @@ final class AppSession {
         store.prepareForReplacement()
         router.cancelPendingNavigation()
         router = Router()
+    /// 샘플을 둘러보다 연 연결 링크. 어디로 연결할지 보고 좋다고 한 뒤에만 부른다.
+    func connectToMac(with request: PairingRequest) async {
+        guard store.isDemo else { return }
+        // 지난 코드로는 연결되지 않는다. 샘플을 끝내지 않고 알린다.
+        guard !request.isExpired() else { await store.confirmPairing(request); return }
+        connectToMac()
+        await store.confirmPairing(request)
+    }
+
         router.store = next
         store = next
     }

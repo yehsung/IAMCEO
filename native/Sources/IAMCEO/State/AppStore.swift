@@ -1670,7 +1670,7 @@ final class AppStore: ProjectManagementStore {
     /// Every pairing link or QR comes in here. A link opened from outside the app always waits for a yes; a QR the
     /// owner scanned inside the app waits only when it would replace a Mac that is already connected or saved.
     func receivePairingLink(_ link: PairingLink, device: String, external: Bool) async {
-        guard !isDemo else { errorMessage = String(localized: "샘플 모드에서는 연결하지 않습니다."); return }
+        if isDemo { holdPairingRequest(PairingRequest(link: link, device: device, replacesCurrent: false, endsSample: true)); return }
         let current = currentServerEndpoint
         let replaces = PairingRequest.replaces(currentEndpoint: current, serverAddresses: current.map { serverAddresses(for: $0) } ?? [], link: link)
         if external || replaces {

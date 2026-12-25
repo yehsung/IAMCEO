@@ -24,6 +24,7 @@ import { Changes } from "../changes.ts";
 import { asksToCommit, mergeCardsOn } from "../project-flow.ts";
 import { mergeOfferDeclined } from "../opener-consent.ts";
 import { provisionalBook } from "../provisional-book.ts";
+import { reviewRows } from "../review-notes.ts";
 import { secretaryBook } from "../secretary-book.ts";
 import { isPm } from "../secretary.ts";
 import { serverCards, type ServerCard } from "../server-cards.ts";
@@ -34,13 +35,15 @@ import { saveRef } from "./worktree-land.ts";
 
 /** 크기 상한(W11 검사 8): 이보다 크거나 원격에서 온 커밋이 있으면 대표 원문과 large 가 둘 다 있거나, 대표가 크기를 적은 카드를 눌러야 한다. */
 export const MERGE_MAX_COMMITS = 100, MERGE_MAX_FILES = 300;
+/** 묻지 않고 반영하는 '작은 일'의 바뀐 줄 상한(더하고 뺀 줄, 자동 생성 파일은 빼고). 파일 하나에 몇만 줄이 바뀌어도 위의 두 상한에는 걸리지 않는다. 카드에도 적는다. */
+export const AUTO_MAX_LINES = 5_000;
 /**
  * 0.4.0(12-25 대표가 허락): 끝난 작은 일은 PM 이 대표에게 묻지 않고 반영한다. 삭제·DB·배포 설정·비밀 값·큰 변경 등은 카드로 묻는다(autoCheck).
  * 듣지 않는 곳: 커밋도 묻기로 한 프로젝트, 묻지 않고 합치기를 끈 프로젝트(mergesWithoutAsking). 'PM 이 알아서 반영'(pmMayMerge)을 전에 켠 프로젝트는 이 값과 상관없이 그대로다.
  */
 export const MERGE_RULES = { withoutAsking: true };
 /** 지금 막혔어도 저절로 풀릴 수 있는 까닭. 적어 두고 풀리면 PM 에게 한 번 더 묻는다(recheckBlocked). */
-const TEMPORARY: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["merge_local_changes", "merge_project_busy", "merge_ignored_overwrite", "merge_base_not_checked_out", "worktree_busy"]);
+const TEMPORARY: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["merge_local_changes", "merge_project_busy", "merge_ignored_overwrite", "merge_base_not_checked_out", "worktree_busy", "merge_owner_waiting"]);
 /** 끝난 일을 다시 물은 기록(api_recovery_state): 작업본 id → 물은 커밋과, 그 뒤 잠깐 막힌 까닭. */
 const NAG_KEY = "worktree_merge_nag";
 type Nag = { head: string; blocked?: string };
@@ -101,6 +104,8 @@ export interface MergePlan {
   since: string;
   /** 함께 들어오는, 이 일이 아닌 원격의 커밋 수. */
   incoming: number;
+  /** 본판과 원격에 서로 없는 커밋이 있다(갈라졌다). 뒤처지기만 했으면 거짓이다. */
+  diverged: boolean;
   /**
    * 기록의 기준(from) 대신 지금 프로젝트 폴더가 선 이 브랜치에 넣는다(wt.baseRef 도 이 브랜치다). follows 는 기준 브랜치가 그 안에 다 들어 있어 따라간 것이고, 아니면 카드로만 넣는다.
    * 기록의 기준은 합치기에 성공했을 때 같은 쓰기에서만 바꾼다: 검사만 했거나 되돌렸거나 도중에 꺼졌으면 앞의 기준 그대로다.
@@ -175,22 +180,29 @@ export async function askMerge(ctx: MergeCtx, lead: Member, input: MergeAskInput
       if (found.conflict) return found.text;
       throw found.error;
     }
-    const { wt, base, target, commits, since, incoming, onto } = found.plan, cards = serverCards(store);
+    const { wt, base, target, commits, since, incoming, diverged, onto } = found.plan, cards = serverCards(store);
     const changes = new Changes({ store, git: ctx.git }), brief = await changes.mergeBrief(lead.projectId, wt.id, since, target);
     if (!brief) throw new ApiError(409, `${ERROR_CODES.changes_unreadable.ko}. ${renderServerText(textRef("worktree.merge_card_unreadable"), "ko")}`, "changes_unreadable");
     const requests = isPm(store, lead) ? linkedRequests(store, wt) : [], dropped = requests.filter(r => r.stage === "dropped"), { files, risks } = brief;
     const stands = store.getWorktree(wt.id)?.doneHead ?? null, afterDone = stands && stands !== target ? await countOf(ctx.git, found.plan.project.cwd, ["rev-list", "--count", `${stands}..${target}`]) : 0;
     const big = commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES;
     // '확인할 것'은 지금 내용만 본다. 넣었다 지운 비밀 값은 바뀐 파일에 보이지 않으니 따로 알린다. 큰 것은 훑는 데 오래 걸려 보지 않는다(양이 많다고 적는다).
-    const buried = !big && !risks.includes("secret") && await changes.secretInHistory(lead.projectId, since, target) === true;
+    const buried = !big && !risks.includes("secret") && await changes.secretInHistory(lead.projectId, since, target, true) === true;
+    const heavy = !big && !risks.includes("large") && await changes.largeInHistory(lead.projectId, since, target) === true;
+    const others = await otherLeads(ctx, found.plan.project, wt, [base, since], target);
     const extra = (lang: "ko" | "en") => [
       ...(onto && !onto.follows ? [] : [textRef("card.merge.into", { branch: wt.baseRef })]),
       ...(!stands ? [textRef("card.merge.not_done")] : afterDone === null ? [textRef("card.merge.after_done_unknown")] : afterDone ? [textRef("card.merge.after_done", { count: String(afterDone) })] : []),
       ...(big ? [textRef("card.merge.big")] : []),
+      ...(brief.lines > AUTO_MAX_LINES ? [textRef("card.merge.lines", { count: brief.lines.toLocaleString("en-US") })] : []),
+      ...(others?.length ? [textRef("card.merge.others", { list: others.join(", ") })] : []),
+      ...(diverged ? [textRef("card.merge.diverged")] : []),
       ...(incoming ? [textRef("card.merge.incoming", { count: String(incoming) })] : []),
       ...(onto && !onto.follows ? [textRef("card.merge.onto", { from: onto.from, to: onto.branch })] : []),
       ...(risks.length ? [textRef("card.merge.risks", { list: risks.map(risk => renderServerText(textRef(RISK_NAMES[risk]), lang)).join(", ") })] : []),
       ...(buried ? [textRef("card.merge.secret_history")] : []),
+      ...(heavy ? [textRef("card.merge.large_history")] : []),
+      ...(brief.submodules ? [textRef("card.merge.submodule")] : []),
       // 이미 취소한 일도 이 브랜치에 있으면 함께 들어간다. 대표가 알고 눌러야 한다.
       ...(dropped.length ? [textRef("card.merge.dropped", { list: dropped.map(r => clip(r.summary, 60)).join(" / ") })] : []),
     ].map(ref => `\n${renderServerText(ref, lang)}`).join("");
@@ -274,10 +286,7 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (!sum) throw wtError(409, "merge_unknown");
   if (sum.dirty > 0) throw withFiles(kept ? "merge_dirty_kept" : "merge_dirty", sum.dirtyFiles, sum.dirty);
   // 3b. 카드로 묻거나 카드를 실행할 때는 작업본이 자기 브랜치에 서 있어야 한다. 떨어진 HEAD·다른 브랜치·끝나지 않은 rebase·bisect 면 팀장이 본 것과 브랜치 끝이 다를 수 있다.
-  if (opts.basis === "skip") {
-    const at = headBranch(wt.path), ops = inProgress(wt.path);
-    if (at !== wt.branch || ops.length) throw new ApiError(409, `${ERROR_CODES.merge_head_moved.ko} (${[`${wt.branch}, ${at ?? "HEAD"}`, ...ops].join(", ")})`, "merge_head_moved");
-  }
+  if (opts.basis === "skip") requireOwnBranch(wt);
   // 4. 넣을 것: B = 본판 브랜치 끝, T = 작업본 브랜치 끝(sha 로 합친다: 그사이 팀장이 커밋해도 이 판만 들어간다).
   const B = await revParse(git, project.cwd, `refs/heads/${wt.baseRef}`);
   const T = await revParse(git, project.cwd, `refs/heads/${wt.branch}`);
@@ -302,6 +311,7 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   // 6. 크기: 커밋 수·바뀐 파일 수·원격에서 온 커밋(자기 브랜치를 올린 원격 ref 는 빼고 센다). 본판이 원격보다 뒤처지기만 했으면 원격 끝부터 센다.
   const upstream = await upstreamRef(git, project.cwd, wt.baseRef), U = upstream ? await revParse(git, project.cwd, upstream) : null;
   const behind = !!U && U !== B && await isAncestor(git, project.cwd, B, U) === true, since = behind ? U : B;
+  const diverged = !!U && !behind && U !== B && await isAncestor(git, project.cwd, U, B) !== true;
   const own = behind ? await countOf(git, project.cwd, ["rev-list", "--count", T, "--not", B, U]) : commits;
   const changedFiles = await git.run(project.cwd, ["diff", "--name-only", "-z", `${since}...${T}`], { timeoutMs: WT_TIMEOUTS.read });
   const local = await countOf(git, project.cwd, ["rev-list", "--count", `${B}..${T}`, "--not", "--exclude=*/iamceo/*", "--remotes"]);
@@ -309,7 +319,7 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (own === 0) throw wtError(409, "merge_nothing");
   const files = changedFiles.stdout.split("\0").filter(Boolean).length;
   const remote = Math.max(0, own - local), big = own > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0;
-  if (basis?.auto) basis.risks = await autoCheck(ctx, project, wt, { since, target: T, behind, big, member, moved: !!onto, requests: basis.requests });
+  if (basis?.auto) basis.risks = await autoCheck(ctx, project, wt, { base: B, since, target: T, behind, diverged, big, member, moved: !!onto, requests: basis.requests });
   // 카드(basis 없음)에는 크기를 적어 대표가 보고 누른다.
   else if (basis && big && !answered && !(input.large && basis.kind === "quote" && !basis.suggested)) {
     throw new ApiError(409, `${ERROR_CODES.merge_too_large.ko} (commits ${own}, files ${files}, remote ${remote})${cardHint(store, project.id)}`, "merge_too_large");
@@ -341,7 +351,7 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (ignored === null) throw wtError(409, "merge_unknown");
   if (ignored.length) throw withFiles("merge_ignored_overwrite", ignored, ignored.length);
 
-  return { ok: true, plan: { project, wt, kept, member, base: B, target: T, commits: own, files, since, incoming: commits - own + remote, ...(onto ? { onto } : {}), changed, tree }, basis };
+  return { ok: true, plan: { project, wt, kept, member, base: B, target: T, commits: own, files, since, incoming: commits - own + remote, diverged, ...(onto ? { onto } : {}), changed, tree }, basis };
 }
 
 const behindError = (store: Store, projectId: string) => wtError(409, "merge_base_behind", ERROR_CODES.merge_base_behind.ko + cardHint(store, projectId));
@@ -351,25 +361,37 @@ const behindError = (store: Store, projectId: string) => wtError(409, "merge_bas
  * - 본판이 원격보다 뒤처졌거나 이 작업본의 PR 이 열려 있으면 PR 로 합치는 저장소다: 여기서 합치면 원격과 갈라진다.
  * - 닫은 팀장의 남은 폴더와 그사이 브랜치를 옮긴 프로젝트 폴더는 대표가 정할 것이다: 앞의 것은 이어진 요청(취소 포함)을 알 수 없고, 뒤의 것은 대표가 하던 브랜치에 들어간다.
  * - 대표가 이 일을 합치자는 물음에 좋다고 하지 않은 적이 있으면(카드의 '고칠 게 있어요', '지금 합칠까요?'에 마다함) 고친 뒤에도 다시 보인다.
- * - 비밀 값은 지금 내용만이 아니라 중간 커밋도 본다. 합치면 기록에 남는다.
+ * - 완료 보고 뒤에 대표가 이 작업의 코드 줄에 의견을 달았으면, 고쳐서 다시 완료로 보고할 때까지 묻지 않고 넣지 않는다.
+ * - 아직 본판에 없는 다른 팀장의 커밋을 받아 왔으면 묻는다. 그 일은 끝나지 않았거나 대표가 미뤄 둔 것일 수 있고, 여기의 검사는 그 팀장의 것을 보지 않는다.
+ * - 비밀 값과 큰 파일은 지금 내용만이 아니라 중간 커밋도 본다. 합치면 기록에 남는다. 하위 모듈은 가리키는 커밋만 보이고 안의 내용을 볼 수 없어 묻는다.
  */
-async function autoCheck(ctx: MergeCtx, project: Project, wt: WorktreeRecord, seen: { since: string; target: string; behind: boolean; big: boolean; member: Member | null; moved: boolean; requests: OwnerRequest[] }): Promise<ChangeRisk[]> {
+async function autoCheck(ctx: MergeCtx, project: Project, wt: WorktreeRecord, seen: { base: string; since: string; target: string; behind: boolean; diverged: boolean; big: boolean; member: Member | null; moved: boolean; requests: OwnerRequest[] }): Promise<ChangeRisk[]> {
   const { store, git } = ctx, waiting = waitingCard(store, wt, seen.member);
   if (waiting) throw new ApiError(409, `${ERROR_CODES.merge_owner_waiting.ko} (#${waiting})`, "merge_owner_waiting");
+  // 작업본이 다른 브랜치에 서 있거나 rebase 도중이면 팀장이 끝냈다고 한 것과 브랜치 끝이 다를 수 있다.
+  if (wt.state === "active") requireOwnBranch(wt);
   if (seen.behind) throw behindError(store, project.id);
   const why: ServerTextCode[] = [];
+  if (seen.diverged) why.push("worktree.card_why.diverged");
   if (wt.state === "kept") why.push("worktree.card_why.kept");
   if (seen.moved) why.push("worktree.card_why.branch");
   if (seen.requests.some(r => r.stage === "dropped")) why.push("worktree.card_why.dropped");
   if (heldByOwner(store, wt, seen.requests)) why.push("worktree.card_why.held");
+  if (reviewedSinceDone(store, wt)) why.push("worktree.card_why.review");
   if (hasOpenPr(store, wt)) why.push("worktree.card_why.pr");
+  const others = await otherLeads(ctx, project, wt, [seen.base, seen.since], seen.target);
+  if (!others) throw wtError(409, "merge_unknown");
+  if (others.length) why.push("worktree.card_why.others");
   if (wt.doneHead !== seen.target) why.push("worktree.card_why.not_done");
   if (seen.big) why.push("worktree.card_why.big");
   const changes = new Changes({ store, git }), brief = await changes.mergeBrief(project.id, wt.id, seen.since, seen.target);
   if (!brief) throw new ApiError(409, `${ERROR_CODES.changes_unreadable.ko}${cardHint(store, project.id)}`, "changes_unreadable");
+  if (!seen.big && brief.lines > AUTO_MAX_LINES) why.push("worktree.card_why.lines");
+  if (brief.submodules) why.push("worktree.card_why.submodule");
   why.push(...brief.risks.filter(risk => risk !== "dependency").map(risk => RISK_NAMES[risk]));
   // 큰 것은 이미 카드로 간다. 읽지 못했으면 없다고 하지 않는다.
-  if (!seen.big && !brief.risks.includes("secret") && await changes.secretInHistory(project.id, seen.since, seen.target) !== false) why.push("worktree.card_why.secret_history");
+  if (!seen.big && !brief.risks.includes("secret") && await changes.secretInHistory(project.id, seen.since, seen.target, true) !== false) why.push("worktree.card_why.secret_history");
+  if (!seen.big && !brief.risks.includes("large") && await changes.largeInHistory(project.id, seen.since, seen.target) !== false) why.push("worktree.card_why.large_history");
   if (why.length) throw new ApiError(409, `${ERROR_CODES.merge_needs_card.ko} (${why.map(code => renderServerText(textRef(code), "ko")).join(", ")})`, "merge_needs_card");
   return brief.risks;
 }
@@ -386,6 +408,28 @@ function heldByOwner(store: Store, wt: WorktreeRecord, requests: OwnerRequest[])
     return !!decision && decision.status !== "open" && decision.status !== "closed" && decision.choice !== decision.options[0]?.k;
   })) return true;
   return requests.some(r => mergeOfferDeclined(store.db, r.projectId, r.id));
+}
+/** 마지막 완료 보고 뒤에 대표가 이 작업본의 코드 줄에 의견을 달았는가('바뀐 파일 보기'). */
+function reviewedSinceDone(store: Store, wt: WorktreeRecord): boolean {
+  const done = wt.memberId ? store.lastDoneAt(wt.projectId, wt.memberId) : null, since = done ? Date.parse(done) : workSince(wt);
+  return reviewRows(store.db, wt.projectId, 50).some(row => row.review.source === wt.id && row.review.scope !== "last_merge" && Date.parse(row.at) > since);
+}
+/** 넣을 커밋 가운데 본판에 아직 없는 다른 팀장의 브랜치에도 있는 것이 있으면 그 팀장들의 이름. 어느 쪽이 받아 온 것인지는 가리지 않는다. 읽지 못하면 null. */
+async function otherLeads({ store, git }: MergeCtx, project: Project, wt: WorktreeRecord, known: string[], target: string): Promise<string[] | null> {
+  const names: string[] = [], left = (...more: string[]) => countOf(git, project.cwd, ["rev-list", "--count", target, "--not", ...known, ...more]), all = await left();
+  for (const row of store.listWorktrees(project.id, ["active", "kept"])) {
+    const tip = row.id !== wt.id ? await revParse(git, project.cwd, `refs/heads/${row.branch}`) : null;
+    if (!tip) continue;
+    const rest = await left(tip);
+    if (all === null || rest === null) return null;
+    if (rest !== all) names.push(nameOf(store, row));
+  }
+  return names;
+}
+/** 작업본이 자기 브랜치에 서 있고 끝나지 않은 rebase·bisect 가 없어야 한다. */
+function requireOwnBranch(wt: WorktreeRecord): void {
+  const at = headBranch(wt.path), ops = inProgress(wt.path);
+  if (at !== wt.branch || ops.length) throw new ApiError(409, `${ERROR_CODES.merge_head_moved.ko} (${[`${wt.branch}, ${at ?? "HEAD"}`, ...ops].join(", ")})`, "merge_head_moved");
 }
 /** 이 작업본에서 올린, 아직 끝나지 않은 PR 이 있는가(서버가 지켜보는 것만). */
 function hasOpenPr(store: Store, wt: Pick<WorktreeRecord, "id" | "projectId">): boolean {
@@ -635,7 +679,8 @@ export async function mergeIntoBase(ctx: MergeCtx, project: Project, wt: Worktre
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     writeFileSync(file, opts.message, { mode: 0o600 });
     // 사용자 훅·서명 설정은 존중한다(--no-verify 를 쓰지 않는다). 120초를 넘으면 묶음째 SIGKILL 한다(spawnGit).
-    const merged = await git.run(project.cwd, ["merge", "--no-ff", "--no-overwrite-ignore", "--no-edit", "-F", file, opts.target], { read: false, timeoutMs: WT_TIMEOUTS.merge });
+    // merge.autostash 를 켠 저장소에서도 치우지 않는다: 대표가 고치던 파일과 겹치면 git 이 합친 뒤 되돌리다가 그 파일에 충돌 표시를 쓰고도 성공으로 끝난다. 끄면 겹칠 때 시작 전에 거절한다.
+    const merged = await git.run(project.cwd, ["merge", "--no-ff", "--no-autostash", "--no-overwrite-ignore", "--no-edit", "-F", file, opts.target], { read: false, timeoutMs: WT_TIMEOUTS.merge });
     if (merged.code === 0) return { ok: true, commit: await revParse(git, project.cwd, "HEAD") ?? opts.target };
     git.note("merge", merged);
     // 끝난 뒤 훅(post-merge)이 시간을 넘긴 것처럼 커밋은 이미 생겼으면 성공이다. git 은 그 훅이 끝난 뒤에 MERGE_HEAD 를 지우므로 도중에 멈추면 그것만 남는다.
@@ -982,6 +1027,7 @@ export async function recheckBlocked(ctx: MergeCtx): Promise<void> {
     const wt = store.getWorktree(id), lead = wt ? store.getConductor(wt.projectId) : null;
     if (!wt || !lead || wt.doneHead !== nag.head || !(await undelivered(ctx, wt.projectId)).some(row => row.id === id)) { saveNag(store, id, null); continue; }
     try {
+      if (waitingCard(store, wt, wt.memberId ? store.getMember(wt.memberId) : null)) continue;
       const stuck = await flows.withLock(wt.projectId, LOCK_WAIT.other, async () => {
         const found = await inspectMerge(ctx, lead, { worktree: id }, { basis: "skip" });
         // 프로젝트 폴더가 갈라진 다른 브랜치에 서 있으면 카드로만 넣을 수 있다. 막힌 까닭이 풀린 것은 아니다.

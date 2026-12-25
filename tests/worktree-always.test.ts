@@ -1,11 +1,12 @@
 // 0.4.0: 팀장별 작업본이 설정이 아니라 기본 동작이다. 저장소와 원격은 모두 임시 폴더에 지어낸 것이고, 실행기는 가짜다. fetch 는 시험이 직접 한다(서버는 하지 않는다).
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Member, Project, WorktreeRecord } from "../shared/types.ts";
 import { MERGE_RULES } from "../server/flows/worktree-merge.ts";
 import { projectFlows } from "../server/project-flow.ts";
+import { saveReview } from "../server/review-notes.ts";
 import { judgeTool, writeGitGuardConfig, type GitGuardConfig } from "../server/git-guard.ts";
 import { ROLE_PARTS } from "../server/roles.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
@@ -492,7 +493,7 @@ describe("합치기", () => {
     await done(t, t.member);
     await t.refused("중간 커밋에 비밀 값");
     expect((await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제를 붙였어요" })).isError).toBeFalsy();
-    expect(JSON.stringify(t.store.listDecisions(t.project.id))).toContain("앞선 커밋에 비밀 값으로 보이는 글이 있습니다");
+    expect(JSON.stringify(t.store.listDecisions(t.project.id))).toContain("들어갈 커밋에 비밀 값으로 보이는 글이 있습니다");
 
     const moved = await finished();
     ok(moved.work, "checkout", "-q", "-b", "next");
@@ -502,6 +503,98 @@ describe("합치기", () => {
     kept.store.patchWorktree(kept.wt.id, { state: "kept" });
     const e = await kept.orch.teamMerge(kept.pm(), { worktree: kept.wt.id }).catch((e: ApiError) => e) as ApiError;
     expect([e.code, e.message]).toEqual(["merge_needs_card", expect.stringContaining("닫은 팀장")]);
+  });
+
+  test("하위 모듈, 5천 줄을 넘는 변경, 넣었다 지운 큰 파일, 글이 아닌 파일에 든 비밀 값도 카드로 묻고, 카드에 그렇다고 적는다", async () => {
+    const t = await finished({}), key = ["sk", "live", "a1B2c3D4e5F6g7H8i9J0k1L2"].join("_");
+    const body = async () => {
+      const said = await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제를 붙였어요" });
+      expect(said.isError).toBeFalsy();
+      const card = t.store.listDecisions(t.project.id).find(d => d.status === "open")!;
+      await t.orch.answerDecision(card.id, { choice: "fix", note: "다시" } as never);
+      if (t.runner.isBusy(t.member.id)) await t.endTurn(t.member);
+      return card.detail;
+    };
+    const again = async (make: () => void) => { ok(t.wt.path, "reset", "-q", "--hard", "main"); make(); await t.again(); };
+    await again(() => { ok(t.wt.path, "update-index", "--add", "--cacheinfo", `160000,${head(t.work)},vendor/lib`); mkdirSync(join(t.wt.path, "vendor/lib"), { recursive: true }); ok(t.wt.path, "commit", "-q", "-m", "모듈"); });
+    await t.refused("하위 모듈이 가리키는 커밋이 바뀜");
+    expect(await body()).toContain("하위 모듈이 다른 커밋을 가리키게 됩니다");
+    await again(() => { commit(t.wt.path, { "big.ts": "1\n".repeat(5_001), "bun.lock": "1\n".repeat(100) }, "많음"); });
+    await t.refused("5,000줄을 넘음");
+    expect(await body()).toContain("바뀐 줄이 5,001줄로 많습니다");
+    await again(() => { commit(t.wt.path, { "movie.mp4": new Uint8Array(5 * 1024 * 1024 + 1).fill(7) }, "영상"); ok(t.wt.path, "rm", "-q", "movie.mp4"); commit(t.wt.path, { "m.ts": "1\n" }, "뺌"); });
+    await t.refused("5MB가 넘는 파일");
+    expect(await body()).toContain("앞선 커밋에 5MB가 넘는 파일이 있습니다");
+    await again(() => { commit(t.wt.path, { "k.bin": `\0\0${key}\n` }, "묶음"); });
+    await t.refused("비밀 값으로 보이는 글");
+    expect(await body()).toContain("들어갈 커밋에 비밀 값으로 보이는 글이 있습니다");
+  });
+
+  test("다른 팀장의 아직 합치지 않은 커밋을 받아 왔으면 묻는다. 그것이 본판에 들어간 뒤에는 묻지 않는다. 같은 파일의 다른 곳을 고친 두 팀장의 일은 둘 다 남는다", async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => `줄 ${i}`), page = (at: number, word: string) => rows.map((row, i) => i === at ? word : row).join("\n") + "\n";
+    const t = await finished({}, { "page.txt": rows.join("\n") + "\n" }), two = await t.add("검색 화면", "find");
+    commit(two.wt.path, { "page.txt": page(2, "검색") }, "검색 하는 중");
+    ok(t.wt.path, "merge", "-q", "--no-edit", two.wt.branch);
+    commit(t.wt.path, { "page.txt": page(2, "검색").replace("줄 27\n", "결제\n") }, "결제");
+    await done(t, t.member);
+    await t.refused("다른 팀장의 커밋이 섞여 있음");
+    await done(t, two.member);
+    // 검색의 것도 결제가 받아 갔으므로 묻는다. 끝난 것을 본 대표의 말로 넣는다.
+    await t.owner("검색은 프로젝트에 합쳐 주세요");
+    expect(await t.orch.teamMerge(t.pm(), { member: "find", userQuote: "검색은 프로젝트에 합쳐 주세요" })).toContain("반영했습니다");
+    expect(await t.merge()).toContain("대표에게 묻지 않고 반영했다");
+    const text = readFileSync(join(t.work, "page.txt"), "utf8");
+    expect([text.includes("검색\n"), text.includes("결제\n")]).toEqual([true, true]);
+  });
+
+  test("본판과 원격이 갈라졌으면 뒤처진 때처럼 묻고 카드에 적는다", async () => {
+    const t = await finished({}), far = remote(t.work);
+    commit(t.work, { "mine.ts": "1\n" }, "대표의 커밋");
+    commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
+    await done(t, t.member);
+    far.push({ "remote.ts": "1\n" }, "원격");
+    await t.refused("갈라져 있음");
+    expect((await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제를 붙였어요" })).isError).toBeFalsy();
+    expect(t.store.listDecisions(t.project.id).find(d => d.status === "open")!.detail).toContain("서로 없는 커밋이 있습니다");
+  });
+
+  test("완료 보고 뒤 대표가 코드에 의견을 달았으면 고쳐서 다시 완료로 보고할 때까지, 다른 브랜치에 서 있으면 돌아올 때까지 넣지 않는다", async () => {
+    const t = await finished();
+    await Bun.sleep(5);
+    const said = t.store.createMessage({ projectId: t.project.id, mine: true, who: "나", kind: "나", title: "", body: "이름을 바꿔 주세요" });
+    saveReview(t.store.db, said.id, t.project.id, { source: t.wt.id, scope: "all", key: "all.x", items: [] });
+    await t.refused("코드에 의견을 달았음");
+    await Bun.sleep(5);
+    commit(t.wt.path, { "pay.ts": "2\n" }, "이름");
+    await t.again();
+    ok(t.wt.path, "checkout", "-q", "-b", "side");
+    await t.refused("side", "merge_head_moved");
+    ok(t.wt.path, "checkout", "-q", t.wt.branch);
+    expect(await t.merge()).toContain("반영했습니다");
+  });
+
+  test("대표가 고치던 파일은 merge.autostash 를 켠 저장소에서도 건드리지 않는다. 겹치지 않으면 저장 안 된 채로 두고 합친다", async () => {
+    const t = await finished({ "README.md": "# 결제\n" }), readme = () => readFileSync(join(t.work, "README.md"), "utf8");
+    ok(t.work, "config", "merge.autostash", "true");
+    write(t.work, { "README.md": "# 고치던 중\n" });
+    await t.refused("README.md", "merge_local_changes");
+    expect([readme(), ok(t.work, "stash", "list"), ok(t.work, "status", "--porcelain", "--untracked-files=no")]).toEqual(["# 고치던 중\n", "", "M README.md"]);
+    ok(t.work, "checkout", "-q", "README.md");
+    write(t.work, { ".gitignore": ".env\nnode_modules/\n*.log\n" });
+    expect(await t.merge()).toContain("반영했습니다");
+    expect([readme(), readFileSync(join(t.work, ".gitignore"), "utf8")]).toEqual(["# 결제\n", ".env\nnode_modules/\n*.log\n"]);
+  });
+
+  test("대표의 답을 기다리느라 막힌 반영은 답이 끝나면 PM 을 한 번 깨운다", async () => {
+    const t = await finished(), woken = () => t.notes(t.lead).filter(n => n.text.includes("막혔던 반영을") && n.wake).length;
+    const asked = t.store.createDecision({ projectId: t.project.id, memberId: t.member.id, who: t.member.name, title: "다음 일", text: "다음은 환불을 할까요?", options: [{ k: "a", label: "네" }, { k: "b", label: "아니요" }] } as never);
+    await t.refused(`#${asked.id}`, "merge_owner_waiting");
+    await t.orch.sweepWorktrees({ ignoreAge: true });
+    expect(woken()).toBe(0);
+    t.store.closeDecision(asked.id, { kind: "obsolete", reason: "", by: "시험" } as never);
+    await t.orch.sweepWorktrees({ ignoreAge: true });
+    await t.orch.sweepWorktrees({ ignoreAge: true });
+    expect(woken()).toBe(1);
   });
 
   test("저장 안 된 변경과 충돌은 묻지 않는 길에서도 그대로 막고, 본판은 앞 그대로다", async () => {

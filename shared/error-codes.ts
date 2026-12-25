@@ -730,7 +730,7 @@ export const ERROR_CODES = {
   decision_hold_alone: { ko: "기다리게 하는 것과 답은 함께 보낼 수 없습니다", en: "You can't hold a decision and answer it at the same time" },
   owner_only_card: { ko: "이 카드는 대표만 답할 수 있습니다. 앱에서 골라 달라고 알려 주세요", en: "Only the owner can answer this card. Ask them to choose in the app" },
   server_card_withdrawn: { ko: "더 물을 필요가 없어져 정리한 카드라 다시 열 수 없습니다. 새 카드가 있으면 그 카드에 답해 주세요", en: "This card is no longer needed, so it can't be reopened. If there's a newer card, answer that one" },
-  merge_head_moved: { ko: "작업 폴더가 자기 브랜치에 있지 않거나 rebase·bisect 같은 작업이 끝나지 않아 합치기 카드를 쓸 수 없습니다. 그 팀장에게 작업을 끝내고 자기 브랜치로 돌아가게 한 뒤 카드를 올립니다", en: "The work folder isn't on its own branch, or a rebase or bisect is unfinished, so the merge card can't be used. Have the staff member finish and return to their branch, then post the card" },
+  merge_head_moved: { ko: "작업 폴더가 자기 브랜치에 있지 않거나 rebase·bisect 같은 작업이 끝나지 않아 합칠 수 없습니다. 그 팀장에게 작업을 끝내고 자기 브랜치로 돌아가게 한 뒤 다시 합칩니다", en: "The work folder isn't on its own branch, or a rebase or bisect is unfinished, so it can't be merged. Have the staff member finish and return to their branch, then try again" },
   server_card_changed: { ko: "카드를 올린 뒤 내용이 바뀌었습니다. 다시 확인해 주세요", en: "This has changed since the card was made. Please check it again" },
   changes_stale: { ko: "그사이 파일이 바뀌었습니다. 다시 불러와 주세요", en: "The files have changed since then. Please reload" },
   changes_timeout: { ko: "바뀐 파일을 읽는 데 시간이 너무 오래 걸립니다", en: "Reading the changed files took too long" },

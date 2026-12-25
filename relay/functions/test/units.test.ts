@@ -151,6 +151,10 @@ describe("한도(메모리)", () => {
     expect(limits.kept.tokens).toBe(3);
     limits.recordTokenError("a", day, token(1));
     expect(limits.kept.tokens).toBe(2);
+    // 받아 준 적이 있는 토큰은 오류 한 번으로 하루 수가 처음으로 돌아가지 않는다. 그 한 건만 뺀다.
+    limits.recordTokenError("a", day, token(0));
+    expect(limits.allowSend("b", token(0), day).ok).toBe(true);
+    expect(limits.allowSend("b", token(0), day)).toMatchObject({ ok: false, scope: "token" });
     const busy = new RelayLimits({ sendsPerMinute: 1, installationPerMinute: 100 });
     expect(busy.allowSend("a", token(1), day).ok).toBe(true);
     for (let i = 2; i < 9; i++) expect(busy.allowSend("a", token(i), day)).toMatchObject({ ok: false, scope: "global" });

@@ -48,7 +48,8 @@ class Counter {
   }
   /** 지난 창의 칸을 지운다. */
   sweep(now: number): void { this.prune(Math.floor(now / this.windowMs) * this.windowMs); }
-  drop(key: string): void { this.#entries.delete(key); }
+  /** 센 것 한 건을 되돌린다. 남은 것이 없으면 칸을 지운다. */
+  undo(key: string): void { const entry = this.#entries.get(key); if (entry && --entry.count <= 0) this.#entries.delete(key); }
   clear(): void { this.#entries.clear(); }
   get size(): number { return this.#entries.size; }
 }
@@ -248,9 +249,9 @@ export class RelayLimits {
     return { ok: true };
   }
 
-  /** 영구 토큰 오류 한 건. 이번 오류로 정지되면 그 풀리는 시각. 쓸 수 없는 토큰은 토큰 표에서 뺀다(꾸며 낸 토큰이 자리를 차지하지 않게). */
+  /** 영구 토큰 오류 한 건. 이번 오류로 정지되면 그 풀리는 시각. 그 한 건은 토큰 표에서 뺀다(꾸며 낸 토큰이 자리를 차지하지 않게). 앞서 센 수는 남긴다. */
   recordTokenError(installationId: string, now: number, token?: string): number | undefined {
-    if (token) this.#tokenDay.drop(this.digest(`token:${token.toLowerCase()}`, now));
+    if (token) this.#tokenDay.undo(this.digest(`token:${token.toLowerCase()}`, now));
     return this.#errors.record(installationId, now) ? this.#errors.suspendedUntil(installationId, now) : undefined;
   }
 }

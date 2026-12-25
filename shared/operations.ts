@@ -121,8 +121,6 @@ export interface ServerCapabilities {
     noticePreview?: boolean;
     siteLogin?: boolean;
     siteLoginView?: boolean;
-    /** 0.5.0: 웹 일에 쓸 브라우저를 고를 수 있다(Settings.webBrowser, GET /api/web-browser). 없으면 새 앱은 그 설정을 그리지 않는다. */
-    webBrowserChoice?: boolean;
     webBrowserChoice?: boolean;
   };
 }

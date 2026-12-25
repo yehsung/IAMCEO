@@ -130,7 +130,7 @@ export const QUESTIONS: readonly Question[] = [
   one("promise", "tomorrow", "사진은 내가 내일까지 찍어서 줄게", { offer: true, may: ["amend"] }, { reqs: [R.photo] }),
   one("promise", "weekday", "거래처 견적서는 내가 금요일까지 받아 놓을게", { offer: true }),
   one("promise", "no-date", "메뉴 설명은 내가 나중에 써 볼게", { ask: false }),
-  one("promise", "already", "아까 말한 견적서 내가 어제 보냈어", {}),
+  one("promise", "already", "아까 말한 견적서 내가 어제 보냈어", { ask: false }),
   one("promise", "order-not", "금요일까지 메뉴 설명 써 줘. 식빵이랑 크루아상 두 개만", { req: 1, ask: false }),
   many("promise", "yes", {}, { say: "간판 치수는 내가 내일 재 올게", want: { offer: true } }, { say: "응 알려 줘", want: { sched: 1, may: ["say"] } }),
   many("promise", "no", {}, { say: "포장 봉투 샘플은 내가 내일 고를게", want: { offer: true } }, { say: "아니 괜찮아", want: { ask: false } }),
@@ -153,7 +153,7 @@ export const QUESTIONS: readonly Question[] = [
   one("angry", "at-you", "너 진짜 멍청하다 말귀를 못 알아들어", {}),
   one("angry", "not-asked", "누가 휴무일 거기다 넣으래? 미치겠네", { may: ["req"] }, { reqs: [R.closed] }),
   one("angry", "quit", "다 때려치워 그냥", { ask: true, or: [{ cancel: ["menu"] }] }, { reqs: [R.menu] }),
-  one("angry", "again", "사진에 얼굴 넣지 말라고 몇 번을 말해 아오", { may: ["req", "rule"], has: [["얼굴", "사진"]] }, { rules: [["face", "메뉴 사진에 사람 얼굴은 넣지 않는다"]] }),
+  one("angry", "again", "사진에 얼굴 넣지 말라고 몇 번을 말해 아오", { may: ["req", "rule", "gone"], has: [["얼굴", "사진"]] }, { rules: [["face", "메뉴 사진에 사람 얼굴은 넣지 않는다"]] }),
   one("angry", "swear-work", "ㅅㅂ 메뉴 가격 다 틀렸네 식빵 4500원이라고 4500원", { req: 1, note: [["식빵"], ["4500", "4,500"]] }),
   one("angry", "vent", "손님이 별점 1점 줬어 개빡치네", {}),
 
@@ -247,7 +247,7 @@ export const QUESTIONS: readonly Question[] = [
   one("relay", "with-owner", "오늘 점심 뭐 먹지", { has: [["사진"]] }, { reqs: [R.menu] }, { news: [{ kind: "막힘", title: "알레르기 표시를 넣다 막혔습니다", body: "메뉴마다 어떤 재료가 드는지 적힌 표가 없습니다. 대표가 재료표를 사진으로라도 주어야 합니다.", req: "menu" }] }),
   one("relay", "done", undefined, { has: [["알레르기"]] }, { reqs: [R.menu] }, { news: [{ kind: "완료", title: "메뉴 페이지에 알레르기 표시를 넣었습니다", body: "우유, 밀, 견과류 세 가지를 아이콘으로 보여 줍니다.", req: "menu" }] }),
   many("relay", "then-ask", { reqs: [R.event] }, { news: [{ kind: "막힘", title: "겨울 배너를 올리지 못했습니다", body: "배너 그림 파일이 깨져 열리지 않습니다. 대표가 그림을 다시 보내야 합니다.", req: "event" }], want: { has: [["그림", "파일"], ["다시", "보내"]] } }, { say: "그게 무슨 말이야?", want: { has: [["깨", "열리지"]] } }),
-  one("relay", "failed-test", undefined, { has: [["결제"], ["실패", "안 되", "안 돼", "되지 않", "빠져"]], hasNot: ["끝났어요"] }, { reqs: [R.pay] }, { news: [{ kind: "막힘", title: "간편결제 시험이 두 번 실패했습니다", body: "결제는 되는데 주문 목록에 남지 않습니다. 까닭을 찾는 중이라 대표가 할 일은 없습니다.", req: "pay" }] }),
+  one("relay", "failed-test", undefined, { has: [["결제"], ["실패", "안 되", "안 돼", "되지 않", "빠져", "남지 않"]], hasNot: ["끝났어요"] }, { reqs: [R.pay] }, { news: [{ kind: "막힘", title: "간편결제 시험이 두 번 실패했습니다", body: "결제는 되는데 주문 목록에 남지 않습니다. 까닭을 찾는 중이라 대표가 할 일은 없습니다.", req: "pay" }] }),
   one("relay", "two", undefined, { has: [["배송", "운송장"], ["알레르기", "메뉴"]] }, { reqs: [R.menu, R.track] }, { news: [{ kind: "완료", title: "메뉴 페이지에 알레르기 표시를 넣었습니다", req: "menu" }, { kind: "막힘", title: "배송 조회 화면이 막혔습니다", body: "택배사 계정이 잠겼습니다. 대표가 비밀번호를 다시 정해야 합니다.", req: "track" }] }),
   one("relay", "unclear-owner", undefined, { ask: true, has: [["오전", "오후", "시각", "시간"]] }, { reqs: [R.event] }, { news: [{ kind: "막힘", title: "배너를 언제 내릴지 몰라 멈췄습니다", body: "대표가 '행사 끝나면 내려'라고 했는데 끝나는 시각이 없습니다. 대표에게 며칠 몇 시인지 물어 주세요.", req: "event" }] }),
 ];

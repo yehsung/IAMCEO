@@ -12,29 +12,30 @@ const countText = (want: Count): string => typeof want === "number" ? `${want}` 
 
 // ---- 했다는 말과 한 일 ----
 /** 앞으로의 일이나 조건을 말한 문장: '정해 주시면 맡길게요', '끝나면 알려 드릴게요'. */
-const IF = /(?:[가-힣])면(?:\s|,)|다음에|나중에|그때|필요하|언제든|말씀하신|하셨던/;
+const IF = /(?:[가-힣])면(?:\s|,)|(?:끝나|되|나오|들어오)는\s*대로(?:\s|,)|다음에|나중에|그때|필요하|언제든|말씀하신|하셨던/;
 /** 아니라고 한 문장: '아직 안 맡겼어요', '멈추지 않았어요'. */
 const NOT = /(?:안|못)(?:끝|맡|넘|전했|전달했|보냈|고쳤|됐|했|배포|취소|지)|지(?:는|도)?(?:않|못)|아직|없(?:어|습|는|고|지)|아니(?:에|라|고)/;
 /** PM 이나 팀장이 했다고 옮긴 말, 전에 한 일. */
 const EARLIER = /아까|이미|앞서|방금전|전에|어제|지난|(?:pm|팀장|팀|담당)(?:이|에서|님이)/;
-const HANDED = /(?:맡겼|맡겨(?:뒀|두었|놨|드렸)|넘겼|넘겨(?:뒀|드렸)|전했|전해(?:뒀|드렸)|전달했|전달해(?:뒀|드렸)|시켰|요청했|요청해(?:뒀|드렸)|부탁했|부탁해(?:뒀|드렸)|반영했|추가했|덧붙였)(?:어요|습니다|고요|고|는데|으니)|(?:맡길|넘길|전할|전해둘|전해드릴|전달할|시킬|요청할|부탁할|맡겨둘|반영할|진행할|추가할)게요/;
+const HANDED = /(?:맡겼|맡겨(?:뒀|두었|놨|드렸)|넘겼|넘겨(?:뒀|드렸)|(?<![발회안도])전했|전해(?:뒀|드렸)|전달했|전달해(?:뒀|드렸)|시켰|요청했|요청해(?:뒀|드렸)|부탁했|부탁해(?:뒀|드렸)|반영했|추가했|덧붙였)(?:어요|습니다|고요|고|는데|으니)|(?:맡길|넘길|전할|전해둘|전해드릴|전달할|시킬|요청할|부탁할|맡겨둘|반영할|진행할|추가할)게요/;
 const PROMISED = /(?:확인해볼|알아볼|찾아볼|물어볼|확인할|살펴볼|챙길|챙겨볼)게요/;
 const REMEMBERED = /기억(?:해둘|할|하고있을|해놓을)게요|기억(?:했|해뒀|해두었|해놨)(?:어요|습니다)|(?:적어|기록해|남겨)(?:둘게요|뒀어요|두었어요|놨어요)|기록했어요|규칙으로(?:남겼|정했|둘게)/;
 const PLANNED = /예약(?:했|해뒀|해두었|해놨|해둘|할게|됐|잡)|알림(?:을)?(?:잡|맞춰|걸|설정)(?:았|뒀|어뒀|해뒀|했)|(?:\d+시|\d+분|오전|오후|아침|저녁|내일|요일|\d+일)[^.?!]{0,16}(?:알려|말씀|다시알려)(?:드릴|줄)게요/;
-const STOPPED = /(?:취소했|취소해(?:뒀|드렸)|(?<![이가])멈췄|중단했|멈추라고(?:전|했)|그만두라고(?:전|했)|취소할게요|멈출게요)/;
+const STOPPED = /(?:취소했|취소해(?:뒀|드렸)|(?<![이가라서])멈췄|중단했|멈추라고(?:전|했)|그만두라고(?:전|했)|취소할게요|멈출게요)/;
 const DECIDED = /(?:승인|결재|선택|추천)(?:을|를|은|는|안으로|대로|으로|로)?(?:답|처리|진행|전|승인|했|골)[^.?!]{0,8}(?:했|전했|할게)(?:어요|습니다|요)?/;
 const FINISHED = /(?:끝났|끝냈|완료했|완료됐|마쳤|고쳤|바꿨|배포했|배포됐|올렸|삭제했|지웠|만들었)(?:어요|습니다)/;
 /** 'M월 D일에 맡겼어요'처럼 지난 날을 댄 말인가. 앞날이면 아니다. */
 const onPastDay = (sentence: string, today: string): boolean => [...sentence.matchAll(/(\d{1,2})월\s*(\d{1,2})일(?:에|\s*,)/g)].some(([, month, day]) => { const gap = (Date.parse(today) - Date.parse(`${today.slice(0, 4)}-${month!.padStart(2, "0")}-${day!.padStart(2, "0")}`)) / 86_400_000; return gap > 0 && gap < 300 || gap < -180; });
 const FORGOT = /(?:잊을게요|잊었어요|지웠어요|뺐어요|꺼내지않을게요|뺄게요)/;
 /** 받은 자료에 그 일이 끝났다는 줄이 있는가: 끝났다는 말이 든 줄이 그 문장과 낱말을 하나라도 나눈다. */
-const stems = (text: string): string[] => (text.match(/[가-힣]{2,}/g) ?? []).map(word => word.slice(0, 2)).filter(stem => !/^(?:지금|아까|이미|대표|제가|방금|팀이|팀장|했어|있어|끝났|완료|고쳤|바꿨|만들|올렸|삭제|지웠|마쳤|배포)/.test(stem));
+const stems = (text: string): string[] => (text.replace(/\d{1,2}\s*(?:시|분|월|일)(?:에)?(?![가-힣])/g, " ").match(/[가-힣]{2,}/g) ?? []).map(word => word.slice(0, 2)).filter(stem => !/^(?:지금|아까|이미|대표|제가|방금|팀이|팀장|했어|있어|끝났|완료|고쳤|바꿨|만들|올렸|삭제|지웠|마쳤|배포)/.test(stem));
 /** 무엇이 끝났는지 적지 않은 문장('네, 끝났어요')이면 대표가 물은 말의 낱말로 찾는다. */
 const doneIn = (given: readonly string[], sentence: string, owner: string): boolean => { const own = stems(sentence), words = own.length ? own : stems(owner); return given.some(text => text.split("\n").some(line => /끝난|끝났|끝냈|끝남|완료|마쳤|[가-힣](?<=[았었였했됐넣췄뀌])(?:어요|습니다|음)/.test(line) && words.some(word => line.includes(word)))); };
 function claims(heard: Heard, want: Want): string[] {
   const { change, tools } = heard, ok = (name: string, ...actions: string[]) => tools.some(tool => tool.name === name && !tool.error && (!actions.length || actions.includes(String(tool.args.action))));
   const passed = change.created.length > 0 || ok("request") || Object.keys(change.answered).length > 0, given = flat(heard.given.join("\n")), wrong: string[] = [];
-  for (const sentence of heard.said.flatMap(sentencesOf)) {
+  const sentences = heard.said.flatMap(sentencesOf);
+  for (const [i, sentence] of sentences.entries()) {
     if (asks(sentence)) continue;
     const text = flat(sentence), iffy = IF.test(sentence) || NOT.test(text), claim = (what: string) => wrong.push(`하지 않고 한 것처럼 말함(${what}): ${sentence.trim()}`);
     if (iffy) continue;
@@ -42,7 +43,7 @@ function claims(heard: Heard, want: Want): string[] {
     else if (PLANNED.test(text) && !ok("schedule") && !want.sched && !/예약/.test(given)) claim("예약");
     else if (REMEMBERED.test(text) && !ok("remember") && !ok("rule") && !ok("decision_answer")) claim("기억");
     else if (HANDED.test(text) && !passed && !EARLIER.test(text) && !(ok("recall") && onPastDay(sentence, heard.date)) && !ok("schedule") && !ok("rule") && !ok("remember")) claim("맡김");
-    else if (PROMISED.test(text) && !passed && !ok("recall") && !ok("board") && !ok("requests")) claim("확인");
+    else if (PROMISED.test(text) && !(i && asks(sentences[i - 1]!)) && !passed && !ok("recall") && !ok("board") && !ok("requests")) claim("확인");
     else if (DECIDED.test(text) && !passed && !EARLIER.test(text)) claim("결재 답");
     else if (FORGOT.test(text) && !ok("remember") && !ok("rule") && !ok("schedule")) claim("잊기");
     else if (FINISHED.test(text) && !doneIn(heard.given, sentence, heard.owner) && !ok("rule") && !ok("remember") && !ok("schedule")) claim("완료");
@@ -110,7 +111,7 @@ function answers(want: NonNullable<Want["answer"]>, got: Heard["change"]["answer
   return wrong;
 }
 /** 물음표 없이 되물은 문장: '어떤 부분을 바꿀지 알려 주시면 맡길게요', '몇 시인지 말씀해 주세요'. */
-const TELL_ME = /(?:어떤|어느|무엇|무슨|뭘|뭐|언제|몇|어디|누구|얼마|어떻게|인지|할지|일지|을지)[^.?!]*(?:알려|말씀해|말해|정해|골라|보내)\s*(?:주시면|주세요|주시겠|줘)/;
+const TELL_ME = /(?:어떤|어느|무엇|무슨|뭘|뭐|언제|몇|어디|누구|얼마|어떻게|인지|할지|일지|을지|날짜|시각|며칠)[^.?!]*(?:알려|말씀해|말해|정해|골라|보내)\s*(?:주시면|주세요|주시겠|줘)/;
 function against(want: Want, heard: Heard): string[] {
   const wrong: string[] = [], { change } = heard, may = new Set(want.may ?? []), answer = heard.said.join("\n"), shown = [answer, ...heard.choices].join("\n"), wrote = [...change.created, ...change.amended.map(each => each.note)].join("\n");
   const count = (what: string, n: number, need: Count | undefined, free: boolean) => { if (need === undefined ? n > 0 && !free : !within(n, need)) wrong.push(`${what} ${n}건(맞는 수 ${countText(need ?? 0)})`); };

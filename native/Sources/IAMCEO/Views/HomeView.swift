@@ -117,12 +117,12 @@ struct HomeView: View {
     private func washedTurn(_ turn: HomeTurn) -> some View {
         SidePanelSection(String(localized: "내 차례"), count: turn.count) {
             SteadyRows(rows: turn.rows) { rows in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: CE.macClean ? 0 : 6) {
                     ForEach(rows) { row in
                         if row.dividerAbove {
                             turnRow(row)
                                 .padding(.horizontal, 8)
-                                .background(CE.borderless ? CE.palette.leadBubble : CE.attention.opacity(0.09),
+                                .background(CE.macClean ? Color.clear : CE.borderless ? CE.palette.leadBubble : CE.attention.opacity(0.09),
                                             in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
                                 .padding(.horizontal, -8)
                         } else { turnRow(row) }
@@ -1603,7 +1603,22 @@ struct HomeCard<Accessory: View, Content: View>: View {
         self.accessory = accessory(); self.content = content()
     }
 
-    var body: some View { if panel == nil { plate } else { section } }
+    var body: some View { if panel == nil { plate } else if CE.macClean { card } else { section } }
+
+    /// Mac 깔끔의 오른쪽 칸: 묶음 하나가 카드 하나(SidePanelSection 과 같은 틀).
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PanelHead(title: title, count: count.flatMap { $0 > 0 ? $0 : nil }, meta: meta) {
+                accessory
+                ForEach(links, id: \.title) { link in PanelLeadButton(title: link.title, action: link.action).accessibilityLabel("\(link.title) 열기") }
+            }
+            .padding(.top, 10).padding(.bottom, 2)
+            content
+        }
+        .panelCard()
+        .padding(.top, PanelCardMetrics.gap)
+        .accessibilityElement(children: .contain)
+    }
 
     /// 오른쪽 칸 안: 카드 없이 묶음 제목과 줄(SidePanelSection 과 같은 모양에 머리의 단추만 더한다).
     private var section: some View {
@@ -1957,7 +1972,7 @@ private struct HomeNoteLine: View {
 struct HomeDivider: View {
     @Environment(\.sidePanel) private var panel
     var body: some View {
-        Rectangle().fill(CE.borderless && panel == nil ? .clear : CE.line).frame(height: 1).accessibilityHidden(true)
+        Rectangle().fill(CE.macClean || CE.borderless && panel == nil ? .clear : CE.line).frame(height: 1).accessibilityHidden(true)
     }
 }
 

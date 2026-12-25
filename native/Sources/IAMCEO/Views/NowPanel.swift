@@ -88,7 +88,7 @@ struct NowPanel: View {
                     ForEach(NowContents.Section.allCases, id: \.self) { NowSection(section: $0) }
                     NowFootRows()
                 }
-                .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 24)
+                .panelEdge().padding(.top, 4).padding(.bottom, 24)
                 .coordinateSpace(name: PanelPlace.space)
             }
             .modifier(NowRefresh())
@@ -164,7 +164,7 @@ private struct NowSchedules: View {
             let rows = Array(panel.live.prefix(NowContents.nextSchedules))
             let expected = store.projectSchedules.map { min($0.active + $0.missed, NowContents.nextSchedules) } ?? 0
             if read ? !rows.isEmpty : expected > 0 {
-                SidePanelSection(AingStageText.schedules, actionTitle: String(localized: "모두 보기"), action: { router.openSchedules() }) {
+                SidePanelSection(AingStageText.schedules, actionTitle: String(localized: "모두 보기"), leads: true, action: { router.openSchedules() }) {
                     if read { ForEach(rows) { row($0) } } else { ForEach(0..<expected, id: \.self) { _ in NowRowPlaceholder() } }
                 }
             }
@@ -203,7 +203,7 @@ private struct NowFiles: View {
     var body: some View {
         let files = Self.recent(store.files)
         if !files.isEmpty {
-            SidePanelSection(String(localized: "새 자료"), actionTitle: String(localized: "모두 보기"), action: { router.go(.files) }) {
+            SidePanelSection(String(localized: "새 자료"), actionTitle: String(localized: "모두 보기"), leads: true, action: { router.go(.files) }) {
                 ForEach(files) { file in
                     SidePanelRow(chevron: false, help: file.title, action: { router.openFile(file.id, from: .now) }) {
                         HStack(spacing: 10) {
@@ -273,7 +273,7 @@ private struct FinishedRequestsLayer: View {
                 }
                 .disabled(store.connectionStatus != .connected)
             }
-            ScrollView { RequestBoardList(part: .closed).padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 24) }
+            ScrollView { RequestBoardList(part: .closed).panelEdge().padding(.top, 8).padding(.bottom, 24) }
         }
     }
 }

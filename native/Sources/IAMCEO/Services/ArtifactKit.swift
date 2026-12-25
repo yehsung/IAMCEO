@@ -70,6 +70,28 @@ enum ArtifactKit {
 @media (max-width:520px){:where(body){padding:16px;font-size:14.5px}:where(h1){font-size:1.35rem}:where(.grid,.compare){grid-template-columns:1fr}:where(.flow){flex-direction:column;gap:22px}:where(.flow>*){flex:none}:where(.flow>*:not(:last-child))::after{content:"↓";right:auto;left:50%;top:auto;bottom:-22px;transform:translateX(-50%)}}
 """
 
+    /// 0.5.0 Mac 깔끔: 앱의 바탕과 이어지게 키트의 보라만 회색과 파랑으로 바꾼다. 키트 뒤, 작성자의 글 앞에 놓이고 모두 `:where()` 라 작성자의 색이 늘 이긴다.
+    static let cleanCSS = """
+:where(body){background:#101114;color:#ECEDF1}
+:where(h1,h2,h3,strong){color:#ECEDF1}
+:where(h4,blockquote,th,.tabs>button,.tag){color:#B4B7C0}
+:where(a){color:#7FB2FF}
+:where(blockquote){border-left-color:rgba(255,255,255,.24)}
+:where(.callout){background:rgba(127,178,255,.1);border-color:rgba(127,178,255,.28)}
+:where(.callout.warn){background:rgba(255,183,77,.1);border-color:rgba(255,183,77,.35)}
+:where(.callout.bad){background:rgba(255,107,107,.1);border-color:rgba(255,107,107,.35)}
+:where(.callout.good){background:rgba(92,214,160,.1);border-color:rgba(92,214,160,.35)}
+:where(.kpi b,.kpi strong){color:#ECEDF1}
+:where(.kpi small,.kpi span){color:#A6A9B3}
+:where(.steps>li)::before{background:rgba(255,255,255,.12);color:#ECEDF1}
+:where(.tag.good){color:#9ee8c6}
+:where(.tag.warn){color:#ffd08a}
+:where(.tag.bad){color:#ffb0b0}
+:where(.compare>.pick){border-color:rgba(127,178,255,.55);background:rgba(127,178,255,.1)}
+:where(.flow>*:not(:last-child))::after{color:#A6A9B3}
+:where(.tabs>button[aria-selected="true"]){background:rgba(255,255,255,.18);color:#ECEDF1}
+"""
+
     /// Inline scripts run only inside sandbox="allow-scripts"; no origin, network, form or base access.
     static let policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'\">"
 
@@ -79,6 +101,7 @@ enum ArtifactKit {
         head += "<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         if let title, !title.isEmpty { head += "<title>" + escape(title) + "</title>" }
         head += "<style>" + css + "</style>"
+        if CE.macClean { head += "<style>" + cleanCSS + "</style>" }
         // CSP cannot stop STUN. Disable WebRTC in the page realm before author scripts, as the server kit does.
         head += "<script>" + isolationScript + "</script></head><body>"
         var body = html.replacingOccurrences(of: "\u{0}", with: "")
@@ -90,7 +113,7 @@ enum ArtifactKit {
     /// The fetched render=1 response's CSP is enforced again here because URLSession headers do not follow HTML strings.
     static func sandboxDocument(_ html: String, title: String? = nil, fitted: Bool = false) -> String {
         let page = escape(document(html, title: title))
-        return "<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; frame-src about:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>html,body{margin:0;width:100%;height:100%;background:#090713}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe id=\"artifact\" sandbox=\"allow-scripts\" referrerpolicy=\"no-referrer\" srcdoc=\"" + page + "\"></iframe></body></html>"
+        return "<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; frame-src about:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>html,body{margin:0;width:100%;height:100%;background:" + (CE.macClean ? "#101114" : "#090713") + "}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe id=\"artifact\" sandbox=\"allow-scripts\" referrerpolicy=\"no-referrer\" srcdoc=\"" + page + "\"></iframe></body></html>"
     }
 
     static func externalURL(_ value: String) -> URL? {

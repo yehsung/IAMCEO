@@ -24,21 +24,63 @@ final class ThemeTests: XCTestCase {
 
     // MARK: Choice, saving and loading
 
-    #if os(iOS)
-    /// 0.3.4: iPhone 의 기본은 깔끔(어둡게)이다. 그 전에 적힌 '기본'은 한 번만 새 기본으로 옮기고, 다른 테마와 뒤에 고른 보라 밤은 지킨다.
-    func testPhoneStartsInTheCleanThemeOnce() {
-        let fresh = ThemeStore(defaults: suite, systemDark: true)
-        XCTAssertEqual(fresh.choice, .clean); XCTAssertTrue(fresh.style.dark, "깔끔은 어둡게 연다(대표 12-23)"); XCTAssertTrue(fresh.brightnessEnabled)
+    /// 0.3.4 iPhone, 0.5.0 Mac: 처음 테마는 깔끔(어둡게)이다. 그 전에 적힌 '기본'은 한 번만 새 기본으로 옮기고, 다른 테마와 뒤에 고른 보라 밤은 지킨다.
+    func testStartsInTheCleanThemeOnce() {
+        let fresh = ThemeStore(defaults: suite, systemDark: false)
+        XCTAssertEqual(fresh.choice, .clean); XCTAssertTrue(fresh.style.dark, "시스템이 밝아도 깔끔은 어둡게 연다"); XCTAssertTrue(fresh.brightnessEnabled)
+        XCTAssertEqual(fresh.brightness, .theme)
         XCTAssertNil(suite.string(forKey: ThemeStore.themeKey), "고르기 전에는 아무것도 쓰지 않는다")
         suite.set(ThemeID.standard.rawValue, forKey: ThemeStore.themeKey)
         XCTAssertEqual(ThemeStore(defaults: suite, systemDark: true).choice, .clean)
         ThemeStore(defaults: suite, systemDark: true).select(.standard)
         XCTAssertEqual(ThemeStore(defaults: suite, systemDark: true).choice, .standard, "뒤에 고른 보라 밤은 그대로")
+        XCTAssertEqual(ThemeStore(defaults: suite, systemDark: true).choice, .standard, "여러 번 켜도 다시 옮기지 않는다")
         suite.removeObject(forKey: ThemeStore.cleanDefaultKey)
         suite.set(ThemeID.workbench.rawValue, forKey: ThemeStore.themeKey)
         XCTAssertEqual(ThemeStore(defaults: suite, systemDark: true).choice, .workbench, "다른 테마를 골라 둔 사람은 그대로")
     }
+
+    /// 새로 깐 기기에서 처음 고른 것이 보라 밤이어도 다음에 켤 때 깔끔으로 돌아가지 않는다.
+    func testVioletNightChosenFirstStays() {
+        ThemeStore(defaults: suite, systemDark: true).select(.standard)
+        XCTAssertEqual(ThemeStore(defaults: suite, systemDark: true).choice, .standard)
+    }
+
+    #if os(macOS)
+    /// 보라 밤은 밝기를 따르지 않아, 예전에 골라 둔 '밝게'가 남아 있을 수 있다. 어둡던 앱이 옮기면서 갑자기 밝아지지 않는다.
+    func testMovingTheMacToCleanKeepsItDark() {
+        for left in [ThemeBrightness.light, .system] {
+            suite.removeObject(forKey: ThemeStore.cleanDefaultKey)
+            suite.set(ThemeID.standard.rawValue, forKey: ThemeStore.themeKey)
+            suite.set(left.rawValue, forKey: ThemeStore.brightnessKey)
+            let moved = ThemeStore(defaults: suite, systemDark: false)
+            XCTAssertEqual(moved.choice, .clean)
+            XCTAssertEqual(moved.brightness, .theme)
+            XCTAssertTrue(moved.style.dark)
+            XCTAssertNil(suite.string(forKey: ThemeStore.brightnessKey))
+            // 옮긴 뒤 고른 밝기는 남는다.
+            moved.setBrightness(.light)
+            XCTAssertFalse(ThemeStore(defaults: suite, systemDark: false).style.dark)
+        }
+    }
+
+    func testMovingLeavesTheBrightnessOfOtherThemes() {
+        suite.set(ThemeID.workbench.rawValue, forKey: ThemeStore.themeKey)
+        suite.set(ThemeBrightness.light.rawValue, forKey: ThemeStore.brightnessKey)
+        let store = ThemeStore(defaults: suite, systemDark: true)
+        XCTAssertEqual(store.choice, .workbench)
+        XCTAssertEqual(store.brightness, .light)
+        XCTAssertFalse(store.style.dark)
+    }
     #endif
+
+    /// 같은 테마를 기기마다 다른 이름으로 부르지 않는다.
+    func testTheOldLookIsCalledVioletNightEverywhere() {
+        XCTAssertEqual(ThemeID.initial, .clean)
+        XCTAssertEqual(ThemeID.standard.rawValue, "default", "저장 값은 그대로")
+        XCTAssertNotEqual(ThemeID.standard.title, String(localized: "기본"))
+        XCTAssertEqual(ThemeID.standard.title, String(localized: "보라 밤"))
+    }
 
     func testEveryCharacterBubbleKeepsBlackTextReadable() {
         for character in SecretaryCharacter.allCases {
@@ -55,16 +97,17 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(Set(SecretaryCharacter.allCases.map(\.bubbleHex)).count, SecretaryCharacter.allCases.count, "아잉이마다 색이 다르다")
     }
 
-    func testDefaultIsTheStandardThemeInDark() {
+    func testVioletNightIsAlwaysDark() {
         let store = ThemeStore(defaults: suite, systemDark: false)
-        if !isMac { store.select(.standard); suite.removeObject(forKey: ThemeStore.themeKey) }
-        XCTAssertEqual(store.choice, .standard)
-        XCTAssertEqual(store.brightness, .theme)
-        XCTAssertTrue(store.style.isStandard)
-        XCTAssertTrue(store.style.dark, "기본 테마는 시스템이 밝아도 어둡게")
-        XCTAssertEqual(store.colorScheme, .dark)
-        XCTAssertFalse(store.brightnessEnabled)
-        XCTAssertNil(suite.string(forKey: ThemeStore.themeKey), "고르기 전에는 아무것도 쓰지 않는다")
+        store.select(.standard)
+        for brightness in ThemeBrightness.allCases {
+            store.setBrightness(brightness)
+            XCTAssertEqual(store.choice, .standard)
+            XCTAssertTrue(store.style.isStandard)
+            XCTAssertTrue(store.style.dark, "보라 밤은 시스템이 밝아도 어둡게")
+            XCTAssertEqual(store.colorScheme, .dark)
+            XCTAssertFalse(store.brightnessEnabled)
+        }
     }
 
     func testChoiceIsSavedOnThisDeviceAndLoadedAgain() {
@@ -328,6 +371,44 @@ final class ThemeTests: XCTestCase {
             }
         }
     }
+
+    #if os(macOS)
+    /// 0.5.0 Mac 깔끔: 층마다 놓이는 글이 모두 4.5 이상으로 읽히고, 이웃한 두 면은 눈으로 갈린다.
+    func testMacCleanLayersKeepTheirTextReadable() throws {
+        for dark in [true, false] {
+            ThemeStore.shared.preview(.clean, dark: dark)
+            XCTAssertTrue(CE.macClean)
+            let name = dark ? "어둡게" : "밝게"
+            func on(_ fill: Color, _ under: RGB) throws -> RGB { let (color, alpha) = try srgb(fill); return over(color, alpha, under) }
+            let bg = try srgb(CE.bg).0, card = try srgb(CE.palette.leadBubble).0
+            let ink = try srgb(CE.ink).0, ink2 = try srgb(CE.ink2).0, ink3 = try srgb(CE.ink3).0, warn = try srgb(CE.attention).0
+            let rail = try on(CE.railFill, bg), option = try on(CE.controlFill, card), hover = try on(CE.optionHover, option)
+            let picked = try on(CE.pickedFill, card), quiet = try on(CE.quietFill, card), raised = try on(CE.raisedFill, bg)
+            let track = try on(CE.switchTrack, bg), thumb = try on(CE.switchThumb, track)
+            let pairs: [(String, RGB, RGB)] = [
+                ("바탕 ink3", ink3, bg), ("카드 ink3", ink3, card), ("왼쪽 목록 ink2", ink2, rail), ("왼쪽 고른 줄 ink2", ink2, try on(CE.selectionFill, rail)),
+                ("선택지 ink2", ink2, option), ("선택지에 마우스 ink2", ink2, hover), ("고른 선택지 ink", ink, picked), ("고른 선택지 ink2", ink2, picked),
+                ("추천 알약", ink, try on(CE.chipFill, option)), ("고른 줄의 추천 알약", ink, try on(CE.chipFill, picked)),
+                ("꺼진 단추(바탕)", ink3, try on(CE.disabledFill, bg)), ("꺼진 단추(카드)", ink3, try on(CE.disabledFill, card)),
+                ("조용한 단추", ink, quiet), ("입력칸 안내 글", ink3, try on(CE.composerFill, bg)), ("맨 아래로", ink, raised), ("안내 카드 ink2", ink2, raised),
+                ("네 칸 ink2", ink2, track), ("네 칸 고른 글", ink, thumb), ("네 칸 고른 수", warn, thumb),
+                ("터미널 글", try srgb(TerminalColors.ink).0, try srgb(TerminalColors.background).0),
+                ("터미널 흐린 글", try srgb(TerminalColors.ink2).0, try srgb(TerminalColors.background).0),
+            ]
+            for (what, text, fill) in pairs { XCTAssertGreaterThanOrEqual(contrast(text, fill), 4.5, "\(name) \(what)") }
+            // 이웃한 면: 지금까지 바탕에 묻히던 카드(1.07)보다 분명하게.
+            for (what, a, b, least) in [("바탕과 카드", bg, card, 1.12), ("카드와 선택지", card, option, 1.12), ("선택지와 고른 것", option, picked, 1.2), ("네 칸과 고른 칸", track, thumb, 1.29), ("선택지와 마우스", option, hover, 1.05)] {
+                XCTAssertGreaterThanOrEqual(contrast(a, b), least, "\(name) \(what)")
+            }
+        }
+        for id in ThemeID.allCases where id != .clean {
+            ThemeStore.shared.preview(id, dark: true)
+            XCTAssertFalse(CE.macClean, id.rawValue)
+            XCTAssertEqual(TerminalColors.background, Color(red: 11 / 255, green: 9 / 255, blue: 24 / 255), "다른 테마의 터미널은 0.2.10 그대로")
+            XCTAssertEqual(TerminalColors.caret, Color(hex: 0xB9A8FF))
+        }
+    }
+    #endif
 
     func testStatusColoursKeepTheirMeaningInEveryThemeAndBrightness() throws {
         for (name, p, _) in themedPalettes() {

@@ -150,7 +150,7 @@ struct DecisionCard: View {
             .padding(EdgeInsets(top: 15, leading: 18, bottom: 14, trailing: 18))
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.ceInsideGlass, true)
-            .background(CE.wash.opacity(0.045), in: shape)
+            .background { if CE.macClean { MacCardFill(shape: shape) } else { shape.fill(CE.wash.opacity(0.045)) } }
             .overlay { if !CE.borderless { shape.strokeBorder(CE.accent.opacity(0.55), lineWidth: max(1.5, CE.borderWidth)) } }
             .overlay { FlashRing(on: flash, radius: CERadius.card) }
     }

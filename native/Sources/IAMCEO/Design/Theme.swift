@@ -11,6 +11,29 @@ enum CE {
     static var isStandard: Bool { style.isStandard }
     /// 0.3.4 깔끔: 내용에는 테두리·그림자·물들임을 쓰지 않고 면 하나로만 나눈다. 떠 있는 조작부만 시스템 유리다.
     static var borderless: Bool { style.id == .clean }
+    /// 0.5.0: Mac 이면서 깔끔. iPhone 과 같은 모양(바탕 → 카드 → 카드 속 칸)을 Mac 에서 만드는 값과 모양은 모두 이 조건 안에서만 쓴다.
+    /// iPhone 과 다른 테마에서는 아래 값들이 지금까지의 색을 돌려준다.
+    static var macClean: Bool { isMac && borderless }
+    /// 왼쪽 목록(설정의 왼쪽도). 바탕과 면 차이로만 나누고 선을 긋지 않는다.
+    static var railFill: Color { macClean ? Color(hex: style.dark ? 0x17181C : 0xE1E2E7) : palette.sidebar }
+    /// 선택지에 마우스를 올렸을 때(`controlFill` 과 바꿔 칠한다).
+    static var optionHover: Color { macClean ? style.dark ? wash.opacity(0.12) : Color(hex: 0xDEDFE3) : wash.opacity(0.08) }
+    /// 고른 선택지. 위에는 ink 와 ink2 만 쓴다(ink3 은 4.5 에 못 미친다).
+    static var pickedFill: Color { macClean ? wash.opacity(style.dark ? 0.18 : 0.15) : selectionFill }
+    /// '추천' 알약. 위에는 ink 만 쓴다.
+    static var chipFill: Color { wash.opacity(style.dark ? 0.14 : 0.10) }
+    /// 조용한 단추와 빠른 답.
+    static var quietFill: Color { wash.opacity(macClean ? style.dark ? 0.10 : 0.08 : 0.07) }
+    /// 꺼진 주 단추(글은 ink3).
+    static var disabledFill: Color { wash.opacity(style.dark ? 0.05 : 0.04) }
+    /// 입력칸.
+    static var composerFill: Color { macClean ? Color(hex: style.dark ? 0x212328 : 0xF8F8FA) : plateSolid }
+    /// 글 위에 떠 있는 것: 맨 아래로, 안내 카드, 저장 막대, '전체 보기'. 불투명해 뒤 글이 비치지 않는다.
+    static var raisedFill: Color { macClean ? Color(hex: style.dark ? 0x2A2C32 : 0xF8F8FA) : bg }
+    /// 머리의 네 칸 단추: 바탕과 고른 면.
+    static var switchTrack: Color { macClean ? wash.opacity(style.dark ? 0.08 : 0.07) : wash.opacity(isStandard ? 0.075 : 0.06) }
+    static var switchThumb: Color { macClean ? style.dark ? wash.opacity(0.20) : Color(hex: 0xF8F8FA) : isStandard ? wash.opacity(0.17) : selectionFill }
+
     /// 고른 줄·칸의 바탕(글은 ink 그대로). 깔끔은 옅은 회색, 다른 테마는 지금까지의 강조색 면.
     static var selectionFill: Color { borderless ? wash.opacity(style.dark ? 0.14 : 0.08) : violet.opacity(isStandard || style.dark ? 0.42 : 0.16) }
     /// 고른 줄·칸의 테두리(깔끔은 없음).
@@ -530,7 +553,8 @@ extension View {
             #endif
             .padding(.horizontal, 13).padding(.vertical, 10)
             .frame(minHeight: 44)
-            .background(CE.isStandard ? CE.bgDeep.opacity(0.5) : CE.borderless ? CE.wash.opacity(focused ? 0.09 : 0.05) : CE.surface, in: shape)
+            .background(CE.isStandard ? CE.bgDeep.opacity(0.5) : CE.macClean && !CE.style.dark ? Color.clear : CE.borderless ? CE.wash.opacity(focused ? 0.09 : 0.05) : CE.surface, in: shape)
+            .background { if CE.macClean, !CE.style.dark { MacCleanFieldFill(shape: shape, focused: focused) } }
             .overlay {
                 if !CE.borderless {
                 // Other themes: the field is the surface colour with the theme's strong line (it must stand out on a card).
@@ -543,6 +567,72 @@ extension View {
     /// Text-only action (취소, 더 불러오기, 다시 읽기): no fill until hovered (web .gbtn--ghost).
     func ceGhostButton() -> some View {
         self.buttonStyle(CEGhostButtonStyle())
+    }
+}
+
+/// 밝은 Mac 깔끔의 입력칸 면: 바탕 위에서는 카드 색, 카드 안(`ceInsideGlass`)에서는 바탕 색. 회색 위의 회색이 되지 않게 한다.
+private struct MacCleanFieldFill<S: InsettableShape>: View {
+    @Environment(\.ceInsideGlass) private var insideCard
+    let shape: S
+    let focused: Bool
+    var body: some View {
+        shape.fill(insideCard ? CE.bg : CE.palette.leadBubble)
+            .overlay { if focused { shape.strokeBorder(CE.wash.opacity(0.18)) } }
+    }
+}
+
+/// Mac 깔끔에서 글 위에 떠 있는 불투명한 면. 가장자리는 하나만: 어둡게는 안쪽 선, 밝게는 옅은 그림자.
+/// 커서가 있는 입력칸과 '대비 높이기'에서는 선으로 그린다. 스크롤되는 내용에는 쓰지 않는다.
+struct MacRaisedSurface<S: InsettableShape>: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let shape: S
+    var fill: Color = CE.raisedFill
+    var focused = false
+    var body: some View {
+        let dark = CE.style.dark, strong = contrast == .increased
+        shape.fill(fill)
+            .shadow(color: CE.shadow.opacity(dark || strong ? 0 : 0.08), radius: dark || strong ? 0 : 10, y: dark || strong ? 0 : 3)
+            .overlay {
+                shape.strokeBorder(strong ? CE.lineStrong : CE.wash.opacity(dark ? focused ? 0.18 : 0.10 : focused ? 0.18 : 0),
+                                   lineWidth: strong && focused ? 2 : 1)
+                    .animation(CEMotion.use(CEMotion.fade, reduce: reduceMotion), value: focused)
+            }
+            .allowsHitTesting(false)
+    }
+}
+
+/// 대화 위에 떠 있는 작은 단추('맨 아래로', 32): 불투명해 뒤 글이 비치지 않는다.
+struct MacRaisedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { RaisedBody(configuration: configuration) }
+    private struct RaisedBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var hovering = false
+        var body: some View {
+            let metrics = CEButtonMetrics(.small, prominent: false), shape = CECapsule()
+            configuration.label
+                .font(metrics.font).tracking(-0.15).lineLimit(1)
+                .padding(.horizontal, metrics.horizontal).frame(minHeight: metrics.height)
+                .foregroundStyle(CE.ink)
+                .background { shape.fill(CE.wash.opacity(configuration.isPressed ? 0.09 : hovering ? 0.06 : 0)) }
+                .background { MacRaisedSurface(shape: shape) }
+                .scaleEffect(cePressScale(configuration.isPressed, reduce: reduceMotion))
+                .animation(cePress, value: configuration.isPressed)
+                .ceButtonHitArea()
+                .ceHover($hovering)
+        }
+    }
+}
+
+/// Mac 깔끔의 카드 면. 단색 하나뿐이다. '대비 높이기'에서만 선을 두른다.
+struct MacCardFill<S: InsettableShape>: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let shape: S
+    var body: some View {
+        shape.fill(CE.palette.leadBubble)
+            .overlay { if contrast == .increased { shape.strokeBorder(CE.lineStrong) } }
+            .allowsHitTesting(false)
     }
 }
 
@@ -608,13 +698,14 @@ struct CEFilledButtonStyle: ButtonStyle {
                 .lineLimit(1)
                 .padding(.horizontal, metrics.horizontal)
                 .frame(minHeight: metrics.height)
-                .foregroundStyle(CE.onAccent)
+                // Mac 깔끔: 꺼진 단추를 통째로 흐리면 글이 읽히지 않는다. 옅은 면에 ink3 글로 그린다.
+                .foregroundStyle(CE.macClean && !isEnabled ? CE.ink3 : CE.onAccent)
                 .background {
-                    CECapsule().fill(CE.accentFill)
+                    CECapsule().fill(CE.macClean && !isEnabled ? CE.disabledFill : CE.accentFill)
                         .shadow(color: CE.shadow.opacity(isEnabled && CE.style.elevation == .shadow ? 0.22 : 0), radius: 6, y: 3)
                 }
                 .brightness(isEnabled && hovering && !configuration.isPressed ? (CE.style.dark ? 0.06 : -0.05) : 0)
-                .opacity(isEnabled ? 1 : 0.4)
+                .opacity(isEnabled || CE.macClean ? 1 : 0.4)
                 .scaleEffect(cePressScale(configuration.isPressed, reduce: reduceMotion))
                 .animation(cePress, value: configuration.isPressed)
                 .ceButtonHitArea()
@@ -682,8 +773,8 @@ struct CEQuietButtonStyle: ButtonStyle {
                 .padding(.horizontal, metrics.horizontal)
                 .frame(minHeight: metrics.height)
                 .foregroundStyle(isEnabled ? CE.ink : CE.ink3)
-                .background(!isEnabled ? Color.clear : CE.borderless ? CE.wash.opacity(0.07) : CE.surface, in: shape)
-                .background(CE.wash.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.12 : hovering ? 0.07 : 0), in: shape)
+                .background(!isEnabled ? Color.clear : CE.borderless ? CE.quietFill : CE.surface, in: shape)
+                .background(CE.wash.opacity(!isEnabled ? 0 : configuration.isPressed ? (CE.macClean ? 0.08 : 0.12) : hovering ? (CE.macClean ? 0.05 : 0.07) : 0), in: shape)
                 // 깔끔: 회색 면만, 테두리 없음.
                 .overlay { if !CE.borderless { shape.strokeBorder(isEnabled ? CE.lineStrong : CE.line, lineWidth: CE.borderWidth) } }
                 .shadow(color: CE.shadow.opacity(isEnabled && CE.style.elevation == .shadow ? 0.12 : 0), radius: 4, y: 2)

@@ -8,7 +8,7 @@ import UIKit
 
 // 기기별 화면 테마(설정 › 일반 › 이 기기). 이 기기의 UserDefaults 에만 저장하고 서버로 보내지 않는다.
 //
-// - `ThemeID`: 다섯 테마. `.standard`(기본)는 0.2.10 의 모양 그대로이고 어둡게만 있다.
+// - `ThemeID`: 여섯 테마. 처음은 `.clean`(깔끔)이다. `.standard`(보라 밤, 저장 값 "default")는 0.2.10 의 모양 그대로이고 어둡게만 있다.
 // - `ThemeBrightness`: 테마 기본 · 시스템 따라가기 · 밝게 · 어둡게.
 // - `ThemePalette`: 색 토큰. 기본은 0.2.10 의 Color 식을 그대로 쓰고, 나머지는 ThemePalettes.swift 의 값.
 // - `ThemeStyle`: 한 테마 × 밝기의 색·글꼴·모서리·밀도·말풍선·사이드바·그림자·상태 모양.
@@ -17,7 +17,7 @@ import UIKit
 
 /// The five themes. Raw values are the stored keys (the design file's ids).
 enum ThemeID: String, CaseIterable, Identifiable, Sendable {
-    /// 0.3.4: 흰 바탕에 회색 면만 있는 모양. iPhone 의 기본이다.
+    /// 0.3.4: 회색 면만 있는 모양. iPhone 의 기본이고 0.5.0 부터 Mac 의 기본이다.
     case clean = "clean"
     case standard = "default"
     case frost = "frosted-glass"
@@ -30,7 +30,7 @@ enum ThemeID: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .clean: String(localized: "깔끔")
-        case .standard: isMac ? String(localized: "기본") : String(localized: "보라 밤")
+        case .standard: String(localized: "보라 밤")
         case .frost: String(localized: "서리 유리")
         case .workbench: String(localized: "작업대")
         case .marshmallow: String(localized: "말랑")
@@ -48,8 +48,8 @@ enum ThemeID: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// 고르기 전의 테마: iPhone 은 깔끔, Mac 은 지금까지의 기본.
-    static var initial: ThemeID { isMac ? .standard : .clean }
+    /// 고르기 전의 테마: iPhone 과 Mac 모두 깔끔.
+    static var initial: ThemeID { .clean }
 }
 
 enum ThemeBrightness: String, CaseIterable, Identifiable, Sendable {
@@ -303,7 +303,7 @@ final class ThemeStore: @unchecked Sendable {
     static let shared = ThemeStore()
     static let themeKey = "iamceo.theme.id"
     static let brightnessKey = "iamceo.theme.brightness"
-    /// 0.3.4: iPhone 기본이 바뀐 것을 한 번 반영했다(그 전에 적힌 '기본'은 새 기본으로 옮긴다. 뒤에 고른 '보라 밤'은 그대로 둔다).
+    /// 기본이 깔끔으로 바뀐 것을 한 번 반영했다(iPhone 0.3.4, Mac 0.5.0. 그 전에 적힌 '기본'은 새 기본으로 옮긴다. 뒤에 고른 '보라 밤'은 그대로 둔다).
     static let cleanDefaultKey = "iamceo.theme.cleanDefault"
 
     private(set) var choice: ThemeID
@@ -319,9 +319,11 @@ final class ThemeStore: @unchecked Sendable {
         self.defaults = defaults
         self.persists = persists
         var stored = defaults.string(forKey: Self.themeKey).flatMap(ThemeID.init(rawValue:))
-        if !isMac, persists, stored == .standard, !defaults.bool(forKey: Self.cleanDefaultKey) {
+        if persists, stored == .standard, !defaults.bool(forKey: Self.cleanDefaultKey) {
             stored = nil
             defaults.removeObject(forKey: Self.themeKey)
+            // 보라 밤에는 밝기가 없어 전에 고른 '밝게'가 남아 있을 수 있다. 지우지 않으면 어둡던 앱이 갑자기 밝게 열린다.
+            if isMac { defaults.removeObject(forKey: Self.brightnessKey) }
             defaults.set(true, forKey: Self.cleanDefaultKey)
         }
         let choice = stored ?? .initial
@@ -347,7 +349,7 @@ final class ThemeStore: @unchecked Sendable {
     func select(_ id: ThemeID) {
         guard id != choice else { return }
         choice = id
-        if persists { defaults.set(id.rawValue, forKey: Self.themeKey); if !isMac { defaults.set(true, forKey: Self.cleanDefaultKey) } }
+        if persists { defaults.set(id.rawValue, forKey: Self.themeKey); defaults.set(true, forKey: Self.cleanDefaultKey) }
         apply()
     }
 
@@ -445,11 +447,12 @@ extension View {
 
 /// The terminal surface's colours, the same in every theme. What a CLI prints (Claude Code, Codex and Antigravity colour
 /// their output with ANSI colours chosen for a dark terminal: dim grey hints, pale yellow and cyan) is unreadable on a
-/// light background, so the terminal stays dark even when the window around it is light. These are 0.2.10's values.
+/// light background, so the terminal stays dark even when the window around it is light. These are 0.2.10's values;
+/// 깔끔 on the Mac (0.5.0) swaps their violet for its own neutral greys, equally dark in light and dark.
 enum TerminalColors {
-    static let background = Color(red: 11 / 255, green: 9 / 255, blue: 24 / 255)
-    static let ink = Color(hex: 0xF5F2FF)
+    static var background: Color { CE.macClean ? Color(hex: 0x0B0C0E) : Color(red: 11 / 255, green: 9 / 255, blue: 24 / 255) }
+    static var ink: Color { CE.macClean ? Color(hex: 0xECEDF1) : Color(hex: 0xF5F2FF) }
     /// Secondary text on the terminal surface (the default theme's ink2, so 0.2.10 looks the same).
-    static let ink2 = Color(hex: 0xC2BBDF)
-    static let caret = Color(hex: 0xB9A8FF)
+    static var ink2: Color { CE.macClean ? Color(hex: 0xB4B7C0) : Color(hex: 0xC2BBDF) }
+    static var caret: Color { CE.macClean ? Color(hex: 0xECEDF1) : Color(hex: 0xB9A8FF) }
 }

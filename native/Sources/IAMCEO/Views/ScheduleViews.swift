@@ -662,10 +662,10 @@ struct SchedulePanelList: View {
                     if store.usesFirstTalk { FirstTalkCard(model: firstTalk).padding(.top, 12).padding(.bottom, 8) }
                     notices
                     ForEach(live) { row($0) }
-                    if !paused.isEmpty { SidePanelSection(ScheduleText.pausedSection, count: paused.count) { ForEach(paused) { row($0) } } }
+                    if !paused.isEmpty { SidePanelSection(ScheduleText.pausedSection, count: paused.count, boxed: false) { ForEach(paused) { row($0) } } }
                     footer(empty: live.isEmpty && paused.isEmpty)
                 }
-                .padding(.horizontal, 18).padding(.bottom, 24)
+                .panelEdge().padding(.bottom, 24)
             }
             .refreshable { await store.syncSchedules(fresh: true) }
             .onChange(of: router.nowRoute, initial: true) { _, _ in focus(proxy) }

@@ -301,6 +301,7 @@ struct TerminalRepresentable: NSViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.scheduleOutputReset()
         if previous.mode != mode || previous.cols != cols || previous.rows != rows { host.needsLayout = true }
+        host.applyColors()
         host.updateFollowing(following)
     }
     static func dismantleNSView(_ host: TerminalSurfaceHost, coordinator: TerminalSurfaceCoordinator) {
@@ -370,6 +371,15 @@ final class TerminalSurfaceHost: NSScrollView {
     private var wheel = TerminalWheelDrag()
     /// 보기만 하면서 CLI 화면을 올려 본 줄.
     var wheelAbove: Int { get { wheel.above } set { wheel.setAbove(newValue) } }
+    private var colorKey = ""
+    /// 터미널을 연 채 테마를 바꾸면 바탕과 글이 함께 바뀐다. CLI 가 보낸 색은 건드리지 않는다.
+    func applyColors() {
+        guard CE.style.key != colorKey else { return }
+        colorKey = CE.style.key
+        let ground = NSColor(TerminalColors.background)
+        backgroundColor = ground; terminal.nativeBackgroundColor = ground
+        terminal.nativeForegroundColor = NSColor(TerminalColors.ink); terminal.caretColor = NSColor(TerminalColors.caret)
+    }
     init(frame: CGRect, coordinator: TerminalSurfaceCoordinator) {
         self.coordinator = coordinator
         var options = TerminalOptions.default
@@ -377,10 +387,9 @@ final class TerminalSurfaceHost: NSScrollView {
         options.scrollback = 5000
         terminal = TerminalCanvas(frame: CGRect(x: 0, y: 0, width: 800, height: 500), font: Self.font(13), options: options)
         super.init(frame: frame)
-        drawsBackground = true; backgroundColor = NSColor(red: 11/255, green: 9/255, blue: 24/255, alpha: 1)
+        drawsBackground = true
         hasVerticalScroller = true; hasHorizontalScroller = true; autohidesScrollers = true
-        terminal.nativeBackgroundColor = backgroundColor
-        terminal.nativeForegroundColor = NSColor(TerminalColors.ink); terminal.caretColor = NSColor(TerminalColors.caret)
+        applyColors()
         terminal.terminalDelegate = coordinator; terminal.surface = self
         canvas.wantsLayer = true
         canvas.addSubview(terminal); documentView = canvas

@@ -220,10 +220,16 @@ struct ThemedCardSurface<S: InsettableShape>: View {
     var raised = false
     var floating = false
     var body: some View {
+        if CE.macClean {
+            if floating { MacRaisedSurface(shape: shape) } else { MacCardFill(shape: shape) }
+        } else { themed }
+    }
+
+    private var themed: some View {
         let style = CE.style
         let dark = style.dark
         let flat = style.elevation == .flat && !floating
-        ZStack {
+        return ZStack {
             shape.fill(CE.borderless ? floating ? CE.bg : CE.palette.leadBubble : flat ? CE.surfaceAlt : CE.surface)
             if raised, !CE.borderless { shape.fill(CE.violet.opacity(dark ? 0.14 : 0.07)) }
             if raised, !CE.borderless {

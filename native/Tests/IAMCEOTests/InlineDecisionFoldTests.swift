@@ -44,6 +44,19 @@ import XCTest
     }
     #endif
 
+    /// 깔끔(Mac)에서는 고르기 전에 채워진 선택지가 없다. 이미 고른 것처럼 보이는 추천을 실수로 누르지 않게 한다. 다른 테마의 모양은 그대로다.
+    func testCleanMacNeverFillsAnOption() {
+        func filled(picked: Bool, recommended: Bool, some: Bool, clean: Bool) -> Bool {
+            InlineDecisionPill.filled(picked: picked, recommended: recommended, somethingPicked: some, clean: clean)
+        }
+        for picked in [false, true] { for recommended in [false, true] { for some in [false, true] {
+            XCTAssertFalse(filled(picked: picked, recommended: recommended, some: some, clean: true), "채운 단추는 '…로 결정' 하나뿐이다")
+        } } }
+        XCTAssertTrue(filled(picked: false, recommended: true, some: false, clean: false))
+        XCTAssertFalse(filled(picked: false, recommended: true, some: true, clean: false))
+        XCTAssertTrue(filled(picked: true, recommended: false, some: true, clean: false))
+    }
+
     func testNothingClosesByWritingAlone() {
         var review = DecisionReview(decision: decision)
         review.note = "파란 쪽이 좋겠어요"

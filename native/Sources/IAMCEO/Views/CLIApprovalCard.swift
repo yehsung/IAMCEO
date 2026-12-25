@@ -651,6 +651,8 @@ private struct PermissionLogWindow: View {
             }
             log.lineLimit(lines).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+                // Mac 깔끔: '전체 보기'가 글 끝이 아니라 판의 오른쪽 아래에 온다(글을 덜 가린다).
+                .frame(maxWidth: CE.macClean ? .infinity : nil, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
                 .background(alignment: .topLeading) {
                     // 넘치는지 재는 글. 그리지 않고, 뒤에 깔려 높이에도 끼지 않는다.
@@ -691,7 +693,8 @@ private struct PermissionLogWindow: View {
                 Button(action: openFull) {
                     Text("전체 보기").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
                         .padding(.horizontal, 10).frame(minHeight: isMac ? 22 : 28)
-                        .background(CE.palette.codeBg, in: Capsule())
+                        // 명령 판과 같은 색이면 단추인지 모른다. Mac 깔끔은 떠 있는 면으로 그린다.
+                        .background { if CE.macClean { MacRaisedSurface(shape: Capsule()) } else { Capsule().fill(CE.palette.codeBg) } }
                         .overlay { if !CE.borderless { Capsule().strokeBorder(CE.line) } }
                         .contentShape(Rectangle().inset(by: -8))
                 }

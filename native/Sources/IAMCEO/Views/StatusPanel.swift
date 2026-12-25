@@ -17,7 +17,7 @@ struct StatusPanel: View {
                     StatusRulesRow()
                     StatusServerLine(panel: host).padding(.top, 14)
                 }
-                .padding(.horizontal, 18).padding(.bottom, 24)
+                .panelEdge().padding(.bottom, 24)
             }
             .modifier(StatusRefresh())
             .modifier(HostStatusPolling(panel: host))

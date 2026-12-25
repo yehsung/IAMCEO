@@ -270,6 +270,8 @@ struct InlineDecisionCard: View {
                 }
                     .padding(.horizontal, 14).padding(.vertical, messenger ? 13 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // Mac 깔끔: 카드 안의 입력칸은 바탕 색으로 칠한다(카드 색이면 밝게에서 보이지 않는다).
+                    .transformEnvironment(\.ceInsideGlass) { if CE.macClean, messenger { $0 = true } }
                     .background(messenger ? ChatBubbleMetrics.messengerFill : open ? CE.violet.opacity(0.08) : CE.wash.opacity(0.04), in: shape)
                     .overlay { if !messenger { shape.strokeBorder(open ? CE.violet.opacity(0.45) : CE.wash.opacity(0.09)) } }
                     .modifier(ApprovalKeyboardShortcuts(active: takesKeys, borrowsFocus: true, enabled: !busy && lockReason == nil, chosen: choice, onNumber: { number in
@@ -469,7 +471,16 @@ struct InlineDecisionCard: View {
                         .layoutProbe("decision.inline.lead")
                 }
             }
-            if let risk {
+            if let evidence = risk?.evidence, CE.macClean {
+                // iPhone 카드와 같다: 근거 문장이 이미 되돌리기 어렵다고 말하므로 같은 말을 두 번 적지 않는다. VoiceOver 는 둘 다 읽는다.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.ceSystem(size: 12)).foregroundStyle(CE.attention).accessibilityLabel(InlineDecisionText.irreversible)
+                    Text(verbatim: evidence).font(CEFont.secondary).foregroundStyle(CE.ink2).lineSpacing(CELeading.secondary)
+                        .fixedSize(horizontal: false, vertical: true).layoutProbe("decision.inline.warning.evidence")
+                }
+                .accessibilityElement(children: .combine)
+                .layoutProbe("decision.inline.warning")
+            } else if let risk {
                 VStack(alignment: .leading, spacing: 3) {
                     Label(InlineDecisionText.irreversible, systemImage: "exclamationmark.triangle").font(CEFont.secondary).foregroundStyle(CE.attention)
                         .fixedSize(horizontal: false, vertical: true)
@@ -497,7 +508,7 @@ struct InlineDecisionCard: View {
             if let error { ErrorLine(text: error) }
             HStack(spacing: 8) {
                 if !decision.hasItems {
-                    Button(InlineDecisionText.answerWithMemo, action: openSheet).disabled(busy || lockReason != nil || store.isArchive)
+                    Button(InlineDecisionText.answerWithMemo, action: openSheet).modifier(MemoAnswerButton()).disabled(busy || lockReason != nil || store.isArchive)
                 }
                 Spacer(minLength: 0)
                 Button { router.openDecision(decision.id) } label: {
@@ -773,8 +784,16 @@ private struct InlineDecisionFoldedLine: View {
     }
 }
 
+/// 카드 아래 줄의 '메모로 답하기': Mac 깔끔은 조용한 단추(28), 다른 테마는 글.
+private struct MemoAnswerButton: ViewModifier {
+    func body(content: Content) -> some View {
+        if CE.macClean { content.buttonStyle(SecretaryPillStyle()) } else { content }
+    }
+}
+
 /// 나란히 놓는 짧은 선택지(높이 36). 추천은 이름 옆에 적고 채운다. 다른 것을 고르면 고른 것만 채운다.
-private struct InlineDecisionPill: View {
+/// Mac 깔끔은 채우지 않는다: 추천은 알약, 고른 것은 한 단계 밝은 면과 체크, 채운 단추는 '…로 결정' 하나뿐이다.
+struct InlineDecisionPill: View {
     let label: String
     let recommended: Bool
     let picked: Bool
@@ -782,20 +801,24 @@ private struct InlineDecisionPill: View {
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
+    static func filled(picked: Bool, recommended: Bool, somethingPicked: Bool, clean: Bool) -> Bool {
+        !clean && (picked || recommended && !somethingPicked)
+    }
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
-        let filled = picked || recommended && !somethingPicked
+        let clean = CE.macClean
+        let filled = Self.filled(picked: picked, recommended: recommended, somethingPicked: somethingPicked, clean: clean)
         Button(action: action) {
             HStack(spacing: 6) {
                 if picked { Image(systemName: "checkmark").font(.ceSystem(size: 11, weight: .bold)).accessibilityHidden(true) }
                 Text(label).font(.ceSystem(size: 14, weight: .semibold))
-                if recommended { Text("추천").font(.ceSystem(size: 12)).opacity(0.85) }
+                if recommended { if clean { RecommendedPill() } else { Text("추천").font(.ceSystem(size: 12)).opacity(0.85) } }
             }
             .lineLimit(1).fixedSize()
             .foregroundStyle(filled ? CE.onAccent : CE.ink)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 36)
-            .background(filled ? CE.accentFill : CE.wash.opacity(hovering ? 0.14 : 0.08), in: shape)
+            .background(filled ? CE.accentFill : clean ? picked ? CE.pickedFill : hovering ? CE.optionHover : CE.controlFill : CE.wash.opacity(hovering ? 0.14 : 0.08), in: shape)
             .overlay { if !CE.isStandard, !CE.borderless, !filled { shape.strokeBorder(CE.line, lineWidth: CE.borderWidth) } }
             .opacity(enabled ? 1 : 0.5)
             .contentShape(shape)
@@ -825,8 +848,12 @@ struct DecisionEvidenceLine: View {
     var body: some View {
         if let text = Self.text(decision) {
             Button(action: action) {
-                Label(text, systemImage: "paperclip").foregroundStyle(CE.accent)
-                    .fixedSize(horizontal: false, vertical: true).quietHitArea()
+                HStack(spacing: 5) {
+                    Label(text, systemImage: "paperclip").foregroundStyle(CE.macClean ? CE.ink2 : CE.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if CE.macClean { Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true) }
+                }
+                .quietHitArea()
             }
             .buttonStyle(.plain)
             .font(isMac ? CEFont.secondary : .footnote)

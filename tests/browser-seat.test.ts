@@ -100,7 +100,7 @@ describe("읽고 누르기", () => {
   });
   test("agent-browser 의 오류 글은 옮기지 않는다(화면의 글이 섞여 있다)", async () => {
     const t = setup(); await t.open(); t.agent.did = c => c.action === "click" ? { success: false, error: "Element \"비밀스러운 글\" went wrong" } : undefined;
-    const out = await t.team.run(t.who("a"), { action: "click", n: "e2" }); expect(out).toEqual({ text: "누르지 못했다. read 로 확인한다", isError: true });
+    const out = await t.team.run(t.who("a"), { action: "click", n: "e2" }); expect(out).toEqual({ text: "누르지 못했다고 나왔지만 이미 됐을 수 있다. 다시 하기 전에 read 로 확인한다", isError: true });
     expect(JSON.stringify([...logged.mock.calls, ...quiet.mock.calls])).not.toContain("비밀스러운");
   });
   test("작업 폴더 밖을 가리키는 심볼릭 링크로는 저장하지 않는다", async () => {
@@ -111,7 +111,7 @@ describe("읽고 누르기", () => {
 });
 
 describe("자리와 차례", () => {
-  test("한 직원의 부름은 하나씩, 서버 전체로는 넷까지", async () => {
+  test("한 직원의 부름은 하나씩, 서버 전체로는 정한 수까지", async () => {
     const t = setup({ limits: { together: 2 } }); for (const id of ["a", "b", "c"]) await t.open(id);
     t.agent.did = async () => { await Bun.sleep(30); }; t.agent.most = 0;
     const got = await Promise.all(["a", "a", "b", "c"].map(id => t.team.run(t.who(id), { action: "read" })));
@@ -232,6 +232,112 @@ describe("말없이 빠지지 않는다", () => {
     const out = await t.team.run(t.who("a"), { action: "read" }); expect(out.text.match(/내려받음/g)).toHaveLength(BROWSER_LIMITS.downloads); expect(out.text).toContain("파일 5개는 한 번에 받는 한도"); expect(readdirSync(folder)).toEqual([]);
     const tab = [...t.chrome.tabs.keys()].at(-1)!; t.chrome.download("뒤.csv"); await until(() => t.browser.teamTab("a")!.downloads.size > BROWSER_LIMITS.downloads, "받음"); const popup = t.chrome.attach(tab); await until(() => t.browser.teamTab("a")!.targetId === popup, "새 창");
     await t.team.run(t.who("a"), { action: "close" }); expect(readdirSync(folder)).toEqual([]); expect(tab).not.toBe(popup);
+  });
+});
+
+describe("잃었을 때 사실대로 말한다", () => {
+  const session = (t: ReturnType<typeof setup>) => [...t.chrome.tabs.values()].at(-1)!.sessionId;
+  /** 데몬에게 간 누르기의 수. */
+  const clicks = (t: ReturnType<typeof setup>) => t.agent.commands.filter(c => c.action === "click").length;
+  test("더 불러오는 요청이 실패하면 모두 불러왔다고 하지 않는다", async () => {
+    const t = setup(); await t.open(); let fail: (() => void) | null = null, down = 0;
+    Object.assign(t.chrome.page, { scrollOnce: () => { if (!down++) fail?.(); return { end: true, height: 1 }; }, peekEnd: null }); const all = async () => { down = 0; return (await t.team.run(t.who("a"), { action: "read", all: true })).text; };
+    const answer = (type: string, status: number) => t.chrome.event("Network.responseReceived", { requestId: "r1", type, response: { status } }, session(t)), broke = (more: object) => t.chrome.event("Network.loadingFailed", { requestId: "r1", type: "Fetch", errorText: "net::ERR_CONNECTION_RESET", ...more }, session(t));
+    for (const ok of [() => answer("Fetch", 200), () => answer("Image", 404), () => broke({ canceled: true }), () => broke({ corsErrorStatus: {} }), () => broke({ blockedReason: "other" })]) { fail = ok; expect(await all()).toContain("끝까지 내려 모두 불러왔다"); }
+    fail = () => answer("XHR", 500); const five = await all(); expect(five).toContain("1번 실패했다. 빠진 것이 있을 수 있다"); expect(five).not.toContain("모두 불러왔다");
+    // 같은 화면에서 다시 모아도 빠진 것은 그대로다. 새로 열면 처음부터 센다.
+    fail = null; expect(await all()).toContain("빠진 것이 있을 수 있다");
+    await t.open(); expect(await all()).toContain("모두 불러왔다"); fail = () => broke({}); expect(await all()).toContain("1번 실패했다");
+  });
+  test("네트워크 프로세스가 죽으면 요청이 취소라고 와도 실패로 센다", async () => {
+    const t = setup(); await t.open(); let down = 0, pid = 0;
+    Object.assign(t.chrome.page, { scrollOnce: () => { if (!down++) { t.chrome.networkPid = pid; t.chrome.event("Network.loadingFailed", { requestId: "r1", type: "Fetch", errorText: "net::ERR_ABORTED", canceled: true }, session(t)); } return { end: true, height: 1 }; }, peekEnd: null });
+    const all = async () => { down = 0; return (await t.team.run(t.who("a"), { action: "read", all: true })).text; };
+    // 아직 다시 뜨지 않았을 때와 새로 뜬 뒤 모두 안다. 새로 연 화면에서는 새 프로세스부터 본다.
+    expect(await all()).toContain("1번 실패했다"); pid = 901; await t.open(); expect(await all()).toContain("1번 실패했다"); await t.open(); expect(await all()).toContain("모두 불러왔다");
+  });
+  test("맨 아래를 잠깐 본 뒤에는 오가는 요청이 있어도 앞자리로 돌아온다", async () => {
+    const t = setup(); let asked = 0; t.chrome.page.peekEnd = () => { if (asked++) return false; t.chrome.event("Network.requestWillBeSent", { requestId: "slow", request: {} }, session(t)); return { height: 9_000, text: "1", top: 0 }; };
+    const out = await t.open(); expect(asked).toBe(2); expect(out.text).toContain("내리면 글이 더 나오거나 바뀌는 화면이다");
+  });
+  test("누르기를 보낸 뒤에 화면이 죽거나 닫히거나 데몬이 끊기면 이미 됐을 수 있다고 말하고, 읽다가 그러면 말하지 않는다", async () => {
+    const t = setup(), crash = async () => { t.chrome.event("Inspector.targetCrashed", {}, session(t)); await until(() => !t.browser.teamTabs().length, "닫힘"); }, maybe = "이미 됐을 수 있다. 다시 하기 전에 open 으로 열어 확인한다";
+    // agent-browser 는 '세션이 없다'고 답한다. 번호가 없다는 말로 바꾸면 AI 가 다시 누른다.
+    await t.open(); t.agent.did = async c => { if (c.action === "click") { await crash(); return { success: false, error: "Session with given id not found." }; } };
+    const died = await t.team.run(t.who("a"), { action: "click", n: "e2" }); expect(died).toEqual({ text: `화면이 죽었다. 누르거나 보낸 것은 ${maybe}: https://www.example.com/one`, isError: true });
+    // 누르기는 됐다고 했는데 결과를 읽다가 잃은 것.
+    t.agent.did = () => {}; await t.open(); t.agent.did = async c => { if (c.action === "snapshot") { await crash(); throw new AgentGone(); } };
+    expect((await t.team.run(t.who("a"), { action: "click", n: "e2" })).text).toContain(maybe);
+    t.agent.did = () => {}; await t.open(); t.agent.did = c => { if (c.action === "click") throw new AgentGone(true); };
+    const steps = await t.team.run(t.who("a"), { steps: [{ action: "type", n: "e3", text: "가" }, { action: "click", n: "e2" }] }); expect(steps.text).toContain(maybe); expect(steps.text).toContain("앞의 1개는 했고 2번째(click)를 하다 멈췄다");
+    t.agent.did = () => {}; await t.open(); t.agent.did = async c => { if (c.action === "snapshot") { await crash(); throw new AgentGone(); } };
+    const read = await t.team.run(t.who("a"), { action: "read" }); expect(read.text).toContain("화면이 죽었다. open 으로 다시 연다: https://www.example.com/one"); expect(read.text).not.toContain("이미 됐을");
+    expect(JSON.stringify([...logged.mock.calls, ...quiet.mock.calls])).not.toContain("www.example.com");
+  });
+  test("누르지 않은 것이 확실한 까닭에는 이미 됐을 수 있다고 하지 않는다", async () => {
+    const t = setup(); await t.open();
+    for (const [error, said] of [["Element 'x' is covered by <div>", "덮고 있어"], ["Unknown ref: e2", "없어졌다"], ["Element is disabled", "쓸 수 없게"], ["'x' cannot be clicked safely: moving", "누르지 못했다. read"]] as const) {
+      t.agent.did = c => c.action === "click" ? { success: false, error } : undefined;
+      const out = await t.team.run(t.who("a"), { action: "click", n: "e2" }); expect(out.text).toContain(said); expect(out.text).not.toContain("이미 됐을");
+    }
+    // 글을 쓴 뒤 엔터가 실패한 것은 모르는 일이다.
+    t.agent.did = c => c.action === "press" ? { success: false, error: "went wrong" } : undefined;
+    expect((await t.team.run(t.who("a"), { action: "type", n: "e3", text: "가", enter: true })).text).toContain("이미 됐을 수 있다");
+  });
+  test("다른 출처 프레임이 죽으면 그 프레임만 떼고 화면은 그대로 읽는다", async () => {
+    const t = setup(); await t.open(); const tab = t.browser.teamTab("a")!, frame = t.chrome.frame(); await until(() => tab.owns(frame), "프레임"); t.chrome.mute.add(`Page.getFrameTree ${frame}`);
+    t.chrome.event("Inspector.targetCrashed", {}, frame); await until(() => !tab.owns(frame), "떼기");
+    const at = Date.now(), out = await t.team.run(t.who("a"), { action: "read", from: 0 }); expect(out.isError).toBeUndefined(); expect(out.text).toContain("# 처음"); expect(out.text).toContain("읽지 못한 프레임 1개"); expect(Date.now() - at).toBeLessThan(3_000);
+    expect(t.browser.teamTab("a")).toBe(tab); expect((await t.open()).text).not.toContain("읽지 못한 프레임");
+  });
+  test("다 뜨지 않는 화면도 글이 그대로면 읽고, 아직 뜨는 중이라고 말한다. 그 뒤의 누르기는 다시 기다리지 않는다", async () => {
+    const t = setup(); t.chrome.neverLoads = true; t.chrome.page.drawnMark = "10:200"; const at = Date.now(), out = await t.open(); expect(Date.now() - at).toBeLessThan(5_000);
+    expect(out.text).toContain("# 처음"); expect(out.text).toContain("사이트가 아직 다 뜨지 않았다"); expect(t.browser.teamTab("a")!.moving).toBe(false);
+  });
+  test("작은 화면인데 구조가 오지 않으면 데몬을 새로 붙여 다시 읽는다. 화면이 크다고 하지 않는다", async () => {
+    const t = setup({ limits: { readMs: 50 } }); await t.open(); let dead = 1; Object.assign(t.chrome.page, { pageSize: 40, pageWords: { text: "보이는 글", more: false } });
+    t.agent.did = c => { if (c.action === "snapshot" && dead-- > 0) throw new AgentGone(true); };
+    const again = await t.team.run(t.who("a"), { action: "read", from: 0 }); expect(again.text).toContain("# 처음"); expect(again.text).not.toContain("너무 커서");
+    dead = 2; const words = await t.team.run(t.who("a"), { action: "read", from: 0 }); expect(words.text).toContain("보이는 글"); expect(words.text).toContain("구조를 받지 못해"); expect(words.text).not.toContain("너무 커서");
+    expect((await t.team.run(t.who("a"), { action: "read", from: 0 })).text).toContain("# 처음");
+  });
+  test("오래 쉬어 닫힌 화면과 대표가 로그인을 지운 화면은 까닭을 한 번 말한다", async () => {
+    const t = setup({ limits: { tabs: 1 } }); await t.open("a"); await t.open("b", "https://www.example.com/two");
+    expect((await t.team.run(t.who("a"), { action: "read" })).text).toBe("화면이 닫혀 있었다. 앞서 보던 주소를 open 으로 다시 연다: https://www.example.com/one");
+    await t.team.clear("대표가 로그인을 지워 화면을 닫았다"); expect((await t.team.run(t.who("b"), { action: "read" })).text).toBe("대표가 로그인을 지워 화면을 닫았다. open 으로 다시 연다");
+    expect((await t.team.run(t.who("b"), { action: "read" })).text).toBe("열어 둔 화면이 없다. open 으로 연다");
+  });
+  test("누른 뒤 찾는 말이 없으면 바뀐 것을 준다. 읽기만 했으면 없다고만 한다", async () => {
+    const t = setup(); await t.open(); t.agent.did = c => { if (c.action === "click") t.agent.tree += '\n- StaticText "새로 나온 글"'; };
+    const out = await t.team.run(t.who("a"), { steps: [{ action: "click", n: "e2" }], find: "없는 말" }); expect(out.text).toContain('"없는 말" 가 든 글이 없어 바뀐 것을 준다'); expect(out.text).toContain("+ 새로 나온 글"); expect(clicks(t)).toBe(1);
+    expect((await t.team.run(t.who("a"), { action: "read", find: "없는 말" })).text).toContain('이 화면에 "없는 말" 가 든 글이 없다');
+  });
+  test("파일을 주는 주소에 save 와 find 를 함께 적으면 앞 화면을 섞지 않는다", async () => {
+    const t = setup(), url = "https://www.example.com/invoice.pdf"; await t.open(); t.chrome.files[url] = "영수증.pdf";
+    for (const more of [{ save: true }, { find: "처음" }, { all: true }]) { const out = await t.team.run(t.who("a"), { action: "open", url, ...more }); expect(out.text).toContain("내려받음"); expect(out.text).not.toContain("저장함"); expect(out.text).not.toContain("[웹 화면"); if (more.find) expect(out.text).toContain("파일 안은 찾지 않았다"); }
+  });
+  test("프레임 하나에만 뜬 창은 그 프레임의 것이라고 말한다", async () => {
+    const t = setup(), facts = (more: object) => ({ title: "바깥", folded: 0, canvases: 0, scrolls: 0, login: false, modal: false, spans: 0, veiled: [], inert: true, area: 90_000, app: "", ...more }); await t.open(); const tab = t.browser.teamTab("a")!, frame = t.chrome.frame(); await until(() => tab.owns(frame), "프레임"); let n = 0;
+    t.chrome.page.pageFacts = () => n++ ? facts({ title: "동의 창", modal: true }) : facts({}); const out = await t.team.run(t.who("a"), { action: "read", from: 0 });
+    expect(out.text).toContain('프레임 "동의 창"에 창이 떠 있어 그 프레임은 창 안만 읽힌다'); expect(out.text).not.toContain("창이 떠 있어 그 창 안만");
+  });
+  test("내려온 화면의 사진은 지금 보이는 자리를 찍는다", async () => {
+    const t = setup(); Object.assign(t.chrome.page, { listFields: { fields: [], rest: [], known: [] } }); await t.open(); t.chrome.scrolled = 4_321; await t.team.run(t.who("a"), { action: "shot" });
+    expect(t.chrome.sent("Page.captureScreenshot").at(-1)!.params.clip).toMatchObject({ x: 0, y: 4_321, width: 1_200, height: 700 });
+  });
+  test("답하지 않는 것이 브라우저 전체면 바로 끝내고, 다음 open 이 새로 켠다", async () => {
+    const t = setup(); await t.open(); t.chrome.mute.add("Browser.getVersion"); const live = Reflect.get(t.browser, "live"), at = Date.now();
+    Reflect.get(t.browser, "stuck").call(t.browser, live, session(t), "Page.getFrameTree"); t.chrome.mute.delete("Browser.getVersion");
+    const again = await t.open(); expect(again.text).toContain("# 처음"); expect(t.chrome.starts).toHaveLength(2); expect(Date.now() - at).toBeLessThan(10_000);
+  });
+  test("메모리를 돌려받는 것은 턴이 이어지는 직원이 없을 때만 한다", async () => {
+    const t = setup({ limits: { freezeMs: 30 } }); t.busy.add("a"); await t.open(); const slims = () => t.chrome.sent("Memory.simulatePressureNotification").length;
+    await until(() => t.chrome.sent("Page.setWebLifecycleState").some(m => m.params.state === "frozen"), "얼리기"); await Bun.sleep(50); expect(slims()).toBe(0);
+    const tidy = () => Reflect.get(t.team, "tidy").call(t.team); tidy(); expect(slims()).toBe(0); t.busy.delete("a"); tidy(); await until(() => slims() === 1, "돌려받기"); tidy(); await Bun.sleep(20); expect(slims()).toBe(1);
+  });
+  test("데몬이 모자라면 턴이 끝난 직원의 것부터 뗀다", async () => {
+    const t = setup({ limits: { daemons: 2 } }); t.busy.add("a"); await t.open("a"); await t.open("b"); await t.open("c"); const started = t.agent.started;
+    await t.team.run(t.who("a"), { action: "read" }); expect(t.agent.started).toBe(started); await t.team.run(t.who("b"), { action: "read" }); expect(t.agent.started).toBe(started + 1);
   });
 });
 

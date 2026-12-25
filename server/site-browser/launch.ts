@@ -32,11 +32,13 @@ export function launchArgs({ profile, mode, version, lang = "ko", allowLocal }: 
   const near = NEAR.filter(host => !(allowLocal && host === "127.*"));
   return [
     `--user-data-dir=${profile}`, "--remote-debugging-pipe", ...(mode === "headless" ? ["--headless=new", "--force-device-scale-factor=2"] : ["--no-startup-window"]), "--use-mock-keychain",
-    "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-extensions",
+    "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-extensions", ...(mode === "headless" ? ["--disable-component-extensions-with-background-pages"] : []),
     "--disable-breakpad", "--disable-crash-reporter", "--disable-gpu", "--mute-audio", "--no-pings", "--metrics-recording-only", "--disable-domain-reliability",
     "--disk-cache-dir=/dev/null/x", "--window-size=1280,900", `--lang=${lang}`,
     // 끄지 않으면 WebRTC 를 쓰는 화면이 mDNS 소켓을 열어 macOS 가 '로컬 네트워크' 권한을 물을 수 있다. 아래 webrtc 설정과 함께 있어야 이 Mac 의 주소도 가지 않는다.
-    "--disable-features=MediaRouter,DialMediaRouteProvider,CastMediaRouteProvider,WebRtcHideLocalIpsWithMdns",
+    // 창이 없으면 주소창과 새로고침 단추를 그리는 화면(웹으로 만들어져 프로세스를 하나씩 쓴다)도 쓸 일이 없다. 끄면 화면 하나를 연 브라우저가 약 410MB 에서 260MB 로 준다. 읽는 글과 시간은 같다(재 봄: docs/spec.md).
+    // ProcessPerSite…: Chrome 은 같은 사이트의 탭 둘을 한 프로세스에 넣을 때가 있다. 그러면 한 직원의 화면이 멈추거나 죽을 때 같은 사이트를 보는 다른 직원의 화면도 함께 멈춘다(재 봄: 14번 가운데 3번은 10초 넘게, 길게는 29초).
+    `--disable-features=MediaRouter,DialMediaRouteProvider,CastMediaRouteProvider,WebRtcHideLocalIpsWithMdns${mode === "headless" ? ",WebUIReloadButton,WebUIOmniboxPopup,WebUIOmniboxAimPopup,ProcessPerSiteUpToMainFrameThreshold" : ""}`,
     `--host-resolver-rules=${[...allowLocal ? ["MAP *.iamceo.test 127.0.0.1"] : [], ...near.map(host => `MAP ${host} ~NOTFOUND`)].join(", ")}`,
     `--user-agent=${userAgent(version)}`, ...(mode === "headless" ? ["about:blank"] : []),
   ];

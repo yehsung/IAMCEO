@@ -131,6 +131,7 @@ export async function loginApi(t: LoginFixture) {
   const server = await startServer({ config: t.config, store: t.store, bus: t.bus, orch: t.orch, detectHosts: () => [] });
   const base = `http://127.0.0.1:${server.port}`, auth = { Authorization: "Bearer code" };
   return {
+    base,
     stop: () => server.stop(),
     call: (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => fetch(base + path, { method, headers: { ...auth, ...headers, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }),
     raw: (path: string, head: unknown, secret: string, headers: Record<string, string> = {}) => fetch(base + path, { method: "POST", headers: { ...auth, "content-type": "application/octet-stream", ...headers }, body: bytes(`${typeof head === "string" ? head : JSON.stringify(head)}\n${secret}`) }),

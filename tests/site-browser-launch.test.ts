@@ -22,6 +22,11 @@ test("관과 전용 프로필로만 띄우고, 포트·기록·보호 끄기는 
     expect(args.includes("--force-device-scale-factor=2")).toBe(mode === "headless");
     expect(all).toContain("WebRtcHideLocalIpsWithMdns"); expect(all).toContain("MAP 127.* ~NOTFOUND"); expect(all).toContain("MAP *.ts.net ~NOTFOUND");
     expect(all).not.toContain("iamceo.test");
+    // 같은 사이트를 보는 두 직원의 탭이 한 프로세스를 나눠 쓰지 않는다: 하나가 멈추면 둘 다 멈춘다.
+    expect(all.includes("ProcessPerSiteUpToMainFrameThreshold")).toBe(mode === "headless");
+    // 주소창·새로고침 단추를 그리는 화면은 창이 없을 때만 끈다. 사이트의 화면에 영향이 있는 값은 어느 쪽에도 없다.
+    for (const drawn of ["WebUIReloadButton", "WebUIOmniboxPopup", "WebUIOmniboxAimPopup", "--disable-component-extensions-with-background-pages"]) expect(all.includes(drawn), drawn).toBe(mode === "headless");
+    expect(args.filter(a => a.startsWith("--disable-features="))).toHaveLength(1); expect(all).not.toMatch(/process-per-site|renderer-process-limit|js-flags|single-process/);
   }
   expect(userAgent("159.0.8154.112")).toContain("Chrome/159.0.0.0"); expect(userAgent("159.0.8154.112")).not.toContain("Headless");
 });

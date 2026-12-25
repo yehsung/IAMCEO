@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listAgentTools } from "../server/agent-tools.ts";
+import { handleAgentTool, listAgentTools } from "../server/agent-tools.ts";
 import { AGENT_VERSION, AgentInstall } from "../server/site-browser/agent.ts";
 import { SECRET_MARK } from "../server/site-browser/bridge.ts";
 import { fieldMark } from "../server/site-browser/secret.ts";
@@ -152,7 +152,7 @@ describe("웹 일에 쓸 브라우저 고르기", () => {
   });
   test("Aside 를 고르면 Aside 에 넣고, 카드에 그렇게 적고, 쓰는 중이면 넣지 않는다", async () => {
     const t = await setup(); await t.choose({ kind: "aside" });
-    const card = await t.card(); expect(card.siteLogin?.browser).toEqual({ kind: "aside" });
+    const card = await t.card(); expect(card.siteLogin?.browser).toEqual({ kind: "aside" }); expect(card.title).toBe(`${HOST} 로그인이 필요해요`);
     t.aside.busyAt = { folder: "/어딘가" };
     expect(await codeOf(() => t.submit(card.id, PASSWORD))).toBe("site_login_busy"); expect((await t.logins.state(card.id)).busy).toEqual({});
     t.aside.busyAt = null;
@@ -162,7 +162,7 @@ describe("웹 일에 쓸 브라우저 고르기", () => {
   });
   test("직접 정한 브라우저: 칸 없는 카드, 값은 받지 않고, 누름을 그대로 믿는다", async () => {
     const t = await setup(); await t.choose({ kind: "custom", name: "내 Chrome" });
-    const card = await t.card(); expect(card.siteLogin).toMatchObject({ browser: { kind: "custom", name: "내 Chrome" }, fields: { id: false, password: false }, host: HOST });
+    const card = await t.card(); expect(card.siteLogin).toMatchObject({ browser: { kind: "custom", name: "내 Chrome" }, fields: { id: false, password: false }, host: HOST }); expect(card.title).toBe(`${HOST} 로그인이 필요해요`);
     expect([t.site.opened.length, t.aside.opened.length, card.detail.includes("내 Chrome")]).toEqual([0, 0, true]);
     for (const work of [() => t.submit(card.id, PASSWORD), () => t.logins.view(card.id, { width: 390, height: 700 }, "a"), () => t.logins.show(card.id)]) expect(await codeOf(work)).toBe("site_login_by_hand");
     expect((await t.logins.check(card.id, false)).phase).toBe("done");
@@ -195,6 +195,20 @@ describe("웹 일에 쓸 브라우저 고르기", () => {
     live().seenAt -= 60_000; await t.choose({ kind: "aside" }); expect([t.site.live, live()]).toEqual([0, null]); expect(await codeOf(() => t.logins.frame(card.id, key, "폰", 0))).toBe("site_login_gone");
     await t.choose({ kind: "own" }); await t.logins.idle(); const again = await view(); t.site.focus = { origin: ORIGIN, password: true };
     await t.logins.text(card.id, again.key, "폰", { origin: ORIGIN, hidden: true, confirmNew: true }, bytes("지어낸 값")); live().seenAt -= 60_000; expect(await codeOf(() => t.orch.clearWebLogins())).toBe("web_browser_busy");
+  });
+  test("방금 로그인했어도, 로그인을 지우거나 브라우저를 바꾼 뒤에는 카드를 다시 올린다. 서버를 다시 켜도 그렇다", async () => {
+    for (const change of [(t: Awaited<ReturnType<typeof setup>>) => t.choose({ kind: "aside" }), (t: Awaited<ReturnType<typeof setup>>) => t.orch.clearWebLogins()]) {
+      const t = await setup(), card = await t.card(); expect((await t.send(card.id, PASSWORD)).phase).toBe("done");
+      t.site.signed = false; expect(JSON.stringify(await t.ask())).toContain("조금 전에 로그인했다");
+      await change(t); (t.logins as any).skipped.clear(); const again = await t.ask(); expect(JSON.stringify(again)).toContain("카드를 올렸다");
+      // 끝난 카드의 기록은 그대로다.
+      expect(t.store.requireDecision(card.id).siteLogin).toMatchObject({ state: "done", doneBy: "form" });
+    }
+  });
+  test("브라우저를 바꾼 뒤 아직 이어지지 않은 세션이 browser 를 부르면 까닭과 할 일을 말한다", async () => {
+    const t = await setup(), call = async () => (await handleAgentTool(t.orch, t.store.requireMember(t.lead.id), "browser", { action: "read" })) as { text: string; isError?: boolean };
+    await t.choose({ kind: "aside" }); expect(await call()).toEqual({ text: "대표가 웹 일에 쓸 브라우저를 바꿨다. 이 턴을 끝내면 새 방식으로 이어진다", isError: true });
+    t.site.here = false; expect((await call()).text).toBe("쓸 수 없는 도구입니다: browser");
   });
   test("남은 로그인 지우기: 끄고 프로필을 없앤다. 받아 둔 브라우저는 그대로다", async () => {
     const home = temp(), chrome = new FakeChrome(), browser = chrome.browser(home); cleanup.push(() => browser.close());

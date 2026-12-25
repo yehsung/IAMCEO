@@ -25,6 +25,8 @@ export class ChosenBrowser implements SiteBrowser {
 /** 세션의 적용 기록에 적는 값. 사이트 로그인을 아는 세션에만 적으므로, 이 기능이 없던 판에서 떠 있던 세션도 쉴 때 한 번 다시 열려 도구를 받는다. */
 export const choiceKey = (choice: WebBrowserChoice | undefined): string => !choice ? "own" : choice.kind === "custom" ? `custom:${choice.name}` : choice.kind;
 export const sameChoice = (a: WebBrowserChoice | undefined, b: WebBrowserChoice | undefined): boolean => choiceKey(a) === choiceKey(b);
+/** 대표가 브라우저를 바꾼 뒤, 바꾸기 전에 열린 세션이 browser 도구를 부르면 하는 말: 까닭과 이어서 할 일. */
+export const WEB_BROWSER_CHANGED = ["대표가 웹 일에 쓸 브라우저를 바꿨다", "이 턴을 끝내면 새 방식으로 이어진다"] as const;
 /** 지침과 카드에 들어가는 이름. 한 줄, 1~40자, 제어 글자 없음. 틀리면 null. */
 export function browserName(raw: string): string | null {
   const name = raw.normalize("NFC").trim();

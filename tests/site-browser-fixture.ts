@@ -27,8 +27,14 @@ export class FakeChrome {
   /** 관으로 온 명령 그대로(글자). */
   lines: string[] = [];
   failInsert = false;
-  /** 화면에서 돈 우리 함수(pageFacts·pageWords 등)의 답. */
+  /** 화면에서 돈 우리 함수(pageFacts·pageWords 등)의 답. 함수를 두면 부를 때마다 부른다. */
   page: Record<string, unknown> = {};
+  /** 글은 다 나왔는데 다 떴다는 소식(load)이 오지 않는다. */
+  /** 네트워크 프로세스. 죽으면 0, 다시 뜨면 다른 번호. */
+  networkPid = 900;
+  neverLoads = false;
+  /** 화면이 내려와 있는 만큼. */
+  scrolled = 0;
   /** 답하지 않는 명령. */
   mute = new Set<string>();
   cookies: Record<string, unknown>[] = [];
@@ -70,6 +76,12 @@ export class FakeChrome {
     this.asking.set(sessionId, this.asking.get(sessionId) ?? []);
     this.event("Page.javascriptDialogOpening", { type: "confirm", message }, sessionId);
   }
+  /** 이 탭에 다른 출처 프레임이 붙었다. */
+  frame(targetId = [...this.tabs.keys()].at(-1)!): string {
+    const sessionId = `F${++this.n}`;
+    this.event("Target.attachedToTarget", { sessionId, waitingForDebugger: false, targetInfo: { targetId: `frame-${sessionId}`, type: "iframe", url: "https://ads.example.com/" } }, this.tabs.get(targetId)!.sessionId);
+    return sessionId;
+  }
   /** 화면이 스스로 닫혔다(죽음). */
   crash(targetId = [...this.tabs.keys()].at(-1)!) { const { sessionId } = this.tabs.get(targetId)!; this.tabs.delete(targetId); this.event("Target.detachedFromTarget", { sessionId, targetId }); }
   /** 파일 하나를 받기 시작해 끝낸다. */
@@ -89,6 +101,7 @@ export class FakeChrome {
     const [targetId, tab] = [...this.tabs].find(([, t]) => t.sessionId === sessionId) ?? ["", null];
     switch (method) {
       case "Browser.getVersion": return say({ product: "Chrome/1.2.3.4" });
+      case "SystemInfo.getProcessInfo": return say({ processInfo: [{ type: "browser", id: 1 }, ...(this.networkPid ? [{ type: "network.mojom.NetworkService", id: this.networkPid }] : [])] });
       case "Browser.close": say(); this.exit(0); return;
       case "Target.createTarget": { const made = this.starts.at(-1)!.command.includes("--headless=new") ? this.attach() : `W${++this.n}`; if (made.startsWith("W")) this.event("Target.targetCreated", { targetInfo: { targetId: made, type: "page" } }); return say({ targetId: made }); }
       case "Target.closeTarget": { const gone = this.tabs.get(params.targetId); this.tabs.delete(params.targetId); say({ success: true }); if (gone) this.event("Target.detachedFromTarget", { sessionId: gone.sessionId, targetId: params.targetId }); return; }
@@ -97,13 +110,14 @@ export class FakeChrome {
         if (this.files[params.url]) { say({ frameId: targetId, loaderId, isDownload: true, errorText: "net::ERR_ABORTED" }); this.download(this.files[params.url]!, targetId); return; }
         if (tab) tab.url = params.url;
         say({ frameId: targetId, loaderId });
-        return this.event("Page.lifecycleEvent", { frameId: targetId, loaderId, name: "load" }, sessionId);
+        this.event("Page.frameNavigated", { frame: { id: targetId, url: params.url }, type: "Navigation" }, sessionId);
+        return this.event("Page.lifecycleEvent", { frameId: targetId, loaderId, name: this.neverLoads ? "DOMContentLoaded" : "load" }, sessionId);
       }
       case "Page.getFrameTree": return say({ frameTree: { frame: { id: targetId } } });
       case "Page.createIsolatedWorld": return say({ executionContextId: 7 });
       case "Page.getNavigationHistory": return say({ currentIndex: 0, entries: [{ url: tab?.url ?? "" }] });
       case "Page.captureScreenshot": return say({ data: "anBlZw==" });
-      case "Page.getLayoutMetrics": return say({ cssLayoutViewport: { clientWidth: 1_200, clientHeight: 700 } });
+      case "Page.getLayoutMetrics": return say({ cssLayoutViewport: { clientWidth: 1_200, clientHeight: 700, pageX: 0, pageY: this.scrolled }, cssVisualViewport: { clientWidth: 1_200, clientHeight: 700, pageX: 0, pageY: this.scrolled } });
       case "Accessibility.getFullAXTree": return say({ nodes: this.ax[sessionId!] ?? [] });
       case "DOM.getDocument": return say({ root: { backendNodeId: 1 } });
       case "Runtime.evaluate": return say({ result: { value: this.inPage(String(params.expression), tab?.url ?? "") } });
@@ -115,7 +129,7 @@ export class FakeChrome {
   private inPage(code: string, url: string): unknown {
     const name = /^\((?:async )?function (\w+)/.exec(code)?.[1];
     if (name === "lookFrame") { const { origin, pathname: path } = new URL(url); return { origin, path, doc: 1, loaded: true, passwords: 1, id: true, code: false, codeBoxes: 0, change: false, logout: false, captcha: false, keypad: false, action: true, area: 100_000 }; }
-    if (name && name in this.page) return this.page[name];
+    if (name && name in this.page) { const value = this.page[name]; return typeof value === "function" ? value() : value; }
     return name === "checkField" ? "ok" : name === "readyField" ? 0 : name === "filledField" ? { length: 5, focused: true } : null;
   }
   /** 이 가짜를 띄우는 브라우저. 실행 파일 자리에는 빈 파일을 둔다. */

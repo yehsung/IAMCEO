@@ -20,7 +20,7 @@ import { CdpPipe, type CdpEvent, type CdpHooks, type PipeIO } from "./pipe.ts";
 import { sweepBrowsers } from "./sweep.ts";
 import { Tab, type TabDownload, type TabOwner } from "./tab.ts";
 
-export const BROWSER_LIMITS = { restMs: 3 * 60_000, keepMs: 60_000, windowKeepMs: 5_000, cookieMs: 30 * 86_400_000, crashes: 3, crashMs: 10 * 60_000, download: 200 * 1024 * 1024, downloads: 20, downloadAll: 1024 * 1024 * 1024, popups: 3, startMs: 40_000, closeMs: 10_000 } as const;
+export const BROWSER_LIMITS = { restMs: 3 * 60_000, keepMs: 60_000, windowKeepMs: 5_000, cookieMs: 30 * 86_400_000, crashes: 3, crashMs: 10 * 60_000, download: 200 * 1024 * 1024, downloads: 20, downloadAll: 1024 * 1024 * 1024, popups: 3, startMs: 40_000, closeMs: 10_000, aliveMs: 3_000 } as const;
 
 /** 띄운 프로세스. signal 은 신호로 죽었을 때. */
 export interface BrowserProcess { pid: number; io: PipeIO; exited: Promise<{ code: number | null; signal: string | null }>; closeInput(): void; kill(): void }
@@ -91,6 +91,8 @@ export class OwnBrowser implements SiteBrowser {
   /** 창 모드에 들어가는 중이거나 들어가 있다. */
   private window = false;
   private leaving: Promise<void> | null = null;
+  /** 답하지 않는 탭이 있어 브라우저가 살아 있는지 묻는 중이다. 끝날 때까지 새 탭을 열지 않는다. */
+  private asking: Promise<void> | null = null;
   private readonly lastUrls = new Map<string, string>();
   private readonly settled: ((problem: BrowserProblem | null) => void)[] = [];
   private restTimer: ReturnType<typeof setTimeout> | null = null;
@@ -138,6 +140,7 @@ export class OwnBrowser implements SiteBrowser {
 
   private async ensure(): Promise<Live> {
     for (;;) {
+      await this.asking;
       if (this.closed) throw new BrowserGone("서버가 꺼짐");
       if (this.window) throw new BrowserGone("대표가 로그인 창을 쓰는 중");
       if (this.stopping) { await this.stopping; continue; }
@@ -165,9 +168,9 @@ export class OwnBrowser implements SiteBrowser {
       Object.assign(live, this.open(launchCommand(now.bin, launchArgs({ profile: this.profile, mode, version: now.version, lang, allowLocal })), {
         event: event => this.event(live, event),
         network: (name, requestId, sessionId) => live.sessions.get(sessionId)?.network(name, requestId),
-        openNetwork: (name, sessionId) => passedNetwork(name) && live.linked.has(sessionId) || !!this.options.peer && name === "responseReceived" && !!live.sessions.get(sessionId)?.team,
+        openNetwork: (name, sessionId) => passedNetwork(name) && live.linked.has(sessionId) || (name === "responseReceived" || name === "loadingFailed") && !!live.sessions.get(sessionId)?.team,
         paused: sessionId => !!live.sessions.get(sessionId)?.dialog,
-        stuck: (sessionId, method) => { const tab = live.sessions.get(sessionId); if (tab) { console.warn(`[browser] 답하지 않는 화면을 닫습니다(${method})`); void this.closeTab(live, tab); } },
+        stuck: (sessionId, method) => this.stuck(live, sessionId, method),
         gone: () => this.gone(live),
       }));
       void live.process.exited.then(end => this.exited(live, end));
@@ -203,9 +206,34 @@ export class OwnBrowser implements SiteBrowser {
     live.dead = true;
     live.cdp.end();
   }
+  /** 탭에 보낸 명령이 늦었다. 다른 출처 프레임이면 그 프레임만 떼고, 아니면 탭을 닫는다. 브라우저가 통째로 멈춘 것이면 탭을 닫으라는 말에도 답하지 않으므로 바로 끝낸다. */
+  private stuck(live: Live, sessionId: string, method: string): void {
+    const tab = live.sessions.get(sessionId);
+    if (!tab) return;
+    if (!this.loseFrame(live, tab, sessionId)) { console.warn(`[browser] 답하지 않는 화면을 닫습니다(${method})`); tab.ended = "stuck"; void this.closeTab(live, tab); }
+    if (this.asking) return;
+    const asking = live.cdp.send("Browser.getVersion", {}, undefined, { timeoutMs: BROWSER_LIMITS.aliveMs, soft: true }).then(() => undefined, () => {
+      if (live.dead) return;
+      console.warn("[browser] 브라우저가 답하지 않아 끝냅니다");
+      live.cdp.end();
+    }).finally(() => { if (this.asking === asking) this.asking = null; });
+    this.asking = asking;
+  }
+  /** 죽었거나 답하지 않는 다른 출처 프레임 하나만 뗀다. 우리 세션과, 다리가 직원의 데몬에게 준 세션 둘 다다. 탭 자체의 세션이면 false. */
+  private loseFrame(live: Live, tab: Tab, sessionId: string): boolean {
+    const frame = tab.loseFrame(sessionId);
+    if (!frame) return false;
+    live.sessions.delete(sessionId); live.cdp.drop(sessionId);
+    for (const [at, link] of [...live.linked]) { const one = link.frame(at); if (one?.target === frame) this.unlink(live, at, frame, one.parent); }
+    console.warn("[browser] 죽었거나 답하지 않는 프레임 하나를 뗍니다");
+    return true;
+  }
+  /** 갑자기 닫힌 화면의 주소를 적어 둔다: 팀장이 다시 열 수 있게 한 번 알려 준다. */
+  private remember(memberId: string, tab: Tab): void { if (!tab.barred && /^https?:/.test(tab.at)) this.lastUrls.set(memberId, tab.at); }
   /** 관이 끊겼거나 브라우저가 답하지 않는다. */
   private gone(live: Live): void {
     live.dead = true;
+    for (const tab of live.tabs.values()) { if (tab.team && !tab.openerId) this.remember(tab.owner.slice(5), opened(live, tab).at(-1) ?? tab); tab.ended ||= "gone"; }
     for (const tab of live.tabs.values()) tab.end();
     live.tabs.clear(); live.sessions.clear(); live.fresh.clear(); live.linked.clear();
     this.bridge.end();
@@ -247,6 +275,11 @@ export class OwnBrowser implements SiteBrowser {
     if (!this.live || this.window || this.logins || this.working || this.live.tabs.size) return;
     this.restTimer = setTimeout(() => { if (this.live && !this.window && !this.logins && !this.working && !this.live.tabs.size) void this.stop(); }, this.limits.restMs);
     this.restTimer.unref?.();
+  }
+  /** 네트워크 프로세스의 pid(없으면 0). 앞서 본 것과 다르면 그사이 죽어서, 오가던 요청이 모두 취소로 끝났다. */
+  async network(): Promise<number> {
+    const got = await this.live?.cdp.send("SystemInfo.getProcessInfo", {}, undefined, { soft: true }).catch(() => null);
+    return (got?.processInfo as { type: string; id: number }[] | undefined)?.find(p => p.type.startsWith("network."))?.id ?? 0;
   }
   /** 지울 로그인 상태가 있을 수 있는가. */
   get hasProfile(): boolean { return existsSync(this.profile); }
@@ -304,7 +337,7 @@ export class OwnBrowser implements SiteBrowser {
       // 다리가 붙인 세션에서 붙은 프레임도 그 직원의 것이다.
       if (method === "Target.attachedToTarget") { live.linked.set(params.sessionId, link); link.framed(params, sessionId!); }
       else if (method === "Target.detachedFromTarget") this.unlink(live, params.sessionId, params.targetId, sessionId);
-      else link.heard(event);
+      else { if (method === "Network.requestWillBeSent") link.sessions.get(sessionId!)?.kind(String(params.requestId), String(params.type)); link.heard(event); }
       return;
     }
     switch (method) {
@@ -350,7 +383,22 @@ export class OwnBrowser implements SiteBrowser {
       case "Browser.downloadProgress": return this.progress(live, params);
     }
     const tab = sessionId ? live.sessions.get(sessionId) : undefined;
-    if (method === "Network.responseReceived") { if (tab && params.type === "Document" && this.options.peer?.(String(params.response?.remoteIPAddress ?? "")) === false) { console.warn("[browser] 이 Mac 이나 집 안을 가리키는 주소라 탭을 닫습니다"); tab.barred = true; void this.closeTab(live, tab); } return; }
+    if (method === "Network.responseReceived") {
+      if (tab && params.type === "Document" && this.options.peer?.(String(params.response?.remoteIPAddress ?? "")) === false) { console.warn("[browser] 이 Mac 이나 집 안을 가리키는 주소라 탭을 닫습니다"); tab.barred = true; void this.closeTab(live, tab); } else tab?.answered(String(params.type), Number(params.response?.status));
+      return;
+    }
+    if (method === "Network.loadingFailed") {
+      tab?.network("loadingFailed", String(params.requestId));
+      // 화면이 넘어가며 그만둔 것과 규칙(CORS, 막힌 주소)으로 늘 거절되는 것은 실패가 아니다.
+      if (params.canceled) tab?.canceled(String(params.type)); else if (!params.blockedReason && !params.corsErrorStatus) tab?.answered(String(params.type), 0);
+      return;
+    }
+    if (method === "Inspector.targetCrashed") {
+      if (!tab || this.loseFrame(live, tab, sessionId!)) return;
+      console.warn("[browser] 화면이 죽어 탭을 닫습니다");
+      tab.ended = "crashed"; void this.closeTab(live, tab);
+      return;
+    }
     tab?.event(event);
   }
   /** 다리가 준 세션이 떨어졌다. 다리의 것이 아니면 false. */
@@ -378,6 +426,7 @@ export class OwnBrowser implements SiteBrowser {
     const heir = to && !tab.openerId ? live.tabs.get(to) : undefined;
     if (heir) { for (const [guid, item] of tab.downloads) heir.downloads.set(guid, item); heir.skipped += tab.skipped; }
     if (!tab.openerId && !heir) for (const item of tab.downloads.values()) { if (item.state === "going") void live.cdp.send("Browser.cancelDownload", { guid: item.guid }).catch(() => undefined); if (item.state !== "taken") rmSync(item.path, { force: true }); }
+    if (tab.team && !tab.openerId && !heir) this.remember(tab.owner.slice(5), tab);
     if (tab.team) this.bridge.link(tab.owner.slice(5))?.closed(tab);
     for (const [sessionId, owner] of live.sessions) if (owner === tab) { live.sessions.delete(sessionId); live.cdp.drop(sessionId); }
     tab.end();
@@ -470,10 +519,11 @@ export class OwnBrowser implements SiteBrowser {
     this.lastUrls.delete(memberId);
     return tab;
   }
-  async closeTeam(memberId: string): Promise<void> { const main = this.teamMain(memberId); if (main) await this.dropTab(main); this.lastUrls.delete(memberId); }
+  /** keep 이면 보던 주소를 남긴다(오래 쉬었거나 자리가 모자라 우리가 닫을 때). */
+  async closeTeam(memberId: string, keep = false): Promise<void> { const main = this.teamMain(memberId); if (main) await this.dropTab(main); if (!keep) this.lastUrls.delete(memberId); }
   /** 팀장마다 열어 둔 탭(새 창은 빼고). 오래 쉰 것을 닫거나 얼릴 때 본다. */
   teamTabs(): { memberId: string; tab: Tab }[] { return [...this.live?.tabs.values() ?? []].filter(tab => tab.team && !tab.openerId).map(tab => ({ memberId: tab.owner.slice(5), tab })); }
-  /** 창 모드로 바꾸느라 닫은 이 팀장의 화면 주소. 한 번만 준다. */
+  /** 이 팀장이 닫지 않았는데 닫힌 화면의 주소(창 모드로 바꿈, 오래 쉼, 화면이나 브라우저가 죽음). 한 번만 준다. */
   takeLastUrl(memberId: string): string | null { const url = this.lastUrls.get(memberId) ?? null; this.lastUrls.delete(memberId); return url; }
 
   // ---- 내려받기 ----

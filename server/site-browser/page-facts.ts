@@ -51,6 +51,8 @@ export function pageFacts(): FrameFacts {
   world.__iamceoApp = "";
   return { app, title: String(doc.title).slice(0, 200), folded, canvases, scrolls, login: passwords > 0 || id > 0 && go, modal, spans, veiled, inert: doc.readyState === "complete" && !doc.scripts.length, area: win.innerWidth * win.innerHeight };
 }
+/** 요소의 수. 구조를 읽지 못한 것이 화면이 커서인지 가린다. */
+export function pageSize(): number { return (document as any).getElementsByTagName("*").length; }
 /** 구조를 읽을 수 없을 만큼 큰 화면에서 보이는 글만 차례대로. 표의 칸은 탭으로 나뉜다. 글을 쓰는 칸은 읽는 동안만 감춘다(비밀 칸일 수 있다). 사이트의 요소는 고치지 않는다. */
 export function pageWords(most: number): { text: string; more: boolean } {
   const doc = document as any, roots = [doc, ...[...doc.querySelectorAll("*")].map((el: any) => el.shadowRoot).filter(Boolean)], hide = new CSSStyleSheet();

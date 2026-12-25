@@ -26,7 +26,7 @@ import { oneLineProblem, SESSION_ID_RE, stripControls } from "./text.ts";
 import { Pairing, PAIR_CODE_TTL_MS, tailnetUrls, withMagicDnsNames } from "./pairing.ts";
 import { createPushHandler, requestLanguage, type PushRoutesContext } from "./push/routes.ts";
 import { TerminalStreams, type SocketData as TerminalSocketData } from "./terminal-stream.ts";
-type SocketData = TerminalSocketData & { lite?: boolean; window?: boolean; /** 0.4.0: 승인 카드의 설명을 아는 앱(explain-compat.ts). */ explains?: boolean };
+type SocketData = TerminalSocketData & { lite?: boolean; window?: boolean; /** 이 앱이 아는 새 칸(explain-compat.ts). */ knows?: AppKnows };
 import { ModelCatalogReader } from "./models.ts";
 import { Folders } from "./folders.ts";
 import { checkLocalImportPath, readLocalFile } from "./local-files.ts";
@@ -51,7 +51,7 @@ import type { MessagePreview } from "../shared/push.ts";
 import type { CliAccountsResponse, CliLogin, CliProvider, CliUpdateInfo, CliUpdatesResponse, DiagnoseResult } from "../shared/types.ts";
 import { CLI_INFO } from "../shared/types.ts";
 import { appVersionAtLeast, compatFields, readAppClient, SeenApps } from "./app-version.ts";
-import { explainFor, knowsExplain, stripExplain, withoutExplain } from "./explain-compat.ts";
+import { type AppKnows, appKnows, explainFor, hasNew, stripNew, withoutNew } from "./explain-compat.ts";
 import { serverIdentity } from "./server-identity.ts";
 import { SECRETARY_ALWAYS } from "./secretary-adopt.ts";
 import { leadRulesUnused, secretaryDoctorFacts } from "./secretary-report.ts";
@@ -1098,7 +1098,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       if (!result) throw new ApiError(501, "전달 복구를 지원하지 않습니다", "delivery_recovery_unsupported");
       return Response.json(result, { status: result.outcome === "stopped" ? 200 : 202 });
     }),
-    route("GET", "/api/capabilities", (_req, url) => {
+    route("GET", "/api/capabilities", (req, url) => {
       strictQuery(url, []);
       const body: ServerCapabilities = { contractVersion: 2, capabilities: {
         paging: true, archive: true, realtime: true, delivery: !!ctx.delivery, push: !!ctx.push,
@@ -1142,7 +1142,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         ...v040Capabilities(store.db),
         ...programs.capability(),
         // 0.4.0: 대화창에서 사이트 로그인. 끄지 않았을 때(IAMCEO_SITE_LOGIN=0). 브라우저를 아직 받지 않았어도 켠다.
-        ...(orch.siteLogins?.capability?.() ?? { siteLogin: false, siteLoginView: false, webBrowserChoice: false }),
+        // 0.5.0 이 아닌 앱에는 끈 것으로 답한다: 그 앱의 로그인 화면은 지금 서버와 맞지 않는다(explain-compat.ts).
+        ...(appKnows(req.headers).login ? orch.siteLogins?.capability?.() : undefined) ?? { siteLogin: false, siteLoginView: false, webBrowserChoice: false },
       } };
       return Response.json(body);
     }),
@@ -1258,12 +1259,12 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       // D5: 버전 머리글을 보낸 앱에만 server·compat 을 싣는다. 앱마다 답이 다르니 캐시 열쇠에도 넣는다.
       const versionFields = compatFields(readAppClient(req.headers), VERSION, { serverId: serverIdentity(ctx) });
       // 0.3.5: 가진 칸의 지문을 보낸 앱에는 바뀐 칸만 준다(sync-parts.ts). 머리글이 없는 앱에는 예전 답 그대로다.
-      const have = readSyncMarks(req.headers.get(SYNC_PARTS_HEADER)), explains = knowsExplain(req.headers);
+      const have = readSyncMarks(req.headers.get(SYNC_PARTS_HEADER)), knows = appKnows(req.headers);
       return monitor.run("GET /api/sync build", () => {
         // No await from the generation check through serialization. Concurrent readers share these bytes.
         const generation = JSON.stringify([bus.epoch, bus.seq, urls(), tailnetField()]);
         if (syncGeneration !== generation) { syncCache.clear(); syncPartsCache.clear(); syncGeneration = generation; }
-        const key = JSON.stringify([requestedProjectId, lite, window, versionFields, explains]);
+        const key = JSON.stringify([requestedProjectId, lite, window, versionFields, knows]);
         const reply = (json: string) => new Response(json, { headers: { "Content-Type": "application/json" } });
         const cached = have ? undefined : syncCache.get(key);
         if (cached !== undefined) return reply(cached);
@@ -1286,7 +1287,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
           cursor: bus.cursor,
         };
         const slim = lite && body.state ? { ...body, state: { ...body.state, files: body.state.files.map(liteFile) } } : body;
-        const sent = slim.state && !explains ? { ...slim, state: { ...slim.state, decisions: slim.state.decisions.map(one => one.toolPermission?.explainText ? withoutExplain(one) : one) } } : slim;
+        const sent = slim.state?.decisions.some(one => hasNew(one, knows)) ? { ...slim, state: { ...slim.state, decisions: slim.state.decisions.map(one => hasNew(one, knows) ? withoutNew(one, knows) : one) } } : slim;
         // Bound arbitrary not-found project IDs and old project selections within this generation.
         const remember = <T>(cache: Map<string, T>, value: T): T => {
           if (cache.size >= 32) cache.delete(cache.keys().next().value!);
@@ -2318,7 +2319,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       if (version === "2" && url.searchParams.has("t")) return fail(400, "실시간 연결 주소에 접속 코드를 넣지 마세요", "realtime_code_in_url");
       // G: 기기 열쇠로 연 연결은 그 기기를 끊을 때 닫는다. 공용 코드로 연 연결은 지금처럼 코드 세대로 닫는다.
       const deviceId = auth.principal.kind === "device" ? auth.principal.id : undefined;
-      return server.upgrade(req, { data: { kind: "realtime", protocol: version === "2" ? 2 : 1, authGeneration, deviceId, lite: wantsLite(url), window, explains: knowsExplain(req.headers) } }) ? undefined : fail(400, "WebSocket 요청이 아닙니다", "websocket_required");
+      return server.upgrade(req, { data: { kind: "realtime", protocol: version === "2" ? 2 : 1, authGeneration, deviceId, lite: wantsLite(url), window, knows: appKnows(req.headers) } }) ? undefined : fail(400, "WebSocket 요청이 아닙니다", "websocket_required");
     }
     // 접속 코드가 아니라 그 기기의 좁은 열쇠로만 여는 길이라 접속 코드 검사 앞에 둔다.
     if (noticePreview && path.startsWith("/api/push/preview/")) return noticePreview.read(req, url);
@@ -2824,13 +2825,17 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     const v2Payload = v2 ? withCursor(payload, event, cursor) : null;
     const v2LitePayload = v2 ? (lite === event ? v2Payload : withCursor(litePayload, lite, cursor)) : null;
     const windowPayload = v2 && event.type === "work" ? JSON.stringify({ ...windowWorkEvent(event), ...cursor }) : v2LitePayload;
-    // 0.4.0: 승인 카드의 설명이 든 사건은 그 칸을 아는 앱에만 그대로 보내고, 옛 앱에는 뺀 것을 보낸다. 드문 사건이라 소켓마다 보낸다.
-    const plain = event.type === "decision" ? stripExplain(payload) : payload;
-    if (plain !== payload) {
-      const plainV2 = v2 ? withCursor(plain, event, cursor) : null;
+    // 새 칸(승인 카드의 설명, 로그인 카드)이 든 사건은 그 칸을 아는 앱에만 그대로 보내고, 모르는 앱에는 뺀 것을 보낸다. 드문 사건이라 소켓마다 보낸다.
+    if (event.type === "decision" && stripNew(payload, { explain: false, login: false }) !== payload) {
+      const made = new Map<string, { plain: string; plainV2: string | null }>(), shape = (knows: AppKnows = { explain: false, login: false }) => {
+        const key = `${knows.explain}${knows.login}`;
+        let one = made.get(key);
+        if (!one) { const plain = stripNew(payload, knows); made.set(key, one = { plain, plainV2: v2 ? withCursor(plain, event, cursor) : null }); }
+        return one;
+      };
       for (const ws of sockets) {
         if (ws.data.kind === "terminal" || ws.readyState !== WebSocket.OPEN) continue;
-        const text = ws.data.protocol === 2 ? ws.data.explains ? v2Payload : plainV2 : ws.data.explains ? payload : plain;
+        const { plain, plainV2 } = shape(ws.data.knows), text = ws.data.protocol === 2 ? plainV2 : plain;
         if (text) ws.send(text);
       }
       return;

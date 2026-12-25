@@ -21,6 +21,10 @@ export interface TabDialog { text: string; kind: "confirm" | "prompt" }
 /** 내려받는 파일. path 는 브라우저가 놓은 자리(guid 이름)이고 state 가 done 일 때 온전하다. */
 export interface TabDownload { guid: string; name: string; bytes: number; state: "going" | "done" | "failed" | "too_big" | /** 작업 폴더로 옮겼거나 알렸다. */ "taken"; path: string }
 
+/** 글이 다 나왔는지와 상관없는 요청. 이것만 남았으면 화면이 더 달라지지 않는다. */
+const LIGHT = /^(?:Image|Media|Font|Ping|Manifest|Prefetch|TextTrack)$/, FETCH = /^(?:XHR|Fetch|EventSource|Preflight)$/;
+/** load 가 오지 않는 화면에서, 글이 이만큼 그대로면 그만 기다린다. 남은 것이 그림뿐일 때, 화면이 스스로 부른 자료일 때(load 도 이것은 기다리지 않는다), 스크립트나 프레임일 때. */
+const DRAWN = { light: 1_000, fetch: 2_000, heavy: 8_000 } as const;
 const WORLD = "iamceo", SCALE = 2, KEYS = {
   enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" },
   tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
@@ -46,6 +50,8 @@ function keepOut(): void {
   });
 }
 /** 앞의 keepOut 이 막은 스킴을 꺼낸다(비운다). */
+/** 화면이 달라졌는지 견줄 표시. 글이 아직 없으면 빈 글. */
+function drawnMark(): string { const doc = document as any, text = String(doc.body?.textContent ?? ""); return String(doc.body?.innerText ?? "").trim().length < 20 ? "" : `${doc.getElementsByTagName("*").length}:${text.length}`; }
 export function takeApp(): string { const world = globalThis as any, app = String(world.__iamceoApp || ""); world.__iamceoApp = ""; return app; }
 /* eslint-enable */
 
@@ -55,6 +61,14 @@ export class Tab {
   usedAt = Date.now();
   /** 이 Mac 이나 집 안을 가리키는 주소여서 닫았다. */
   barred = false;
+  /** 사이트나 우리가 부탁해서가 아니라 갑자기 닫혔다: 화면이 죽음, 답하지 않아 우리가 닫음, 브라우저가 끝남. */
+  ended: "crashed" | "stuck" | "gone" | "" = "";
+  /** 지금 주소(기다리지 않고 볼 때). 화면이 갑자기 닫혔을 때 다시 열 주소로만 쓴다. */
+  at = "";
+  /** 화면이 스스로 부른 자료(fetch·XHR) 가운데 받지 못한 수. 화면이 바뀌어도 이어 센다. */
+  failed = 0;
+  /** 취소로 끝난 자료 요청(XHR·fetch). 화면이 스스로 그만둔 것이 대부분이지만, 브라우저의 네트워크 프로세스가 죽어도 취소라고 온다(OwnBrowser.network 로 가린다). */
+  dropped = 0;
   /** 맨 바깥 화면이 막힌 주소로 가려 해 보내지 않았다. */
   denied = false;
   /** 다른 앱을 여는 주소로 가려다 막혀 화면이 오류 화면이 됐다: 그 스킴. */
@@ -74,6 +88,14 @@ export class Tab {
   requests = 0;
   private dialogSession = "";
   private readonly going = new Set<string>();
+  /** 오가는 요청의 갈래. 다리를 거쳐 알게 된 것만 있다(browser.ts). */
+  private readonly kinds = new Map<string, "light" | "fetch">();
+  /** 구조까지 다 온 문서(DOMContentLoaded). */
+  private drawn = "";
+  /** 다 뜨지 않은 화면을 그만 기다리기로 했다. */
+  private calmed = false;
+  /** 죽었거나 답하지 않아 떼어 낸 다른 출처 프레임. */
+  private readonly lostFrames = new Set<string>();
   /** 맨 앞이 탭, 그 뒤가 다른 출처 프레임의 세션. */
   private readonly sessions: string[];
   /** 세션마다 맡은 화면(탭이나 다른 출처 프레임의 targetId). 같은 화면에 붙은 다른 세션(다리의 것)과 짝짓는 이름이다. */
@@ -89,14 +111,16 @@ export class Tab {
   get team(): boolean { return this.owner !== "login"; }
   /** 되묻는 창이 떠 있고 사람이 답해야 하는가. 팀의 탭은 도구가 곧 답하므로 그대로 기다린다(team.ts). */
   private get held(): boolean { return !!this.dialog && !this.team; }
-  /** 지금 오가는 요청의 번호. 어떤 동작이 새로 보낸 것인지 가를 때 앞뒤를 견준다. */
-  pending(): ReadonlySet<string> { return new Set(this.going); }
+  /** 지금 오가는 요청의 번호(그림과 글꼴은 뺀다). 어떤 동작이 새로 보낸 것인지 가를 때 앞뒤를 견준다. */
+  pending(): ReadonlySet<string> { return new Set([...this.going].filter(id => this.kinds.get(id) !== "light")); }
   /** 아직 끝나지 않은 요청이 있는가. */
   get busy(): boolean { return this.going.size > 0; }
   /** 다른 화면으로 넘어가는 중인가(문서를 기다리거나 아직 다 뜨지 않음). */
   get moving(): boolean { return this.asked !== null || this.turning; }
   /** 소켓으로 갱신되는 화면인가. */
   get live(): boolean { return this.sockets.size > 0; }
+  /** 읽지 못하는 프레임의 수. */
+  get missing(): number { return this.lostFrames.size; }
   owns(sessionId: string): boolean { return this.sessions.includes(sessionId); }
   hasFrame(frameId: string): boolean { return this.frameIds.has(frameId); }
 
@@ -104,7 +128,8 @@ export class Tab {
   private async prepare(sessionId: string, main: boolean): Promise<void> {
     const send = (method: string, params: Record<string, unknown> = {}) => this.host.send(method, params, sessionId, { soft: true }).catch(() => undefined);
     await Promise.all([
-      send("Page.enable"), send("Page.addScriptToEvaluateOnNewDocument", { source: inPage(keepOut), worldName: WORLD }), send("Page.setLifecycleEventsEnabled", { enabled: true }),
+      // 화면을 맡은 프로세스가 죽은 것은 이것을 켜야 바로 안다. 켜지 않으면 다음 명령이 20초를 기다린 뒤에야 안다.
+      send("Page.enable"), send("Inspector.enable"), send("Page.addScriptToEvaluateOnNewDocument", { source: inPage(keepOut), worldName: WORLD }), send("Page.setLifecycleEventsEnabled", { enabled: true }),
       send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 }),
       send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }, { exclude: true }] }),
       ...(main ? [send("Emulation.setFocusEmulationEnabled", { enabled: true })] : []),
@@ -114,13 +139,20 @@ export class Tab {
   }
   /** 부탁한 문서가 파일이었다. 화면은 그대로 있다. */
   stayed(): void { this.asked = null; this.turning = false; this.wake(); }
-  addFrame(sessionId: string, frameId: string): void { this.sessions.push(sessionId); this.targets.set(sessionId, frameId); this.frameIds.add(frameId); void this.prepare(sessionId, false); }
+  addFrame(sessionId: string, frameId: string): void { this.sessions.push(sessionId); this.targets.set(sessionId, frameId); this.frameIds.add(frameId); this.lostFrames.delete(frameId); void this.prepare(sessionId, false); }
   /** 프레임이 사라졌으면 true, 탭 자체면 false. */
   dropFrame(sessionId: string): boolean {
     const at = this.sessions.indexOf(sessionId);
     if (at <= 0) return false;
     this.sessions.splice(at, 1); this.targets.delete(sessionId);
     return true;
+  }
+  /** 이 프레임만 죽었거나 답하지 않는다. 떼어 내고 화면은 그대로 쓴다. 떼어 낸 프레임을 주고, 탭 자체의 세션이면 null. */
+  loseFrame(sessionId: string): string | null {
+    const frame = this.targets.get(sessionId);
+    if (!frame || !this.dropFrame(sessionId)) return null;
+    this.lostFrames.add(frame);
+    return frame;
   }
   /** 다음 일이 생길 때(화면이 뜸, 되묻는 창, 내려받기, 닫힘)나 ms 뒤에 끝난다. */
   changed(ms: number): Promise<void> {
@@ -146,23 +178,36 @@ export class Tab {
   network(name: string, requestId: string): void {
     if (name === "webSocketCreated") this.sockets.add(requestId); else if (name === "webSocketClosed") this.sockets.delete(requestId);
     if (requestId === this.asked && (name === "loadingFinished" || name === "loadingFailed")) { this.asked = null; this.wake(); }
-    if (name === "requestWillBeSent") { this.going.add(requestId); this.requests++; } else if (name === "loadingFinished" || name === "loadingFailed") this.going.delete(requestId);
+    if (name === "requestWillBeSent") { this.going.add(requestId); this.requests++; } else if (name === "loadingFinished" || name === "loadingFailed") { this.going.delete(requestId); this.kinds.delete(requestId); }
   }
+  /** 이 요청의 갈래(Image, Fetch …). */
+  kind(requestId: string, type: string): void { if (LIGHT.test(type)) this.kinds.set(requestId, "light"); else if (FETCH.test(type)) this.kinds.set(requestId, "fetch"); }
+  /** 받은 답의 상태(받지 못했으면 0). 목록을 더 불러오다 실패한 것을 끝으로 잘못 알지 않게 센다. */
+  answered(type: string, status: number): void { if ((type === "XHR" || type === "Fetch") && (status < 100 || status >= 400)) this.failed++; }
+  canceled(type: string): void { if (type === "XHR" || type === "Fetch") this.dropped++; }
   event({ method, params, sessionId }: CdpEvent): void {
     switch (method) {
       case "Page.lifecycleEvent":
         // 화면을 맡은 프로세스가 바뀌면 문서 요청이 끝났다는 소식이 오지 않는다. 문서 요청의 번호는 loaderId 다.
         this.going.delete(params.loaderId);
+        if (params.name === "DOMContentLoaded" && params.frameId === this.targetId) { this.drawn = params.loaderId; this.wake(); }
         if (params.name === "load" && params.frameId === this.targetId) { this.loaded.push(params.loaderId); if (this.loaded.length > 20) this.loaded.shift(); this.wake(); }
         return;
       case "Page.frameAttached": this.frameIds.add(params.frameId); return;
       case "Page.frameNavigated":
         this.frameIds.add(params.frame.id);
         // 앞 화면이 보내던 요청은 끝났다는 소식이 오지 않기도 한다.
-        if (params.frame.id === this.targetId) { this.going.clear(); this.sockets.clear(); this.asked = null; this.lost = appScheme(String(params.frame.unreachableUrl ?? "")); this.wake(); }
+        if (params.frame.id === this.targetId) {
+          this.going.clear(); this.kinds.clear(); this.lostFrames.clear(); this.sockets.clear(); this.asked = null; this.at = `${params.frame.url ?? ""}${params.frame.urlFragment ?? ""}`;
+          // 앞 화면이 끝내 다 뜨지 않은 채였으면 새 화면이 뜨기 시작했다는 소식이 따로 오지 않는다.
+          if (this.calmed) { this.calmed = false; this.turning = params.type !== "BackForwardCacheRestore"; }
+          this.lost = appScheme(String(params.frame.unreachableUrl ?? "")); this.wake();
+        }
         return;
+      case "Page.frameDetached": if (params.reason !== "swap") this.lostFrames.delete(params.frameId); return;
+      case "Page.navigatedWithinDocument": if (params.frameId === this.targetId) this.at = String(params.url ?? ""); return;
       case "Page.frameRequestedNavigation": this.tried ||= appScheme(String(params.url ?? "")); return;
-      case "Page.frameStartedLoading": if (params.frameId === this.targetId) this.turning = true; return;
+      case "Page.frameStartedLoading": if (params.frameId === this.targetId) { this.turning = true; this.calmed = false; } return;
       case "Page.frameStoppedLoading": if (params.frameId === this.targetId) { this.turning = false; this.asked = null; this.wake(); } return;
       case "Page.javascriptDialogOpening": {
         const kind = params.type as string;
@@ -193,15 +238,34 @@ export class Tab {
       await Bun.sleep(50);
     }
   }
-  /** 열고 다 뜰 때까지(ms 까지) 기다린다. 다 뜨지 않았어도 넘어갔으면 ok 다. */
-  async navigate(url: string, ms: number): Promise<"ok" | "failed" | "download"> {
+  /** 열고 다 뜰 때까지(ms 까지) 기다린다. early 면 다 떴다는 소식(load)이 없어도 글이 다 나와 그대로인 화면에서는 그만 기다린다. slow 는 다 뜨지 않은 채로 넘어왔다는 뜻이다. */
+  async navigate(url: string, ms: number, early = false): Promise<"ok" | "slow" | "failed" | "download"> {
     const until = Date.now() + ms;
     let got: { loaderId?: string; errorText?: string; isDownload?: boolean };
     try { got = await this.send("Page.navigate", { url }, { timeoutMs: ms, soft: true }); } catch (error) { if (error instanceof CdpError && error.why !== "gone") return "failed"; throw error; }
     if (got.isDownload) return "download";
     if (got.errorText) return "failed";
-    while (got.loaderId && !this.loaded.includes(got.loaderId) && !this.closed && !this.held && Date.now() < until) await this.changed(until - Date.now());
-    return "ok";
+    const { loaderId } = got, waiting = () => !!loaderId && !this.loaded.includes(loaderId) && !this.closed && !this.held;
+    let mark = "", since = 0;
+    while (waiting() && Date.now() < until) {
+      if (!early || this.drawn !== loaderId) { await this.changed(until - Date.now()); continue; }
+      const now = await this.mark(), at = Date.now();
+      if (!now || now !== mark) { mark = now; since = at; }
+      const rest = [...this.going].map(id => this.kinds.get(id)), need = rest.every(kind => kind === "light") ? DRAWN.light : rest.every(kind => kind) ? DRAWN.fetch : DRAWN.heavy;
+      if (mark && at - since >= need) break;
+      await this.changed(Math.min(250, until - at));
+    }
+    if (!waiting() || !early) return "ok";
+    // 이 화면은 다 뜬 것으로 친다. 그러지 않으면 누를 때마다 다 뜨기를 다시 기다린다.
+    this.calmed = true; this.turning = false; this.asked = null;
+    return "slow";
+  }
+  private async mark(): Promise<string> {
+    const send = (method: string, params: Record<string, unknown>) => this.host.send(method, params, this.sessionId, { soft: true, timeoutMs: 3_000 });
+    try {
+      const { executionContextId } = await send("Page.createIsolatedWorld", { frameId: this.targetId, worldName: WORLD });
+      return String((await send("Runtime.evaluate", { expression: inPage(drawnMark), contextId: executionContextId, returnByValue: true })).result?.value ?? "");
+    } catch { return ""; }
   }
   /** 오가는 요청이 잠깐 멎을 때까지(ms 까지). 화면이 뜬 뒤에 스크립트가 칸을 그리거나 다른 주소로 넘기는 사이트가 많다. */
   async quiet(ms: number, still = 400): Promise<void> {
@@ -342,16 +406,17 @@ export class Tab {
   }
   /** 배율은 바꾸지 않는다(0). 바꾸면 다른 사이트의 프레임에서 누른 자리가 어긋난다(launch.ts). */
   async size(width: number, height: number): Promise<void> { await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false }); }
-  async viewport(): Promise<{ width: number; height: number }> {
-    const { cssLayoutViewport: v } = await this.send("Page.getLayoutMetrics") as { cssLayoutViewport: { clientWidth: number; clientHeight: number } };
-    return { width: v.clientWidth, height: v.clientHeight };
+  /** 보이는 자리. x 와 y 는 문서에서 얼마나 내려와 있는가다. */
+  async viewport(): Promise<{ x: number; y: number; width: number; height: number }> {
+    const { cssLayoutViewport: v, cssVisualViewport: at = v } = await this.send("Page.getLayoutMetrics") as Record<"cssLayoutViewport" | "cssVisualViewport", { pageX?: number; pageY?: number; clientWidth: number; clientHeight: number }>;
+    return { x: at.pageX ?? 0, y: at.pageY ?? 0, width: v.clientWidth, height: v.clientHeight };
   }
   /** jpeg 의 base64. 되묻는 창이 떠 있거나 그사이 뜨면 null: 그동안은 그림이 오지 않는다. longest 를 주면 긴 변이 그 픽셀을 넘지 않게 줄인다. */
   shot(quality = 60, longest?: number): Promise<string | null> {
     return this.unlessAsked(async () => {
       const size = longest ? await this.viewport() : null;
-      // 화면은 두 배로 그려진다(launch.ts). clip 의 scale 은 그 위에 곱해진다.
-      const clip = size && { clip: { x: 0, y: 0, width: size.width, height: size.height, scale: Math.min(1, longest! / (Math.max(size.width, size.height) * SCALE)) } };
+      // 화면은 두 배로 그려진다(launch.ts). clip 의 scale 은 그 위에 곱해진다. 자리는 문서의 맨 위에서 센다: 0 으로 두면 내려온 화면에서 빈 그림이 찍힌다.
+      const clip = size && { clip: { x: size.x, y: size.y, width: size.width, height: size.height, scale: Math.min(1, longest! / (Math.max(size.width, size.height) * SCALE)) } };
       return (await this.send("Page.captureScreenshot", { format: "jpeg", quality, optimizeForSpeed: true, ...clip })).data as string;
     });
   }

@@ -147,7 +147,7 @@ import { siteLoginCardHandler } from "./cards/site-login.ts";
 import { OwnBrowser, type OwnBrowserOptions } from "./site-browser/browser.ts";
 import { NO_BROWSER, type SiteBrowser } from "./site-login/port.ts";
 import { AsideBrowser } from "./site-login/aside.ts";
-import { browserName, ChosenBrowser, choiceKey, sameChoice } from "./site-login/chosen.ts";
+import { browserName, ChosenBrowser, choiceKey, sameChoice, WEB_BROWSER_CHANGED } from "./site-login/chosen.ts";
 import { AgentInstall } from "./site-browser/agent.ts";
 import { homeIp, outside, proxyOn } from "./site-browser/guard.ts";
 import { BrowserTeam } from "./site-browser/team.ts";
@@ -3336,7 +3336,7 @@ export class Orchestrator implements OrchestratorApi {
     });
     if (!sameChoice(chosen, settings.webBrowser)) {
       // 팀이 열어 둔 화면을 닫고, 열려 있는 로그인 카드를 새 방식으로 다시 그린다. 세션은 아래의 설정 길로 쉴 때 다시 열린다.
-      void this.browserTeam?.clear().catch(() => undefined);
+      void this.browserTeam?.clear(...WEB_BROWSER_CHANGED).catch(() => undefined);
       this.siteLogins.rechoose();
     }
     await this.refreshConnection();
@@ -3362,7 +3362,7 @@ export class Orchestrator implements OrchestratorApi {
   async clearWebLogins(): Promise<WebBrowserInfo> {
     await this.siteLogins.letGo();
     if (this.siteLogins.active || this.siteBrowser?.windowed) throw apiRefuse(409, "web_browser_busy");
-    try { await this.browserTeam?.clear(); await this.siteBrowser?.clearLogins(); } catch (e) {
+    try { await this.browserTeam?.clear("대표가 사이트 로그인을 지워 화면을 닫았다"); await this.siteBrowser?.clearLogins(); this.siteLogins.forget(); } catch (e) {
       console.warn("[browser] 로그인 상태를 지우지 못했습니다:", (e as Error).message);
       throw apiRefuse(500, "web_browser_clear_failed");
     }

@@ -80,6 +80,8 @@ export class TeamLink {
   }
   /** 다리가 준 세션에 다른 출처 프레임이 붙었다. */
   framed(params: any, parent: string): void { this.sessions.set(params.sessionId, this.sessions.get(parent)!); this.frames.set(params.sessionId, { params, parent }); this.event("Target.attachedToTarget", params, parent); }
+  /** 다리가 준 세션이 맡은 다른 출처 프레임과 그 위의 세션. 탭 자체의 세션이면 없다. */
+  frame(sessionId: string): { target: string; parent: string } | undefined { const one = this.frames.get(sessionId); return one && { target: one.params.targetInfo.targetId, parent: one.parent }; }
   dropped(sessionId: string): boolean { this.frames.delete(sessionId); return this.sessions.delete(sessionId); }
   /** 이미 뜬 화면에 데몬이 붙으면 agent-browser 는 붙는 동안 온 프레임 소식을 흘린다. 다 붙은 뒤 한 번 더 알려야 프레임 안을 읽는다. */
   again(): void { for (const { params, parent } of this.frames.values()) this.event("Target.attachedToTarget", { ...params, waitingForDebugger: false }, parent); }

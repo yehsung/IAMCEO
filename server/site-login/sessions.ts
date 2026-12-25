@@ -114,7 +114,7 @@ export class SiteLogins {
   private resume(): string { const choice = this.choice(); return choice.kind === "own" ? "browser 도구로 원래 주소를 열어" : `${choice.kind === "aside" ? "Aside" : choice.name} 에서 새 탭으로 원래 주소를 다시 열어`; }
   private words(card: Pick<Card["target"], "origin" | "reason" | "browser">, name: string) {
     const params = { host: hostOf(card.origin), name, reason: card.reason };
-    return card.browser?.kind === "aside" ? textRef("card.site_login_aside", params) : card.browser?.kind === "custom" ? textRef("card.site_login_custom", { ...params, browser: card.browser.name }) : textRef("card.site_login", params);
+    return card.browser?.kind === "aside" ? textRef("card.site_login_aside", params) : card.browser?.kind === "custom" ? textRef("card.site_login_custom", { ...params, browser: card.browser.name }) : textRef("card.site_login_own", params);
   }
   /** 로그인하는 중이거나(값을 넣거나 확인하거나 화면을 보는 중) 대표가 로그인 창을 쓰는 중인가. 그동안은 브라우저를 바꾸거나 로그인 상태를 지우지 않는다. */
   get active(): boolean { return !!this.live || !!this.opening || !!this.port.browser.windowed || [...this.rows.values()].some(row => row.phase === "sending" || row.phase === "checking"); }
@@ -124,10 +124,16 @@ export class SiteLogins {
     if (!live || live.typed || this.opening || this.port.browser.windowed || live.key && this.now() - (live.seenAt ?? 0) < SITE_LOGIN_LIMITS.awayMs) return;
     await this.stop(live.id);
   }
+  /** 로그인을 모두 지웠거나 브라우저를 바꿨다. 조금 전의 로그인은 없는 것이 되었으니, 같은 곳의 카드를 다시 올릴 수 있게 한다. 서버를 다시 켜도 남게 카드에 적는다. */
+  forget(): void {
+    this.skipped.clear();
+    const { store } = this.port, since = this.now() - SITE_LOGIN_LIMITS.againMs;
+    for (const { id } of store.db.query<{ id: string }, [number]>("SELECT decision_id AS id FROM server_cards WHERE kind = 'site_login' AND state = 'done' AND updated_at > ?").all(since)) serverCards(store).retarget(serverCards(store).get(id) as Card, { forgotten: true }, true);
+  }
   /** 고른 브라우저가 바뀌었다. 열려 있는 카드를 새 방식으로 다시 그린다: 서버가 다루는 브라우저면 화면을 다시 열어 보고(그동안 preparing), 아니면 칸을 거둔다. */
   rechoose(): void {
     if (this.closed) return;
-    this.skipped.clear();
+    this.forget();
     const { store } = this.port, cards = store.db.query<{ id: string }, []>("SELECT decision_id AS id FROM server_cards WHERE kind = 'site_login' AND state = 'asked'").all().map(row => serverCards(store).get(row.id) as Card).filter(card => !this.isOver(card));
     for (const card of cards) {
       const by = this.choice().kind, before = this.rows.get(card.decisionId), target = this.port.store.getMember(card.target.memberId);
@@ -165,7 +171,7 @@ export class SiteLogins {
     const again = this.same(member, card => card.target.origin === origin) ?? this.declined(member.projectId, origin);
     if (again) return again;
     const recent = serverCards(store).list("site_login", member.projectId).find(card => card.target.origin === origin && card.state === "done" && (card.result as { by?: SiteLoginBy } | null)?.by !== "owner_said");
-    if (recent && this.now() - recent.updatedAt < SITE_LOGIN_LIMITS.againMs) {
+    if (recent && !recent.target.forgotten && this.now() - recent.updatedAt < SITE_LOGIN_LIMITS.againMs) {
       return `${host} 은 조금 전에 로그인했다. 화면을 닫으면 풀리는 사이트일 수 있다. ${this.resume()} 보고, 그래도 로그인 화면이면 무엇이 막혔는지 보고한다. 같은 로그인을 또 부탁하지 않는다`;
     }
     const skip = `${member.id} ${origin}`, said = this.skipped.get(skip);

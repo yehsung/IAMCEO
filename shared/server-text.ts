@@ -918,8 +918,11 @@ export const SERVER_TEXTS = {
   "chat.schedule_missed_many": { ko: "예약 {count}건을 제때 하지 못했어요. 지금 할 것이 있으면 말해 주세요.", en: "{count} scheduled tasks didn't run on time. Tell me if any should run now." },
   "chat.schedule_skipped": { ko: "지난번 '{title}' 일이 아직 안 끝나서 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "The last '{title}' isn't finished, so I skipped this one. Next is {next}." },
   // ---- 0.4.0 대화창에서 사이트 로그인(server/site-login/sessions.ts). 카드의 글은 로그인 칸을 그리지 못하는 옛 앱이 읽는다 ----
-  "card.site_login.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
-  "card.site_login": { ko: "{name:이} 적은 이유: {reason}\n\n**{host}** 로그인이 필요해요. IAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 로그인할 수 있어요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign-in needed for **{host}**. Update the IAMCEO app to the latest version to sign in right from this card. Don't write your password in a note or in the chat." },
+  "card.site_login_own.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
+  "card.site_login_aside.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
+  "card.site_login_custom.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
+  // 0.4.0 앱의 사전에는 card.site_login 이 'Aside 에서 로그인' 이라는 다른 글로 들어 있다. 이름을 새로 지어, 모르는 앱은 서버가 적은 글을 그대로 보인다.
+  "card.site_login_own": { ko: "{name:이} 적은 이유: {reason}\n\n**{host}** 로그인이 필요해요. IAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 로그인할 수 있어요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign-in needed for **{host}**. Update the IAMCEO app to the latest version to sign in right from this card. Don't write your password in a note or in the chat." },
   // 0.5.0: 고른 브라우저가 Aside 일 때, 직접 정한 것일 때. 옛 앱에서도 Mac 에서 로그인한 뒤 누르면 된다.
   "card.site_login_aside": { ko: "{name:이} 적은 이유: {reason}\n\nMac의 Aside에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in Aside on your Mac, then tap the button. Don't write your password in a note or in the chat." },
   "card.site_login_custom": { ko: "{name:이} 적은 이유: {reason}\n\nMac의 {browser}에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in {browser} on your Mac, then tap the button. Don't write your password in a note or in the chat." },

@@ -41,7 +41,7 @@ export interface ServerCardTargets {
    * 비밀번호·인증번호·아이디는 여기에도 result 에도 적지 않는다.
    */
   site_login: { memberId: string; loginUrl: string; returnUrl?: string; origin: string; domain: string; from?: string; reason: string; newSite: boolean; fields: SiteLoginFields; viewOnly?: SiteLoginViewOnly;
-    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[]; pending?: boolean; /** 0.5.0: 이 로그인을 하는 브라우저. IAMCEO 브라우저면 칸이 없다. */ browser?: WebBrowserChoice };
+    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[]; pending?: boolean; /** 0.5.0: 로그인한 뒤에 대표가 로그인을 지우거나 브라우저를 바꿨다. */ forgotten?: boolean; /** 0.5.0: 이 로그인을 하는 브라우저. IAMCEO 브라우저면 칸이 없다. */ browser?: WebBrowserChoice };
 }
 export type ServerCardKind = keyof ServerCardTargets;
 export type ServerCardState = "asked" | "running" | "done" | "failed" | "closed";
@@ -115,8 +115,8 @@ export class ServerCards {
       this.store.db.query("INSERT INTO server_cards (decision_id, project_id, kind, target_json, state, created_at, updated_at) VALUES (?, ?, ?, ?, 'asked', ?, ?)")
         .run(card.id, card.projectId, input.kind, targetJson(input.target, input.change ?? null), now, now);
       this.ids().add(card.id);
-      // 결재를 만든 순간의 사건에는 change 가 없다.
-      return input.change ? this.store.touchDecision(card.id) : card;
+      // 결재를 만든 순간의 사건에는 change 도 siteLogin 도 없다. 다시 알리지 않으면 화면을 켜 둔 앱은 다음에 맞출 때까지 보통 결재로 보인다.
+      return input.change || input.kind === "site_login" ? this.store.touchDecision(card.id) : card;
     });
   }
 

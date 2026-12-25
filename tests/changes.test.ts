@@ -61,11 +61,13 @@ describe("목록", () => {
     const t = await world({ "a.ts": Array.from({ length: 40 }, (_, i) => `const a${i} = ${i};`).join("\n") + "\n", "b.ts": "1\n", "c.ts": Array.from({ length: 40 }, (_, i) => `const c${i} = ${i};`).join("\n") + "\n", "d.ts": "1\n" });
     const files: Record<string, string[]> = {
       database: ["db/migrate/20260101_add.rb", "drizzle/meta/_journal.json", "src/db/schema.ts", "src/db/schema/users.ts", "prisma/schema/user.prisma", "server/migrate.ts"],
-      env: ["vercel.ts", "docker/app.Dockerfile", "infra/prod.tfvars", "k8s/web.yaml", "charts/app/values.yaml", "serverless.yml", "render.yaml", "railway.json", "nginx.conf", "scripts/deploy.sh", "App.xcconfig", "app/src/main/AndroidManifest.xml", "fastlane/Fastfile", ".claude/settings.json", ".claude/hooks/run.sh", ".mcp.json", ".codex/config.toml"],
+      env: ["vercel.ts", "docker/app.Dockerfile", "infra/prod.tfvars", "k8s/web.yaml", "charts/app/values.yaml", "serverless.yml", "render.yaml", "railway.json", "nginx.conf", "scripts/deploy.sh", "App.xcconfig", "app/src/main/AndroidManifest.xml", "fastlane/Fastfile", ".claude/settings.json", ".claude/hooks/run.sh", ".mcp.json", ".codex/config.toml",
+        ".claude/skills/a.md", ".claude/agents/b.md", ".claude/commands/c.md", ".agents/hooks.json", ".agents/skills/d/SKILL.md", ".gemini/hooks/e.sh", "CLAUDE.md", "packages/x/AGENTS.md", "GEMINI.md", "CLAUDE.local.md", ".cursorrules", ".cursor/rules/f.mdc"],
+      dependency: ["package.json", "bunfig.toml", ".yarnrc.yml", "Makefile", ".vscode/tasks.json"],
       ci: ["azure-pipelines.yaml", "cloudbuild.yaml", "ci_scripts/ci_post_clone.sh", ".gitlab/ci/build.yml", ".gitea/workflows/a.yml", ".github/dependabot.yml", ".github/CODEOWNERS", "lefthook.yaml", ".drone.yml"],
       secret: ["config/secrets.yml", "service-account.json", "my-service-account-key.json", "release.jks", "app.mobileprovision"],
     };
-    const plain = ["src/charts/Bar.tsx", "src/deploy/Button.tsx", "src/schema.ts", "src/secrets.ts", "docs/table.md", "src/user.service.ts", "src/link.ts", ".claude/skills/a.md"];
+    const plain = ["src/charts/Bar.tsx", "src/deploy/Button.tsx", "src/schema.ts", "src/secrets.ts", "docs/table.md", "src/user.service.ts", "src/link.ts", "docs/agents.txt", "src/agents/Claude.ts", "src/makefile.ts"];
     for (const path of [...Object.values(files).flat(), ...plain]) write(t.work, { [path]: "x: 1\n" });
     write(t.work, { "server/store.ts": 'db.exec("ALTER TABLE users DROP COLUMN email");\n', "docs/table.md": "CREATE TABLE users (id int);\n", "src/link.ts": 'const u = "postgres://postgres:postgres@localhost/dev", v = `https://x:${process.env.LONG_PASSWORD_NAME}@h`;\n' });
     // 이름을 바꾸며 많이 덜어낸 것, 비운 것, 링크로 바꾼 것은 지운 것으로도 본다. 이름만 바꾼 것은 아니다.

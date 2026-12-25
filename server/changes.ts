@@ -76,14 +76,16 @@ export function fileKind(path: string, text: boolean): "text" | "image" | "binar
 
 /**
  * '확인할 것'을 경로로 가른다. 반영을 묻지 않고 하는 프로젝트에서는 여기에 걸리지 않은 것이 그냥 들어가므로(flows/worktree-merge.ts autoCheck) 넓게 잡는다: 더 걸리면 한 번 더 물을 뿐이다.
- * AI 도구 설정(.claude/settings.json, .mcp.json 등)은 환경으로 본다. 다음에 뜨는 팀장이 무엇을 묻지 않고 하는지, 어떤 명령이 저절로 도는지가 바뀐다.
+ * AI 도구 설정(.claude/settings.json, .mcp.json 등)과 지침(CLAUDE.md, 스킬 등)은 환경으로 본다. 다음에 뜨는 팀장이 무엇을 묻지 않고 하는지, 어떤 명령이 저절로 도는지가 바뀐다.
+ * 설치·빌드·실행에서 저절로 읽는 설정(Makefile, bunfig.toml 등)은 의존성과 같다: 묻지 않고 넣되 대표에게 알린다.
  */
 const RISKS: [ChangeRisk, RegExp][] = [
   ["database", /(?:^|\/)(?:migrations?|db\/migrate|alembic\/versions|drizzle)\/|(?:^|\/)migrat(?:e|ions?)\.[^/]+$|\.sql$|\.prisma$|(?:^|\/)schema\.rb$|(?:^|\/)(?:db|database|convex)\/(?:[^/]+\/)*schemas?(?:\/[^/]+)?\.[cm]?[jt]s$|\.xcdatamodeld?(?:\/|$)/i],
   ["env", /(?:^|\/)(?:\.env[^/]*|\.envrc|Dockerfile[^/]*|[^/]+\.Dockerfile|(?:docker-)?compose[^/]*\.ya?ml|vercel\.(?:json|[cm]?[jt]s)|netlify\.toml|fly(?:\.[^/]+)?\.toml|wrangler\.(?:toml|jsonc?)|Procfile|firebase\.json|serverless(?:\.[^/]+)?\.(?:ya?ml|json|[jt]s)|render\.ya?ml|railway\.(?:toml|json)|app\.ya?ml|(?:amplify|appspec|skaffold|kustomization|Chart|Pulumi[^/]*)\.ya?ml|samconfig\.toml|ecosystem\.config\.[cm]?js|nginx[^/]*\.conf|Caddyfile|crontab|deploy[^/]*\.(?:sh|ya?ml)|[^/]*Info\.plist|AndroidManifest\.xml|[^/]+\.(?:entitlements|xcconfig|tf|tfvars))$/i],
   ["env", /(?:^|\/)(?:k8s|kubernetes|helm|charts?|infra|terraform|ansible|manifests?|deploy(?:ments?)?|\.ebextensions|\.platform)\/(?:[^/]+\/)*[^/]+\.(?:ya?ml|tpl|toml|conf|sh)$|(?:^|\/)fastlane\//i],
   ["env", /(?:^|\/)(?:\.mcp\.json|\.claude\/(?:settings[^/]*\.json|hooks\/.+)|\.codex\/.+|\.gemini\/settings\.json|\.cursor\/(?:mcp|hooks)\.json)$/i],
-  ["dependency", /(?:^|\/)(?:package\.json|Package\.swift|Podfile|Gemfile|requirements[^/]*\.txt|pyproject\.toml|Pipfile(?:\.lock)?|Cargo\.toml|go\.mod|build\.gradle(?:\.kts)?|libs\.versions\.toml|pom\.xml|composer\.json|pubspec\.yaml)$/i],
+  ["env", /(?:^|\/)(?:\.agents|\.gemini\/hooks|\.claude\/(?:agents|commands|skills|rules|plugins)|\.cursor\/rules)\/|(?:^|\/)(?:CLAUDE(?:\.local)?\.md|AGENTS(?:\.override)?\.md|GEMINI\.md|\.cursorrules)$/i],
+  ["dependency", /(?:^|\/)(?:package\.json|Package\.swift|Podfile|Gemfile|requirements[^/]*\.txt|pyproject\.toml|Pipfile(?:\.lock)?|Cargo\.toml|go\.mod|build\.gradle(?:\.kts)?|libs\.versions\.toml|pom\.xml|composer\.json|pubspec\.yaml|bunfig\.toml|\.yarnrc(?:\.ya?ml)?|\.npmrc|\.pnpmfile\.[cm]?js|(?:GNU)?makefile|justfile|\.vscode\/(?:tasks|settings|launch)\.json)$/i],
   ["ci", /(?:^|\/)(?:\.(?:github|gitea|forgejo)\/(?:workflows|actions)|\.circleci|\.husky|\.githooks|\.buildkite|\.woodpecker|\.teamcity|\.semaphore|ci_scripts)\/|(?:^|\/)\.gitlab\/.+\.ya?ml$|(?:^|\/)(?:CODEOWNERS|dependabot\.ya?ml|Jenkinsfile[^/]*|(?:\.gitlab-ci|azure-pipelines[^/]*|bitbucket-pipelines|\.travis|\.drone|\.woodpecker|\.cirrus|\.?appveyor|codemagic|bitrise|cloudbuild[^/]*|buildspec[^/]*|\.?lefthook(?:-local)?|\.pre-commit-config)\.ya?ml)$/i],
   ["secret", /(?:^|\/)(?:secrets?\.(?:ya?ml|json|toml)|(?:[^/]+[-_.])?service[-_]?account[^/]*\.json|[^/]+\.(?:jks|keystore|mobileprovision|ovpn|kdbx))$/i],
 ];

@@ -6,11 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { AGENT_VERSION, AgentInstall } from "../server/site-browser/agent.ts";
+import { SECRET_MARK } from "../server/site-browser/bridge.ts";
+import { fieldMark } from "../server/site-browser/secret.ts";
 import { browserName } from "../server/site-login/chosen.ts";
 import type { AgentToolResult } from "../server/orchestrator-api.ts";
 import type { Member, SettingsPatch, WebBrowserInfo } from "../shared/types.ts";
 import { FakeChrome } from "./site-browser-fixture.ts";
-import { codeOf, FakeSite, HOST, loginApi, loginFixture, PASSWORD, until } from "./site-login-fixture.ts";
+import { bytes, codeOf, FakeSite, HOST, loginApi, loginFixture, ORIGIN, PASSWORD, until } from "./site-login-fixture.ts";
 
 setDefaultTimeout(20_000);
 const cleanup: (() => unknown)[] = [];
@@ -60,6 +62,19 @@ describe("다리", () => {
     await until(() => told().length === 2, "처음 소식");
     t.chrome.event("Target.detachedFromTarget", { sessionId: "F1", targetId: "frame-F1" }, "L1"); await until(() => !t.link.sessions.has("F1"), "떨어짐");
     t.link.again(); await until(() => told().length === 3, "다시 알림"); expect(told()).toEqual([["F1", "L1"], ["F2", "L1"], ["F2", "L1"]]);
+  });
+  test("비밀 칸은 화면마다 따로 본다: 번호가 겹친 다른 프레임의 보통 칸은 그대로고, 이름·묶음·세지 못한 칸으로 새지 않는다", async () => {
+    const t = await setup(); void t.ask("Target.attachToTarget", { targetId: t.mine.targetId, flatten: true }); await until(() => t.chrome.sent("Target.attachToTarget").length > 0, "붙기");
+    t.chrome.event("Target.attachedToTarget", { sessionId: "L1", targetInfo: { targetId: t.mine.targetId, type: "page", url: "" } }); t.chrome.event("Target.attachedToTarget", { sessionId: "F1", targetInfo: { targetId: "frame-F1", type: "iframe", url: "" } }, "L1"); await until(() => t.link.sessions.has("F1"), "프레임");
+    const node = (id: number, role: string, name: string, value?: string, childIds: string[] = []) => ({ nodeId: String(id), role: { value: role }, name: { value: name }, ...(value === undefined ? {} : { value: { value } }), childIds, backendDOMNodeId: id });
+    t.chrome.ax = { L1: [node(1, "textbox", "내용", "비밀-값-7731"), node(2, "button", "비밀-값-7731"), node(3, "group", "비밀번호", undefined, ["4"]), node(4, "StaticText", "묶음의-비밀"), node(5, "textbox", "쪽지", "닫힌-곳-비밀"), node(6, "textbox", "메모", "보통 값"), node(7, "button", "예전-비밀-55")], F1: [node(1, "textbox", "메모", "프레임의 보통 값"), node(3, "textbox", "제목", "둘째 값")] };
+    const scene = (nodes: [number, "password"][], values: string[], known: string[] = []) => ({ nodes: new Map(nodes), counted: new Map(values.map(v => [fieldMark(v), 1])), known: new Set(known.map(fieldMark)) }), looked: unknown[] = [];
+    Object.assign(t.mine, { secretNodes: async () => new Map([[t.mine.targetId, scene([[1, "password"], [3, "password"]], ["비밀-값-7731", "묶음의-비밀", "보통 값"], ["예전-비밀-55"])], ["frame-F1", scene([], ["프레임의 보통 값", "둘째 값"])]]), kindOf: async (targetId: string, id: number) => { looked.push([targetId, id]); return "code"; } });
+    const top = JSON.stringify((await t.ask("Accessibility.getFullAXTree", {}, "L1")).result), inner = JSON.stringify((await t.ask("Accessibility.getFullAXTree", {}, "F1")).result);
+    expect(top).not.toMatch(/비밀-값-7731|묶음의-비밀|닫힌-곳-비밀|예전-비밀-55/); expect(top).toContain("보통 값"); expect(looked).toEqual([[t.mine.targetId, 5]]);
+    expect(inner).toContain("프레임의 보통 값"); expect(inner).toContain("둘째 값"); expect(inner).not.toContain(SECRET_MARK);
+    // 읽지 못한 화면이면 칸의 값을 모두 싣지 않는다.
+    Object.assign(t.mine, { secretNodes: async () => { throw new Error("못 읽음"); } }); t.link.begin(false); expect(JSON.stringify((await t.ask("Accessibility.getFullAXTree", {}, "F1")).result)).not.toMatch(/프레임의 보통 값|둘째 값/);
   });
   test("비밀 값이 없거나 틀리거나 웹 화면이 보낸 것이면 붙지 못하고, 하나만 붙는다", async () => {
     const t = await setup(), to = t.url.replace("ws:", "http:");
@@ -173,6 +188,13 @@ describe("웹 일에 쓸 브라우저 고르기", () => {
     expect(t.orch.webBrowserInfo()).toMatchObject({ choice: { kind: "aside" }, aside: false });
     // 카드에서 IAMCEO 브라우저로 바꾸면 이어진다.
     await t.choose({ kind: "own" }); await until(() => !!t.site.opened.length, "이어 엶"); await t.logins.idle(); expect((await t.logins.state(gone.id)).phase).toBe("ready");
+  });
+  test("열어만 두고 떠난 로그인은 닫고 바꾼다. 보고 있거나 값을 넣은 것은 막는다", async () => {
+    const t = await setup(), card = await t.card(), view = () => t.logins.view(card.id, { width: 390, height: 700 }, "폰"), live = () => (t.logins as any).live;
+    const { key } = await view(); expect(await codeOf(() => t.choose({ kind: "aside" }))).toBe("web_browser_busy");
+    live().seenAt -= 60_000; await t.choose({ kind: "aside" }); expect([t.site.live, live()]).toEqual([0, null]); expect(await codeOf(() => t.logins.frame(card.id, key, "폰", 0))).toBe("site_login_gone");
+    await t.choose({ kind: "own" }); await t.logins.idle(); const again = await view(); t.site.focus = { origin: ORIGIN, password: true };
+    await t.logins.text(card.id, again.key, "폰", { origin: ORIGIN, hidden: true, confirmNew: true }, bytes("지어낸 값")); live().seenAt -= 60_000; expect(await codeOf(() => t.orch.clearWebLogins())).toBe("web_browser_busy");
   });
   test("남은 로그인 지우기: 끄고 프로필을 없앤다. 받아 둔 브라우저는 그대로다", async () => {
     const home = temp(), chrome = new FakeChrome(), browser = chrome.browser(home); cleanup.push(() => browser.close());

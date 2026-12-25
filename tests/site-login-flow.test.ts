@@ -1,4 +1,5 @@
 // 대화창에서 사이트 로그인: 카드 올리기부터 팀장을 깨우기까지(server/site-login/sessions.ts, cards/site-login.ts). 브라우저만 가짜다.
+import type { SiteLoginFields, SiteLoginState } from "../shared/types.ts";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { serverCards } from "../server/server-cards.ts";
@@ -386,6 +387,13 @@ describe("브라우저를 받는 동안", () => {
     expect(await t.logins.state(card.id)).toMatchObject({ phase: "ready", fields: { id: true, password: false } });
     expect(serverCards(t.store).get(card.id)!.target).not.toHaveProperty("pending");
   });
+  test("0.4.0 앱(preparing 을 모른다)도 받는 동안에는 칸을 그리지 않고, 다 받으면 그린다", async () => {
+    // d4232e48 의 SiteLoginStage.of: 상태가 오기 전에는 카드의 fields 로, 모르는 단계는 화면 보기만.
+    const known = ["ready", "sending", "checking", "code", "view", "unsure", "ended", "done", "closed"], stage = (card: { fields: SiteLoginFields; viewOnly?: string }, state: SiteLoginState | null) => { const from = state ?? card; return state && !known.includes(state.phase) ? "page" : !from.viewOnly && (from.fields.id || from.fields.password) ? "form" : "page"; };
+    const { t, site, card } = await waiting(), seen = () => t.store.requireDecision(card.id).siteLogin!;
+    expect([stage(seen(), null), stage(seen(), await t.logins.state(card.id)), (await t.logins.state(card.id)).fields]).toEqual(["page", "page", { id: false, password: false }]);
+    site.done(); await t.logins.idle(); expect([stage(seen(), null), stage(seen(), await t.logins.state(card.id))]).toEqual(["form", "form"]);
+  });
   test("다 받고 보니 이미 로그인되어 있거나 https 가 아니면 카드를 거두고 까닭을 알린다", async () => {
     for (const [look, words] of [[() => page(DATA, { logout: true }), "이미 로그인되어 있는"], [() => page("http://login.example.co.kr/", { passwords: 1 }), "https로 시작하는"]] as const) {
       const { t, site, card } = await waiting();
@@ -441,6 +449,8 @@ describe("화면 보며 로그인", () => {
     expect(state).toMatchObject({ phase: "view", viewing: true });
     expect(await t.logins.frame(card.id, key, "폰", 0)).toMatchObject({ seq: 1, origin: ORIGIN, secure: true, form: true });
     expect(await t.logins.frame(card.id, key, "폰", 1)).toBeNull();
+    // 사이트가 다른 앱을 열려다 막히면 알린다.
+    t.site.view = { app: true }; expect(await t.logins.frame(card.id, key, "폰", 1)).toMatchObject({ seq: 2, app: true }); t.site.view = {}; expect(await t.logins.frame(card.id, key, "폰", 2)).not.toHaveProperty("app");
     for (const [k, who] of [["다른번호", "폰"], [key, "다른 기기"]] as const) expect(await codeOf(() => t.logins.frame(card.id, k, who, 0))).toBe("site_login_not_viewing");
     await t.logins.input(card.id, key, "폰", { kind: "tap", x: 0.5, y: 0.5 });
     const text = (head: { origin?: string; hidden?: boolean; confirmNew?: true } = {}) => t.logins.text(card.id, key, "폰", { origin: ORIGIN, hidden: true, ...head }, bytes(PASSWORD));
@@ -464,7 +474,7 @@ describe("화면 보며 로그인", () => {
     // 다시 시작한 화면의 첫 그림은 앱이 옛 번호를 실어도 간다.
     await t.logins.stop(card.id);
     const fresh = await t.logins.view(card.id, { width: 390, height: 700 }, "폰");
-    for (const after of [1, 50]) expect(await t.logins.frame(card.id, fresh.key, "폰", after)).toMatchObject({ seq: 2 });
+    for (const after of [1, 50]) expect(await t.logins.frame(card.id, fresh.key, "폰", after)).toMatchObject({ seq: 4 });
     // 다른 기기가 열면 앞 기기의 번호는 못 쓴다.
     const other = await t.logins.view(card.id, { width: 390, height: 700 }, "맥");
     expect(await codeOf(() => t.logins.frame(card.id, key, "폰", 0))).toBe("site_login_not_viewing");

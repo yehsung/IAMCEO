@@ -258,6 +258,10 @@ struct SiteLoginBrowserView: View {
             else {
                 if let hint = viewer.hint { SiteLoginLineView(line: .init(tone: hint == .returned ? .plain : .warning, text: hint.text)) }
                 else if checking, case .refused(let why)? = model.notice { SiteLoginLineView(line: .init(tone: .failure, text: why)) }
+                if viewer.frame?.app == true {
+                    SiteLoginLineView(line: .init(tone: .warning, text: String(localized: "사이트가 다른 앱을 열려고 해서 막았어요. 앱이 필요하면 카드의 '다른 방법으로 로그인'에서 Mac에서 직접 로그인해 주세요")))
+                        .layoutProbe("site-login.browser.app")
+                }
                 if viewer.frame?.form == true { formShortcut }
                 entry
                 keys

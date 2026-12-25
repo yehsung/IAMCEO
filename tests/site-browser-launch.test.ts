@@ -42,6 +42,8 @@ test("설정: 비밀번호 저장과 자동 채우기를 끄고, chrome: 은 막
   expect(p).toMatchObject({ credentials_enable_service: false, profile: { password_manager_enabled: false }, autofill: { profile_enabled: false, credit_card_enabled: false }, signin: { allowed: false }, history: { saving_disabled: true } });
   // 넣으면 막힌 주소의 오류 화면에서 브라우저 전체가 죽는다(진짜로 재 봄).
   expect(p.policy.url_blocklist.filter(x => x.startsWith("chrome"))).toEqual([]);
+  // 창 없이 켤 때는 모든 스킴을 막으므로(앱을 여는 주소) 허용 목록에 chrome: 이 있어야 한다.
+  expect(p.policy).toMatchObject({ url_blocklist: expect.arrayContaining(["*", "localhost", "[::1]", "file://*"]), url_allowlist: expect.arrayContaining(["https://*", "chrome:*"]) }); expect(p.plugins.always_open_pdf_externally).toBe(true);
   expect(mergePreferences({ profile: { name: "둠", password_manager_enabled: true }, 다른: [1] }, { profile: { password_manager_enabled: false } })).toEqual({ profile: { name: "둠", password_manager_enabled: false }, 다른: [1] });
   const profile = temp(), path = join(profile, "Default/Preferences");
   writePreferences(profile);
@@ -121,6 +123,8 @@ test("관: 끊기면 기다리던 것을 모두 놓고 한 번만 알린다. 탭
   // 되묻는 창이 떠 있으면 기다린다.
   asked.add("S2"); const held = why(cdp.send("X", {}, "S2")); pass(PIPE_LIMITS.tabMs); pass(PIPE_LIMITS.tabMs); expect(stuck).toEqual(["S1"]);
   asked.clear(); pass(PIPE_LIMITS.tabMs); expect(await held).toBe("late");
+  // 답할 이가 없으면 그 명령만 놓는다. 탭은 닫지 않는다.
+  asked.add("S3"); const left = why(cdp.send("X", {}, "S3")); for (let i = 0; i <= PIPE_LIMITS.pausedMs / PIPE_LIMITS.tabMs; i++) pass(PIPE_LIMITS.tabMs); expect(await left).toBe("late"); expect(stuck).not.toContain("S3"); asked.clear();
   // Mac 이 잠들었다 깨면 한 번 더 기다린다.
   const slept = why(cdp.send("Y")); pass(3_600_000); expect(gone).toBe(0); pass(PIPE_LIMITS.browserMs); expect(await slept).toBe("late"); expect(gone).toBe(1);
 });

@@ -2412,8 +2412,8 @@ export class Orchestrator implements OrchestratorApi {
       // 0.4.0(S6): 되돌리다 죽은 것을 앞 상태로 돌려놓는다.
       await this.checkpoints.recover().catch(e => console.warn("되돌리기 기동 점검 실패:", (e as Error).message));
       this.github.watch.schedule();
-      // 0.4.0: 앞 서버가 남긴 브라우저를 치우고, 받다 만 것을 기다리는 이가 있으면 이어 받는다. 기다리지 않는다.
-      void this.siteBrowser?.boot().then(() => this.siteLogins.boot()).catch(e => console.warn("브라우저 기동 점검 실패:", (e as Error).message));
+      // 0.4.0: 앞 서버가 남긴 브라우저를 치우고, 받다 만 것(브라우저와 agent-browser)을 기다리는 이가 있으면 이어 받는다. 이미 다 있으면 바로 깨운다. 기다리지 않는다.
+      void this.siteBrowser?.boot().then(() => { this.siteLogins.boot(); this.browserTeam?.settled(null); }).catch(e => console.warn("브라우저 기동 점검 실패:", (e as Error).message));
       // 봉투는 쓰기 직전에야 write_started 가 된다. 이전 프로세스가 prepared 로 남긴 것은 쓴 적이 없으니 거절로 닫아 다시 보내게 한다.
       for (const dispatch of this.store.listPreparedDispatches()) this.recoverStep(`봉투 ${dispatch.dispatchId}`, () => {
         if (dispatch.baseline.serverEpoch !== this.deliveryEpoch) this.store.updateDispatch(dispatch.dispatchId, "prepared", "rejected");
@@ -3326,7 +3326,7 @@ export class Orchestrator implements OrchestratorApi {
     // 실행기는 core 하나다. 설정의 backend 값은 출시된 앱이 읽는 칸이라 "core" 로 고정해 둔다.
     if (patch.backend && patch.backend !== "core") throw new ApiError(400, "실행기는 herdr-core 하나입니다", "backend_fixed");
     const chosen = this.store.getSettings().webBrowser;
-    if (patch.webBrowser) patch = { ...patch, webBrowser: this.checkedBrowser(patch.webBrowser, chosen) };
+    if (patch.webBrowser) patch = { ...patch, webBrowser: await this.checkedBrowser(patch.webBrowser, chosen) };
     const settings = this.store.transaction(() => {
       const { ownerAddress: called, ownerMemory: remembered } = this.store.getSettings();
       const saved = this.store.patchSettings({ ...patch, backend: "core" });
@@ -3346,12 +3346,13 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /** 0.5.0: 바꿔도 되는 브라우저 고르기인가. 지금 값과 같으면 그대로 받는다(받은 설정을 통째로 돌려보내는 앱). */
-  private checkedBrowser(next: WebBrowserChoice, now: WebBrowserChoice | undefined): WebBrowserChoice {
+  private async checkedBrowser(next: WebBrowserChoice, now: WebBrowserChoice | undefined): Promise<WebBrowserChoice> {
     const name = next.kind === "custom" ? browserName(next.name) : "";
     if (name === null) throw apiRefuse(400, "web_browser_name");
     const choice: WebBrowserChoice = next.kind === "custom" ? { kind: "custom", name: name! } : { kind: next.kind };
     if (sameChoice(choice, now)) return choice;
     if (choice.kind === "aside" && !this.chosenBrowser.aside.available()) throw apiRefuse(409, "web_browser_no_aside");
+    await this.siteLogins.letGo();
     if (this.siteLogins.active) throw apiRefuse(409, "web_browser_busy");
     return choice;
   }
@@ -3359,6 +3360,7 @@ export class Orchestrator implements OrchestratorApi {
   webBrowserInfo(): WebBrowserInfo { return { choice: this.chosenBrowser.choice(), aside: this.chosenBrowser.aside.available(), logins: !!this.siteBrowser?.hasProfile }; }
   /** DELETE /api/site-browser/logins. */
   async clearWebLogins(): Promise<WebBrowserInfo> {
+    await this.siteLogins.letGo();
     if (this.siteLogins.active || this.siteBrowser?.windowed) throw apiRefuse(409, "web_browser_busy");
     try { await this.browserTeam?.clear(); await this.siteBrowser?.clearLogins(); } catch (e) {
       console.warn("[browser] 로그인 상태를 지우지 못했습니다:", (e as Error).message);
@@ -6528,8 +6530,10 @@ export class Orchestrator implements OrchestratorApi {
       ...(this.refusesPeers(member) ? { peerInbound: "refuse" as const } : {}), ...(worktreeRole ? { worktreeRole } : {}),
       ...(talkRole ? { talkRole } : {}),
       // 0.5.0: site_login 을 받는 세션만. 고른 브라우저가 바뀌면 도구와 지침이 달라진다.
-      ...((member.kind === "worker" || member.kind === "conductor") && this.store.secretaryModeOn(member.projectId) && this.siteLogins.available() ? { webBrowser: choiceKey(this.chosenBrowser.choice()) } : {}) };
+      ...(this.usesWeb(member) ? { webBrowser: choiceKey(this.chosenBrowser.choice()) } : {}) };
   }
+  /** 0.5.0: site_login 과 browser 를 받는 세션인가(agent-tools.ts 와 같은 판정). */
+  private usesWeb(member: Pick<Member, "kind" | "projectId">): boolean { return (member.kind === "worker" || member.kind === "conductor") && this.store.secretaryModeOn(member.projectId) && this.siteLogins.available(); }
 
   /**
    * 0.3.5: 다른 Claude 세션이 직접 보낸 글(SendMessage)을 거절하고 띄울 세션인가. 비서 모드가 켜진 프로젝트의 PM(Claude)뿐이다: 그 글은 묶기·'진행 보고는 깨우지 않기'를
@@ -6572,7 +6576,7 @@ export class Orchestrator implements OrchestratorApi {
   private launchMember(member: Member, project: Project): RunnerMember {
     const base = this.runnerMember(member, project);
     const worktreeLaunch = this.worktreeLaunch(member, project);
-    return { ...base, ...(worktreeLaunch ? { worktreeLaunch } : {}), ...(this.interject.on(member) ? { interject: true as const } : {}),
+    return { ...base, ...(worktreeLaunch ? { worktreeLaunch } : {}), ...(this.usesWeb(member) ? { webTools: true as const } : {}), ...(this.interject.on(member) ? { interject: true as const } : {}),
       ...(buildQueueOn(this.store) && member.kind !== "secretary" && base.permissionMode === "bypassPermissions" && (base.cli === "claude" || base.cli === "gemini") ? { buildQueue: true as const } : {}) };
   }
 

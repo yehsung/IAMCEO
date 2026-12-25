@@ -40561,6 +40561,16 @@
         }
       }
     },
+    "사이트가 다른 앱을 열려고 해서 막았어요. 앱이 필요하면 카드의 '다른 방법으로 로그인'에서 Mac에서 직접 로그인해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The site tried to open another app, so it was blocked. If you need the app, sign in on your Mac from \"Other ways to sign in\" on the card"
+          }
+        }
+      }
+    },
     "Mac 브라우저의 로그인 화면" : {
       "localizations" : {
         "en" : {

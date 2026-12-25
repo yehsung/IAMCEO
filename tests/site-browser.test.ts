@@ -1,6 +1,6 @@
 // IAMCEO 브라우저(server/site-browser/browser.ts): 켜고 끄기, 탭의 주인, 창 모드, 내려받기. 브라우저는 가짜다.
 import { afterEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BROWSER_LIMITS, type OwnBrowserOptions } from "../server/site-browser/browser.ts";
@@ -139,4 +139,22 @@ test("내려받기는 그 탭의 팀장에게만 붙고, 로그인 화면의 것
   expect(chrome.sent("Browser.cancelDownload").map(m => m.params.guid)).toEqual(["g0", "g2"]);
   expect([...a.downloads.values()].map(d => [d.guid, d.name, d.state])).toEqual([["g1", "거래 내역.csv", "done"], ["g2", "거래 내역.csv", "too_big"]]);
   expect(a.downloads.get("g1")!.path).toBe(join(home, "browser/incoming/g1")); expect([b.downloads.size, login.downloads.size]).toEqual([0, 0]);
+});
+
+test("새 창이 또 새 창을 열고 자기는 닫히거나 첫 탭이 먼저 닫혀도, 남은 창은 주인에게 이어져 있고 함께 닫힌다", async () => {
+  const { chrome, browser } = setup({ limits: { restMs: 30 } }), login = await browser.session(); await login.open("https://login.example.co.kr/");
+  const main = [...chrome.tabs.keys()].at(-1)!, p1 = chrome.attach(main); await until(() => chrome.sent("Page.enable").length >= 2, "p1"); const p2 = chrome.attach(p1); await until(() => chrome.sent("Page.enable").length >= 3, "p2");
+  const tab = [...(browser as any).live.tabs.values()][0]; expect(browser.popups(tab)).toHaveLength(2);
+  chrome.crash(p1); await until(() => browser.popups(tab).length === 1, "p1 닫힘"); expect(browser.popups(tab)[0]!.targetId).toBe(p2);
+  // 첫 탭이 스스로 닫혀 남은 창만 있어도, 로그인이 끝나면 모두 닫히고 브라우저가 쉰다.
+  chrome.crash(main); await until(() => (browser as any).live.tabs.size === 1, "첫 탭 닫힘"); await login.close();
+  await until(() => chrome.sent("Browser.close").length === 1, "끔"); expect(chrome.sent("Target.closeTarget").map(m => m.params.targetId)).toContain(p2);
+  const a = await browser.openTeam("a"), q1 = chrome.attach(a.targetId); await until(() => browser.popups(a).length === 1, "q1"); const q2 = chrome.attach(q1); await until(() => browser.popups(a).length === 2, "q2");
+  chrome.crash(q1); chrome.crash(a.targetId); await until(() => browser.teamTab("a")?.targetId === q2, "이어짐"); await browser.closeTeam("a"); expect(browser.teamTab("a")).toBeNull();
+});
+
+test("창 없이 띄울 때는 웹 주소만 열게 하고, 창으로 띄울 때는 앱을 부르는 주소도 열리게 한다", async () => {
+  const { home, chrome, browser } = setup(), policy = () => JSON.parse(readFileSync(join(home, "browser/profile/Default/Preferences"), "utf8")).policy as { url_blocklist: string[]; url_allowlist: string[] };
+  const login = await browser.session(); await login.open("https://login.example.co.kr/"); expect(policy().url_blocklist).toContain("*"); expect(policy().url_allowlist).toEqual(expect.arrayContaining(["http://*", "https://*"])); expect(policy().url_blocklist).toEqual(expect.arrayContaining(["localhost", "[::1]"]));
+  await login.show(); expect(policy().url_blocklist).not.toContain("*"); expect(policy().url_allowlist).toEqual([]); await login.close(); expect(chrome.starts.length).toBe(2);
 });

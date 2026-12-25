@@ -32,6 +32,12 @@ export class FakeChrome {
   /** 답하지 않는 명령. */
   mute = new Set<string>();
   cookies: Record<string, unknown>[] = [];
+  /** 세션마다 화면의 구조. */
+  ax: Record<string, unknown[]> = {};
+  /** 화면이 아니라 파일을 주는 주소와 그 이름. */
+  files: Record<string, string> = {};
+  /** 되묻는 창이 떠 있는 세션과, 답할 때까지 멈춘 명령. */
+  private asking = new Map<string, Message[]>();
   /** 켜자마자 끝난다(남은 번). */
   dies: { code: number | null; signal: string | null; times: number } | null = null;
   tabs = new Map<string, { sessionId: string; url: string }>();
@@ -58,7 +64,26 @@ export class FakeChrome {
     this.event("Target.attachedToTarget", { sessionId, waitingForDebugger: true, targetInfo: { targetId, type: "page", url: "about:blank", ...(openerId ? { openerId } : {}) } });
     return targetId;
   }
-  private answer(pipe: FakePipe, { id, method, params, sessionId }: Message): void {
+  /** 사이트가 되묻는 창을 띄웠다. 답할 때까지 화면의 코드와 그림은 답하지 않는다. */
+  ask(message: string, targetId = [...this.tabs.keys()].at(-1)!) {
+    const { sessionId } = this.tabs.get(targetId)!;
+    this.asking.set(sessionId, this.asking.get(sessionId) ?? []);
+    this.event("Page.javascriptDialogOpening", { type: "confirm", message }, sessionId);
+  }
+  /** 화면이 스스로 닫혔다(죽음). */
+  crash(targetId = [...this.tabs.keys()].at(-1)!) { const { sessionId } = this.tabs.get(targetId)!; this.tabs.delete(targetId); this.event("Target.detachedFromTarget", { sessionId, targetId }); }
+  /** 파일 하나를 받기 시작해 끝낸다. */
+  download(name: string, frameId = [...this.tabs.keys()].at(-1)!, state = "completed"): string {
+    const guid = `g${++this.n}`, { downloadPath } = this.sent("Browser.setDownloadBehavior").at(-1)!.params;
+    this.event("Browser.downloadWillBegin", { frameId, guid, suggestedFilename: name, url: "https://x" });
+    if (state === "completed") writeFileSync(join(downloadPath, guid), "내용");
+    this.event("Browser.downloadProgress", { guid, receivedBytes: 6, totalBytes: 6, state });
+    return guid;
+  }
+  private answer(pipe: FakePipe, message: Message): void {
+    const { id, method, params, sessionId } = message, held = this.asking.get(sessionId ?? "");
+    if (held && method === "Page.handleJavaScriptDialog") { this.asking.delete(sessionId!); pipe.say({ id, result: {}, sessionId }); this.event("Page.javascriptDialogClosed", {}, sessionId); for (const one of held) this.answer(pipe, one); return; }
+    if (held && /^(?:Runtime\.|DOM\.|Page\.(?:captureScreenshot|createIsolatedWorld|getFrameTree))/.test(method)) { held.push(message); return; }
     const say = (result: unknown = {}) => pipe.say({ id, result, ...(sessionId ? { sessionId } : {}) });
     if (this.mute.has(method) || this.mute.has(`${method} ${sessionId}`)) return;
     const [targetId, tab] = [...this.tabs].find(([, t]) => t.sessionId === sessionId) ?? ["", null];
@@ -69,6 +94,7 @@ export class FakeChrome {
       case "Target.closeTarget": { const gone = this.tabs.get(params.targetId); this.tabs.delete(params.targetId); say({ success: true }); if (gone) this.event("Target.detachedFromTarget", { sessionId: gone.sessionId, targetId: params.targetId }); return; }
       case "Page.navigate": {
         const loaderId = `L${++this.n}`;
+        if (this.files[params.url]) { say({ frameId: targetId, loaderId, isDownload: true, errorText: "net::ERR_ABORTED" }); this.download(this.files[params.url]!, targetId); return; }
         if (tab) tab.url = params.url;
         say({ frameId: targetId, loaderId });
         return this.event("Page.lifecycleEvent", { frameId: targetId, loaderId, name: "load" }, sessionId);
@@ -77,6 +103,9 @@ export class FakeChrome {
       case "Page.createIsolatedWorld": return say({ executionContextId: 7 });
       case "Page.getNavigationHistory": return say({ currentIndex: 0, entries: [{ url: tab?.url ?? "" }] });
       case "Page.captureScreenshot": return say({ data: "anBlZw==" });
+      case "Page.getLayoutMetrics": return say({ cssLayoutViewport: { clientWidth: 1_200, clientHeight: 700 } });
+      case "Accessibility.getFullAXTree": return say({ nodes: this.ax[sessionId!] ?? [] });
+      case "DOM.getDocument": return say({ root: { backendNodeId: 1 } });
       case "Runtime.evaluate": return say({ result: { value: this.inPage(String(params.expression), tab?.url ?? "") } });
       case "Input.insertText": return this.failInsert ? pipe.say({ id, error: { message: `넣지 못함: ${params.text}` }, sessionId }) : say();
       case "Storage.getCookies": return say({ cookies: this.cookies });
@@ -84,7 +113,7 @@ export class FakeChrome {
     }
   }
   private inPage(code: string, url: string): unknown {
-    const name = /^\(function (\w+)/.exec(code)?.[1];
+    const name = /^\((?:async )?function (\w+)/.exec(code)?.[1];
     if (name === "lookFrame") { const { origin, pathname: path } = new URL(url); return { origin, path, doc: 1, loaded: true, passwords: 1, id: true, code: false, codeBoxes: 0, change: false, logout: false, captcha: false, keypad: false, action: true, area: 100_000 }; }
     if (name && name in this.page) return this.page[name];
     return name === "checkField" ? "ok" : name === "readyField" ? 0 : name === "filledField" ? { length: 5, focused: true } : null;

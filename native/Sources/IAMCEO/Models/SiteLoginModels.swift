@@ -84,6 +84,8 @@ struct SiteLoginFrame: Decodable, Sendable, Equatable {
     var popup = false
     /// 사이트가 되묻는 말.
     var dialog: Dialog? = nil
+    /// 0.5.0: 사이트가 다른 앱(간편 인증, 보안 프로그램)을 열려 해 막았다. 다음에 누를 때까지 남는다.
+    var app = false
 }
 struct SiteLoginViewStart: Decodable, Sendable { let state: SiteLoginState; let key: String }
 
@@ -161,6 +163,7 @@ extension SiteLoginFrame {
         form = c.lenient(Bool.self, forKey: SiteLoginKey("form")) ?? false
         popup = c.lenient(Bool.self, forKey: SiteLoginKey("popup")) ?? false
         dialog = c.lenient(Dialog.self, forKey: SiteLoginKey("dialog"))
+        app = c.lenient(Bool.self, forKey: SiteLoginKey("app")) ?? false
     }
 }
 

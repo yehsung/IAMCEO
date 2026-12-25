@@ -80,6 +80,8 @@ struct ConnectionView: View {
     #if os(macOS)
     @State private var localHost = LocalHostService()
     @State private var localStartError: String?
+    /// 종료 코드·버전·경로 같은 기술 정보. 접어 둔다.
+    @State private var localStartDetail: String?
     #endif
 
     private enum Field: Hashable { case endpoint, code }
@@ -395,7 +397,15 @@ struct ConnectionView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .fixedSize(horizontal: false, vertical: true)
-            if let localStartError { SetupError(localStartError) }
+            if let localStartError {
+                SetupError(localStartError)
+                if let localStartDetail, !localStartDetail.isEmpty {
+                    DisclosureGroup("자세히") {
+                        Text(localStartDetail).font(CEFont.mono).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(SetupFont.hint).foregroundStyle(CE.ink2)
+                }
+            }
         }
     }
 
@@ -403,12 +413,16 @@ struct ConnectionView: View {
     private func startLocal() {
         Task {
             localStartError = nil
+            localStartDetail = nil
             do {
                 let connection = try await localHost.start()
                 store.endpoint = connection.url.absoluteString
                 store.accessCode = connection.accessCode
                 await store.connect()
-            } catch { localStartError = friendlyLoadError(error, what: "이 Mac의 연결", verb: "준비하지") }
+            } catch {
+                localStartError = friendlyLoadError(error, what: "이 Mac의 연결", verb: "준비하지")
+                localStartDetail = (error as? LocalHostError)?.detail
+            }
         }
     }
     #endif

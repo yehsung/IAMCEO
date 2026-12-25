@@ -30,13 +30,14 @@ enum LocalServerProof {
     /// 확인한 주소를 돌려준다. 접속 코드는 그 주소로만 보낸다(localhost 는 127.0.0.1 과 ::1 가운데 어디로 갈지 모른다).
     /// 확인되지 않으면 던진다. 서버가 꺼져 있거나 늦으면 연결 오류(URLError)가 그대로 난다.
     static func confirm(_ endpoint: URL, accessCode: String, session: URLSession,
-                        ownsPort: @Sendable (String, Int) async -> Bool = { await LocalServerProof.ownsPort(host: $0, port: $1) }) async throws -> URL {
+                        ownsPort: @Sendable (String, Int) async -> Bool = { await LocalServerProof.ownsPort(host: $0, port: $1) },
+                        isClosed: @Sendable (String, Int) async -> Bool = { await LocalServerProof.isClosed(host: $0, port: $1) }) async throws -> URL {
         let port = endpoint.port ?? (endpoint.scheme == "https" ? 443 : 80), host = endpoint.host ?? "127.0.0.1"
         var offline: (any Error)?, answered = false
         for place in host.lowercased() == "localhost" ? ["127.0.0.1", "::1"] : [host] {
             let url = pinned(endpoint, to: place)
             do {
-                if try await isMine(url, host: place, port: port, accessCode: accessCode, session: session, ownsPort: ownsPort) { return url }
+                if try await isMine(url, host: place, port: port, accessCode: accessCode, session: session, ownsPort: ownsPort, isClosed: isClosed) { return url }
                 answered = true
             } catch { offline = offline ?? error }
         }
@@ -51,18 +52,40 @@ enum LocalServerProof {
         return parts.url ?? url
     }
 
+    /// 한 확인을 여러 요청이 나눠 기다린다. 부른 쪽은 저마다 제 제한 시간까지만 기다린다. 먼저 그만두어도 확인은 남은 요청을 위해 이어진다.
+    static func wait(for check: Task<URL, any Error>, atMost limit: TimeInterval) async throws -> URL {
+        let (answers, answer) = AsyncThrowingStream<URL, any Error>.makeStream()
+        Task {
+            do { answer.yield(try await check.value); answer.finish() }
+            catch { answer.finish(throwing: error) }
+        }
+        let clock = Task {
+            try await Task.sleep(for: .seconds(max(0, limit)))
+            answer.finish(throwing: URLError(.timedOut))
+        }
+        defer { clock.cancel() }
+        for try await url in answers { return url }
+        throw CancellationError()
+    }
+
     private static func isMine(_ endpoint: URL, host: String, port: Int, accessCode: String, session: URLSession,
-                               ownsPort: @Sendable (String, Int) async -> Bool) async throws -> Bool {
+                               ownsPort: @Sendable (String, Int) async -> Bool, isClosed: @Sendable (String, Int) async -> Bool) async throws -> Bool {
         struct Answer: Decodable { let proof: String }
-        let nonce = nonce()
-        guard let url = URL(string: "/api/local-proof?n=\(nonce)", relativeTo: endpoint)?.absoluteURL else { return false }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 30
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.httpShouldHandleCookies = false
-        let (data, _) = try await session.data(for: request)
-        if let answer = try? JSONDecoder().decode(Answer.self, from: data), answer.proof == proof(accessCode: accessCode, nonce: nonce, port: port, host: host) { return true }
-        return await ownsPort(host, port)
+        // 두 번까지 묻는다. 꺼지던 옛 서버가 답한 뒤 새 서버가 그 포트를 이어받았으면 두 번째에 새 서버가 제대로 답한다.
+        for _ in 0..<2 {
+            let nonce = nonce()
+            guard let url = URL(string: "/api/local-proof?n=\(nonce)", relativeTo: endpoint)?.absoluteURL else { return false }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 30
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.httpShouldHandleCookies = false
+            let (data, _) = try await session.data(for: request)
+            if let answer = try? JSONDecoder().decode(Answer.self, from: data), answer.proof == proof(accessCode: accessCode, nonce: nonce, port: port, host: host) { return true }
+            if await ownsPort(host, port) { return true }
+            // 답한 프로그램이 그사이 꺼졌다(업데이트로 내려가던 서버). 남의 프로그램이 아니라 꺼진 서버이니 연결 오류로 알려 다시 시도하게 한다.
+            if await isClosed(host, port) { throw URLError(.cannotConnectToHost) }
+        }
+        return false
     }
 
     private static func refusal(_ port: Int) -> APIError {
@@ -80,5 +103,39 @@ enum LocalServerProof {
         }
         #endif
         return false
+    }
+
+    /// 이 포트를 아무도 열고 있지 않은가. 새로 연결해 거절될 때만 참이다(남아 있던 연결이 답하는 것에 속지 않는다). 아무것도 보내지 않는다.
+    static func isClosed(host: String, port: Int) async -> Bool {
+        guard let port = UInt16(exactly: port) else { return false }
+        return await Task.detached { () -> Bool in
+            let v6 = host.contains(":")
+            let socket = Darwin.socket(v6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0)
+            guard socket >= 0 else { return false }
+            defer { close(socket) }
+            guard fcntl(socket, F_SETFL, O_NONBLOCK) == 0 else { return false }
+            let started: Int32
+            if v6 {
+                var place = sockaddr_in6()
+                place.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size); place.sin6_family = sa_family_t(AF_INET6)
+                place.sin6_port = port.bigEndian; place.sin6_addr = in6addr_loopback
+                started = connect(socket, to: &place)
+            } else {
+                var place = sockaddr_in()
+                place.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); place.sin_family = sa_family_t(AF_INET)
+                place.sin_port = port.bigEndian; place.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+                started = connect(socket, to: &place)
+            }
+            if started == 0 { return false }
+            if errno == ECONNREFUSED { return true }
+            guard errno == EINPROGRESS else { return false }
+            var waiting = pollfd(fd: socket, events: Int16(POLLOUT), revents: 0)
+            guard poll(&waiting, 1, 1_000) == 1 else { return false }
+            var problem: Int32 = 0, size = socklen_t(MemoryLayout<Int32>.size)
+            return getsockopt(socket, SOL_SOCKET, SO_ERROR, &problem, &size) == 0 && problem == ECONNREFUSED
+        }.value
+    }
+    private static func connect<Place>(_ socket: Int32, to place: inout Place) -> Int32 {
+        withUnsafePointer(to: &place) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(socket, $0, socklen_t(MemoryLayout<Place>.size)) } }
     }
 }

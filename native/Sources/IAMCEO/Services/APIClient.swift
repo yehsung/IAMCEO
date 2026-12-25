@@ -237,12 +237,13 @@ actor APIClient {
             readPath = parts.string ?? path
         }
         var url = try authorizedURL(readPath)
-        try await confirmLocalServer()
+        // 쓰기 기본값(20초)을 60초 가까이 올리면 AppStore의 '도착하지 않은 쓰기' 판정(60초)도 함께 올려야 한다.
+        let limit = timeout ?? (method == "GET" ? 30 : 20)
+        try await confirmLocalServer(within: limit)
         url = onConfirmedHost(url)
         var req = URLRequest(url: url)
         req.httpMethod = method
-        // 쓰기 기본값(20초)을 60초 가까이 올리면 AppStore의 '도착하지 않은 쓰기' 판정(60초)도 함께 올려야 한다.
-        req.timeoutInterval = timeout ?? (method == "GET" ? 30 : 20)
+        req.timeoutInterval = limit
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.httpShouldHandleCookies = false
         req.setValue("Bearer \(accessCode)", forHTTPHeaderField: "Authorization")
@@ -280,13 +281,14 @@ actor APIClient {
     private func onConfirmedHost(_ url: URL) -> URL { localServerHost.map { LocalServerProof.pinned(url, to: $0) } ?? url }
     /// 방금(2초 안) 확인했으면 다시 묻지 않는다. 함께 온 요청은 한 번의 확인을 나눠 쓴다.
     /// 새 실시간 연결은 서버가 막 꺼졌을 때 여는 일이 많아 늘 새로 확인한다.
-    private func confirmLocalServer(fresh: Bool = false) async throws {
+    /// `within`: 부른 요청의 제한 시간. 확인을 그보다 오래 기다리지 않는다(4초짜리 준비 확인이 30초를 기다리지 않게).
+    private func confirmLocalServer(fresh: Bool = false, within limit: TimeInterval = 30) async throws {
         guard checksLocalServer else { return }
         if !fresh, let localServerSeen, ContinuousClock.now - localServerSeen < .seconds(2) { return }
         let check = localServerCheck ?? Task { [endpoint, accessCode, session] in try await LocalServerProof.confirm(endpoint.url, accessCode: accessCode, session: session) }
         localServerCheck = check
         do {
-            let confirmed = try await check.value
+            let confirmed = try await LocalServerProof.wait(for: check, atMost: limit)
             localServerHost = confirmed.host == endpoint.url.host ? nil : confirmed.host
         } catch {
             if localServerCheck == check { localServerCheck = nil }

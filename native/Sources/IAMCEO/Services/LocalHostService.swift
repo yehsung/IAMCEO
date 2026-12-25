@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 struct LocalHostConnection: Sendable, Equatable {
     let url: URL
@@ -19,10 +20,12 @@ struct ServerUpgradeOffer: Sendable, Equatable {
 final class LocalHostService {
     private(set) var isStarting = false
     private(set) var statusText = ""
+    /// 서버를 기다리는 동안 마지막으로 만난 문제(기술 정보). 끝내 준비되지 않으면 '자세히'에 보인다.
+    @ObservationIgnored private var waitDetail: String?
 
     func start() async throws -> LocalHostConnection {
         #if os(macOS)
-        guard !isStarting else { throw LocalHostError(String(localized: "이미 이 Mac의 실행 환경을 준비하고 있습니다.")) }
+        guard !isStarting else { throw LocalHostError(String(localized: "이미 이 Mac의 서버를 준비하고 있습니다.")) }
         isStarting = true
         defer { isStarting = false }
         let environment = ProcessInfo.processInfo.environment
@@ -39,7 +42,7 @@ final class LocalHostService {
                 do {
                     // 떠 있는 서버가 앱과 다른 빌드여도(앱만 새로 받았다) 건강하면 연결한다. 새 서버로 다시 시작할지는 연결한 뒤 묻는다(ServerUpgradeWatch).
                     let coreAvailable = try await Self.checkHealth(client, expectedBuildID: nil, readinessTimeout: 15, bootstrapTimeout: 30)
-                    statusText = coreAvailable ? String(localized: "이 Mac에 연결했습니다") : String(localized: "이 Mac에 연결했습니다 · core 연결을 확인하세요")
+                    statusText = coreAvailable ? String(localized: "이 Mac에 연결했습니다") : String(localized: "이 Mac에 연결했습니다 · 실행 엔진은 아직 준비되지 않았습니다")
                     return current
                 } catch let error as URLError where error.code == .cannotConnectToHost {
                     // Only a refused connection means it is safe to attempt a new local host.
@@ -60,9 +63,10 @@ final class LocalHostService {
                     }
                     throw LocalHostError(String(localized: "이 Mac의 서버가 아직 준비 중입니다. 실행 중인 서비스는 바꾸지 않았습니다. 잠시 뒤 다시 시도하세요."))
                 } catch let error as LocalHostError { throw error }
+                catch let error as APIError where error.status == 401 { throw Self.codeMismatch() }
                 catch let error as APIError where error.code == LocalServerProof.code { throw LocalHostError(error.message) }
                 catch {
-                    throw LocalHostError(String(localized: "기존 로컬 서버에 응답 또는 인증 문제가 있습니다. 실행 중인 서비스를 바꾸지 않았습니다. 연결 설정을 확인하세요."))
+                    throw LocalHostError(String(localized: "잠시 뒤 다시 시도해 주세요. 계속 안 되면 Mac을 다시 시작해 주세요. 이 Mac의 서버가 답했지만 연결하지 못했습니다. 서버와 데이터는 바꾸지 않았습니다."), detail: Self.technical(error))
                 }
             }
         } else {
@@ -77,7 +81,8 @@ final class LocalHostService {
                     return connection
                 }
             }
-            throw LocalHostError(String(localized: "이미 등록된 IAMCEO 서비스가 있습니다. 기존 서비스의 연결 문제를 먼저 확인하세요. 실행 중인 서비스는 교체하지 않았습니다."))
+            throw LocalHostError(String(localized: "Mac을 다시 시작한 뒤 다시 시도해 주세요. 이 Mac에 등록된 IAMCEO 서버가 답하지 않습니다. 등록된 서버는 바꾸지 않았습니다."),
+                                 detail: Self.lines("com.iamceo.server", waitDetail, Self.logs(dataHome)))
         }
         // 여기부터 새로 등록한다. 등록에는 이 앱의 경로가 적히므로, 곧 사라질 자리에서 연 앱이면 멈춘다(떠 있는 서버에 붙는 길은 위에서 끝났다).
         let volume = try? resources.daemon.resourceValues(forKeys: [.volumeIsReadOnlyKey])
@@ -94,15 +99,17 @@ final class LocalHostService {
         // service install 은 서버 준비를 30초까지 기다린 뒤 끝난다.
         let status = try await Self.run(resources.daemon, arguments: ["service", "install"], environment: launchEnvironment, timeout: 90)
         guard status == 0 else {
-            throw LocalHostError(String(localized: "로컬 서비스 등록을 완료하지 못했습니다 (종료 코드 \(status)). 기존 설치의 서비스 설정을 확인하세요."))
+            throw LocalHostError(String(localized: "잠시 뒤 다시 시도해 주세요. 계속 안 되면 Mac을 다시 시작해 주세요. 이 Mac에 서버를 등록하지 못했습니다."),
+                                 detail: Self.lines("iamceo service install: exit \(status)", Self.tilde(Self.servicePlistURL), Self.logs(dataHome)))
         }
         statusText = String(localized: "서버가 준비되기를 기다리는 중")
         if let connection = try await awaitReady(dataHome: dataHome, environment: environment, expectedBuildID: expectedBuildID, attempts: 60, within: .seconds(120)) {
             return connection
         }
-        throw LocalHostError(String(localized: "로컬 서버가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도하거나 ~/.iamceo/logs의 서버 로그를 확인하세요."))
+        throw LocalHostError(String(localized: "잠시 뒤 다시 시도해 주세요. 계속 안 되면 Mac을 다시 시작해 주세요. 이 Mac의 서버가 아직 준비되지 않았습니다."),
+                             detail: Self.lines(waitDetail, Self.logs(dataHome)))
         #else
-        throw LocalHostError(String(localized: "로컬 실행은 Mac 앱에서 시작할 수 있습니다. iPhone에서는 실행 중인 Mac에 연결하세요."))
+        throw LocalHostError(String(localized: "서버가 켜진 Mac에 연결해 주세요. 서버는 Mac 앱에서만 켤 수 있습니다."))
         #endif
     }
 
@@ -238,7 +245,8 @@ final class LocalHostService {
         // service install --restart 는 내리고, 새 설정으로 올리고, 새 build 가 준비될 때까지(최대 30초) 기다린다.
         let status = try await Self.run(resources.daemon, arguments: ["service", "install", "--restart"], environment: launchEnvironment, timeout: 150)
         guard status == 0 else {
-            throw LocalHostError(String(localized: "서버를 다시 시작하지 못했습니다(종료 코드 \(status)). 잠시 뒤 다시 시도하거나 ~/.iamceo/logs의 서버 로그를 확인하세요."))
+            throw LocalHostError(String(localized: "잠시 뒤 다시 시도해 주세요. 계속 안 되면 Mac을 다시 시작해 주세요. 서버를 다시 시작하지 못했습니다."),
+                                 detail: Self.lines("iamceo service install --restart: exit \(status)", Self.logs(Self.dataHome(environment: environment))))
         }
     }
 
@@ -273,6 +281,7 @@ final class LocalHostService {
         var reused: (connection: LocalHostConnection, client: APIClient)?
         // 내 서버인지 확인하지 못한 까닭. 다시 뜨는 사이 잠깐 그럴 수 있어 끝까지 기다리고, 마지막까지 그러면 이 까닭을 보인다.
         var refused: String?
+        waitDetail = nil
         for _ in 0..<attempts {
             guard ContinuousClock.now < deadline else { break }
             try Task.checkCancellation()
@@ -282,16 +291,17 @@ final class LocalHostService {
                     if let reused, reused.connection == connection { client = reused.client }
                     else { client = try Self.client(connection); reused = (connection, client) }
                     let coreAvailable = try await Self.checkHealth(client, expectedBuildID: expectedBuildID, readinessTimeout: 4, bootstrapTimeout: 30)
-                    statusText = coreAvailable ? String(localized: "이 Mac에 연결했습니다") : String(localized: "이 Mac에 연결했습니다 · core 연결을 확인하세요")
+                    statusText = coreAvailable ? String(localized: "이 Mac에 연결했습니다") : String(localized: "이 Mac에 연결했습니다 · 실행 엔진은 아직 준비되지 않았습니다")
                     return connection
                 } catch let error as APIError where error.status == 401 {
-                    throw LocalHostError(String(localized: "로컬 서버의 접속 코드가 설정과 다릅니다. 연결 설정을 확인하세요."))
+                    throw Self.codeMismatch()
                 } catch let error as LocalHostError where error.message == Self.schemaMismatch {
                     throw error // 기다려도 맞지 않는다.
                 } catch let error as APIError where error.code == LocalServerProof.code {
                     refused = error.message
                 } catch {
                     refused = nil
+                    waitDetail = Self.technical(error)
                     // Startup can expose health before its first bootstrap is ready.
                 }
             }
@@ -318,11 +328,24 @@ final class LocalHostService {
     nonisolated static var schemaMismatch: String {
         String(localized: "이 Mac의 데이터가 실행 중인 서버보다 새 버전이라 연결하지 않았습니다. 데이터는 바꾸지 않았습니다. IAMCEO를 최신 버전으로 업데이트한 뒤 서버를 다시 시작해 주세요.")
     }
+    private static func codeMismatch() -> LocalHostError {
+        LocalHostError(String(localized: "Mac을 다시 시작한 뒤 다시 시도해 주세요. 이 Mac의 서버가 쓰는 접속 코드가 설정 파일의 것과 다릅니다."), detail: "HTTP 401 · config.json")
+    }
+    /// '자세히'와 로그에 남기는 기술 정보. 접속 코드, 파일 내용, 응답 본문은 넣지 않는다.
+    nonisolated static func technical(_ error: any Error) -> String {
+        if let error = error as? APIError { return ["HTTP \(error.status)", error.code].compactMap { $0 }.joined(separator: " ") }
+        if let error = error as? LocalHostError, let detail = error.detail { return detail }
+        let error = error as NSError
+        return "\(error.domain) \(error.code)"
+    }
+    nonisolated static func lines(_ parts: String?...) -> String { parts.compactMap { $0 }.joined(separator: "\n") }
+    private nonisolated static func tilde(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
+    private nonisolated static func logs(_ dataHome: URL) -> String { "logs: " + tilde(dataHome.appendingPathComponent("logs", isDirectory: true)) }
     /// 연결하면 안 되는 까닭. 괜찮으면 nil. `expectedBuildID` 가 nil 이면 빌드가 달라도 된다(이미 떠 있던 서버).
     nonisolated static func healthProblem(ready: Bool, buildID: String, expectedBuildID: String?, schema: Int, supportedSchema: Int) -> String? {
         if schema > supportedSchema, supportedSchema > 0 { return schemaMismatch }
         guard ready, schema > 0, schema == supportedSchema, expectedBuildID == nil || expectedBuildID == buildID else {
-            return String(localized: "로컬 서버의 준비 상태·실행 build·DB 스키마가 앱과 맞지 않습니다. 설치와 실행 중인 서비스를 확인하세요.")
+            return String(localized: "잠시 뒤 다시 시도해 주세요. 계속 안 되면 IAMCEO를 최신 버전으로 다시 설치해 주세요. 이 Mac의 서버가 아직 준비되지 않았거나 앱과 버전이 맞지 않습니다.")
         }
         return nil
     }
@@ -331,7 +354,11 @@ final class LocalHostService {
         let readiness: Readiness = try await client.request("/api/readiness", timeout: readinessTimeout)
         if let problem = healthProblem(ready: readiness.ok && readiness.daemon?.ready == true && readiness.daemon?.version == readiness.version,
                                        buildID: readiness.daemon?.buildId ?? "", expectedBuildID: expectedBuildID,
-                                       schema: readiness.schema.version, supportedSchema: readiness.schema.supportedVersion) { throw LocalHostError(problem) }
+                                       schema: readiness.schema.version, supportedSchema: readiness.schema.supportedVersion) {
+            throw LocalHostError(problem, detail: lines("ready: \(readiness.ok && readiness.daemon?.ready == true), version: \(readiness.version)",
+                                                        "build: \((readiness.daemon?.buildId ?? "-").prefix(12)), expected: \((expectedBuildID ?? "any").prefix(12))",
+                                                        "schema: \(readiness.schema.version), supported: \(readiness.schema.supportedVersion)"))
+        }
         let _: Bootstrap = try await client.request("/api/bootstrap", timeout: bootstrapTimeout)
         return readiness.core?.available == true
     }
@@ -358,7 +385,8 @@ final class LocalHostService {
             let identity = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard process.terminationStatus == 0, identity.count == 64,
                   identity.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
-                throw LocalHostError(String(localized: "앱에 포함된 서버의 build ID를 확인하지 못했습니다."))
+                throw LocalHostError(String(localized: "IAMCEO 앱을 다시 설치해 주세요. 앱에 든 서버 프로그램을 확인하지 못했습니다."),
+                                     detail: "iamceo build-id: exit \(process.terminationStatus)")
             }
             return identity
         }.value
@@ -379,7 +407,8 @@ final class LocalHostService {
            manager.isExecutableFile(atPath: daemonPath), manager.isExecutableFile(atPath: corePath) {
             return RuntimeResources(daemon: URL(fileURLWithPath: daemonPath), core: URL(fileURLWithPath: corePath))
         }
-        throw LocalHostError(String(localized: "실행 파일이 포함된 IAMCEO.app이 필요합니다. 소스 개발 환경에서는 bun run build:native로 앱을 만들거나, QA용 IAMCEO_DAEMON_BIN과 IAMCEO_CORE_BIN에 실행 파일의 절대 경로를 지정하세요."))
+        throw LocalHostError(String(localized: "IAMCEO 앱을 다시 설치해 주세요. 앱에 든 서버 프로그램을 찾지 못했습니다."),
+                             detail: String(localized: "소스에서 실행했다면 bun run build:native로 앱을 만들거나, IAMCEO_DAEMON_BIN과 IAMCEO_CORE_BIN에 실행 파일의 절대 경로를 지정하세요."))
     }
 
     private struct LocalConfig: Decodable { let accessCode: String; let port: Int? }
@@ -387,13 +416,16 @@ final class LocalHostService {
         if let path = environment["IAMCEO_HOME"], !path.isEmpty { return URL(fileURLWithPath: path).standardizedFileURL }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".iamceo", isDirectory: true)
     }
+    private static func badPort(_ detail: String) -> LocalHostError {
+        LocalHostError(String(localized: "서버 포트를 1부터 65535 사이의 숫자로 고쳐 주세요. 저장된 포트 설정이 올바르지 않습니다."), detail: detail)
+    }
     private static func port(environment: [String: String], configured: Int?) throws -> Int {
         let value: Int
         if let raw = environment["IAMCEO_PORT"], !raw.isEmpty {
-            guard let parsed = Int(raw) else { throw LocalHostError(String(localized: "로컬 서버 포트 설정을 확인하세요.")) }
+            guard let parsed = Int(raw) else { throw badPort("IAMCEO_PORT=\(raw)") }
             value = parsed
         } else { value = configured ?? 7878 }
-        guard (1...65535).contains(value) else { throw LocalHostError(String(localized: "로컬 서버 포트 설정을 확인하세요.")) }
+        guard (1...65535).contains(value) else { throw badPort("port: \(value)") }
         return value
     }
     private static func readConnection(dataHome: URL, environment: [String: String]) throws -> LocalHostConnection? {
@@ -401,8 +433,10 @@ final class LocalHostService {
         guard FileManager.default.fileExists(atPath: configURL.path) else { return nil }
         let config: LocalConfig
         do { config = try JSONDecoder().decode(LocalConfig.self, from: Data(contentsOf: configURL)) }
-        catch { throw LocalHostError(String(localized: "IAMCEO 로컬 설정을 읽지 못했습니다. 기존 config.json을 확인하세요.")) }
-        guard !config.accessCode.isEmpty else { throw LocalHostError(String(localized: "IAMCEO 로컬 설정에 접속 코드가 없습니다.")) }
+        catch { throw LocalHostError(String(localized: "IAMCEO 설정 파일(config.json)을 확인해 주세요. 파일을 읽지 못했습니다. 파일은 바꾸지 않았습니다."),
+                                     detail: lines(tilde(configURL), String(describing: type(of: error)))) }
+        guard !config.accessCode.isEmpty else { throw LocalHostError(String(localized: "IAMCEO 설정 파일(config.json)을 확인해 주세요. 접속 코드가 비어 있습니다. 파일은 바꾸지 않았습니다."),
+                                                                     detail: lines(tilde(configURL), "accessCode")) }
         let configuredPort = try port(environment: environment, configured: config.port)
         return LocalHostConnection(url: URL(string: "http://127.0.0.1:\(configuredPort)")!, accessCode: config.accessCode)
     }
@@ -416,8 +450,10 @@ final class LocalHostService {
         request.timeoutInterval = 2
         do { let _ = try await session.data(for: request) }
         catch let error as URLError where error.code == .cannotConnectToHost { return }
-        catch { throw LocalHostError(String(localized: "로컬 포트 \(port)의 상태를 확인하지 못했습니다. 기존 프로그램은 변경하지 않았습니다.")) }
-        throw LocalHostError(String(localized: "다른 프로그램이 로컬 포트 \(port)를 사용 중입니다. 기존 프로그램을 바꾸지 않았습니다."))
+        catch { throw LocalHostError(String(localized: "잠시 뒤 다시 시도해 주세요. 다른 프로그램이 \(String(port))번 포트를 쓰고 있는지 확인하지 못했습니다. 실행 중인 프로그램은 그대로 두었습니다."),
+                                     detail: lines("127.0.0.1:\(port)", technical(error))) }
+        throw LocalHostError(String(localized: "\(String(port))번 포트를 쓰는 다른 프로그램을 끄고 다시 시도해 주세요. IAMCEO 서버가 써야 하는 포트입니다. 그 프로그램은 그대로 두었습니다."),
+                             detail: "127.0.0.1:\(port)")
     }
     private static func requireOwnedPlist(daemon: URL, dataHome: URL) throws {
         let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/com.iamceo.server.plist")
@@ -427,7 +463,8 @@ final class LocalHostService {
         let environment = object?["EnvironmentVariables"] as? [String: String]
         let ownerHome = environment?["IAMCEO_HOME"].map { URL(fileURLWithPath: $0).standardizedFileURL } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".iamceo")
         guard object?["Label"] as? String == "com.iamceo.server", object?["ProgramArguments"] as? [String] == [daemon.path, "serve"], ownerHome == dataHome else {
-            throw LocalHostError(String(localized: "다른 설치의 서비스 설정이 있어 자동 교체하지 않았습니다. 기존 IAMCEO 설치의 서비스 설정을 확인하세요."))
+            throw LocalHostError(String(localized: "전에 설치한 IAMCEO에서 서버를 켜거나, 그 서버의 등록을 먼저 풀어 주세요. 다른 곳에 설치한 IAMCEO가 이 Mac의 서버로 등록되어 있어 바꾸지 않았습니다."),
+                                 detail: tilde(path))
         }
     }
     /// No shell, no command output, and no access code in logs or arguments.
@@ -467,11 +504,13 @@ private final class ChildRun: @unchecked Sendable {
         do { try process.run(); launched = true; lock.unlock() }
         catch {
             lock.unlock()
-            finish(.failure(LocalHostError(String(localized: "로컬 실행 서비스를 시작할 수 없습니다. 앱의 실행 파일과 macOS 권한을 확인하세요."))), terminate: false)
+            finish(.failure(LocalHostError(String(localized: "IAMCEO 앱을 다시 설치하고 다시 시도해 주세요. 서버를 켜는 데 필요한 프로그램을 실행하지 못했습니다."),
+                                           detail: LocalHostService.lines(executable.lastPathComponent, LocalHostService.technical(error)))), terminate: false)
             return
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
-            self?.stop(LocalHostError(String(localized: "이 Mac의 실행 서비스 준비가 제한 시간 안에 끝나지 않았습니다. 잠시 뒤 다시 시도하세요.")))
+            self?.stop(LocalHostError(String(localized: "잠시 뒤 다시 시도해 주세요. 이 Mac의 서버를 준비하는 데 시간이 너무 오래 걸립니다."),
+                                      detail: "\(executable.lastPathComponent) \(arguments.prefix(2).joined(separator: " ")): \(Int(timeout)) s"))
         }
     }
     func stop(_ error: any Error) { finish(.failure(error), terminate: true) }
@@ -489,9 +528,16 @@ private final class ChildRun: @unchecked Sendable {
 }
 #endif
 
-private struct LocalHostError: LocalizedError, Sendable {
+/// 이 Mac 의 서버를 켜거나 붙이지 못한 까닭. `message` 는 할 일부터 쉬운 말로, `detail` 은 종료 코드·버전·경로 같은 기술 정보다(연결 화면의 '자세히'와 로그).
+struct LocalHostError: LocalizedError, Sendable {
     let message: String
-    init(_ message: String) { self.message = message }
+    let detail: String?
+    private static let logger = Logger(subsystem: "com.iamceo.native", category: "LocalHost")
+    init(_ message: String, detail: String? = nil) {
+        self.message = message
+        self.detail = detail
+        if let detail { Self.logger.error("\(detail, privacy: .public)") }
+    }
     var errorDescription: String? { message }
 }
 

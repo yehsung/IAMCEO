@@ -241,6 +241,12 @@ describe("S4 요청 만들기", () => {
           const stop = await ownerSays(t, "환불 버튼은 취소할게요");
           await t.orch.cancelOwnerRequest(t.secretary, { requestId: a.id, sourceMessageIds: [stop.id] });
           t.runner.end(t.secretary.id);
+          // 0.5.0: 뒤에서 돌던 그 일도 멈추라는 글을 받는다. 그 턴(과 보고 확인)을 마친 뒤 다음 일을 받는다.
+          await until(() => t.runner.textsTo(worker.id).some(x => x.includes("뒤에서 돌고 있는 작업")), "멈추라는 글");
+          await until(() => {
+            if (t.runner.isBusy(worker.id)) t.runner.end(worker.id);
+            return !t.runner.isBusy(worker.id) && !t.store.listPendingExecutions().some(run => run.memberId === worker.id) && !t.store.listPending(worker.id).some(d => d.wake);
+          }, "멈춤 턴 끝");
         } else await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "환불 버튼을 넣었습니다", requestId: a.id });
         const b = await assigned(t, worker, "정산 화면");
         leave(t, worker.id); await idle(t, worker.id);

@@ -174,6 +174,8 @@ function decisionHit(store: Store, row: DecisionRow, wanted: readonly Wanted[]):
 
 export interface RequestRow { id: string; summary: string; quote: string; note: string | null; stage: OwnerRequestStage; created_at: string; closed_at: string | null; close_note: string | null; source_message_ids_json: string; result_message_id: string | null }
 export const requestLabel = (row: RequestRow): string => row.stage === "done" ? "요청, 끝남" : row.stage === "dropped" ? "요청, 그만둠" : row.stage === "blocked" ? "요청, 막힘" : "요청, 하는 중";
+/** 닫은 말을 단계에 맞는 이름으로. 막힘은 끝이 아니고, 다시 하는 중인 요청에 남은 옛 까닭은 싣지 않는다. */
+export const closingLine = (row: Pick<RequestRow, "stage">, text: string): string | null => !text ? null : row.stage === "done" || row.stage === "dropped" ? `끝낸 말: ${text}` : row.stage === "blocked" ? `막힌 까닭: ${text}` : null;
 const requestedAt = (row: RequestRow): string => row.closed_at ?? row.created_at;
 /** 근거인 대표 글을 모두 잊으라고 했으면 그 요청도 꺼내지 않는다. 예약으로 맡긴 일이면 예약할 때 쓴 글을 본다. */
 export const requestStays = (store: Pick<Store, "db">, row: RequestRow): boolean => {
@@ -182,9 +184,9 @@ export const requestStays = (store: Pick<Store, "db">, row: RequestRow): boolean
 };
 function requestHit(store: Store, row: RequestRow, wanted: readonly Wanted[]): Hit | null {
   if (!requestStays(store, row)) return null;
-  const summary = secretFree(row.summary), end = secretFree(row.close_note), match = matchWords(`${summary}\n${secretFree(row.note)}\n${end}`, wanted);
+  const summary = secretFree(row.summary), end = closingLine(row, "-") ? secretFree(row.close_note) : "", match = matchWords(`${summary}\n${secretFree(row.note)}\n${end}`, wanted);
   if (wanted.length && !match.words) return null;
-  return { kind: "request", source: { kind: "request", id: row.id, at: requestedAt(row) }, match, label: requestLabel(row), text: [`비서가 정리한 말: ${around(summary, wanted, 90)}`, ...end ? [`끝낸 말: ${around(end, wanted, 70)}`] : []].join(" / ") };
+  return { kind: "request", source: { kind: "request", id: row.id, at: requestedAt(row) }, match, label: requestLabel(row), text: [`비서가 정리한 말: ${around(summary, wanted, 90)}`, ...end ? [closingLine(row, around(end, wanted, 70))!] : []].join(" / ") };
 }
 
 interface FileRow { id: string; title: string; summary: string; created_at: string }

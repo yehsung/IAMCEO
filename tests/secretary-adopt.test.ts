@@ -244,6 +244,24 @@ describe("T3 하던 턴의 답은 대표 대화에 남는다", () => {
     expect(settleCarried(t.store, "shop")).toBe(false);
   });
 
+  test("뒤 작업을 남기고 닫힌 턴은 아직 답하지 않은 것이다. 그 뒤에 스스로 여는 턴의 답까지 대표 대화다", () => {
+    const behind = (terminal: string | null, endedAt = new Date().toISOString()) => {
+      const t = old(V33, { edit: db => {
+        noAnswer(db); endRun(db, "run_now");
+        db.query("UPDATE members SET pane_id = 'pane_lead' WHERE id = 'lead'").run();
+        db.query("UPDATE execution_journal SET reason = 'claude_background_task', terminal_identity_json = ?, ended_at = ? WHERE run_id = 'run_now'").run(JSON.stringify(terminal ? { terminalId: terminal } : {}), endedAt);
+      } });
+      t.adopt();
+      return { t, carried: adoptionOf(t.store, "shop")!.carried };
+    };
+    const { t, carried } = behind("pane_lead");
+    expect(carried).toEqual(["m_now"]);
+    expect([answersCarried(t.store, "shop", "lead"), settleCarried(t.store, "shop")]).toEqual([true, false]);
+    // 다른 터미널의 옛 작업, 하루가 지난 것은 기다리지 않는다.
+    expect(behind("pane_old").carried).toEqual([]);
+    expect(behind("pane_lead", new Date(Date.now() - 25 * 3_600_000).toISOString()).carried).toEqual([]);
+  });
+
   test("사용 한도로 끊긴 턴도 받아 둔 글이고, 이어 하는 턴의 답까지 대표 대화다", async () => {
     const { USAGE_RESUME_TEXT } = await import("../server/api-outage.ts");
     // 한도에 걸리기 전에 '확인해 보겠다'고 말해 둔 것은 답을 마친 것이 아니다.

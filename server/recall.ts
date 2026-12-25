@@ -13,7 +13,7 @@ import { NOTE_WORDS_MAX, noteRow } from "./project-notes.ts";
 import { ownerWordsStay } from "./recall-cuts.ts";
 import { around, type Wanted, wantedWords } from "./recall-match.ts";
 import { mayRecall } from "./recall-may.ts";
-import { type DecisionRow, decisionFacts, type Hit, KIND_NAMES, messageHit, pickedText, requestLabel, type RequestRow, requestStays, type Row, ruleLabel, ruleRow, rulesNow, said, searchRecords, secretFree, spokenText } from "./recall-search.ts";
+import { closingLine, type DecisionRow, decisionFacts, type Hit, KIND_NAMES, messageHit, pickedText, requestLabel, type RequestRow, requestStays, type Row, ruleLabel, ruleRow, rulesNow, said, searchRecords, secretFree, spokenText } from "./recall-search.ts";
 import { originsOf, spokenNow } from "./schedule-consent.ts";
 import { isOwnerChat, turnDeliveries, turnStartAt } from "./secretary-conversation.ts";
 import { ApiError, type Store } from "./store.ts";
@@ -201,7 +201,7 @@ function openRecord(store: Store, member: Member, key: string): string {
     const row = db.query<RequestRow, [string, string]>("SELECT * FROM owner_requests WHERE id = ? AND project_id = ?").get(source.id, projectId);
     if (!row || !requestStays(store, row)) return gone();
     const result = row.result_message_id ? messageRow(row.result_message_id) : null, hit = result && messageHit(store, result, member.id, []);
-    lines.push(`[${requestLabel(row)}] ${when(row.created_at)}${row.closed_at ? `, ${when(row.closed_at)}에 닫힘` : ""}`, `비서가 정리한 말: ${secretFree(row.summary)}`, ...row.close_note ? [`끝낸 말: ${secretFree(row.close_note)}`] : [],
+    lines.push(`[${requestLabel(row)}] ${when(row.created_at)}${row.closed_at ? `, ${when(row.closed_at)}에 닫힘` : ""}`, `비서가 정리한 말: ${secretFree(row.summary)}`, ...[closingLine(row, secretFree(row.close_note))].filter(line => line !== null),
       ...hit ? [`결과를 알린 글: [${hit.label}] ${around(spokenText(store, result)!, [], 1_000)} · ${also(hit.source)}`] : [], ...(JSON.parse(row.source_message_ids_json) as string[]).slice(0, 3).flatMap(from));
   } else if (source.kind === "file") {
     const row = db.query<{ title: string; summary: string; body: string; who: string; created_at: string }, [string, string]>("SELECT title, summary, body, who, created_at FROM files WHERE id = ? AND project_id = ?").get(source.id, projectId);

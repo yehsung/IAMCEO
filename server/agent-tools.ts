@@ -34,7 +34,7 @@ import { changeProjectRule, listProjectRules, RULE_REASON_MAX, RULE_TEXT_MAX } f
 import { isPm } from "./secretary.ts";
 import { staysLead } from "./secretary-carry.ts";
 import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree-merge.ts";
-import { checkAssignRequest } from "./flows/secretary.ts";
+import { checkAssignRequest, noteInstructionWithdrawn } from "./flows/secretary.ts";
 import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems, type RequestItemsArgs } from "./flows/checks.ts";
 import { checkFile, type OwnerTextArg } from "./flows/text-checks.ts";
 import { RECALL_DESCRIPTION, RECALL_LIMITS, RecallSchema, runRecall, type RecallArgs } from "./recall.ts";
@@ -821,7 +821,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   withdraw: tool(
     "자신이 보낸 아직 쓰기 시작하지 않은 지시를 거둔다. 대체 지시를 보내기 전에 사용한다.",
     z.strictObject({ deliveryId: text }),
-    async (orch, member, a) => { orch.store.withdrawInstruction(a.deliveryId, member); return reply(`미전달 지시 ${a.deliveryId}를 거뒀습니다`); },
+    async (orch, member, a) => { orch.store.transaction(() => { orch.store.withdrawInstruction(a.deliveryId, member); noteInstructionWithdrawn(orch.store, a.deliveryId); }); return reply(`미전달 지시 ${a.deliveryId}를 거뒀습니다`); },
   ),
 
   team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject(TEAM_ASSIGN_SHAPE), async (orch, member, a) => {
@@ -1010,13 +1010,14 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         const did = [
           halt?.stopping.length ? `일하던 ${halt.stopping.join(", ")}에게 멈추라고 전했습니다` : null,
           halt?.continuing.length ? `다른 일과 함께 하던 ${halt.continuing.join(", ")}에게 이 일만 그만두라고 전했습니다` : null,
+          halt?.background?.length ? `뒤에서 이 일의 작업을 돌리던 ${halt.background.join(", ")}에게 그 작업도 멈추라고 전했습니다` : null,
           halt?.withdrawn ? `안 나간 지시 ${halt.withdrawn}건을 거뒀습니다` : null,
           halt?.closedDecisions ? `그 일로 열린 결재 ${halt.closedDecisions}건을 닫았습니다` : null,
           // 검토 r4-3: 작업본 반영 전에 취소했다. 대표에게는 서버가 '이미 만든 것은 본판에 넣지 않게 전했어요'로 남겼다(reply 를 줬을 때).
           halt?.unmerged?.length ? `${halt.unmerged.join(", ")}의 작업본에 만든 것은 본판에 넣지 않게 PM 에게 전했습니다${replyMessageId ? "(대표에게도 서버가 그렇게 남겼습니다)" : ""}` : null,
         ].filter(Boolean);
         const pmNote = deliveryId ? "PM 에게 알렸습니다" : "받을 PM 이 없어 알리지는 못했습니다";
-        if (halt?.stopping.length || halt?.continuing.length) return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote} · ${did.join(" · ")}. ${answer(!!replyMessageId, "멈춘 것은 아직 확인 전이니 대표에게는 '멈추라고 전했어요'처럼 짧게 답하세요")}. 멈추고 정리한 결과는 [소식]으로 옵니다`);
+        if (halt?.stopping.length || halt?.continuing.length || halt?.background?.length) return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote} · ${did.join(" · ")}. ${answer(!!replyMessageId, "멈춘 것은 아직 확인 전이니 대표에게는 '멈추라고 전했어요'처럼 짧게 답하세요")}. 멈추고 정리한 결과는 [소식]으로 옵니다`);
         return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote}${did.length ? ` · ${did.join(" · ")}` : ""}. ${answer(!!replyMessageId, "대표에게 짧게 답하세요")}`);
       }
       if (a.action === "amend") {

@@ -7,6 +7,7 @@
 // store.ts 가 이 파일을 부를 수 있게 Store 는 타입으로만 쓴다.
 import { isResumeText } from "./api-outage.ts";
 import { partialAnswerOf } from "./decision-items.ts";
+import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
 import { isPm, REPORT_SUPPLEMENT_SOURCE } from "./secretary.ts";
 import type { Member } from "../shared/types.ts";
 import type { Store } from "./store.ts";
@@ -80,6 +81,10 @@ const runsOf = (store: Db, memberId: string): Run[] => {
 const lastRun = (store: Db, memberId: string, before = Number.MAX_SAFE_INTEGER): Run | null =>
   store.db.query<Run, [string, number]>(`${RUN} WHERE member_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT 1`).get(memberId, before);
 
+/** 이 직원이 지금 터미널에서 뒤 작업을 기다리는 실행(store.ts backgroundAwaitingRuns 와 같은 조건, 하루 안에 닫힌 것). */
+const behindRuns = (store: Db, memberId: string, now: number): Run[] => store.db.query<Run, [string, string, string]>(`${RUN} WHERE member_id = ?1 AND reason = ?2 AND result = 'success' AND ended_at >= ?3 AND report_requested_at IS NULL
+  AND json_extract(terminal_identity_json, '$.terminalId') = (SELECT pane_id FROM members WHERE id = ?1) ORDER BY rowid`).all(memberId, CLAUDE_BACKGROUND_REASON, new Date(now - DAY_MS).toISOString());
+
 /** 대표가 한 말: 대표 글과, 이 직원이 올린 결재에 준 답. */
 interface OwnerWords { messages: Set<string>; decisions: Set<string> }
 const noWords = (): OwnerWords => ({ messages: new Set(), decisions: new Set() });
@@ -120,6 +125,8 @@ const answeredDecision = (d: { kind: string; refType: string | null; refId: stri
  */
 function inHand(store: Db, memberId: string, now: number, cutWithinMs: number): OwnerWords {
   const found = noWords();
+  // 0.5.0: 뒤 작업을 남기고 닫힌 턴은 아직 끝난 것이 아니다. 그 작업 뒤에 Claude 가 스스로 여는 턴에서 답한다. 끝나지 않는 프로그램을 끝없이 기다리지 않게 하루까지만 본다.
+  for (const run of behindRuns(store, memberId, now)) wordsOf(store, memberId, run, found);
   for (const run of runsOf(store, memberId)) {
     if (!isOpen(run) && (run.result === "success" || now - Date.parse(run.ended) > cutWithinMs || spokeSince(store, memberId, run.ended))) continue;
     wordsOf(store, memberId, run, found);

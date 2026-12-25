@@ -105,6 +105,19 @@ describe("찾기", () => {
     expect(out).toMatch(/\[대표가 고름\] [^\n]*물음: "배송비는 3,000원으로 할까요\?" → "네, 그렇게요"/);
   });
 
+  test("요청: 막힌 까닭을 끝낸 말이라고 하지 않고, 다시 하는 중이면 옛 까닭을 싣지 않는다", async () => {
+    const t = await world(), said = t.owner("정산 화면 만들어 줘", 5), id = newId("r_"), at = new Date(Date.now() - 5 * DAY).toISOString();
+    t.store.db.query("INSERT INTO owner_requests (id, project_id, source_message_id, source_message_ids_json, secretary_id, summary, quote, stage, close_note, created_at, updated_at, stage_at) VALUES (?, ?, ?, ?, ?, '정산 화면 만들기', '', 'blocked', '정산 열쇠가 없습니다', ?, ?, ?)").run(id, t.project.id, said.id, JSON.stringify([said.id]), t.secretary.id, at, at, at);
+    const seen = async (stage: string) => {
+      t.store.db.query("UPDATE owner_requests SET stage = ? WHERE id = ?").run(stage, id);
+      const found = await t.words("정산"), key = keyIn(found, "정산 화면 만들기");
+      return [lines(found).find(line => line.includes("비서가 정리한 말"))!, await t.recall({ open: key })];
+    };
+    for (const text of await seen("blocked")) { expect(text).toContain("막힌 까닭: 정산 열쇠가 없습니다"); expect(text).not.toContain("끝낸 말"); }
+    for (const text of await seen("in_progress")) expect(text).not.toContain("정산 열쇠가 없습니다");
+    for (const text of await seen("done")) expect(text).toContain("끝낸 말: 정산 열쇠가 없습니다");
+  });
+
   test("낱말이 많이 맞은 것, 적힌 그대로 맞은 것이 먼저다. 한 종류는 넷까지, 모두 여덟까지", async () => {
     const t = await world();
     for (let i = 0; i < 12; i++) t.owner(`환불 이야기 ${i}`, 30 - i);

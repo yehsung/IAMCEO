@@ -216,6 +216,20 @@ describe("적지 않는 것", () => {
     expect(await t.learn("앞으로 짧게 해 줘", "가".repeat(50))).toHaveProperty("memory");
   });
 
+  test("고친 글이 다른 기억과 같으면 고치려던 기억은 지운다. 끝나는 날만 달라도 그렇다", async () => {
+    const t = await world(), said = "앞으로 짧게 해 줘";
+    const short = await t.learn(said, "보고는 짧게"), long = await t.learn(said, "보고는 자세히");
+    const update = (id: string, more: Record<string, unknown> = {}) => t.use({ action: "update", memory_id: id, text: "보고는 짧게", source_message_id: t.said(said).id, user_quote: said, ...more });
+    expect(await update(long.memory.id)).toMatchObject({ memory: { id: short.memory.id, text: "보고는 짧게" }, removed: long.memory.id, say: "기억해 둘게요: 보고는 짧게" });
+    expect(t.all().map(m => m.text)).toEqual(["보고는 짧게"]);
+    expect(JSON.stringify(t.store.db.query("SELECT text, quote FROM owner_memories").all())).not.toContain("자세히");
+    // 자기 자신을 같은 글로 고치는 것은 지우지 않는다.
+    expect(await update(short.memory.id)).toEqual({ memory: short.memory, existing: true });
+    const third = await t.learn(said, "보고는 길게"), away = "모레까지는 짧게 해 줘", day = new Date(Date.now() + 2 * 86_400_000), until = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    expect(await update(third.memory.id, { until, source_message_id: t.said(away).id, user_quote: away })).toMatchObject({ memory: { id: short.memory.id, until }, removed: third.memory.id });
+    expect(t.all().map(m => [m.text, m.until])).toEqual([["보고는 짧게", until]]);
+  });
+
   test("같은 글이면 있는 것을 돌려주고, 열두 개가 차면 목록과 함께 거절한다", async () => {
     const t = await world(), first = await t.learn("앞으로 짧게 해 줘", "보고는 짧게");
     expect(await t.learn("앞으로 짧게 해 줘", " 보고는   짧게 ")).toEqual({ memory: first.memory, existing: true });

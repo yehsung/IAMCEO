@@ -61,7 +61,12 @@ export function rememberProject(host: RuleToolHost, member: Member, a: RememberA
     if (basis.agreed && PRIVATE_TOPICS.test(text)) throw refuse(409, "memory_private", "대표가 스스로 기억하라고 할 때만 적습니다");
     if (!copiedRight(text, basis.agreed ? text : basis.said)) throw new ApiError(400, "text 의 숫자나 영문 이름이 user_quote 에 없습니다. 대표가 쓴 그대로 옮기세요", "invalid_body");
     const all = activeNotes(store, projectId), same = all.find(row => normalizeSpace(row.text) === text);
-    if (same) return JSON.stringify({ memory: brief(same), existing: true });
+    if (same) {
+      if (!before || before.id === same.id) return JSON.stringify({ memory: brief(same), existing: true });
+      // 0.5.0: 고친 글이 다른 줄과 같으면 고치려던 줄은 그 줄로 바뀐 것이다. 둘 다 남으면 옛말과 새말이 함께 실려 어긋난다.
+      store.db.query("UPDATE project_notes SET state = 'replaced', replaced_by = ?, revision = revision + 1, updated_at = ? WHERE id = ?").run(same.id, Date.now(), before.id);
+      return JSON.stringify({ memory: brief(same), existing: true, removed: before.id, say: en ? `I'll remember: ${text}` : `기억해 둘게요: ${text}` });
+    }
     if (!before && all.length >= NOTE_LIMIT) throw refuse(409, "note_full", "스스로 지우지 말고 무엇을 뺄지 대표에게 묻습니다. list 로 봅니다");
     const now = Date.now(), id = newId("pn_");
     store.db.query("INSERT INTO project_notes (id, project_id, text, words, quote, source_message_id, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)").run(id, projectId, text, words, Array.from(basis.quote).slice(0, QUOTE_MAX).join(""), basis.message.id, now, now);

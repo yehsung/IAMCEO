@@ -298,6 +298,18 @@ describe("시작과 막기", () => {
     await until(() => t.card(id).provisional?.state === "running", "먼저 시작");
   });
 
+  test("Mac 이 자는 동안 때가 지난 카드도 깬 뒤 10분을 더 준다. 자지 않았으면 제때 시작한다", async () => {
+    const t = await setup(), id = (await t.ask()).decision.id, now = Date.now(), wake = now + 8 * 60 * MIN;
+    t.flows.tick(now);
+    t.flows.tick(wake); // 8시간 동안 점검이 없었다.
+    expect(t.book.read(id)!.startId).toBeUndefined();
+    expect(t.card(id).provisional).toMatchObject({ state: "waiting", startsAt: new Date(wake + RESTART_GRACE_MS).toISOString() });
+    for (let at = wake + MIN; at < wake + RESTART_GRACE_MS; at += MIN) t.flows.tick(at);
+    expect(t.book.read(id)!.startId).toBeUndefined();
+    t.flows.tick(wake + RESTART_GRACE_MS);
+    await until(() => t.card(id).provisional?.state === "running", "먼저 시작");
+  });
+
   test("막기를 켜지 못하면 시작하지 않고 답을 기다린다", async () => {
     const t = await setup(), id = (await t.ask()).decision.id;
     rmSync(join(t.home, "run", `${t.m.id}.git-guard.json`));

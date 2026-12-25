@@ -751,7 +751,7 @@ export class SecretaryTurns {
 
   /**
    * 0.3.1(T11): 비서 턴이 오류로 끝났다(장애·한도가 아닌 오류). 그 턴에 이미 답했으면(post·request.reply·턴 끝 글) 활동에만 남기고 쉬는 중으로 둔다.
-   * 답 전이면 같은 봉투를 한 번 다시 넣고(사본), 다시 넣은 턴도 오류면 대표 칸에 '비서가 답을 만들다 멈췄어요…'(원문은 활동에). 처리했으면 true.
+   * 0.5.0: 답하지 않은 대표 글이나 전하지 않은 소식이 남았으면 그것만 다시 넣는다. 답 전이면 같은 봉투를 한 번 다시 넣고(사본), 다시 넣은 턴도 오류면 대표 칸에 '비서가 답을 만들다 멈췄어요…'(원문은 활동에). 처리했으면 true.
    * 0.4.0: 계정이 그 모델을 못 쓰는 오류면 다시 보내라고 하지 않고 모델을 바꾸라고 한다.
    */
   onSecretaryTurnError(member: Member, errorText: string, turn: SecretaryTurn | null, posted: boolean): boolean {
@@ -759,11 +759,13 @@ export class SecretaryTurns {
     this.store.appendActivity(member.id, "error", textRef("activity.secretary_turn_error", { error: lastErrorParam(errorText) }));
     const since = turn?.startedAt ?? null;
     const answered = posted || (!!since && !!this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? LIMIT 1").get(member.projectId, member.id, since));
-    if (answered || turn?.secretary?.prep) {
+    // 0.5.0: 글을 남겼어도 답하지 않은 대표 글이나 전하지 않은 소식이 있으면 그것만 다시 넣는다(결재 소식만 전하고 멈추면 대표의 질문이 답 없이 사라졌다).
+    const ownerLeft = answered && this.port.secretaryOwnerUnanswered(member, turn), newsLeft = answered && this.port.secretaryNewsUntold(member, turn);
+    if (answered && !ownerLeft && !newsLeft || turn?.secretary?.prep) {
       this.port.settle(member, true);
       return true;
     }
-    const deliveries = (turn?.deliveries ?? []).filter(d => d.wake);
+    const deliveries = (turn?.deliveries ?? []).filter(d => d.wake && (!answered || (d.kind === "news" ? newsLeft : ownerLeft && isOwnerChat(d))));
     const retried = deliveries.some(d => this.secretaryRetryCopies.has(d.id)) || !!turn?.secretary?.retry;
     if (deliveries.length && !retried && this.chat.errorRetries > 0) {
       const book = secretaryBook(this.store);

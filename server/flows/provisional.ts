@@ -15,6 +15,8 @@ import { WT_TIMEOUTS, type WorktreeGit } from "../worktrees.ts";
 
 /** 때가 됐을 때 서버가 꺼져 있던 카드는 켜진 뒤 이만큼 더 기다린다(켜자마자 한꺼번에 시작하지 않게). */
 export const RESTART_GRACE_MS = 10 * 60_000;
+/** 앞 점검과 이만큼 벌어졌으면 Mac 이 잤다(openers.ts 와 같은 값). 점검은 30초마다다. */
+const SLEPT_MS = 5 * 60_000;
 
 export interface ProvisionalPort {
   readonly store: Store;
@@ -31,6 +33,7 @@ export type ProvisionalAction = "hold" | "resume" | "start_now";
 export class ProvisionalFlows {
   private readonly book: ProvisionalBook;
   private recovered = false;
+  private lastTick = 0;
   constructor(private readonly port: ProvisionalPort, private readonly bootedAt = Date.now()) {
     this.book = provisionalBook(port.store);
     this.book.hooks = {
@@ -48,7 +51,11 @@ export class ProvisionalFlows {
 
   /** 30초 점검. */
   tick(now = Date.now()): void {
-    const { store } = this.port, rows = this.book.open();
+    const { store } = this.port, slept = this.lastTick > 0 && now - this.lastTick > SLEPT_MS;
+    this.lastTick = now;
+    // 0.5.0: Mac 이 자는 동안 때가 지난 카드는 다시 켰을 때처럼 깬 때부터 10분을 더 준다. 자는 동안은 폰에서도 답할 수 없었다.
+    if (slept) for (const { id, record } of this.book.open()) if (record.state === "waiting" && !record.startId && Date.parse(record.startsAt) <= now) this.book.write(id, { ...record, startsAt: new Date(now + RESTART_GRACE_MS).toISOString() });
+    const rows = this.book.open();
     if (!this.recovered) {
       this.recovered = true;
       for (const { id, record } of rows) if (record.state === "waiting" && !record.startId && Date.parse(record.startsAt) < this.bootedAt) this.book.write(id, { ...record, startsAt: new Date(this.bootedAt + RESTART_GRACE_MS).toISOString() });

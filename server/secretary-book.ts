@@ -10,6 +10,7 @@ import { newId, nowIso, OWNER_REQUEST_COLUMNS } from "./db.ts";
 import { PM_LABEL } from "../shared/server-text.ts";
 import { itemAnswerText } from "./decision-items.ts";
 import { bracketed, normalizeSpace } from "./delivery-text.ts";
+import { chainDeliveryIds } from "./flows/secretary.ts";
 import type { Store } from "./store.ts";
 
 /** 비서 요약의 길이 한도. */
@@ -357,7 +358,7 @@ export class SecretaryBook {
    */
   addLink(requestId: string, deliveryId: string, memberId: string, at = nowIso()): void {
     const linked = this.run("INSERT OR IGNORE INTO owner_request_links (request_id, delivery_id, member_id, created_at) VALUES (?, ?, ?, ?)", requestId, deliveryId, memberId, at) > 0;
-    const staged = this.run(`UPDATE owner_requests SET stage = 'assigned', stage_at = ?, updated_at = ? WHERE id = ? AND stage IN ('received','accepted','reported','blocked')`, at, at, requestId) > 0;
+    const staged = this.run(`UPDATE owner_requests SET stage = 'assigned', close_note = CASE WHEN stage = 'blocked' THEN NULL ELSE close_note END, stage_at = ?, updated_at = ? WHERE id = ? AND stage IN ('received','accepted','reported','blocked')`, at, at, requestId) > 0;
     if (linked && !staged) this.run("UPDATE owner_requests SET updated_at = ? WHERE id = ? AND stage NOT IN ('done','dropped')", at, requestId);
     if (linked || staged) this.changed(this.projectOf(requestId));
   }
@@ -372,11 +373,17 @@ export class SecretaryBook {
   /**
    * 0.3.0 팀장별 작업본(W10·W11): 이 팀장에게 이은 링크의 요청 id 와 이은 때(ISO, 링크마다). 표가 없으면 빈 목록.
    * '지난 반영 뒤' 를 가르는 시각 비교는 부르는 쪽이 ms 로 바꿔 한다(§12-7: ISO 글자와 ms 정수를 섞지 않는다).
+   * entered 는 그 지시가 팀장에게 들어갔는가, enteredAt 은 들어간 때다. 기다리는 중이고 넣으려 한 적이 없거나 거둔 지시만 들어가지 않은 것이고,
+   * 넣었는지 모르는 지시는 들어간 것으로 본다(그때는 enteredAt 이 null).
    */
-  memberLinks(memberId: string): { requestId: string; createdAt: string }[] {
+  memberLinks(memberId: string): { requestId: string; createdAt: string; entered: boolean; enteredAt: string | null }[] {
     if (!this.available()) return [];
-    return this.rows("SELECT request_id, created_at FROM owner_request_links WHERE member_id = ? ORDER BY created_at, rowid", memberId)
-      .map(r => ({ requestId: r.request_id as string, createdAt: r.created_at as string }));
+    return this.rows(`SELECT l.request_id, l.created_at, d.delivered_at,
+        CASE WHEN d.status IN ('queued','held') OR d.status = 'failed' AND EXISTS (SELECT 1 FROM delivery_recovery r WHERE r.delivery_id = d.id AND r.reason = 'withdrawn')
+          THEN EXISTS (SELECT 1 FROM delivery_dispatch_items i JOIN delivery_dispatches x ON x.id = i.dispatch_id WHERE i.delivery_id = d.id AND x.transport_state IN ('write_started','accepted','unknown'))
+          ELSE 1 END AS entered
+      FROM owner_request_links l LEFT JOIN deliveries d ON d.id = l.delivery_id WHERE l.member_id = ? ORDER BY l.created_at, l.rowid`, memberId)
+      .map(r => ({ requestId: r.request_id as string, createdAt: r.created_at as string, entered: !!r.entered, enteredAt: r.delivered_at ?? null }));
   }
 
   /** 링크에 그 팀장의 완료·막힘 보고를 적는다(같은 지시에 다시 보고하면 마지막 것이 남는다). */
@@ -391,7 +398,7 @@ export class SecretaryBook {
    * 0.3.1(R2): live(모드가 켜진 프로젝트)면 이어진 열린 요청의 updated_at 도 올린다(단계가 그대로인 두 번째 지시의 들어감도 요청판이 알게).
    * 꺼진 프로젝트(예전에 이은 지시가 끈 뒤에 들어감)는 0.3.0 과 같은 쓰기만 한다.
    */
-  delivered(d: Pick<Delivery, "id" | "kind"> & Partial<Pick<Delivery, "projectId">>, at = nowIso(), live = false): void {
+  delivered(d: Pick<Delivery, "id" | "kind"> & Partial<Pick<Delivery, "projectId">>, at = nowIso(), live = false, answered: (memberId: string) => Iterable<string> = () => []): void {
     let changed = false;
     if (d.kind === "request") {
       changed = this.run("UPDATE owner_requests SET stage = 'accepted', stage_at = ?, updated_at = ? WHERE delivery_id = ? AND stage = 'received'", at, at, d.id) > 0;
@@ -403,10 +410,11 @@ export class SecretaryBook {
     }
     // 0.3.2 점검: 막힘을 보고한 팀장에게 결재 답이 들어갔다 = 그 요청의 일이 다시 돈다. 그대로 두면 판이 옛 까닭으로 계속 '막힘'이다.
     // 그 팀장이 막힌 요청이 둘 이상이면 어느 것의 답인지 모르므로 두지 않는다(PM 이 정한다).
+    // 0.5.0: 그 결재를 연 실행(과 그 앞 실행)에 막힌 요청의 지시가 실렸을 때만 푼다. 다른 일을 하다 물은 결재의 답은 막힌 일을 풀지 않는다.
     else if (d.kind === "answer" && live) {
       const member = this.row("SELECT member_id AS id FROM deliveries WHERE id = ?", d.id)?.id as string | undefined;
       const blocked = member ? this.blockedOf(member) : [];
-      if (blocked.length === 1) changed = this.run("UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?, close_note = NULL WHERE id = ? AND stage = 'blocked'", at, at, blocked[0]!) > 0;
+      if (blocked.length === 1 && this.linksByDeliveries([...answered(member!)]).some(link => link.requestId === blocked[0])) changed = this.run("UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?, close_note = NULL WHERE id = ? AND stage = 'blocked'", at, at, blocked[0]!) > 0;
     }
     if (changed) this.changed(d.projectId ?? null);
   }
@@ -655,7 +663,9 @@ export function noteDecisionDigest(store: Store, before: Decision | null, after:
   // (12-23 실사용: 같은 제목의 결재가 새 판마다 '올려 드렸어요'로 또 왔다). 결재 알림(푸시)과 결재함은 그대로다.
   // 추천이나 선택지가 바뀌었으면 새로 말한다(옛 추천을 읽은 대표의 "그렇게 해"가 새 추천으로 답이 되지 않게).
   const prev = !before && after.replaces ? store.getDecision(after.replaces) : null;
-  if (prev && after.replaces && sameQuestion(prev, after)) {
+  // 0.5.0: 이번에 '답이 없으면 먼저 시작'이 붙었으면(앞 카드는 그런 적이 없다) 그 말은 비서가 아직 하지 않았다. 새로 말한다.
+  const newlyProvisional = after.provisional?.state === "waiting" && !prev?.provisional;
+  if (prev && after.replaces && !newlyProvisional && sameQuestion(prev, after)) {
     const secretary = store.getSecretary(after.projectId);
     if (secretary && store.moveDecisionLink(secretary, after.replaces, after.id)) return;
   }
@@ -705,5 +715,5 @@ export function noteRequestDelivered(store: Pick<Store, "db"> & Partial<Pick<Sto
   const book = secretaryBook(store);
   if (!book.available()) return;
   const live = !!delivery.projectId && typeof store.secretaryModeOn === "function" && store.secretaryModeOn(delivery.projectId);
-  book.delivered(delivery, nowIso(), live);
+  book.delivered(delivery, nowIso(), live, memberId => chainDeliveryIds(store as Store, memberId, [{ runId: "", deliveryIds: [delivery.id] }]));
 }

@@ -135,6 +135,13 @@ describe("알아 둘 것", () => {
     expect(JSON.stringify(t.store.db.query("SELECT * FROM project_notes").all())).not.toMatch(/과장|대리/);
     expect(await t.recall("담당자")).not.toMatch(/과장|대리/);
   });
+  test("고친 글이 다른 줄과 같으면 고치려던 줄은 그 줄로 바뀐 것이다", async () => {
+    const t = await world(), old = await t.note("인쇄소 담당자는 김 과장이야. 기억해 줘", "인쇄소 담당자는 김 과장"), now = await t.note("인쇄소 담당자는 이 대리야. 기억해 줘", "인쇄소 담당자는 이 대리");
+    const body = "인쇄소 담당자는 이제 이 대리야. 기억해 줘";
+    expect(await t.use({ action: "update", memory_id: old.memory.id, text: "인쇄소 담당자는 이 대리", source_message_id: t.said(body).id, user_quote: body })).toMatchObject({ memory: { id: now.memory.id }, removed: old.memory.id });
+    expect(t.notes()).toEqual(["인쇄소 담당자는 이 대리"]);
+    expect(t.store.db.query("SELECT state, replaced_by FROM project_notes WHERE id = ?").get(old.memory.id)).toEqual({ state: "replaced", replaced_by: now.memory.id });
+  });
   test("다른 프로젝트의 줄은 고치거나 지우지 못하고, 100개가 차면 스스로 지우지 않는다", async () => {
     const t = await world(), other = t.store.createProject({ name: "가상 서점", cwd: t.work }), now = Date.now();
     const put = (project: string, id: string, text: string) => t.store.db.query("INSERT INTO project_notes (id, project_id, text, words, quote, state, created_at, updated_at) VALUES (?, ?, ?, '', '', 'active', ?, ?)").run(id, project, text, now, now);

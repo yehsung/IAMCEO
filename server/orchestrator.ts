@@ -1108,7 +1108,7 @@ export class Orchestrator implements OrchestratorApi {
       send: (projectId, req, record) => this.ownerFlows.sendUserMessage(projectId, req, { scheduled: { record } }) });
     // 0.4.0: 비서가 먼저 거는 말(아침 브리핑).
     this.openers = openers(this.store);
-    this.openers.connect({ store: this.store, paused: () => this.closed || this.recovering, busy: member => this.isBusy(member), pump: memberId => this.pump(memberId),
+    this.openers.connect({ store: this.store, paused: () => this.closed || this.recovering, busy: member => this.isBusy(member) || this.workingBehind(member), pump: memberId => this.pump(memberId),
       held: member => !!this.apiRecovery.holdReason(member.id) || this.archiving.has(member.projectId) || !!this.pendingLifecycle(member.id) || !!this.store.inputState(member.id).lease });
     this.memberFlows = new MemberFlows({
       store: this.store,
@@ -1139,6 +1139,7 @@ export class Orchestrator implements OrchestratorApi {
       archiving: projectId => this.archiving.has(projectId),
       turnContext: memberId => this.runtime(memberId),
       isBusy: member => this.isBusy(member),
+      programs: member => this.codexIdleLingering(member) !== null,
       attachmentsFor: (member, attachments) => this.ownerFlows.attachmentsFor(member, attachments),
       beginConductor: (project, retainOnFailure) => this.beginConductor(project, retainOnFailure),
       answerDecision: (decisionId, req, relayed) => {
@@ -7182,6 +7183,14 @@ export class Orchestrator implements OrchestratorApi {
     if (member.origin === "manual" || member.status === "working" || member.status === "blocked" || this.coreCompactFenced(member) || this.runtime(member.id).turn !== null) return null;
     const runner = this.runners.get(this.backendOf(member));
     return runner instanceof CoreRunner ? runner.codexIdleBackground(member.id) : null;
+  }
+
+  /**
+   * 0.5.0: 턴은 끝났지만 하루 안에 남긴 Claude 의 뒤 작업이 돌고 있는가. 브리핑·제안이 이 팀장의 일을 '소식 없음'이나 다 된 일로 보지 않게 한다.
+   * 개발 서버처럼 끝나지 않는 프로그램이 정말 멈춘 일을 끝없이 숨기지 않게 하루까지만 본다.
+   */
+  private workingBehind(member: Member): boolean {
+    return this.claudeLingering(member) && this.store.backgroundAwaitingRuns(member.id).some(run => Date.now() - Date.parse(run.endedAt!) < 86_400_000);
   }
 
   /** 0.4.0(S6): 이 팀장이 자기 폴더의 파일을 지금 바꿀 수 있는가(턴·띄우기·다시 열기·뒤 작업). */

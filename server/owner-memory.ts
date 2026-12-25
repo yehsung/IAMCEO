@@ -59,7 +59,7 @@ export function editOwnerMemory(store: Store, id: string, input: { expectedRevis
   });
 }
 /** 지운다. 근거가 된 말도 비서에게 다시 싣지 않게 가린다(recall-cuts.ts). 이미 지운 것이면 그대로 돌려준다. 앱에서 지운 것이면 by 가 없다. */
-export function removeOwnerMemory(store: Store, id: string, by?: { member: Member; sourceId: string; quote: string }): OwnerMemory {
+export function removeOwnerMemory(store: Store, id: string, by?: { member: Member; /** 지워 달라고 한 글. 다른 기억과 합쳐 지울 때는 없다. */ sourceId?: string; quote?: string }): OwnerMemory {
   return store.transaction(() => {
     const row = rowOf(store, id);
     if (!row) throw refuse(404, "memory_not_found");
@@ -67,7 +67,7 @@ export function removeOwnerMemory(store: Store, id: string, by?: { member: Membe
     // 자리는 인용을 비우기 전에 셈한다.
     const marked = markedWith(store, id);
     cutMemory(store, { id: row.source_message_id, quote: row.quote }, marked);
-    if (by) cutRequest(store, by.sourceId, by.quote);
+    if (by?.sourceId && by.quote) cutRequest(store, by.sourceId, by.quote);
     store.db.query("UPDATE owner_memories SET text = '', quote = '', source_message_id = ?, edited_by_owner = 0, state = 'removed', revision = revision + 1, updated_at = ? WHERE id = ?").run(by?.sourceId ?? null, Date.now(), id);
     // 표시에 남은 글도 지운다.
     if (marked.length) store.setMessageOwnerMemory(marked, { id, change: "removed" });
@@ -130,7 +130,18 @@ export function rememberOwner(host: RuleToolHost, member: Member, a: RememberArg
     if ((PRIVATE_TOPICS.test(text) || PRIVATE_TOPICS.test(said)) && !basis.privateAsked) throw refuse(409, "memory_private", "대표에게 기억할지 묻지도 말고 넘어갑니다");
     if (/(?:이?라고|으?로)\s*(?:불러|부르|부른|호칭)|\bcall (?:me|him|her|them)\b/i.test(text)) throw refuse(409, "memory_address", "대표에게 앱의 아잉이 화면에서 이름을 바꿀 수 있다고 알려 줍니다");
     const all = activeRows(store), same = all.find(row => normalizeSpace(row.text) === text);
-    if (same && (same.until_date ?? null) === until) return JSON.stringify({ memory: brief(same), existing: true });
+    // 0.5.0: 고친 글이 다른 기억과 같으면 고치려던 기억을 지운다. 둘 다 남으면 옛말과 새말이 함께 실려 어긋난다.
+    let merged: string | null = null;
+    if (same && before && before.id !== same.id) {
+      merged = before.id;
+      removeOwnerMemory(store, before.id, { member });
+      before = same;
+    }
+    const removed = merged ? { removed: merged } : {};
+    if (same && (same.until_date ?? null) === until) {
+      if (merged) return JSON.stringify({ memory: brief(same), existing: true, ...removed, say: en ? `I'll remember: ${text}` : `기억해 둘게요: ${text}` });
+      return JSON.stringify({ memory: brief(same), existing: true });
+    }
     // 같은 사정의 끝나는 날만 바뀌었으면 그 줄을 고친다. 이미 끝난 같은 말이면 그 줄을 다시 살린다: 새 줄을 만들면 목록에 지금 것과 끝난 것이 함께 나와 어긋나고, 하나만 지워진다.
     before ??= same ?? endedRow(store, text);
     // 끝난 기억을 고쳐 다시 살리는 것도 한 줄이 느는 일이다.
@@ -142,7 +153,7 @@ export function rememberOwner(host: RuleToolHost, member: Member, a: RememberArg
     else store.db.query("INSERT INTO owner_memories (id, text, quote, source_message_id, until_date, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)").run(id, text, kept, message.id, until, now, now);
     noteOwnerMemoryChange(store, member.id);
     noteTurnOwnerMemory(store, member);
-    return JSON.stringify({ memory: { id, text, ...(until ? { until } : {}) }, say: en ? `I'll remember: ${text}` : `기억해 둘게요: ${text}` });
+    return JSON.stringify({ memory: { id, text, ...(until ? { until } : {}) }, ...removed, say: en ? `I'll remember: ${text}` : `기억해 둘게요: ${text}` });
   });
 }
 

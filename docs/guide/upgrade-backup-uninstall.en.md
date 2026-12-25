@@ -176,7 +176,7 @@ When you move to a new Mac or reinstall one, bring conversations, decisions and 
 
    `reconcile` and `resume` work on `~/.iamceo` (if you restored elsewhere, point `IAMCEO_HOME` at that folder). `reconcile` conservatively settles the deliveries and notifications that were in flight when the backup was made (it holds them rather than sending them again), and `resume` then allows outgoing delivery and switches back on the projects that were running at backup time. Both run with the server stopped, and neither starts the server or an AI session. To keep using both Macs, add `--clone` to the first line to restore as a new server. The clone refuses the keys of devices connected to the old Mac and gets a new access code (see it with `iamceo open`).
 4. Open the IAMCEO app and press 이 Mac에서 시작. The server is registered as a login item with the restored data and access code, and the app connects right away.
-5. Put each project's working folder (your code) at the same place on the new Mac, or change the project's folder in project management. CLI session records are not in the backup, so staff start new sessions.
+5. Put each project's working folder (your code) at the same place on the new Mac, or change the project's folder in project management. The lead, the secretary and staff move to the new folder too. CLI session records are not in the backup, so staff start new sessions.
 6. The iPhone's address has changed: connect it again with a new QR. A restored server switches every notification device off, so turn notifications on again on a device that used them.
 
 ## How long records are kept

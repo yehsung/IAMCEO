@@ -347,7 +347,7 @@ struct SiteLoginBrowserView: View {
                 .accessibilityHint("바꾸면 적던 글자를 지웁니다")
             }
             .ceField(focused: typing)
-            Button { enter() } label: { if viewer.entering { ProgressView().controlSize(.small).accessibilityLabel("넣는 중") } else { Text("넣기") } }
+            Button { enter() } label: { if viewer.entering { ProgressView().controlSize(.small).accessibilityLabel(String(localized: "site.login.entering", defaultValue: "전달 중")) } else { Text("넣기") } }
                 .ceProminentButton().fixedSize().disabled(!viewer.canEnter || !connected || !store.uiCanWrite)
         }
         .privacySensitive()

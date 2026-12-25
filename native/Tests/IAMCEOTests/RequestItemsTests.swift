@@ -184,7 +184,7 @@ final class RequestItemsTests: XCTestCase {
         XCTAssertEqual(try english("request.item.done"), "Done")
         XCTAssertEqual(String(format: try english("첨부한 그림 %lld"), 1), "Attached picture 1")
         XCTAssertEqual(String(format: try english("첨부한 파일 %lld"), 2), "Attached file 2")
-        XCTAssertEqual(try english("요청을 취소함"), "Request cancelled")
+        XCTAssertEqual(try english("요청을 취소함"), "Request canceled")
     }
 
     // MARK: 견본과 목록 읽기

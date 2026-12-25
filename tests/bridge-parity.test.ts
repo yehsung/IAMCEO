@@ -499,8 +499,11 @@ describe("끝나는 때", () => {
 
   test("주소나 열쇠가 없으면 stderr 로 알리고 1", async () => {
     for (const env of [{ IAMCEO_URL: undefined }, { IAMCEO_TOKEN: undefined }, { IAMCEO_TOKEN: "" }]) {
-      const ran = await both(async b => { await b.exit(); }, echo, env);
+      const ran = await both(async b => { await b.exit(); }, echo, { ...env, IAMCEO_LANG: "ko" });
       expect(ran).toMatchObject({ code: 1, out: "", err: "IAMCEO_URL 과 IAMCEO_TOKEN 이 필요합니다. iamceo join 이 알려 주는 명령으로 등록하세요.\n" });
+      // 0.5.0: 영어 터미널에는 영어로 알린다(0.3.5 의 도우미는 한국어뿐이었다).
+      const english = await trace(NOW, async b => { await b.exit(); }, echo, { ...env, IAMCEO_LANG: "en" });
+      expect(english).toMatchObject({ code: 1, out: "", err: "IAMCEO_URL and IAMCEO_TOKEN are required. Register with the command that iamceo join prints.\n" });
     }
   }, 20_000);
 

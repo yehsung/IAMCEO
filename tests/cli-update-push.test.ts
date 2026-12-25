@@ -31,7 +31,7 @@ describe("cli_update 알림 글", () => {
     expect(ko.iamceo).toMatchObject({ kind: "cli_update", target: { screen: "home", cli: "claude", version: "2.1.332" } });
     expect(Object.keys(ko.iamceo.target).sort()).toEqual(["cli", "screen", "version"]);
     const en = buildAPNsPayload(notification({ screen: "home", cli: "gemini", version: "1.5.17" }, "en"));
-    expect(en.aps.alert.body).toBe("Antigravity CLI 1.5.17 update is available.");
+    expect(en.aps.alert.body).toBe("Antigravity CLI 1.5.17 is available.");
     expect(buildAPNsPayload(notification({ screen: "home", cli: "codex", version: "0.172.0" })).aps.alert.body).toBe("Codex 0.172.0 업데이트가 있습니다.");
   });
   test("모르는 CLI·판 같지 않은 값·다른 화면·더 붙은 열쇠는 만들지 않는다", () => {

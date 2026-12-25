@@ -5,9 +5,8 @@ import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ERROR_CODES } from "../shared/error-codes.ts";
 import type { Bootstrap, Decision, DecisionOption, Member, Message, ProjectState, ProjectSummary } from "../shared/types.ts";
-import { cliLang, say } from "../server/cli-text.ts";
+import { say, serverError } from "../server/cli-text.ts";
 
 /** 사람이 읽을 한 줄짜리 오류. bin/iamceo.ts 가 호출 기록 없이 찍고 1로 끝낸다. */
 export class OwnerCommandError extends Error {}
@@ -86,18 +85,6 @@ async function read<T>(deps: OwnerCommandDeps, path: string): Promise<T> {
       `The server did not answer (${deps.baseUrl}). Try again in a moment.`));
     throw error;
   }
-}
-
-/** 서버 오류 문장. 영어로 쓰는 중이고 서버 문장이 그 코드의 대표 문장이면 영어 문장을 쓴다(앱과 같은 규칙). */
-function serverError(parsed: unknown, status: number): string {
-  const body = parsed && typeof parsed === "object" ? parsed as { error?: unknown; code?: unknown } : {};
-  const text = typeof body.error === "string" ? body.error : null;
-  const code = typeof body.code === "string" ? body.code : null;
-  if (text && code && cliLang() === "en") {
-    const known = (ERROR_CODES as Record<string, { ko: string; en?: string }>)[code];
-    if (known?.en && known.ko === text) return known.en;
-  }
-  return text ?? say(`서버 오류(${status})`, `Server error (${status})`);
 }
 
 // ---- 프로젝트·팀장 고르기 ----
@@ -296,7 +283,7 @@ export async function inboxCommand(args: string[], deps: OwnerCommandDeps): Prom
     if (!open.length && !project.blockedCount) return;
     const lines = [say(`${project.name} (${project.id}) · 열린 결재 ${open.length}`, `${project.name} (${project.id}) · ${open.length} open`), ...open.map(cardText)];
     if (project.blockedCount) lines.push(say(`  승인 창 앞에서 멈춘 팀장 ${project.blockedCount}명: 앱의 팀 화면에서 답하세요.`,
-      `  ${project.blockedCount} staff stopped at an approval prompt: answer in the app's Team screen.`));
+      `  Staff stopped at an approval prompt: ${project.blockedCount}. Answer in the app's Team screen.`));
     blocks.push(lines.join("\n"));
   });
   if (!blocks.length) {

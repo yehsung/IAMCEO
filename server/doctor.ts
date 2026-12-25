@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync, statSy
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_GIT_HOOKS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_SECRETARY_CHECK_ID, DOCTOR_TERMINAL_TOOLS_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
+import { englishOf } from "../shared/error-codes.ts";
 import { codexOtherSignIn } from "./cli-login.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
@@ -115,7 +116,10 @@ const DISK_FAIL_BYTES = 1 * GiB;
 const DISK_WARN_BYTES = 5 * GiB;
 const OPEN_APP_FIX = (lang: DoctorLang) => t(lang,
   "Mac 앱의 연결 화면에서 '이 Mac에서 시작'을 누르세요. 명령줄로 쓴다면 iamceo service install.",
-  "In the IAMCEO Mac app, press “이 Mac에서 시작” (Start on this Mac) on the connection screen. From the command line: iamceo service install.");
+  "In the IAMCEO Mac app, press 'Start on this Mac' on the connection screen. From the command line: iamceo service install.");
+
+/** 영어의 수와 낱말: 1 time, 3 times. */
+function counted(n: number, word: string): string { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 
 function gb(bytes: number): string {
   return `${(bytes / 1e9).toFixed(bytes >= 100e9 ? 0 : 1)} GB`;
@@ -180,7 +184,7 @@ function engineCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
     return check("engine", "unknown", title, t(lang, `설치됨${e.version ? ` · ${e.version}` : ""} · 서버가 꺼져 있어 동작은 확인하지 못했습니다`,
       `Installed${e.version ? ` · ${e.version}` : ""} · not checked while the server is down`));
   }
-  return check("engine", "fail", title, e.detail ? t(lang, `사용할 수 없음 · ${e.detail}`, `Unavailable · ${e.detail}`) : t(lang, "실행 엔진에 연결하지 못했습니다", "Could not connect to the engine"),
+  return check("engine", "fail", title, e.detail ? t(lang, `사용할 수 없음 · ${e.detail}`, `Unavailable · ${englishOf(e.detail) ?? e.detail}`) : t(lang, "실행 엔진에 연결하지 못했습니다", "Could not connect to the engine"),
     t(lang, "잠시 뒤 다시 확인하세요. 그대로면 Mac을 다시 시작하세요.", "Check again in a moment. If it stays, restart the Mac."),
     t(lang, "실행 엔진에 연결하지 못해 팀장이 일할 수 없습니다", "Sessions can't work because the engine can't be reached"));
 }
@@ -418,7 +422,7 @@ function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const keepOn = t(lang, "Mac과 서버를 켜 두면 하루에 한 번 만듭니다.", "Keep the Mac and server on; a backup is made once a day.");
   if (b.failing) {
     return check("backup", "fail", title,
-      t(lang, `정기 백업이 ${b.failures}번 이어서 실패했습니다${b.cause ? ` (${b.cause})` : ""}`, `The daily backup failed ${b.failures} time(s) in a row${b.cause ? ` (${b.cause})` : ""}`),
+      t(lang, `정기 백업이 ${b.failures}번 이어서 실패했습니다${b.cause ? ` (${b.cause})` : ""}`, `The daily backup failed ${counted(b.failures, "time")} in a row${b.cause ? ` (${b.cause})` : ""}`),
       isSpaceCause(b.cause) ? t(lang, "Mac의 저장 공간을 확인하세요. 서버가 스스로 다시 시도합니다.", "Check the Mac's free space. The server retries by itself.")
         : t(lang, "서버 로그(~/.iamceo/logs/server.err.log)에서 [backup]이 적힌 줄의 원인을 확인하세요. 서버가 스스로 다시 시도합니다.", "Check the lines marked [backup] in the server log (~/.iamceo/logs/server.err.log). The server retries by itself."),
       t(lang, "백업이 계속 실패하고 있습니다", "Backups keep failing"));
@@ -435,18 +439,18 @@ function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
     const { count, names } = b.missingAttachments, some = `${names.slice(0, 3).join(", ")}${count > 3 ? " …" : ""}`, pictures = b.missingPictures?.count ?? 0;
     return check("backup", "warn", title,
       t(lang, `마지막 백업 ${ago(age, lang)} · 첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 빼고 백업했습니다. 없는 첨부: ${some}`,
-        `Last backup ${ago(age, lang)} · ${count} attachment(s)${pictures ? ` and ${pictures} artifact picture(s)` : ""} are missing and were left out. Missing attachments: ${some}`),
+        `Last backup ${ago(age, lang)} · ${counted(count, "attachment")}${pictures ? ` and ${counted(pictures, "artifact picture")}` : ""} are missing and were left out. Missing attachments: ${some}`),
       t(lang, `휴지통에 이 파일이 있으면 '되돌려 놓기'를 누르세요. 다음 백업부터 함께 담습니다. 일부러 지운 파일이면 그대로 두어도 됩니다.${pictures ? " 자료 그림은 데이터 폴더의 artifact-media 폴더를 제자리에 돌려놓아야 합니다." : ""}`,
         `If these files are in the Trash, choose Put Back; the next backup will include them. If you deleted them on purpose, you can leave this as it is.${pictures ? " For artifact pictures, put the data folder's artifact-media folder back." : ""}`),
-      t(lang, `첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 백업에 담지 못했습니다`, `${count} attachment(s)${pictures ? ` and ${pictures} artifact picture(s)` : ""} are missing from the backup`));
+      t(lang, `첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 백업에 담지 못했습니다`, `${counted(count, "attachment")}${pictures ? ` and ${counted(pictures, "artifact picture")}` : ""} are missing from the backup`));
   }
   if (b.missingPictures) {
     const { count, files } = b.missingPictures, ids = `${files.slice(0, 3).join(", ")}${files.length > 3 ? " …" : ""}`;
     return check("backup", "warn", title,
-      t(lang, `마지막 백업 ${ago(age, lang)} · 자료 그림 ${count}개가 없어 빼고 백업했습니다. 열리지 않는 자료: ${ids}`, `Last backup ${ago(age, lang)} · ${count} artifact picture(s) are missing and were left out. Artifacts that cannot be opened: ${ids}`),
+      t(lang, `마지막 백업 ${ago(age, lang)} · 자료 그림 ${count}개가 없어 빼고 백업했습니다. 열리지 않는 자료: ${ids}`, `Last backup ${ago(age, lang)} · ${counted(count, "artifact picture")} are missing and were left out. Artifacts that cannot be opened: ${ids}`),
       t(lang, "휴지통이나 다른 백업에 데이터 폴더의 artifact-media 폴더가 있으면 제자리에 돌려놓으세요. 어디에도 없으면 iamceo files pictures put-back --allow-missing 을 실행하세요. 파일로 옮긴 그림을 모두 데이터베이스로 되돌리면서 없는 그림만 비워, 자료가 다시 열립니다.",
         "If the Trash or another backup has the data folder's artifact-media folder, put it back. If not, run iamceo files pictures put-back --allow-missing: it moves all pictures back into the database and leaves only the lost ones blank, so the artifacts open again."),
-      t(lang, `자료 그림 ${count}개가 없어 백업에 담지 못했습니다`, `${count} artifact picture(s) are missing from the backup`));
+      t(lang, `자료 그림 ${count}개가 없어 백업에 담지 못했습니다`, `${counted(count, "artifact picture")} are missing from the backup`));
   }
   return check("backup", "ok", title, t(lang, `마지막 백업 ${ago(age, lang)}`, `Last backup ${ago(age, lang)}`));
 }
@@ -470,7 +474,7 @@ function diskCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
  */
 function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeInUse = false, readsLeadExtra = false): DoctorCheck {
   const names: Record<RoleCustomization["kind"], string> = {
-    conductor: t(lang, "총괄", "lead"), worker: t(lang, "팀장", "staff"), root: t(lang, "본사 AI", "HQ agent"), pm: "PM", secretary: t(lang, "비서", "secretary"),
+    conductor: t(lang, "총괄", "lead"), worker: t(lang, "팀장", "staff"), root: t(lang, "본사 AI", "HQ AI"), pm: "PM", secretary: t(lang, "비서", "assistant"),
   };
   const name = (kind: RoleCustomization["kind"]) => names[kind];
   const base: Record<string, string> = {
@@ -522,10 +526,10 @@ function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeI
   } else if (secretaryModeInUse && lead && !roles.some(role => role.kind === "pm")) {
     const files = [...(lead.replacement ? ["conductor.md"] : []), ...(lead.extra ? ["conductor.extra.md"] : [])].join(", ");
     fixes.push(t(lang, `비서 모드를 켠 프로젝트에는 총괄 지침에 고쳐 둔 글(${files})이 들어가지 않습니다. 그 프로젝트의 총괄은 PM으로 일하며 pm.extra.md를 읽습니다. 그대로 지킬 규칙은 pm.extra.md 에도 적으세요.`,
-      `Projects with the secretary on don't use your edits to the lead's rules (${files}). The lead works as the PM there and reads pm.extra.md. Copy the rules you still want into pm.extra.md.`));
+      `Projects that work with the assistant don't use your edits to the lead's rules (${files}). The lead works as the PM there and reads pm.extra.md. Copy the rules you still want into pm.extra.md.`));
   }
   const fix = fixes.length ? fixes.join(" ") : undefined;
-  return { id: DOCTOR_ROLES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "고쳐 쓴 역할 지침", "Edited role rules"), detail: parts.join(" · "),
+  return { id: DOCTOR_ROLES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "고쳐 쓴 역할 지침", "Edited role instructions"), detail: parts.join(" · "),
     ...(fix ? { fix, problem: t(lang, "직접 고친 역할 지침을 확인해 주세요", "Check the role rules you edited") } : {}) };
 }
 
@@ -669,14 +673,14 @@ function worktreesCheck(w: WorktreeDoctorFacts, lang: DoctorLang): DoctorCheck {
     return `${p.name}: ${parts.join(" · ")}`;
   });
   const fixes: string[] = [];
-  if (!w.writable) fixes.push(t(lang, "이 서버는 작업본을 다루는 서버(라이브 홈)가 아니라 저장소를 바꾸지 않습니다.", "This server isn't the live home, so it doesn't change repositories."));
+  if (!w.writable) fixes.push(t(lang, "이 서버는 작업본을 다루는 서버(라이브 홈)가 아니라 저장소를 바꾸지 않습니다.", "This server doesn't use the live data folder, so it doesn't change repositories."));
   if (!w.gitReady) fixes.push(t(lang, "git(명령줄 도구, 2.38 이상)을 쓸 수 없습니다. 터미널에서 xcode-select --install 로 설치하세요.", "git (command line tools, 2.38 or later) isn't available. Install it in Terminal with xcode-select --install."));
   const removing = w.projects.some(p => p.removing || p.merging);
   // 읽기만 하는 서버는 다시 켜도 마저 하지 않는다(쓰기 서버가 한다). 그 서버에서는 앞 줄(라이브 홈이 아님)만 보인다.
   if (removing && w.writable) fixes.push(t(lang,"지우는 중이거나 반영 중에 멈춘 작업본이 있습니다. 서버를 다시 켜면 마저 합니다.", "Some worktrees stopped while being removed or merged. Restarting the server finishes them."));
-  const lead = [t(lang, `git ${w.gitVersion ?? "?"}`, `git ${w.gitVersion ?? "?"}`), w.writable ? t(lang, "쓰기 서버", "writing server") : t(lang, "읽기만", "read-only")].join(" · ");
-  return { id: DOCTOR_WORKTREES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "팀장별 작업본", "Per-lead worktrees"), detail: [lead, ...lines].join("\n"),
-    ...(fixes.length ? { fix: fixes.join(" "), problem: t(lang, "팀장별 작업 폴더를 정리하지 못하고 있습니다", "Per-lead work folders can't be tidied up right now") } : {}) };
+  const lead = [t(lang, `git ${w.gitVersion ?? "?"}`, `git ${w.gitVersion ?? "?"}`), w.writable ? t(lang, "쓰기 서버", "can change repositories") : t(lang, "읽기만", "read-only")].join(" · ");
+  return { id: DOCTOR_WORKTREES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "팀장별 작업본", "Staff work folders"), detail: [lead, ...lines].join("\n"),
+    ...(fixes.length ? { fix: fixes.join(" "), problem: t(lang, "팀장별 작업 폴더를 정리하지 못하고 있습니다", "Staff work folders can't be tidied up right now") } : {}) };
 }
 
 /** 고친 역할 지침을 읽는다. 읽다 실패해도 점검 전체를 막지 않는다. */
@@ -1116,7 +1120,7 @@ export function formatDoctorReport(report: DoctorReport, lang: DoctorLang): stri
   const warns = report.checks.filter(c => c.state === "warn").length;
   lines.push("");
   lines.push(fails || warns
-    ? t(lang, `문제 ${fails} · 확인 필요 ${warns}`, `${fails} problem(s) · ${warns} warning(s)`)
+    ? t(lang, `문제 ${fails} · 확인 필요 ${warns}`, `${counted(fails, "problem")} · ${counted(warns, "warning")}`)
     : t(lang, "모두 정상입니다.", "All good."));
   return lines.join("\n");
 }

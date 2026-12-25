@@ -491,7 +491,7 @@ describe("저장과 응답: 코드는 문장과 맞을 때만 싣는다", () => 
         expect(card.detail).toBe([`Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다. 바로 이어가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`, names, raw].join("\n\n"));
         expect(card.options).toEqual([{ k: "model:sonnet", label: "Sonnet으로 바꿔 이어가기" }, USAGE_RESUME_OPTION]);
       } else {
-        expect(card.title).toBe("Claude usage limit reached · 1 staff stopped");
+        expect(card.title).toBe("Claude usage limit reached · members stopped: 1");
         expect(card.detail.startsWith("Fable 5.2 is out of usage credits.")).toBe(true);
         expect(card.options.map(o => o.label)).toEqual(["Switch to Sonnet and continue", "I switched accounts or raised my limit · Continue"]);
       }
@@ -500,7 +500,7 @@ describe("저장과 응답: 코드는 문장과 맞을 때만 싣는다", () => 
       expect(JSON.stringify(card.options)).not.toContain("\"model\":\"Sonnet\""); // 선택지 칸에 모델 값이 새지 않는다
       // 다른 언어로 다시 그리면 같은 카드의 다른 언어 문장이 된다.
       const other = lang === "ko" ? "en" : "ko";
-      expect(mustRender({ code: "card.usage_limit.title", params: card.textParams }, other)).toBe(other === "en" ? "Claude usage limit reached · 1 staff stopped" : "Claude 사용 한도 도달 · 팀원 1명 멈춤");
+      expect(mustRender({ code: "card.usage_limit.title", params: card.textParams }, other)).toBe(other === "en" ? "Claude usage limit reached · members stopped: 1" : "Claude 사용 한도 도달 · 팀원 1명 멈춤");
     }
   });
 

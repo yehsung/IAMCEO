@@ -148,4 +148,4 @@ hdiutil detach "$TMP/mount" >/dev/null || die 'DMG를 해제하지 못했습니�
 MOUNTED=0
 open "$APP" || die "앱은 설치됐습니다. $APP 을 직접 여세요." "The app is installed. Open $APP yourself."
 say "$(t '설치했습니다' 'Installed'): $APP ($VERSION)"
-say "$(t '다음: 앱에서 ‘이 Mac에서 시작’을 선택하세요. 기존 CLI 로그인과 프로젝트 데이터는 그대로 사용합니다.' 'Next: in the app, choose ‘이 Mac에서 시작’ (Start on this Mac). Your existing CLI log-ins and project data are used as they are.')"
+say "$(t '다음: 앱에서 ‘이 Mac에서 시작’을 선택하세요. 기존 CLI 로그인과 프로젝트 데이터는 그대로 사용합니다.' 'Next: in the app, choose "Start on this Mac". Your existing CLI sign-ins and project data are used as they are.')"

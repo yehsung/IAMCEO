@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import pkg from "../package.json" with { type: "json" };
 import { CLI_INFO, EFFORTS, type Bootstrap, type Effort, type Member, type Project, type ProjectState } from "../shared/types.ts";
 import { appendPath, DEFAULT_PORT, homeDir, detectTailscaleIp, isTailscaleV4, loadConfig, updateConfigFile, type Config } from "../server/config.ts";
-import { cliLang, say } from "../server/cli-text.ts";
+import { cliLang, say, serverError } from "../server/cli-text.ts";
 import type { Database } from "bun:sqlite";
 import type { PictureAction, PictureActionResult } from "../server/artifact-pictures.ts";
 
@@ -103,7 +103,7 @@ const USAGE_EN = `Usage: iamceo <command>
   restore resume         allow outgoing delivery after reconcile; then press 'Start on this Mac' in the app
   readiness              check authentication, recovery and the running build ID
   auth rotate [--all-devices]
-                         replace this Mac's shared access code; connections on it and QRs stop working (devices paired by QR stay;
+                         replace this Mac's shared access code; connections that use it and unused QR codes stop working (devices paired by QR stay;
                          with --all-devices their keys are revoked too, for when the code may have leaked)
   auth revoke-devices    revoke the keys of every device paired by QR (the shared access code and devices on it stay)
   auth devices           list the devices paired by QR with their IDs
@@ -122,7 +122,7 @@ const USAGE_EN = `Usage: iamceo <command>
   db step-down 33 [--stop-programs] [--close-cards | --keep-cards] [--dry-run]
                          with the server stopped, lower the database to the version 0.3.4 opens; conversations and decisions stay
   uninstall [--purge] [--yes] [--dry-run] [--include-checkout]
-                         stop every session, the session engine and the login service; data is deleted only with --purge (asked again)
+                         stop every session, the engine and the login service; data is deleted only with --purge (asked again)
                          (a service that runs from a source checkout is stopped only with --include-checkout; its settings file is kept as a copy)
   roles export           copy the default role templates to ~/.iamceo/roles/<kind>.example.md; put added rules in <kind>.extra.md, a full replacement in <kind>.md
   version                show the version
@@ -170,7 +170,7 @@ async function api<T>(config: Config, path: string, init?: { method: string; bod
       `The server is not running (${localUrl(config)}). Press 'Start on this Mac' in the IAMCEO app (without the app: iamceo service install).`));
   }
   const parsed = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok) throw new CliError(parsed?.error ?? say(`서버 오류(${res.status})`, `Server error (${res.status})`));
+  if (!res.ok) throw new CliError(serverError(parsed, res.status));
   return parsed as T;
 }
 
@@ -469,7 +469,7 @@ async function attach(args: string[]): Promise<void> {
   if (args.length !== 1 || !/^m_[A-Za-z0-9_-]+$/.test(args[0]!)) throw new CliError(say("쓰는 법: iamceo attach <팀장ID>", "Usage: iamceo attach <staffID>"));
   const config = loadConfig();
   const member = await api<Member>(config, `/api/members/${encodeURIComponent(args[0]!)}`);
-  if (member.backend !== "core" || !member.paneId) throw new CliError(say("연결할 실행 엔진 터미널이 없습니다(잠든 팀장일 수 있습니다)", "There is no session engine terminal to attach to (the session may be asleep)"));
+  if (member.backend !== "core" || !member.paneId) throw new CliError(say("연결할 실행 엔진 터미널이 없습니다(잠든 팀장일 수 있습니다)", "There is no terminal to attach to (the staff member may be asleep)"));
   // The screen endpoint verifies the current core ownership labels before local attach.
   await api(config, `/api/members/${encodeURIComponent(member.id)}/screen`);
   const coreBin = config.coreBin ?? "herdr-core";
@@ -849,7 +849,7 @@ export async function fileTidyViaServer(config: Config, action: CliTidyAction, r
     throw new CliError(say("켜져 있는 서버가 판 정리를 모릅니다(옛 버전). 서버를 올리거나 끈 뒤 다시 실행하세요.", "The running server does not know this tidy-up (an older version). Update or stop the server and run this again."));
   }
   const parsed = await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (!response.ok) throw new CliError(typeof parsed?.error === "string" ? parsed.error : say(`서버 오류(${response.status})`, `Server error (${response.status})`));
+  if (!response.ok) throw new CliError(serverError(parsed, response.status));
   if (action.kind === "plan") return { kind: "plan", report: parsed as unknown as CliTidyReport };
   if (action.kind === "apply") return { kind: "apply", batchId: (parsed?.batchId as string | null) ?? null, links: Number(parsed?.links ?? 0), families: Number(parsed?.families ?? 0) };
   return { kind: "undo", undone: Number(parsed?.undone ?? 0), skipped: Number(parsed?.skipped ?? 0) };
@@ -1041,7 +1041,7 @@ export async function picturesViaServer(config: Config, action: PictureAction, r
   }
   const parsed = await response.json().catch(() => null) as (PictureActionResult & { error?: string; code?: string }) | null;
   if (response.status === 404 && parsed?.code === "route_not_found") throw new CliError(say("켜져 있는 서버가 이 명령을 모릅니다(옛 버전). 서버를 올린 뒤 다시 실행하세요.", "The running server does not know this command (an older version). Update it and run this again."));
-  if (!response.ok || !parsed) throw new CliError(typeof parsed?.error === "string" ? parsed.error : say(`서버 오류(${response.status})`, `Server error (${response.status})`));
+  if (!response.ok || !parsed) throw new CliError(serverError(parsed, response.status));
   return parsed;
 }
 

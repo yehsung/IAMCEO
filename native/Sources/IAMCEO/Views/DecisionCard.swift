@@ -903,7 +903,7 @@ struct ConfirmBar: View {
     }
 
     /// A long quote truncates; the verb always stays visible.
-    /// 영어는 동사가 앞에 온다("Decide 'A'"). 한국어는 예전 그대로 인용 뒤에 동사("'A'로 결정").
+    /// 영어는 동사가 앞에 온다("Go with 'A'"). 한국어는 예전 그대로 인용 뒤에 동사("'A'로 결정").
     private var words: some View {
         HStack(spacing: 0) {
             let shown = quoted.map { desk ? $0 : "'\($0)'" }

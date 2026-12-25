@@ -106,7 +106,7 @@ export const APPROVAL_BODIES: Record<TextLang, Record<PushApproval, string>> = {
     publish: "승인 요청: 외부에 배포하거나 반영하는 작업입니다.", send: "승인 요청: 외부로 데이터를 보내거나 접속하는 작업입니다.", system: "승인 요청: 이 컴퓨터의 설정이나 프로그램을 바꾸는 작업입니다.",
     install: "승인 요청: 패키지를 설치하는 작업입니다.", git: "승인 요청: Git 저장소를 바꾸는 작업입니다.", edit: "승인 요청: 파일을 만들거나 고치는 작업입니다.",
     get: "승인 요청: 인터넷에서 내용을 가져오는 작업입니다.", read: "승인 요청: 내용을 읽는 작업입니다." },
-  en: { delete: "Approval needed: something will be deleted or is hard to undo.", run: "Approval needed: run a command.", push: "Approval needed: push to the remote repository.",
+  en: { delete: "Approval needed: this deletes something or is hard to undo.", run: "Approval needed: run a command.", push: "Approval needed: push to the remote repository.",
     publish: "Approval needed: deploy or change something online.", send: "Approval needed: send data out or connect to another computer.", system: "Approval needed: change settings or programs on this computer.",
     install: "Approval needed: install packages.", git: "Approval needed: change a Git repository.", edit: "Approval needed: create or edit files.",
     get: "Approval needed: fetch something from the internet.", read: "Approval needed: read something." },
@@ -121,17 +121,17 @@ export const PUSH_BODIES: Record<TextLang, Record<PushEventKind | "report_more",
     cli_update: "AI 도구 새 판이 나왔습니다.",
     // 0.3.4
     secretary_reply: "비서 아잉이가 메시지를 보냈어요." },
-  en: { decision: "There is a new decision.", approval_wait: "Your confirmation is needed to continue.", error: "Please check a problem with a run.",
-    report_complete: "A completion report arrived.", todo_created: "There is a new to-do for you.", report_blocked: "Please check a blocked report.",
+  en: { decision: "A new decision is waiting for you.", approval_wait: "Your confirmation is needed to continue.", error: "There's a problem with a run. Please check it.",
+    report_complete: "A completion report arrived.", todo_created: "There is a new to-do for you.", report_blocked: "A report says work is blocked. Please check it.",
     test: "Checking iPhone notifications.", report_more: "More completion reports arrived.",
-    tailnet_off: "Tailscale is off on your server Mac, so this iPhone can't connect. Turn Tailscale on on the Mac.",
+    tailnet_off: "Tailscale is off on your server Mac, so this iPhone can't connect. Turn on Tailscale on the Mac.",
     cli_update: "A new version of an AI tool is available.",
     secretary_reply: "Your assistant Aing sent you a message." },
 };
 /** 0.2.11 cli_update: CLI 이름과 판만 넣는다(target 의 cli·version 은 아래에서 검사한 값이다). */
 export const CLI_UPDATE_BODIES: Record<TextLang, (name: string, version: string) => string> = {
   ko: (name, version) => `${name} ${version} 업데이트가 있습니다.`,
-  en: (name, version) => `${name} ${version} update is available.`,
+  en: (name, version) => `${name} ${version} is available.`,
 };
 const CLI_UPDATE_NAMES: Record<CliProvider, string> = { claude: CLI_INFO.claude.name, codex: CLI_INFO.codex.name, gemini: CLI_INFO.gemini.name };
 const CLI_UPDATE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;

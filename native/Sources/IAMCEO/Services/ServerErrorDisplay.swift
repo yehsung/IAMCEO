@@ -40,6 +40,17 @@ extension ServerErrorText {
     /// 시작 지연의 메모가 '로그인하지 않아서일 수 있다'는 문장인가(서버 Mac 에 그 CLI 의 로그인 기록이 없다).
     static func isStartLogin(_ note: String?) -> Bool { note.map { matches($0, code: "observation_start_login") } ?? false }
 
+    /// 팀원 이름이 끼어 코드가 없는 두 안내(서버 orchestrator.ts 의 '<이름>이 닫혔습니다'·'<이름>이 wait 를 부르면 전달됩니다')을 영어 화면에서 영어로.
+    /// 대표나 팀이 쓴 글이 우연히 같은 꼴일 수 있어 전달 메모에만 쓴다.
+    static func displayNamedNote(_ message: String, language: AppLanguage = AppLanguage.current) -> String {
+        guard language == .en else { return message }
+        let text = normalized(message)
+        for (tails, english) in [(["이 닫혔습니다", "가 닫혔습니다"], "was closed"), (["이 wait 를 부르면 전달됩니다"], "gets this the next time they call wait")] {
+            for tail in tails where text.hasSuffix(tail) && text.count > tail.count { return "\(text.dropLast(tail.count)) \(english)" }
+        }
+        return message
+    }
+
     /// '<대표 문장>: <꼬리>' 의 앞 문장만 영어로. 그 꼴이 아니면 nil.
     private static func swappedHead(_ text: String, _ entry: (ko: String, en: String)) -> String? {
         let head = entry.ko + ": "

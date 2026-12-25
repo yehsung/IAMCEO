@@ -459,7 +459,7 @@ struct PushSettingsView: View {
         }
         if let blocker = serverBlocker(for: mine) { return (blocker, true) }
         if !on { return (phone.state == .enabled ? String(localized: "다른 기기에서 꺼 두었습니다") : String(localized: "꺼져 있습니다"), false) }
-        var line = String(localized: "받는 중")
+        var line = String(localized: "push.receiving", defaultValue: "받는 중")
         if let settings = phone.systemSettings {
             line += String(localized: " · 배너 \(settings.alertsEnabled ? String(localized: "켬") : String(localized: "끔")) · 소리 \(settings.soundsEnabled ? String(localized: "켬") : String(localized: "끔"))")
         }
@@ -511,7 +511,7 @@ private struct PushDeviceRow: View {
     @State private var working = false
     @State private var confirmRevoke = false
     private var enabled: Bool { editable && !working && !store.pushSettings.pendingDevices.contains(device.id) }
-    private var name: String { device.label ?? "iPhone" }
+    private var name: String { device.label.map { ServerErrorText.display($0, code: "note_my_iphone") } ?? "iPhone" }
     private var receiving: Bool { device.enabled == true && device.state == .active }
     private var canTest: Bool { enabled && receiving }
 

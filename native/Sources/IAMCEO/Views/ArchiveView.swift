@@ -260,7 +260,7 @@ struct ArchiveView: View {
                                     .accessibilityAddTraits(.isHeader)
                                 if state.todos.isEmpty && state.work.isEmpty { empty(String(localized: "업무 기록이 없습니다")) }
                                 ForEach(state.todos) { todo in
-                                    record(todo.title, detail: todo.detail, status: todo.done ? String(localized: "완료") : String(localized: "미완료"), result: todo.closeReason)
+                                    record(todo.title, detail: todo.detail, status: todo.done ? String(localized: "완료") : String(localized: "미완료"), result: todo.closeReason.map { ServerErrorText.display($0, code: "note_todo_dropped") })
                                 }
                                 ForEach(state.work) { work in
                                     record(work.title, detail: work.detail,

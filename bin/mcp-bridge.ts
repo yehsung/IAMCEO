@@ -47,7 +47,10 @@ export async function runBridge(env: NodeJS.ProcessEnv = process.env): Promise<v
   const base = env.IAMCEO_URL?.replace(/\/+$/, "");
   const token = env.IAMCEO_TOKEN;
   if (!base || !token) {
-    console.error("IAMCEO_URL 과 IAMCEO_TOKEN 이 필요합니다. iamceo join 이 알려 주는 명령으로 등록하세요.");
+    // cli-text.ts 와 같은 순서로 고른다(이 파일은 가볍게 두려고 서버 코드를 불러오지 않는다).
+    const ko = /^\s*ko/i.test(env.IAMCEO_LANG?.trim() || env.LC_ALL?.trim() || env.LANG?.trim() || "");
+    console.error(ko ? "IAMCEO_URL 과 IAMCEO_TOKEN 이 필요합니다. iamceo join 이 알려 주는 명령으로 등록하세요."
+      : "IAMCEO_URL and IAMCEO_TOKEN are required. Register with the command that iamceo join prints.");
     process.exit(1);
   }
   const progressMs = Number(env.IAMCEO_PROGRESS_MS) || DEFAULT_PROGRESS_MS;

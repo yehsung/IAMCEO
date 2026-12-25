@@ -707,7 +707,7 @@ struct SettingsView: View {
         Array(Set(Self.tidyChoices + [Int(base.boardTidyHours.rounded()), Int(draft.boardTidyHours.rounded())])).sorted()
     }
 
-    private func tidyLabel(_ hours: Int) -> String { hours == 0 ? String(localized: "끔") : hours == 24 ? String(localized: "매일") : String(localized: "\(hours)시간") }
+    private func tidyLabel(_ hours: Int) -> String { hours == 0 ? String(localized: "끔") : hours == 24 ? String(localized: "매일") : String(localized: "settings.hours", defaultValue: "\(hours)시간") }
 
     /// B1: shown when the server reports the value (older servers send nothing), and in the sample.
     private var showsReportLanguage: Bool { base.reportLanguage != nil }
@@ -798,7 +798,7 @@ struct SettingsView: View {
         let summary = DoctorSummary(served ?? (doctor.unsupported && !store.isDemo ? DoctorReport.fallback(store.runtime) : []))
         let empty = summary.problems.isEmpty && summary.rest.isEmpty
         let footnote: String? = !checksOpen || empty ? nil
-            : served != nil ? String(localized: "\(store.serverIsThisMac ? String(localized: "이 Mac") : String(localized: "연결된 Mac"))의 서버가 확인한 결과입니다. 로그인은 CLI가 남긴 기록으로 봅니다.")
+            : served != nil ? String(localized: "\(store.serverIsThisMac ? String(localized: "place.this_mac", defaultValue: "이 Mac") : String(localized: "연결된 Mac"))의 서버가 확인한 결과입니다. 로그인은 CLI가 남긴 기록으로 봅니다.")
             : String(localized: "로그인은 세션을 열 때 확인합니다.")
         return VStack(alignment: .leading, spacing: 10) {
             SettingsGroup(String(localized: "실행 환경"), footnote: footnote, accessory: {

@@ -61,6 +61,6 @@ struct ProjectFlowField: View {
     /// 정해 둔 시간과, 서버에 저장된 다른 값(목록에 없어도 보인다).
     static func waitChoices(_ current: Int) -> [Int] { Array(Set([10, 30, 60, 120, 240, current])).sorted() }
     static func waitLabel(_ minutes: Int) -> String {
-        minutes >= 60 && minutes % 60 == 0 ? String(localized: "\(minutes / 60)시간") : String(localized: "\(minutes)분")
+        minutes >= 60 && minutes % 60 == 0 ? String(localized: "settings.hours", defaultValue: "\(minutes / 60)시간") : String(localized: "\(minutes)분")
     }
 }

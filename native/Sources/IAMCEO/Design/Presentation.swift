@@ -290,7 +290,7 @@ struct PermissionModeChoice: Identifiable, Sendable, Equatable {
     /// `onThisMac`: the Mac app on the server's own Mac. An iPhone or a remote Mac says "연결된 Mac".
     /// `gemini`: 그 Mac 에 Antigravity CLI 도 깔려 있다. 그때만 Gemini 를 함께 적는다(없는 Mac 의 안내는 예전 그대로다).
     static func firstRunLead(onThisMac: Bool, gemini: Bool = false) -> String {
-        let place = onThisMac ? String(localized: "이 Mac") : String(localized: "연결된 Mac")
+        let place = onThisMac ? String(localized: "place.this_mac", defaultValue: "이 Mac") : String(localized: "연결된 Mac")
         if gemini {
             return String(localized: "팀장은 \(place)에서 Claude Code·Codex·Gemini로 명령을 실행합니다. 파일을 고치고 지우는 일, 프로그램 설치, git 명령이 포함됩니다. 어떻게 실행할지 골라 주세요. 설정에서 언제든 바꿀 수 있습니다.")
         }
@@ -986,7 +986,7 @@ func waitReasonTone(_ reason: String?) -> Tone {
 /// 재전송·미전달 확인 메모에는 아직 코드가 없어 예전처럼 문장 머리로 가른다.
 func plainDeliveryNote(_ note: String) -> String { plainDeliveryNote(note, code: nil) }
 func plainDeliveryNote(_ note: String, code: String?) -> String {
-    let text = ServerErrorText.display(note.trimmingCharacters(in: .whitespacesAndNewlines), code: code)
+    let text = ServerErrorText.displayNamedNote(ServerErrorText.displayNote(ServerErrorText.display(note.trimmingCharacters(in: .whitespacesAndNewlines), code: code)))
     let exhausted = String(localized: "몇 번 다시 넣어 봤지만 들어가지 않았습니다. '다시 보내기'를 눌러 주세요.")
     if text.hasPrefix("자동 재전송 상한에 도달") || text.hasPrefix("자동 재시도로 해결 안 됨") { return exhausted }
     if text.hasPrefix("미전달을 확인했습니다") { return String(localized: "아직 들어가지 않은 것을 확인했습니다. 안전한지 확인한 뒤 다시 넣습니다.") }

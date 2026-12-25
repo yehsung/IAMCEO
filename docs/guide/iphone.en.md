@@ -80,7 +80,7 @@ After you sign in, every staff member using that CLI on that Mac uses the new ac
 
 Check these in order.
 
-1. **Is Tailscale running on the Mac?** If an iPhone has been connecting to the Mac and Tailscale is off for more than a minute, you get a Mac notification and a notice in the Mac app. Turn it back on and the iPhone connects again; the line goes away.
+1. **Is Tailscale running on the Mac?** If an iPhone has been connecting to the Mac and Tailscale is off for more than a minute, you get a Mac notification and a notice in the Mac app. Turn it back on and the iPhone connects again; the notice goes away.
 2. **Is Tailscale running on the iPhone?** Look at the VPN indicator and the Tailscale app.
 3. **Are both devices in the same tailnet?** Each should appear in the other's device list in the Tailscale app.
 4. **Is MagicDNS on?** See "What you need" above.
@@ -95,7 +95,7 @@ On the Mac, `iamceo doctor` shows the current state in its Tailscale item → [T
 
 **Messages that wait for the connection.** While disconnected, the send button in the input box turns into a clock. Pressing it keeps the message on the iPhone and clears the input box; once connected, the messages are sent one at a time, oldest first. Under the input box, **n messages to send when connected · View** lets you edit or delete them until they go. Send messages with attachments after you reconnect. Messages go out only while the app is open. If you close it with messages still waiting, you get one reminder 30 minutes later (if notifications are on). If some of them won't go out just by opening the app, such as paused messages or messages left in another project, the reminder asks you to check them.
 
-- A message written more than a day ago is not sent automatically when the connection comes back, because an old instruction may no longer fit. The input box shows **n messages over a day old · Need your review**, and in the list you choose **Send**, **Edit** or **Delete** for each one. Later messages wait and go out in order once the earlier ones are settled. Messages written within a day are sent in order, once each, as before.
+- A message written more than a day ago is not sent automatically when the connection comes back, because an old instruction may no longer fit. The input box shows **n messages over a day old · Need your attention**, and in the list you choose **Send**, **Edit** or **Delete** for each one. Later messages wait and go out in order once the earlier ones are settled. Messages written within a day are sent in order, once each, as before.
 - A message belongs to the server it was written for. If you connect to another server, the messages for the previous one are neither deleted nor sent to the new one: they appear at the bottom of the list under **n messages meant for another server**, grouped by server address, where you can only read, **Copy** or **Delete** them. They are sent in order when you reconnect to that server. Reconnecting to the same server through another address (the HTTPS address, its Tailscale name or its 100.x address) is recognized as the same server, and the messages are sent as usual.
 - A message is deleted from the device 30 days after it was written. For its last 7 days the list marks it **Will be deleted soon**. Editing it or choosing **Send** starts the count again.
 

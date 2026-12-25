@@ -553,6 +553,7 @@ describe("점검표의 '고쳐 쓴 역할 지침'", () => {
     expect(warn.fix).not.toContain("root.extra.md");
     const english = doctorChecks(facts(roleCustomizations(dir)), "en").at(-1)!;
     expect(english.title).toBe("Edited role instructions");
+    expect(english.problem).toBe("Check the role instructions you edited");
     expect(english.detail).toBe("lead: replaced, no base marker, no approval rule · staff: additions · HQ AI: replaced");
   });
 

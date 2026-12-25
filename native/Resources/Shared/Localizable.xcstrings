@@ -19874,7 +19874,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Session from the previous runner · continue in a new session"
+            "value" : "Session from the previous engine · continue in a new session"
           }
         }
       }
@@ -19890,7 +19890,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A session from the previous runner can't switch CLIs here. Use Continue in a new session."
+            "value" : "A session from the previous engine can't switch CLIs here. Use Continue in a new session."
           }
         }
       }
@@ -19900,7 +19900,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sessions from the previous runner can't be controlled here. Check them in their existing terminal."
+            "value" : "Sessions from the previous engine can't be controlled here. Check them in their existing terminal."
           }
         }
       }
@@ -19916,7 +19916,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A session from the previous runner can't continue here. Move it with Continue in a new session in the … menu."
+            "value" : "A session from the previous engine can't continue here. Move it with Continue in a new session in the … menu."
           }
         }
       }

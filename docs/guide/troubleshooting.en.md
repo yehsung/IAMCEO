@@ -17,7 +17,7 @@ IAMCEO checks its own setup and shows, for each item, its state and a one-line f
 | Engine (herdr-core) | Whether the engine that holds the staff terminals is there and answers | If it stays that way, restart the Mac. If the engine is missing, reinstall the app (`brew reinstall --cask yehsung/tap/iamceo`). Homebrew stops the server and removes the login item when it reinstalls, so afterward press **Start on this Mac** in the app once (staff sessions continue). |
 | Claude Code | Installed, and signed in | Install it, then run `claude` in Terminal and sign in. From 0.2.8 you can also sign in from **Settings → AI models → AI accounts** in the app. If it says IAMCEO can't find Claude Code on this Mac, do not reinstall it: press **Let staff use Claude Code** → **Add and restart now** (this happens with nvm and similar tools; Codex and Gemini work the same way; if there is no restart button, press **Add**, then restart the Mac or run `iamceo service install --restart` in Terminal; 0.4.0 and later). |
 | Codex | Installed, and signed in (fine if you do not use it) | Run `codex` in Terminal and sign in. From 0.2.8 you can also sign in from **Settings → AI models → AI accounts** in the app. |
-| Gemini | Whether the Antigravity CLI (`agy`) is installed. Shown only when it is installed or a staff member uses Gemini | Install it, then run `agy` once in Terminal to sign in and finish the first-run setup (terms). From 0.2.10 you can also sign in (or switch accounts) from **Settings → AI models → AI accounts** in the app; the first-run setup is Terminal only. If a Gemini staff member is stopped at **Sign-in or setup needed**, you can also open that member's terminal in Team and finish it there. If you already finished it in another terminal, put that member to sleep (**Put to sleep anyway**) and wake it again. |
+| Gemini | Whether the Antigravity CLI (`agy`) is installed. Shown only when it is installed or a staff member uses Gemini | Install it, then run `agy` once in Terminal to sign in and finish the first-run setup (terms). From 0.2.10 you can also sign in (or switch accounts) from **Settings → AI models → AI accounts** in the app; the first-run setup is Terminal only. If a Gemini staff member is stopped at **Sign-in or setup needed**, you can also open that member's terminal in Team and finish it there. If you already finished it in another terminal, put that member to sleep (**Put to sleep anyway**) and wake them again. |
 | CLI versions | Whether IAMCEO has been tested against the installed CLI versions | Nothing to do now. See "Unverified CLI version" below. |
 | Tailscale | Whether there is a Tailscale address the iPhone can reach | Turn on Tailscale from the menu bar. |
 | Start at login | Whether the server is registered as a login item | Press **Start on this Mac** in the app again. |
@@ -27,7 +27,7 @@ IAMCEO checks its own setup and shows, for each item, its state and a one-line f
 | Commit checks | Projects whose commit checks (git hooks) are off. Shown only when there are any (0.4.0 and later) | Press **Turn back on**. |
 | Tools that only work in Terminal | Tools (such as Java) that work in Terminal but staff may not find. Shown only when there are any (0.4.0 and later) | You can leave them as they are. When you give staff work that needs one, press **Choose tools for staff** (or **Let staff use Java** when there is only one) and restart the server. The tools already in use don't change. |
 
-The sign-in check looks for the sign-in record a CLI leaves, so it can say "not checked". In that case the sign-in is checked when a session starts.
+The sign-in check looks for the sign-in record a CLI leaves, so it can say "Couldn't check". In that case the sign-in is checked when a session starts.
 
 ## Common problems
 
@@ -41,9 +41,9 @@ The sign-in check looks for the sign-in record a CLI leaves, so it can say "not 
 
 Up to 0.2.12, **Import from GitHub** on a Mac with `gh` left `core.hooksPath=/dev/null` and `protocol.file.allow=never` in the repository's `.git/config` (the protection used while importing stayed behind). From 0.2.13 the import removes them when it finishes. A project imported earlier shows at the top of Runtime as "Some projects have their commit checks turned off", and **Turn back on** removes just those two values. A repository that uses `.husky`, `pre-commit` or `lefthook` may need its hooks installed again afterward (as the repository says, for example `npm install` or `pre-commit install`).
 
-### "could not read the folder-trust prompt"
+### "Couldn't read the folder trust prompt"
 
-The folder-trust prompt the CLI showed did not match the text IAMCEO knows, so nothing was pressed. Press **Open the terminal and answer** on the card and answer with the arrow keys and Enter. This often follows a CLI update (see "Unverified CLI version").
+The folder trust prompt the CLI showed did not match the text IAMCEO knows, so nothing was pressed. Press **Open the terminal and answer** on the card and answer with the arrow keys and Enter. This often follows a CLI update (see "Unverified CLI version").
 
 ### "The start is taking long"
 
@@ -113,7 +113,7 @@ If the iPhone app says "Tailscale is off on this iPhone, so nothing was sent", t
 
 A diagnostic file attached to a question or an issue makes the cause much easier to find.
 
-- **In the app:** **Make a diagnostic file** under **when connected on this Mac; if nothing is wrong, open "Everything is fine" and look at the bottom**
+- **In the app:** **Make a diagnostic file** under **Settings → AI models → Runtime** (when connected on this Mac; if nothing is wrong, open "Everything is fine" and look at the bottom)
 - **On the command line:** `iamceo diagnose`
 
 It creates a folder `~/.iamceo/diagnostics/<time>/` and a `.zip` of the same name. The five most recent are kept.

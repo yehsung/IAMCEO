@@ -437,20 +437,21 @@ function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   if (age > 2 * b.intervalMs) return check("backup", "warn", title, t(lang, `마지막 백업이 ${ago(age, lang)}입니다`, `Last backup ${ago(age, lang)}`), keepOn, t(lang, `마지막 백업이 ${ago(age, lang)}입니다`, `The last backup was ${ago(age, lang)}`));
   if (b.missingAttachments) {
     const { count, names } = b.missingAttachments, some = `${names.slice(0, 3).join(", ")}${count > 3 ? " …" : ""}`, pictures = b.missingPictures?.count ?? 0;
+    const one = count + pictures === 1;
     return check("backup", "warn", title,
       t(lang, `마지막 백업 ${ago(age, lang)} · 첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 빼고 백업했습니다. 없는 첨부: ${some}`,
-        `Last backup ${ago(age, lang)} · ${counted(count, "attachment")}${pictures ? ` and ${counted(pictures, "artifact picture")}` : ""} are missing and were left out. Missing attachments: ${some}`),
+        `Last backup ${ago(age, lang)} · ${counted(count, "attachment")}${pictures ? ` and ${counted(pictures, "artifact picture")}` : ""} ${one ? "is missing and was" : "are missing and were"} left out. Missing attachments: ${some}`),
       t(lang, `휴지통에 이 파일이 있으면 '되돌려 놓기'를 누르세요. 다음 백업부터 함께 담습니다. 일부러 지운 파일이면 그대로 두어도 됩니다.${pictures ? " 자료 그림은 데이터 폴더의 artifact-media 폴더를 제자리에 돌려놓아야 합니다." : ""}`,
         `If these files are in the Trash, choose Put Back; the next backup will include them. If you deleted them on purpose, you can leave this as it is.${pictures ? " For artifact pictures, put the data folder's artifact-media folder back." : ""}`),
-      t(lang, `첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 백업에 담지 못했습니다`, `${counted(count, "attachment")}${pictures ? ` and ${counted(pictures, "artifact picture")}` : ""} are missing from the backup`));
+      t(lang, `첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 백업에 담지 못했습니다`, `${counted(count, "attachment")}${pictures ? ` and ${counted(pictures, "artifact picture")}` : ""} ${one ? "is" : "are"} missing from the backup`));
   }
   if (b.missingPictures) {
     const { count, files } = b.missingPictures, ids = `${files.slice(0, 3).join(", ")}${files.length > 3 ? " …" : ""}`;
     return check("backup", "warn", title,
-      t(lang, `마지막 백업 ${ago(age, lang)} · 자료 그림 ${count}개가 없어 빼고 백업했습니다. 열리지 않는 자료: ${ids}`, `Last backup ${ago(age, lang)} · ${counted(count, "artifact picture")} are missing and were left out. Artifacts that cannot be opened: ${ids}`),
+      t(lang, `마지막 백업 ${ago(age, lang)} · 자료 그림 ${count}개가 없어 빼고 백업했습니다. 열리지 않는 자료: ${ids}`, `Last backup ${ago(age, lang)} · ${counted(count, "artifact picture")} ${count === 1 ? "is missing and was" : "are missing and were"} left out. Artifacts that cannot be opened: ${ids}`),
       t(lang, "휴지통이나 다른 백업에 데이터 폴더의 artifact-media 폴더가 있으면 제자리에 돌려놓으세요. 어디에도 없으면 iamceo files pictures put-back --allow-missing 을 실행하세요. 파일로 옮긴 그림을 모두 데이터베이스로 되돌리면서 없는 그림만 비워, 자료가 다시 열립니다.",
         "If the Trash or another backup has the data folder's artifact-media folder, put it back. If not, run iamceo files pictures put-back --allow-missing: it moves all pictures back into the database and leaves only the lost ones blank, so the artifacts open again."),
-      t(lang, `자료 그림 ${count}개가 없어 백업에 담지 못했습니다`, `${counted(count, "artifact picture")} are missing from the backup`));
+      t(lang, `자료 그림 ${count}개가 없어 백업에 담지 못했습니다`, `${counted(count, "artifact picture")} ${count === 1 ? "is" : "are"} missing from the backup`));
   }
   return check("backup", "ok", title, t(lang, `마지막 백업 ${ago(age, lang)}`, `Last backup ${ago(age, lang)}`));
 }
@@ -530,7 +531,7 @@ function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeI
   }
   const fix = fixes.length ? fixes.join(" ") : undefined;
   return { id: DOCTOR_ROLES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "고쳐 쓴 역할 지침", "Edited role instructions"), detail: parts.join(" · "),
-    ...(fix ? { fix, problem: t(lang, "직접 고친 역할 지침을 확인해 주세요", "Check the role rules you edited") } : {}) };
+    ...(fix ? { fix, problem: t(lang, "직접 고친 역할 지침을 확인해 주세요", "Check the role instructions you edited") } : {}) };
 }
 
 /** 터미널에만 있는 폴더를 이만큼까지 글에 적고 단추를 단다. */

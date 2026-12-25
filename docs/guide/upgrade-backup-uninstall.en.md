@@ -42,7 +42,7 @@ If you run the server from source (a git checkout), upgrade to a commit instead 
 ### The server after you replace the app
 
 - **Homebrew:** `brew upgrade` and `brew reinstall` stop the server and remove the login item before replacing the app. When they finish, open the IAMCEO app and press **Start on this Mac** once to register the new version's server. Staff sessions continue, because the engine holds them.
-- **The install script or a DMG:** when you replace only the app, the server keeps running the old version until it restarts. The Mac app notices and asks once: **Restart the server on the new version?**. **Restart** switches to the server inside the new app. To do it later, use the **Restart on the new version** row under **Settings → Connection → Server**. Staff sessions continue through the restart, because the engine holds them.
+- **The install script or a DMG:** when you replace only the app, the server keeps running the old version until it restarts. The Mac app notices and asks once, **Restart the server on the new version?** Pressing **Restart** switches to the server inside the new app. To do it later, use the **Restart on the new version** row under **Settings → Connection → Server**. Staff sessions continue through the restart, because the engine holds them.
 
 The question appears only for an installation the app manages itself (installed as an app and registered with **Start on this Mac**). A server you run from source is never asked about or restarted.
 

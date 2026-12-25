@@ -36,7 +36,7 @@ The install script checks the download against the release's SHA-256, then check
 ## First start
 
 1. **Open IAMCEO and press Start on this Mac.** The server registers as a login item and the app connects. The server starts on its own whenever the Mac starts.
-2. **Choose how staff run commands.** **Don't ask, preselected**, **Ask only when risky** or **Ask every time**. Change it later in **Settings → General → Permissions**. A change applies to sessions opened after it.
+2. **Choose how staff run commands.** **Don't ask** (preselected), **Ask only when risky** or **Ask every time**. Change it later in **Settings → General → Permissions**. A change applies to sessions opened after it.
 3. **Create a project.** Press **New project** and pick a project folder; you can also make a new folder or bring in a GitHub repository. You also choose the AI for the assistant (**AI for the assistant**) and the AI for the PM here. With "Trust this folder and let the AI run commands in it" on, which is the default, the server answers the folder-trust prompt that the CLI shows the first time in that folder.
 4. **Tell Aing, your assistant, what you want.** Aing passes it to the PM, the PM hands it to the right staff, and Aing tells you when work is done or stuck → [Working with the assistant](#working-with-the-assistant)
 5. **Decisions collect in Inbox, deliverables in Files, and your own to-dos in Status on iPhone or Now on Mac.** **Team** on iPhone and **Status** on Mac show each staff member as working, idle, at an approval prompt or asleep, and open their real terminal so you can type into it.

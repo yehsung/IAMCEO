@@ -293,6 +293,14 @@ final class TerminalSession {
         } else if TerminalAvailability.isReady(member) { reopenIfRefused(store: store, member: member) }
     }
 
+    /// 터미널이 없다고 해 멈춘 뒤 대표가 다시 붙으라고 했다. 깨울 것이 없으면(직원은 일하는데 터미널만 끊겼다) 같은 터미널이어도 바로 다시 연다.
+    func reattach(store: AppStore, member: Member) {
+        let member = store.members.first { $0.id == member.id } ?? member
+        guard missingTerminal, !ending, !TerminalAvailability.needsWake(member) else { return }
+        missingTerminal = false; missingPaneID = nil; notice = nil
+        open(store: store, member: member)
+    }
+
     /// 거절로 멈춘 보기 연결은 느린 재시도를 기다리지 않고 바로 다시 붙는다(직원 상태가 바뀌었거나 창으로 돌아왔을 때).
     private func reopenIfRefused(store: AppStore, member: Member) {
         guard !missingTerminal, visible, active, !starting, !ending, !controlling, readOnly,

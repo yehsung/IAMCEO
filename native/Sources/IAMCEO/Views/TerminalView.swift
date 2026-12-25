@@ -261,15 +261,27 @@ struct TerminalView: View {
                     .tint(CE.isStandard ? nil : TerminalColors.ink2)
                 Text("터미널이 준비되면 이어서 연결합니다").font(CEFont.note).foregroundStyle(TerminalColors.ink2)
             } else {
-                Text(wakeNotice ?? String(localized: "터미널을 준비하고 있습니다")).font(CEFont.note).foregroundStyle(TerminalColors.ink2)
+                let asleep = TerminalAvailability.needsWake(current)
+                Text(wakeNotice ?? Self.sleepText(current)).font(CEFont.note).foregroundStyle(TerminalColors.ink2)
                     .multilineTextAlignment(.center)
-                Button("다시 시도") { Task { await wake() } }
-                    .ceProminentButton().disabled(!store.canWrite || session.ending)
+                Button(wakeNotice != nil ? "다시 시도" : asleep ? "깨우기" : "다시 연결") {
+                    if asleep { Task { await wake() } } else { wakeNotice = nil; session.reattach(store: store, member: member) }
+                }
+                .ceProminentButton().disabled(asleep && !store.canWrite || session.ending)
+                if asleep, !store.canWrite, let reason = store.writeBlockedReason {
+                    Text(reason).font(CEFont.meta).foregroundStyle(TerminalColors.ink2).multilineTextAlignment(.center)
+                }
             }
         }
         .padding(.horizontal, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
         // Drawn on the terminal surface, which stays dark in every theme: dark text and the spinner's label would vanish on it in a light theme.
         .environment(\.colorScheme, .dark)
+    }
+
+    /// 깨우는 중이 아닐 때 터미널 자리에 보이는 말. 열어 둔 사이 잠들었거나 꺼졌으면 스스로 깨우지 않는다.
+    static func sleepText(_ member: Member) -> String {
+        guard TerminalAvailability.needsWake(member) else { return String(localized: "터미널 연결이 끊겼습니다") }
+        return member.status == "asleep" ? String(localized: "\(member.name) 세션이 잠들어 있습니다") : String(localized: "\(member.name) 세션이 꺼져 있습니다")
     }
 
     private func wake() async {

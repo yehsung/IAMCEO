@@ -2973,6 +2973,26 @@
         }
       }
     },
+    "%@ 세션이 꺼져 있습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@'s session is off"
+          }
+        }
+      }
+    },
+    "%@ 세션이 잠들어 있습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@'s session is asleep"
+          }
+        }
+      }
+    },
     "%@ 시작" : {
       "localizations" : {
         "en" : {
@@ -32846,6 +32866,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clean"
+          }
+        }
+      }
+    },
+    "깨어났다가 곧 다시 꺼졌습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It started and then stopped again right away"
           }
         }
       }

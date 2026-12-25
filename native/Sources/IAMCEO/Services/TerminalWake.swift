@@ -40,9 +40,11 @@ final class TerminalWake {
     private(set) var members: Set<String> = []
     /// 준비 여부를 다시 보는 간격의 대기. 시험에서는 실제 시간을 쓰지 않도록 바꿔 끼운다.
     @ObservationIgnored private let pause: @MainActor @Sendable (Duration) async throws -> Void
+    /// 서버가 깨웠다고 답한 뒤 터미널을 기다리는 시간. 답이 늦는 것은 자르지 않는다.
+    @ObservationIgnored private let patience: Duration
 
-    init(pause: @escaping @MainActor @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
-        self.pause = pause
+    init(patience: Duration = .seconds(60), pause: @escaping @MainActor @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.pause = pause; self.patience = patience
     }
 
     @MainActor private final class Attempt {
@@ -50,6 +52,8 @@ final class TerminalWake {
         var work: Task<Void, Never>?
         var updates: Task<Void, Never>?
         var deadline: Task<Void, Never>?
+        /// 서버가 깨웠다고 답했다.
+        var answered = false
 
         func finish(_ outcome: Outcome) {
             guard let continuation else { return }
@@ -67,8 +71,8 @@ final class TerminalWake {
         guard members.insert(memberID).inserted else { return .duplicate }
         defer { members.remove(memberID) }
         let attempt = Attempt()
-        let pause = pause
-        // Interactive terminal opening waits for readiness; legacy callers may still supply a deadline.
+        let pause = pause, patience = patience
+        // Interactive terminal opening waits for the reply however slow, then a limited time for readiness; legacy callers may still supply a deadline.
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 attempt.continuation = continuation
@@ -78,12 +82,23 @@ final class TerminalWake {
                     let reason = await resume()
                     guard !Task.isCancelled else { return }
                     if let reason { attempt.finish(.failed(reason)); return }
+                    attempt.answered = true
+                    guard timeout == nil, attempt.continuation != nil else { return }
+                    attempt.deadline = Task {
+                        do { try await Task.sleep(for: patience) } catch { return }
+                        attempt.finish(.timedOut)
+                    }
                 }
                 attempt.updates = Task {
+                    var awake = false
                     while !Task.isCancelled {
                         guard allowed() else { attempt.finish(.failed(String(localized: "서버 연결 또는 프로젝트 상태를 확인해 주세요"))); return }
                         guard let member = current() else { attempt.finish(.failed(String(localized: "팀원을 찾을 수 없습니다"))); return }
                         if TerminalAvailability.isReady(member) { attempt.finish(.ready); return }
+                        // 깨어났다가 터미널 없이 다시 꺼졌으면 더 기다려도 오지 않는다.
+                        let asleep = ["asleep", "offline"].contains(member.status)
+                        if attempt.answered, !asleep { awake = true }
+                        if awake, asleep { attempt.finish(.failed(String(localized: "깨어났다가 곧 다시 꺼졌습니다"))); return }
                         do { try await pause(.milliseconds(50)) } catch { return }
                     }
                 }

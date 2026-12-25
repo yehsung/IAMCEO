@@ -37,7 +37,8 @@ final class LocalHostService {
             var slowAnswers = 0
             existing: while true {
                 do {
-                    let coreAvailable = try await Self.checkHealth(client, expectedBuildID: expectedBuildID, readinessTimeout: 15, bootstrapTimeout: 30)
+                    // 떠 있는 서버가 앱과 다른 빌드여도(앱만 새로 받았다) 건강하면 연결한다. 새 서버로 다시 시작할지는 연결한 뒤 묻는다(ServerUpgradeWatch).
+                    let coreAvailable = try await Self.checkHealth(client, expectedBuildID: nil, readinessTimeout: 15, bootstrapTimeout: 30)
                     statusText = coreAvailable ? String(localized: "이 Mac에 연결했습니다") : String(localized: "이 Mac에 연결했습니다 · core 연결을 확인하세요")
                     return current
                 } catch let error as URLError where error.code == .cannotConnectToHost {
@@ -54,7 +55,7 @@ final class LocalHostService {
                 } catch let error as APIError where error.status == 503 {
                     // 서버가 뜨는 중이다(STARTING). 서비스는 건드리지 않고 준비될 때까지 기다린다.
                     statusText = String(localized: "서버가 준비되기를 기다리는 중")
-                    if let connection = try await awaitReady(dataHome: dataHome, environment: environment, expectedBuildID: expectedBuildID, attempts: 60, within: .seconds(30)) {
+                    if let connection = try await awaitReady(dataHome: dataHome, environment: environment, expectedBuildID: nil, attempts: 60, within: .seconds(30)) {
                         return connection
                     }
                     throw LocalHostError(String(localized: "이 Mac의 서버가 아직 준비 중입니다. 실행 중인 서비스는 바꾸지 않았습니다. 잠시 뒤 다시 시도하세요."))
@@ -71,7 +72,7 @@ final class LocalHostService {
             // 등록된 서비스가 다시 뜨는 중(재시작·배포 직후)일 수 있다. 서비스는 건드리지 않고 잠시 기다려 본다.
             if hadConnection {
                 statusText = String(localized: "서버가 다시 뜨기를 기다리는 중")
-                if let connection = try await awaitReady(dataHome: dataHome, environment: environment, expectedBuildID: expectedBuildID, attempts: 60, within: .seconds(30)) {
+                if let connection = try await awaitReady(dataHome: dataHome, environment: environment, expectedBuildID: nil, attempts: 60, within: .seconds(30)) {
                     return connection
                 }
             }
@@ -266,7 +267,7 @@ final class LocalHostService {
 
     #if os(macOS)
     /// 준비될 때까지 0.5초 간격으로 확인한다. 점검 한 번이 길어질 수 있어 횟수와 함께 전체 시간도 묶는다. nil 은 시간 안에 준비되지 않았다는 뜻이다.
-    private func awaitReady(dataHome: URL, environment: [String: String], expectedBuildID: String, attempts: Int, within limit: Duration) async throws -> LocalHostConnection? {
+    private func awaitReady(dataHome: URL, environment: [String: String], expectedBuildID: String?, attempts: Int, within limit: Duration) async throws -> LocalHostConnection? {
         let deadline = ContinuousClock.now + limit
         var reused: (connection: LocalHostConnection, client: APIClient)?
         for _ in 0..<attempts {
@@ -282,6 +283,8 @@ final class LocalHostService {
                     return connection
                 } catch let error as APIError where error.status == 401 {
                     throw LocalHostError(String(localized: "로컬 서버의 접속 코드가 설정과 다릅니다. 연결 설정을 확인하세요."))
+                } catch let error as LocalHostError where error.message == Self.schemaMismatch {
+                    throw error // 기다려도 맞지 않는다.
                 } catch {
                     // Startup can expose health before its first bootstrap is ready.
                 }
@@ -305,14 +308,23 @@ final class LocalHostService {
     private static func client(_ connection: LocalHostConnection) throws -> APIClient {
         APIClient(endpoint: try ServerEndpoint(connection.url.absoluteString), accessCode: connection.accessCode)
     }
-    /// 라이브 서버의 bootstrap 은 바쁠 때 십수 초가 걸린다. 그보다 짧게 끊으면 멀쩡한 서버를 '문제'로 읽는다.
-    private static func checkHealth(_ client: APIClient, expectedBuildID: String, readinessTimeout: TimeInterval, bootstrapTimeout: TimeInterval) async throws -> Bool {
-        let readiness: Readiness = try await client.request("/api/readiness", timeout: readinessTimeout)
-        guard readiness.ok, let daemon = readiness.daemon, daemon.ready,
-              daemon.buildId == expectedBuildID, daemon.version == readiness.version,
-              readiness.schema.version > 0, readiness.schema.version == readiness.schema.supportedVersion else {
-            throw LocalHostError(String(localized: "로컬 서버의 준비 상태·실행 build·DB 스키마가 앱과 맞지 않습니다. 설치와 실행 중인 서비스를 확인하세요."))
+    nonisolated static var schemaMismatch: String {
+        String(localized: "이 Mac의 데이터가 실행 중인 서버보다 새 버전이라 연결하지 않았습니다. 데이터는 바꾸지 않았습니다. IAMCEO를 최신 버전으로 업데이트한 뒤 서버를 다시 시작해 주세요.")
+    }
+    /// 연결하면 안 되는 까닭. 괜찮으면 nil. `expectedBuildID` 가 nil 이면 빌드가 달라도 된다(이미 떠 있던 서버).
+    nonisolated static func healthProblem(ready: Bool, buildID: String, expectedBuildID: String?, schema: Int, supportedSchema: Int) -> String? {
+        if schema > supportedSchema, supportedSchema > 0 { return schemaMismatch }
+        guard ready, schema > 0, schema == supportedSchema, expectedBuildID == nil || expectedBuildID == buildID else {
+            return String(localized: "로컬 서버의 준비 상태·실행 build·DB 스키마가 앱과 맞지 않습니다. 설치와 실행 중인 서비스를 확인하세요.")
         }
+        return nil
+    }
+    /// 라이브 서버의 bootstrap 은 바쁠 때 십수 초가 걸린다. 그보다 짧게 끊으면 멀쩡한 서버를 '문제'로 읽는다.
+    private static func checkHealth(_ client: APIClient, expectedBuildID: String?, readinessTimeout: TimeInterval, bootstrapTimeout: TimeInterval) async throws -> Bool {
+        let readiness: Readiness = try await client.request("/api/readiness", timeout: readinessTimeout)
+        if let problem = healthProblem(ready: readiness.ok && readiness.daemon?.ready == true && readiness.daemon?.version == readiness.version,
+                                       buildID: readiness.daemon?.buildId ?? "", expectedBuildID: expectedBuildID,
+                                       schema: readiness.schema.version, supportedSchema: readiness.schema.supportedVersion) { throw LocalHostError(problem) }
         let _: Bootstrap = try await client.request("/api/bootstrap", timeout: bootstrapTimeout)
         return readiness.core?.available == true
     }

@@ -239,6 +239,15 @@ struct ConnectionView: View {
             }
             #else
             localStart
+            // 접힌 칸 안에만 두면 자동 연결이 실패해도 까닭이 보이지 않는다.
+            if connecting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("연결하는 중").font(CEFont.note).foregroundStyle(CE.ink2)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+            } else if let connectionError { SetupError(connectionError) }
             orDivider
             DisclosureGroup("다른 컴퓨터의 서버에 연결", isExpanded: $showManual) { manualFields }
             #endif
@@ -333,7 +342,7 @@ struct ConnectionView: View {
                 }
                 if codeHasNonASCII {
                     SetupError(String(localized: "접속 코드는 영문·숫자로 되어 있습니다. 한글 입력 상태인지 확인해 주세요."))
-                } else if let connectionError {
+                } else if !isMac, let connectionError {
                     SetupError(connectionError)
                 }
                 // web .su-submit: .gbtn--primary .gbtn--l, 52 tall, full width.

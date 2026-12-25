@@ -54,6 +54,11 @@ export function classifyGeminiTurnError(text: string): TurnErrorKind {
   return "error";
 }
 
+/** 0.5.0: 장애로 가른 글이 연결 실패가 아니라 Google 서버의 답인가(5xx·용량 부족·붐빔). */
+export function geminiServerError(text: string): boolean {
+  return !TRANSPORT.test(text) && /\b50[0234]\b|\bUNAVAILABLE\b|overloaded|Model unavailable|MODEL_CAPACITY_EXHAUSTED|capacity constraints/i.test(text);
+}
+
 /**
  * 한도 글이 할당량을 말하지 않고 429·rate limit·RESOURCE_EXHAUSTED 만 말하는가. agy 는 분당 한도를 4분까지 스스로 기다리므로 이런 글은 대개 계정 한도지만,
  * 그 팀장의 한도 묶음이 하나도 바닥나지 않았다고 상태줄이 알리면 잠깐의 용량 제한으로 본다(부르는 쪽이 장애로 다룬다).

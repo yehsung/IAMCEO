@@ -52,8 +52,9 @@ enum ServerCode {
     }
 
     /// 재우기 거절 가운데 '그래도 재우기'로 넘을 수 있는 것: 일하는 중, 열린 결재, 남은 대기열.
+    /// close_busy: 창 앞이거나 뜨는 중이라 엔진이 닫기를 거절했다. 대표가 확인하면 닫는다.
     /// 조작권·전달 미확인·압축 중·세션 처리 중(sleep_terminal_lease 등)은 대표가 먼저 풀어야 해서 넘지 않는다.
-    static let sleepForceableCodes: Set<String> = ["member_working", "member_open_decision", "member_queue_pending"]
+    static let sleepForceableCodes: Set<String> = ["member_working", "member_open_decision", "member_queue_pending", "close_busy"]
 
     /// 재우기 거절 뒤 '그래도 재우기' 버튼을 띄울까. 코드가 있으면 코드만 본다(서버 문장에는 팀장 이름이 들어가서
     /// '승인 창 정리' 같은 이름이면 문장 검사가 틀린다). 코드가 없는 옛 서버에서는 예전처럼 문장으로 가른다.

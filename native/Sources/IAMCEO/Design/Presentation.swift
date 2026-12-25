@@ -132,6 +132,9 @@ struct MemberStatusInfo: Sendable {
         if observation?.ownership == "conflict" {
             self.init(label: String(localized: "소유 관계 확인 필요"), tone: .attention, icon: "lock.trianglebadge.exclamationmark",
                       explanation: String(localized: "이 팀원의 화면을 다른 곳에서도 잡고 있어 마지막 상태만 보여 줍니다. 자동 전달은 멈춰 둡니다."), needsMe: true)
+        } else if member.lastErrorCode == "last_error_provider_outage" {
+            self.init(label: String(localized: "AI 회사 서버 장애로 멈춤"), tone: .attention, icon: "exclamationmark.icloud",
+                      explanation: String(localized: "인터넷 문제가 아닙니다. 서버가 다시 답할 때까지 간격을 두고 다시 해 보고, 되면 이어 갑니다."))
         } else if let code = observation?.error?.code, Self.isNetworkPause(code) {
             self = Self(code)
         } else if let guide = BlockedGuide(member), !member.hasFolderTrustApproval {
@@ -205,8 +208,12 @@ struct BlockedGuide: Sendable, Equatable {
             // 서버 Mac 에 이 CLI 의 로그인 기록이 없으면(관측의 메모) 까닭은 로그인일 가능성이 크다.
             let login = ServerErrorText.isStartLogin(member.statusObservation?.error?.note)
             label = login ? String(localized: "로그인 확인 필요") : String(localized: "시작 지연")
-            explanation = login ? String(localized: "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 터미널을 열어 로그인하거나, 설정 › AI 모델 › AI 계정에서 로그인한 뒤 팀장을 재웠다가 다시 깨워 주세요.")
+            explanation = login ? String(localized: "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 설정 › AI 모델 › AI 계정이나 터미널에서 로그인하면 저절로 이어 갑니다.")
                 : String(localized: "시작이 늦어지고 있습니다. 터미널을 열어 상태를 확인해 주세요.")
+            actionTitle = Self.openTerminal
+        case "login_required":
+            label = String(localized: "로그인 필요")
+            explanation = String(localized: "로그인이 풀려 멈췄습니다. 설정 › AI 모델 › AI 계정에서 다시 로그인하면 같은 대화로 이어 갑니다.")
             actionTitle = Self.openTerminal
         default: return nil
         }
@@ -954,6 +961,9 @@ func waitReasonLabel(_ reason: String?, since: String? = nil, used: Int? = nil, 
     case "waking": base = String(localized: "깨우는 중")
     case "receipt_check": base = String(localized: "앞 지시를 받았는지 확인하는 중")
     case "approval": base = String(localized: "승인 창 앞이라 대기 중")
+    // 서버의 사유가 아니라 deliveryInfo.stopCause 다(ChatDeliveryWait).
+    case "login": base = String(localized: "로그인하면 전달")
+    case "provider": base = String(localized: "AI 회사 서버가 다시 답하면 전달")
     case "manual_control": base = String(localized: "터미널에서 직접 조작 중이라 대기")
     case "runner_off": base = String(localized: "이 프로젝트 실행이 꺼져 있어 대기")
     case "archived": base = String(localized: "보관한 프로젝트라 보내지 않음")
@@ -974,7 +984,7 @@ func waitReasonLabel(_ reason: String?, since: String? = nil, used: Int? = nil, 
 /// The tone for a waiting reason: the CEO can act on approval and manual control; the rest resolve on their own.
 func waitReasonTone(_ reason: String?) -> Tone {
     switch reason {
-    case "approval", "manual_control": .attention
+    case "approval", "manual_control", "login": .attention
     case "runner_off", "unknown": .attention
     default: .neutral
     }
@@ -1005,6 +1015,12 @@ struct APIOutageInfo: Sendable {
 
     init?(_ outage: APIOutage?, showsOffline: Bool) {
         guard let outage, !showsOffline else { return nil }
+        if outage.cause == "provider" {
+            let count = Set(outage.affectedMemberIds).count, name = outage.cli.map(providerName) ?? String(localized: "AI 회사")
+            text = outage.retryAt.flatMap(parseISODate).map { String(localized: "\(name) 서버 장애(인터넷은 정상) · 팀원 \(count)명 대기 중 · \(koTime($0))에 다시 해 봅니다") }
+                ?? String(localized: "\(name) 서버 장애(인터넷은 정상) · 팀원 \(count)명 대기 중 · 되면 자동으로 이어 갑니다")
+            return
+        }
         text = String(localized: "인터넷 연결이 불안정합니다 · 팀원 \(Set(outage.affectedMemberIds).count)명 대기 중 · 돌아오면 자동으로 이어 갑니다")
     }
 }

@@ -46,10 +46,17 @@ export const HOLD_NOTES: Record<string, string> = {
   backend_down: "실행기에 연결할 수 없음",
   runner_disabled: "실행이 꺼져 있음",
   archived: "보관되어 멈춤",
+  usage_limit: USAGE_WAIT_NOTE,
+  api_outage: "인터넷 연결 복구를 기다립니다",
+  send_error: ERROR_CODES.held_send_error.ko,
 };
 /** 가져온 못 읽은 말. 총괄을 시작하면 전달하기로 약속했으므로 실행이 꺼져도 실패로 돌리지 않는다. */
 export const IMPORT_HOLD_NOTE = "총괄을 시작하면 전달됩니다";
-export const API_OUTAGE_NOTE = "인터넷 연결 복구를 기다립니다";
+export const API_OUTAGE_NOTE = HOLD_NOTES.api_outage!;
+/** 0.5.0: AI 회사 서버의 장애(529·5xx)로 기다린다. 이 Mac 의 인터넷 문제가 아니다. */
+/** 0.5.0: 승인 창이 아니라 로그인이 필요해 멈춘 팀장의 글(보류 까닭 코드는 예전처럼 blocked 다). */
+export const LOGIN_NOTE = ERROR_CODES.held_login.ko;
+export const PROVIDER_OUTAGE_NOTE = ERROR_CODES.held_provider_outage.ko;
 export const REOPEN_RETRY_NOTE = "새 설정으로 다시 여는 데 실패해 잠시 뒤 다시 엽니다";
 /** 0.4.0: 비서가 쓸 AI 가 없어 기다린다. 앱을 올리지 않은 사람에게는 이 글이 유일한 안내다(Project.secretary.setup 을 모른다). */
 export const SECRETARY_NEEDS_AI_NOTE = ERROR_CODES.held_secretary_ai.ko;
@@ -67,6 +74,7 @@ const DELIVERY_NOTE_CODES: ReadonlyMap<string, ErrorCode> = new Map<string, Erro
   [HOLD_NOTES.delivery_unknown!, "held_delivery_unknown"],
   [HOLD_NOTES.legacy_session!, "held_legacy_session"],
   [HOLD_NOTES.blocked!, "held_blocked"],
+  [LOGIN_NOTE, "held_login"],
   [HOLD_NOTES.input_busy!, "held_input_busy"],
   [HOLD_NOTES.asleep!, "held_asleep"],
   [HOLD_NOTES.offline!, "held_offline"],
@@ -75,6 +83,8 @@ const DELIVERY_NOTE_CODES: ReadonlyMap<string, ErrorCode> = new Map<string, Erro
   [HOLD_NOTES.archived!, "held_archived"],
   [IMPORT_HOLD_NOTE, "held_import"],
   [API_OUTAGE_NOTE, "held_api_outage"],
+  [PROVIDER_OUTAGE_NOTE, "held_provider_outage"],
+  [HOLD_NOTES.send_error!, "held_send_error"],
   [USAGE_WAIT_NOTE, "held_usage_limit"],
   [REOPEN_RETRY_NOTE, "held_reopen_retry"],
   [SECRETARY_NEEDS_AI_NOTE, "held_secretary_ai"],

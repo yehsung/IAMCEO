@@ -384,6 +384,7 @@ export const ERROR_CODES = {
   held_delivery_unknown: { ko: "전달 여부를 확인할 수 없어 보류했습니다. 중복 실행 방지를 위해 자동 재전송하지 않습니다", en: "Whether it was delivered can't be confirmed, so it is on hold. It is not resent automatically, to avoid running it twice" },
   held_legacy_session: { ko: "이전 실행기의 세션입니다. 새 core 세션이 필요합니다", en: "This is a session from the previous runner. A new core session is needed" },
   held_blocked: { ko: "승인 창 앞에서 멈춤", en: "Stopped at an approval prompt" },
+  held_login: { ko: "로그인이 필요해 기다립니다. 설정 › AI 모델 › AI 계정에서 로그인하면 이어 갑니다", en: "Waiting because you need to sign in. Sign in from Settings › AI models › AI accounts to continue" },
   held_input_busy: { ko: "입력칸에 넣지 못함(선택 창 등)", en: "Couldn't put it in the input box (a choice prompt or similar)" },
   held_asleep: { ko: "잠듦", en: "Asleep" },
   held_offline: { ko: "세션이 보이지 않음", en: "The session isn't visible" },
@@ -392,6 +393,8 @@ export const ERROR_CODES = {
   held_archived: { ko: "보관되어 멈춤", en: "Stopped because the project is archived" },
   held_import: { ko: "팀 화면에서 시작하면 전달됩니다", en: "Delivered once you press Start in Team" },
   held_api_outage: { ko: "인터넷 연결 복구를 기다립니다", en: "Waiting for the internet connection to come back" },
+  held_provider_outage: { ko: "AI 회사 서버가 다시 답하기를 기다립니다", en: "Waiting for the AI provider's servers to respond again" },
+  held_send_error: { ko: "전달하지 못해 잠시 뒤 다시 보냅니다", en: "Couldn't deliver it; sending again shortly" },
   held_usage_limit: { ko: "사용 한도 해제를 기다립니다", en: "Waiting for the usage limit to reset" },
   held_secretary_ai: { ko: "비서가 쓸 AI에 로그인이 필요해요. Mac의 AI 계정에서 로그인하면 바로 전해요.", en: "The assistant's AI needs you to sign in. Sign in under AI accounts on the Mac and this will be delivered right away." },
   held_reopen_retry: { ko: "새 설정으로 다시 여는 데 실패해 잠시 뒤 다시 엽니다", en: "Reopening with the new settings failed; it will reopen shortly" },
@@ -461,6 +464,7 @@ export const ERROR_CODES = {
   // ---- 0.2.6 Y: 서버가 정한 문장의 코드(응답 오류가 아니라 메모·상태 문장). 문장은 그대로 한국어로 남고, 앱은 영어 화면에서 이 코드로 영어 문장을 고른다 ----
   /** 팀장의 lastError(Member.lastErrorCode). 문장은 server/text-refs.ts LAST_ERROR_CODES 와 짝이다. */
   last_error_api_outage: { ko: "인터넷 연결 문제로 멈춤", en: "Stopped by an internet connection problem" },
+  last_error_provider_outage: { ko: "AI 회사 서버 문제로 멈춤", en: "Stopped by a problem on the AI provider's servers" },
   last_error_restart_exit: { ko: "Mac이나 실행 엔진이 다시 시작되어 세션이 꺼졌습니다. 말을 걸거나 깨우면 하던 대화를 이어서 엽니다", en: "The Mac or the engine restarted and the session closed. Message it or wake it to reopen the same conversation" },
   last_error_legacy_session: { ko: "이전 실행기의 세션입니다. 새 core 세션으로 명시적으로 전환해야 합니다", en: "This is a session from the previous runner. Switch it to a new core session explicitly" },
   last_error_backend_unreachable: { ko: "실행기에 연결할 수 없습니다", en: "Can't connect to the engine" },

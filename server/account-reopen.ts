@@ -5,6 +5,7 @@ import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { CLI_PROVIDERS, type Backend, type CliAccountCli, type CliProvider, type Decision, type Member, type PatchMemberReq } from "../shared/types.ts";
 import { LOGIN_RESUME_TEXT, type ApiRecovery } from "./api-outage.ts";
 import { formatSystem } from "./delivery-text.ts";
+import { loginStartStuck } from "./member-stops.ts";
 import { classifyGeminiTurnError } from "./gemini-errors.ts";
 import { CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON } from "./runner/claude-turn.ts";
 import { CoreError } from "./runner/core-client.ts";
@@ -180,7 +181,7 @@ export class AccountReopener {
     for (const m of live) {
       // 잠든 팀장은 깨우지 않는다(재우기는 대표·총괄의 뜻이다). 한도 카드에 남아 깨울 때 새 계정으로 뜬다.
       if (m.status === "asleep" || setupBlocked.has(m.id)) continue;
-      if (m.blockedCode === "login_required" || this.geminiLoginStopped(m)) now.push({ member: m, why: "login" });
+      if (this.loginStopped(m)) now.push({ member: m, why: "login" });
       // reopenUsage(0.2.12): 대표가 한도 카드에서 '계정을 바꿨다'고 눌렀는데 앞 계정을 몰라 바뀐 것인지 알 수 없다. 같은 대화로 다시 열어 지금 계정을 읽게 한다.
       else if ((bump || opts.reopenUsage) && this.port.apiRecovery().usageLimited(m.id) && m.sessionId) now.push({ member: m, why: "usage" });
     }
@@ -230,7 +231,11 @@ export class AccountReopener {
       const state = this.epochs()[cli];
       // 같은 계정으로 다시 로그인했다(로그인 안 됨 → 됨): 로그인 오류로 멈춘 팀장만 다시 연다(앱 로그인과 같다. 세대는 그대로).
       if (state.identity === identity) return relogin ? this.cliLoggedIn(cli, identity, identity) : null;
-      if (state.identity === null) { state.identity = identity; this.saveAccountEpochs(); return null; }
+      // 0.5.0: 앱으로 로그인한 적이 없어 기준이 없어도, 방금 로그인했으면(안 됨 → 됨) 로그인하지 않아 멈춘 총괄·팀장을 다시 연다. 처음 쓰는 사람이 늘 이 길이다.
+      if (state.identity === null) {
+        if (relogin) return this.cliLoggedIn(cli, identity, identity);
+        state.identity = identity; this.saveAccountEpochs(); return null;
+      }
       console.log(`[account] ${cli} 계정이 IAMCEO 밖에서 바뀐 것을 확인했습니다. 떠 있는 총괄·팀장을 같은 대화로 새 계정에 다시 엽니다`);
       const applied = await this.cliLoggedIn(cli, identity, null);
       this.port.notifyInbox(textRef("notice.account_seen.title", { cli: cli === "codex" ? "Codex" : "Claude" }), textRef("notice.account_seen"));
@@ -243,7 +248,7 @@ export class AccountReopener {
   /** 0.2.12: 그 CLI 에 사용 한도·로그인 오류로 멈춘 총괄·팀장이 있다(계정을 짧은 간격으로 다시 읽는다). */
   accountUrgent(cli: CliAccountCli): boolean {
     return this.store.listAllMembers().some(m => m.cli === cli && m.origin === "runner" && m.status !== "asleep"
-      && (m.blockedCode === "login_required" || this.port.apiRecovery().usageLimited(m.id)));
+      && (this.loginStopped(m) || this.port.apiRecovery().usageLimited(m.id)));
   }
 
   /**
@@ -311,10 +316,15 @@ export class AccountReopener {
   private async reopenForAccount(memberId: string, why: AccountReopen): Promise<void> {
     const member = this.store.getMember(memberId);
     if (!member || member.origin !== "runner") return;
-    if (why === "login" && member.blockedCode !== "login_required" && !this.geminiLoginStopped(member)) return;
+    if (why === "login" && !this.loginStopped(member)) return;
     const usage = why === "usage" ? this.port.usageStop(member) : null;
     if (why === "usage" && !usage) return;
     await this.port.switchProvider(member, { cli: member.cli }, false, false, usage, undefined, why);
+  }
+
+  /** 다시 로그인하면 지금 다시 열 총괄·팀장인가. 0.5.0: 로그인하지 않은 채 띄워 시작하지 못한 세션도 넣는다(예전에는 재웠다 깨워야 했고, 기다리는 글이 있으면 재울 수도 없었다). */
+  loginStopped(member: Member): boolean {
+    return member.blockedCode === "login_required" || loginStartStuck(member) || this.geminiLoginStopped(member);
   }
 
   /**

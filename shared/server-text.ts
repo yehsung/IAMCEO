@@ -174,6 +174,9 @@ export const SERVER_TEXTS = {
   "chat.api_resume_failed": { ko: "인터넷 연결 복구 후 {name}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
   "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.", en: "The internet connection is unstable, so {count} staff stopped. They continue automatically when it is back." },
   "chat.api_recovered": { ko: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.", en: "The internet connection is back, and {count} staff continue working." },
+  // 0.5.0: AI 회사 서버의 장애(529·5xx). 인터넷 끊김과 나눈다.
+  "chat.provider_outage": { ko: "지금 {cli} 서버에 장애가 있거나 사용자가 몰려 팀원이 멈췄습니다. 이 Mac의 인터넷 문제는 아닙니다. 1분 뒤부터 간격을 늘려 가며 될 때까지 자동으로 다시 시도합니다.", en: "{cli}'s servers are down or overloaded right now, so staff stopped. This isn't a problem with this Mac's internet. IAMCEO tries again after 1 minute, then at longer intervals until it works." },
+  "chat.provider_recovered": { ko: "{cli} 서버가 다시 응답해 팀원들이 이어서 일합니다.", en: "{cli}'s servers are responding again, and staff continue working." },
   // 0.2.7(D2-4·D4-2): 재시작(Mac·실행 엔진)으로 꺼진 팀원을 서버가 다시 연 한 묶음의 요약. 팀원마다 '오류' 알림을 보내던 것을 대신한다.
   "chat.restart_reopened_summary": { ko: "Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 {count}명의 세션을 다시 열었습니다.", en: "The Mac or the engine restarted; {count} staff whose sessions closed were reopened." },
   "chat.restart_reopen_failed_summary": { ko: "Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 {total}명 가운데 {opened}명의 세션을 다시 열었습니다. 다시 열지 못한 팀원: {names}. 팀 화면에서 깨워 주세요.", en: "The Mac or the engine restarted; reopened {opened} of {total} staff whose sessions closed. Couldn't reopen: {names}. Wake them from the Team screen." },
@@ -335,6 +338,9 @@ export const SERVER_TEXTS = {
   "todo.backup_failing.detail_other": { ko: "원인: {cause}. 서버 Mac의 ~/.iamceo/logs/server.err.log에서 [backup]이 적힌 줄을 확인해 주세요. 다시 성공하면 이 할 일은 저절로 닫힙니다.", en: "Cause: {cause}. Check the lines marked [backup] in ~/.iamceo/logs/server.err.log on the server Mac. This closes by itself once a backup succeeds." },
   "todo.closed.disk_recovered": { ko: "저장 공간이 {free}로 돌아왔습니다", en: "Free space is back to {free}" },
   "todo.closed.disk_escalated": { ko: "남은 공간이 더 줄어 더 급한 할 일로 바꿨습니다", en: "Replaced with a more urgent to-do as free space dropped further" },
+  "todo.login_needed.title": { ko: "{cli} 로그인이 필요합니다", en: "{cli} needs you to sign in" },
+  "todo.login_needed.detail": { ko: "{count}명이 로그인을 기다리며 멈춰 있습니다: {names}. 설정 > AI 모델 > AI 계정에서 {cli}에 로그인하면 모두 같은 대화로 이어 가고, 이 할 일은 저절로 닫힙니다.", en: "{count} waiting for you to sign in: {names}. Sign in to {cli} from Settings > AI models > AI accounts and they all pick up in the same conversation. This closes by itself." },
+  "todo.closed.login_recovered": { ko: "로그인을 기다리는 사람이 더 없습니다", en: "No one is waiting for a sign-in anymore" },
   "todo.closed.backup_recovered": { ko: "백업이 다시 성공했습니다", en: "Backups are working again" },
   "todo.closed.engine_recovered": { ko: "실행 엔진이 다시 정상으로 답합니다", en: "The engine is answering normally again" },
   "activity.claude_login_required": { ko: "Claude 로그인(계정) 오류로 이 턴이 끝났습니다. 터미널에서 /login 으로 다시 로그인하세요. 다음 턴이 정상으로 돌 때까지 이 팀장에게 가는 전달은 보류합니다", en: "This turn ended with a Claude sign-in (account) error. Run /login in the terminal to sign in again. Deliveries to this staff member are held until the next turn runs normally" },

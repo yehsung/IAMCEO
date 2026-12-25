@@ -120,7 +120,7 @@ export interface RoleVars {
    */
   WORKTREE?: { profile: "own"; path: string; branch: string; base: string; project: string; out: string; setup: string; /** 0.4.0: 세션은 프로젝트 폴더에 열려 있고 폴더만 붙여 받았다. */ attached?: true } | { profile: "shared" };
   /** 0.3.0(R3, ② 가 채운다): 켜진 프로젝트의 conductor(PM 포함). pmMayMerge 가 R3 의 {{WT_MERGE_BASIS}} 를 가르고, pm 이면 pm 두 줄이 붙는다. */
-  WORKTREE_LEAD?: { pmMayMerge: boolean; pm: boolean; /** 0.4.0(S5): 반영 카드와 겹침 알림을 쓴다. 없으면 지침은 0.3.5 그대로다. */ cards?: true; /** 0.4.0: 끝난 일을 묻지 않고 반영한다(worktree-merge.ts MERGE_RULES). */ auto?: true };
+  WORKTREE_LEAD?: { pmMayMerge: boolean; pm: boolean; /** 0.4.0(S5): 반영 카드와 겹침 알림을 쓴다. 없으면 지침은 0.3.5 그대로다. */ cards?: true; /** 0.4.0: 끝난 작은 일을 묻지 않고 반영한다(worktree-merge.ts MERGE_RULES). pmMayMerge 면 서버가 그쪽으로 보므로 지침도 그쪽이다. */ auto?: true };
 }
 
 /** 0.2.7 묶음 5: 지침에 싣는 대표 상시 규칙 한 줄의 재료. */
@@ -305,7 +305,7 @@ export function worktreeRulesText(kind: RoleKey, vars: Pick<RoleVars, "WORKTREE"
   }
   if (kind === "worker" && vars.WORKTREE?.profile === "shared") return ROLE_PARTS["worktree-shared"]!.trimEnd();
   if ((kind === "conductor" || kind === "pm") && vars.WORKTREE_LEAD) {
-    const { cards, pmMayMerge, auto } = vars.WORKTREE_LEAD, basis = ROLE_PARTS[auto && cards ? "worktree-merge-auto" : pmMayMerge ? "worktree-merge-pm" : cards ? "worktree-merge-card" : "worktree-merge-quote"]!.trim();
+    const { cards, pmMayMerge, auto } = vars.WORKTREE_LEAD, basis = ROLE_PARTS[pmMayMerge ? "worktree-merge-pm" : auto && cards ? "worktree-merge-auto" : cards ? "worktree-merge-card" : "worktree-merge-quote"]!.trim();
     const lead = ROLE_PARTS["worktree-lead"]!.trimEnd().replace("{{WT_MERGE_BASIS}}", () => basis) + (cards ? `\n${ROLE_PARTS["worktree-lead-overlap"]!.trimEnd()}` : "");
     return kind === "pm" || vars.WORKTREE_LEAD.pm ? `${lead}\n${ROLE_PARTS["worktree-lead-pm"]!.trimEnd()}` : lead;
   }

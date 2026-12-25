@@ -14,6 +14,8 @@ struct WorktreeStatusField: View {
     let always: Bool
     /// 켜져 있던 '묻지 않고 합치기'의 고친 값. 켠 적 없으면 nil 이라 줄이 없다.
     let mergesFreely: Binding<Bool>?
+    /// 고친 '묻지 않고 커밋하기'가 꺼져 있는가. 끄면 합칠 때도 늘 묻는다.
+    var asksToCommit = false
 
     var body: some View {
         if always || mergesFreely != nil {
@@ -23,7 +25,8 @@ struct WorktreeStatusField: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(WorktreeText.status(split: info?.enabled == true)).font(SetupFont.value).foregroundStyle(CE.ink)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if let note = WorktreeText.explanation(info, off: off, mergesFreely: mergesFreely?.wrappedValue ?? false) {
+                            if let note = WorktreeText.explanation(info, off: off, mergesFreely: mergesFreely?.wrappedValue ?? false,
+                                                                    mergesSmall: mergesFreely == nil && !asksToCommit && info?.mergesWithoutAsking == true) {
                                 Text(note).font(SetupFont.hint).foregroundStyle(CE.ink2)
                                     .lineSpacing(SetupFont.hintLeading)
                                     .fixedSize(horizontal: false, vertical: true)

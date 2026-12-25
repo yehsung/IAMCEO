@@ -63,7 +63,7 @@ From 0.4.0 you work with the assistant, Aing, in every project. If you used 0.2.
 **What changes**
 
 - **You talk to the assistant.** The lead becomes the PM and splits the work among staff. Team reports collect in 팀 소식 (Team news), and the assistant passes on what you need. On iPhone the chat with the assistant is the first screen; on Mac it is always in the middle.
-- **You are still asked before commits.** Only staff working in their own work folder commit inside that folder without asking. The morning briefing and suggestions are off. Tell the assistant "sum things up every morning", or turn them on in Project settings.
+- **You are still asked before commits.** Only staff working in their own work folder commit inside that folder without asking, and they ask before finished work is merged into your project. If you turn on **묻지 않고 커밋하기** (Commit without asking) in Project settings, small finished work is merged without asking too. The morning briefing and suggestions are off. Tell the assistant "sum things up every morning", or turn them on in Project settings.
 - **AI usage goes up.** Each project gets one more AI session for the assistant. It sometimes works without a message from you, to pass on news from the team.
 - **You can still talk to the PM directly.** Press **PM에게 직접 말하기** (Talk to the PM directly) on the card shown once after the update, or open **팀 소식** (Team news).
 - **If you edited the lead's instructions** (`conductor.md`, `conductor.extra.md`), see how they carry over in [Changing the role rules](troubleshooting.en.md#changing-the-role-rules).

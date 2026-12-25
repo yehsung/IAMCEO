@@ -152,7 +152,7 @@ Only what the code actually does.
 **What it does not do**
 
 - **Separate folders, not full isolation.** In a git project each staff member gets their own work folder at `.worktrees/<name>` inside the project, with no setting, and folders are cleared once they're no longer needed. Hooks also block risky git commands and writes to the original folder, but they aren't a wall. If the project isn't a git repository, has submodules, or storage is low, staff share the project folder and you're told why. Staff who were already there get a folder the next time they need to edit files → [Security](docs/security.en.md)
-- **No merging on its own.** Finished work goes into the base branch when you say so or tap the merge card, to the branch named on it. Conflicts are returned as a file list, not resolved, and merging never pushes.
+- **Risky or large changes are merged only after you say yes.** Small finished work goes into your project without asking, and you're told when it does. If it deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card first, and it goes to the branch named on it. Conflicts are returned as a file list, not resolved, and merging never pushes.
 - **No sandbox of its own.** Agents run as your macOS user with the permission mode you chose → [Security](docs/security.en.md).
 
 ## How it works
@@ -207,7 +207,7 @@ You do. But part of that is enforced by the server and part is a promise the age
 | Committing, pushing, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in git projects, and pushing or deploying before you answer while work runs on a recommendation |
 | The assistant passes work to the PM instead of reading files or running commands. | **Instructions** — the assistant also runs in the project folder with the same permission mode as other sessions |
 
-Commits depend on Project settings. In a new project, staff commit the work you gave them without asking. In a project updated to 0.4.0 from a version without the assistant, they still ask first. Staff working in their own work folder commit inside it without asking, and ask before the work is merged. Pushing and deploying are always asked about.
+Commits depend on Project settings. In a new project, staff commit the work you gave them without asking. In a project updated to 0.4.0 from a version without the assistant, they still ask first. Staff working in their own work folder commit inside it without asking. Small finished work is also merged into your project without asking, but in projects where staff ask before commits, they always ask before merging too. Pushing and deploying are always asked about.
 
 The server marks what you said; stopping at that mark is up to the agent. An agent that ignores its instructions can still run `git push`, because it runs as your user. Choose "ask only when risky" or "ask every time" if you want the CLI itself to stop first.
 

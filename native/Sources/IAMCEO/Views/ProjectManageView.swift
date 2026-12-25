@@ -288,7 +288,8 @@ struct ProjectManageView: View {
                 // 팀장별 작업 폴더: 0.4.0 부터 저절로 나누므로 상태만 보인다. 불러오기 전·보관함·본사·옛 서버면 줄이 없다.
                 if loaded, snapshot?.project.isHq == false {
                     WorktreeStatusField(info: worktreeInfo, off: worktreesOff, always: store.serverFeatures.worktreesAlways,
-                                        mergesFreely: mergesFreely.map { value in Binding(get: { value }, set: { mergesFreely = $0 }) })
+                                        mergesFreely: mergesFreely.map { value in Binding(get: { value }, set: { mergesFreely = $0 }) },
+                                        asksToCommit: flow?.commitWithoutAsking == false)
                 }
                 if let worktreeInfo {
                     WorktreeListSection(model: worktreeList, projectID: selection.projectID, members: snapshot?.members ?? [],
@@ -406,7 +407,9 @@ struct ProjectManageView: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("묻지 않고 커밋하기").font(SetupFont.value).foregroundStyle(CE.ink)
-                                secretaryHint(String(localized: "끄면 커밋하기 전에 먼저 물어봐요. 자기 작업 폴더에서 일하는 팀장은 묻지 않아요."), CE.ink2)
+                                // 끄면 끝난 일을 합칠 때도 늘 묻는다. 예전에 켜 둔 '묻지 않고 합치기'가 살아 있으면 합치기는 그쪽을 따른다.
+                                secretaryHint(mergesFreely == true ? String(localized: "끄면 커밋하기 전에 먼저 물어봐요. 자기 작업 폴더에서 일하는 팀장은 묻지 않아요.")
+                                    : String(localized: "끄면 커밋할 때와 끝난 일을 프로젝트에 합칠 때 늘 먼저 물어봐요. 자기 작업 폴더 안에서는 묻지 않고 커밋해요."), CE.ink2)
                             }
                             Spacer(minLength: 0)
                         }

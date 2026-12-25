@@ -83,6 +83,7 @@ What's New in 0.4.0 (up to 4,000 characters). The previous store version was 0.3
 AN ASSISTANT IN EVERY PROJECT
 • In projects that had no assistant, Aing now takes your messages and passes them to the team. This starts when you update IAMCEO on your Mac to 0.4.0 or later; until then the earlier screens keep working.
 • Past chats, decisions and the team's current work stay as they are. The assistant starts on an AI you already use in that project, and you are still asked before the team commits or merges work into your project.
+• In projects that already had an assistant, small work that staff finish in their own work folder now goes into your project without asking, and you're told when it does. If files were deleted, the database or a secret is involved, or the change is large, you're asked first. Requires a git project and Mac server 0.4.0 or later.
 
 WORKING WITH THE ASSISTANT
 • Tap Aing at the top and it grows to fill the screen, showing current work, decisions waiting for you and requests in progress.

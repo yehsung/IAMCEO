@@ -74,14 +74,30 @@ export function isGeneratedPath(path: string): boolean { return LOCKFILE.test(pa
 /** 이름과 글인지로 정하는 종류(내용을 읽지 않는 목록에 쓴다). */
 export function fileKind(path: string, text: boolean): "text" | "image" | "binary" | "generated" { return IMAGES[extname(path).toLowerCase()] ? "image" : !text ? "binary" : isGeneratedPath(path) ? "generated" : "text"; }
 
+/**
+ * '확인할 것'을 경로로 가른다. 반영을 묻지 않고 하는 프로젝트에서는 여기에 걸리지 않은 것이 그냥 들어가므로(flows/worktree-merge.ts autoCheck) 넓게 잡는다: 더 걸리면 한 번 더 물을 뿐이다.
+ * AI 도구 설정(.claude/settings.json, .mcp.json 등)은 환경으로 본다. 다음에 뜨는 팀장이 무엇을 묻지 않고 하는지, 어떤 명령이 저절로 도는지가 바뀐다.
+ */
 const RISKS: [ChangeRisk, RegExp][] = [
-  ["database", /(?:^|\/)(?:migrations?|alembic\/versions)\/|\.sql$|(?:^|\/)schema\.(?:prisma|rb)$|\.xcdatamodeld?(?:\/|$)/i],
-  ["env", /(?:^|\/)(?:\.env[^/]*|\.envrc|Dockerfile[^/]*|(?:docker-)?compose[^/]*\.ya?ml|vercel\.json|netlify\.toml|fly\.toml|wrangler\.(?:toml|jsonc?)|Procfile|firebase\.json|Info\.plist|[^/]+\.entitlements|[^/]+\.tf)$/i],
+  ["database", /(?:^|\/)(?:migrations?|db\/migrate|alembic\/versions|drizzle)\/|(?:^|\/)migrat(?:e|ions?)\.[^/]+$|\.sql$|\.prisma$|(?:^|\/)schema\.rb$|(?:^|\/)(?:db|database|convex)\/(?:[^/]+\/)*schemas?(?:\/[^/]+)?\.[cm]?[jt]s$|\.xcdatamodeld?(?:\/|$)/i],
+  ["env", /(?:^|\/)(?:\.env[^/]*|\.envrc|Dockerfile[^/]*|[^/]+\.Dockerfile|(?:docker-)?compose[^/]*\.ya?ml|vercel\.(?:json|[cm]?[jt]s)|netlify\.toml|fly(?:\.[^/]+)?\.toml|wrangler\.(?:toml|jsonc?)|Procfile|firebase\.json|serverless(?:\.[^/]+)?\.(?:ya?ml|json|[jt]s)|render\.ya?ml|railway\.(?:toml|json)|app\.ya?ml|(?:amplify|appspec|skaffold|kustomization|Chart|Pulumi[^/]*)\.ya?ml|samconfig\.toml|ecosystem\.config\.[cm]?js|nginx[^/]*\.conf|Caddyfile|crontab|deploy[^/]*\.(?:sh|ya?ml)|[^/]*Info\.plist|AndroidManifest\.xml|[^/]+\.(?:entitlements|xcconfig|tf|tfvars))$/i],
+  ["env", /(?:^|\/)(?:k8s|kubernetes|helm|charts?|infra|terraform|ansible|manifests?|deploy(?:ments?)?|\.ebextensions|\.platform)\/(?:[^/]+\/)*[^/]+\.(?:ya?ml|tpl|toml|conf|sh)$|(?:^|\/)fastlane\//i],
+  ["env", /(?:^|\/)(?:\.mcp\.json|\.claude\/(?:settings[^/]*\.json|hooks\/.+)|\.codex\/.+|\.gemini\/settings\.json|\.cursor\/(?:mcp|hooks)\.json)$/i],
   ["dependency", /(?:^|\/)(?:package\.json|Package\.swift|Podfile|Gemfile|requirements[^/]*\.txt|pyproject\.toml|Pipfile(?:\.lock)?|Cargo\.toml|go\.mod|build\.gradle(?:\.kts)?|libs\.versions\.toml|pom\.xml|composer\.json|pubspec\.yaml)$/i],
-  ["ci", /(?:^|\/)(?:\.github\/(?:workflows|actions)|\.circleci|\.husky|\.githooks|\.buildkite)\/|(?:^|\/)(?:\.gitlab-ci\.yml|Jenkinsfile|azure-pipelines[^/]*\.yml|bitbucket-pipelines\.yml|\.travis\.yml|lefthook\.yml|\.pre-commit-config\.yaml)$/i],
+  ["ci", /(?:^|\/)(?:\.(?:github|gitea|forgejo)\/(?:workflows|actions)|\.circleci|\.husky|\.githooks|\.buildkite|\.woodpecker|\.teamcity|\.semaphore|ci_scripts)\/|(?:^|\/)\.gitlab\/.+\.ya?ml$|(?:^|\/)(?:CODEOWNERS|dependabot\.ya?ml|Jenkinsfile[^/]*|(?:\.gitlab-ci|azure-pipelines[^/]*|bitbucket-pipelines|\.travis|\.drone|\.woodpecker|\.cirrus|\.?appveyor|codemagic|bitrise|cloudbuild[^/]*|buildspec[^/]*|\.?lefthook(?:-local)?|\.pre-commit-config)\.ya?ml)$/i],
+  ["secret", /(?:^|\/)(?:secrets?\.(?:ya?ml|json|toml)|(?:[^/]+[-_.])?service[-_]?account[^/]*\.json|[^/]+\.(?:jks|keystore|mobileprovision|ovpn|kdbx))$/i],
 ];
-/** 바뀐 줄에 있으면 '비밀 값으로 보이는 글'로 친다. 이름만 비밀 같은 코드(token: string)는 넣지 않는다. git 의 -G 와 서버가 함께 쓰므로 둘 다 아는 문법만 쓴다. */
-const SECRET_TEXT = "-----BEGIN [A-Z ]*PRIVATE KEY|(sk|pk|rk)[-_](live|proj|ant|test)[-_][A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|(AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|npm_[A-Za-z0-9]{30,}|whsec_[A-Za-z0-9+/]{16,}";
+const SECRET_PATH = RISKS.find(([risk]) => risk === "secret")![1];
+/** 바뀐 줄에 있으면 DB 구조를 바꾸는 코드로 친다(마이그레이션 폴더 없이 코드에서 표를 고치는 저장소). 글 파일의 예시는 뺀다. */
+const TABLE_TEXT = "(CREATE|ALTER|DROP|TRUNCATE|create|alter|drop|truncate) (TEMP |TEMPORARY |VIRTUAL |temp |temporary |virtual )?(TABLE|table) [A-Za-z_\"`$\\[]", PROSE = /\.(?:mdx?|txt|rst|adoc)$/i;
+/** 이름을 바꾼 파일에 남은 내용이 이 비율(%)보다 적으면 지운 파일로도 본다. git 은 절반만 같아도 이름 바꿈이라고 한다. */
+const RENAME_KEPT = 75;
+/**
+ * 바뀐 줄에 있으면 '비밀 값으로 보이는 글'로 친다. 이름만 비밀 같은 코드(token: string)는 넣지 않는다. git 의 -G 와 서버가 함께 쓰므로 둘 다 아는 문법만 쓴다.
+ * 주소에 든 비밀번호는 10자부터다: 개발용으로 흔한 postgres·password 는 걸지 않는다.
+ */
+const SECRET_TEXT = "-----BEGIN [A-Z ]*PRIVATE KEY|(sk|pk|rk)[-_](live|proj|ant|test)[-_][A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|(AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|npm_[A-Za-z0-9]{30,}|whsec_[A-Za-z0-9+/]{16,}"
+  + "|sk-[A-Za-z0-9]{40,}|hf_[A-Za-z0-9]{30,}|SG\\.[A-Za-z0-9_-]{20,}\\.[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{20,}|[a-z]://[^/:@ \"'<>{}$]+:[^/@ \"'<>{}$()]{10,}@[A-Za-z0-9]";
 const SECRET_RE = new RegExp(SECRET_TEXT), SECRET_ALL = new RegExp(SECRET_TEXT, "g");
 
 // ---- 읽은 것 ----
@@ -91,6 +107,8 @@ interface Entry {
   /** 앞 내용의 객체(없으면 null)와 뒤 내용의 객체(작업 폴더의 것이면 null). */
   oldSha: string | null; newSha: string | null;
   submodule: boolean;
+  /** 이름을 바꾼 파일이면 앞 내용과 같은 비율(%). */
+  kept?: number;
   /** 앞 내용은 추적하던 파일, 뒤 내용은 추적하지 않는 파일이다. */
   untracked: boolean;
   /** 작업 폴더의 크기와 수정 시각. */
@@ -138,6 +156,9 @@ class Budget {
     return result;
   }
 }
+
+/** 카드에 적거나 묻지 않고 반영해도 되는지 볼 변경의 요약. lines 는 더하고 뺀 줄(자동 생성 파일은 빼고), submodules 는 하위 모듈이 가리키는 커밋이 바뀌었는가. */
+export interface ChangeBrief { key: string; files: number; risks: ChangeRisk[]; lines: number; submodules: boolean }
 
 export interface ChangesDeps {
   store: Store;
@@ -200,39 +221,49 @@ export class Changes {
   private readonly asking = new Set<string>();
 
   /** 카드에 적을 변경: 목록의 key·파일 수·확인할 것. 읽지 못하면 null. */
-  async brief(projectId: string, sourceId: string, scope: ChangeScope): Promise<{ key: string; files: number; risks: ChangeRisk[] } | null> {
+  async brief(projectId: string, sourceId: string, scope: ChangeScope): Promise<ChangeBrief | null> {
     if (sourceId === "project") this.asking.add(scope);
     try {
       const { key, total, files } = await this.set(projectId, sourceId, scope);
-      return { key, files: total, risks: [...new Set(files.flatMap(file => file.risks))] };
+      return { key, files: total, risks: [...new Set(files.flatMap(file => file.risks))], submodules: files.some(file => file.kind === "submodule"),
+        lines: files.reduce((n, file) => file.kind === "generated" ? n : n + (file.added ?? 0) + (file.removed ?? 0), 0) };
     } catch (error) { if (error instanceof ApiError) return null; throw error; } finally { this.asking.delete(scope); }
   }
 
   /** 반영 카드에 적을 변경: 본판(base)에 넣을 커밋(target)이 갈라진 뒤 바꾼 것. 작업 폴더는 보지 않는다. 읽지 못하면 null. */
-  async mergeBrief(projectId: string, worktreeId: string, base: string, target: string): Promise<{ key: string; files: number; risks: ChangeRisk[] } | null> {
+  async mergeBrief(projectId: string, worktreeId: string, base: string, target: string): Promise<ChangeBrief | null> {
     const from = await this.git.run(this.store.requireProject(projectId).cwd, ["merge-base", base, target], { timeoutMs: this.deps.timeoutMs ?? CHANGES_TIMEOUT_MS, env: READ_ENV });
     const scope = `merge:${from.stdout.trim().split("\n")[0]}-${target}`;
     return from.code === 0 && isMergeScope(scope) ? this.brief(projectId, worktreeId, scope) : null;
   }
 
   /** GitHub 에 아무것도 올린 적이 없을 때의 변경: 커밋(target)에 든 파일 모두. */
-  firstBrief(projectId: string, sourceId: string, target: string): Promise<{ key: string; files: number; risks: ChangeRisk[] } | null> {
+  firstBrief(projectId: string, sourceId: string, target: string): Promise<ChangeBrief | null> {
     return this.brief(projectId, sourceId, `merge:${EMPTY_TREES[target.length === 40 ? 0 : 1]}-${target}` as ChangeScope);
   }
 
   /**
    * 올릴 커밋들(base 뒤부터 target 까지) 가운데 어디서든 비밀 값으로 보이는 글이나 인증 정보 파일이 들어온 적이 있는가. 뒤의 커밋에서 지웠어도 올리면 기록에 남는다.
    * 커밋 메시지도 본다. 합치기 커밋은 어느 부모에도 없던 것(충돌을 풀며 넣은 것)만 본다: 부모에서 온 것은 그 커밋을 볼 때 걸리고, 이미 올라간 것은 새것이 아니다.
+   * all 이면 git 이 글이 아니라고 보는 파일의 내용도 본다(반영할 때만: 저장소를 처음 올릴 때 모든 그림을 훑으면 시간을 넘긴다).
    * 읽지 못하면 null.
    */
-  async secretInHistory(projectId: string, base: string | null, target: string): Promise<boolean | null> {
+  async secretInHistory(projectId: string, base: string | null, target: string, all = false): Promise<boolean | null> {
     const dir = this.store.requireProject(projectId).cwd, budget = new Budget(this.git, HISTORY_TIMEOUT_MS), range = [target, ...(base ? [`^${base}`] : [])];
     try {
       const log = [...await readDiffArgs(this.git, dir, budget.left()), "-c", "log.showSignature=false", "-c", "log.showRoot=true", "log", "--format=", "--diff-merges=combined", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--diff-filter=AMT", "--name-only", "-z"];
       const names = await budget.run(dir, [...log, ...range]);
-      if (records(names.stdout, !!names.truncated).some(name => this.isHidden(dir, name.trim()))) return true;
+      if (records(names.stdout, !!names.truncated).some(name => this.isHidden(dir, name.trim()) || SECRET_PATH.test(name.trim()))) return true;
       if ((await budget.run(dir, ["rev-list", "--max-count=1", "--extended-regexp", `--grep=${SECRET_TEXT}`, ...range])).stdout.trim()) return true;
-      return (await budget.run(dir, [...log, "-G", SECRET_TEXT, ...range])).stdout.replace(/\0/g, "").trim() !== "";
+      return (await budget.run(dir, [...log, ...(all ? ["--text"] : []), "-G", SECRET_TEXT, ...range])).stdout.replace(/\0/g, "").trim() !== "";
+    } catch (error) { if (error instanceof ApiError) return null; throw error; }
+  }
+
+  /** 넣을 커밋들 가운데 큰 파일이 들어온 적이 있는가. 뒤의 커밋에서 지웠어도 합치면 기록에 남고, GitHub 은 100MB 를 넘는 것이 기록에만 있어도 받지 않는다. 읽지 못하면 null. */
+  async largeInHistory(projectId: string, base: string, target: string): Promise<boolean | null> {
+    try {
+      const out = await this.budget().run(this.store.requireProject(projectId).cwd, ["rev-list", "--objects", "--no-object-names", `--filter=blob:limit=${LARGE + 1}`, "--filter-print-omitted", target, `^${base}`]);
+      return out.truncated ? null : /^~/m.test(out.stdout);
     } catch (error) { if (error instanceof ApiError) return null; throw error; }
   }
 
@@ -405,13 +436,14 @@ export class Changes {
     const range = [base, ...(to ? [to] : []), "--", ...(entries.length === 1 ? [entries[0]!.oldPath ?? entries[0]!.path, entries[0]!.path] : ["."])];
     const literal = entries.length === 1 ? ["--literal-pathspecs"] : [];
     const tracked = entries.some(e => !e.untracked), shas = [...new Set(entries.filter(e => !e.submodule).flatMap(e => [e.oldSha, e.newSha]).filter((sha): sha is string => !!sha))];
-    const [stat, secret, filters, sizes] = await Promise.all([
+    const [stat, secret, tables, filters, sizes] = await Promise.all([
       tracked ? budget.diff(dir, [...args, ...literal, "diff", ...DIFF_FLAGS, "--numstat", "-z", ...range]) : null,
       tracked ? budget.diff(dir, [...args, ...literal, "diff", ...DIFF_FLAGS, "--name-only", "-z", "-G", SECRET_TEXT, ...range]) : null,
+      tracked ? budget.diff(dir, [...args, ...literal, "diff", ...DIFF_FLAGS, "--name-only", "-z", "-G", TABLE_TEXT, ...range]) : null,
       budget.run(dir, ["check-attr", "-z", "--stdin", "filter"], { input }),
       shas.length ? budget.run(dir, ["cat-file", "--batch-check=%(objectname) %(objectsize)"], { input: `${shas.join("\n")}\n` }) : null,
     ]);
-    const counts = parseNumstat(stat?.stdout ?? "", !!stat?.truncated), secrets = new Set(records(secret?.stdout ?? "", !!secret?.truncated));
+    const counts = parseNumstat(stat?.stdout ?? "", !!stat?.truncated), secrets = new Set(records(secret?.stdout ?? "", !!secret?.truncated)), ddl = new Set(records(tables?.stdout ?? "", !!tables?.truncated));
     const filtered = new Set<string>(), attrs = filters.stdout.split("\0");
     for (let i = 0; i + 2 < attrs.length; i += 3) if (!["unspecified", "unset"].includes(attrs[i + 2]!)) filtered.add(attrs[i]!);
     const bytes = new Map((sizes?.stdout ?? "").split("\n").map(line => line.split(" ")).filter(p => /^\d+$/.test(p[1] ?? "")).map(p => [p[0]!, Number(p[1])] as const));
@@ -438,6 +470,9 @@ export class Changes {
       const image = IMAGES[extname(entry.path).toLowerCase()] !== undefined;
       const kind: ChangeFile["kind"] = hidden ? "hidden" : entry.submodule ? "submodule" : filter ? "binary" : image ? "image" : count.binary ? "binary" : isGeneratedPath(entry.path) ? "generated" : "text";
       const risks = pathRisks(entry);
+      // 파일은 남았는데 내용이 사라졌다: 비웠거나, 링크로 바꿨거나, 이름을 바꾸며 많이 덜어냈다.
+      if (oldBytes && newBytes === 0 || entry.status === "type" || (entry.kept ?? 100) < RENAME_KEPT) risks.unshift("deleted");
+      if (ddl.has(entry.path) && !PROSE.test(entry.path)) risks.push("database");
       if (hidden && !risks.includes("secret") || leak) risks.push("secret");
       if (Math.max(oldBytes ?? 0, newBytes ?? 0) > LARGE) risks.push("large");
       const noLines = entry.submodule || filter;
@@ -571,14 +606,14 @@ function parseRaw(text: string, cut: boolean): Map<string, Entry> {
   const parts = text.split("\0"), out = new Map<string, Entry>();
   if (cut) parts.pop();
   for (let i = 0; i < parts.length;) {
-    const head = /^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])\d*$/.exec(parts[i++]!);
+    const head = /^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])(\d*)$/.exec(parts[i++]!);
     if (!head) continue;
     const letter = head[5]!, first = parts[i++], second = letter === "R" || letter === "C" ? parts[i++] : undefined, path = second ?? first;
     if (!path) break;
     const sha = (value: string) => /^0+$/.test(value) ? null : value;
     // 합치다 멈춘 파일은 U 로 한 번 더 나온다.
     if (letter === "U" && out.has(path)) continue;
-    out.set(path, { path, ...(letter === "R" ? { oldPath: first! } : {}), status: ({ A: "added", C: "added", D: "deleted", R: "renamed", T: "type" } as const)[letter] ?? "modified",
+    out.set(path, { path, ...(letter === "R" ? { oldPath: first!, kept: Number(head[6]) } : {}), status: ({ A: "added", C: "added", D: "deleted", R: "renamed", T: "type" } as const)[letter] ?? "modified",
       oldSha: letter === "C" ? null : sha(head[3]!), newSha: sha(head[4]!), submodule: head[1] === "160000" || head[2] === "160000", untracked: false, size: null, mtime: null });
   }
   return out;

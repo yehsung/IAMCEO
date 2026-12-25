@@ -28,6 +28,12 @@ export function hasOpeners(db: Database): boolean {
   return true;
 }
 
+/** '다 만들었는데 지금 합칠까요?'에 대표가 좋다고 하지 않은 요청인가. 늦은 '응'(late)과 다른 말(said)도 좋다고 한 것이 아니다. 답하지 않은 제안은 세지 않는다. */
+export function mergeOfferDeclined(db: Database, projectId: string, requestId: string): boolean {
+  return hasOpeners(db) && !!db.query(`SELECT 1 FROM secretary_openers WHERE project_id = ? AND kind = 'suggestion' AND json_extract(facts_json, '$.signal') = 'unmerged' AND json_extract(facts_json, '$.requestId') = ?
+    AND answer IS NOT NULL AND answer <> 'yes' LIMIT 1`).get(projectId, requestId);
+}
+
 /** 이 대표 글이 제안의 짧은 답이면 그 제안. 제안과 상관없거나 대표가 제 말로 길게 쓴 글이면 null. */
 export function suggestionReply(db: Database, messageId: string): SuggestionReply | null {
   if (!hasOpeners(db)) return null;

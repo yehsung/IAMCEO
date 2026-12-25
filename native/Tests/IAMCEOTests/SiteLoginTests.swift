@@ -121,6 +121,21 @@ final class SiteLoginTests: XCTestCase {
         XCTAssertEqual(count, 1, "비어도 저절로 넣지 않는다")
     }
 
+    /// Mac 이 전용 브라우저를 받는 동안: 칸을 그리지 않고, 모습을 저절로 다시 묻고, 다 받으면 칸이 나온다.
+    func testPreparingShowsProgressWithoutFields() async throws {
+        let json = #"{"id":"d","phase":"preparing","attempt":"a1","origin":"https://go.example.kr","host":"go.example.kr","domain":"example.kr","fields":{"id":true,"password":true},"wrong":0,"progress":{"percent":42}}"#
+        let server = FakeSiteLogin(try JSONDecoder().decode(SiteLoginState.self, from: Data(json.utf8))), model = await filled(server)
+        XCTAssertEqual(model.stage, .preparing); XCTAssertFalse(model.canSubmit); XCTAssertEqual(model.pollSeconds, 2)
+        XCTAssertEqual(model.line?.tone, .working); XCTAssertTrue(model.line?.text.contains("42%") == true)
+        await model.submit(server)
+        let sent = await server.submits
+        XCTAssertTrue(sent.isEmpty)
+        await server.set(state(.preparing, .noSpace)); await model.refresh(server)
+        XCTAssertEqual(model.line?.tone, .warning); XCTAssertTrue(model.line?.text.contains("3GB") == true); XCTAssertEqual(model.pollSeconds, 10)
+        await server.set(state(attempt: "a2")); await model.refresh(server)
+        XCTAssertEqual(model.stage, .form); XCTAssertNil(model.pollSeconds)
+    }
+
     func testAnotherAddressErasesAndIsNotSent() async {
         let server = FakeSiteLogin(state()), model = await filled(server)
         await server.answer(.failure(APIError(status: 409, message: "", code: "site_login_moved")))

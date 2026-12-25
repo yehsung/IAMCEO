@@ -33,12 +33,15 @@ struct DecisionSiteLogin: Codable, Sendable, Equatable {
 
 /// GET /api/site-logins/:id. 카드 하나의 지금.
 struct SiteLoginState: Decodable, Sendable, Equatable {
-    enum Phase: String, SafeStringEnum { case ready, sending, checking, code, view, unsure, ended, done, closed, unknown }
+    enum Phase: String, SafeStringEnum { case preparing, ready, sending, checking, code, view, unsure, ended, done, closed, unknown }
     enum Reason: String, SafeStringEnum {
         case wrong, moved, blocked, unclear, expired, failed, unknown
         case wrongCode = "wrong_code", tooMany = "too_many", passwordNext = "password_next", changePassword = "change_password", stillOut = "still_out", codeLocked = "code_locked"
+        case noSpace = "no_space", noInternet = "no_internet", browserFailed = "browser_failed"
     }
     struct Busy: Codable, Sendable, Equatable { var project: String? = nil }
+    /// preparing 에서만: 전용 브라우저를 받은 만큼(0~100, 아직 모르면 없다). updating 은 있던 것을 새 판으로 바꾸는 중.
+    struct Progress: Codable, Sendable, Equatable { var percent: Int? = nil; var updating = false }
     var id = ""
     var phase = Phase.unknown
     var reason: Reason? = nil
@@ -53,6 +56,7 @@ struct SiteLoginState: Decodable, Sendable, Equatable {
     var wrong = 0
     var lockWarning = false
     var busy: Busy? = nil
+    var progress: Progress? = nil
     var expiresAt: String? = nil
     /// 화면 보기에서만: 이 기기가 보고 있지 않으면 false.
     var viewing: Bool? = nil

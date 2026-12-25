@@ -248,7 +248,7 @@ private struct SiteLoginPanel: View {
             if model.stage == .done || model.stage == .closed {
                 finished
             } else {
-                SiteLoginHeader(title: title, card: card, host: model.host, domain: model.domain, newSite: model.newSite && model.stage != .working, who: who)
+                SiteLoginHeader(title: title, card: card, host: model.host, domain: model.domain, newSite: model.newSite && model.stage != .working && model.stage != .preparing, who: who)
                 if let line = model.line { SiteLoginLineView(line: line) }
                 controls
                 if let lockReason { SiteLoginNote(text: lockReason) }
@@ -308,6 +308,7 @@ private struct SiteLoginPanel: View {
 
     @ViewBuilder private var controls: some View {
         switch model.stage {
+        case .preparing: footer(others: false)
         case .form:
             if model.confirming { confirmAddress } else { form }
         case .code:
@@ -423,8 +424,8 @@ private struct SiteLoginPanel: View {
     /// 마지막 출구: Mac 에서 직접.
     private func directSteps(prominent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SiteLoginNote(text: String(localized: "Mac 앞에 있으면 Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."))
-            SiteLoginButton(title: String(localized: "Mac의 Aside에서 열기"), busy: model.work == .show) { run { await model.show($0) } }.disabled(!idle)
+            SiteLoginNote(text: String(localized: "Mac 앞에 있으면 로그인 창을 열어 직접 로그인할 수 있어요. 끝나면 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."))
+            SiteLoginButton(title: String(localized: "Mac에 로그인 창 열기"), busy: model.work == .show) { run { await model.show($0) } }.disabled(!idle)
             SiteLoginButton(title: String(localized: "로그인했어요"), filled: prominent, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
         }
     }
@@ -476,7 +477,7 @@ private struct SiteLoginFieldRules: ViewModifier {
 
 // MARK: 서버가 기능을 껐을 때
 
-/// 카드는 왔지만 서버가 넣는 기능을 껐다: Mac 에서 직접 하는 길만. 메모 칸은 두지 않는다(비밀번호를 적기 쉽다).
+/// 카드는 왔지만 서버가 기능을 껐다(IAMCEO_SITE_LOGIN=0): 로그인할 길이 없으므로 안 한다고 답하는 것만 둔다. 메모 칸은 두지 않는다(비밀번호를 적기 쉽다).
 private struct SiteLoginManualPanel: View {
     @Environment(AppStore.self) private var store
     let decision: Decision
@@ -491,8 +492,7 @@ private struct SiteLoginManualPanel: View {
             SiteLoginHeader(title: String(localized: "\(card.domain) 로그인"), card: card, host: card.host, domain: card.domain, newSite: card.newSite, who: who)
             if let error { ErrorLine(text: error) }
             else if let note = decision.reopenNote, !note.isEmpty { SiteLoginLineView(line: .init(tone: .warning, text: note)) }
-            SiteLoginNote(text: String(localized: "Mac의 Aside에서 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."))
-            SiteLoginButton(title: String(localized: "로그인했어요"), filled: true, busy: sent == "done") { answer("done") }
+            SiteLoginNote(text: String(localized: "지금은 이 Mac에서 사이트에 로그인할 수 없어요."))
             SiteLoginButton(title: String(localized: "이번엔 안 할래요"), busy: sent == "skip") { answer("skip") }
             if let lockReason { SiteLoginNote(text: lockReason) }
         }

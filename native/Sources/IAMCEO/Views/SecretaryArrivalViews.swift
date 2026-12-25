@@ -40,6 +40,20 @@ private extension View {
     }
 }
 
+#if os(iOS)
+/// 내용의 높이만큼 차지하되 `limit` 을 넘지 않는다. 안의 ScrollView 는 넘칠 때만 움직인다.
+private struct HeightCap: Layout {
+    let limit: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: proposal.width ?? ideal.width, height: min(ideal.height, limit))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+#endif
+
 struct SecretaryIntroCard: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
@@ -59,31 +73,15 @@ struct SecretaryIntroCard: View {
 
     private var card: some View {
         ArrivalCard {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(SecretaryIntroText.title).font(CEFont.title).foregroundStyle(CE.ink).accessibilityAddTraits(.isHeader)
-                Text(SecretaryIntroText.body).arrivalText(CE.ink)
-                Text(SecretaryIntroText.kept).arrivalText()
-                if let cli = store.projectSecretary?.cli {
-                    ChipFlow(spacing: 10, lineSpacing: 2) {
-                        Text(SecretaryIntroText.ai(cli, several: store.projects.filter { !$0.isHq }.count > 1)).arrivalText()
-                        if store.offersGeminiSecretary {
-                            Button(SecretarySetupText.switchTo("gemini")) { asking = "gemini" }
-                                .buttonStyle(.plain).font(CEFont.note.weight(.semibold)).foregroundStyle(CE.accent)
-                                .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
-                                .disabled(!store.canWrite || store.changingSecretaryAI)
-                        }
-                    }
-                }
-                if store.bootstrap?.secretaryIntroLeadRules == true {
-                    // 어느 파일에 옮겨 적으면 되는지는 점검표가 알려 준다.
-                    ChipFlow(spacing: 10, lineSpacing: 2) {
-                        Text(SecretaryIntroText.leadRules).arrivalText()
-                        Button("확인하기") { SettingsView.showRuntime(); router.showSettings = true }
-                            .buttonStyle(.plain).font(CEFont.note.weight(.semibold)).foregroundStyle(CE.accent)
-                            .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
-                    }
-                }
+            #if os(iOS)
+            // 큰 글자나 작은 iPhone 에서 카드가 대화를 다 밀어내면 단추가 빠른 답 아래로 들어간다. 글만 넘겨 보게 하고 단추는 늘 보인다.
+            HeightCap(limit: UIScreen.main.bounds.height * 0.42 - 100) {
+                ScrollView { words.frame(maxWidth: .infinity, alignment: .leading) }
+                    .scrollBounceBehavior(.basedOnSize).scrollIndicatorsFlash(onAppear: true)
             }
+            #else
+            words
+            #endif
             ChipFlow(spacing: 8, lineSpacing: isMac ? 8 : 0) {
                 Button("알겠어요") { Task { await store.closeSecretaryIntro() } }.ceProminentButton()
                 if store.serverSecretaryCharacters, let id = store.selectedProjectID {
@@ -94,6 +92,34 @@ struct SecretaryIntroCard: View {
                 }
             }
             .controlSize(.small)
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(SecretaryIntroText.title).font(CEFont.title).foregroundStyle(CE.ink).accessibilityAddTraits(.isHeader)
+            Text(SecretaryIntroText.body).arrivalText(CE.ink)
+            Text(SecretaryIntroText.kept).arrivalText()
+            if let cli = store.projectSecretary?.cli {
+                ChipFlow(spacing: 10, lineSpacing: 2) {
+                    Text(SecretaryIntroText.ai(cli, several: store.projects.filter { !$0.isHq }.count > 1)).arrivalText()
+                    if store.offersGeminiSecretary {
+                        Button(SecretarySetupText.switchTo("gemini")) { asking = "gemini" }
+                            .buttonStyle(.plain).font(CEFont.note.weight(.semibold)).foregroundStyle(CE.accent)
+                            .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
+                            .disabled(!store.canWrite || store.changingSecretaryAI)
+                    }
+                }
+            }
+            if store.bootstrap?.secretaryIntroLeadRules == true {
+                // 어느 파일에 옮겨 적으면 되는지는 점검표가 알려 준다.
+                ChipFlow(spacing: 10, lineSpacing: 2) {
+                    Text(SecretaryIntroText.leadRules).arrivalText()
+                    Button("확인하기") { SettingsView.showRuntime(); router.showSettings = true }
+                        .buttonStyle(.plain).font(CEFont.note.weight(.semibold)).foregroundStyle(CE.accent)
+                        .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
+                }
+            }
         }
     }
 }

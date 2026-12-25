@@ -24,6 +24,8 @@ export interface OwnerCommandDeps {
   timeoutMs?: number;
   /** 이 명령이 도는 환경(bin/iamceo.ts 가 process.env 를 넘긴다). IAMCEO 가 띄운 AI 세션 안이면 쓰기를 거절한다. 없으면 빈 환경. */
   env?: Record<string, string | undefined>;
+  /** 서버를 부르는 길. bin/iamceo.ts 가 접속 코드를 보내기 전에 내 서버인지 확인하는 것을 넘긴다. */
+  fetch?: typeof fetch;
 }
 
 /**
@@ -57,7 +59,7 @@ async function call<T>(deps: OwnerCommandDeps, path: string, write?: { body: unk
   const signal = AbortSignal.timeout(deps.timeoutMs ?? (write ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS));
   let response: Response;
   try {
-    response = await fetch(`${deps.baseUrl}${path}`, {
+    response = await (deps.fetch ?? fetch)(`${deps.baseUrl}${path}`, {
       method: write ? "POST" : "GET",
       headers: { Authorization: `Bearer ${deps.accessCode}`, ...(write ? { "Content-Type": "application/json" } : {}) },
       ...(write ? { body: JSON.stringify(write.body) } : {}),

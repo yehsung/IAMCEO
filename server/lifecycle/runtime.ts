@@ -7,6 +7,7 @@ import { cloneDatabase } from "../backup.ts";
 import type { Config } from "../config.ts";
 import { acquireHomeOwner, HomeOwnershipError, type HomeOwner } from "../home-owner.ts";
 import { LifecycleError } from "./launchd.ts";
+import { localFetch } from "../local-proof.ts";
 
 /** 이 Mac 안에서 서버에 닿는 주소. bin/iamceo.ts 의 localUrl 과 같은 규칙이다. */
 export function localBase(config: Pick<Config, "hosts" | "port">): string {
@@ -27,7 +28,7 @@ export async function waitReady(config: Config, expected: ExpectedRuntime, timeo
   let reason = say("서버 응답 없음", "no answer from the server");
   do {
     try {
-      const response = await (options.fetch ?? fetch)(`${localBase(config)}/api/readiness`, {
+      const response = await (options.fetch ?? localFetch())(`${localBase(config)}/api/readiness`, {
         headers: { Authorization: `Bearer ${config.accessCode}` }, redirect: "error",
         signal: AbortSignal.timeout(Math.max(1, Math.min(3_000, deadline - Date.now()))),
       });

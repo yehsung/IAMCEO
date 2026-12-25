@@ -25,6 +25,7 @@ import { classifyStorageError } from "./storage-errors.ts";
 import { oneLineProblem, SESSION_ID_RE, stripControls } from "./text.ts";
 import { Pairing, PAIR_CODE_TTL_MS, tailnetUrls, withMagicDnsNames } from "./pairing.ts";
 import { readSmallBody } from "./read-body.ts";
+import { LOCAL_PROOF_NONCE, LOCAL_PROOF_PATH, localProof } from "./local-proof.ts";
 import { createPushHandler, requestLanguage, type PushRoutesContext } from "./push/routes.ts";
 import { TerminalStreams, type SocketData as TerminalSocketData } from "./terminal-stream.ts";
 type SocketData = TerminalSocketData & { lite?: boolean; window?: boolean; /** 0.4.0: 승인 카드의 설명을 아는 앱(explain-compat.ts). */ explains?: boolean };
@@ -2313,6 +2314,13 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     if (stopping) return starting();
     if (ctx.daemon?.().ready === false && path === "/api/health") return starting();
     if (path === "/api/health") return Response.json({ ok: true, version: VERSION });
+    // 이 Mac 의 앱과 명령줄이 접속 코드를 보내기 전에 내 서버인지 확인하는 길(local-proof.ts). 다른 기기에는 없는 경로로 답한다.
+    if (path === LOCAL_PROOF_PATH) {
+      const nonce = url.searchParams.get("n") ?? "";
+      if (!fromLoopback(req, server)) return fail(404, "없는 경로입니다", "route_not_found");
+      if (req.method !== "GET" || !LOCAL_PROOF_NONCE.test(nonce)) return fail(400, "조회 조건이 잘못되었습니다", "invalid_query");
+      return Response.json({ proof: localProof(config.accessCode, nonce, server.port ?? 0) }, { headers: { "Cache-Control": "no-store" } });
+    }
     // 짝 맺기 코드를 낸 폰에만 접속 코드를 준다. 코드 자체가 인증이라 접속 코드 검사 앞에 둔다.
     if (path === "/pair/claim") return handlePairClaim(req, server);
     if (path === "/ws") {

@@ -23,6 +23,7 @@ import {
 import { databaseSchema, localBase } from "./runtime.ts";
 import { savedTailnetHttps, TAILNET_SERVE_OFF_COMMAND, turnOffTailnetHttps } from "./tailnet-off.ts";
 import type { TailscaleRunner } from "../tailnet-https.ts";
+import { localFetch } from "../local-proof.ts";
 
 export interface CoreTerminalInfo { address: string; state: string; labels?: Record<string, string> }
 /** 실행 엔진(herdr-core)과 말하는 길. 시험은 가짜 소켓·가짜 실행 파일을 쓴다. */
@@ -244,7 +245,7 @@ export async function uninstall(options: UninstallOptions, deps: UninstallDeps =
   const dry = options.dryRun === true;
   if (!dry && env.IAMCEO_TEST === "1" && !deps.launchctl) throw new LifecycleError(say("IAMCEO_TEST=1 에서는 실제 서비스를 바꾸지 않습니다. --dry-run 을 쓰세요.", "With IAMCEO_TEST=1 the real service is never changed. Use --dry-run."));
   const log = deps.log ?? (line => console.log(line));
-  const fetchImpl = deps.fetch ?? fetch;
+  const fetchImpl = deps.fetch ?? localFetch();
   const sleep = deps.sleep ?? ((ms: number) => Bun.sleep(ms));
   const userHome = deps.userHome ?? homedir();
   const home = homeDir(env);

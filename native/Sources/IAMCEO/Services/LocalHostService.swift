@@ -59,6 +59,7 @@ final class LocalHostService {
                     }
                     throw LocalHostError(String(localized: "이 Mac의 서버가 아직 준비 중입니다. 실행 중인 서비스는 바꾸지 않았습니다. 잠시 뒤 다시 시도하세요."))
                 } catch let error as LocalHostError { throw error }
+                catch let error as APIError where error.code == LocalServerProof.code { throw LocalHostError(error.message) }
                 catch {
                     throw LocalHostError(String(localized: "기존 로컬 서버에 응답 또는 인증 문제가 있습니다. 실행 중인 서비스를 바꾸지 않았습니다. 연결 설정을 확인하세요."))
                 }
@@ -303,7 +304,7 @@ final class LocalHostService {
         let core: Core?
     }
     private static func client(_ connection: LocalHostConnection) throws -> APIClient {
-        APIClient(endpoint: try ServerEndpoint(connection.url.absoluteString), accessCode: connection.accessCode)
+        APIClient(endpoint: try ServerEndpoint(connection.url.absoluteString), accessCode: connection.accessCode, checksLocalServer: true)
     }
     /// 라이브 서버의 bootstrap 은 바쁠 때 십수 초가 걸린다. 그보다 짧게 끊으면 멀쩡한 서버를 '문제'로 읽는다.
     private static func checkHealth(_ client: APIClient, expectedBuildID: String, readinessTimeout: TimeInterval, bootstrapTimeout: TimeInterval) async throws -> Bool {

@@ -11,6 +11,8 @@ import pkg from "../package.json" with { type: "json" };
 import { CLI_INFO, EFFORTS, type Bootstrap, type Effort, type Member, type Project, type ProjectState } from "../shared/types.ts";
 import { appendPath, DEFAULT_PORT, homeDir, detectTailscaleIp, isTailscaleV4, loadConfig, updateConfigFile, type Config } from "../server/config.ts";
 import { cliLang, say } from "../server/cli-text.ts";
+import { localFetch } from "../server/local-proof.ts";
+import { maskAccessCode } from "../server/secret-mask.ts";
 import type { Database } from "bun:sqlite";
 import type { PictureAction, PictureActionResult } from "../server/artifact-pictures.ts";
 
@@ -148,6 +150,8 @@ function shellQuote(value: string): string {
   return /^[A-Za-z0-9_\-./:=@]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/** 이 Mac 의 서버에 접속 코드를 보내는 요청은 모두 이것을 쓴다(server/local-proof.ts). */
+const trusted = localFetch();
 function localUrl(config: Config): string {
   const host = config.hosts.includes("127.0.0.1") || config.hosts.some((h) => h === "0.0.0.0" || h === "localhost") ? "127.0.0.1" : config.hosts[0]!;
   return `http://${host.includes(":") ? `[${host}]` : host}:${config.port}`;
@@ -160,7 +164,7 @@ function publicUrls(config: Config): string[] {
 async function api<T>(config: Config, path: string, init?: { method: string; body: unknown }): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${localUrl(config)}${path}`, {
+    res = await trusted(`${localUrl(config)}${path}`, {
       method: init?.method ?? "GET",
       headers: { Authorization: `Bearer ${config.accessCode}`, ...(init ? { "Content-Type": "application/json" } : {}) },
       body: init ? JSON.stringify(init.body) : undefined,
@@ -294,6 +298,7 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     // 이 Mac 의 키(apns.json)가 있으면 직접, production 키가 없으면 알림 중계(config.json 의 pushRelay:false 로 끔). 뜰 때는 중계에 접속하지 않는다.
     // 시험 모드(IAMCEO_TEST=1)는 pushRelayUrl 을 직접 적었을 때만 중계를 쓴다(serverPushRelayOptions).
     client ??= createPushClient({ home: config.home, ...serverPushRelayOptions(config) });
+    maskAccessCode(() => config.accessCode);
     const push = new PushStore(db, { providers: () => client!.status(), sharedCode: () => config.accessCode });
     const bus = new Bus();
     const store = new Store(db, bus, new PushEventRecorder(push));
@@ -575,7 +580,7 @@ async function status(): Promise<void> {
   console.log(say(`IAMCEO ${health.version} 실행 중: ${boot.urls.join(" · ")}`, `IAMCEO ${health.version} is running: ${boot.urls.join(" · ")}`));
   console.log(`${say("실행기", "Engine")}: herdr-core · ${boot.runtime?.core.available ? say("연결됨", "connected") : say("연결 안 됨", "not connected")}${boot.runtime?.core.detail ? ` (${boot.runtime.core.detail})` : ""}`);
   try {
-    const response = await fetch(`${localUrl(config)}/api/readiness`, { headers: { Authorization: `Bearer ${config.accessCode}` },
+    const response = await trusted(`${localUrl(config)}/api/readiness`, { headers: { Authorization: `Bearer ${config.accessCode}` },
       redirect: "error", signal: AbortSignal.timeout(5_000) });
     if (response.status === 401 || response.status === 403) throw new CliError(say("인증된 진단 확인 실패", "The authenticated readiness check failed"));
     if (response.status === 200 || response.status === 503) {
@@ -606,12 +611,12 @@ function localServerUrl(config: Config, path: string): string {
 }
 
 /** Only a local peer may rotate. A lost response is recovered by explicit local `open`, never replayed. */
-export async function rotateAccessCode(config: Config, request: typeof fetch = fetch, options: { allDevices?: boolean } = {}): Promise<string> {
+export async function rotateAccessCode(config: Config, request: typeof fetch = trusted, options: { allDevices?: boolean } = {}): Promise<string> {
   return (await rotateAccess(config, request, options)).accessCode;
 }
 
 /** rotateAccessCode 와 같고, --all-devices 면 함께 끊은 기기 열쇠 수도 돌려준다. */
-export async function rotateAccess(config: Config, request: typeof fetch = fetch, options: { allDevices?: boolean } = {}): Promise<{ accessCode: string; revokedDevices: number | null }> {
+export async function rotateAccess(config: Config, request: typeof fetch = trusted, options: { allDevices?: boolean } = {}): Promise<{ accessCode: string; revokedDevices: number | null }> {
   const url = localServerUrl(config, "/api/auth/rotate");
   let response: Response;
   try {
@@ -649,7 +654,7 @@ function parseRotationResult(value: unknown): { accessCode: string; revokedDevic
 }
 
 /** QR 로 받은 기기 열쇠를 모두 끊는다(DELETE /api/devices, 이 Mac 에서만). 공용 접속 코드는 그대로다. 다시 실행해도 된다. */
-export async function revokeDeviceKeys(config: Config, request: typeof fetch = fetch): Promise<number> {
+export async function revokeDeviceKeys(config: Config, request: typeof fetch = trusted): Promise<number> {
   const url = localServerUrl(config, "/api/devices");
   let response: Response;
   try {
@@ -674,7 +679,7 @@ async function readErrorCode(response: Response): Promise<string | null> {
 }
 
 /** QR 로 연결한 기기 목록(GET /api/devices). 이 Mac 의 서버에 loopback 으로 묻는다. */
-export async function listDeviceKeys(config: Config, request: typeof fetch = fetch): Promise<CliDevice[]> {
+export async function listDeviceKeys(config: Config, request: typeof fetch = trusted): Promise<CliDevice[]> {
   const url = localServerUrl(config, "/api/devices");
   let response: Response;
   try {
@@ -698,7 +703,7 @@ export async function listDeviceKeys(config: Config, request: typeof fetch = fet
  * 한 대만 끊는다(DELETE /api/devices/:id). 다른 기기를 끊는 것은 서버가 도는 Mac 에서만 되므로 loopback 으로 보낸다.
  * 끊은 기기의 이름을 돌려준다. 이미 끊었거나 없는 ID 면 그렇다고 알린다(다시 실행해도 된다).
  */
-export async function revokeDeviceKey(config: Config, id: string, request: typeof fetch = fetch): Promise<string> {
+export async function revokeDeviceKey(config: Config, id: string, request: typeof fetch = trusted): Promise<string> {
   const url = localServerUrl(config, `/api/devices/${encodeURIComponent(id)}`);
   let response: Response;
   try {
@@ -808,7 +813,7 @@ async function filesCommand(args: string[]): Promise<void> {
  * 데이터 폴더를 아무도 쥐지 않았으면(서버가 꺼짐) 잠금을 쥐고 DB 를 바로 연다. 켜져 있는 서버가 쥐고 있으면 그 서버를 거친다
  * (이 Mac 의 loopback 으로만. 서버가 같은 거래 안에서 잇고 앱에 자료 사건을 보낸다). 둘이 같은 DB 를 동시에 쓰지 않는다.
  */
-export async function runFileTidy(action: CliTidyAction, request: typeof fetch = fetch): Promise<CliTidyResult> {
+export async function runFileTidy(action: CliTidyAction, request: typeof fetch = trusted): Promise<CliTidyResult> {
   const { acquireHomeOwner } = await import("../server/home-owner.ts");
   let owner: ReturnType<typeof acquireHomeOwner> | null = null;
   try { owner = acquireHomeOwner(homeDir()); }
@@ -833,7 +838,7 @@ export async function runFileTidy(action: CliTidyAction, request: typeof fetch =
   } finally { owner.release(); }
 }
 
-export async function fileTidyViaServer(config: Config, action: CliTidyAction, request: typeof fetch = fetch): Promise<CliTidyResult> {
+export async function fileTidyViaServer(config: Config, action: CliTidyAction, request: typeof fetch = trusted): Promise<CliTidyResult> {
   const query = action.kind === "plan" ? `?${new URLSearchParams({ ...(action.projectId ? { projectId: action.projectId } : {}), ...(action.titles ? { titles: "1" } : {}) })}` : "";
   const url = localServerUrl(config, action.kind === "undo" ? "/api/file-tidy/undo" : `/api/file-tidy${query === "?" ? "" : query}`);
   const body = action.kind === "apply" ? { planId: action.planId, ...(action.projectId ? { projectId: action.projectId } : {}) } : action.kind === "undo" ? { batchId: action.batchId } : null;
@@ -1031,7 +1036,7 @@ async function withPictureStore<T>(run: (call: PictureCall) => Promise<T>, offli
   } finally { owner.release(); }
 }
 
-export async function picturesViaServer(config: Config, action: PictureAction, request: typeof fetch = fetch): Promise<PictureActionResult> {
+export async function picturesViaServer(config: Config, action: PictureAction, request: typeof fetch = trusted): Promise<PictureActionResult> {
   let response: Response;
   try {
     response = await request(localServerUrl(config, "/api/artifact-pictures"), { method: "POST", headers: { Authorization: `Bearer ${config.accessCode}`, "Content-Type": "application/json" },
@@ -1190,7 +1195,7 @@ export async function waitForReadiness(config: Config, options: {
   do {
     try {
       // Bootstrap is authenticated by HTTP. Liveness alone cannot confirm the running binary or recovery.
-      const response = await (options.fetch ?? fetch)(`${localUrl(config)}/api/bootstrap`, {
+      const response = await (options.fetch ?? trusted)(`${localUrl(config)}/api/bootstrap`, {
         headers: { Authorization: `Bearer ${config.accessCode}` }, redirect: "error",
         signal: AbortSignal.timeout(Math.max(1, Math.min(2_000, deadline - Date.now()))),
       });
@@ -1472,7 +1477,7 @@ async function doctorReportForCli(lang: "ko" | "en"): Promise<import("../shared/
   const { askServerDoctor, doctorReport, localDoctorFacts } = await import("../server/doctor.ts");
   const config = existingConfig();
   if (!config) return doctorReport(await localDoctorFacts({ home: homeDir(), config: null, server: { state: "missing_home" } }), lang);
-  const answer = await askServerDoctor(localUrl(config), config.accessCode, lang);
+  const answer = await askServerDoctor(localUrl(config), config.accessCode, lang, trusted);
   if (answer.kind === "report") return answer.report;
   const server = answer.kind === "legacy" ? { state: "running" as const, ready: true, version: answer.version, legacy: true } : { state: answer.kind };
   return doctorReport(await localDoctorFacts({ home: config.home, config, server }), lang);
@@ -1500,7 +1505,7 @@ export async function diagnoseCommand(args: string[]): Promise<void> {
   // 서버가 떠 있으면 서버가 만든다(실행 엔진·Tailscale·백업 상태를 안다). 꺼졌거나 옛 버전이면 여기서 만든다.
   let result: import("../shared/types.ts").DiagnoseResult | null = null;
   try {
-    const response = await fetch(`${localUrl(config)}/api/diagnose`, {
+    const response = await trusted(`${localUrl(config)}/api/diagnose`, {
       method: "POST", headers: { Authorization: `Bearer ${config.accessCode}`, "Content-Type": "application/json" }, body: "{}",
       redirect: "error", signal: AbortSignal.timeout(60_000),
     });
@@ -1530,7 +1535,7 @@ export async function diagnoseCommand(args: string[]): Promise<void> {
 async function ownerCommand(run: (commands: typeof import("./owner-commands.ts"), deps: import("./owner-commands.ts").OwnerCommandDeps) => Promise<void>): Promise<void> {
   const commands = await import("./owner-commands.ts");
   const config = loadConfig();
-  try { await run(commands, { baseUrl: localUrl(config), accessCode: config.accessCode, cwd: process.cwd(), readStdin: () => Bun.stdin.text(), env: process.env }); }
+  try { await run(commands, { baseUrl: localUrl(config), accessCode: config.accessCode, cwd: process.cwd(), readStdin: () => Bun.stdin.text(), env: process.env, fetch: trusted }); }
   catch (error) { throw error instanceof commands.OwnerCommandError ? new CliError(error.message) : error; }
 }
 
@@ -1608,7 +1613,7 @@ async function main(argv: string[]): Promise<void> {
           `The access code is replaced. Connect again from devices that used the old code (devices paired by QR keep their own key; add --all-devices to revoke those too).\nAccess code: ${code}`));
       }
       if (sub === "rotate" && flags.length === 1 && flags[0] === "--all-devices") {
-        const { accessCode, revokedDevices } = await rotateAccess(loadConfig(), fetch, { allDevices: true });
+        const { accessCode, revokedDevices } = await rotateAccess(loadConfig(), trusted, { allDevices: true });
         return console.log(say(`접속 코드를 교체하고 QR로 연결한 기기 ${revokedDevices}대의 열쇠도 끊었습니다. 모든 기기에서 다시 연결하세요(이 Mac의 앱은 '이 Mac에서 시작', iPhone은 Mac 앱에서 만든 새 QR로).\n접속 코드: ${accessCode}`,
           `The access code is replaced and the keys of ${revokedDevices} device(s) paired by QR are revoked. Connect again from every device (the app on this Mac with "Start on this Mac", iPhones with a new QR from the Mac app).\nAccess code: ${accessCode}`));
       }

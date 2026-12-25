@@ -13,6 +13,7 @@ import type { Config } from "../config.ts";
 import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY, TailnetHttps, type SavedTailnetHttps, type TailscaleRunner } from "../tailnet-https.ts";
 import type { TailnetHttpsStatus } from "../../shared/types.ts";
 import { localBase } from "./runtime.ts";
+import { localFetch } from "../local-proof.ts";
 
 /** 끄지 못했을 때 대표에게 알리는 남은 명령. */
 export const TAILNET_SERVE_OFF_COMMAND = "tailscale serve --https=443 off";
@@ -58,7 +59,7 @@ function failed(status: TailnetHttpsStatus | null, fallback: string): TailnetOff
 export async function turnOffTailnetHttps(config: Config, home: string, deps: TailnetOffDeps = {}): Promise<TailnetOffResult> {
   const saved = savedTailnetHttps(home);
   if (!saved) return { state: "none" };
-  const fetchImpl = deps.fetch ?? fetch;
+  const fetchImpl = deps.fetch ?? localFetch();
   // 1. 서버가 답하면 서버에게 끄게 한다(이 Mac 의 loopback 요청. 서버가 켠 상태·기록을 함께 정리한다).
   try {
     const response = await fetchImpl(`${localBase(config)}/api/tailnet/https`, {

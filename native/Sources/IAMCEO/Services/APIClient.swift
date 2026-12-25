@@ -69,9 +69,14 @@ actor APIClient {
     private var fileBodyOrder: [String] = []
     /// C8: 이 기기의 Tailscale 이 켜져 있는가. Tailscale 주소로 평문 요청을 보내기 전에 본다(authorizedURL). 시험이 바꿔 넣는다.
     private let tailnetConnected: @Sendable () -> Bool
+    /// 0.5.0: 이 Mac 의 주소면 접속 코드를 보내기 전에 내 서버인지 확인한다(LocalServerProof). 실제 앱의 연결만 켠다.
+    private let checksLocalServer: Bool
+    private var localServerSeen: ContinuousClock.Instant?
+    private var localServerCheck: Task<Void, any Error>?
     init(endpoint: ServerEndpoint, accessCode: String, session: URLSession? = nil, liteStateEnabled: Bool = false,
-         tailnetConnected: @escaping @Sendable () -> Bool = { Tailnet.isConnected() }) {
+         tailnetConnected: @escaping @Sendable () -> Bool = { Tailnet.isConnected() }, checksLocalServer: Bool = false) {
         self.endpoint = endpoint
+        self.checksLocalServer = checksLocalServer && LocalServerProof.applies(to: endpoint.url)
         self.accessCode = accessCode
         self.liteStateEnabled = liteStateEnabled
         self.tailnetConnected = tailnetConnected
@@ -230,6 +235,7 @@ actor APIClient {
             readPath = parts.string ?? path
         }
         let url = try authorizedURL(readPath)
+        try await confirmLocalServer()
         var req = URLRequest(url: url)
         req.httpMethod = method
         // 쓰기 기본값(20초)을 60초 가까이 올리면 AppStore의 '도착하지 않은 쓰기' 판정(60초)도 함께 올려야 한다.
@@ -268,8 +274,22 @@ actor APIClient {
         try Tailnet.checkBeforeSending(url, connected: tailnetConnected)
         return url
     }
+    /// 방금(2초 안) 확인했으면 다시 묻지 않는다. 함께 온 요청은 한 번의 확인을 나눠 쓴다.
+    /// 새 실시간 연결은 서버가 막 꺼졌을 때 여는 일이 많아 늘 새로 확인한다.
+    private func confirmLocalServer(fresh: Bool = false) async throws {
+        guard checksLocalServer else { return }
+        if !fresh, let localServerSeen, ContinuousClock.now - localServerSeen < .seconds(2) { return }
+        let check = localServerCheck ?? Task { [endpoint, accessCode, session] in try await LocalServerProof.confirm(endpoint.url, accessCode: accessCode, session: session) }
+        localServerCheck = check
+        do { try await check.value } catch {
+            if localServerCheck == check { localServerCheck = nil }
+            localServerSeen = nil
+            throw error
+        }
+        if localServerCheck == check { localServerCheck = nil; localServerSeen = .now }
+    }
     /// Credentials are sent only in the header, including when using the legacy protocol.
-    func webSocketRequest(version: Int = 2) throws -> URLRequest {
+    func webSocketRequest(version: Int = 2) async throws -> URLRequest {
         guard version == 1 || version == 2 else {
             throw APIError(status: 0, message: String(localized: "지원하지 않는 실시간 프로토콜입니다."))
         }
@@ -277,14 +297,14 @@ actor APIClient {
         if liteStateEnabled { query.append(URLQueryItem(name: "lite", value: "1")) }
         // 0.2.10: 창 묶음 소켓은 업무 사건을 창으로 줄여 받는다(v2·lite 일 때만 서버가 받는다).
         if windowedState, version == 2 { query.append(URLQueryItem(name: "window", value: "1")) }
-        return try authorizedWebSocketRequest("/ws", query: query)
+        return try await authorizedWebSocketRequest("/ws", query: query)
     }
     func terminalStreamRequest(memberID: String, mode: TerminalStreamMode, cols: Int, rows: Int, leaseID: String?, sizePolicy: TerminalSizePolicy = .fit,
-                               purpose: TerminalStreamPurpose = .screen) throws -> URLRequest {
+                               purpose: TerminalStreamPurpose = .screen) async throws -> URLRequest {
         var query = [URLQueryItem(name: "mode", value: mode.rawValue), URLQueryItem(name: "cols", value: String(cols)), URLQueryItem(name: "rows", value: String(rows)), URLQueryItem(name: "size", value: sizePolicy.rawValue)]
         if let leaseID { query.append(URLQueryItem(name: "lease", value: leaseID)) }
         if purpose == .reading(announced: true) { query.append(URLQueryItem(name: "purpose", value: "read")) }
-        return try authorizedWebSocketRequest("/api/members/\(Self.segment(memberID))/terminal/stream", query: query)
+        return try await authorizedWebSocketRequest("/api/members/\(Self.segment(memberID))/terminal/stream", query: query)
     }
     func terminalStreamRefusal(memberID: String) async -> APIError? {
         do {
@@ -293,8 +313,9 @@ actor APIClient {
         } catch let error as APIError { return error.status == 400 ? nil : error }
         catch { return nil }
     }
-    private func authorizedWebSocketRequest(_ path: String, query: [URLQueryItem]) throws -> URLRequest {
+    private func authorizedWebSocketRequest(_ path: String, query: [URLQueryItem]) async throws -> URLRequest {
         var components = URLComponents(url: try authorizedURL(path), resolvingAgainstBaseURL: false)!
+        try await confirmLocalServer(fresh: true)
         components.scheme = endpoint.url.scheme == "https" ? "wss" : "ws"
         components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { throw APIError(status: 0, message: String(localized: "실시간 연결 주소가 올바르지 않습니다.")) }
@@ -405,6 +426,7 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
     /// 서버가 도는 Mac 에서만 된다(다른 기기는 403 LOCAL_ONLY). zip 을 임시 파일로 받아 그 자리를 돌려준다. 큰 프로젝트도 메모리에 올리지 않는다.
     func exportProject(id: String) async throws -> URL {
         var req = URLRequest(url: try authorizedURL("/api/projects/\(Self.segment(id))/export"))
+        try await confirmLocalServer()
         req.httpMethod = "GET"
         req.timeoutInterval = 150
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -632,9 +654,13 @@ extension APIClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         AppVersion.apply(to: &req)
         req.httpBody = body
-        var task: URLSessionDataTask?
-        _ = IAMCEOCatchException { task = self.session.dataTask(with: req) }
-        task?.resume()
+        let send: @Sendable () -> Void = { [session, req] in
+            var task: URLSessionDataTask?
+            _ = IAMCEOCatchException { task = session.dataTask(with: req) }
+            task?.resume()
+        }
+        guard checksLocalServer else { return send() }
+        Task { if (try? await confirmLocalServer()) != nil { send() } }
     }
 }
 

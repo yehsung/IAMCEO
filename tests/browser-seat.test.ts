@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentDaemon, AgentReply } from "../server/site-browser/agent.ts";
 import { AgentInstall } from "../server/site-browser/agent.ts";
+import type { OwnBrowserOptions } from "../server/site-browser/browser.ts";
+import { homeIp } from "../server/site-browser/guard.ts";
 import { BrowserTeam, type TeamPort } from "../server/site-browser/team.ts";
 import { FakeChrome } from "./site-browser-fixture.ts";
 import { until } from "./site-login-fixture.ts";
@@ -31,9 +33,9 @@ class FakeAgent {
     return one as unknown as AgentDaemon;
   }) as unknown as typeof AgentDaemon.start;
 }
-const setup = (more: Partial<TeamPort> = {}) => {
+const setup = (more: Partial<TeamPort> = {}, own: Partial<OwnBrowserOptions> = {}) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-seat-"))); cleanup.push(() => rmSync(home, { recursive: true, force: true }));
-  const chrome = new FakeChrome(), browser = chrome.browser(home), agent = new FakeAgent(), bin = join(home, "agent-bin"), told: [string, string][] = [], busy = new Set<string>(), key = { now: "1" }; writeFileSync(bin, "", { mode: 0o700 });
+  const chrome = new FakeChrome(), browser = chrome.browser(home, own), agent = new FakeAgent(), bin = join(home, "agent-bin"), told: [string, string][] = [], busy = new Set<string>(), key = { now: "1" }; writeFileSync(bin, "", { mode: 0o700 });
   const team = new BrowserTeam({ browser, agent: new AgentInstall({ dir: browser.dir, explicit: bin, sha256: createHash("sha256").digest("hex") }), sessionKey: () => key.now, busy: id => busy.has(id), tell: (id, text) => { told.push([id, text]); }, start: agent.start, ...more });
   cleanup.push(async () => { await team.stop(); await browser.close(); });
   const who = (id: string) => { const cwd = join(home, "work", id); mkdirSync(cwd, { recursive: true }); return { id, cwd }; };
@@ -63,6 +65,13 @@ describe("읽고 누르기", () => {
     for (const url of ["http://192.168.0.1/", "http://127.0.0.1:7878/", "file:///etc/hosts", "https://a:b@www.example.com/"]) expect((await t.open("a", url)).text).toContain("열지 않는다");
     expect(t.agent.commands.some(c => c.action === "click")).toBe(false);
     expect(t.chrome.sent("Page.navigate")).toHaveLength(1);
+  });
+  test("답이 온 IP 가 집 안이면 그 탭을 닫는다(이름이 그사이 바뀐 것)", async () => {
+    const t = setup({}, { peer: ip => !homeIp(ip) }); await t.open(); const { sessionId } = [...t.chrome.tabs.values()].at(-1)!;
+    const from = (remoteIPAddress: string) => t.chrome.event("Network.responseReceived", { requestId: "1", type: "Document", response: { url: "https://www.example.com/", status: 200, remoteIPAddress } }, sessionId);
+    from("8.8.8.8"); await Bun.sleep(30); expect(t.browser.teamTabs()).toHaveLength(1);
+    from("192.168.0.10"); await until(() => !t.browser.teamTabs().length, "닫기");
+    expect(JSON.stringify([...logged.mock.calls, ...quiet.mock.calls])).not.toContain("www.example.com");
   });
   test("agent-browser 의 오류 글은 옮기지 않는다(화면의 글이 섞여 있다)", async () => {
     const t = setup(); await t.open(); t.agent.did = c => c.action === "click" ? { success: false, error: "Element \"비밀스러운 글\" went wrong" } : undefined;

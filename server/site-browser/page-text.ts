@@ -249,15 +249,20 @@ function editScript(a: readonly string[], b: readonly string[], limit: number): 
 
 // ---- 찾기 ----
 export interface Found { text: string; hits: number; shown: number }
-/** 찾는 말이 든 줄과 둘레 3줄. 낱말이 여럿이고 그대로 든 곳이 없으면 낱말이 모두 든 줄을 찾는다. */
+/** 찾는 말이 든 줄과 둘레 3줄. 낱말이 여럿이고 그대로 든 곳이 없으면 낱말이 모두 든 줄을 찾는다. 곳이 많아 FIND_NEAR 자를 넘으면 곳을 빼지 않고 둘레를 줄인다. */
 export function pageFind(lines: readonly PageLine[], query: string, max = PAGE_MAX): Found {
   const want = norm(query), words = query.toLowerCase().split(/\s+/).filter(Boolean), plain = lines.map(l => norm(l.text));
   let at = plain.flatMap((text, i) => want && text.includes(want) ? [i] : []);
   if (!at.length && words.length > 1) at = plain.flatMap((text, i) => words.every(w => text.includes(w)) ? [i] : []);
+  for (const near of [3, 2, 1]) { const got = around(lines, at, near, FIND_NEAR); if (got.shown === at.length) return got; }
+  return around(lines, at, 0, max);
+}
+const FIND_NEAR = 5_000;
+function around(lines: readonly PageLine[], at: readonly number[], near: number, max: number): Found {
   const out: string[] = [];
   let used = 0, last = -1, shown = 0, head: string | undefined;
   for (const i of at) {
-    const from = Math.max(last + 1, i - 3), to = Math.min(lines.length - 1, i + 3), part: string[] = [];
+    const from = Math.max(last + 1, i - near), to = Math.min(lines.length - 1, i + near), part: string[] = [];
     if (i > last) {
       if (from > last + 1 || !out.length && from > 0) part.push("…");
       if (lines[from]!.head !== undefined && lines[from]!.head !== head) part.push(`(표 머리) ${(head = lines[from]!.head)!.trim()}`);

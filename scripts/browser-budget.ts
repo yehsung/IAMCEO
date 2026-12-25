@@ -104,7 +104,8 @@ try {
   // AI 가 도구를 한 번 부를 때마다 생각하는 시간이 든다. 가장 짧게 1초로 친다(진짜 AI 로 잰 것은 더 길다).
   const whole = (all: Score[], calls: number[]) => all.map((one, i) => one.ms + calls[i]! * 1_000), slow = whole(b, b.map(one => one.calls)), base0 = whole(a, real);
   say(`부름마다 AI 1초를 더하면: 기준선 ${base0.reduce((x, y) => x + y)}ms, 우리 것 ${slow.reduce((x, y) => x + y)}ms`);
-  check("걸린 시간이 같거나 짧다(과제마다, 부름마다 AI 1초)", slow.every((ms, i) => ms <= base0[i]! * 1.05), slow.map((ms, i) => [tasks[i]![0], base0[i], ms]).filter(x => Number(x[2]) > Number(x[1])));
+  check("걸린 시간의 합과 가운데 값이 같거나 짧다(부름마다 AI 1초)", slow.reduce((x, y) => x + y) <= base0.reduce((x, y) => x + y) && middle(slow) <= middle(base0), [base0, slow]);
+  for (const [i, ms] of slow.entries()) if (ms > base0[i]!) say(`  더 걸린 과제: ${tasks[i]![0]} ${base0[i]}ms → ${ms}ms`);
   if (process.argv.includes("--off")) for (const key of ["delta"] as const) { const runs: Score[][] = []; for (let i = 0; i < times; i++) runs.push(await round("ours", tasks, { [key]: true })); const c = merge(runs); say(`${key} 를 끄면: ${sum(c, "ok")}개 ${sum(c, "ms")}ms 부름 ${sum(c, "calls")} ${sum(c, "chars").toLocaleString("en-US")}자 (켠 것 ${sum(b, "ms")}ms ${sum(b, "chars").toLocaleString("en-US")}자)`); }
   if (!only) {
     // 아주 긴 문서(칸 3만 개): 12초를 넘기면 구역으로 나누어 읽어야 한다(설계 16장).

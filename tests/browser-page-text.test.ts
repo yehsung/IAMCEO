@@ -73,6 +73,11 @@ describe("바뀐 것만과 찾기", () => {
     expect(pageFind(before, "없는 말").hits).toBe(0);
     expect(pageFind(lines("예외로 보관 기간은 37개월로 한다"), "보관 37개월").hits).toBe(1);
   });
+  test("찾은 곳이 많으면 곳을 빼지 않고 둘레를 줄인다", () => {
+    const lines = Array.from({ length: 600 }, (_, i) => ({ text: i % 5 ? `둘레 글 ${i} ${"가".repeat(30)}` : `보관 규칙 ${i}` })), got = pageFind(lines, "보관");
+    expect([got.hits, got.shown]).toEqual([120, 120]); expect(got.text.length).toBeLessThan(5_000); expect(got.text).toContain("보관 규칙 595");
+    expect(pageFind(lines.slice(0, 20), "보관 규칙 10").text).toContain("둘레 글 13");
+  });
   test("한 화면씩 내리며 읽은 것을 겹치지 않게 잇는다", () => {
     const all = Array.from({ length: 50 }, (_, i) => `물건 ${i}`), see = (at: number) => lines("머리", ...all.slice(at, at + 12), "꼬리");
     let got = see(0), window = got;

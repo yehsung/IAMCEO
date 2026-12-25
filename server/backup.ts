@@ -739,6 +739,10 @@ function* listSteps(backupDir: string, verified?: Verified): Steps<BackupSnapsho
 }
 
 /** Candidates by name and manifest only, newest first. */
+/** 0.5.0: 시계가 앞서 있던 동안 만든 백업인가. 그 시각까지 정기 백업을 미루지 않는다(그 백업은 지우지 않는다). 몇 분은 시계를 맞추며 생기는 차이다. */
+const CLOCK_SKEW_MS = 5 * 60_000;
+function inFuture(at: number, now: Date): boolean { return at > now.getTime() + CLOCK_SKEW_MS; }
+
 function backupCandidates(backupDir: string): BackupSnapshot[] {
   const root = normalizeHome(backupDir);
   if (!existsSync(root)) return [];
@@ -1037,7 +1041,7 @@ export class BackupManager {
       if (this.lastSuccessAt === undefined) {
         // Revalidate the newest persisted package on restart, not on every timer tick. A damaged candidate cannot suppress a new backup.
         for (const candidate of backupCandidates(this.options.backupDir)) {
-          if (candidate.manifest.sourceHome !== key) continue;
+          if (candidate.manifest.sourceHome !== key || inFuture(Date.parse(candidate.manifest.createdAt), now)) continue;
           // Verified in full by an earlier process and untouched since (its mark): no re-hash on every deploy.
           if (await cooperate(alreadyVerified(this.verified, candidate), cooperation, (next) => next())) {
             this.succeeded(candidate.manifest);
@@ -1050,7 +1054,7 @@ export class BackupManager {
           } catch (error) { if (error instanceof BackupCancelled) throw error; }
         }
       }
-      if (!force && this.lastSuccessAt !== undefined && now.getTime() - this.lastSuccessAt < this.policy.intervalMs) {
+      if (!force && this.lastSuccessAt !== undefined && !inFuture(this.lastSuccessAt, now) && now.getTime() - this.lastSuccessAt < this.policy.intervalMs) {
         if (this.pruneFailures && now.getTime() >= this.pruneRetryAt) await this.prune(cooperation, now);
         return null;
       }

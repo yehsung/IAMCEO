@@ -619,6 +619,21 @@ describe("backup cadence, overlap and retention", () => {
     await manager.stop();
   });
 
+  test("시계가 앞서 있던 때의 백업이 있어도 정기 백업을 미루지 않는다. 그 백업은 지우지 않는다", async () => {
+    const f = fixture();
+    let now = new Date("2027-11-07T00:00:00.000Z");
+    const options = { home: f.home, backupDir: f.root, now: () => now };
+    const running = new BackupManager(options);
+    expect((await running.run())?.manifest.createdAt).toBe(now.toISOString());
+    now = new Date(at);
+    expect((await running.run())?.manifest.createdAt).toBe(at); // 시계가 돌아온 서버
+    expect(await running.run()).toBeNull();
+    now = new Date("2026-11-08T00:00:00.000Z");
+    expect((await new BackupManager(options).run())?.manifest.createdAt).toBe(now.toISOString()); // 다시 켠 서버
+    expect(await new BackupManager(options).run()).toBeNull();
+    expect(listBackups(f.root).map(x => x.manifest.createdAt)).toContain("2027-11-07T00:00:00.000Z");
+  });
+
   test("failed snapshots do not postpone retry or prune the last success", async () => {
     const f = fixture();
     const first = f.backup();

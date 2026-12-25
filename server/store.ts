@@ -138,6 +138,9 @@ import { reminderTodoId } from "./stale-notices.ts";
 import { ownerName, pmLabelRef, stripInternalIds } from "./secretary.ts";
 import { answersCarried } from "./secretary-carry.ts";
 
+/** 같은 전달의 정체를 다시 알리는 최소 간격. */
+const STALL_NOTICE_GAP_MS = 30 * 60_000;
+
 /**
  * status 가 그대로 HTTP 응답 코드가 되는 오류. 응답 몸은 `{ error: message, code, reason? }`.
  * 동작은 code(·reason)로만 가른다. message 는 표시용이라 문구를 다듬어도 동작이 바뀌지 않아야 한다(shared/error-codes.ts).
@@ -1635,8 +1638,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         this.transaction(() => {
           this.run(`INSERT INTO delivery_stalls (delivery_id, detected_at) VALUES (?, ?)
             ON CONFLICT(delivery_id) DO UPDATE SET detected_at = excluded.detected_at, resolved_at = NULL`, delivery.id, new Date(now).toISOString());
-          this.appendActivity(delivery.memberId, "error", textRef("activity.delivery_stalled"), `delivery-stalled:${delivery.id}`);
-          this.createMessage({ id: `msg_delivery_stalled_${delivery.id}`, projectId: delivery.projectId, who: "시스템", kind: "시스템", text: textRef("chat.delivery_stalled", { name: this.requireMember(delivery.memberId).name }), about: delivery.memberId });
+          // 풀렸다가 다시 막히면 새로 알린다. 짧은 사이에 되풀이되면 앞 알림 하나로 둔다. 첫 알림의 id 는 예전 모양 그대로다.
+          const first = `msg_delivery_stalled_${delivery.id}`;
+          const last = this.row("SELECT MAX(at) AS at FROM messages WHERE id = ? OR (id > ? AND id < ?)", first, `${first}_`, `${first}_:`)?.at as string | null | undefined;
+          if (last && now - Date.parse(last) < STALL_NOTICE_GAP_MS) return;
+          const again = last ? `_${now}` : "";
+          this.appendActivity(delivery.memberId, "error", textRef("activity.delivery_stalled"), `delivery-stalled:${delivery.id}${again}`);
+          this.createMessage({ id: `${first}${again}`, projectId: delivery.projectId, who: "시스템", kind: "시스템", text: textRef("chat.delivery_stalled", { name: this.requireMember(delivery.memberId).name }), about: delivery.memberId });
         });
       }
     }

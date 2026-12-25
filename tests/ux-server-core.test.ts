@@ -249,6 +249,28 @@ test("passive input waits through the existing turn and restart, but a later sta
   expect(f.runner.sent).toHaveLength(0);
 });
 
+test("풀렸다가 한참 뒤 다시 막힌 전달은 새로 알리고, 짧은 사이의 되풀이는 앞 알림 하나로 둔다", () => {
+  const f = fixture(); const member = f.member(); const delivery = f.enqueue(member), start = Date.parse(delivery.createdAt);
+  f.store.setDeliveryHooks({ recheck: () => {} });
+  const notices = () => f.store.listMessages(f.project.id).filter(m => m.title === "전달 확인 필요").length;
+  const lines = () => f.db.query("SELECT 1 FROM activity WHERE delivery_event_key LIKE 'delivery-stalled:%'").all().length;
+  const retryAt = (at: string | null) => f.db.query("UPDATE deliveries SET next_attempt_at = ? WHERE id = ?").run(at, delivery.id);
+  const cycle = (minute: number) => {
+    retryAt(new Date(Date.now() + 3_600_000).toISOString());
+    f.store.detectDeliveryStalls(start + (minute - 1) * 60_000);
+    expect(f.store.deliveryStalled(delivery.id)).toBe(false);
+    retryAt(null);
+    f.store.detectDeliveryStalls(start + minute * 60_000);
+    expect(f.store.deliveryStalled(delivery.id)).toBe(true);
+  };
+  f.store.detectDeliveryStalls(start + 3 * 60_000);
+  expect(notices()).toBe(1);
+  cycle(10);
+  expect([notices(), lines()]).toEqual([1, 1]);
+  cycle(60);
+  expect([notices(), lines()]).toEqual([2, 2]);
+});
+
 test("old passive stall records resolve on reevaluation and retain the original system messages", () => {
   const f = fixture(); const member = f.member("conductor");
   for (const kind of ["system", "report"] as const) {

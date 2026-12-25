@@ -249,15 +249,31 @@ export function stepDownBlockers(db: Database): StepDownBlocker[] {
 }
 
 /** 줄에 남은 아침 브리핑을 거둔다. 33 의 서버는 보통 소식으로 보내는데, 그 턴에 도구를 막는 장치가 없다. 이미 넣기 시작한 것은 두고 전달 확인에 맡긴다. */
-function withdrawBriefings(db: Database): void {
-  if (!hasTable(db, "secretary_openers")) return;
+function withdrawBriefings(db: Database): WithdrawnBriefing[] {
+  if (!hasTable(db, "secretary_openers")) return [];
   const left = db.query<{ opener: string; delivery: string }, []>(`SELECT o.id AS opener, d.id AS delivery FROM secretary_openers o JOIN deliveries d ON d.id = o.delivery_id
     WHERE o.kind = 'briefing' AND o.state = 'queued' AND d.status IN ('queued','held') AND NOT EXISTS (SELECT 1 FROM delivery_dispatch_items i JOIN delivery_dispatches x ON x.id = i.dispatch_id
       WHERE i.delivery_id = d.id AND x.transport_state IN ('write_started','unknown','accepted'))`).all();
+  const withdrawn: WithdrawnBriefing[] = [];
   for (const { opener, delivery } of left) {
+    withdrawn.push({ opener, delivery, before: db.query<BriefingBefore, [string]>(`SELECT d.status, d.hold_reason, d.last_error, r.phase, r.reason, r.next_check_at
+      FROM deliveries d LEFT JOIN delivery_recovery r ON r.delivery_id = d.id WHERE d.id = ?`).get(delivery)! });
     db.query("UPDATE deliveries SET status = 'failed', last_error = '이전 판으로 내려 아침 브리핑을 거뒀습니다' WHERE id = ?").run(delivery);
     db.query("UPDATE delivery_recovery SET phase = 'stopped', reason = 'withdrawn', next_check_at = NULL, version = version + 1 WHERE delivery_id = ?").run(delivery);
     db.query("UPDATE secretary_openers SET state = 'off', updated_at = ? WHERE id = ?").run(Date.now(), opener);
+  }
+  return withdrawn;
+}
+interface BriefingBefore { status: string; hold_reason: string | null; last_error: string | null; phase: string | null; reason: string | null; next_check_at: string | null }
+/** 내리며 거둔 아침 브리핑과 그 앞의 상태. 되돌리기가 실패해 원래대로 돌릴 때 쓴다. */
+export interface WithdrawnBriefing { opener: string; delivery: string; before: BriefingBefore }
+/** withdrawBriefings 를 되돌린다. 거둔 뒤 누가 바꾼 줄은 그대로 둔다. */
+export function restoreBriefings(db: Database, withdrawn: readonly WithdrawnBriefing[]): void {
+  for (const { opener, delivery, before } of withdrawn) {
+    if (!db.query("UPDATE deliveries SET status = ?, hold_reason = ?, last_error = ? WHERE id = ? AND status = 'failed'").run(before.status, before.hold_reason, before.last_error, delivery).changes) continue;
+    if (before.phase !== null) db.query("UPDATE delivery_recovery SET phase = ?, reason = ?, next_check_at = ?, version = version + 1 WHERE delivery_id = ? AND phase = 'stopped' AND reason = 'withdrawn'")
+      .run(before.phase, before.reason, before.next_check_at, delivery);
+    db.query("UPDATE secretary_openers SET state = 'queued', updated_at = ? WHERE id = ? AND state = 'off'").run(Date.now(), opener);
   }
 }
 
@@ -265,7 +281,7 @@ function withdrawBriefings(db: Database): void {
  * 판 번호만 33(자료 그림을 파일로 옮긴 DB 면 1033)으로 되돌린다. 표·칸·줄은 그대로 두고, 줄에 남은 아침 브리핑만 거둔다. 서버가 멈춰 있고 홈 잠금을 쥔 쪽만 부른다.
  * 판과 함께 바뀌어야 하는 것은 `together` 에 넣는다. 같은 거래라 도중에 꺼지거나 실패하면 둘 다 바뀌지 않는다.
  */
-export function stepDownTo33(db: Database, together?: () => void): void {
+export function stepDownTo33(db: Database, together?: () => void): WithdrawnBriefing[] {
   // db.transaction() 을 쓰지 않는다: 닫은 뒤에도 연결이 반쯤 남아, 이어서 DB 파일을 옮기는 되돌리기와 부딪힌다(tests/lifecycle-upgrade.test.ts withStore).
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -274,9 +290,10 @@ export function stepDownTo33(db: Database, together?: () => void): void {
     const blockers = stepDownBlockers(db);
     if (blockers.length) throw new Error(`33 으로 내리지 못합니다: ${blockers.map(blocker => `${blocker.code} ${blocker.count}`).join(", ")}`);
     together?.();
-    withdrawBriefings(db);
+    const withdrawn = withdrawBriefings(db);
     db.exec(`PRAGMA user_version = ${stored - 1}`);
     db.exec("COMMIT");
+    return withdrawn;
   } catch (error) {
     if (db.inTransaction) db.exec("ROLLBACK");
     throw error;

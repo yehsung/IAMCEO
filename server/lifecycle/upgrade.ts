@@ -17,7 +17,7 @@ import {
 import { adoptionLine, describeRehearsal, rehearseDatabase, type Rehearse } from "./rehearse.ts";
 import { compareVersions, releaseSource, stageRelease, type ReleaseTools } from "./release.ts";
 import { databaseSchema, moveBundle, restoreDatabase, snapshotDatabase, waitHomeOwner, waitReady, type ReadinessCheck } from "./runtime.ts";
-import { planStepDown, schedulesLine, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type ProgramProcesses, type StepDownPlan } from "./step-down.ts";
+import { planStepDown, runningPrograms, stopRunningPrograms, schedulesLine, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type ProgramProcesses, type StepDownPlan } from "./step-down.ts";
 import { keptAsideCopies, latestRollbackTarget, newUpgradeId, pruneUpgradeRecords, saveUpgradeRecord, upgradeDir, type UpgradeRecord } from "./state.ts";
 import { savedTailnetHttps, TAILNET_SERVE_OFF_COMMAND, turnOffTailnetHttps } from "./tailnet-off.ts";
 import type { TailscaleRunner } from "../tailnet-https.ts";
@@ -225,7 +225,31 @@ function stepDownFor(record: UpgradeRecord, live: string): StepDownPlan | null {
 
 /** 스키마가 올라간 DB 를 직전 판에 맞추는 방법. auto 는 자동 되돌리기: 막히면 사본으로 간다(새 서버가 한 번도 준비되지 않아 잃을 대화가 없다). */
 interface RollBackDatabase { way: "step-down" | "auto" | "copy"; stopPrograms?: boolean }
-interface RolledBack { databaseRestored: boolean; steppedDown: boolean; closedUploads: number }
+interface RolledBack { databaseRestored: boolean; steppedDown: boolean; closedUploads: number;
+  /** 사본으로 돌아가 이제 앱에서 끌 수 없는 채로 도는 프로그램의 이름. */
+  leftPrograms: string[] }
+
+/** 오류 글 뒤에 붙이는 문장. 되돌릴 수 없었던 것을 사람에게 알린다. */
+const httpsOffNote = () => say(" HTTPS 주소는 꺼져 있습니다. 쓰려면 설정 → 연결 → HTTPS 주소에서 켜세요.", " The HTTPS address is off. Turn it on in Settings › Connection › HTTPS address to use it again.");
+const programsOffNote = (count: number) => count ? say(` 켜 둔 프로그램 ${count}개는 꺼진 채입니다. 필요하면 앱에서 다시 켜세요.`, ` ${count} program(s) that were running stay stopped. Start them again in the app if you need them.`) : "";
+const programsLeftLine = (names: readonly string[]) => say(`켜 둔 프로그램 ${names.length}개가 계속 돕니다: ${names.join(", ")}. 되돌린 판의 앱에는 보이지 않으니 필요 없으면 활성 상태 보기에서 끄세요.`,
+  `${names.length} program(s) keep running: ${names.join(", ")}. The earlier version's app doesn't show them, so quit them in Activity Monitor if you don't need them.`);
+
+/** 판을 바꾸다 새 판을 띄우기 전에 실패했다. 옮긴 것을 제자리로 돌리고, 기록을 쓰지 못하는 상태(디스크 가득 참)여도 서비스를 꼭 다시 올린다. */
+async function abortUpgrade(record: UpgradeRecord, ctx: Context, error: unknown, putBack: () => void, note = ""): Promise<never> {
+  const reason = error instanceof Error ? error.message : String(error), problems: string[] = [];
+  const attempt = (what: () => void) => { try { what(); } catch (e) { problems.push(e instanceof Error ? e.message : String(e)); } };
+  attempt(putBack);
+  try { save(record, { phase: "aborted", error: reason }); } catch { /* 기록을 못 남겨도 서버는 올린다 */ }
+  try { await startService(ctx.control); }
+  catch (e) {
+    problems.push(e instanceof Error ? e.message : String(e));
+    throw new LifecycleError(say(`업그레이드하지 못했고 서버가 꺼져 있습니다. IAMCEO 앱에서 ‘이 Mac에서 시작’을 누르거나 iamceo service install 을 실행하세요. 이유: ${reason} / ${problems.join(" / ")}`,
+      `The upgrade failed and the server is off. Press 'Start on this Mac' in the IAMCEO app or run iamceo service install. Reason: ${reason} / ${problems.join(" / ")}`) + note);
+  }
+  if (!problems.length && !note) throw error;
+  throw new LifecycleError([reason, ...problems].join(" / ") + note);
+}
 
 /**
  * 기록된 직전 판으로 돌린다(자동·수동 공용). 순서: 실패할 조건 확인 → 서비스 내림 → (34 → 33 이면 내릴 수 있는지 확인) → 앱 묶음 또는 커밋 되돌리기 →
@@ -245,7 +269,9 @@ async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context,
       `Could not stop the service, so nothing was rolled back: ${error instanceof Error ? error.message : String(error)}`));
   }
   const undo: (() => void | Promise<void>)[] = [];
-  const done: RolledBack = { databaseRestored: false, steppedDown: false, closedUploads: 0 };
+  const done: RolledBack = { databaseRestored: false, steppedDown: false, closedUploads: 0, leftPrograms: [] };
+  let stoppedPrograms = 0;
+  const programDeps = { processes: ctx.processes, sleep: ctx.sleep, stopped: (count: number) => { stoppedPrograms = count; } };
   let way = database.way;
   try {
     // 0. 내릴 수 있는지. 막히면 코드를 바꾸기 전에 멈춘다(자동이면 사본으로 간다).
@@ -284,13 +310,16 @@ async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context,
       const live = join(owner.home, "iamceo.db");
       const now = existsSync(live) ? databaseSchema(live) : null;
       if (way !== "copy") {
-        const lowered = await stepDownDatabase(owner, { closeUploads: true, stopPrograms: database.stopPrograms }, { processes: ctx.processes, sleep: ctx.sleep });
+        const lowered = await stepDownDatabase(owner, { closeUploads: true, stopPrograms: database.stopPrograms }, programDeps);
         Object.assign(done, { steppedDown: true, closedUploads: lowered.closed });
         undo.push(async () => {
           const again = await waitHomeOwner(inst.home, ctx.stopTimeoutMs, ctx.sleep);
           try { lowered.undo(); } finally { again.release(); }
         });
       } else if (record.database && record.from.schemaVersion !== null && now !== null && needsOlderDatabase(record.from.schemaVersion, now)) {
+        // 되돌린 DB 에는 프로그램 기록이 없다. 옮기기 앞에 끄거나, 무엇이 도는지 적어 둔다.
+        if (database.stopPrograms && runningPrograms(live, owner.home, ctx.processes).length) stoppedPrograms = await stopRunningPrograms(owner, programDeps);
+        done.leftPrograms = runningPrograms(live, owner.home, ctx.processes);
         const aside = join(dir, `after-upgrade-${when}`);
         restoreDatabase(owner, record.database, aside);
         done.databaseRestored = true;
@@ -310,17 +339,17 @@ async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context,
     } catch (undoError) {
       throw new LifecycleError(`${reason} / ${say("원래대로 돌리지도 못했습니다", "putting things back failed too")}: ${undoError instanceof Error ? undoError.message : String(undoError)}`);
     }
-    throw new RollbackKept(say(`되돌리기가 실패해 바꾼 것을 모두 원래대로 돌렸습니다${wasLoaded ? "(서비스도 다시 올렸습니다)" : ""}. 이유: ${reason}`,
-      `The rollback failed, so everything it changed was put back${wasLoaded ? " (and the service was started again)" : ""}. Reason: ${reason}`));
+    throw new RollbackKept(say(`되돌리기가 실패해 바꾼 것을 모두 원래대로 돌렸습니다${wasLoaded ? "(서비스도 다시 올렸습니다)" : ""}.${programsOffNote(stoppedPrograms)} 이유: ${reason}`,
+      `The rollback failed, so everything it changed was put back${wasLoaded ? " (and the service was started again)" : ""}.${programsOffNote(stoppedPrograms)} Reason: ${reason}`));
   }
 }
 
 /**
  * 켜 둔 HTTPS 주소(tailscale serve)를 판을 바꾸기 전에 끈다. 되돌리는 판(rollback, 낮은 판으로의 upgrade)은 HTTPS 이전 판일 수 있고,
  * 그 판은 serve 를 거친 tailnet 기기의 요청을 이 Mac(127.0.0.1)의 요청으로 보아 접속 코드 교체·모두 끊기를 기기 열쇠로 받아 준다.
- * 끄지 못하면 바꾸지 않고 멈춘다. 앞으로 가는 upgrade 와 그 자동 되돌리기(켤 때 쓰던 판으로 돌아간다)는 끄지 않는다.
+ * 끄지 못하면 바꾸지 않고 멈춘다. 앞으로 가는 upgrade 와 그 자동 되돌리기(켤 때 쓰던 판으로 돌아간다)는 끄지 않는다. 껐으면 true.
  */
-async function turnOffHttpsBeforeGoingBack(ctx: Context, inst: Installation, config: Config, what: string): Promise<void> {
+async function turnOffHttpsBeforeGoingBack(ctx: Context, inst: Installation, config: Config, what: string): Promise<boolean> {
   const off = await turnOffTailnetHttps(config, inst.home, { fetch: ctx.fetch, ...(ctx.tailscale ? { run: ctx.tailscale } : {}), log: ctx.log });
   if (off.state === "failed") {
     throw new LifecycleError(say(`HTTPS 주소를 끄지 못해 ${what} 않았습니다(${off.detail ?? "?"}). 설정 → 연결 → HTTPS 주소에서 끄거나 터미널에서 ${TAILNET_SERVE_OFF_COMMAND} 로 끈 뒤 다시 실행하세요.`,
@@ -328,6 +357,7 @@ async function turnOffHttpsBeforeGoingBack(ctx: Context, inst: Installation, con
   }
   if (off.state === "off") ctx.log(say("HTTPS 주소(tailscale serve)를 껐습니다. 바꾼 뒤 다시 쓰려면 설정 → 연결 → HTTPS 주소에서 켜세요.",
     "Turned off the HTTPS address (tailscale serve). To use it again afterwards, turn it on in Settings › Connection › HTTPS address."));
+  return off.state === "off";
 }
 
 /** 되돌리기 미리 보기·계획의 HTTPS 한 줄. 켠 기록이 있을 때만. */
@@ -340,7 +370,8 @@ function httpsPlanLine(inst: Installation): string | null {
 async function autoRollback(record: UpgradeRecord, inst: Installation, ctx: Context, config: Config, timeoutMs: number, reason: string): Promise<never> {
   ctx.log(say(`새 판이 준비되지 않았습니다(${reason}). 직전 판 ${record.from.version} 으로 되돌립니다.`, `The new build was not ready (${reason}). Rolling back to ${record.from.version}.`));
   try {
-    const { databaseRestored: restored, steppedDown } = await rollBack(record, inst, ctx, config, timeoutMs, { way: "auto" });
+    const { databaseRestored: restored, steppedDown, leftPrograms } = await rollBack(record, inst, ctx, config, timeoutMs, { way: "auto" });
+    if (leftPrograms.length) ctx.log(programsLeftLine(leftPrograms));
     save(record, { phase: "rolled_back", rolledBackAt: ctx.now().toISOString(), error: reason });
     throw new LifecycleError(say(
       `업그레이드하지 못해 직전 판 ${record.from.version} 으로 되돌렸습니다${restored ? "(DB 도 업그레이드 전 사본으로 되돌렸습니다)" : steppedDown ? "(DB 는 대화를 그대로 둔 채 판 번호만 33 으로 내렸습니다)" : ""}. 이유: ${reason}. 기록: ${upgradeDir(inst.home, record.id)}`,
@@ -387,7 +418,7 @@ async function upgradeRelease(inst: Extract<Installation, { kind: "release" }>, 
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const staged = await stageRelease(source, join(dirname(inst.app), `.iamceo-upgrade-${id}`), { tools: ctx.releaseTools, fetch: ctx.fetch, scratch: ctx.scratch, log: ctx.log })
     .catch(error => { rmSync(dir, { recursive: true, force: true }); throw error; });
-  let record: UpgradeRecord | undefined;
+  let record: UpgradeRecord | undefined, note = "";
   try {
     const order = compareVersions(staged.version, current);
     if (order === 0 && !options.force) {
@@ -397,8 +428,6 @@ async function upgradeRelease(inst: Extract<Installation, { kind: "release" }>, 
     }
     if (order < 0 && !options.allowDowngrade) throw new LifecycleError(say(`받은 판(${staged.version})이 지금 판(${current})보다 낮습니다. 직전 판으로 돌아가려면 iamceo rollback 을 쓰세요.`,
       `The downloaded build (${staged.version}) is older than the current one (${current}). Use iamceo rollback to return to the previous build.`));
-    // 낮은 판은 HTTPS 이전 판일 수 있다. 켜 둔 HTTPS 주소를 먼저 끈다(끄지 못하면 바꾸지 않는다).
-    if (order < 0) await turnOffHttpsBeforeGoingBack(ctx, inst, config, say("낮은 판으로 바꾸지", "downgrade"));
     const daemon = join(staged.app, "Contents", "Resources", "runtime", "iamceo");
     if (probe(ctx, [daemon], "version") !== staged.version) throw new LifecycleError(say("받은 앱의 서버가 다른 버전을 답합니다", "The server inside the downloaded app reports a different version"));
     const newBuild = probe(ctx, [daemon], "build-id"), oldBuild = probe(ctx, [inst.daemon], "build-id");
@@ -418,6 +447,11 @@ async function upgradeRelease(inst: Extract<Installation, { kind: "release" }>, 
     };
     copyFileSync(inst.plist.path, record.plist);
     saveUpgradeRecord(record);
+    // 낮은 판은 HTTPS 이전 판일 수 있다. 확인과 예행이 모두 끝난 뒤, 서버가 아직 떠 있을 때 켜 둔 HTTPS 주소를 끈다(끄지 못하면 바꾸지 않는다).
+    if (order < 0) {
+      try { if (await turnOffHttpsBeforeGoingBack(ctx, inst, config, say("낮은 판으로 바꾸지", "downgrade"))) note = httpsOffNote(); }
+      catch (error) { record = undefined; throw error; }
+    }
   } catch (error) {
     staged.cleanup();
     if (!record) rmSync(dir, { recursive: true, force: true });
@@ -425,23 +459,27 @@ async function upgradeRelease(inst: Extract<Installation, { kind: "release" }>, 
   }
   // 여기서부터 서비스를 바꾼다.
   ctx.log(say(`서비스를 내리고 ${current} → ${staged.version} 으로 바꿉니다`, `Stopping the service and replacing ${current} with ${staged.version}`));
+  const previous = join(dir, "previous.app");
   try {
     await stopService(ctx.control, ctx.stopTimeoutMs);
     save(record, { phase: "stopped" });
     const schema = await snapshotStopped(ctx, inst, join(dir, "iamceo.db"));
     save(record, { database: schema === null ? null : join(dir, "iamceo.db"), from: { ...record.from, schemaVersion: schema } });
-    const previous = join(dir, "previous.app");
     moveBundle(inst.app, previous);
     save(record, { previousApp: previous });
-    try { moveBundle(staged.app, inst.app); }
-    catch (error) { moveBundle(previous, inst.app); save(record, { previousApp: undefined }); throw error; }
+    moveBundle(staged.app, inst.app);
     save(record, { phase: "replaced" });
   } catch (error) {
-    // 아직 새 판을 띄우지 않았다. 원래 판을 다시 올리고 멈춘다.
-    staged.cleanup();
-    save(record, { phase: "aborted", error: error instanceof Error ? error.message : String(error) });
-    try { await startService(ctx.control); } catch { /* 아래 오류와 함께 알린다 */ }
-    throw error;
+    // 아직 새 판을 띄우지 않았다. 옮긴 앱을 제자리로 돌리고 원래 판을 다시 올린 뒤 멈춘다.
+    const changing = record;
+    return abortUpgrade(changing, ctx, error, () => {
+      try {
+        if (!existsSync(previous)) return;
+        if (existsSync(inst.app)) moveBundle(inst.app, existsSync(staged.app) ? join(dir, "aborted.app") : staged.app);
+        moveBundle(previous, inst.app);
+        changing.previousApp = undefined;
+      } finally { staged.cleanup(); }
+    }, note);
   }
   staged.cleanup();
   try {
@@ -449,7 +487,8 @@ async function upgradeRelease(inst: Extract<Installation, { kind: "release" }>, 
     save(record, { phase: "started" });
     await ctx.readiness(config, { buildId: record.to.buildId, version: record.to.version }, timeoutMs);
   } catch (error) {
-    return autoRollback(record, inst, ctx, config, timeoutMs, error instanceof Error ? error.message : String(error));
+    const failed = await autoRollback(record, inst, ctx, config, timeoutMs, error instanceof Error ? error.message : String(error)).catch(e => e as Error);
+    throw note ? new LifecycleError(failed.message + note) : failed;
   }
   save(record, { phase: "done", finishedAt: ctx.now().toISOString() });
   pruneUpgradeRecords(inst.home);
@@ -506,12 +545,10 @@ async function upgradeGit(inst: Extract<Installation, { kind: "git" }>, options:
     const schema = await snapshotStopped(ctx, inst, join(dir, "iamceo.db"));
     save(record, { database: schema === null ? null : join(dir, "iamceo.db"), from: { ...record.from, schemaVersion: schema } });
     gitOrFail(ctx, inst.checkout, "reset", "--keep", target);
+    save(record, { phase: "replaced" });
   } catch (error) {
-    save(record, { phase: "aborted", error: error instanceof Error ? error.message : String(error) });
-    try { await startService(ctx.control); } catch { /* 아래 오류와 함께 알린다 */ }
-    throw error;
+    return abortUpgrade(record, ctx, error, () => { if (gitOrFail(ctx, inst.checkout, "rev-parse", "HEAD") !== old) gitOrFail(ctx, inst.checkout, "reset", "--keep", old); });
   }
-  save(record, { phase: "replaced" });
   let reason: string | null = null;
   try {
     bunInstall(ctx, inst);
@@ -643,6 +680,9 @@ export async function rollback(options: RollbackOptions, deps: LifecycleDeps = {
   if (needsDatabase && picturesMovedSince(record.from.schemaVersion!, schema!)) ctx.log(say(
     "업그레이드 뒤에 자료 그림을 파일로 옮겼습니다. 직전 판은 이 DB를 열지 못합니다. 먼저 iamceo files pictures put-back 으로 그림을 DB에 되돌려 놓으면 DB 사본으로 돌아가지 않아도 될 수 있습니다.",
     "Artifact pictures were moved to files after the upgrade, and the previous build cannot open this database. Run iamceo files pictures put-back first and the pre-upgrade copy may not be needed."));
+  const programs = needsDatabase ? runningPrograms(live, inst.home, ctx.processes) : [];
+  if (programs.length) ctx.log(options.stopPrograms ? say(`켜 둔 프로그램 ${programs.length}개를 끄고 되돌립니다: ${programs.join(", ")}`, `${programs.length} running program(s) are stopped first: ${programs.join(", ")}`)
+    : `${programsLeftLine(programs)} ${say("--stop-programs 를 붙이면 끄고 되돌립니다.", "Add --stop-programs to stop them first.")}`);
   const httpsLine = httpsPlanLine(inst);
   if (httpsLine) ctx.log(httpsLine);
   if (options.dryRun) return { status: "dry_run", mode: inst.kind, from: record.to.version, to: record.from.version, id: record.id, databaseRestored: needsDatabase, ...(stepDown ? { steppedDown: true as const } : {}) };
@@ -650,7 +690,7 @@ export async function rollback(options: RollbackOptions, deps: LifecycleDeps = {
   if (inst.kind === "release" && ctx.appRunning()) throw new LifecycleError(say("IAMCEO 앱을 종료한 뒤 다시 실행하세요. 실행 중인 앱은 바꾸지 않습니다.", "Quit the IAMCEO app and run this again. A running app is never replaced."));
   const config = serviceConfig(inst, ctx);
   // 직전 판은 HTTPS 이전 판일 수 있다. 켜 둔 HTTPS 주소를 먼저 끈다(지금 도는 서버가 끈다. 끄지 못하면 되돌리지 않는다).
-  if (httpsLine) await turnOffHttpsBeforeGoingBack(ctx, inst, config, say("되돌리지", "roll back"));
+  const note = httpsLine && await turnOffHttpsBeforeGoingBack(ctx, inst, config, say("되돌리지", "roll back")) ? httpsOffNote() : "";
   let outcome: RolledBack;
   try { outcome = await rollBack(record, inst, ctx, config, options.timeoutMs ?? 120_000, { way: stepDown ? "step-down" : "copy", stopPrograms: options.stopPrograms }); }
   catch (error) {
@@ -658,12 +698,13 @@ export async function rollback(options: RollbackOptions, deps: LifecycleDeps = {
     // 바꾼 것이 모두 원래대로라면 기록을 그대로 두어 다시 되돌릴 수 있게 한다.
     if (error instanceof RollbackKept) {
       throw new LifecycleError(say(`${detail}. 기록은 그대로라 원인을 고친 뒤 다시 iamceo rollback 할 수 있습니다. 로그: ${join(inst.home, "logs")}`,
-        `${detail}. The record is unchanged, so you can run iamceo rollback again once the cause is fixed. Logs: ${join(inst.home, "logs")}`));
+        `${detail}. The record is unchanged, so you can run iamceo rollback again once the cause is fixed. Logs: ${join(inst.home, "logs")}`) + note);
     }
-    save(record, { phase: "rollback_failed", error: detail });
+    try { save(record, { phase: "rollback_failed", error: detail }); } catch { /* 기록 실패는 아래 안내로 대신한다 */ }
     throw new LifecycleError(say(`되돌리기를 끝내지 못했습니다(${detail}). 직접 확인할 것: 기록 ${upgradeDir(inst.home, record.id)}, 로그 ${join(inst.home, "logs")}`,
-      `The rollback did not finish (${detail}). Check the record ${upgradeDir(inst.home, record.id)} and the logs in ${join(inst.home, "logs")}`));
+      `The rollback did not finish (${detail}). Check the record ${upgradeDir(inst.home, record.id)} and the logs in ${join(inst.home, "logs")}`) + note);
   }
+  if (outcome.leftPrograms.length) ctx.log(programsLeftLine(outcome.leftPrograms));
   const restored = outcome.databaseRestored;
   save(record, { phase: "rolled_back", rolledBackAt: ctx.now().toISOString() });
   const kept = keptAsideCopies(inst.home, record.id).filter(path => path.includes("after-upgrade-"));

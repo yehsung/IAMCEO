@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { plainSchemaVersion } from "../artifact-pictures.ts";
 import { say } from "../cli-text.ts";
-import { activeSchedules, stepDownBlockers, stepDownTo33, V34_SCHEMA_VERSION, type StepDownBlocker } from "../db-v34.ts";
+import { activeSchedules, restoreBriefings, stepDownBlockers, stepDownTo33, V34_SCHEMA_VERSION, type StepDownBlocker, type WithdrawnBriefing } from "../db-v34.ts";
 import { normalizeHome, type HomeOwner } from "../home-owner.ts";
 import { LifecycleError } from "./launchd.ts";
 
@@ -86,13 +86,15 @@ export interface StepDownOptions {
   /** 열린 올리기·PR 카드를 닫는다. */
   closeUploads?: boolean;
 }
-export interface StepDownDeps { processes?: ProgramProcesses; sleep?: (ms: number) => Promise<unknown> }
+export interface StepDownDeps { processes?: ProgramProcesses; sleep?: (ms: number) => Promise<unknown>;
+  /** 프로그램을 끈 뒤 바로 부른다(그 뒤에 멈춰도 몇 개를 껐는지 말할 수 있게). */
+  stopped?: (count: number) => void }
 export interface StepDownResult {
   from: number;
   to: number;
   closed: number;
   stopped: number;
-  /** 내린 것을 되돌린다(판 번호와 닫은 카드). 끈 프로그램은 다시 켜지 않는다. 홈 잠금을 쥔 채 부른다. */
+  /** 내린 것을 되돌린다(판 번호, 닫은 카드, 거둔 아침 브리핑). 끈 프로그램은 다시 켜지 않는다. 홈 잠금을 쥔 채 부른다. */
   undo: () => void;
 }
 
@@ -108,15 +110,16 @@ export async function stepDownDatabase(owner: HomeOwner, options: StepDownOption
     db.exec("PRAGMA busy_timeout = 5000");
     db.exec("PRAGMA foreign_keys = ON");
     const stopped = options.stopPrograms ? await stopPrograms(db, owner.home, deps) : 0;
+    if (stopped) deps.stopped?.(stopped);
     const left = stepDownBlockers(db), stuck = left.find(blocker => blocker.code === "program_running");
     if (stuck && options.stopPrograms) throw new LifecycleError(say(`켜 둔 프로그램 ${stuck.count}개를 끄지 못해 DB 를 내리지 않았습니다. 활성 상태 보기에서 끈 뒤 다시 하세요.`,
       `${stuck.count} program(s) could not be stopped, so the database was not lowered. Quit them in Activity Monitor and try again.`));
     if (left.length) throw new StepDownBlocked(left);
     // 카드 닫기와 판 번호를 한 거래에 넣는다. 판만 내려간 채 꺼지면 다시 불러도 '이미 33' 이라 카드를 닫을 길이 없다.
     let closed: string[] = [];
-    stepDownTo33(db, () => { if (options.closeUploads) closed = closeUploads(db, plan.uploads.map(card => card.id)); });
+    const withdrawn = stepDownTo33(db, () => { if (options.closeUploads) closed = closeUploads(db, plan.uploads.map(card => card.id)); });
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    return { from: plan.from, to: plan.to, closed: closed.length, stopped, undo: () => putBack(path, plan, closed) };
+    return { from: plan.from, to: plan.to, closed: closed.length, stopped, undo: () => putBack(path, plan, closed, withdrawn) };
   } finally { db.close(); }
 }
 
@@ -136,7 +139,7 @@ function closeUploads(db: Database, ids: string[]): string[] {
   return closed;
 }
 
-function putBack(path: string, plan: StepDownPlan, closed: string[]): void {
+function putBack(path: string, plan: StepDownPlan, closed: string[], withdrawn: WithdrawnBriefing[]): void {
   const db = new Database(path, { readwrite: true, create: false });
   try {
     db.exec("PRAGMA busy_timeout = 5000");
@@ -147,6 +150,7 @@ function putBack(path: string, plan: StepDownPlan, closed: string[]): void {
         const reopened = db.query("UPDATE decisions SET status = 'open', close_reason = NULL, closed_by = NULL, closed_at = NULL, updated_at = ? WHERE id = ? AND status = 'closed'").run(new Date().toISOString(), id).changes;
         if (reopened) db.query("UPDATE server_cards SET state = 'asked', updated_at = ? WHERE decision_id = ? AND state = 'closed'").run(Date.now(), id);
       }
+      restoreBriefings(db, withdrawn);
       db.exec("COMMIT");
     } catch (error) { if (db.inTransaction) db.exec("ROLLBACK"); throw error; }
   } finally { db.close(); }
@@ -175,6 +179,30 @@ const realProcesses: ProgramProcesses = {
   // 프로그램은 자기 묶음의 맨 앞으로 띄운다(detached). 묶음 전체에 보낸다.
   signal(pid, signal) { try { process.kill(-pid, signal); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; } },
 };
+
+/** 이 홈에서 켜 둔 채 지금도 도는 프로그램의 이름. 프로그램 기록이 없거나 읽을 수 없는 DB 면 빈 목록(상한 DB 를 사본으로 되돌리는 길을 막지 않는다). */
+export function runningPrograms(path: string, home: string, processes: ProgramProcesses = realProcesses): string[] {
+  if (!existsSync(path)) return [];
+  try { return readRunningPrograms(path, home, processes); } catch { return []; }
+}
+function readRunningPrograms(path: string, home: string, processes: ProgramProcesses): string[] {
+  const db = new Database(path, { readwrite: true, create: false });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'member_runs'").get()) return [];
+    return db.query<{ name: string; pid: number | null; proc_started: string | null; home: string }, []>("SELECT name, pid, proc_started, home FROM member_runs WHERE state IN ('starting','running') ORDER BY rowid").all()
+      .filter(row => {
+        if (row.pid === null || row.pid <= 1 || normalizeHome(row.home) !== normalizeHome(home)) return false;
+        const started = processes.startedAt(row.pid);
+        return started !== null && (row.proc_started === null || started === row.proc_started);
+      }).map(row => row.name);
+  } finally { db.close(); }
+}
+/** DB 를 사본으로 되돌리기 앞에 켜 둔 프로그램을 끈다. 끈 수를 준다. 홈 잠금을 쥔 쪽만 부른다. */
+export async function stopRunningPrograms(owner: HomeOwner, deps: StepDownDeps = {}): Promise<number> {
+  const db = new Database(join(owner.home, "iamceo.db"), { readwrite: true, create: false });
+  try { db.exec("PRAGMA busy_timeout = 5000"); return await stopPrograms(db, owner.home, deps); } finally { db.close(); }
+}
 
 /** 적힌 프로그램을 끈다. 끄지 못한 것은 줄을 그대로 두어 막는 까닭으로 남는다. 다른 홈에서 켠 줄(DB 사본)은 손대지 않고 꺼진 것으로 적는다. */
 async function stopPrograms(db: Database, home: string, deps: StepDownDeps): Promise<number> {

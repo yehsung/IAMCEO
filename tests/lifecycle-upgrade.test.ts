@@ -1,5 +1,5 @@
 // iamceo upgrade · rollback (D2). 임시 홈·가짜 launchctl·가짜 릴리스·가짜 준비 확인만 쓴다. 실제 launchd·앱·네트워크는 부르지 않는다.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +11,7 @@ import { MIGRATIONS } from "../server/db.ts";
 import { LifecycleError } from "../server/lifecycle/launchd.ts";
 import { releaseSource, type ReleaseTools } from "../server/lifecycle/release.ts";
 import type { RehearsalResult } from "../server/lifecycle/rehearse.ts";
+import * as state from "../server/lifecycle/state.ts";
 import { listUpgradeRecords, latestRollbackTarget } from "../server/lifecycle/state.ts";
 import { readinessBudget, rollback, upgrade, type CommandRunner, type LifecycleDeps } from "../server/lifecycle/upgrade.ts";
 
@@ -358,6 +359,29 @@ describe("설치판 업그레이드", () => {
       expect(latestRollbackTarget(f.home)?.phase).toBe("done");
     });
 
+    test("낮은 판의 예행이 실패하면 HTTPS 주소를 끄지 않는다. 끈 뒤에 실패하면 꺼져 있다고 알린다", async () => {
+      const f = releaseFixture();
+      remember(f.home);
+      const server = fakeServer(() => Response.json({ state: "off", checkedAt: "2026-11-13T00:00:00.000Z" }));
+      f.failing.add("0.2.2");
+      await expect(upgrade({ from: f.release("0.2.2"), allowDowngrade: true }, f.deps({ fetch: server.fetch }))).rejects.toThrow("HTTPS 주소는 꺼져 있습니다");
+      expect(server.calls).toEqual([{ enabled: false }]);
+      expect(f.service.current).toBe("0.2.3");
+      f.failRehearsal();
+      await expect(upgrade({ from: f.release("0.2.2"), allowDowngrade: true }, f.deps({ fetch: server.fetch }))).rejects.toThrow();
+      expect(server.calls).toHaveLength(1);
+    });
+
+    test("rollback 이 HTTPS 를 끈 뒤 실패하면 꺼져 있다고 알린다", async () => {
+      const f = releaseFixture();
+      await upgrade({ from: f.release("0.2.4") }, f.deps());
+      remember(f.home);
+      f.failing.add("0.2.3");
+      const server = fakeServer(() => Response.json({ state: "off", checkedAt: "2026-11-13T00:00:00.000Z" }));
+      await expect(rollback({}, f.deps({ fetch: server.fetch }))).rejects.toThrow(/원래대로 돌렸습니다.*HTTPS 주소는 꺼져 있습니다/);
+      expect(f.service.current).toBe("0.2.4");
+    });
+
     test("낮은 판으로 바꾸는 upgrade(--allow-downgrade)도 먼저 끈다. 앞으로 가는 upgrade 는 묻지 않는다", async () => {
       const f = releaseFixture();
       remember(f.home);
@@ -370,6 +394,51 @@ describe("설치판 업그레이드", () => {
       expect(await upgrade({ from: f.release("0.2.2"), allowDowngrade: true }, f.deps({ fetch: server.fetch }))).toMatchObject({ status: "upgraded", to: "0.2.2" });
       expect(server.calls).toEqual([{ enabled: false }]);
     });
+  });
+
+  /** 조건이 맞은 뒤부터 업그레이드 기록을 쓰지 못한다(디스크 가득 참). */
+  const recordsFailWhen = (full: () => boolean) => {
+    const real = state.saveUpgradeRecord;
+    const spy = spyOn(state, "saveUpgradeRecord").mockImplementation(record => { if (full()) throw new Error("ENOSPC: no space left on device"); real(record); });
+    cleanups.push(() => spy.mockRestore());
+  };
+
+  for (const when of ["서비스를 내린", "앱을 옮긴"]) test(`${when} 뒤 기록을 쓰지 못해도(디스크 가득 참) 원래 판으로 서비스를 다시 올린다`, async () => {
+    const f = releaseFixture();
+    let filled = false;
+    recordsFailWhen(() => filled ||= when === "앱을 옮긴" ? !existsSync(f.app) : !f.service.loaded);
+    await expect(upgrade({ from: f.release("0.2.4") }, f.deps())).rejects.toThrow("ENOSPC");
+    expect(filled).toBe(true);
+    expect(f.service.current).toBe("0.2.3");
+    expect(versionAt(f.app)).toBe("0.2.3");
+  });
+
+  test("바꾸다 실패했는데 서비스도 다시 올리지 못하면 서버가 꺼져 있다고 말하고 켜는 방법을 알린다", async () => {
+    const f = releaseFixture();
+    recordsFailWhen(() => !f.service.loaded);
+    const launchctl = (...args: string[]) => args[0] === "bootstrap" ? { ok: false, output: "Operation not permitted" } : f.service.launchctl(...args);
+    await expect(upgrade({ from: f.release("0.2.4") }, f.deps({ launchctl }))).rejects.toThrow(/서버가 꺼져 있습니다.*iamceo service install.*ENOSPC/);
+  });
+
+  test("사본으로 되돌리면 켜 둔 프로그램을 알린다. --stop-programs 면 끄고 되돌린다", async () => {
+    for (const stopPrograms of [false, true]) {
+      const f = releaseFixture(), path = join(f.home, "iamceo.db");
+      f.onStart(version => { if (version === "0.2.4") bumpSchema(path); });
+      await upgrade({ from: f.release("0.2.4") }, f.deps());
+      const db = new Database(path);
+      db.query("INSERT INTO member_runs (id, project_id, member_name, name, command, cwd, state, pid, proc_started, home, updated_at) SELECT 'run', id, 'x', 'web', 'x', '/x', 'running', 4321, 'then', ?, 1 FROM projects WHERE is_hq = 0").run(f.home);
+      db.close();
+      let alive = true;
+      const deps = f.deps({ processes: { startedAt: () => alive ? "then" : null, signal: () => { alive = false; } } });
+      f.logs.length = 0;
+      await rollback({ dryRun: true, stopPrograms }, deps);
+      expect(f.logs.join("\n")).toContain(stopPrograms ? "프로그램 1개를 끄고 되돌립니다: web" : "프로그램 1개가 계속 돕니다: web");
+      expect(alive).toBe(true);
+      f.logs.length = 0;
+      expect(await rollback({ yes: true, stopPrograms }, deps)).toMatchObject({ status: "rolled_back", databaseRestored: true });
+      expect(alive).toBe(!stopPrograms);
+      expect(f.logs.join("\n").includes("계속 돕니다")).toBe(!stopPrograms);
+    }
   });
 
   test("--dry-run 은 계획만 보여 주고 받지도 바꾸지도 않는다(시험 환경에서도 된다)", async () => {
@@ -486,6 +555,28 @@ describe("34 → 33 되돌리기", () => {
     expect(f.service.current).toBe("0.4.0");
     f.failing.delete("0.3.5");
     expect(await rollback({}, f.deps())).toMatchObject({ status: "rolled_back", steppedDown: true });
+  });
+
+  test("직전 판이 준비되지 않으면 거둔 아침 브리핑도 줄에 돌려놓고, 끈 프로그램은 꺼진 채라고 알린다", async () => {
+    const f = await stepped();
+    const ids = sql(f.home, db => db.query<{ project: string }, []>("SELECT id AS project FROM projects WHERE is_hq = 0").get()!);
+    withStore(f.path, "createMember", [{ projectId: ids.project, handle: "secretary", name: "비서", role: "비서", kind: "secretary", origin: "runner", cwd: f.root }], f.env);
+    const member = sql(f.home, db => db.query<{ id: string }, []>("SELECT id FROM members WHERE kind = 'secretary'").get()!.id);
+    withStore(f.path, "enqueue", [{ projectId: ids.project, memberId: member, kind: "system", text: "아침 브리핑", wake: true }], f.env);
+    sql(f.home, db => db.query("INSERT INTO secretary_openers (id, project_id, kind, key, local_date, state, facts_json, delivery_id, created_at, updated_at) SELECT 'op', project_id, 'briefing', 'x', 'x', 'queued', '{}', id, 1, 1 FROM deliveries WHERE text = '아침 브리핑'").run());
+    f.program("running");
+    const briefing = () => sql(f.home, db => db.query("SELECT d.status, d.last_error, o.state, r.phase, r.reason FROM deliveries d JOIN secretary_openers o ON o.delivery_id = d.id LEFT JOIN delivery_recovery r ON r.delivery_id = d.id").get());
+    const before = briefing();
+    expect(before).toMatchObject({ status: "queued", state: "queued" });
+    let alive = true;
+    const processes = { startedAt: () => alive ? "then" : null, signal: () => { alive = false; } };
+    f.failing.add("0.3.5");
+    await expect(rollback({ stopPrograms: true }, f.deps({ processes }))).rejects.toThrow("켜 둔 프로그램 1개는 꺼진 채입니다");
+    expect(schemaOf(f.path)).toBe(34);
+    expect(briefing()).toEqual(before);
+    f.failing.delete("0.3.5");
+    await rollback({}, f.deps({ processes }));
+    expect(briefing()).toMatchObject({ status: "failed", state: "off" });
   });
 
   test("새 서버가 준비되지 못한 자동 되돌리기도 먼저 판 번호를 내린다. 막히면 사본으로 돌아간다", async () => {
@@ -611,6 +702,14 @@ describe("git 체크아웃 업그레이드", () => {
     expect(f.sh("rev-parse", "HEAD")).not.toBe(f.c1);
     f.sh("reset", "-q", "--hard", f.c2);
     expect(await rollback({}, f.deps())).toMatchObject({ status: "rolled_back", mode: "git" });
+    expect(f.sh("rev-parse", "HEAD")).toBe(f.c1);
+  });
+
+  test("커밋을 옮기다 실패하고 기록도 쓰지 못하면 서비스를 다시 올리고 커밋을 되돌린다", async () => {
+    const f = gitFixture(), real = state.saveUpgradeRecord;
+    const spy = spyOn(state, "saveUpgradeRecord").mockImplementation(record => { if (!f.service.loaded) throw new Error("ENOSPC"); real(record); });
+    try { await expect(upgrade({ target: "next" }, f.deps())).rejects.toThrow("ENOSPC"); } finally { spy.mockRestore(); }
+    expect(f.service.current).toBe("0.2.3");
     expect(f.sh("rev-parse", "HEAD")).toBe(f.c1);
   });
 

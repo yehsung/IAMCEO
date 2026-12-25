@@ -38,11 +38,11 @@ enum WebBrowserChoice: Codable, Sendable, Hashable {
     }
 
     static let nameMax = 40
-    /// 저장할 이름: 앞뒤 빈칸을 뺀다. 비었거나 40자를 넘거나 줄바꿈·제어 글자가 있으면 nil. 마지막 판단은 서버가 한다(web_browser_name).
+    /// 저장할 이름: 앞뒤 빈칸을 뺀다. 비었거나 40자를 넘거나 줄바꿈·제어 글자, 팀의 지침을 깨뜨릴 수 있는 기호가 있으면 nil. 마지막 판단은 서버가 한다(web_browser_name).
     static func savedName(_ text: String) -> String? {
-        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = text.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.unicodeScalars.count <= nameMax,
-              !name.unicodeScalars.contains(where: { [.control, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) }) else { return nil }
+              !name.unicodeScalars.contains(where: { [.control, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) || $0.properties.isBidiControl || "`{}[]<>".unicodeScalars.contains($0) }) else { return nil }
         return name
     }
 }

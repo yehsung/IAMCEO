@@ -17,7 +17,7 @@ enum WebBrowserText {
     static var name: String { String(localized: "브라우저 이름") }
     static var namePlaceholder: String { String(localized: "예: Claude in Chrome") }
     static var nameNote: String { String(localized: "팀에게 이 이름을 그대로 알려 줘요. 팀이 쓸 수 있게 Mac에 미리 준비해 두세요.") }
-    static var nameInvalid: String { String(localized: "40자까지 한 줄로 적어 주세요") }
+    static var nameInvalid: String { String(localized: "40자까지 한 줄로 적어 주세요. ` { } [ ] < > 는 쓸 수 없어요") }
     static var switchToOwn: String { String(localized: "IAMCEO 브라우저로 바꾸기") }
     static var switchConfirm: String { String(localized: "IAMCEO 브라우저로 바꿀까요?") }
     static var switchDetail: String { String(localized: "모든 프로젝트에 적용돼요. 처음 쓰면 전용 브라우저(약 200MB)를 받고, Aside에 로그인해 둔 사이트도 다시 로그인해야 해요.") }

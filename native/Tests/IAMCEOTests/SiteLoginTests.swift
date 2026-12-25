@@ -147,6 +147,15 @@ final class SiteLoginTests: XCTestCase {
         XCTAssertEqual(model.browser, .own); XCTAssertEqual(model.stage, .form); XCTAssertFalse(model.asideMissing)
     }
 
+    /// 다 받은 뒤 화면을 여는 동안과, 받을 것이 없는 Aside 에서는 받는 중이라고 말하지 않는다.
+    func testOpeningThePageIsNotADownload() async {
+        for next in [state(.preparing) { $0.progress = .init(percent: 100) }, state(.preparing) { $0.browser = .aside; $0.progress = .init(percent: 40) }] {
+            let model = SiteLoginModel(id: "d", card: card)
+            await model.refresh(FakeSiteLogin(next))
+            XCTAssertEqual(model.line?.text, "로그인 화면을 여는 중이에요"); XCTAssertEqual(model.stage, .preparing)
+        }
+    }
+
     /// 직접 정한 브라우저: 서버가 넣을 수 없으므로 상태를 읽기 전에도 칸을 보이지 않고, 누르면 그대로 끝난다.
     func testChosenBrowserIsSignedInByHand() async {
         var mine = card

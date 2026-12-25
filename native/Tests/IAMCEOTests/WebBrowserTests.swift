@@ -33,7 +33,7 @@ final class WebBrowserTests: XCTestCase {
 
     func testNameRules() {
         XCTAssertEqual(WebBrowserChoice.savedName("  Claude in Chrome \n"), "Claude in Chrome")
-        for bad in ["", "   ", "가\n나", "a\u{0007}b", "a\u{2028}b", String(repeating: "가", count: 41)] { XCTAssertNil(WebBrowserChoice.savedName(bad)) }
+        for bad in ["", "   ", "가\n나", "a\u{0007}b", "a\u{2028}b", "내 `Chrome`", "<b>", "a\u{202E}b", String(repeating: "가", count: 41)] { XCTAssertNil(WebBrowserChoice.savedName(bad)) }
         XCTAssertNotNil(WebBrowserChoice.savedName(String(repeating: "가", count: 40)))
     }
 

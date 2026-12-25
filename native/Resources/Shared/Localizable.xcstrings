@@ -40145,6 +40145,17 @@
         }
       }
     },
+    "로그인 화면을 여는 중이에요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening the sign-in page"
+          }
+        }
+      }
+    },
     "이 브라우저에서 로그인됐는지는 확인할 수 없어요. 로그인을 마친 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
       "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
       "localizations" : {
@@ -40310,13 +40321,13 @@
         }
       }
     },
-    "40자까지 한 줄로 적어 주세요" : {
+    "40자까지 한 줄로 적어 주세요. ` { } [ ] < > 는 쓸 수 없어요" : {
       "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use one line of up to 40 characters"
+            "value" : "Use one line of up to 40 characters, without ` { } [ ] < >"
           }
         }
       }

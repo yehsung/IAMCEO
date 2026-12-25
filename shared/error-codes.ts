@@ -827,7 +827,7 @@ export const ERROR_CODES = {
   site_login_by_hand: { ko: "이 로그인은 Mac의 브라우저에서 직접 해야 합니다", en: "Do this sign-in yourself in the browser on your Mac" },
   web_browser_busy: { ko: "사이트에 로그인하는 중입니다. 끝난 뒤 다시 해 주세요", en: "A website sign-in is in progress. Try again when it's done" },
   web_browser_no_aside: { ko: "이 Mac에 Aside가 없습니다. Aside를 설치한 뒤 다시 골라 주세요", en: "Aside isn't installed on this Mac. Install it, then choose it again" },
-  web_browser_name: { ko: "브라우저 이름을 40자까지 한 줄로 적어 주세요", en: "Enter the browser's name on one line, up to 40 characters" },
+  web_browser_name: { ko: "브라우저 이름을 40자까지 한 줄로 적어 주세요. ` { } [ ] < > 는 쓸 수 없습니다", en: "Enter the browser's name on one line, up to 40 characters, without ` { } [ ] < >" },
   web_browser_clear_failed: { ko: "로그인 상태를 지우지 못했습니다. 잠시 뒤 다시 해 주세요", en: "Couldn't remove the sign-ins. Try again in a moment" },
   // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;

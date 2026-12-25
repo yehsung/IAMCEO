@@ -405,6 +405,8 @@ enum SiteLoginText {
         case .noAside: return .init(tone: .warning, text: String(localized: "Mac에서 Aside를 찾지 못했어요. Aside를 다시 설치하거나 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요"))
         default: break
         }
+        // 다 받았거나(100) 받을 것이 없는 Aside 다: 서버가 카드의 주소를 열어 보는 동안이다.
+        if state?.browser == .aside || state?.progress?.percent == 100 { return .init(tone: .working, text: String(localized: "로그인 화면을 여는 중이에요")) }
         guard let percent = state?.progress?.percent else {
             return .init(tone: .working, text: state?.progress?.updating == true ? String(localized: "전용 브라우저를 업데이트하는 중이에요")
                 : String(localized: "전용 브라우저를 받는 중이에요. 약 200MB이고 처음 한 번만 받아요."))

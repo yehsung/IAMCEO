@@ -316,7 +316,7 @@ export interface SiteLoginState {
   wrong: number;
   /** 두 번 틀렸거나 결과를 모른다. 사이트가 계정을 잠글 수 있다고 알린다. */
   lockWarning?: true;
-  /** preparing 에만. percent 는 받은 만큼(0~100, 아직 모르면 없다), updating 은 있던 것을 새 판으로 바꾸는 중. */
+  /** preparing 에만. percent 는 받은 만큼(0~100, 아직 모르면 없다. 100 이면 다 받고 카드의 주소를 열어 보는 중), updating 은 있던 것을 새 판으로 바꾸는 중. */
   progress?: { percent?: number; updating?: true };
   /** Aside 로 로그인할 때만: 다른 작업이 같은 브라우저를 쓰고 있어 넣지 않는다(submit 은 409 site_login_busy). IAMCEO 브라우저에서는 겹치지 않는다. */
   busy?: { project?: string };

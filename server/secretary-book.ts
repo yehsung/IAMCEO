@@ -172,11 +172,18 @@ export class SecretaryBook {
     return this.row("SELECT id FROM owner_requests WHERE project_id = ? AND source_message_id = ?", projectId, sourceMessageId)?.id ?? null;
   }
 
-  /** 이 대표 글을 근거(첫 글이든 뒤 글이든)로 든 요청. 비서가 이미 PM 에게 넘긴 글인지 볼 때 쓴다. 표가 없으면 null. */
+  /** 이 대표 글을 근거(첫 글이든 뒤 글이든)로 든 요청. 비서가 이미 PM 에게 넘긴 글인지 볼 때 쓴다. 여럿이면 열린 것이 먼저다. 표가 없으면 null. */
   requestIdContaining(projectId: string, messageId: string): string | null {
     if (!this.available()) return null;
-    return this.row("SELECT id FROM owner_requests WHERE project_id = ? AND (source_message_id = ? OR EXISTS (SELECT 1 FROM json_each(source_message_ids_json) WHERE value = ?)) LIMIT 1",
+    return this.row("SELECT id FROM owner_requests WHERE project_id = ? AND (source_message_id = ? OR EXISTS (SELECT 1 FROM json_each(source_message_ids_json) WHERE value = ?)) ORDER BY stage IN ('done','dropped'), created_at, rowid LIMIT 1",
       projectId, messageId, messageId)?.id ?? null;
+  }
+
+  /** 이 대표 글을 근거로 든 요청 전부(만든 차례). 한 글로 두 요청을 함께 손보면 둘 다 그 글을 근거로 든다. */
+  requestIdsContaining(projectId: string, messageId: string): string[] {
+    if (!this.available()) return [];
+    return this.db.query<{ id: string }, [string, string, string]>("SELECT id FROM owner_requests WHERE project_id = ? AND (source_message_id = ? OR EXISTS (SELECT 1 FROM json_each(source_message_ids_json) WHERE value = ?)) ORDER BY created_at, rowid")
+      .all(projectId, messageId, messageId).map(row => row.id);
   }
 
   request(id: string): OwnerRequest | null {

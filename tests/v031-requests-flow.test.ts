@@ -16,7 +16,7 @@ import type { CreatedWorktree } from "../server/flows/worktree.ts";
 import { josaKo, renderServerText, textRef } from "../shared/server-text.ts";
 import { projectRules, REQUEST_CLOSED_BY, takeRuleNotice, writeOwnerRule } from "../server/project-rules.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
-import { pmLabelRef, stripInternalIds } from "../server/secretary.ts";
+import { nameInternalIds, pmLabelRef, stripInternalIds } from "../server/secretary.ts";
 import { GEMINI_OWN_MCP_SERVERS, geminiMcpServerName, geminiOwnMcpServers, geminiSecretaryMcpServer } from "../server/runner/gemini-inject.ts";
 import { writeGeminiToolHook } from "../server/runner/gemini-tool-hook.ts";
 import { readFileSync, mkdtempSync, realpathSync } from "node:fs";
@@ -397,6 +397,20 @@ describe("C5 내부 말 숨기기·PM 이름", () => {
     expect(stripInternalIds("링크 #/p/x/files/f_abcdefgh1234 와 build_d_abcdefgh1234 는 그대로").removed).toBe(0);
     expect(stripInternalIds("다음과 같습니다:\n- 하나 #dl_abcdefgh1234\n- 둘").text).toBe("다음과 같습니다:\n- 하나\n- 둘");
     expect(stripInternalIds("번호 없는 글.  두 칸 그대로").text).toBe("번호 없는 글.  두 칸 그대로");
+  });
+
+  test("0.5.0: 이름처럼 쓴 요청·결재 번호는 그 이름으로 바꾸고 조사를 맞춘다. 번호만 지우면 '요청 번호는 이에요'가 남았다", async () => {
+    const names: Record<string, string> = { rq_AbCdEfGh1234: "지도 넣기", d_AbCdEfGh1234: "버튼 색" }, named = (text: string) => stripInternalIds(nameInternalIds(text, id => names[id] ?? null)).text;
+    expect(named("요청 번호는 `rq_AbCdEfGh1234`예요")).toBe("요청 번호는 「지도 넣기」예요");
+    expect(named("d_AbCdEfGh1234예요")).toBe("「버튼 색」이에요");
+    expect(named("#rq_AbCdEfGh1234은 끝났고 d_AbCdEfGh1234를 골라 주세요")).toBe("「지도 넣기」는 끝났고 「버튼 색」을 골라 주세요");
+    expect(named("d_AbCdEfGh1234로 물어봤어요")).toBe("「버튼 색」으로 물어봤어요");
+    // 이름 옆에 덧붙인 번호와 이름을 모르는 번호, 코드는 예전 그대로다.
+    for (const text of ["요청 #rq_AbCdEfGh1234: 지도 넣기", "지도(rq_AbCdEfGh1234)를 넣어요", "rq_Zz11Zz11Zz11은 없어요", "`d_AbCdEfGh1234` 를 찾으세요"]) expect(named(text)).toBe(stripInternalIds(text).text);
+    const t = await secretaryOn(), said = await ownerSays(t, "가게 지도 넣어 줘");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id], note: "지도 넣기" });
+    await t.call(t.secretary, "post", { title: `요청 번호는 \`${request.id}\`예요` });
+    expect(t.store.listMessages(t.project.id, { limit: 20 }).findLast(m => m.memberId === t.secretary.id && !m.channel)).toMatchObject({ kind: "진행", title: "요청 번호는 「지도 넣기」예요" });
   });
 
   test("stripInternalIds(검토 flows-5): 번호는 정확히 12자(대문자·숫자 하나 이상)만. 코드 이름·백틱 코드·URL 안은 그대로, 원래 글머리표는 남긴다", () => {

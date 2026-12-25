@@ -15,7 +15,7 @@ import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemA
 import { talksAsSecretary } from "../hq-secretary.ts";
 import { serverCards } from "../server-cards.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
-import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, teamFacing, unresolvedReportLine } from "./secretary.ts";
+import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, secretaryWords, teamFacing, unresolvedReportLine } from "./secretary.ts";
 import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
@@ -685,7 +685,7 @@ export class MemberFlows {
       const head = takeKeys(this.store, member, input.title), text = takeKeys(this.store, member, input.body ?? "");
       cited = [...head.keys, ...text.keys];
       if (cited.length) input = { ...input, title: head.text.trim() || input.title, body: text.text };
-      const title = stripInternalIds(input.title), body = stripInternalIds(input.body ?? "");
+      const title = secretaryWords(this.store, member.projectId, input.title), body = secretaryWords(this.store, member.projectId, input.body ?? "");
       idsRemoved = title.removed + body.removed;
       if (idsRemoved) input = { ...input, title: title.text || input.title, body: body.text };
       // 검토 뒤(talk-4): 대표에게 하는 말 없이 보고꼴·혼잣말('완료: 인사에 답하고 … 여쭤보았어요')뿐인 post 는 대표 칸에 남기지 않고 다시 쓰게 한다

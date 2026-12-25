@@ -118,7 +118,10 @@ describe("S8 비서 도구", () => {
     await until(() => t.store.requireMessage(said.id).reply?.state === "replied", "대표 글에 답함");
     // 비서 판은 보고 묶음·정정 인자를 받지 않는다.
     expect(await t.call(t.secretary, "post", { kind: "진행", title: "x", group: "g" })).toMatchObject({ isError: true });
-    expect(await t.call(t.secretary, "post", { title: "x" })).toMatchObject({ isError: true, text: expect.stringContaining("kind와 title") });
+    expect(await t.call(t.secretary, "post", { kind: "진행" })).toMatchObject({ isError: true, text: expect.stringContaining("title이 필요합니다") });
+    // 0.5.0: kind 를 빼면 진행이다(되묻는 말이 거절돼 답이 한 번 더 늦었다).
+    expect((await t.call(t.secretary, "post", { title: "어느 화면을 고칠까요? 메뉴와 지도가 있어요", choices: ["메뉴", "지도"] })).isError).toBeUndefined();
+    expect(t.store.listMessages(t.project.id).filter(m => m.memberId === t.secretary.id && !m.channel).at(-1)).toMatchObject({ kind: "진행", choices: ["메뉴", "지도"] });
     // report_id 로 팀 소식 글의 원본을 본다.
     const worker = await withWorker(t);
     const report = await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "완료", title: "환불 버튼을 넣었습니다" });

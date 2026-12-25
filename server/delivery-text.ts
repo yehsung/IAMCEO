@@ -298,6 +298,7 @@ const requestLimits = (source: RequestSource): string[] => [...(source.answers ?
  * 비서 모드에서만 쓰는 글이라 대표 원문 줄의 위조 막기는 늘 모드 쪽이다(guardLines 의 secretary).
  * shared 는 같은 대표 글이 이미 실린 다른 열린 요청이다(0.3.5): 그 글의 다른 부분을 어디서 다루는지 한 줄로 적는다.
  */
+const sharedWith = (shared: readonly { id: string; summary: string }[]): string => `같은 대표 글의 다른 부분은 ${shared.map(r => `요청 #${r.id}(${normalizeSpace(r.summary)})`).join(", ")} 에서 다룹니다`;
 export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false,
   ownerToldDirectly = false, serverDid: string | null = null, shared: readonly { id: string; summary: string }[] = []): string {
   const head = normalizeSpace(summary);
@@ -313,7 +314,7 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   lines.push(...attachmentLines(attachments));
   // 0.3.1(T07): 취소에서 서버가 이미 한 일(지시 거두기·하던 턴 멈춤·결재 닫기). PM 이 같은 일을 다시 하지 않게 '할 일' 앞에 둔다.
   if (cancel && serverDid) lines.push(serverDid);
-  if (shared.length) lines.push(`같은 대표 글의 다른 부분은 ${shared.map(r => `요청 #${r.id}(${normalizeSpace(r.summary)})`).join(", ")} 에서 다룹니다. 이 요청으로는 할 일에 적은 것만 맡기세요`);
+  if (shared.length) lines.push(`${sharedWith(shared)}. 이 요청으로는 할 일에 적은 것만 맡기세요`);
   // 0.3.1(문제 7): 취소한 요청의 일은 새로 맡기지 않는다(request_id 를 빼고 다시 맡겨 살리지 않게). 정리·되돌리기만 '정리:' 머리와 같은 request_id 로 맡긴다.
   lines.push(cancel
     ? `할 일: 요청 #${id} 취소(${head}). 이 요청으로 맡긴 일이 있으면 멈추게 하고, 정리한 결과를 owner_notify(알림, request_id)로 남기세요. 이 요청의 일은 새로 맡기지 않습니다(request_id 를 빼고 다시 맡기지도 않습니다). 취소한 일의 정리·되돌리기 지시만 할 일을 '${CLEANUP_PREFIX}'로 시작해 같은 request_id 로 맡기세요`
@@ -336,8 +337,10 @@ export const REQUEST_ACK_HEAD = /^\[비서 요청 (덧붙임 )?#(\S+?)( 취소)?
 /**
  * 0.3.1(C2, ux-design R8): 비서가 진행 중인 요청에 대표가 덧붙인 조건을 PM 에게 넘기는 글(kind request). 새 요청이 아니다.
  * `[비서 요청 덧붙임 #rq_…] 요약` / 덧붙인 대표 글마다 원문 줄(비서 요청과 같은 머리) / 비서 메모 / 첨부 / '할 일:' 줄(같은 팀장에게 보충 지시).
+ * shared 는 같은 대표 글이 함께 실린 다른 열린 요청이다(한 글로 두 요청을 함께 손봤다).
  */
-export function formatRequestAmend(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], reopenedFrom: string | null = null): string {
+export function formatRequestAmend(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], reopenedFrom: string | null = null,
+  shared: readonly { id: string; summary: string }[] = []): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 덧붙임 #${id}] ${head}`];
   for (const source of sources) {
@@ -346,6 +349,7 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
   }
   if (note?.trim()) lines.push(quoteBlock(note));
   lines.push(...attachmentLines(attachments));
+  if (shared.length) lines.push(`${sharedWith(shared)}. 이 요청에는 비서 메모에 적은 것만 반영하세요`);
   // 0.3.1(문제 5): 끝난 지 몇 분 안의 요청에 덧붙였다. 서버가 그 요청을 다시 열었다(끝 알림 뒤 새로 시작하는 일이 아니라 같은 일의 조건이 바뀐 것).
   if (reopenedFrom) lines.push(`이 요청은 ${clockTime(reopenedFrom)}에 끝났다고 알렸지만 대표가 곧바로 조건을 덧붙여 서버가 다시 열었습니다. 반영한 뒤 다시 owner_notify(완료, request_id)로 알리세요`);
   lines.push(`할 일: 요청 #${id}(${head})에 대표가 덧붙인 조건. 새로 시작하지 말고, 이 요청을 맡은 팀장에게 보충 지시(team_assign, 같은 request_id, 위 대표 원문을 user_quote 로)로 반영하세요. 아직 안 나간 지시가 있으면 거두고 합쳐 다시 맡기세요`);

@@ -93,6 +93,24 @@ describe("S4 요청 만들기", () => {
     }
   });
 
+  test("0.5.0: 한 글로 진행 중인 요청 둘을 함께 손보면 요청마다 그 메모로 PM 에게 간다. 메모가 없으면 받지 않고, 같은 덧붙임은 두 번 가지 않는다", async () => {
+    const t = await secretaryOn();
+    const make = async (say: string, note: string) => (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [(await ownerSays(t, say)).id], note })).request;
+    const mail = await make("입고 안내 메일 써 줘", "입고 안내 메일"), chart = await make("재고 차트 만들어 줘", "재고 차트");
+    const both = await ownerSays(t, "메일은 반말 말고 존댓말로, 차트는 막대로");
+    const wire = async (request: { id: string }, note: string) => t.store.getDelivery((await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [both.id], note, reply: null })).deliveryId!)!.text;
+    const first = await wire(mail, "존댓말로");
+    expect(first).not.toContain("다른 부분은");
+    await expect(t.orch.amendOwnerRequest(t.secretary, { requestId: chart.id, sourceMessageIds: [both.id], reply: "둘 다 전했어요" })).rejects.toMatchObject({ status: 409, code: "request_source_used", message: expect.stringContaining("note") });
+    expect(t.store.listMessages(t.project.id, { limit: 50 }).some(m => m.body.includes("둘 다 전했어요"))).toBe(false);
+    const second = await wire(chart, "막대 차트로");
+    expect(second).toContain(`[비서 요청 덧붙임 #${chart.id}]`);
+    expect(second).toContain("> 막대 차트로");
+    expect(second).toContain(`같은 대표 글의 다른 부분은 요청 #${mail.id}(입고 안내 메일) 에서 다룹니다. 이 요청에는 비서 메모에 적은 것만 반영하세요\n할 일: `);
+    for (const request of [mail, chart]) expect(t.orch.ownerRequest(t.project.id, request.id).sourceMessageIds).toContain(both.id);
+    expect(await t.orch.amendOwnerRequest(t.secretary, { requestId: chart.id, sourceMessageIds: [both.id], note: "막대 차트로", reply: null })).toMatchObject({ created: false, deliveryId: null });
+  });
+
   test("0.3.5: 첫 메모가 둘째 일을 말하기만 했으면 넘긴 것이 아니다. 메모 전체가 같을 때만 다시 부른 것으로 본다(여러 줄 메모·인용이 든 대표 글도)", async () => {
     const t = await secretaryOn();
     const said = await ownerSays(t, "> 지난번 말\n메뉴 페이지 만들고 예약 버그도 고쳐 줘");

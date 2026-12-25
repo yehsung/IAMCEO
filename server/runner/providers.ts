@@ -28,6 +28,11 @@ export interface ProviderLaunch {
   labels?: Record<string, string>;
 }
 /**
+ * 0.5.0: Claude 비서에게서 빼는 CLI 기본 도구. 비서는 파일을 고치거나 명령을 실행하지 않고 일을 PM 에게 넘긴다(지침으로만 막아 왔다). CLI 의 예약 도구가 있으면 IAMCEO 예약 대신
+ * 불릴 수 있고, 도구 정의도 턴마다 실린다. 대표가 붙인 그림을 보는 Read 와 웹 검색은 남긴다. 이 CLI 판에 없는 이름은 그냥 지나간다.
+ */
+const SECRETARY_OFF_TOOLS = "Bash,Edit,Write,NotebookEdit,Agent,Task,CronCreate,ScheduleWakeup,RemoteTrigger,EnterWorktree";
+/**
  * Antigravity CLI 터미널의 라벨: 띄울 때마다 새로 만드는 임의 값. 같은 값을 상태줄 명령의 인자로 실어 상태줄 기록의 launch 칸에 적히게 한다
  * (gemini-statusline.ts). 실행기는 그 값이 이 라벨과 같은 기록만 이 터미널의 것으로 믿는다(CoreRunner.geminiStatus).
  * Codex 의 iamceo.binding 과는 다른 라벨이다: 그 값은 입력 앞에 붙는 표지이고 Antigravity CLI 터미널에는 없다.
@@ -195,7 +200,7 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
     const sessionId = member.sessionId || crypto.randomUUID();
     args.push(opts.resume && member.sessionId ? "--resume" : "--session-id", sessionId,
       "--append-system-prompt-file", opts.systemPromptFile, "--mcp-config", opts.mcpConfigFile,
-      "--permission-mode", member.permissionMode, "--allowedTools", "mcp__iamceo", "-n", member.name);
+      "--permission-mode", member.permissionMode, "--allowedTools", "mcp__iamceo", ...(member.kind === "secretary" ? ["--disallowedTools", SECRETARY_OFF_TOOLS] : []), "-n", member.name);
     if (member.model) args.push("--model", member.model);
     if (member.effort) args.push("--effort", member.effort);
     // 0.3.0(W8): 작업본 팀장의 산출물 자리(작업본 밖이라 묻기 창·샌드박스에 막히지 않게 '추가 폴더'로 넘긴다).

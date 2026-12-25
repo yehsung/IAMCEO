@@ -69,6 +69,23 @@ describe("S7 비서가 대표 말로 결재에 답하기", () => {
     expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, choice: "a", sourceMessageId: both.id }))).toBe("decision_closed");
   });
 
+  test("0.5.0: 아직 정하지 않았거나 직접 정하겠다는 글은 메모만으로 답하지 못하고 카드는 열려 있다. 정한 말이 섞였으면 그 말을 그대로 적거나 골라 답한다", async () => {
+    const t = await asked();
+    const said = (body: string) => t.store.createMessage({ projectId: t.project.id, mine: true, who: "나", kind: "나", body });
+    const answer = (text: string, input: { choice?: string; note?: string }) => codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, sourceMessageId: said(text).id, ...input }));
+    for (const text of ["환불 문구는 내가 직접 보고 정할 거니까 그대로 둬", "그건 내일 정할게", "좀 더 생각해 볼게", "난 아직 모르겠어", "I'll decide that later"]) {
+      expect({ text, code: await answer(text, { note: "대표가 직접 정할 예정" }) }).toEqual({ text, code: "decision_item_hold" });
+    }
+    expect(t.store.requireDecision(t.decision.id).status).toBe("open");
+    const mixed = "30일 안에는 전액으로 하고 그 뒤는 내가 정할게";
+    expect(await answer(mixed, { note: "30일 안이면 전액이고 나머지는 대표가 정함" })).toBe("decision_item_hold");
+    expect(await answer(mixed, { note: "30일 안에는 전액으로 하고" })).toBeNull();
+    expect(t.store.requireDecision(t.decision.id)).toMatchObject({ note: "30일 안에는 전액으로 하고", answeredBy: "secretary" });
+    const own = await asked();
+    const value = await ownerSays(own, "70%만 돌려주자");
+    expect(await codeOf(() => own.orch.answerDecisionAsSecretary(own.secretary, { decisionId: own.decision.id, note: "70% 환불", sourceMessageId: value.id }))).toBeNull();
+  });
+
   test("도구 승인·사용 한도 카드는 대표만 답한다", async () => {
     const t = await asked();
     const said = await ownerSays(t, "승인해 주세요");

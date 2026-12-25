@@ -90,6 +90,10 @@ export function saysYes(text: string, choices: readonly string[], options: reado
 const WAIT = /기다려(?!\s*(?:도|줄))|기다리(?:세요|고\s*있)|멈춰|보류(?!\s*(?:하지|말))|시작하지\s*(?:마|말)|\b(?:wait|hold|pause)\b/i, NO_WAIT = /\b(?:don'?t|do not|no need to|stop)\s+(?:wait|hold|pause)/i;
 export const saysWait = (text: string): boolean => WAIT.test(text.normalize("NFC")) && !NO_WAIT.test(text);
 
+/** 아직 정하지 않았거나 스스로 정하겠다는 말('내가 보고 정할게', '좀 더 생각해 볼게', '아직 모르겠어'). */
+const DEFERS = /(?:내가|제가|직접|나중에|다음에|내일|이따가?|더|천천히|곧)[^.!?\n]{0,20}(?:정할|정하(?:겠|려|고\s*싶)|고를|고르(?:겠|려|고\s*싶)|결정할|결정하(?:겠|려|고\s*싶))|생각(?:을|좀|\s)*(?:해\s*볼|할게|중)|고민\s*(?:해|할|좀|중)|아직\s*(?:못\s*(?:정|골)|안\s*(?:정|골)|모르|고민)|\b(?:i'?ll|let me|i want to)\b[^.!?\n]{0,20}\b(?:decide|pick|choose|think)\b|\b(?:not sure yet|haven'?t decided|still thinking)\b/i;
+export const defers = (text: string): boolean => DEFERS.test(text.normalize("NFC"));
+
 /** 여럿 가운데 어느 것인지 드러내는 말: 차례, 전부, 추천. */
 const WHICH = /추천|번째|첫|둘|모두|전부|마지막|\d|\b(?:first|second|third|last|both|all|every|recommend\w*)\b/i;
 /** 어느 것에나 붙는 말의 머리. 제목에 같은 낱말이 있어도 그것을 가리킨 것이 아니다. */

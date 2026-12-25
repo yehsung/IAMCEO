@@ -404,7 +404,7 @@ describe("찾기", () => {
     const t = await world();
     await t.turn();
     expect(await t.words("없는말")).toContain("비슷한 다른 말로 한 번 더 찾는다");
-    expect(await t.words("없는것")).toContain('더 찾지 말고 대표에게 "못 찾았어요. 언제쯤이었는지 알려 주시면 다시 볼게요."라고 한다. 지어내지 않는다.');
+    expect(await t.words("없는것")).toContain('더 찾지 말고 대표가 물은 것이면 "못 찾았어요. 언제쯤이었는지 알려 주시면 다시 볼게요."라고 하고, 대표가 했다거나 그렇다고 알려 준 말이면 되묻지 않고 그 말대로 받는다. 지어내지 않는다.');
     await t.words("또없음");
     expect(await t.words("네번째")).toContain("한 턴에 세 번까지 찾습니다");
     await t.call(t.secretary, "post", { kind: "진행", title: "못 찾았어요. 언제쯤이었는지 알려 주시면 다시 볼게요." }); await t.ended();

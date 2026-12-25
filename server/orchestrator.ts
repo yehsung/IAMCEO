@@ -119,7 +119,7 @@ import { earlierWorkReports, staysLead } from "./secretary-carry.ts";
 import { isPm, PM_LABEL, pmLabelRef, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupplementHead, secretarySupplementText, stripInternalIds, tellOwnerLine } from "./secretary.ts";
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
 import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruction, planItems, progressAfterReturn, takeOpenItemsNotice, unansweredLine } from "./flows/checks.ts";
-import { chainDeliveryIds, checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
+import { chainDeliveryIds, checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, secretaryWords, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
 import { clipLine, MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
 import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, newsUntold, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
 import { pickSecretaryAi, secretaryAiBlocked, secretaryDefaultModel } from "./secretary-ai.ts";
@@ -8181,7 +8181,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 검토 뒤(engine-7): 이 끝 글이 이 턴의 앞 비서 글(post) 안에 이미 다 들어 있는가(같은 말을 두 번 남기지 않게). */
   private secretaryRepeats(member: Member, since: string | null, answer: string): boolean {
     if (!since) return false;
-    const said = normalizeSpace(stripInternalIds(answer).text);
+    const said = normalizeSpace(secretaryWords(this.store, member.projectId, answer).text);
     if (!said) return true;
     const rows = this.store.db.query("SELECT title, body FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ?").all(member.projectId, member.id, since) as { title: string; body: string }[];
     return rows.some(row => normalizeSpace(`${row.title} ${row.body}`).includes(said));

@@ -251,7 +251,7 @@ test("찾기를 끄면 도구와 지침이 예전 그대로다. 제안을 그만
   const t = await world(), tool = () => listAgentTools(t.store.requireMember(t.secretary.id), t.orch).find(each => each.name === "schedule")!;
   const rules = () => t.runner.starts.findLast(s => s.memberId === t.secretary.id)!.rules;
   expect(JSON.stringify(tool())).toContain("offer");
-  expect(rules()).toContain("`schedule`의 `offer`로");
+  expect(rules()).toContain('`schedule {"action":"offer"');
   expect(talkRoleOf(t.store, t.store.requireMember(t.secretary.id))).toContain("promises");
   t.flow(t.project.id, { suggestions: false });
   expect(JSON.stringify(tool())).not.toContain("offer");
@@ -262,5 +262,5 @@ test("찾기를 끄면 도구와 지침이 예전 그대로다. 제안을 그만
   expect(JSON.stringify(tool())).not.toContain("offer");
   const vars = { PROJECT: "가게", NAME: "비서", ROLE: "비서", CONDUCTOR: "pm", SCHEDULE: true as const };
   expect(renderRole("secretary", vars)).not.toContain("offer");
-  expect(Buffer.byteLength(renderRole("secretary", { ...vars, PROMISES: true })) - Buffer.byteLength(renderRole("secretary", vars))).toBeLessThanOrEqual(330);
+  expect(Buffer.byteLength(renderRole("secretary", { ...vars, PROMISES: true })) - Buffer.byteLength(renderRole("secretary", vars))).toBeLessThanOrEqual(360);
 });

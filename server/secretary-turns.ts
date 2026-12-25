@@ -44,6 +44,8 @@ export interface SecretaryTurnState {
    * request.reply 턴처럼 모델 왕복 창 뒤에 끊는다(꼬리 끊기를 기다리는 글이 없을 때도 하게 되어, 그 덧붙임을 1초에 끊지 않게).
    */
   workAfterAnswer?: boolean;
+  /** 0.5.0: 이 턴에 거절됐고 아직 고쳐 부르지 않은 대답 도구. 있으면 꼬리 끊기가 더 기다린다(tailFixMs): 모델이 거절 글을 읽고 고쳐 부르는 중이다. */
+  refused?: Set<string>;
   /** 마지막 도구 호출이 시작하거나 끝난 때(ms). */
   lastToolAt: number;
   /** 지금 도는 도구 호출 수. 도는 중에는 멈추지 않는다. */
@@ -69,9 +71,11 @@ export function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
 }
 /** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
 const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule", "remember", "first_talk"]);
-/** action list 가 보기만 하는 도구. */
+/** 0.5.0: 대표에게 답한 뒤 거절된 대답 도구의 결과 끝에 붙인다(AI 에게 주는 글). */
+const REFUSED_AFTER_ANSWER = "대표에게는 이미 답했습니다. 대표가 시킨 일이면 고쳐서 다시 부르고, 그래도 안 되면 post 로 되지 않았다고 바로잡으세요(턴 끝 글은 대표에게 가지 않습니다)";
 /** 계정이나 CLI 가 그 모델을 받지 않는다는 오류(Codex 0.180: "The '…' model is not supported …", Claude: 'issue with the selected model … may not have access'). */
 const MODEL_REFUSED = /\bmodel\b.{0,160}(?:not supported|not found|not exist|not have access|not available)/i;
+/** action list 가 보기만 하는 도구. */
 const LISTS: ReadonlySet<string> = new Set(["rule", "schedule", "remember"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
 const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", recall: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording", first_talk: "recording" };
@@ -219,7 +223,13 @@ export class SecretaryTurns {
         // acting 을 내리는 것과 같은 순간에 acted 를 세운다(그 사이 소식 사본을 남길지 보는 쪽이 '대답 없음'으로 읽지 않게).
         if (acts && result && !result.isError) {
           current.state.acted = true;
-          if (name === "post") current.state.answeredAt ??= Date.now();
+          current.state.refused?.delete(name);
+          // post 로 말했으면 거절된 일도 그 말로 알렸다고 본다.
+          if (name === "post") { current.state.answeredAt ??= Date.now(); current.state.refused = undefined; }
+        } else if (acts && result?.isError) {
+          (current.state.refused ??= new Set()).add(name);
+          // 0.5.0: 이미 답한 턴의 끝 글은 대표에게 가지 않는다. '예약했어요'라고 답한 뒤 예약이 거절되면 그 말을 바로잡을 길은 post 뿐이다.
+          if (current.state.answeredAt !== null) result = { ...result, text: `${result.text}\n${REFUSED_AFTER_ANSWER}` };
         }
       }
       this.noteSecretaryTool(member.id, name, args, false);
@@ -428,6 +438,8 @@ export class SecretaryTurns {
     // 3차 실측 N4: 대표 글이 기다리면 request.reply 턴도 창 없이 끊는다(맡긴 직후 '얼마나 걸려?'·'아 취소해'가 4.3~4.6초 뒤에 읽혔다. 대표 글이 rule 보다 먼저다).
     // 0.3.5: 대표 글이 기다리면 더 일찍 끊는다(tailCutOwnerMs). 모으기를 0.6초로 줄여 멈춤이 그 안에 끝나려면 1초를 기다릴 수 없다.
     if (pending.some(isOwnerChat)) return base + Math.min(this.chat.tailCutOwnerMs, this.chat.tailCutMs);
+    // 0.5.0: 거절된 대답 도구를 아직 고쳐 부르지 않았다. 거절 글을 읽고 인자를 고치는 왕복은 보통 창(4초)을 넘기도 해서, 끊으면 '예약했어요'라는 말만 남고 예약은 없었다.
+    if (state.refused?.size) return Math.max(cut, base + this.chat.tailFixMs);
     // 3차 실측 N7: 답한 뒤 다른 도구를 부른 턴(workAfterAnswer)도 request.reply 턴처럼 창을 둔다. 검토 r4-2: 기다리는 것이 없으면 늘 창을 둔다.
     if (pending.some(d => d.wake) && !state.replied && !state.workAfterAnswer) return cut;
     const entry = this.secretaryActivity.get(memberId);

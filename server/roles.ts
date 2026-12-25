@@ -63,10 +63,11 @@ import secretarySchedule from "./roles/parts/secretary-schedule.md" with { type:
 import flowProvisional from "./roles/parts/provisional.md" with { type: "text" };
 import { ownerAddressRule } from "./owner-address.ts";
 import { memoryPart } from "./owner-memory-text.ts";
+import { SCHEDULE_CREATE_EXAMPLE, SCHEDULE_OFFER_EXAMPLE } from "./tool-examples.ts";
 import { withRecallWording } from "./recall-role.ts";
 
 /** 대표가 스스로 하겠다고 한 일. 물음과 예약은 서버가 한다(promises.ts). */
-const PROMISE_RULE = "- 대표가 스스로 하겠다고 한 일에 날짜가 있으면(\"견적서는 내가 금요일까지 보낼게\") 턴 끝에 `schedule`의 `offer`로 답과 함께 묻는다. 직접 묻거나 말없이 예약하지 않는다.";
+const PROMISE_RULE = `- 대표가 스스로 하겠다고 한 일에 날짜가 있으면 턴 끝에 답과 함께 묻는다: \`schedule ${SCHEDULE_OFFER_EXAMPLE}\`. 직접 묻거나 말없이 예약하지 않는다.`;
 
 export interface RoleVars {
   PROJECT: string;
@@ -629,7 +630,7 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   if (flow) rendered = `${rendered.trimEnd()}\n\n${flow}\n`;
   // 0.4.0: 본사 비서의 말하는 법. 예약 도구가 없는 서버면 예약 줄을 뺀다.
   if (vars.HQ_SECRETARY && kind === "root") rendered = `${rendered.trimEnd()}\n\n${hqSecretary.trimEnd().split("\n").filter((line) => vars.SCHEDULE || !line.includes("`schedule`")).join("\n")}\n`;
-  if (vars.SCHEDULE && kind === "secretary") rendered = `${rendered.trimEnd()}\n\n${secretarySchedule.trimEnd()}${vars.PROMISES ? `\n${PROMISE_RULE}` : ""}\n`;
+  if (vars.SCHEDULE && kind === "secretary") rendered = `${rendered.trimEnd()}\n\n${secretarySchedule.trimEnd().replace("{{SCHEDULE_EXAMPLE}}", () => SCHEDULE_CREATE_EXAMPLE)}${vars.PROMISES ? `\n${PROMISE_RULE}` : ""}\n`;
   // 0.4.0: 바꾼 이름. 템플릿의 '대표님' 줄은 그대로 두고 이 조각이 앞선다.
   if (vars.OWNER_ADDRESS) rendered = `${rendered.trimEnd()}\n\n${ownerAddressRule(vars.OWNER_ADDRESS)}\n`;
   // 기억이 켜졌으면 바꾼 말투는 이 프로젝트의 결정이 아니라 대표에 대한 기억에 남긴다(아래 조각과 같은 말).

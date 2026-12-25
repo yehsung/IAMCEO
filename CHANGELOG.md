@@ -27,7 +27,6 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 - **어느 화면에서나 아잉이에게 메시지를 보냅니다(iPhone).** 결재함·팀·자료·현황에도 입력칸이 다시 생겼습니다. 자료를 보며 보내면 어떤 자료를 보고 있었는지 함께 전달됩니다.
 - **비서(아잉이)를 누르면 화면 가득 커집니다(iPhone).** 지금 하는 일, 기다리는 결재, 막히거나 진행 중인 요청을 한 화면에서 보고 그 자리에서 답합니다.
-- **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac의 Aside 브라우저에서 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. 비밀번호는 저장하지 않습니다.
 - **나를 부르는 이름을 정합니다.** 설정 → 일반에서 '대표님' 대신 쓸 이름을 12자까지 적습니다. 모든 프로젝트에 적용됩니다.
 - **비서에게 말해 일을 예약합니다.** "매일 아침 9시에 문의를 정리해 줘"처럼 말하면 그 시각에 일을 시작합니다. Mac이 깨어 있어야 하고, 예정 시각이 두 시간 넘게 지나면 바로 실행하지 않고 먼저 묻습니다.
 - **아침 브리핑을 보냅니다.** 알릴 것이 있는 날에만 밤사이 끝난 일과 정할 일을 하루 한 번 모아 줍니다. 기본 시각은 오전 10시이며 프로젝트마다 바꾸거나 끌 수 있습니다. 비서 없이 쓰다 업데이트한 프로젝트에서는 꺼져 있습니다.
@@ -413,7 +412,6 @@ Working with the assistant
 
 - **Message Aing from any screen (iPhone).** The message box is back on Inbox, Team, Files and Status. When you write while reading a file, the assistant is told which file it was.
 - **Tap Aing to fill the screen (iPhone).** See current work, decisions waiting for you, and requests that are stuck or in progress, and answer right there.
-- **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac's Aside browser signs in and the work picks up again. For app approvals or QR codes, view the page and tap through it. Your password isn't saved.
 - **Choose what the team calls you.** Enter a name of up to 12 characters in Settings → General. It applies to every project.
 - **Schedule work by telling the assistant.** Say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake; if a time is missed by more than two hours, the assistant asks first instead of running it.
 - **Morning briefing.** On days with something to tell you, the assistant sums up what finished overnight and what needs a decision, once a day. It starts at 10:00; change the time or turn it off per project. It is off in projects updated from a version without the assistant.

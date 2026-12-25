@@ -24,9 +24,10 @@ import { viewOnlyOf, type PageLook } from "./page-code.ts";
 export const SITE_LOGIN_LIMITS = { codeMs: 5 * 60_000, viewMs: 10 * 60_000, totalMs: 20 * 60_000, watchMs: 14_000, pollMs: 500, frameMs: 1_000, againMs: 10 * 60_000, wrongMs: 24 * 3_600_000, warn: 2, stop: 3, codeStop: 3, skipMs: 12 * 3_600_000, secretMax: 4_096, idMax: 254 } as const;
 export type SiteLoginTimings = { -readonly [K in "watchMs" | "pollMs" | "frameMs" | "codeMs" | "viewMs" | "totalMs"]?: number };
 
-/** 기능이 실제로 되는가. 화면 보며 로그인(view)만 따로 끌 수 있다. IAMCEO_SITE_LOGIN=0 이면 서버를 다시 띄울 때 둘 다 꺼진다. */
+/** 기능이 실제로 되는가. 화면 보며 로그인(view)만 따로 끌 수 있다. */
 const READY = { card: true, view: true } as const;
-export const siteLoginOff = (env: Record<string, string | undefined> = process.env): boolean => env.IAMCEO_SITE_LOGIN === "0";
+/** 0.4.0 에는 꺼서 낸다: Aside 가 있어야만 되기 때문이다. 0.5.0 에서 IAMCEO 브라우저와 함께 켠다. 개발할 때만 IAMCEO_SITE_LOGIN=1. */
+export const siteLoginOff = (env: Record<string, string | undefined> = process.env): boolean => env.IAMCEO_SITE_LOGIN !== "1";
 
 type Card = ServerCard<"site_login">;
 export interface SiteLoginPort {

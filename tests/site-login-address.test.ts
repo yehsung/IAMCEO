@@ -109,3 +109,10 @@ test("다른 aside 작업만 바쁨으로 보고, 자식의 출력은 표시한 
   expect(readMark("Error: 칸의 글")).toBeUndefined();
   expect(readMark("IAMCEO:{깨짐")).toBeUndefined();
 });
+
+test("사이트 로그인은 0.4.0 에서 꺼져 있고, 개발할 때 1 을 준 때만 켜진다", async () => {
+  const { siteLoginOff } = await import("../server/site-login/sessions.ts");
+  expect(siteLoginOff({})).toBe(true);
+  expect(siteLoginOff({ IAMCEO_SITE_LOGIN: "0" })).toBe(true);
+  expect(siteLoginOff({ IAMCEO_SITE_LOGIN: "1" })).toBe(false);
+});

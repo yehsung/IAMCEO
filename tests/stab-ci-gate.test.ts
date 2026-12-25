@@ -377,6 +377,13 @@ test("release.yml: ci 가 통과한 커밋이면 호환 검사와 단위 시험�
   const unit = release.steps.find(step => step.run?.includes("test:server"))!;
   expect(holds(unit.if!, "true", "skipped")).toBe(false);
   for (const passed of ["false", ""]) expect(holds(unit.if!, passed, "success")).toBe(true);
+  // 초안은 자산을 만든 작업이 성공했을 때만 만든다. 앞 작업(compat)을 건너뛰었어도 만든다.
+  const { draft } = jobs as { draft: Job }, made = (result: string, cancelled = false) =>
+    new Function("cancelled", "needs", `return ${draft.if!.replace(/^\$\{\{|\}\}$/g, "")}`)(() => cancelled, { release: { result } }) as boolean;
+  expect(draft.needs).toBe("release");
+  expect(made("success")).toBe(true);
+  for (const result of ["failure", "skipped", "cancelled"]) expect(made(result)).toBe(false);
+  expect(made("success", true)).toBe(false);
   // 버전 대조·타입 검사·자산 만들기는 늘 한다.
   expect(release.steps.filter(step => step.if).map(step => step.name)).toEqual([unit.name]);
 });

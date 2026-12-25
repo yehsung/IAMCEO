@@ -5,11 +5,17 @@ import XCTest
 final class LocalServerProofTests: XCTestCase {
     /// 서버(server/local-proof.ts)와 같은 값을 낸다. tests/sec-local-proof.test.ts 에도 같은 값이 있다.
     func testMatchesTheServersAnswer() {
-        XCTAssertEqual(LocalServerProof.proof(accessCode: "vector-code", nonce: String(repeating: "n", count: 32), port: 7878),
-                       "ba30ed8170eb00c69061cf2e8b281595941c3c5062f20f199ab63e78ba551943")
+        let nonce = String(repeating: "n", count: 32)
+        XCTAssertEqual(LocalServerProof.proof(accessCode: "vector-code", nonce: nonce, port: 7878, host: "127.0.0.1"), "5e31b5ac79102e6fdadfc277bc97d5b1ae57e6bde552fbc22ee04afdc61dd5df")
+        XCTAssertEqual(LocalServerProof.proof(accessCode: "vector-code", nonce: nonce, port: 7878, host: "::1"), "897a975705a9be5c115ec52e4662208fe518318871f28daaee4d4c42a63ca829")
         let nonces = Set((0..<20).map { _ in LocalServerProof.nonce() })
         XCTAssertEqual(nonces.count, 20)
         XCTAssertTrue(nonces.allSatisfy { $0.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil })
+    }
+
+    func testPinsTheConfirmedAddress() {
+        XCTAssertEqual(LocalServerProof.pinned(URL(string: "http://localhost:7878/a%20b?c=1")!, to: "127.0.0.1").absoluteString, "http://127.0.0.1:7878/a%20b?c=1")
+        XCTAssertEqual(LocalServerProof.pinned(URL(string: "http://localhost:7878/a")!, to: "::1").absoluteString, "http://[::1]:7878/a")
     }
 
     #if os(macOS)

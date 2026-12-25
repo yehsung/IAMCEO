@@ -268,9 +268,9 @@ final class FileResource: Sendable {
 extension APIClient {
     /// Reuse the existing origin-checked header request factory; no credential is ever put into a URL.
     func attachmentDownloadRequest(_ attachment: Attachment) async throws -> URLRequest {
-        let url = try authorizedURL(attachment.url)
+        _ = try authorizedURL(attachment.url)
         var request = try await webSocketRequest()
-        request.url = url
+        request.url = try authorizedURL(attachment.url)
         request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
         return request
     }

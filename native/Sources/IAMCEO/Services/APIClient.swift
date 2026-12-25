@@ -72,7 +72,9 @@ actor APIClient {
     /// 0.5.0: 이 Mac 의 주소면 접속 코드를 보내기 전에 내 서버인지 확인한다(LocalServerProof). 실제 앱의 연결만 켠다.
     private let checksLocalServer: Bool
     private var localServerSeen: ContinuousClock.Instant?
-    private var localServerCheck: Task<Void, any Error>?
+    private var localServerCheck: Task<URL, any Error>?
+    /// 확인한 이 Mac 의 주소. localhost 로 적은 연결도 이 주소로만 보낸다.
+    private var localServerHost: String?
     init(endpoint: ServerEndpoint, accessCode: String, session: URLSession? = nil, liteStateEnabled: Bool = false,
          tailnetConnected: @escaping @Sendable () -> Bool = { Tailnet.isConnected() }, checksLocalServer: Bool = false) {
         self.endpoint = endpoint
@@ -234,8 +236,9 @@ actor APIClient {
             query.append(URLQueryItem(name: "lite", value: "1")); parts.queryItems = query
             readPath = parts.string ?? path
         }
-        let url = try authorizedURL(readPath)
+        var url = try authorizedURL(readPath)
         try await confirmLocalServer()
+        url = onConfirmedHost(url)
         var req = URLRequest(url: url)
         req.httpMethod = method
         // 쓰기 기본값(20초)을 60초 가까이 올리면 AppStore의 '도착하지 않은 쓰기' 판정(60초)도 함께 올려야 한다.
@@ -272,8 +275,9 @@ actor APIClient {
         // C8: 모든 요청(REST·실시간·터미널 스트림·첨부 올리기와 받기·내보내기)이 여기서 주소를 얻는다.
         // Tailscale 주소로 가는 평문 요청은 이 기기의 Tailscale 이 꺼져 있으면 보내지 않는다.
         try Tailnet.checkBeforeSending(url, connected: tailnetConnected)
-        return url
+        return onConfirmedHost(url)
     }
+    private func onConfirmedHost(_ url: URL) -> URL { localServerHost.map { LocalServerProof.pinned(url, to: $0) } ?? url }
     /// 방금(2초 안) 확인했으면 다시 묻지 않는다. 함께 온 요청은 한 번의 확인을 나눠 쓴다.
     /// 새 실시간 연결은 서버가 막 꺼졌을 때 여는 일이 많아 늘 새로 확인한다.
     private func confirmLocalServer(fresh: Bool = false) async throws {
@@ -281,7 +285,10 @@ actor APIClient {
         if !fresh, let localServerSeen, ContinuousClock.now - localServerSeen < .seconds(2) { return }
         let check = localServerCheck ?? Task { [endpoint, accessCode, session] in try await LocalServerProof.confirm(endpoint.url, accessCode: accessCode, session: session) }
         localServerCheck = check
-        do { try await check.value } catch {
+        do {
+            let confirmed = try await check.value
+            localServerHost = confirmed.host == endpoint.url.host ? nil : confirmed.host
+        } catch {
             if localServerCheck == check { localServerCheck = nil }
             localServerSeen = nil
             throw error
@@ -316,6 +323,7 @@ actor APIClient {
     private func authorizedWebSocketRequest(_ path: String, query: [URLQueryItem]) async throws -> URLRequest {
         var components = URLComponents(url: try authorizedURL(path), resolvingAgainstBaseURL: false)!
         try await confirmLocalServer(fresh: true)
+        if let localServerHost { components.host = localServerHost.contains(":") ? "[\(localServerHost)]" : localServerHost }
         components.scheme = endpoint.url.scheme == "https" ? "wss" : "ws"
         components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { throw APIError(status: 0, message: String(localized: "실시간 연결 주소가 올바르지 않습니다.")) }
@@ -427,6 +435,7 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
     func exportProject(id: String) async throws -> URL {
         var req = URLRequest(url: try authorizedURL("/api/projects/\(Self.segment(id))/export"))
         try await confirmLocalServer()
+        req.url = req.url.map(onConfirmedHost)
         req.httpMethod = "GET"
         req.timeoutInterval = 150
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -654,13 +663,15 @@ extension APIClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         AppVersion.apply(to: &req)
         req.httpBody = body
-        let send: @Sendable () -> Void = { [session, req] in
+        let send: @Sendable (URL) -> Void = { [session, req] url in
+            var req = req
+            req.url = url
             var task: URLSessionDataTask?
             _ = IAMCEOCatchException { task = session.dataTask(with: req) }
             task?.resume()
         }
-        guard checksLocalServer else { return send() }
-        Task { if (try? await confirmLocalServer()) != nil { send() } }
+        guard checksLocalServer else { return send(url) }
+        Task { if (try? await confirmLocalServer()) != nil { send(await onConfirmedHost(url)) } }
     }
 }
 

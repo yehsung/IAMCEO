@@ -572,6 +572,8 @@ describe("운영 CLI readiness·등록·복원", () => {
     let mode = "old";
     const expected = await buildId();
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
+      // 접속 코드를 보내기 전에 내 서버인지 먼저 묻는다. 코드는 싣지 않는다. 옛 서버에는 이 경로가 없다.
+      if (new URL(req.url).pathname === "/api/local-proof") { expect(req.headers.has("authorization")).toBe(false); return new Response("Not found", { status: 404 }); }
       expect(req.headers.get("authorization")).toBe(`Bearer ${config.accessCode}`);
       expect(new URL(req.url).pathname).toBe("/api/bootstrap");
       if (mode === "auth") return Response.json({ error: "unauthorized" }, { status: 401 });

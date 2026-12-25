@@ -285,10 +285,10 @@ export function isIpAllowed(rawIp: string | null | undefined, rule: IpRule): boo
   return ip === "::1" || (rule.tailnet && isTailscaleV6(ip)) || rule.exact.has(ip);
 }
 
-/** 프록시가 대신 전한 요청에 붙는 헤더. 하나라도 있으면 이 Mac 안에서 온 요청으로 보지 않는다(tailscale serve 같은 대리 연결). */
 /** QR 교환 본문의 한도. 출시된 앱은 코드와 기기 이름만 보낸다. */
 const PAIR_BODY_BYTES = 8 * 1024;
 const PAIR_BODY_TIMEOUT_MS = 10_000;
+/** 프록시가 대신 전한 요청에 붙는 헤더. 하나라도 있으면 이 Mac 안에서 온 요청으로 보지 않는다(tailscale serve 같은 대리 연결). */
 const FORWARDED_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "tailscale-user-login"];
 let ownAddresses: { at: number; set: Set<string> } | null = null;
 function isOwnAddress(ip: string): boolean {
@@ -2319,7 +2319,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       const nonce = url.searchParams.get("n") ?? "";
       if (!fromLoopback(req, server)) return fail(404, "없는 경로입니다", "route_not_found");
       if (req.method !== "GET" || !LOCAL_PROOF_NONCE.test(nonce)) return fail(400, "조회 조건이 잘못되었습니다", "invalid_query");
-      return Response.json({ proof: localProof(config.accessCode, nonce, server.port ?? 0) }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ proof: localProof(config.accessCode, nonce, server.port ?? 0, peerAddress(req, server) ?? "") }, { headers: { "Cache-Control": "no-store" } });
     }
     // 짝 맺기 코드를 낸 폰에만 접속 코드를 준다. 코드 자체가 인증이라 접속 코드 검사 앞에 둔다.
     if (path === "/pair/claim") return handlePairClaim(req, server);

@@ -16,8 +16,10 @@ enum LocalServerProof {
         #endif
     }
 
-    static func proof(accessCode: String, nonce: String, port: Int) -> String {
-        HMAC<SHA256>.authenticationCode(for: Data("iamceo-local-proof-1\n\(nonce)\n\(port)".utf8), using: SymmetricKey(data: Data(accessCode.utf8)))
+    /// 답에는 서버가 요청을 받은 주소(127.0.0.1 또는 ::1)도 들어간다. 다른 사용자가 비어 있는 ::1 쪽 포트를 열고 진짜 서버의 답을 옮겨 와도 맞지 않는다.
+    static func proof(accessCode: String, nonce: String, port: Int, host: String) -> String {
+        let place = host.contains(":") ? "::1" : "127.0.0.1"
+        return HMAC<SHA256>.authenticationCode(for: Data("iamceo-local-proof-1\n\(nonce)\n\(port)\n\(place)".utf8), using: SymmetricKey(data: Data(accessCode.utf8)))
             .map { String(format: "%02x", $0) }.joined()
     }
 
@@ -25,19 +27,42 @@ enum LocalServerProof {
         SymmetricKey(size: .bits256).withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() }
     }
 
+    /// 확인한 주소를 돌려준다. 접속 코드는 그 주소로만 보낸다(localhost 는 127.0.0.1 과 ::1 가운데 어디로 갈지 모른다).
     /// 확인되지 않으면 던진다. 서버가 꺼져 있거나 늦으면 연결 오류(URLError)가 그대로 난다.
     static func confirm(_ endpoint: URL, accessCode: String, session: URLSession,
-                        ownsPort: @Sendable (String, Int) async -> Bool = { await LocalServerProof.ownsPort(host: $0, port: $1) }) async throws {
+                        ownsPort: @Sendable (String, Int) async -> Bool = { await LocalServerProof.ownsPort(host: $0, port: $1) }) async throws -> URL {
+        let port = endpoint.port ?? (endpoint.scheme == "https" ? 443 : 80), host = endpoint.host ?? "127.0.0.1"
+        var offline: (any Error)?, answered = false
+        for place in host.lowercased() == "localhost" ? ["127.0.0.1", "::1"] : [host] {
+            let url = pinned(endpoint, to: place)
+            do {
+                if try await isMine(url, host: place, port: port, accessCode: accessCode, session: session, ownsPort: ownsPort) { return url }
+                answered = true
+            } catch { offline = offline ?? error }
+        }
+        if !answered, let offline { throw offline }
+        throw refusal(port)
+    }
+
+    /// 주소의 나머지는 그대로 두고 이 Mac 의 어느 주소로 보낼지만 바꾼다.
+    static func pinned(_ url: URL, to host: String) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return url }
+        parts.host = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return parts.url ?? url
+    }
+
+    private static func isMine(_ endpoint: URL, host: String, port: Int, accessCode: String, session: URLSession,
+                               ownsPort: @Sendable (String, Int) async -> Bool) async throws -> Bool {
         struct Answer: Decodable { let proof: String }
-        let port = endpoint.port ?? (endpoint.scheme == "https" ? 443 : 80), nonce = nonce()
-        guard let url = URL(string: "/api/local-proof?n=\(nonce)", relativeTo: endpoint)?.absoluteURL else { throw refusal(port) }
+        let nonce = nonce()
+        guard let url = URL(string: "/api/local-proof?n=\(nonce)", relativeTo: endpoint)?.absoluteURL else { return false }
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.httpShouldHandleCookies = false
         let (data, _) = try await session.data(for: request)
-        if let answer = try? JSONDecoder().decode(Answer.self, from: data), answer.proof == proof(accessCode: accessCode, nonce: nonce, port: port) { return }
-        guard await ownsPort(endpoint.host ?? "127.0.0.1", port) else { throw refusal(port) }
+        if let answer = try? JSONDecoder().decode(Answer.self, from: data), answer.proof == proof(accessCode: accessCode, nonce: nonce, port: port, host: host) { return true }
+        return await ownsPort(host, port)
     }
 
     private static func refusal(_ port: Int) -> APIError {

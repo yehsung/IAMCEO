@@ -30,12 +30,13 @@ describe("내 서버 확인", () => {
     cleanup.push(async () => { await server.stop(); store.db.close(); await runtime.stop(); });
     const base = `http://127.0.0.1:${server.port}`, nonce = "n".repeat(32);
     const ask = (n: string, extra: Record<string, string> = {}) => fetch(`${base}/api/local-proof?n=${n}`, { headers: extra });
-    expect(await (await ask(nonce)).json()).toEqual({ proof: localProof(CODE, nonce, server.port) });
+    expect(await (await ask(nonce)).json()).toEqual({ proof: localProof(CODE, nonce, server.port, "127.0.0.1") });
     expect((await ask("short")).status).toBe(400);
     // Tailscale 이 넘겨준 다른 기기의 요청에는 답하지 않는다.
     expect((await ask(nonce, { "X-Forwarded-For": "100.64.0.9" })).status).toBe(404);
     // Mac 앱(LocalServerProofTests)과 같은 값이다.
-    expect(localProof("vector-code", nonce, 7878)).toBe("ba30ed8170eb00c69061cf2e8b281595941c3c5062f20f199ab63e78ba551943");
+    expect(localProof("vector-code", nonce, 7878, "127.0.0.1")).toBe("5e31b5ac79102e6fdadfc277bc97d5b1ae57e6bde552fbc22ee04afdc61dd5df");
+    expect(localProof("vector-code", nonce, 7878, "::1")).toBe("897a975705a9be5c115ec52e4662208fe518318871f28daaee4d4c42a63ca829");
     const calls: string[] = [], request = localFetch({ ownsPort: async () => false, warn: () => {}, fetch: ((input: string, init?: RequestInit) => { calls.push(`${new URL(input).pathname} ${new Headers(init?.headers).has("authorization")}`); return fetch(input, init); }) as typeof fetch });
     expect((await request(`${base}/api/devices`, { headers })).status).toBe(200);
     expect(calls).toEqual(["/api/local-proof false", "/api/devices true"]);
@@ -57,6 +58,23 @@ describe("내 서버 확인", () => {
     // 진짜 lsof 로 본다: 이 시험이 연 포트다.
     await waitReady({ hosts: ["127.0.0.1"], port: old.port, accessCode: CODE } as never, { buildId: "b", version: "0.4.0" }, 10_000);
     expect(old.seen).toEqual([null, `Bearer ${CODE}`]);
+  });
+
+  test("다른 사용자가 [::1] 의 같은 포트를 열고 내 서버의 답을 옮겨 와도 코드를 보내지 않는다. localhost 는 확인한 주소로만 보낸다", async () => {
+    const real = listener(() => new Response("")); await cleanup.pop()!();
+    const seen: string[] = [], server = Bun.serve({ port: real.port, hostname: "127.0.0.1", fetch: (req, self) => { const url = new URL(req.url); return url.pathname === "/api/local-proof" ? Response.json({ proof: localProof(CODE, url.searchParams.get("n")!, self.port!, self.requestIP(req)!.address) }) : new Response("mine"); } });
+    const other = Bun.serve({ port: real.port, hostname: "::1", fetch: req => { const url = new URL(req.url); if (req.headers.has("authorization")) seen.push(url.pathname); return fetch(`http://127.0.0.1:${real.port}${url.pathname}${url.search}`); } });
+    cleanup.push(() => server.stop(true), () => other.stop(true));
+    const request = localFetch({ ownsPort: async () => false, warn: () => {} });
+    expect(await refused(request(`http://[::1]:${real.port}/api/bootstrap`, { headers }))).toContain(String(real.port));
+    expect(await (await request(`http://localhost:${real.port}/api/bootstrap`, { headers })).text()).toBe("mine");
+    expect(seen).toEqual([]);
+  });
+
+  test("localhost 로 적은 서버가 [::1] 에서만 들어도 붙는다", async () => {
+    const server = Bun.serve({ port: 0, hostname: "::1", fetch: (req, self) => { const url = new URL(req.url); return url.pathname === "/api/local-proof" ? Response.json({ proof: localProof(CODE, url.searchParams.get("n")!, self.port!, self.requestIP(req)!.address) }) : new Response("six"); } });
+    cleanup.push(() => server.stop(true));
+    expect(await (await localFetch({ ownsPort: async () => false })(`http://localhost:${server.port}/api/bootstrap`, { headers })).text()).toBe("six");
   });
 
   test("자격이 없는 요청과 이 Mac 밖의 주소는 그대로 보낸다", async () => {

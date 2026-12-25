@@ -3,6 +3,7 @@
 // 바꾸기 전에 볼 것(모두 진짜로 재서 정했다)
 // - 관은 /bin/sh 를 거쳐 fd 3·4 로 연다. node:child_process 의 stdio[3]·[4] 로 열면 가끔 관이 끊겨 브라우저가 스스로 끝난다.
 // - policy.url_blocklist 에 chrome: 을 넣지 않는다. 막힌 주소의 오류 화면에서 chrome: 으로 이동하면 브라우저 전체가 죽는다.
+// - 두 배 화면은 --force-device-scale-factor 로 만든다. CDP 로 화면만 두 배로 흉내 내면(deviceScaleFactor: 2) 다른 사이트의 프레임이 반으로 그려져 누른 자리가 어긋난다.
 // - --remote-debugging-port 와 기록을 남기는 플래그(--enable-logging, --v), --no-sandbox 는 쓰지 않는다.
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
@@ -29,7 +30,7 @@ export const userAgent = (version: string): string => `Mozilla/5.0 (Macintosh; I
 export function launchArgs({ profile, mode, version, lang = "ko", allowLocal }: LaunchOptions): string[] {
   const near = NEAR.filter(host => !(allowLocal && host === "127.*"));
   return [
-    `--user-data-dir=${profile}`, "--remote-debugging-pipe", ...(mode === "headless" ? ["--headless=new"] : ["--no-startup-window"]), "--use-mock-keychain",
+    `--user-data-dir=${profile}`, "--remote-debugging-pipe", ...(mode === "headless" ? ["--headless=new", "--force-device-scale-factor=2"] : ["--no-startup-window"]), "--use-mock-keychain",
     "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--disable-extensions",
     "--disable-breakpad", "--disable-crash-reporter", "--disable-gpu", "--mute-audio", "--no-pings", "--metrics-recording-only", "--disable-domain-reliability",
     "--disk-cache-dir=/dev/null/x", "--window-size=1280,900", `--lang=${lang}`,

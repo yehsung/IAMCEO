@@ -410,6 +410,13 @@ describe("브라우저를 받는 동안", () => {
     other.site.done(); await other.t.logins.idle();
     expect(other.site.opened).toEqual([]);
   });
+  test("받지 못한 뒤 카드를 보는 이가 없어도 스스로 다시 해 본다", async () => {
+    const site = new FakeSite(); site.ready = { ready: false }; const t = await loginFixture({ site, timings: { retryMs: 30 } }); await t.ask();
+    site.done("no_internet"); const before = site.prepared;
+    await until(() => site.prepared > before, "다시 해 봄");
+    site.ready = { ready: true }; t.logins.boot(); await t.logins.idle();
+    expect(site.opened.length).toBeGreaterThan(0);
+  });
   test("서버가 다시 켜져도 열어 보지 않은 카드를 이어 연다", async () => {
     const { t, site, card } = await waiting();
     site.ready = { ready: true };

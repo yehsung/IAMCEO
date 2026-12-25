@@ -19,6 +19,7 @@ test("관과 전용 프로필로만 띄우고, 포트·기록·보호 끄기는 
     for (const need of ["--user-data-dir=/집/browser/profile", "--remote-debugging-pipe", "--use-mock-keychain", "--disable-sync", "--no-first-run", "--disable-extensions", "--disable-breakpad"]) expect(args, need).toContain(need);
     expect(all).not.toMatch(/remote-debugging-port|enable-logging|--v=|no-sandbox|disable-web-security/);
     expect(args.includes("--headless=new")).toBe(mode === "headless");
+    expect(args.includes("--force-device-scale-factor=2")).toBe(mode === "headless");
     expect(all).toContain("WebRtcHideLocalIpsWithMdns"); expect(all).toContain("MAP 127.* ~NOTFOUND"); expect(all).toContain("MAP *.ts.net ~NOTFOUND");
     expect(all).not.toContain("iamceo.test");
   }

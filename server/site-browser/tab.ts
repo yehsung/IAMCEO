@@ -220,7 +220,8 @@ export class Tab {
   secret(bytes: Uint8Array, sessionId = this.sessionId): Promise<void> { return this.host.secret(sessionId, bytes); }
 
   // ---- 그 밖에 ----
-  async size(width: number, height: number, scale = 2): Promise<void> { await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false }); }
+  /** 배율은 바꾸지 않는다(0). 바꾸면 다른 사이트의 프레임에서 누른 자리가 어긋난다(launch.ts). */
+  async size(width: number, height: number): Promise<void> { await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false }); }
   async viewport(): Promise<{ width: number; height: number }> {
     const { cssLayoutViewport: v } = await this.send("Page.getLayoutMetrics") as { cssLayoutViewport: { clientWidth: number; clientHeight: number } };
     return { width: v.clientWidth, height: v.clientHeight };

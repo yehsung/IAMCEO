@@ -152,7 +152,7 @@ try {
     const tab = await real.session(); try { const look = await tab.open(`${base}/far`), tag = "far"; await tab.look(tag);
       const id = await tab.fillId({ mark: tag, origin: look.origin, id: ID, press: false }), put = await tab.put({ field: "pw", mark: tag, origin: look.origin }, bytes(RIGHT)); await Bun.sleep(700); check("다른 사이트의 프레임에도 넣고 누른다", id === "sent" && put === "sent" && puts === 1 && !!sid, [id, put, puts]); } finally { await tab.close(); } await drop(c.id); }
   { mode = "plain"; sid = ""; const tab = await real.session(); try { await tab.open(`${base}/popup`); await tab.size(390, 700); await tab.input({ kind: "tap", x: 0.5, y: 0.25 }); await Bun.sleep(800); const shot = await tab.shot(); check("사이트가 연 새 창을 보인다", shot.popup && shot.path === "/login" && shot.look?.passwords === 1, { ...shot, image: 0 }); } finally { await tab.close(); } }
-  { const tab = await real.session(); stage = ""; try { await tab.open(`${base}/ask-frame`); await tab.size(390, 700); await tab.shot(); await tab.input({ kind: "tap", x: 0.5, y: 0.1 }); const shot = await tab.shot(); check("프레임 안에서 되물어도 보인다", shot.dialog === "계속할까요?" && shot.image.length > 500, shot.dialog); await tab.input({ kind: "answer", ok: true }); await Bun.sleep(300); check("프레임 안의 물음에도 답한다", stage === "yes", stage); } finally { await tab.close(); stage = ""; } }
+  { const tab = await real.session(); stage = ""; try { await tab.open(`${base}/ask-frame`); await tab.size(390, 700); await tab.shot(); await Bun.sleep(1_500); await tab.input({ kind: "tap", x: 0.5, y: 0.1 }); const shot = await tab.shot(); check("프레임 안에서 되물어도 보인다", shot.dialog === "계속할까요?" && shot.image.length > 500, shot.dialog); await tab.input({ kind: "answer", ok: true }); await Bun.sleep(300); check("프레임 안의 물음에도 답한다", stage === "yes", stage); } finally { await tab.close(); stage = ""; } }
   }
   if (wants("팀")) {
     mode = "plain"; const c = await card(), s = await send(c.id, "password", RIGHT, ID); check("팀: 로그인", s.phase === "done", s);
@@ -160,11 +160,12 @@ try {
     check("팀: 바로 내려받는 주소", await tab.navigate(`${base}/file`, 10_000) === "download", ""); for (const until = Date.now() + 5_000; [...tab.downloads.values()][0]?.state !== "done" && Date.now() < until;) await tab.changed(200);
     const file = [...tab.downloads.values()][0]; check("팀: 받은 파일", file?.state === "done" && file.name === "거래 내역.csv" && readFileSync(file.path, "utf8").startsWith("날짜,금액"), file);
     for (const bad of ["file:///etc/hosts", "http://localhost:1/", "http://192.168.0.1/"]) check(`팀: ${bad} 는 열리지 않는다`, await tab.navigate(bad, 5_000) === "failed", "");
-    const login = await real.session(); await login.open(`${base}/login`); check("팀: 로그인 탭은 팀의 목록에 없다", real.teamTabs().length === 1 && real.teamTab("m1") === tab && real.teamTab("login") === null, real.teamTabs().length);
-    const stuck = await real.openTeam("m2"); await stuck.navigate(`${base}/loop`, 5_000); await stuck.press(200, 100); await real.dropTab(stuck);
-    check("팀: 멈춘 탭을 닫아도 다른 탭은 그대로다", (await login.look()) !== null && (await tab.url()) !== "", ""); await login.close();
     const cpu = async () => { const p = (await ownBrowsers(systemProcesses, roots(), profile)).map(x => x.pid), t = Bun.spawnSync(["/usr/bin/top", "-l", "2", "-s", "2", "-stats", "pid,cpu", ...p.flatMap(x => ["-pid", String(x)])]).stdout.toString().split("PID").at(-1)!; return t.split("\n").reduce((n, line) => n + (Number(/^\s*\d+\*?\s+([\d.]+)/.exec(line)?.[1]) || 0), 0); };
     await tab.navigate(`${base}/busy`, 5_000); const hot = await cpu(); await tab.freeze(true); await Bun.sleep(500); const cold = await cpu(); check(`팀: 얼리면 CPU 를 쓰지 않는다(${hot}% → ${cold}%)`, hot > 3 && cold < hot / 5, [hot, cold]); await tab.freeze(false);
+    const login = await real.session(); await login.open(`${base}/login`); check("팀: 로그인 탭은 팀의 목록에 없다", real.teamTabs().length === 1 && real.teamTab("m1") === tab && real.teamTab("login") === null, real.teamTabs().length);
+    const stuck = await real.openTeam("m2"); await stuck.navigate(`${base}/loop`, 5_000); await stuck.press(200, 100); await real.dropTab(stuck);
+    // 멈춘 화면의 프로세스는 탭을 닫고도 10초쯤 더 돈다. CPU 는 그 앞에서 잰다.
+    check("팀: 멈춘 탭을 닫아도 다른 탭은 그대로다", (await login.look()) !== null && (await tab.url()) !== "", ""); await login.close();
     await tab.navigate(`${base}/rtc`, 5_000); await Bun.sleep(1_500); const pids = (await ownBrowsers(systemProcesses, roots(), profile)).map(x => x.pid), sockets = Bun.spawnSync(["/usr/sbin/lsof", "-nP", "-a", "-p", pids.join(","), "-i"]).stdout.toString().split("\n");
     check("팀: 듣는 TCP 포트도 mDNS 소켓도 없다", !sockets.some(l => /LISTEN|:5353/.test(l)), sockets.filter(l => /LISTEN|:5353/.test(l)));
     const title = await tab.run((await tab.frames())[0]!, () => document.title); check("팀: 이 Mac 의 주소를 사이트에 알리지 않는다", !/후보/.test(title), title);

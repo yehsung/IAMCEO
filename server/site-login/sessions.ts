@@ -22,8 +22,8 @@ import { BrowserGone, PageFailed, type BrowserProblem, type BrowserReady, type P
 import { alreadyIn, baselineOf, judge, verdict, type Baseline, type Proof } from "./judge.ts";
 import { viewOnlyOf, type PageLook } from "./page-code.ts";
 
-export const SITE_LOGIN_LIMITS = { codeMs: 5 * 60_000, viewMs: 10 * 60_000, totalMs: 20 * 60_000, watchMs: 14_000, pollMs: 500, frameMs: 1_000, againMs: 10 * 60_000, wrongMs: 24 * 3_600_000, warn: 2, stop: 3, codeStop: 3, skipMs: 12 * 3_600_000, secretMax: 4_096, idMax: 254 } as const;
-export type SiteLoginTimings = { -readonly [K in "watchMs" | "pollMs" | "frameMs" | "codeMs" | "viewMs" | "totalMs"]?: number };
+export const SITE_LOGIN_LIMITS = { codeMs: 5 * 60_000, viewMs: 10 * 60_000, totalMs: 20 * 60_000, watchMs: 14_000, pollMs: 500, frameMs: 1_000, againMs: 10 * 60_000, retryMs: 10 * 60_000, wrongMs: 24 * 3_600_000, warn: 2, stop: 3, codeStop: 3, skipMs: 12 * 3_600_000, secretMax: 4_096, idMax: 254 } as const;
+export type SiteLoginTimings = { -readonly [K in "watchMs" | "pollMs" | "frameMs" | "codeMs" | "viewMs" | "totalMs" | "retryMs"]?: number };
 
 /** 기능이 실제로 되는가. 화면 보며 로그인(view)만 따로 끌 수 있다. IAMCEO_SITE_LOGIN=0 이면 서버를 다시 띄울 때 둘 다 꺼진다. */
 const READY = { card: true, view: true } as const;
@@ -84,14 +84,15 @@ export class SiteLogins {
   private opening: string | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
+  private again: ReturnType<typeof setTimeout> | undefined;
   /** 그림의 번호. 세션이 바뀌어도 이어 센다: 앱이 앞 화면의 번호를 싣고 물어도 새 그림이 간다. */
   private shots = 0;
   private readonly now: () => number;
   private readonly limits: Required<SiteLoginTimings>;
   constructor(private readonly port: SiteLoginPort) {
     this.now = port.now ?? Date.now;
-    const { watchMs, pollMs, frameMs, codeMs, viewMs, totalMs } = SITE_LOGIN_LIMITS;
-    this.limits = { watchMs, pollMs, frameMs, codeMs, viewMs, totalMs, ...port.timings };
+    const { watchMs, pollMs, frameMs, codeMs, viewMs, totalMs, retryMs } = SITE_LOGIN_LIMITS;
+    this.limits = { watchMs, pollMs, frameMs, codeMs, viewMs, totalMs, retryMs, ...port.timings };
     port.browser.onSettled?.(problem => this.settled(problem));
   }
   /** 도구·지침·능력 값이 모두 이것을 본다. */
@@ -170,7 +171,11 @@ export class SiteLogins {
   /** 받는 일이 끝났다. 됐으면 카드의 주소를 열어 보고, 아니면 기다리는 팀장에게 까닭을 한 번 알린다(카드에는 까닭이 보이고 저절로 다시 받는다). */
   private settled(problem: BrowserProblem | null): void {
     if (this.closed) return;
-    for (const card of this.pending()) {
+    const cards = this.pending();
+    clearTimeout(this.again);
+    // 받지 못했으면 카드를 보는 이가 없어도 다시 해 본다.
+    if (problem && cards.length) { this.again = setTimeout(() => this.boot(), this.limits.retryMs); this.again.unref?.(); }
+    for (const card of cards) {
       if (!problem) { this.look(card); continue; }
       const row = this.row(card.decisionId);
       if (row.told === problem) continue;
@@ -702,6 +707,7 @@ export class SiteLogins {
   /** 뒤에서 도는 일이 끝날 때까지(시험과 종료). */
   async idle(): Promise<void> { while (this.tasks.size) await Promise.all(this.tasks); }
   async close(): Promise<void> {
+    clearTimeout(this.again);
     this.closed = true;
     await this.end();
     await Promise.race([this.idle(), Bun.sleep(3_000)]);

@@ -110,6 +110,8 @@ test("Mac 에서 직접: 창으로 다시 띄우는 동안 팀과 다른 로그�
   const front: number[] = [], { chrome, browser } = setup({ activate: pid => { front.push(pid); } }), a = await browser.openTeam("a");
   await a.navigate("https://www.example.co.kr/list", 1_000);
   const login = await browser.session(); await login.open("https://login.example.co.kr/");
+  // 배율을 흉내 내면 다른 사이트의 프레임에서 누른 자리가 어긋난다(진짜로 재 봄).
+  await login.size(390, 700); expect(chrome.sent("Emulation.setDeviceMetricsOverride").at(-1)!.params.deviceScaleFactor).toBe(0);
   await login.show();
   expect(browser.windowed).toBe(true);
   expect(chrome.starts.at(-1)!.command).not.toContain("--headless=new"); expect(chrome.starts.at(-1)!.command.find(x => x.startsWith("--user-data-dir="))).toBe(chrome.starts[0]!.command.find(x => x.startsWith("--user-data-dir="))!);

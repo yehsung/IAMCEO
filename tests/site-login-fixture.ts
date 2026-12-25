@@ -4,6 +4,7 @@ import type { Member, SiteLoginInput, SiteLoginState, SiteLoginSubmitHead } from
 import { startServer } from "../server/http.ts";
 import { ApiError } from "../server/store.ts";
 import { PageFailed, type BrowserProblem, type BrowserReady, type PutInput, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "../server/site-login/port.ts";
+import type { SiteLoginTimings } from "../server/site-login/sessions.ts";
 import type { PageLook } from "../server/site-login/page-code.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
@@ -56,7 +57,8 @@ export class FakeSite implements SiteBrowser {
   /** Mac 의 인터넷이 끊겼다. */
   offline = false;
   available() { return this.here; }
-  prepare() { return this.ready; }
+  prepare() { this.prepared++; return this.ready; }
+  prepared = 0;
   onSettled(heard: (problem: BrowserProblem | null) => void) { this.heard.push(heard); }
   done(problem: BrowserProblem | null = null) { this.ready = problem ? { ready: false, problem } : { ready: true }; for (const heard of this.heard) heard(problem); }
   async keep() { this.kept.push(this.live); }
@@ -107,9 +109,9 @@ class FakeTab implements SiteTab {
 export const codeOf = async (work: () => unknown): Promise<string | null> => { try { await work(); return null; } catch (e) { return (e as ApiError).code ?? `던짐: ${(e as Error).message}`; } };
 
 /** 비서 모드 프로젝트에 팀장 하나. 브라우저는 가짜, 저장소·전달·도구·카드는 진짜다. */
-export async function loginFixture(opts: { site?: FakeSite; now?: () => number } = {}) {
+export async function loginFixture(opts: { site?: FakeSite; now?: () => number; timings?: SiteLoginTimings } = {}) {
   const site = opts.site ?? new FakeSite();
-  const t = await secretaryOn({ siteLogin: { browser: site, now: opts.now, timings: { pollMs: 1, frameMs: 1 } } });
+  const t = await secretaryOn({ siteLogin: { browser: site, now: opts.now, timings: { pollMs: 1, frameMs: 1, ...opts.timings } } });
   const lead = await withWorker(t, "자료 정리", "data"), logins = t.orch.siteLogins;
   const ask = (args: Record<string, unknown> = {}, member: Member = lead) => t.call(member, "site_login", { login_url: LOGIN, return_url: DATA, reason: "거래 자료 내려받기", ...args });
   const cards = () => t.store.listOpenDecisions(t.project.id).filter(d => d.siteLogin);

@@ -83,7 +83,8 @@ const run = (cmd: string[]): string | null => {
 };
 const readPlist = (app: string, key: string): string | null => run(["/usr/bin/plutil", "-extract", key, "raw", "-o", "-", join(app, "Contents/Info.plist")]);
 
-interface Piece { total: number; hash: { crc32c: string; md5?: string } }
+/** 받는 파일의 길이와 해시. 받는 곳은 x-goog-hash 를 두 줄(crc32c, md5)로 주는데 Bun 의 fetch 는 한 줄만 남긴다. 그래서 하나만 있어도 되고, 같은 파일인지는 판 번호(generation)로 본다. */
+interface Piece { total: number; hash: { crc32c?: string; md5?: string }; generation: string }
 
 export class BrowserInstall {
   private readonly now: () => number;
@@ -302,11 +303,12 @@ export class BrowserInstall {
       if (res.status !== 200 && res.status !== 206) throw res.status === 416 ? new Changed() : new Failed("no_internet", `받는 곳의 답이 ${res.status}`);
       const said = res.headers.get("x-goog-hash") ?? "", crc = /crc32c=([A-Za-z0-9+/]+=*)/.exec(said)?.[1], md5 = /md5=([A-Za-z0-9+/]+=*)/.exec(said)?.[1];
       const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(res.headers.get("content-range") ?? ""), total = Number(res.status === 206 ? range?.[2] : res.headers.get("content-length"));
-      if (!crc || !Number.isSafeInteger(total) || total <= 0 || total > INSTALL_LIMITS.zipBytes) throw new Failed("no_internet", "받는 곳의 답에 길이나 해시가 없음");
-      const fresh: Piece = { total, hash: { crc32c: crc, ...(md5 ? { md5 } : {}) } };
+      if (!crc && !md5 || !Number.isSafeInteger(total) || total <= 0 || total > INSTALL_LIMITS.zipBytes) throw new Failed("no_internet", "받는 곳의 답에 길이나 해시가 없음");
+      const fresh: Piece = { total, hash: { ...(crc ? { crc32c: crc } : {}), ...(md5 ? { md5 } : {}) }, generation: res.headers.get("x-goog-generation") ?? "" };
       if (res.status === 206) {
-        // 받는 곳은 If-Range 를 무시한다: 다른 파일이어도 206 이 온다. 전체 길이와 해시가 처음과 같을 때만 잇는다.
-        if (!piece || Number(range?.[1]) !== have || piece.total !== total || piece.hash.crc32c !== crc || piece.hash.md5 !== md5) throw new Changed();
+        // 받는 곳은 If-Range 를 무시한다: 다른 파일이어도 206 이 온다. 전체 길이와 판 번호가 처음과 같고 해시가 어긋나지 않을 때만 잇는다.
+        if (!piece || Number(range?.[1]) !== have || piece.total !== total || piece.generation !== fresh.generation || crc && piece.hash.crc32c && piece.hash.crc32c !== crc || md5 && piece.hash.md5 && piece.hash.md5 !== md5) throw new Changed();
+        piece = { ...piece, hash: { ...fresh.hash, ...piece.hash } };
       } else { have = 0; piece = fresh; writeFileSync(`${part}.json`, JSON.stringify(fresh), { mode: 0o600 }); }
       const file = await open(part, have ? "a" : "w", 0o600), reader = res.body!.getReader();
       try {
@@ -335,7 +337,7 @@ export class BrowserInstall {
         size += bytesRead; crc = crc32c(bytes, crc); md5.update(bytes);
       }
     } finally { await file.close(); }
-    if (size !== total || crcText(crc) !== hash.crc32c || hash.md5 && md5.digest("base64") !== hash.md5) throw new Changed();
+    if (size !== total || hash.crc32c && crcText(crc) !== hash.crc32c || !hash.crc32c && !hash.md5 || hash.md5 && md5.digest("base64") !== hash.md5) throw new Changed();
   }
 }
 

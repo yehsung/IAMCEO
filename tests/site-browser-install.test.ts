@@ -12,12 +12,14 @@ import type { BrowserProblem } from "../server/site-login/port.ts";
 setDefaultTimeout(20_000);
 const DAY = 86_400_000, V1 = "159.0.8154.112", V2 = "160.0.8200.10";
 const zipOf = (version: string) => Buffer.from(`가짜 zip ${version} `.repeat(20_000));
-const hashOf = (body: Buffer, md5 = true) => `crc32c=${crcText(crc32c(body))}${md5 ? `, md5=${createHash("md5").update(body).digest("base64")}` : ""}`;
+const crcOf = (body: Buffer) => `crc32c=${crcText(crc32c(body))}`, md5Of = (body: Buffer) => `md5=${createHash("md5").update(body).digest("base64")}`;
+/** 구글처럼 두 줄로 준다. Bun 의 fetch 는 그중 하나만 남긴다. */
+const hashOf = (body: Buffer) => [crcOf(body), md5Of(body)];
 const cleanup: (() => void)[] = [];
 afterEach(() => { for (const work of cleanup.splice(0)) work(); });
 
 /** 받는 요청의 답. 안 적은 것은 보통대로. send 만큼만 주고 then 대로 끊거나 멈춘다. */
-interface Reply { status?: number; headers?: Record<string, string>; send?: number; then?: "cut" | "stall" | "end" }
+interface Reply { status?: number; headers?: Record<string, string | string[]>; send?: number; then?: "cut" | "stall" | "end" }
 function setup(more: Partial<InstallOptions> = {}, home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-install-")))) {
   cleanup.push(() => rmSync(home, { recursive: true, force: true }));
   const s = { version: V1 as string, asked: 0, pulled: [] as (string | null)[], now: 1_800_000_000_000, free: 10 * 1024 ** 3, settled: [] as (BrowserProblem | null)[], tried: [] as string[], tryRun: "ok" as "ok" | "crashed" | "failed", created: 0,
@@ -28,7 +30,7 @@ function setup(more: Partial<InstallOptions> = {}, home = realpathSync(mkdtempSy
     const range = req.headers.range ?? null, from = range ? Number(/bytes=(\d+)-/.exec(range)![1]) : 0, body = zipOf(req.url!.slice(1));
     s.pulled.push(range);
     const { status = range ? 206 : 200, headers = {}, send = body.length, then = "end" }: Reply = s.reply?.(body) ?? {};
-    res.writeHead(status, { "content-length": body.length - from, "x-goog-hash": hashOf(body), ...(range ? { "content-range": `bytes ${from}-${body.length - 1}/${body.length}` } : {}), ...headers });
+    res.writeHead(status, { "content-length": body.length - from, "x-goog-hash": hashOf(body), "x-goog-generation": "1", ...(range ? { "content-range": `bytes ${from}-${body.length - 1}/${body.length}` } : {}), ...headers });
     if (send >= body.length) return void res.end(body.subarray(from));
     res.write(body.subarray(from, from + send), () => { if (then === "cut") setTimeout(() => res.destroy(), 20); });
   });
@@ -79,6 +81,15 @@ test("끊기면 이어 받고, 그사이 다른 파일이 되었으면 처음부
   u.s.reply = () => n++ ? {} : { ...cut, headers: { "x-goog-hash": "crc32c=AAAAAA==" } };
   expect(await get(u)).toBe(V1);
   expect(u.s.pulled.at(-1)).toBeNull();
+  // 길이가 같아도 판 번호가 다르면 다른 파일이다.
+  const w = setup(); n = 0;
+  w.s.reply = () => n++ ? { headers: { "x-goog-generation": "2" } } : cut;
+  expect(await get(w)).toBe(V1);
+  expect(w.s.pulled.at(-1)).toBeNull();
+  // 이어 받을 때는 다른 해시만 남을 수 있다.
+  const x = setup(); n = 0;
+  x.s.reply = body => ({ ...(n++ ? {} : cut), headers: { "x-goog-hash": n === 1 ? md5Of(body) : crcOf(body) } });
+  expect(await get(x)).toBe(V1); expect(x.s.pulled.at(-1)).toMatch(/^bytes=/);
 });
 
 test("해시나 길이가 다르거나, 다른 곳으로 돌리거나, 멈추면 넣지 않고 까닭을 준다", async () => {
@@ -96,8 +107,8 @@ test("해시나 길이가 다르거나, 다른 곳으로 돌리거나, 멈추면
     t.s.reply = null; t.s.now += 2_000;
     expect(await get(t), name).toBe(V1);
   }
-  const md5less = setup(); md5less.s.reply = body => ({ headers: { "x-goog-hash": hashOf(body, false) } });
-  expect(await get(md5less)).toBe(V1);
+  for (const only of [crcOf, md5Of]) { const one = setup(); one.s.reply = body => ({ headers: { "x-goog-hash": only(body) } }); expect(await get(one)).toBe(V1); }
+  const wrong = setup(); wrong.s.reply = () => ({ headers: { "x-goog-hash": "md5=AAAAAAAAAAAAAAAAAAAAAA==" } }); expect(await get(wrong)).toBeNull();
   const odd = setup(); odd.s.version = "../../나쁨";
   expect(await get(odd)).toBeNull(); expect(odd.s.pulled).toHaveLength(0);
 });

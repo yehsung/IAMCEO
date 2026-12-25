@@ -105,7 +105,7 @@ The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-u
 </table>
 <table>
 <tr>
-<td width="33%"><img src="docs/assets/en/mac-chat.jpg" alt="Chat on Mac" /><br/><b>Chat on Mac</b> — assistant, team news, staff and Requests</td>
+<td width="33%"><img src="docs/assets/en/mac-chat.jpg" alt="Chat on Mac" /><br/><b>Chat on Mac</b> — the assistant in the middle, what needs you on the right</td>
 <td width="33%"><img src="docs/assets/en/mac-inbox.jpg" alt="Inbox on Mac" /><br/><b>Inbox on Mac</b> — cards to decide, and past ones</td>
 <td width="33%"><img src="docs/assets/en/mac-team.jpg" alt="Team on Mac" /><br/><b>Team on Mac</b> — working, idle, at an approval prompt, asleep</td>
 </tr>
@@ -204,7 +204,7 @@ You do. But part of that is enforced by the server and part is a promise the age
 | When the PM quotes you to staff, the server compares the quote with your original words and marks it confirmed or unconfirmed. | **Server** |
 | Your answer to a decision goes straight to the staff member who asked. The PM cannot reword it on the way. If you answer in the chat with the assistant, it can answer the card for you with your words; the card says so, and you can answer again. | **Server** |
 | A file an agent uploads must be inside its working folder. Secret folders, key files and IAMCEO's own data are refused. | **Server** |
-| Committing, pushing, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in git projects, and pushing or deploying before you answer while work runs on a recommendation |
+| Pushing, deploying, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in git projects, and pushing or deploying before you answer while work runs on a recommendation |
 | The assistant passes work to the PM instead of reading files or running commands. | **Instructions** — the assistant also runs in the project folder with the same permission mode as other sessions |
 
 Commits depend on Project settings. In a new project, staff commit the work you gave them without asking. In a project updated to 0.4.0 from a version without the assistant, they still ask first. Staff working in their own work folder commit inside it without asking. Small finished work is also merged into your project without asking, but in projects where staff ask before commits, they always ask before merging too. Pushing and deploying are always asked about.

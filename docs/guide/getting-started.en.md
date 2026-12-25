@@ -51,7 +51,7 @@ If you updated from a version without the assistant, see what changes in the [up
 
 - **비서가 쓸 AI (AI for the assistant):** you pick it when you create a project. Gemini (the Antigravity CLI) is selected at first, or the same AI as the PM if Gemini isn't ready to use. To change it later, press **고치기** (Edit) on the project in **설정 → 일반 → 프로젝트** (Settings → General → Project). The CLI you pick has to be installed and signed in on this Mac.
 - **When no AI is available:** the chat shows the card **비서가 쓸 AI가 필요해요** (The assistant needs an AI to run on). What you write in the meantime is kept, and reaches the assistant once you sign in to an AI on the Mac.
-- **PM에게 직접 말하기 (Talk to the PM directly):** to skip the assistant, open **팀 소식** (Team news). It is in **현황** (Status) on iPhone and in the menu next to Aing's name on Mac.
+- **PM에게 직접 말하기 (Talk to the PM directly):** to skip the assistant, press this button under the PM on the team screen. That is the **팀** (Team) tab on iPhone and **현황** (Status) on the right on Mac.
 
 | | iPhone | Mac |
 |---|---|---|

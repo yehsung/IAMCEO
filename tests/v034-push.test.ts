@@ -1,4 +1,4 @@
-// 0.3.4: 비서 글마다 iPhone 알림 한 번(12-23 대표: "실제 사람들이랑 마치 카톡 주고받는것처럼"). 같은 결재로 두 번 울리지 않는다.
+// 0.3.4: 비서 글마다 iPhone 알림 한 번. 같은 결재로 두 번 울리지 않는다.
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { APNS_TTL_MS, buildAPNsPayload, serializeAPNsPayload, type APNsNotification } from "../server/push/apns.ts";

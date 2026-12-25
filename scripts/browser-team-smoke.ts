@@ -18,6 +18,8 @@ import { SiteLogins } from "../server/site-login/sessions.ts";
 import { Store } from "../server/store.ts";
 import { ACCOUNT, browserSite, FACTS, FEED, HIDDEN, PAGES, ROWS, WINDOWED } from "./browser-site.ts";
 
+/** 데몬의 소켓 폴더(agent.ts). */
+const runOf = (dir: string) => join(tmpdir(), `iamceo-ab-${new Bun.CryptoHasher("sha256").update(dir).digest("hex").slice(0, 12)}`);
 /** 다른 앱을 여는 주소는 막히지 않으면 대표의 메일 앱을 앞으로 띄운다. macOS 가 앱 열기를 막아 둔 채로 띄우고, 시도했는지는 커널의 기록으로 본다(안쪽 샌드박스와 겹치지 못해 --no-sandbox 를 붙인다. 이 묶음에서만). */
 const boxed: SpawnBrowser = (command, options) => {
   const child = Bun.spawn(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny lsopen)", ...command, "--no-sandbox"], { ...options, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
@@ -151,7 +153,7 @@ try {
       // 이 Mac 의 주소는 그대로 막히고, 막힌 화면에서 chrome: 으로 가도 브라우저가 죽지 않는다.
       const raw = await other.openTeam("raw"), blocked: string[] = []; for (const u of ["http://localhost:1/", "http://[::1]:1/", "http://0.0.0.0:1/", "file:///etc/hosts", "http://localhost/"]) blocked.push(await raw.navigate(u, 8_000)); check("앱 주소: 이 Mac 의 주소와 파일은 여전히 열리지 않는다", blocked.every(x => x === "failed"), blocked);
       const [frame] = await raw.frames(); await raw.run(frame!, () => { location.href = "chrome://version"; }).catch(() => undefined); await Bun.sleep(1_000); await raw.navigate("chrome://version", 5_000).catch(() => ""); check("앱 주소: 막힌 화면에서 chrome: 으로 가도 살아 있다", await raw.navigate(`${base}/like`, 8_000) === "ok");
-    } finally { await hands.stop(); await other.close(); rmSync(own, { recursive: true, force: true }); }
+    } finally { await hands.stop(); await other.close(); rmSync(runOf(other.dir), { recursive: true, force: true }); rmSync(own, { recursive: true, force: true }); }
     const tried = opens(since); check("앱 주소: macOS 에 앱 열기를 한 번도 부탁하지 않았다", !tried.length, tried);
   }
   if (wants("쉬기")) {
@@ -160,7 +162,7 @@ try {
 } finally {
   await team.stop(); await browser.close(); site.stop();
   const left = await alive(), dead = daemons.every(d => d.closed); check("끝: 브라우저도 데몬도 남지 않았다", left === 0 && dead, [left, dead]);
-  const run = join(tmpdir(), `iamceo-ab-${new Bun.CryptoHasher("sha256").update(browser.dir).digest("hex").slice(0, 12)}`), kept = [run, join(browser.dir, "agent/run")].flatMap(d => existsSync(d) ? readdirSync(d).filter(f => f.startsWith(`s${process.pid.toString(36)}`)) : []); check("끝: 데몬이 적은 파일(붙은 주소와 탭)도 남지 않았다", !kept.length, kept); rmSync(run, { recursive: true, force: true });
+  const run = runOf(browser.dir), kept = [run, join(browser.dir, "agent/run")].flatMap(d => existsSync(d) ? readdirSync(d).filter(f => f.startsWith(`s${process.pid.toString(36)}`)) : []); check("끝: 데몬이 적은 파일(붙은 주소와 탭)도 남지 않았다", !kept.length, kept); rmSync(run, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true }); rmSync(work, { recursive: true, force: true });
 }
 say(`${failed ? `실패 ${failed}개` : "모두 통과"} (${Math.round((Date.now() - started) / 1_000)}초, 부하 ${load()})`);

@@ -424,6 +424,8 @@ struct SidePanelFrame: View {
         return SidePanelContent(panel: panel)
             .frame(width: panel.width)
             .frame(maxHeight: .infinity)
+            // 넘긴 글이 위 막대(창 끝)까지 올라가지 않는다. 가운데 대화와 같은 자리에서 잘린다.
+            .clipped()
             .environment(\.sidePanel, panel)
             .environment(\.ceTabVisible, drawn)
             .ceSlide((track.place[panel] ?? 0) * PanelTrack.travel)

@@ -1795,9 +1795,15 @@ export const USAGE_MAX_DAYS = 90;
 export interface UsageAmounts {
   /** Claude Code 가 보고한 세션 누적 비용(미국 달러)의 늘어난 몫. 구독 요금제라면 실제 청구액과 다를 수 있다. */
   costUsd: number | null;
+  /** 옛 앱을 위한 합: tokens 가 있으면 input + cacheWrite + cacheRead 와 같다. */
   inputTokens: number | null;
+  /** tokens 가 있으면 tokens.output 과 같다. */
   outputTokens: number | null;
+  /** 0.4.0: 네 갈래로 나눈 토큰. 합계는 네 값의 합이다. 갈래를 모르거나(옛 서버) 토큰을 보고한 기록이 없으면 칸이 없다. */
+  tokens?: UsageTokens;
 }
+/** 0.4.0: 토큰의 네 갈래. input 은 캐시를 뺀 새 입력, cacheRead 는 앞 대화를 다시 읽은 몫(값이 싸고 보통 가장 크다). */
+export interface UsageTokens { input: number; cacheWrite: number; cacheRead: number; output: number }
 export interface UsageMemberRow extends UsageAmounts {
   memberId: string;
   projectId: string;
@@ -1821,7 +1827,10 @@ export interface UsageProjectRow extends UsageAmounts {
 export interface UsageDayRow extends UsageAmounts {
   /** 서버가 도는 Mac 의 날짜(YYYY-MM-DD, timeZone 기준). 수치가 있는 날만 싣는다. */
   day: string;
+  /** 0.4.0: 그날의 AI 별 몫(claude → codex → gemini). 더하면 그날의 값이다. */
+  providers?: UsageDayProviderRow[];
 }
+export interface UsageDayProviderRow extends UsageAmounts { provider: CliProvider }
 /** 계정 한도의 마지막 사용률. 계정 전체의 값이라 팀장별로 나누지 않는다. limits 에는 초기화 시각이 지났거나 7일 넘게 못 본 값을 싣지 않는다. */
 export interface UsageLimitWindow {
   provider: CliProvider;
@@ -1852,6 +1861,10 @@ export interface UsageReport {
   limits: UsageLimitWindow[];
   /** 0.4.0: 화면에 보일 한도(HostStatus.limitWindows 와 같다). */
   limitWindows: UsageLimitWindow[];
+  /** 0.4.0: 이 날짜(YYYY-MM-DD)부터 토큰을 바르게 센 값이다. 그 앞은 적게 셌다. 모두 바르면 칸이 없다. */
+  tokensFrom?: string;
+  /** 0.4.0: 지난 기록에서 토큰을 다시 세는 중이다(끝나면 값이 커진다). */
+  tokensPending?: boolean;
 }
 
 // ---- 0.2.8: AI 계정 로그인 — 폰에서도 Claude Code·Codex 계정을 바꾸거나 다시 로그인한다(GET /api/cli-accounts, /api/cli-login) ----

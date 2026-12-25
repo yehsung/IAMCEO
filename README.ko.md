@@ -221,7 +221,7 @@ flowchart LR
 <details>
 <summary><b>소스에서 빌드하기</b></summary>
 
-필요한 것: Xcode 26, [XcodeGen](https://github.com/yonaskolb/XcodeGen), [Bun](https://bun.sh) 1.3 이상.
+필요한 것: Xcode 26, [XcodeGen](https://github.com/yonaskolb/XcodeGen), [Bun](https://bun.sh) 1.4.5 이상.
 
 ```sh
 git clone https://github.com/yehsung/IAMCEO.git && cd IAMCEO

@@ -221,7 +221,7 @@ Components are in [architecture](docs/architecture.md) and every rule in the [op
 <details>
 <summary><b>Build from source</b></summary>
 
-Requires Xcode 26, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Bun](https://bun.sh) 1.3+.
+Requires Xcode 26, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Bun](https://bun.sh) 1.4.5+.
 
 ```sh
 git clone https://github.com/yehsung/IAMCEO.git && cd IAMCEO

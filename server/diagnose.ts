@@ -90,7 +90,7 @@ export function redact(text: string, secrets: readonly string[], keep: readonly 
     // 주소 속 로그인 값(https://이름:값@호스트). 이름만 있는 것도 토큰일 수 있어 함께 가린다.
     .replace(/(:\/\/)[^\s\/@"'<>]+@/g, `$1${MASK}@`)
     // 메일 주소. 주소 속 로그인 자리는 바로 위에서 가렸다. 판 번호(이름@1.2.3)는 아니다.
-    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g, MASK)
+    .replace(/[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}/g, MASK)
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi, `$1${MASK}`)
     .replace(/((?:IAMCEO_TOKEN|accessCode|access_code|token|password|secret|api[_-]?key)["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/-]{8,}/gi, `$1${MASK}`)
     // DB 에서 이미 지워진 옛 값은 목록에 없다. 팀장 열쇠와 기기 알림 토큰(16진수)은 모양으로도 가린다.

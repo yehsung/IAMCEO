@@ -68,3 +68,15 @@ describe("진단 파일", () => {
     expect(redact(plain, [])).toBe(plain);
   });
 });
+
+test("띄어쓰기 없이 아주 긴 줄도 바로 가린다: 위젯 글과 진단 파일을 만드는 동안 서버가 멈추지 않는다", () => {
+  for (const unit of ["a-", "a.", "eyJabcdefgh-", "token-", "-", "a@b.", "dk1."]) {
+    const long = unit.repeat(120_000 / unit.length | 0), began = performance.now();
+    redact(long, []); glanceLine(long, 200); hideSecrets(long.slice(0, 20_000));
+    expect([unit, performance.now() - began < 4_000]).toEqual([unit, true]);
+  }
+  // 긴 글 끝에 붙은 값과 주소는 그대로 가린다.
+  const long = "a-".repeat(5_000);
+  expect(redact(`${long} api-token=abcd1234efgh someone@mail.example`, [])).not.toMatch(/abcd1234efgh|mail\.example/);
+  expect(redact(`${"a.".repeat(200)}someone@mail.example`, [])).not.toContain("mail.example");
+}, 30_000);

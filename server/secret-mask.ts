@@ -29,13 +29,14 @@ const RULES: Rule[] = [
   { re: /\bAIza[0-9A-Za-z_-]{30,}/g },
   { re: /\bnpm_[A-Za-z0-9]{30,}/g },
   // 이 서버의 기기·알림·팀장 열쇠, 로그인 토큰(JWT)
-  { re: /\b[dn]k1\.[\w-]+\.[\w-]{8,}/g },
+  { re: /\b[dn]k1\.[\w-]{1,200}\.[\w-]{8,}/g },
   { re: /\btk_[A-Za-z0-9_-]{16,}/g },
-  { re: /\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?/g },
+  { re: /\beyJ[\w-]{8,4000}\.[\w-]{8,}(?:\.[\w-]*)?/g },
   // 주소 안의 사용자:비밀번호@
   { re: /(\/\/[^/\s:@]+:)[^@\s/]+@/g, keep: 1, tail: 1 },
   // 이름이 비밀을 뜻하는 값: TOKEN=…, "password": "따옴표 안 글", api_key: …
-  { re: /(\b[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|auth)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)("[^"\n]+"|'[^'\n]+'|[^\s"'&;|,}]{3,})/gi, keep: 1 },
+  // 앞의 두 조건은 뜻을 바꾸지 않고, 띄어쓰기 없이 긴 글의 글자마다 다시 읽지 않게 한다: 이어진 이름의 맨 앞에서만, 뒤에 = 나 : 가 있을 때만 본다.
+  { re: /((?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]+["']?\s*[:=])[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|auth)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)("[^"\n]+"|'[^'\n]+'|[^\s"'&;|,}]{3,})/gi, keep: 1 },
   // --password xxx, --token=xxx, --key "따옴표 안 글" 같은 명령 옵션
   { re: /(--?(?:token|password|passwd|secret|api-?key|auth|key)(?:=|\s+))("[^"\n]+"|'[^'\n]+'|[^\s"']{3,})/gi, keep: 1 },
   // 글자와 숫자가 섞인 아주 긴 조각(열쇠·토큰). 경로(/)·점이 든 것은 두고, 40자 커밋 해시는 남는다.

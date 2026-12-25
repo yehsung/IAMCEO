@@ -181,9 +181,9 @@ function spawnDaemon(bin: string, env: Record<string, string>) {
   const child = Bun.spawn(["/bin/sh", "-c", WRAP, bin], { env, cwd: "/", stdin: "pipe", stdout: "ignore", stderr: "ignore" });
   return { pid: child.pid, exited: child.exited, closeInput: () => { void Promise.resolve(child.stdin.end()).catch(() => undefined); }, kill: () => { try { child.kill("SIGKILL"); } catch { /* 이미 끝남 */ } } };
 }
-/** 유닉스 소켓의 경로는 104바이트까지다. 홈이 길면 임시 폴더에 둔다. 홈마다 하나라 서버를 다시 켜도 늘지 않는다. */
+/** 유닉스 소켓의 경로는 104바이트까지다. 홈이 길면 임시 폴더에, 그 경로도 길면 /tmp 에 둔다. 홈마다 하나라 서버를 다시 켜도 늘지 않는다. */
 function socketDir(dir: string): string {
-  const near = join(dir, "agent", "run"), run = Buffer.byteLength(near) < 80 ? near : join(tmpdir(), `iamceo-ab-${createHash("sha256").update(dir).digest("hex").slice(0, 12)}`);
+  const name = `iamceo-ab-${createHash("sha256").update(dir).digest("hex").slice(0, 12)}`, run = [join(dir, "agent", "run"), join(tmpdir(), name)].find(path => Buffer.byteLength(path) < 80) ?? join("/tmp", name);
   mkdirSync(run, { recursive: true, mode: 0o700 });
   // 임시 폴더를 여럿이 쓰는 자리라면 남이 먼저 만들어 둔 것일 수 있다.
   const at = lstatSync(run);

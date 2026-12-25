@@ -25,7 +25,10 @@ export async function serverIdle(browser: string, agent: string, say: (text: str
         const [out, err, code] = await Promise.all([new Response(one.stdout).text(), new Response(one.stderr).text(), one.exited]), line = out.split("\n").find(l => l.startsWith("RESULT "));
         if (code !== 0 || !line) throw new Error(`서버(${mode})가 ${code} 로 끝남: ${err.slice(-1_500)} ${out.slice(-500)}`);
         got[mode] = JSON.parse(line.slice(7)) as Result;
-      } finally { rmSync(root, { recursive: true, force: true }); }
+      } finally {
+        // 데몬의 소켓은 경로가 길어 /tmp 에 둔다(server/site-browser/agent.ts).
+        rmSync(join("/tmp", `iamceo-ab-${new Bun.CryptoHasher("sha256").update(join(root, "iamceo/browser")).digest("hex").slice(0, 12)}`), { recursive: true, force: true }); rmSync(root, { recursive: true, force: true });
+      }
     }
   } finally { site.stop(); }
   const share = (mode: Mode) => got[mode].cpu / seconds * 100;

@@ -15,6 +15,8 @@ export interface FrameFacts {
   spans: number;
   /** 화면에는 보이지만 구조에 없는 글: aria-hidden 인 것, 이름이 따로 있는 칸 안의 도움말(placeholder). */
   veiled: string[];
+  /** 다 떴고 스크립트가 하나도 없다: 기다려도 더 나올 것이 없다. */
+  inert: boolean;
   area: number;
 }
 /* eslint-disable */
@@ -43,7 +45,7 @@ export function pageFacts(): FrameFacts {
     }
   }
   const go = all.some((el) => /^(?:button|a|input)$/.test(el.localName) && /^(?:로그인(?:\s*하기)?|log\s?in|sign\s?in)$/i.test(String(el.innerText || el.value || "").trim()) && el.localName !== "a");
-  return { title: String(doc.title).slice(0, 200), folded, canvases, scrolls, login: passwords > 0 || id > 0 && go, modal, spans, veiled, area: win.innerWidth * win.innerHeight };
+  return { title: String(doc.title).slice(0, 200), folded, canvases, scrolls, login: passwords > 0 || id > 0 && go, modal, spans, veiled, inert: doc.readyState === "complete" && !doc.scripts.length, area: win.innerWidth * win.innerHeight };
 }
 /** 구조를 읽을 수 없을 만큼 큰 화면에서 보이는 글만 차례대로. 표의 칸은 탭으로 나뉜다. 글을 쓰는 칸은 읽는 동안만 감춘다(비밀 칸일 수 있다). 사이트의 요소는 고치지 않는다. */
 export function pageWords(most: number): { text: string; more: boolean } {

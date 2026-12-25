@@ -302,7 +302,7 @@ export class OwnBrowser implements SiteBrowser {
     const { method, params, sessionId } = event, link = sessionId ? live.linked.get(sessionId) : undefined;
     if (link) {
       // 다리가 붙인 세션에서 붙은 프레임도 그 직원의 것이다.
-      if (method === "Target.attachedToTarget") { live.linked.set(params.sessionId, link); link.sessions.set(params.sessionId, link.sessions.get(sessionId!)!); link.event(method, params, sessionId); }
+      if (method === "Target.attachedToTarget") { live.linked.set(params.sessionId, link); link.framed(params, sessionId!); }
       else if (method === "Target.detachedFromTarget") this.unlink(live, params.sessionId, params.targetId, sessionId);
       else link.heard(event);
       return;
@@ -358,7 +358,7 @@ export class OwnBrowser implements SiteBrowser {
     const link = live.linked.get(sessionId);
     if (!link) return false;
     live.linked.delete(sessionId); live.cdp.drop(sessionId);
-    if (link.sessions.delete(sessionId)) link.event("Target.detachedFromTarget", { sessionId, targetId }, parent);
+    if (link.dropped(sessionId)) link.event("Target.detachedFromTarget", { sessionId, targetId }, parent);
     return true;
   }
   private adopt(live: Live, targetId: string, sessionId: string, owner: TabOwner, openerId?: string): Tab {

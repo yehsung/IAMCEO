@@ -298,6 +298,8 @@ export class Tab {
     await this.send("Page.setWebLifecycleState", { state: on ? "frozen" : "active" });
     if (!on) await focus();
   }
+  /** 브라우저가 다시 만들 수 있는 것(그림과 글꼴의 캐시, 쓰지 않는 스크립트 메모리)을 내놓게 한다. 화면과 칸의 값은 그대로고 이어 쓰기도 느려지지 않는다(재 봄). 브라우저 전체에 미친다. */
+  async slim(): Promise<void> { await this.host.send("Memory.simulatePressureNotification", { level: "critical" }, this.sessionId, { soft: true }); }
   /** 지금 주소. 기록하거나 상태에 싣지 않는다(양식에 넣은 값이 ? 뒤에 있을 수 있다). */
   async url(): Promise<string> {
     const { currentIndex, entries } = await this.send("Page.getNavigationHistory") as { currentIndex: number; entries: { url: string }[] };

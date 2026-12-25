@@ -54,6 +54,7 @@ export class TeamLink {
   readonly token = randomBytes(32).toString("base64url");
   /** 다리가 이 직원에게 준 세션 → 그 탭. */
   readonly sessions = new Map<string, Tab>();
+  private readonly frames = new Map<string, { params: any; parent: string }>();
   /** 거절한 명령의 이름(시험과 스모크에서 본다). */
   readonly refused: string[] = [];
   /** 비밀 칸에 쓰려고 했다. 이 명령이 끝날 때까지 누르기와 치기를 모두 막는다. */
@@ -77,9 +78,14 @@ export class TeamLink {
       if (NETWORK.has(name)) this.event(method, { requestId, loaderId, type, frameId, timestamp: params.timestamp, ...(errorText === undefined ? {} : { errorText, canceled }), ...(request ? { request } : {}), ...(response ? { response } : {}) }, sessionId);
     } else if (EVENTS.test(method)) this.event(method, params, sessionId);
   }
+  /** 다리가 준 세션에 다른 출처 프레임이 붙었다. */
+  framed(params: any, parent: string): void { this.sessions.set(params.sessionId, this.sessions.get(parent)!); this.frames.set(params.sessionId, { params, parent }); this.event("Target.attachedToTarget", params, parent); }
+  dropped(sessionId: string): boolean { this.frames.delete(sessionId); return this.sessions.delete(sessionId); }
+  /** 이미 뜬 화면에 데몬이 붙으면 agent-browser 는 붙는 동안 온 프레임 소식을 흘린다. 다 붙은 뒤 한 번 더 알려야 프레임 안을 읽는다. */
+  again(): void { for (const { params, parent } of this.frames.values()) this.event("Target.attachedToTarget", { ...params, waitingForDebugger: false }, parent); }
   opened(tab: Tab, url: string): void { this.event("Target.targetCreated", { targetInfo: { ...info(tab, url), ...(tab.openerId ? { openerId: tab.openerId } : {}) } }); }
   closed(tab: Tab): void {
-    for (const [sessionId, owner] of this.sessions) if (owner === tab) { this.sessions.delete(sessionId); this.event("Target.detachedFromTarget", { sessionId, targetId: tab.targetId }); }
+    for (const [sessionId, owner] of this.sessions) if (owner === tab) { this.dropped(sessionId); this.event("Target.detachedFromTarget", { sessionId, targetId: tab.targetId }); }
     this.event("Target.targetDestroyed", { targetId: tab.targetId });
   }
 
@@ -118,7 +124,8 @@ export class TeamLink {
       switch (method) {
         case "Page.navigate": return params.url === "about:blank" || typeof params.url === "string" && await this.host.mayOpen(params.url) ? await pass({ url: params.url }) : ok({ frameId: tab.targetId, errorText: "net::ERR_BLOCKED_BY_CLIENT" });
         case "Network.enable": return await pass({ maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
-        case "Target.setAutoAttach": return await pass({ autoAttach: params.autoAttach === true, waitForDebuggerOnStart: params.waitForDebuggerOnStart === true, flatten: true, filter: [{ type: "iframe" }, { exclude: true }] });
+        // 새 프레임을 멈춰 두고 붙이는 것은 우리 세션만 한다(tab.ts). agent-browser 도 멈추면, 그쪽은 답을 하나씩 기다린 뒤에야 풀어 광고 프레임이 많은 화면이 36초까지 뜨지 않는다(재 봄).
+        case "Target.setAutoAttach": return await pass({ autoAttach: params.autoAttach === true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: "iframe" }, { exclude: true }] });
         case "DOM.resolveNode": {
           if (this.typing && typeof params.backendNodeId === "number" && await this.isSecret(params.backendNodeId, sessionId)) { this.secretHit = true; return no("IAMCEO: secret field"); }
           return await pass();

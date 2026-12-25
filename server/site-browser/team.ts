@@ -267,8 +267,9 @@ export class BrowserTeam {
     if (tab) { await this.thaw(seat); for (const popup of browser.popups(tab).reverse()) await browser.dropTab(popup); }
     else { await this.room(seat); tab = await browser.openTeam(seat.memberId); seat.trees.clear(); seat.given = null; seat.told.clear(); }
     seat.refs.clear(); seat.heavy = "";
-    // 붙는 데 걸리는 시간을 여는 시간과 겹친다.
-    const [got] = await Promise.all([tab.navigate(url.href, Math.min(25_000, until - Date.now())), this.attach(seat)]);
+    // 붙은 뒤에 연다. 겹치면 조금 빠르지만, 새 프레임이 붙는 순간에 데몬이 붙으면 Chrome 이 프레임의 세션을 떼어 내 화면이 끝까지 뜨지 않거나 프레임 안을 읽지 못한다(광고 프레임 여섯에서 되풀이해 봄).
+    await this.attach(seat);
+    const got = await tab.navigate(url.href, Math.min(25_000, until - Date.now()));
     if (tab.barred) throw new Say("이 Mac 이나 집 안을 가리키는 주소라 열지 않았다");
     if (got === "failed") throw new Say("화면이 열리지 않았다(주소가 틀렸거나, 사이트가 답하지 않거나, 막힌 주소로 넘어감)");
     if (got === "download") { notes.push("화면이 아니라 파일을 주는 주소다"); return; }
@@ -296,7 +297,7 @@ export class BrowserTeam {
     if (!bin) throw new BrowserGone("agent-browser 가 없음");
     const { link, ...to } = this.port.browser.bridge.open(seat.memberId);
     seat.link = link; seat.target = ""; seat.trees.clear();
-    try { return seat.daemon = await (this.port.start ?? AgentDaemon.start)(bin, this.port.browser.dir, to); } catch (error) { this.port.browser.bridge.close(seat.memberId); seat.link = null; throw error; }
+    try { seat.daemon = await (this.port.start ?? AgentDaemon.start)(bin, this.port.browser.dir, to); link.again(); return seat.daemon; } catch (error) { this.port.browser.bridge.close(seat.memberId); seat.link = null; throw error; }
   }
   private async detach(seat: Seat): Promise<void> {
     const { daemon } = seat;
@@ -407,7 +408,7 @@ export class BrowserTeam {
     await this.peek(seat, tab, opened);
     let view = await this.look(seat, args.save);
     // 처음 뜬 화면이 비어 있으면 스크립트가 아직 그리는 중이다.
-    for (const until = Date.now() + 4_000; (opened || view.url !== given?.url) && view.page.lines.length < 3 && Date.now() < until;) { await Bun.sleep(250); view = await this.look(seat, args.save); }
+    for (const until = Date.now() + 4_000; (opened || view.url !== given?.url) && view.page.lines.length < 3 && !(view.facts[0]?.inert && !view.unread) && Date.now() < until;) { await Bun.sleep(250); view = await this.look(seat, args.save); }
     if (args.save) return prefix() + this.save(seat, view, view.page.lines);
     if (args.find !== undefined) { const got = this.found(view, args.find); if (got.hits || kept) return prefix() + got.text; notes.push(`"${siteText(args.find)}" 가 든 글이 없어 화면을 준다`); }
     if (opened || args.from !== undefined || !kept || kept.url.split("#")[0] !== view.url.split("#")[0] || this.port.off?.delta) { this.give(seat, view); return prefix() + this.part(view, view.page.lines, args.from ?? 0); }
@@ -532,7 +533,9 @@ export class BrowserTeam {
       // 불러오는 중이거나, 소켓으로 갱신되거나, 내려받는 중이면 얼리지 않고 조금 뒤에 다시 본다.
       if (tabs.some(tab => tab.busy || tab.moving || tab.live || tab.dialog || [...tab.downloads.values()].some(item => item.state === "going"))) return this.rest(seat);
       this.frozen.add(seat.memberId);
-      for (const tab of tabs) void tab.freeze(true).catch(() => undefined);
+      // 화면을 많이 연 브라우저는 메모리를 쥐고 있다. 다른 직원이 일하는 중에는 건드리지 않는다.
+      const idle = ![...this.seats.values()].some(one => one.running);
+      void Promise.all(tabs.map(tab => tab.freeze(true))).then(() => idle ? tabs[0]!.slim() : undefined).catch(() => undefined);
     }, this.limits.freezeMs);
     seat.freeze.unref?.();
   }

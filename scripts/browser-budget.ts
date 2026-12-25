@@ -1,6 +1,6 @@
 // AI 팀의 browser 도구가 아끼면서도 빠뜨리거나 느려지지 않는지 재고, 합격선을 넘으면 실패한다. 견주는 기준선은 아무것도 줄이지 않은 agent-browser(동작마다 전체 snapshot)다.
-//   IAMCEO_BROWSER_PATH=… IAMCEO_AGENT_BROWSER_PATH=… bun scripts/browser-budget.ts [--part=facts,chars,tasks,huge,weight,rest,server] [--times=3] [--off] [--record]
-//   facts 는 정답 목록(빠짐 0, 또는 빠졌다고 말함), chars 는 AI 가 받는 글자 수, tasks 는 기준선과 견주기, huge 는 아주 긴 문서, weight 는 메모리와 얼린 탭의 CPU, rest 는 쉴 때 프로세스 0개, server 는 서버의 쉴 때 CPU.
+//   IAMCEO_BROWSER_PATH=… IAMCEO_AGENT_BROWSER_PATH=… bun scripts/browser-budget.ts [--part=facts,chars,tasks,huge,ads,weight,rest,server] [--times=3] [--off] [--record]
+//   facts 는 정답 목록(빠짐 0, 또는 빠졌다고 말함), chars 는 AI 가 받는 글자 수, tasks 는 기준선과 견주기, huge 는 아주 긴 문서, ads 는 광고 프레임이 많은 화면을 되풀이해 열기, weight 는 메모리와 얼린 탭의 CPU, rest 는 쉴 때 프로세스 0개, server 는 서버의 쉴 때 CPU.
 //   --off 는 최적화를 하나씩 꺼서도 재고, --record 는 늘 도는 시험(tests/browser-budget.test.ts)이 쓰는 화면 구조를 다시 적는다.
 // 사이트는 127.0.0.1 의 가짜(scripts/browser-site.ts), 홈은 임시 폴더다. 시간은 바쁜 Mac 에서 크게 흔들리므로 기준선과 번갈아 재어 가운데 값끼리만 견준다.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -41,12 +41,14 @@ class Ours implements Hand {
   async every() { const text = await this.use({ action: "read", all: true, save: true }); return `${text}\n${readFileSync(join(this.member.cwd, this.files.at(-1)!), "utf8")}`; }
   file() { const path = this.files.find(f => f.endsWith(".csv")); return path ? readFileSync(join(this.member.cwd, path), "utf8") : null; }
 }
+/** 우리 다리가 링크에 얹은 주소는 기준선의 글자로 치지 않는다. */
+const bare = (tree: string) => tree.replace(/: \u0002\S*/g, "");
 /** 줄이지 않은 agent-browser: 동작 하나에 부름 하나, 그 뒤 전체 snapshot 에 부름 하나. */
 class Plain implements Hand {
   calls = 0; chars = 0; longest = 0; private page = "";
   constructor(private readonly daemon: AgentDaemon, private readonly id: string) {}
   private async use(command: Record<string, unknown>): Promise<any> { this.calls++; browser.bridge.link(this.id)!.begin(false); const reply = await this.daemon.call(command); if (!reply.success) throw new Error(reply.error); return reply.data; }
-  private async look(): Promise<string> { const text = String((await this.use({ action: "snapshot" })).snapshot); this.chars += text.length; this.longest = Math.max(this.longest, text.length); return this.page = text; }
+  private async look(): Promise<string> { const text = bare(String((await this.use({ action: "snapshot" })).snapshot)); this.chars += text.length; this.longest = Math.max(this.longest, text.length); return this.page = text; }
   private at(name: string): string { return `@${refAt(this.page, name.replace(/^(?:칸|고르기|단추) /, ""), /ref=(e\d+)/g)}`; }
   async open(path: string) { await this.use({ action: "navigate", url: base + path }); return this.look(); }
   async click(name: string) { await this.use({ action: "click", selector: this.at(name) }); return this.look(); }
@@ -124,7 +126,7 @@ async function facts(): Promise<void> {
     // 기준선은 빠졌다고 말하는 법이 없다. 남의 글과 견주려고 told 와 extra 도 빠진 것으로 센다.
     const plain = lost(truth, raw, true), was = plain.gone.length + lost({ path: "", facts: [...truth.told?.facts ?? [], ...truth.extra ?? []] }, raw, true).gone.length, now = lost(truth, text), n = now.gone.length + now.untold.length;
     base0 += was; ours0 += n;
-    say(`| ${truth.path} | ${was} | ${n} | ${comma(raw.length)} | ${comma(chars)} |`);
+    say(`| ${truth.path} | ${was} | ${n} | ${comma(bare(raw).length)} | ${comma(chars)} |`);
     if (n) { check(`정답: ${truth.path}`, false, JSON.stringify([now, text.slice(0, 1_500)])); if (process.argv.includes("--raw")) say(raw.slice(0, 3_000)); }
   }
   check(`정답 목록: 말없이 빠진 것 ${ours0}개(기준선 ${base0}개)`, ours0 === 0);
@@ -166,6 +168,23 @@ async function huge(): Promise<void> {
   await team.stop();
 }
 
+/** 광고처럼 쉬지 않고 움직이는 다른 출처 프레임이 많은 화면을 새 탭으로 되풀이해 연다. 여는 순간의 경합이라 한 번으로는 보이지 않는다. */
+async function ads(): Promise<void> {
+  const { team, use } = fresh("ads", { limits: { freezeMs: 700 } }), times = Number(arg("times") ?? 16), all = (text: string) => text.includes("기사 글 77번") && [0, 1, 2, 3, 4, 5].every(n => text.includes(`광고 ${n}`));
+  const detach = () => (team as unknown as { detach(seat: unknown): Promise<void>; seats: Map<string, unknown> }).detach((team as unknown as { seats: Map<string, unknown> }).seats.get("ads"));
+  const ways: [string, () => Promise<string>][] = [
+    ["새 탭에서 열기", async () => { await team.clear(); return use({ action: "open", url: `${base}/ads` }); }],
+    ["얼었다 깨어 읽기", async () => { await Bun.sleep(1_200); return use({ action: "read", from: 0 }); }],
+    ["데몬이 꺼진 뒤 다시 붙어 읽기", async () => { await detach(); return use({ action: "read", from: 0 }); }],
+    ["같은 탭에서 다시 열기", () => use({ action: "open", url: `${base}/ads` })],
+    ["새 창으로 열기(보통 화면을 연 뒤 누르기까지)", async () => { const page = await use({ action: "open", url: `${base}/ads-window` }); await use({ action: "click", n: refAt(page, "광고 많은 새 창", /\[(e\d+)\]/g) }); return use({ action: "read", from: 0 }); }],
+  ];
+  const took = ways.map((): number[] => []), bad = ways.map((): string[] => []);
+  for (let i = 0; i < times; i++) for (const [k, [, way]] of ways.entries()) { const at = performance.now(), text = await way(); took[k]!.push(Math.round(performance.now() - at)); if (!all(text)) bad[k]!.push(text.slice(-160)); }
+  for (const [k, [name]] of ways.entries()) check(`광고 프레임 여섯, ${name} ${times}번: 늘 열리고 프레임 안까지 읽힌다(가운데 ${middle(took[k]!)}ms, 가장 긴 것 ${Math.max(...took[k]!)}ms)`, !bad[k]!.length && Math.max(...took[k]!) < 10_000, [bad[k]!.length, bad[k]!.slice(0, 2)]);
+  await team.stop();
+}
+
 /** 메모리와 얼린 탭의 CPU. 메모리는 목표일 뿐이라 넘어도 실패로 치지 않고 적는다. */
 async function weight(): Promise<void> {
   await cold(); const { team, use } = fresh("w"), pages = ["/news", "/table", "/doc", "/form", "/enter", "/frames"], far = (i: number) => site.far.replace("login.", `w${i}.`);
@@ -176,8 +195,8 @@ async function weight(): Promise<void> {
   await Bun.sleep(17_000); const frozen = await footprint(); say(`여섯을 모두 얼린 뒤 ${frozen.mb}MB (${frozen.kinds})`);
   check("얼린 탭 여섯: 60초 동안 CPU 1초 안쪽", await cpuFor(60_000).then(sec => { say(`얼린 탭 여섯, 60초 동안 CPU ${sec.toFixed(2)}초`); return sec < 1; }));
   await team.clear(); await Bun.sleep(500);
-  await use({ action: "open", url: `${base}/ads` }, "w0"); const awake = await cpuFor(8_000); await Bun.sleep(9_500); const asleep = await cpuFor(60_000);
-  check(`움직이는 화면: 깨어 있을 때 8초에 CPU ${awake.toFixed(1)}초, 얼린 뒤 60초에 ${asleep.toFixed(2)}초(1초 안쪽)`, asleep < 1);
+  const moving = await use({ action: "open", url: `${base}/ads` }, "w0"), awake = await cpuFor(8_000); await Bun.sleep(9_500); const asleep = await cpuFor(60_000);
+  check(`움직이는 화면: 깨어 있을 때 8초에 CPU ${awake.toFixed(1)}초, 얼린 뒤 60초에 ${asleep.toFixed(2)}초(1초 안쪽)`, moving.includes("기사 글 77번") && awake > 0.2 && asleep < 1);
   for (let i = 0; i < 30; i++) await use({ action: "open", url: base + pages[i % pages.length]! }, "w0");
   await Bun.sleep(1_500); const long = await footprint(); await Bun.sleep(17_000); const after = await footprint(); say(`한 탭에서 화면 30개를 연 뒤 ${long.mb}MB (${long.kinds}), 쉬어서 얼린 뒤 ${after.mb}MB (${after.kinds})`);
   await team.stop();
@@ -216,7 +235,7 @@ async function tasks(): Promise<void> {
   for (const [i, ms] of slow.entries()) if (ms > base0[i]!) say(`  더 걸린 과제: ${tasks[i]![0]} ${base0[i]}ms → ${ms}ms`);
   if (process.argv.includes("--off")) for (const key of ["delta"] as const) { const runs: Score[][] = []; for (let i = 0; i < times; i++) runs.push(await round("ours", tasks, { [key]: true })); const c = merge(runs); say(`${key} 를 끄면: ${sum(c, "ok")}개 ${sum(c, "ms")}ms 부름 ${sum(c, "calls")} ${sum(c, "chars").toLocaleString("en-US")}자 (켠 것 ${sum(b, "ms")}ms ${sum(b, "chars").toLocaleString("en-US")}자)`); }
 }
-const PARTS = { facts, chars, tasks, huge, weight, rest, server: () => serverIdle(explicit!, agentPath!, say, check) };
+const PARTS = { facts, chars, tasks, huge, ads, weight, rest, server: () => serverIdle(explicit!, agentPath!, say, check, Number(arg("seconds") ?? 60)) };
 try {
   say(`부하 ${load()}`);
   for (const name of (arg("part") ?? Object.keys(PARTS).join(",")).split(",") as (keyof typeof PARTS)[]) await PARTS[name]();

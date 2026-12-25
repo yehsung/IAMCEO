@@ -46,6 +46,9 @@ describe("다리", () => {
     t.chrome.event("Target.attachedToTarget", { sessionId: "L1", targetInfo: { targetId: t.mine.targetId, type: "page", url: "" } });
     await until(() => t.link.sessions.has("L1"), "다리의 세션");
     for (const method of ["Network.getCookies", "Network.getResponseBody", "Fetch.enable", "DOM.setFileInputFiles", "Page.printToPDF", "Page.captureScreenshot", "Network.setCookie", "Page.setDownloadBehavior"]) expect([method, !!(await t.ask(method, {}, "L1")).error]).toEqual([method, true]);
+    // 프레임을 멈춰 두는 것은 우리 세션만 한다. 둘이 멈추면 화면이 뜨지 않는 때가 있다.
+    t.chrome.lines.length = 0; await t.ask("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, "L1");
+    expect(t.chrome.sent("Target.setAutoAttach").map(m => [m.sessionId, m.params.waitForDebuggerOnStart])).toEqual([["L1", false]]);
     expect((await t.ask("Page.navigate", { url: "http://192.168.0.1/" }, "L1")).result.errorText).toContain("BLOCKED");
     expect(t.chrome.sent("Page.navigate").some(m => m.params.url.includes("192.168"))).toBe(false);
   });

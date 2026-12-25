@@ -11,6 +11,7 @@ import { Bus } from "../server/bus.ts";
 import { loadConfig, updateConfigFile } from "../server/config.ts";
 import { MIGRATIONS, openDb } from "../server/db.ts";
 import { createOrchestrator } from "../server/orchestrator.ts";
+import { coreRpc } from "../server/runner/core-client.ts";
 import { Store } from "../server/store.ts";
 import type { Bootstrap, Message, MessagePage, Project } from "../shared/types.ts";
 import { startFakeCore } from "./fixtures/core-harness.ts";
@@ -162,4 +163,37 @@ test("사용자 이름이 같은 새 Mac: 같은 ~/.iamceo 경로에 복원 → 
     expect(restoredStore.getProject(project.id)?.runnerEnabled).toBe(true);
     expect(reopened.query<{ body: string }, []>("SELECT body FROM messages").all().map(row => row.body)).toContain("새 Mac 에서도 보여야 하는 글");
   } finally { reopened.close(); }
+}, 60_000);
+
+test("같은 자리에 되살리고 실행 엔진이 켜져 있으면, 되살린 DB 가 모르는 세션만 resume 이 끝낸다", async () => {
+  // 소켓 경로가 길면 열리지 않아 짧은 폴더를 쓴다(macOS 104바이트).
+  const root = realpathSync(mkdtempSync("/private/tmp/iamceo-rs-")), home = join(root, "h"), source = join(root, "s"), claudeHome = join(root, "claude");
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of [source, claudeHome]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  updateConfigFile({ accessCode: "restore-stray-code" }, { IAMCEO_HOME: source, IAMCEO_PORT: "0" });
+  const db = openDb(join(source, "iamceo.db")), store = new Store(db, new Bus());
+  const project = store.createProject({ name: "가게", cwd: root });
+  const lead = store.createMember({ projectId: project.id, handle: "lead", name: "가게 총괄", kind: "conductor", status: "idle", backend: "core", sessionId: crypto.randomUUID(), paneId: "t1" });
+  db.close();
+  const snapshot = createBackup({ home: source, backupDir: join(root, "b") });
+  const iamceo = async (args: string[]) => {
+    const env: Record<string, string | undefined> = { ...process.env, IAMCEO_LANG: "ko", IAMCEO_HOME: home };
+    for (const key of ["IAMCEO_CORE_SOCKET", "IAMCEO_CORE_BIN"]) delete env[key];
+    const child = Bun.spawn([process.execPath, entry, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const out = await new Response(child.stdout).text() + await new Response(child.stderr).text();
+    expect(await child.exited, out).toBe(0);
+    return out;
+  };
+  await iamceo(["restore", snapshot.directory, "--destination", home]);
+  await iamceo(["restore", "reconcile"]);
+  mkdirSync(join(home, "run"), { recursive: true });
+  const core = await startFakeCore({ socketPath: join(home, "run", "core.sock"), claudeHome, contextHome: home });
+  cleanups.push(() => core.stop());
+  const open = (labels: Record<string, string>) => coreRpc<{ address: string }>(core.socketPath, "terminal.run", { argv: ["/usr/bin/true"], cwd: root, labels });
+  const known = await open({ "iamceo.member": lead.id }), stray = await open({ "iamceo.member": lead.id }), other = await open({});
+  expect(known.address).toBe("t1");
+  expect(await iamceo(["restore", "resume"])).toContain("되돌린 DB 가 모르는 팀장 세션 1개를 끝냈습니다");
+  const live = (await coreRpc<{ terminals: { address: string; state: string }[] }>(core.socketPath, "terminal.list")).terminals.filter(t => t.state === "live").map(t => t.address);
+  expect(live).toEqual([known.address, other.address]);
+  expect(live).not.toContain(stray.address);
 }, 60_000);

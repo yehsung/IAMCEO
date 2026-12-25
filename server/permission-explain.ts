@@ -84,6 +84,8 @@ interface Act {
   hidden?: "script" | "code" | "look";
   /** 다른 컴퓨터에서 하는 일. */
   remote?: boolean;
+  /** 셸이나 로그인이 읽는 자리에 놓는다. 옮기기·복사보다 앞세운다. */
+  startup?: true;
   /** 카드의 '지우는 명령' 줄에 적을 낱말. */
   word: string;
 }
@@ -268,6 +270,12 @@ class Reading {
   run(text: string, depth = 0): void {
     if (depth > 6) { this.unknown = true; return; }
     const { items, unsure, odd } = readShell(text);
+    // 셈하는 자리에서는 변수에 글로 담아 둔 $( ) 도 실행된다. 그런 값을 담은 변수가 셈에 다시 나오면 모르는 명령이다.
+    for (const item of items) if (typeof item !== "string") for (const word of item.words) {
+      if (word.dyn || !ASSIGN.test(word.src) || !/\$\(|`/.test(word.text)) continue;
+      const variable = /^\w+/.exec(word.src)![0];
+      if (/\(\(|\$\[|\[\[|\blet\b/.test(text) && text.split(new RegExp(`\\b${variable}\\b`)).length > 2) this.unknown = true;
+    }
     if (odd) this.unknown = true;
     if (unsure) this.unknown = this.vague = true;
     this.items(items, depth);
@@ -405,7 +413,7 @@ class Reading {
       case "xcrun": return /^(?:simctl|altool|notarytool|stapler|devicectl)$/.test(args.find(arg => !arg.text.startsWith("-"))?.text ?? "") ? null : afterOptions(args, "sdk toolchain");
       case "uv": case "poetry": case "pipenv": case "bundle": case "conda": case "rye": case "hatch": case "mise": {
         const at = args.findIndex(arg => !arg.text.startsWith("-"));
-        return args[at]?.text === "run" || name === "bundle" && args[at]?.text === "exec" || name === "mise" && args[at]?.text === "exec" ? afterOptions(args.slice(at + 1), "n p with python group extra name prefix") : null;
+        return args[at]?.text === "run" || name === "bundle" && args[at]?.text === "exec" || name === "mise" && args[at]?.text === "exec" ? afterOptions(args.slice(at + 1), name === "uv" ? "p with with-requirements with-editable python group extra env-file directory project index default-index" : "n p with python group extra name prefix") : null;
       }
       default: return null;
     }
@@ -440,19 +448,30 @@ class Reading {
   }
   private shell(name: string, args: Word[], command: Command, depth: number, piped: boolean): void {
     if (this.fetched(args, command)) return;
-    const at = args.findIndex(arg => /^-\w*c\w*$/.test(arg.text)), first = args.findIndex(arg => !/^[-+]/.test(arg.text));
-    if (at >= 0 && (first < 0 || at < first)) {
-      const code = args.slice(at + 1).find(arg => !/^[-+]\w/.test(arg.text));
-      if (!code) { this.unknown = true; return; }
-      if (code.dyn || piped) this.unknown = true;
-      this.run(code.text, depth + 1); return;
+    // 스크립트나 -c 의 글보다 앞에 적힌 것만 셸의 옵션이다. 그 뒤는 스크립트가 받는 인자다.
+    let i = 0, given = args;
+    for (; i < args.length && /^[-+]./.test(args[i]!.text); i++) {
+      const text = args[i]!.text;
+      if (text === "--") break;
+      if (/^--(?:rcfile|init-file|init-command)/.test(text) || name === "fish" && /^-C/.test(text)) this.unknown = true;
+      if (/^[-+]\w*[oO]\w*$/.test(text) || /^--(?:rcfile|init-file|init-command)$/.test(text)) i++;
     }
-    if (first >= 0 && !args.some(arg => /^-\w*s\w*$/.test(arg.text))) {
-      const file = args[first]!;
-      if (args.some(arg => arg.text === "-n")) this.add("code_check", name); else if (file.dyn || file.glob) this.add("run_script", name, { hidden: "script" }); else this.script(file, file.text);
+    given = args.slice(0, i);
+    if (/^--?$/.test(args[i]?.text ?? "")) i++;
+    const on = (letter: string) => given.some(arg => new RegExp(`^-\\w*${letter}\\w*$`).test(arg.text)), file = args[i];
+    if (on("c")) {
+      if (!file) { this.unknown = true; return; }
+      if (file.dyn || piped) this.unknown = true;
+      this.run(file.text, depth + 1); return;
+    }
+    if (file && !on("s")) {
+      if (on("n")) this.add("code_check", name); else if (file.dyn || file.glob) this.add("run_script", name, { hidden: "script" }); else this.script(file, file.text);
       return;
     }
-    if (args.some(arg => arg.text === "--version")) { this.add("info", name); return; }
+    if (args[0]?.text === "--version") { this.add("info", name); return; }
+    // `sh < 파일` 은 그 파일을 실행한다.
+    const from = command.redirects.filter(one => one.op === "<").at(-1)?.target;
+    if (from) { if (from.dyn || from.glob) this.add("run_script", name, { hidden: "script" }); else this.script(from, from.text); return; }
     const text = this.fed(command);
     if (!text) { this.add("run_code", name, { hidden: "code" }); return; }
     if (text.dyn) this.unknown = true;
@@ -462,15 +481,20 @@ class Reading {
     if (args.length === 1 && /^(?:-v|-V|--version|--help|-h)$/.test(args[0]!.text)) { this.add("info", name); return; }
     if (this.fetched(args.filter(arg => /^[<$`]/.test(arg.text)), command)) return;
     if (name === "deno") { const sub = args[0]?.text; if (sub === "test") { this.add("test", name); return; } if (sub === "lint" || sub === "check") { this.add("code_check", name); return; } if (sub === "run") args = args.slice(1); else if (sub && !/[./]/.test(sub)) { this.unknown = true; return; } }
-    if (name === "node" && args.some(arg => arg.text === "--test")) { this.add("test", name); return; }
-    if (name === "node" && /^(?:-c|--check)$/.test(args[0]?.text ?? "")) { this.add("code_check", name); return; }
+    if (name === "node") {
+      const end = args.findIndex(arg => !/^-./.test(arg.text)), given = args.slice(0, end < 0 ? undefined : end);
+      // 먼저 불러오는 모듈은 검사만 하는 때에도 실행된다.
+      if (given.some(arg => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg.text))) { this.add("run_code", name, { hidden: "code" }); return; }
+      if (given.some(arg => arg.text === "--test")) { this.add("test", name); return; }
+      if (given.some(arg => /^(?:-c|--check)$/.test(arg.text))) { this.add("code_check", name); return; }
+    }
     if (name === "perl" && args.some(arg => /^-\w*i/.test(arg.text))) this.add("edit", name, { names: split(args, "e E").rest });
     if (args.some((arg, i) => /^(?:-\w*[ce]|-p|-pe|-r|-E|--eval|--print)$/.test(arg.text) && args.slice(0, i).every(before => /^-/.test(before.text)))) { this.add("run_code", name, { hidden: "code" }); return; }
     const module = args.findIndex(arg => arg.text === "-m");
     if (module >= 0 && args.slice(0, module).every(arg => /^-/.test(arg.text)) && args[module + 1]) {
       const what = args[module + 1]!, rest = args.slice(module + 2);
       if (/^(?:pytest|unittest)$/.test(what.text)) this.add("test", name);
-      else if (/^(?:py_compile|compileall|mypy|flake8|pylint)$/.test(what.text)) this.add("code_check", name);
+      else if (/^(?:py_compile|compileall|mypy|flake8|pylint)$/.test(what.text) && !rest.some(arg => /^--init-h/.test(arg.text))) this.add("code_check", name);
       else if (what.text === "json.tool") { const files = split(rest, "indent").rest; this.add(files[1] ? "write" : "read", name, { names: files.slice(-1) }); }
       else if (what.text === "venv") { const parts = split(rest, "prompt"); this.add(has(parts, "clear") ? "delete" : "mkdir", has(parts, "clear") ? "venv --clear" : name, { names: parts.rest, tree: true }); }
       else if (what.text === "pip") this.program([{ ...what, text: "pip" }, ...rest], command, 0, piped);
@@ -603,7 +627,7 @@ const git: Handler = ({ args: all, add: put, unknown }) => {
 
 const searcher: Handler = ({ args, add, unknown }) => { if (args.some(arg => RUNS_OPTION.test(arg.text))) unknown(); add("search"); };
 /** 프로그램 하나를 고정된 갈래로. 고치는 옵션이면 edit. */
-const lint = (writes: RegExp): Handler => ({ args, add }) => add(args.some(arg => writes.test(arg.text)) ? "edit" : "code_check");
+const lint = (writes: RegExp): Handler => ({ args, add, unknown }) => { if (args.some(arg => /^--init-h/.test(arg.text))) unknown(); add(args.some(arg => writes.test(arg.text)) ? "edit" : "code_check"); };
 const always = (kind: Doing): Handler => ({ add }) => add(kind);
 const hidden = (kind: Doing, how: "script" | "code"): Handler => ({ add }) => add(kind, { hidden: how });
 
@@ -642,6 +666,9 @@ function fetched(rest: Word[], add: Use["add"], again: Use["again"], text: Use["
   }
   const words = afterOptions(rest, "p package c call"), tool = words[0];
   if (!tool || tool.dyn) { add("run_fetched", { hidden: "code" }); return; }
+  // -p 로 준 패키지를 받아 그 안의 프로그램을 돌린다. 도구 이름이 같아도 그 패키지의 것이다(uvx 의 -p 는 파이썬 버전이다).
+  const from = split(rest.slice(0, rest.length - words.length), "p package").pairs.map(([, word]) => word).filter(word => !/^(?:c?python|pypy)?[\d.]*$/.test(word.text));
+  if (from.length) { add("run_fetched", { names: from, hidden: "code" }); return; }
   if (DEV_TOOLS.has(tool.text)) { again(words); return; }
   add("run_fetched", { names: [tool], hidden: "code" });
 }
@@ -650,13 +677,14 @@ const DEV_TOOLS = list("tsc eslint prettier biome vitest jest mocha playwright v
 
 /** 언어마다의 패키지 도구: 설치·제거·보기만 가른다. */
 const installer: Handler = ({ name, args, add, unknown }) => {
-  const parts = split(args, "r requirement i index-url c constraint t target n name", true), sub = parts.rest[0]?.text ?? "", names = parts.rest.slice(1), [act = ""] = names.map(word => word.text);
+  const parts = split(args, "r requirement i index-url extra-index-url f find-links default-index index c constraint t target n name", true), from = /^(?:pip3?|pipx|uv)$/.test(name) ? parts.pairs.filter(([flag, word]) => /^(?:i|index-url|extra-index-url|f|find-links|default-index|index)$/.test(flag) && /:\/\//.test(word.text) && !/^https:\/\/pypi\.org\//.test(word.text)).map(([, word]) => word) : [], sub = parts.rest[0]?.text ?? "", names = parts.rest.slice(1), [act = ""] = names.map(word => word.text);
   if (name === "brew" && sub === "bundle" && /^(?:cleanup|check|list|dump|exec)$/.test(act)) {
     if (act === "exec") unknown(); else if (act === "dump") add("write", { names: [null] }); else add(act === "cleanup" ? "package_remove" : "info", act === "cleanup" ? { word: "brew bundle cleanup" } : {});
   }
   // 설정을 읽는 것(list·get, 이름 하나)이 아니면 설정을 바꾸는 것이다.
   else if (sub === "config") add(names.length <= (/^(?:list|ls|get|get-value|show|debug)$/.test(act) ? 3 : name === "conda" ? 0 : 1) && !/^(?:set|unset|edit|rm|remove)$/.test(act) && !has(parts, "unset", "set", "add", "append", "prepend", "remove", "remove-key", "delete", "e", "editor") ? "info" : "system");
   else if (sub === "env" && /^(?:remove|create|update|use)$/.test(act)) add(act === "remove" ? "package_remove" : "install", { names: [null] });
+  else if (/^(?:install|add|sync|download|update|upgrade|get|reinstall|tap|ensurepath|inject|lock|bundle|restore|require)$/.test(sub) && from.length) add("install", { names: from.length === 1 ? from : [null] });
   else if (/^(?:install|add|sync|download|update|upgrade|get|reinstall|tap|ensurepath|inject|lock|bundle|restore|require)$/.test(sub)) add("install", { names: sub === "bundle" || has(parts, "r", "requirement") ? [null] : names });
   else if (/^(?:uninstall|remove|purge|autoremove|rm|cleanup|untap|prune)$/.test(sub)) add("package_remove");
   else if (name === "brew" && sub === "services") add(/^(?:list|info)?$/.test(names[0]?.text ?? "") ? "info" : "service");
@@ -674,7 +702,7 @@ const cloud: Handler = ({ name, args, add }) => {
   if (/^(?:deploy|publish|promote|release|up|sync)\b|\bdeploy\b/.test(text) || args.some(arg => arg.text === "--prod")) { add("publish"); return; }
   // 보는 일은 하는 일보다 앞에 나올 때만(kubectl exec x -- ls 는 보는 것이 아니다).
   const acts = words.findIndex((word, i) => (!service || i > 0) && /^(?:exec|run|invoke|apply|create|set|patch|put|update|send|cp|mv|scale|edit|start|stop|restart|upgrade|install|rollout|label|annotate|config|login|logout|import|push|enable|disable|add|attach|debug|proxy|ssh|console)(?:-|$|:)/.test(word));
-  if (args.some(arg => /^--(?:version|help)$/.test(arg.text))) { add("info"); return; }
+  if (/^--(?:version|help)$/.test(args[0]?.text ?? "")) { add("info"); return; }
   const look = /^(?:(?:ls|list|get|describe|logs?|status|plan|show|whoami|inspect|version|info|diff|validate|top|help|tail)$|(?:ls|list|get|describe|show|status|batch-get)-)|:list$/;
   if (service ? acts < 0 && words.slice(1, 6).some(word => look.test(word)) || words[0] === "version" || words[0] === "help" : words.slice(0, acts < 0 ? 3 : Math.min(acts, 3)).some(word => look.test(word))) { add("cloud_look"); return; }
   add("cloud_change", { hidden: "code" });
@@ -725,6 +753,8 @@ const curl: Handler = ({ args, add, downloads, unknown }) => {
   const output = parts.values.get("o") ?? parts.values.get("output"), saves = !!output && output.text !== "/dev/null" && output.text !== "-" || has(parts, "O", "remote-name", "remote-name-all")
     || parts.pairs.some(([flag, word]) => /^(?:c|D|cookie-jar|dump-header|trace|trace-ascii|stderr|libcurl|etag-save)$/.test(flag) && !/^(?:-|%|\/dev\/\w+)$/.test(word.text));
   if (output) downloads.add(output.text);
+  if (saves) landing(output, add);
+  landing(parts.values.get("output-dir"), add, true);
   if (has(parts, "O", "remote-name")) for (const one of url) downloads.add(one.text.split(/[?#]/)[0]!.split("/").at(-1)!);
   // 주소에 든 변수, 머리글로 보내는 파일·변수, 쿠키 파일의 내용도 밖으로 나간다.
   const carried = [...url.map(carries), ...parts.pairs.map(([flag, word]) => /^(?:H|header|proxy-header)$/.test(flag) ? headerCarries(word) : /^(?:A|e|x|user-agent|referer|proxy)$/.test(flag) && word.dyn ? "send" as const
@@ -740,12 +770,20 @@ const wget: Handler = ({ args, add, downloads, unknown }) => {
   // -e·--config 는 설정으로, --use-askpass 는 바로 다른 프로그램을 돌릴 수 있다.
   if (has(parts, "e") || args.some(arg => /^--(?:exe|conf|use-a)/.test(arg.text) || RUNS_OPTION.test(arg.text))) unknown();
   const output = parts.values.get("O") ?? parts.values.get("output-document");
+  landing(output, add); landing(parts.values.get("P") ?? parts.values.get("directory-prefix"), add, true);
   if (output) downloads.add(output.text); else for (const one of url) downloads.add(one.text.split(/[?#]/)[0]!.split("/").at(-1)!);
   const carried = [...url.map(carries), ...parts.pairs.map(([flag, word]) => flag === "header" ? headerCarries(word) : /^(?:U|user-agent|referer)$/.test(flag) && word.dyn ? "send" as const : null)];
   if (parts.flags.some(flag => /^(?:po|bo|me)/.test(flag)) || args.some(arg => arg.inner.length) || carried.includes("send")) add("send", site);
   else add(output?.text === "-" || has(parts, "spider") ? "get" : "download", { ...site, ...(carried.includes("look") ? { hidden: "look" } : {}) });
 };
 
+/** 셸이나 로그인이 읽는 자리(홈의 점 파일, ~/.ssh, 저절로 켜지는 것)에 놓거나 홈 폴더 전체에 푸는 것은 받는 일보다 그 자리를 먼저 말한다. */
+function landing(to: Word | undefined, add: Use["add"], spread = false): void {
+  if (!to) return;
+  const text = to.text.replace(/^(?:\$HOME|\$\{HOME\}|\/Users\/[^/$`]+)(?=\/|$)/, "~").replace(/^file:\/\//, "");
+  if (/^~\/(?:\.(?!\.?(?:\/|$)|cache\/|Trash\/|npm\/|local\/share\/)|Library\/(?:LaunchAgents|Application Scripts)(?:\/|$))/.test(text) || /^\/(?:private\/)?etc\/|^\/Library\/Launch/.test(text)) add("write", { startup: true, names: [to.dyn && !/[$`]/.test(text) ? { ...to, text, dyn: false } : to] });
+  else if (spread && /^~\/?$/.test(text)) add("write", { names: [null], hidden: "look" });
+}
 const SQL_DELETE = /\b(?:drop|truncate|delete)\b|\bflush(?:all|db)\b|\bdel\b|\bunlink\b|dropDatabase|dropIndex|deleteMany|deleteOne|findOneAndDelete|\.(?:drop|remove)\(/i;
 const SQL_CHANGE = /\b(?:findOneAnd(?:Update|Replace)|findAndModify|(?:update|insert)(?:One|Many)|replaceOne|bulkWrite|renameCollection|createIndex|into|insert|update|alter|create|replace|grant|revoke|vacuum|attach|reindex|copy|call|do|merge|set|begin|commit)\b|\bpragma\s+[\w.]+\s*[=(]|^\s*\.(?!schema|tables|headers|mode|indexes|databases|dbinfo|width|print|echo|timeout)/im;
 /** 값을 계산해 보기만 하는 잘 알려진 함수와, 괄호가 뒤에 올 수 있는 낱말. 그 밖의 함수는 이름만으로 무엇을 하는지 모른다(select 로도 지우거나 파일에 쓸 수 있다). */
@@ -755,11 +793,11 @@ const database: Handler = ({ name, args, command, add, unknown }) => {
   if (name === "dropdb" || name === "dropuser") { add("db_delete"); return; }
   if (/^(?:createdb|createuser|pg_restore)$/.test(name)) { add("db_change"); return; }
   if (name === "pg_dump" || name === "mysqldump" || name === "pg_isready") { add("db_read"); return; }
-  if (args.some(arg => /^--(?:version|help)$/.test(arg.text))) { add("info"); return; }
+  if (/^--(?:version|help)$/.test(args[0]?.text ?? "")) { add("info"); return; }
   const said = [...args.map(arg => arg.text), command.input?.text ?? ""].join("\n");
   const seen = !args.some(arg => arg.dyn && !arg.src.startsWith('"/') && /\s/.test(arg.text)) && !args.some(arg => /^(?:-f|--file)/.test(arg.text)) && !command.redirects.some(one => one.op === "<") && !command.upstream.length && !command.input?.dyn;
   // psql 의 \\g |명령·\\o·\\w·\\i·\\gexec 도 파일이나 프로그램을 다룬다.
-  if (/^\s*\.(?:shell|system)\b|\\(?:!|gexec|g\s*\||o\b|w\b|ir?\b|e\b|copy\b)|\bload_extension\b/im.test(said)) unknown();
+  if (/^\s*\.(?:sh(?:e(?:ll?)?)?|sy(?:s(?:t(?:em?)?)?)?|lo(?:ad?)?)(?=\s|$)|^\s*\.(?:o|im|re)\w*\s[^\n]*\||\\(?:!|gexec|g\s*\||o\b|w\b|ir?\b|e\b|copy\b)|\bload_extension\b/im.test(said)) unknown();
   if (SQL_DELETE.test(said)) add("db_delete");
   else if (SQL_CHANGE.test(said)) add(seen ? "db_change" : "db", { hidden: seen ? undefined : "code" });
   else add(seen && /\bselect\b|\bexplain\b|\bshow\b|\bpragma\b|^\s*\.(?:schema|tables|indexes)|\\d|\bget\b|\bkeys\b|\bfind/im.test(said) ? "db_read" : "db", seen && /\bselect\b/i.test(said) ? strangeSql(said) ? { hidden: "look" } : {} : { hidden: "code" });
@@ -857,13 +895,17 @@ const sed: Handler = ({ args, files, add, unknown }) => {
 };
 const awk: Handler = ({ args, add, unknown }) => {
   const parts = split(args, "F v f"), rest = has(parts, "f") ? parts.rest : parts.rest.slice(1);
-  if (has(parts, "f", "i") || /system\s*\(|getline|\|\s*["']|["']\s*\||print[^;}]*>|\bprintf?\b[^;}\n]{0,200}(?<!\|)\|(?!\|)/.test(parts.rest[0]?.text ?? "")) unknown();
+  if (has(parts, "f", "i") || /system\s*\(|getline|\|\s*["']|["']\s*\||print[^;}]*>|\bprintf?\b[^;}\n]{0,200}(?<!\|)\|(?!\|)/.test((parts.rest[0]?.text ?? "").replace(/\\\r?\n/g, ""))) unknown();
   if (rest.length) add("read", { names: rest });
 };
 const copy = (kind: Doing): Handler => ({ args, add, unknown }) => {
-  const rest = split(args, "t target-directory S").rest;
+  const parts = split(args, "t target-directory S"), { rest } = parts, into = parts.values.get("t") ?? parts.values.get("target-directory"), to = into ?? (rest.length > 1 ? rest.at(-1) : undefined);
   if (rest[0]?.text === "/dev/null" && kind === "copy" && rest[1]) { add("empty", { names: [rest[1]] }); return; }
   if (rest.at(-1)?.text === "/dev/null" && kind === "move") { add("delete", { names: rest.slice(0, -1), tree: true }); return; }
+  landing(to, add);
+  // 점 파일을 홈 폴더에 그대로 놓는다(cp .zshrc ~).
+  const dot = to && /^(?:~|\$HOME|\$\{HOME\})\/?$/.test(to.text) ? (into ? rest : rest.slice(0, -1)).find(word => !word.dyn && /(?:^|\/)\.[\w-][^/]*\/?$/.test(word.text)) : undefined;
+  if (dot) add("write", { startup: true, names: [{ ...dot, text: `~/${dot.text.replace(/\/$/, "").split("/").at(-1)}` }] });
   if (rest.length) add(kind, { names: rest }); else unknown();
 };
 
@@ -873,6 +915,9 @@ const shrink: Handler = ({ name, args, add }) => { if (args.some(arg => arg.text
 const open: Handler = ({ name, args, add }) => {
   if (args.some(arg => /^--install-extension/.test(arg.text))) { add("install", { names: [null] }); return; }
   if (args.some(arg => /:\/\//.test(arg.text) && arg.dyn && carries(arg) === "send")) { const url = args.filter(arg => /:\/\//.test(arg.text)); add("send", url.length === 1 ? hostOf(url[0]!.text) ?? {} : {}); return; }
+  // 앱이나 셸 명령 파일은 여는 것이 곧 실행이다. 응용 프로그램 폴더에 있는 앱은 평소처럼 연다.
+  const runs = name === "open" ? args.filter(arg => /\.(?:command|tool|app|terminal|workflow|scpt|applescript|pkg|mpkg)\/?$/i.test(arg.text) && !/^(?:\/System)?(?:~|\/Users\/[^/]+)?\/Applications\/|^[^/]*:\/\/|\.\./.test(arg.text) && !/^(?:-\w*a)$/.test(args[args.indexOf(arg) - 1]?.text ?? "")) : [];
+  if (runs.length) { add("run_script", { names: runs, hidden: "script" }); return; }
   add("open", args.some(arg => arg.inner.length) && name === "open" ? { hidden: "look" } : {});
 };
 const PLAIN_CHMOD = "chmod +x";
@@ -893,8 +938,10 @@ const HANDLERS: Record<string, Handler> = {
     if (args.some(arg => /^--(?:to-command|checkpoint-action|use-compress-program|rsh-command)|^-I$/.test(arg.text))) unknown();
     add(/^-?\w*t/.test(args[0]?.text ?? "") && !/[xc]/.test(args[0]?.text ?? "") ? "read" : "archive");
     if (args.some(arg => arg.text === "--remove-files")) add("delete");
+    const at = args.findIndex(arg => /^(?:-C|--directory)$/.test(arg.text)), joined = args.find(arg => /^(?:-C.|--directory=)/.test(arg.text));
+    if (args.some((arg, i) => /^--(?:extract|get)$/.test(arg.text) || (i ? /^-\w*x/ : /^-?\w*x/).test(arg.text))) landing(at >= 0 ? args[at + 1] : joined && { ...joined, text: joined.text.replace(/^(?:-C|--directory=)/, "") }, add, true);
   },
-  unzip: ({ args, add }) => add(args.some(arg => /^-\w*[lt]/.test(arg.text)) ? "read" : "archive"),
+  unzip: ({ args, add }) => { if (args.some(arg => /^-\w*[lt]/.test(arg.text))) { add("read"); return; } landing(split(args, "d x P").values.get("d"), add, true); add("archive"); },
   zip: ({ args, add, unknown }) => {
     const { rest } = split(args, "b t n x i"), short = args.filter(arg => /^-\w/.test(arg.text)).map(arg => arg.text);
     // -TT·--unzip-command 는 확인에 쓸 프로그램이다.
@@ -924,7 +971,9 @@ const HANDLERS: Record<string, Handler> = {
   },
   scp: always("copy_remote"), sftp: always("copy_remote"),
   rsync: ({ args, add, unknown }) => {
-    if (args.some(arg => /^(?:-\w*e|--rsh|--rsync-path)/.test(arg.text) && !/^--e/.test(arg.text)) && !args.some(arg => /^ssh\b/.test(arg.text))) unknown();
+    const via = split(args, "e T f M B rsh rsync-path").pairs;
+    if (via.some(([flag, word]) => /^(?:e|rsh)$/.test(flag) ? word.dyn || !/^(?:\/usr\/bin\/)?ssh(?=\s|$)/.test(word.text) || /command|\s-\w*F/i.test(word.text) : flag === "rsync-path" && !/^(?:sudo )?(?:\/[\w/.-]+\/)?rsync$/.test(word.text))
+      || args.some(arg => /^--rs(?!h(?:=|$)|ync-path(?:=|$))/.test(arg.text))) unknown();
     if (args.some(arg => /^--(?:del|remove-source-files)/.test(arg.text))) add("sync_delete");
     add(args.some(arg => /^[^/\s]+:/.test(arg.text)) ? "copy_remote" : "copy");
   },
@@ -945,7 +994,7 @@ const HANDLERS: Record<string, Handler> = {
   swift: ({ args, add, unknown }) => { const sub = args[0]?.text ?? ""; if (sub === "test") add("test"); else if (sub === "build") add("build"); else if (sub === "--version") add("info"); else if (sub === "run" || /\.swift$/.test(sub)) add("run_script", { hidden: "script" }); else if (sub === "package") add(/^(?:reset|clean|purge-cache)$/.test(args[1]?.text ?? "") ? "package_remove" : "install"); else unknown(); },
   swiftc: always("build"), rustc: always("build"), gcc: always("build"), clang: always("build"), cc: always("build"), javac: always("build"),
   cargo: ({ args, add, unknown }) => { const sub = plain(args)[0] ?? ""; if (sub === "clippy" && args.some(arg => arg.text === "--fix")) { add("edit"); return; } if (sub === "fmt" && args.some(arg => arg.text === "--check")) { add("code_check"); return; } const kind: Record<string, Doing> = { build: "build", b: "build", test: "test", t: "test", check: "code_check", clippy: "code_check", fmt: "edit", fix: "edit", install: "install", add: "install", update: "install", fetch: "install", remove: "package_remove", uninstall: "package_remove", clean: "delete", publish: "publish", doc: "build", tree: "info", search: "info", metadata: "info" }; if (sub === "run" || sub === "r") add("run_script", { hidden: "script" }); else if (kind[sub]) add(kind[sub]!); else unknown(); },
-  go: ({ args, add, unknown }) => { const sub = args[0]?.text ?? ""; if (sub === "env" && args.some(arg => /^--?[wu]$/.test(arg.text))) { add("system"); return; } const kind: Record<string, Doing> = { build: "build", test: "test", vet: "code_check", fmt: "edit", get: "install", install: "install", mod: "install", version: "info", env: "info", list: "info", clean: "delete" }; if (sub === "run") add("run_script", { hidden: "script" }); else if (kind[sub]) add(kind[sub]!); else unknown(); },
+  go: ({ args, add, unknown }) => { const sub = args[0]?.text ?? ""; if (args.some(arg => /^--?(?:vettool|toolexec|exec)(?:=|$)/.test(arg.text))) unknown(); if (sub === "env" && args.some(arg => /^--?[wu]$/.test(arg.text))) { add("system"); return; } const kind: Record<string, Doing> = { build: "build", test: "test", vet: "code_check", fmt: "edit", get: "install", install: "install", mod: "install", version: "info", env: "info", list: "info", clean: "delete" }; if (sub === "run") add("run_script", { hidden: "script" }); else if (kind[sub]) add(kind[sub]!); else unknown(); },
   xcrun: ({ args, add, unknown }) => { const [tool, sub = ""] = plain(args); if (tool === "simctl") add(/^(?:erase|delete|uninstall)$/.test(sub) ? "delete" : /^(?:list|get_app_container)$/.test(sub) ? "info" : "run_script", /^(?:erase|delete|uninstall|list|get_app_container)$/.test(sub) ? {} : { hidden: "script" }); else if (tool === "altool" || tool === "notarytool") add("publish"); else unknown(); },
   open, code: open, cursor: open,
 };
@@ -1019,6 +1068,7 @@ function rank(act: Act): number {
   if (act.remote && /^(?:system|service|kill)$/.test(act.kind)) return KINDS.ssh[0] - 0.5;
   // 실행할 수 있게 하는 것만으로는 바뀌는 것이 없다. 뒤에 돌리는 스크립트를 앞세운다.
   if (act.word === PLAIN_CHMOD) return 29;
+  if (act.startup && !act.remote) return KINDS.git_checkout[0] + 1;
   if ((act.kind === "write" || act.kind === "edit") && /^(?:&?>|tee$)/.test(act.word) && only && !only.text.includes("..") && (/^(?:\/private)?\/tmp\//.test(only.text) || /\.(?:log|out|err)$/.test(only.text) || /^\$\{?TMPDIR/.test(only.text))) return 7;
   return KINDS[act.kind][0];
 }

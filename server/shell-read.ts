@@ -255,6 +255,8 @@ class Reader {
         continue;
       }
       if (this.dollar(word)) continue;
+      // zsh 는 [[ ]] 안에서도 (#q…) 로 파일을 고르며, 그 안의 e 와 + 는 코드를 실행한다.
+      if (test && c === "(" && /^\(#q[^)]*[e+]/.test(s.slice(this.i, this.i + 200))) this.unsure = true;
       if ((c === "<" || c === ">" || c === "=") && next === "(" && this.i === from) { this.i += 2; this.nested(")", word); word.text += s.slice(from, this.i); continue; }
       if (c === "(" && this.i > from && !test) {
         // 배열 값 a=( … ) 은 실행되지 않는다. 함수 정의 f() 는 뒤의 명령 뜻을 바꾼다. 그 밖(zsh 의 파일 고르기)은 코드를 담을 수 있다.

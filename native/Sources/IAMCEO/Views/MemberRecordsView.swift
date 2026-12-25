@@ -82,7 +82,8 @@ struct MemberRecordPlates: View {
                 if rows.isEmpty {
                     if model.loading { ProgressView().controlSize(.small).padding(.vertical, 6) }
                     else if !model.failed {
-                        Text("아직 보고가 없습니다").font(CEFont.note).foregroundStyle(CE.ink2)
+                        // 한 번도 읽지 못했으면 없다고 말하지 않는다.
+                        Text(!model.started && store.connectionStatus != .connected ? "연결되면 불러옵니다" : "아직 보고가 없습니다").font(CEFont.note).foregroundStyle(CE.ink2)
                             .lineSpacing(CELeading.note).fixedSize(horizontal: false, vertical: true)
                             .padding(.vertical, 6)
                     }

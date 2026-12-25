@@ -143,10 +143,11 @@ struct SettingsView: View {
     /// server before its next piece of work (orchestrator `autoCompact`).
     static let compactAtHint = String(localized: "모델 전체 창 대비 비율이며(1M 창에서 40은 40만 토큰), 넘은 팀장은 하던 일이 끝나 쉴 때 압축합니다.")
     @Environment(AppStore.self) private var store
-    @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Mac: 이 창의 'QR 보기'.
+    @State private var showsPairing = false
     /// What the screen edits. `base` is the server value the edits are measured against.
     @State private var draft = Settings()
     @State private var base = Settings()
@@ -286,10 +287,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        #if os(macOS)
-        @Bindable var router = router
-        #endif
-        return container
+        container
             // Mac 의 설정은 본 창과 같은 Router 를 보는 따로 뜬 창이다. 본 창에서 연 시트가 여기에도 붙지 않게, 여기서 여는 것만 받는다.
             .projectManagementSheets(scope: isMac ? .settingsWindow : .all)
             .task { await store.refreshModels() }
@@ -324,7 +322,8 @@ struct SettingsView: View {
                 editedNamespace = namespace; loaded = false; customRanks = []; saveError = nil; syncFromStore()
             }
             #if os(macOS)
-            .sheet(isPresented: $router.showPairing) { MacPairingSheet() }
+            // 주 창의 QR 창(router.showPairing)과 따로 둔다. 하나를 함께 쓰면 두 창에 같이 뜬다.
+            .sheet(isPresented: $showsPairing) { MacPairingSheet() }
             .background(SettingsCloseGuard(dirty: isDirty, saving: saving, onWindow: { settingsWindow = $0 }, onClose: { confirmDiscard = true }))
             #endif
             .confirmationDialog("저장하지 않은 변경이 있습니다", isPresented: $confirmDiscard, titleVisibility: .visible) {
@@ -793,7 +792,7 @@ struct SettingsView: View {
     /// /api/runtime knows in the same shape. The sample has nothing to check.
     private var runtimeGroup: some View {
         let served = store.isDemo ? nil : doctor.report.flatMap { $0.checks.isEmpty ? nil : $0.checks }
-        let checking = served == nil && !store.isDemo && !doctor.unsupported && doctor.error == nil
+        let checking = served == nil && !store.isDemo && !doctor.unsupported && doctor.error == nil, connected = store.connectionStatus == .connected
         // 점검표를 모르는 옛 서버만 아는 것으로 대신한다. 확인하는 중이거나 읽지 못했으면(샘플도) 정상이라고 말하지 않는다.
         let summary = DoctorSummary(served ?? (doctor.unsupported && !store.isDemo ? DoctorReport.fallback(store.runtime) : []))
         let empty = summary.problems.isEmpty && summary.rest.isEmpty
@@ -808,8 +807,8 @@ struct SettingsView: View {
                 }
             }) {
                 if empty {
-                    SettingsRow(store.isDemo ? String(localized: "샘플에는 연결된 실행 환경이 없습니다.") : checking ? String(localized: "확인하는 중입니다") : String(localized: "아직 확인하지 못했습니다")) {
-                        if checking { ProgressView().controlSize(.small) }
+                    SettingsRow(store.isDemo ? String(localized: "샘플에는 연결된 실행 환경이 없습니다.") : checking && !connected ? String(localized: "연결되면 불러옵니다") : checking ? String(localized: "확인하는 중입니다") : String(localized: "아직 확인하지 못했습니다")) {
+                        if checking, connected { ProgressView().controlSize(.small) }
                     }
                 }
                 ForEach(Array(summary.problems.enumerated()), id: \.element.id) { index, check in
@@ -836,7 +835,7 @@ struct SettingsView: View {
                     diagnosticsRow
                 }
             }
-            if let runtimeError { SetupError(String(localized: "진단을 읽지 못했습니다. \(runtimeError)")).padding(.horizontal, SetupMetrics.groupInset) }
+            if let runtimeError { SetupError(runtimeError).padding(.horizontal, SetupMetrics.groupInset) }
             else if !store.isDemo, let error = doctor.error { SetupError(String(localized: "점검표를 읽지 못했습니다. \(error)")).padding(.horizontal, SetupMetrics.groupInset) }
         }
         // A new connection reads its own list; coming back to this part keeps the last one while it re-reads.
@@ -1236,7 +1235,7 @@ struct SettingsView: View {
             if !store.isDemo || Self.connectionSample {
                 SettingsGroup {
                     SettingsRow(String(localized: "iPhone 연결"), hint: String(localized: "iPhone으로 QR을 찍으면 Tailscale로 연결됩니다")) {
-                        Button { router.showPairing = true } label: { Label("QR 보기", systemImage: "qrcode") }
+                        Button { showsPairing = true } label: { Label("QR 보기", systemImage: "qrcode") }
                             .ceSecondaryButton()
                             .ceCompactControl()
                             .fixedSize()
@@ -1248,7 +1247,7 @@ struct SettingsView: View {
             }
             #endif
             // G(C3): 연결된 기기(QR로 받은 기기별 열쇠·공용 접속 코드)와 최근 실패한 시도. 옛 서버(404)면 그리지 않는다.
-            if online && !store.isDemo { ConnectedDevicesGroup() }
+            if online && !store.isDemo { ConnectedDevicesGroup(pairing: showsPairing) }
             if canLeave || Self.connectionSample {
                 SettingsGroup {
                     SettingsRow(String(localized: "이 기기에서 나가기"), hint: String(localized: "키체인에 저장한 접속 코드를 지웁니다")) {
@@ -1262,7 +1261,7 @@ struct SettingsView: View {
             }
             #if os(macOS)
             // B 묶음: 이 Mac에서 완전히 멈추기(앱에 든 iamceo uninstall). 앱 묶음 안에 서버가 있을 때만 보인다.
-            if !store.isDemo && FullStopRunner.available { FullStopGroup(onDataDeleted: { leave() }) }
+            if !store.isDemo && FullStopRunner.available { FullStopGroup(onDataDeleted: { leave() }, onLeave: { confirmLeave = true }) }
             #endif
         }
         .confirmationDialog("이 기기에서 나갈까요?", isPresented: $confirmLeave, titleVisibility: .visible) {
@@ -1493,16 +1492,20 @@ struct SettingsView: View {
         defer { busy = nil }
         let before = store.lastUpdated
         if kind == .runtime {
+            // 같은 때에 난 다른 일의 실패(errorMessage)를 여기 까닭으로 읽지 않게, 이 읽기의 결과만 본다.
             // B3: the check list is read beside the runtime diagnostics; its own failure shows under the card.
             async let checks: Void = doctor.load(store.api)
             // 0.2.11: CLI 최신 판도 다시 읽는다(옛 서버의 404 는 조용히 넘어간다).
             async let updates: Void = cliUpdates.load(store.isDemo ? nil : store.api, refresh: true)
-            await store.refreshDiagnostics()
+            let failure = await store.readDiagnostics()
             await checks
             await updates
-        } else { await store.refresh() }
+            runtimeError = failure.map { friendlyLoadError($0, what: "실행 환경", verb: "확인하지") }
+            return
+        }
+        await store.refresh()
         guard store.lastUpdated == before, let error = store.errorMessage else { return }
-        if kind == .sync { syncError = friendlyError(error) } else { runtimeError = friendlyError(error) }
+        syncError = friendlyError(error)
     }
 
     private func leave() {

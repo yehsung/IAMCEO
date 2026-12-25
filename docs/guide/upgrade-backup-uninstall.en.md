@@ -6,7 +6,7 @@
 
 ## Knowing when a new version is out
 
-- **Mac app:** while it runs, it asks GitHub for the latest release once a day. When there is a newer one, a "새 버전 있음" (New version available) row appears under **설정 → 연결 → 앱** (Settings → Connection → App), and **받기** (Download) opens the release page. It only tells you; nothing is downloaded or installed on its own. What that request carries is in the [privacy policy](../../PRIVACY.md).
+- **Mac app:** while it runs, it asks GitHub for the latest release once a day. When there is a newer one, a "New version available" row appears under **Settings → Connection → App**, and **Download** opens the release page. It only tells you; nothing is downloaded or installed on its own. What that request carries is in the [privacy policy](../../PRIVACY.md).
 - **iPhone app:** the App Store handles updates.
 
 ## Moving to a new version
@@ -15,7 +15,7 @@ Update the way you installed. Your data (`~/.iamceo`) stays as it is either way.
 
 | Installed with | Update with |
 |---|---|
-| Homebrew | `brew upgrade --cask iamceo`. Homebrew stops the server and removes the login item when it upgrades or reinstalls; afterwards press 이 Mac에서 시작 (Start on this Mac) in the app once (staff sessions continue) |
+| Homebrew | `brew upgrade --cask iamceo`. Homebrew stops the server and removes the login item when it upgrades or reinstalls; afterward press **Start on this Mac** in the app once (staff sessions continue) |
 | The install script or the DMG | Quit the IAMCEO app, then `iamceo upgrade` (or run the install script again, or replace the app with the one from the new DMG) |
 
 `iamceo upgrade` works in this order:
@@ -25,7 +25,7 @@ Update the way you installed. Your data (`~/.iamceo`) stays as it is either way.
 3. It records the previous version in `~/.iamceo/upgrades/<id>/` (service settings, a database copy, the previous app).
 4. It stops the server, replaces the app, starts it again and checks that it is ready. **If it is not ready in time, it rolls back to the previous version by itself.**
 
-`iamceo upgrade --dry-run` only shows what it would do. A running app is never replaced, so quit the app first. For an app installed with Homebrew it tells you to use `brew upgrade`, so Homebrew's records stay right. It never moves to a lower version; to go back, use `iamceo rollback` below.
+`iamceo upgrade --dry-run` only shows what it would do. A running app is never replaced, so quit the app first. For an app installed with Homebrew it tells you to use `brew upgrade`, so Homebrew's records stay right. It does not move to a lower version unless you add `--allow-downgrade`; to go back, use `iamceo rollback` below.
 
 | Option | What it does |
 |---|---|
@@ -41,10 +41,10 @@ If you run the server from source (a git checkout), upgrade to a commit instead 
 
 ### The server after you replace the app
 
-- **Homebrew:** `brew upgrade` and `brew reinstall` stop the server and remove the login item before replacing the app. When they finish, open the IAMCEO app and press 이 Mac에서 시작 (Start on this Mac) once to register the new version's server. Staff sessions continue, because the engine holds them.
-- **The install script or a DMG:** when you replace only the app, the server keeps running the old version until it restarts. The Mac app notices and asks once: **서버를 새 버전으로 다시 시작할까요?** (Restart the server on the new version?). **다시 시작** (Restart) switches to the server inside the new app. To do it later, use the "새 버전으로 다시 시작" row under **설정 → 연결 → 접속** (Settings → Connection → Server). Staff sessions continue through the restart, because the engine holds them.
+- **Homebrew:** `brew upgrade` and `brew reinstall` stop the server and remove the login item before replacing the app. When they finish, open the IAMCEO app and press **Start on this Mac** once to register the new version's server. Staff sessions continue, because the engine holds them.
+- **The install script or a DMG:** when you replace only the app, the server keeps running the old version until it restarts. The Mac app notices and asks once: **Restart the server on the new version?**. **Restart** switches to the server inside the new app. To do it later, use the **Restart on the new version** row under **Settings → Connection → Server**. Staff sessions continue through the restart, because the engine holds them.
 
-The question appears only for an installation the app manages itself (installed as an app and registered with 이 Mac에서 시작). A server you run from source is never asked about or restarted.
+The question appears only for an installation the app manages itself (installed as an app and registered with **Start on this Mac**). A server you run from source is never asked about or restarted.
 
 ### When the app and the server do not match
 
@@ -62,22 +62,22 @@ From 0.4.0 you work with the assistant, Aing, in every project. If you used 0.2.
 
 **What changes**
 
-- **You talk to the assistant.** The lead becomes the PM and splits the work among staff. The assistant passes on what you need from team reports, and the team screen shows the latest reports of each member. On iPhone the chat with the assistant is the first screen; on Mac it is always in the middle.
-- **You are still asked before commits.** Only staff working in their own work folder commit inside that folder without asking, and they ask before finished work is merged into your project. If you turn on **묻지 않고 커밋하기** (Commit without asking) in Project settings, small finished work is merged without asking too. The morning briefing and suggestions are off. Tell the assistant "sum things up every morning", or turn them on in Project settings.
+- **You talk to the assistant.** The lead becomes the PM and splits the work among staff. The assistant passes on what you need from team reports, and Team shows each member's latest reports. On iPhone the chat with the assistant is the first screen; on Mac it is always in the middle.
+- **You are still asked before commits.** Only staff working in their own work folder commit inside that folder without asking, and they ask before finished work is merged into your project. If you turn on **Commit without asking** in Project settings, small finished work is merged without asking too. The morning briefing and suggestions are off. Tell the assistant "sum things up every morning", or turn them on in Project settings.
 - **AI usage goes up.** Each project gets one more AI session for the assistant. It sometimes works without a message from you, to pass on news from the team.
-- **You can still talk to the PM directly.** Press **PM에게 직접 말하기** (Talk to the PM directly) on the card shown once after the update, or the same button under the PM on the team screen.
-- **If you edited the lead's instructions** (`conductor.md`, `conductor.extra.md`), see how they carry over in [Changing the role rules](troubleshooting.en.md#changing-the-role-rules).
+- **You can still talk to the PM directly.** Press **Talk to the PM directly** on the card shown once after the update, or the same button under the PM in Team.
+- **If you edited the lead's instructions** (`conductor.md`, `conductor.extra.md`), see how they carry over in [Changing the role instructions](troubleshooting.en.md#changing-the-role-instructions).
 
 **The AI the assistant uses**
 
-The assistant starts on an AI you already use in that project. If you used several, it picks in the order Gemini, Claude, Codex. If you had an assistant before and turned it off, it continues with that AI and that conversation. Nothing is sent to an AI company that project hasn't used until you choose it yourself. To switch, change **비서가 쓸 AI** (AI for the assistant) in Project settings.
+The assistant starts on an AI you already use in that project. If you used several, it picks in the order Gemini, Claude, Codex. If you had an assistant before and turned it off, it continues with that AI and that conversation. Nothing is sent to an AI company that project hasn't used until you choose it yourself. To switch, change **AI for the assistant** in Project settings.
 
-If no AI is available, the card **비서가 쓸 AI가 필요해요** (The assistant needs an AI to run on) appears. Sign in to an AI on the Mac and the assistant starts and receives what you wrote in the meantime.
+If no AI is available, the card **The assistant needs an AI to run on** appears. Sign in to an AI on the Mac and the assistant starts and receives what you wrote in the meantime.
 
 **When only the app or only the server is updated**
 
 - **Only the app is new:** projects without an assistant keep the earlier screens and you talk to the lead as before. A line at the top says that updating IAMCEO on your Mac lets you talk to the assistant.
-- **Only the server is new:** the assistant answers. In a 0.2.x app the message box still looks as if you are writing to the lead. A 0.3.4 app shows the assistant's screens, but its switch for turning the assistant off no longer works. Update the app too.
+- **Only the server is new:** the assistant answers. In a 0.2.x app the input box still looks as if you are writing to the lead. A 0.3.4 app shows the assistant's screens, but its switch for turning the assistant off no longer works. Update the app too.
 
 ### Going back to an earlier version
 
@@ -90,16 +90,16 @@ If you updated with `iamceo upgrade`, use `iamceo rollback` → [Going back to t
 
 **To 0.3.3 or 0.3.4**
 
-1. In the Mac app, press **설정 → 연결 → 이 Mac에서 완전히 멈추기** (Settings → Connection → Stop completely on this Mac). **Do not press 데이터도 지우기 (Delete the data too).** Then quit the app.
+1. In the Mac app, press **Settings → Connection → Stop completely on this Mac**. **Do not press Delete the data too.** Then quit the app.
 2. If you ever moved artifact pictures out of the database, run `iamceo files pictures put-back` in Terminal.
-3. Run `iamceo db step-down 33`. Chats and decisions stay, and the data is changed into the form the older version opens.
-4. Get the DMG of the version you want from the [releases page](https://github.com/yehsung/IAMCEO/releases), replace the app, open it and press **이 Mac에서 시작** (Start on this Mac).
+3. Run `iamceo db step-down 33`. Chats and decisions stay, and the data is converted to a format the older version can open.
+4. Get the DMG of the version you want from the [releases page](https://github.com/yehsung/IAMCEO/releases), replace the app, open it and press **Start on this Mac**.
 
 **To 0.2.x or 0.1.0**
 
 The data from just before the switch is in `~/.iamceo/iamceo.db.before-secretary-<number>.bak`. It is kept for 90 days after the update.
 
-1. Press **이 Mac에서 완전히 멈추기** as above (**do not press 데이터도 지우기**) and quit the app.
+1. Press **Stop completely on this Mac** as above (**do not press Delete the data too**) and quit the app.
 2. Move the current data to another folder. Do not delete it. The `-wal` and `-shm` files may not exist.
 
    ```sh
@@ -113,7 +113,7 @@ The data from just before the switch is in `~/.iamceo/iamceo.db.before-secretary
    ls -l iamceo.db.before-secretary-*.bak
    cp iamceo.db.before-secretary-<number>.bak iamceo.db
    ```
-4. Get the DMG of the version you want from the [releases page](https://github.com/yehsung/IAMCEO/releases), replace the app, open it and press **이 Mac에서 시작** (Start on this Mac).
+4. Get the DMG of the version you want from the [releases page](https://github.com/yehsung/IAMCEO/releases), replace the app, open it and press **Start on this Mac**.
 
 When you update to 0.4.0 or later again, the data you have then is switched over afresh. The chats in `after-0.4.0` are not merged back on their own.
 
@@ -127,20 +127,20 @@ iamceo rollback
 This returns to the version before the last `iamceo upgrade`. Quit the app first. The options are `--yes`, `--stop-programs` and `--database-copy` (below), `--dry-run` and `--timeout <seconds>` (how long to wait for the restored version to be ready). It shows the version running now and when the upgrade was recorded.
 
 - **It rolls back only when the version running now is the one that upgrade installed.** If you changed the version after that through a DMG, the install script or Homebrew (or git directly, for a source checkout), it changes nothing and refuses, so you do not skip several versions back or get an old database copy.
-- **Going back from 0.4.0 to 0.3.3 or 0.3.4 keeps your chats and decisions.** Instead of restoring a copy, the current database is changed into the form the older version opens. If something has to finish first, such as a program the team keeps running or a file restore in progress, nothing is changed and you are told why (`--stop-programs` stops the programs too). Scheduled tasks do not run on the older version and continue after you upgrade again. To go back to the pre-upgrade copy as before, add `--yes --database-copy`.
+- **Going back from 0.4.0 to 0.3.3 or 0.3.4 keeps your chats and decisions.** Instead of restoring a copy, the current database is converted to a format the older version can open. If something has to finish first, such as a program the team keeps running or a file restore in progress, nothing is changed and you are told why (`--stop-programs` stops the programs too). Scheduled tasks do not run on the older version and continue after you upgrade again. To go back to the pre-upgrade copy as before, add `--yes --database-copy`.
 - **Going back from 0.4.0 to 0.2.x or 0.1.0 restores the database copy taken before the upgrade.** Those versions can't use data that has been switched over to the assistant.
-- Otherwise, if the new version moved the database structure up, the database copy taken before the upgrade is restored too. That needs `--yes` to proceed.
+- Otherwise, if the new version upgraded the database structure, the database copy taken before the upgrade is restored too. That needs `--yes` to proceed.
 - In that case **conversations and decisions made after the upgrade are not in the restored database.** They are not deleted; they are kept aside in `~/.iamceo/upgrades/<id>/after-upgrade-<time>/`, and that folder is never removed when old upgrade records are cleaned up. The rollback tells you where it is.
 - A rollback puts the app (or the commit, for a source checkout) back first and then the database. If anything fails on the way, it puts everything back as it was and starts the server again. The record is left as it was, so you can run `iamceo rollback` again once the cause is fixed. A source checkout with uncommitted changes is refused before the server is stopped.
 - The two most recent upgrade records (`~/.iamceo/upgrades`) are kept whole; older ones lose their large copies (the previous app, the pre-upgrade database copy). An upgrade that was rolled back once is not rolled back again.
 - Automatic rollback happens only when a new version fails to start. Whether to roll back a version that is already running well is your call.
 - **If an assistant, PM or staff member uses Gemini, switch them to another CLI or close them before rolling back to 0.2.9 or earlier.** Servers on 0.2.9 or earlier do not know Gemini (the Antigravity CLI). The database stays as it is, so those sessions remain on the team list and the older server tries to start them on Codex.
 - **Staff whose work folder was cleared may need it back on an older version.** 0.3.x makes it again when it wakes them, and lets at most 2 staff with work folders work at the same time in each project (the rest wait their turn). 0.2.x doesn't know about work folders, so if a staff member won't wake after going back to 0.2.x, run `git worktree add .worktrees/<name> <base branch>` in the project folder.
-- **If you turned on the HTTPS address, it is turned off before the rollback.** The older version may not know about it, and it could treat requests from other devices through that address as coming from this Mac. If it cannot be turned off, nothing is rolled back and you are told why. To use it again afterwards, turn it on in Settings › Connection › HTTPS address and pair iPhones that used it again with a new QR. `iamceo upgrade --allow-downgrade` to an older version does the same; upgrading forward leaves it on.
+- **If you turned on the HTTPS address, it is turned off before the rollback.** The older version may not know about it, and it could treat requests from other devices through that address as coming from this Mac. If it cannot be turned off, nothing is rolled back and you are told why. To use it again afterward, turn it on in Settings → Connection → HTTPS address, then use a new QR code to pair any iPhone that was connected through it. `iamceo upgrade --allow-downgrade` to an older version does the same; upgrading forward leaves it on.
 
 ## Backups
 
-While it runs, the server makes a checked backup in `~/.iamceo/backups` **once a day**, keeping 7 daily and 4 weekly copies. The Backup item of the self-check (`iamceo doctor`) shows when the last one was made.
+While it runs, the server makes a verified backup in `~/.iamceo/backups` **once a day**, keeping 7 daily and 4 weekly copies. The Backup item of the self-check (`iamceo doctor`) shows when the last one was made.
 
 | In a backup | Not in a backup (keep these yourself) |
 |---|---|
@@ -160,10 +160,10 @@ While it runs, the server makes a checked backup in `~/.iamceo/backups` **once a
 
 ## Starting a new Mac from a backup
 
-When you move to a new Mac or reinstall one, bring conversations, decisions and files back from a backup.
+When you move to a new Mac or reinstall macOS, bring conversations, decisions and files back from a backup.
 
 1. **On the old Mac,** copy the newest backup folder (`~/.iamceo/backups/snapshot-<id>`, or one made with `iamceo backup --directory <external disk>`) to the new Mac. On the new Mac, keep it **outside** the data folder (`~/.iamceo`), for example on the Desktop. A backup holds the access code, so treat it like a password. If you edited role instructions, copy the `~/.iamceo/roles` folder too, and put it into `~/.iamceo/roles` on the new Mac after the restore. If you will not keep using the old Mac, run `iamceo uninstall` there after copying (your data stays).
-2. **On the new Mac,** install IAMCEO and Claude Code (signed in), and Codex and Tailscale if you use them. Do not press 이 Mac에서 시작 yet: it creates a new data folder, and the restore is then refused. If you already pressed it and have nothing on the new Mac to keep, remove that folder with `iamceo uninstall --purge` first.
+2. **On the new Mac,** install IAMCEO and Claude Code (signed in), and Codex and Tailscale if you use them. Do not press **Start on this Mac** yet: it creates a new data folder, and the restore is then refused. If you already pressed it and have nothing on the new Mac to keep, remove that folder with `iamceo uninstall --purge` first.
 3. Restore into the data folder the app uses (`~/.iamceo`). A restore goes only into a folder that is **empty or does not exist yet**, with outgoing delivery switched off. It may be the same path the backup was made from, as on a new Mac with the same user name. A folder that still holds data is refused, never overwritten.
 
    ```sh
@@ -173,9 +173,9 @@ When you move to a new Mac or reinstall one, bring conversations, decisions and 
    ```
 
    `reconcile` and `resume` work on `~/.iamceo` (if you restored elsewhere, point `IAMCEO_HOME` at that folder). `reconcile` conservatively settles the deliveries and notifications that were in flight when the backup was made (it holds them rather than sending them again), and `resume` then allows outgoing delivery and switches back on the projects that were running at backup time. Both run with the server stopped, and neither starts the server or an AI session. To keep using both Macs, add `--clone` to the first line to restore as a new server. The clone refuses the keys of devices connected to the old Mac and gets a new access code (see it with `iamceo open`).
-4. Open the IAMCEO app and press 이 Mac에서 시작. The server is registered as a login item with the restored data and access code, and the app connects right away.
-5. Put each project's working folder (your code) at the same place on the new Mac, or change the project's folder in project management. CLI session records are not in the backup, so staff start new sessions.
-6. The iPhone's address has changed: connect it again with a new QR. A restored server switches every notification device off, so turn notifications on again on a device that used them.
+4. Open the IAMCEO app and press **Start on this Mac**. The server is registered as a login item with the restored data and access code, and the app connects right away.
+5. Put each project's folder (your code) at the same place on the new Mac, or change the project's folder in Project settings. CLI session records are not in the backup, so staff start new sessions.
+6. The iPhone's address has changed: connect it again with a new QR code. A restored server switches every notification device off, so turn notifications on again on each device that used them.
 
 ## How long records are kept
 
@@ -185,7 +185,7 @@ When you move to a new Mac or reinstall one, bring conversations, decisions and 
 
 ## Tidying up piled-up file versions
 
-A revised version of a file folds under "Earlier versions", so the Files tab shows only the latest one. Files uploaded before 0.2.10 whose versions were never linked (v1…v11 of the same deck, for example) can be tidied up once. Nothing is deleted; only the versions are linked.
+When a file is revised, its older versions fold under "Earlier versions", so Files shows only the latest one. Files uploaded before 0.2.10 whose versions were never linked (v1…v11 of the same deck, for example) can be tidied up once. Nothing is deleted; only the versions are linked.
 
 1. Run `iamceo files tidy` in Terminal. It shows, per project, how many version groups would form, how many older versions would fold and a plan number, and changes nothing. Add `--show-titles` to see the titles in each group, or `--project <projectID>` for one project.
 2. If the plan looks right, run `iamceo files tidy --apply --plan <plan number>` as it suggests. If files changed since you checked, nothing is applied; start again from step 1. Open decisions keep pointing at the same files.
@@ -203,21 +203,21 @@ The pictures inside an artifact go into the database again with every new versio
 
 The pictures are in `~/.iamceo/artifact-media` and are included in backups. If you delete that folder, the moved artifacts cannot be opened. If a file goes missing or is damaged, the next backup brings it back from an earlier backup. If no backup has it, the backup leaves out only that picture, and `iamceo doctor` tells you which artifacts cannot be opened and what to do.
 
-**Before going back to 0.3.4 or older**, run `iamceo files pictures put-back` on the new version first. An older version refuses to open data whose pictures were moved. Afterwards, `iamceo files pictures sweep` lists picture files no artifact uses, and `--apply` moves them to the Trash. Backups made after moving can only be restored by 0.4.0 or later.
+**Before going back to 0.3.4 or older**, run `iamceo files pictures put-back` on the new version first. An older version refuses to open data whose pictures were moved. Afterward, `iamceo files pictures sweep` lists picture files no artifact uses, and `--apply` moves them to the Trash. Backups made after moving can only be restored by 0.4.0 or later.
 
 ## Exporting and deleting a project
 
 An archived project can be exported or deleted, one project at a time.
 
 - **Export:** get that project's conversations, decisions, to-dos, work and files, with the original attachments, as one zip file. The access code, staff keys and internal delivery records are left out. It works only from the app connected on this Mac. The zip holds your conversations as they are, so keep it carefully.
-- **Delete:** only an archived project can be deleted. You are asked to confirm once more, and a deleted project cannot be brought back; export it first if you might need it. The project's attachments are deleted with it; your working folder (your code) is not. Backups already made still hold the deleted project until they are rotated out (up to about four weeks), and so do the database copies in the records `iamceo upgrade` keeps (the two most recent).
-- HQ (본사) cannot be archived or deleted.
+- **Delete:** only an archived project can be deleted. You are asked to confirm once more, and a deleted project cannot be brought back; export it first if you might need it. The project's attachments are deleted with it; your project folder (your code) is not. Backups already made still hold the deleted project until they are rotated out (up to about four weeks), and so do the database copies in the records `iamceo upgrade` keeps (the two most recent).
+- HQ cannot be archived or deleted.
 
 ## Stopping IAMCEO completely on this Mac (uninstall)
 
 Moving the app to the Trash alone can leave a running server and AI sessions behind. Stop IAMCEO completely first, then delete the app.
 
-- **In the app:** **이 Mac에서 완전히 멈추기** (Stop completely on this Mac) at the bottom of **설정 → 연결** (Settings → Connection) in the Mac app. It appears only when you installed the app and no login service is registered, or the registered one is the app's own (it is hidden when a server run from source or an older command-line install is registered). After it stops, a **데이터도 지우기** (Delete the data too) row lets you delete the data as well, after one more confirmation. While the app is connected to another Mac's server, it deals only with IAMCEO and the data on this Mac and keeps the connection to that server.
+- **In the app:** **Stop completely on this Mac** at the bottom of **Settings → Connection** in the Mac app. It appears only when you installed the app and no login service is registered, or the registered one is the app's own (it is hidden when a server run from source or an older command-line install is registered). After it stops, a **Delete the data too** row lets you delete the data as well, after one more confirmation. While the app is connected to another Mac's server, it deals only with IAMCEO and the data on this Mac and keeps the connection to that server.
 - **On the command line:** `iamceo uninstall` (`--dry-run` shows what it would do first; `--yes` skips the questions)
 
 In this order:
@@ -226,6 +226,6 @@ In this order:
 1. If you turned on the HTTPS address, it is turned off first (only the `tailscale serve` setting this server made is removed; that setting lives in Tailscale, so it would otherwise outlive the uninstall). If that fails, you are told to run `tailscale serve --https=443 off` in Terminal and the rest continues. Then, if the server is running, every session IAMCEO manages is put to sleep. Sessions you started and joined yourself are left alone.
 2. The server registered as a login item is removed (the server stops). Only the service the app registered is removed; another installation's service is left alone. The service of a server run from source is removed only with `--include-checkout`, and its settings file is kept as a copy in `~/Library/Application Support/IAMCEO/service-backup/`.
 3. Every terminal in the engine is ended and the engine is stopped. If the engine does not stop, it tells you to restart the Mac.
-4. **Your data is kept by default.** To delete it, use `iamceo uninstall --purge`, which asks once more (in a terminal you type DELETE, or 지우기 when it speaks Korean). It deletes the whole data folder (`~/.iamceo`), **including the backups inside it.** Backups made elsewhere with `iamceo backup --directory` are not deleted. Copy any backup you need somewhere else first. Only a folder holding both the database and a settings file with an access code is deleted, and a folder that is neither the usual place (`~/.iamceo`) nor the registered service's folder needs its path typed exactly, even with `--yes`.
+4. **Your data is kept by default.** To delete it, use `iamceo uninstall --purge`, which asks once more (in a terminal you type DELETE, or 지우기 if its messages are in Korean). It deletes the whole data folder (`~/.iamceo`), **including the backups inside it.** Backups made elsewhere with `iamceo backup --directory` are not deleted. Copy any backup you need somewhere else first. Only a folder holding both the database and a settings file with an access code is deleted, and a folder that is neither the usual place (`~/.iamceo`) nor the registered service's folder needs its path typed exactly, even with `--yes`.
 
 Then delete the app: `brew uninstall --cask iamceo` if you used Homebrew, otherwise move IAMCEO from Applications to the Trash. `brew uninstall --zap --cask iamceo` removes the app, then runs the app's own `iamceo uninstall --purge --yes`: it stops every session and the engine and deletes the data folder, backups inside it included. This cannot be undone. When that step fails, or stops nothing because another installation's login service is still registered (such as a server run from source), the data folder is only moved to the Trash.

@@ -404,12 +404,12 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **Projects that had no assistant now have one.** In every project the assistant (Aing) takes your messages, and the lead becomes the PM who splits the work among staff. This happens on its own when you update, and the switch that turned the assistant on or off per project is gone.
   - **Your records and current work stay.** Past chats, decisions, to-dos and files are kept, and staff carry on with what they were doing. You can still talk to the PM directly.
   - **You are still asked before commits, and the morning briefing and suggestions stay off.** Change this in Project settings. Staff working in their own work folder commit inside it without asking, and always ask before the work is merged. If you turn on Commit without asking, small finished work is merged without asking too. Projects that already had an assistant keep their settings.
-  - **The assistant starts on an AI you already use in that project.** Nothing goes to an AI company you haven't used until you choose it. The assistant uses AI too, so your usage goes up.
+  - **The assistant starts on an AI you already use in that project.** Nothing goes to an AI company that project hasn't used until you choose it. The assistant uses AI too, so your usage goes up.
   - **You can go back.** Going back to 0.3.3 or 0.3.4 keeps your chats, and you can turn the assistant off there. For older versions you return to the data saved just before the update, so chats made after it don't show in the old app. See the [upgrade guide](docs/guide/upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant).
-- **Each staff member has their own work folder.** In projects that use git there is nothing to turn on. Several people can change the same file without mixing up their work.
-  - **Small finished work goes into your project without asking, and you're told when it does.** If it deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card first. Press Merge and it goes only into the branch named on the card. To be asked every time, turn off Commit without asking in Project settings. Pushing and deploying are asked separately. You are told early when two staff members are changing the same file.
+- **Each staff member has their own work folder.** In projects that use git there is nothing to turn on. Several staff members can change the same file without mixing up their work.
+  - **Small finished work goes into your project without asking, and you're told when it does.** If the work deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card first. Press Merge and it goes only into the branch named on the card. To be asked every time, turn off Commit without asking in Project settings. Pushing and deploying are asked separately. You are told early when two staff members are changing the same file.
   - **Staff you already have get a folder the next time they change files.** Their conversation carries on.
-  - **Folders of staff who have rested for a long time are cleared and made again when they wake.** Unmerged work is never deleted. Output files left by staff you closed can be deleted at once in Project settings.
+  - **Folders of staff who have been idle for a long time are cleared and made again when they wake.** Unmerged work is never deleted. Output files left by staff you closed can be deleted at once in Project settings.
   - **When folders can't be separate, staff share the project folder and you see why.** This happens when the project isn't a git repository, uses submodules, or storage is low.
   - **If you change the project folder in settings while work is still unmerged, you are told whose work it is.** The switch for per-staff worktrees is gone.
 - **The Mac app now has three columns.** Projects are on the left, your chat with the assistant is always in the middle, and the right side shows one of Now, Inbox, Files or Status.
@@ -417,11 +417,11 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 Working with the assistant
 
-- **Message Aing from any screen (iPhone).** The message box is back on Inbox, Team, Files and Status. When you write while reading a file, the assistant is told which file it was.
+- **Message Aing from any screen (iPhone).** The input box is back on Inbox, Team, Files and Status. When you write while reading a file, the assistant is told which file it was.
 - **Tap Aing to fill the screen (iPhone).** See current work, decisions waiting for you, and requests that are stuck or in progress, and answer right there.
 - **Choose what the team calls you.** Enter a name of up to 12 characters in Settings → General. It applies to every project.
 - **Schedule work by telling the assistant.** Say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake; if a time is missed by more than two hours, the assistant asks first instead of running it.
-- **Morning briefing.** On days with something to tell you, the assistant sums up what finished overnight and what needs a decision, once a day. It starts at 10:00; change the time or turn it off per project. It is off in projects updated from a version without the assistant.
+- **Morning briefing.** On days when there is something to tell you, the assistant sums up what finished overnight and what needs a decision, once a day. It starts at 10 AM; change the time or turn it off per project. It is off in projects updated from a version without the assistant.
 - **Suggestions.** The assistant may suggest something useful during a chat, at most once a day, and starts nothing until you answer. You can turn this off, and it is off in projects updated from a version without the assistant.
 - **The assistant remembers how you like things.** "What I remember about you" holds up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. See, edit, delete or turn it off in Settings on the Mac; on iPhone, tap Aing at the top and then its name.
 - **Ask about the past and the assistant looks it up.** Ask "How many days did we set for refunds?" and it searches that project's past chats, decisions, reports and files, and you can open what it found under the answer. If there's no record, it says so. Say "forget about that" and it won't bring it up again; it stays in the chat.
@@ -435,17 +435,17 @@ Working with the assistant
 - **The assistant works without Gemini.** If Gemini isn't ready to use when you create a project, the same AI as the PM is selected, and the app tells you when signing in to Gemini is all that's missing. An AI you already chose is never changed. If none is available, the app tells you what to do, keeps what you write and passes it on once you sign in.
 - **Claude and Codex assistants start with lighter settings so they answer quickly.** If you pick a model yourself, that model is used.
 - **Fixed answers from a Codex assistant not appearing in the chat right away.** It also no longer spends an extra turn asking for the answer again.
-- **Messages that weren't confirmed are looked after (iPhone, Mac).** They show as being checked and are resent once automatically, and later messages wait their turn. If something is still unsent after you leave the iPhone app, you are reminded 30 minutes later.
+- **Unconfirmed messages are followed up for you (iPhone, Mac).** They show as **Checking** and are resent once automatically, and later messages wait their turn. If something is still unsent after you leave the iPhone app, you are reminded 30 minutes later.
 - **A line in the chat shows where you left off.** You can also select just part of a message to copy.
 - **Canceling something you added to finished work cancels only the addition.** The work that was already done stays.
-- **Team news and the separate staff chats are gone; team reports are on the team screen.** Past messages are kept, not deleted, and the assistant can find them when you ask. To talk to the PM directly, press Talk to the PM directly under the PM on the team screen.
-- **The Aing you picked now sits at a reception desk in the office on the Team screen.** It's the same Aing you see everywhere else in the app. The assistant's desk is bigger and takes on your Aing's colors, and the speech bubble on its front turns orange while it waits for your answer. The PM and staff stay where they were.
+- **Team news and the separate staff chats are gone; team reports are in Team.** Past messages are kept, not deleted, and the assistant can find them when you ask. To talk to the PM directly, press Talk to the PM directly under the PM in Team.
+- **The Aing you picked now sits at a reception desk in the office in Team.** It's the same Aing you see everywhere else in the app. The assistant's desk is bigger and takes on your Aing's colors, and the speech bubble on its front turns orange while it waits for your answer. The PM and staff stay where they were.
 
 Decisions
 
-- **Answer a decision while reading its file.** Open a file attached to a waiting decision and the message box offers `Send as decision answer`. Turn it on and your message is the answer, with no trip back to the Inbox. Without it the message is just chat and can't close the decision on its own. If it looks like an answer, the assistant asks you first.
+- **Answer a decision while reading its file.** Open a file attached to a waiting decision and the input box offers `Send as decision answer`. Turn it on and your message is the answer, with no trip back to the Inbox. Without it the message is just chat and can't close the decision on its own. If it looks like an answer, the assistant asks you first.
 - **Decide several things on one card.** Pick an answer and add a note for each item, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. Items you leave out stay on the card. You can also tell the assistant "1 and 3 as recommended". If the assistant passes on a wrong answer, change that item within 24 hours with `Answer differently`.
-- **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or uploading. On iPhones that use the notification relay, this appears once the relay has been updated.
+- **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or pushing. On iPhones that use the notification relay, this appears once the relay has been updated.
 - **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own work folder start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).
 - **Fixed the app freezing on long approval cards, and quick replies on iPhone that didn't respond to taps.**
 - **Files attached in the Inbox are sent even when you answer from the card in the chat.** If a staff member replaces the card, you can carry your note and files over to the new one.
@@ -457,22 +457,22 @@ Checking the work
 
 - **See the files a staff member changed, in the app (git repositories).** Comment on lines and send all comments at once.
 - **Restore files to before an earlier instruction (git repositories).** A restore point is saved for each instruction and kept for 14 days. A restore can be undone. Files over 5 MB and commit history are not restored.
-- **Connect to GitHub.** Off at first; it uses the `gh` log-in on your Mac. A branch is pushed or a pull request opened only when you press the card. Check results and review comments show in the app, and you can hand issues to the team. Merging pull requests stays on GitHub.
+- **Connect to GitHub.** Off at first; it uses the `gh` sign-in on your Mac. A branch is pushed or a pull request opened only when you press the card. Check results and review comments show in the app, and you can hand issues to the team. Merging pull requests stays on GitHub.
 - **The team can keep programs such as a dev server running, and you can start and stop them in the app.** They stop after 24 hours without use.
 - **Preview a screen the team is running, in the Mac app.** Mark it up and send your feedback.
 - **See programs the team left running.** They stop only when you press the button.
-- **Check for missed work and changed text.** Several things asked for at once are listed, and each needs an answer: done, or not and why. Text you said to use as is is compared letter by letter with the file that comes back. Choose Off, Watch or On in Settings → General → Automatic checks; it starts on Watch. Text inside pptx, pdf and images isn't compared, and the checks don't judge the quality of the work.
+- **Check for missed work and changed text.** Several things asked for at once are listed, and each needs an answer: done, or not and why. Text you asked to be used word for word is compared character by character with the file that comes back. Choose Off, Watch or On in Settings → General → Automatic checks; it starts on Watch. Text inside pptx, pdf and images isn't compared, and the checks don't judge the quality of the work.
 
 Team
 
 - **Claude staff read your message while they work.** They read it as soon as the current step ends. On from the start; change it in Project settings.
 - **Heavy builds can run one at a time.** Off at first; turn it on in Settings → General.
-- **Staff that rest for over a day go to sleep on their own.** This frees about 0.2 GB of memory each. The conversation stays and reopens when you give them work. Change the time or turn it off in Settings.
+- **Staff who have been idle for over a day go to sleep on their own.** This frees about 0.2 GB of memory each. The conversation stays and reopens when you give them work. Change the time or turn it off in Settings.
 - **Claude staff use fewer tokens.** Only the beginning of command output over 16,000 characters goes into the conversation, and built-in skills that are hardly used are listed by name only. Claude settings you chose yourself are left alone.
 - **Your Mac does less work while staff are busy.** If you use your own status line program in Claude, it now runs as seldom as once every 10 seconds instead of on every update, so the cost or git branch it shows can lag a little.
 - **Every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions. If you edit the PM's rules, you are told to add this to `pm.extra.md` too.
 - **Old notices that waited too long are withdrawn instead of arriving as if they were new.**
-- **Fixed "not delivered for over 30 minutes" warnings while staff were working normally.** There is no warning during the few minutes it takes to compact a conversation, or during long subagent work. Staff who went straight on to the next task after compacting are no longer shown as still compacting.
+- **Fixed "not delivered for over 30 minutes" warnings while staff were working normally.** There is no warning during the few minutes it takes to compact a conversation, or while sub-agents run for a long time. Staff who went straight on to the next task after compacting are no longer shown as still compacting.
 - **If an AI CLI isn't installed or signed in, the app shows how to set it up.** You are no longer told to sign in when you use Claude with an API key or a gateway.
 
 Usage and AI settings
@@ -484,7 +484,7 @@ Usage and AI settings
 iPhone
 
 - **Uses far less data.** Only the parts that changed are downloaded, not the whole project. On a large project one update went from about 0.35 MB to 0.02 MB. Both the app and the Mac server must be 0.4.0.
-- **Move around the terminal with one finger, even while only watching.** Pan a terminal that is wider and taller than the screen in any direction, and keep scrolling up to reach earlier output without pressing a button. With full-screen CLIs, instructions you send wait while you look back and continue once you return to the bottom or stop scrolling for a while. New output no longer moves the screen while you look back. The terminal also no longer slides sideways or redraws whenever the keyboard opens or closes. Watching a terminal no longer changes its size for the staff member once the engine has started again.
+- **Move around the terminal with one finger, even while only watching.** Pan a terminal that is wider and taller than the screen in any direction, and keep scrolling up to reach earlier output without pressing a button. With full-screen CLIs, instructions you send wait while you look back and continue once you return to the bottom or stop scrolling for a while. If someone starts typing or answers an approval from another device in the meantime, that goes first. New output no longer moves the screen while you look back. The terminal also no longer slides sideways or redraws whenever the keyboard opens or closes. Once the engine has been restarted, just watching a terminal no longer changes its size for the staff member.
 - **Videos and music in Files play with sound, even in silent mode.** The AI accounts screen opens right away with the last known state.
 - **Tapping the status bar to jump to the top of a chat now stays there.** Needs iOS 17.4 or later.
 - **Easier first connection.** The QR code for connecting over Tailscale appears right away, along with what needs to be turned on. The first screen on iPhone shows where to get the Mac app and Tailscale, and you are told when Tailscale is off.
@@ -495,7 +495,7 @@ Storage and backups
 
 - **Daily backups take almost no extra space.** Only what changed takes up room, and once a week a full separate copy is made. One missing picture in Files no longer stops backups.
 - **Old work folders are collected into one question.** Test and build folders unchanged for 14 days are listed on a card and go to the Trash if you choose. Folders with uncommitted or unpushed work are left out. When storage runs low, the notice names the five largest folders.
-- **Pictures in Files can be stored only once.** Run `iamceo files pictures move`. It never happens on its own, and before going back to 0.3.4 or older you need to run `iamceo files pictures put-back`.
+- **Pictures in Files can be stored without duplicates.** Run `iamceo files pictures move`. It never happens on its own, and before going back to 0.3.4 or older you need to run `iamceo files pictures put-back`.
 
 ### 0.3.4 — 2026-12-23
 

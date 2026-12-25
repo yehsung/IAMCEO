@@ -4,7 +4,7 @@
 
 IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The server starts the official Claude Code, Codex and Antigravity CLIs as an assistant, a PM and staff, and you give instructions and make decisions in the app. The only server the developer runs is the iPhone notification relay.
 
-> The app's screens are in English or Korean (see [App language](#app-language)). This guide gives each label in Korean with the English label in parentheses, so you can find each button either way.
+> The app's screens are in English or Korean (see [App language](#app-language)). This guide uses the English labels. If your app is in Korean, you can switch it to English there.
 
 ## Before you start
 
@@ -15,7 +15,7 @@ IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The se
 - [ ] **(For the iPhone) Tailscale.** Install [Tailscale](https://tailscale.com) on the Mac and the iPhone and sign in with the same account. See [Connecting an iPhone](iphone.en.md).
 - [ ] **You understand the permission mode.** By default the assistant, PM and staff run commands without stopping at approval prompts ("don't ask"). You pick one of three modes on first start. What is blocked and what is not is in [Security](../security.en.md).
 
-AI usage is billed to each CLI's own account and limits. IAMCEO adds no fee.
+AI usage counts against your own account and usage limits for each CLI. IAMCEO adds no fee.
 
 ## Install
 
@@ -35,13 +35,13 @@ The install script checks the download against the release's SHA-256, then check
 
 ## First start
 
-1. **Open IAMCEO and press 이 Mac에서 시작 (Start on this Mac).** The server registers as a login item and the app connects. The server starts on its own whenever the Mac starts.
-2. **Choose how staff run commands.** 묻지 않기 (Don't ask, preselected), 위험할 때만 묻기 (Ask only when risky) or 매번 묻기 (Ask every time). Change it later in 설정 → 일반 → 권한 (Settings → General → Permissions). A change applies to sessions opened after it.
-3. **Create a project.** Press 새 프로젝트 (New project) and pick a working folder; you can also make a new folder or bring in a GitHub repository. You also choose the AI for the assistant (**비서가 쓸 AI**) and the AI for the PM here. With "이 폴더를 신뢰하고 AI가 이 안에서 명령을 실행하게 합니다" (Trust this folder and let the AI run commands in it) on, which is the default, the server answers the folder-trust prompt that the CLI shows the first time in that folder.
+1. **Open IAMCEO and press Start on this Mac.** The server registers as a login item and the app connects. The server starts on its own whenever the Mac starts.
+2. **Choose how staff run commands.** **Don't ask, preselected**, **Ask only when risky** or **Ask every time**. Change it later in **Settings → General → Permissions**. A change applies to sessions opened after it.
+3. **Create a project.** Press **New project** and pick a project folder; you can also make a new folder or bring in a GitHub repository. You also choose the AI for the assistant (**AI for the assistant**) and the AI for the PM here. With "Trust this folder and let the AI run commands in it" on, which is the default, the server answers the folder-trust prompt that the CLI shows the first time in that folder.
 4. **Tell Aing, your assistant, what you want.** Aing passes it to the PM, the PM hands it to the right staff, and Aing tells you when work is done or stuck → [Working with the assistant](#working-with-the-assistant)
-5. **Decisions collect in 결재함 (Inbox), deliverables in 자료 (Files), and your own to-dos in 현황 (Status) on iPhone or 지금 (Now) on Mac.** 팀 (Team) on iPhone and 현황 (Status) on Mac show each staff member as working, idle, at an approval prompt or asleep, and open their real terminal so you can type into it.
+5. **Decisions collect in Inbox, deliverables in Files, and your own to-dos in Status on iPhone or Now on Mac.** **Team** on iPhone and **Status** on Mac show each staff member as working, idle, at an approval prompt or asleep, and open their real terminal so you can type into it.
 
-To look around before setting up a Mac, press 샘플로 둘러보기 (Explore the sample) on the iPhone app's first screen. In an example company you can talk to the assistant, answer decisions and open files. Changes stay on this iPhone and reset when you leave the sample, and the sample connects to no server. Things that need a real Mac, such as new projects, adding staff and the terminal, are not available in the sample. The sample company appears in English or Korean, following the app's language.
+To look around before setting up a Mac, press **Explore the sample** on the iPhone app's first screen. In an example company you can talk to the assistant, answer decisions and open files. Changes stay on this iPhone and reset when you leave the sample, and the sample connects to no server. Things that need a real Mac, such as new projects, adding staff and the terminal, are not available in the sample. The sample company appears in English or Korean, following the app's language.
 
 ## Working with the assistant
 
@@ -49,55 +49,55 @@ From 0.4.0 every project has an assistant, Aing. Aing takes what you say, answer
 
 If you updated from a version without the assistant, see what changes in the [upgrade guide](upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant).
 
-- **비서가 쓸 AI (AI for the assistant):** you pick it when you create a project. Gemini (the Antigravity CLI) is selected at first, or the same AI as the PM if Gemini isn't ready to use. To change it later, press **고치기** (Edit) on the project in **설정 → 일반 → 프로젝트** (Settings → General → Project). The CLI you pick has to be installed and signed in on this Mac.
-- **When no AI is available:** the chat shows the card **비서가 쓸 AI가 필요해요** (The assistant needs an AI to run on). What you write in the meantime is kept, and reaches the assistant once you sign in to an AI on the Mac.
-- **PM에게 직접 말하기 (Talk to the PM directly):** to skip the assistant, press this button under the PM on the team screen. That is the **팀** (Team) tab on iPhone and **현황** (Status) on the right on Mac.
+- **AI for the assistant:** you pick it when you create a project. Gemini (the Antigravity CLI) is selected at first, or the same AI as the PM if Gemini isn't ready to use. To change it later, press **Edit** on the project in **Settings → General → Project**. The CLI you pick has to be installed and signed in on this Mac.
+- **When no AI is available:** the chat shows the card **The assistant needs an AI to run on**. What you write in the meantime is kept, and reaches the assistant once you sign in to an AI on the Mac.
+- **Talk to the PM directly:** to skip the assistant, press this button under the PM in Team (the **Team** tab on iPhone, **Status** on the right on Mac).
 
 | | iPhone | Mac |
 |---|---|---|
-| Chat with the assistant | The first tab, **아잉이** (Aing) | In the middle, always open |
-| Current work | Tap Aing at the top | **지금** (Now) on the right |
-| Decisions | Cards in the chat, or **결재함** (Inbox) | Cards in the chat, or **결재함** (Inbox) on the right |
-| Your to-dos | **현황** (Status) | **지금** (Now) on the right |
-| Staff status and terminals | **팀** (Team) | **현황** (Status) on the right |
-| AI limits | **현황** (Status) | **현황** (Status) on the right |
+| Chat with the assistant | The first tab, **Aing** | In the middle, always open |
+| Current work | Tap Aing at the top | **Now** on the right |
+| Decisions | Cards in the chat, or **Inbox** | Cards in the chat, or **Inbox** on the right |
+| Your to-dos | **Status** | **Now** on the right |
+| Staff status and terminals | **Team** | **Status** on the right |
+| AI limits | **Status** | **Status** on the right |
 | Other projects | The menu at the top left | The list on the left |
 
-On Mac the right side shows one of **지금** (Now), **결재함** (Inbox), **자료** (Files) and **현황** (Status), with ⌘1 to ⌘4.
+On Mac the right side shows one of **Now**, **Inbox**, **Files** and **Status**, and you switch between them with ⌘1 to ⌘4.
 
 - Short questions the assistant asks to understand your request appear in the chat with quick replies. Decisions and approvals from the team appear as cards.
 - If you tell the assistant your answer to an open decision, it answers the card with your words. The card says so, and you can answer again. For decisions that are hard to undo, such as a deploy or a deletion, pressing the card yourself is safer.
-- Choose how the assistant looks with **캐릭터 바꾸기** (Change character). Set what it calls you in **설정 → 일반 → 나를 부르는 이름** (Settings → General → What to call me).
+- Choose how the assistant looks with **Change character**. Set what it calls you in **Settings → General → What to call me**.
 
-Project settings also holds the following. Some rows may be missing, depending on the server version. In projects updated from a version without the assistant, the morning briefing and suggestions are off.
+Project settings also has these options. Some rows may be missing, depending on the server version. In projects updated from a version without the assistant, the morning briefing and suggestions are off.
 
 | Name | What it does | At first |
 |---|---|---|
-| 아침 브리핑 (Morning briefing) | On days with something to tell you, sums up once what finished overnight and what needs a decision | On, 10:00 |
-| 먼저 제안하기 (Suggestions) | The assistant suggests something useful at most once a day and starts nothing until you answer | On |
-| 일하는 중에도 메시지 전하기 (Deliver messages while working) | Claude staff read your message as soon as the current step ends | On |
-| 추천안으로 먼저 시작 (Start with the recommendation) | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own work folder do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
-| 되돌리기 지점 남기기 (Save restore points) | In a git repository, lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On |
-| 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On |
-| GitHub 연결 (GitHub) | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` log-in on this Mac | Off |
+| **Morning briefing** | On days when there is something to tell you, sums up once what finished overnight and what needs a decision | On, 10 AM |
+| **Suggestions** | The assistant suggests something useful at most once a day and starts nothing until you answer | On |
+| **Deliver messages while working** | Claude staff read your message as soon as the current step ends | On |
+| **Start with the recommendation** | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own work folder do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
+| **Save restore points** | In a git repository, lets you restore files a staff member changed to how they were before an earlier instruction. Restore points are kept for 14 days and leave out files over 5 MB and commit history | On |
+| **Keep programs running** | The team keeps programs such as a dev server running. They stop after 24 hours without use | On |
+| **GitHub** | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` sign-in on this Mac | Off |
 
-**묻지 않고 커밋하기** (Commit without asking) in Project settings decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. When it's off, they also always ask before merging finished work into your project. Pushing and deploying are always asked about.
+**Commit without asking** in Project settings decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. When it's off, they also always ask before merging finished work into your project. Pushing and deploying are always asked about.
 
-To schedule work, tell the assistant, for example "sort the support questions every morning at 9". The Mac has to be awake; a scheduled time missed by more than two hours is not run until you say so.
+To schedule work, tell the assistant, for example "sort the support questions every morning at 9". The Mac has to be awake; a task missed by more than two hours is not run until you say so.
 
 ## Chat: who has your message
 
-After you send a message, a line at the bottom of the conversation (under your last message) names who has it and what they are doing. The server decides it from the delivery records, the staff member's turn starting and ending, and the conversation; the app only shows it. In the chat with the assistant, the same place shows whether the assistant is replying. The lines below appear when you write to the PM or a staff member directly.
+After you send a message, a line at the bottom of the chat (under your last message) names who has it and what they are doing. The server decides it from the delivery records, the staff member's turn starting and ending, and the conversation; the app only shows it. In the chat with the assistant, the same place shows whether the assistant is replying. The lines below appear when you write to the PM or a staff member directly.
 
 | The line | What it means |
 |---|---|
 | (three dots) **Checkout is replying…** | That staff member received your message and their turn is running on it. After a minute the time is added, as in **is working on it · 3 min**. The line goes away when the reply arrives. |
 | **Checkout is reading…** | The CLI has the message and the turn is about to start. |
 | **is finishing earlier work** | They are busy with earlier work unrelated to your message; yours goes in when that finishes. They have not read it yet. |
-| **Waking …** · **Checking that … got it** | A sleeping staff member is being opened, or the result of putting your message in is not known yet. The same message is never put in twice. |
+| **Waking …** · **Checking that … got it** | A sleeping staff member is being opened, or IAMCEO does not know yet whether your message got through. It never sends the same message twice. |
 | **is waiting at an approval prompt** · **is waiting for the usage limit to reset** · **stopped with an error**, and so on | Stopped. An approval prompt continues once you answer it in the Inbox or the terminal; a usage limit or an internet outage continues by itself when it clears. |
 | **Read, but no reply** under your message | Their turn ran on your message but ended without writing anything in Chat (even after the server asked once more for the result). It stays while they go on to other work, such as reading another staff member's report, and what they write then does not count as the reply. To ask again, send a new message with Reply. |
-| **Stopped before replying** under your message | That turn was cut off by an error or the session ending. Check that staff member on the Team screen. When the server has them pick up the cut-off turn (after a usage limit lifts, the internet comes back, or the Mac restarts), it shows "replying" again. |
+| **Stopped before replying** under your message | That turn was cut off by an error or the session ending. Check that staff member in Team. When the server has them pick up the cut-off turn (after a usage limit lifts, the internet comes back, or the Mac restarts), it shows "replying" again. |
 
 If you wrote to several staff members, each gets their own line. When the PM hands your request to a staff member instead of answering and ends its turn, that counts as a reply, and the chat shows "the PM handed it to …". The line appears in the chat only. With Reduce Motion (Accessibility) on, the dots stay still. Servers on 0.2.5 or earlier do not show it.
 
@@ -106,7 +106,7 @@ If you wrote to several staff members, each gets their own line. When the PM han
 When several staff edit the same files in one folder, their work gets mixed up. So in projects that use git, IAMCEO gives each staff member a copy of the project at `.worktrees/<name>`. There is no setting to turn this on or off.
 
 - **Small finished work is merged without asking, and you're told when it is.** What a staff member changes in their folder goes into the project folder only when the work is done. If you want it undone, tell the assistant.
-- **You're asked first when something needs a look.** If the work deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card asking whether to merge it. Press **합치기** (Merge), or say so in the chat, and it goes into the project folder. You're also asked when the project folder doesn't have GitHub's latest changes or has moved to another branch, when it includes work you canceled or another staff member's unmerged work, or when you answered an earlier card with **고칠 게 있어요** (Something needs fixing). To be asked every time, turn off **묻지 않고 커밋하기** (Commit without asking) in Project settings; it starts off in projects updated from a version without the assistant. Pushing and deploying are asked separately. If the same place was changed in two different ways, nothing is merged; that staff member sorts it out and brings it back.
+- **You're asked first when something needs a look.** If the work deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card asking whether to merge it. Press **Merge**, or say so in the chat, and it goes into the project folder. You're also asked when the project folder doesn't have GitHub's latest changes or has moved to another branch, when the work includes something you canceled or another staff member's unmerged work, or when you answered an earlier card with **Something needs fixing**. To be asked every time, turn off **Commit without asking** in Project settings; it starts off in projects updated from a version without the assistant. Pushing and deploying are asked separately. If the same place was changed in two different ways, nothing is merged; that staff member sorts it out and brings it back.
 - **Staff who were already there keep their conversation.** They get a folder the next time they need to change files.
 - **Folders are cleared for you.** After the work is merged and the staff member has been idle for a long time, the folder is cleared, and made again in the same place when they wake. A folder with unmerged work is never deleted. If you change the project's folder in settings, cleared folders move along; only unmerged work stops the change, and you're told whose it is.
 - **When folders can't be separate, staff share the project folder.** Work goes on as usual and the screen shows why ([Troubleshooting](troubleshooting.en.md#a-staff-member-does-not-get-their-own-work-folder)).
@@ -114,11 +114,11 @@ When several staff edit the same files in one folder, their work gets mixed up. 
 
 | Where | What you see |
 |---|---|
-| Project settings → **팀장별 작업 폴더** (Staff work folders) | Whether folders are separate, why not if they're shared, and the branch finished work goes into |
-| Project settings → **작업 폴더 목록** (Work folders) | Each staff member's folder, marked **아직 프로젝트에 합치지 않은 일이 있어요** (Has work that isn't in your project yet) when something is waiting. **남겨 둠** (Kept) is a folder with unmerged work from staff you closed: ask to have it merged, or use **보관 후 삭제** (Archive and clear). Reports, screenshots and temporary files left by staff you closed are one row: clear them with **산출물 삭제** (Delete output files). Anything added to Files stays |
+| Project settings → **Staff work folders** | Whether folders are separate, why not if they're shared, and the branch finished work goes into |
+| Project settings → **Work folders** | Each staff member's folder, marked **Has work that isn't in your project yet** when something is waiting. **Kept** is a folder with unmerged work from staff you closed: ask to have it merged, or use **Archive and clear**. Reports, screenshots and temporary files left by staff you closed are one row: clear them with **Delete output files**. Anything added to Files stays |
 | Staff details → folder | The folder that staff member really works in, and its state |
 
-If you had turned on merging without asking in an earlier version, that stays on, and you aren't asked even when files were deleted or something else needs a look. Large changes are still asked about. If you turn off **묻지 않고 합치기** (Merge without asking) in Project settings and save, that project always asks first, even for small work.
+If you had turned on merging without asking in an earlier version, that stays on, and you aren't asked even when files were deleted or something else needs a look. Large changes are still asked about. If you turn off **Merge without asking** in Project settings and save, that project always asks first, even for small work.
 
 ## Terms
 
@@ -129,14 +129,14 @@ If you had turned on merging without asking in an earlier version, that stays on
 | Staff | 팀장 | A session that does the actual work, one per kind of job. |
 | Work folder | 작업 폴더 | The copy of the project each staff member gets in projects that use git. Also called a worktree. |
 | Sub-agent | 서브에이전트 | A helper a staff session starts inside its own CLI. It reports to that staff session only. |
-| HQ | 본사 | The entry that belongs to no project. Its agent (본사 AI) creates projects and handles one-off jobs. Its working folder is your home folder. |
+| HQ | 본사 | The space that belongs to no project. Its AI (HQ AI) creates projects and handles one-off jobs. Its working folder is your home folder. |
 | Inbox | 결재함 | Where questions and approvals wait for your answer. |
 
 ## App language
 
-Choose the language of the app's buttons and screens in **설정 → 일반 → 이 기기 → 언어** (Settings → General → This device → Language). It works before you connect to a server, too. On the iPhone, before you connect, use the **언어 · 자동** (Language) menu at the bottom of the first screen.
+Choose the language of the app's buttons and screens in **Settings → General → This device → Language**. It works before you connect to a server, too. On the iPhone, before you connect, use the **Language** menu at the bottom of the first screen.
 
-- **Automatic** (the starting setting): the first time you open the iPhone app from the App Store, it opens in Korean if your App Store country is Korea and in English otherwise. The Mac app, and an iPhone whose App Store country can't be read, follow the device language (Korean on a Korean device, English otherwise). A device updated from 0.2.4 or earlier keeps the language it already shows. The hint under the row says which one Automatic follows: an App Store-country Automatic stays in that language even if you later change the device language, and a device-language Automatic follows the device language.
+- **Automatic** (the starting setting): the first time you open the iPhone app from the App Store, it opens in Korean if your App Store country is Korea and in English otherwise. The Mac app, and an iPhone whose App Store country can't be read, follow the device language (Korean on a Korean device, English otherwise). A device updated from 0.2.4 or earlier keeps the language it already shows. The hint under the row says which one Automatic follows: if it follows your App Store country, the language stays the same even if you later change the device language; if it follows the device, it changes with the device language.
 - **한국어** or **English**: that language, whatever the device language is.
 - The new language shows when the app opens again. On the Mac, press **Reopen now**, which appears in the same place; the app closes and opens again (the server and staff keep working). On the iPhone, swipe the app up in the app switcher to close it, then open it again.
 - It is the same setting as iPhone Settings → IAMCEO → Language and, on the Mac, System Settings → General → Language & Region → Applications. Whichever you change last wins.
@@ -144,7 +144,7 @@ Choose the language of the app's buttons and screens in **설정 → 일반 → 
 
 ## Report language
 
-You can choose the language the assistant, PM and staff write to you in — replies, reports, decision cards and to-dos. In **설정 → 일반 → 운영 → 보고 언어** (Settings → General → Operation → Report language), pick 한국어 or English.
+You can choose the language the assistant, PM and staff write to you in — replies, reports, decision cards and to-dos. In **Settings → General → Operations → Report language**, pick 한국어 or English.
 
 - The choice applies to sessions opened after it. A session that is already open switches once you put it to sleep and wake it.
 - This changes only what the assistant and the team write. The app's buttons and screens follow [App language](#app-language) above.
@@ -161,11 +161,11 @@ Some text is written by the server itself rather than by the assistant or the te
 - Older apps (0.2.5 and earlier) show the text as the server recorded it.
 - A few rare lines (for example error notes that mix in a name or the CLI's own words) still show as the server recorded them.
 
-On a newly installed server, the names it creates first — the HQ project (**본사** / **HQ**) and its agent — and the starting Report language follow the app language when you press **이 Mac에서 시작** (Start on this Mac) in the Mac app (or the terminal's language if you start it from the command line first). Names and settings of a server you already use do not change. On the command line, the PM can appear as 'Checkout 총괄' (or 'Checkout Lead' in a project made in English).
+On a newly installed server, the names it creates first — the HQ project and its AI — and the starting Report language follow the app language when you press **Start on this Mac** in the Mac app (or the terminal's language if you start it from the command line first). Names and settings of a server you already use do not change. On the command line, the PM of a project called Checkout can appear as 'Checkout Lead'.
 
 ## Usage
 
-See how much the assistant, PM and staff have used in **설정 → AI 모델 → 사용량** (Settings → AI models → Usage).
+See how much the assistant, PM and staff have used in **Settings → AI models → Usage**.
 
 - **Period and unit**: pick today, 7 days or 30 days, and whether to see tokens or cost. All the charts and rankings below follow.
 - **By day**: bars stacked by AI, one color each. Tap a bar (iPhone) or point at it (Mac) to see that day's numbers. When you look at today only, a band split by AI appears instead.
@@ -183,13 +183,13 @@ See how much the assistant, PM and staff have used in **설정 → AI 모델 →
 
 ## File links in reports, and opening in your editor
 
-A file path in what the assistant or the team writes (`docs/spec.md`, `~/Downloads/a.mp4` and so on) opens a preview when you click it. From 0.2.13:
+A file path in what the assistant or the team writes (`docs/spec.md`, `~/Downloads/a.mp4` and so on) opens a preview when you press it. From 0.2.13:
 
-- **file:line**: a line number after a path with an extension, like `server/http.ts:120` or `ChatView.swift:842:7`, is part of the link too. The preview scrolls to that line and highlights it, on the iPhone as well. Text such as `12:30` (a time), `16:9` (a ratio), `a:b` or `localhost:3000` does not become a link. If the line is past the preview (the first 5,000 lines), the preview says so. A Markdown file opened with a line shows its source so the line can be pointed at.
-- **The writer's folder first**: a relative path in a report, an approval card or a document is looked up first in the working folder of the staff member who wrote it. Click `src/pay.ts` in a report from a staff member working in a worktree and you get their version, not the one in the project folder (main). If it is not there, the lookup goes on as before: the project folder, then the other staff folders. An older server looks paths up as before.
-- **Editor to open with (Mac)**: in **설정 → 일반 → 이 기기 → 열 때 쓸 에디터** (Settings → General → This device → Editor to open with), pick VS Code, Cursor, Windsurf, Zed or Xcode, whichever is on this Mac. It starts as **Finder / default app** (as before). Once picked, the file preview gets **Open in (editor)**, which opens the file at that line. If the editor cannot open it, the file opens in the default app and a line says so. Saved on this device only.
-- **Open Folder (Mac)**: a staff member's details (**실행 설정 → 폴더**, Run settings → Folder) and each row of **설정 → 일반 → 프로젝트** (Settings → General → Project) have **폴더 열기 ▾** (Open Folder). It opens that folder in Finder, the editor you picked, or a terminal app on this Mac (Terminal, iTerm, Ghostty, Warp). Copying a session's terminal command stays in the **⋯** menu.
-- The editor, Finder and Open Folder appear only when the server runs on this Mac (connected through localhost). Connected to a server on another Mac, they are hidden, since that folder is not on this Mac.
+- **file:line**: a line number after a path with an extension, like `server/http.ts:120` or `ChatView.swift:842:7`, is part of the link too. The preview scrolls to that line and highlights it, on the iPhone as well. Text such as `12:30` (a time), `16:9` (a ratio), `a:b` or `localhost:3000` does not become a link. If the line is beyond the part the preview shows (the first 5,000 lines), the preview says so. A Markdown file opened with a line shows its source so the line can be pointed at.
+- **The writer's folder first**: a relative path in a report, an approval card or a document is looked up first in the working folder of the staff member who wrote it. Press `src/pay.ts` in a report from a staff member working in a worktree and you get their version, not the one in the project folder (main). If it is not there, the lookup goes on as before: the project folder, then the other staff folders. An older server looks paths up as before.
+- **Editor for opening files (Mac)**: in **Settings → General → This device → Editor for opening files**, pick VS Code, Cursor, Windsurf, Zed or Xcode, whichever is on this Mac. It starts as **Finder / default app** (as before). Once picked, the file preview gets **Open in (editor)**, which opens the file at that line. If the editor cannot open it, the file opens in the default app and a line says so. Saved on this device only.
+- **Open folder (Mac)**: a staff member's details (**Run settings → Folder**) and each row of **Settings → General → Project** have **Open folder**. It opens that folder in Finder, the editor you picked, or a terminal app on this Mac (Terminal, iTerm, Ghostty, Warp). Copying a session's terminal command stays in the **⋯** menu.
+- The editor, Finder and Open folder appear only when the server runs on this Mac (connected through localhost). Connected to a server on another Mac, they are hidden, since that folder is not on this Mac.
 
 ## The command-line tool
 
@@ -213,18 +213,18 @@ alias iamceo=/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo
 | `iamceo diagnose` | Makes a diagnostic file to attach to a question (no conversation content) |
 | `iamceo status` | Server and project status |
 | `iamceo open` | Connection address and access code |
-| `iamceo send "text"` | Send a message to the assistant from the terminal. With `--to staff` it goes straight to that staff member (use the PM's name for the PM); the project comes from the current folder (or `--project`). Use `-` as the text to read it from standard input. It is delivered and recorded as if sent from the app |
+| `iamceo send "text"` | Send a message to the assistant from the terminal. With `--to <name>` it goes straight to that staff member (use the PM's name for the PM); the project comes from the current folder (or `--project`). Use `-` as the text to read it from standard input. It is delivered and recorded as if sent from the app |
 | `iamceo inbox` · `iamceo inbox answer <cardID> <number>` | See and answer the decisions waiting for you (`--note` adds a memo, `--json` for scripts). Tool approval and usage limit cards are answered in the app |
 | `iamceo backup` | A backup right now, with the server stopped (while it runs, use the backups it makes every day) → [Upgrade, backup and uninstall](upgrade-backup-uninstall.en.md) |
 | `iamceo upgrade` · `iamceo rollback` | Move to a new version, go back to the previous one |
 | `iamceo uninstall` | Stop IAMCEO completely on this Mac |
-| `iamceo auth rotate` | Replace the access code (with `--all-devices`, also disconnect every device paired by QR) → [Security](../security.en.md#if-you-lose-a-device) |
-| `iamceo auth revoke-devices` | Disconnect every device paired by QR (the shared access code stays) |
-| `iamceo auth devices` · `iamceo auth revoke-device <ID>` | List the devices paired by QR with their IDs, and disconnect one of them (other devices can only be disconnected on the Mac that runs the server) |
+| `iamceo auth rotate` | Replace the access code (with `--all-devices`, also disconnect every device paired by QR code) → [Security](../security.en.md#if-you-lose-a-device) |
+| `iamceo auth revoke-devices` | Disconnect every device paired by QR code (the shared access code stays) |
+| `iamceo auth devices` · `iamceo auth revoke-device <ID>` | List the devices paired by QR code with their IDs, and disconnect one of them (other devices can only be disconnected on the Mac that runs the server) |
 
 ## Good to know: your terminal environment does not carry over
 
-The server runs as a login item, so it does not get the environment variables and PATH that your shell start-up files (`~/.zshrc` and the like) set. An MCP server or hook that works in your terminal can fail here. Put such values in the `env` of the CLI's settings file, and write commands as absolute paths. The details are in [What is different](../../README.md#what-is-different) in the README.
+The server runs as a login item, so it does not get the environment variables and PATH that your shell startup files (`~/.zshrc` and the like) set. An MCP server or hook that works in your terminal can fail here. Put such values in the `env` of the CLI's settings file, and write commands as absolute paths. The details are in [What is different](../../README.md#what-is-different) in the README.
 
 ## Next
 

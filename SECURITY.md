@@ -17,7 +17,7 @@ Do not include real access codes, tokens or private keys in the report.
 
 ## Supported versions
 
-Only the latest release gets security fixes. Fixes are not back-ported to older versions.
+Only the latest release gets security fixes. Fixes are not backported to older versions.
 
 | Version | Supported |
 |---|---|
@@ -33,6 +33,6 @@ In scope, for example:
 - reaching the user API without the access code, or from an address the server should refuse
 - an agent session reading or changing another project through IAMCEO's own tools
 - a file or artifact shown in the app reaching the server API, the access code or the network
-- the installer or the release accepting a changed download
+- the installer or updater accepting a tampered download
 
 Known limits that are documented there are not vulnerabilities by themselves — for example, an agent session runs as the same macOS user as the server and can read that user's files with its shell. A way to make such a limit worse than documented is still worth reporting.

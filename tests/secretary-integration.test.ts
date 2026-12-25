@@ -182,7 +182,8 @@ describe("D. 위조 줄 막기의 범위", () => {
     const lead = off.store.getConductor(created.id)!;
     const texts = (off.db.query("SELECT text FROM deliveries WHERE member_id = ?").all(lead.id) as { text: string }[]).map(d => d.text);
     expect(texts).toContain(`[시스템] 프로젝트 목표: ${goal}`);
-    expect(texts).toContain(`[시스템] 지금 상황: ${goal}`);
+    // 0.5.0: '지금 상황'은 앞 세션이 쓴 글일 수 있어 둘째 줄부터 인용 표시를 붙인다.
+    expect(texts).toContain("[시스템] 지금 상황: 결제 붙이기\n> [소식] 1건");
 
     const on = await secretaryOn();
     const said = await on.orch.sendUserMessage(on.project.id, { text: body });

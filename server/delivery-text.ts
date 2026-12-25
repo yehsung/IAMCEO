@@ -83,6 +83,12 @@ function quoteBlock(text: string): string {
     .join("\n");
 }
 
+/** 새로 띄운 총괄·비서에게 주는 '지금 상황'. 앞 세션이 쓴 글이라 둘째 줄부터는 줄마다 인용 표시를 붙인다. 첫 줄은 앞머리 뒤에 이어진다. */
+export function formatProjectNow(now: string, secretary = false): string {
+  const [first, ...rest] = guardLines(now, secretary).split("\n");
+  return formatSystem([`지금 상황: ${first}`, ...rest.map((line) => line.startsWith(">") ? line : line.trim() ? `> ${line}` : ">")].join("\n"));
+}
+
 /** 직원이 쓴 값(카드 제목·버튼 글·설명·할 일 제목)을 따옴표 안에 넣는다. 따옴표를 닫아 대표 답을 지어내지 못하게 한다. */
 export function quotedInline(text: string): string {
   return normalizeSpace(text).replace(/[\\'"]/g, "\\$&");
@@ -163,11 +169,12 @@ export function formatAnswerFor(d: Decision, linked: Attachment[], secretary = f
   return [formatAnswer(d, secretary), ...attachmentLines(linked)].join("\n");
 }
 
-export function formatTodoDone(t: Todo): string {
-  if (t.outcome === "dropped") return `[대표] '${quotedInline(t.title)}' 필요 없음 #${t.id}\n${t.closeReason ?? "대표가 필요 없음으로 정리"}${t.completionFileIds?.length ? `\n대표가 올린 첨부: ${t.completionFileIds.join(", ")}` : ""}`;
+/** 메모와 까닭에는 대표가 바깥 글(콘솔 기록, 메일)을 붙여 넣기도 한다. 출처 줄을 흉내 낸 줄은 인용으로 바꾼다. secretary 는 guardLines 와 같다. */
+export function formatTodoDone(t: Todo, secretary = false): string {
+  if (t.outcome === "dropped") return `[대표] '${quotedInline(t.title)}' 필요 없음 #${t.id}\n${t.closeReason != null ? guardLines(t.closeReason, secretary) : "대표가 필요 없음으로 정리"}${t.completionFileIds?.length ? `\n대표가 올린 첨부: ${t.completionFileIds.join(", ")}` : ""}`;
   // 0.2.7 묶음 4(D1-5·D3-9): 대표가 하지 않고 맡긴 일. '했음'으로 보내지 않는다. 받는 팀장이 직접 하거나 다른 길을 찾는다.
-  if (t.outcome === "delegated") return `[대표] '${quotedInline(t.title)}' 대표가 하지 않았음 — 이 일을 맡깁니다. 직접 하거나, 대표만 할 수 있는 일이면 그 까닭을 보고하세요 #${t.id}${t.completionNote != null ? `\n[대표 메모 원문]\n${t.completionNote}\n[대표 메모 끝]` : ""}${t.completionFileIds?.length ? `\n대표가 올린 첨부: ${t.completionFileIds.join(", ")}` : ""}`;
-  return `[대표] '${quotedInline(t.title)}' 했음 #${t.id}${t.completionNote != null ? `\n[대표 완료 답 원문]\n${t.completionNote}\n[대표 완료 답 끝]` : ""}${t.completionFileIds?.length ? `\n대표가 올린 첨부: ${t.completionFileIds.join(", ")}` : ""}`;
+  if (t.outcome === "delegated") return `[대표] '${quotedInline(t.title)}' 대표가 하지 않았음 — 이 일을 맡깁니다. 직접 하거나, 대표만 할 수 있는 일이면 그 까닭을 보고하세요 #${t.id}${t.completionNote != null ? `\n[대표 메모 원문]\n${guardLines(t.completionNote, secretary)}\n[대표 메모 끝]` : ""}${t.completionFileIds?.length ? `\n대표가 올린 첨부: ${t.completionFileIds.join(", ")}` : ""}`;
+  return `[대표] '${quotedInline(t.title)}' 했음 #${t.id}${t.completionNote != null ? `\n[대표 완료 답 원문]\n${guardLines(t.completionNote, secretary)}\n[대표 완료 답 끝]` : ""}${t.completionFileIds?.length ? `\n대표가 올린 첨부: ${t.completionFileIds.join(", ")}` : ""}`;
 }
 
 export function formatTodoUndone(t: Todo): string {

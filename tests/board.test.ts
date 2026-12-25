@@ -288,7 +288,7 @@ describe("ask_close", () => {
     expect(t.runner.sent.length).toBe(sentBefore);
     const note = t.pendingTexts(w).find((p) => p.text.includes(`결재 #${d.id} 가 닫혔습니다`))!;
     expect(note.wake).toBe(false);
-    expect(note.text).toStartWith(`[시스템] 결재 #${d.id} 가 닫혔습니다: 대표가 대화에서 가 안으로 정함 (대표가 이미 정함, 대표 글 #${said.id})`);
+    expect(note.text).toStartWith(`[시스템] 결재 #${d.id} 가 닫혔습니다: 적은 까닭 '대표가 대화에서 가 안으로 정함' (대표가 이미 정함, 대표 글 #${said.id})`);
     // 열린 결재가 없으니 더는 답을 기다리지 않는다.
     expect(t.store.requireMember(w.id).status).toBe("idle");
     expect(t.store.projectSummaries().find((p) => p.id === t.project.id)!.decisionCount).toBe(0);
@@ -324,7 +324,7 @@ describe("ask_close", () => {
     expect(await t.call(a, "board")).toMatchObject({ isError: true });
     expect((await t.call(a, "ask_close", { id: mine.id, kind: "obsolete", reason: "스스로 풀었음" })).isError).toBeUndefined();
     expect(t.store.requireDecision(mine.id)).toMatchObject({ status: "closed", closedBy: "철수" });
-    expect(t.pendingTexts(t.lead).some((p) => !p.wake && p.text.includes(`철수가 결재 #${mine.id} 를 닫았습니다: 스스로 풀었음`))).toBe(true);
+    expect(t.pendingTexts(t.lead).some((p) => !p.wake && p.text.includes(`철수가 결재 #${mine.id} 를 닫았습니다: 적은 까닭 '스스로 풀었음'`))).toBe(true);
     const other = t.store.createProject({ name: "다른", cwd: t.home });
     const stranger = await t.orch.ensureConductor(other.id);
     expect(await t.call(stranger, "ask_close", { id: theirs.id, kind: "obsolete", reason: "x" })).toMatchObject({ isError: true });
@@ -400,7 +400,7 @@ describe("todo_close", () => {
     const notes = t.pendingTexts(w).filter((p) => p.text.includes("대표의 할 일"));
     expect(notes).toHaveLength(2);
     expect(notes.every((n) => !n.wake)).toBe(true);
-    expect(notes[1]!.text).toContain(`(필요 없어짐): 결제 방식을 바꿔 필요 없어짐`);
+    expect(notes[1]!.text).toContain(`(필요 없어짐): 적은 까닭 '결제 방식을 바꿔 필요 없어짐'`);
     expect((await t.call(t.lead, "todo_close", { id: card.id, outcome: "done", reason: "또" })).text).toContain("이미 끝났거나 정리된");
   });
 

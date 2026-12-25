@@ -960,6 +960,8 @@ export class MemberFlows {
       if (!(decision.group?.trim() && decision.group === answered.group) && (member.kind === "worker" || !input.sameIssue?.trim())) throw new ApiError(409, "같은 그룹이거나 총괄이 same_issue에 같은 안건인 이유를 명시해야 합니다", "decision_close_group_mismatch");
       // 0.3.5 목록 결재: 비서가 옮긴 항목이 하나라도 있으면 같은 까닭으로 근거가 아니다.
       if (answered.items?.some(i => i.answer?.answeredBy === "secretary")) throw new ApiError(409, `결재 #${answered.id} 에는 비서가 대표 말로 답한 항목이 있어 근거로 쓸 수 없습니다. 대표가 정한 글을 user_quote 로 인용하세요`, "decision_close_evidence_invalid");
+      // 서버가 이미 실행한 카드의 버튼은 그 한 번의 일에만 쓰였다. 버튼 글을 근거로 찾는 길(findQuoteSource)과 같게 다시 쓰지 않는다.
+      if (serverCards(this.store).choiceSpent(answered.id) && !answered.note?.trim()) throw new ApiError(409, `결재 #${answered.id} 의 답은 그 카드의 일에 이미 쓰여 다른 결재의 근거로 쓸 수 없습니다. 결재를 그대로 두고 대표의 답을 기다리세요`, "decision_close_evidence_invalid");
       quote = answered.items ? formatItemsAnswer(answered, answered.answeredAt, this.store.secretaryModeOn(member.projectId)) : formatAnswer(answered, this.store.secretaryModeOn(member.projectId));
     } else if (input.kind === "decided") {
       const raw = input.userQuote?.trim();
@@ -984,7 +986,10 @@ export class MemberFlows {
       if (target.projectId !== member.projectId || !followUp.text.trim()) throw new ApiError(400, "후속 지시의 대상·내용을 확인하세요", "follow_up_invalid");
       if ("sourceDecisionId" in followUp) {
         if (!answered || followUp.sourceDecisionId !== answered.id) throw new ApiError(409, "후속 지시의 대표 답이 닫기 근거와 다릅니다", "follow_up_mismatch");
-        evidence = { text: quote!, verified: true, source: { id: answered.id, text: quote!, at: answered.answeredAt! } };
+        // 버튼만 고른 답이거나 같은 묶음이 아니면(총괄이 같은 안건이라고 적은 것뿐이다) '문맥 확인 필요'로 싣는다. 팀장은 이 이름표로 승인을 가른다(worker.md).
+        const sameGroup = !!decision.group?.trim() && decision.group === answered.group;
+        const card = sameGroup && answered.note?.trim() && !serverCards(this.store).choiceSpent(answered.id) ? null : answered.title;
+        evidence = { text: quote!, verified: true, source: { id: answered.id, text: quote!, at: answered.answeredAt!, card } };
       } else {
         const source = this.store.requireMessage(followUp.sourceMessageId);
         if (answered || source.projectId !== member.projectId || !source.mine) throw new ApiError(400, "후속 지시의 대표 원문을 확인하세요", "follow_up_invalid");
@@ -1018,7 +1023,8 @@ export class MemberFlows {
       }
       return closed;
     });
-    const why = `${reason}${sourceId ? ` (대표가 이미 정함, 대표 글 #${sourceId})` : answered ? ` (대표 답 #${answered.id})` : ""}`;
+    // 까닭은 닫은 AI 가 쓴 말이다. 따옴표로 싸서 서버나 대표의 말과 섞이지 않게 한다. 뒤의 근거는 서버가 적는다.
+    const why = `적은 까닭 '${quotedInline(reason)}'${sourceId ? ` (대표가 이미 정함, 대표 글 #${sourceId})` : answered ? ` (대표 답 #${answered.id})` : ""}`;
     const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
     if (asker?.origin === "manual") this.wakeAll(this.askWaiters, decision.id);
     if (asker && asker.id !== member.id && asker.origin !== "manual" && !answered) {
@@ -1044,11 +1050,11 @@ export class MemberFlows {
     const requester = todo.memberId ? this.store.getMember(todo.memberId) : null;
     if (requester && requester.id !== member.id) {
       // 대표가 체크를 풀면 '아직 안 했음'이 이 글을 바로잡도록 할 일에 잇는다.
-      await this.port.deliver({ projectId: todo.projectId, memberId: requester.id, kind: "system", text: formatSystem(`${josa(member.name, "이")} 대표의 할 일 #${todo.id} 를 정리했습니다(${label}): ${reason} (할 일 '${quotedInline(todo.title)}')`), wake: false, refType: "todo", refId: todo.id });
+      await this.port.deliver({ projectId: todo.projectId, memberId: requester.id, kind: "system", text: formatSystem(`${josa(member.name, "이")} 대표의 할 일 #${todo.id} 를 정리했습니다(${label}): 적은 까닭 '${quotedInline(reason)}' (할 일 '${quotedInline(todo.title)}')`), wake: false, refType: "todo", refId: todo.id });
     }
     const lead = this.store.getConductor(todo.projectId);
     if (lead && lead.id !== member.id && lead.id !== requester?.id) {
-      await this.port.deliver({ projectId: todo.projectId, memberId: lead.id, kind: "system", text: formatSystem(`${josa(member.name, "이")} 대표의 할 일 #${todo.id} 를 정리했습니다(${label}): ${reason} (할 일 '${quotedInline(todo.title)}')`), wake: false });
+      await this.port.deliver({ projectId: todo.projectId, memberId: lead.id, kind: "system", text: formatSystem(`${josa(member.name, "이")} 대표의 할 일 #${todo.id} 를 정리했습니다(${label}): 적은 까닭 '${quotedInline(reason)}' (할 일 '${quotedInline(todo.title)}')`), wake: false });
     }
     return closed;
   }

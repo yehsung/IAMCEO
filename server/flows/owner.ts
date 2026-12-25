@@ -386,7 +386,7 @@ export class OwnerFlows {
 
   todoDoneText(todo: Todo, member: Member): string {
     const attachments = (todo.completionFileIds ?? []).map(id => this.store.getAttachment(id)).filter((a): a is Attachment => a !== null);
-    return [formatTodoDone(todo), ...attachmentLines(this.attachmentsFor(member, attachments))].join("\n");
+    return [formatTodoDone(todo, this.store.secretaryModeOn(member.projectId)), ...attachmentLines(this.attachmentsFor(member, attachments))].join("\n");
   }
 
   /** 0.2.7 묶음 4(D3-4): 결재 답 전달 글. 대표가 붙인 첨부를 받는 팀장의 폴더로 이어 경로 줄을 붙인다(할 일 완료와 같은 모양). */

@@ -47,7 +47,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **전송이 확인되지 않은 메시지를 알아서 챙깁니다(iPhone, Mac).** '확인 중'으로 표시하고 한 번 저절로 다시 보내며, 뒤에 쓴 글은 순서를 지켜 기다립니다. iPhone에서 앱을 닫은 뒤에도 보내지 못한 글이 남아 있으면 30분 뒤 알려 줍니다.
 - **어디까지 읽었는지 대화에 줄로 표시합니다.** 말풍선에서 필요한 부분만 골라 복사할 수도 있습니다.
 - **끝난 일에 덧붙인 말을 취소하면 덧붙인 부분만 취소합니다.** 앞서 끝난 일은 그대로 둡니다.
-- **팀 화면의 사무실에서 고른 아잉이가 안내 데스크에 앉습니다.** 비서 책상이 더 커졌고, 책상 색도 아잉이를 따라갑니다. 답을 기다리면 책상 앞 말풍선이 주황색으로 바뀝니다. PM과 팀장의 자리는 그대로입니다.
+- **팀 화면의 사무실에서 고른 아잉이가 안내 데스크에 앉습니다.** 다른 화면에서 보던 아잉이 모습 그대로입니다. 비서 책상이 더 커졌고, 책상 색도 아잉이를 따라갑니다. 답을 기다리면 책상 앞 말풍선이 주황색으로 바뀝니다. PM과 팀장의 자리는 그대로입니다.
 
 결재
 
@@ -433,7 +433,7 @@ Working with the assistant
 - **Messages that weren't confirmed are looked after (iPhone, Mac).** They show as being checked and are resent once automatically, and later messages wait their turn. If something is still unsent after you leave the iPhone app, you are reminded 30 minutes later.
 - **A line in the chat shows where you left off.** You can also select just part of a message to copy.
 - **Canceling something you added to finished work cancels only the addition.** The work that was already done stays.
-- **The Aing you picked now sits at a reception desk in the office on the Team screen.** The assistant's desk is bigger and takes on your Aing's colors, and the speech bubble on its front turns orange while it waits for your answer. The PM and staff stay where they were.
+- **The Aing you picked now sits at a reception desk in the office on the Team screen.** It's the same Aing you see everywhere else in the app. The assistant's desk is bigger and takes on your Aing's colors, and the speech bubble on its front turns orange while it waits for your answer. The PM and staff stay where they were.
 
 Decisions
 

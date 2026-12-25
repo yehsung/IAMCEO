@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import XCTest
 @testable import IAMCEO
@@ -20,7 +21,7 @@ final class OfficeSecretaryDeskTests: XCTestCase {
     }
     private func scene(_ map: OfficeMap, _ members: [Member], character: SecretaryCharacter?, skin: OfficeSkin = .night) -> OfficeScene {
         var scene = OfficeScene(map: map, cast: .build(map: map, members: members), plans: [:], residents: [:], screens: [:], batteries: [], still: false, skin: skin)
-        scene.secretary = character.map { OfficeSecretaryLook($0, skin: skin) }
+        scene.secretary = character.map { OfficeSecretaryLook($0, skin: skin, pixel: map.pixel, scale: 2) }
         return scene
     }
     private let widths: [(CGFloat, Bool)] = [(268, false), (283, false), (323, false), (338, false), (388, false), (440, false),
@@ -144,21 +145,31 @@ final class OfficeSecretaryDeskTests: XCTestCase {
             return try XCTUnwrap(scene.actors(at: t).first { $0.id == "s" }?.secretary)
         }
         XCTAssertEqual(try pose("idle"), OfficeSecretaryPose())
-        XCTAssertEqual(try pose("working"), OfficeSecretaryPose(face: .open, sign: .talking(1)))
-        XCTAssertEqual(try pose("waiting"), OfficeSecretaryPose(face: .asking, sign: .waiting))
-        XCTAssertEqual(try pose("blocked"), OfficeSecretaryPose(face: .asking, sign: .waiting))
-        XCTAssertEqual(try pose("error"), OfficeSecretaryPose(face: .worried))
-        XCTAssertEqual(try pose("asleep"), OfficeSecretaryPose(face: .sleep, sink: 4))
-        // 움직이는 동안의 모습은 모두 미리 만들어 둔 것이고, 쉬거나 기다릴 때와 움직임 줄이기에서는 한 모습에 머문다.
+        XCTAssertEqual(try pose("working"), OfficeSecretaryPose(sign: .talking(1)))
+        XCTAssertEqual(try pose("waiting"), OfficeSecretaryPose(sign: .waiting))
+        XCTAssertEqual(try pose("blocked"), OfficeSecretaryPose(mood: .worried, sign: .waiting))
+        XCTAssertEqual(try pose("error"), OfficeSecretaryPose(mood: .worried))
+        XCTAssertEqual(try pose("asleep"), OfficeSecretaryPose(asleep: true))
+        // 일할 때만 간판의 점과 숨이 움직인다. 나머지와 움직임 줄이기에서는 한 모습에 머문다.
         for status in ["idle", "working", "waiting", "blocked", "error", "asleep"] {
             var seen = Set<OfficeSecretaryPose>(), still = Set<OfficeSecretaryPose>()
             for i in 0..<600 {
                 seen.insert(try pose(status, still: false, t: 812_000_000 + Double(i) / 12)); still.insert(try pose(status, t: 812_000_000 + Double(i) / 12))
             }
-            XCTAssertTrue(seen.isSubset(of: OfficeSecretaryPose.all), status)
             XCTAssertEqual(still.count, 1, status)
-            XCTAssertEqual(seen.count > 1, ["working", "asleep"].contains(status), status)
+            XCTAssertEqual(seen.count > 1, status == "working", status)
+            XCTAssertTrue(seen.allSatisfy { (0...1).contains($0.breath) }, status)
+            if status == "working" { XCTAssertEqual(Set(seen.map(\.sign)).count, 4) }
         }
+    }
+
+    /// 숨은 1도트보다 작고, 아랫변과 폭은 그대로라 접수대에 붙어 있다.
+    func testBreathIsTinyAndKeepsTheSeat() {
+        let rest = OfficeSecretaryDesk.face(.aing, OfficeSecretaryPose()), full = OfficeSecretaryDesk.face(.aing, OfficeSecretaryPose(breath: 1))
+        XCTAssertEqual(full.maxY, rest.maxY, accuracy: 0.001); XCTAssertEqual(full.minX, rest.minX); XCTAssertEqual(full.width, rest.width)
+        XCTAssertGreaterThan(rest.minY - full.minY, 0); XCTAssertLessThan(rest.minY - full.minY, 1)
+        // 가만히 있을 때는 도트 칸에 맞아 다시 줄이지 않고 그대로 놓인다.
+        XCTAssertEqual(rest, rest.integral)
     }
 
     func testAnAbsentSecretaryLeavesAnEmptyCounter() throws {
@@ -188,38 +199,84 @@ final class OfficeSecretaryDeskTests: XCTestCase {
 
     // MARK: 그림
 
-    func testEveryCharacterIsDrawnWholeInEveryLook() {
+    /// 앱에 싣는 그림 파일.
+    private func file(_ name: String) throws -> CGImage {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = root.appendingPathComponent("Resources/Characters/Characters.xcassets/\(name).imageset/\(name).png")
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil), name)
+        return try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil), name)
+    }
+    /// 그림이 있는 곳(위에서 잰 0~1). `alpha` 보다 옅은 화소는 없는 것으로 본다.
+    private func drawn(_ picture: CGImage, alpha: UInt8) throws -> CGRect {
+        let side = 128
+        let context = try XCTUnwrap(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        var box = CGRect.null
+        for y in 0..<side { for x in 0..<side where bytes[(y * side + x) * 4 + 3] > alpha { box = box.union(CGRect(x: x, y: y, width: 1, height: 1)) } }
+        return CGRect(x: box.minX / 128, y: box.minY / 128, width: box.width / 128, height: box.height / 128)
+    }
+
+    /// 13종 모두 뿔과 촛불까지 상자 안에 들고, 몸의 아래는 접수대가 가린다.
+    func testEveryCharacterFitsTheCounterWhole() throws {
+        let box = OfficeSecretaryDesk.box
         for character in SecretaryCharacter.allCases {
-            let person = OfficeSecretaryArt.person(character)
-            for rows in [person.rows] + person.faces.values.map(\.rows) {
-                XCTAssertEqual(Set(rows.map(\.count)).count, 1, "\(character)")
-                XCTAssertTrue(Set(rows.joined()).subtracting(["."]).isSubset(of: person.palette.keys), "\(character): 색이 없는 글자")
-            }
-            XCTAssertEqual(person.dy + person.rows.count, 0, "\(character): 몸은 접수대 윗변에서 끝난다")
-            XCTAssertTrue(OfficeSecretaryDesk.box.contains(CGRect(x: person.dx, y: person.dy, width: person.rows[0].count, height: person.rows.count)), "\(character)")
-            for skin in OfficeSkin.allCases {
-                let pictures = OfficeSecretaryPose.all.map { OfficeSecretaryLook.bitmap(character, pose: $0, skin: skin) }
-                XCTAssertEqual(Set(pictures.map(\.cells)).count, OfficeSecretaryPose.all.count, "\(character) \(skin): 모습마다 그림이 다르다")
-                XCTAssertNotNil(pictures[0].image())
-            }
-            // 쉴 때도 제 색이다: 일할 때와 견주어 얼굴 말고 달라지는 몸의 도트가 없다.
-            let rest = OfficeSecretaryLook.bitmap(character, pose: OfficeSecretaryPose(), skin: .graphite)
-            let work = OfficeSecretaryLook.bitmap(character, pose: OfficeSecretaryPose(face: .open, sign: .talking(1)), skin: .graphite)
-            for y in 0..<rest.height where y + rest.y < 0 {
-                for x in 0..<rest.width where rest.cells[y * rest.width + x] != work.cells[y * rest.width + x] {
-                    XCTAssertTrue((-11 ..< -3).contains(y + rest.y) && (12..<28).contains(x), "\(character) \(x),\(y + rest.y)")
+            for mood in [SecretaryCharacter.Mood.calm, .worried] {
+                let name = character.image(mood), picture = try file(name)
+                XCTAssertEqual(picture.width, picture.height, name)
+                let part = try drawn(picture, alpha: 25)
+                for breath in [0.0, 1] {
+                    let face = OfficeSecretaryDesk.face(character, OfficeSecretaryPose(mood: mood, breath: breath))
+                    let body = CGRect(x: face.minX + part.minX * face.width, y: face.minY + part.minY * face.height, width: part.width * face.width, height: part.height * face.height)
+                    XCTAssertGreaterThanOrEqual(body.minY, box.minY, name); XCTAssertGreaterThanOrEqual(body.minX, box.minX, name)
+                    XCTAssertLessThanOrEqual(body.maxX, box.maxX, name)
+                    XCTAssertGreaterThan(body.maxY, 1, "\(name): 접수대와 몸 사이가 뜨지 않는다"); XCTAssertLessThan(body.maxY, OfficeSecretaryDesk.height, name)
                 }
             }
+            // 자도 머리는 보인다.
+            let asleep = OfficeSecretaryDesk.face(character, OfficeSecretaryPose(asleep: true)), head = try drawn(file(character.image()), alpha: 25)
+            XCTAssertLessThan(asleep.minY + head.minY * asleep.height, -4, "\(character)")
         }
     }
 
-    /// 그림은 아잉이와 스킨마다 한 벌이고, 밤이 아닌 스킨은 가구만 그 색으로 바뀐다.
-    func testSkinsRecolourOnlyTheFurniture() {
-        let night = OfficeSecretaryLook.bitmap(.aing, pose: OfficeSecretaryPose(), skin: .night)
+    /// 그림을 불러오지 못해도 자리가 비지 않는다: 같은 아잉이의 평소 얼굴, 그다음은 기본 아잉이.
+    func testMissingPicturesFallBackToTheDefaultCharacter() throws {
+        let calm = try file("aing-calm"), worried = try file("aing-worried"), santa = try file("aing_santa-calm")
+        func pick(_ files: [String: CGImage], _ mood: SecretaryCharacter.Mood) -> CGImage? { OfficeSecretaryLook.picture(.santa, mood) { files[$0] } }
+        XCTAssertTrue(pick(["aing_santa-calm": santa, "aing-worried": worried], .worried) === santa)
+        XCTAssertTrue(pick(["aing-calm": calm, "aing-worried": worried], .worried) === worried)
+        XCTAssertTrue(pick(["aing-calm": calm], .worried) === calm)
+        XCTAssertTrue(OfficeSecretaryLook(.santa, skin: .night, pixel: 3, scale: 2) { name, _, _ in name == "aing-calm" ? calm : nil }.hasFace)
+        // 하나도 없으면 다음에 다시 불러온다(OfficeCache).
+        XCTAssertFalse(OfficeSecretaryLook(.santa, skin: .night, pixel: 3, scale: 2) { _, _, _ in nil }.hasFace)
+    }
+
+    /// 그림은 만들 때 보이는 크기로 한 번씩만 부른다.
+    func testPicturesAreLoadedOnceAtTheSizeOnScreen() throws {
+        let picture = try file("aing-calm")
+        var asked: [String] = []
+        _ = OfficeSecretaryLook(.gold, skin: .paper, pixel: 3, scale: 2) { name, size, scale in asked.append("\(name) \(size) \(scale)"); return picture }
+        XCTAssertEqual(asked, ["aing_gold-calm 96.0 2.0", "aing_gold-worried 96.0 2.0"])
+    }
+
+    /// 간판과 잠은 가구 그림에서도 갈리고, 밤이 아닌 스킨은 가구만 그 색으로 바뀐다(띠는 아잉이 색 그대로).
+    func testFurnitureFollowsTheSignAndTheSkin() {
+        typealias Look = OfficeSecretaryLook
+        for character in SecretaryCharacter.allCases {
+            for skin in OfficeSkin.allCases {
+                let signs: [OfficeSecretaryPose.Sign] = [.quiet, .waiting, .talking(0), .talking(1), .talking(2), .talking(nil)]
+                let pictures = signs.map { Look.desk(character, sign: $0, asleep: false, skin: skin) } + [Look.desk(character, sign: .quiet, asleep: true, skin: skin)]
+                XCTAssertEqual(Set(pictures.map(\.cells)).count, pictures.count, "\(character) \(skin)")
+                XCTAssertNotNil(pictures[0].image())
+            }
+        }
+        func at(_ picture: OfficeBitmap, _ x: Int, _ y: Int) -> UInt32 { picture.cells[(y - picture.y) * picture.width + x] }
+        let night = Look.desk(.aing, sign: .quiet, asleep: false, skin: .night)
+        XCTAssertEqual(at(night, 20, -12), 0, "몸의 자리는 비어 있다")
         for skin in [OfficeSkin.paper, .graphite] {
-            let other = OfficeSecretaryLook.bitmap(.aing, pose: OfficeSecretaryPose(), skin: skin)
-            func at(_ picture: OfficeBitmap, _ x: Int, _ y: Int) -> UInt32 { picture.cells[(y - picture.y) * picture.width + x] }
-            XCTAssertEqual(at(other, 20, -12), at(night, 20, -12), "몸"); XCTAssertEqual(at(other, 5, 6), at(night, 5, 6), "아잉이 색 띠")
+            let other = Look.desk(.aing, sign: .quiet, asleep: false, skin: skin)
+            XCTAssertEqual(at(other, 5, 6), at(night, 5, 6), "아잉이 색 띠")
             XCTAssertEqual(at(other, 20, 2), 0xFF00_0000 | skin.hex(0x5B4F98), "윗판")
         }
     }

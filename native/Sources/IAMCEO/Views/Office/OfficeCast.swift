@@ -128,7 +128,7 @@ struct OfficeActor {
 
     /// The head point in the scene (accessories attach there; bubbles, sweat and z's go beside it).
     var head: CGPoint {
-        if secretary != nil { return CGPoint(x: point.x + 6, y: point.y - 13) }
+        if let secretary { return CGPoint(x: point.x + 6, y: point.y - (secretary.asleep ? 6 : 13)) }
         return OfficeResident.head(frame, at: point, mirrored: mirrored)
     }
 }

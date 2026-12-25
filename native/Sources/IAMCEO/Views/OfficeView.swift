@@ -123,11 +123,12 @@ private final class OfficeCache {
     private var shapes: [OfficeAccessory: OfficeShapeSet] = [:]
     private var secretary: OfficeSecretaryLook?
 
-    /// 비서 접수대의 그림. 고른 아잉이나 스킨이 바뀔 때만 새로 만든다.
-    func secretary(_ character: SecretaryCharacter?, skin: OfficeSkin) -> OfficeSecretaryLook? {
+    /// 비서 접수대의 그림. 고른 아잉이, 스킨, 보이는 크기가 바뀔 때만 새로 만든다(그림을 아직 불러오지 못했으면 다시).
+    func secretary(_ character: SecretaryCharacter?, skin: OfficeSkin, pixel: CGFloat, scale: CGFloat) -> OfficeSecretaryLook? {
         guard let character else { return nil }
-        if let secretary, secretary.character == character, secretary.skin == skin { return secretary }
-        let made = OfficeSecretaryLook(character, skin: skin)
+        if let secretary, secretary.character == character, secretary.skin == skin, secretary.pixel == pixel, secretary.scale == scale,
+           secretary.hasFace { return secretary }
+        let made = OfficeSecretaryLook(character, skin: skin, pixel: pixel, scale: scale)
         secretary = made
         return made
     }
@@ -367,7 +368,7 @@ struct OfficeView: View {
         // 접수대의 비서는 장식을 달지 않는다. 그래도 장식을 나눌 때는 함께 세어, 팀장들의 장식이 그대로 남는다.
         let scene = OfficeScene(map: map, cast: current, plans: plans, residents: cache.residents(list.map(\.id), lead: lead),
                                 screens: screens(map, list), batteries: batteries(map, list), still: reduceMotion, skin: skin,
-                                secretary: cache.secretary(character, skin: skin))
+                                secretary: width > 0 ? cache.secretary(character, skin: skin, pixel: p, scale: scale) : nil)
         let _ = fadeTick
         VStack(alignment: .leading, spacing: 10) {
             // 폭은 그림과 상관없이 잰다. 화소에 맞추는 자리 밀기(nudge)가 그림을 넓히면, 넓어진 폭으로 다시 그리고 다시 미는 일이 끝없이

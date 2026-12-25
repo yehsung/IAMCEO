@@ -36,6 +36,7 @@ import XCTest
         rows.map { row in
             switch row {
             case .day(let id, let label, let gap): "\(id)|\(label)|\(gap)"
+            case .unread(let gap): "unread|\(gap)"
             case .message(let message, let gap, let bubble, let end): "\(message.id)|\(message.body)|\(gap)|\(bubble)|\(end)"
             }
         }

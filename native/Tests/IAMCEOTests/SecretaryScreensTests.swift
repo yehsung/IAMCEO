@@ -318,13 +318,13 @@ final class SecretaryScreensTests: XCTestCase {
         store.serverFeatures = ServerFeatures(recall: true)
         XCTAssertTrue(store.canRetire(card)); XCTAssertNil(DecisionRetireText.state(card))
         let stopped = await store.retireDecision(card, retired: true)
-        XCTAssertNotNil(stopped?.retiredAt); XCTAssertEqual(stopped?.choice, card.choice); XCTAssertEqual(stopped?.status, card.status)
+        XCTAssertNotNil(stopped?.decision.retiredAt); XCTAssertEqual(stopped?.decision.choice, card.choice); XCTAssertEqual(stopped?.decision.status, card.status)
         let request = try XCTUnwrap(server.requests.last { $0.url?.path == "/api/decisions/\(id)/retire" })
         XCTAssertEqual(request.httpMethod, "POST")
         try await waitWhile({ store.decision(id: id)?.retiredAt == nil })
         let now = try XCTUnwrap(store.decision(id: id))
         let again = await store.retireDecision(now, retired: false)
-        XCTAssertNotNil(again); XCTAssertNil(again?.retiredAt)
+        XCTAssertNotNil(again); XCTAssertNil(again?.decision.retiredAt)
     }
 
     /// 샘플: 비서가 대표 말로 답한 결재를 다르게 답하면 카드가 대표 답이 되고 앞 답이 남는다. 같은 카드를 또 바꾸면 거절된다.

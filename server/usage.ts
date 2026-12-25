@@ -1,20 +1,24 @@
 // T(F6): 사용량 보기. CLI 가 스스로 보고한 수치만 모아 팀장·프로젝트·날짜별로 보인다. 비용을 추정하거나 토큰으로 계산하지 않는다.
 //
+// 토큰은 AI 의 대화 기록에서 응답마다 센다(0.4.0, usage-tokens.ts). 아래의 상태줄·rollout 에서는 비용과 계정 한도를 읽는다.
+//
 // 어디서 읽나
 // - Claude Code: 상태줄 래퍼(runner/statusline.ts)가 세션마다 `<홈>/context/<세션>.json` 에 남기는 기록. CLI 가 상태줄에 넘긴
-//   세션 누적 비용(cost.total_cost_usd)·누적 토큰(context_window.total_input/output_tokens)·계정 한도 사용률(rate_limits)을 그대로 옮긴 것이다.
+//   세션 누적 비용(cost.total_cost_usd)·계정 한도 사용률(rate_limits)을 그대로 옮긴 것이다. 함께 있는 토큰(context_window.total_*)은 그 순간의 문맥 크기다.
 // - Codex: 그 세션의 rollout 기록(`<CODEX_HOME>/sessions/**/rollout-*-<세션>.jsonl`)의 token_count 사건. 누적 토큰(total_token_usage)과
 //   한도 사용률(rate_limits)만 있다. Codex 는 비용을 보고하지 않으므로 비용은 늘 없음(null)이다.
 // - Gemini(Antigravity CLI): 상태줄 래퍼가 팀장마다 `<홈>/context/gemini/<팀장>.json` 에 남기는 기록(runner/gemini-status.ts). agy 가 상태줄에 넘긴
-//   대화 누적 비용(cost.total_usd)·누적 토큰(context_window.total_input/output_tokens)·한도 묶음(quota)을 옮긴 것이다. 세션이 아니라 팀장마다 하나이고,
-//   어느 대화의 값인지는 기록의 conversationId 로 안다. 대화가 아직 없으면 한도만 읽는다. ~/.gemini 는 읽지 않는다.
+//   대화 누적 비용(cost.total_usd)·한도 묶음(quota)을 옮긴 것이다(total_input_tokens 는 그 순간의 문맥 크기다). 세션이 아니라 팀장마다 하나이고,
+//   어느 대화의 값인지는 기록의 conversationId 로 안다. 대화가 아직 없으면 한도만 읽는다.
 //
-// 어떻게 모으나
-// - 셋 다 세션 누적값이다. 세션마다 마지막으로 본 누적값(usage_sessions)을 기준으로 늘어난 몫만 그 수치를 본 날의 칸(usage_daily)에 더한다.
+// 비용을 어떻게 모으나
+// - 세션 누적값이다. 세션마다 마지막으로 본 누적값(usage_sessions)을 기준으로 늘어난 몫만 그 수치를 본 날의 칸(usage_daily)에 더한다.
 //   누적값이 줄었으면(세션을 다시 열어 CLI 가 0 부터 셌다) 새 값 전체를 늘어난 몫으로 본다.
 // - 서버가 새로 띄운 세션은 띄울 때 '0 에서 시작'으로 적어 둔다(registerFreshSession). 그 세션의 첫 표본부터 늘어난 몫으로 그날에 들어간다.
 // - 처음 보는 세션(이 기능 전부터 있던 세션, 오래 잠들었다가 깨운 세션 등)의 누적값은 언제 쓴 것인지 알 수 없다. 기준값으로만 삼고 날짜 칸에
 //   넣지 않는다(0.2.7 D4-9: 예전에는 그 누적값 전체를 그날에 넣어 하루 비용이 수백~천 달러씩 부풀었다).
+// - 토큰 칸(usage_daily·usage_sessions 의 input_tokens·output_tokens)도 예전처럼 적지만 보이지 않는다: 0.3.4 로 되돌렸을 때 그 판이 이어 쓰는 값이고,
+//   한도를 믿을지 정할 때 '방금 썼다'는 근거로만 쓴다.
 // - 날짜는 서버가 도는 Mac 의 시간대로 나눈다. 1분마다 모으므로 자정 무렵 몫은 다음 날로 넘어갈 수 있다(보고 화면이 그렇게 적는다).
 // - 팀장을 닫아도 사용량은 남긴다(이름을 함께 적어 둔다). 프로젝트를 지우면 함께 지운다(ON DELETE CASCADE, db.ts USAGE_TABLES).
 // - 보존 기한은 안쪽 기록과 같은 90일(RECORD_RETENTION_MS)이다. 그보다 오래된 기록은 모으지도 않는다(지운 뒤 다시 들어오지 않게).
@@ -22,11 +26,14 @@ import type { Database } from "bun:sqlite";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { CLI_PROVIDERS, USAGE_MAX_DAYS, type CliProvider, type MemberKind, type UsageAmounts, type UsageDayRow, type UsageLimitWindow, type UsageMemberRow, type UsageProjectRow, type UsageReport } from "../shared/types.ts";
+import { CLI_PROVIDERS, USAGE_MAX_DAYS, type CliProvider, type MemberKind, type UsageAmounts, type UsageDayProviderRow, type UsageDayRow, type UsageLimitWindow, type UsageMemberRow, type UsageProjectRow, type UsageReport, type UsageTokens } from "../shared/types.ts";
 import { CONTEXT_SESSION_RE, writeStatuslineWrapper } from "./runner/statusline.ts";
 import { jsonObject, parseCodexSessionMeta, readJsonlRange, type JsonlCursor } from "./runner/delivery-evidence.ts";
 import { geminiStatusPath, readGeminiStatus, type GeminiStatusRecord } from "./runner/gemini-status.ts";
 import { RECORD_RETENTION_MS } from "./storage-maintenance.ts";
+import { dayBefore, localDay, readTokenState, tokenTablesReady, UsageTokenCounter, type TokenSession } from "./usage-tokens.ts";
+
+export { localDay } from "./usage-tokens.ts";
 
 /** 모으는 간격. 앱이 사용량을 열면 그때도 한 번 모은다(5초 안에 다시 모으지는 않는다). */
 export const USAGE_TICK_MS = 60_000;
@@ -182,18 +189,6 @@ export function parseGeminiUsageRecord(record: GeminiStatusRecord): UsageSample 
   if (record.conversationId === null || !CONTEXT_SESSION_RE.test(record.conversationId) || !Number.isFinite(at) || at <= 0) return null;
   return { provider: "gemini", sessionId: record.conversationId, at, costUsd: amount(record.costUsd), inputTokens: count(record.context.inputTokens),
     outputTokens: count(record.context.outputTokens), limits: geminiLimits(record.quota) };
-}
-
-// ---- 날짜 ----
-const pad = (n: number) => String(n).padStart(2, "0");
-/** 서버가 도는 Mac 의 시간대로 본 날짜(YYYY-MM-DD). */
-export function localDay(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-function dayBefore(ms: number, days: number): string {
-  const d = new Date(ms);
-  return localDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - days, 12).getTime());
 }
 
 // ---- 저장 ----
@@ -358,6 +353,29 @@ function geminiMembers(db: Database, sessions: Map<string, UsageMemberRef>): Usa
   return [...members.values()];
 }
 
+/**
+ * 토큰을 셀 세션: 지금과 지난 세션에 더해, 닫은 팀장의 세션(비용 장부에 남은 것)까지. 대표가 직접 띄운 세션과 이어받은 세션은 IAMCEO 에 들어온 뒤의 줄만 센다
+ * (그 앞은 IAMCEO 가 쓴 것이 아니다).
+ */
+function tokenSessions(db: Database, sessions: SessionMap): TokenSession[] {
+  const members = new Map((db.query("SELECT id, cwd, cli, session_id, created_at, origin <> 'runner' OR adopted_info IS NOT NULL AS joined FROM members").all() as Row[]).map(r => [r.id as string, r]));
+  const out: TokenSession[] = [], known = new Set<string>();
+  for (const provider of CLI_PROVIDERS) for (const [sessionId, member] of sessions[provider]) {
+    const row = members.get(member.id), joined = row?.joined ? Date.parse(row.created_at as string) : 0;
+    known.add(`${provider} ${sessionId}`);
+    out.push({ provider, sessionId, member, since: Number.isFinite(joined) ? joined : 0, cwd: provider === "claude" && row?.session_id === sessionId ? row.cwd as string : null });
+  }
+  for (const r of db.query(`SELECT u.provider, u.session_id, u.member_id, u.project_id, d.member_name, d.member_kind FROM usage_sessions u
+      LEFT JOIN (SELECT member_id, member_name, member_kind, MAX(day) FROM usage_daily GROUP BY member_id) d ON d.member_id = u.member_id`).all() as Row[]) {
+    if (!isCliProvider(r.provider) || known.has(`${r.provider} ${r.session_id}`)) continue;
+    const now = members.get(r.member_id as string);
+    if (now?.joined) continue;
+    out.push({ provider: r.provider, sessionId: r.session_id as string, since: 0, cwd: null,
+      member: { id: r.member_id as string, projectId: r.project_id as string, name: (r.member_name as string | null) ?? "—", kind: (r.member_kind as string | null) ?? "worker" } });
+  }
+  return out;
+}
+
 /** 앱이 사용량을 열 때 부르는 쪽(GET /api/usage). */
 export interface UsageSource { refresh(): void }
 
@@ -367,6 +385,9 @@ export interface UsageCollectorOptions {
   home: string;
   /** Codex 홈. 없으면 CODEX_HOME 또는 ~/.codex(실행기가 Codex 를 띄우는 곳과 같다). null 이면 Codex 는 읽지 않는다. */
   codexHome?: string | null;
+  /** 대화 기록에서 토큰을 셀 Claude·Gemini 홈. 주지 않으면 그 AI 의 토큰은 세지 않는다(시험이 사용자의 실제 기록을 읽지 않게 기본값을 두지 않는다). */
+  claudeHome?: string | null;
+  geminiHome?: string | null;
   intervalMs?: number;
   now?: () => number;
   retentionMs?: number;
@@ -392,10 +413,14 @@ export class UsageCollector implements UsageSource {
   private readonly codexCursors = new Map<string, CodexUsageCursor>();
   /** Gemini 팀장마다 다 읽은 기록의 수정 시각. 그대로면 다시 읽지 않는다. */
   private readonly geminiSeen = new Map<string, number>();
+  /** 대화 기록에서 토큰을 센다. 시험이 끝까지 읽게(drain) 하거나 읽은 양(stats)을 본다. */
+  readonly tokens: UsageTokenCounter;
 
   constructor(private readonly options: UsageCollectorOptions) {
     this.ledger = new UsageLedger(options.db);
     this.codexHome = options.codexHome === null ? null : options.codexHome ?? (process.env.CODEX_HOME || join(homedir(), ".codex"));
+    this.tokens = new UsageTokenCounter({ db: options.db, claudeHome: options.claudeHome, codexHome: this.codexHome, geminiHome: options.geminiHome, now: () => this.now(),
+      ...(options.wrap ? { wrap: work => options.wrap!("timer:usage-tokens", work) } : {}), onError: error => this.failed(error) });
   }
 
   private now(): number { return (this.options.now ?? Date.now)(); }
@@ -418,6 +443,7 @@ export class UsageCollector implements UsageSource {
     if (this.timer) clearInterval(this.timer);
     this.firstTick = null;
     this.timer = null;
+    this.tokens.stop();
   }
 
   refresh(): void {
@@ -425,16 +451,17 @@ export class UsageCollector implements UsageSource {
     this.safeTick();
   }
 
+  private failed(error: unknown): void {
+    const at = this.now();
+    if (at - this.failureLoggedAt < 600_000) return;
+    this.failureLoggedAt = at;
+    (this.options.log ?? console.warn)(`[usage] 사용량을 모으지 못했습니다(다음에 다시 합니다): ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   private safeTick(): void {
     const run = () => {
       try { this.tick(); }
-      catch (error) {
-        const at = this.now();
-        if (at - this.failureLoggedAt >= 600_000) {
-          this.failureLoggedAt = at;
-          (this.options.log ?? console.warn)(`[usage] 사용량을 모으지 못했습니다(다음에 다시 합니다): ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
+      catch (error) { this.failed(error); }
     };
     if (this.options.wrap) this.options.wrap("timer:usage", run); else run();
   }
@@ -449,9 +476,11 @@ export class UsageCollector implements UsageSource {
     result.claude = this.collectClaude(sessions.claude, now, retention);
     result.codex = this.collectCodex(sessions.codex, now, retention);
     result.gemini = this.collectGemini(sessions.gemini, now, retention);
+    this.tokens.tick(tokenSessions(this.options.db, sessions));
     if (now - this.lastPrune >= PRUNE_EVERY_MS) {
       this.lastPrune = now;
       result.pruned = this.ledger.prune(now, retention);
+      this.tokens.prune(localDay(now - retention));
     }
     return result;
   }
@@ -561,11 +590,14 @@ export class UsageCollector implements UsageSource {
 }
 
 // ---- 보고 ----
-function addAmounts(target: UsageAmounts, row: Row): void {
-  const add = (current: number | null, value: unknown) => typeof value === "number" && Number.isFinite(value) ? (current ?? 0) + value : current;
-  target.costUsd = add(target.costUsd, row.cost_usd);
-  target.inputTokens = add(target.inputTokens, row.input_tokens);
-  target.outputTokens = add(target.outputTokens, row.output_tokens);
+function addAmounts(target: UsageAmounts, cost: number | null, tokens: UsageTokens | null): void {
+  if (cost !== null) target.costUsd = (target.costUsd ?? 0) + cost;
+  if (!tokens) return;
+  const sum = target.tokens ??= { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
+  sum.input += tokens.input; sum.cacheWrite += tokens.cacheWrite; sum.cacheRead += tokens.cacheRead; sum.output += tokens.output;
+  // 옛 앱은 입력과 출력 두 값만 안다.
+  target.inputTokens = sum.input + sum.cacheWrite + sum.cacheRead;
+  target.outputTokens = sum.output;
 }
 const emptyAmounts = (): UsageAmounts => ({ costUsd: null, inputTokens: null, outputTokens: null });
 /** 소수 더하기의 끝자리 흔들림만 지운다(백만분의 1달러). */
@@ -587,15 +619,20 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
   const report: UsageReport = { generatedAt: new Date(now).toISOString(), timeZone: usageTimeZone(), days, from, to, projectId,
     retentionDays: Math.round((options.retentionMs ?? RECORD_RETENTION_MS) / 86_400_000), totals: emptyAmounts(), members: [], projects: [], daily: [], limits: [], limitWindows: [] };
   if (!tablesReady(db)) return report;
-  const rows = db.query(`SELECT u.day, u.member_id, u.provider, u.project_id, u.member_name, u.member_kind, u.cost_usd, u.input_tokens, u.output_tokens, u.last_at,
-      m.name AS current_name, m.kind AS current_kind, m.id IS NOT NULL AS present, p.name AS project_name, p.archived AS project_archived
-    FROM usage_daily u JOIN projects p ON p.id = u.project_id LEFT JOIN members m ON m.id = u.member_id
+  // 비용은 CLI 가 보고한 값(usage_daily), 토큰은 대화 기록에서 센 값(usage_tokens)이다. usage_daily 의 토큰 칸은 바르지 않아 읽지 않는다.
+  const counted = tokenTablesReady(db), none = "NULL AS input, NULL AS cache_write, NULL AS cache_read, NULL AS output";
+  const rows = db.query(`SELECT u.*, m.name AS current_name, m.kind AS current_kind, m.id IS NOT NULL AS present, p.name AS project_name, p.archived AS project_archived
+    FROM (SELECT day, member_id, provider, project_id, member_name, member_kind, last_at, cost_usd, ${none} FROM usage_daily
+      ${counted ? `UNION ALL SELECT day, member_id, provider, project_id, member_name, member_kind, last_at, NULL, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens FROM usage_tokens` : ""}) u
+    JOIN projects p ON p.id = u.project_id LEFT JOIN members m ON m.id = u.member_id
     WHERE u.day >= ?1 AND u.day <= ?2 AND (?3 IS NULL OR u.project_id = ?3)`).all(from, to, projectId) as Row[];
   const members = new Map<string, UsageMemberRow>();
   const projects = new Map<string, UsageProjectRow & { memberIds: Set<string> }>();
-  const daily = new Map<string, UsageDayRow>();
+  const daily = new Map<string, UsageDayRow & { providers: UsageDayProviderRow[] }>();
   for (const row of rows) {
-    addAmounts(report.totals, row);
+    const provider = row.provider as CliProvider, cost = row.cost_usd as number | null;
+    const tokens = row.input === null ? null : { input: row.input as number, cacheWrite: row.cache_write as number, cacheRead: row.cache_read as number, output: row.output as number };
+    addAmounts(report.totals, cost, tokens);
     const memberId = row.member_id as string;
     let member = members.get(memberId);
     if (!member) {
@@ -603,8 +640,8 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
         providers: [], removed: !row.present, lastAt: row.last_at as string, ...emptyAmounts() };
       members.set(memberId, member);
     }
-    addAmounts(member, row);
-    if (!member.providers.includes(row.provider as CliProvider)) member.providers.push(row.provider as CliProvider);
+    addAmounts(member, cost, tokens);
+    if (!member.providers.includes(provider)) member.providers.push(provider);
     if ((row.last_at as string) > member.lastAt) member.lastAt = row.last_at as string;
     const pid = row.project_id as string;
     let project = projects.get(pid);
@@ -612,17 +649,24 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
       project = { projectId: pid, name: row.project_name as string, archived: !!row.project_archived, members: 0, memberIds: new Set(), ...emptyAmounts() };
       projects.set(pid, project);
     }
-    addAmounts(project, row);
+    addAmounts(project, cost, tokens);
     project.memberIds.add(memberId);
     const day = row.day as string;
     let entry = daily.get(day);
-    if (!entry) { entry = { day, ...emptyAmounts() }; daily.set(day, entry); }
-    addAmounts(entry, row);
+    if (!entry) { entry = { day, ...emptyAmounts(), providers: [] }; daily.set(day, entry); }
+    addAmounts(entry, cost, tokens);
+    let share = entry.providers.find(one => one.provider === provider);
+    if (!share) { share = { provider, ...emptyAmounts() }; entry.providers.push(share); }
+    addAmounts(share, cost, tokens);
   }
+  const state = counted ? readTokenState(db) : null;
+  // 세기 시작한 날보다 앞의 날이 이 기간에 있을 때만 알린다.
+  if (state && [...daily.keys()].some(day => day < state.from)) report.tokensFrom = state.from;
+  if (state && !state.done) report.tokensPending = true;
   report.totals = tidyCost(report.totals);
   report.members = [...members.values()].map(row => tidyCost({ ...row, providers: [...row.providers].sort() })).sort(bigFirst);
   report.projects = [...projects.values()].map(({ memberIds, ...row }) => tidyCost({ ...row, members: memberIds.size })).sort(bigFirst);
-  report.daily = [...daily.values()].map(row => tidyCost(row)).sort((a, b) => a.day.localeCompare(b.day));
+  report.daily = [...daily.values()].map(row => tidyCost({ ...row, providers: row.providers.map(tidyCost).sort((a, b) => CLI_PROVIDERS.indexOf(a.provider) - CLI_PROVIDERS.indexOf(b.provider)) })).sort((a, b) => a.day.localeCompare(b.day));
   report.limits = readUsageLimits(db, now);
   report.limitWindows = readLimitWindows(db, now);
   return report;

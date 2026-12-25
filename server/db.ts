@@ -936,10 +936,45 @@ export const USAGE_TABLES: readonly string[] = [
    )`,
 ];
 
+/**
+ * 0.4.0: 대화 기록에서 센 토큰(server/usage-tokens.ts). 표만 더한다: 0.3.4 로 내려도 옛 표(usage_daily·usage_sessions)를 예전처럼 이어 쓰고,
+ * 다시 올리면 읽은 자리부터 이어 센다. usage_daily 의 토큰 칸은 상태줄에서 온 값이라 0.4.0 은 보이지 않는다(옛 판을 위해 계속 적는다).
+ * usage_token_ids 는 이미 센 응답 id 의 해시(두 번 세지 않게), usage_token_files 는 파일마다 읽은 자리다. 둘 다 35일만 둔다.
+ */
+export const USAGE_TOKEN_TABLES: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS usage_tokens (
+     day TEXT NOT NULL,
+     member_id TEXT NOT NULL,
+     provider TEXT NOT NULL,
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     member_name TEXT NOT NULL,
+     member_kind TEXT NOT NULL,
+     input_tokens INTEGER NOT NULL,
+     cache_write_tokens INTEGER NOT NULL,
+     cache_read_tokens INTEGER NOT NULL,
+     output_tokens INTEGER NOT NULL,
+     last_at TEXT NOT NULL,
+     PRIMARY KEY (day, member_id, provider)
+   )`,
+  `CREATE INDEX IF NOT EXISTS usage_tokens_project ON usage_tokens(project_id, day)`,
+  `CREATE TABLE IF NOT EXISTS usage_token_files (
+     provider TEXT NOT NULL,
+     session_id TEXT NOT NULL,
+     name TEXT NOT NULL,
+     read_offset INTEGER NOT NULL,
+     size INTEGER NOT NULL,
+     mtime_ms REAL NOT NULL,
+     anchor TEXT NOT NULL,
+     state TEXT NOT NULL,
+     PRIMARY KEY (provider, session_id, name)
+   )`,
+  `CREATE TABLE IF NOT EXISTS usage_token_ids (id INTEGER PRIMARY KEY, day INTEGER NOT NULL)`,
+];
+
 /** 만들지 못해도 서버는 뜬다. 그때 사용량은 모으지 않고, GET /api/usage 는 빈 보고를 준다(server/usage.ts). */
 export function ensureUsageTables(db: Database): boolean {
   try {
-    db.transaction(() => { for (const sql of USAGE_TABLES) db.exec(sql); })();
+    db.transaction(() => { for (const sql of [...USAGE_TABLES, ...USAGE_TOKEN_TABLES]) db.exec(sql); })();
     return true;
   } catch (error) {
     console.warn(`[db] 사용량 표를 만들지 못했습니다${retryNote([dbErrorCode(error)])}`);

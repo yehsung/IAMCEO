@@ -92,6 +92,7 @@ import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
+import { defaultClaudeHome } from "./runner/session-files.ts";
 export { safeEqual };
 
 export interface ServerContext {
@@ -2198,7 +2199,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     if ("secretaryAiKnown" in ctx.orch) ctx.orch.secretaryAiKnown = cli => logins.knownReadiness(cli);
   }
   if (!ctx.usage && process.env.IAMCEO_TEST !== "1") {
-    ownUsage = new UsageCollector({ db: store.db, home: config.home, wrap: (name, work) => monitor.run(name, work) });
+    ownUsage = new UsageCollector({ db: store.db, home: config.home, claudeHome: config.claudeHome ?? defaultClaudeHome(), codexHome: config.codexHome,
+      geminiHome: config.geminiHome ?? defaultGeminiHome(), wrap: (name, work) => monitor.run(name, work) });
     ctx.usage = ownUsage;
     ownUsage.start();
   }

@@ -1867,7 +1867,7 @@ export interface UsageReport {
   limits: UsageLimitWindow[];
   /** 0.4.0: 화면에 보일 한도(HostStatus.limitWindows 와 같다). */
   limitWindows: UsageLimitWindow[];
-  /** 0.4.0: 이 날짜(YYYY-MM-DD)부터 토큰을 바르게 센 값이다. 그 앞은 적게 셌다. 모두 바르면 칸이 없다. */
+  /** 0.4.0: 이 날짜(YYYY-MM-DD)부터 토큰을 센다. 그 앞의 날은 토큰이 없고 비용만 있다. 이 기간에 그런 날이 없으면 칸이 없다. */
   tokensFrom?: string;
   /** 0.4.0: 지난 기록에서 토큰을 다시 세는 중이다(끝나면 값이 커진다). */
   tokensPending?: boolean;

@@ -38,7 +38,7 @@ Tell the assistant what you want. It hands the work to the AI coding team on you
 This app connects to the IAMCEO server running on your own Mac. Your chats, decisions and files are stored on that Mac, and there is no IAMCEO account.
 
 WHAT YOU CAN DO
-• Aing — tell Aing, your assistant, what you want. Aing gets it to the right people on the team and tells you in the chat when it is done or stuck.
+• Aing — tell Aing, your assistant, what you want. Aing gets it to the right part of the team and tells you in the chat when it is done or stuck.
 • Now — Aing stays at the top of every tab. Tap to see current work and the decisions waiting for you.
 • Inbox — the team's questions and approvals arrive as cards with background, the outcome of each option and a recommendation. Answer with a tap.
 • Team — see what each staff member is doing, and open their live terminal when you need to step in.
@@ -58,11 +58,11 @@ WHAT YOU NEED
 Then scan the pairing QR code shown in the Mac app.
 
 LANGUAGE
-The app is in English and Korean. Change it any time in Settings → General → Language, or, before you connect, from the Language menu at the bottom of the first screen.
+The app is available in English and Korean. Change it any time in Settings → General → Language, or, before you connect, from the Language menu at the bottom of the first screen.
 
 PRIVACY
 IAMCEO collects no data. There are no ads, analytics or tracking. Notifications go from your Mac straight to Apple, or, if your Mac has no push key of its own, through a small relay run by the developer. No conversation content goes to the relay, and the relay stores nothing it receives.
-What you write, and the file contents a job needs, go through the AI tools on your Mac to the company behind the AI you chose. Your chat with the assistant, and the progress it reports, go to the company behind the assistant's AI. In a new project that is Google (the Antigravity CLI) by default, or Anthropic (Claude) or OpenAI (Codex) if it isn't available. In a project that had no assistant before, it starts on an AI you already use there, and nothing goes to a company you haven't used until you choose it.
+What you write, and the file contents a job needs, go through the AI tools on your Mac to the company behind the AI you chose. Your chat with the assistant, and the progress it reports, go to the company behind the assistant's AI. In a new project that is Google (the Antigravity CLI) by default, or Anthropic (Claude) or OpenAI (Codex) if it isn't available. In a project that had no assistant before, it starts on an AI you already use there, and nothing goes to a company that project hasn't used until you choose it.
 
 Claude Code is a product of Anthropic, Codex is a product of OpenAI, and Gemini and Antigravity are products of Google. IAMCEO is an independent project and is not affiliated with these companies.
 ```
@@ -88,12 +88,12 @@ AN ASSISTANT IN EVERY PROJECT
 WORKING WITH THE ASSISTANT
 • Tap Aing at the top and it grows to fill the screen, showing current work, decisions waiting for you and requests in progress.
 • Schedule work by telling the assistant, for example "sort these every morning at 9". Requires Mac server 0.4.0 or later.
-• On mornings with something to tell you, the assistant sums up what happened overnight. It is off in projects that had no assistant; turn it on in Project settings. Requires Mac server 0.4.0 or later.
+• On mornings when there is something to tell you, the assistant sums up what happened overnight. It is off in projects that had no assistant; turn it on in Project settings. Requires Mac server 0.4.0 or later.
 
 DECISIONS AND FILES
 • Decide several things on one card. Pick an answer and add a note for each item, then send them together. Requires Mac server 0.4.0 or later.
 • Command approval cards now start with one sentence on what the command would do. Requires Mac server 0.4.0 or later.
 • In git repositories, read the files the team changed and send comments on single lines. Requires Mac server 0.4.0 or later.
 • Scroll back through earlier output in the terminal, and hear videos and music in Files even in silent mode.
-• Fixed the app freezing on long approval cards and quick replies that didn't respond to taps.
+• Fixed a freeze on long approval cards, and quick replies that didn't respond to taps.
 ```

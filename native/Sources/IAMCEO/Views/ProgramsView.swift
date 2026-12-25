@@ -8,8 +8,8 @@ enum ProgramText {
     static func state(_ run: ProgramRun) -> String {
         switch run.state {
         case .waiting: String(localized: "승인을 기다리는 중")
-        case .starting: String(localized: "켜는 중")
-        case .running: String(localized: "켜짐")
+        case .starting: String(localized: "program.state.starting", defaultValue: "켜는 중")
+        case .running: String(localized: "program.state.running", defaultValue: "켜짐")
         case .failed: run.stopReason == .crashed ? String(localized: "실행하다 멈췄어요") : String(localized: "켜지 못했어요")
         case .stopped, .unknown:
             switch run.stopReason {
@@ -181,7 +181,7 @@ private struct ProgramRow: View {
                 if run.canPreview, store.serverFeatures.preview { Button("미리 보기", action: onPreview).ceSecondaryButton().controlSize(.small) }
                 if run.state != .waiting {
                     Button { Task { await model.setOn(!run.isOn, id: run.id, service: store.api) } } label: {
-                        if busy { ProgressView().controlSize(.small) } else { Text(run.isOn ? "끄기" : "켜기") }
+                        if busy { ProgressView().controlSize(.small) } else { Text(run.isOn ? String(localized: "program.stop", defaultValue: "끄기") : String(localized: "program.start", defaultValue: "켜기")) }
                     }
                     .ceSecondaryButton().controlSize(.small).disabled(busy || !store.uiCanWrite)
                 }

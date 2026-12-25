@@ -2,6 +2,8 @@
 // 고르는 순서: IAMCEO_LANG → LC_ALL → LANG. 값이 "ko" 로 시작하면 한국어, 그 밖에는 영어.
 // 환경 변수는 부를 때마다 다시 읽는다(시험이 중간에 바꿔도 맞게).
 
+import { ERROR_CODES } from "../shared/error-codes.ts";
+
 export type CliLang = "ko" | "en";
 
 function pick(value: string | undefined): CliLang | null {
@@ -18,4 +20,16 @@ export function cliLang(env: NodeJS.ProcessEnv = process.env): CliLang {
 /** 한국어·영어 문구 중 지금 언어에 맞는 하나를 돌려준다. */
 export function say(ko: string, en: string): string {
   return cliLang() === "ko" ? ko : en;
+}
+
+/** 서버 오류 문장. 영어로 쓰는 중이고 서버 문장이 그 코드의 대표 문장이면 영어 문장을 쓴다(앱과 같은 규칙). */
+export function serverError(parsed: unknown, status: number): string {
+  const body = parsed && typeof parsed === "object" ? parsed as { error?: unknown; code?: unknown } : {};
+  const text = typeof body.error === "string" ? body.error : null;
+  const code = typeof body.code === "string" ? body.code : null;
+  if (text && code && cliLang() === "en") {
+    const known = (ERROR_CODES as Record<string, { ko: string; en?: string }>)[code];
+    if (known?.en && known.ko === text) return known.en;
+  }
+  return text ?? say(`서버 오류(${status})`, `Server error (${status})`);
 }

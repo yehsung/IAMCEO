@@ -822,7 +822,7 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HomeRowButton(action: { router.openChat(nil) }) {
                 turnLine("exclamationmark.bubble", tint: CE.attention) {
-                    Text(homePlainLine(item.preview)).font(CEFont.rowTitle).foregroundStyle(CE.ink)
+                    Text(homePlainLine(ServerErrorText.display(item.preview, code: "note_preview_user_message"))).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                         .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
                     HomeSub(text: [String(localized: "받을 팀원이 없어 전달하지 못함"), relativeTime(item.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
@@ -961,7 +961,7 @@ struct HomeView: View {
 
     private func todoFold(_ todo: Todo, checked: Bool) -> some View {
         let closedBy = checked ? (todo.closedBy ?? "") : ""
-        let reason = todo.closeReason ?? ""
+        let reason = ServerErrorText.display(todo.closeReason ?? "", code: "note_todo_dropped")
         // Done rows: the AI closed it ("{who}의 요청"), or I checked it and {who} gets a notice.
         let whoLine = todo.who.isEmpty ? "" : checked && closedBy.isEmpty ? String(localized: "\(todo.who)에게 알림") : String(localized: "\(todo.who)의 요청")
         let time = relativeTime(checked ? (todo.doneAt ?? todo.createdAt) : todo.createdAt)

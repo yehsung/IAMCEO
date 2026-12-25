@@ -552,8 +552,9 @@ describe("점검표의 '고쳐 쓴 역할 지침'", () => {
     expect(warn.fix).toContain("conductor.extra.md");
     expect(warn.fix).not.toContain("root.extra.md");
     const english = doctorChecks(facts(roleCustomizations(dir)), "en").at(-1)!;
-    expect(english.title).toBe("Edited role rules");
-    expect(english.detail).toBe("lead: replaced, no base marker, no approval rule · staff: additions · HQ agent: replaced");
+    expect(english.title).toBe("Edited role instructions");
+    expect(english.problem).toBe("Check the role instructions you edited");
+    expect(english.detail).toBe("lead: replaced, no base marker, no approval rule · staff: additions · HQ AI: replaced");
   });
 
   test("승인 규칙만 빠졌으면 승인 절을 남기라고 하고, 표지를 바꾸라고 하지 않는다. 영어로 옮긴 파일의 Approval 은 승인 규칙으로 본다(리뷰 roles-6)", () => {

@@ -2416,7 +2416,7 @@ export class CoreRunner implements FullRunner {
       if (["idle", "done"].includes(state || "") && (resolution.unsettled || resolution.turn !== null && (track.terminal.turn ?? -1) > resolution.turn)) {
         this.saveCompact(track, { ...operation, phase: "failed", reason: "user_resolved" });
         track.pending = false; track.controlUncertain = false; track.uncertain = track.dispatches.length > 0;
-        this.event(track, { type: "activity", memberId: track.member.id, kind: "system", text: "사용자 확인으로 압축 대기를 해제했습니다", runId: operation.id });
+        this.event(track, { type: "activity", memberId: track.member.id, kind: "system", text: textRef("activity.compact_wait_released"), runId: operation.id });
         return;
       }
     }

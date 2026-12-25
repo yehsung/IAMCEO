@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { plainSchemaVersion } from "../artifact-pictures.ts";
-import { say } from "../cli-text.ts";
+import { say, serverError } from "../cli-text.ts";
 import { homeDir, loadConfig, type Config } from "../config.ts";
 import { V34_SCHEMA_VERSION } from "../db-v34.ts";
 import { acquireHomeOwner, HomeOwnershipError, normalizeHome } from "../home-owner.ts";
@@ -165,7 +165,7 @@ async function sleepMembers(config: Config, fetchImpl: typeof fetch): Promise<Un
       try {
         const result = await call(config, fetchImpl, `/api/members/${encodeURIComponent(member.id)}/sleep`, { method: "POST", body: { force: true }, timeoutMs: 60_000 });
         if (result.status === 200) stopped++;
-        else failed.push(`${member.name ?? member.id}: ${typeof result.body?.error === "string" ? result.body.error : `HTTP ${result.status}`}`);
+        else failed.push(`${member.name ?? member.id}: ${typeof result.body?.error === "string" ? serverError(result.body, result.status) : `HTTP ${result.status}`}`);
       } catch (error) { failed.push(`${member.name ?? member.id}: ${error instanceof Error ? error.name : "error"}`); }
     }
   }
@@ -280,7 +280,7 @@ export async function uninstall(options: UninstallOptions, deps: UninstallDeps =
           `  2. The registered service runs from a source checkout, so it is left alone (add --include-checkout to stop it): ${control.plistPath}`)
         : say(`  2. 등록된 서비스가 다른 설치의 것이라 건드리지 않습니다: ${control.plistPath}`, `  2. The registered service belongs to another installation; it is left alone: ${control.plistPath}`)
       : say("  2. 등록된 로그인 서비스가 없습니다", "  2. No login service is registered"),
-    say(`  3. 실행 엔진의 터미널을 모두 끝내고 엔진을 끕니다: ${socket}`, `  3. End every terminal in the session engine and stop it: ${socket}`),
+    say(`  3. 실행 엔진의 터미널을 모두 끝내고 엔진을 끕니다: ${socket}`, `  3. End every terminal in the engine and stop it: ${socket}`),
     options.purge ? say(`  4. 데이터 폴더를 지웁니다: ${home} (백업 포함, 되돌릴 수 없음)`, `  4. Delete the data folder: ${home} (backups included, cannot be undone)`)
       : say(`  4. 데이터는 남깁니다: ${home}`, `  4. Your data stays in ${home}`),
   ]) log(line);
@@ -348,7 +348,7 @@ export async function uninstall(options: UninstallOptions, deps: UninstallDeps =
     const deadline = Date.now() + (deps.stopTimeoutMs ?? 30_000);
     while (await iamceoAnswers(config, fetchImpl)) {
       if (Date.now() >= deadline) throw new LifecycleError(say(`서비스 밖에서 실행 중인 IAMCEO 서버가 있습니다(${localBase(config)}). 그 서버를 끈 뒤 다시 실행하세요. 실행 엔진은 그대로 두었습니다.`,
-        `An IAMCEO server is running outside the service (${localBase(config)}). Stop it and run this again. The session engine was left running.`));
+        `An IAMCEO server is running outside the service (${localBase(config)}). Stop it and run this again. The engine was left running.`));
       await sleep(500);
     }
   }
@@ -363,7 +363,7 @@ export async function uninstall(options: UninstallOptions, deps: UninstallDeps =
     try { live = (await core.terminals()).filter(terminal => terminal.state === "live"); }
     catch {
       listFailed = true;
-      log(say("경고: 실행 엔진의 터미널 목록을 읽지 못했습니다. 엔진을 바로 끕니다.", "Warning: could not list the terminals in the session engine. Stopping the engine directly."));
+      log(say("경고: 실행 엔진의 터미널 목록을 읽지 못했습니다. 엔진을 바로 끕니다.", "Warning: could not list the terminals in the engine. Stopping the engine directly."));
     }
     const failures: string[] = [];
     for (const terminal of live) {
@@ -374,12 +374,12 @@ export async function uninstall(options: UninstallOptions, deps: UninstallDeps =
     for (let i = 0; i < 20 && await core.answers(); i++) await sleep(500);
     const stillUp = await core.answers();
     log(say(`실행 엔진의 터미널 ${outcome.core.killed}개를 끝냈습니다${outcome.core.stopped && !stillUp ? " · 엔진을 껐습니다" : ""}`,
-      `Ended ${outcome.core.killed} terminals in the session engine${outcome.core.stopped && !stillUp ? " · stopped the engine" : ""}`));
+      `Ended ${outcome.core.killed} terminals in the engine${outcome.core.stopped && !stillUp ? " · stopped the engine" : ""}`));
     if (listFailed && stillUp) throw new LifecycleError(say("실행 엔진을 끄지 못했습니다. 팀장 세션이 아직 남아 있을 수 있습니다. Mac 을 다시 시작하면 엔진과 세션이 모두 끝납니다.",
-      "Could not stop the session engine, so sessions may still be running. Restarting the Mac ends the engine and every session."));
-    if (failures.length && stillUp) throw new LifecycleError(say(`실행 엔진의 터미널 ${failures.length}개를 끝내지 못했습니다. 잠시 뒤 다시 실행하세요.`, `Could not end ${failures.length} terminals in the session engine. Run this again in a moment.`));
-    if (stillUp) log(say("실행 엔진이 아직 답합니다. 터미널은 모두 끝냈습니다. Mac 을 다시 시작하면 엔진도 끝납니다.", "The session engine still answers, but every terminal has ended. Restarting the Mac ends the engine as well."));
-  } else log(say("실행 엔진은 이미 꺼져 있습니다", "The session engine is already stopped"));
+      "Could not stop the engine, so sessions may still be running. Restarting the Mac ends the engine and every session."));
+    if (failures.length && stillUp) throw new LifecycleError(say(`실행 엔진의 터미널 ${failures.length}개를 끝내지 못했습니다. 잠시 뒤 다시 실행하세요.`, `Could not end ${failures.length} terminals in the engine. Run this again in a moment.`));
+    if (stillUp) log(say("실행 엔진이 아직 답합니다. 터미널은 모두 끝냈습니다. Mac 을 다시 시작하면 엔진도 끝납니다.", "The engine still answers, but every terminal has ended. Restarting the Mac ends the engine as well."));
+  } else log(say("실행 엔진은 이미 꺼져 있습니다", "The engine is already stopped"));
   // 4. 데이터
   if (options.purge) {
     // 기본 자리(~/.iamceo)도, 등록된 서비스의 폴더도 아니면 --yes 가 있어도 경로를 직접 입력받는다(IAMCEO_HOME 이 잘못 잡힌 경우).

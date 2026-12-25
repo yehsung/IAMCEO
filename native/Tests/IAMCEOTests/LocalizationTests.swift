@@ -543,7 +543,7 @@ final class AppLanguageTests: XCTestCase {
             XCTAssertEqual(ServerErrorText.display("dev 팀장이 일하는 중입니다", code: "member_working"), "dev 팀장이 일하는 중입니다", "이름이 낀 문장은 그대로")
             XCTAssertEqual(ServerErrorText.display("인증이 필요합니다", code: nil), "인증이 필요합니다", "코드가 없는 옛 서버는 그대로")
             XCTAssertEqual(ServerErrorText.display("No core terminal for member", code: "TERMINAL_REFUSED", reason: "core_terminal_missing"),
-                           "This staff member is asleep, so there is no terminal", "실행 엔진의 거절은 사유 코드로")
+                           "This member is asleep, so there is no terminal", "실행 엔진의 거절은 사유 코드로")
             XCTAssertEqual(APIError(status: 401, message: "인증이 필요합니다", code: "unauthorized").localizedDescription, "Authentication required")
             XCTAssertEqual(APIError(status: 401, message: "인증이 필요합니다", code: "unauthorized").message, "인증이 필요합니다", "판정용 문장은 그대로")
             XCTAssertTrue(ServerErrorText.matches("Authentication required", code: "unauthorized"))
@@ -582,8 +582,8 @@ final class AppLanguageTests: XCTestCase {
             XCTAssertFalse(friendlyLoadError(Synthesized()).contains("error 1"), "Foundation 이 지은 문장은 일반 문장으로")
             XCTAssertFalse(friendlyLoadError(APIError(status: 0, message: "  ")).isEmpty)
             XCTAssertEqual(friendlyError("Authentication required"), "Authentication required", "401 문장이 AI 로그인 안내가 되지 않는다")
-            XCTAssertEqual(friendlyError("Authentication required. This device was disconnected. Make a new QR on the Mac and connect again"),
-                           "Authentication required. This device was disconnected. Make a new QR on the Mac and connect again")
+            XCTAssertEqual(friendlyError("Authentication required. This device was disconnected. Make a new QR code on the Mac and connect again"),
+                           "Authentication required. This device was disconnected. Make a new QR code on the Mac and connect again")
             XCTAssertEqual(friendlyError("Not logged in · Please run /login"), "AI 계정 로그인이 풀렸습니다. 설정의 AI 계정에서 다시 로그인해 주세요.",
                            "CLI 의 로그인 문장은 여전히 AI 로그인 안내")
         }

@@ -28,7 +28,7 @@ and give instructions and approvals from your iPhone or Mac.
 - **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Status and Team on iPhone, Now and Status on the right side on Mac.
 - **Open results in the app** — documents, tables, images, videos and HTML pages collect in Files.
 - **Keep going away from the desk** — the team keeps working while your Mac is awake, and you instruct and approve from your iPhone.
-- **Your records and setup stay on your Mac** — chats, decisions and files live in SQLite on your Mac, and the official CLIs run with your own log-ins and settings. → [What is different](#what-is-different)
+- **Your records and setup stay on your Mac** — chats, decisions and files live in SQLite on your Mac, and the official CLIs run with your own sign-ins and settings. → [What is different](#what-is-different)
 
 **Updating from a version without the assistant?** From 0.4.0 you work with the assistant in every project. Your records and current work carry on, and the assistant starts on an AI you already use in that project. → [What changes and how to go back](docs/guide/upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant)
 
@@ -42,13 +42,13 @@ brew install --cask yehsung/tap/iamceo
 
 Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | sh` · [download the DMG](https://github.com/yehsung/IAMCEO/releases/latest)
 
-**Requires** an Apple Silicon Mac on macOS 14+ and [Claude Code](https://claude.com/claude-code), installed and logged in. [Codex CLI](https://github.com/openai/codex) and, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started) are optional. Each CLI runs under your own account and its usage limits, and what you write, plus the file contents a job needs, goes to the company behind the AI you chose. In a new project the assistant uses Gemini (the Antigravity CLI) by default. If Gemini isn't available, Claude or Codex is selected instead, whichever is signed in. You choose when you create the project and can switch later.
+**Requires** an Apple Silicon Mac on macOS 14+ and [Claude Code](https://claude.com/claude-code), installed and signed in. [Codex CLI](https://github.com/openai/codex) and, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started) are optional. Each CLI runs under your own account and its usage limits, and what you write, plus the file contents a job needs, goes to the company behind the AI you chose. In a new project the assistant uses Gemini (the Antigravity CLI) by default. If Gemini isn't available, Claude or Codex is selected instead, whichever is signed in. You choose when you create the project and can switch later.
 
 **Know this before you start:** by default, the assistant, PM and staff run commands without stopping at approval prompts (Claude Code in `bypassPermissions` mode, Codex with approvals and its sandbox bypassed, the Antigravity CLI with `--dangerously-skip-permissions`). The first time you start on a Mac you choose one of three — don't ask (the default choice), ask only when risky, or ask every time — and you can change it later in Settings. What the server enforces and what is only a promise is in [Who decides](#who-decides); the trust model is in [Security](docs/security.en.md).
 
 ## Quick start
 
-1. Open IAMCEO and choose **Start on this Mac**. The server registers as a login service and connects right away.
+1. Open IAMCEO and choose **Start on this Mac**. The server registers as a login item and connects right away.
 2. Create a **New project** from a folder (or a new folder, or a GitHub repository). Every project gets an assistant and a PM.
 3. Pick the **AI for the assistant** and the one for the PM. You can change both later.
 4. Tell Aing what you want. Aing passes it to the PM, and the PM splits the work among staff.
@@ -56,24 +56,24 @@ Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh 
    > Aing: Got it, I've passed it to the PM.
 5. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are in **Status** on iPhone and **Now** on Mac.
 
-**iPhone:** join your Mac and iPhone to [Tailscale](https://tailscale.com), then scan the **Connect iPhone** QR in the Mac app. Get the iPhone app [on the App Store](https://apps.apple.com/app/id6831782194). If an iPhone that used to connect no longer does, check that Tailscale is on on the Mac; the Mac app tells you when it is off. → [Connecting an iPhone](docs/guide/iphone.en.md)
+**iPhone:** join your Mac and iPhone to [Tailscale](https://tailscale.com), then scan the **Connect iPhone** QR code in the Mac app. Get the iPhone app [on the App Store](https://apps.apple.com/app/id6831782194). If an iPhone that used to connect no longer does, check that Tailscale is running on the Mac; the Mac app tells you when it is off. → [Connecting an iPhone](docs/guide/iphone.en.md)
 
 **When stuck:** Settings → AI models → Runtime checks the engine, the Claude Code, Codex and Gemini sign-ins, Tailscale, start at login and backups, item by item, with a fix for each. `iamceo doctor` does the same from the command line. → [Troubleshooting](docs/guide/troubleshooting.en.md)
 
 ### Notifications
 
 - **Mac:** works. Turn on **Mac notifications** in the Mac app's Settings.
-- **iPhone:** works with the App Store app. Only Apple's push service (APNs) can wake an iPhone, and only the developer holds the push key for the App Store app, so when your Mac has no key of its own, your server hands each notification to a small **notification relay** run by the developer, which sends it to Apple. The relay receives only the push token, the notification type (for a tool approval, a fixed category such as "delete" or "upload"; for a new version of an AI tool, its name and version), the text language, random IDs and an expiry time — never your chats, commands or file names — and does not store them → [Privacy](PRIVACY.md); its code and how it is run → [relay/README.md](relay/README.md). Your Mac contacts the relay only once you turn on notifications on an iPhone. To turn the relay off, put `"pushRelay": false` in `~/.iamceo/config.json` and restart the server (the App Store app then gets no iPhone notifications). An iPhone app you build yourself can use your own key instead; a Mac with a key never uses the relay → [native guide](native/README.md#iphone-apns-and-signing).
+- **iPhone:** works with the App Store app. Only Apple's push service (APNs) can wake an iPhone, and only the developer holds the push key for the App Store app, so when your Mac has no key of its own, your server hands each notification to a small **notification relay** run by the developer, which sends it to Apple. The relay receives only the push token, the notification type (for a tool approval, a fixed category such as "delete" or "push"; for a new version of an AI tool, its name and version), the text language, random IDs and an expiry time — never your chats, commands or file names — and does not store them → [Privacy](PRIVACY.md); its code and how it is run → [relay/README.md](relay/README.md). Your Mac contacts the relay only once you turn on notifications on an iPhone. To turn the relay off, put `"pushRelay": false` in `~/.iamceo/config.json` and restart the server (the App Store app then gets no iPhone notifications). An iPhone app you build yourself can use your own key instead; a Mac with a key never uses the relay → [native guide](native/README.md#iphone-apns-and-signing).
 - **Widgets:** see your Mac's state, current work and AI limits on the iPhone Lock Screen and Home Screen → [Widgets](docs/guide/iphone.en.md#widgets--lock-screen-034-and-later)
-- **The relay is a free, best-effort service.** There is no uptime guarantee, and its limits (now 200 notifications per iPhone and 300 per Mac a day) may change; changes and any shutdown will be announced on GitHub in advance. Notifications are a nudge: the Inbox and the chat remain the record.
+- **The relay is a free, best-effort service.** There is no uptime guarantee, and its limits (currently 200 notifications a day per iPhone and 300 per Mac) may change; changes and any shutdown will be announced on GitHub in advance. Notifications are a nudge: the Inbox and the chat remain the record.
 
 ### User guides
 
 | Guide | What it covers |
 |---|---|
 | [Getting started](docs/guide/getting-started.en.md) | Checklist, install, first project, report language, the command-line tool |
-| [Troubleshooting](docs/guide/troubleshooting.en.md) | The self-check, common problems, the diagnostic file, changing the role rules |
-| [Connecting an iPhone](docs/guide/iphone.en.md) | Tailscale and MagicDNS, the pairing QR, when notifications work |
+| [Troubleshooting](docs/guide/troubleshooting.en.md) | The self-check, common problems, the diagnostic file, changing the role instructions |
+| [Connecting an iPhone](docs/guide/iphone.en.md) | Tailscale and MagicDNS, the pairing QR code, when notifications work |
 | [Upgrade, backup and uninstall](docs/guide/upgrade-backup-uninstall.en.md) | Updating and rolling back, backups and a new Mac, retention, exporting and deleting projects, stopping everything |
 | [Security](docs/security.en.md) | What IAMCEO trusts, blocks and does not block |
 
@@ -81,7 +81,7 @@ Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh 
 
 Moving the app to the Trash alone can leave a running server and AI sessions behind. Stop IAMCEO completely first, then delete the app.
 
-1. In the Mac app, press **Stop completely on this Mac** at the bottom of **Settings → Connection**, or run `/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo uninstall` in a terminal. It puts every session to sleep, removes the login service and stops the engine. Your data (`~/.iamceo`) stays. To delete it too, use `uninstall --purge` (the backups inside it go as well, and it cannot be undone).
+1. In the Mac app, press **Stop completely on this Mac** at the bottom of **Settings → Connection**, or run `/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo uninstall` in a terminal. It puts every session to sleep, removes the login item and stops the engine. Your data (`~/.iamceo`) stays. To delete it too, use `uninstall --purge` (the backups inside it go as well, and it cannot be undone).
 2. Delete the app: `brew uninstall --cask iamceo` if you used Homebrew, otherwise move IAMCEO from Applications to the Trash. `brew uninstall --zap --cask iamceo` does step 1, data deletion included, in one go.
 
 The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-uninstall.en.md#stopping-iamceo-completely-on-this-mac-uninstall).
@@ -93,9 +93,9 @@ The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-u
 | Assistant (Aing) | The one you talk to, one per project. Passes requests to the PM and brings you news. Reading files and running commands is not its job (a promise in its instructions). |
 | PM | One per project. Splits the work, hands it to staff and sums up their reports. Up to 0.3.4, projects without an assistant called it the lead. |
 | Staff | A session that does the actual work. A project has several, one per kind of job. |
-| Sub-agent | Helpers that a staff session starts inside its own CLI for parts of its job. They report only to that session. |
+| Sub-agent | A helper that a staff session starts inside its own CLI for one part of its job. It reports only to that session. |
 | Inbox | Where questions and approvals wait for your answer. |
-| HQ | The entry that belongs to no project. You talk to Aing here too. Creates new projects for you and handles one-off jobs. It has no staff, its working folder is your home folder, and it cannot be archived. |
+| HQ | The space that belongs to no project. You talk to Aing here too. It creates new projects for you and handles one-off jobs. It has no staff, its working folder is your home folder, and it cannot be archived. |
 
 ## Screens
 
@@ -120,13 +120,13 @@ The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your p
 ### Features you can use when you need them
 
 - **Scheduled tasks** — tell the assistant something like "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake.
-- **Morning briefing** — on days with something to tell you, the assistant sums up what finished overnight and which decisions are waiting.
+- **Morning briefing** — on days when there is something to tell you, the assistant sums up what finished overnight and which decisions are waiting.
 - **What I remember about you** — up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. You can see, edit and delete them, or turn this off.
 - **Changed files** — in a git repository, read what staff changed, comment on lines and send the comments back.
-- **Restore points** — in a git repository, put the files a staff member changed back to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
-- **GitHub** — in projects where you turn it on, press a card to push a branch or open a pull request, and hand issues to the team. Uses the `gh` log-in on your Mac.
+- **Restore points** — in a git repository, restore files a staff member changed to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
+- **GitHub** — in projects where you turn it on, press a card to push a branch or open a pull request, and hand issues to the team. Uses the `gh` sign-in on your Mac.
 - **Preview** — open a screen the team is running in the Mac app, mark it up and send your feedback.
-- **Start with the recommendation** — in git projects, when you turn this on and your answer is late, Claude or Gemini staff working in their own folder start on the recommended option, for reversible work only. Nothing is merged until you answer.
+- **Start with the recommendation** — in git projects, when you turn this on and your answer is late, Claude or Gemini staff working in their own folder start on the recommended option, but only on work that can be undone. Nothing is merged until you answer.
 - **Deliver messages while working** — a Claude staff member reads your message as soon as the current step ends, not after the whole job.
 
 ## What is different
@@ -137,13 +137,13 @@ Only what the code actually does.
 - **Delivery is checked, not assumed.** After your message is typed into a CLI, the server looks for it in the session record that the CLI itself writes. When it cannot tell, it does not type the message a second time. If the network drops or a usage limit hits, it continues once that clears.
 - **The record stays with you.** Chats, decisions and files are kept in SQLite on your Mac and survive AI account changes.
 - **Your CLI setup carries over.** IAMCEO starts the official `claude`, `codex` and `agy` programs in your project folder, as your own user, with your normal configuration folders. It never writes to the CLIs' settings files, and changes only what is listed further down, for its own sessions. The rest loads as usual:
-  - your log-in and subscription
+  - your sign-in and subscription
   - your user and project settings (`~/.claude/settings.json`, the project's `.claude/` folder, `~/.codex/config.toml`), hooks included
   - the MCP servers in your settings files — IAMCEO adds one of its own for the session
   - your skills, custom commands, and plugins that do not start an MCP server
   - `CLAUDE.md` and `AGENTS.md` — IAMCEO's role instructions are passed in next to them, not in their place
 
-  One thing does not carry over: your terminal's shell environment. The server runs as a login item, so it does not get the environment variables and PATH that your shell start-up files (`~/.zshrc` and the like) set, and the CLIs run with the server's environment. Anything that depends on an environment variable (an MCP server that refers to `${GITHUB_TOKEN}`, a log-in through `ANTHROPIC_API_KEY`) or on a particular PATH (an MCP server or hook that calls `uvx` or `node` installed through pyenv, mise or cargo) can work in your terminal and fail here. Put such values in the `env` of the CLI's settings file, and write commands as absolute paths. Open Settings › AI models › Runtime: the **Tools that only work in Terminal** row lists the tools only your terminal has, and picking one adds its folder to the end of the server's PATH (from the next server restart; commands it already finds stay the same).
+  One thing does not carry over: your terminal's shell environment. The server runs as a login item, so it does not get the environment variables and PATH that your shell startup files (`~/.zshrc` and the like) set, and the CLIs run with the server's environment. Anything that depends on an environment variable (an MCP server that refers to `${GITHUB_TOKEN}`, a sign-in through `ANTHROPIC_API_KEY`) or on a particular PATH (an MCP server or hook that calls `uvx` or `node` installed through pyenv, mise or cargo) can work in your terminal and fail here. Put such values in the `env` of the CLI's settings file, and write commands as absolute paths. Open Settings → AI models → Runtime: the **Tools that only work in Terminal** row lists the tools only your terminal has, and picking one adds its folder to the end of the server's PATH (from the next server restart; commands it already finds stay the same).
 
   What IAMCEO sets for its own sessions, each time it starts one:
   - claude.ai connectors and plugins that start an MCP server are off at first, to use fewer tokens; turn them on under **Personal tools loaded for the AI team** in Project settings
@@ -156,8 +156,8 @@ Only what the code actually does.
 
 **What it does not do**
 
-- **Separate folders, not full isolation.** In a git project each staff member gets their own work folder at `.worktrees/<name>` inside the project, with no setting, and folders are cleared once they're no longer needed. Hooks also block risky git commands and writes to the original folder, but they aren't a wall. If the project isn't a git repository, has submodules, or storage is low, staff share the project folder and you're told why. Staff who were already there get a folder the next time they need to edit files → [Security](docs/security.en.md)
-- **Risky or large changes are merged only after you say yes.** Small finished work goes into your project without asking, and you're told when it does. If it deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card first, and it goes to the branch named on it. Conflicts are returned as a file list, not resolved, and merging never pushes.
+- **Separate folders, not full isolation.** In a git project each staff member gets their own work folder at `.worktrees/<name>` inside the project, with nothing to turn on, and folders are cleared once they're no longer needed. Hooks also block risky git commands and writes to the original folder, but they aren't a wall. If the project isn't a git repository, has submodules, or storage is low, staff share the project folder and you're told why. Staff who were already there get a folder the next time they need to edit files → [Security](docs/security.en.md)
+- **Risky or large changes are merged only after you say yes.** Small finished work goes into your project without asking, and you're told when it does. If the work deletes files, changes the database structure, environment or deployment settings, contains a secret or a large file, or is a large change, you get a card first, and it is merged into the branch named on the card. Conflicts are returned as a file list, not resolved, and merging never pushes.
 - **No sandbox of its own.** Agents run as your macOS user with the permission mode you chose → [Security](docs/security.en.md).
 
 ## How it works
@@ -184,17 +184,17 @@ flowchart LR
 
 | Job | What does it | What you get |
 |---|---|---|
-| The AI and its coding tools | The official [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/docs/getting-started) | Your own subscription and log-in. No API key, no fee added by IAMCEO, and new CLI features arrive as soon as the CLI ships them. |
+| The AI and its coding tools | The official [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/docs/getting-started) | Your own subscription and sign-in. No API key, no fee added by IAMCEO, and new CLI features arrive as soon as the CLI ships them. |
 | Holding terminals | [herdr-core](https://github.com/herdrdev/herdr-core) | Sessions stay alive when you close the app or restart the server, so work goes on. |
 | Talking to the agents | The [MCP](https://modelcontextprotocol.io) standard | Reports and requests arrive as tool calls, so everything is recorded. |
-| Server and data | [Bun](https://bun.sh) and SQLite | No database server to install. Your data sits in one folder on your Mac (`~/.iamceo`: a SQLite database and the attachments), and the server makes a checked backup of it once a day. Only two runtime packages. |
+| Server and data | [Bun](https://bun.sh) and SQLite | No database server to install. Your data sits in one folder on your Mac (`~/.iamceo`: a SQLite database and the attachments), and the server makes a verified backup of it once a day. Only two runtime packages. |
 | Terminal view | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | See a staff member's real terminal inside the app, and type into it. |
 | Remote access | [Tailscale](https://tailscale.com) | No open ports and no relay for remote access. The only server the developer runs is the iPhone notification relay, which cannot reach your Mac. |
-| Notifications, secrets, always-on | macOS notifications, APNs, Keychain, launchd | The way macOS and iOS already do it. iPhone push goes through the developer's relay, or your own key → [Notifications](#notifications). |
+| Notifications, secrets, always-on | macOS notifications, APNs, Keychain, launchd | The way macOS and iOS already do it. iPhone notifications use the developer's relay or your own key → [Notifications](#notifications). |
 
 ### Design rules
 
-- **The official CLIs, unchanged.** Claude Code, Codex and the Antigravity CLI run in interactive terminals under your own log-ins. IAMCEO only adds role instructions, an MCP connection, and settings and hooks for its own sessions, and never edits the CLIs' global settings.
+- **The official CLIs, unchanged.** Claude Code, Codex and the Antigravity CLI run in interactive terminals under your own sign-ins. IAMCEO only adds role instructions, an MCP connection, and settings and hooks for its own sessions, and never edits the CLIs' global settings.
 - **No guessing at state.** Whether a member is working or done comes from the record the CLI writes. The terminal screen is read only for things the record leaves out, such as approval prompts. When that is unknown, IAMCEO stops typing and asks you to check.
 - **Reports and requests come in as tool calls.** Reports (`post`), decisions (`ask`), files (`file`) and assignments (`team_assign`) are all recorded. Some confirmation prompts that a CLI shows in its terminal are read from the screen and turned into decision cards.
 
@@ -209,7 +209,7 @@ You do. But part of that is enforced by the server and part is a promise the age
 | When the PM quotes you to staff, the server compares the quote with your original words and marks it confirmed or unconfirmed. | **Server** |
 | Your answer to a decision goes straight to the staff member who asked. The PM cannot reword it on the way. If you answer in the chat with the assistant, it can answer the card for you with your words; the card says so, and you can answer again. | **Server** |
 | A file an agent uploads must be inside its working folder. Secret folders, key files and IAMCEO's own data are refused. | **Server** |
-| Pushing, deploying, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in git projects, and pushing or deploying before you answer while work runs on a recommendation |
+| Pushing, deploying, deleting, sending anything outside and spending money happen only after you have said so in your own words. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in git projects, and pushing or deploying before you answer while work runs on a recommendation |
 | The assistant passes work to the PM instead of reading files or running commands. | **Instructions** — the assistant also runs in the project folder with the same permission mode as other sessions |
 
 Commits depend on Project settings. In a new project, staff commit the work you gave them without asking. In a project updated to 0.4.0 from a version without the assistant, they still ask first. Staff working in their own work folder commit inside it without asking. Small finished work is also merged into your project without asking, but in projects where staff ask before commits, they always ask before merging too. Pushing and deploying are always asked about.

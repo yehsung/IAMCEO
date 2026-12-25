@@ -149,7 +149,7 @@ struct BuildQueueGroup: View {
 
     @ViewBuilder private var content: some View {
         if store.serverFeatures.buildQueue, !store.isDemo {
-            SettingsGroup(store.serverIsThisMac ? String(localized: "이 Mac") : String(localized: "연결된 Mac"),
+            SettingsGroup(store.serverIsThisMac ? String(localized: "이 Mac") : String(localized: "place.connected_mac", defaultValue: "연결된 Mac"),
                           footnote: error ?? String(localized: "여러 팀이 동시에 빌드해 Mac이 느려지고 휴대폰 연결이 끊기는 것을 막아요. 이 Mac의 모든 프로젝트에 적용돼요."),
                           footnoteTone: error == nil ? CE.ink2 : CE.danger, accessory: {
                 SettingsRefreshButton(label: String(localized: "빌드 설정 다시 확인"), busy: loading) { Task { await load() } }.disabled(loading || saving)

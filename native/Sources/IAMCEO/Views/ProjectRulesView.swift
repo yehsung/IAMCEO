@@ -139,7 +139,9 @@ enum ProjectRulesText {
     /// 남긴 세션과 때: '총괄 남김 · 11월 20일'. 때는 대표가 말한 때(없으면 남긴 때).
     static func meta(_ rule: OwnerRule, now: Date = Date()) -> String {
         let when = relativeTime(rule.sourceAt ?? rule.createdAt, now: now)
-        let who = rule.addedBy.isEmpty ? "" : String(localized: "\(rule.addedBy) 남김")
+        // 서버가 적는 '대표(Mac 앱)'은 한국어로만 저장된다. 영어 화면에서는 앱 글로 보인다.
+        let who = rule.addedBy.isEmpty ? "" : AppLanguage.current == .en && rule.addedBy.hasPrefix("대표")
+            ? String(localized: "대표님 남김") : String(localized: "\(rule.addedBy) 남김")
         return [who, when].filter { !$0.isEmpty }.joined(separator: " · ")
     }
     /// 프로젝트 설정 줄의 요약.

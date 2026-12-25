@@ -13,7 +13,7 @@ import { agreesToTell, mayAgreeToTell, nodToOffer } from "./owner-nods.ts";
 import { closePromise, daysSaid, promiseOf, promiseRows, sameDeed, savePromise, saysDone, saysNotYet, saysWillDo, type PromiseFacts, type PromiseKind, type PromiseRow } from "./promise-book.ts";
 import { ownerWordsStay } from "./recall-cuts.ts";
 import { spokenNow } from "./schedule-consent.ts";
-import { addDays, dayText, localAt, momentText, resolveDay, zonedToUtc } from "./schedule-time.ts";
+import { addDays, dayText, inSentence, localAt, momentText, resolveDay, zonedToUtc } from "./schedule-time.ts";
 import { basisOf, createSchedule, maySchedule, promisesOn, requireFresh, titleFrom, type ScheduleOfferArgs } from "./schedule-tool.ts";
 import { schedules } from "./schedules.ts";
 import { ApiError, type Store } from "./store.ts";
@@ -73,7 +73,7 @@ export function prepareOffer(store: Store, member: Member, a: ScheduleOfferArgs)
   if (shrugged(last) && shrugged(before) && now - last!.createdAt < REST_MS) throw refuse("promise_asked", "최근 두 번 마다했거나 답이 없어 당분간 묻지 않습니다.");
   if (book.full(projectId)) throw refuse("promise_asked", "예약이 가득 찼습니다.");
   const choices = (["opener.promise_yes", "opener.promise_no"] as const).map(code => store.renderText(textRef(code)));
-  return { key: base.id, facts: { signal: "promise", question: store.renderText(textRef("opener.promise", { title, when: momentText(at, now, zone, lang) })), choices, title, base: base.id, quote, when: { repeat: "once", date, time } } };
+  return { key: base.id, facts: { signal: "promise", question: store.renderText(textRef("opener.promise", { title, when: inSentence(momentText(at, now, zone, lang), lang) })), choices, title, base: base.id, quote, when: { repeat: "once", date, time } } };
 }
 const ASKS_REMINDER = /알려|알림|말해|말씀|\bremind|\btell me\b/i;
 
@@ -133,7 +133,7 @@ function remind(store: Store, message: Message, row: PromiseRow, asked: string, 
 }
 export const reminderSay = (store: Store, schedule: Schedule): string => {
   const lang = store.reportLang(), when = momentText(Date.parse(schedule.nextAt!), schedules(store).now(), schedule.timeZone, lang);
-  return lang === "ko" ? `${when}에 알려 드릴게요` : `I'll remind you ${when}`;
+  return lang === "ko" ? `${when}에 알려 드릴게요` : `I'll remind you ${inSentence(when, lang)}`;
 };
 
 // ---- 때가 됐을 때(schedule-runs.ts 가 부른다) ----

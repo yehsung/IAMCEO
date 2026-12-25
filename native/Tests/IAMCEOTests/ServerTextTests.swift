@@ -222,7 +222,33 @@ final class ServerTextTests: XCTestCase {
         XCTAssertEqual(AppLanguage.withOverride(.ko) { ServerErrorText.displayNote("다시 확인") }, "다시 확인")
         XCTAssertEqual(AppLanguage.withOverride(.en) { ServerErrorText.displayNote("모르는 안내") }, "모르는 안내")
         XCTAssertEqual(AppLanguage.withOverride(.en) { plainDeliveryNote("세션 기록을 찾지 못했습니다. 연결과 기록 경로를 확인한 뒤 다시 확인해 주세요", code: "note_log_missing") },
-                       "Couldn't find the conversation record. Check the connection and the record path, then check again")
+                       "Couldn't find the session record. Check the connection and the record path, then check again")
+    }
+
+    /// 0.5.0: 코드 없이 한국어 문장만 오던 안내들이 영어 화면에서 영어로 보인다. 한국어 화면은 받은 그대로다.
+    func testNotesWithoutCodesFollowTheAppLanguage() {
+        let shown = { (text: String) in AppLanguage.withOverride(.en) { ServerErrorText.displayNote(text) } }
+        XCTAssertEqual(shown("대표가 필요 없음으로 정리"), "You marked it not needed")
+        XCTAssertEqual(shown("미리보기 불가 · 파일을 열어 확인해 주세요"), "No preview · open the file to view it")
+        XCTAssertEqual(shown("내 iPhone"), "My iPhone")
+        XCTAssertEqual(shown("가게가 닫혔습니다"), "가게가 닫혔습니다", "사람이 쓴 글일 수 있는 자리에서는 바꾸지 않는다")
+        AppLanguage.withOverride(.en) {
+            XCTAssertEqual(plainDeliveryNote("결제 담당이 닫혔습니다"), "결제 담당 was closed")
+            XCTAssertEqual(plainDeliveryNote("서버가 닫혔습니다"), "서버 was closed")
+            XCTAssertEqual(plainDeliveryNote("dev이 wait 를 부르면 전달됩니다"), "dev gets this the next time they call wait")
+            XCTAssertEqual(ServerErrorText.display("다시 확인", code: "note_preview_user_message"), "다시 확인", "대표가 쓴 글은 그대로")
+        }
+        XCTAssertEqual(AppLanguage.withOverride(.en) { TerminalPresentation.message("터미널 연결이 끝났습니다") }, "The terminal connection ended")
+        AppLanguage.withOverride(.ko) {
+            XCTAssertEqual(plainDeliveryNote("결제 담당이 닫혔습니다"), "결제 담당이 닫혔습니다")
+            XCTAssertEqual(ServerErrorText.displayNote("내 iPhone"), "내 iPhone")
+        }
+        var connection = ProjectConnection()
+        connection.reason = "runner_off"; connection.detail = "AI가 아직 연결되지 않았습니다. 팀 화면에서 시작하세요"
+        XCTAssertEqual(AppLanguage.withOverride(.en) { connection.ownerDetail }, "The AI isn't connected yet. Start it in Team")
+        XCTAssertEqual(AppLanguage.withOverride(.ko) { connection.ownerDetail }, connection.detail)
+        connection.reason = "new_reason"; connection.detail = "모르는 사유"
+        XCTAssertEqual(AppLanguage.withOverride(.en) { connection.ownerDetail }, "모르는 사유")
     }
 
     func testFolderTrustPromptAndObservationNotes() throws {

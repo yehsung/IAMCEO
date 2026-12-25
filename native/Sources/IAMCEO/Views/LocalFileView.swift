@@ -359,7 +359,7 @@ struct LocalFileView: View {
         } else if let data = preview.pdfData {
             LocalPDFPreview(data: data).frame(height: 520)
         } else if preview.info.kind == "xlsx" || preview.info.previewAvailable == false {
-            CompactEmpty(icon: "tablecells", title: String(localized: "미리보기 불가"), detail: preview.info.previewNote ?? String(localized: "파일을 열어 내용을 확인해 주세요"))
+            CompactEmpty(icon: "tablecells", title: String(localized: "미리보기 불가"), detail: preview.info.previewNote.map { ServerErrorText.display($0, code: "note_no_preview") } ?? String(localized: "파일을 열어 내용을 확인해 주세요"))
             Button("열기") { Task { await openOriginal() } }.ceSecondaryButton().disabled(publishing)
         } else if let text = preview.info.content {
             // '문서.md:12' 처럼 줄을 받은 마크다운은 그린 글이 아니라 원문을 보여 그 줄을 짚는다.

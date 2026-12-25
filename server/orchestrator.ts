@@ -163,7 +163,7 @@ import { mergesWithoutAsking, undeliveredNote, worktreeRosterFields, type MergeA
 import type { DiskFacts, LoginState } from "./doctor.ts";
 import { probeDisk, probeLogin } from "./doctor.ts";
 import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
-import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
+import { detailParam, exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 
 // 전달 글(§4)은 delivery-text.ts 가 만든다. 예전처럼 이 파일에서 가져가는 곳(시험)을 위해 같은 이름으로 내보낸다.
 import { isTidyNote, tidyNote, tidyNotices } from "./stale-notices.ts";
@@ -3719,7 +3719,7 @@ export class Orchestrator implements OrchestratorApi {
     if (state?.compaction?.phase === "failed" && rt.turn?.kind === "compact") this.store.saveContextState({ ...state, compaction: { ...state.compaction, reason: "interrupted" } });
     rt.compactRequest = null;
     this.noteCompactStop(member, compacting, compactInFlight);
-    if (rt.turn?.kind === "compact") this.endCompact(memberId, rt, "대표가 압축을 중단했습니다");
+    if (rt.turn?.kind === "compact") this.endCompact(memberId, rt, textRef("why.compact_stopped"));
     return background;
   }
 
@@ -3942,7 +3942,7 @@ export class Orchestrator implements OrchestratorApi {
       // 보내지 못한 것이 확정인 실패만 되돌린다. core 의 not_stopped(멈춤 키는 갔다)·결과 모름·알 수 없는 오류는 멈췄을 수 있다.
       if (!stopRefused(e)) {
         this.urgentStopSources.add(key);
-        this.store.appendActivity(member.id, "system", textRef("activity.urgent_interrupt_unconfirmed", { detail }), key);
+        this.store.appendActivity(member.id, "system", textRef("activity.urgent_interrupt_unconfirmed", { detail: detailParam(detail) }), key);
         return "unconfirmed";
       }
       const noTurn = e instanceof ApiError && e.code === "interrupt_no_turn";
@@ -3956,7 +3956,7 @@ export class Orchestrator implements OrchestratorApi {
       });
       // 멈출 턴이 없었다(그 사이 턴이 끝났거나 백그라운드 프로그램만 남음): 실패가 아니다. 받을 수 있게 되면 맨 먼저 들어간다.
       if (noTurn) return "no_turn";
-      this.store.appendActivity(member.id, "error", textRef("activity.urgent_interrupt_failed", { detail }));
+      this.store.appendActivity(member.id, "error", textRef("activity.urgent_interrupt_failed", { detail: detailParam(detail) }));
       return false;
     }
     this.urgentStopSources.add(key);
@@ -4129,7 +4129,7 @@ export class Orchestrator implements OrchestratorApi {
       }[r.reason];
       throw new ApiError(r.reason === "no_option" ? 400 : 409, why, `approval_${r.reason}`);
     }
-    this.store.appendActivity(member.id, "system", `대표가 승인 창에서 ${r.chosen.n}번 '${r.chosen.label}' 을 골랐습니다 · ${approvalSummary(r.prompt, 200)}`);
+    this.store.appendActivity(member.id, "system", textRef("activity.approval_chosen", { n: String(r.chosen.n), label: r.chosen.label, summary: approvalSummary(r.prompt, 200) }));
     const note = req.note?.trim();
     if (r.chosen.reject && note) await this.sendUserMessage(member.projectId, { text: note, targetMemberId: member.id });
   }
@@ -5069,7 +5069,7 @@ export class Orchestrator implements OrchestratorApi {
       // real-cli-3 곁 문제: Claude 가 압축할 것이 없다고 끝낸 압축(실행기가 활동에 짧은 한 줄을 남겼다)은 '압축 실패' 줄 없이 조용히 끝낸다.
       const saved = state.baseline?.coreCompact as CoreCompactState | undefined;
       if (state.compaction.reason === "nothing_to_compact" || saved?.id === state.compaction.id && saved.reason === "nothing_to_compact") this.endCompact(member.id, rt, null, true);
-      else this.endCompact(member.id, rt, "제공자가 압축 종료/실패를 확인했습니다");
+      else this.endCompact(member.id, rt, textRef("why.compact_ended"));
     }
   }
 
@@ -6988,7 +6988,7 @@ export class Orchestrator implements OrchestratorApi {
       return false;
     }
     const detail = result.detail ?? result.reason;
-    this.store.appendActivity(member.id, "error", textRef("activity.parallel_failed", { detail }));
+    this.store.appendActivity(member.id, "error", textRef("activity.parallel_failed", { detail: detailParam(detail) }));
     // 세션을 못 찾았다면 이어지는 턴이 새 세션을 만든다. 그때 다시 켠다.
     if (isMissingSessionError(result.detail)) {
       rt.wantParallel = want;
@@ -7088,7 +7088,7 @@ export class Orchestrator implements OrchestratorApi {
         this.store.patchMember(memberId, { status: "error", lastError: detail });
         this.holdHeld(memberId, rt, this.timings.retryMs);
         // 실행기가 준 까닭(result.detail)은 그대로, 없을 때의 정해진 말만 코드로.
-        if (first) this.systemMessage(member.projectId, textRef("chat.delivery_failed", { name: member.name, detail: result.detail ?? textRef("why.delivery_failed") }), member);
+        if (first) this.systemMessage(member.projectId, textRef("chat.delivery_failed", { name: member.name, detail: result.detail ? detailParam(result.detail) : textRef("why.delivery_failed") }), member);
         return "retry_wait";
       }
     }
@@ -7462,7 +7462,7 @@ export class Orchestrator implements OrchestratorApi {
     else {
       rt.skipCompact = true; rt.again = true;
       this.store.appendActivity(member.id, "error", neverWritten ? textRef("activity.compact_failed_engine")
-        : retryable ? textRef("activity.compact_failed_busy") : textRef("activity.compact_failed", { detail: result.detail ?? result.reason }));
+        : retryable ? textRef("activity.compact_failed_busy") : textRef("activity.compact_failed", { detail: detailParam(result.detail ?? result.reason) }));
     }
     this.settle(this.store.requireMember(member.id));
     this.releaseSlots();
@@ -7483,7 +7483,7 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /** 압축 턴 정리. 실패해도 대기열은 멈추지 않는다. nothing: 압축할 것이 없어 끝남(활동 줄은 실행기가 남겼다, 압축 뒤 처리도 하지 않는다). */
-  private endCompact(memberId: string, rt: Runtime, error: string | null, nothing = false): void {
+  private endCompact(memberId: string, rt: Runtime, error: ServerTextParam | null, nothing = false): void {
     rt.turn = null;
     if (rt.compactTimer) clearTimeout(rt.compactTimer);
     rt.compactTimer = null;
@@ -8029,7 +8029,7 @@ export class Orchestrator implements OrchestratorApi {
         return;
       }
       if (e.isError && isMissingSessionError(e.errorText)) await this.resetSession(member);
-      this.endCompact(member.id, rt, e.isError ? (e.errorText ?? "오류") : null);
+      this.endCompact(member.id, rt, e.isError ? (e.errorText ? detailParam(e.errorText) : textRef("word.error")) : null);
       return;
     }
 
@@ -8053,7 +8053,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryChat = this.secretaryTurns.secretaryChatOn(member);
     this.secretaryAnswering.delete(member.id);
     this.store.finishDelegationAck(member.id);
-    this.store.appendActivity(member.id, e.isError ? "error" : "turn_end", e.isError ? (e.errorText ?? "오류") : textRef("activity.turn_end"));
+    this.store.appendActivity(member.id, e.isError ? "error" : "turn_end", e.isError ? (e.errorText ?? textRef("word.error")) : textRef("activity.turn_end"));
     // 0.2.7: 턴이 끝나도 서브에이전트(뒤로 띄운 에이전트·워크플로)는 돌 수 있다. 그 수는 실행기가 CLI 기록으로 재어 subagents 사건으로 알린다.
 
     if (member.status === "asleep") {

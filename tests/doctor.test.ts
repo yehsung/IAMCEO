@@ -162,6 +162,16 @@ describe("점검 판정", () => {
     expect(ts({ status: { state: "off", lastAddress: "100.64.0.7" } }).state).toBe("fail");
   });
 
+  test("영어 백업 줄은 빠진 것이 하나면 is·was, 여럿이면 are·were", () => {
+    const backup = (attachments: number, pictures: number) => doctorChecks(healthy({ backup: { ...healthy().backup!,
+      ...(attachments ? { missingAttachments: { count: attachments, names: ["a.pdf"] } } : {}), ...(pictures ? { missingPictures: { count: pictures, files: ["f_a"] } } : {}) } }), "en").find(c => c.id === "backup")!;
+    expect(backup(1, 0)).toMatchObject({ detail: expect.stringContaining("1 attachment is missing and was left out."), problem: "1 attachment is missing from the backup" });
+    expect(backup(2, 0)).toMatchObject({ detail: expect.stringContaining("2 attachments are missing and were left out."), problem: "2 attachments are missing from the backup" });
+    expect(backup(1, 1)).toMatchObject({ detail: expect.stringContaining("1 attachment and 1 artifact picture are missing and were left out."), problem: "1 attachment and 1 artifact picture are missing from the backup" });
+    expect(backup(0, 1)).toMatchObject({ detail: expect.stringContaining("1 artifact picture is missing and was left out."), problem: "1 artifact picture is missing from the backup" });
+    expect(backup(0, 3)).toMatchObject({ detail: expect.stringContaining("3 artifact pictures are missing and were left out."), problem: "3 artifact pictures are missing from the backup" });
+  });
+
   test("백업·저장 공간", () => {
     const backup = (patch: Partial<NonNullable<DoctorFacts["backup"]>>) => byId(healthy({ backup: { ...healthy().backup!, ...patch } })).backup!;
     expect(backup({ failing: true, failures: 3, cause: "ENOSPC" })).toMatchObject({ state: "fail", detail: "정기 백업이 3번 이어서 실패했습니다 (ENOSPC)" });

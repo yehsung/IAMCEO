@@ -127,7 +127,7 @@ private struct PreviewScreen: View {
         case .opening: EmptyTile(loading: true, title: String(localized: "화면을 여는 중이에요"), framed: false)
         case .off:
             EmptyTile(icon: "power", title: String(localized: "화면이 꺼져 있어요"), detail: model.startIssue, framed: false) {
-                Button(model.starting ? String(localized: "켜는 중…") : String(localized: "다시 켜기")) { Task { await model.turnOn() } }
+                Button(model.starting ? String(localized: "켜는 중…") : String(localized: "program.start_again", defaultValue: "다시 켜기")) { Task { await model.turnOn() } }
                     .ceProminentButton().disabled(model.starting || !store.canWrite)
             }
         case .turningOn: EmptyTile(loading: true, title: String(localized: "화면을 켜는 중이에요"), framed: false)

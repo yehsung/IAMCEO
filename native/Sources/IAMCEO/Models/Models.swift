@@ -12,6 +12,10 @@ struct ProjectConnection: Codable, Sendable, Equatable {
     /// ("… (hello: connect ENOENT /…/core.sock. Start herdr-core with …)"); that belongs in 실행 환경 보기, not in a banner.
     var ownerDetail: String? {
         guard let detail, !detail.isEmpty else { return nil }
+        // 서버 문장은 한국어뿐이라, 영어 화면은 사유로 문장을 고른다.
+        if AppLanguage.current == .en, let reason, let text = ServerErrorText.text("note_connection_" + reason) {
+            return reason == "backend_down" && detail.hasSuffix(")") ? text + String(localized: " · 원인은 실행 환경 보기에서 확인할 수 있습니다") : text
+        }
         guard reason == "backend_down", let open = detail.range(of: " (", options: .backwards), detail.hasSuffix(")") else { return detail }
         let head = detail[..<open.lowerBound].trimmingCharacters(in: .whitespaces)
         return head.isEmpty ? detail : head + String(localized: " · 원인은 실행 환경 보기에서 확인할 수 있습니다")

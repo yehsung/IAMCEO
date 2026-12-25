@@ -84,7 +84,7 @@ struct LeftoversView: View {
         .task { await model.load(store.api) }
         .confirmationDialog(asking.count == 1 ? String(localized: "이 프로그램을 끌까요?") : String(localized: "프로그램 \(asking.count)개를 끌까요?"),
                             isPresented: Binding(get: { !asking.isEmpty }, set: { if !$0 { asking = [] } }), titleVisibility: .visible) {
-            Button(asking.count == 1 ? String(localized: "끄기") : String(localized: "모두 끄기"), role: .destructive) {
+            Button(asking.count == 1 ? String(localized: "program.stop", defaultValue: "끄기") : String(localized: "모두 끄기"), role: .destructive) {
                 let ids = asking
                 asking = []
                 Task { await model.stop(ids, service: store.api) }
@@ -114,7 +114,7 @@ private struct LeftoverRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                Button(action: onStop) { if stopping { ProgressView().controlSize(.small) } else { Text("끄기") } }
+                Button(action: onStop) { if stopping { ProgressView().controlSize(.small) } else { Text(String(localized: "program.stop", defaultValue: "끄기")) } }
                     .ceSecondaryButton().controlSize(.small).fixedSize().disabled(disabled)
             }
             DisclosureGroup(isExpanded: $expanded) {

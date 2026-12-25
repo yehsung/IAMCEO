@@ -120,7 +120,7 @@ struct TeamStartPanel: View {
     private var runtimeBlock: String? {
         guard let core = store.runtime?.core, !core.available else { return nil }
         let base = core.installed ? String(localized: "herdr-core가 설치돼 있지만 지금 쓸 수 없습니다.") : String(localized: "herdr-core가 설치돼 있지 않습니다.")
-        return [core.detail ?? base, String(localized: "설정의 실행 환경에서 확인하세요.")].joined(separator: " ")
+        return [core.detail.map { ServerErrorText.display($0, code: "note_engine_missing") } ?? base, String(localized: "설정의 실행 환경에서 확인하세요.")].joined(separator: " ")
     }
 
     /// 0.4.0: 비서가 있는 프로젝트의 총괄은 PM 이라고 부른다(rankTitle 과 같은 조건). 비서로 옮기지 못한 프로젝트와 본사는 그대로다.

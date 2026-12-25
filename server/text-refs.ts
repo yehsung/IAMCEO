@@ -4,8 +4,8 @@
 // 응답: text_ref 를 그 언어로 다시 그려 문장 칸과 같을 때만 코드를 싣는다. 다르면(이전 판 서버가 문장만 고쳤거나, 길어서 잘렸거나,
 // 코드 표가 바뀌었으면) 싣지 않는다. 그래서 앱은 받은 코드를 믿고 자기 화면 언어로 다시 그려도 뜻이 어긋나지 않는다.
 import type { Decision, DecisionOption } from "../shared/types.ts";
-import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
-import { isServerTextRef, mustRender, renderServerText, textLang, textRef, titleCodeOf, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
+import { englishOf, ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
+import { isServerTextRef, langsParam, mustRender, renderServerText, textLang, textRef, titleCodeOf, type ServerTextParam, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
 import { endedByRestart, RESTART_EXIT_NOTE } from "./restart-wake.ts";
 
 export interface OptionTextRefs { label: ServerTextRef; desc?: ServerTextRef }
@@ -220,6 +220,15 @@ export function lastErrorParam(lastError: string): string | ServerTextRef {
   if (!exit) return lastError;
   const ref = textRef("activity.exit", { reason: exit[1] === "원인 미확인" ? textRef("word.unknown_cause") : exit[1]!, code: exit[2]! });
   return mustRender(ref, "ko") === lastError ? ref : lastError;
+}
+
+/**
+ * 실행기나 서버가 준 까닭 문장을 글의 값으로 넣을 때. 오류 코드 목록의 대표 문장과 같으면 두 언어를 함께 싣는다. 한국어로 그린 글은 그 문장 그대로다.
+ * 이름·경로가 끼었거나 CLI 가 준 문장은 받은 그대로 둔다.
+ */
+export function detailParam(detail: string): ServerTextParam {
+  const en = englishOf(detail);
+  return en ? langsParam(detail, en) : lastErrorParam(detail);
 }
 
 export { textLang };

@@ -67,7 +67,7 @@ private struct DeliveryNoticeRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label(info.label, systemImage: info.icon).font(CEFont.rowTitle).foregroundStyle(info.tone.color)
                 if let preview = item.preview, !preview.isEmpty {
-                    quoted(preview)
+                    quoted(ServerErrorText.display(preview, code: "note_preview_" + (item.kind ?? "")))
                 }
             }
             VStack(alignment: .leading, spacing: 4) {

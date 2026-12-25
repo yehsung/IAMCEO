@@ -181,7 +181,7 @@ extension PromoSample {
                 desk.work(pm, t("맡긴 일 셋을 확인하는 중", "Checking on the three tasks"), at: at)
                 desk.state["work"] = (desk.state["work"] as? [Object] ?? []) + [
                     work("w-sec3", checkName, "doing", at: at), work("w-sec4", copyName, "doing", at: at), work(SampleStory.autoReplyWorkID, mailName, "doing", at: at)]
-                situation(&desk, t("**자동 답장**을 팀장 셋이 나눠서 만들고 있습니다.", "Three leads are building **auto-replies** together."), at: at)
+                situation(&desk, t("**자동 답장**을 팀장 셋이 나눠서 만들고 있습니다.", "Three staff members are building **auto-replies** together."), at: at)
             case .code:
                 run.version = 1
                 act(&desk, &run, PromoSample.mailID, "tool", t("고치기 src/auto-reply.ts", "Edit src/auto-reply.ts"), at: at)

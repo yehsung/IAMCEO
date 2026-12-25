@@ -22,7 +22,7 @@ Thank you for helping improve IAMCEO. A Korean version follows the English one.
 
 ## Practical notes
 
-- **Clients.** IAMCEO supports native Mac and iPhone apps. Preserve released app HTTP/WebSocket and MCP bridge contracts; the web client was removed on 2026-11-10.
+- **Clients.** IAMCEO's clients are the native Mac and iPhone apps; the web client was removed on 2026-11-10. Do not break the HTTP, WebSocket and MCP bridge contracts that released apps rely on.
 - **Repository rules.** Follow the project's existing rules in the repository documentation. Tests use temporary homes and never a live server.
 - **Third-party code.** Keep its original license and notices. Add it to [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 - **Security problems.** Do not open a public issue or pull request for a vulnerability. Report it privately as described in [SECURITY.md](SECURITY.md).

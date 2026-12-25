@@ -241,6 +241,6 @@ describe("DELETE /api/projects/:id/rules/:rule", () => {
   test("활동 줄은 보고 언어대로 그린다(영어 앱은 코드의 영어 틀로)", () => {
     const ref = textRef("activity.rule_removed_by_owner", { id: "r_x", text: "Use only the headless browser", where: { ko: "Mac 앱", en: "the Mac app" } });
     expect(renderServerText(ref, "ko")).toBe(`대표가 Mac 앱에서 상시 규칙 #r_x "Use only the headless browser"를 뺐습니다`);
-    expect(renderServerText(ref, "en")).toBe(`The owner removed standing rule #r_x "Use only the headless browser" in the Mac app`);
+    expect(renderServerText(ref, "en")).toBe(`You removed standing rule #r_x "Use only the headless browser" in the Mac app`);
   });
 });

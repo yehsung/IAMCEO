@@ -457,7 +457,7 @@ describe("사소", () => {
     const line = t.store.listActivity(t.secretary.id, 500).find(a => a.textCode === "activity.news_reopened_skipped")!;
     expect(line.text).toBe("다시 연 요청의 지난 '끝' 소식 1건은 비서에게 넣지 않았습니다(덧붙인 일을 하는 중)");
     expect(t.store.getDelivery(news[0]!.id)?.lastError ?? "").toContain("다시 연 요청의 지난 '끝' 소식 1건을 뺐습니다");
-    expect(renderServerText(textRef("activity.news_reopened_skipped", { count: "2" }), "en")).toBe("Did not pass 2 outdated 'done' updates for a reopened request to the assistant (the added work is still in progress)");
+    expect(renderServerText(textRef("activity.news_reopened_skipped", { count: "2" }), "en")).toBe("Outdated 'done' updates for a reopened request, not passed to the assistant: 2 (the added work is still in progress)");
   }, SLOW);
 
   test("PM 이 맡긴 뒤 대표가 그 요청을 취소하면 PM 턴 끝의 '맡겼습니다'를 남기지 않는다. 취소 뒤의 정리 지시는 남긴다", async () => {

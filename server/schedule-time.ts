@@ -148,12 +148,15 @@ export function everyText(rule: Pick<ScheduleWhen, "repeat" | "weekdays" | "mont
     : (ko ? `매월 ${monthDay}일` : `on the ${ordinal(monthDay)} of each month`);
 }
 
+/** 문장 가운데에 넣는 때. 영어는 날짜 앞에 on 을 붙인다(today, tomorrow 는 그대로). 한국어는 받은 그대로다. */
+export const inSentence = (when: string, lang: "ko" | "en"): string => lang === "ko" || /^(?:today|tomorrow)\b/.test(when) ? when : `on ${when}`;
+
 /** 예약을 확인하는 한 문장. next 는 첫(또는 다음) 실행이다. */
 export function describeWhen(rule: ScheduleRule, next: number, now: number, lang: "ko" | "en"): string {
   const ko = lang === "ko";
   if (rule.repeat === "once") {
     const text = momentText(next, now, rule.timeZone, lang);
-    return ko ? `${text}에 할게요` : `I'll do it ${/^(?:today|tomorrow) /.test(text) ? "" : "on "}${text}`;
+    return ko ? `${text}에 할게요` : `I'll do it ${inSentence(text, lang)}`;
   }
   const first = dayText(localAt(next, rule.timeZone).date, localAt(now, rule.timeZone).date, lang), time = clockText(rule.time, lang);
   const monthDay = rule.monthDay ?? 1;

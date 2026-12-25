@@ -1684,14 +1684,20 @@ export const DOCTOR_SECRETARY_CHECK_ID = "secretary";
  */
 export type DoctorAction =
   | { kind: "git_hooks_restore"; projectId: string; project: string; reinstall: string[] }
-  | { kind: "service_path_add"; dir: string; commands: string[]; pending: boolean };
+  | { kind: "service_path_add"; dir: string; commands: string[]; pending: boolean; /** 0.4.0: 화면에서 부르는 이름(Java·Android 에뮬레이터). 옛 서버에는 없다. */ label?: string };
 export interface GitHooksRestoreResult { ok: true; reinstall: string[] }
 export interface ServicePathAddResult { ok: true; extraPath: string[]; appliesAfterRestart: true }
 /**
  * 점검 한 항목. ok 정상, warn 확인 필요(돌기는 한다), fail 문제(이대로는 안 된다), unknown 확인하지 못했거나 해당 없음(쓰지 않는 선택 기능).
  * title 은 항목 이름, detail 은 찾은 것, fix 는 일반 사용자가 할 수 있는 고치는 법 한 줄(앱 버튼 이름·설치 명령). 개발자 명령은 쓰지 않는다.
  */
-export interface DoctorCheck { id: string; state: "ok" | "warn" | "fail" | "unknown"; title: string; detail?: string; fix?: string; /** 0.2.13: 단추. 없으면 없다. */ actions?: DoctorAction[] }
+export interface DoctorCheck { id: string; state: "ok" | "warn" | "fail" | "unknown"; title: string; detail?: string; fix?: string; /** 0.2.13: 단추. 없으면 없다. */ actions?: DoctorAction[];
+  /** 0.4.0: 무엇이 안 되는지 한 문장(warn·fail 일 때만). 새 앱은 이것을 제목으로, fix 를 그 아래에, detail 과 more 는 '자세히' 안에 보인다. */
+  problem?: string;
+  /** 0.4.0: 기술 정보(폴더 경로·PATH·설정 이름). 줄마다 하나. 새 앱은 '자세히' 안에만 보인다. */
+  more?: string;
+  /** 0.4.0: 대표가 지금 할 일이 없는 알림이다. 새 앱은 state 가 warn 이어도 앞에 띄우지 않고 참고로 접어 둔다. */
+  advisory?: true }
 /** GET /api/doctor 의 답이자 `iamceo doctor --json` 의 출력. */
 export interface DoctorReport { checkedAt: string; serverVersion: string; checks: DoctorCheck[] }
 /** POST /api/diagnose 의 답. path 는 만든 .zip 의 절대 경로(같은 이름의 폴더가 옆에 있다). */

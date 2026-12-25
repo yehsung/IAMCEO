@@ -160,7 +160,7 @@ export function announceCliUpdate(ctx: Pick<ServerContext, "store" | "push" | "o
   if (quiet) { console.info(`[cli-update] ${name} ${info.latest} 새 판 — 알림을 꺼 두어 알리지 않습니다`); return; }
   try {
     ctx.orch.notifyOperations?.(en ? `IAMCEO · New ${name} version` : `IAMCEO · ${name} 새 판`,
-      en ? `${name} ${info.latest} update is available. Update it in Settings › AI models › Runtime.` : `${name} ${info.latest} 업데이트가 있습니다. 설정 › AI 모델 › 실행 환경에서 업데이트할 수 있습니다.`);
+      en ? `${name} ${info.latest} update is available. Update it in Settings › AI models.` : `${name} ${info.latest} 업데이트가 있습니다. 설정 › AI 모델에서 업데이트할 수 있습니다.`);
   } catch (error) { console.warn("[cli-update] Mac 알림을 띄우지 못했습니다:", (error as Error).message); }
   if (!ctx.push) return;
   try {

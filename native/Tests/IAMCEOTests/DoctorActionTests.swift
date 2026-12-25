@@ -15,7 +15,7 @@ import XCTest
       {"id":"devtools","state":"warn","title":"개발 도구","detail":"git 2.54.0 · GitHub CLI 2.83.0 로그인됨\nIAMCEO가 git 훅을 꺼 둔 프로젝트: 결제 연동",
        "fix":"…","actions":[
         {"kind":"git_hooks_restore","projectId":"p1","project":"결제 연동","reinstall":[".husky"]},
-        {"kind":"service_path_add","dir":"/Users/me/.cargo/bin","commands":["cargo","rustc"],"pending":false},
+        {"kind":"service_path_add","dir":"/Users/me/.cargo/bin","commands":["cargo","rustc"],"pending":false,"label":"Rust"},
         {"kind":"service_path_add","dir":"/opt/homebrew/opt/openjdk@21/bin","commands":["jshell"],"pending":true},
         {"kind":"future_button","dir":"/x"},
         {"kind":"git_hooks_restore","project":"id 없음"},
@@ -35,6 +35,8 @@ import XCTest
         XCTAssertEqual(actions[0], DoctorAction(kind: .gitHooksRestore, projectId: "p1", project: "결제 연동", reinstall: [".husky"]))
         XCTAssertEqual(actions[1].commands, ["cargo", "rustc"])
         XCTAssertFalse(actions[1].pending)
+        // 0.4.0: 도구 이름. 옛 서버(label 없음)면 명령, 그것도 없으면 폴더.
+        XCTAssertEqual(actions.dropFirst().map(\.toolName), ["Rust", "jshell", "/odd"])
         XCTAssertTrue(actions[2].pending)
         XCTAssertEqual(actions[3].commands, [])
         XCTAssertFalse(actions[3].pending)
@@ -47,20 +49,28 @@ import XCTest
         XCTAssertEqual(DoctorAction(kind: .gitHooksRestore, projectId: "p9").projectName, "p9")
     }
 
-    /// 확인 창 글: 무엇이 어디서 바뀌는지, 언제 적용되는지.
-    func testConfirmationSaysWhatChangesAndWhen() {
-        let hooks = DoctorAction(kind: .gitHooksRestore, projectId: "p1", project: "결제 연동", reinstall: [".husky", "lefthook.yml"])
-        XCTAssertEqual(DoctorActionText.confirmTitle(hooks), "결제 연동의 git 훅을 다시 켤까요?")
-        let message = DoctorActionText.confirmMessage(hooks)
-        XCTAssertTrue(message.contains("core.hooksPath=/dev/null"))
-        XCTAssertTrue(message.contains("protocol.file.allow=never"))
-        XCTAssertTrue(message.hasSuffix("되돌린 뒤 훅을 다시 설치해야 할 수 있습니다(.husky, lefthook.yml)"))
-        XCTAssertEqual(DoctorActionText.button(hooks), "되돌리기")
-        let path = DoctorAction(kind: .servicePathAdd, dir: "/Users/me/.cargo/bin", commands: ["cargo"])
-        XCTAssertEqual(DoctorActionText.button(path), "서비스 PATH에 더하기")
-        XCTAssertTrue(DoctorActionText.confirmMessage(path).hasPrefix("/Users/me/.cargo/bin\n\n"))
-        XCTAssertTrue(DoctorActionText.confirmMessage(path).contains("적용은 다음 서버 재시작부터"))
-        XCTAssertTrue(DoctorActionText.confirmMessage(path).contains("서버가 이미 찾는 명령은 바뀌지 않습니다"))
+    /// 확인 창 글: 누르면 무엇이 달라지는지, 언제부터인지, 달라지지 않는 것. 폴더 경로·설정 이름은 적지 않는다('자세히'에 있다).
+    func testConfirmationSaysWhatHappensInPlainWords() {
+        let hooks = DoctorConfirmation.hooks(DoctorAction(kind: .gitHooksRestore, projectId: "p1", project: "결제 연동", reinstall: [".husky", "lefthook.yml"]))
+        XCTAssertEqual(DoctorActionText.confirmTitle(hooks), "결제 연동의 자동 검사를 다시 켤까요?")
+        let message = DoctorActionText.confirmMessage(hooks, canRestart: true)
+        XCTAssertTrue(message.contains("파일과 커밋 기록은 바뀌지 않습니다"))
+        XCTAssertTrue(message.hasSuffix("검사 도구(.husky, lefthook.yml)를 다시 설치해야 할 수 있습니다."))
+        XCTAssertFalse(message.contains("core."))
+
+        let rust = DoctorAction(kind: .servicePathAdd, dir: "/Users/me/.cargo/bin", commands: ["cargo"], label: "Rust")
+        let java17 = DoctorAction(kind: .servicePathAdd, dir: "/a/17/bin", label: "Java"), java21 = DoctorAction(kind: .servicePathAdd, dir: "/a/21/bin", label: "Java")
+        let tools = DoctorConfirmation.tools([rust, java17, java21])
+        XCTAssertTrue(DoctorActionText.confirmMessage(tools, canRestart: true).hasPrefix("Rust, Java\n\n"), "같은 이름은 한 번만")
+        XCTAssertTrue(DoctorActionText.confirmMessage(tools, canRestart: true).contains("대화는 그대로 이어집니다"))
+        XCTAssertTrue(DoctorActionText.confirmMessage(tools, canRestart: false).contains("서버를 다시 시작한 뒤"))
+        for can in [true, false] {
+            let text = DoctorActionText.confirmMessage(tools, canRestart: can)
+            XCTAssertFalse(text.contains("PATH") || text.contains("config.json") || text.contains("/bin"), text)
+        }
+        // 메뉴에서 이름이 겹치는 것만 폴더로 가른다.
+        XCTAssertEqual([rust, java17].map { DoctorActionText.menuTitle($0, among: [rust, java17, java21]) }, ["Rust", "Java (/a/17/bin)"])
+        XCTAssertEqual(DoctorActionText.added([rust]), "추가했습니다: Rust · 서버를 다시 시작하면 적용됩니다")
     }
 
     func testRestoreAndAddPostThenReloadTheList() async throws {
@@ -88,7 +98,7 @@ import XCTest
         XCTAssertEqual(sent.calls[1].body, ["projectId": "p1"])
         XCTAssertEqual(sent.calls[3].body, ["dir": "/Users/me/.cargo/bin"])
         // 되돌린 프로젝트는 다시 읽은 점검표에서 빠지므로 결과는 따로 남긴다(PATH 더하기는 줄의 '적용 전'이 대신한다).
-        XCTAssertEqual(panel.actionNotes["devtools"], ["결제 연동: git 훅을 다시 켰습니다. 훅을 다시 설치해야 할 수 있습니다(.husky)."])
+        XCTAssertEqual(panel.actionNotes["devtools"], ["결제 연동: 자동 검사를 다시 켰습니다. 검사 도구(.husky)를 다시 설치해야 할 수 있습니다. 팀장에게 시켜도 됩니다."])
         XCTAssertTrue(panel.acting.isEmpty)
         XCTAssertTrue(panel.actionErrors.isEmpty)
 
@@ -127,6 +137,19 @@ import XCTest
         reply.set(200, #"{"ok":true,"extraPath":[],"appliesAfterRestart":true}"#)
         await panel.addServicePath(actions[1], checkID: "devtools", api: api)
         XCTAssertNil(panel.actionErrors["path:/Users/me/.cargo/bin"])
+        // 0.4.0: 여럿을 한꺼번에 더하면 차례로 보내고 점검표는 끝에 한 번만 읽는다. 이미 더해 둔 것은 보내지 않는다.
+        let more = DoctorAction(kind: .servicePathAdd, dir: "/opt/tools/bin", commands: ["alpha"])
+        let start = sent.calls.count
+        let all = await panel.addServicePaths([actions[1], actions[2], more], checkID: "devtools", api: api)
+        XCTAssertTrue(all)
+        XCTAssertEqual(sent.calls.dropFirst(start).map(\.path), ["/api/devtools/service-path", "/api/devtools/service-path", "/api/doctor"])
+        // 거절되면 false 라 '추가하고 지금 다시 시작'이 이어서 다시 시작하지 않는다.
+        reply.set(409, #"{"error":"더 추가할 수 없습니다","code":"service_path_full"}"#)
+        let refused = await panel.addServicePaths([more], checkID: "devtools", api: api)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(panel.actionErrors[more.id], "더 추가할 수 없습니다")
+        let none = await panel.addServicePaths([], checkID: "devtools", api: api)
+        XCTAssertFalse(none)
         // 다른 종류의 단추를 잘못 넘기면 보내지 않는다.
         let before = sent.calls.count
         await panel.addServicePath(actions[0], checkID: "devtools", api: api)

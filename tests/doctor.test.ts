@@ -205,6 +205,29 @@ describe("점검 판정", () => {
     expect(en.server!.fix).toContain("Start on this Mac");
   });
 
+  test("0.4.0: 문제에는 무엇이 안 되는지 한 문장(problem)이 붙고, 정상·선택 기능에는 없다. 할 일이 없는 알림은 advisory", () => {
+    const variants: DoctorFacts[] = [
+      healthy(),
+      healthy({ engine: { installed: false, available: false, version: null, detail: null, status: null }, service: { state: "missing" }, server: { state: "running", ready: false, version: "x" } }),
+      healthy({ engine: { installed: true, available: false, version: null, detail: "소켓 없음", status: null }, service: { state: "loaded" }, disk: { freeBytes: 3e9, totalBytes: 9e9 } }),
+      healthy({ engine: { installed: true, available: true, version: null, detail: null, status: { state: "unresponsive" } as DoctorFacts["engine"]["status"] }, service: { state: "not_loaded" } }),
+      healthy({ providers: { claude: { installed: false, login: "no" }, codex: { installed: false, login: "no" } }, codexInUse: true, geminiInUse: true, service: { state: "other_home" } }),
+      healthy({ providers: { claude: { installed: true, login: "no" }, codex: { installed: true, login: "no" } }, codexInUse: true }),
+      healthy({ tailscale: { auto: true, address: null, everOpened: true, status: null }, backup: { ...healthy().backup!, failing: true, failures: 3 } }),
+      healthy({ backup: { ...healthy().backup!, lastSuccessAt: null, homeAgeMs: 30 * 24 * HOUR } }),
+      healthy({ backup: { ...healthy().backup!, missingAttachments: { count: 1, names: ["a.png"] } } }),
+      healthy({ backup: { ...healthy().backup!, missingPictures: { count: 1, files: ["f_a"] } } }),
+    ];
+    for (const facts of variants) for (const lang of ["ko", "en"] as const) for (const check of doctorChecks(facts, lang)) {
+      if (check.state === "warn" || check.state === "fail") expect(check.problem, `${check.id} ${check.detail}`).toBeTruthy();
+      else expect(check.problem).toBeUndefined();
+      expect(check.advisory).toBeUndefined();
+    }
+    const unverified = byId(healthy({ cliVersions: [{ provider: "claude", installed: true, version: "9.9.9", known: false }] })).cli_version!;
+    expect(unverified).toMatchObject({ state: "warn", advisory: true });
+    expect(byId(healthy({ disk: { freeBytes: 3e9, totalBytes: 9e9 } })).disk!.problem).toBe("Mac의 저장 공간이 부족합니다(3.0 GB 남음)");
+  });
+
   test("명령줄 출력: 표시와 고치는 법, 요약 줄", () => {
     const report = doctorReport(healthy({ server: { state: "down" }, disk: { freeBytes: 3e9, totalBytes: 9e9 } }), "ko", "0.2.4");
     const text = formatDoctorReport(report, "ko");
@@ -310,7 +333,7 @@ describe("점검 판정: Gemini(Antigravity CLI)", () => {
     for (const facts of variants) for (const lang of ["ko", "en"] as const) for (const check of doctorChecks(facts, lang)) {
       expect(`${check.detail ?? ""} ${check.fix ?? ""}`).not.toMatch(/bun run|setup:core|iamceo open/);
       if (check.state === "fail" || check.state === "warn") expect(check.fix).toBeDefined();
-      for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix"]).toContain(key);
+      for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix", "problem", "advisory"]).toContain(key);
     }
     const text = formatDoctorReport(doctorReport(healthy({ geminiInUse: true }), "ko", "0.2.10"), "ko");
     expect(text).toContain("✗ Gemini — Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다");
@@ -560,7 +583,7 @@ describe("GET /api/doctor", () => {
     expect(checks.tailscale!.state).toBe("unknown");
     // 막 만든 DB 라 백업이 없는 것은 아직 문제가 아니다.
     expect(checks.backup!.state).toBe("unknown");
-    for (const check of report.checks) for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix"]).toContain(key);
+    for (const check of report.checks) for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix", "problem", "advisory"]).toContain(key);
   });
 
   test("Codex 를 쓰는 팀장이 있는데 Codex 가 없으면 문제다. 영어로도 준다", async () => {

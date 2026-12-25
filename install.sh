@@ -58,6 +58,15 @@ check_running() {
 }
 check_running
 
+# Find out before the download, not after it, that this account cannot write to the install folder.
+PARENT=$DIR
+while [ ! -e "$PARENT" ]; do PARENT=$(dirname "$PARENT"); done
+if [ ! -d "$PARENT" ] || [ ! -w "$PARENT" ]; then
+  say "$(t "$DIR 폴더에 쓸 권한이 없습니다. 관리자 계정이 아니면 내 홈의 응용 프로그램 폴더에 설치할 수 있습니다:" "You do not have permission to write to $DIR. Without an administrator account, install into the Applications folder in your home instead:")" >&2
+  say "  curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | IAMCEO_INSTALL_DIR=\"\$HOME/Applications\" sh" >&2
+  die '아무것도 받거나 바꾸지 않았습니다.' 'Nothing was downloaded or changed.'
+fi
+
 VERSION=${IAMCEO_VERSION:-}
 if [ -n "$VERSION" ]; then
   VERSION=${VERSION#v}
@@ -74,11 +83,17 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/iamceo-install.XXXXXX")
 MOUNTED=0
 STAGE=
 INSTALLED=0
+# macOS 27 prints deprecation warnings for hdiutil even when it works. Show what it said only when it fails.
+disk_image() {
+  if hdiutil "$@" >/dev/null 2>"$TMP/hdiutil.log"; then return 0; fi
+  cat "$TMP/hdiutil.log" >&2
+  return 1
+}
 cleanup() {
   STATUS=$?
   trap - 0
   if [ "$MOUNTED" = 1 ]; then
-    if ! hdiutil detach "$TMP/mount" >/dev/null; then
+    if ! disk_image detach "$TMP/mount"; then
       say "$(t '디스크 마운트를 해제하지 못했습니다' 'Could not unmount the disk image'): $TMP/mount" >&2
       [ "$STATUS" -ne 0 ] || STATUS=1
     else
@@ -121,7 +136,7 @@ say "$(t '받는 중' 'Downloading'): $BASE/$ASSET"
 curl -fL --progress-bar -o "$TMP/$ASSET" "$BASE/$ASSET" || die 'DMG를 받지 못했습니다.' 'Could not download the DMG.'
 GOT=$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')
 [ "$(printf '%s' "$WANT" | tr 'A-F' 'a-f')" = "$GOT" ] || die 'SHA-256이 맞지 않습니다.' 'The SHA-256 checksum does not match.'
-hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$TMP/mount" "$TMP/$ASSET" >/dev/null || die 'DMG를 마운트하지 못했습니다.' 'Could not mount the DMG.'
+disk_image attach -readonly -nobrowse -noautoopen -mountpoint "$TMP/mount" "$TMP/$ASSET" || die 'DMG를 마운트하지 못했습니다.' 'Could not mount the DMG.'
 MOUNTED=1
 [ -d "$TMP/mount/IAMCEO.app" ] && [ ! -L "$TMP/mount/IAMCEO.app" ] || die 'DMG에 IAMCEO.app이 없습니다.' 'The DMG does not contain IAMCEO.app.'
 # Verify on the read-only mount, before anything is read from the bundle or written to the install folder:
@@ -144,7 +159,7 @@ check_running
 if [ -e "$APP" ]; then mv "$APP" "$STAGE/previous.app" || die '이전 앱을 보관하지 못했습니다.' 'Could not set the previous app aside.'; fi
 mv "$STAGE/IAMCEO.app" "$APP" || die '앱을 설치하지 못했습니다.' 'Could not install the app.'
 INSTALLED=1
-hdiutil detach "$TMP/mount" >/dev/null || die 'DMG를 해제하지 못했습니다.' 'Could not unmount the DMG.'
+disk_image detach "$TMP/mount" || die 'DMG를 해제하지 못했습니다.' 'Could not unmount the DMG.'
 MOUNTED=0
 open "$APP" || die "앱은 설치됐습니다. $APP 을 직접 여세요." "The app is installed. Open $APP yourself."
 say "$(t '설치했습니다' 'Installed'): $APP ($VERSION)"

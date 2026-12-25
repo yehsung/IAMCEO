@@ -1,6 +1,6 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { service, waitForReadiness } from "../bin/iamceo.ts";
 import { loadConfig } from "../server/config.ts";
@@ -125,6 +125,33 @@ test("installer: English messages when IAMCEO_LANG or LANG is not Korean, Korean
   expect(refused.code).not.toBe(0);
   expect(refused.output).toContain("IAMCEO install failed: IAMCEO_INSTALL_DIR must be an absolute path.");
   expect(refused.output).not.toContain("설치 실패");
+});
+
+test("installer: an install folder this account cannot write to stops before any download and shows the other folder", () => {
+  const f = fixture(), locked = join(f.path, "locked"); mkdirSync(locked); chmodSync(locked, 0o555);
+  try {
+    for (const dir of [locked, join(locked, "new", "Applications")]) {
+      const refused = f.run({ IAMCEO_INSTALL_DIR: dir });
+      expect(refused.code).not.toBe(0);
+      expect(refused.output).toContain('IAMCEO_INSTALL_DIR="$HOME/Applications" sh');
+      expect(refused.output).toContain("아무것도 받거나 바꾸지 않았습니다");
+      expect(existsSync(join(f.path, "download.log"))).toBe(false);
+    }
+    const english = f.run({ IAMCEO_INSTALL_DIR: locked, IAMCEO_LANG: "en" });
+    expect(english.output).toContain("You do not have permission to write to");
+    // 없는 폴더라도 만들 수 있으면 예전처럼 만들어 설치한다.
+    const fresh = f.run({ IAMCEO_INSTALL_DIR: join(f.path, "home apps", "Applications") });
+    expect(fresh.code, fresh.output).toBe(0);
+  } finally { chmodSync(locked, 0o755); }
+});
+
+test("installer: hdiutil warnings show only when it fails", () => {
+  const f = fixture(), hdiutil = join(f.bin, "hdiutil");
+  writeFileSync(hdiutil, readFileSync(hdiutil, "utf8").replace("\n", "\necho 'hdiutil: WARNING: deprecated' >&2\n"));
+  const ok = f.run(); expect(ok.code, ok.output).toBe(0);
+  expect(ok.output).not.toContain("deprecated");
+  const failed = f.run({ MOCK_DETACH_FAIL: "1" }); expect(failed.code).not.toBe(0);
+  expect(failed.output).toContain("deprecated");
 });
 
 test("installer: pinned version replaces an existing stopped app", () => {

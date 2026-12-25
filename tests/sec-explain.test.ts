@@ -14,6 +14,11 @@ describe("승인 설명", () => {
       ["sh < a.sh", SCRIPT], ["bash -s < a.sh", SCRIPT], ["bash -n a.sh", CHECKED], ["node --check a.js", CHECKED], ["node a.js --test", "a.js 스크립트를 실행"], ["node a.js --check", "a.js 스크립트를 실행"]]);
     never([["node --check -r ./b.js a.js", CHECKED], ["node --import ./b.js --test", TEST], ["node -r ./b.js --check a.js", CHECKED]]);
   });
+  test("node 가 먼저 불러오는 것: 파일이면 그 파일을, 패키지면 원래 하는 일을 말한다", () => {
+    each([["node --import tsx --test tests/a.test.ts", TEST], ["node --import tsx src/a.ts", "a.ts 스크립트를 실행"], ["node -r dotenv/config server.js", "server.js 스크립트를 실행"], ["node --import=tsx src/a.ts", "a.ts 스크립트를 실행"],
+      ["node --import ./b.js --test", "b.js 스크립트를 실행"], ["node --check -r ./b.js a.js", "b.js 스크립트를 실행"], ["node --check -r pkg a.js", "pkg 스크립트를 실행"], ["node --import 'data:text/javascript,x()' a.js", "직접 적힌 코드"], ["node --import \"$X\" --test", "직접 적힌 코드"]]);
+    each([["rsync -az --rsync-path='sudo rsync' a h:b", UNKNOWN]]);
+  });
   test("받아서 돌리는 패키지, 다른 프로그램을 돌리는 옵션을 가볍게 말하지 않는다", () => {
     each([["npx -p some-pkg tsc --noEmit", "some-pkg 프로그램"], ["bunx --package=some-pkg eslint .", "some-pkg 프로그램"], ["npx tsc --noEmit", CHECKED], ["uv run -n pytest", ko("uv run pytest")],
       ["rsync -e 'sh -c x' ssh:a b", UNKNOWN], ["rsync -az -e 'ssh -o ProxyCommand=x' h:a b", UNKNOWN], ["sqlite3 a.db '.sh ls'", UNKNOWN], ["sqlite3 a.db '.sy ls'", UNKNOWN],

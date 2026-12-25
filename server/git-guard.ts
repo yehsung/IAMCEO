@@ -351,7 +351,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     }
     // 받아 오면서 이 저장소의 브랜치를 옮기는 꼴(`<원격> 가:나`). 원격 추적 ref 와 태그로 받는 것은 그대로 둔다.
     if (cmd === "fetch" || cmd === "pull") {
-      const s = split(args, ["--depth", "--deepen", "--shallow-since", "--shallow-exclude", "-j", "--jobs", "--upload-pack", "--refmap", "-o", "--server-option", "--negotiation-tip", "--filter", ...(cmd === "pull" ? ["-s", "-X", "--strategy", "--strategy-option"] : [])]);
+      const s = split(args.map((a) => a.replace(/^--refma?(?==|$)/, "--refmap")), ["--depth", "--deepen", "--shallow-since", "--shallow-exclude", "-j", "--jobs", "--upload-pack", "--refmap", "-o", "--server-option", "--negotiation-tip", "--filter", ...(cmd === "pull" ? ["-s", "-X", "--strategy", "--strategy-option"] : [])]);
       const targets = [...operands(s).slice(1), ...(s.values["--refmap"] ?? [])].filter((spec) => spec.includes(":")).map(specTarget).filter((dst) => dst !== "");
       const moves = own ? targets.some((dst) => !/^(?:refs\/)?(?:remotes|tags)\//.test(dst)) || (cmd === "fetch" && hasFlag(s.flags, ["--update-head-ok"], "u"))
         : targets.some((dst) => specHits(dst, ctx.base) || specHits(dst, "iamceo/") || /^(?:(?:refs\/)?heads\/|refs\/)?iamceo\//.test(dst));

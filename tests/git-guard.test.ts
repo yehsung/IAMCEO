@@ -95,7 +95,7 @@ describe("판정 표(W8)", () => {
       // 0.5.0 점검: 받아 오면서 브랜치를 옮기는 꼴, 목적지를 달리 적은 push, 줄여 적은 긴 옵션, env 로 옮긴 폴더, 파일로 내보내는 읽기 명령.
       ["git fetch", wt, "ok"], ["git fetch --all --prune", wt, "ok"], ["git fetch origin main", wt, "ok"], ["git fetch origin +refs/heads/*:refs/remotes/origin/*", wt, "ok"], ["git fetch origin refs/tags/v1:refs/tags/v1", wt, "ok"],
       ["git fetch https://example.invalid/x.git main", wt, "ok"], ["git fetch . HEAD:main", wt, "no"], ["git fetch origin x:refs/heads/y", wt, "no"], ["git fetch origin pull/1/head:pr-1", wt, "no"], ["git fetch -u origin main", wt, "no"],
-      ["git fetch origin --refmap=refs/heads/*:refs/heads/* main", wt, "no"],
+      ["git fetch origin --refmap=refs/heads/*:refs/heads/* main", wt, "no"], ["git fetch origin --refm=refs/heads/x:refs/heads/main x", wt, "no"], ["git fetch --refma refs/heads/x:refs/heads/main origin x", wt, "no"],
       ["git push origin HEAD:heads/main", wt, "no"], ["git push origin refs/heads/*:refs/heads/*", wt, "no"], ["git push origin HEAD:heads/iamceo/pay", wt, "ok"],
       ["git push origin --del iamceo/pay", wt, "no"], ["git push --forc origin iamceo/pay", wt, "no"], ["git push --mirr", wt, "no"], ["git push --dry-run origin iamceo/pay", wt, "ok"], ["git push --follow-tags origin iamceo/pay", wt, "ok"],
       [`env -C ${project} git commit -m x`, wt, "no"], [`env --chdir=${project} git commit -m x`, wt, "no"], [`env -C ${project} git log`, wt, "ok"], [`env -C ${project} rm -rf src`, wt, "no"], [`env -C ${wt} git commit -m x`, project, "ok"],

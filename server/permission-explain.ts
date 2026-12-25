@@ -482,11 +482,22 @@ class Reading {
     if (this.fetched(args.filter(arg => /^[<$`]/.test(arg.text)), command)) return;
     if (name === "deno") { const sub = args[0]?.text; if (sub === "test") { this.add("test", name); return; } if (sub === "lint" || sub === "check") { this.add("code_check", name); return; } if (sub === "run") args = args.slice(1); else if (sub && !/[./]/.test(sub)) { this.unknown = true; return; } }
     if (name === "node") {
-      const end = args.findIndex(arg => !/^-./.test(arg.text)), given = args.slice(0, end < 0 ? undefined : end);
-      // 먼저 불러오는 모듈은 검사만 하는 때에도 실행된다.
-      if (given.some(arg => /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=|$)/.test(arg.text))) { this.add("run_code", name, { hidden: "code" }); return; }
+      // 먼저 불러오는 모듈(--import tsx)을 따로 모은다. 검사만 하는 때에도 실행된다.
+      const loads: Word[] = [], given: Word[] = [];
+      let i = 0;
+      for (; i < args.length && /^-./.test(args[i]!.text); i++) {
+        const load = /^(?:-r|--require|--import|--loader|--experimental-loader)(?:=(.*))?$/s.exec(args[i]!.text);
+        if (!load) given.push(args[i]!); else if (load[1] !== undefined) loads.push({ ...args[i]!, text: load[1] }); else if (args[++i]) loads.push(args[i]!);
+      }
+      args = [...given, ...args.slice(i)];
+      const check = given.some(arg => /^(?:-c|--check)$/.test(arg.text));
+      for (const load of loads) {
+        if (load.dyn || /^[a-z]+:(?!\/\/)/i.test(load.text) && !load.text.startsWith("node:")) this.add("run_code", name, { hidden: "code" });
+        // 패키지 이름이면 그 뒤에 하는 일을 말한다. 파일이면 그 파일도 실행된다.
+        else if (check || /^(?:\.{0,2}\/|~|file:)|:\/\//.test(load.text)) this.script(load, load.text);
+      }
       if (given.some(arg => arg.text === "--test")) { this.add("test", name); return; }
-      if (given.some(arg => /^(?:-c|--check)$/.test(arg.text))) { this.add("code_check", name); return; }
+      if (check) { if (!loads.length) this.add("code_check", name); return; }
     }
     if (name === "perl" && args.some(arg => /^-\w*i/.test(arg.text))) this.add("edit", name, { names: split(args, "e E").rest });
     if (args.some((arg, i) => /^(?:-\w*[ce]|-p|-pe|-r|-E|--eval|--print)$/.test(arg.text) && args.slice(0, i).every(before => /^-/.test(before.text)))) { this.add("run_code", name, { hidden: "code" }); return; }
@@ -972,7 +983,7 @@ const HANDLERS: Record<string, Handler> = {
   scp: always("copy_remote"), sftp: always("copy_remote"),
   rsync: ({ args, add, unknown }) => {
     const via = split(args, "e T f M B rsh rsync-path").pairs;
-    if (via.some(([flag, word]) => /^(?:e|rsh)$/.test(flag) ? word.dyn || !/^(?:\/usr\/bin\/)?ssh(?=\s|$)/.test(word.text) || /command|\s-\w*F/i.test(word.text) : flag === "rsync-path" && !/^(?:sudo )?(?:\/[\w/.-]+\/)?rsync$/.test(word.text))
+    if (via.some(([flag, word]) => /^(?:e|rsh)$/.test(flag) ? word.dyn || !/^(?:\/usr\/bin\/)?ssh(?=\s|$)/.test(word.text) || /command|\s-\w*F/i.test(word.text) : flag === "rsync-path" && !/^(?:\/[\w/.-]+\/)?rsync$/.test(word.text))
       || args.some(arg => /^--rs(?!h(?:=|$)|ync-path(?:=|$))/.test(arg.text))) unknown();
     if (args.some(arg => /^--(?:del|remove-source-files)/.test(arg.text))) add("sync_delete");
     add(args.some(arg => /^[^/\s]+:/.test(arg.text)) ? "copy_remote" : "copy");

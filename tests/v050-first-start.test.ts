@@ -2,7 +2,7 @@
 // - 엔진의 영어 오류 대신 무엇이 없는지 말한다. 대표의 글에도 할 일을 적는다.
 // - 프로젝트를 만든 뒤에도 PM 의 AI 를 바꿔 다시 시작할 수 있다.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { coreSetup, type CoreEnv } from "./fixtures/core-harness.ts";
@@ -42,7 +42,11 @@ describe("쓸 AI 가 이 Mac 에 없다", () => {
     const sent = await t.orch.sendUserMessage(hq.id, { text: "안녕하세요" });
     await t.waitFor("보류", () => t.store.getMessage(sent.id)?.delivery === "held");
     expect(t.store.getMessage(sent.id)).toMatchObject({ deliveryNote: ERROR_CODES.held_claude_missing.ko, deliveryCode: "held_claude_missing" });
-  }, 30_000);
+    // 적은 대로 설치하면 앱에서 아무것도 누르지 않아도 전달된다.
+    mkdirSync(join(t.home, "bin"), { recursive: true });
+    writeFileSync(join(t.home, "bin", "claude"), "", { mode: 0o755 });
+    await t.waitFor("설치한 뒤 전달", () => t.store.getMessage(sent.id)?.delivery === "delivered", 20_000);
+  }, 40_000);
 });
 
 test("작업 폴더가 없으면 그 폴더를 말한다", async () => {

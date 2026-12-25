@@ -652,6 +652,14 @@ describe("도중에 끊긴 업그레이드와 되돌리기", () => {
     }
   });
 
+  test("되돌리다 앱을 바꾸기 전에 끊긴 뒤 upgrade 로 새 판을 켜면, 되돌리는 중이라는 표시가 남지 않는다", async () => {
+    const { f, source, record, dir } = await upgraded();
+    f.service.launchctl("bootout");
+    markRollingBack(f.home, record.id, true);
+    expect(await upgrade({ from: source }, f.deps())).toMatchObject({ status: "current", to: "0.2.4" });
+    expect([f.service.current, existsSync(join(dir, "rolling-back"))]).toEqual(["0.2.4", false]);
+  });
+
   test("옛 앱을 옮긴 직후 끊겨 앱이 없어도 upgrade 와 rollback 이 모두 된다", async () => {
     for (const next of ["upgrade", "rollback"] as const) {
       const { f, source, cut } = await upgraded();

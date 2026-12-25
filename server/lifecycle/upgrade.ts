@@ -16,7 +16,7 @@ import {
 } from "./launchd.ts";
 import { adoptionLine, describeRehearsal, rehearseDatabase, type Rehearse } from "./rehearse.ts";
 import { compareVersions, releaseSource, stageRelease, type ReleaseTools } from "./release.ts";
-import { databaseSchema, moveBundle, restoreDatabase, snapshotDatabase, waitHomeOwner, waitReady, type ReadinessCheck } from "./runtime.ts";
+import { databaseSchema, keepLink, moveBundle, pendingWal, restoreDatabase, snapshotDatabase, waitHomeOwner, waitReady, type ReadinessCheck } from "./runtime.ts";
 import { planStepDown, schedulesLine, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type ProgramProcesses, type StepDownPlan } from "./step-down.ts";
 import { claimUpgrade, clearUnfinishedUpgrades, isRollingBack, keptAsideCopies, latestRollbackTarget, markRollingBack, newUpgradeId, pruneUpgradeRecords, saveUpgradeRecord, upgradeDir, type UpgradeRecord } from "./state.ts";
 import { endStraySessions } from "./stray-sessions.ts";
@@ -221,6 +221,8 @@ async function finishInterrupted(inst: Extract<Installation, { kind: "release" }
   if (!loaded) await startService(ctx.control);
   await ctx.readiness(config, { buildId: probe(ctx, [inst.daemon], "build-id"), version }, timeoutMs);
   if (record) save(record, { phase: "done", finishedAt: ctx.now().toISOString() });
+  // 되돌리다 앱을 바꾸기 전에 끊긴 것이면 이 판을 쓰기로 했다. 표시를 남기면 다음 rollback 이 새 되돌리기를 끊긴 것의 이어하기로 안다.
+  if (latest?.to.version === version) markRollingBack(inst.home, latest.id, false);
   return true;
 }
 
@@ -235,7 +237,9 @@ async function putDatabaseBack(home: string, aside: string, attempt: string, ctx
   try {
     const live = join(owner.home, "iamceo.db");
     mkdirSync(attempt, { recursive: true, mode: 0o700 });
-    for (const suffix of ["", "-wal", "-shm"]) if (existsSync(live + suffix)) renameSync(live + suffix, join(attempt, `iamceo.db${suffix}`));
+    // restoreDatabase 와 같은 까닭으로, 할 수 있으면 DB 가 없는 순간을 만들지 않는다: 이름을 하나 더 붙여 두고 한 번에 덮는다.
+    const linked = !pendingWal(live) && !pendingWal(join(aside, "iamceo.db")) && existsSync(join(aside, "iamceo.db")) && keepLink(live, join(attempt, "iamceo.db"));
+    for (const suffix of linked ? ["-wal", "-shm"] : ["", "-wal", "-shm"]) if (existsSync(live + suffix)) renameSync(live + suffix, join(attempt, `iamceo.db${suffix}`));
     for (const suffix of ["", "-wal", "-shm"]) {
       const kept = join(aside, `iamceo.db${suffix}`);
       if (existsSync(kept)) renameSync(kept, live + suffix);

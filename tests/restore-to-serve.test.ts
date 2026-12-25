@@ -174,6 +174,8 @@ test("같은 자리에 되살리고 실행 엔진이 켜져 있으면, 되살린
   const db = openDb(join(source, "iamceo.db")), store = new Store(db, new Bus());
   const project = store.createProject({ name: "가게", cwd: root });
   const lead = store.createMember({ projectId: project.id, handle: "lead", name: "가게 총괄", kind: "conductor", status: "idle", backend: "core", sessionId: crypto.randomUUID(), paneId: "t1" });
+  // 엔진을 다시 켠 사이 주소가 바뀌어, 옛 DB 가 이 직원의 것으로 아는 t2 에는 지금 총괄의 새 세션이 떠 있다. 주소만 보고 남기면 안 된다.
+  store.createMember({ projectId: project.id, handle: "other", name: "문서 정리", kind: "worker", status: "idle", backend: "core", sessionId: crypto.randomUUID(), paneId: "t2" });
   db.close();
   const snapshot = createBackup({ home: source, backupDir: join(root, "b") });
   const iamceo = async (args: string[]) => {

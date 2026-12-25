@@ -3,14 +3,22 @@
 // 옛 판을 켜기 전에, 되돌린 DB 가 모르는 IAMCEO 세션만 끝낸다. DB 가 아는 세션은 그대로 이어진다.
 import { Database } from "bun:sqlite";
 import { say } from "../cli-text.ts";
-import type { CoreControl } from "./uninstall.ts";
+import type { CoreControl, CoreTerminalInfo } from "./uninstall.ts";
 
-/** 이 DB 의 직원들이 가리키는 터미널. 서버가 꺼져 있고 홈 잠금을 쥔 채 부른다. */
-export function knownTerminals(dbPath: string): Set<string> {
+/**
+ * 이 DB 의 직원들이 가리키는 터미널(주소 → 직원과 세션 세대). 주소만으로는 모자라다: 엔진을 다시 켜면 주소(t1, t2, …)를 처음부터 다시 쓰므로 옛 DB 의 t1 이
+ * 지금은 다른 직원의 터미널일 수 있다. 서버가 꺼져 있고 홈 잠금을 쥔 채 부른다.
+ */
+export function knownTerminals(dbPath: string): Map<string, { member: string; generation: string | null }[]> {
   // 읽기 전용은 -shm 없이 남은 WAL DB 를 못 연다(databaseSchema 와 같은 까닭). 쓰지는 않는다.
-  const db = new Database(dbPath, { readwrite: true, create: false });
-  try { return new Set(db.query<{ pane_id: string }, []>("SELECT pane_id FROM members WHERE pane_id IS NOT NULL").all().map(row => row.pane_id)); }
-  finally { db.close(); }
+  const db = new Database(dbPath, { readwrite: true, create: false }), known = new Map<string, { member: string; generation: string | null }[]>();
+  try {
+    for (const row of db.query<Record<string, unknown>, []>("SELECT * FROM members WHERE pane_id IS NOT NULL").all()) {
+      const pane = String(row.pane_id);
+      known.set(pane, [...known.get(pane) ?? [], { member: String(row.id), generation: row.session_generation == null ? null : String(row.session_generation) }]);
+    }
+  } finally { db.close(); }
+  return known;
 }
 
 /** 돌려주는 값은 끝낸 수. 끝내지 못하면 엔진을 끈다(직원들은 다음에 켤 때 같은 대화로 다시 열린다). 그것도 안 되면 경고만 남긴다. */
@@ -19,7 +27,9 @@ export async function endStraySessions(core: CoreControl, dbPath: string, log: (
   try {
     if (!await core.answers()) return 0;
     const known = knownTerminals(dbPath);
-    const stray = (await core.terminals()).filter(t => t.state === "live" && t.labels?.["iamceo.member"] && !known.has(t.address));
+    // 세대 라벨이 없는 터미널(옛 판이 띄움)과 세대를 모르는 옛 DB 는 직원만 견준다.
+    const mine = (t: CoreTerminalInfo) => known.get(t.address)?.some(k => k.member === t.labels!["iamceo.member"] && (k.generation === null || (t.labels!["iamceo.generation"] ?? k.generation) === k.generation)) ?? false;
+    const stray = (await core.terminals()).filter(t => t.state === "live" && t.labels?.["iamceo.member"] && !mine(t));
     for (const terminal of stray) { await core.kill(terminal.address); ended++; }
     if (ended) log(say(`되돌린 DB 가 모르는 팀장 세션 ${ended}개를 끝냈습니다(그대로 두면 팀장이 글을 받지 못합니다).`,
       `Ended ${ended} session(s) the restored database does not know about (left running, they would keep members from receiving messages).`));

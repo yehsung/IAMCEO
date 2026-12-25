@@ -2370,7 +2370,7 @@ export class Orchestrator implements OrchestratorApi {
       this.recoverStep("바로 말 전하기 표시", () => this.interject.sweep());
       await this.recoverStops();
       // 0.5.0: 프로젝트 폴더가 바뀐 뒤 앞 폴더에 남은 직원을 다시 열기 전에 옮긴다(예전 판에서 어긋난 것 포함).
-      for (const project of this.store.listProjects()) this.recoverStep(`${project.id} 작업 폴더`, () => { this.folders.findDrift(project); this.folders.settleProject(project); });
+      for (const project of this.store.listProjects()) this.recoverStep(`${project.id} 작업 폴더`, () => { this.folders.settleProject(this.folders.findDrift(project)); });
       // 0.4.0: 비서 모드를 정한 뒤, 세션을 다시 열기 전에 어느 프로젝트가 팀장마다 폴더를 나눌 수 있는지 본다. 뒤에 하면 세션을 두 번 다시 연다.
       if (this.worktrees.writesAllowed()) await this.worktrees.refreshAll().catch(e => console.warn("작업본 자격 확인 실패:", (e as Error).message));
       // 0.3.0(W6 기동): 작업본 기록이 있거나 켜진 프로젝트만, 쓰기 서버만. 세션을 다시 열기 전에 지우는 중·닫는 중을 마저 한다.

@@ -1,6 +1,6 @@
 // 업그레이드·되돌리기·제거가 함께 쓰는 서버 확인과 DB·폴더 다루기.
 import { Database } from "bun:sqlite";
-import { chmodSync, closeSync, constants, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, closeSync, constants, copyFileSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { say } from "../cli-text.ts";
 import { cloneDatabase } from "../backup.ts";
@@ -112,6 +112,13 @@ export function snapshotDatabase(source: string, target: string): number {
   } finally { copy.close(); }
 }
 
+/** 아직 본 파일에 합치지 않은 -wal 이 있는가. 그때는 본 파일과 함께 다뤄야 한다. */
+export function pendingWal(db: string): boolean { return existsSync(db + "-wal") && statSync(db + "-wal").size > 0; }
+/** 같은 파일에 이름을 하나 더 붙인다. 링크를 못 만드는 볼륨이거나 파일이 없으면 false. */
+export function keepLink(file: string, name: string): boolean {
+  try { linkSync(file, name); return true; } catch { return false; }
+}
+
 /**
  * 홈의 DB 를 사본으로 되돌린다. 지금 DB(-wal·-shm 포함)는 지우지 않고 aside 폴더로 옮긴다.
  * 호출하는 쪽이 홈 잠금을 쥐고 있어야 한다(서버가 꺼져 있다는 증거).
@@ -122,17 +129,22 @@ export function restoreDatabase(owner: HomeOwner, snapshot: string, aside: strin
   // 사본을 다 옮겨 적은 뒤에야 지금 DB 를 뺀다. 예전에는 먼저 빼서, 복사가 실패하면(디스크 가득 참 등) DB 가 없는 홈이 남고 서버가 빈 DB 로 떴다.
   const temp = join(owner.home, `.iamceo.db.restore-${process.pid}`);
   const moved: string[] = [];
+  let linked = false;
   try {
     rmSync(temp, { force: true }); // 같은 번호의 프로세스가 도중에 죽어 남긴 것
     copyFileSync(snapshot, temp, constants.COPYFILE_EXCL);
     chmodSync(temp, 0o600);
     fsyncFile(temp);
-    for (const suffix of ["", "-wal", "-shm"]) {
+    // 0.5.0: 옆 사본은 이름만 하나 더 붙여(하드 링크) 만들고 사본으로 한 번에 덮는다. 먼저 빼면 그 사이에 꺼졌을 때 DB 가 없는 홈이 남고, 이미 돌려놓은 옛 판은
+    // 끊긴 되돌리기를 몰라 빈 DB 로 뜬다. 아직 본 파일에 합치지 않은 -wal 이 있으면 둘이 갈라지지 않게 예전처럼 함께 옮긴다.
+    if (existsSync(live) && !pendingWal(live)) { mkdirSync(aside, { recursive: true, mode: 0o700 }); linked = keepLink(live, join(aside, "iamceo.db")); }
+    for (const suffix of linked ? ["-wal", "-shm"] : ["", "-wal", "-shm"]) {
       if (existsSync(live + suffix)) { mkdirSync(aside, { recursive: true, mode: 0o700 }); renameSync(live + suffix, join(aside, `iamceo.db${suffix}`)); moved.push(suffix); }
     }
     renameSync(temp, live);
   } catch (error) {
     for (const suffix of moved) renameSync(join(aside, `iamceo.db${suffix}`), live + suffix);
+    if (linked) rmSync(join(aside, "iamceo.db"), { force: true });
     rmSync(temp, { force: true });
     throw error;
   }

@@ -267,7 +267,7 @@ describe("ToolPermissions: 카드를 띄우고 대표의 답을 훅에 돌려준
     expect(TOOL_PERMISSION_NOTE_ONLY).toBe("허용·거절 가운데 하나를 고르세요. 메모만 보내면 거절로 처리합니다.");
     for (const file of ["troubleshooting.md", "troubleshooting.en.md"]) {
       const text = readFileSync(join(import.meta.dir, "..", "docs", "guide", file), "utf8");
-      expect(text).toContain(file.endsWith(".en.md") ? "A note sent without choosing counts as **거절** (Deny)" : "메모만 보내면 거절로 처리합니다");
+      expect(text).toContain(file.endsWith(".en.md") ? "A note sent without choosing counts as **Deny**" : "메모만 보내면 거절로 처리합니다");
     }
   });
 

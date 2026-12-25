@@ -184,7 +184,8 @@ describe("Codex 의 턴 끝 글", () => {
     expect(read(user(`글 ${MARK}`), said("찾아볼게요"), call, end())).toEqual({ state: "done", text: "" });
   });
 
-  test("진짜 실행기: Codex 비서가 글로만 답하면 그 글이 대표에게 가고, 다시 묻는 턴이 붙지 않는다", async () => {
+  // early: 넣은 봉투를 저장소가 '받아들임'으로 적기 전에 턴이 끝난다(아주 빠른 턴, 바쁜 Mac). 예전에는 어느 글의 답인지 몰라 답을 버리고 다시 물었다.
+  test.each([["", false], [" (봉투를 적기 전에 끝난 턴)", true]] as const)("진짜 실행기: Codex 비서가 글로만 답하면 그 글이 대표에게 가고, 다시 묻는 턴이 붙지 않는다%s", async (_name, early) => {
     let home = "", secretaryId = "", secretaryTurns = 0;
     const id = "01a20fab-29ba-7253-950e-33ad2bc48712", rollout = () => join(home, "codex-home", "sessions", "2026", "11", "24", `rollout-test-${id}.jsonl`);
     const t = await coreSetup({ timings: { secretaryChat: { gatherMs: 0 } }, onTurn: ctx => {
@@ -205,6 +206,7 @@ describe("Codex 의 턴 끝 글", () => {
       await t.orch.setSecretaryMode(t.project.id, { enabled: true, cli: "codex" });
       secretaryId = t.store.getSecretary(t.project.id)!.id;
       t.core.setScreen(secretaryId, "\n› Ask Codex to do anything\n\n  GPT-6-Luna low · ~/workspace/sample-app\n  ? for shortcuts\n");
+      if (early) t.store.lastWrittenRun = () => null;
       const asked = await t.orch.sendUserMessage(t.project.id, { text: "안녕하세요" });
       const answer = await t.waitFor("답 글", () => t.store.listMessages(t.project.id, { limit: 100 }).find(m => m.memberId === secretaryId && !m.mine));
       expect(answer).toMatchObject({ kind: "답변", body: "안녕하세요. 무엇을 도와드릴까요?", replyTo: asked.id });

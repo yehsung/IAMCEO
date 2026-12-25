@@ -25,6 +25,8 @@ export type ServerFacts =
   | { state: "starting" }
   | { state: "auth" }
   | { state: "down" }
+  /** 켜져 있는데 점검이 제한 시간 안에 끝나지 않았다. */
+  | { state: "slow" }
   | { state: "missing_home" };
 
 export interface EngineFacts {
@@ -150,6 +152,9 @@ function serverCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
         t(lang, "Mac을 다시 시작하면 서버가 설정을 다시 읽습니다.", "Restart the Mac so the server reloads its settings."));
     case "down":
       return check("server", "fail", title, t(lang, "서버에 연결하지 못했습니다(꺼져 있음)", "Could not reach the server (not running)"), OPEN_APP_FIX(lang));
+    case "slow":
+      return check("server", "warn", title, t(lang, "서버는 켜져 있지만 점검이 늦습니다. 이 Mac에서 직접 확인했습니다", "The server is running, but its check is taking too long; checked locally"),
+        t(lang, "잠시 뒤 다시 실행하세요.", "Run it again in a moment."), t(lang, "서버의 점검이 늦습니다", "The server's check is slow"));
     case "missing_home":
       return check("server", "fail", title, t(lang, "이 Mac에서 IAMCEO를 아직 시작한 적이 없습니다", "IAMCEO has not been started on this Mac yet"), OPEN_APP_FIX(lang));
   }
@@ -869,7 +874,8 @@ export interface ServerDoctorInput {
   engine: EngineStatus | null;
   tailnet: TailnetStatus | null;
   /** N(C8): HTTPS 주소의 상태(TailnetHttps.status()). 모르면 없다. */
-  tailnetHttps?: TailnetHttpsStatus | null;
+  /** 읽는 중이면 다른 확인과 함께 기다린다. */
+  tailnetHttps?: TailnetHttpsStatus | null | Promise<TailnetHttpsStatus | null>;
   /** 이 설치가 Tailscale 주소를 연 적이 있다(settings 의 tailnetSeen). */
   tailnetSeen: boolean;
   /** 지금 확인된 Tailscale 주소(서버의 주소 감지). */
@@ -894,9 +900,10 @@ export async function serverDoctorFacts(input: ServerDoctorInput): Promise<Docto
   const now = input.now ?? new Date();
   const { config } = input;
   const homes = { claudeHome: config.claudeHome, codexHome: config.codexHome };
-  const [service, cliVersions] = await Promise.all([
+  const [service, cliVersions, https] = await Promise.all([
     probes.service(config.home).catch((): ServiceFacts => ({ state: "unknown" })),
     probes.cliVersions({ claudeBin: config.claudeBin, codexBin: config.codexBin, geminiBin: config.geminiBin }).catch(() => null),
+    Promise.resolve(input.tailnetHttps ?? null).catch(() => null),
   ]);
   const runtime = input.runtime;
   // 서버가 아는 값(runtime)에는 Antigravity CLI 가 깔려 있을 때만 gemini 가 실린다. 서버 값이 없을 때만 설정이 찾아 둔 실행 파일을 본다.
@@ -929,7 +936,7 @@ export async function serverDoctorFacts(input: ServerDoctorInput): Promise<Docto
       address: input.detectedTailnet[0] ?? null,
       everOpened: input.tailnetSeen,
       status: input.tailnet,
-      https: input.tailnetHttps ?? null,
+      https,
     },
     service,
     backup: {
@@ -1066,6 +1073,7 @@ export type ServerDoctorAnswer =
   | { kind: "legacy"; version: string }
   | { kind: "starting" }
   | { kind: "auth" }
+  | { kind: "slow" }
   | { kind: "down" };
 
 function isReport(value: unknown): value is DoctorReport {
@@ -1080,7 +1088,12 @@ export async function askServerDoctor(baseUrl: string, accessCode: string, lang:
   let response: Response;
   try {
     response = await request(`${baseUrl}/api/doctor?lang=${lang}`, { headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
-  } catch { return { kind: "down" }; }
+  } catch (error) {
+    // 점검이 늦은 것과 꺼진 것은 다르다. 시간이 다 됐을 때만 살아 있는지 한 번 더 묻는다.
+    if ((error as Error | null)?.name !== "TimeoutError") return { kind: "down" };
+    const alive = await request(`${baseUrl}/api/health`, { redirect: "error", signal: AbortSignal.timeout(3_000) }).catch(() => null);
+    return alive?.ok ? { kind: "slow" } : alive?.status === 503 ? { kind: "starting" } : { kind: "down" };
+  }
   if (response.status === 401 || response.status === 403) return { kind: "auth" };
   if (response.status === 503) return { kind: "starting" };
   if (response.ok) {

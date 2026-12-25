@@ -283,6 +283,39 @@ describe("HTTP/2 results, retries and provider isolation", () => {
     expect(new Set(f.transport.requests.map((r) => r.headers["apns-id"])).size).toBe(1);
     expect(new Set(f.transport.requests.map((r) => r.headers["apns-collapse-id"])).size).toBe(1);
   });
+  test("a connection that never reached the provider keeps the delivery until it expires, whatever the number of tries", async () => {
+    const f = fixture(); f.enabled(); const events = [f.event("decision"), f.event("decision"), f.event("decision")];
+    f.transport.handler = () => ({ type: "not_sent", reason: "network_error" });
+    const gaps: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      const before = f.transport.requests.length;
+      await f.worker.tick();
+      expect(f.transport.requests.length).toBe(before + 1);
+      const next = Math.min(...f.push.listDeliveries().filter(d => d.state === "retry").map(d => Date.parse(d.nextAttemptAt)).filter(at => at > f.now()));
+      gaps.push((next - f.now()) / 1000);
+      f.advance(next - f.now());
+    }
+    expect(gaps).toEqual([5, 15, 60, 300, 300, 300, 300, 300, 300]);
+    expect(f.push.listDeliveries().every(d => ["queued", "retry"].includes(d.state) && d.attempts === 0)).toBe(true);
+    f.transport.handler = () => response();
+    await f.worker.tick();
+    expect(events.map(e => f.delivery(e.id).state)).toEqual(["accepted", "accepted", "accepted"]);
+    // 답을 받은 뒤에는 간격이 처음부터다.
+    const later = f.event("decision"); f.transport.handler = () => ({ type: "not_sent", reason: "network_error" });
+    await f.worker.tick(); expect(Date.parse(f.delivery(later.id).nextAttemptAt) - f.now()).toBe(5_000);
+    f.advance(4 * 3_600_000); await f.worker.tick(); expect(f.delivery(later.id).state).toBe("expired");
+  });
+  test("rejected provider credentials still queue new deliveries; they expire instead of piling up", async () => {
+    const f = fixture(); f.enabled(); f.event("decision");
+    f.transport.handler = () => response(403, "ExpiredProviderToken");
+    for (let i = 0; i < 3; i++) { await f.worker.tick(); f.advance(1_000); }
+    const held = f.event("decision");
+    expect(f.delivery(held.id).state).toBe("queued");
+    const sent = f.transport.requests.length;
+    f.advance(4 * 3_600_000); await f.worker.tick();
+    expect(f.delivery(held.id).state).toBe("expired");
+    expect(f.transport.requests.length).toBe(sent);
+  });
   test("jitter endpoints are +/-20%; Retry-After is a minimum and TTL takes priority", async () => {
     for (const [random, delay] of [[0, 4_000], [1, 6_000]] as const) {
       const f = fixture({ random: () => random }); f.enabled(); f.event(); f.transport.handler = () => response(500);

@@ -1,7 +1,7 @@
 // B3 스스로 점검: 판정(사실 → 점검표), 사실 모으기(로그인 기록·자동 시작·백업), GET /api/doctor, `iamceo doctor`(서버가 꺼져 있어도).
 // 진짜 launchctl·Claude·Codex·Antigravity CLI 를 부르지 않는다: 판정은 주입한 사실로, 모으기는 임시 홈과 가짜 명령으로 시험한다.
 // Antigravity CLI(agy) 자리는 늘 정해 준다(가짜이거나 없는 경로). 비워 두면 설정이 이 Mac 에 깔린 진짜 agy 를 찾아 Gemini 줄이 Mac 마다 달라진다.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -14,6 +14,7 @@ import { geminiStatusFromPayload, geminiStatusPath } from "../server/runner/gemi
 import { startServer, type RunningServer } from "../server/http.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
 import { Store } from "../server/store.ts";
+import { TailnetHttps } from "../server/tailnet-https.ts";
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -545,7 +546,7 @@ function freshConfig(): Config {
   return { ...loadConfig(env), hosts: ["127.0.0.1"], hostsAuto: true, claudeBin, codexBin: join(home, "no-such-codex"), geminiBin: join(home, "no-such-agy") };
 }
 
-async function boot(options: { ready?: boolean; agy?: boolean } = {}) {
+async function boot(options: { ready?: boolean; agy?: boolean; onCliVersions?: () => void } = {}) {
   const config = freshConfig();
   if (options.agy) {
     // Antigravity CLI 가 깔린 Mac: 이 시험 홈에 둔 실행 파일 자리다(부르지 않는다).
@@ -563,7 +564,7 @@ async function boot(options: { ready?: boolean; agy?: boolean } = {}) {
       service: async () => ({ state: "running" as const, pid: 7 }),
       disk: () => ({ freeBytes: 50e9, totalBytes: 100e9 }),
       login: () => "yes" as const,
-      cliVersions: async () => [{ provider: "claude" as const, installed: true, version: "2.1.322", known: true }, { provider: "codex" as const, installed: false, version: null, known: false }],
+      cliVersions: async () => (options.onCliVersions?.(), [{ provider: "claude" as const, installed: true, version: "2.1.322", known: true }, { provider: "codex" as const, installed: false, version: null, known: false }]),
     },
   };
   let server: RunningServer = await startServer(context);
@@ -665,6 +666,31 @@ describe("GET /api/doctor", () => {
     t.setReady(false);
     expect((await askServerDoctor(base, "code", "ko")).kind).toBe("starting");
     expect((await askServerDoctor("http://127.0.0.1:1", "code", "ko", fetch, 1_000)).kind).toBe("down");
+  });
+
+  test("점검이 늦기만 하면 꺼졌다고 하지 않는다. 살아 있는지 물어 '점검이 늦습니다'로 알린다", async () => {
+    const slow = (health: () => Promise<Response>): typeof fetch => Object.assign((input: RequestInfo | URL, init?: RequestInit) => String(input).includes("/api/doctor")
+      ? new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)))
+      : health(), { preconnect: () => {} });
+    expect(await askServerDoctor("http://127.0.0.1:1", "code", "ko", slow(async () => Response.json({ ok: true })), 50)).toEqual({ kind: "slow" });
+    expect((await askServerDoctor("http://127.0.0.1:1", "code", "ko", slow(async () => new Response("", { status: 503 })), 50)).kind).toBe("starting");
+    expect((await askServerDoctor("http://127.0.0.1:1", "code", "ko", slow(async () => { throw new Error("refused"); }), 50)).kind).toBe("down");
+    const t = await boot(), report = doctorReport(await localDoctorFacts({ home: t.config.home, config: t.config, server: { state: "slow" }, probes: {
+      service: async () => ({ state: "running", pid: 7 }), login: () => "yes", cliVersions: async () => null, installed: () => false, tailscaleAddress: () => null, disk: () => null } }), "ko");
+    expect(report.checks.find(check => check.id === "server")).toMatchObject({ state: "warn", detail: expect.stringContaining("켜져 있지만 점검이 늦습니다") });
+  });
+
+  test("HTTPS 상태와 CLI 버전을 함께 읽는다", async () => {
+    let versionsAsked!: () => void;
+    const asked = new Promise<void>(resolve => { versionsAsked = resolve; });
+    // HTTPS 상태는 CLI 버전을 묻기 시작한 뒤에야 답한다. 차례로 돌면 여기서 멈춘다.
+    let together = false;
+    const status = spyOn(TailnetHttps.prototype, "status").mockImplementation(async () => { together = await Promise.race([asked.then(() => true), Bun.sleep(2_000).then(() => false)]); return null as never; });
+    try {
+      const t = await boot({ onCliVersions: () => versionsAsked() });
+      expect((await t.request("/api/doctor")).status).toBe(200);
+      expect(together).toBe(true);
+    } finally { status.mockRestore(); }
   });
 });
 

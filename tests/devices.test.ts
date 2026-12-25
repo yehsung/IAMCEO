@@ -61,7 +61,7 @@ describe("판정 함수와 열쇠 저장", () => {
     // 표가 없는 서버(만들기 실패)에서도 공용 코드는 통하고 열쇠는 '틀림'이다.
     expect(authenticate(issued.key, SHARED, null)).toEqual({ ok: false, reason: "wrong" });
 
-    expect(keys.revoke(issued.id, "127.0.0.1")?.name).toBe("대표의 iPhone");
+    expect(keys.revoke(issued.id, "127.0.0.1")).toMatchObject({ name: "대표의 iPhone" });
     expect(authenticate(issued.key, SHARED, keys)).toEqual({ ok: false, reason: "revoked", deviceId: issued.id });
     expect(keys.isActive(issued.id)).toBe(false);
     expect(keys.revoke(issued.id, null)).toBeNull();

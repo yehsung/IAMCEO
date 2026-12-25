@@ -176,6 +176,8 @@ export interface DomainRecorder {
    * context.secretarySilent(0.4.0): 비서가 말하지 못하는 동안이다(쓸 AI 가 없거나 뜨지 못함). 비서를 기다리지 않고 바로 알린다.
    */
   decision(before: Decision | null, after: Decision, context?: { continues?: string; secretarySilent?: boolean }): void;
+  /** 열린 카드의 판만 올랐다(새로 물은 것이 아니다). 아직 나가지 않은 그 카드의 알림이 옛 판의 것으로 거둬지지 않게 새 판으로 옮긴다. */
+  decisionTouched?(before: Decision, after: Decision): void;
   /** context.repeated(0.4.0): 비서가 말하지 못하던 동안 이미 알린 소식을 비서가 이제 전하는 글이다. 다시 알리지 않는다. */
   message(message: Message, context?: { secretarySilent?: boolean; repeated?: boolean }): void;
   /** context.restartOwned: 재시작으로 꺼져 서버가 스스로 다시 여는 중인 팀장(그 오류는 묶음으로 알린다, D2-4·D4-2). */

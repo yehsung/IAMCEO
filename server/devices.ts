@@ -254,18 +254,18 @@ export class DeviceKeys {
     this.quietly(undefined, () => { this.insertEvent("code_rotated", { address }); });
   }
 
-  /** 한 대만 끊는다. 이미 끊었거나 없으면 null. */
-  revoke(id: string, address: string | null, reason: "owner" | "unused" = "owner"): ConnectedDevice | null {
+  /** 한 대만 끊는다. 이미 끊었거나 없으면 null, 저장하지 못했으면 "failed"(그 기기는 아직 연결돼 있다). */
+  revoke(id: string, address: string | null, reason: "owner" | "unused" = "owner"): ConnectedDevice | null | "failed" {
     if (!ID_RE.test(id)) return null;
     const at = this.iso();
-    const row = this.quietly(null, () => this.db.transaction(() => {
+    const row = this.quietly<DeviceRow | null | "failed">("failed", () => this.db.transaction(() => {
       const found = this.db.query<DeviceRow, [string]>("SELECT * FROM auth_devices WHERE id = ? AND revoked_at IS NULL").get(id);
       if (!found) return null;
       this.db.query("UPDATE auth_devices SET revoked_at = ?, revoked_reason = ? WHERE id = ?").run(at, reason, id);
       this.insertEvent("device_revoked", { address, deviceId: id, deviceName: found.name, reason });
       return found;
     })());
-    if (!row) return null;
+    if (!row || row === "failed") return row;
     this.seen.delete(`device:${id}`);
     this.dirty.delete(`device:${id}`);
     return this.toDevice(row, null);

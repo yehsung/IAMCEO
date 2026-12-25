@@ -109,14 +109,14 @@ export class ServerCards {
     if (!this.handlers.has(input.kind)) throw new Error(`등록하지 않은 서버 카드입니다: ${input.kind}`);
     const { options, ...decision } = input.decision;
     const rec = input.kind === "merge" && input.recommend && !input.change?.risks.length ? options[0].k : null;
-    return this.store.transaction(() => {
-      const card = this.store.createDecision({ ...decision, options, rec }), now = Date.now();
+    // 알림과 소식을 만들기 전에 적어 첫 사건부터 change 가 실린다. 만든 뒤 판을 올리면 방금 만든 결재 알림이 옛 판의 것이 되어 거둬진다.
+    return this.store.createDecision({ ...decision, options, rec, prepare: card => {
+      decision.prepare?.(card);
+      const now = Date.now();
       this.store.db.query("INSERT INTO server_cards (decision_id, project_id, kind, target_json, state, created_at, updated_at) VALUES (?, ?, ?, ?, 'asked', ?, ?)")
         .run(card.id, card.projectId, input.kind, targetJson(input.target, input.change ?? null), now, now);
       this.ids().add(card.id);
-      // 결재를 만든 순간의 사건에는 change 가 없다.
-      return input.change ? this.store.touchDecision(card.id) : card;
-    });
+    } });
   }
 
   get(decisionId: string): ServerCard | null {

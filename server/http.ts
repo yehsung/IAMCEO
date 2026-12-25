@@ -2432,7 +2432,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       runtime: runtime as Parameters<typeof serverDoctorFacts>[0]["runtime"],
       engine: ctx.orch.engineStatus?.() ?? null,
       tailnet: tailnet.status() ?? null,
-      tailnetHttps: await httpsStatus,
+      tailnetHttps: httpsStatus,
       tailnetSeen: store.tailnetSeen() !== null,
       detectedTailnet: (() => { try { return detect(); } catch { return []; } })(),
       codexInUse: store.listAllMembers().some(member => activeProjects.has(member.projectId) && member.cli === "codex"),
@@ -2626,6 +2626,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     }
     // 접속 기록의 주소: HTTPS 주소를 거친 iPhone 이 끊으면 127.0.0.1 이 아니라 그 기기 주소를 남긴다(N 의 clientAddress, 위 인증·QR 교환과 같다).
     const device = deviceKeys.revoke(id!, clientAddress(req, server));
+    if (device === "failed") return fail(503, ERROR_CODES.device_revoke_failed.ko, "device_revoke_failed");
     if (!device) return fail(404, ERROR_CODES.device_not_found.ko, "device_not_found");
     // 그 기기의 실시간 연결과 터미널 스트림을 바로 닫는다. HTTP 는 다음 요청부터 401 device_revoked.
     dropSockets(data => data.deviceId === id, "이 기기의 연결이 끊겼습니다. 다시 연결하세요");

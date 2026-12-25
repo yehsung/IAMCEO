@@ -62,7 +62,7 @@ async function fixture() {
     return { key, id: devices.find(entry => entry.current)!.id };
   };
   const activeNames = async () => ((await (await local("/api/devices")).json()) as DeviceAccessList).devices.map(device => device.name).sort();
-  return { config, server, base, local, remote, pair, activeNames };
+  return { config, store, server, base, local, remote, pair, activeNames };
 }
 
 describe("기기 끊기 권한(HTTP)", () => {
@@ -102,6 +102,22 @@ describe("기기 끊기 권한(HTTP)", () => {
     // 모두 그대로다.
     expect(await f.activeNames()).toEqual(["대표의 iPad", "대표의 iPhone"]);
     expect((await f.local("/api/capabilities", ipad.key)).status).toBe(200);
+  });
+
+  test("끊는 것을 저장하지 못하면 '없는 기기'(404)가 아니라 503 이다. 명령줄도 실패라고 말한다. 그 기기는 아직 연결돼 있다", async () => {
+    const f = await fixture(), ipad = await f.pair("대표의 iPad"), warn = spyOn(console, "warn").mockImplementation(() => {}), error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      f.store.db.run("CREATE TRIGGER no_revoke BEFORE UPDATE OF revoked_at ON auth_devices BEGIN SELECT RAISE(FAIL, 'disk I/O error'); END");
+      const failed = await f.local(`/api/devices/${ipad.id}`, SHARED, { method: "DELETE" });
+      expect(failed.status).toBe(503);
+      expect(await failed.json()).toMatchObject({ code: "device_revoke_failed" });
+      expect((await f.local("/api/capabilities", ipad.key)).status).toBe(200);
+      const local = { ...f.config, port: f.server.port } as typeof f.config;
+      expect(await revokeDeviceKey(local, ipad.id).then(() => "", (e: Error) => e.message)).toContain("503");
+      f.store.db.run("DROP TRIGGER no_revoke");
+    } finally { warn.mockRestore(); error.mockRestore(); }
+    expect((await f.local(`/api/devices/${ipad.id}`, SHARED, { method: "DELETE" })).status).toBe(200);
+    expect((await f.local(`/api/devices/${ipad.id}`, SHARED, { method: "DELETE" })).status).toBe(404);
   });
 
   test("리뷰 lang-5: 영어 화면의 앱(Accept-Language 가 한국어가 아님)에는 거절 문장을 영어로 보낸다. 출시된 0.2.4 앱은 이 코드의 영어 문장을 몰라 받은 문장을 그대로 보인다", async () => {

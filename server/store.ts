@@ -4025,8 +4025,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 0.4.0: 결재 줄은 그대로인데 함께 싣는 것(Decision.change)이 바뀌었다. 판을 올려 화면에 다시 알린다. */
   touchDecision(id: string): Decision {
     return this.transaction(() => {
+      const before = this.requireDecision(id);
       this.run("UPDATE decisions SET updated_at = ? WHERE id = ?", this.nextDecisionStamp(id), id);
       const decision = this.requireDecision(id);
+      if (decision.status === "open") this.recorder?.decisionTouched?.(before, decision);
       this.emit({ type: "decision", decision });
       return decision;
     });

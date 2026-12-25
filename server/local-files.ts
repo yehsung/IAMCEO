@@ -15,9 +15,12 @@ export interface LocalFile {
   identity: { dev: number; ino: number; mtimeMs: number; ctimeMs: number };
 }
 
-function checkPath(home: string, path: string, protectedRoots: readonly string[]): void {
+function outside(home: string, path: string): boolean {
   const rel = relative(home, path);
-  if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) throw new ApiError(403, "서버 사용자 홈 밖의 파일은 열 수 없습니다", "local_file_outside_home");
+  return rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel);
+}
+function checkPath(home: string, path: string, protectedRoots: readonly string[]): void {
+  if (outside(home, path)) throw new ApiError(403, "서버 사용자 홈 밖의 파일은 열 수 없습니다", "local_file_outside_home");
   if (isSecretPath(path, home, protectedRoots)) throw new ApiError(403, "인증 정보가 있는 민감한 파일이나 위치는 열 수 없습니다", "local_file_sensitive");
 }
 
@@ -49,7 +52,9 @@ export function readLocalFile(store: Store, projectId: string, input: string, us
   store.requireProject(projectId);
   if (!input.trim() || input.includes("\0") || input.length > 8192) throw new ApiError(400, "파일 경로가 올바르지 않습니다", "local_file_invalid_path");
   const home = realpathSync(userHome);
-  const paths = input.startsWith("~/") ? [resolve(home, input.slice(2))] : isAbsolute(input) ? [resolve(input)] : localFileRoots(store, projectId, memberId).map(cwd => resolve(cwd, input));
+  const paths = input.startsWith("~/") ? [resolve(home, input.slice(2))] : isAbsolute(input) ? [resolve(input)] : localFileRoots(store, projectId, memberId)
+    // 홈 밖의 작업 폴더에서는 열 수 있는 파일이 없다. 거기서 거절하지 않고 다음 폴더에서 찾는다.
+    .map(cwd => ({ cwd, path: resolve(cwd, input) })).filter(at => !outside(home, at.path) || !outside(home, at.cwd)).map(at => at.path);
   for (const path of [...new Set(paths)]) {
     checkPath(home, path, protectedRoots);
     let real: string;

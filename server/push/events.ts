@@ -61,6 +61,10 @@ export class PushEventRecorder implements DomainRecorder {
       this.push.cancelInvalidPending();
     });
   }
+  decisionTouched(before: Decision, after: Decision): void {
+    this.requireDomainTransaction();
+    this.push.moveSource(`ask:${before.id}:${before.updatedAt}`, `ask:${after.id}:${after.updatedAt}`);
+  }
   message(message: Message, context: { secretarySilent?: boolean; repeated?: boolean } = {}): void {
     if (message.mine || !message.memberId || context.repeated) return;
     // 0.4.0: 옮겨 온 프로젝트의 첫 인사는 알리지 않는다(업데이트한 날 프로젝트 수만큼 알림이 간다). 대화에만 남는다.

@@ -93,7 +93,7 @@ test("ops-1: 네트워크 오류 표시는 전송이 없어도 60초 뒤 풀리�
   expect(f.state()).toMatchObject({ state: "ready", lastError: null });
 });
 
-test("ops-1: 설정 오류는 그대로 막는다(네트워크 오류만 예외)", async () => {
+test("ops-1: 설정 오류는 그대로 막는다. 잠시 쉬는 동안(네트워크 오류, 0.5.0부터는 거절된 자격도)의 알림은 줄에 선다", async () => {
   const db = openDb(":memory:"); cleanups.push(() => db.close());
   let state: "ready" | "configuration_error" | "temporarily_unavailable" = "ready";
   let lastError: "auth_failed" | "network_error" | null = null;
@@ -104,7 +104,7 @@ test("ops-1: 설정 오류는 그대로 막는다(네트워크 오류만 예외)
   const record = () => push.listDeliveries(push.recordEvent({ sourceKey: `test:${randomUUID()}`, kind: "test", projectId: null, memberId: null,
     target: { screen: "home" }, occurredAt: push.timestamp() }).id).length;
   state = "configuration_error"; lastError = "auth_failed"; expect(record()).toBe(0);
-  state = "temporarily_unavailable"; lastError = "auth_failed"; expect(record()).toBe(0);
+  state = "temporarily_unavailable"; lastError = "auth_failed"; expect(record()).toBe(1);
   state = "temporarily_unavailable"; lastError = "network_error"; expect(record()).toBe(1);
   state = "ready"; lastError = null; expect(record()).toBe(1);
 });
@@ -123,7 +123,8 @@ test("ops-2: 연결조차 못 한 전송은 워커 감시보다 먼저 '보내�
   const event = f.event();
   await f.worker.tick();
   const delivery = f.push.listDeliveries(event.id)[0]!;
-  expect(delivery).toMatchObject({ state: "retry", lastReason: "timeout", attempts: 1 });
+  // 0.5.0: 닿지도 못한 시도는 이 전달의 횟수(다섯 번)에 세지 않는다.
+  expect(delivery).toMatchObject({ state: "retry", lastReason: "timeout", attempts: 0 });
   expect(sessions).toHaveLength(1); expect(sessions[0]!.destroyed).toBe(true);
 });
 

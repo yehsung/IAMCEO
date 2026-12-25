@@ -322,6 +322,13 @@ describe("Push test outbox and targets", () => {
     expect(f.wakes()).toBe(1);
   });
 
+  test("alerts that belong to no project open their target (tailnet_off, cli_update)", async () => {
+    const f = await fixture(); await f.device("ab".repeat(16), true);
+    for (const [kind, target] of [["tailnet_off", { screen: "home" }], ["cli_update", { screen: "home", cli: "claude", version: "2.1.400" }]] as const) {
+      const event = f.push.recordEvent({ sourceKey: `${kind}:1`, kind, projectId: null, memberId: null, target: target as never, occurredAt: f.push.timestamp() });
+      expect(await read(f.request(`/api/push/events/${event.id}/target`))).toEqual({ serverId: f.push.serverId, eventId: event.id, target: event.target });
+    }
+  });
   test("team targets read current state without runner calls and missing members are 404", async () => {
     const f = await fixture();
     const project = f.store.createProject({ name: "오류", cwd: "/fixture" });

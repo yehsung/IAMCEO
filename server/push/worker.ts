@@ -32,6 +32,8 @@ export class PushWorker {
   private stopped: Promise<void> | undefined;
   private active = new Map<Claim, () => void>();
   private holds = new Map<PushEnvironment, number>();
+  /** 연이어 연결하지 못한 수. 답을 하나라도 받으면 지운다. */
+  private readonly offline = new Map<PushEnvironment, number>();
 
   constructor(readonly push: PushStore, private readonly client: Pick<APNsClient, "send" | "status" | "close">,
     private readonly options: PushWorkerOptions = {}) {
@@ -185,6 +187,7 @@ export class PushWorker {
         "invalid_key", "clock_rollback", "unconfigured", "shutdown", "network_error", "timeout", "goaway", "invalid_response",
         "invalid_payload", "invalid_expiration", "expired"].includes(result.reason) ? result.reason : "invalid_response";
       const status = result.status !== undefined && Number.isInteger(result.status) && result.status >= 100 && result.status <= 599 ? result.status : null;
+      if (status !== null || result.state === "accepted") this.offline.delete(claim.notification.environment);
       if (result.state === "retry" || result.state === "unavailable") {
         const registration = this.push.getRegistration(claim.deviceId);
         const event = this.push.getEvent(claim.eventId);
@@ -196,15 +199,19 @@ export class PushWorker {
           (pushPreferenceOf(event.kind) !== null && !registration.device.preferences[pushPreferenceOf(event.kind)!])) {
           this.finish(claim, "cancelled", reason, status); return;
         }
-        const delay = [5_000, 15_000, 60_000, 300_000][Math.min(Math.max(claim.attempts - 1, 0), 3)];
+        // 연결조차 되지 않았다(인터넷 끊김, 중계에 닿지 않음): 보내지 않은 것이 확실하므로 이 전달의 횟수를 쓰지 않는다. 간격은 연이은 실패 수로 늘린다.
+        const offline = result.state === "retry" && status === null, environment = claim.notification.environment;
+        const failures = offline ? (this.offline.get(environment) ?? 0) + 1 : claim.attempts;
+        if (offline) this.offline.set(environment, failures);
+        const delay = [5_000, 15_000, 60_000, 300_000][Math.min(Math.max(failures - 1, 0), 3)];
         const retryAt = Math.max(this.now() + Math.round(delay * (0.8 + Math.min(Math.max(this.random(), 0), 1) * 0.4)),
           Number.isFinite(result.retryAt) ? result.retryAt! : 0);
         if (result.state === "unavailable") {
           this.holds.set(claim.notification.environment, result.retryAt === undefined ? Infinity : retryAt);
         } else if (status === null) this.holds.set(claim.notification.environment, retryAt);
         if (retryAt >= Date.parse(claim.notification.expiresAt)) this.finish(claim, "expired", reason, status);
-        else if (result.state === "retry" && claim.attempts >= 5) this.finish(claim, "failed", reason, status);
-        else if (this.finish(claim, "retry", reason, status, retryAt) && result.state === "unavailable") {
+        else if (result.state === "retry" && !offline && claim.attempts >= 5) this.finish(claim, "failed", reason, status);
+        else if (this.finish(claim, "retry", reason, status, retryAt) && (result.state === "unavailable" || offline)) {
           // A suspended provider has not attempted this delivery; don't consume its retry budget.
           this.push.db.query("UPDATE push_deliveries SET attempts=attempts-1 WHERE id=? AND state='retry'").run(claim.id);
         }

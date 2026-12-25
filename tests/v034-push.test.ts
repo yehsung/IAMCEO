@@ -8,6 +8,8 @@ import { PushStore } from "../server/push/store.ts";
 import { parsePushRequest } from "../relay/functions/src/push-request.ts";
 import { DEFAULT_PUSH_BUNDLE_ID, PUSH_SECRETARY_DECISION_DELAY_MS, pushPreferenceOf } from "../shared/push.ts";
 import type { MessageKind } from "../shared/types.ts";
+import { serverCards } from "../server/server-cards.ts";
+import { provisionalBook } from "../server/provisional-book.ts";
 import { secretaryOn, withWorker } from "./secretary-fixture.ts";
 
 async function boot() {
@@ -80,5 +82,43 @@ describe("알림 글", () => {
     const relayed = parsePushRequest(JSON.stringify(relayPushBody(notification)), now);
     expect(relayed).toMatchObject({ ok: true, value: { payload: serializeAPNsPayload(payload) } });
     expect(pushPreferenceOf("secretary_reply")).toBeNull();
+  });
+});
+
+describe("서버가 실행하는 카드의 알림", () => {
+  test("반영·올리기·PR 카드도 보통 결재처럼 알림이 남고, 첫 사건부터 변경이 실린다", async () => {
+    const t = await boot(), cards = serverCards(t.store), seen: unknown[] = [];
+    t.bus.subscribe?.((event: { type: string; decision?: { change?: unknown } }) => { if (event.type === "decision") seen.push(event.decision!.change); });
+    for (const kind of ["merge", "push", "pr"] as const) cards.register({ kind, run: async () => ({ state: "done" }), recover: async () => ({ state: "done" }) } as never);
+    const ask = (kind: "merge" | "push" | "pr") => cards.ask({ kind, target: { worktreeId: "wt_1", base: "main", target: "a".repeat(40), requestIds: [] }, change: { source: "wt_1", key: "k", files: 1, risks: [] },
+      decision: { projectId: t.project.id, memberId: t.pm.id, who: "PM", title: "비밀 카드", options: [{ k: "yes", label: "네" }, { k: "no", label: "아니요" }] } } as never);
+    for (const kind of ["merge", "push", "pr"] as const) {
+      const card = ask(kind);
+      expect(card.change).toMatchObject({ kind, state: "asked" });
+      t.push.cancelInvalidPending();
+      expect(t.push.listDeliveries(t.push.eventBySource(`ask:${card.id}:${card.updatedAt}`)!.id).map(d => d.state)).toEqual(["queued"]);
+    }
+    expect(seen.every(Boolean)).toBe(true);
+    // 묻는 중에 대상만 고쳐 판이 올라도 아직 나가지 않은 알림은 새 판의 것으로 남는다.
+    const card = ask("push");
+    cards.retarget(cards.get(card.id)!, { branch: "work" } as never);
+    const now = t.store.requireDecision(card.id);
+    expect(now.updatedAt).not.toBe(card.updatedAt);
+    t.push.cancelInvalidPending();
+    expect(t.push.listDeliveries(t.push.eventBySource(`ask:${card.id}:${now.updatedAt}`)!.id).map(d => d.state)).toEqual(["queued"]);
+    // 답하면 지금처럼 거둔다.
+    t.store.answerDecision(card.id, { choice: "no" });
+    expect(t.push.listDeliveries().filter(d => d.eventId === t.push.eventBySource(`ask:${card.id}:${now.updatedAt}`)!.id).map(d => d.state)).toEqual(["cancelled"]);
+  });
+
+  test("추천안으로 먼저 시작해 카드에 한 줄이 붙어도 나가지 않은 결재 알림은 남는다", async () => {
+    const t = await boot(), decision = t.decide(), at = new Date().toISOString();
+    const start = t.store.enqueue({ projectId: t.project.id, memberId: t.pm.id, kind: "system", wake: true, text: "시작" });
+    t.store.db.query("UPDATE decisions SET provisional_json = ? WHERE id = ?").run(JSON.stringify({ state: "waiting", choice: "a", undo: "되돌립니다", startsAt: at, startId: start.id, worktreeId: "wt" }), decision.id);
+    provisionalBook(t.store).received({ id: start.id, kind: "system", wake: true, memberId: t.pm.id });
+    const now = t.store.requireDecision(decision.id);
+    expect(now.updatedAt).not.toBe(decision.updatedAt);
+    t.push.cancelInvalidPending();
+    expect(t.pending()).toEqual(["decision"]);
   });
 });

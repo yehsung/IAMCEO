@@ -13,10 +13,10 @@ import { extendPushSchema } from "./schema.ts";
 import { textLang, type TextLang } from "../../shared/server-text.ts";
 
 const DAY = 86_400_000;
-/** A network error is cleared only by the next response, so new deliveries must still be queued: the next
- * one is the recovery probe (PushWorker.available allows it). Configuration errors stay fail-closed. */
+/** A temporary outage (network, refused credentials, rate limit) must still queue new deliveries: they go out when the
+ * provider recovers or expire. PushWorker's holds and available() decide when to try. Configuration errors stay fail-closed. */
 export function providerUsable(provider: PushProviderStatus | undefined): boolean {
-  return provider?.state === "ready" || (provider?.state === "temporarily_unavailable" && provider.lastError === "network_error");
+  return provider?.state === "ready" || provider?.state === "temporarily_unavailable";
 }
 export interface PushStoreOptions {
   now?: () => number;
@@ -310,6 +310,8 @@ export class PushStore implements PushReportGroupStore {
       return row?.tool_permission_json ? approvalGroup((JSON.parse(row.tool_permission_json) as ToolPermissionInfo).explainText) : null;
     } catch { return null; }
   }
+  /** 같은 일의 판만 바뀌었다: 사건을 새 판의 것으로 옮긴다. 사건이 없으면 아무것도 하지 않는다. */
+  moveSource(from: string, to: string): void { this.run("UPDATE push_events SET source_key=? WHERE source_key=?", to, from); }
   /** 이 사건(sourceKey)의 아직 나가지 않은 전달을 거둔다. 사건이 없으면 아무것도 하지 않는다(D4-3: Tailscale 이 다시 켜짐). */
   cancelSource(sourceKey: string): void {
     const event = this.eventBySource(sourceKey);
@@ -416,7 +418,7 @@ export class PushStore implements PushReportGroupStore {
   }
   eventTarget(id: string): PushEventTargetResult {
     const saved = this.getEvent(id);
-    if (!saved || Date.parse(saved.occurredAt) <= this.now() - 90 * DAY || (saved.kind !== "test" && !this.projectActive(saved.projectId))) throw new ApiError(404, "알림을 찾을 수 없습니다", "push_event_not_found");
+    if (!saved || Date.parse(saved.occurredAt) <= this.now() - 90 * DAY || (saved.projectId !== null && !this.projectActive(saved.projectId))) throw new ApiError(404, "알림을 찾을 수 없습니다", "push_event_not_found");
     if (saved.kind === "todo_created" && !this.one("SELECT 1 FROM todos WHERE id=? AND project_id=?", saved.sourceKey.slice("todo:".length), saved.projectId)) throw new ApiError(404, "알림 대상을 찾을 수 없습니다", "push_target_not_found");
     const target = saved.target;
     if (target.screen === "inbox" && !this.one("SELECT 1 FROM decisions WHERE id=? AND project_id=?", target.decisionId, target.projectId) ||

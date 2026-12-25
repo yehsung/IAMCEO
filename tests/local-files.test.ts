@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { folderFixture } from "./folder-fixture.ts";
 import { renderRole } from "../server/roles.ts";
@@ -73,6 +74,22 @@ test("member hint (0.2.13) looks in the author's folder first without widening w
   // 이 서버가 모르는 다른 인자(앱이 링크에 실을 수 있는 것)는 무시한다.
   const extra = await f.request(endpoint() + "/local-file?path=src%2Fpay.ts&member=" + encodeURIComponent(lead.id) + "&line=12&col=3");
   expect(extra.status).toBe(200); expect((await extra.json()).content).toBe("작업본 판");
+});
+
+test("a member working outside the home folder does not stop relative paths found elsewhere", async () => {
+  const out = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-outside-")));
+  try {
+    writeFileSync(join(out, "대본.md"), "홈 밖"); writeFileSync(join(out, "only-outside.md"), "홈 밖");
+    const project = f.store.createProject({ name: "홈 밖 팀장", cwd });
+    const member = f.store.createMember({ projectId: project.id, handle: "far", name: "먼 팀장", kind: "worker", cwd: out });
+    const read = async (path: string, hint = "") => { const r = await f.request(`/api/projects/${project.id}/local-file?path=${encodeURIComponent(path)}${hint}`); return [r.status, (await r.json()).code]; };
+    for (const hint of ["", `&member=${member.id}`]) {
+      expect(await read("대본.md", hint)).toEqual([200, undefined]);
+      expect(await read("only-outside.md", hint)).toEqual([404, "LOCAL_FILE_NOT_FOUND"]);
+    }
+    expect(await read(join(out, "대본.md"))).toEqual([403, "local_file_outside_home"]);
+    expect((await read("../../../etc/hosts"))[0]).toBe(403);
+  } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
 test("missing, directories, outside-home, symlink escapes and sensitive aliases fail with Korean reasons", async () => {

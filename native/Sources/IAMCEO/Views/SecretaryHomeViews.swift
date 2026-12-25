@@ -292,6 +292,9 @@ struct SecretaryDrawer: ViewModifier {
     /// 안에 든 것은 여는 동안에만 그린다.
     @State private var filled = false
     @State private var dragging = false
+    /// 손가락을 떼어 끝낸 밀기. 아직 dragging 이어도 끊긴 것이 아니다.
+    @State private var released = false
+    @GestureState private var touching = false
     @State private var screen: CGFloat = 0
 
     private var width: CGFloat { SecretaryDrawerMath.width(screen: screen) }
@@ -361,6 +364,11 @@ struct SecretaryDrawer: ViewModifier {
         .allowsHitTesting(filled)
         .accessibilityHidden(!router.secretaryMenu)
         .simultaneousGesture(closing)
+        // 전화·알림·여러 손가락으로 밀기가 끊기면 onEnded 가 오지 않는다. 반쯤 밀린 채로 두지 않고, 줄도 다시 눌리게 한다.
+        .onChange(of: touching) { _, touching in
+            guard !touching, dragging, !released else { return }
+            settle(router.secretaryMenu)
+        }
     }
 
     /// 뒤 화면을 살짝 뿌옇게 하는 판. '투명도 줄이기'면 흐리지 않고 바탕색만 얹는다.
@@ -379,6 +387,7 @@ struct SecretaryDrawer: ViewModifier {
 
     private var closing: some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($touching) { _, touching, _ in touching = true }
             .onChanged { value in
                 if !dragging {
                     guard router.secretaryMenu, abs(value.translation.width) > abs(value.translation.height) else { return }
@@ -388,8 +397,9 @@ struct SecretaryDrawer: ViewModifier {
             }
             .onEnded { value in
                 guard dragging else { return }
+                released = true
                 finish(SecretaryDrawerMath.opens(from: 1, projected: value.predictedEndTranslation.width, width: width))
-                Task { @MainActor in dragging = false }
+                Task { @MainActor in dragging = false; released = false }
             }
     }
 
@@ -398,6 +408,7 @@ struct SecretaryDrawer: ViewModifier {
     }
 
     private func settle(_ open: Bool) {
+        if !released { dragging = false }
         if open {
             filled = true
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)

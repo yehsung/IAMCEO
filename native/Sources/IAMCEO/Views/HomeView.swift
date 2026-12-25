@@ -395,7 +395,8 @@ struct HomeView: View {
             Button(starting ? "시작하는 중" : "\(leadLabel) 시작") {
                 Task {
                     startError = nil
-                    if !(await store.startConductor()) {
+                    let context = contextID
+                    if !(await store.startConductor()), contextID == context {
                         startError = String(localized: "\(leadLabel) 시작에 실패했습니다.") + (store.errorMessage.map { " \($0)" } ?? "")
                     }
                 }
@@ -492,8 +493,11 @@ struct HomeView: View {
     private func tidy() async {
         let lead = leadLabel
         tidyNote = nil
-        let note: HomeNote
-        if let already = await store.tidyBoard() {
+        let note: HomeNote, context = contextID
+        let answer = await store.tidyBoard()
+        // 기다리는 사이 다른 프로젝트로 갔으면 거기에 앞 프로젝트의 결과를 띄우지 않는다.
+        guard contextID == context else { return }
+        if let already = answer {
             note = HomeNote(text: already ? String(localized: "판 정리 지시가 이미 기다리고 있습니다") : String(localized: "\(lead)에게 판 정리를 맡겼습니다. 바뀐 게 있으면 대화에 알립니다"), tone: .neutral)
         } else {
             note = HomeNote(text: String(localized: "판 정리를 맡기지 못했습니다.") + (store.errorMessage.map { " \($0)" } ?? ""), tone: .danger)
@@ -2190,6 +2194,39 @@ struct TodoCompletionEditor: View {
     }
 
     var body: some View {
+        framed
+        .interactiveDismissDisabled(review.sending || review.uploading)
+        .closesForNotification { importing = false; dismiss() }
+        .holdsForNotification(review.sending || review.uploading || !review.files.isEmpty || !review.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): Task { await review.upload(urls, store: store) }
+            case .failure(let error): review.error = friendlyLoadError(error, what: "첨부", verb: "읽지")
+            }
+        }
+    }
+
+    @ViewBuilder private var framed: some View {
+        #if os(iOS)
+        // 큰 글자나 키보드가 떠 있을 때도 내용을 다 넘겨 보고, 보내기 단추는 늘 아래에 남는다.
+        ScrollView {
+            fields.padding(CESpace.l).frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            buttons.padding(.horizontal, CESpace.l).padding(.vertical, CESpace.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.bar)
+        }
+        #else
+        VStack(alignment: .leading, spacing: CESpace.m) { fields; buttons }
+            .padding(CESpace.l)
+            .frame(minWidth: 380, idealWidth: 440)
+        #endif
+    }
+
+    private var fields: some View {
         VStack(alignment: .leading, spacing: CESpace.m) {
             Text(review.todo.title).font(isMac ? CEFont.section : CEFont.title).layoutProbe("todo.title")
             // 0.2.7: 했음 · 필요 없음 · 팀장에게 맡김. 결과에 맞는 글로 팀장에게 간다.
@@ -2218,34 +2255,22 @@ struct TodoCompletionEditor: View {
             } else if let reason = store.writeBlockedReason {
                 Text(reason).font(CEFont.meta).foregroundStyle(CE.ink2)
             }
-            // 한 줄에 다 들어가면 전과 같은 한 줄(단추 사이 8). 좁은 iPhone·긴 팀장 이름·큰 글자에서는 단추를 자르지 않고
-            // 다음 줄로 넘긴다(영어 iPhone 에서 'Mark as not nee…'로 잘리던 것, 0.2.7 배포 전 확인).
-            ChipFlow(spacing: 8, lineSpacing: 8) {
-                Button("파일 붙이기") { importing = true }.ceSecondaryButton()
-                    .disabled(review.sending || review.uploading || !store.uiCanWrite || !review.isCurrent(in: store))
-                    .layoutProbe("todo.attach")
-                Button(submitTitle) {
-                    Task { if await review.submit(store: store) { dismiss() } }
-                }.ceProminentButton().disabled(review.sending || review.uploading || !store.uiCanWrite || !review.isCurrent(in: store))
-                    .layoutProbe("todo.submit")
-                Button("취소") { dismiss() }.ceGhostButton().disabled(review.sending || review.uploading)
-                    .layoutProbe("todo.cancel")
-            }
         }
-        .padding(CESpace.l)
-        #if os(iOS)
-        // iPhone 시트는 화면 높이를 다 쓴다: 내용을 위에 붙인다(가운데에 놓여 위가 크게 비던 것).
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        #endif
-        .frame(minWidth: isMac ? 380 : nil, idealWidth: 440)
-        .interactiveDismissDisabled(review.sending || review.uploading)
-        .closesForNotification { importing = false; dismiss() }
-        .holdsForNotification(review.sending || review.uploading || !review.files.isEmpty || !review.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls): Task { await review.upload(urls, store: store) }
-            case .failure(let error): review.error = friendlyLoadError(error, what: "첨부", verb: "읽지")
-            }
+    }
+
+    private var buttons: some View {
+        // 한 줄에 다 들어가면 전과 같은 한 줄(단추 사이 8). 좁은 iPhone·긴 팀장 이름·큰 글자에서는 단추를 자르지 않고
+        // 다음 줄로 넘긴다(영어 iPhone 에서 'Mark as not nee…'로 잘리던 것, 0.2.7 배포 전 확인).
+        ChipFlow(spacing: 8, lineSpacing: 8) {
+            Button("파일 붙이기") { importing = true }.ceSecondaryButton()
+                .disabled(review.sending || review.uploading || !store.uiCanWrite || !review.isCurrent(in: store))
+                .layoutProbe("todo.attach")
+            Button(submitTitle) {
+                Task { if await review.submit(store: store) { dismiss() } }
+            }.ceProminentButton().disabled(review.sending || review.uploading || !store.uiCanWrite || !review.isCurrent(in: store))
+                .layoutProbe("todo.submit")
+            Button("취소") { dismiss() }.ceGhostButton().disabled(review.sending || review.uploading)
+                .layoutProbe("todo.cancel")
         }
     }
 }

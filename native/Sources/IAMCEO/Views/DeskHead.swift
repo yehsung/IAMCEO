@@ -188,7 +188,8 @@ private struct DeskGateLine: View {
     @Environment(Router.self) private var router
     @Environment(\.chatRoomy) private var roomy
     @Environment(\.openSettings) private var openSettings
-    @State private var failure: String?
+    /// 시작하지 못한 까닭과 그때의 프로젝트·막힌 까닭. 둘 다 그대로일 때만 보인다.
+    @State private var failure: (key: String, text: String)?
 
     var body: some View {
         if let note {
@@ -196,7 +197,6 @@ private struct DeskGateLine: View {
                 .frame(maxWidth: 880 - (roomy ? 80 : 40))
                 .padding(.horizontal, roomy ? 40 : 20).padding(.vertical, 6)
                 .frame(maxWidth: .infinity)
-                .onChange(of: store.selectedProjectID) { _, _ in failure = nil }
         }
     }
 
@@ -210,7 +210,8 @@ private struct DeskGateLine: View {
     }
 
     private func gateNote(_ gate: ProjectGate) -> ChatNote {
-        var note = ChatNote(tone: gate.tone, icon: gate.icon, text: failure ?? gate.text)
+        let key = "\(store.selectedProjectID ?? "")|\(gate.text)"
+        var note = ChatNote(tone: gate.tone, icon: gate.icon, text: failure.flatMap { $0.key == key ? $0.text : nil } ?? gate.text)
         switch gate.action {
         case .startLead:
             let starting = store.pendingActions.contains("conductor-start"), name = store.leadRankName
@@ -221,7 +222,7 @@ private struct DeskGateLine: View {
                 Task {
                     failure = nil
                     if !(await store.startConductor()) {
-                        failure = String(localized: "\(name) 시작에 실패했습니다.") + (store.errorMessage.map { " \($0)" } ?? "")
+                        failure = (key, String(localized: "\(name) 시작에 실패했습니다.") + (store.errorMessage.map { " \($0)" } ?? ""))
                     }
                 }
             }

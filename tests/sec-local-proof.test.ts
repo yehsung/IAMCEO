@@ -1,5 +1,5 @@
 // 0.5.0 보안 점검: 이 Mac 의 포트에서 답하는 것이 내 서버인지 확인하기 전에는 접속 코드를 보내지 않는다(server/local-proof.ts).
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Bus } from "../server/bus.ts";
 import { loadConfig, updateConfigFile } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
@@ -8,6 +8,7 @@ import { waitReady } from "../server/lifecycle/runtime.ts";
 import { localFetch, localProof } from "../server/local-proof.ts";
 import type { OrchestratorApi } from "../server/orchestrator-api.ts";
 import { Store } from "../server/store.ts";
+import { TerminalStreams } from "../server/terminal-stream.ts";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 
 const CODE = "sec-proof-fixture-code", headers = { Authorization: `Bearer ${CODE}` };
@@ -75,6 +76,23 @@ describe("내 서버 확인", () => {
     const server = Bun.serve({ port: 0, hostname: "::1", fetch: (req, self) => { const url = new URL(req.url); return url.pathname === "/api/local-proof" ? Response.json({ proof: localProof(CODE, url.searchParams.get("n")!, self.port!, self.requestIP(req)!.address) }) : new Response("six"); } });
     cleanup.push(() => server.stop(true));
     expect(await (await localFetch({ ownsPort: async () => false })(`http://localhost:${server.port}/api/bootstrap`, { headers })).text()).toBe("six");
+  });
+
+  test("서버가 꺼지는 동안에도 내 서버라고 답한다. 앱이 '다른 사용자의 프로그램'으로 읽고 다시 붙기를 멈추지 않게 한다", async () => {
+    const runtime = createIsolatedRuntime(), env = runtime.childEnv();
+    updateConfigFile({ accessCode: CODE, hosts: ["127.0.0.1"] }, env);
+    const config = loadConfig(env), bus = new Bus(), store = new Store(openDb(config.dbPath), bus), server = await startServer({ config, store, bus, orch: {} as OrchestratorApi, detectHosts: () => [] });
+    cleanup.push(async () => { await server.stop(); store.db.close(); await runtime.stop(); });
+    const base = `http://127.0.0.1:${server.port}`, nonce = "n".repeat(32);
+    // 터미널을 닫는 데 시간이 걸리는 동안 서버는 새 요청을 받는다.
+    let closed!: () => void; const gate = new Promise<void>(resolve => { closed = resolve; });
+    const slow = spyOn(TerminalStreams.prototype, "close").mockImplementation(() => gate);
+    cleanup.push(() => { closed(); slow.mockRestore(); });
+    const stopped = server.stop();
+    const [proof, health] = await Promise.all([fetch(`${base}/api/local-proof?n=${nonce}`), fetch(`${base}/api/health`)]);
+    expect(health.status).toBe(503);
+    expect({ status: proof.status, body: await proof.json() }).toEqual({ status: 200, body: { proof: localProof(CODE, nonce, server.port, "127.0.0.1") } });
+    closed(); await stopped;
   });
 
   test("자격이 없는 요청과 이 Mac 밖의 주소는 그대로 보낸다", async () => {

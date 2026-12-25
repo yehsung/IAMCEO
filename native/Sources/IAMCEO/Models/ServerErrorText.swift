@@ -373,7 +373,7 @@ enum ServerErrorText {
         "AUTH_ROTATION_OUTCOME_UNKNOWN": (ko: "교체된 설정의 디스크 동기화를 확인하지 못했습니다. 이 Mac에서 iamceo open으로 현재 코드를 확인하세요", en: "Couldn't confirm the replaced settings were written to disk. Check the current code on this Mac with iamceo open"),
         "pair_start_shared_only": (ko: "연결 QR은 Mac 앱에서만 만들 수 있습니다", en: "A pairing QR code can only be made in the Mac app"),
         "device_key_save_failed": (ko: "이 기기의 열쇠를 저장하지 못했습니다. Mac의 저장 공간을 확인한 뒤 Mac에서 새 QR을 만들어 다시 연결해 주세요", en: "Couldn't save this device's key. Check the Mac's storage, then make a new QR code on the Mac and connect again"),
-        "device_revoke_failed": (ko: "기기 연결을 끊지 못했습니다. 저장소를 확인한 뒤 다시 시도해 주세요", en: "Couldn't disconnect the devices. Check the storage and try again"),
+        "device_revoke_failed": (ko: "기기 연결을 끊지 못했습니다. 저장소를 확인한 뒤 다시 시도해 주세요", en: "Couldn't disconnect. Check the Mac's storage and try again"),
         "realtime_code_in_url": (ko: "실시간 연결 주소에 접속 코드를 넣지 마세요", en: "Don't put the access code in the real-time connection address"),
         "agent_token_invalid": (ko: "인증이 필요합니다", en: "Authentication required"),
         "tailnet_https_local_only": (ko: "HTTPS 주소는 서버가 도는 Mac에서만 켜고 끌 수 있습니다", en: "The HTTPS address can only be turned on or off on the Mac that runs the server"),

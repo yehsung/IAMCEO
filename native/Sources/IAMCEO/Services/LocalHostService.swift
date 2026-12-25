@@ -271,6 +271,8 @@ final class LocalHostService {
     private func awaitReady(dataHome: URL, environment: [String: String], expectedBuildID: String?, attempts: Int, within limit: Duration) async throws -> LocalHostConnection? {
         let deadline = ContinuousClock.now + limit
         var reused: (connection: LocalHostConnection, client: APIClient)?
+        // 내 서버인지 확인하지 못한 까닭. 다시 뜨는 사이 잠깐 그럴 수 있어 끝까지 기다리고, 마지막까지 그러면 이 까닭을 보인다.
+        var refused: String?
         for _ in 0..<attempts {
             guard ContinuousClock.now < deadline else { break }
             try Task.checkCancellation()
@@ -286,12 +288,16 @@ final class LocalHostService {
                     throw LocalHostError(String(localized: "로컬 서버의 접속 코드가 설정과 다릅니다. 연결 설정을 확인하세요."))
                 } catch let error as LocalHostError where error.message == Self.schemaMismatch {
                     throw error // 기다려도 맞지 않는다.
+                } catch let error as APIError where error.code == LocalServerProof.code {
+                    refused = error.message
                 } catch {
+                    refused = nil
                     // Startup can expose health before its first bootstrap is ready.
                 }
             }
             try await Task.sleep(for: .milliseconds(500))
         }
+        if let refused { throw LocalHostError(refused) }
         return nil
     }
     #endif

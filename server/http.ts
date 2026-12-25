@@ -2311,16 +2311,17 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   const route = (req: Request, url: URL, server: Server<SocketData>): Response | Promise<Response | undefined> | undefined => {
     const path = url.pathname;
     const starting = () => fail(503, "서버를 시작하는 중입니다", "STARTING");
-    if (stopping) return starting();
-    if (ctx.daemon?.().ready === false && path === "/api/health") return starting();
-    if (path === "/api/health") return Response.json({ ok: true, version: VERSION });
     // 이 Mac 의 앱과 명령줄이 접속 코드를 보내기 전에 내 서버인지 확인하는 길(local-proof.ts). 다른 기기에는 없는 경로로 답한다.
+    // 꺼지는 중에도 답한다: 여기서 503 을 주면 앱이 다른 사용자의 프로그램으로 읽고 다시 붙기를 멈춘다. 그 뒤의 진짜 요청은 503 을 받아 다시 시도한다.
     if (path === LOCAL_PROOF_PATH) {
       const nonce = url.searchParams.get("n") ?? "";
       if (!fromLoopback(req, server)) return fail(404, "없는 경로입니다", "route_not_found");
       if (req.method !== "GET" || !LOCAL_PROOF_NONCE.test(nonce)) return fail(400, "조회 조건이 잘못되었습니다", "invalid_query");
       return Response.json({ proof: localProof(config.accessCode, nonce, server.port ?? 0, peerAddress(req, server) ?? "") }, { headers: { "Cache-Control": "no-store" } });
     }
+    if (stopping) return starting();
+    if (ctx.daemon?.().ready === false && path === "/api/health") return starting();
+    if (path === "/api/health") return Response.json({ ok: true, version: VERSION });
     // 짝 맺기 코드를 낸 폰에만 접속 코드를 준다. 코드 자체가 인증이라 접속 코드 검사 앞에 둔다.
     if (path === "/pair/claim") return handlePairClaim(req, server);
     if (path === "/ws") {

@@ -418,7 +418,7 @@ export const ERROR_CODES = {
   /** 짝 맺기에서 기기 열쇠를 저장하지 못했다. 503. 그 QR 은 버리므로 새 QR 로 다시 한다. */
   device_key_save_failed: { ko: "이 기기의 열쇠를 저장하지 못했습니다. Mac의 저장 공간을 확인한 뒤 Mac에서 새 QR을 만들어 다시 연결해 주세요", en: "Couldn't save this device's key. Check the Mac's storage, then make a new QR code on the Mac and connect again" },
   /** 기기 열쇠를 모두 끊는 것을 저장하지 못했다. 503. 아무것도 바뀌지 않았다. */
-  device_revoke_failed: { ko: "기기 연결을 끊지 못했습니다. 저장소를 확인한 뒤 다시 시도해 주세요", en: "Couldn't disconnect the devices. Check the storage and try again" },
+  device_revoke_failed: { ko: "기기 연결을 끊지 못했습니다. 저장소를 확인한 뒤 다시 시도해 주세요", en: "Couldn't disconnect. Check the Mac's storage and try again" },
   /** v2 실시간 연결 주소에 접속 코드(t)를 넣었다. 400. */
   realtime_code_in_url: { ko: "실시간 연결 주소에 접속 코드를 넣지 마세요", en: "Don't put the access code in the real-time connection address" },
   /** 팀장 통로(/agent/*)에 맞지 않는 팀장 토큰. 401. */

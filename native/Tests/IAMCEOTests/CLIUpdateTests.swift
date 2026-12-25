@@ -86,7 +86,7 @@ import XCTest
         let codex = CLIUpdateInfo(cli: "codex", current: "0.166.0", latest: "0.172.0", available: true)
         let agy = CLIUpdateInfo(cli: "gemini", current: "1.5.16", latest: "1.5.17", available: true)
         XCTAssertEqual(CLIUpdateText.available([claude, codex, agy]), "Claude Code 2.1.332 · Codex 0.172.0 · Antigravity CLI 1.5.17 업데이트가 있습니다")
-        XCTAssertEqual(CLIUpdateText.macNotificationBody, "설정 › AI 모델 › 실행 환경에서 업데이트할 수 있습니다.")
+        XCTAssertEqual(CLIUpdateText.macNotificationBody, "설정 › AI 모델에서 업데이트할 수 있습니다.")
     }
 
     func testRowWordsFollowTheRun() {
@@ -211,7 +211,7 @@ import XCTest
         _ = await service.noteCLIUpdates([claude], serverID: server, appOwnsNotifications: true)?.value
         XCTAssertEqual(delivery.notices, [CLIUpdateDelivery.Notice(identifier: "\(server):cli_update:claude:2.1.332",
                                                                    title: "Claude Code 2.1.332 업데이트가 있습니다",
-                                                                   body: "설정 › AI 모델 › 실행 환경에서 업데이트할 수 있습니다.")])
+                                                                   body: "설정 › AI 모델에서 업데이트할 수 있습니다.")])
         for _ in 0..<3 { XCTAssertNil(service.noteCLIUpdates([claude], serverID: server, appOwnsNotifications: true)) }
         XCTAssertEqual(delivery.notices.count, 1)
         // 서버가 스크립트 알림을 맡는 동안 본 판은 띄우지 않는다.
@@ -277,7 +277,16 @@ import XCTest
         XCTAssertFalse(SettingsNavigation.shared.takeUpdate(cli: "codex"))
         // 30초 넘게 지난 요청은 확인 창을 띄우지 않는다(늦게 나타난 줄).
         SettingsNavigation.shared.requestUpdate(cli: "gemini")
+        // 0.4.0: 업데이트는 AI 계정 묶음으로, 그 밖은 실행 환경으로 연다.
+        XCTAssertTrue(SettingsNavigation.shared.opensAccounts)
         XCTAssertFalse(SettingsNavigation.shared.takeUpdate(cli: "gemini", now: Date().addingTimeInterval(31)))
+        // 새 판이 여럿이거나 직접 올려야 하는 알림(updateCLI 없음)도 버전이 보이는 AI 계정으로 간다. 확인 창은 띄우지 않는다.
+        SettingsNavigation.shared.requestRuntime()
+        XCTAssertFalse(SettingsNavigation.shared.opensAccounts)
+        route.updateCLI = nil
+        router.applyNotification(route, afterProjectChange: false, resetRevision: router.projectResetRevision)
+        XCTAssertTrue(SettingsNavigation.shared.opensAccounts)
+        for cli in ["claude", "codex", "gemini"] { XCTAssertFalse(SettingsNavigation.shared.takeUpdate(cli: cli)) }
         SettingsNavigation.shared.pendingRuntime = false
         // 다른 알림은 설정을 열지 않는다.
         let other = Router()

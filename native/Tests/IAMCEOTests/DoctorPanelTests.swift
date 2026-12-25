@@ -36,6 +36,77 @@ import XCTest
         XCTAssertEqual(file.sizeText, "20 KB")
     }
 
+    /// 0.4.0: 할 일이 있는 문제만 앞에, 나머지는 한 줄로 접는다. 새 칸(problem·more·advisory)이 없는 옛 서버도 같은 화면으로 읽힌다.
+    func testSummaryPutsProblemsFirstAndFoldsTheRest() throws {
+        let old = DoctorSummary(try decode(DoctorReport.self, Self.report).checks)
+        XCTAssertEqual(old.problems.map(\.id), ["engine", "claude"], "문제 있음이 확인 필요보다 먼저")
+        XCTAssertEqual(old.rest.map(\.id), ["codex", "server"], "확인하지 못한 것은 문제가 아니지만 정상보다 위에 보인다")
+        XCTAssertEqual(old.problems[1].headline, "Claude Code", "옛 서버는 항목 이름이 제목이다")
+        XCTAssertNil(old.problems[1].technical(asProblem: true), "옛 서버의 찾은 것은 접지 않고 그대로 보인다")
+        XCTAssertEqual(old.title, "그 밖의 문제는 없습니다")
+        XCTAssertEqual(old.hint, "2가지를 확인했습니다 · 확인하지 못한 것 1개")
+
+        let new = DoctorSummary(try decode(DoctorReport.self, #"""
+        {"checks":[
+          {"id":"disk","state":"warn","title":"저장 공간","detail":"남은 공간 3.0 GB","fix":"비워 주세요.","problem":"Mac의 저장 공간이 부족합니다(3.0 GB 남음)"},
+          {"id":"cli_version","state":"warn","title":"CLI 버전","detail":"확인되지 않은 CLI 버전","fix":"나오면 올려 주세요.","problem":"새 버전을 쓰고 있습니다","advisory":true},
+          {"id":"devtools","state":"ok","title":"개발 도구","detail":"git 2.54.0","more":"~/.cargo/bin (cargo)","actions":[{"kind":"service_path_add","dir":"/x/bin","commands":["x"],"pending":false,"label":"Rust"}]}
+        ]}
+        """#).checks)
+        XCTAssertEqual(new.problems.map(\.headline), ["Mac의 저장 공간이 부족합니다(3.0 GB 남음)"])
+        XCTAssertEqual(new.problems[0].technical(asProblem: true), "남은 공간 3.0 GB", "제목이 따로 있으면 찾은 것은 자세히로 간다")
+        XCTAssertEqual(new.rest.map(\.id), ["cli_version", "devtools"], "대표가 할 일이 없는 알림은 앞에 띄우지 않는다")
+        XCTAssertEqual(new.rest[1].technical(asProblem: false), "~/.cargo/bin (cargo)")
+        XCTAssertEqual(new.hint, "2가지를 확인했습니다 · 참고할 것 2개")
+
+        // 정상이 아닌 것이 하나라도 접혀 있으면 '모두 정상'이라고 하지 않고, 센 것이 센 말 그대로 맨 위에 온다.
+        let mixed = DoctorSummary(try decode(DoctorReport.self, #"""
+        {"checks":[
+          {"id":"server","state":"ok","title":"서버"},
+          {"id":"codex","state":"unknown","title":"Codex","unused":true},
+          {"id":"backup","state":"unknown","title":"백업"},
+          {"id":"tailscale","state":"ok","title":"Tailscale","detail":"켜짐 · HTTPS 주소 확인 필요","advisory":true},
+          {"id":"devtools","state":"ok","title":"개발 도구","fix":"gh auth login 으로 로그인하세요."}
+        ]}
+        """#).checks)
+        XCTAssertEqual(mixed.rest.map(\.id), ["tailscale", "devtools", "backup", "server", "codex"])
+        XCTAssertEqual(mixed.rest.map(\.standing), [.note, .note, .unchecked, .fine, .unused])
+        XCTAssertFalse(mixed.allFine)
+        XCTAssertEqual(mixed.title, "지금 고칠 문제는 없습니다")
+        XCTAssertEqual(mixed.hint, "5가지를 확인했습니다 · 참고할 것 2개 · 확인하지 못한 것 1개")
+        let fine = DoctorSummary([DoctorCheck(id: "server", state: "ok", title: "서버"), DoctorCheck(id: "codex", state: "unknown", title: "Codex", unused: true)])
+        XCTAssertTrue(fine.allFine, "쓰지 않는 선택 기능은 정상을 막지 않는다")
+        XCTAssertEqual(fine.title, "모두 정상입니다")
+        XCTAssertEqual(fine.hint, "2가지를 확인했습니다")
+
+        let calm = DoctorSummary([DoctorCheck(id: "server", state: "ok", title: "서버"),
+                                  DoctorCheck(id: "devtools", state: "ok", title: "개발 도구", actions: [DoctorAction(kind: .servicePathAdd, dir: "/x/bin", pending: true)])])
+        XCTAssertEqual(calm.title, "지금 고칠 문제는 없습니다")
+        XCTAssertEqual(calm.rest.map(\.id), ["devtools", "server"])
+        XCTAssertEqual(calm.hint, "2가지를 확인했습니다 · 다시 시작하면 적용되는 것이 있습니다")
+        let same = DoctorCheck(id: "backup", state: "warn", title: "백업", detail: "마지막 백업이 3일 전입니다", problem: "마지막 백업이 3일 전입니다")
+        XCTAssertNil(same.technical(asProblem: true), "제목과 같은 말을 '자세히'에 다시 두지 않는다")
+        // 새 칸의 모양이 어긋나도 그 칸만 비운다.
+        let odd = try decode(DoctorReport.self, #"{"checks":[{"id":"x","state":"warn","title":"새 항목","problem":3,"more":[1],"advisory":"yes"}]}"#).checks[0]
+        XCTAssertEqual(odd.headline, "새 항목")
+        XCTAssertNil(odd.technical(asProblem: true))
+        XCTAssertTrue(odd.isProblem)
+    }
+
+    /// 점검표를 모르는 옛 서버와 샘플은 /api/runtime 이 아는 것으로 같은 모양을 만든다.
+    func testFallbackChecksComeFromTheRuntime() throws {
+        XCTAssertEqual(DoctorReport.fallback(nil), [])
+        let fine = try decode(RuntimeDiagnostics.self, #"{"core":{"installed":true,"available":true,"version":"0.5.2"},"providers":{"claude":{"installed":true},"codex":{"installed":false}}}"#)
+        let calm = DoctorSummary(DoctorReport.fallback(fine))
+        XCTAssertEqual(calm.problems, [], "쓰지 않는 Codex 가 없다고 문제로 띄우지 않는다")
+        XCTAssertEqual(calm.rest.map(\.id), ["engine", "claude", "codex"])
+        let broken = try decode(RuntimeDiagnostics.self, #"{"core":{"installed":false,"available":false},"providers":{"claude":{"installed":false},"codex":{"installed":true},"gemini":{"installed":true}}}"#)
+        let summary = DoctorSummary(DoctorReport.fallback(broken))
+        XCTAssertEqual(summary.problems.map(\.id), ["engine", "claude"])
+        XCTAssertTrue(summary.problems.allSatisfy { $0.fix != nil }, "문제에는 무엇을 하면 되는지가 있다")
+        XCTAssertEqual(summary.rest.map(\.id), ["codex", "gemini"])
+    }
+
     func testLoadShowsTheListAndKeepsTheOldRowsOnAnOlderServer() async throws {
         let state = DoctorReplyBox(status: 200, body: Self.report)
         let network = try IsolatedTestNetwork { request in

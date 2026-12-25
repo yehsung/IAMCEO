@@ -167,15 +167,18 @@ On a newly installed server, the names it creates first — the HQ project (**�
 
 See how much the assistant, PM and staff have used in **설정 → AI 모델 → 사용량** (Settings → AI models → Usage).
 
-- **Period**: pick today, 7 days or 30 days. **Total** at the top covers the whole period.
-- **Break down**: by member, by project or by day. Staff you have closed stay in the list, marked as closed.
-- **Claude usage limits · Codex usage limits**: how much of your account's limits (5-hour and weekly) the CLI last reported as used. These are account-wide, so they are not split by member. After a limit resets, it is hidden until a new value arrives.
-- The numbers are exactly what the CLIs reported. IAMCEO does not calculate or estimate them.
-  - Claude Code reports a cost (in US dollars) and tokens. On a subscription plan, that amount can differ from what you are actually billed.
-  - Codex reports tokens only, so tokens appear instead of a cost.
-  - Gemini (the Antigravity CLI) reports a cost the CLI estimates, and tokens. Its limits appear one line per quota group that Antigravity reports, as the share used.
-- The server collects the numbers every minute and files them under the day it received them (usage near midnight can land on the next day). Usage older than 90 days is deleted.
-- For a session that was already running before this feature, its running total up to that point lands on the day it is first collected.
+- **Period and unit**: pick today, 7 days or 30 days, and whether to see tokens or cost. All the charts and rankings below follow.
+- **By day**: bars stacked by AI, one color each. Tap a bar (iPhone) or point at it (Mac) to see that day's numbers. When you look at today only, a band split by AI appears instead.
+- **Where the tokens went**: cache reads, cache writes, new input and output. **Cache reads** are the earlier conversation read again to carry on with the work. They are usually over 90% of the total, but cheap.
+- **By member, by project, by day**: members and projects are listed most used first, days most recent first. Each bar is split by AI color. Staff you have closed stay in the list, marked as closed.
+- **AI usage limits**: how much of your account's limits (5-hour and weekly) the CLI last reported as used, and when they reset. These are account-wide, so they don't depend on the period and are not split by member.
+- Only the AI that works in IAMCEO is counted. Apps that also count your terminal or other apps may show different numbers.
+- Costs are exactly what the CLIs reported, and tokens are added up from the AI's own conversation records. IAMCEO never fills in a guess.
+  - Claude Code reports a cost (in US dollars) and tokens. On a subscription plan, that amount differs from what you actually pay.
+  - Codex reports tokens only, so it is missing from the charts when you look at cost.
+  - Gemini (the Antigravity CLI) reports a cost the CLI estimates, and tokens.
+- Up to 0.3.4, tokens were counted far too low. When you update to 0.4.0, the last 30 days are counted again from the conversation records that remain. The screen says so while it is counting, and earlier days show cost only.
+- Usage older than 90 days is deleted.
 - This group appears only on a server that collects usage; connected to an older server, it is hidden.
 
 ## File links in reports, and opening in your editor

@@ -141,7 +141,7 @@ describe("알림과 적용 잇기", () => {
     expect(events[0]).toMatchObject({ sourceKey: "cli-update:codex:0.172.0", projectId: null, memberId: null, target: { screen: "home", cli: "codex", version: "0.172.0" } });
     expect(push.listDeliveries(events[0]!.id).map(d => d.state)).toEqual(["queued"]);
     expect(wakes).toBeGreaterThan(0);
-    expect(notes[0]).toEqual(["IAMCEO · Codex 새 판", "Codex 0.172.0 업데이트가 있습니다. 설정 › AI 모델 › 실행 환경에서 업데이트할 수 있습니다."]);
+    expect(notes[0]).toEqual(["IAMCEO · Codex 새 판", "Codex 0.172.0 업데이트가 있습니다. 설정 › AI 모델에서 업데이트할 수 있습니다."]);
 
     // 깔리면: 떠 있는 팀장에게 적용을 부르고, 아직 나가지 않은 그 판의 알림을 거둔다.
     const applied: CliProvider[] = [];

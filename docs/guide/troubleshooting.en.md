@@ -8,22 +8,24 @@
 
 IAMCEO checks its own setup and shows, for each item, its state and a one-line fix.
 
-- **In the app:** 설정 → AI 모델 → **실행 환경** (Settings → AI models → Runtime)
+- **In the app:** 설정 → AI 모델 → **실행 환경** (Settings → AI models → Runtime). From 0.4.0 only what needs your attention is shown first; the rest is folded into one line. It says "Everything is fine" only when there are no problems, no notes and nothing left unchecked; otherwise it tells you how many there are. Tap it to see every item, notes and unchecked items first. Technical details such as folder paths are under **Details**.
 - **On the command line:** `iamceo doctor` (works while the server is down; `iamceo doctor --json` for a machine-readable result; exits with code 1 if any item failed)
 
 | Item | What it checks | When it is a problem |
 |---|---|---|
 | Server | Whether the IAMCEO server on this Mac answers | Open the IAMCEO app and press 이 Mac에서 시작 (Start on this Mac). |
 | Engine (herdr-core) | Whether the engine that holds the staff terminals is there and answers | If it stays that way, restart the Mac. If the engine is missing, reinstall the app (`brew reinstall --cask yehsung/tap/iamceo`). Homebrew stops the server and removes the login item when it reinstalls, so afterwards press 이 Mac에서 시작 (Start on this Mac) in the app once (staff sessions continue). |
-| Claude Code | Installed, and signed in | Install it, then run `claude` in Terminal and sign in. From 0.2.8 you can also sign in from **Settings → AI models → AI accounts** in the app. If the row says it is available in Terminal but the server can't find it, do not reinstall it: press **Add to service PATH** on that row, then **Restart now** (this happens with nvm and similar tools; the Codex and Gemini rows work the same way; if there is no button, restart the Mac or run `iamceo service install --restart` in Terminal, 0.4.0). |
+| Claude Code | Installed, and signed in | Install it, then run `claude` in Terminal and sign in. From 0.2.8 you can also sign in from **Settings → AI models → AI accounts** in the app. If it says IAMCEO can't find Claude Code on this Mac, do not reinstall it: press **Let staff use Claude Code** → **Add and restart now** (this happens with nvm and similar tools; Codex and Gemini work the same way; if there is no restart button, press **Add**, then restart the Mac or run `iamceo service install --restart` in Terminal, 0.4.0). |
 | Codex | Installed, and signed in (fine if you do not use it) | Run `codex` in Terminal and sign in. From 0.2.8 you can also sign in from **Settings → AI models → AI accounts** in the app. |
 | Gemini | Whether the Antigravity CLI (`agy`) is installed. Shown only when it is installed or a staff member uses Gemini | Install it, then run `agy` once in Terminal to sign in and finish the first-run setup (terms). From 0.2.10 you can also sign in (or switch accounts) from **Settings → AI models → AI accounts** in the app; the first-run setup is Terminal only. If a Gemini staff member is stopped at **로그인·첫 설정 필요** (Sign-in or setup needed), you can also open that member's terminal on the team screen and finish it there. If you already finished it in another terminal, put that member to sleep (**그래도 재우기**, Put to sleep anyway) and wake it again. |
-| CLI versions | Whether IAMCEO has been tested against the installed CLI versions | See "Unverified CLI version" below. |
+| CLI versions | Whether IAMCEO has been tested against the installed CLI versions | Nothing to do now. See "Unverified CLI version" below. |
 | Tailscale | Whether there is a Tailscale address the iPhone can reach | Turn on Tailscale from the menu bar. |
 | Start at login | Whether the server is registered as a login item | Press 이 Mac에서 시작 in the app again. |
 | Backup | When the last daily backup was made | Keep the Mac and server on; a backup is made once a day. If it keeps failing, check free space. |
 | Disk space | Free space on the disk that holds the data folder | Free up space in System Settings → General → Storage. |
-| Developer tools | git and GitHub CLI (`gh`) versions and sign-in, a PATH that differs from Terminal, projects where IAMCEO left git hooks off. Shown only when git or `gh` is installed (0.2.13) | If the PATH differs from Terminal, write commands as absolute paths or press **Add to service PATH** next to the folder (applies from the next server restart; commands the server already finds do not change). For a project with hooks off, press **Revert**. If `gh` is signed out, run `gh auth login` in Terminal. |
+| Developer tools | git and GitHub CLI (`gh`) versions and sign-in. Shown only when git or `gh` is installed | If `gh` is signed out, run `gh auth login` in Terminal. |
+| Commit checks | Projects whose commit checks (git hooks) are off. Shown only when there are any (0.4.0) | Press **Turn back on**. |
+| Tools that only work in Terminal | Tools (such as Java) that work in Terminal but staff may not find. Shown only when there are any (0.4.0) | You can leave them as they are. When you give staff work that needs one, press **Choose tools for staff** (or **Let staff use Java** when there is only one) and restart the server. The tools already in use don't change. |
 
 The sign-in check looks for the sign-in record a CLI leaves, so it can say "not checked". In that case the sign-in is checked when a session starts.
 
@@ -32,12 +34,12 @@ The sign-in check looks for the sign-in record a CLI leaves, so it can say "not 
 ### A staff member stops right after starting
 
 - **Check the sign-in.** See the account in **Settings → AI models → AI accounts** in the app and sign in there if needed (0.2.8 and later, also from your phone). Running `claude` (or `codex`) in Terminal and signing in works too.
-- **Check for settings that only work in your terminal.** The server does not get the environment variables and PATH from your shell settings (`~/.zshrc`). An MCP server or hook that relies on a variable such as `${GITHUB_TOKEN}`, or on a command installed through pyenv or mise, fails here. Put values in the `env` of the CLI's settings file and write commands as absolute paths. From 0.2.13 the **Developer tools** row of the check list shows PATH folders that only your terminal has and commands (`node`, `python3` and the like) that resolve differently, and **Add to service PATH** adds such a folder to the end of the server's PATH (for sessions opened after the next server restart).
+- **Check for settings that only work in your terminal.** The server does not get the environment variables and PATH from your shell settings (`~/.zshrc`). An MCP server or hook that relies on a variable such as `${GITHUB_TOKEN}`, or on a command installed through pyenv or mise, fails here. Put values in the `env` of the CLI's settings file and write commands as absolute paths. Pick a tool on the **Tools that only work in Terminal** row of the check list to add its folder to the end of the server's PATH (for conversations opened after the server restarts). The folder paths are under **Details** on that row; commands (`node`, `python3` and the like) where Terminal and staff use different copies are under **Details** on the **Developer tools** row.
 - **Open that staff member's terminal from 팀 (Team).** See what is really on screen, and type into it if needed.
 
 ### Git hooks such as pre-commit do not run in a repository imported from GitHub
 
-Up to 0.2.12, **Import from GitHub** on a Mac with `gh` left `core.hooksPath=/dev/null` and `protocol.file.allow=never` in the repository's `.git/config` (the protection used while importing stayed behind). From 0.2.13 the import removes them when it finishes. A project imported earlier shows in the **Developer tools** row of the check list as "IAMCEO left git hooks off", and **Revert** removes just those two values. A repository that uses `.husky`, `pre-commit` or `lefthook` may need its hooks installed again afterwards (as the repository says, for example `npm install` or `pre-commit install`).
+Up to 0.2.12, **Import from GitHub** on a Mac with `gh` left `core.hooksPath=/dev/null` and `protocol.file.allow=never` in the repository's `.git/config` (the protection used while importing stayed behind). From 0.2.13 the import removes them when it finishes. A project imported earlier shows at the top of Runtime as "Some projects have their commit checks turned off", and **Turn back on** removes just those two values. A repository that uses `.husky`, `pre-commit` or `lefthook` may need its hooks installed again afterwards (as the repository says, for example `npm install` or `pre-commit install`).
 
 ### "폴더 신뢰 확인 창을 읽지 못했습니다" (could not read the folder-trust prompt)
 
@@ -111,7 +113,7 @@ If the iPhone app says "이 iPhone의 Tailscale이 꺼져 있어 보내지 않�
 
 A diagnostic file attached to a question or an issue makes the cause much easier to find.
 
-- **In the app:** 진단 파일 만들기 (Make a diagnostic file) under 설정 → AI 모델 → 실행 환경 (when connected on this Mac)
+- **In the app:** 진단 파일 만들기 (Make a diagnostic file) under 설정 → AI 모델 → 실행 환경 (when connected on this Mac; if nothing is wrong, open "Everything is fine" and look at the bottom)
 - **On the command line:** `iamceo diagnose`
 
 It creates a folder `~/.iamceo/diagnostics/<time>/` and a `.zip` of the same name. The five most recent are kept.

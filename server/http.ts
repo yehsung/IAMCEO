@@ -92,6 +92,7 @@ import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
+import { defaultClaudeHome } from "./runner/session-files.ts";
 export { safeEqual };
 
 export interface ServerContext {
@@ -160,7 +161,7 @@ export function announceCliUpdate(ctx: Pick<ServerContext, "store" | "push" | "o
   if (quiet) { console.info(`[cli-update] ${name} ${info.latest} 새 판 — 알림을 꺼 두어 알리지 않습니다`); return; }
   try {
     ctx.orch.notifyOperations?.(en ? `IAMCEO · New ${name} version` : `IAMCEO · ${name} 새 판`,
-      en ? `${name} ${info.latest} update is available. Update it in Settings › AI models › Runtime.` : `${name} ${info.latest} 업데이트가 있습니다. 설정 › AI 모델 › 실행 환경에서 업데이트할 수 있습니다.`);
+      en ? `${name} ${info.latest} update is available. Update it in Settings › AI models.` : `${name} ${info.latest} 업데이트가 있습니다. 설정 › AI 모델에서 업데이트할 수 있습니다.`);
   } catch (error) { console.warn("[cli-update] Mac 알림을 띄우지 못했습니다:", (error as Error).message); }
   if (!ctx.push) return;
   try {
@@ -2198,7 +2199,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     if ("secretaryAiKnown" in ctx.orch) ctx.orch.secretaryAiKnown = cli => logins.knownReadiness(cli);
   }
   if (!ctx.usage && process.env.IAMCEO_TEST !== "1") {
-    ownUsage = new UsageCollector({ db: store.db, home: config.home, wrap: (name, work) => monitor.run(name, work) });
+    ownUsage = new UsageCollector({ db: store.db, home: config.home, claudeHome: config.claudeHome ?? defaultClaudeHome(), codexHome: config.codexHome,
+      geminiHome: config.geminiHome ?? defaultGeminiHome(), wrap: (name, work) => monitor.run(name, work) });
     ctx.usage = ownUsage;
     ownUsage.start();
   }

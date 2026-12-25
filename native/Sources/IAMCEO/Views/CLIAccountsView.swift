@@ -260,9 +260,17 @@ struct CLILoginTarget: Identifiable, Hashable {
 // MARK: - Settings group
 
 /// 설정 → AI 모델의 'AI 계정' 묶음(Mac·iPhone 같은 모양, 설정의 다른 묶음과 같은 부품).
-struct CLIAccountsGroup: View {
+struct CLIAccountsGroup<Footer: View>: View {
     @Environment(AppStore.self) private var store
+    /// 큰 글자면 단추를 줄 아래로 내린다('Switch a…'처럼 잘리지 않게).
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var target: CLILoginTarget?
+    /// 0.4.0: 버전·업데이트를 붙일 CLI(설정 › AI 모델만). 계정을 읽지 못했으면 이 CLI 들의 줄만이라도 그린다(업데이트를 시작할 수 있게).
+    private let updating: [String]
+    /// 줄의 글 아래에 붙는 것(버전·새 판·업데이트).
+    private let footer: (String) -> Footer
+
+    init(updating: [String], @ViewBuilder footer: @escaping (String) -> Footer) { self.updating = updating; self.footer = footer }
 
     private var panel: CLIAccountsPanel { store.cliAccounts }
 
@@ -286,10 +294,23 @@ struct CLIAccountsGroup: View {
                     SettingsRow(String(localized: "계정"), hint: panel.loading ? String(localized: "불러오는 중") : String(localized: "연결한 뒤 볼 수 있습니다")) {
                         if panel.loading { ProgressView().controlSize(.small) }
                     }
+                    // 계정을 읽지 못했을 때만: 읽는 중에 그렸다가 바꾸면 그사이 뜬 업데이트 확인 창이 닫힌다.
+                    ForEach(panel.error == nil ? [] : updating, id: \.self) { cli in
+                        RowDivider(inset: 0)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(CLIAccountText.name(cli)).font(SetupFont.row).foregroundStyle(CE.ink)
+                            footer(cli)
+                        }
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 } else {
                     ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
                         if index > 0 { RowDivider(inset: 0) }
-                        row(account)
+                        VStack(alignment: .leading, spacing: 0) {
+                            row(account)
+                            if updating.contains(account.cli) { footer(account.cli).padding(.top, -8).padding(.bottom, 12) }
+                        }
                     }
                 }
             }
@@ -301,13 +322,18 @@ struct CLIAccountsGroup: View {
         // 줄 오른쪽 단추라 짧게(영어 iPhone 에서 'Sign in with another account' 가 잘렸다). 사용 한도 카드의 단추는 넓어 '다른 계정으로 로그인'.
         let title = pending ? String(localized: "로그인 이어 하기") : account.loggedIn == true ? String(localized: "계정 바꾸기") : String(localized: "로그인")
         return SettingsRow(CLIAccountText.name(account.cli), hint: CLIAccountText.hint(account),
-                           hintTone: CLIAccountText.needsAttention(account) ? CE.attention : CE.ink2, stacksOnPhone: false) {
+                           hintTone: CLIAccountText.needsAttention(account) ? CE.attention : CE.ink2, stacksOnPhone: typeSize.isAccessibilitySize) {
             Button(title) { target = CLILoginTarget(cli: account.cli) }
                 .ceSecondaryButton().controlSize(.small)
                 .disabled(!account.installed || store.connectionStatus != .connected)
                 .accessibilityLabel("\(CLIAccountText.name(account.cli)) \(title)")
         }
     }
+}
+
+extension CLIAccountsGroup where Footer == EmptyView {
+    /// 계정만(현황의 'AI 계정과 사용량').
+    init() { self.init(updating: []) { _ in EmptyView() } }
 }
 
 // MARK: - Login sheet

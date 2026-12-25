@@ -82,6 +82,12 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **팀장이 정상으로 일하고 있는데 '30분 넘게 전달되지 않았습니다'라고 알리던 문제를 고쳤습니다.** 대화를 압축하는 몇 분이나 서브에이전트를 오래 쓰는 동안에는 경고하지 않습니다. 압축을 마치고 바로 다음 일을 시작한 팀장을 계속 '압축 중'으로 보던 것도 고쳤습니다.
 - **설치나 로그인이 안 된 AI CLI를 어떻게 준비하는지 알려 줍니다.** API 키나 게이트웨이로 Claude를 쓰는 경우에는 로그인하라고 하지 않습니다.
 
+사용량과 AI 설정
+
+- **사용량을 그래프로 봅니다.** 날짜별 사용량을 AI마다 다른 색 막대로 보여 주고, 막대를 고르면 그날의 값이 나옵니다. 어느 팀원과 프로젝트가 많이 썼는지, 5시간·주간 한도가 얼마나 찼고 언제 초기화되는지도 막대로 보여 줍니다. 토큰과 비용 중 무엇으로 볼지 고를 수 있습니다.
+- **토큰을 실제보다 훨씬 적게 세던 문제를 고쳤습니다.** 앞의 대화를 다시 읽은 양(캐시 읽기)까지 셉니다. 이 양이 보통 전체의 90%를 넘기 때문에 숫자가 크게 늘어나 보이지만, 실제로 더 쓰는 것은 아닙니다. 비용은 원래 맞게 나왔습니다. 업데이트하면 지난 30일치도 남아 있는 대화 기록에서 다시 세고, 토큰을 무엇에 썼는지 네 가지로 나눠 보여 줍니다.
+- **AI 모델 설정에서 할 일이 있는 것만 먼저 보여 줍니다.** 무엇이 안 되는지와 어떻게 하면 되는지를 쉬운 말로 적고, 나머지는 한 줄로 접었습니다. 접은 것 가운데 참고할 것이나 확인하지 못한 것이 있으면 몇 개인지 알리고 맨 위에 보여 줍니다. 폴더 경로 같은 기술 정보는 '자세히'를 눌러 봅니다. '서비스 PATH에 추가' 버튼은 '팀장도 Java 쓰게 하기'처럼 도구 이름으로 바꿨습니다.
+
 iPhone
 
 - **데이터를 훨씬 덜 씁니다.** 프로젝트 전체 대신 바뀐 부분만 받습니다. 큰 프로젝트에서 한 번에 약 0.35MB이던 것이 0.02MB가 됐습니다. 앱과 Mac 서버가 모두 0.4.0이어야 합니다.
@@ -466,6 +472,12 @@ Team
 - **Old notices that waited too long are withdrawn instead of arriving as if they were new.**
 - **Fixed "not delivered for over 30 minutes" warnings while staff were working normally.** There is no warning during the few minutes it takes to compact a conversation, or during long subagent work. Staff who went straight on to the next task after compacting are no longer shown as still compacting.
 - **If an AI CLI isn't installed or signed in, the app shows how to set it up.** You are no longer told to sign in when you use Claude with an API key or a gateway.
+
+Usage and AI settings
+
+- **Usage now comes as charts.** Each day is a bar with one color per AI; pick a bar to see that day's numbers. Bars also show which staff and projects used the most, how full your 5-hour and weekly limits are, and when they reset. Choose tokens or cost.
+- **Fixed tokens being counted far too low.** Earlier conversation that is read again (cache reads) is now counted. It is usually over 90% of the total, so the number looks much bigger, but you aren't using more than before. Costs were right all along. After you update, the last 30 days are counted again from the conversation records that remain, and you can see what the tokens went to, in four parts.
+- **AI model settings show what needs your attention first.** Each item says in plain words what isn't working and what to do, and the rest is folded into one line. If anything there is worth knowing or couldn't be checked, the line says how many and lists them first. Technical details such as folder paths are under Details. "Add to service PATH" now names the tool, as in "Let staff use Java".
 
 iPhone
 

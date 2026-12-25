@@ -1,7 +1,8 @@
 import SwiftUI
 
 // T(F6): 설정 → AI 모델 끝의 '사용량' 묶음(Mac·iPhone 같은 모양, 설정의 다른 묶음과 같은 부품).
-// 기간(오늘·7일·30일), 합계, 계정 한도, 그리고 팀원별·프로젝트별·날짜별 줄. 값은 CLI 가 보고한 그대로다(UsageText).
+// 0.4.0: 그래프로 바꿨다(UsageCharts.swift). 위에서 고른 기간과 단위(토큰·비용)가 아래 전부에 적용된다: 합계, 날짜별 막대, 토큰의 쓰임,
+// 팀원·프로젝트·날짜의 순위. 계정 한도는 기간과 상관없는 지금 값이라 제 묶음으로 둔다. 값은 CLI 가 보고한 그대로다(UsageText).
 // 옛 서버(404)면 아무것도 그리지 않는다. 그때 AI 모델 화면은 예전 그대로다.
 
 /// 나눠 보는 기준.
@@ -14,10 +15,13 @@ enum UsageBreakdown: String, CaseIterable, Hashable, Sendable {
         case .days: String(localized: "날짜별")
         }
     }
-    static var items: [(value: UsageBreakdown, title: String)] { allCases.map { ($0, $0.title) } }
+    /// 나눌 것이 있는 기준만: 프로젝트가 하나뿐이면 프로젝트별을, 하루만 보면 날짜별을 뺀다.
+    static func choices(_ report: UsageReport) -> [UsageBreakdown] {
+        allCases.filter { ($0 != .projects || report.projects.count > 1) && ($0 != .days || report.days > 1) }
+    }
 }
 
-/// 한 CLI 의 한도 창들(한 줄로 보인다). Gemini 의 따로 세는 모델들(Antigravity 의 Claude·GPT, Argon)은 제 이름으로 한 줄(models),
+/// 한 CLI 의 한도 창들(한 묶음으로 보인다). Gemini 의 따로 세는 모델들(Antigravity 의 Claude·GPT, Argon)은 제 이름으로 한 줄(models),
 /// 모르는 묶음은 이름이 길 수 있어 하나가 한 줄이다(bucket 이 그 묶음의 이름).
 struct UsageLimitGroup: Identifiable, Sendable, Equatable {
     let provider: String
@@ -33,20 +37,42 @@ struct UsageLine: Identifiable, Sendable, Equatable {
     let title: String
     let hint: String?
     let amounts: UsageAmounts
+    /// AI 별 몫(막대를 날짜별 그래프와 같은 색으로 나눠 칠한다). 모르면 비어 있다.
+    var shares: [UsageProviderAmounts] = []
 }
 
 extension UsageText {
-    /// 고른 기준의 줄들. 팀원·프로젝트는 서버 순서(큰 것부터), 날짜는 새 날부터. `pmProjects`: 비서가 있어 총괄이 PM 인 프로젝트.
-    static func lines(_ report: UsageReport, by breakdown: UsageBreakdown, pmProjects: Set<String> = [], now: Date = Date()) -> [UsageLine] {
+    /// 고른 기준의 줄들. 팀원·프로젝트는 고른 단위로 큰 것부터(값이 없는 것은 뒤에 서버 순서로), 날짜는 새 날부터.
+    /// `pmProjects`: 비서가 있어 총괄이 PM 인 프로젝트.
+    static func lines(_ report: UsageReport, by breakdown: UsageBreakdown, metric: UsageMetric, pmProjects: Set<String> = [], now: Date = Date()) -> [UsageLine] {
+        func ranked(_ lines: [UsageLine]) -> [UsageLine] {
+            lines.enumerated().sorted { a, b in
+                let left = metric.number(a.element.amounts) ?? -1, right = metric.number(b.element.amounts) ?? -1
+                return left == right ? a.offset < b.offset : left > right
+            }.map(\.element)
+        }
         switch breakdown {
         case .members:
-            let names = Dictionary(report.projects.map { ($0.projectId, $0.name) }, uniquingKeysWith: { first, _ in first })
-            return report.members.map { UsageLine(id: $0.memberId, title: $0.name, hint: memberHint($0, projectName: names[$0.projectId], pm: pmProjects.contains($0.projectId)), amounts: $0.amounts) }
+            // 프로젝트가 하나뿐이면 줄마다 같은 이름을 되풀이하지 않는다.
+            let names = report.projects.count > 1 ? Dictionary(report.projects.map { ($0.projectId, $0.name) }, uniquingKeysWith: { first, _ in first }) : [:]
+            return ranked(report.members.map {
+                UsageLine(id: $0.memberId, title: $0.name, hint: memberHint($0, projectName: names[$0.projectId], pm: pmProjects.contains($0.projectId)), amounts: $0.amounts, shares: $0.byProvider ?? [])
+            })
         case .projects:
-            return report.projects.map { UsageLine(id: $0.projectId, title: $0.name, hint: projectHint($0), amounts: $0.amounts) }
+            return ranked(report.projects.map { UsageLine(id: $0.projectId, title: $0.name, hint: projectHint($0), amounts: $0.amounts, shares: projectShares($0.projectId, report)) })
         case .days:
-            return report.daily.reversed().map { UsageLine(id: $0.day, title: dayLabel($0.day, now: now), hint: nil, amounts: $0.amounts) }
+            return report.daily.reversed().map { UsageLine(id: $0.day, title: dayLabel($0.day, now: now), hint: nil, amounts: $0.amounts, shares: $0.providers) }
         }
+    }
+
+    /// 프로젝트의 AI 별 몫은 그 팀원들의 합이다. 나누지 못하는 팀원이 하나라도 있으면(옛 서버) 비운다.
+    static func projectShares(_ projectId: String, _ report: UsageReport) -> [UsageProviderAmounts] {
+        var sums: [String: UsageAmounts] = [:]
+        for member in report.members where member.projectId == projectId {
+            guard let shares = member.byProvider else { return [] }
+            for one in shares { sums[one.provider] = sums[one.provider].map { $0 + one.amounts } ?? one.amounts }
+        }
+        return RankSettingsCLI.allCases.compactMap { cli in sums[cli.rawValue].map { UsageProviderAmounts(provider: cli.rawValue, amounts: $0) } }
     }
 
     /// CLI 별 한도 묶음(아는 창이 하나라도 있는 것만). Claude 먼저, 그다음 Codex, Gemini.
@@ -72,39 +98,22 @@ extension UsageText {
             }
         }
     }
-
-    static func limitsTitle(_ group: UsageLimitGroup) -> String {
-        group.models.map { String(localized: "\($0) 사용 한도") } ?? limitsTitle(group.provider)
-    }
-
-    /// 한도 줄의 오른쪽 값. 모르는 묶음 하나가 한 줄이면(Gemini) 사용률만이다. 이름은 줄 아래 글에 있다.
-    static func limitsValue(_ group: UsageLimitGroup, now: Date = Date()) -> String {
-        guard group.bucket != nil, let only = group.limits.first else { return limitsValue(group.limits, now: now) }
-        return used(only, now: now)
-    }
-
-    /// 한도 줄 아래 글. 모르는 묶음 하나가 한 줄이면(Gemini) 그 묶음의 이름이 꼭 들어간다.
-    static func limitsHint(_ group: UsageLimitGroup, now: Date = Date()) -> String {
-        let base = limitsHint(group.limits, now: now)
-        guard group.bucket != nil, let only = group.limits.first, let label = windowLabel(only) else { return base }
-        // 초기화 시각이 앞으로 남아 있으면 위 글이 이미 '<이름> 한도 <시각> 초기화'로 이름을 적는다. 그렇지 않을 때만 이름을 앞에 둔다.
-        if let resets = parseISODate(only.resetsAt), resets > now { return base }
-        return base.isEmpty ? label : "\(label) · \(base)"
-    }
 }
 
 struct UsageGroup: View {
     @Environment(AppStore.self) private var store
     @State private var panel = UsagePanel()
-    @State private var breakdown: UsageBreakdown = .members
-    @State private var expanded = false
-    /// 펼치기 전에 보이는 줄 수.
-    static let collapsedRows = 8
 
     var body: some View {
         content
             .task(id: reloadKey) { await panel.attach(store.api) }
-            .onChange(of: breakdown) { _, _ in expanded = false }
+            // 지난 기록을 다시 세는 동안에는 끝난 값이 저절로 보이게 가끔 다시 읽는다.
+            .task(id: panel.report?.tokensPending == true) {
+                while panel.report?.tokensPending == true {
+                    do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                    await panel.load(store.api)
+                }
+            }
     }
 
     /// 연결이 바뀌거나 기간을 바꾸면 다시 읽는다.
@@ -112,95 +121,202 @@ struct UsageGroup: View {
         "\(store.api.map { "\(ObjectIdentifier($0).hashValue)" } ?? "none")|\(panel.days)"
     }
 
-    private var period: Binding<Int> { Binding(get: { panel.days }, set: { panel.days = $0 }) }
-
     @ViewBuilder private var content: some View {
         if !panel.unsupported, store.api != nil {
-            // 읽기 실패는 묶음 아래 한 줄(위험 색)로, 평소에는 숫자가 무엇인지 적는다.
-            let problem = panel.error
-            SettingsGroup(String(localized: "사용량"), footnote: problem ?? panel.report.map { UsageText.footnote(retentionDays: $0.retentionDays, gemini: UsageText.reportsGemini($0)) },
-                          footnoteTone: problem == nil ? CE.ink2 : CE.danger, accessory: {
-                SettingsRefreshButton(label: String(localized: "사용량 다시 읽기"), busy: panel.loading) { Task { await panel.load(store.api) } }
-                    .disabled(store.connectionStatus != .connected)
-            }) {
-                SettingsRow(String(localized: "기간")) {
-                    CESegmentPill(selection: period, items: UsageText.periods, stretch: false)
-                        .accessibilityLabel(String(localized: "기간"))
+            @Bindable var panel = panel
+            VStack(alignment: .leading, spacing: 22) {
+                // 읽기 실패는 묶음 아래 한 줄(위험 색)로, 평소에는 숫자가 무엇인지 적는다.
+                let problem = panel.error
+                SettingsGroup(String(localized: "사용량"), footnote: problem ?? panel.report.map { UsageText.footnote(retentionDays: $0.retentionDays, gemini: UsageText.reportsGemini($0)) },
+                              footnoteTone: problem == nil ? CE.ink2 : CE.danger, accessory: {
+                    SettingsRefreshButton(label: String(localized: "사용량 다시 읽기"), busy: panel.loading) { Task { await panel.load(store.api) } }
+                        .disabled(store.connectionStatus != .connected)
+                }) {
+                    UsageBoard(report: panel.report, loading: panel.loading, days: $panel.days,
+                               pmProjects: Set(store.projects.filter { $0.secretaryMode == true }.map(\.id)))
                 }
-                RowDivider(inset: 0)
-                if let report = panel.report {
-                    rows(report)
-                } else {
-                    SettingsRow(String(localized: "합계"), hint: panel.loading ? String(localized: "불러오는 중") : String(localized: "연결한 뒤 볼 수 있습니다")) {
-                        if panel.loading { ProgressView().controlSize(.small) }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func rows(_ report: UsageReport) -> some View {
-        SettingsRow(String(localized: "합계"), hint: UsageText.totalHint(report)) { UsageValue(amounts: report.totals) }
-        ForEach(UsageText.limitGroups(report.limits)) { group in
-            RowDivider(inset: 0)
-            // iPhone 은 제목 아래에 둔다: "5시간 초기화됨 · 주간 초기화됨"은 제목 옆에 들어가지 않는다.
-            SettingsRow(UsageText.limitsTitle(group), hint: UsageText.limitsHint(group), stacksOnPhone: true) {
-                let value = UsageText.limitsValue(group)
-                Group {
-                    if isMac {
-                        Text(value).lineLimit(1).fixedSize()
-                    } else {
-                        // 큰 글자에서 한 줄을 넘으면 창마다 한 줄.
-                        ViewThatFits(in: .horizontal) {
-                            Text(value).lineLimit(1)
-                            Text(value.replacingOccurrences(of: " · ", with: "\n")).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .font(SetupFont.value).monospacedDigit()
-                // 80% 를 넘은 창이 있으면 주의 색. 값은 CLI 가 보고한 사용률 그대로다.
-                .foregroundStyle(group.limits.contains { ($0.used(at: Date()) ?? 0) >= 80 } ? CE.attention : CE.ink)
-            }
-        }
-        RowDivider(inset: 0)
-        if report.members.isEmpty {
-            SettingsRow(String(localized: "이 기간에 모은 사용량이 없습니다"), hint: String(localized: "팀원이 일하면 Claude Code와 Codex가 보고한 수치가 여기에 쌓입니다.")) { EmptyView() }
-        } else {
-            SettingsRow(String(localized: "나눠 보기"), stacksOnPhone: true) {
-                CESegmentPill(selection: $breakdown, items: UsageBreakdown.items, stretch: !isMac)
-                    .accessibilityLabel(String(localized: "나눠 보기"))
-            }
-            let lines = UsageText.lines(report, by: breakdown, pmProjects: Set(store.projects.filter { $0.secretaryMode == true }.map(\.id)))
-            ForEach(Array(lines.prefix(expanded ? lines.count : Self.collapsedRows))) { line in
-                RowDivider(inset: 0)
-                SettingsRow(line.title, hint: line.hint) { UsageValue(amounts: line.amounts) }
-            }
-            if lines.count > Self.collapsedRows {
-                RowDivider(inset: 0)
-                Button { expanded.toggle() } label: {
-                    Text(expanded ? String(localized: "접기") : String(localized: "모두 보기 (\(lines.count))"))
-                        .font(CEFont.meta).foregroundStyle(CE.accent)
-                        .frame(maxWidth: .infinity, minHeight: isMac ? 44 : 48, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                if let limits = panel.report?.limits { UsageLimitsGroup(limits: limits) }
             }
         }
     }
 }
 
-/// 줄 오른쪽의 값: 큰 글자(비용, 없으면 토큰)와 그 아래 작은 글자(토큰 또는 입력·출력).
-private struct UsageValue: View {
-    let amounts: UsageAmounts
+/// 묶음의 안쪽. 받은 보고만으로 그린다(서버도 저장소도 모른다).
+struct UsageBoard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let report: UsageReport?
+    var loading = false
+    @Binding var days: Int
+    var pmProjects: Set<String> = []
+    @State private var metric: UsageMetric
+    @State private var breakdown: UsageBreakdown
+    @State private var expanded = false
+    /// 펼치기 전에 보이는 줄 수.
+    static let collapsedRows = 8
+
+    init(report: UsageReport?, loading: Bool = false, days: Binding<Int>, pmProjects: Set<String> = [], metric: UsageMetric = .tokens, breakdown: UsageBreakdown = .members) {
+        self.report = report; self.loading = loading; _days = days; self.pmProjects = pmProjects
+        _metric = State(initialValue: metric); _breakdown = State(initialValue: breakdown)
+    }
+
     var body: some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            Text(UsageText.primary(amounts)).font(SetupFont.value).monospacedDigit().foregroundStyle(CE.ink)
-            if let secondary = UsageText.secondary(amounts) {
-                Text(secondary).font(SetupFont.hint).monospacedDigit().foregroundStyle(CE.ink2)
+        let choices = report.map(UsageMetric.choices) ?? []
+        controls(choices).padding(.vertical, 12)
+        RowDivider(inset: 0)
+        if let report {
+            Group {
+                if report.members.isEmpty {
+                    SettingsRow(String(localized: "이 기간에 모은 사용량이 없습니다"), hint: String(localized: "팀원이 일하면 AI가 쓴 토큰과 비용이 여기에 쌓입니다.")) { EmptyView() }
+                    if report.tokensPending { pending.padding(.bottom, 14) }
+                } else {
+                    filled(report, choices.contains(metric) ? metric : choices.first ?? .tokens)
+                }
+            }
+            // 다른 기간을 읽는 동안 앞의 값을 흐리게 둔다. 빈 칸으로 깜빡이지 않는다.
+            .opacity(report.days == days ? 1 : 0.5)
+        } else {
+            SettingsRow(String(localized: "합계"), hint: loading ? String(localized: "불러오는 중") : String(localized: "연결한 뒤 볼 수 있습니다")) {
+                if loading { ProgressView().controlSize(.small) }
             }
         }
-        .lineLimit(1)
-        .fixedSize()
+    }
+
+    /// 기간과 단위. 좁거나 글자가 크면 두 줄로.
+    private func controls(_ choices: [UsageMetric]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { period; Spacer(minLength: 0); unit(choices) }
+            VStack(alignment: .leading, spacing: 10) { period; unit(choices) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var period: some View {
+        CESegmentPill(selection: $days, items: UsageText.periods, stretch: false).accessibilityLabel(String(localized: "기간"))
+    }
+
+    @ViewBuilder private func unit(_ choices: [UsageMetric]) -> some View {
+        if choices.count > 1 {
+            CESegmentPill(selection: $metric, items: UsageMetric.items, stretch: false).accessibilityLabel(String(localized: "보는 단위"))
+        }
+    }
+
+    @ViewBuilder private func filled(_ report: UsageReport, _ metric: UsageMetric) -> some View {
+        let chart = UsageChart(report, metric: metric)
+        VStack(alignment: .leading, spacing: 8) {
+            headline(report, metric)
+            if report.tokensPending { pending }
+            else if let note = UsageText.tokensNote(report), metric == .tokens || !report.tokensReliable { hint(note) }
+        }
+        .padding(.vertical, 14)
+        if report.days > 1, !chart.isEmpty {
+            RowDivider(inset: 0)
+            VStack(alignment: .leading, spacing: 8) {
+                UsageDailyChart(chart: chart)
+                unpriced(report, metric)
+            }
+            .padding(.vertical, 14)
+        } else if chart.totals.count > 1 {
+            RowDivider(inset: 0)
+            VStack(alignment: .leading, spacing: 8) {
+                UsageProviderShare(chart: chart)
+                unpriced(report, metric)
+            }
+            .padding(.vertical, 14)
+        }
+        if metric == .tokens, let split = report.totals.split, split.total > 0 {
+            RowDivider(inset: 0)
+            UsageTokenBreakdown(tokens: split).padding(.vertical, 14)
+        }
+        RowDivider(inset: 0)
+        ranking(report, metric)
+    }
+
+    /// 이 기간의 합계 한 줄.
+    private func headline(_ report: UsageReport, _ metric: UsageMetric) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(metric == .tokens ? String(localized: "토큰 \(UsageText.value(report.totals, .tokens))") : UsageText.value(report.totals, .cost))
+                .font(isMac ? .ceSystem(size: 28, weight: .semibold) : .title.weight(.semibold)).foregroundStyle(CE.ink)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(reduceMotion ? nil : CEMotion.change, value: report.totals)
+            Text(summary(report, metric)).font(SetupFont.hint).monospacedDigit().foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+        }
         .accessibilityElement(children: .combine)
+    }
+
+    /// "12월 19일 (금) – 오늘 · 비용 $812.40"
+    private func summary(_ report: UsageReport, _ metric: UsageMetric) -> String {
+        var parts = [UsageText.totalHint(report)]
+        // 토큰을 일부 날만 셌으면 비용이 어느 기간의 것인지 적고, 비용 곁에 모자란 토큰을 나란히 두지 않는다.
+        if metric == .tokens, let cost = report.totals.costUsd {
+            parts.append(report.tokensFrom == nil ? String(localized: "비용 \(UsageText.cost(cost))") : String(localized: "기간 전체의 비용 \(UsageText.cost(cost))"))
+        }
+        if metric == .cost, report.tokensReliable, report.tokensFrom == nil, let tokens = report.totals.tokens { parts.append(UsageText.tokens(tokens)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var pending: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            ProgressView().controlSize(.small)
+            hint(String(localized: "지난 기록의 토큰을 다시 세고 있습니다. 끝나면 숫자가 늘어납니다."))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(SetupFont.hint).foregroundStyle(CE.ink2).lineSpacing(SetupFont.hintLeading).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// 비용으로 볼 때 그래프에서 빠지는 Codex.
+    @ViewBuilder private func unpriced(_ report: UsageReport, _ metric: UsageMetric) -> some View {
+        if metric == .cost, report.members.contains(where: { $0.providers.contains("codex") }) {
+            hint(String(localized: "Codex는 비용을 알려 주지 않아 여기에 없습니다."))
+        }
+    }
+
+    @ViewBuilder private func ranking(_ report: UsageReport, _ metric: UsageMetric) -> some View {
+        let choices = UsageBreakdown.choices(report)
+        let by = choices.contains(breakdown) ? breakdown : .members
+        let lines = UsageText.lines(report, by: by, metric: metric, pmProjects: pmProjects)
+        let largest = lines.compactMap { metric.number($0.amounts) }.max() ?? 0
+        if choices.count > 1 {
+            CESegmentPill(selection: Binding(get: { by }, set: { breakdown = $0; expanded = false }), items: choices.map { ($0, $0.title) }, stretch: !isMac)
+                .accessibilityLabel(String(localized: "나눠 보기"))
+                .padding(.top, 14).padding(.bottom, 3)
+        } else {
+            Text(by.title).font(SetupFont.row).foregroundStyle(CE.ink).padding(.top, 14).accessibilityAddTraits(.isHeader)
+        }
+        ForEach(Array(lines.prefix(expanded ? lines.count : Self.collapsedRows))) { line in
+            UsageRankRow(line: line, metric: metric, largest: largest, showsOther: report.tokensReliable)
+        }
+        if lines.count > Self.collapsedRows {
+            RowDivider(inset: 0)
+            Button { expanded.toggle() } label: {
+                Text(expanded ? String(localized: "접기") : String(localized: "모두 보기 (\(lines.count))"))
+                    .font(CEFont.meta).foregroundStyle(CE.accent)
+                    .frame(maxWidth: .infinity, minHeight: isMac ? 44 : 48, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// 계정 한도. 기간과 상관없는 지금 값이다.
+struct UsageLimitsGroup: View {
+    let limits: [UsageLimitWindow]
+    var now: Date? = nil
+    var body: some View {
+        // 초기화까지 남은 시간은 읽지 않아도 흐른다.
+        let _ = MinuteClock.shared.minute
+        let groups = UsageText.limitGroups(limits)
+        if !groups.isEmpty {
+            SettingsGroup(String(localized: "AI 사용 한도"), footnote: String(localized: "위에서 고른 기간과 상관없는 지금 값입니다. 같은 계정으로 다른 곳에서 쓴 양도 들어 있습니다.")) {
+                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                    if index > 0 { RowDivider(inset: 0) }
+                    UsageLimitGauges(group: group, now: now ?? Date())
+                }
+            }
+        }
     }
 }

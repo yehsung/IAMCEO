@@ -1,6 +1,9 @@
 {
  "_": "한글이 있지만 화면 문구가 아니어서 Localizable.xcstrings 에 두지 않는 문자열. LocalizationCatalogTests 가 쓴다.",
  "texts": {
+  "만": "큰 수의 단위: 한국어 지역에서만 쓴다(UsageText.tokenCount)",
+  "억": "큰 수의 단위: 한국어 지역에서만 쓴다(UsageText.tokenCount)",
+  "1억": "큰 수의 단위: 한국어 지역에서만 쓴다(UsageText.tokenCount)",
   "을": "조사: 영어 화면에서는 빈 글자(appUsesParticles)",
   "를": "조사: 영어 화면에서는 빈 글자(appUsesParticles)",
   "이": "조사: 영어 화면에서는 빈 글자(appUsesParticles)",

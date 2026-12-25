@@ -1668,10 +1668,14 @@ export type DoctorCheckId = (typeof DOCTOR_CHECK_IDS)[number];
 /** 3차 M(E10): 고정 목록 밖의 점검 id. 이 Mac 에서 역할 지침(~/.iamceo/roles)을 고쳐 둔 때만 점검표 끝에 붙는다. 앱은 다른 항목처럼 보인다. */
 export const DOCTOR_ROLES_CHECK_ID = "roles";
 /**
- * 0.2.13: 고정 목록 밖의 점검 id '개발 도구'(git·GitHub CLI·터미널과 다른 PATH·IAMCEO 가 git 훅을 꺼 둔 프로젝트).
+ * 0.2.13: 고정 목록 밖의 점검 id '개발 도구'(git·GitHub CLI·터미널과 다르게 잡히는 명령).
  * git 이나 gh 가 있거나, 알릴 차이·프로젝트가 있을 때만 고정 목록 뒤(`roles` 앞)에 붙는다. 옛 앱은 다른 항목처럼 글만 보인다.
  */
 export const DOCTOR_DEVTOOLS_CHECK_ID = "devtools";
+/** 0.4.0: IAMCEO 가 커밋 때의 자동 검사(git 훅)를 꺼 둔 채로 남은 프로젝트. 있을 때만 `devtools` 뒤에 붙는다(전에는 devtools 안에 있었다). */
+export const DOCTOR_GIT_HOOKS_CHECK_ID = "git_hooks";
+/** 0.4.0: 터미널에서는 되는데 팀장은 못 찾을 수 있는 도구. 있을 때만 그 뒤에 붙는다. 그대로 두어도 되는 참고라 늘 ok 다(전에는 devtools 안에 있었다). */
+export const DOCTOR_TERMINAL_TOOLS_CHECK_ID = "terminal_tools";
 /** 0.3.0(W13): 팀장별 작업본을 쓰는 프로젝트가 있을 때만 붙는 항목. */
 export const DOCTOR_WORKTREES_CHECK_ID = "worktrees";
 /** 0.4.0: 비서와 일하도록 바꾼 프로젝트가 있거나, 바꾸지 못했거나 비서가 뜨지 못하는 프로젝트가 있을 때만 붙는 항목. */
@@ -1684,14 +1688,22 @@ export const DOCTOR_SECRETARY_CHECK_ID = "secretary";
  */
 export type DoctorAction =
   | { kind: "git_hooks_restore"; projectId: string; project: string; reinstall: string[] }
-  | { kind: "service_path_add"; dir: string; commands: string[]; pending: boolean };
+  | { kind: "service_path_add"; dir: string; commands: string[]; pending: boolean; /** 0.4.0: 화면에서 부르는 이름(Java·Android 에뮬레이터). 옛 서버에는 없다. */ label?: string };
 export interface GitHooksRestoreResult { ok: true; reinstall: string[] }
 export interface ServicePathAddResult { ok: true; extraPath: string[]; appliesAfterRestart: true }
 /**
  * 점검 한 항목. ok 정상, warn 확인 필요(돌기는 한다), fail 문제(이대로는 안 된다), unknown 확인하지 못했거나 해당 없음(쓰지 않는 선택 기능).
  * title 은 항목 이름, detail 은 찾은 것, fix 는 일반 사용자가 할 수 있는 고치는 법 한 줄(앱 버튼 이름·설치 명령). 개발자 명령은 쓰지 않는다.
  */
-export interface DoctorCheck { id: string; state: "ok" | "warn" | "fail" | "unknown"; title: string; detail?: string; fix?: string; /** 0.2.13: 단추. 없으면 없다. */ actions?: DoctorAction[] }
+export interface DoctorCheck { id: string; state: "ok" | "warn" | "fail" | "unknown"; title: string; detail?: string; fix?: string; /** 0.2.13: 단추. 없으면 없다. */ actions?: DoctorAction[];
+  /** 0.4.0: 무엇이 안 되는지 한 문장(warn·fail 일 때만). 새 앱은 이것을 제목으로, fix 를 그 아래에, detail 과 more 는 '자세히' 안에 보인다. */
+  problem?: string;
+  /** 0.4.0: 기술 정보(폴더 경로·PATH·설정 이름). 줄마다 하나. 새 앱은 '자세히' 안에만 보인다. */
+  more?: string;
+  /** 0.4.0: 지금 꼭 할 일은 아닌 알림이다. 새 앱은 state 가 warn 이어도 앞에 띄우지 않고, ok 여도 '정상'이 아니라 '참고'로 접어 둔다. */
+  advisory?: true;
+  /** 0.4.0: 쓰지 않는 선택 기능이라 확인할 것이 없다(state 는 unknown 그대로). 새 앱은 '확인 못 함' 대신 '쓰지 않음'으로 보이고, 확인하지 못한 것으로 세지 않는다. */
+  unused?: true }
 /** GET /api/doctor 의 답이자 `iamceo doctor --json` 의 출력. */
 export interface DoctorReport { checkedAt: string; serverVersion: string; checks: DoctorCheck[] }
 /** POST /api/diagnose 의 답. path 는 만든 .zip 의 절대 경로(같은 이름의 폴더가 옆에 있다). */
@@ -1795,9 +1807,15 @@ export const USAGE_MAX_DAYS = 90;
 export interface UsageAmounts {
   /** Claude Code 가 보고한 세션 누적 비용(미국 달러)의 늘어난 몫. 구독 요금제라면 실제 청구액과 다를 수 있다. */
   costUsd: number | null;
+  /** 옛 앱을 위한 합: tokens 가 있으면 input + cacheWrite + cacheRead 와 같다. */
   inputTokens: number | null;
+  /** tokens 가 있으면 tokens.output 과 같다. */
   outputTokens: number | null;
+  /** 0.4.0: 네 갈래로 나눈 토큰. 합계는 네 값의 합이다. 갈래를 모르거나(옛 서버) 토큰을 보고한 기록이 없으면 칸이 없다. */
+  tokens?: UsageTokens;
 }
+/** 0.4.0: 토큰의 네 갈래. input 은 캐시를 뺀 새 입력, cacheRead 는 앞 대화를 다시 읽은 몫(값이 싸고 보통 가장 크다). */
+export interface UsageTokens { input: number; cacheWrite: number; cacheRead: number; output: number }
 export interface UsageMemberRow extends UsageAmounts {
   memberId: string;
   projectId: string;
@@ -1806,6 +1824,8 @@ export interface UsageMemberRow extends UsageAmounts {
   kind: MemberKind;
   /** 그 기간에 쓴 CLI(도중에 CLI 를 바꾸면 둘). */
   providers: CliProvider[];
+  /** 0.4.0: AI 를 둘 이상 쓴 팀장만, AI 별 몫(claude → codex → gemini). 더하면 이 줄의 값이다. */
+  shares?: UsageDayProviderRow[];
   /** 팀장을 닫아 명부에 없다. */
   removed: boolean;
   /** 마지막으로 수치가 늘어난 때. */
@@ -1821,7 +1841,10 @@ export interface UsageProjectRow extends UsageAmounts {
 export interface UsageDayRow extends UsageAmounts {
   /** 서버가 도는 Mac 의 날짜(YYYY-MM-DD, timeZone 기준). 수치가 있는 날만 싣는다. */
   day: string;
+  /** 0.4.0: 그날의 AI 별 몫(claude → codex → gemini). 더하면 그날의 값이다. */
+  providers?: UsageDayProviderRow[];
 }
+export interface UsageDayProviderRow extends UsageAmounts { provider: CliProvider }
 /** 계정 한도의 마지막 사용률. 계정 전체의 값이라 팀장별로 나누지 않는다. limits 에는 초기화 시각이 지났거나 7일 넘게 못 본 값을 싣지 않는다. */
 export interface UsageLimitWindow {
   provider: CliProvider;
@@ -1852,6 +1875,10 @@ export interface UsageReport {
   limits: UsageLimitWindow[];
   /** 0.4.0: 화면에 보일 한도(HostStatus.limitWindows 와 같다). */
   limitWindows: UsageLimitWindow[];
+  /** 0.4.0: 이 날짜(YYYY-MM-DD)부터 토큰을 센다. 그 앞의 날은 토큰이 없고 비용만 있다. 이 기간에 그런 날이 없으면 칸이 없다. */
+  tokensFrom?: string;
+  /** 0.4.0: 지난 기록에서 토큰을 다시 세는 중이다(끝나면 값이 커진다). */
+  tokensPending?: boolean;
 }
 
 // ---- 0.2.8: AI 계정 로그인 — 폰에서도 Claude Code·Codex 계정을 바꾸거나 다시 로그인한다(GET /api/cli-accounts, /api/cli-login) ----

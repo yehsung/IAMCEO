@@ -13,8 +13,11 @@ final class SettingsNavigation {
     private(set) var revision = 0
     /// 0.2.11: 실행 환경을 연 뒤 확인 창을 바로 띄울 CLI(새 판 띠의 '업데이트', CLI 새 판 알림). 그 줄이 보이면 한 번 꺼내 쓴다.
     private(set) var pendingUpdate: (cli: String, at: Date)?
-    func requestRuntime() { pendingRuntime = true; revision &+= 1 }
-    func requestUpdate(cli: String) { pendingUpdate = (cli, Date()); requestRuntime() }
+    /// 0.4.0: 이번에 열 자리가 버전과 업데이트가 있는 'AI 계정' 묶음인가(아니면 실행 환경).
+    private(set) var opensAccounts = false
+    func requestRuntime() { opensAccounts = false; pendingRuntime = true; revision &+= 1 }
+    /// 새 판 알림에서 온 길. `cli` 가 있으면 그 CLI 의 확인 창까지, 없으면(새 판이 여럿이거나 직접 올려야 할 때) 묶음만 연다.
+    func requestUpdate(cli: String?) { pendingUpdate = cli.map { ($0, Date()) }; requestRuntime(); opensAccounts = true }
     /// 그 CLI 의 요청이 30초 안에 있었으면 꺼내며 true. 늦게 나타난 줄이 오래된 요청으로 확인 창을 띄우지 않게 한다.
     func takeUpdate(cli: String, now: Date = Date()) -> Bool {
         guard let pending = pendingUpdate, pending.cli == cli else { return false }
@@ -143,6 +146,7 @@ struct SettingsView: View {
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// What the screen edits. `base` is the server value the edits are measured against.
     @State private var draft = Settings()
     @State private var base = Settings()
@@ -163,7 +167,10 @@ struct SettingsView: View {
     @State private var macAlerts = false
     @State private var baseMacAlerts = false
     @State private var savingLocal = false
-    @State private var highlightRuntime = false
+    /// 다른 화면에서 이 묶음을 가리켜 열었다: 잠깐 표시하고 그 자리로 옮긴다.
+    @State private var highlighted: AIGroup?
+    /// 0.4.0: 실행 환경의 괜찮은 항목들을 폈는가(처음에는 접혀 있다).
+    @State private var checksOpen = false
     /// B3·D8: the runtime check list and the diagnostics file of the connected server.
     @State private var doctor = DoctorPanel()
     /// 0.2.11: 점검표의 CLI 줄에 붙는 새 판·업데이트(CLIUpdateModels.swift).
@@ -183,6 +190,8 @@ struct SettingsView: View {
     #endif
 
     private enum Busy { case sync, runtime }
+    /// AI 모델 화면에서 다른 화면이 가리켜 여는 묶음.
+    private enum AIGroup: String { case runtime, accounts }
 
     /// The same three choices the first-run sheet offers (`PermissionModeChoice`).
     private typealias PermissionChoice = PermissionModeChoice
@@ -205,7 +214,7 @@ struct SettingsView: View {
         var tiers: [String]? { key == "staff" ? cli.subagentTiers : nil }
     }
     private static let rankRows = RankSettingsCLI.allCases.flatMap { cli in [
-        RankRow(key: "manager", title: String(localized: "총괄"), scope: String(localized: "본사 AI도 같음"), cli: cli),
+        RankRow(key: "manager", title: String(localized: "총괄"), scope: String(localized: "일을 나눠 맡기는 AI · 본사 AI도 같음"), cli: cli),
         RankRow(key: "lead", title: String(localized: "팀장"), scope: String(localized: "총괄이 일을 맡기는 팀원"), cli: cli),
         RankRow(key: "staff", title: String(localized: "서브에이전트"),
                 scope: cli.subagentTiers == nil ? String(localized: "팀장이 나눠 맡기는 일") : String(localized: "팀장이 나눠 맡기는 일의 단계 · 실제 모델은 Antigravity가 정함"), cli: cli)
@@ -507,15 +516,15 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .task(id: "\(SettingsNavigation.shared.revision):\(highlightRuntime)") {
-            guard highlightRuntime, item == .ai else { return }
+        .task(id: "\(SettingsNavigation.shared.revision):\(highlighted?.rawValue ?? "")") {
+            guard let target = highlighted, item == .ai else { return }
             await Task.yield()
-            // The groups above (accounts) load after the screen opens and push the checklist down: scroll again as they arrive
+            // The checklist and the accounts load after the screen opens and change the heights: scroll again as they arrive
             // (11-25 smoke: one scroll landed below the new-version rows).
             for wait in [0, 250, 350, 600] {
                 if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
-                guard !Task.isCancelled, highlightRuntime else { return }
-                scroll.scrollTo("runtime", anchor: .top)
+                guard !Task.isCancelled, highlighted == target else { return }
+                scroll.scrollTo(target.rawValue, anchor: .top)
             }
         }
         #if os(iOS)
@@ -751,69 +760,78 @@ struct SettingsView: View {
 
     // MARK: AI 모델
 
+    /// 위에서 아래로: 지금 손볼 것이 있는가(없으면 한 줄) → AI 도구마다 계정·버전·업데이트 → 역할마다 쓰는 모델 → 사용량.
     private var aiSection: some View {
         VStack(alignment: .leading, spacing: 22) {
-            // 0.2.8: 이 Mac 의 CLI 가 쓰는 계정과 로그인(Views/CLIAccountsView.swift). 대표가 손을 대는 묶음이라 점검표보다 위. 옛 서버면 그리지 않는다.
-            CLIAccountsGroup()
             runtimeGroup
-                .id("runtime")
-                .overlay { 
-                    if highlightRuntime {
-                        let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
-                        // 깔끔: 테두리 대신 잠깐 옅은 파랑을 덮는다.
-                        if CE.borderless { shape.fill(CE.live.opacity(0.08)).allowsHitTesting(false) }
-                        else { RoundedRectangle(cornerRadius: CERadius.control).stroke(CE.accent, lineWidth: 2) }
-                    }
-                 }
-            ForEach(rankCLIs, id: \.self) { cli in
-                rankGroup(cli).disabled(!editable || saving)
+                .id(AIGroup.runtime.rawValue)
+                .overlay { highlight(.runtime) }
+            // 0.2.8: 이 Mac 의 CLI 가 쓰는 계정과 로그인(Views/CLIAccountsView.swift). 옛 서버면 그리지 않는다.
+            // 0.4.0: 버전·새 판·업데이트도 그 도구의 줄에 붙는다(예전에는 아래 점검표에 따로 있었다).
+            CLIAccountsGroup(updating: shownCLIUpdates.map(\.cli)) { cli in
+                if let info = cliUpdate(for: cli) { CLIUpdateLine(info: info, panel: cliUpdates) }
             }
+            .id(AIGroup.accounts.rawValue)
+            .overlay { highlight(.accounts) }
+            ranksGroup
             // T(F6): 팀원·프로젝트·날짜별 사용량(Views/UsageView.swift). 옛 서버면 그리지 않는다.
             UsageGroup()
         }
     }
 
-    /// B3: the server's check list (GET /api/doctor), one row per item with how to fix it. An older server does not
-    /// know the list; then the three rows from /api/runtime stay as they were.
+    @ViewBuilder private func highlight(_ group: AIGroup) -> some View {
+        if highlighted == group {
+            let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
+            // 깔끔: 테두리 대신 잠깐 옅은 파랑을 덮는다.
+            if CE.borderless { shape.fill(CE.live.opacity(0.08)).allowsHitTesting(false) }
+            else { RoundedRectangle(cornerRadius: CERadius.control).stroke(CE.accent, lineWidth: 2).allowsHitTesting(false) }
+        }
+    }
+
+    /// B3: the server's check list (GET /api/doctor). 0.4.0: only what needs doing is spelled out; everything that is fine
+    /// is one folded line. An older server does not know the list: `DoctorReport.fallback` says what
+    /// /api/runtime knows in the same shape. The sample has nothing to check.
     private var runtimeGroup: some View {
-        let runtime = store.runtime
-        let report = store.isDemo ? nil : doctor.report.flatMap { $0.checks.isEmpty ? nil : $0 }
-        // 각주가 'Claude Code를 설치하고…'라 Claude Code·Codex 줄만 본다. 다른 CLI(Gemini)는 깔려 있을 때만 줄이 오고, 없어도 준비가 덜 된 것이 아니다.
-        let needsSetup = runtime != nil && (runtime?.core.available != true || ["claude", "codex"].contains { runtime?.providers[$0]?.installed == false })
-        let footnote: String = store.isDemo ? String(localized: "샘플에는 연결된 실행 환경이 없습니다.")
-            : report != nil ? String(localized: "\(store.serverIsThisMac ? String(localized: "이 Mac") : String(localized: "연결된 Mac"))의 서버가 확인한 결과입니다. 로그인은 CLI가 남긴 기록으로 봅니다.")
-            : needsSetup ? String(localized: "Claude Code를 설치하고 로그인한 뒤 다시 확인하세요. 실행 엔진이 없으면 IAMCEO 앱을 다시 설치하세요.")
+        let served = store.isDemo ? nil : doctor.report.flatMap { $0.checks.isEmpty ? nil : $0.checks }
+        let checking = served == nil && !store.isDemo && !doctor.unsupported && doctor.error == nil
+        // 점검표를 모르는 옛 서버만 아는 것으로 대신한다. 확인하는 중이거나 읽지 못했으면(샘플도) 정상이라고 말하지 않는다.
+        let summary = DoctorSummary(served ?? (doctor.unsupported && !store.isDemo ? DoctorReport.fallback(store.runtime) : []))
+        let empty = summary.problems.isEmpty && summary.rest.isEmpty
+        let footnote: String? = !checksOpen || empty ? nil
+            : served != nil ? String(localized: "\(store.serverIsThisMac ? String(localized: "이 Mac") : String(localized: "연결된 Mac"))의 서버가 확인한 결과입니다. 로그인은 CLI가 남긴 기록으로 봅니다.")
             : String(localized: "로그인은 세션을 열 때 확인합니다.")
         return VStack(alignment: .leading, spacing: 10) {
-            SettingsGroup(String(localized: "실행 환경"), footnote: footnote, footnoteTone: report == nil && needsSetup && !store.isDemo ? CE.attention : CE.ink2, accessory: {
+            SettingsGroup(String(localized: "실행 환경"), footnote: footnote, accessory: {
                 if !store.isDemo {
                     SettingsRefreshButton(label: String(localized: "실행 환경 다시 확인"), busy: busy == .runtime || doctor.loading) { Task { await refresh(.runtime) } }
                         .disabled(store.connectionStatus != .connected || store.isLoading || busy != nil)
                 }
             }) {
-                if let report {
-                    ForEach(Array(report.checks.enumerated()), id: \.element.id) { index, check in
-                        if index > 0 { RowDivider(inset: 0) }
-                        DoctorCheckRow(check: check) {
-                            if let info = cliUpdate(for: check.id) { CLIUpdateLine(info: info, panel: cliUpdates) }
-                            // 0.2.13: 개발 도구 줄의 되돌리기·서비스 PATH 에 더하기(DoctorActionsView.swift). 옛 서버는 actions 가 없다.
-                            if !check.actions.isEmpty || doctor.actionNotes[check.id] != nil { DoctorActionsFooter(check: check, panel: doctor) }
-                        }
-                    }
-                } else {
-                    SettingsRow(String(localized: "실행 엔진"), hint: runtime?.core.detail, monoHint: true) { DotValue(tone: coreState(runtime).tone, text: coreState(runtime).text) }
-                        .help("모든 팀원은 이 실행 엔진(herdr-core) 위에서 일합니다. 팀원마다 Claude Code 또는 Codex를 고릅니다.")
-                    RowDivider(inset: 0)
-                    SettingsRow("Claude Code") { DotValue(tone: providerState(runtime, "claude").tone, text: providerState(runtime, "claude").text) }
-                    RowDivider(inset: 0)
-                    SettingsRow("Codex CLI") { DotValue(tone: providerState(runtime, "codex").tone, text: providerState(runtime, "codex").text) }
-                    // 서버는 Antigravity CLI 가 깔려 있을 때만 이 줄을 보낸다(점검표가 없는 화면: 샘플).
-                    if runtime?.providers["gemini"] != nil {
-                        RowDivider(inset: 0)
-                        SettingsRow(providerFullName("gemini")) { DotValue(tone: providerState(runtime, "gemini").tone, text: providerState(runtime, "gemini").text) }
+                if empty {
+                    SettingsRow(store.isDemo ? String(localized: "샘플에는 연결된 실행 환경이 없습니다.") : checking ? String(localized: "확인하는 중입니다") : String(localized: "아직 확인하지 못했습니다")) {
+                        if checking { ProgressView().controlSize(.small) }
                     }
                 }
-                if showsDiagnostics {
+                ForEach(Array(summary.problems.enumerated()), id: \.element.id) { index, check in
+                    if index > 0 { RowDivider(inset: 0) }
+                    DoctorProblemRow(check: check, advice: store.isDemo ? nil : DoctorSignInButton.advice(for: check, in: store.cliAccounts)) { checkFooter(check) }
+                }
+                if !doctor.actionNotes.isEmpty {
+                    if !summary.problems.isEmpty { RowDivider(inset: 0) }
+                    DoctorNotes(notes: doctor.actionNotes)
+                }
+                if !summary.rest.isEmpty {
+                    if !summary.problems.isEmpty || !doctor.actionNotes.isEmpty { RowDivider(inset: 0) }
+                    DoctorSummaryRow(summary: summary, isExpanded: $checksOpen)
+                    if checksOpen {
+                        ForEach(summary.rest) { check in
+                            RowDivider(inset: 0)
+                            DoctorRestRow(check: check) { checkFooter(check) }
+                        }
+                    }
+                }
+                // 문제를 알릴 때 쓰는 파일이라, 문제가 있거나 편 때만 보인다.
+                if showsDiagnostics, checksOpen || !summary.problems.isEmpty || empty {
                     RowDivider(inset: 0)
                     diagnosticsRow
                 }
@@ -838,6 +856,14 @@ struct SettingsView: View {
                 await cliUpdates.load(store.api)
                 if !cliUpdateActive { return }
             }
+        }
+    }
+
+    /// 점검 줄 아래에 붙는 단추(DoctorActionsView.swift). 샘플에는 없다.
+    @ViewBuilder private func checkFooter(_ check: DoctorCheck) -> some View {
+        if !store.isDemo {
+            DoctorSignInButton(check: check) { await doctor.load(store.api) }
+            if !check.actions.isEmpty { DoctorActionsFooter(check: check, panel: doctor) }
         }
     }
 
@@ -888,58 +914,31 @@ struct SettingsView: View {
         #endif
     }
 
-    private struct RuntimeState { let tone: Tone; let text: String }
-
-    private func coreState(_ runtime: RuntimeDiagnostics?) -> RuntimeState {
-        guard let core = runtime?.core else { return RuntimeState(tone: .neutral, text: String(localized: "확인 전")) }
-        if core.available { return RuntimeState(tone: .success, text: core.version.map { String(localized: "사용 가능 · \($0)") } ?? String(localized: "사용 가능")) }
-        if core.installed { return RuntimeState(tone: .danger, text: String(localized: "설치됨 · 사용할 수 없음")) }
-        return RuntimeState(tone: .attention, text: String(localized: "설치 필요"))
-    }
-
-    /// The daemon only reports whether the CLI is installed; login is checked when a session starts (the footnote says so).
-    private func providerState(_ runtime: RuntimeDiagnostics?, _ cli: String) -> RuntimeState {
-        guard let provider = runtime?.providers[cli] else { return RuntimeState(tone: .neutral, text: String(localized: "확인 전")) }
-        return provider.installed ? RuntimeState(tone: .success, text: String(localized: "설치됨")) : RuntimeState(tone: .attention, text: String(localized: "설치 필요"))
-    }
-
-    /// One item of the check list, laid out like a settings row: the item, what was found and how to fix it at the
-    /// left (hint type), the state at the right. The fix is in the attention colour only when something needs doing.
-    private struct DoctorCheckRow<Footer: View>: View {
-        let check: DoctorCheck
-        /// 0.2.11: 줄의 왼쪽 글 아래에 붙는 것(CLI 줄의 새 판·업데이트).
-        let footer: Footer
-        init(check: DoctorCheck, @ViewBuilder footer: () -> Footer) { self.check = check; self.footer = footer() }
-        var body: some View {
-            // 붙는 것(단추가 든다)은 한 덩이로 읽는 줄 밖에 둔다: 줄을 합쳐 읽어도 단추는 따로 누를 수 있다.
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .center, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(check.title).font(SetupFont.row).foregroundStyle(CE.ink)
-                        if let detail = check.detail, !detail.isEmpty { line(detail, tone: CE.ink2) }
-                        if let fix = check.fix, !fix.isEmpty { line(fix, tone: check.needsAction ? CE.attention : CE.ink2) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    DotValue(tone: check.tone, text: check.stateLabel)
+    /// 역할(직급)마다 쓰는 모델과 생각 깊이. 한 카드 안에서 AI 도구마다 작은 제목으로 나눈다.
+    private var ranksGroup: some View {
+        let clis = rankCLIs
+        var notes = [String(localized: "'기본값'은 그 AI 도구가 정한 모델을 그대로 씁니다. 추론 강도가 높을수록 꼼꼼하지만 오래 걸리고 사용량이 늘어납니다.")]
+        if store.serverSecretaryAlways { notes.append(String(localized: "비서가 쓸 AI는 프로젝트마다 프로젝트 설정에서 고릅니다.")) }
+        notes.append(String(localized: "팀원별로 지정한 값이 먼저입니다. 저장하면 쉬는 팀장은 같은 대화로 차례로 다시 열리고, 일하는 팀장은 턴이 끝난 뒤, 잠든 팀장은 깨울 때 바뀝니다."))
+        return SettingsGroup(String(localized: "역할별 모델"), footnote: notes.joined(separator: "\n")) {
+            ForEach(Array(clis.enumerated()), id: \.element) { index, cli in
+                if index > 0 { RowDivider(inset: 0) }
+                rankHeader(cli)
+                ForEach(Array(namedRankRows.filter { $0.cli == cli }.enumerated()), id: \.element.id) { row, rank in
+                    if row > 0 { RowDivider(inset: 0) }
+                    rankRow(rank)
                 }
-                .accessibilityElement(children: .combine)
-                footer
+                .disabled(!editable || saving)
             }
-            .padding(.vertical, 12)
-            .frame(minHeight: isMac ? 56 : 52)
-        }
-        private func line(_ text: String, tone: Color) -> some View {
-            Text(text).font(SetupFont.hint).foregroundStyle(tone)
-                .lineSpacing(SetupFont.hintLeading)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
         }
     }
 
-    private func rankGroup(_ cli: RankSettingsCLI) -> some View {
-        let rows = namedRankRows.filter { $0.cli == cli }
-        let last = cli == rankCLIs.last
-        return SettingsGroup(cli.title, footnote: last ? String(localized: "팀원별로 지정한 값이 먼저입니다. 저장하면 쉬는 팀장은 같은 대화로 차례로 다시 열리고, 일하는 팀장은 턴이 끝난 뒤, 잠든 팀장은 깨울 때 바뀝니다.") : nil, accessory: {
+    /// 카드 안의 작은 제목: AI 이름과 오른쪽 두 칸의 이름.
+    private func rankHeader(_ cli: RankSettingsCLI) -> some View {
+        HStack(spacing: 16) {
+            Text(cli.title).font(SetupFont.label).foregroundStyle(CE.ink)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
             // web .st-ranks thead th: 13/600 ink-2, over the value in each select.
             #if os(macOS)
             HStack(spacing: 8) {
@@ -951,12 +950,8 @@ struct SettingsView: View {
             #else
             Text("모델 · 생각 깊이").font(SetupFont.label).foregroundStyle(CE.ink2).accessibilityHidden(true)
             #endif
-        }) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, rank in
-                if index > 0 { RowDivider(inset: 0) }
-                rankRow(rank)
-            }
         }
+        .padding(.top, 14).padding(.bottom, 2)
     }
 
     private func rankRow(_ rank: RankRow) -> some View {
@@ -997,14 +992,29 @@ struct SettingsView: View {
         .frame(minHeight: 60)
         #else
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(rank.title).font(SetupFont.row).foregroundStyle(CE.ink)
-                Text(scope).font(SetupFont.hint).foregroundStyle(CE.ink2)
-                Spacer(minLength: 0)
+            // 설명이 한 줄에 들어가지 않으면(큰 글자, 긴 설명, 영어) 자르지 않고 이름 아래로 내린다.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(rank.title).font(SetupFont.row).foregroundStyle(CE.ink)
+                    Text(scope).font(SetupFont.hint).foregroundStyle(CE.ink2).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(rank.title).font(SetupFont.row).foregroundStyle(CE.ink)
+                    Text(scope).font(SetupFont.hint).foregroundStyle(CE.ink2)
+                        .lineSpacing(SetupFont.hintLeading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            HStack(spacing: 8) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // 큰 글자면 두 메뉴를 한 줄에 두지 않는다: 'medi…', 'Gemini 4 N…'처럼 고른 값이 잘린다.
+            if typeSize.isAccessibilitySize {
                 modelColumn(rank)
-                if rank.showsEffort { effortMenu(rank).frame(width: 124) }
+                if rank.showsEffort { effortMenu(rank) }
+            } else {
+                HStack(spacing: 8) {
+                    modelColumn(rank)
+                    if rank.showsEffort { effortMenu(rank).frame(width: 124) }
+                }
             }
             if let invalid {
                 Text(invalid).font(SetupFont.hint).foregroundStyle(CE.danger)
@@ -1115,7 +1125,7 @@ struct SettingsView: View {
         if draft.notifyCliUpdates != nil {
             SettingsGroup(isMac ? String(localized: "AI 도구") : nil) {
                 SettingsRow(String(localized: "AI 도구 새 판 알림"),
-                            hint: String(localized: "Claude Code·Codex·Antigravity CLI에 새 판이 나오면 iPhone 알림, Mac 알림, 앱 위쪽 띠로 알립니다. 꺼도 실행 환경의 새 판 표시와 업데이트 단추는 그대로 있습니다.")) {
+                            hint: String(localized: "Claude Code·Codex·Antigravity CLI에 새 판이 나오면 iPhone 알림, Mac 알림, 앱 위쪽 띠로 알립니다. 꺼도 설정 › AI 모델의 새 판 표시와 업데이트 단추는 그대로 있습니다.")) {
                     Toggle("AI 도구 새 판 알림", isOn: Binding(get: { draft.notifyCliUpdates ?? true },
                                                           set: { draft.notifyCliUpdates = $0 }))
                         .labelsHidden().settingsSwitch()
@@ -1530,11 +1540,11 @@ struct SettingsView: View {
         #else
         path = [.ai]
         #endif
-        highlightRuntime = true
+        highlighted = SettingsNavigation.shared.opensAccounts ? .accounts : .runtime
         let revision = SettingsNavigation.shared.revision
         Task {
             try? await Task.sleep(for: .seconds(3))
-            if revision == SettingsNavigation.shared.revision { highlightRuntime = false }
+            if revision == SettingsNavigation.shared.revision { highlighted = nil }
         }
     }
 

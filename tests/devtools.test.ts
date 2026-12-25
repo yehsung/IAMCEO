@@ -10,7 +10,7 @@ import { Bus } from "../server/bus.ts";
 import { appendPath, isServicePathDir, loadConfig, savedServicePath, updateConfigFile, VERSION, type Config } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
 import { DevtoolsProbe, LOGIN_SHELL_CACHE_MS, hooksOffProjects, loginShellCommand, parseGhAuthStatus, parseLoginShellPath, pathDifferences, readLoginShellPath, restoreGitHooks, runCommand, servicePathDirState, type DevtoolsDeps, type DevtoolsFacts, type RunCommand } from "../server/devtools.ts";
-import { doctorChecks, formatDoctorReport, doctorReport, type DoctorFacts } from "../server/doctor.ts";
+import { doctorChecks, formatDoctorReport, doctorReport, toolFolderLabel, type DoctorFacts } from "../server/doctor.ts";
 import { CLONE_HARDENING, gitConfigEntries, hardeningLeft, hardeningUnsetArgs } from "../server/git-hardening.ts";
 import { startServer, type RunningServer } from "../server/http.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
@@ -311,7 +311,8 @@ function facts(d: DevtoolsFacts | null, patch: Partial<DoctorFacts> = {}): Docto
     ...patch,
   };
 }
-const check = (d: DevtoolsFacts | null, lang: "ko" | "en" = "ko", patch: Partial<DoctorFacts> = {}) => doctorChecks(facts(d, lang === "en" ? patch : patch), lang).find(item => item.id === "devtools");
+const itemOf = (id: string) => (d: DevtoolsFacts | null, lang: "ko" | "en" = "ko") => doctorChecks(facts(d), lang).find(item => item.id === id);
+const check = itemOf("devtools"), hooksCheck = itemOf("git_hooks"), toolsCheck = itemOf("terminal_tools");
 
 describe("점검 판정: 개발 도구", () => {
   test("사실이 없거나, git·gh 가 없고 알릴 것도 없으면 항목이 없다(점검표가 예전 그대로)", () => {
@@ -320,14 +321,14 @@ describe("점검 판정: 개발 도구", () => {
   });
 
   test("문제가 없으면 정상 한 줄, 고치는 법·단추 없음. 고정 목록 뒤, 고친 역할 지침 앞에 붙는다", () => {
-    expect(check(devtools())).toEqual({ id: "devtools", state: "ok", title: "개발 도구", detail: "git 2.54.0 · GitHub CLI 2.83.0 로그인됨(범위 repo·workflow) · PATH 터미널과 같음" });
-    expect(check(devtools(), "en")).toMatchObject({ state: "ok", title: "Developer tools", detail: "git 2.54.0 · GitHub CLI 2.83.0 signed in (scopes repo, workflow) · PATH matches Terminal" });
-    expect(check(devtools({ gh: { installed: false, version: null, login: "unknown", scopes: null } }))!.detail).toBe("git 2.54.0 · PATH 터미널과 같음");
+    expect(check(devtools())).toEqual({ id: "devtools", state: "ok", title: "개발 도구", detail: "git 2.54.0 · GitHub CLI 2.83.0 로그인됨", more: "GitHub CLI 권한 범위: repo, workflow" });
+    expect(check(devtools(), "en")).toMatchObject({ state: "ok", title: "Developer tools", detail: "git 2.54.0 · GitHub CLI 2.83.0 signed in", more: "GitHub CLI scopes: repo, workflow" });
+    expect(check(devtools({ gh: { installed: false, version: null, login: "unknown", scopes: null } }))!.detail).toBe("git 2.54.0");
     const ids = doctorChecks(facts(devtools(), { roles: [{ kind: "worker", extra: { unreadable: false } }] as DoctorFacts["roles"] })).map(item => item.id);
     expect(ids.slice(-3)).toEqual(["disk", "devtools", "roles"]);
   });
 
-  test("터미널과 다른 PATH 는 안내로만(정상). 터미널에만 있는 폴더마다 '더하기' 단추. 더해 둔 폴더는 적용 전 표시, 경로는 ~ 로 줄인다", () => {
+  test("터미널에만 있는 도구는 안내로만(정상): 앞에는 도구 이름과 할 일, 폴더 경로·PATH 는 more 에만. 폴더마다 단추 하나, 더해 둔 폴더는 적용 전 표시", () => {
     const d = devtools({ path: {
       missing: [
         { dir: `${HOME}/.cargo/bin`, commands: ["cargo", "cargo-clippy", "rustc", "rustup", "x", "y"], pending: false },
@@ -335,72 +336,87 @@ describe("점검 판정: 개발 도구", () => {
       ],
       differs: [{ name: "node", terminal: `${HOME}/.local/share/mise/shims/node`, server: "/opt/homebrew/bin/node" }],
     } });
-    const item = check(d)!;
-    expect(item.state).toBe("ok");
-    expect(item.detail!.split("\n")).toEqual([
-      "git 2.54.0 · GitHub CLI 2.83.0 로그인됨(범위 repo·workflow)",
-      "터미널 PATH에만 있는 폴더: ~/.cargo/bin (cargo, cargo-clippy, rustc…), /opt/homebrew/opt/openjdk@21/bin (jshell)",
-      "다르게 잡히는 명령: node(터미널 ~/.local/share/mise/shims/node · 서버 /opt/homebrew/bin/node)",
-    ]);
-    expect(item.fix).toContain("다음 서버 재시작부터");
-    expect(item.fix).toContain("서버가 이미 찾는 명령은 바뀌지 않습니다");
+    const item = toolsCheck(d)!;
+    expect(item).toMatchObject({ state: "ok", title: "터미널에서만 되는 도구", detail: "Rust, Java", fix: "그대로 두어도 괜찮습니다. 팀장에게 이 도구가 필요한 일을 맡길 때만 추가하세요." });
+    expect(item.problem).toBeUndefined();
+    for (const line of ["~/.cargo/bin (cargo, cargo-clippy, rustc…)", "/opt/homebrew/opt/openjdk@21/bin (jshell)"]) expect(item.more!.split("\n")).toContain(line);
     expect(item.actions).toEqual([
-      { kind: "service_path_add", dir: `${HOME}/.cargo/bin`, commands: ["cargo", "cargo-clippy", "rustc", "rustup", "x"], pending: false },
-      { kind: "service_path_add", dir: "/opt/homebrew/opt/openjdk@21/bin", commands: ["jshell"], pending: true },
+      { kind: "service_path_add", dir: `${HOME}/.cargo/bin`, commands: ["cargo", "cargo-clippy", "rustc", "rustup", "x"], pending: false, label: "Rust" },
+      { kind: "service_path_add", dir: "/opt/homebrew/opt/openjdk@21/bin", commands: ["jshell"], pending: true, label: "Java" },
     ] satisfies DoctorAction[]);
-    expect(check(d, "en")!.fix).toContain("next server restart");
-    // 다르게 잡히는 것만 있어도 안내만(단추는 없다: 끝에 더하는 폴더로는 바뀌지 않는다). /usr/bin 의 Apple 껍데기 때문에 흔하다.
-    expect(check(devtools({ path: { missing: d.path!.missing, differs: [] } }))!.state).toBe("ok");
-    const differsOnly = check(devtools({ path: { missing: [], differs: d.path!.differs } }))!;
-    expect(differsOnly.state).toBe("ok");
-    expect(differsOnly.fix).toContain("절대 경로");
-    expect(differsOnly.actions).toBeUndefined();
+    expect(toolsCheck(d, "en")).toMatchObject({ detail: "Rust, Java", fix: expect.stringContaining("You can leave this as it is") });
+    // 모두 더해 두었으면 남은 것은 다시 시작뿐이다.
+    expect(toolsCheck(devtools({ path: { missing: [d.path!.missing[1]!], differs: [] } }))!.fix).toContain("서버를 다시 시작하면");
+    // 개발 도구 항목에는 도구 이야기가 섞이지 않는다. 다르게 잡히는 명령은 안내만(단추는 없다: 끝에 더하는 폴더로는 바뀌지 않는다). /usr/bin 의 Apple 껍데기 때문에 흔하다.
+    const tools = check(d)!;
+    expect(tools).toMatchObject({ state: "ok", detail: "git 2.54.0 · GitHub CLI 2.83.0 로그인됨" });
+    expect(tools.fix).toBeUndefined();
+    expect(tools.actions).toBeUndefined();
+    expect(tools.more).toContain("전체 경로");
+    expect(tools.more!.split("\n")).toContain("node: 터미널 ~/.local/share/mise/shims/node · 팀장 /opt/homebrew/bin/node");
+    expect(toolsCheck(devtools({ path: { missing: [], differs: d.path!.differs } }))).toBeUndefined();
   });
 
-  test("IAMCEO 가 훅을 꺼 둔 프로젝트는 확인 필요와 '되돌리기' 단추. gh 로그인이 풀린 것은 안내만(정상), gh 는 있는데 git 이 없으면 확인 필요", () => {
-    const hooks = check(devtools({ hooksOff: [{ projectId: "p1", name: "결제 연동", reinstall: [".husky"] }] }))!;
-    expect(hooks.state).toBe("warn");
-    expect(hooks.detail).toContain("IAMCEO가 git 훅을 꺼 둔 프로젝트: 결제 연동");
-    expect(hooks.fix).toContain("core.hooksPath=/dev/null");
+  test("IAMCEO 가 훅을 꺼 둔 프로젝트는 제 항목 하나로 확인 필요와 단추. gh 로그인이 풀린 것은 안내만(정상), gh 는 있는데 git 이 없으면 확인 필요", () => {
+    const off = devtools({ hooksOff: [{ projectId: "p1", name: "결제 연동", reinstall: [".husky"] }], gh: { installed: true, version: "2.83.0", login: "no", scopes: null },
+      path: { missing: [{ dir: "/x/openjdk/bin", commands: ["jshell"], pending: false }], differs: [] } });
+    const hooks = hooksCheck(off)!;
+    expect(hooks).toMatchObject({ state: "warn", problem: "커밋할 때 도는 자동 검사가 꺼진 프로젝트가 있습니다", detail: "꺼진 프로젝트: 결제 연동" });
+    // 다른 이야기(터미널의 도구, GitHub 로그인)가 섞이지 않고 한 문단으로 끝난다.
+    expect(`${hooks.detail} ${hooks.fix} ${hooks.more}`).not.toMatch(/Java|터미널|gh auth/);
+    expect(hooks.fix).not.toContain("\n");
+    expect(hooks.more).toContain("core.hooksPath=/dev/null");
     expect(hooks.actions).toEqual([{ kind: "git_hooks_restore", projectId: "p1", project: "결제 연동", reinstall: [".husky"] }]);
+    // 확인 필요는 훅 하나뿐이다.
+    const ids = doctorChecks(facts(off)).filter(item => item.state !== "ok").map(item => item.id);
+    expect(ids).toEqual(["git_hooks"]);
+    expect(doctorChecks(facts(off)).map(item => item.id).slice(-3)).toEqual(["devtools", "git_hooks", "terminal_tools"]);
     const loggedOut = check(devtools({ gh: { installed: true, version: "2.83.0", login: "no", scopes: null } }))!;
-    expect(loggedOut).toMatchObject({ state: "ok", detail: "git 2.54.0 · GitHub CLI 2.83.0 로그인 안 됨 · PATH 터미널과 같음" });
+    expect(loggedOut).toMatchObject({ state: "ok", detail: "git 2.54.0 · GitHub CLI 2.83.0 로그인 안 됨" });
     expect(loggedOut.fix).toContain("gh auth login");
     expect(check(devtools({ gh: { installed: true, version: null, login: "unknown", scopes: null } }))!.state).toBe("ok");
     const noGit = check(devtools({ git: { installed: false, version: null } }))!;
-    expect(noGit.state).toBe("warn");
+    expect(noGit).toMatchObject({ state: "warn", problem: "git이 없어 GitHub에서 프로젝트를 가져올 수 없습니다" });
     expect(noGit.fix).toContain("xcode-select --install");
   });
 
   test("터미널 PATH 를 읽지 못하면 그 사실만 적는다(확인 필요로 올리지 않는다). 고치는 법에 개발자 명령이 없다", () => {
     const item = check(devtools({ path: null }))!;
     expect(item.state).toBe("ok");
-    expect(item.detail!.split("\n")[1]).toBe("터미널의 PATH를 읽지 못했습니다(로그인 셸이 시간 안에 답하지 않음)");
+    expect(item.detail!.split("\n")).toHaveLength(1);
+    expect(item.more).toContain("터미널의 설정을 제때 읽지 못해");
     for (const lang of ["ko", "en"] as const) {
-      const all = check(devtools({ hooksOff: [{ projectId: "p", name: "x", reinstall: [] }], gh: { installed: true, version: null, login: "no", scopes: null },
-        path: { missing: [{ dir: "/x/bin", commands: ["x"], pending: false }], differs: [] } }), lang)!;
-      expect(`${all.detail} ${all.fix}`).not.toMatch(/bun run|setup:core|iamceo open/);
+      const all = doctorChecks(facts(devtools({ hooksOff: [{ projectId: "p", name: "x", reinstall: [] }], gh: { installed: true, version: null, login: "no", scopes: null },
+        path: { missing: [{ dir: "/x/bin", commands: ["x"], pending: false }], differs: [] } })), lang).slice(-3);
+      for (const one of all) expect(`${one.detail} ${one.fix}`).not.toMatch(/bun run|setup:core|iamceo open/);
     }
   });
 
-  test("서버는 못 찾지만 터미널에는 있는 AI CLI 는 '설치하지 않음'이라 하지 않고, 그 줄에 바로 '서비스 PATH에 더하기'를 단다", () => {
+  test("서버는 못 찾지만 터미널에는 있는 AI CLI 는 '설치하지 않음'이라 하지 않고, 그 줄에 바로 더하는 단추를 단다", () => {
     const dir = `${HOME}/.nvm/versions/node/v22.4.0/bin`;
     const d = (pending = false) => devtools({ path: { missing: [{ dir, commands: ["claude", "codex", "npm"], pending }, { dir: "/opt/agy/bin", commands: ["agy"], pending: false }], differs: [] } });
     const missing = { claude: { installed: false, login: "unknown" as const }, codex: { installed: false, login: "unknown" as const } };
     const line = (id: string, facts_: DoctorFacts, lang: "ko" | "en" = "ko") => doctorChecks(facts_, lang).find(item => item.id === id)!;
     const claude = line("claude", facts(d(), { providers: missing }));
     expect(claude).toMatchObject({ state: "fail", detail: "터미널에는 Claude Code가 있지만 서버가 찾지 못합니다 · ~/.nvm/versions/node/v22.4.0/bin",
-      actions: [{ kind: "service_path_add", dir, commands: ["claude"], pending: false }] });
-    expect(claude.fix).toContain("다시 설치할 필요는 없습니다");
+      problem: "이 Mac에 있는 Claude Code를 IAMCEO가 찾지 못합니다",
+      actions: [{ kind: "service_path_add", dir, commands: ["claude"], pending: false, label: "Claude Code" }] });
+    expect(claude.fix).toContain("다시 설치하지 않아도 됩니다");
     expect(line("codex", facts(d(), { providers: missing, codexInUse: true }))).toMatchObject({ state: "fail", actions: [{ dir, commands: ["codex"] }] });
-    expect(line("codex", facts(d(), { providers: missing, codexInUse: false })).state).toBe("unknown");
+    expect(line("codex", facts(d(), { providers: missing, codexInUse: false }))).toMatchObject({ state: "unknown", actions: [{ label: "Codex" }] });
+    expect(line("codex", facts(d(), { providers: missing, codexInUse: false })).problem).toBeUndefined();
     expect(line("gemini", facts(d(), { providers: missing, geminiInUse: true }))).toMatchObject({ state: "fail", actions: [{ dir: "/opt/agy/bin", commands: ["agy"] }] });
     // 더한 뒤 아직 다시 시작하지 않았으면 다시 시작만 남았다고 한다.
     const pending = line("claude", facts(d(true), { providers: missing }));
-    expect(pending.fix).toContain("더해 두었습니다");
-    // '지금 다시 시작' 단추는 앱이 관리하는 같은 빌드의 서버에만 보인다. 없는 단추만 찾게 하지 않는다.
-    for (const item of [claude, pending]) expect(item.fix).toMatch(/'지금 다시 시작'이 보이면 .*보이지 않으면 Mac을 다시 시작하거나 .*iamceo service install --restart/);
-    expect(pending.actions).toEqual([{ kind: "service_path_add", dir, commands: ["claude"], pending: true }]);
+    expect(pending.fix).toContain("추가해 두었습니다");
+    expect(pending.problem).toBe("서버를 다시 시작하면 Claude Code를 쓸 수 있습니다");
+    // 단추 이름은 앱의 버전마다 다르고 다시 시작하는 단추는 앱이 관리하는 서버에만 보인다. 글은 단추를 부르지 않고 단추 없이 하는 법도 알린다.
+    for (const item of [claude, pending]) {
+      expect(item.fix).toContain("서버나 Mac을 다시 시작하면");
+      expect(item.fix).not.toMatch(/'|iamceo service/);
+      expect(item.more).toContain("iamceo service install --restart");
+    }
+    expect(pending.actions).toEqual([{ kind: "service_path_add", dir, commands: ["claude"], pending: true, label: "Claude Code" }]);
     expect(line("claude", facts(d(), { providers: missing }), "en").detail).toContain("available in Terminal");
     // 터미널에도 없거나 셸을 읽지 못했으면 예전처럼 설치를 권한다.
     for (const none of [devtools(), devtools({ path: null }), null]) {
@@ -410,9 +426,37 @@ describe("점검 판정: 개발 도구", () => {
     }
   });
 
+  test("도구 폴더의 이름: 아는 자리는 도구 이름, 모르면 부를 만한 명령만(숨은 파일·스크립트는 뺀다)", () => {
+    const name = (dir: string, commands: string[] = ["x"], lang: "ko" | "en" = "ko") => toolFolderLabel(dir, commands, lang);
+    expect(name("/opt/homebrew/opt/openjdk@21/bin")).toBe("Java");
+    expect(name("/opt/anaconda3/bin")).toBe("Anaconda(Python)");
+    expect(name(`${HOME}/Library/Android/sdk/emulator`)).toBe("Android 에뮬레이터");
+    expect(name(`${HOME}/Library/Android/sdk/platform-tools`, ["adb"], "en")).toBe("Android SDK");
+    expect(name(`${HOME}/.nvm/versions/node/v22.4.0/bin`)).toBe("Node.js");
+    expect(name(`${HOME}/.npm-global/bin`)).toBe("npm으로 설치한 도구");
+    expect(name("/opt/tools/bin", [".post-link.sh", "a.jar", "alpha", "beta", "gamma", "run.sh", "zeta"])).toBe("alpha, beta, gamma 등");
+    expect(name("/opt/tools/bin", ["alpha", "beta"], "en")).toBe("alpha, beta");
+    expect(name("/opt/tools/bin", [".only-hidden"])).toBe(".only-hidden");
+    // 같은 이름은 글에 한 번만. 단추는 폴더마다 하나이고, 부를 만한 명령만 싣는다.
+    const item = toolsCheck(devtools({ path: { missing: [{ dir: "/a/jdk-17/bin", commands: [".x.sh", "jshell"], pending: false }, { dir: "/a/jdk-21/bin", commands: ["jwebserver"], pending: false }], differs: [] } }))!;
+    expect(item.detail).toBe("Java");
+    expect(item.actions!.map(action => action.kind === "service_path_add" ? action.commands : [])).toEqual([["jshell"], ["jwebserver"]]);
+  });
+
+  test("앞에 보이는 글(detail·fix·problem)에는 개발 용어가 없다", () => {
+    const d = devtools({ hooksOff: [{ projectId: "p", name: "결제 연동", reinstall: [".husky"] }],
+      path: { missing: [{ dir: "/opt/homebrew/opt/openjdk@21/bin", commands: ["jshell"], pending: false }], differs: [{ name: "node", terminal: "/a/node", server: "/b/node" }] } });
+    for (const lang of ["ko", "en"] as const) for (const item of [check(d, lang)!, hooksCheck(d, lang)!, toolsCheck(d, lang)!]) {
+      expect(`${item.detail} ${item.fix} ${item.problem}`).not.toMatch(/PATH|훅|hook|extraPath|config\.json|core\.|MCP|\/bin/i);
+    }
+  });
+
   test("명령줄 출력은 여러 줄 설명의 이어지는 줄을 들여 쓴다", () => {
     const report = doctorReport(facts(devtools({ hooksOff: [{ projectId: "p", name: "결제 연동", reinstall: [] }] })), "ko", "0.2.13");
-    expect(formatDoctorReport(report, "ko")).toContain("! 개발 도구 — git 2.54.0 · GitHub CLI 2.83.0 로그인됨(범위 repo·workflow) · PATH 터미널과 같음\n    IAMCEO가 git 훅을 꺼 둔 프로젝트: 결제 연동");
+    expect(formatDoctorReport(report, "ko")).toContain("✓ 개발 도구 — git 2.54.0 · GitHub CLI 2.83.0 로그인됨\n    GitHub CLI 권한 범위: repo, workflow\n! 커밋할 때 도는 자동 검사 — 꺼진 프로젝트: 결제 연동\n    고치는 법: ");
+    // 명령줄은 접을 수 없으니 기술 정보까지 다 보인다.
+    expect(formatDoctorReport(report, "ko")).toContain("core.hooksPath=/dev/null");
+    expect(formatDoctorReport(report, "ko")).toContain("버튼은 앱의 설정 → AI 모델 → 실행 환경에 있습니다.");
   });
 });
 
@@ -437,8 +481,8 @@ async function boot(deps: Partial<DevtoolsDeps> | undefined) {
   cleanups.push(async () => { await server.stop(); await orch.shutdown(); store.db.close(); });
   const request = (path: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${server.port}${path}`, { ...init, headers: { Authorization: "Bearer code", "Content-Type": "application/json", ...init.headers } });
   const post = (path: string, body: unknown) => request(path, { method: "POST", body: JSON.stringify(body) });
-  const devtoolsCheck = async () => ((await (await request("/api/doctor")).json()) as DoctorReport).checks.find(item => item.id === "devtools");
-  return { home, config, store, request, post, devtoolsCheck };
+  const doctorItem = async (id: string) => ((await (await request("/api/doctor")).json()) as DoctorReport).checks.find(item => item.id === id);
+  return { home, config, store, request, post, devtoolsCheck: () => doctorItem("devtools"), hooksCheck: () => doctorItem("git_hooks"), toolsCheck: () => doctorItem("terminal_tools") };
 }
 
 describe("GET /api/doctor · POST /api/devtools/*", () => {
@@ -459,7 +503,7 @@ describe("GET /api/doctor · POST /api/devtools/*", () => {
     const { run } = fakeRun();
     const t = await boot({ serverPath: () => "/usr/bin", loginPath: async () => "/usr/bin", run, which: name => (name === "git" ? REAL_GIT : null), home: root });
     const project = t.store.createProject({ name: "결제 연동", cwd: repo });
-    const before = (await t.devtoolsCheck())!;
+    const before = (await t.hooksCheck())!;
     expect(before.state).toBe("warn");
     expect(before.actions).toEqual([{ kind: "git_hooks_restore", projectId: project.id, project: "결제 연동", reinstall: [".husky"] }]);
     const restored = await t.post("/api/devtools/git-hooks", { projectId: project.id });
@@ -467,9 +511,8 @@ describe("GET /api/doctor · POST /api/devtools/*", () => {
     expect(await restored.json()).toEqual({ ok: true, reinstall: [".husky"] });
     expect(git(["-C", repo, "config", "--local", "--list"]).toLowerCase()).not.toContain("hookspath");
     expect(git(["-C", repo, "config", "user.name"]).trim()).toBe("t");
-    const after = (await t.devtoolsCheck())!;
-    expect(after.state).toBe("ok");
-    expect(after.actions).toBeUndefined();
+    expect(await t.hooksCheck()).toBeUndefined();
+    expect((await t.devtoolsCheck())!.state).toBe("ok");
     const again = await t.post("/api/devtools/git-hooks", { projectId: project.id });
     expect(again.status).toBe(409);
     expect((await again.json() as { code: string }).code).toBe("git_hooks_not_off");
@@ -488,17 +531,17 @@ describe("GET /api/doctor · POST /api/devtools/*", () => {
     exe(join(cargo, "cargo")); exe(join(open, "evil"));
     const { run } = fakeRun();
     const t = await boot({ serverPath: () => server, loginPath: async () => `${server}:${cargo}:${open}`, run, which: () => null, home: root });
-    const before = (await t.devtoolsCheck())!;
+    const before = (await t.toolsCheck())!;
     // 터미널에만 있는 폴더는 개발자 Mac 에 흔하다. 늘 노랗게 두지 않고 안내와 단추만.
     expect(before.state).toBe("ok");
-    expect(before.actions).toContainEqual({ kind: "service_path_add", dir: cargo, commands: ["cargo"], pending: false });
+    expect(before.actions).toContainEqual({ kind: "service_path_add", dir: cargo, commands: ["cargo"], pending: false, label: "Rust" });
     const added = await t.post("/api/devtools/service-path", { dir: cargo });
     expect(added.status).toBe(200);
     expect(await added.json()).toEqual({ ok: true, extraPath: [cargo], appliesAfterRestart: true });
     expect(savedServicePath(t.home)).toEqual([cargo]);
     expect((JSON.parse(readFileSync(join(t.home, "config.json"), "utf8")) as { accessCode: string }).accessCode).toBe("code");
     // 이 서버의 PATH 는 그대로라 폴더는 아직 '없는' 쪽이고, 단추 대신 적용 전으로 보인다.
-    expect((await t.devtoolsCheck())!.actions).toContainEqual({ kind: "service_path_add", dir: cargo, commands: ["cargo"], pending: true });
+    expect((await t.toolsCheck())!.actions).toContainEqual({ kind: "service_path_add", dir: cargo, commands: ["cargo"], pending: true, label: "Rust" });
     expect((await t.post("/api/devtools/service-path", { dir: cargo })).status).toBe(200);
     expect(savedServicePath(t.home)).toEqual([cargo]);
     // 검토 뒤: 더한 뒤 남이 쓸 수 있게 바뀐 폴더는 서버가 뜰 때도 빼고 넣지 않는다.

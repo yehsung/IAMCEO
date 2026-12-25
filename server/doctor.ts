@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_SECRETARY_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type DoctorAction, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
+import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_GIT_HOOKS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_SECRETARY_CHECK_ID, DOCTOR_TERMINAL_TOOLS_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
 import { codexOtherSignIn } from "./cli-login.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
@@ -129,8 +129,9 @@ function ago(ms: number, lang: DoctorLang): string {
   return t(lang, `${Math.round(hours / 24)}일 전`, `${Math.round(hours / 24)} days ago`);
 }
 
-function check(id: (typeof DOCTOR_CHECK_IDS)[number], state: DoctorCheck["state"], title: string, detail?: string, fix?: string): DoctorCheck {
-  return { id, state, title, ...(detail ? { detail } : {}), ...(fix ? { fix } : {}) };
+/** problem(0.4.0): 새 앱이 앞에 크게 보이는 한 문장(무엇이 안 되는가). 확인 필요·문제일 때만 싣고, 그때 detail 은 '자세히' 안으로 들어간다. */
+function check(id: (typeof DOCTOR_CHECK_IDS)[number], state: DoctorCheck["state"], title: string, detail?: string, fix?: string, problem?: string): DoctorCheck {
+  return { id, state, title, ...(detail ? { detail } : {}), ...(fix ? { fix } : {}), ...(problem && (state === "warn" || state === "fail") ? { problem } : {}) };
 }
 
 function serverCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
@@ -138,12 +139,12 @@ function serverCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const s = f.server;
   switch (s.state) {
     case "running":
-      if (!s.ready) return check("server", "warn", title, t(lang, `시작하는 중 · ${s.version}`, `Starting · ${s.version}`), t(lang, "잠시 뒤 다시 확인하세요.", "Check again in a moment."));
+      if (!s.ready) return check("server", "warn", title, t(lang, `시작하는 중 · ${s.version}`, `Starting · ${s.version}`), t(lang, "잠시 뒤 다시 확인하세요.", "Check again in a moment."), t(lang, "서버가 시작하는 중입니다", "The server is starting"));
       return check("server", "ok", title, s.legacy
         ? t(lang, `실행 중 · ${s.version} (점검을 모르는 이전 버전이라 이 Mac에서 직접 확인했습니다)`, `Running · ${s.version} (an older server; checked locally)`)
         : t(lang, `실행 중 · ${s.version}`, `Running · ${s.version}`));
     case "starting":
-      return check("server", "warn", title, t(lang, "시작하는 중입니다", "Starting"), t(lang, "잠시 뒤 다시 확인하세요.", "Check again in a moment."));
+      return check("server", "warn", title, t(lang, "시작하는 중입니다", "Starting"), t(lang, "잠시 뒤 다시 확인하세요.", "Check again in a moment."), t(lang, "서버가 시작하는 중입니다", "The server is starting"));
     case "auth":
       return check("server", "fail", title, t(lang, "서버가 이 Mac 설정의 접속 코드를 받지 않습니다", "The server rejected this Mac's access code"),
         t(lang, "Mac을 다시 시작하면 서버가 설정을 다시 읽습니다.", "Restart the Mac so the server reloads its settings."));
@@ -160,16 +161,19 @@ function engineCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   // Homebrew 의 다시 설치는 서버를 내리고 로그인 항목을 지운다. 끝난 뒤 앱에서 다시 등록해야 서버가 뜬다.
   const reinstall = t(lang, "IAMCEO 앱을 다시 설치하세요. Homebrew로 설치했다면 brew reinstall --cask yehsung/tap/iamceo 뒤 앱에서 ‘이 Mac에서 시작’을 한 번 누르세요.",
     "Reinstall the IAMCEO app. With Homebrew: brew reinstall --cask yehsung/tap/iamceo, then press 'Start on this Mac' in the app once.");
-  if (!e.installed) return check("engine", "fail", title, t(lang, "실행 엔진(herdr-core)을 찾지 못했습니다", "herdr-core was not found"), reinstall);
+  if (!e.installed) return check("engine", "fail", title, t(lang, "실행 엔진(herdr-core)을 찾지 못했습니다", "herdr-core was not found"), reinstall,
+    t(lang, "실행 엔진이 없어 팀장이 일할 수 없습니다", "Sessions can't work because the engine is missing"));
   if (e.status?.state === "unresponsive") {
     return check("engine", "fail", title, t(lang, "실행 엔진이 60초 넘게 답하지 않습니다", "The engine has not answered for over 60 seconds"),
-      t(lang, "잠시 기다려도 그대로면 Mac을 다시 시작하세요. 팀장 세션은 서버가 다시 엽니다.", "If it stays this way, restart the Mac. The server reopens the sessions."));
+      t(lang, "잠시 기다려도 그대로면 Mac을 다시 시작하세요. 팀장 세션은 서버가 다시 엽니다.", "If it stays this way, restart the Mac. The server reopens the sessions."),
+      t(lang, "실행 엔진이 응답하지 않아 팀장이 멈춰 있습니다", "Sessions are stuck because the engine isn't responding"));
   }
   if (e.status?.state === "version_mismatch") {
     return check("engine", "warn", title,
       t(lang, `떠 있는 실행 엔진(${e.status.version ?? "버전 모름"})이 이 서버의 버전(${e.status.expectedVersion ?? CORE_VERSION})과 다릅니다`,
         `The running engine (${e.status.version ?? "unknown"}) differs from this server's (${e.status.expectedVersion ?? CORE_VERSION})`),
-      t(lang, "IAMCEO를 최신 버전으로 다시 설치해 주세요.", "Reinstall the latest IAMCEO."));
+      t(lang, "IAMCEO를 최신 버전으로 다시 설치해 주세요.", "Reinstall the latest IAMCEO."),
+      t(lang, "실행 엔진의 버전이 IAMCEO와 맞지 않습니다", "The engine version doesn't match IAMCEO"));
   }
   if (e.available === true) return check("engine", "ok", title, e.version ? t(lang, `사용 가능 · ${e.version}`, `Available · ${e.version}`) : t(lang, "사용 가능", "Available"));
   if (e.available === null) {
@@ -177,7 +181,8 @@ function engineCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
       `Installed${e.version ? ` · ${e.version}` : ""} · not checked while the server is down`));
   }
   return check("engine", "fail", title, e.detail ? t(lang, `사용할 수 없음 · ${e.detail}`, `Unavailable · ${e.detail}`) : t(lang, "실행 엔진에 연결하지 못했습니다", "Could not connect to the engine"),
-    t(lang, "잠시 뒤 다시 확인하세요. 그대로면 Mac을 다시 시작하세요.", "Check again in a moment. If it stays, restart the Mac."));
+    t(lang, "잠시 뒤 다시 확인하세요. 그대로면 Mac을 다시 시작하세요.", "Check again in a moment. If it stays, restart the Mac."),
+    t(lang, "실행 엔진에 연결하지 못해 팀장이 일할 수 없습니다", "Sessions can't work because the engine can't be reached"));
 }
 
 function versionOf(f: DoctorFacts, provider: CliProvider): string | null {
@@ -195,16 +200,48 @@ function terminalFolder(f: DoctorFacts, command: string): { dir: string; pending
   return f.devtools?.path?.missing.find(item => item.commands.includes(command));
 }
 
+/** 폴더 경로에서 사람이 아는 이름을 찾는다. 앞의 것이 먼저다. */
+const FOLDER_NAMES: [RegExp, string, string][] = [
+  [/openjdk|\/(jdk|java|jre)[^/]*\/|JavaVirtualMachines|\.jenv/i, "Java", "Java"],
+  [/anaconda|miniconda|miniforge|mambaforge/i, "Anaconda(Python)", "Anaconda (Python)"],
+  [/\/Android\/sdk\/emulator/i, "Android 에뮬레이터", "Android emulator"],
+  [/\/Android\/sdk|\/android-sdk/i, "Android 개발 도구", "Android SDK"],
+  [/\/\.cargo\//, "Rust", "Rust"],
+  [/\/\.maestro\//, "Maestro", "Maestro"],
+  [/\/flutter\//i, "Flutter", "Flutter"],
+  [/google-cloud-sdk/, "Google Cloud", "Google Cloud"],
+  [/\/\.pyenv\/|\/Python(\.framework|\/)/, "Python", "Python"],
+  [/\/\.(rbenv|rvm)\/|\/ruby[^/]*\//, "Ruby", "Ruby"],
+  [/\/\.(nvm|fnm|volta|nodenv)\/|fnm_multishells/, "Node.js", "Node.js"],
+  [/\/\.npm-global\/|\/node_modules\/\.bin$/, "npm으로 설치한 도구", "tools installed with npm"],
+  [/\/go\/bin$/, "Go로 설치한 도구", "tools installed with Go"],
+  [/\/(homebrew|local|Homebrew)\/sbin$/, "Homebrew 관리 명령", "Homebrew admin commands"],
+];
+/** 사람이 부를 만한 명령만(숨은 파일·설치 뒤 스크립트·확장자가 붙은 파일을 뺀다). 하나도 없으면 받은 그대로. */
+function callableCommands(commands: readonly string[]): string[] {
+  const plain = commands.filter(name => /^[A-Za-z][A-Za-z0-9+_-]*$/.test(name));
+  return plain.length ? plain : [...commands];
+}
+/** 0.4.0: 터미널에만 있는 폴더를 화면에서 부르는 이름. 아는 자리면 도구 이름(Java·Android 에뮬레이터), 모르면 그 안의 명령 셋까지. */
+export function toolFolderLabel(dir: string, commands: readonly string[], lang: DoctorLang = "ko"): string {
+  const known = FOLDER_NAMES.find(([pattern]) => pattern.test(dir));
+  if (known) return t(lang, known[1], known[2]);
+  const names = callableCommands(commands);
+  return `${names.slice(0, 3).join(", ")}${names.length > 3 ? t(lang, " 등", " and more") : ""}` || dir;
+}
+
 /** '설치하지 않음'이 아니라 '터미널에는 있다'. 다시 깔 일이 아니므로 폴더를 서비스 PATH 에 더하는 단추를 그 줄에 바로 단다. */
 function terminalOnlyCheck(f: DoctorFacts, lang: DoctorLang, found: { dir: string; pending: boolean }, line: { id: string; title: string; name: string; command: string; state: DoctorCheck["state"] }): DoctorCheck {
   const home = f.devtools?.home, dir = home && found.dir.startsWith(`${home}/`) ? `~${found.dir.slice(home.length)}` : found.dir;
-  const restart = t(lang, "서버를 다시 시작하면 적용됩니다. 이 Mac의 앱에 '지금 다시 시작'이 보이면 누르세요. 보이지 않으면 Mac을 다시 시작하거나 터미널에서 iamceo service install --restart를 실행하세요.",
-    "It takes effect once the server restarts. If you see “Restart now” in the app on this Mac, click it. If not, restart the Mac or run iamceo service install --restart in Terminal.");
   return { id: line.id, state: line.state, title: line.title,
     detail: t(lang, `터미널에는 ${line.name}가 있지만 서버가 찾지 못합니다 · ${dir}`, `${line.name} is available in Terminal, but the server can't find it · ${dir}`),
-    fix: found.pending ? t(lang, `이 폴더를 서비스 PATH에 더해 두었습니다. ${restart}`, `This folder was added to the service PATH. ${restart}`)
-      : t(lang, `다시 설치할 필요는 없습니다. 앱의 '서비스 PATH에 더하기'로 이 폴더를 더하세요. ${restart}`, `You don't need to reinstall it. Add this folder with “Add to service PATH” in the app. ${restart}`),
-    actions: [{ kind: "service_path_add", dir: found.dir, commands: [line.command], pending: found.pending }] };
+    // 단추 이름은 부르지 않는다(앱의 버전마다 다르다). 단추가 없는 자리(명령줄, 다른 기기)에서 다시 시작하는 법은 more 에 둔다.
+    fix: found.pending ? t(lang, "추가해 두었습니다. 서버나 Mac을 다시 시작하면 적용됩니다.", "It has been added. It takes effect once the server or the Mac restarts.")
+      : t(lang, "다시 설치하지 않아도 됩니다. 추가한 뒤 서버나 Mac을 다시 시작하면 됩니다.", "You don't need to reinstall it. Add it, then restart the server or the Mac."),
+    more: t(lang, "터미널에서 서버 다시 시작: iamceo service install --restart", "Restart the server in Terminal: iamceo service install --restart"),
+    ...(line.state === "fail" ? { problem: found.pending ? t(lang, `서버를 다시 시작하면 ${line.name}를 쓸 수 있습니다`, `Restart the server to start using ${line.name}`)
+      : t(lang, `이 Mac에 있는 ${line.name}를 IAMCEO가 찾지 못합니다`, `IAMCEO can't find ${line.name} on this Mac`) } : {}),
+    actions: [{ kind: "service_path_add", dir: found.dir, commands: [line.command], pending: found.pending, label: line.name }] };
 }
 
 function claudeCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
@@ -216,13 +253,15 @@ function claudeCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
     if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "claude", title: "Claude Code", name: "Claude Code", command: CLI_INFO.claude.program, state: "fail" });
     return check("claude", "fail", "Claude Code", t(lang, "Claude Code를 찾지 못했습니다", "Claude Code was not found"),
       t(lang, "Claude Code를 설치하고(claude.com/claude-code) 터미널에서 claude를 한 번 실행해 로그인하세요.",
-        "Install Claude Code (claude.com/claude-code), then run claude once in Terminal and sign in."));
+        "Install Claude Code (claude.com/claude-code), then run claude once in Terminal and sign in."),
+      t(lang, "Claude Code가 설치되어 있지 않습니다", "Claude Code isn't installed"));
   }
   if (p.login === "yes") return check("claude", "ok", "Claude Code", `${installed} · ${t(lang, "로그인됨", "signed in")}`);
   if (p.login === "no") {
     return check("claude", "warn", "Claude Code", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
-      t(lang, "터미널에서 claude를 실행해 로그인하세요. 로그인하지 않으면 팀장이 시작하지 못하고 멈춥니다.",
-        "Run claude in Terminal and sign in. Without it, sessions stop right after starting."));
+      t(lang, "로그인하지 않으면 팀장이 시작하지 못하고 멈춥니다. 앱의 설정 → AI 모델 → AI 계정에서 로그인하거나, 터미널에서 claude를 실행해 로그인하세요.",
+        "Without it, sessions stop right after starting. Sign in under Settings → AI models → AI accounts in the app, or run claude in Terminal."),
+      t(lang, "Claude Code에 로그인해야 합니다", "Sign in to Claude Code"));
   }
   return check("claude", "unknown", "Claude Code", `${installed} · ${t(lang, "로그인은 세션을 열 때 확인합니다", "sign-in is checked when a session starts")}`);
 }
@@ -237,14 +276,16 @@ function codexCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
     if (f.codexInUse) {
       return check("codex", "fail", "Codex", t(lang, "Codex를 쓰는 세션이 있는데 Codex를 찾지 못했습니다", "Some sessions use Codex, but Codex was not found"),
         t(lang, "Codex CLI를 설치하고(npm install -g @openai/codex) 터미널에서 codex를 한 번 실행해 로그인하세요.",
-          "Install the Codex CLI (npm install -g @openai/codex), then run codex once in Terminal and sign in."));
+          "Install the Codex CLI (npm install -g @openai/codex), then run codex once in Terminal and sign in."),
+        t(lang, "Codex가 설치되어 있지 않아 Codex 팀장이 일할 수 없습니다", "Codex sessions can't work because Codex isn't installed"));
     }
-    return check("codex", "unknown", "Codex", t(lang, "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다", "Not installed · optional"));
+    return { ...check("codex", "unknown", "Codex", t(lang, "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다", "Not installed · optional")), unused: true };
   }
   if (p.login === "yes") return check("codex", "ok", "Codex", `${installed} · ${t(lang, "로그인됨", "signed in")}`);
   if (p.login === "no") {
-    return check("codex", f.codexInUse === false ? "unknown" : "warn", "Codex", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
-      t(lang, "Codex를 쓰려면 터미널에서 codex를 실행해 로그인하세요.", "To use Codex, run codex in Terminal and sign in."));
+    return { ...check("codex", f.codexInUse === false ? "unknown" : "warn", "Codex", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
+      t(lang, "Codex를 쓰려면 앱의 설정 → AI 모델 → AI 계정에서 로그인하거나, 터미널에서 codex를 실행해 로그인하세요.", "To use Codex, sign in under Settings → AI models → AI accounts in the app, or run codex in Terminal."),
+      t(lang, "Codex에 로그인해야 합니다", "Sign in to Codex")), ...(f.codexInUse === false ? { unused: true as const } : {}) };
   }
   return check("codex", "unknown", "Codex", `${installed} · ${t(lang, "로그인은 세션을 열 때 확인합니다", "sign-in is checked when a session starts")}`);
 }
@@ -269,7 +310,7 @@ function geminiCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck | null {
   if (!p?.installed) {
     const terminal = terminalFolder(f, CLI_INFO.gemini.program);
     if (terminal) return terminalOnlyCheck(f, lang, terminal, { id, title, name: "Antigravity CLI", command: CLI_INFO.gemini.program, state: "fail" });
-    return { id, state: "fail", title,
+    return { id, state: "fail", title, problem: t(lang, "Antigravity CLI가 설치되어 있지 않아 Gemini 팀장이 일할 수 없습니다", "Gemini sessions can't work because the Antigravity CLI isn't installed"),
       detail: t(lang, "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다", "Some sessions use Gemini, but the Antigravity CLI (agy) was not found"),
       fix: t(lang, `Antigravity CLI를 설치한 뒤(curl -fsSL https://antigravity.google/cli/install.sh | bash) ${firstRun}`,
         `Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then ${firstRun}`) };
@@ -285,7 +326,7 @@ function geminiCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck | null {
   // 쓰는 팀장이 있을 때만 첫 설정 안내를 붙인다. 깔려만 있고 쓰지 않으면 아무것도 권하지 않는다.
   return inUse
     ? { id, state: "unknown", title, detail, fix: t(lang, `Gemini 팀장이 시작하지 못하고 멈추면 ${firstRun}`, `If a Gemini session stops right after starting, ${firstRun}`) }
-    : { id, state: "unknown", title, detail };
+    : { id, state: "unknown", title, detail, unused: true };
 }
 
 function cliVersionCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
@@ -298,9 +339,11 @@ function cliVersionCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const unverified = installed.filter(info => info.version && !info.known && (info.provider !== "gemini" || f.geminiInUse === true));
   if (unverified.length) {
     const list = unverified.map(info => `${name(info.provider)} ${info.version}`).join(", ");
-    return check("cli_version", "warn", title, t(lang, `확인되지 않은 CLI 버전: ${list}`, `Unverified CLI version: ${list}`),
+    // 대표가 지금 할 일이 없는 알림이다. 새 앱은 앞에 띄우지 않고 '참고'로 접어 둔다(advisory). 옛 앱에는 예전처럼 확인 필요로 보인다.
+    return { ...check("cli_version", "warn", title, t(lang, `확인되지 않은 CLI 버전: ${list}`, `Unverified CLI version: ${list}`),
       t(lang, "IAMCEO 새 버전이 나오면 올려 주세요. 그 전에 팀장이 확인 창 앞에서 멈추면 터미널을 열어 직접 답하세요.",
-        "Update IAMCEO when a new version is out. Until then, if a session stops at a prompt, open its terminal and answer it yourself."));
+        "Update IAMCEO when a new version is out. Until then, if a session stops at a prompt, open its terminal and answer it yourself."),
+      t(lang, "IAMCEO가 아직 확인하지 않은 새 버전을 쓰고 있습니다", "You're using a newer version that IAMCEO hasn't verified yet")), advisory: true };
   }
   const verified = installed.filter(info => info.version && info.known);
   if (!verified.length) return check("cli_version", "unknown", title, t(lang, "버전을 읽지 못했습니다", "Could not read the versions"));
@@ -324,37 +367,42 @@ function tailscaleCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const ts = f.tailscale;
   const turnOn = t(lang, "메뉴 막대에서 Tailscale을 켜세요.", "Turn on Tailscale from the menu bar.");
   if (ts.status?.state === "off") {
-    return check("tailscale", "fail", "Tailscale", t(lang, "꺼져 있습니다 · iPhone에서 연결할 수 없습니다", "Off · the iPhone cannot connect"), turnOn);
+    return check("tailscale", "fail", "Tailscale", t(lang, "꺼져 있습니다 · iPhone에서 연결할 수 없습니다", "Off · the iPhone cannot connect"), turnOn, t(lang, "iPhone에서 이 Mac에 연결할 수 없습니다", "The iPhone can't connect to this Mac"));
   }
   // 이 서버를 가리키는 HTTPS 주소가 Tailscale Funnel 로 인터넷에 열려 있다. 정상(ok)으로 두지 않고 끄는 법을 낸다.
   if (ts.https?.problem?.code === "tailnet_https_funnel" && (ts.address || !ts.auto)) {
     return check("tailscale", "warn", "Tailscale", (ts.address ? t(lang, `켜짐 · ${ts.address}`, `On · ${ts.address}`) : t(lang, "접속 주소를 직접 정해 둔 설치", "Addresses are set by hand")) + httpsNote(ts, lang),
       t(lang, "터미널에서 tailscale funnel --https=443 off 로 인터넷 공개를 끄세요. IAMCEO는 인터넷 공개를 켜지 않습니다.",
-        "Turn off the internet exposure in Terminal: tailscale funnel --https=443 off. IAMCEO never opens the server to the internet."));
+        "Turn off the internet exposure in Terminal: tailscale funnel --https=443 off. IAMCEO never opens the server to the internet."),
+      t(lang, "이 서버가 인터넷에 공개되어 있습니다", "This server is open to the internet"));
   }
-  if (ts.address) return check("tailscale", "ok", "Tailscale", t(lang, `켜짐 · ${ts.address}`, `On · ${ts.address}`) + httpsNote(ts, lang));
+  // Tailscale 자체는 정상이어도 켜 둔 HTTPS 주소를 확인해야 하면 앱이 '참고'로 센다(정상 속에 묻히지 않게).
+  if (ts.address) return { ...check("tailscale", "ok", "Tailscale", t(lang, `켜짐 · ${ts.address}`, `On · ${ts.address}`) + httpsNote(ts, lang)), ...(ts.https?.problem ? { advisory: true as const } : {}) };
   if (!ts.auto) return check("tailscale", "unknown", "Tailscale", t(lang, "접속 주소를 직접 정해 둔 설치라 확인하지 않습니다", "Addresses are set by hand; not checked") + httpsNote(ts, lang));
   if (ts.everOpened) {
-    return check("tailscale", "fail", "Tailscale", t(lang, "Tailscale 주소를 찾지 못했습니다 · iPhone에서 연결할 수 없습니다", "No Tailscale address · the iPhone cannot connect"), turnOn);
+    return check("tailscale", "fail", "Tailscale", t(lang, "Tailscale 주소를 찾지 못했습니다 · iPhone에서 연결할 수 없습니다", "No Tailscale address · the iPhone cannot connect"), turnOn, t(lang, "iPhone에서 이 Mac에 연결할 수 없습니다", "The iPhone can't connect to this Mac"));
   }
-  return check("tailscale", "unknown", "Tailscale", t(lang, "이 Mac에서 Tailscale을 찾지 못했습니다 · iPhone을 쓰지 않으면 괜찮습니다", "Tailscale not found on this Mac · fine without an iPhone"),
-    t(lang, "iPhone에서 쓰려면 Mac과 iPhone에 Tailscale을 설치하고 같은 계정으로 켜세요.", "To use the iPhone, install Tailscale on both and sign in with the same account."));
+  return { ...check("tailscale", "unknown", "Tailscale", t(lang, "이 Mac에서 Tailscale을 찾지 못했습니다 · iPhone을 쓰지 않으면 괜찮습니다", "Tailscale not found on this Mac · fine without an iPhone"),
+    t(lang, "iPhone에서 쓰려면 Mac과 iPhone에 Tailscale을 설치하고 같은 계정으로 켜세요.", "To use the iPhone, install Tailscale on both and sign in with the same account.")), unused: true };
 }
 
 function serviceCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const title = t(lang, "자동 시작", "Start at login");
+  const autoStart = t(lang, "Mac을 다시 시작하면 IAMCEO가 자동으로 켜지지 않습니다", "IAMCEO won't start by itself after the Mac restarts");
+  const autoOff = t(lang, "자동 시작에 등록된 서버가 꺼져 있습니다", "The server registered to start by itself isn't running");
   const s = f.service;
   switch (s.state) {
     case "running": return check("service", "ok", title, t(lang, "로그인 항목으로 등록됨 · 실행 중", "Registered as a login item · running"));
     case "loaded":
-      return check("service", "warn", title, t(lang, "등록됨 · 지금은 꺼져 있습니다", "Registered · not running now"), OPEN_APP_FIX(lang));
+      return check("service", "warn", title, t(lang, "등록됨 · 지금은 꺼져 있습니다", "Registered · not running now"), OPEN_APP_FIX(lang), autoOff);
     case "not_loaded":
-      return check("service", "warn", title, t(lang, "등록 파일은 있지만 켜져 있지 않습니다", "Registered but not loaded"), OPEN_APP_FIX(lang));
+      return check("service", "warn", title, t(lang, "등록 파일은 있지만 켜져 있지 않습니다", "Registered but not loaded"), OPEN_APP_FIX(lang), autoOff);
     case "missing":
       return check("service", f.server.state === "running" ? "warn" : "fail", title,
-        t(lang, "로그인 항목으로 등록되지 않았습니다 · Mac을 다시 시작하면 서버가 뜨지 않습니다", "Not registered · the server will not start after a restart"), OPEN_APP_FIX(lang));
+        t(lang, "로그인 항목으로 등록되지 않았습니다 · Mac을 다시 시작하면 서버가 뜨지 않습니다", "Not registered · the server will not start after a restart"), OPEN_APP_FIX(lang), autoStart);
     case "other_home":
-      return check("service", "warn", title, t(lang, "다른 데이터 폴더를 쓰는 서버가 등록돼 있습니다", "A server for another data folder is registered"));
+      return check("service", "warn", title, t(lang, "다른 데이터 폴더를 쓰는 서버가 등록돼 있습니다", "A server for another data folder is registered"), undefined,
+        t(lang, "Mac을 다시 시작하면 다른 데이터 폴더의 서버가 켜집니다", "After the Mac restarts, a server for another data folder will start"));
     case "unknown":
       return check("service", "unknown", title, t(lang, "확인하지 못했습니다", "Not checked"));
   }
@@ -372,30 +420,33 @@ function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
     return check("backup", "fail", title,
       t(lang, `정기 백업이 ${b.failures}번 이어서 실패했습니다${b.cause ? ` (${b.cause})` : ""}`, `The daily backup failed ${b.failures} time(s) in a row${b.cause ? ` (${b.cause})` : ""}`),
       isSpaceCause(b.cause) ? t(lang, "Mac의 저장 공간을 확인하세요. 서버가 스스로 다시 시도합니다.", "Check the Mac's free space. The server retries by itself.")
-        : t(lang, "서버 로그(~/.iamceo/logs/server.err.log)에서 [backup]이 적힌 줄의 원인을 확인하세요. 서버가 스스로 다시 시도합니다.", "Check the lines marked [backup] in the server log (~/.iamceo/logs/server.err.log). The server retries by itself."));
+        : t(lang, "서버 로그(~/.iamceo/logs/server.err.log)에서 [backup]이 적힌 줄의 원인을 확인하세요. 서버가 스스로 다시 시도합니다.", "Check the lines marked [backup] in the server log (~/.iamceo/logs/server.err.log). The server retries by itself."),
+      t(lang, "백업이 계속 실패하고 있습니다", "Backups keep failing"));
   }
   if (!b.lastSuccessAt) {
     if (b.homeAgeMs !== null && b.homeAgeMs < 2 * b.intervalMs) {
       return check("backup", "unknown", title, t(lang, "아직 백업이 없습니다 · 서버가 하루에 한 번 만듭니다", "No backup yet · made once a day"));
     }
-    return check("backup", "warn", title, t(lang, "백업을 찾지 못했습니다", "No backup found"), keepOn);
+    return check("backup", "warn", title, t(lang, "백업을 찾지 못했습니다", "No backup found"), keepOn, t(lang, "아직 백업이 하나도 없습니다", "There is no backup yet"));
   }
   const age = f.now.getTime() - Date.parse(b.lastSuccessAt);
-  if (age > 2 * b.intervalMs) return check("backup", "warn", title, t(lang, `마지막 백업이 ${ago(age, lang)}입니다`, `Last backup ${ago(age, lang)}`), keepOn);
+  if (age > 2 * b.intervalMs) return check("backup", "warn", title, t(lang, `마지막 백업이 ${ago(age, lang)}입니다`, `Last backup ${ago(age, lang)}`), keepOn, t(lang, `마지막 백업이 ${ago(age, lang)}입니다`, `The last backup was ${ago(age, lang)}`));
   if (b.missingAttachments) {
     const { count, names } = b.missingAttachments, some = `${names.slice(0, 3).join(", ")}${count > 3 ? " …" : ""}`, pictures = b.missingPictures?.count ?? 0;
     return check("backup", "warn", title,
       t(lang, `마지막 백업 ${ago(age, lang)} · 첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 빼고 백업했습니다. 없는 첨부: ${some}`,
         `Last backup ${ago(age, lang)} · ${count} attachment(s)${pictures ? ` and ${pictures} artifact picture(s)` : ""} are missing and were left out. Missing attachments: ${some}`),
       t(lang, `휴지통에 이 파일이 있으면 '되돌려 놓기'를 누르세요. 다음 백업부터 함께 담습니다. 일부러 지운 파일이면 그대로 두어도 됩니다.${pictures ? " 자료 그림은 데이터 폴더의 artifact-media 폴더를 제자리에 돌려놓아야 합니다." : ""}`,
-        `If these files are in the Trash, choose Put Back; the next backup will include them. If you deleted them on purpose, you can leave this as it is.${pictures ? " For artifact pictures, put the data folder's artifact-media folder back." : ""}`));
+        `If these files are in the Trash, choose Put Back; the next backup will include them. If you deleted them on purpose, you can leave this as it is.${pictures ? " For artifact pictures, put the data folder's artifact-media folder back." : ""}`),
+      t(lang, `첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 백업에 담지 못했습니다`, `${count} attachment(s)${pictures ? ` and ${pictures} artifact picture(s)` : ""} are missing from the backup`));
   }
   if (b.missingPictures) {
     const { count, files } = b.missingPictures, ids = `${files.slice(0, 3).join(", ")}${files.length > 3 ? " …" : ""}`;
     return check("backup", "warn", title,
       t(lang, `마지막 백업 ${ago(age, lang)} · 자료 그림 ${count}개가 없어 빼고 백업했습니다. 열리지 않는 자료: ${ids}`, `Last backup ${ago(age, lang)} · ${count} artifact picture(s) are missing and were left out. Artifacts that cannot be opened: ${ids}`),
       t(lang, "휴지통이나 다른 백업에 데이터 폴더의 artifact-media 폴더가 있으면 제자리에 돌려놓으세요. 어디에도 없으면 iamceo files pictures put-back --allow-missing 을 실행하세요. 파일로 옮긴 그림을 모두 데이터베이스로 되돌리면서 없는 그림만 비워, 자료가 다시 열립니다.",
-        "If the Trash or another backup has the data folder's artifact-media folder, put it back. If not, run iamceo files pictures put-back --allow-missing: it moves all pictures back into the database and leaves only the lost ones blank, so the artifacts open again."));
+        "If the Trash or another backup has the data folder's artifact-media folder, put it back. If not, run iamceo files pictures put-back --allow-missing: it moves all pictures back into the database and leaves only the lost ones blank, so the artifacts open again."),
+      t(lang, `자료 그림 ${count}개가 없어 백업에 담지 못했습니다`, `${count} artifact picture(s) are missing from the backup`));
   }
   return check("backup", "ok", title, t(lang, `마지막 백업 ${ago(age, lang)}`, `Last backup ${ago(age, lang)}`));
 }
@@ -406,8 +457,10 @@ function diskCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const free = t(lang, `남은 공간 ${gb(f.disk.freeBytes)}`, `${gb(f.disk.freeBytes)} free`);
   const fix = t(lang, "Mac의 저장 공간을 비워 주세요(시스템 설정 > 일반 > 저장 공간). 공간이 모자라면 대화와 자료를 저장하지 못합니다.",
     "Free up space (System Settings > General > Storage). Without space, messages and files cannot be saved.");
-  if (f.disk.freeBytes < DISK_FAIL_BYTES) return check("disk", "fail", title, free, fix);
-  if (f.disk.freeBytes < DISK_WARN_BYTES) return check("disk", "warn", title, free, fix);
+  const low = t(lang, `Mac의 저장 공간이 부족합니다(${gb(f.disk.freeBytes)} 남음)`, `The Mac is low on space (${gb(f.disk.freeBytes)} left)`);
+  // 찾은 것과 제목이 같은 글이면 앱은 '자세히'를 두지 않는다.
+  if (f.disk.freeBytes < DISK_FAIL_BYTES) return check("disk", "fail", title, low, fix, low);
+  if (f.disk.freeBytes < DISK_WARN_BYTES) return check("disk", "warn", title, low, fix, low);
   return check("disk", "ok", title, free);
 }
 
@@ -472,67 +525,86 @@ function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeI
       `Projects with the secretary on don't use your edits to the lead's rules (${files}). The lead works as the PM there and reads pm.extra.md. Copy the rules you still want into pm.extra.md.`));
   }
   const fix = fixes.length ? fixes.join(" ") : undefined;
-  return { id: DOCTOR_ROLES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "고쳐 쓴 역할 지침", "Edited role rules"), detail: parts.join(" · "), ...(fix ? { fix } : {}) };
+  return { id: DOCTOR_ROLES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "고쳐 쓴 역할 지침", "Edited role rules"), detail: parts.join(" · "),
+    ...(fix ? { fix, problem: t(lang, "직접 고친 역할 지침을 확인해 주세요", "Check the role rules you edited") } : {}) };
 }
 
-/** 로그인 셸 PATH 에만 있는 폴더를 이만큼까지 글에 적고 단추를 단다. */
+/** 터미널에만 있는 폴더를 이만큼까지 글에 적고 단추를 단다. */
 const DEVTOOLS_DIRS_SHOWN = 6, DEVTOOLS_DIR_ACTIONS = 8;
 
 /**
- * 0.2.13 '개발 도구'(고정 목록 밖의 `devtools`). git·gh 가 없고 알릴 것도 없으면(바이브코딩만 하는 Mac) 항목을 만들지 않는다.
- * 알릴 것이 없으면 정상 한 줄. 가져오기가 남긴 훅 끄기, gh 는 있는데 git 이 없음은 확인 필요(문제 있음은 아니다 — 서버가 도는 데는 지장이 없다).
- * 터미널에만 있는 폴더·다르게 잡히는 명령·gh 로그아웃은 정상 그대로 안내와 단추만 붙는다(개발자 Mac 에 흔하다). 단추(actions)는 앱이 확인 창을 거쳐 부른다: 훅 되돌리기, 서비스 PATH 에 폴더 더하기(다음 서버 재시작부터).
+ * 0.2.13 '개발 도구'(고정 목록 밖). git·gh 가 없고 알릴 것도 없으면(바이브코딩만 하는 Mac) 항목을 만들지 않는다.
+ * 0.4.0: 한 항목에 한 가지 이야기만 담게 셋으로 나눴다. 앞의 글(detail·fix·problem)은 개발을 모르는 사람이 읽는다: 폴더 경로·PATH·저장소 설정 이름은 more('자세히')에 둔다.
+ * fix 는 단추 이름을 부르지 않는다: 앱과 서버의 버전이 다르면 이름이 어긋난다.
+ * - devtools: git·GitHub CLI 와 로그인, 터미널과 다르게 잡히는 명령. gh 는 있는데 git 이 없을 때만 확인 필요다(gh 로그아웃은 개발자 Mac 에 흔해 안내만).
+ * - git_hooks: 가져오기가 자동 검사를 꺼 둔 채로 남은 프로젝트. 확인 필요(문제 있음은 아니다: 서버가 도는 데는 지장이 없다).
+ * - terminal_tools: 터미널에만 있는 도구. openjdk·Android SDK·anaconda 처럼 개발자 Mac 에 흔하고 그대로 두어도 되어 정상 그대로 안내와 단추만 붙는다.
+ * 단추(actions)는 앱이 확인 창을 거쳐 부른다: 훅 되돌리기, 서비스 PATH 에 폴더 더하기(다음 서버 재시작부터).
  */
-function devtoolsCheck(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck | null {
+function devtoolsChecks(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck[] {
   const missing = d.path?.missing ?? [], differs = d.path?.differs ?? [];
-  if (!d.git.installed && !d.gh.installed && !d.hooksOff.length && !missing.length && !differs.length) return null;
-  const short = (path: string) => d.home && d.home !== "/" && (path === d.home || path.startsWith(`${d.home}/`)) ? `~${path.slice(d.home.length)}` : path;
+  if (!d.git.installed && !d.gh.installed && !d.hooksOff.length && !missing.length && !differs.length) return [];
+  return [toolVersionsCheck(d, differs, lang), ...(d.hooksOff.length ? [gitHooksCheck(d.hooksOff, lang)] : []), ...(missing.length ? [terminalToolsCheck(missing, shortPath(d.home), lang)] : [])];
+}
+
+const shortPath = (home: string | null | undefined) => (path: string) => home && home !== "/" && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
+
+function toolVersionsCheck(d: DevtoolsFacts, differs: NonNullable<DevtoolsFacts["path"]>["differs"], lang: DoctorLang): DoctorCheck {
+  const short = shortPath(d.home), more: string[] = [];
   const tools = [d.git.installed ? `git${d.git.version ? ` ${d.git.version}` : ""}` : t(lang, "git 없음", "no git")];
   if (d.gh.installed) {
     const login = d.gh.login === "yes" ? t(lang, "로그인됨", "signed in") : d.gh.login === "no" ? t(lang, "로그인 안 됨", "not signed in") : t(lang, "로그인 확인 못 함", "sign-in not checked");
-    const scopes = d.gh.login === "yes" ? ["repo", "workflow"].filter(scope => d.gh.scopes?.includes(scope)) : [];
-    tools.push(`GitHub CLI${d.gh.version ? ` ${d.gh.version}` : ""} ${login}${scopes.length ? t(lang, `(범위 ${scopes.join("·")})`, ` (scopes ${scopes.join(", ")})`) : ""}`);
+    tools.push(`GitHub CLI${d.gh.version ? ` ${d.gh.version}` : ""} ${login}`);
   }
-  const lines = [tools.join(" · ")];
-  if (!d.path) lines.push(t(lang, "터미널의 PATH를 읽지 못했습니다(로그인 셸이 시간 안에 답하지 않음)", "Could not read the Terminal PATH (the login shell did not answer in time)"));
-  else if (!missing.length && !differs.length) lines[0] += t(lang, " · PATH 터미널과 같음", " · PATH matches Terminal");
-  if (missing.length) {
-    const shown = missing.slice(0, DEVTOOLS_DIRS_SHOWN).map(item => `${short(item.dir)} (${item.commands.slice(0, 3).join(", ")}${item.commands.length > 3 ? "…" : ""})`).join(", ");
-    const more = missing.length > DEVTOOLS_DIRS_SHOWN ? t(lang, ` 외 ${missing.length - DEVTOOLS_DIRS_SHOWN}개`, ` and ${missing.length - DEVTOOLS_DIRS_SHOWN} more`) : "";
-    lines.push(t(lang, `터미널 PATH에만 있는 폴더: ${shown}${more}`, `Only in the Terminal PATH: ${shown}${more}`));
-  }
+  // 다르게 잡히는 명령은 안내로만 둔다. macOS 의 /usr/bin 에는 python3·java·ruby 껍데기가 늘 있어, 터미널에서 anaconda·openjdk·pyenv 를
+  // 앞에 둔 Mac 이면 늘 노랗고, 끝에 더하는 단추로는 고칠 수도 없다(전체 경로로 적는 안내가 맞다).
   if (differs.length) {
-    lines.push(t(lang, `다르게 잡히는 명령: ${differs.map(item => `${item.name}(터미널 ${short(item.terminal)} · 서버 ${short(item.server)})`).join(", ")}`,
-      `Resolved differently: ${differs.map(item => `${item.name} (Terminal ${short(item.terminal)} · server ${short(item.server)})`).join(", ")}`));
+    more.push(t(lang, "터미널과 팀장이 서로 다른 버전을 쓰는 명령(꼭 터미널의 것을 써야 하면 훅·MCP 설정에 아래 전체 경로를 적으세요):",
+      "Commands where Terminal and staff use different copies (if you need the Terminal one, write its full path below in your hook or MCP settings):"));
+    for (const item of differs) more.push(t(lang, `${item.name}: 터미널 ${short(item.terminal)} · 팀장 ${short(item.server)}`, `${item.name}: Terminal ${short(item.terminal)} · staff ${short(item.server)}`));
   }
-  if (d.hooksOff.length) lines.push(t(lang, `IAMCEO가 git 훅을 꺼 둔 프로젝트: ${d.hooksOff.map(item => item.name).join(", ")}`, `Projects where IAMCEO left git hooks off: ${d.hooksOff.map(item => item.name).join(", ")}`));
-  const fixes: string[] = [];
-  if (d.hooksOff.length) {
-    fixes.push(t(lang, "GitHub에서 가져올 때 넣은 core.hooksPath=/dev/null 이 저장소 설정에 남아 pre-commit 같은 git 훅이 돌지 않습니다. 앱의 '되돌리기'는 그 값과 protocol.file.allow=never 만 지웁니다.",
-      "The core.hooksPath=/dev/null set while importing from GitHub stayed in the repository settings, so git hooks such as pre-commit do not run. “Revert” in the app removes only that value and protocol.file.allow=never."));
+  if (!d.path) more.push(t(lang, "터미널의 설정을 제때 읽지 못해, 터미널에만 있는 도구는 확인하지 못했습니다.", "Couldn't read the Terminal settings in time, so tools that only Terminal has were not checked."));
+  if (d.gh.installed && d.gh.login === "yes") {
+    const scopes = ["repo", "workflow"].filter(scope => d.gh.scopes?.includes(scope));
+    if (scopes.length) more.push(t(lang, `GitHub CLI 권한 범위: ${scopes.join(", ")}`, `GitHub CLI scopes: ${scopes.join(", ")}`));
   }
-  if (missing.length || differs.length) {
-    fixes.push(t(lang, "터미널에서는 되는 명령이 팀장의 훅·MCP 서버에서는 없거나 다른 판으로 돌 수 있습니다. 명령을 절대 경로로 적거나, 폴더를 서비스 PATH 끝에 더하세요(앱의 '서비스 PATH에 더하기' 또는 config.json 의 extraPath). 적용은 다음 서버 재시작부터이고, 서버가 이미 찾는 명령은 바뀌지 않습니다.",
-      "A command that works in Terminal may be missing, or a different version, in a session's hooks and MCP servers. Write the command as an absolute path, or add its folder to the end of the service PATH (“Add to service PATH” in the app, or extraPath in config.json). It applies from the next server restart, and commands the server already finds do not change."));
+  const noGit = !d.git.installed && d.gh.installed;
+  const fix = noGit ? t(lang, "터미널에서 xcode-select --install 로 git을 설치하세요.", "Install git in Terminal with xcode-select --install.")
+    : d.gh.installed && d.gh.login === "no" ? t(lang, "GitHub에서 가져오기를 쓰려면 터미널에서 gh auth login 으로 로그인하세요.", "To import from GitHub, sign in with gh auth login in Terminal.") : undefined;
+  return { id: DOCTOR_DEVTOOLS_CHECK_ID, state: noGit ? "warn" : "ok", title: t(lang, "개발 도구", "Developer tools"), detail: tools.join(" · "), ...(fix ? { fix } : {}),
+    ...(noGit ? { problem: t(lang, "git이 없어 GitHub에서 프로젝트를 가져올 수 없습니다", "Projects can't be imported from GitHub because git is missing") } : {}), ...(more.length ? { more: more.join("\n") } : {}) };
+}
+
+function gitHooksCheck(hooksOff: DevtoolsFacts["hooksOff"], lang: DoctorLang): DoctorCheck {
+  return { id: DOCTOR_GIT_HOOKS_CHECK_ID, state: "warn", title: t(lang, "커밋할 때 도는 자동 검사", "Commit checks"),
+    detail: t(lang, `꺼진 프로젝트: ${hooksOff.map(item => item.name).join(", ")}`, `Turned off in: ${hooksOff.map(item => item.name).join(", ")}`),
+    fix: t(lang, "GitHub에서 가져올 때 IAMCEO가 꺼 둔 채로 남았습니다. 다시 켜면 커밋할 때마다 검사가 돕니다.",
+      "IAMCEO turned them off while importing from GitHub and left them off. Turn them back on to run them at every commit."),
+    problem: t(lang, "커밋할 때 도는 자동 검사가 꺼진 프로젝트가 있습니다", "Some projects have their commit checks turned off"),
+    more: t(lang, `git 훅(pre-commit 등)을 끈 설정이 저장소에 남아 있습니다: core.hooksPath=/dev/null, protocol.file.allow=never. 다시 켜면 이 두 값만 지웁니다.`,
+      `The settings that turn git hooks (such as pre-commit) off are still in the repository: core.hooksPath=/dev/null, protocol.file.allow=never. Turning them back on removes only these two values.`),
+    actions: hooksOff.map(item => ({ kind: "git_hooks_restore" as const, projectId: item.projectId, project: item.name, reinstall: item.reinstall })) };
+}
+
+function terminalToolsCheck(missing: NonNullable<DevtoolsFacts["path"]>["missing"], short: (path: string) => string, lang: DoctorLang): DoctorCheck {
+  // 같은 이름(폴더 둘이 다 Java)은 한 번만.
+  const labels = [...new Set(missing.map(item => toolFolderLabel(item.dir, item.commands, lang)))], hidden = labels.length - DEVTOOLS_DIRS_SHOWN;
+  const more = [t(lang, "터미널의 PATH에만 있는 폴더(추가하면 서버 설정 config.json 의 extraPath 끝에 적습니다):", "Folders only in the Terminal PATH (adding one writes it to the end of extraPath in the server's config.json):")];
+  for (const item of missing) {
+    const commands = callableCommands(item.commands);
+    more.push(`${short(item.dir)} (${commands.slice(0, 3).join(", ")}${commands.length > 3 ? "…" : ""})`);
   }
-  if (d.gh.installed && d.gh.login === "no") fixes.push(t(lang, "GitHub에서 가져오기를 쓰려면 터미널에서 gh auth login 으로 로그인하세요.", "To import from GitHub, sign in with gh auth login in Terminal."));
-  if (!d.git.installed && d.gh.installed) fixes.push(t(lang, "git이 없어 GitHub에서 가져오지 못합니다. 터미널에서 xcode-select --install 로 설치하세요.", "Without git, importing from GitHub fails. Install it in Terminal with xcode-select --install."));
-  const actions: DoctorAction[] = [
-    ...d.hooksOff.map(item => ({ kind: "git_hooks_restore" as const, projectId: item.projectId, project: item.name, reinstall: item.reinstall })),
-    ...missing.slice(0, DEVTOOLS_DIR_ACTIONS).map(item => ({ kind: "service_path_add" as const, dir: item.dir, commands: item.commands.slice(0, 5), pending: item.pending })),
-  ];
-  // 확인 필요는 대표가 고칠 수 있고 실제로 어긋날 때만: 가져오기가 남긴 훅 끄기, gh 는 있는데 git 이 없음.
-  // 터미널에만 있는 폴더(openjdk·Android SDK·anaconda 등)와 gh 로그아웃은 개발자 Mac 에 흔해 늘 노랗게 두지 않는다 — 안내와 단추만.
-  // 검토 뒤: 다르게 잡히는 명령도 안내로만 둔다. macOS 의 /usr/bin 에는 python3·java·ruby 껍데기가 늘 있어, 터미널에서 anaconda·openjdk·pyenv 를
-  // 앞에 둔 Mac 이면 늘 노랗고, 끝에 더하는 단추로는 고칠 수도 없다(절대 경로로 적는 안내가 맞다).
-  const attention = d.hooksOff.length > 0 || (!d.git.installed && d.gh.installed);
-  return { id: DOCTOR_DEVTOOLS_CHECK_ID, state: attention ? "warn" : "ok", title: t(lang, "개발 도구", "Developer tools"), detail: lines.join("\n"),
-    ...(fixes.length ? { fix: fixes.join(" ") } : {}), ...(actions.length ? { actions } : {}) };
+  // 모두 더해 두었으면 남은 것은 다시 시작뿐이다(앱은 단추 자리에 그 말을 보인다).
+  const fix = missing.every(item => item.pending) ? t(lang, "추가해 두었습니다. 서버를 다시 시작하면 팀장도 쓸 수 있습니다.", "Added. Staff can use them once the server restarts.")
+    : t(lang, "그대로 두어도 괜찮습니다. 팀장에게 이 도구가 필요한 일을 맡길 때만 추가하세요.", "You can leave this as it is. Add a tool only when staff need it for their work.");
+  return { id: DOCTOR_TERMINAL_TOOLS_CHECK_ID, state: "ok", title: t(lang, "터미널에서만 되는 도구", "Tools that only work in Terminal"),
+    detail: `${labels.slice(0, DEVTOOLS_DIRS_SHOWN).join(", ")}${hidden > 0 ? t(lang, ` 외 ${hidden}개`, ` and ${hidden} more`) : ""}`, fix, more: more.join("\n"),
+    actions: missing.slice(0, DEVTOOLS_DIR_ACTIONS).map(item => ({ kind: "service_path_add" as const, dir: item.dir, commands: callableCommands(item.commands).slice(0, 5), pending: item.pending, label: toolFolderLabel(item.dir, item.commands, lang) })) };
 }
 
 /**
  * 사실에서 점검표를 만든다. 항목 순서는 DOCTOR_CHECK_IDS 그대로이고, 고친 역할 지침이 있으면 끝에 `roles` 가 붙는다.
- * 0.2.13: 개발 도구 사실이 있고 알릴 것이 있으면 고정 목록 뒤(`roles` 앞)에 `devtools` 가 붙는다.
+ * 0.2.13: 개발 도구 사실이 있고 알릴 것이 있으면 고정 목록 뒤(`roles` 앞)에 `devtools`·`git_hooks`·`terminal_tools` 가 붙는다.
  * Antigravity CLI 가 깔려 있거나 Gemini 를 쓰는 총괄·팀장이 있으면 `codex` 다음에 `gemini` 가 붙는다(없으면 목록은 예전 그대로다).
  */
 export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): DoctorCheck[] {
@@ -548,8 +620,7 @@ export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): Docto
       if (gemini) checks.push(gemini);
     }
   }
-  const devtools = facts.devtools ? devtoolsCheck(facts.devtools, lang) : null;
-  if (devtools) checks.push(devtools);
+  if (facts.devtools) checks.push(...devtoolsChecks(facts.devtools, lang));
   if (facts.worktrees?.projects.length) checks.push(worktreesCheck(facts.worktrees, lang));
   if (facts.secretary) checks.push(secretaryCheck(facts.secretary, lang));
   return facts.roles?.length ? [...checks, rolesCheck(facts.roles, lang, facts.secretaryModeInUse, facts.secretary?.readsLeadExtra)] : checks;
@@ -571,7 +642,11 @@ function secretaryCheck(s: SecretaryDoctorFacts, lang: DoctorLang): DoctorCheck 
     ...(s.needsAi.length ? [t(lang, "설정의 AI 계정에서 로그인하면(없으면 먼저 설치) 비서가 바로 시작하고, 기다리던 글도 전합니다.", "Sign in under AI accounts in Settings (install the AI first if it is missing). The assistant then starts right away and receives the waiting messages.")] : []),
     ...(s.stuck.length ? [t(lang, "앱의 비서 대화에서 '다시 시도'를 누르거나 다른 AI로 바꾸세요.", "In the assistant's chat, choose Try again or switch to another AI.")] : []),
   ];
-  return { id: DOCTOR_SECRETARY_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "비서", "Assistant"), detail: lines.join("\n"), ...(fixes.length ? { fix: fixes.join(" ") } : {}) };
+  // 어느 프로젝트인지가 먼저 보이게 이름까지 적는다(앞 셋).
+  const stopped = [...new Set([...s.needsAi, ...s.stuck].map(p => p.name))], names = `${stopped.slice(0, 3).join(", ")}${stopped.length > 3 ? " …" : ""}`;
+  const problem = stopped.length ? t(lang, `비서가 시작하지 못한 프로젝트가 있습니다: ${names}`, `The assistant couldn't start in: ${names}`)
+    : t(lang, "비서로 바꾸지 못한 프로젝트가 있습니다", "Some projects couldn't switch to the assistant");
+  return { id: DOCTOR_SECRETARY_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "비서", "Assistant"), detail: lines.join("\n"), ...(fixes.length ? { fix: fixes.join(" "), problem } : {}) };
 }
 
 /**
@@ -600,7 +675,8 @@ function worktreesCheck(w: WorktreeDoctorFacts, lang: DoctorLang): DoctorCheck {
   // 읽기만 하는 서버는 다시 켜도 마저 하지 않는다(쓰기 서버가 한다). 그 서버에서는 앞 줄(라이브 홈이 아님)만 보인다.
   if (removing && w.writable) fixes.push(t(lang,"지우는 중이거나 반영 중에 멈춘 작업본이 있습니다. 서버를 다시 켜면 마저 합니다.", "Some worktrees stopped while being removed or merged. Restarting the server finishes them."));
   const lead = [t(lang, `git ${w.gitVersion ?? "?"}`, `git ${w.gitVersion ?? "?"}`), w.writable ? t(lang, "쓰기 서버", "writing server") : t(lang, "읽기만", "read-only")].join(" · ");
-  return { id: DOCTOR_WORKTREES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "팀장별 작업본", "Per-lead worktrees"), detail: [lead, ...lines].join("\n"), ...(fixes.length ? { fix: fixes.join(" ") } : {}) };
+  return { id: DOCTOR_WORKTREES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "팀장별 작업본", "Per-lead worktrees"), detail: [lead, ...lines].join("\n"),
+    ...(fixes.length ? { fix: fixes.join(" "), problem: t(lang, "팀장별 작업 폴더를 정리하지 못하고 있습니다", "Per-lead work folders can't be tidied up right now") } : {}) };
 }
 
 /** 고친 역할 지침을 읽는다. 읽다 실패해도 점검 전체를 막지 않는다. */
@@ -1031,7 +1107,10 @@ export function formatDoctorReport(report: DoctorReport, lang: DoctorLang): stri
   for (const c of report.checks) {
     // 여러 줄 설명(개발 도구)은 이어지는 줄을 들여 쓴다.
     lines.push(`${MARK[c.state] ?? "?"} ${c.title}${c.detail ? ` — ${c.detail.replace(/\n/g, "\n    ")}` : ""}`);
-    if (c.fix) lines.push(`    ${t(lang, "고치는 법", "Fix")}: ${c.fix}`);
+    if (c.fix) lines.push(`    ${c.state === "ok" ? t(lang, "안내", "Note") : t(lang, "고치는 법", "Fix")}: ${c.fix.replace(/\n/g, "\n    ")}`);
+    // 앱에서는 그 줄에 단추가 있다. 명령줄에서는 단추가 어디 있는지 알려 준다.
+    if (c.actions?.length) lines.push(`    ${t(lang, "버튼은 앱의 설정 → AI 모델 → 실행 환경에 있습니다.", "The buttons are in the app under Settings → AI models → Runtime.")}`);
+    if (c.more) lines.push(`    ${c.more.replace(/\n/g, "\n    ")}`);
   }
   const fails = report.checks.filter(c => c.state === "fail").length;
   const warns = report.checks.filter(c => c.state === "warn").length;

@@ -31,28 +31,6 @@
         }
       }
     },
-    "%@: git 훅을 다시 켰습니다." : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: git hooks are back on."
-          }
-        }
-      }
-    },
-    "%@: git 훅을 다시 켰습니다. 훅을 다시 설치해야 할 수 있습니다(%@)." : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: git hooks are back on. You may need to install the hooks again (%2$@)."
-          }
-        }
-      }
-    },
     "%@: 같은 파일 %lld개를 고치고 있어요" : {
       "localizations" : {
         "en" : {
@@ -670,51 +648,6 @@
         }
       }
     },
-    "더해 둠 · 다음 서버 재시작부터 적용" : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "추가됨 · 다음 서버 재시작부터 적용"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Added · applies from the next server restart"
-          }
-        }
-      }
-    },
-    "%@ — 이 프로젝트는 IAMCEO가 git 훅을 꺼 둔 채입니다" : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — 이 프로젝트는 IAMCEO가 git 훅을 꺼 둔 상태입니다"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — IAMCEO left git hooks off in this project"
-          }
-        }
-      }
-    },
-    "되돌린 뒤 훅을 다시 설치해야 할 수 있습니다(%@)" : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After reverting you may need to install the hooks again (%@)"
-          }
-        }
-      }
-    },
     "바뀌지 않은 %lld줄" : {
       "localizations" : {
         "en" : {
@@ -1022,113 +955,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale was off on the server Mac. If you can’t connect, turn on Tailscale on that Mac."
-          }
-        }
-      }
-    },
-    "서버가 찾지 못하는 명령: %@" : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Commands the server can't find: %@"
-          }
-        }
-      }
-    },
-    "서비스 PATH에 더하기" : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "서비스 PATH에 추가"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add to service PATH"
-          }
-        }
-      }
-    },
-    "더하기" : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "추가"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add"
-          }
-        }
-      }
-    },
-    "%@의 git 훅을 다시 켤까요?" : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn git hooks back on for %@?"
-          }
-        }
-      }
-    },
-    "서비스 PATH에 이 폴더를 더할까요?" : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "서비스 PATH에 이 폴더를 추가할까요?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add this folder to the service PATH?"
-          }
-        }
-      }
-    },
-    "GitHub에서 가져올 때 IAMCEO가 이 저장소의 .git/config 에 남긴 core.hooksPath=/dev/null 과 protocol.file.allow=never 두 값만 지웁니다. 그 뒤로는 이 저장소의 git 훅이 팀장 세션과 터미널에서 다시 돕니다." : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub에서 가져올 때 IAMCEO가 이 저장소의 .git/config에 남긴 core.hooksPath=/dev/null과 protocol.file.allow=never 두 값만 지웁니다. 그 뒤로는 이 저장소의 git 훅이 팀장 세션과 터미널에서 다시 실행됩니다."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removes only the two values IAMCEO left in this repository's .git/config when importing from GitHub: core.hooksPath=/dev/null and protocol.file.allow=never. After that, this repository's git hooks run again in staff sessions and in Terminal."
-          }
-        }
-      }
-    },
-    "%@\n\n서버 설정(config.json)의 extraPath 끝에 적습니다. 적용은 다음 서버 재시작부터이고, 그 뒤 새로 여는 세션이 이 폴더의 명령을 찾습니다. 서버가 이미 찾는 명령은 바뀌지 않습니다." : {
-      "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@\n\n서버 설정(config.json)의 extraPath 끝에 추가합니다. 다음 서버 재시작부터 적용되며, 이후 새로 여는 세션에서 이 폴더의 명령을 찾을 수 있습니다. 서버가 이미 찾는 명령은 바뀌지 않습니다."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@\n\nWrites it to the end of extraPath in the server settings (config.json). It applies from the next server restart; sessions opened after that find the commands in this folder. Commands the server already finds do not change."
           }
         }
       }
@@ -1949,41 +1775,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open the terminal and finish"
-          }
-        }
-      }
-    },
-    "비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 보고합니다. 날짜는 서버가 수치를 받은 때로 나누고, %lld일 동안 보관합니다." : {
-      "comment" : "0.2.10 Gemini(Antigravity CLI) 지원. 설정 → AI 모델 → 사용량의 묶음 아래 설명(보고에 Gemini 수치가 있을 때)",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Costs are exactly what Claude Code and Antigravity CLI (Gemini) reported and may differ from your actual bill on a subscription plan. Codex reports token counts only. Days follow when the server received the numbers, which are kept for %lld day."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Costs are exactly what Claude Code and Antigravity CLI (Gemini) reported and may differ from your actual bill on a subscription plan. Codex reports token counts only. Days follow when the server received the numbers, which are kept for %lld days."
-                }
-              }
-            }
-          }
-        },
-        "ko" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 보고합니다. 날짜는 서버가 수치를 받은 시점 기준으로 나누고, %lld일 동안 보관합니다."
-                }
-              }
-            }
           }
         }
       }
@@ -3130,17 +2921,6 @@
         }
       }
     },
-    "%@ 사용 한도" : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. CLI 별 한도 줄 제목(Claude 사용 한도)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ usage limits"
-          }
-        }
-      }
-    },
     "%@ 새 세션을 열었습니다." : {
       "localizations" : {
         "en" : {
@@ -3381,17 +3161,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "View %@"
-          }
-        }
-      }
-    },
-    "%@ 한도 %@ 초기화" : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. 가장 가까운 한도 초기화 시각(예: 5시간 한도 14:20 초기화)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ limit resets %2$@"
           }
         }
       }
@@ -4577,16 +4346,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Asks the CLI to compact its context"
-          }
-        }
-      }
-    },
-    "Claude Code를 설치하고 로그인한 뒤 다시 확인하세요. 실행 엔진이 없으면 IAMCEO 앱을 다시 설치하세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install Claude Code and sign in, then check again. If the engine is missing, reinstall the IAMCEO app."
           }
         }
       }
@@ -10099,22 +9858,6 @@
         }
       }
     },
-    "모든 팀원은 이 실행 엔진(herdr-core) 위에서 일합니다. 팀원마다 Claude Code 또는 Codex를 고릅니다." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모든 팀원은 이 실행 엔진(herdr-core)에서 동작합니다. 팀원마다 Claude Code 또는 Codex를 선택합니다."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Every member works on this engine (herdr-core). Each member uses Claude Code or Codex."
-          }
-        }
-      }
-    },
     "모든 팀장과 실행 엔진을 끄고 로그인할 때 저절로 켜지지 않게 합니다. 데이터는 남습니다" : {
       "localizations" : {
         "ko" : {
@@ -12297,16 +12040,6 @@
         }
       }
     },
-    "본사 AI도 같음" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Also the HQ AI"
-          }
-        }
-      }
-    },
     "본사 AI에게 — 새 프로젝트 만들기 등" : {
       "localizations" : {
         "en" : {
@@ -12452,41 +12185,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This table is empty"
-          }
-        }
-      }
-    },
-    "비용은 Claude Code가 보고한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 보고합니다. 날짜는 서버가 수치를 받은 때로 나누고, %lld일 동안 보관합니다." : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. 묶음 아래 설명",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Costs are exactly what Claude Code reported and may differ from your actual bill on a subscription plan. Codex reports token counts only. Days follow when the server received the numbers, which are kept for %lld day."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Costs are exactly what Claude Code reported and may differ from your actual bill on a subscription plan. Codex reports token counts only. Days follow when the server received the numbers, which are kept for %lld days."
-                }
-              }
-            }
-          }
-        },
-        "ko" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "비용은 Claude Code가 전달한 금액 그대로이며, 구독 요금제라면 실제 청구액과 다를 수 있습니다. Codex는 토큰 수만 제공합니다. 날짜는 서버가 수치를 받은 시각 기준으로 구분하며, %lld일 동안 보관합니다."
-                }
-              }
-            }
           }
         }
       }
@@ -20299,17 +19997,6 @@
         }
       }
     },
-    "입력 %@ · 출력 %@" : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. 입력·출력 토큰 수",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In %1$@ · Out %2$@"
-          }
-        }
-      }
-    },
     "입력 끝내기" : {
       "localizations" : {
         "en" : {
@@ -24949,17 +24636,6 @@
         }
       }
     },
-    "팀원이 일하면 Claude Code와 Codex가 보고한 수치가 여기에 쌓입니다." : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. 빈 기간의 줄 설명",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As your team works, the numbers Claude Code and Codex report add up here."
-          }
-        }
-      }
-    },
     "팀원이 자료를 올리면 여기에 모입니다." : {
       "localizations" : {
         "en" : {
@@ -26704,16 +26380,6 @@
         }
       }
     },
-    "확인 전" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not checked"
-          }
-        }
-      }
-    },
     "확인 중" : {
       "localizations" : {
         "en" : {
@@ -28347,17 +28013,6 @@
         }
       }
     },
-    "설정 › AI 모델 › 실행 환경에서 업데이트할 수 있습니다." : {
-      "comment" : "0.2.11 CLI 업데이트(설정 › 실행 환경·상태 띠·Mac 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can update it in Settings › AI models › Runtime."
-          }
-        }
-      }
-    },
     "새 판 %@ · IAMCEO가 확인한 판" : {
       "comment" : "0.2.11 CLI 업데이트(설정 › 실행 환경·상태 띠·Mac 알림)",
       "localizations" : {
@@ -28691,23 +28346,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New AI tool versions"
-          }
-        }
-      }
-    },
-    "Claude Code·Codex·Antigravity CLI에 새 판이 나오면 iPhone 알림, Mac 알림, 앱 위쪽 띠로 알립니다. 꺼도 실행 환경의 새 판 표시와 업데이트 단추는 그대로 있습니다." : {
-      "comment" : "0.2.11 설정 › 알림의 'AI 도구 새 판 알림' 설명",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Claude Code·Codex·Antigravity CLI에 새 버전이 나오면 iPhone 알림, Mac 알림, 앱 상단 배너로 알립니다. 꺼도 실행 환경의 새 버전 표시와 업데이트 버튼은 그대로 있습니다."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When a new version of Claude Code, Codex or the Antigravity CLI comes out, tells you with an iPhone notification, a Mac notification and a strip at the top of the app. Turning it off keeps the new-version note and the Update button in Runtime."
           }
         }
       }
@@ -39460,16 +39098,6 @@
         }
       }
     },
-    "몇 초 동안 연결이 끊기지만 팀장 세션은 그대로 이어집니다. 더한 폴더는 다시 시작한 뒤 새로 여는 세션부터 적용됩니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The connection drops for a few seconds, but staff sessions continue. The added folder applies to sessions opened after the restart."
-          }
-        }
-      }
-    },
     "이 Mac에 Tailscale을 설치하고 켠 뒤 다시 만드세요. iPhone도 같은 계정으로 로그인해야 합니다." : {
       "localizations" : {
         "en" : {
@@ -41988,6 +41616,878 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deleting…"
+          }
+        }
+      }
+    },
+    "보는 단위" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show by"
+          }
+        }
+      }
+    },
+    "비용 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cost"
+          }
+        }
+      }
+    },
+    "토큰" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tokens"
+          }
+        }
+      }
+    },
+    "비용" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cost"
+          }
+        }
+      }
+    },
+    "지난 기록의 토큰을 다시 세고 있습니다. 끝나면 숫자가 늘어납니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recounting tokens in past records. The numbers will go up when it finishes."
+          }
+        }
+      }
+    },
+    "Codex는 비용을 알려 주지 않아 여기에 없습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex doesn't report costs, so it isn't shown here."
+          }
+        }
+      }
+    },
+    "위에서 고른 기간과 상관없는 지금 값입니다. 같은 계정으로 다른 곳에서 쓴 양도 들어 있습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current values, whatever period you picked above. They include use of the same account elsewhere."
+          }
+        }
+      }
+    },
+    "캐시 읽기" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache reads"
+          }
+        }
+      }
+    },
+    "캐시 쓰기" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache writes"
+          }
+        }
+      }
+    },
+    "새 입력" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New input"
+          }
+        }
+      }
+    },
+    "출력" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        }
+      }
+    },
+    "일을 이어 가려고 앞의 대화를 다시 읽은 양입니다. 값이 쌉니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier conversation read again to carry on with the work. These tokens are cheap."
+          }
+        }
+      }
+    },
+    "다음에 싸게 다시 읽으려고 저장한 양" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved so it can be read again cheaply"
+          }
+        }
+      }
+    },
+    "저장된 것 없이 새로 읽은 양" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read fresh, with nothing saved to reuse"
+          }
+        }
+      }
+    },
+    "AI가 생각하고 쓴 글과 코드" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thinking, text and code the AI produced"
+          }
+        }
+      }
+    },
+    "기록 없음" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No records"
+          }
+        }
+      }
+    },
+    "하루 평균 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a day on average"
+          }
+        }
+      }
+    },
+    "날짜별 사용량" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage by day"
+          }
+        }
+      }
+    },
+    "AI별" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By AI"
+          }
+        }
+      }
+    },
+    "무엇에 썼나" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where the tokens went"
+          }
+        }
+      }
+    },
+    "IAMCEO에서 일한 AI가 쓴 양만 셉니다. 터미널이나 다른 앱에서 쓴 양까지 세는 앱과는 숫자가 다를 수 있습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Counts only the AI that works in IAMCEO. Apps that also count your terminal or other apps may show different numbers."
+          }
+        }
+      }
+    },
+    "비용은 Claude Code와 Antigravity CLI(Gemini)가 보고한 금액이며, 구독 요금제라면 실제로 내는 돈과 다릅니다. Codex는 비용을 알려 주지 않습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Costs are what Claude Code and Antigravity CLI (Gemini) reported. On a subscription plan they differ from what you actually pay. Codex doesn't report costs."
+          }
+        }
+      }
+    },
+    "비용은 Claude Code가 보고한 금액이며, 구독 요금제라면 실제로 내는 돈과 다릅니다. Codex는 비용을 알려 주지 않습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Costs are what Claude Code reported. On a subscription plan they differ from what you actually pay. Codex doesn't report costs."
+          }
+        }
+      }
+    },
+    "기록은 %lld일 동안 보관합니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Records are kept for %lld day."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Records are kept for %lld days."
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "기록은 %lld일 동안 보관합니다."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "연결된 Mac의 IAMCEO가 옛 버전이라 토큰을 실제보다 적게 셉니다. 업데이트하면 정확한 토큰 수가 보입니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO on the connected Mac is an older version that undercounts tokens. Update it to see accurate token counts."
+          }
+        }
+      }
+    },
+    "설정 › AI 모델에서 업데이트할 수 있습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can update it in Settings › AI models."
+          }
+        }
+      }
+    },
+    "버전 %@" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@"
+          }
+        }
+      }
+    },
+    "버전 %@ · 최신" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ · up to date"
+          }
+        }
+      }
+    },
+    "모두 정상입니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything is fine"
+          }
+        }
+      }
+    },
+    "다시 시작하면 적용되는 것이 있습니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "some changes apply after a restart"
+          }
+        }
+      }
+    },
+    "실행 엔진이 없으면 팀장이 일할 수 없습니다. IAMCEO 앱을 다시 설치하세요." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staff can't work without the engine. Reinstall the IAMCEO app."
+          }
+        }
+      }
+    },
+    "Claude Code를 설치하고 로그인한 뒤 다시 확인하세요." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install Claude Code and sign in, then check again."
+          }
+        }
+      }
+    },
+    "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not installed · fine if you don't use it"
+          }
+        }
+      }
+    },
+    "%@: 자동 검사를 다시 켰습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: automatic checks are back on."
+          }
+        }
+      }
+    },
+    "%@: 자동 검사를 다시 켰습니다. 검사 도구(%@)를 다시 설치해야 할 수 있습니다. 팀장에게 시켜도 됩니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: automatic checks are back on. You may need to reinstall the check tools (%2$@). You can ask staff to do it."
+          }
+        }
+      }
+    },
+    "일을 나눠 맡기는 AI · 본사 AI도 같음" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI that hands out work · also the HQ AI"
+          }
+        }
+      }
+    },
+    "아직 확인하지 못했습니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not checked yet"
+          }
+        }
+      }
+    },
+    "'기본값'은 그 AI 도구가 정한 모델을 그대로 씁니다. 추론 강도가 높을수록 꼼꼼하지만 오래 걸리고 사용량이 늘어납니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default uses whichever model the AI tool picks. Deeper thinking is more careful, but takes longer and uses more."
+          }
+        }
+      }
+    },
+    "비서가 쓸 AI는 프로젝트마다 프로젝트 설정에서 고릅니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the assistant's AI in each project's settings."
+          }
+        }
+      }
+    },
+    "역할별 모델" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models by role"
+          }
+        }
+      }
+    },
+    "Claude Code·Codex·Antigravity CLI에 새 판이 나오면 iPhone 알림, Mac 알림, 앱 위쪽 띠로 알립니다. 꺼도 설정 › AI 모델의 새 판 표시와 업데이트 단추는 그대로 있습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When a new version of Claude Code, Codex or the Antigravity CLI comes out, tells you with an iPhone notification, a Mac notification and a strip at the top of the app. Turning it off keeps the new-version note and the Update button in Settings › AI models."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code·Codex·Antigravity CLI에 새 버전이 나오면 iPhone 알림, Mac 알림, 앱 상단 배너로 알립니다. 꺼도 설정 › AI 모델의 새 버전 표시와 업데이트 버튼은 그대로 있습니다."
+          }
+        }
+      }
+    },
+    "참고" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note"
+          }
+        }
+      }
+    },
+    "추가하고 지금 다시 시작" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add and restart now"
+          }
+        }
+      }
+    },
+    "추가만 하기" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just add"
+          }
+        }
+      }
+    },
+    "모두 추가" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add all"
+          }
+        }
+      }
+    },
+    "%@의 자동 검사를 다시 켤까요?" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn automatic checks back on for %@?"
+          }
+        }
+      }
+    },
+    "팀장도 이 도구를 쓰게 할까요?" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let staff use these tools too?"
+          }
+        }
+      }
+    },
+    "커밋할 때 이 프로젝트에 정해 둔 검사(git 훅)가 다시 돕니다. 파일과 커밋 기록은 바뀌지 않습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The checks set up for this project (git hooks) will run again on each commit. Files and commit history don't change."
+          }
+        }
+      }
+    },
+    "이 프로젝트는 검사 도구(%@)를 다시 설치해야 할 수 있습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This project may need its check tools (%@) installed again."
+          }
+        }
+      }
+    },
+    "IAMCEO 서버를 다시 시작한 뒤 새로 여는 대화부터 쓸 수 있습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available in conversations opened after the IAMCEO server restarts."
+          }
+        }
+      }
+    },
+    "지금 쓰는 도구는 바뀌지 않습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The tools already in use don't change."
+          }
+        }
+      }
+    },
+    "다시 시작하는 몇 초 동안 연결이 끊기지만 팀장의 대화는 그대로 이어집니다. 추가한 도구는 그 뒤 새로 여는 대화부터 쓸 수 있습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection drops for a few seconds, but conversations continue. The added tools are available in conversations opened after that."
+          }
+        }
+      }
+    },
+    "추가했습니다: %@ · 서버를 다시 시작하면 적용됩니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added: %@ · applies after the server restarts"
+          }
+        }
+      }
+    },
+    "%lld가지를 확인했습니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item checked"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items checked"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld가지를 확인했습니다"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "참고할 것 %lld개" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "참고할 것 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "토큰은 %@부터 셌습니다. 그 전은 비용으로만 볼 수 있습니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tokens are counted from %@. Earlier days show cost only."
+          }
+        }
+      }
+    },
+    "팀장도 %@ 쓰게 하기" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let staff use %@"
+          }
+        }
+      }
+    },
+    "팀장이 쓸 도구 고르기" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose tools for staff"
+          }
+        }
+      }
+    },
+    "지금 고칠 문제는 없습니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing needs fixing right now"
+          }
+        }
+      }
+    },
+    "그 밖의 문제는 없습니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No other problems"
+          }
+        }
+      }
+    },
+    "확인하지 못한 것 %lld개" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld not checked"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld not checked"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "확인하지 못한 것 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "다시 시작 필요" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart needed"
+          }
+        }
+      }
+    },
+    "쓰지 않음" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not in use"
+          }
+        }
+      }
+    },
+    "로그인하면 %@를 쓰는 팀장이 일할 수 있습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in so staff can work with %@."
+          }
+        }
+      }
+    },
+    "캐시 읽기를 뺀 나머지만 넓혀 보기 · %@ (전체의 %@)" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoomed in: everything except cache reads · %1$@ (%2$@ of the total)"
+          }
+        }
+      }
+    },
+    "전체의 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of total"
+          }
+        }
+      }
+    },
+    "토큰 기록 없음" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tokens not recorded"
+          }
+        }
+      }
+    },
+    "사용한 날 평균 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ on average per active day"
+          }
+        }
+      }
+    },
+    "기간 전체의 비용 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cost for the whole period"
+          }
+        }
+      }
+    },
+    "팀원이 일하면 AI가 쓴 토큰과 비용이 여기에 쌓입니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As your team works, the tokens and cost the AI uses add up here."
           }
         }
       }

@@ -15,6 +15,9 @@ enum SampleSiteLogin {
     enum Kind: String, CaseIterable, Sendable {
         case ready, new, idonly, password, wrong, wrong2, locked, sending, checking, code, wrongcode, codeflow
         case unsure, stillout, change, blocked, expired, failed, busy, moved, keypad, captcha, noform, view, long
+        case preparing, updating, nospace, nointernet, nobrowser
+        /// 고른 브라우저가 Aside 일 때(칸, Mac 에서 직접), 그 Mac 에 없을 때, 대표가 직접 정한 브라우저일 때.
+        case aside, asideinsecure, noaside, byhand
         case lost, done, skipped, manual
     }
 
@@ -53,6 +56,8 @@ enum SampleSiteLogin {
         if kind == .ready || kind == .long { card["from"] = "map.example.kr" }
         if kind == .new { card["newSite"] = true }
         if let why = viewOnly(kind) { card["viewOnly"] = why; card["fields"] = ["id": false, "password": false] }
+        if let chosen = browser(kind) { card["browser"] = chosen }
+        if kind == .byhand { card["fields"] = ["id": false, "password": false] }
         if kind == .done { card["state"] = "done"; card["doneBy"] = "form" }
         if kind == .skipped { card["state"] = "closed" }
         return card
@@ -62,6 +67,14 @@ enum SampleSiteLogin {
         case .keypad: "keypad"
         case .captcha: "captcha"
         case .noform: "no_form"
+        case .asideinsecure: "insecure"
+        default: nil
+        }
+    }
+    private static func browser(_ kind: Kind) -> Object? {
+        switch kind {
+        case .aside, .asideinsecure, .noaside: ["kind": "aside"]
+        case .byhand: ["kind": "custom", "name": "Claude in Chrome"]
         default: nil
         }
     }
@@ -72,8 +85,16 @@ enum SampleSiteLogin {
                              "fields": ["id": kind != .password, "password": kind != .idonly], "wrong": 0]
         func set(_ phase: String, _ reason: String? = nil) { state["phase"] = phase; if let reason { state["reason"] = reason } }
         if let why = viewOnly(kind) { state["viewOnly"] = why; state["fields"] = ["id": false, "password": false] }
+        if let chosen = browser(kind) { state["browser"] = chosen }
         switch kind {
-        case .ready, .idonly, .keypad, .captcha, .noform, .long, .lost, .codeflow, .manual: break
+        case .ready, .idonly, .keypad, .captcha, .noform, .long, .lost, .codeflow, .manual, .aside, .asideinsecure: break
+        case .byhand: state["fields"] = ["id": false, "password": false]
+        case .preparing: set("preparing"); state["progress"] = ["percent": 42]
+        case .updating: set("preparing"); state["progress"] = ["percent": 80, "updating": true] as Object
+        case .nospace: set("preparing", "no_space")
+        case .nointernet: set("preparing", "no_internet")
+        case .nobrowser: set("preparing", "browser_failed")
+        case .noaside: set("preparing", "no_aside")
         case .new: state["newSite"] = true
         case .password: set("ready", "password_next")
         case .wrong: set("ready", "wrong"); state["wrong"] = 1
@@ -161,7 +182,8 @@ enum SampleSiteLogin {
             return (state(202), false)
         case ("POST", "check"):
             renew()
-            if input["sure"] as? Bool == true { move(step("done")); return (state(202), true) }
+            // 직접 정한 브라우저는 서버가 확인할 수 없어 누름을 그대로 믿는다.
+            if input["sure"] as? Bool == true || row.kind == .byhand { move(step("done")); return (state(202), true) }
             move(step("checking")); row.next = [step("checking"), step("unsure", "unclear")]
             return (state(202), false)
         case ("POST", "show"): renew(); move(step("ready")); return (state(), false)

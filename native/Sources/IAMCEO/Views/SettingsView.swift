@@ -626,6 +626,7 @@ struct SettingsView: View {
             ScheduleSettingsGroup()
             #endif
             if showsChecks { checksGroup.disabled(!editable || saving) }
+            WebBrowserGroup(editable: editable)
             BuildQueueGroup(editable: editable)
             SettingsProjectsGroup(editable: editable)
         }

@@ -233,6 +233,8 @@ private struct SiteLoginPanel: View {
     @State private var viewing = false
     @State private var askingSkip = false
     @State private var skipping = false
+    @State private var askingSwitch = false
+    @State private var switching = false
 
     /// iPhone 은 앱이 앞에 있을 때만 칸을 보인다(앱 전환 화면). Mac 창은 뒤에 있어도 화면에 그대로 있어 가리지 않는다.
     private var covered: Bool { !isMac && scenePhase != .active }
@@ -304,11 +306,36 @@ private struct SiteLoginPanel: View {
         }
     }
 
+    /// 고른 Aside 가 없다: 설정을 IAMCEO 브라우저로 바꾸고 이 카드를 다시 읽는다.
+    private func switchToOwn() {
+        guard !switching else { return }
+        switching = true
+        model.clearReport()
+        Task {
+            if let why = await store.saveWebBrowser(.own) { model.report(why) } else if let api = store.api { await model.refresh(api) }
+            switching = false
+        }
+    }
+
     // MARK: 단계마다
 
     @ViewBuilder private var controls: some View {
         switch model.stage {
-        case .preparing: footer(others: false)
+        case .preparing:
+            if model.asideMissing, store.serverFeatures.webBrowserChoice {
+                SiteLoginButton(title: WebBrowserText.switchToOwn, filled: true, busy: switching) { askingSwitch = true }
+                    .disabled(!idle || switching)
+                    .confirmationDialog(WebBrowserText.switchConfirm, isPresented: $askingSwitch, titleVisibility: .visible) {
+                        Button(WebBrowserText.switchToOwn) { switchToOwn() }
+                        Button("취소", role: .cancel) {}
+                    } message: { Text(WebBrowserText.switchDetail) }
+                    .layoutProbe("site-login.switch")
+            }
+            footer(others: false)
+        case .byHand:
+            SiteLoginNote(text: String(localized: "이 브라우저에서 로그인됐는지는 확인할 수 없어요. 로그인을 마친 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."))
+            SiteLoginButton(title: String(localized: "로그인했어요"), filled: true, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
+            footer(others: false)
         case .form:
             if model.confirming { confirmAddress } else { form }
         case .code:
@@ -362,7 +389,7 @@ private struct SiteLoginPanel: View {
                 .disabled(!model.canSubmit || locked)
                 .layoutProbe("site-login.submit")
             if model.fields.password {
-                SiteLoginNote(text: String(localized: "비밀번호는 비서와 팀장에게 보내지 않아요. 내 Mac의 브라우저에 한 번 넣고 지워요."))
+                SiteLoginNote(text: SiteLoginText.promise(model.browser))
             }
             footer(others: true)
         }
@@ -423,9 +450,11 @@ private struct SiteLoginPanel: View {
 
     /// 마지막 출구: Mac 에서 직접.
     private func directSteps(prominent: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SiteLoginNote(text: String(localized: "Mac 앞에 있으면 로그인 창을 열어 직접 로그인할 수 있어요. 끝나면 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."))
-            SiteLoginButton(title: String(localized: "Mac에 로그인 창 열기"), busy: model.work == .show) { run { await model.show($0) } }.disabled(!idle)
+        let aside = model.browser == .aside
+        return VStack(alignment: .leading, spacing: 8) {
+            SiteLoginNote(text: aside ? String(localized: "Mac 앞에 있으면 Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.")
+                : String(localized: "Mac 앞에 있으면 로그인 창을 열어 직접 로그인할 수 있어요. 끝나면 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."))
+            SiteLoginButton(title: aside ? String(localized: "Mac의 Aside에서 열기") : String(localized: "Mac에 로그인 창 열기"), busy: model.work == .show) { run { await model.show($0) } }.disabled(!idle)
             SiteLoginButton(title: String(localized: "로그인했어요"), filled: prominent, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
         }
     }

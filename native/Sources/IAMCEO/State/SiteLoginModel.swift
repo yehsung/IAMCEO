@@ -19,8 +19,10 @@ struct SiteLoginLine: Equatable {
 
 /// 카드가 지금 그릴 모양.
 enum SiteLoginStage: Equatable {
-    /// Mac 이 전용 브라우저를 받는 중이다. 칸도 단추도 없고 '이번엔 안 할래요'만 된다.
+    /// Mac 이 전용 브라우저를 받는 중이거나 고른 Aside 가 없다. 칸이 없고 '이번엔 안 할래요'만 된다(Aside 가 없으면 바꾸기도).
     case preparing
+    /// 대표가 직접 정한 브라우저다. 서버가 넣거나 확인할 수 없어 Mac 에서 직접 로그인하고 누른다.
+    case byHand
     /// 아이디·비밀번호 칸.
     case form
     /// 칸으로는 안 되어 화면을 보며 해야 한다.
@@ -36,8 +38,11 @@ enum SiteLoginStage: Equatable {
     static func of(card: DecisionSiteLogin, state: SiteLoginState?, asking: Bool) -> SiteLoginStage {
         if card.state == .done { return .done }
         if card.state == .closed { return .closed }
+        let chosen = state == nil ? card.browser : state?.browser
+        let byHand = if case .custom? = chosen { true } else { false }
         guard let state else {
             if card.state == .checking || asking { return .working }
+            if byHand { return .byHand }
             return fillable(card.fields, card.viewOnly) ? .form : .page
         }
         switch state.phase {
@@ -46,6 +51,7 @@ enum SiteLoginStage: Equatable {
         case .preparing: return .preparing
         case .sending, .checking: return .working
         case _ where asking: return .working
+        case _ where byHand: return .byHand
         case .code: return .code
         case .view: return .viewing
         case .unsure: return .unsure
@@ -108,8 +114,11 @@ enum SiteLoginStage: Equatable {
     var fields: SiteLoginFields { state?.fields ?? card.fields }
     var viewOnly: SiteLoginViewOnly? { state == nil ? card.viewOnly : state?.viewOnly }
     var newSite: Bool { state?.newSite ?? card.newSite }
+    var browser: WebBrowserChoice { (state == nil ? card.browser : state?.browser) ?? .own }
+    /// Aside 를 골랐는데 그 Mac 에 없다. 저절로 바꾸지 않고 바꾸는 단추를 보인다.
+    var asideMissing: Bool { stage == .preparing && state?.reason == .noAside }
     var stage: SiteLoginStage { .of(card: card, state: state, asking: asking != nil) }
-    var line: SiteLoginLine? { SiteLoginText.line(stage: stage, state: state, notice: notice, asking: asking != nil, unreachable: unreachable, host: host) }
+    var line: SiteLoginLine? { SiteLoginText.line(stage: stage, state: state, notice: notice, asking: asking != nil, unreachable: unreachable, browser: browser) }
     var hasSecret: Bool { !password.isEmpty || !code.isEmpty }
     /// 다른 일이 브라우저를 쓰는 중에는 누르지 못한다. 비면 다시 켜질 뿐 저절로 넣지 않는다.
     var canSubmit: Bool {
@@ -272,6 +281,7 @@ enum SiteLoginStage: Equatable {
     }
     /// 카드가 따로 보낸 일(이번엔 안 할래요)이 되지 않았다.
     func report(_ why: String) { notice = .refused(why) }
+    func clearReport() { if case .refused? = notice { notice = nil } }
     /// 화면 보기가 받은 상태.
     func viewed(_ next: SiteLoginState) { epoch += 1; notice = nil; apply(next) }
 
@@ -315,24 +325,34 @@ enum SiteLoginText {
     static var stillOut: String { String(localized: "아직 로그인되지 않은 것 같아요") }
     static func done(_ host: String) -> String { String(localized: "\(host)에 로그인했어요. 하던 일을 이어서 할게요") }
     static var skipped: String { String(localized: "로그인하지 않음") }
+    /// 비밀번호 칸 아래의 약속. 고른 브라우저에 맞는 말만 한다: Aside 가 저장하는지는 IAMCEO 가 정하지 못한다.
+    static func promise(_ browser: WebBrowserChoice) -> String {
+        browser == .aside ? String(localized: "비밀번호는 비서와 팀장에게 보내지 않아요. 내 Mac의 Aside에 한 번 넣어요. Aside가 저장할지는 Aside 설정을 따라요.")
+            : String(localized: "비밀번호는 비서와 팀장에게 보내지 않아요. 내 Mac의 브라우저에 한 번 넣고 지워요.")
+    }
     static func busy(_ project: String?) -> String {
         if let project, !project.isEmpty { return String(localized: "다른 작업(\(project))이 브라우저를 쓰고 있어요. 끝나면 로그인할 수 있어요") }
         return String(localized: "다른 작업이 브라우저를 쓰고 있어요. 끝나면 로그인할 수 있어요")
     }
-    static func viewOnly(_ why: SiteLoginViewOnly?) -> String {
+    static func viewOnly(_ why: SiteLoginViewOnly?, _ browser: WebBrowserChoice = .own) -> String {
         switch why {
         case .keypad: String(localized: "이 사이트는 화면의 보안 키패드를 눌러야 해요. 화면을 보며 로그인해 주세요")
         case .captcha: String(localized: "그림 문자를 확인하는 사이트예요. 화면을 보며 로그인해 주세요")
         case .manyPasswords: String(localized: "비밀번호 칸이 여러 개인 화면이에요. 화면을 보며 로그인해 주세요")
+        case .insecure where browser == .aside: String(localized: "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요")
         case .insecure: String(localized: "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac에 로그인 창을 열어 직접 로그인해 주세요")
         case .noForm, .unknown, nil: String(localized: "간편 인증처럼 화면에서 골라야 하는 사이트예요. 화면을 보며 로그인해 주세요")
         }
     }
 
-    static func line(stage: SiteLoginStage, state: SiteLoginState?, notice: SiteLoginModel.Notice?, asking lost: Bool, unreachable: Bool, host: String) -> SiteLoginLine? {
+    static func line(stage: SiteLoginStage, state: SiteLoginState?, notice: SiteLoginModel.Notice?, asking lost: Bool, unreachable: Bool, browser: WebBrowserChoice) -> SiteLoginLine? {
         switch stage {
         case .done, .closed: return nil
-        case .preparing: return preparing(state)
+        case .preparing:
+            var line = preparing(state)
+            // 받는 모습은 그대로 두고, 방금 누른 것이 안 된 까닭을 아래에 붙인다.
+            if case .refused(let why)? = notice { line.detail = why }
+            return line
         case .working:
             if lost { return .init(tone: .working, text: asking) }
             return .init(tone: .working, text: state?.phase == .sending ? String(localized: "Mac의 브라우저에 넣는 중이에요") : checking)
@@ -343,6 +363,7 @@ enum SiteLoginText {
         case .moved: return moved
         case .cleared: return .init(text: String(localized: "화면을 벗어나 적던 비밀번호를 지웠어요. 다시 적어 주세요"))
         case .reset: return .init(tone: .warning, text: String(localized: "로그인 화면이 닫혀 이어서 하지 못했어요. 다시 로그인해 주세요"))
+        case .opened where browser == .aside: return .init(text: String(localized: "Mac의 Aside에 로그인 화면을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요"))
         case .opened: return .init(text: String(localized: "Mac에 'Google Chrome for Testing' 창을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요"))
         case .refused(let why): return .init(tone: .failure, text: why)
         case nil: break
@@ -367,11 +388,12 @@ enum SiteLoginText {
         case .unclear: return .init(tone: .warning, text: unclear, detail: warning)
         case .expired: return .init(text: String(localized: "시간이 지나 로그인 화면을 닫았어요. 다시 로그인해 주세요"))
         case .failed: return .init(tone: .failure, text: String(localized: "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 해 주세요"))
-        case .noSpace, .noInternet, .browserFailed, .unknown, nil: break
+        case .noSpace, .noInternet, .browserFailed, .noAside, .unknown, nil: break
         }
+        if stage == .byHand, case .custom(let name) = browser { return .init(text: String(localized: "Mac의 \(name)에서 로그인한 뒤 눌러 주세요")) }
         if stage == .viewing { return .init(text: String(localized: "로그인 화면을 열어 두었어요")) }
         if stage == .unsure { return .init(tone: .warning, text: unclear) }
-        if stage == .page { return .init(text: viewOnly(state?.viewOnly)) }
+        if stage == .page { return .init(text: viewOnly(state?.viewOnly, browser)) }
         if let warning { return .init(tone: .warning, text: warning) }
         return unreachable ? .init(text: String(localized: "연결이 끊겼어요. 이어지면 지금 상태를 보여 드릴게요")) : nil
     }
@@ -380,6 +402,7 @@ enum SiteLoginText {
         case .noSpace: return .init(tone: .warning, text: String(localized: "Mac의 저장 공간이 모자라 브라우저를 받지 못했어요. 3GB 넘게 비우면 저절로 다시 받아요."))
         case .noInternet: return .init(tone: .warning, text: String(localized: "Mac이 인터넷에서 브라우저를 받지 못했어요. 연결되면 저절로 다시 받아요."))
         case .browserFailed: return .init(tone: .warning, text: String(localized: "이 Mac에서 전용 브라우저를 켜지 못했어요. 잠시 뒤 저절로 다시 해 봐요."))
+        case .noAside: return .init(tone: .warning, text: String(localized: "Mac에서 Aside를 찾지 못했어요. Aside를 다시 설치하거나 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요"))
         default: break
         }
         guard let percent = state?.progress?.percent else {

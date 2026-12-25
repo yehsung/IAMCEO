@@ -29,6 +29,8 @@ struct DecisionSiteLogin: Codable, Sendable, Equatable {
     var viewOnly: SiteLoginViewOnly? = nil
     var state = State.unknown
     var doneBy: SiteLoginBy? = nil
+    /// 0.5.0: 이 로그인을 하는 브라우저. 없으면 IAMCEO 브라우저.
+    var browser: WebBrowserChoice? = nil
 }
 
 /// GET /api/site-logins/:id. 카드 하나의 지금.
@@ -37,11 +39,11 @@ struct SiteLoginState: Decodable, Sendable, Equatable {
     enum Reason: String, SafeStringEnum {
         case wrong, moved, blocked, unclear, expired, failed, unknown
         case wrongCode = "wrong_code", tooMany = "too_many", passwordNext = "password_next", changePassword = "change_password", stillOut = "still_out", codeLocked = "code_locked"
-        case noSpace = "no_space", noInternet = "no_internet", browserFailed = "browser_failed"
+        case noSpace = "no_space", noInternet = "no_internet", browserFailed = "browser_failed", noAside = "no_aside"
     }
     struct Busy: Codable, Sendable, Equatable { var project: String? = nil }
     /// preparing 에서만: 전용 브라우저를 받은 만큼(0~100, 아직 모르면 없다). updating 은 있던 것을 새 판으로 바꾸는 중.
-    struct Progress: Codable, Sendable, Equatable { var percent: Int? = nil; var updating = false }
+    struct Progress: Decodable, Sendable, Equatable { var percent: Int? = nil; var updating = false }
     var id = ""
     var phase = Phase.unknown
     var reason: Reason? = nil
@@ -60,6 +62,8 @@ struct SiteLoginState: Decodable, Sendable, Equatable {
     var expiresAt: String? = nil
     /// 화면 보기에서만: 이 기기가 보고 있지 않으면 false.
     var viewing: Bool? = nil
+    /// 0.5.0: 카드의 browser 와 같다.
+    var browser: WebBrowserChoice? = nil
 }
 
 /// GET …/frame. 그 탭의 그림 한 장과 지금 주소.
@@ -112,6 +116,7 @@ extension DecisionSiteLogin {
         viewOnly = c.lenient(SiteLoginViewOnly.self, forKey: SiteLoginKey("viewOnly"))
         state = c.lenient(State.self, forKey: SiteLoginKey("state")) ?? .unknown
         doneBy = c.lenient(SiteLoginBy.self, forKey: SiteLoginKey("doneBy"))
+        browser = c.lenient(WebBrowserChoice.self, forKey: SiteLoginKey("browser"))
     }
 }
 extension SiteLoginState {
@@ -130,8 +135,17 @@ extension SiteLoginState {
         wrong = c.lenient(Int.self, forKey: SiteLoginKey("wrong")) ?? 0
         lockWarning = c.lenient(Bool.self, forKey: SiteLoginKey("lockWarning")) ?? false
         busy = c.lenient(Busy.self, forKey: SiteLoginKey("busy"))
+        progress = c.lenient(Progress.self, forKey: SiteLoginKey("progress"))
         expiresAt = c.lenient(String.self, forKey: SiteLoginKey("expiresAt"))
         viewing = c.lenient(Bool.self, forKey: SiteLoginKey("viewing"))
+        browser = c.lenient(WebBrowserChoice.self, forKey: SiteLoginKey("browser"))
+    }
+}
+extension SiteLoginState.Progress {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: SiteLoginKey.self)
+        percent = c.lenient(Int.self, forKey: SiteLoginKey("percent"))
+        updating = c.lenient(Bool.self, forKey: SiteLoginKey("updating")) ?? false
     }
 }
 extension SiteLoginFrame {

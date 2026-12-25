@@ -113,6 +113,8 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var ownerMemory: Bool? = nil
     /// 0.4.0: 자동 검사(0.3.5 서버부터 안다). 달라진 칸만, 이 칸을 주는 서버에만 싣는다.
     var checks: CheckSettingsPatch? = nil
+    /// 0.5.0. 능력 값 webBrowserChoice 가 있는 서버에만 보낸다.
+    var webBrowser: WebBrowserChoice? = nil
 }
 
 struct TodoPatchRequest: Encodable, Sendable { let done: Bool }

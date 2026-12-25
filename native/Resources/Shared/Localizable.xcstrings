@@ -40090,6 +40090,336 @@
         }
       }
     },
+    "비밀번호는 비서와 팀장에게 보내지 않아요. 내 Mac의 Aside에 한 번 넣어요. Aside가 저장할지는 Aside 설정을 따라요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your password isn't sent to the assistant or staff. It's entered once in Aside on your Mac. Whether Aside saves it depends on your Aside settings."
+          }
+        }
+      }
+    },
+    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This site sends passwords without encryption, so you can't enter one here. If you really need to, sign in yourself in Aside on your Mac"
+          }
+        }
+      }
+    },
+    "Mac의 Aside에 로그인 화면을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in page is open in Aside on your Mac. Sign in within 20 minutes, then tap “I've Signed In”"
+          }
+        }
+      }
+    },
+    "Mac의 %@에서 로그인한 뒤 눌러 주세요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with %@ on your Mac, then tap below"
+          }
+        }
+      }
+    },
+    "Mac에서 Aside를 찾지 못했어요. Aside를 다시 설치하거나 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aside wasn't found on your Mac. Reinstall it or switch to the IAMCEO browser to continue"
+          }
+        }
+      }
+    },
+    "이 브라우저에서 로그인됐는지는 확인할 수 없어요. 로그인을 마친 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO can't check whether you're signed in with this browser, so tap only after you've finished. Don't write your password in a note or in chat."
+          }
+        }
+      }
+    },
+    "Mac 앞에 있으면 Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you're at your Mac, sign in yourself in Aside there, then tap “I've Signed In”. Don't write your password in a note or in chat."
+          }
+        }
+      }
+    },
+    "Mac의 Aside에서 열기" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Aside on Mac"
+          }
+        }
+      }
+    },
+    "웹 일에 쓸 브라우저" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser for web tasks"
+          }
+        }
+      }
+    },
+    "모든 프로젝트에 적용돼요. 바꾸면 일하는 팀장은 하던 일을 마친 뒤부터 새 브라우저를 써요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to every project. Staff who are working switch to the new browser after they finish what they're doing."
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO browser"
+          }
+        }
+      }
+    },
+    "따로 깔 것이 없어요. 평소 쓰는 브라우저와 로그인이 나뉘어 있어요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to install. Its sign-ins are separate from the browser you normally use."
+          }
+        }
+      }
+    },
+    "이미 로그인된 사이트를 그대로 써요. 비밀번호를 저장할지는 Aside 설정을 따라요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses the sites you're already signed in to. Whether passwords are saved depends on your Aside settings."
+          }
+        }
+      }
+    },
+    "Mac에 Aside를 설치하면 고를 수 있어요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install Aside on your Mac to choose this."
+          }
+        }
+      }
+    },
+    "Mac에서 Aside를 찾지 못했어요. Aside를 다시 설치하거나 IAMCEO 브라우저로 바꿔 주세요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aside wasn't found on your Mac. Reinstall it or switch to the IAMCEO browser."
+          }
+        }
+      }
+    },
+    "직접 정하기" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose your own"
+          }
+        }
+      }
+    },
+    "로그인은 Mac에서 직접 해야 해요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll need to sign in to sites yourself on your Mac."
+          }
+        }
+      }
+    },
+    "브라우저 이름" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser name"
+          }
+        }
+      }
+    },
+    "예: Claude in Chrome" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Example: Claude in Chrome"
+          }
+        }
+      }
+    },
+    "팀에게 이 이름을 그대로 알려 줘요. 팀이 쓸 수 있게 Mac에 미리 준비해 두세요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your team is told to use this by name. Set it up on your Mac first so they can."
+          }
+        }
+      }
+    },
+    "40자까지 한 줄로 적어 주세요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use one line of up to 40 characters"
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저로 바꾸기" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to IAMCEO Browser"
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저로 바꿀까요?" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to the IAMCEO browser?"
+          }
+        }
+      }
+    },
+    "모든 프로젝트에 적용돼요. 처음 쓰면 전용 브라우저(약 200MB)를 받고, Aside에 로그인해 둔 사이트도 다시 로그인해야 해요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This applies to every project. The first time, your Mac downloads a separate browser (about 200 MB). You'll need to sign in again to sites you use in Aside."
+          }
+        }
+      }
+    },
+    "로그인된 사이트" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed-in sites"
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저에 남은 로그인이에요. 모든 프로젝트가 함께 써요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-ins kept in the IAMCEO browser. Every project shares them."
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저의 로그인을 모두 지울까요?" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove all sign-ins from the IAMCEO browser?"
+          }
+        }
+      }
+    },
+    "다음에 쓸 때 다시 로그인해야 해요. 평소 쓰는 브라우저의 로그인은 그대로예요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll need to sign in again next time. Sign-ins in the browser you normally use aren't affected."
+          }
+        }
+      }
+    },
+    "로그인을 모두 지웠어요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All sign-ins were removed"
+          }
+        }
+      }
+    },
+    "브라우저 설정 다시 확인" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check browser settings again"
+          }
+        }
+      }
+    },
     "Mac의 저장 공간이 모자라 브라우저를 받지 못했어요. 3GB 넘게 비우면 저절로 다시 받아요." : {
       "localizations" : {
         "en" : {

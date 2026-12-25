@@ -348,6 +348,8 @@ struct SettingsChoiceTiles: View {
         let title: String
         let detail: String
         var badge: String? = nil
+        /// false 면 흐리게 보이고 누를 수 없다(까닭은 detail 에 적는다).
+        var enabled = true
     }
     let options: [Option]
     let selection: String
@@ -370,7 +372,7 @@ struct SettingsChoiceTiles: View {
     }
 
     private func tile(_ option: Option) -> some View {
-        let selected = option.id == selection
+        let selected = option.id == selection, isEnabled = isEnabled && option.enabled
         return Button { onSelect(option.id) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 7) {
@@ -395,6 +397,7 @@ struct SettingsChoiceTiles: View {
             .frame(minHeight: isMac ? nil : 44)
         }
         .buttonStyle(ChoiceTileStyle(selected: selected))
+        .disabled(!option.enabled)
         .accessibilityLabel(option.badge.map { "\(option.title), \($0)" } ?? option.title)
         .accessibilityHint(option.detail)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

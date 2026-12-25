@@ -2047,6 +2047,11 @@ final class AppStore: ProjectManagementStore {
     func saveOwnerName(_ name: String) async -> String? { await saveOneSetting(SettingsPatchRequest(ownerAddress: name)) }
     /// 0.4.0: 비서가 대표에 대해 기억하기를 켜고 끈다. 같은 방식이다.
     func saveOwnerMemory(_ on: Bool) async -> String? { await saveOneSetting(SettingsPatchRequest(ownerMemory: on)) }
+    /// 0.5.0: 웹 일에 쓸 브라우저. 같은 방식이다.
+    func saveWebBrowser(_ choice: WebBrowserChoice) async -> String? {
+        choice == .unknown ? nil : await saveOneSetting(SettingsPatchRequest(webBrowser: choice))
+    }
+    var webBrowser: WebBrowserChoice { bootstrap?.settings.webBrowser ?? .own }
 
     private func saveOneSetting(_ request: SettingsPatchRequest) async -> String? {
         let epoch = generation, unread = String(localized: "설정을 아직 읽지 못했습니다. 잠시 뒤 다시 눌러 주세요.")

@@ -82,6 +82,8 @@ final class SampleServer: @unchecked Sendable {
     private var arrivalRetryFails = false
     /// 견본에 넣을 갈래. 시험은 seedSecretaryProject 전에 바꾼다.
     var siteLoginKinds = SampleSiteLogin.kinds(LaunchOptions.value(after: "--site-login"))
+    /// 0.5.0 웹 일에 쓸 브라우저의 견본(`--web-browser own|aside|missing|custom`): 그 Mac 에 Aside 가 있는가, 지울 로그인이 있는가. nil 이면 이 기능을 모르는 서버다.
+    private var webBrowser: (aside: Bool, logins: Bool)?
     #endif
 
     private struct Project {
@@ -138,6 +140,9 @@ final class SampleServer: @unchecked Sendable {
         }
         session = URLSession(configuration: Self.configuration(id: id))
         SampleServerRegistry.shared.add(self)
+        #if DEBUG
+        if let picked = LaunchOptions.value(after: "--web-browser") { useWebBrowser(picked) }
+        #endif
         if opening == .assistant {
             // 둘러보기는 실제 서버가 켜 둔 기능만 보인다: 자료(실제 서버의 답)의 능력 값을 그대로 따른다. 꺼진 채 출시한 화면을 샘플만 보여 주지 않는다.
             if serverCan("hqSecretary") { seedHqLocked(flags: []) }
@@ -203,6 +208,10 @@ final class SampleServer: @unchecked Sendable {
     private func route(method: String, path: String, segments s: [String], query: [String: String], input: Object, request: URLRequest, body: Data?) -> Reply {
         #if DEBUG
         if let reply = promoRoute(method: method, segments: s, query: query, input: input) { return reply }
+        if s.count >= 2, s[1] == "site-browser", let now = webBrowser {
+            if method == "DELETE", s.last == "logins" { webBrowser = (now.aside, false) }
+            return Self.json(["choice": sampleBrowser, "aside": now.aside, "logins": webBrowser?.logins == true] as Object)
+        }
         #endif
         let lite = query["lite"] == "1"
         switch (method, s.count) {
@@ -692,6 +701,9 @@ final class SampleServer: @unchecked Sendable {
             value["capabilities"] = flags
             capabilities = value
         }
+        #if DEBUG
+        if siteLoginKinds.contains(.noaside), webBrowser == nil { useWebBrowserLocked("missing") }
+        #endif
         seedSchedulesLocked(now: now)
         changed()
     }
@@ -819,10 +831,34 @@ final class SampleServer: @unchecked Sendable {
         changed()
     }
 
+    // MARK: 0.5.0 웹 일에 쓸 브라우저 견본
+
+    /// missing 은 Aside 를 골랐는데 그 Mac 에서 지워진 때.
+    func useWebBrowser(_ kind: String) { lock.withLock { useWebBrowserLocked(kind) } }
+    private var sampleBrowser: Object { (bootstrap["settings"] as? Object)?["webBrowser"] as? Object ?? ["kind": "own"] }
+    private func useWebBrowserLocked(_ kind: String) {
+        webBrowser = (kind != "missing", true)
+        var settings = bootstrap["settings"] as? Object ?? [:]
+        switch kind {
+        case "aside", "missing": settings["webBrowser"] = ["kind": "aside"]
+        case "custom": settings["webBrowser"] = ["kind": "custom", "name": "Claude in Chrome"]
+        default: settings["webBrowser"] = nil
+        }
+        bootstrap["settings"] = settings
+        var value = capabilities as? Object ?? [:], flags = value["capabilities"] as? Object ?? [:]
+        flags["webBrowserChoice"] = true
+        value["capabilities"] = flags
+        capabilities = value
+    }
+
     // MARK: 0.4.0 사이트 로그인 견본
 
     private func siteLogin(id: String, method: String, action: String?, query: [String: String], input: Object, request: URLRequest, body: Data?) -> Reply {
         guard var row = siteLogins[id] else { return missing("decision_not_found") }
+        // 설정에서 IAMCEO 브라우저로 바꾸면 기다리던 카드에 칸이 나온다.
+        if row.kind == .noaside, sampleBrowser["kind"] as? String == "own", row.state["phase"] as? String == "preparing" {
+            row.state["phase"] = "ready"; row.state["reason"] = nil; row.state["browser"] = nil
+        }
         let (answer, completed) = SampleSiteLogin.answer(&row, method: method, action: action, input: input, body: body,
                                                          key: request.value(forHTTPHeaderField: "X-Site-Login-Key"), after: Int(query["after"] ?? "") ?? 0)
         siteLogins[id] = row

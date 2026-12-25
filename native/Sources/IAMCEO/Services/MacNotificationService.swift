@@ -638,6 +638,8 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor in
                 NSApp.activate(ignoringOtherApps: true)
                 SettingsNavigation.shared.requestUpdate(cli: cli)
+                // 설정 창은 주 창이 연다. 닫혀 있으면 주 창부터 연다.
+                if MainWindowOpener.shared.window == nil { self.router?.showMainWindow() }
                 self.router?.showSettings = true
             }
         }

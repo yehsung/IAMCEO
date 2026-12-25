@@ -143,6 +143,8 @@ final class Router {
 
     /// A settings-window link requests activation even when its destination was already selected.
     private(set) var mainWindowRequest = 0
+    /// Mac: 주 창을 앞으로 부른다(닫혔으면 연다). 앱이 넣는다.
+    @ObservationIgnored var bringMainWindow: (() -> Void)?
     private(set) var isOpeningNotification = false
     @ObservationIgnored private var notificationOpeningID: UUID?
     var inboxReview = InboxReviewState()
@@ -261,12 +263,12 @@ final class Router {
         restoreDestination(.chat)
     }
     func showInMainWindow(_ destination: Destination) {
-        go(destination); showSettings = false; mainWindowRequest &+= 1
+        go(destination); showSettings = false; mainWindowRequest &+= 1; bringMainWindow?()
     }
     /// 목적지 없이 창만 앞으로. 세 칸에서 덮은 칸을 닫지 않는다.
     func showMainWindow() {
         guard panels else { showInMainWindow(destination); return }
-        cancelPendingNavigation(); showSettings = false; mainWindowRequest &+= 1
+        cancelPendingNavigation(); showSettings = false; mainWindowRequest &+= 1; bringMainWindow?()
     }
 
     // MARK: 세 칸(0.4.0)

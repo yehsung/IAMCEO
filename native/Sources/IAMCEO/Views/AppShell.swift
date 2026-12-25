@@ -112,7 +112,7 @@ struct AppShell: View {
             openWindow(id: "terminal", value: id)
         }
         // Settings is its own window on Mac.
-        .onChange(of: router.showSettings) { _, show in
+        .onChange(of: router.showSettings, initial: true) { _, show in
             guard show else { return }
             router.showSettings = false
             openSettings()

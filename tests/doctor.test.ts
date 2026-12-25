@@ -138,6 +138,9 @@ describe("점검 판정", () => {
     const removed = ts({ state: "off", problem: { code: "tailnet_https_removed", message: "Tailscale에서 HTTPS 설정이 지워져 꺼진 것으로 바꿨습니다. 다시 쓰려면 켜기를 눌러 주세요" }, checkedAt: at });
     expect(removed).toMatchObject({ state: "ok", detail: "켜짐 · 100.64.0.7 · HTTPS 주소 확인 필요: Tailscale에서 HTTPS 설정이 지워져 꺼진 것으로 바꿨습니다. 다시 쓰려면 켜기를 눌러 주세요" });
     expect(removed.fix).toBeUndefined();
+    // 새 앱이 '정상' 속에 묻지 않고 참고로 세게 한다. 켜짐·확인 중·켠 적 없음은 그대로 정상이다.
+    expect(removed.advisory).toBe(true);
+    for (const calm of [null, { state: "off" as const, checkedAt: at }, { state: "on" as const, checkedAt: at }]) expect(ts(calm).advisory).toBeUndefined();
     expect(ts({ state: "pending", url: "https://mac.tail0000.ts.net", problem: { code: "tailscale_not_running", message: "꺼짐" }, checkedAt: at }, "en").detail)
       .toBe("On · 100.64.0.7 · HTTPS address needs attention (see the HTTPS address row in Settings › Connection)");
     // Tailscale 이 꺼져 있으면 그 안내만(HTTPS 는 덧붙이지 않는다).
@@ -178,7 +181,7 @@ describe("점검 판정", () => {
     expect(byId(healthy({ backup: null })).backup!.state).toBe("unknown");
     const disk = (freeBytes: number) => byId(healthy({ disk: { freeBytes, totalBytes: 500e9 } })).disk!;
     expect(disk(0.5e9).state).toBe("fail");
-    expect(disk(3e9)).toMatchObject({ state: "warn", detail: "남은 공간 3.0 GB" });
+    expect(disk(3e9)).toMatchObject({ state: "warn", detail: "Mac의 저장 공간이 부족합니다(3.0 GB 남음)" });
     expect(disk(120e9)).toMatchObject({ state: "ok", detail: "남은 공간 120 GB" });
     expect(byId(healthy({ disk: null })).disk!.state).toBe("unknown");
   });
@@ -228,12 +231,22 @@ describe("점검 판정", () => {
     expect(byId(healthy({ disk: { freeBytes: 3e9, totalBytes: 9e9 } })).disk!.problem).toBe("Mac의 저장 공간이 부족합니다(3.0 GB 남음)");
   });
 
+  test("0.4.0: 쓰지 않는 선택 기능(unused)과 확인하지 못한 것을 가른다", () => {
+    const unused = (patch: Partial<DoctorFacts>) => doctorChecks(healthy(patch)).filter(check => check.unused).map(check => [check.id, check.state]);
+    expect(unused({})).toEqual([]);
+    expect(unused({ providers: { claude: { installed: true, login: "yes" }, codex: { installed: false, login: "no" }, gemini: { installed: true, login: "unknown" } }, codexInUse: false, geminiInUse: false,
+      tailscale: { auto: true, address: null, everOpened: false, status: null } })).toEqual([["codex", "unknown"], ["gemini", "unknown"], ["tailscale", "unknown"]]);
+    expect(unused({ providers: { claude: { installed: true, login: "yes" }, codex: { installed: true, login: "no" } }, codexInUse: false })).toEqual([["codex", "unknown"]]);
+    // 확인하지 못한 것은 쓰지 않는 것이 아니다.
+    expect(unused({ backup: null, disk: null, service: { state: "unknown" }, geminiInUse: true, providers: { claude: { installed: true, login: "unknown" }, codex: { installed: true, login: "unknown" }, gemini: { installed: true, login: "unknown" } } })).toEqual([]);
+  });
+
   test("명령줄 출력: 표시와 고치는 법, 요약 줄", () => {
     const report = doctorReport(healthy({ server: { state: "down" }, disk: { freeBytes: 3e9, totalBytes: 9e9 } }), "ko", "0.2.4");
     const text = formatDoctorReport(report, "ko");
     expect(text).toContain("✗ 서버 — 서버에 연결하지 못했습니다(꺼져 있음)");
     expect(text).toContain("    고치는 법: Mac 앱의 연결 화면에서 '이 Mac에서 시작'을 누르세요.");
-    expect(text).toContain("! 저장 공간 — 남은 공간 3.0 GB");
+    expect(text).toContain("! 저장 공간 — Mac의 저장 공간이 부족합니다(3.0 GB 남음)");
     expect(text.trim().split("\n").at(-1)).toBe("문제 1 · 확인 필요 1");
     expect(formatDoctorReport(doctorReport(healthy(), "en"), "en").trim().split("\n").at(-1)).toBe("All good.");
   });
@@ -274,7 +287,7 @@ describe("점검 판정: Gemini(Antigravity CLI)", () => {
   test("깔려 있으면 Codex 다음 줄에 붙는다. 로그인은 판정하지 않고, 쓰지 않으면 아무것도 권하지 않는다", () => {
     expect(ids(withGemini())).toEqual(WITH_GEMINI);
     const idle = byId(withGemini({ geminiInUse: false })).gemini!;
-    expect(idle).toEqual({ id: "gemini", state: "unknown", title: "Gemini", detail: "Antigravity CLI 설치됨 · 1.5.14 · 로그인은 세션을 열 때 확인합니다" });
+    expect(idle).toEqual({ id: "gemini", state: "unknown", title: "Gemini", detail: "Antigravity CLI 설치됨 · 1.5.14 · 로그인은 세션을 열 때 확인합니다", unused: true });
     // 로그인 사실(login)이 무엇이든 판정에 쓰지 않는다: Codex 의 기준이 흘러들어와도 '로그인됨'·'로그인 기록 없음'이라 하지 않는다.
     for (const login of ["yes", "no", "unknown"] as const) {
       const check = byId(withGemini({ providers: { ...healthy().providers, gemini: { installed: true, login } }, geminiInUse: false })).gemini!;
@@ -282,7 +295,7 @@ describe("점검 판정: Gemini(Antigravity CLI)", () => {
     }
     // 버전을 못 읽었으면 버전 없이 적는다.
     expect(byId(withGemini({ cliVersions: healthy().cliVersions })).gemini!.detail).toBe("Antigravity CLI 설치됨 · 로그인은 세션을 열 때 확인합니다");
-    expect(byId(withGemini({ geminiInUse: false }), "en").gemini).toEqual({ id: "gemini", state: "unknown", title: "Gemini", detail: "Antigravity CLI installed · 1.5.14 · sign-in is checked when a session starts" });
+    expect(byId(withGemini({ geminiInUse: false }), "en").gemini).toEqual({ id: "gemini", state: "unknown", title: "Gemini", detail: "Antigravity CLI installed · 1.5.14 · sign-in is checked when a session starts", unused: true });
     // 나머지 항목은 그대로 정상이다.
     for (const check of doctorChecks(withGemini())) if (check.id !== "gemini") expect(check.state).toBe("ok");
   });
@@ -333,7 +346,7 @@ describe("점검 판정: Gemini(Antigravity CLI)", () => {
     for (const facts of variants) for (const lang of ["ko", "en"] as const) for (const check of doctorChecks(facts, lang)) {
       expect(`${check.detail ?? ""} ${check.fix ?? ""}`).not.toMatch(/bun run|setup:core|iamceo open/);
       if (check.state === "fail" || check.state === "warn") expect(check.fix).toBeDefined();
-      for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix", "problem", "advisory"]).toContain(key);
+      for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix", "problem", "advisory", "unused"]).toContain(key);
     }
     const text = formatDoctorReport(doctorReport(healthy({ geminiInUse: true }), "ko", "0.2.10"), "ko");
     expect(text).toContain("✗ Gemini — Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다");
@@ -583,7 +596,7 @@ describe("GET /api/doctor", () => {
     expect(checks.tailscale!.state).toBe("unknown");
     // 막 만든 DB 라 백업이 없는 것은 아직 문제가 아니다.
     expect(checks.backup!.state).toBe("unknown");
-    for (const check of report.checks) for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix", "problem", "advisory"]).toContain(key);
+    for (const check of report.checks) for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix", "problem", "advisory", "unused"]).toContain(key);
   });
 
   test("Codex 를 쓰는 팀장이 있는데 Codex 가 없으면 문제다. 영어로도 준다", async () => {
@@ -603,7 +616,7 @@ describe("GET /api/doctor", () => {
     const idle = await read();
     expect(idle.map(check => check.id)).toEqual(["server", "engine", "claude", "codex", "gemini", "cli_version", "tailscale", "service", "backup", "disk"]);
     // 주입한 로그인 사실(yes)을 쓰지 않는다. 쓰는 팀장이 없으니 권하는 것도 없다.
-    expect(idle.find(check => check.id === "gemini")).toEqual({ id: "gemini", state: "unknown", title: "Gemini", detail: "Antigravity CLI 설치됨 · 로그인은 세션을 열 때 확인합니다" });
+    expect(idle.find(check => check.id === "gemini")).toEqual({ id: "gemini", state: "unknown", title: "Gemini", detail: "Antigravity CLI 설치됨 · 로그인은 세션을 열 때 확인합니다", unused: true });
     const project = t.store.createProject({ name: "제미나이", cwd: t.config.home });
     const member = t.store.createMember({ projectId: project.id, handle: "gm", name: "자료 조사", kind: "worker", cli: "gemini" });
     const waiting = (await read()).find(check => check.id === "gemini")!;
@@ -723,7 +736,7 @@ describe("iamceo doctor: Gemini", () => {
     const result = await runCli(["doctor", "--json"], cliEnv(home, { IAMCEO_GEMINI_BIN: agy, IAMCEO_LANG: "ko" }));
     const report = JSON.parse(result.stdout) as DoctorReport;
     expect(report.checks.map(check => check.id)).toEqual(["server", "engine", "claude", "codex", "gemini", "cli_version", "tailscale", "service", "backup", "disk"]);
-    expect(report.checks.find(check => check.id === "gemini")).toEqual({ id: "gemini", state: "unknown", title: "Gemini", detail: "Antigravity CLI 설치됨 · 1.5.14 · 로그인은 세션을 열 때 확인합니다" });
+    expect(report.checks.find(check => check.id === "gemini")).toEqual({ id: "gemini", state: "unknown", title: "Gemini", detail: "Antigravity CLI 설치됨 · 1.5.14 · 로그인은 세션을 열 때 확인합니다", unused: true });
     // 처음인 Mac(설정 파일 없음)에서도 환경 변수의 실행 파일을 본다.
     const fresh = await runCli(["doctor", "--json"], cliEnv(join(temp("iamceo-doctor-fresh-gemini-"), "never-started"), { IAMCEO_GEMINI_BIN: agy, IAMCEO_LANG: "en" }));
     expect((JSON.parse(fresh.stdout) as DoctorReport).checks.find(check => check.id === "gemini")).toMatchObject({ state: "unknown", detail: "Antigravity CLI installed · 1.5.14 · sign-in is checked when a session starts" });

@@ -170,7 +170,7 @@ See how much the assistant, PM and staff have used in **설정 → AI 모델 →
 - **Period and unit**: pick today, 7 days or 30 days, and whether to see tokens or cost. All the charts and rankings below follow.
 - **By day**: bars stacked by AI, one color each. Tap a bar (iPhone) or point at it (Mac) to see that day's numbers. When you look at today only, a band split by AI appears instead.
 - **Where the tokens went**: cache reads, cache writes, new input and output. **Cache reads** are the earlier conversation read again to carry on with the work. They are usually over 90% of the total, but cheap.
-- **By member, by project, by day**: most used first. Staff you have closed stay in the list, marked as closed.
+- **By member, by project, by day**: members and projects are listed most used first, days most recent first. Each bar is split by AI color. Staff you have closed stay in the list, marked as closed.
 - **AI usage limits**: how much of your account's limits (5-hour and weekly) the CLI last reported as used, and when they reset. These are account-wide, so they don't depend on the period and are not split by member.
 - Only the AI that works in IAMCEO is counted. Apps that also count your terminal or other apps may show different numbers.
 - Costs are exactly what the CLIs reported, and tokens are added up from the AI's own conversation records. IAMCEO never fills in a guess.

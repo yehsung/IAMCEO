@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_SECRETARY_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type DoctorAction, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
+import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_GIT_HOOKS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_SECRETARY_CHECK_ID, DOCTOR_TERMINAL_TOOLS_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
 import { codexOtherSignIn } from "./cli-login.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
@@ -233,12 +233,12 @@ export function toolFolderLabel(dir: string, commands: readonly string[], lang: 
 /** '설치하지 않음'이 아니라 '터미널에는 있다'. 다시 깔 일이 아니므로 폴더를 서비스 PATH 에 더하는 단추를 그 줄에 바로 단다. */
 function terminalOnlyCheck(f: DoctorFacts, lang: DoctorLang, found: { dir: string; pending: boolean }, line: { id: string; title: string; name: string; command: string; state: DoctorCheck["state"] }): DoctorCheck {
   const home = f.devtools?.home, dir = home && found.dir.startsWith(`${home}/`) ? `~${found.dir.slice(home.length)}` : found.dir;
-  const restart = t(lang, "이 Mac의 앱에 '지금 다시 시작'이 보이면 누르세요. 보이지 않으면 Mac을 다시 시작하거나 터미널에서 iamceo service install --restart를 실행하세요.",
-    "If you see “Restart now” in the app on this Mac, click it. If not, restart the Mac or run iamceo service install --restart in Terminal.");
   return { id: line.id, state: line.state, title: line.title,
     detail: t(lang, `터미널에는 ${line.name}가 있지만 서버가 찾지 못합니다 · ${dir}`, `${line.name} is available in Terminal, but the server can't find it · ${dir}`),
-    fix: found.pending ? t(lang, `쓸 수 있게 추가해 두었습니다. 서버를 다시 시작하면 적용됩니다. ${restart}`, `It has been added. It takes effect once the server restarts. ${restart}`)
-      : t(lang, `다시 설치할 필요는 없습니다. '팀장도 쓰게 하기'를 누르고 서버를 다시 시작하면 됩니다. ${restart}`, `You don't need to reinstall it. Choose “Let staff use it”, then restart the server. ${restart}`),
+    // 단추 이름은 부르지 않는다(앱의 버전마다 다르다). 단추가 없는 자리(명령줄, 다른 기기)에서 다시 시작하는 법은 more 에 둔다.
+    fix: found.pending ? t(lang, "추가해 두었습니다. 서버나 Mac을 다시 시작하면 적용됩니다.", "It has been added. It takes effect once the server or the Mac restarts.")
+      : t(lang, "다시 설치하지 않아도 됩니다. 추가한 뒤 서버나 Mac을 다시 시작하면 됩니다.", "You don't need to reinstall it. Add it, then restart the server or the Mac."),
+    more: t(lang, "터미널에서 서버 다시 시작: iamceo service install --restart", "Restart the server in Terminal: iamceo service install --restart"),
     ...(line.state === "fail" ? { problem: found.pending ? t(lang, `서버를 다시 시작하면 ${line.name}를 쓸 수 있습니다`, `Restart the server to start using ${line.name}`)
       : t(lang, `이 Mac에 있는 ${line.name}를 IAMCEO가 찾지 못합니다`, `IAMCEO can't find ${line.name} on this Mac`) } : {}),
     actions: [{ kind: "service_path_add", dir: found.dir, commands: [line.command], pending: found.pending, label: line.name }] };
@@ -279,13 +279,13 @@ function codexCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
           "Install the Codex CLI (npm install -g @openai/codex), then run codex once in Terminal and sign in."),
         t(lang, "Codex가 설치되어 있지 않아 Codex 팀장이 일할 수 없습니다", "Codex sessions can't work because Codex isn't installed"));
     }
-    return check("codex", "unknown", "Codex", t(lang, "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다", "Not installed · optional"));
+    return { ...check("codex", "unknown", "Codex", t(lang, "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다", "Not installed · optional")), unused: true };
   }
   if (p.login === "yes") return check("codex", "ok", "Codex", `${installed} · ${t(lang, "로그인됨", "signed in")}`);
   if (p.login === "no") {
-    return check("codex", f.codexInUse === false ? "unknown" : "warn", "Codex", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
+    return { ...check("codex", f.codexInUse === false ? "unknown" : "warn", "Codex", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
       t(lang, "Codex를 쓰려면 앱의 설정 → AI 모델 → AI 계정에서 로그인하거나, 터미널에서 codex를 실행해 로그인하세요.", "To use Codex, sign in under Settings → AI models → AI accounts in the app, or run codex in Terminal."),
-      t(lang, "Codex에 로그인해야 합니다", "Sign in to Codex"));
+      t(lang, "Codex에 로그인해야 합니다", "Sign in to Codex")), ...(f.codexInUse === false ? { unused: true as const } : {}) };
   }
   return check("codex", "unknown", "Codex", `${installed} · ${t(lang, "로그인은 세션을 열 때 확인합니다", "sign-in is checked when a session starts")}`);
 }
@@ -326,7 +326,7 @@ function geminiCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck | null {
   // 쓰는 팀장이 있을 때만 첫 설정 안내를 붙인다. 깔려만 있고 쓰지 않으면 아무것도 권하지 않는다.
   return inUse
     ? { id, state: "unknown", title, detail, fix: t(lang, `Gemini 팀장이 시작하지 못하고 멈추면 ${firstRun}`, `If a Gemini session stops right after starting, ${firstRun}`) }
-    : { id, state: "unknown", title, detail };
+    : { id, state: "unknown", title, detail, unused: true };
 }
 
 function cliVersionCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
@@ -376,13 +376,14 @@ function tailscaleCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
         "Turn off the internet exposure in Terminal: tailscale funnel --https=443 off. IAMCEO never opens the server to the internet."),
       t(lang, "이 서버가 인터넷에 공개되어 있습니다", "This server is open to the internet"));
   }
-  if (ts.address) return check("tailscale", "ok", "Tailscale", t(lang, `켜짐 · ${ts.address}`, `On · ${ts.address}`) + httpsNote(ts, lang));
+  // Tailscale 자체는 정상이어도 켜 둔 HTTPS 주소를 확인해야 하면 앱이 '참고'로 센다(정상 속에 묻히지 않게).
+  if (ts.address) return { ...check("tailscale", "ok", "Tailscale", t(lang, `켜짐 · ${ts.address}`, `On · ${ts.address}`) + httpsNote(ts, lang)), ...(ts.https?.problem ? { advisory: true as const } : {}) };
   if (!ts.auto) return check("tailscale", "unknown", "Tailscale", t(lang, "접속 주소를 직접 정해 둔 설치라 확인하지 않습니다", "Addresses are set by hand; not checked") + httpsNote(ts, lang));
   if (ts.everOpened) {
     return check("tailscale", "fail", "Tailscale", t(lang, "Tailscale 주소를 찾지 못했습니다 · iPhone에서 연결할 수 없습니다", "No Tailscale address · the iPhone cannot connect"), turnOn, t(lang, "iPhone에서 이 Mac에 연결할 수 없습니다", "The iPhone can't connect to this Mac"));
   }
-  return check("tailscale", "unknown", "Tailscale", t(lang, "이 Mac에서 Tailscale을 찾지 못했습니다 · iPhone을 쓰지 않으면 괜찮습니다", "Tailscale not found on this Mac · fine without an iPhone"),
-    t(lang, "iPhone에서 쓰려면 Mac과 iPhone에 Tailscale을 설치하고 같은 계정으로 켜세요.", "To use the iPhone, install Tailscale on both and sign in with the same account."));
+  return { ...check("tailscale", "unknown", "Tailscale", t(lang, "이 Mac에서 Tailscale을 찾지 못했습니다 · iPhone을 쓰지 않으면 괜찮습니다", "Tailscale not found on this Mac · fine without an iPhone"),
+    t(lang, "iPhone에서 쓰려면 Mac과 iPhone에 Tailscale을 설치하고 같은 계정으로 켜세요.", "To use the iPhone, install Tailscale on both and sign in with the same account.")), unused: true };
 }
 
 function serviceCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
@@ -457,8 +458,9 @@ function diskCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const fix = t(lang, "Mac의 저장 공간을 비워 주세요(시스템 설정 > 일반 > 저장 공간). 공간이 모자라면 대화와 자료를 저장하지 못합니다.",
     "Free up space (System Settings > General > Storage). Without space, messages and files cannot be saved.");
   const low = t(lang, `Mac의 저장 공간이 부족합니다(${gb(f.disk.freeBytes)} 남음)`, `The Mac is low on space (${gb(f.disk.freeBytes)} left)`);
-  if (f.disk.freeBytes < DISK_FAIL_BYTES) return check("disk", "fail", title, free, fix, low);
-  if (f.disk.freeBytes < DISK_WARN_BYTES) return check("disk", "warn", title, free, fix, low);
+  // 찾은 것과 제목이 같은 글이면 앱은 '자세히'를 두지 않는다.
+  if (f.disk.freeBytes < DISK_FAIL_BYTES) return check("disk", "fail", title, low, fix, low);
+  if (f.disk.freeBytes < DISK_WARN_BYTES) return check("disk", "warn", title, low, fix, low);
   return check("disk", "ok", title, free);
 }
 
@@ -531,45 +533,31 @@ function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeI
 const DEVTOOLS_DIRS_SHOWN = 6, DEVTOOLS_DIR_ACTIONS = 8;
 
 /**
- * 0.2.13 '개발 도구'(고정 목록 밖의 `devtools`). git·gh 가 없고 알릴 것도 없으면(바이브코딩만 하는 Mac) 항목을 만들지 않는다.
- * 알릴 것이 없으면 정상 한 줄. 가져오기가 남긴 훅 끄기, gh 는 있는데 git 이 없음은 확인 필요(문제 있음은 아니다 — 서버가 도는 데는 지장이 없다).
- * 터미널에만 있는 폴더·다르게 잡히는 명령·gh 로그아웃은 정상 그대로 안내와 단추만 붙는다(개발자 Mac 에 흔하다). 단추(actions)는 앱이 확인 창을 거쳐 부른다: 훅 되돌리기, 서비스 PATH 에 폴더 더하기(다음 서버 재시작부터).
- * 0.4.0: detail·fix 는 개발을 모르는 사람이 읽는 글이다(무엇이 되고 안 되는가, 무엇을 하면 되는가). 폴더 경로·PATH·저장소 설정 이름은 more('자세히')에 둔다.
+ * 0.2.13 '개발 도구'(고정 목록 밖). git·gh 가 없고 알릴 것도 없으면(바이브코딩만 하는 Mac) 항목을 만들지 않는다.
+ * 0.4.0: 한 항목에 한 가지 이야기만 담게 셋으로 나눴다. 앞의 글(detail·fix·problem)은 개발을 모르는 사람이 읽는다: 폴더 경로·PATH·저장소 설정 이름은 more('자세히')에 둔다.
+ * fix 는 단추 이름을 부르지 않는다: 앱과 서버의 버전이 다르면 이름이 어긋난다.
+ * - devtools: git·GitHub CLI 와 로그인, 터미널과 다르게 잡히는 명령. gh 는 있는데 git 이 없을 때만 확인 필요다(gh 로그아웃은 개발자 Mac 에 흔해 안내만).
+ * - git_hooks: 가져오기가 자동 검사를 꺼 둔 채로 남은 프로젝트. 확인 필요(문제 있음은 아니다: 서버가 도는 데는 지장이 없다).
+ * - terminal_tools: 터미널에만 있는 도구. openjdk·Android SDK·anaconda 처럼 개발자 Mac 에 흔하고 그대로 두어도 되어 정상 그대로 안내와 단추만 붙는다.
+ * 단추(actions)는 앱이 확인 창을 거쳐 부른다: 훅 되돌리기, 서비스 PATH 에 폴더 더하기(다음 서버 재시작부터).
  */
-function devtoolsCheck(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck | null {
+function devtoolsChecks(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck[] {
   const missing = d.path?.missing ?? [], differs = d.path?.differs ?? [];
-  if (!d.git.installed && !d.gh.installed && !d.hooksOff.length && !missing.length && !differs.length) return null;
-  const short = (path: string) => d.home && d.home !== "/" && (path === d.home || path.startsWith(`${d.home}/`)) ? `~${path.slice(d.home.length)}` : path;
+  if (!d.git.installed && !d.gh.installed && !d.hooksOff.length && !missing.length && !differs.length) return [];
+  return [toolVersionsCheck(d, differs, lang), ...(d.hooksOff.length ? [gitHooksCheck(d.hooksOff, lang)] : []), ...(missing.length ? [terminalToolsCheck(missing, shortPath(d.home), lang)] : [])];
+}
+
+const shortPath = (home: string | null | undefined) => (path: string) => home && home !== "/" && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
+
+function toolVersionsCheck(d: DevtoolsFacts, differs: NonNullable<DevtoolsFacts["path"]>["differs"], lang: DoctorLang): DoctorCheck {
+  const short = shortPath(d.home), more: string[] = [];
   const tools = [d.git.installed ? `git${d.git.version ? ` ${d.git.version}` : ""}` : t(lang, "git 없음", "no git")];
   if (d.gh.installed) {
     const login = d.gh.login === "yes" ? t(lang, "로그인됨", "signed in") : d.gh.login === "no" ? t(lang, "로그인 안 됨", "not signed in") : t(lang, "로그인 확인 못 함", "sign-in not checked");
     tools.push(`GitHub CLI${d.gh.version ? ` ${d.gh.version}` : ""} ${login}`);
   }
-  const lines = [tools.join(" · ")], more: string[] = [], fixes: string[] = [];
-  // 같은 이름(폴더 둘이 다 Java)은 한 번만.
-  const labels = [...new Set(missing.map(item => toolFolderLabel(item.dir, item.commands, lang)))];
-  if (d.hooksOff.length) {
-    const names = d.hooksOff.map(item => item.name).join(", ");
-    lines.push(t(lang, `커밋할 때 도는 자동 검사가 꺼진 프로젝트: ${names}`, `Projects whose commit checks are off: ${names}`));
-    fixes.push(t(lang, "GitHub에서 가져올 때 IAMCEO가 안전을 위해 껐다가 다시 켜지 않은 것입니다. '다시 켜기'를 누르면 커밋할 때 검사가 다시 돕니다.",
-      "IAMCEO turned them off for safety while importing from GitHub and didn't turn them back on. Choose “Turn back on” to run them again when committing."));
-    more.push(t(lang, `git 훅(pre-commit 등)을 끈 설정이 저장소에 남아 있습니다: core.hooksPath=/dev/null, protocol.file.allow=never. 다시 켜면 이 두 값만 지웁니다.`,
-      `The settings that turn git hooks (such as pre-commit) off are still in the repository: core.hooksPath=/dev/null, protocol.file.allow=never. Turning them back on removes only these two values.`));
-  }
-  if (missing.length) {
-    const shown = `${labels.slice(0, DEVTOOLS_DIRS_SHOWN).join(", ")}${labels.length > DEVTOOLS_DIRS_SHOWN ? t(lang, ` 외 ${labels.length - DEVTOOLS_DIRS_SHOWN}개`, ` and ${labels.length - DEVTOOLS_DIRS_SHOWN} more`) : ""}`;
-    lines.push(t(lang, `터미널에서는 되는데 팀장은 못 찾을 수 있는 도구: ${shown}`, `Tools that work in Terminal but staff may not find: ${shown}`));
-    // 훅·git 문제가 함께 있으면 도구 이름을 적은 줄(detail)은 '자세히' 안으로 들어간다. 그때는 이 글이 이름을 말한다.
-    const named = d.hooksOff.length || (!d.git.installed && d.gh.installed);
-    fixes.push((named ? t(lang, `터미널에만 있는 도구(${shown})는 그대로 두어도 괜찮습니다.`, `Tools that only Terminal has (${shown}) can stay as they are.`) : t(lang, "그대로 두어도 괜찮습니다.", "You can leave this as it is."))
-      + t(lang, " 팀장에게 이 도구를 쓰는 일을 맡길 때만 추가하세요. 지금 쓰는 도구는 바뀌지 않으며, 서버를 다시 시작하면 적용됩니다.",
-        " Add them only when you give staff work that needs these tools. The tools they already use don't change, and it applies after the server restarts."));
-    more.push(t(lang, "터미널의 PATH에만 있는 폴더(추가하면 서버 설정 config.json 의 extraPath 끝에 적습니다):", "Folders only in the Terminal PATH (adding one writes it to the end of extraPath in the server's config.json):"));
-    for (const item of missing) {
-      const commands = callableCommands(item.commands);
-      more.push(`${short(item.dir)} (${commands.slice(0, 3).join(", ")}${commands.length > 3 ? "…" : ""})`);
-    }
-  }
+  // 다르게 잡히는 명령은 안내로만 둔다. macOS 의 /usr/bin 에는 python3·java·ruby 껍데기가 늘 있어, 터미널에서 anaconda·openjdk·pyenv 를
+  // 앞에 둔 Mac 이면 늘 노랗고, 끝에 더하는 단추로는 고칠 수도 없다(전체 경로로 적는 안내가 맞다).
   if (differs.length) {
     more.push(t(lang, "터미널과 팀장이 서로 다른 버전을 쓰는 명령(꼭 터미널의 것을 써야 하면 훅·MCP 설정에 아래 전체 경로를 적으세요):",
       "Commands where Terminal and staff use different copies (if you need the Terminal one, write its full path below in your hook or MCP settings):"));
@@ -580,26 +568,43 @@ function devtoolsCheck(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck | null {
     const scopes = ["repo", "workflow"].filter(scope => d.gh.scopes?.includes(scope));
     if (scopes.length) more.push(t(lang, `GitHub CLI 권한 범위: ${scopes.join(", ")}`, `GitHub CLI scopes: ${scopes.join(", ")}`));
   }
-  if (d.gh.installed && d.gh.login === "no") fixes.push(t(lang, "GitHub에서 가져오기를 쓰려면 터미널에서 gh auth login 으로 로그인하세요.", "To import from GitHub, sign in with gh auth login in Terminal."));
   const noGit = !d.git.installed && d.gh.installed;
-  if (noGit) fixes.push(t(lang, "git이 없어 GitHub에서 가져오지 못합니다. 터미널에서 xcode-select --install 로 설치하세요.", "Without git, importing from GitHub fails. Install it in Terminal with xcode-select --install."));
-  const actions: DoctorAction[] = [
-    ...d.hooksOff.map(item => ({ kind: "git_hooks_restore" as const, projectId: item.projectId, project: item.name, reinstall: item.reinstall })),
-    ...missing.slice(0, DEVTOOLS_DIR_ACTIONS).map(item => ({ kind: "service_path_add" as const, dir: item.dir, commands: callableCommands(item.commands).slice(0, 5), pending: item.pending, label: toolFolderLabel(item.dir, item.commands, lang) })),
-  ];
-  // 확인 필요는 대표가 고칠 수 있고 실제로 어긋날 때만: 가져오기가 남긴 훅 끄기, gh 는 있는데 git 이 없음.
-  // 터미널에만 있는 폴더(openjdk·Android SDK·anaconda 등)와 gh 로그아웃은 개발자 Mac 에 흔해 늘 노랗게 두지 않는다 — 안내와 단추만.
-  // 검토 뒤: 다르게 잡히는 명령도 안내로만 둔다. macOS 의 /usr/bin 에는 python3·java·ruby 껍데기가 늘 있어, 터미널에서 anaconda·openjdk·pyenv 를
-  // 앞에 둔 Mac 이면 늘 노랗고, 끝에 더하는 단추로는 고칠 수도 없다(전체 경로로 적는 안내가 맞다).
-  const problem = d.hooksOff.length ? t(lang, "커밋할 때 도는 자동 검사가 꺼진 프로젝트가 있습니다", "Some projects have their commit checks turned off")
-    : noGit ? t(lang, "git이 없어 GitHub에서 프로젝트를 가져올 수 없습니다", "Projects can't be imported from GitHub because git is missing") : undefined;
-  return { id: DOCTOR_DEVTOOLS_CHECK_ID, state: problem ? "warn" : "ok", title: t(lang, "개발 도구", "Developer tools"), detail: lines.join("\n"),
-    ...(fixes.length ? { fix: fixes.join("\n") } : {}), ...(problem ? { problem } : {}), ...(more.length ? { more: more.join("\n") } : {}), ...(actions.length ? { actions } : {}) };
+  const fix = noGit ? t(lang, "터미널에서 xcode-select --install 로 git을 설치하세요.", "Install git in Terminal with xcode-select --install.")
+    : d.gh.installed && d.gh.login === "no" ? t(lang, "GitHub에서 가져오기를 쓰려면 터미널에서 gh auth login 으로 로그인하세요.", "To import from GitHub, sign in with gh auth login in Terminal.") : undefined;
+  return { id: DOCTOR_DEVTOOLS_CHECK_ID, state: noGit ? "warn" : "ok", title: t(lang, "개발 도구", "Developer tools"), detail: tools.join(" · "), ...(fix ? { fix } : {}),
+    ...(noGit ? { problem: t(lang, "git이 없어 GitHub에서 프로젝트를 가져올 수 없습니다", "Projects can't be imported from GitHub because git is missing") } : {}), ...(more.length ? { more: more.join("\n") } : {}) };
+}
+
+function gitHooksCheck(hooksOff: DevtoolsFacts["hooksOff"], lang: DoctorLang): DoctorCheck {
+  return { id: DOCTOR_GIT_HOOKS_CHECK_ID, state: "warn", title: t(lang, "커밋할 때 도는 자동 검사", "Commit checks"),
+    detail: t(lang, `꺼진 프로젝트: ${hooksOff.map(item => item.name).join(", ")}`, `Turned off in: ${hooksOff.map(item => item.name).join(", ")}`),
+    fix: t(lang, "GitHub에서 가져올 때 IAMCEO가 꺼 둔 채로 남았습니다. 다시 켜면 커밋할 때마다 검사가 돕니다.",
+      "IAMCEO turned them off while importing from GitHub and left them off. Turn them back on to run them at every commit."),
+    problem: t(lang, "커밋할 때 도는 자동 검사가 꺼진 프로젝트가 있습니다", "Some projects have their commit checks turned off"),
+    more: t(lang, `git 훅(pre-commit 등)을 끈 설정이 저장소에 남아 있습니다: core.hooksPath=/dev/null, protocol.file.allow=never. 다시 켜면 이 두 값만 지웁니다.`,
+      `The settings that turn git hooks (such as pre-commit) off are still in the repository: core.hooksPath=/dev/null, protocol.file.allow=never. Turning them back on removes only these two values.`),
+    actions: hooksOff.map(item => ({ kind: "git_hooks_restore" as const, projectId: item.projectId, project: item.name, reinstall: item.reinstall })) };
+}
+
+function terminalToolsCheck(missing: NonNullable<DevtoolsFacts["path"]>["missing"], short: (path: string) => string, lang: DoctorLang): DoctorCheck {
+  // 같은 이름(폴더 둘이 다 Java)은 한 번만.
+  const labels = [...new Set(missing.map(item => toolFolderLabel(item.dir, item.commands, lang)))], hidden = labels.length - DEVTOOLS_DIRS_SHOWN;
+  const more = [t(lang, "터미널의 PATH에만 있는 폴더(추가하면 서버 설정 config.json 의 extraPath 끝에 적습니다):", "Folders only in the Terminal PATH (adding one writes it to the end of extraPath in the server's config.json):")];
+  for (const item of missing) {
+    const commands = callableCommands(item.commands);
+    more.push(`${short(item.dir)} (${commands.slice(0, 3).join(", ")}${commands.length > 3 ? "…" : ""})`);
+  }
+  // 모두 더해 두었으면 남은 것은 다시 시작뿐이다(앱은 단추 자리에 그 말을 보인다).
+  const fix = missing.every(item => item.pending) ? t(lang, "추가해 두었습니다. 서버를 다시 시작하면 팀장도 쓸 수 있습니다.", "Added. Staff can use them once the server restarts.")
+    : t(lang, "그대로 두어도 괜찮습니다. 팀장에게 이 도구가 필요한 일을 맡길 때만 추가하세요.", "You can leave this as it is. Add a tool only when staff need it for their work.");
+  return { id: DOCTOR_TERMINAL_TOOLS_CHECK_ID, state: "ok", title: t(lang, "터미널에서만 되는 도구", "Tools that only work in Terminal"),
+    detail: `${labels.slice(0, DEVTOOLS_DIRS_SHOWN).join(", ")}${hidden > 0 ? t(lang, ` 외 ${hidden}개`, ` and ${hidden} more`) : ""}`, fix, more: more.join("\n"),
+    actions: missing.slice(0, DEVTOOLS_DIR_ACTIONS).map(item => ({ kind: "service_path_add" as const, dir: item.dir, commands: callableCommands(item.commands).slice(0, 5), pending: item.pending, label: toolFolderLabel(item.dir, item.commands, lang) })) };
 }
 
 /**
  * 사실에서 점검표를 만든다. 항목 순서는 DOCTOR_CHECK_IDS 그대로이고, 고친 역할 지침이 있으면 끝에 `roles` 가 붙는다.
- * 0.2.13: 개발 도구 사실이 있고 알릴 것이 있으면 고정 목록 뒤(`roles` 앞)에 `devtools` 가 붙는다.
+ * 0.2.13: 개발 도구 사실이 있고 알릴 것이 있으면 고정 목록 뒤(`roles` 앞)에 `devtools`·`git_hooks`·`terminal_tools` 가 붙는다.
  * Antigravity CLI 가 깔려 있거나 Gemini 를 쓰는 총괄·팀장이 있으면 `codex` 다음에 `gemini` 가 붙는다(없으면 목록은 예전 그대로다).
  */
 export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): DoctorCheck[] {
@@ -615,8 +620,7 @@ export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): Docto
       if (gemini) checks.push(gemini);
     }
   }
-  const devtools = facts.devtools ? devtoolsCheck(facts.devtools, lang) : null;
-  if (devtools) checks.push(devtools);
+  if (facts.devtools) checks.push(...devtoolsChecks(facts.devtools, lang));
   if (facts.worktrees?.projects.length) checks.push(worktreesCheck(facts.worktrees, lang));
   if (facts.secretary) checks.push(secretaryCheck(facts.secretary, lang));
   return facts.roles?.length ? [...checks, rolesCheck(facts.roles, lang, facts.secretaryModeInUse, facts.secretary?.readsLeadExtra)] : checks;

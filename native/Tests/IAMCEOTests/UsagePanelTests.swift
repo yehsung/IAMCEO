@@ -88,7 +88,9 @@ import XCTest
 
         // 토큰으로 보면 토큰이 많은 순서이고, 값이 없는 줄은 끝에 남는다.
         XCTAssertEqual(UsageText.lines(report, by: .members, metric: .tokens, now: now).map(\.id), ["m3", "m1", "m2"])
-        XCTAssertEqual(UsageText.lines(report, by: .members, metric: .tokens, now: now).map(\.provider), ["codex", "claude", "claude"])
+        XCTAssertEqual(UsageText.lines(report, by: .members, metric: .tokens, now: now).map { $0.shares.map(\.provider) }, [["codex"], ["claude"], ["claude"]], "하나만 쓴 팀원의 막대는 그 AI 의 색 하나다")
+        XCTAssertEqual(UsageText.projectShares("p1", report).map(\.provider), ["claude", "codex"], "프로젝트의 몫은 팀원들의 합이다")
+        XCTAssertEqual(UsageText.projectShares("p1", report).map(\.amounts.costUsd), [5.5, nil])
         // 나눠 보기: 팀원(큰 것부터, 프로젝트 이름·직급·CLI·닫음), 프로젝트, 날짜(새 날부터).
         let members = UsageText.lines(report, by: .members, metric: .cost, now: now)
         XCTAssertEqual(members.map(\.title), ["결제 연동", "화면 정리", "정산 검토"])
@@ -136,7 +138,11 @@ import XCTest
         let segments = chart.segments(gap: 0.01)
         XCTAssertEqual(segments.map(\.start), [0, 0, 4060]); XCTAssertEqual(segments.map(\.end), [4000, 4000, 6000])
         XCTAssertEqual(segments.map(\.top), [true, false, true])
-        XCTAssertEqual(chart.spoken(chart.days[0]), "기록 없음")
+        XCTAssertEqual(chart.uncounted, 1, "토큰을 세기 전의 날은 쓰지 않은 날과 다르다")
+        XCTAssertEqual(chart.days.map(chart.isUncounted), [true, false, false, false, false, false, false])
+        XCTAssertEqual([chart.spoken(chart.days[0]), chart.spoken(chart.days[3])], ["토큰 기록 없음", "기록 없음"])
+        XCTAssertEqual(UsageChart(report, metric: .cost).uncounted, 0)
+        XCTAssertTrue(chart.averageText.hasPrefix("사용한 날 평균"), "쉰 날을 빼고 나눴으면 그렇게 적는다")
         XCTAssertTrue(chart.spoken(chart.days[6]).contains("Claude") && chart.spoken(chart.days[6]).contains("Codex"))
         // 비용으로 보면 비용을 보고하지 않는 Codex 는 빠진다. 0 으로 그리지 않는다.
         XCTAssertEqual(UsageChart(report, metric: .cost).totals, [.init(provider: "claude", value: 30)])
@@ -144,7 +150,12 @@ import XCTest
         XCTAssertEqual(UsageBreakdown.choices(report), [.members, .days], "프로젝트가 하나뿐이면 나눌 것이 없다")
         let now = try XCTUnwrap(parseISODate("2026-12-25T03:00:00.000Z"))
         XCTAssertEqual(UsageText.lines(report, by: .members, metric: .tokens, now: now).first?.hint, "팀장 · Claude·Codex")
-        XCTAssertNil(UsageText.lines(report, by: .members, metric: .tokens, now: now).first?.provider, "두 AI 로 일한 팀원은 한 AI 의 색으로 칠하지 않는다")
+        XCTAssertEqual(UsageText.lines(report, by: .members, metric: .tokens, now: now).first?.shares, [], "AI 별 몫을 모르면 한 AI 의 색으로 칠하지 않는다")
+        XCTAssertEqual(UsageText.projectShares("p", report), [], "나누지 못하는 팀원이 있으면 프로젝트도 나누지 않는다")
+        XCTAssertEqual(UsageText.lines(report, by: .days, metric: .tokens, now: now).first?.shares.count, 2)
+        let shared = try decode(UsageMemberRow.self, #"{"memberId":"a","projectId":"p","name":"가","providers":["claude","codex"],"costUsd":3,"shares":[{"provider":"claude","costUsd":3},{"provider":"codex","costUsd":null,"inputTokens":5,"outputTokens":1}]}"#)
+        XCTAssertEqual(shared.byProvider?.map(\.provider), ["claude", "codex"])
+        XCTAssertEqual(try decode(UsageMemberRow.self, #"{"memberId":"a","projectId":"p","name":"가","shares":7}"#).shares, [], "모양이 어긋나면 그 칸만 비운다")
         XCTAssertEqual(UsageText.tokensNote(report, now: now), "토큰은 12월 21일 (월)부터 셌습니다. 그 전은 비용으로만 볼 수 있습니다.")
         XCTAssertTrue(UsageTokenBreakdown.zooms(try XCTUnwrap(report.totals.split)), "캐시 읽기가 95%면 나머지를 넓혀 보인다")
         XCTAssertFalse(UsageTokenBreakdown.zooms(UsageTokens(input: 50, cacheRead: 50)))

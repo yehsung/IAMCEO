@@ -87,6 +87,8 @@ struct UsageChart: Equatable, Sendable {
     let totals: [Part]
     /// 세로 눈금(0 부터). 마지막 값이 그래프의 꼭대기다.
     let marks: [Double]
+    /// 앞에서부터 이만큼의 날은 토큰을 세지 않았다(쓰지 않은 날과 다르다). 비용으로 볼 때는 0.
+    let uncounted: Int
 
     init(_ report: UsageReport, metric: UsageMetric) {
         self.metric = metric
@@ -103,6 +105,16 @@ struct UsageChart: Equatable, Sendable {
         self.days = days
         totals = ids.sorted { Self.order($0) < Self.order($1) }.map { Part(provider: $0, value: sums[$0 ?? ""] ?? 0) }
         marks = Self.marks(max: days.map(\.total).max() ?? 0)
+        uncounted = metric == .tokens ? report.tokensFrom.map { from in days.prefix { $0.day < from && $0.parts.isEmpty }.count } ?? 0 : 0
+    }
+
+    func isUncounted(_ day: Day) -> Bool { days.prefix(uncounted).contains { $0.day == day.day } }
+
+    /// 쓴 날만으로 나눈 하루의 값: 앞부분이 빈 새 사용자에게 0 에 가까운 평균을 보이지 않는다. 쉰 날이 있으면 그렇게 나눴다고 적는다.
+    var averageText: String {
+        let used = days.map(\.total).filter { $0 > 0 }
+        let value = UsageText.value(used.isEmpty ? 0 : used.reduce(0, +) / Double(used.count), metric)
+        return used.count == days.count ? String(localized: "하루 평균 \(value)") : String(localized: "사용한 날 평균 \(value)")
     }
 
     var isEmpty: Bool { totals.isEmpty }
@@ -150,7 +162,7 @@ struct UsageChart: Equatable, Sendable {
 
     /// 화면 낭독: "12월 24일 (목), 토큰 34.5억, Claude 30.1억, Codex 4.4억".
     func spoken(_ day: Day, now: Date = Date()) -> String {
-        guard !day.parts.isEmpty else { return String(localized: "기록 없음") }
+        guard !day.parts.isEmpty else { return isUncounted(day) ? String(localized: "토큰 기록 없음") : String(localized: "기록 없음") }
         var words = ["\(metric.title) \(UsageText.value(day.total, metric))"]
         if day.parts.count > 1 || day.parts.first?.provider != nil { words += day.parts.map { "\($0.name) \(UsageText.value($0.value, metric))" } }
         return words.joined(separator: ", ")
@@ -265,19 +277,13 @@ struct UsageDailyChart: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(day.map { UsageText.dayLabel($0.day) } ?? String(localized: "날짜별")).font(SetupFont.row).foregroundStyle(CE.ink)
                 Spacer(minLength: 8)
-                Text(day.map { UsageText.value($0.total, chart.metric) } ?? String(localized: "하루 평균 \(UsageText.value(average, chart.metric))"))
+                Text(day.map { chart.isUncounted($0) ? String(localized: "토큰 기록 없음") : UsageText.value($0.total, chart.metric) } ?? chart.averageText)
                     .font(day == nil ? SetupFont.hint : SetupFont.value.weight(.semibold)).monospacedDigit().foregroundStyle(day == nil ? CE.ink2 : CE.ink)
             }
             .lineLimit(1)
             if chart.totals.contains(where: { $0.provider != nil }) { UsageLegend(parts: parts, metric: chart.metric) }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    /// 쓴 날만으로 나눈다. 앞부분이 빈 새 사용자에게 0 에 가까운 평균을 보이지 않는다.
-    private var average: Double {
-        let used = chart.days.map(\.total).filter { $0 > 0 }
-        return used.isEmpty ? 0 : used.reduce(0, +) / Double(used.count)
     }
 
     private var plot: some View {
@@ -309,6 +315,20 @@ struct UsageDailyChart: View {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(CE.line)
                 AxisValueLabel {
                     if let value = mark.as(Double.self), value > 0 { Text(axisValue(value)).font(CEFont.caption).monospacedDigit().foregroundStyle(CE.ink3) }
+                }
+            }
+        }
+        .chartBackground { proxy in
+            // 토큰을 세지 않은 앞부분: 쓰지 않은 날의 빈칸과 구별되게 바탕을 깔고 까닭을 적는다.
+            GeometryReader { geometry in
+                if chart.uncounted > 0, let frame = proxy.plotFrame {
+                    let plot = geometry[frame], width = plot.width * CGFloat(chart.uncounted) / CGFloat(chart.days.count)
+                    ZStack {
+                        Rectangle().fill(CE.ink.opacity(0.06))
+                        if width >= 96 { Text("토큰 기록 없음").font(CEFont.caption).foregroundStyle(CE.ink2).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6) }
+                    }
+                    .frame(width: width, height: plot.height)
+                    .offset(x: plot.minX, y: plot.minY)
                 }
             }
         }
@@ -389,7 +409,9 @@ struct UsageTokenBreakdown: View {
             row(.cacheRead)
             if Self.zooms(tokens) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(localized: "캐시 읽기를 뺀 나머지 \(UsageText.tokenCount(tokens.total - tokens.cacheRead))")).font(SetupFont.hint).monospacedDigit().foregroundStyle(CE.ink2)
+                    let left = tokens.total - tokens.cacheRead
+                    Text(String(localized: "캐시 읽기를 뺀 나머지만 넓혀 보기 · \(UsageText.tokenCount(left)) (전체의 \(UsageText.share(Double(left), of: Double(tokens.total))))"))
+                        .font(SetupFont.hint).monospacedDigit().foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
                     band(rest)
                 }
                 .padding(.top, 4)
@@ -404,7 +426,7 @@ struct UsageTokenBreakdown: View {
     }
 
     private func row(_ part: UsageTokenPart) -> some View {
-        let count = part.count(tokens)
+        let count = part.count(tokens), share = UsageText.share(Double(count), of: Double(tokens.total))
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         return layout {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -417,7 +439,8 @@ struct UsageTokenBreakdown: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(UsageText.tokenCount(count)).font(SetupFont.value.weight(.semibold)).foregroundStyle(CE.ink)
-                Text(UsageText.share(Double(count), of: Double(tokens.total))).font(SetupFont.hint).foregroundStyle(CE.ink2).frame(minWidth: 44, alignment: .trailing)
+                // 넓힌 띠가 있으면 무엇의 몫인지 적는다: 띠의 길이는 나머지 안의 몫이고 이 값은 전체의 몫이다.
+                Text(Self.zooms(tokens) ? String(localized: "전체의 \(share)") : share).font(SetupFont.hint).foregroundStyle(CE.ink2).frame(minWidth: Self.zooms(tokens) ? 78 : 44, alignment: .trailing)
             }
             .monospacedDigit().lineLimit(1).fixedSize()
             .padding(.leading, typeSize.isAccessibilitySize ? 17 : 0)
@@ -449,8 +472,21 @@ struct UsageRankRow: View {
                 pair(title, other.map { Text("\($0)   \(value)") } ?? value)
             }
             GeometryReader { geometry in
-                let fraction = largest > 0 ? (number ?? 0) / largest : 0
-                CECapsule().fill(UsagePalette.provider(line.provider)).frame(width: fraction > 0 ? max(4, geometry.size.width * fraction) : 0)
+                let fraction = largest > 0 ? (number ?? 0) / largest : 0, whole = fraction > 0 ? max(4, geometry.size.width * fraction) : 0
+                // 날짜별 그래프와 같은 색으로, AI 를 여럿 쓴 줄은 나눠 칠한다. 몫을 모르면(옛 서버) 한 색이다.
+                let shares = line.shares.compactMap { one in metric.number(one.amounts).flatMap { $0 > 0 ? (provider: one.provider, value: $0) : nil } }
+                if shares.isEmpty {
+                    CECapsule().fill(UsagePalette.provider(nil)).frame(width: whole)
+                } else {
+                    let widths = UsageBandMath.widths(shares.map(\.value), width: whole, gap: 1.5, least: 1.5)
+                    HStack(spacing: 1.5) {
+                        ForEach(shares.indices, id: \.self) { index in
+                            if widths[index] > 0 { Rectangle().fill(UsagePalette.provider(shares[index].provider)).frame(width: widths[index]) }
+                        }
+                    }
+                    .frame(width: whole, alignment: .leading)
+                    .clipShape(CECapsule())
+                }
             }
             .frame(height: 6)
             .accessibilityHidden(true)

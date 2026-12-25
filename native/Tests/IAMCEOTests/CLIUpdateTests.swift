@@ -280,6 +280,13 @@ import XCTest
         // 0.4.0: 업데이트는 AI 계정 묶음으로, 그 밖은 실행 환경으로 연다.
         XCTAssertTrue(SettingsNavigation.shared.opensAccounts)
         XCTAssertFalse(SettingsNavigation.shared.takeUpdate(cli: "gemini", now: Date().addingTimeInterval(31)))
+        // 새 판이 여럿이거나 직접 올려야 하는 알림(updateCLI 없음)도 버전이 보이는 AI 계정으로 간다. 확인 창은 띄우지 않는다.
+        SettingsNavigation.shared.requestRuntime()
+        XCTAssertFalse(SettingsNavigation.shared.opensAccounts)
+        route.updateCLI = nil
+        router.applyNotification(route, afterProjectChange: false, resetRevision: router.projectResetRevision)
+        XCTAssertTrue(SettingsNavigation.shared.opensAccounts)
+        for cli in ["claude", "codex", "gemini"] { XCTAssertFalse(SettingsNavigation.shared.takeUpdate(cli: cli)) }
         SettingsNavigation.shared.pendingRuntime = false
         // 다른 알림은 설정을 열지 않는다.
         let other = Router()

@@ -70,6 +70,7 @@ import XCTest
         }
         // 메뉴에서 이름이 겹치는 것만 폴더로 가른다.
         XCTAssertEqual([rust, java17].map { DoctorActionText.menuTitle($0, among: [rust, java17, java21]) }, ["Rust", "Java (/a/17/bin)"])
+        XCTAssertEqual(DoctorActionText.addTitle(java17), "팀장도 Java 쓰게 하기", "무엇을 쓰게 하는지가 단추에 있다")
         XCTAssertEqual(DoctorActionText.added([rust]), "추가했습니다: Rust · 서버를 다시 시작하면 적용됩니다")
     }
 
@@ -91,20 +92,20 @@ import XCTest
         await panel.attach(api)
         let actions = try XCTUnwrap(panel.report?.checks.last?.actions)
 
-        await panel.restoreGitHooks(actions[0], checkID: "devtools", api: api)
-        await panel.addServicePath(actions[1], checkID: "devtools", api: api)
+        await panel.restoreGitHooks(actions[0], api: api)
+        await panel.addServicePath(actions[1], api: api)
         XCTAssertEqual(sent.calls.map(\.path), ["/api/doctor", "/api/devtools/git-hooks", "/api/doctor", "/api/devtools/service-path", "/api/doctor"])
         XCTAssertEqual(sent.calls[1].method, "POST")
         XCTAssertEqual(sent.calls[1].body, ["projectId": "p1"])
         XCTAssertEqual(sent.calls[3].body, ["dir": "/Users/me/.cargo/bin"])
         // 되돌린 프로젝트는 다시 읽은 점검표에서 빠지므로 결과는 따로 남긴다(PATH 더하기는 줄의 '적용 전'이 대신한다).
-        XCTAssertEqual(panel.actionNotes["devtools"], ["결제 연동: 자동 검사를 다시 켰습니다. 검사 도구(.husky)를 다시 설치해야 할 수 있습니다. 팀장에게 시켜도 됩니다."])
+        XCTAssertEqual(panel.actionNotes, ["결제 연동: 자동 검사를 다시 켰습니다. 검사 도구(.husky)를 다시 설치해야 할 수 있습니다. 팀장에게 시켜도 됩니다."])
         XCTAssertTrue(panel.acting.isEmpty)
         XCTAssertTrue(panel.actionErrors.isEmpty)
 
         // 연결이 바뀌면 앞 서버의 결과는 지운다.
         panel.reset()
-        XCTAssertNil(panel.actionNotes["devtools"])
+        XCTAssertEqual(panel.actionNotes, [])
     }
 
     func testRefusalShowsUnderTheButtonAndReloadsWhenStale() async throws {
@@ -124,36 +125,36 @@ import XCTest
         await panel.attach(api)
         let actions = try XCTUnwrap(panel.report?.checks.last?.actions)
 
-        await panel.restoreGitHooks(actions[0], checkID: "devtools", api: api)
+        await panel.restoreGitHooks(actions[0], api: api)
         XCTAssertEqual(panel.actionErrors["hooks:p1"], "이 프로젝트에는 IAMCEO가 꺼 둔 git 훅 설정이 없습니다")
         XCTAssertEqual(sent.calls.map(\.path), ["/api/doctor", "/api/devtools/git-hooks", "/api/doctor"], "낡은 단추면 점검표를 다시 읽는다")
-        XCTAssertNil(panel.actionNotes["devtools"])
+        XCTAssertEqual(panel.actionNotes, [])
 
         reply.set(400, #"{"error":"다른 사용자도 쓸 수 있는 폴더라 서비스 PATH에 더하지 않았습니다","code":"service_path_unsafe"}"#)
-        await panel.addServicePath(actions[1], checkID: "devtools", api: api)
+        await panel.addServicePath(actions[1], api: api)
         XCTAssertEqual(panel.actionErrors["path:/Users/me/.cargo/bin"], "다른 사용자도 쓸 수 있는 폴더라 서비스 PATH에 더하지 않았습니다")
         XCTAssertEqual(sent.calls.count, 4, "다시 읽을 까닭이 없는 거절은 그대로 둔다")
         // 다시 누르면 앞 거절은 지운다.
         reply.set(200, #"{"ok":true,"extraPath":[],"appliesAfterRestart":true}"#)
-        await panel.addServicePath(actions[1], checkID: "devtools", api: api)
+        await panel.addServicePath(actions[1], api: api)
         XCTAssertNil(panel.actionErrors["path:/Users/me/.cargo/bin"])
         // 0.4.0: 여럿을 한꺼번에 더하면 차례로 보내고 점검표는 끝에 한 번만 읽는다. 이미 더해 둔 것은 보내지 않는다.
         let more = DoctorAction(kind: .servicePathAdd, dir: "/opt/tools/bin", commands: ["alpha"])
         let start = sent.calls.count
-        let all = await panel.addServicePaths([actions[1], actions[2], more], checkID: "devtools", api: api)
+        let all = await panel.addServicePaths([actions[1], actions[2], more], api: api)
         XCTAssertTrue(all)
         XCTAssertEqual(sent.calls.dropFirst(start).map(\.path), ["/api/devtools/service-path", "/api/devtools/service-path", "/api/doctor"])
         // 거절되면 false 라 '추가하고 지금 다시 시작'이 이어서 다시 시작하지 않는다.
         reply.set(409, #"{"error":"더 추가할 수 없습니다","code":"service_path_full"}"#)
-        let refused = await panel.addServicePaths([more], checkID: "devtools", api: api)
+        let refused = await panel.addServicePaths([more], api: api)
         XCTAssertFalse(refused)
         XCTAssertEqual(panel.actionErrors[more.id], "더 추가할 수 없습니다")
-        let none = await panel.addServicePaths([], checkID: "devtools", api: api)
+        let none = await panel.addServicePaths([], api: api)
         XCTAssertFalse(none)
         // 다른 종류의 단추를 잘못 넘기면 보내지 않는다.
         let before = sent.calls.count
-        await panel.addServicePath(actions[0], checkID: "devtools", api: api)
-        await panel.restoreGitHooks(actions[1], checkID: "devtools", api: api)
+        await panel.addServicePath(actions[0], api: api)
+        await panel.restoreGitHooks(actions[1], api: api)
         XCTAssertEqual(sent.calls.count, before)
     }
 }

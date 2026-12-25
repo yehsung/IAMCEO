@@ -262,6 +262,8 @@ struct CLILoginTarget: Identifiable, Hashable {
 /// 설정 → AI 모델의 'AI 계정' 묶음(Mac·iPhone 같은 모양, 설정의 다른 묶음과 같은 부품).
 struct CLIAccountsGroup<Footer: View>: View {
     @Environment(AppStore.self) private var store
+    /// 큰 글자면 단추를 줄 아래로 내린다('Switch a…'처럼 잘리지 않게).
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var target: CLILoginTarget?
     /// 0.4.0: 버전·업데이트를 붙일 CLI(설정 › AI 모델만). 계정을 읽지 못했으면 이 CLI 들의 줄만이라도 그린다(업데이트를 시작할 수 있게).
     private let updating: [String]
@@ -320,7 +322,7 @@ struct CLIAccountsGroup<Footer: View>: View {
         // 줄 오른쪽 단추라 짧게(영어 iPhone 에서 'Sign in with another account' 가 잘렸다). 사용 한도 카드의 단추는 넓어 '다른 계정으로 로그인'.
         let title = pending ? String(localized: "로그인 이어 하기") : account.loggedIn == true ? String(localized: "계정 바꾸기") : String(localized: "로그인")
         return SettingsRow(CLIAccountText.name(account.cli), hint: CLIAccountText.hint(account),
-                           hintTone: CLIAccountText.needsAttention(account) ? CE.attention : CE.ink2, stacksOnPhone: false) {
+                           hintTone: CLIAccountText.needsAttention(account) ? CE.attention : CE.ink2, stacksOnPhone: typeSize.isAccessibilitySize) {
             Button(title) { target = CLILoginTarget(cli: account.cli) }
                 .ceSecondaryButton().controlSize(.small)
                 .disabled(!account.installed || store.connectionStatus != .connected)

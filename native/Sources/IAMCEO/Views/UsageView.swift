@@ -37,8 +37,8 @@ struct UsageLine: Identifiable, Sendable, Equatable {
     let title: String
     let hint: String?
     let amounts: UsageAmounts
-    /// 한 AI 로만 일한 팀원이면 그 AI(막대가 날짜별 그래프와 같은 색이다).
-    var provider: String? = nil
+    /// AI 별 몫(막대를 날짜별 그래프와 같은 색으로 나눠 칠한다). 모르면 비어 있다.
+    var shares: [UsageProviderAmounts] = []
 }
 
 extension UsageText {
@@ -56,14 +56,23 @@ extension UsageText {
             // 프로젝트가 하나뿐이면 줄마다 같은 이름을 되풀이하지 않는다.
             let names = report.projects.count > 1 ? Dictionary(report.projects.map { ($0.projectId, $0.name) }, uniquingKeysWith: { first, _ in first }) : [:]
             return ranked(report.members.map {
-                UsageLine(id: $0.memberId, title: $0.name, hint: memberHint($0, projectName: names[$0.projectId], pm: pmProjects.contains($0.projectId)), amounts: $0.amounts,
-                          provider: $0.providers.count == 1 ? $0.providers.first : nil)
+                UsageLine(id: $0.memberId, title: $0.name, hint: memberHint($0, projectName: names[$0.projectId], pm: pmProjects.contains($0.projectId)), amounts: $0.amounts, shares: $0.byProvider ?? [])
             })
         case .projects:
-            return ranked(report.projects.map { UsageLine(id: $0.projectId, title: $0.name, hint: projectHint($0), amounts: $0.amounts) })
+            return ranked(report.projects.map { UsageLine(id: $0.projectId, title: $0.name, hint: projectHint($0), amounts: $0.amounts, shares: projectShares($0.projectId, report)) })
         case .days:
-            return report.daily.reversed().map { UsageLine(id: $0.day, title: dayLabel($0.day, now: now), hint: nil, amounts: $0.amounts) }
+            return report.daily.reversed().map { UsageLine(id: $0.day, title: dayLabel($0.day, now: now), hint: nil, amounts: $0.amounts, shares: $0.providers) }
         }
+    }
+
+    /// 프로젝트의 AI 별 몫은 그 팀원들의 합이다. 나누지 못하는 팀원이 하나라도 있으면(옛 서버) 비운다.
+    static func projectShares(_ projectId: String, _ report: UsageReport) -> [UsageProviderAmounts] {
+        var sums: [String: UsageAmounts] = [:]
+        for member in report.members where member.projectId == projectId {
+            guard let shares = member.byProvider else { return [] }
+            for one in shares { sums[one.provider] = sums[one.provider].map { $0 + one.amounts } ?? one.amounts }
+        }
+        return RankSettingsCLI.allCases.compactMap { cli in sums[cli.rawValue].map { UsageProviderAmounts(provider: cli.rawValue, amounts: $0) } }
     }
 
     /// CLI 별 한도 묶음(아는 창이 하나라도 있는 것만). Claude 먼저, 그다음 Codex, Gemini.
@@ -157,7 +166,7 @@ struct UsageBoard: View {
         if let report {
             Group {
                 if report.members.isEmpty {
-                    SettingsRow(String(localized: "이 기간에 모은 사용량이 없습니다"), hint: String(localized: "팀원이 일하면 Claude Code와 Codex가 보고한 수치가 여기에 쌓입니다.")) { EmptyView() }
+                    SettingsRow(String(localized: "이 기간에 모은 사용량이 없습니다"), hint: String(localized: "팀원이 일하면 AI가 쓴 토큰과 비용이 여기에 쌓입니다.")) { EmptyView() }
                     if report.tokensPending { pending.padding(.bottom, 14) }
                 } else {
                     filled(report, choices.contains(metric) ? metric : choices.first ?? .tokens)
@@ -238,8 +247,11 @@ struct UsageBoard: View {
     /// "12월 19일 (금) – 오늘 · 비용 $812.40"
     private func summary(_ report: UsageReport, _ metric: UsageMetric) -> String {
         var parts = [UsageText.totalHint(report)]
-        if metric == .tokens, let cost = report.totals.costUsd { parts.append(String(localized: "비용 \(UsageText.cost(cost))")) }
-        if metric == .cost, report.tokensReliable, let tokens = report.totals.tokens { parts.append(UsageText.tokens(tokens)) }
+        // 토큰을 일부 날만 셌으면 비용이 어느 기간의 것인지 적고, 비용 곁에 모자란 토큰을 나란히 두지 않는다.
+        if metric == .tokens, let cost = report.totals.costUsd {
+            parts.append(report.tokensFrom == nil ? String(localized: "비용 \(UsageText.cost(cost))") : String(localized: "기간 전체의 비용 \(UsageText.cost(cost))"))
+        }
+        if metric == .cost, report.tokensReliable, report.tokensFrom == nil, let tokens = report.totals.tokens { parts.append(UsageText.tokens(tokens)) }
         return parts.joined(separator: " · ")
     }
 
@@ -257,7 +269,7 @@ struct UsageBoard: View {
 
     /// 비용으로 볼 때 그래프에서 빠지는 Codex.
     @ViewBuilder private func unpriced(_ report: UsageReport, _ metric: UsageMetric) -> some View {
-        if metric == .cost, report.members.contains(where: { $0.providers == ["codex"] && $0.amounts.costUsd == nil }) {
+        if metric == .cost, report.members.contains(where: { $0.providers.contains("codex") }) {
             hint(String(localized: "Codex는 비용을 알려 주지 않아 여기에 없습니다."))
         }
     }

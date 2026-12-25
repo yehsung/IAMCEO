@@ -1668,10 +1668,14 @@ export type DoctorCheckId = (typeof DOCTOR_CHECK_IDS)[number];
 /** 3차 M(E10): 고정 목록 밖의 점검 id. 이 Mac 에서 역할 지침(~/.iamceo/roles)을 고쳐 둔 때만 점검표 끝에 붙는다. 앱은 다른 항목처럼 보인다. */
 export const DOCTOR_ROLES_CHECK_ID = "roles";
 /**
- * 0.2.13: 고정 목록 밖의 점검 id '개발 도구'(git·GitHub CLI·터미널과 다른 PATH·IAMCEO 가 git 훅을 꺼 둔 프로젝트).
+ * 0.2.13: 고정 목록 밖의 점검 id '개발 도구'(git·GitHub CLI·터미널과 다르게 잡히는 명령).
  * git 이나 gh 가 있거나, 알릴 차이·프로젝트가 있을 때만 고정 목록 뒤(`roles` 앞)에 붙는다. 옛 앱은 다른 항목처럼 글만 보인다.
  */
 export const DOCTOR_DEVTOOLS_CHECK_ID = "devtools";
+/** 0.4.0: IAMCEO 가 커밋 때의 자동 검사(git 훅)를 꺼 둔 채로 남은 프로젝트. 있을 때만 `devtools` 뒤에 붙는다(전에는 devtools 안에 있었다). */
+export const DOCTOR_GIT_HOOKS_CHECK_ID = "git_hooks";
+/** 0.4.0: 터미널에서는 되는데 팀장은 못 찾을 수 있는 도구. 있을 때만 그 뒤에 붙는다. 그대로 두어도 되는 참고라 늘 ok 다(전에는 devtools 안에 있었다). */
+export const DOCTOR_TERMINAL_TOOLS_CHECK_ID = "terminal_tools";
 /** 0.3.0(W13): 팀장별 작업본을 쓰는 프로젝트가 있을 때만 붙는 항목. */
 export const DOCTOR_WORKTREES_CHECK_ID = "worktrees";
 /** 0.4.0: 비서와 일하도록 바꾼 프로젝트가 있거나, 바꾸지 못했거나 비서가 뜨지 못하는 프로젝트가 있을 때만 붙는 항목. */
@@ -1696,8 +1700,10 @@ export interface DoctorCheck { id: string; state: "ok" | "warn" | "fail" | "unkn
   problem?: string;
   /** 0.4.0: 기술 정보(폴더 경로·PATH·설정 이름). 줄마다 하나. 새 앱은 '자세히' 안에만 보인다. */
   more?: string;
-  /** 0.4.0: 대표가 지금 할 일이 없는 알림이다. 새 앱은 state 가 warn 이어도 앞에 띄우지 않고 참고로 접어 둔다. */
-  advisory?: true }
+  /** 0.4.0: 지금 꼭 할 일은 아닌 알림이다. 새 앱은 state 가 warn 이어도 앞에 띄우지 않고, ok 여도 '정상'이 아니라 '참고'로 접어 둔다. */
+  advisory?: true;
+  /** 0.4.0: 쓰지 않는 선택 기능이라 확인할 것이 없다(state 는 unknown 그대로). 새 앱은 '확인 못 함' 대신 '쓰지 않음'으로 보이고, 확인하지 못한 것으로 세지 않는다. */
+  unused?: true }
 /** GET /api/doctor 의 답이자 `iamceo doctor --json` 의 출력. */
 export interface DoctorReport { checkedAt: string; serverVersion: string; checks: DoctorCheck[] }
 /** POST /api/diagnose 의 답. path 는 만든 .zip 의 절대 경로(같은 이름의 폴더가 옆에 있다). */
@@ -1818,6 +1824,8 @@ export interface UsageMemberRow extends UsageAmounts {
   kind: MemberKind;
   /** 그 기간에 쓴 CLI(도중에 CLI 를 바꾸면 둘). */
   providers: CliProvider[];
+  /** 0.4.0: AI 를 둘 이상 쓴 팀장만, AI 별 몫(claude → codex → gemini). 더하면 이 줄의 값이다. */
+  shares?: UsageDayProviderRow[];
   /** 팀장을 닫아 명부에 없다. */
   removed: boolean;
   /** 마지막으로 수치가 늘어난 때. */

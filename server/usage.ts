@@ -365,8 +365,10 @@ function tokenSessions(db: Database, sessions: SessionMap): TokenSession[] {
     known.add(`${provider} ${sessionId}`);
     out.push({ provider, sessionId, member, since: Number.isFinite(joined) ? joined : 0, cwd: provider === "claude" && row?.session_id === sessionId ? row.cwd as string : null });
   }
+  // 닫은 팀장의 이름은 마지막으로 적힌 줄에서 찾는다. 첫 비용이 잡히기 전에 닫았으면 비용 표에는 없고 토큰 표에만 있다.
   for (const r of db.query(`SELECT u.provider, u.session_id, u.member_id, u.project_id, d.member_name, d.member_kind FROM usage_sessions u
-      LEFT JOIN (SELECT member_id, member_name, member_kind, MAX(day) FROM usage_daily GROUP BY member_id) d ON d.member_id = u.member_id`).all() as Row[]) {
+      LEFT JOIN (SELECT member_id, member_name, member_kind, MAX(last_at) FROM (SELECT member_id, member_name, member_kind, last_at FROM usage_daily
+        ${tokenTablesReady(db) ? "UNION ALL SELECT member_id, member_name, member_kind, last_at FROM usage_tokens" : ""}) GROUP BY member_id) d ON d.member_id = u.member_id`).all() as Row[]) {
     if (!isCliProvider(r.provider) || known.has(`${r.provider} ${r.session_id}`)) continue;
     const now = members.get(r.member_id as string);
     if (now?.joined) continue;
@@ -602,6 +604,13 @@ function addAmounts(target: UsageAmounts, cost: number | null, tokens: UsageToke
 const emptyAmounts = (): UsageAmounts => ({ costUsd: null, inputTokens: null, outputTokens: null });
 /** 소수 더하기의 끝자리 흔들림만 지운다(백만분의 1달러). */
 const tidyCost = <T extends UsageAmounts>(row: T): T => ({ ...row, costUsd: row.costUsd === null ? null : Math.round(row.costUsd * 1e6) / 1e6 });
+/** AI 마다의 몫에 더한다. */
+function addShare(shares: UsageDayProviderRow[], provider: CliProvider, cost: number | null, tokens: UsageTokens | null): void {
+  let share = shares.find(one => one.provider === provider);
+  if (!share) { share = { provider, ...emptyAmounts() }; shares.push(share); }
+  addAmounts(share, cost, tokens);
+}
+const tidyShares = (shares: UsageDayProviderRow[]) => shares.map(tidyCost).sort((a, b) => CLI_PROVIDERS.indexOf(a.provider) - CLI_PROVIDERS.indexOf(b.provider));
 const tokens = (row: UsageAmounts) => (row.inputTokens ?? 0) + (row.outputTokens ?? 0);
 const bigFirst = (a: UsageAmounts & { name?: string }, b: UsageAmounts & { name?: string }) =>
   (b.costUsd ?? -1) - (a.costUsd ?? -1) || tokens(b) - tokens(a) || (a.name ?? "").localeCompare(b.name ?? "");
@@ -626,7 +635,7 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
       ${counted ? `UNION ALL SELECT day, member_id, provider, project_id, member_name, member_kind, last_at, NULL, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens FROM usage_tokens` : ""}) u
     JOIN projects p ON p.id = u.project_id LEFT JOIN members m ON m.id = u.member_id
     WHERE u.day >= ?1 AND u.day <= ?2 AND (?3 IS NULL OR u.project_id = ?3)`).all(from, to, projectId) as Row[];
-  const members = new Map<string, UsageMemberRow>();
+  const members = new Map<string, UsageMemberRow & { shares: UsageDayProviderRow[] }>();
   const projects = new Map<string, UsageProjectRow & { memberIds: Set<string> }>();
   const daily = new Map<string, UsageDayRow & { providers: UsageDayProviderRow[] }>();
   for (const row of rows) {
@@ -637,11 +646,12 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
     let member = members.get(memberId);
     if (!member) {
       member = { memberId, projectId: row.project_id as string, name: (row.current_name ?? row.member_name) as string, kind: (row.current_kind ?? row.member_kind) as MemberKind,
-        providers: [], removed: !row.present, lastAt: row.last_at as string, ...emptyAmounts() };
+        providers: [], removed: !row.present, lastAt: row.last_at as string, ...emptyAmounts(), shares: [] };
       members.set(memberId, member);
     }
     addAmounts(member, cost, tokens);
     if (!member.providers.includes(provider)) member.providers.push(provider);
+    addShare(member.shares, provider, cost, tokens);
     if ((row.last_at as string) > member.lastAt) member.lastAt = row.last_at as string;
     const pid = row.project_id as string;
     let project = projects.get(pid);
@@ -655,18 +665,17 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
     let entry = daily.get(day);
     if (!entry) { entry = { day, ...emptyAmounts(), providers: [] }; daily.set(day, entry); }
     addAmounts(entry, cost, tokens);
-    let share = entry.providers.find(one => one.provider === provider);
-    if (!share) { share = { provider, ...emptyAmounts() }; entry.providers.push(share); }
-    addAmounts(share, cost, tokens);
+    addShare(entry.providers, provider, cost, tokens);
   }
   const state = counted ? readTokenState(db) : null;
   // 세기 시작한 날보다 앞의 날이 이 기간에 있을 때만 알린다.
   if (state && [...daily.keys()].some(day => day < state.from)) report.tokensFrom = state.from;
   if (state && !state.done) report.tokensPending = true;
   report.totals = tidyCost(report.totals);
-  report.members = [...members.values()].map(row => tidyCost({ ...row, providers: [...row.providers].sort() })).sort(bigFirst);
+  // AI 하나로만 일한 팀장의 몫은 그 줄의 값과 같으므로 싣지 않는다.
+  report.members = [...members.values()].map(({ shares, ...row }) => tidyCost({ ...row, providers: [...row.providers].sort(), ...(shares.length > 1 ? { shares: tidyShares(shares) } : {}) })).sort(bigFirst);
   report.projects = [...projects.values()].map(({ memberIds, ...row }) => tidyCost({ ...row, members: memberIds.size })).sort(bigFirst);
-  report.daily = [...daily.values()].map(row => tidyCost({ ...row, providers: row.providers.map(tidyCost).sort((a, b) => CLI_PROVIDERS.indexOf(a.provider) - CLI_PROVIDERS.indexOf(b.provider)) })).sort((a, b) => a.day.localeCompare(b.day));
+  report.daily = [...daily.values()].map(row => tidyCost({ ...row, providers: tidyShares(row.providers) })).sort((a, b) => a.day.localeCompare(b.day));
   report.limits = readUsageLimits(db, now);
   report.limitWindows = readLimitWindows(db, now);
   return report;

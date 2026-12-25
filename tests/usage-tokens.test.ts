@@ -9,7 +9,7 @@ import { MIGRATIONS, openDb, USAGE_TOKEN_TABLES } from "../server/db.ts";
 import { stepDownTo33 } from "../server/db-v34.ts";
 import { Store } from "../server/store.ts";
 import { localDay, UsageCollector, UsageLedger, usageReport } from "../server/usage.ts";
-import { readTokenState, TOKEN_BACKFILL_DAYS } from "../server/usage-tokens.ts";
+import { addTokens, readTokenState, TOKEN_BACKFILL_DAYS } from "../server/usage-tokens.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
@@ -190,6 +190,30 @@ describe("Claude", () => {
     f.count(f.collector());
     expect(usageReport(f.db(), { days: 7, now: NOW }).members.map(m => [m.name, m.removed, m.costUsd, m.tokens])).toEqual([
       ["화면 정리", true, 2, { input: 1, cacheWrite: 0, cacheRead: 0, output: 7 }], ["결제 연동", false, null, { input: 1, cacheWrite: 0, cacheRead: 0, output: 3 }]]);
+  });
+
+  test("첫 비용이 잡히기 전에 닫은 팀장도 이름을 잃지 않는다", () => {
+    const f = fixture(), c = f.collector();
+    new UsageLedger(f.db()).registerFreshSession("claude", "short", { id: f.lead.id, projectId: f.project.id, name: f.lead.name, kind: f.lead.kind }, NOW - 9000);
+    f.setSession(f.lead.id, "short");
+    f.write(f.claudeFile("short"), [said("s1", NOW - 8000, [1, 0, 0, 3])]);
+    f.count(c);
+    f.write(f.claudeFile("short"), [said("s2", NOW - 7000, [1, 0, 0, 3])]);
+    f.store.removeMember(f.lead.id);
+    f.count(c);
+    expect(usageReport(f.db(), { days: 7, now: NOW }).members.map(m => [m.name, m.removed, m.tokens?.output])).toEqual([["결제 연동", true, 6]]);
+  });
+
+  test("AI 를 둘 쓴 팀장은 AI 별 몫(shares)을 함께 준다. 하나만 썼으면 싣지 않는다", () => {
+    const f = fixture(), day = "2026-12-24";
+    const add = (provider: "claude" | "codex" | "gemini", id: string, name: string, output: number) =>
+      addTokens(f.db(), day, provider, { id, projectId: f.project.id, name, kind: "worker" }, { input: 1, cacheWrite: 0, cacheRead: 9, output }, Date.parse(`${day}T03:00:00Z`));
+    add("codex", f.lead.id, "결제 연동", 5); add("claude", f.lead.id, "결제 연동", 7); add("gemini", f.gemini.id, "시장 조사", 1);
+    const [both, one] = usageReport(f.db(), { days: 30, now: Date.parse(`${day}T04:00:00Z`) }).members;
+    expect(both!.shares?.map(share => [share.provider, share.tokens?.output, share.costUsd])).toEqual([["claude", 7, null], ["codex", 5, null]]);
+    expect(both!.tokens).toEqual({ input: 2, cacheWrite: 0, cacheRead: 18, output: 12 });
+    expect(one!.name).toBe("시장 조사");
+    expect("shares" in one!).toBe(false);
   });
 });
 

@@ -13,19 +13,21 @@ struct DoctorCheck: Codable, Sendable, Equatable, Identifiable {
     var detail: String? = nil
     /// 일반 사용자가 할 수 있는 고치는 법 한 줄. 정상이면 없다.
     var fix: String? = nil
-    /// 0.2.13: 줄 아래 단추(개발 도구의 '다시 켜기'·'팀장도 쓰게 하기'). 옛 서버·다른 항목은 비어 있다.
+    /// 0.2.13: 줄 아래 단추(꺼진 자동 검사의 '다시 켜기', 터미널에서만 되는 도구의 '쓰게 하기'). 옛 서버·다른 항목은 비어 있다.
     var actions: [DoctorAction] = []
     /// 0.4.0: 무엇이 안 되는지 한 문장. 있으면 이것이 제목이고 detail 은 '자세히' 안으로 들어간다. 옛 서버는 없다.
     var problem: String? = nil
     /// 0.4.0: 기술 정보(폴더 경로·PATH·설정 이름). '자세히' 안에만 보인다.
     var more: String? = nil
-    /// 0.4.0: 대표가 지금 할 일이 없는 알림. 확인 필요여도 앞에 띄우지 않는다.
+    /// 0.4.0: 지금 꼭 할 일은 아닌 알림. 확인 필요여도 앞에 띄우지 않고, 정상이어도 '참고'로 센다.
     var advisory: Bool = false
+    /// 0.4.0: 쓰지 않는 선택 기능이라 확인할 것이 없다. 옛 서버는 보내지 않는다.
+    var unused: Bool = false
 
-    enum CodingKeys: String, CodingKey { case id, state, title, detail, fix, actions, problem, more, advisory }
+    enum CodingKeys: String, CodingKey { case id, state, title, detail, fix, actions, problem, more, advisory, unused }
 
     init(id: String, state: String = "unknown", title: String, detail: String? = nil, fix: String? = nil, actions: [DoctorAction] = [],
-         problem: String? = nil, more: String? = nil, advisory: Bool = false) {
+         problem: String? = nil, more: String? = nil, advisory: Bool = false, unused: Bool = false) {
         self.id = id
         self.state = state
         self.title = title
@@ -35,6 +37,7 @@ struct DoctorCheck: Codable, Sendable, Equatable, Identifiable {
         self.problem = problem
         self.more = more
         self.advisory = advisory
+        self.unused = unused
     }
 
     init(from decoder: Decoder) throws {
@@ -49,6 +52,7 @@ struct DoctorCheck: Codable, Sendable, Equatable, Identifiable {
         problem = c.lenient(String.self, forKey: .problem)
         more = c.lenient(String.self, forKey: .more)
         advisory = c.lenient(Bool.self, forKey: .advisory) ?? false
+        unused = c.lenient(Bool.self, forKey: .unused) ?? false
     }
 
     var tone: Tone {
@@ -76,6 +80,15 @@ struct DoctorCheck: Codable, Sendable, Equatable, Identifiable {
     var isProblem: Bool { needsAction && !advisory }
     /// 0.4.0: 앞에 띄운 문제의 제목. 옛 서버면 항목 이름.
     var headline: String { problem.flatMap { $0.isEmpty ? nil : $0 } ?? title }
+    /// 0.4.0: 접힌 줄 안에서 이 항목이 무엇인가. 하나의 항목은 하나로만 센다.
+    enum Standing: Equatable { case note, restart, unchecked, unused, fine }
+    var standing: Standing {
+        // 누를 것이 남았거나, 알릴 것이 있거나, 정상이지만 할 수 있는 일을 적어 준 항목(GitHub 로그인 등).
+        if advisory || actions.contains(where: { !$0.pending }) { return .note }
+        if !actions.isEmpty { return .restart }
+        if state == "ok" { return fix?.isEmpty == false ? .note : .fine }
+        return unused ? .unused : .unchecked
+    }
     /// 0.4.0: '자세히' 안의 글. 문제의 제목(problem)이 따로 있으면 찾은 것(detail)도 여기로 온다.
     func technical(asProblem: Bool) -> String? {
         let lines = [asProblem && problem?.isEmpty == false && detail != problem ? detail : nil, more].compactMap { $0 }.filter { !$0.isEmpty }
@@ -87,25 +100,35 @@ struct DoctorCheck: Codable, Sendable, Equatable, Identifiable {
 struct DoctorSummary: Equatable {
     /// 앞에 보이는 문제. '문제 있음'이 '확인 필요'보다 먼저, 같으면 서버가 준 차례.
     let problems: [DoctorCheck]
-    /// 접어 두는 나머지(정상·쓰지 않는 기능·참고).
+    /// 접어 두는 나머지. 참고할 것, 다시 시작하면 되는 것, 확인하지 못한 것이 위에 오고 그 뒤는 서버가 준 차례다.
     let rest: [DoctorCheck]
 
     init(_ checks: [DoctorCheck]) {
-        let shown = checks.filter(\.isProblem)
+        let shown = checks.filter(\.isProblem), folded = checks.filter { !$0.isProblem }
         problems = shown.filter { $0.state == "fail" } + shown.filter { $0.state != "fail" }
-        rest = checks.filter { !$0.isProblem }
+        let first: [DoctorCheck.Standing] = [.note, .restart, .unchecked]
+        rest = first.flatMap { one in folded.filter { $0.standing == one } } + folded.filter { !first.contains($0.standing) }
     }
 
-    /// 접힌 줄에서 '참고할 것'으로 세는 항목: 참고 알림, 누를 수 있는 것이 남은 항목.
-    var notes: Int { rest.filter { $0.advisory || $0.actions.contains { !$0.pending } }.count }
-    /// 더해 두고 다시 시작만 남은 도구가 접힌 줄 안에 있다.
-    var waitsForRestart: Bool { rest.contains { $0.actions.contains(where: \.pending) } }
+    private func count(_ standing: DoctorCheck.Standing) -> Int { rest.filter { $0.standing == standing }.count }
+    /// '참고'라고 적힌 항목의 수.
+    var notes: Int { count(.note) }
+    /// '확인 못 함'이라고 적힌 항목의 수.
+    var unchecked: Int { count(.unchecked) }
+    /// 더해 두고 다시 시작만 남은 도구가 있다.
+    var waitsForRestart: Bool { count(.restart) > 0 }
+    /// 문제도, 알릴 것도, 확인하지 못한 것도 없다. 이때만 '모두 정상'이라고 말한다.
+    var allFine: Bool { problems.isEmpty && notes == 0 && unchecked == 0 && !waitsForRestart }
 
-    var title: String { problems.isEmpty ? String(localized: "모두 정상입니다") : String(localized: "나머지는 괜찮습니다") }
+    var title: String {
+        if allFine { return String(localized: "모두 정상입니다") }
+        return problems.isEmpty ? String(localized: "지금 고칠 문제는 없습니다") : String(localized: "그 밖의 문제는 없습니다")
+    }
     var hint: String {
         var parts = [String(localized: "\(rest.count)가지를 확인했습니다")]
+        if notes > 0 { parts.append(String(localized: "참고할 것 \(notes)개")) }
+        if unchecked > 0 { parts.append(String(localized: "확인하지 못한 것 \(unchecked)개")) }
         if waitsForRestart { parts.append(String(localized: "다시 시작하면 적용되는 것이 있습니다")) }
-        else if notes > 0 { parts.append(String(localized: "참고할 것 \(notes)개")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -129,11 +152,11 @@ extension DoctorReport {
                 // Codex 는 쓰지 않으면 없어도 된다. Claude Code 만 문제로 띄운다.
                 : cli == "claude"
                     ? DoctorCheck(id: cli, state: "warn", title: title, detail: String(localized: "설치 필요"), fix: String(localized: "Claude Code를 설치하고 로그인한 뒤 다시 확인하세요."))
-                    : DoctorCheck(id: cli, state: "unknown", title: title, detail: String(localized: "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다")))
+                    : DoctorCheck(id: cli, state: "unknown", title: title, detail: String(localized: "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다"), unused: true))
         }
         // 서버는 Antigravity CLI 가 깔려 있을 때만 이 줄을 보낸다.
         if let gemini = runtime.providers["gemini"] {
-            checks.append(DoctorCheck(id: "gemini", state: gemini.installed ? "ok" : "unknown", title: "Gemini", detail: gemini.installed ? String(localized: "설치됨") : String(localized: "설치 필요")))
+            checks.append(DoctorCheck(id: "gemini", state: gemini.installed ? "ok" : "unknown", title: "Gemini", detail: gemini.installed ? String(localized: "설치됨") : String(localized: "설치 필요"), unused: !gemini.installed))
         }
         return checks
     }
@@ -272,8 +295,8 @@ struct DiagnosticsFile: Codable, Sendable, Equatable {
     private(set) var acting: Set<String> = []
     /// 0.2.13: 단추마다 서버가 거절한 까닭.
     private(set) var actionErrors: [String: String] = [:]
-    /// 0.2.13: 끝난 일의 알림(점검 id 별). 되돌린 프로젝트는 다시 읽은 점검표에서 빠지므로 결과는 여기 남긴다.
-    private(set) var actionNotes: [String: [String]] = [:]
+    /// 0.2.13: 끝난 일의 알림. 되돌린 프로젝트는 다시 읽은 점검표에서 항목째 빠지므로, 결과는 항목이 아니라 묶음에 보인다.
+    private(set) var actionNotes: [String] = []
     /// 단추 일의 세대. 연결이 바뀌면 앞 서버의 답을 버린다.
     private var actionToken = 0
     private var owner: ObjectIdentifier?
@@ -290,7 +313,7 @@ struct DiagnosticsFile: Codable, Sendable, Equatable {
         report = nil; unsupported = false; loading = false; error = nil
         diagnostics = nil; diagnoseError = nil; diagnosing = false
         actionToken &+= 1
-        acting = []; actionErrors = [:]; actionNotes = [:]
+        acting = []; actionErrors = [:]; actionNotes = []
     }
 
     /// 다시 읽는 동안에도 마지막 점검표는 그대로 둔다.
@@ -341,10 +364,10 @@ struct DiagnosticsFile: Codable, Sendable, Equatable {
     }
 
     /// 0.2.13: 확인 창에서 '되돌리기'를 누른 뒤. 서버가 그 두 값만 지우고, 점검표를 다시 읽는다.
-    func restoreGitHooks(_ action: DoctorAction, checkID: String, api: APIClient?) async {
+    func restoreGitHooks(_ action: DoctorAction, api: APIClient?) async {
         guard let api, action.kind == .gitHooksRestore, let projectId = action.projectId else { return }
         struct Body: Encodable, Sendable { let projectId: String }
-        let outcome = await perform(action, checkID: checkID) {
+        let outcome = await perform(action) {
             let result: GitHooksRestoreResult = try await api.send("/api/devtools/git-hooks", body: Body(projectId: projectId))
             return Self.restoredNote(action.projectName, reinstall: result.reinstall)
         }
@@ -353,13 +376,13 @@ struct DiagnosticsFile: Codable, Sendable, Equatable {
 
     /// 0.2.13: 확인 창에서 '추가'를 누른 뒤. 서버 설정에 적기만 하고, 적용은 다음 서버 재시작부터다. 더했으면 true.
     @discardableResult
-    func addServicePath(_ action: DoctorAction, checkID: String, api: APIClient?) async -> Bool {
-        await addServicePaths([action], checkID: checkID, api: api)
+    func addServicePath(_ action: DoctorAction, api: APIClient?) async -> Bool {
+        await addServicePaths([action], api: api)
     }
 
     /// 0.4.0: 고른 도구 여럿을 차례로 더하고 점검표는 끝에 한 번만 다시 읽는다. 모두 더했으면 true(하나라도 거절되면 false, 까닭은 actionErrors).
     @discardableResult
-    func addServicePaths(_ actions: [DoctorAction], checkID: String, api: APIClient?) async -> Bool {
+    func addServicePaths(_ actions: [DoctorAction], api: APIClient?) async -> Bool {
         struct Body: Encodable, Sendable { let dir: String }
         let targets = actions.filter { $0.kind == .servicePathAdd && !$0.pending && $0.dir != nil }
         guard let api, !targets.isEmpty else { return false }
@@ -367,7 +390,7 @@ struct DiagnosticsFile: Codable, Sendable, Equatable {
         var added = 0, stale = false
         for action in targets {
             guard mine == actionToken, !Task.isCancelled else { return false }
-            switch await perform(action, checkID: checkID, work: {
+            switch await perform(action, work: {
                 let _: ServicePathAddResult = try await api.send("/api/devtools/service-path", body: Body(dir: action.dir ?? ""))
                 return nil
             }) {
@@ -390,7 +413,7 @@ struct DiagnosticsFile: Codable, Sendable, Equatable {
     /// 끝남 · 단추가 낡았음(이미 되돌렸거나 점검표가 옛것이라 다시 읽어야 함) · 거절이나 취소.
     private enum Outcome { case done, stale, refused }
 
-    private func perform(_ action: DoctorAction, checkID: String, work: () async throws -> String?) async -> Outcome {
+    private func perform(_ action: DoctorAction, work: () async throws -> String?) async -> Outcome {
         guard !acting.contains(action.id) else { return .refused }
         let mine = actionToken
         acting.insert(action.id); actionErrors[action.id] = nil
@@ -398,7 +421,7 @@ struct DiagnosticsFile: Codable, Sendable, Equatable {
         do {
             let done = try await work()
             guard mine == actionToken else { return .refused }
-            if let done { actionNotes[checkID, default: []].append(done) }
+            if let done { actionNotes.append(done) }
             return .done
         } catch is CancellationError {
             return .refused

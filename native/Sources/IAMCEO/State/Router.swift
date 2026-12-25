@@ -73,7 +73,7 @@ struct NotificationRoute {
     var chatTarget: String? = nil
     var chatMessageID: String? = nil
     var notice: String? = nil
-    /// 0.2.11: CLI 새 판 알림(cli_update). 첫 화면으로 간 뒤 설정 › 실행 환경을 연다.
+    /// 0.2.11: CLI 새 판 알림(cli_update). 첫 화면으로 간 뒤 설정 › AI 모델의 AI 계정을 연다.
     var openRuntime = false
     /// 0.3.4 비서 모드: 결재 알림은 결재함이 아니라 비서 대화에서 연다. 그 결재를 전한 비서 글이 있으면 그 글(chatMessageID)로,
     /// 아직 없으면(결재가 먼저 알려지고 비서 글은 조금 뒤에 온다) 대화 위에 답 시트(decision)를 띄운다.
@@ -758,7 +758,8 @@ final class Router {
         }
         navigationNotice = route.notice
         if route.openRuntime {
-            if let cli = route.updateCLI { SettingsNavigation.shared.requestUpdate(cli: cli) } else { SettingsNavigation.shared.requestRuntime() }
+            // 설정을 여는 알림은 AI 도구의 새 판뿐이다: 버전과 업데이트가 있는 AI 계정 묶음으로 간다.
+            SettingsNavigation.shared.requestUpdate(cli: route.updateCLI)
             showSettings = true
         }
     }

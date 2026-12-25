@@ -50,6 +50,13 @@ struct UsageAmounts: Sendable, Equatable {
         split = c.lenient(UsageTokens.self, forKey: .tokens)
     }
 
+    /// 두 몫의 합. 한쪽에만 있는 값은 그 값, 둘 다 없으면 없다.
+    static func + (a: UsageAmounts, b: UsageAmounts) -> UsageAmounts {
+        func sum<T: AdditiveArithmetic>(_ x: T?, _ y: T?) -> T? { x == nil && y == nil ? nil : (x ?? .zero) + (y ?? .zero) }
+        let split = a.split.map { x in b.split.map { UsageTokens(input: x.input + $0.input, cacheWrite: x.cacheWrite + $0.cacheWrite, cacheRead: x.cacheRead + $0.cacheRead, output: x.output + $0.output) } ?? x } ?? b.split
+        return UsageAmounts(costUsd: sum(a.costUsd, b.costUsd), inputTokens: sum(a.inputTokens, b.inputTokens), outputTokens: sum(a.outputTokens, b.outputTokens), split: split)
+    }
+
     /// 토큰의 합. 보고한 것이 없으면 nil.
     var tokens: Int? { split?.total ?? legacyTokens }
     private var legacyTokens: Int? { inputTokens == nil && outputTokens == nil ? nil : (inputTokens ?? 0) + (outputTokens ?? 0) }
@@ -67,11 +74,18 @@ struct UsageMemberRow: Decodable, Sendable, Equatable, Identifiable {
     var removed: Bool
     var lastAt: String
     var amounts: UsageAmounts
+    /// 0.4.0: AI 를 둘 이상 쓴 팀원의 AI 별 몫. 옛 서버거나 하나만 썼으면 비어 있다.
+    var shares: [UsageProviderAmounts] = []
     var id: String { memberId }
+    /// AI 별 몫. 하나만 썼으면 그 AI 가 전부이고, 여럿인데 몫을 모르면(옛 서버) nil.
+    var byProvider: [UsageProviderAmounts]? {
+        if providers.count == 1 { return [UsageProviderAmounts(provider: providers[0], amounts: amounts)] }
+        return shares.isEmpty ? nil : shares
+    }
 
-    enum CodingKeys: String, CodingKey { case memberId, projectId, name, kind, providers, removed, lastAt }
-    init(memberId: String, projectId: String, name: String, kind: String = "worker", providers: [String] = ["claude"], removed: Bool = false, lastAt: String = "", amounts: UsageAmounts) {
-        self.memberId = memberId; self.projectId = projectId; self.name = name; self.kind = kind; self.providers = providers; self.removed = removed; self.lastAt = lastAt; self.amounts = amounts
+    enum CodingKeys: String, CodingKey { case memberId, projectId, name, kind, providers, removed, lastAt, shares }
+    init(memberId: String, projectId: String, name: String, kind: String = "worker", providers: [String] = ["claude"], removed: Bool = false, lastAt: String = "", amounts: UsageAmounts, shares: [UsageProviderAmounts] = []) {
+        self.memberId = memberId; self.projectId = projectId; self.name = name; self.kind = kind; self.providers = providers; self.removed = removed; self.lastAt = lastAt; self.amounts = amounts; self.shares = shares
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -83,6 +97,7 @@ struct UsageMemberRow: Decodable, Sendable, Equatable, Identifiable {
         removed = c.lenient(Bool.self, forKey: .removed) ?? false
         lastAt = c.lenient(String.self, forKey: .lastAt) ?? ""
         amounts = try UsageAmounts(decoder)
+        shares = c.lenientArray(UsageProviderAmounts.self, forKey: .shares) ?? []
     }
 }
 

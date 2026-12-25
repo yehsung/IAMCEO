@@ -24636,17 +24636,6 @@
         }
       }
     },
-    "팀원이 일하면 Claude Code와 Codex가 보고한 수치가 여기에 쌓입니다." : {
-      "comment" : "T(F6) 설정 → AI 모델 → 사용량. 빈 기간의 줄 설명",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As your team works, the numbers Claude Code and Codex report add up here."
-          }
-        }
-      }
-    },
     "팀원이 자료를 올리면 여기에 모입니다." : {
       "localizations" : {
         "en" : {
@@ -41851,17 +41840,6 @@
         }
       }
     },
-    "캐시 읽기를 뺀 나머지 %@" : {
-      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Everything except cache reads: %@"
-          }
-        }
-      }
-    },
     "IAMCEO에서 일한 AI가 쓴 양만 셉니다. 터미널이나 다른 앱에서 쓴 양까지 세는 앱과는 숫자가 다를 수 있습니다." : {
       "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
       "localizations" : {
@@ -41981,17 +41959,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Everything is fine"
-          }
-        }
-      }
-    },
-    "나머지는 괜찮습니다" : {
-      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Everything else is fine"
           }
         }
       }
@@ -42163,17 +42130,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Just add"
-          }
-        }
-      }
-    },
-    "팀장도 쓰게 하기" : {
-      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Let staff use it"
           }
         }
       }
@@ -42354,6 +42310,184 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tokens are counted from %@. Earlier days show cost only."
+          }
+        }
+      }
+    },
+    "팀장도 %@ 쓰게 하기" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let staff use %@"
+          }
+        }
+      }
+    },
+    "팀장이 쓸 도구 고르기" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose tools for staff"
+          }
+        }
+      }
+    },
+    "지금 고칠 문제는 없습니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing needs fixing right now"
+          }
+        }
+      }
+    },
+    "그 밖의 문제는 없습니다" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No other problems"
+          }
+        }
+      }
+    },
+    "확인하지 못한 것 %lld개" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld not checked"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld not checked"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "확인하지 못한 것 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "다시 시작 필요" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart needed"
+          }
+        }
+      }
+    },
+    "쓰지 않음" : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not in use"
+          }
+        }
+      }
+    },
+    "로그인하면 %@를 쓰는 팀장이 일할 수 있습니다." : {
+      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in so staff can work with %@."
+          }
+        }
+      }
+    },
+    "캐시 읽기를 뺀 나머지만 넓혀 보기 · %@ (전체의 %@)" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoomed in: everything except cache reads · %1$@ (%2$@ of the total)"
+          }
+        }
+      }
+    },
+    "전체의 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of total"
+          }
+        }
+      }
+    },
+    "토큰 기록 없음" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tokens not recorded"
+          }
+        }
+      }
+    },
+    "사용한 날 평균 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ on average per active day"
+          }
+        }
+      }
+    },
+    "기간 전체의 비용 %@" : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cost for the whole period"
+          }
+        }
+      }
+    },
+    "팀원이 일하면 AI가 쓴 토큰과 비용이 여기에 쌓입니다." : {
+      "comment" : "0.4.0 사용량 그래프(설정 → AI 모델 → 사용량, 현황 → 계정·사용량)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As your team works, the tokens and cost the AI uses add up here."
           }
         }
       }

@@ -2,10 +2,10 @@ import SwiftUI
 
 // 설정 › AI 모델 › 실행 환경의 줄(DoctorModels.swift 의 DoctorSummary·DoctorCheck).
 // 0.4.0: 할 일이 있는 문제만 앞에 보인다: 무엇이 안 되는지(headline) → 왜·어떻게(fix) → 단추. 폴더 경로·PATH·설정 이름은 '자세히' 안에 둔다.
-//        괜찮은 것은 '모두 정상입니다' 한 줄로 접고, 펴면 항목마다 한 줄씩 보인다.
+//        나머지는 한 줄로 접는다. 참고할 것이나 확인하지 못한 것이 있으면 '모두 정상'이라고 하지 않고, 펴면 그것들이 맨 위에 온다.
 // 0.2.13: 단추 두 가지(DoctorAction).
 // - IAMCEO 가 git 훅을 꺼 둔 프로젝트마다 '다시 켜기' → 확인 창 → POST /api/devtools/git-hooks.
-// - 터미널에만 있는 도구 폴더 '팀장도 쓰게 하기' → 확인 창 → POST /api/devtools/service-path. 적용은 서버를 다시 시작한 뒤다.
+// - 터미널에만 있는 도구 폴더 '팀장도 Java 쓰게 하기'(여럿이면 '팀장이 쓸 도구 고르기') → 확인 창 → POST /api/devtools/service-path. 적용은 서버를 다시 시작한 뒤다.
 //   이 앱이 관리하는 서버면 확인 창에서 다시 시작까지 이어 한다(LocalHostService.canRestartServer). 아니면 더해 두기만 한다.
 // 옛 서버는 problem·more·label·actions 를 보내지 않는다. 그때는 항목 이름과 받은 글을 그대로 보인다. Mac·iPhone 이 같은 뷰를 쓴다.
 
@@ -14,9 +14,11 @@ import SwiftUI
 /// 앞에 보이는 문제 하나.
 struct DoctorProblemRow<Footer: View>: View {
     let check: DoctorCheck
+    /// 서버의 안내 대신 보일 글. 할 일이 바로 아래 단추에 있으면 긴 안내(어디로 가서, 터미널에서 …)가 필요 없다.
+    let advice: String?
     /// 글 아래에 붙는 단추들.
     let footer: Footer
-    init(check: DoctorCheck, @ViewBuilder footer: () -> Footer) { self.check = check; self.footer = footer() }
+    init(check: DoctorCheck, advice: String? = nil, @ViewBuilder footer: () -> Footer) { self.check = check; self.advice = advice; self.footer = footer() }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -29,7 +31,7 @@ struct DoctorProblemRow<Footer: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                     // 옛 서버(problem 없음)는 찾은 것도 앞에 둔다: 제목이 항목 이름뿐이라 그것만으로는 무엇이 안 되는지 모른다.
                     if check.problem?.isEmpty ?? true, let detail = check.detail, !detail.isEmpty { DoctorText(detail) }
-                    if let fix = check.fix, !fix.isEmpty { DoctorText(fix) }
+                    if let fix = advice ?? check.fix, !fix.isEmpty { DoctorText(fix) }
                 }
                 .accessibilityElement(children: .combine)
                 footer
@@ -56,9 +58,13 @@ struct DoctorRestRow<Footer: View>: View {
                     if let fix = check.fix, !fix.isEmpty { DoctorText(fix) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // 참고 알림은 확인 필요 색으로 재촉하지 않는다.
-                if check.advisory { DotValue(tone: .neutral, text: String(localized: "참고")) }
-                else { DotValue(tone: check.tone, text: check.stateLabel) }
+                // 접힌 줄이 센 것과 같은 말로 적는다. 참고 알림은 확인 필요 색으로 재촉하지 않는다.
+                switch check.standing {
+                case .note: DotValue(tone: .neutral, text: String(localized: "참고"))
+                case .restart: DotValue(tone: .neutral, text: String(localized: "다시 시작 필요"))
+                case .unused: DotValue(tone: .neutral, text: String(localized: "쓰지 않음"))
+                case .unchecked, .fine: DotValue(tone: check.tone, text: check.stateLabel)
+                }
             }
             .accessibilityElement(children: .combine)
             footer
@@ -68,7 +74,7 @@ struct DoctorRestRow<Footer: View>: View {
     }
 }
 
-/// 괜찮은 것 전부를 접은 한 줄. 줄 어디를 눌러도 펴고 접는다.
+/// 문제가 아닌 것 전부를 접은 한 줄. 줄 어디를 눌러도 펴고 접는다.
 struct DoctorSummaryRow: View {
     let summary: DoctorSummary
     @Binding var isExpanded: Bool
@@ -79,7 +85,7 @@ struct DoctorSummaryRow: View {
             withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { isExpanded.toggle() }
         } label: {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "checkmark.circle.fill").font(SetupFont.row).foregroundStyle(summary.problems.isEmpty ? CE.success : CE.ink3)
+                Image(systemName: "checkmark.circle.fill").font(SetupFont.row).foregroundStyle(summary.allFine ? CE.success : CE.ink3)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(summary.title).font(SetupFont.row).foregroundStyle(CE.ink)
                     Text(summary.hint).font(SetupFont.hint).foregroundStyle(CE.ink2)
@@ -136,6 +142,18 @@ private struct DoctorDetails: View {
     }
 }
 
+/// 끝난 일의 알림. 고친 항목은 점검표에서 빠지므로 접힌 줄 위에 따로 보인다.
+struct DoctorNotes: View {
+    let notes: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in DoctorText(note, tone: CE.success) }
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// 점검 줄의 작은 글(SetupFont.hint).
 private struct DoctorText: View {
     let text: String
@@ -159,8 +177,18 @@ struct DoctorSignInButton: View {
     @Environment(AppStore.self) private var store
     @State private var target: CLILoginTarget?
 
+    /// 이 문제를 로그인으로 풀 수 있으면 그 계정.
+    static func account(for check: DoctorCheck, in accounts: CLIAccountsPanel) -> CLIAccount? {
+        guard check.isProblem, check.actions.isEmpty, let account = accounts.account(check.id), account.installed, account.loggedIn == false else { return nil }
+        return account
+    }
+    /// 단추 위에 둘 짧은 글. 단추가 없으면 nil(서버의 긴 안내를 보인다).
+    static func advice(for check: DoctorCheck, in accounts: CLIAccountsPanel) -> String? {
+        account(for: check, in: accounts).map { String(localized: "로그인하면 \(CLIAccountText.name($0.cli))를 쓰는 팀장이 일할 수 있습니다.") }
+    }
+
     var body: some View {
-        if check.isProblem, check.actions.isEmpty, let account = store.cliAccounts.account(check.id), account.installed, account.loggedIn == false {
+        if let account = Self.account(for: check, in: store.cliAccounts) {
             Button("로그인") { target = CLILoginTarget(cli: account.cli) }
                 .ceSecondaryButton().controlSize(.small)
                 .disabled(store.connectionStatus != .connected)
@@ -197,9 +225,6 @@ struct DoctorActionsFooter: View {
             ForEach(check.actions.filter { panel.actionErrors[$0.id] != nil }) { action in
                 DoctorText("\(action.kind == .gitHooksRestore ? action.projectName : action.toolName): \(panel.actionErrors[action.id] ?? "")", tone: CE.danger)
             }
-            ForEach(Array((panel.actionNotes[check.id] ?? []).enumerated()), id: \.offset) { _, note in
-                DoctorText(note, tone: CE.success)
-            }
             if let restartError { DoctorText(restartError, tone: CE.danger) }
         }
         #if os(macOS)
@@ -213,7 +238,7 @@ struct DoctorActionsFooter: View {
                             titleVisibility: .visible, presenting: confirming) { target in
             switch target {
             case .hooks(let action):
-                Button("다시 켜기") { Task { await panel.restoreGitHooks(action, checkID: check.id, api: store.api) } }
+                Button("다시 켜기") { Task { await panel.restoreGitHooks(action, api: store.api) } }
             case .tools(let actions):
                 if canRestart { Button("추가하고 지금 다시 시작") { Task { await add(actions, restart: true) } } }
                 Button(canRestart ? "추가만 하기" : "추가") { Task { await add(actions, restart: false) } }
@@ -239,10 +264,9 @@ struct DoctorActionsFooter: View {
     /// 하나면 바로 누르는 단추, 여럿이면 골라서 더하는 메뉴(모두 또는 하나). 폴더마다 단추를 늘어놓지 않는다.
     @ViewBuilder private var addButton: some View {
         if addable.count == 1 {
-            Button { confirming = .tools(addable) } label: { label(String(localized: "팀장도 쓰게 하기"), busy: busy) }
+            Button { confirming = .tools(addable) } label: { label(DoctorActionText.addTitle(addable[0]), busy: busy) }
                 .ceSecondaryButton().controlSize(.small)
                 .disabled(locked)
-                .accessibilityHint(addable[0].toolName)
         } else {
             let tools = addable
             Menu {
@@ -252,7 +276,7 @@ struct DoctorActionsFooter: View {
                     Button(DoctorActionText.menuTitle(action, among: tools)) { confirming = .tools([action]) }
                 }
             } label: {
-                label(String(localized: "팀장도 쓰게 하기"), busy: busy, chevron: true)
+                label(String(localized: "팀장이 쓸 도구 고르기"), busy: busy, chevron: true)
             }
             .menuStyle(.button).menuIndicator(.hidden)
             .ceSecondaryButton().controlSize(.small).fixedSize()
@@ -290,7 +314,7 @@ struct DoctorActionsFooter: View {
     /// 더한 뒤 그 자리에서 다시 시작까지. 하나라도 거절되면 다시 시작하지 않고 까닭을 보인다('지금 다시 시작'은 남는다).
     private func add(_ actions: [DoctorAction], restart: Bool) async {
         restartError = nil
-        let done = await panel.addServicePaths(actions, checkID: check.id, api: store.api)
+        let done = await panel.addServicePaths(actions, api: store.api)
         if done, restart { await restartServer() }
     }
 
@@ -316,6 +340,9 @@ enum DoctorConfirmation: Equatable {
 
 /// 단추·확인 창 문구. 확인 창은 누르면 무엇이 달라지는지와 언제부터인지, 달라지지 않는 것을 적는다.
 enum DoctorActionText {
+    /// 도구가 하나일 때의 단추. 무엇을 쓰게 하는지가 단추에 있다.
+    static func addTitle(_ action: DoctorAction) -> String { String(localized: "팀장도 \(action.toolName) 쓰게 하기") }
+
     static func confirmTitle(_ target: DoctorConfirmation) -> String {
         switch target {
         case .hooks(let action): String(localized: "\(action.projectName)의 자동 검사를 다시 켤까요?")

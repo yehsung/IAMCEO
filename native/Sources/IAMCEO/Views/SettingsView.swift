@@ -13,10 +13,11 @@ final class SettingsNavigation {
     private(set) var revision = 0
     /// 0.2.11: 실행 환경을 연 뒤 확인 창을 바로 띄울 CLI(새 판 띠의 '업데이트', CLI 새 판 알림). 그 줄이 보이면 한 번 꺼내 쓴다.
     private(set) var pendingUpdate: (cli: String, at: Date)?
-    /// 0.4.0: 이번에 열 자리가 업데이트 줄이 있는 'AI 계정' 묶음인가(아니면 실행 환경).
+    /// 0.4.0: 이번에 열 자리가 버전과 업데이트가 있는 'AI 계정' 묶음인가(아니면 실행 환경).
     private(set) var opensAccounts = false
     func requestRuntime() { opensAccounts = false; pendingRuntime = true; revision &+= 1 }
-    func requestUpdate(cli: String) { pendingUpdate = (cli, Date()); requestRuntime(); opensAccounts = true }
+    /// 새 판 알림에서 온 길. `cli` 가 있으면 그 CLI 의 확인 창까지, 없으면(새 판이 여럿이거나 직접 올려야 할 때) 묶음만 연다.
+    func requestUpdate(cli: String?) { pendingUpdate = cli.map { ($0, Date()) }; requestRuntime(); opensAccounts = true }
     /// 그 CLI 의 요청이 30초 안에 있었으면 꺼내며 true. 늦게 나타난 줄이 오래된 요청으로 확인 창을 띄우지 않게 한다.
     func takeUpdate(cli: String, now: Date = Date()) -> Bool {
         guard let pending = pendingUpdate, pending.cli == cli else { return false }
@@ -145,6 +146,7 @@ struct SettingsView: View {
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// What the screen edits. `base` is the server value the edits are measured against.
     @State private var draft = Settings()
     @State private var base = Settings()
@@ -787,15 +789,15 @@ struct SettingsView: View {
     }
 
     /// B3: the server's check list (GET /api/doctor). 0.4.0: only what needs doing is spelled out; everything that is fine
-    /// is one folded line. An older server (and the sample) does not know the list: `DoctorReport.fallback` says what
-    /// /api/runtime knows in the same shape.
+    /// is one folded line. An older server does not know the list: `DoctorReport.fallback` says what
+    /// /api/runtime knows in the same shape. The sample has nothing to check.
     private var runtimeGroup: some View {
         let served = store.isDemo ? nil : doctor.report.flatMap { $0.checks.isEmpty ? nil : $0.checks }
         let checking = served == nil && !store.isDemo && !doctor.unsupported && doctor.error == nil
-        let summary = DoctorSummary(served ?? (checking ? [] : DoctorReport.fallback(store.runtime)))
+        // 점검표를 모르는 옛 서버만 아는 것으로 대신한다. 확인하는 중이거나 읽지 못했으면(샘플도) 정상이라고 말하지 않는다.
+        let summary = DoctorSummary(served ?? (doctor.unsupported && !store.isDemo ? DoctorReport.fallback(store.runtime) : []))
         let empty = summary.problems.isEmpty && summary.rest.isEmpty
-        let footnote: String? = store.isDemo ? String(localized: "샘플에는 연결된 실행 환경이 없습니다.")
-            : !checksOpen || empty ? nil
+        let footnote: String? = !checksOpen || empty ? nil
             : served != nil ? String(localized: "\(store.serverIsThisMac ? String(localized: "이 Mac") : String(localized: "연결된 Mac"))의 서버가 확인한 결과입니다. 로그인은 CLI가 남긴 기록으로 봅니다.")
             : String(localized: "로그인은 세션을 열 때 확인합니다.")
         return VStack(alignment: .leading, spacing: 10) {
@@ -806,16 +808,20 @@ struct SettingsView: View {
                 }
             }) {
                 if empty {
-                    SettingsRow(checking ? String(localized: "확인하는 중입니다") : String(localized: "아직 확인하지 못했습니다")) {
+                    SettingsRow(store.isDemo ? String(localized: "샘플에는 연결된 실행 환경이 없습니다.") : checking ? String(localized: "확인하는 중입니다") : String(localized: "아직 확인하지 못했습니다")) {
                         if checking { ProgressView().controlSize(.small) }
                     }
                 }
                 ForEach(Array(summary.problems.enumerated()), id: \.element.id) { index, check in
                     if index > 0 { RowDivider(inset: 0) }
-                    DoctorProblemRow(check: check) { checkFooter(check) }
+                    DoctorProblemRow(check: check, advice: store.isDemo ? nil : DoctorSignInButton.advice(for: check, in: store.cliAccounts)) { checkFooter(check) }
+                }
+                if !doctor.actionNotes.isEmpty {
+                    if !summary.problems.isEmpty { RowDivider(inset: 0) }
+                    DoctorNotes(notes: doctor.actionNotes)
                 }
                 if !summary.rest.isEmpty {
-                    if !summary.problems.isEmpty { RowDivider(inset: 0) }
+                    if !summary.problems.isEmpty || !doctor.actionNotes.isEmpty { RowDivider(inset: 0) }
                     DoctorSummaryRow(summary: summary, isExpanded: $checksOpen)
                     if checksOpen {
                         ForEach(summary.rest) { check in
@@ -857,7 +863,7 @@ struct SettingsView: View {
     @ViewBuilder private func checkFooter(_ check: DoctorCheck) -> some View {
         if !store.isDemo {
             DoctorSignInButton(check: check) { await doctor.load(store.api) }
-            if !check.actions.isEmpty || doctor.actionNotes[check.id] != nil { DoctorActionsFooter(check: check, panel: doctor) }
+            if !check.actions.isEmpty { DoctorActionsFooter(check: check, panel: doctor) }
         }
     }
 
@@ -1000,9 +1006,15 @@ struct SettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 8) {
+            // 큰 글자면 두 메뉴를 한 줄에 두지 않는다: 'medi…', 'Gemini 4 N…'처럼 고른 값이 잘린다.
+            if typeSize.isAccessibilitySize {
                 modelColumn(rank)
-                if rank.showsEffort { effortMenu(rank).frame(width: 124) }
+                if rank.showsEffort { effortMenu(rank) }
+            } else {
+                HStack(spacing: 8) {
+                    modelColumn(rank)
+                    if rank.showsEffort { effortMenu(rank).frame(width: 124) }
+                }
             }
             if let invalid {
                 Text(invalid).font(SetupFont.hint).foregroundStyle(CE.danger)

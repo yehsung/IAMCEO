@@ -481,7 +481,9 @@ final class PresentationTests: XCTestCase {
         }
         let future = DeliveryNoticeItem(id: "d", deliveryId: "d", memberId: "m", projectId: "p", phase: .needsOwner, reason: "future",
                                         note: "서버가 적은 설명", version: 1, allowedActions: [.recheck, .retryWithRisk])
-        XCTAssertEqual(future.reasonDescription, "상세 내용을 확인해 주세요")
+        // 0.5.0: 앱이 모르는 사유여도 서버의 안내는 버리지 않는다. 다시 보내기만 열리지 않는다.
+        XCTAssertEqual(future.reasonDescription, "서버가 적은 설명")
+        XCTAssertEqual(future.safeAllowedActions, [.recheck])
     }
 
     /// n-models-4: 인터넷 끊김·사용 한도로 멈춘 직원은 '상태 확인 불가'가 아니라 그 이유로 센다.

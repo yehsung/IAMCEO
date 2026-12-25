@@ -379,7 +379,7 @@ extension ContractTests {
         XCTAssertNil(try decode(ProjectState.self, #"{"project":{"id":"p"}}"#).deliveryNotices)
         let unknown = try decode(DeliveryNoticeItem.self, #"{"id":"d","phase":"needs_owner","reason":"future","allowedActions":["recheck","retry_with_risk","future"]}"#)
         XCTAssertEqual(unknown.safeAllowedActions, [.recheck])
-        XCTAssertEqual(unknown.reasonDescription, "상세 내용을 확인해 주세요")
+        XCTAssertEqual(unknown.reasonDescription, "상세 내용을 확인해 주세요", "서버가 안내를 적지 않은 때만 이 말이다")
         XCTAssertTrue(try decode(DeliveryNoticeItem.self, #"{"id":"d"}"#).safeAllowedActions.isEmpty)
         XCTAssertThrowsError(try object(DeliveryRecoveryRequest(operationId: "op", expectedVersion: 1, action: .retryWithRisk)))
         XCTAssertThrowsError(try object(DeliveryRecoveryRequest(operationId: "op", expectedVersion: 0, action: .recheck)))

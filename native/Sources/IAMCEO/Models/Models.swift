@@ -1530,7 +1530,7 @@ struct DeliveryNoticeItem: Codable, Sendable, Identifiable {
         return (allowedActions ?? []).filter { $0 != .unknown }
     }
     var reasonDescription: String {
-        guard let reason, Self.knownReasons.contains(reason) else { return String(localized: "상세 내용을 확인해 주세요") }
+        // 모르는 사유여도 서버의 안내는 보인다. 사유로 줄이는 것은 누를 수 있는 일(safeAllowedActions)뿐이다.
         // 0.2.6 Y: 서버가 정한 안내 문장은 영어 화면에서 영어로(ServerErrorText.displayNote). 한국어 화면은 그대로.
         return (note ?? recommendation?.text).map { ServerErrorText.displayNote($0) } ?? String(localized: "상세 내용을 확인해 주세요")
     }
@@ -1540,7 +1540,7 @@ struct DeliveryNoticeItem: Codable, Sendable, Identifiable {
         "draft_pending", "duplicate_draft", "log_missing", "log_incomplete", "session_unbound",
         "session_lost", "inflight_unsettled", "unsupported_schema", "source_changed", "retry_exhausted",
         "identity_changed", "complete_range_without_marker", "not_received",
-        // 서버가 실제로 내보내는 사유. 빠져 있으면 서버의 설명을 버리고 '상세 내용을 확인해 주세요'만 보인다.
+        // 서버가 실제로 내보내는 사유. 빠져 있으면 '다시 확인'과 '그만 보내기'만 나온다.
         "stalled", "stale_instruction", "legacy_unknown"
     ]
 }

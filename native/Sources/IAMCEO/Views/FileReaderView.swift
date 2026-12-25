@@ -157,6 +157,10 @@ private struct FileReaderContent: View {
         #endif
         .environment(\.readerViewport, viewport)
         .task(id: store.api.map(ObjectIdentifier.init)) { host = await FileHostConnection.current(store.api) }
+        // 판 줄(versionBlock)이 비어 있을 때도 돌게 늘 있는 바깥에 단다.
+        .task(id: "\(file.id):\(store.filesRevision):\(store.api.map { String(describing: ObjectIdentifier($0)) } ?? "")") {
+            if store.needsFileChain(file) { await store.loadFileChain(id: file.id) }
+        }
         .alert("원본을 읽지 못했습니다", isPresented: Binding(get: { pathFailure != nil }, set: { if !$0 { pathFailure = nil } })) {
             Button(String(localized: "alert.ok", defaultValue: "확인"), role: .cancel) {}
         } message: { Text(pathFailure ?? "") }
@@ -200,7 +204,6 @@ private struct FileReaderContent: View {
         // 0.2.10 창 묶음은 옛 판을 목록에 싣지 않는다: 받아 둔 옛 판까지 함께 보고(store.versionFiles), 모자라면 판 묶음을 받는다.
         let files = store.versionFiles
         let newest = FileVersions.newest(of: file, in: files)
-        Group {
         if newest.id != file.id {
             // 몇 번째 판인지도 밝힌다('이전 판' 줄의 '판 N'과 같은 번호).
             let number = FileVersions.number(of: file, in: files)
@@ -231,10 +234,6 @@ private struct FileReaderContent: View {
                     }
                 }
             }
-        }
-        }
-        .task(id: "\(file.id):\(store.filesRevision):\(store.api.map { String(describing: ObjectIdentifier($0)) } ?? "")") {
-            if store.needsFileChain(file) { await store.loadFileChain(id: file.id) }
         }
     }
 

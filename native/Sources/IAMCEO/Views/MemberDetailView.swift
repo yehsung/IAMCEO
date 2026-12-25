@@ -102,42 +102,37 @@ struct MemberDetailView: View {
     @ViewBuilder private func deliveryPlate(_ m: Member) -> some View {
         if let summary = store.deliverySummary(memberID: m.id), !store.isArchive {
             let page = store.deliveryPages[m.id]
-            Group {
-                // A-60: the full plate only when the CEO has to act (or the notices failed to load). Ordinary waiting —
-                // the member is busy, waking, or a turn ahead is being confirmed — is one line in 대기열 below.
-                if summary.needsOwnerCount > 0 || store.deliveryErrors[m.id] != nil {
-                    DeliveryNoticeView(summary: summary, items: page?.items ?? [], canWrite: store.canWrite,
-                        pendingIDs: store.deliveryChecking, error: store.deliveryErrors[m.id],
-                        hasOlder: page?.nextBefore != nil,
-                        onLoadOlder: { Task { await store.loadDeliveryNotices(memberID: m.id, older: true) } },
-                        onOpenMessage: { id in
-                            openChat(m, messageID: id)
-                        }, onOpenReference: { ref in
-                            if ref.type == "message" { openChat(m, messageID: ref.id); return }
-                            leaveDetail()
-                            switch ref.type {
-                            case "decision": router.openDecision(ref.id)
-                            case "file", "attachment": router.openFile(ref.id, from: panel)
-                            default: router.go(.home)
-                            }
-                        }, onAction: { item, action, risk in
-                            Task { _ = await store.recoverDelivery(item, action: action, acceptDuplicateRisk: risk) }
-                        })
-                    if store.deliveryErrors[m.id] != nil {
-                        Button("전달 안내 다시 읽기") { Task { await store.loadDeliveryNotices(memberID: m.id) } }
-                            .ceGhostButton().controlSize(.small).disabled(store.connectionStatus != .connected)
-                    }
+            // A-60: the full plate only when the CEO has to act (or the notices failed to load). Ordinary waiting —
+            // the member is busy, waking, or a turn ahead is being confirmed — is one line in 대기열 below.
+            if summary.needsOwnerCount > 0 || store.deliveryErrors[m.id] != nil {
+                DeliveryNoticeView(summary: summary, items: page?.items ?? [], canWrite: store.canWrite,
+                    pendingIDs: store.deliveryChecking, error: store.deliveryErrors[m.id],
+                    hasOlder: page?.nextBefore != nil,
+                    onLoadOlder: { Task { await store.loadDeliveryNotices(memberID: m.id, older: true) } },
+                    onOpenMessage: { id in
+                        openChat(m, messageID: id)
+                    }, onOpenReference: { ref in
+                        if ref.type == "message" { openChat(m, messageID: ref.id); return }
+                        leaveDetail()
+                        switch ref.type {
+                        case "decision": router.openDecision(ref.id)
+                        case "file", "attachment": router.openFile(ref.id, from: panel)
+                        default: router.go(.home)
+                        }
+                    }, onAction: { item, action, risk in
+                        Task { _ = await store.recoverDelivery(item, action: action, acceptDuplicateRisk: risk) }
+                    })
+                if store.deliveryErrors[m.id] != nil {
+                    Button("전달 안내 다시 읽기") { Task { await store.loadDeliveryNotices(memberID: m.id) } }
+                        .ceGhostButton().controlSize(.small).disabled(store.connectionStatus != .connected)
                 }
             }
-            .task(id: "\(store.writeNamespace)|\(m.projectId)|\(m.id)") {
-                // 이 상세가 화면에 떠 있는 동안만 전달 안내를 자동으로 다시 읽게 한다. 닫으면 task가 취소되어 풀린다.
-                let owner = UUID(), memberID = m.id
-                store.watchDeliveryNotices(memberID: memberID, owner: owner)
-                defer { store.unwatchDeliveryNotices(owner: owner) }
-                await store.loadDeliveryNotices(memberID: memberID)
-                while !Task.isCancelled { do { try await Task.sleep(for: .seconds(3600)) } catch { break } }
-            }
         }
+    }
+
+    /// 전달 안내를 따라 읽을 때의 열쇠. 읽을 것이 없으면 nil.
+    private func deliveryWatchKey(_ m: Member) -> String? {
+        store.deliverySummary(memberID: m.id) != nil && !store.isArchive ? "\(store.writeNamespace)|\(m.projectId)|\(m.id)" : nil
     }
 
     private func freshReceipts(_ m: Member) -> [OperationReceipt] {
@@ -322,6 +317,16 @@ struct MemberDetailView: View {
                     // A manual session has no settings here: only its folder, so no empty fold without one.
                     if m.origin != "manual" || !m.cwd.isEmpty { configPlate(m) }
                     activityPlate(m)
+                }
+                // 전달 안내가 없어 판이 비어 있는 동안에도 돌게 늘 있는 칸에 단다.
+                .task(id: deliveryWatchKey(m)) {
+                    guard deliveryWatchKey(m) != nil else { return }
+                    // 이 상세가 화면에 떠 있는 동안만 전달 안내를 자동으로 다시 읽게 한다. 닫으면 task가 취소되어 풀린다.
+                    let owner = UUID(), memberID = m.id
+                    store.watchDeliveryNotices(memberID: memberID, owner: owner)
+                    defer { store.unwatchDeliveryNotices(owner: owner) }
+                    await store.loadDeliveryNotices(memberID: memberID)
+                    while !Task.isCancelled { do { try await Task.sleep(for: .seconds(3600)) } catch { break } }
                 }
                 .frame(maxWidth: 760, alignment: .leading)
                 // The plates start where the name in the drawer header does (18), as the web dialog's body does.

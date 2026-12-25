@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 가운데 대화: 기억해 둔 셈이 새로 한 셈과 같은지, Mac 의 메신저 모양·한 줄 입력칸이 제 화면에서만 켜지는지.
+/// 0.4.0 가운데 대화: 기억해 둔 셈이 새로 한 셈과 같은지, Mac 의 메신저 모양·한 줄 입력칸이 제 화면에서만 켜지는지.
 @MainActor final class ChatMemoTests: XCTestCase {
     private var stores: [AppStore] = []
     override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = [] }
@@ -36,6 +36,7 @@ import XCTest
         rows.map { row in
             switch row {
             case .day(let id, let label, let gap): "\(id)|\(label)|\(gap)"
+            case .unread(let gap): "unread|\(gap)"
             case .message(let message, let gap, let bubble, let end): "\(message.id)|\(message.body)|\(gap)|\(bubble)|\(end)"
             }
         }

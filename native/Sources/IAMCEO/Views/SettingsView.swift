@@ -635,8 +635,7 @@ struct SettingsView: View {
     private var showsChecks: Bool { draft.checks != nil && store.projects.contains { $0.secretaryMode == true } }
     /// 0.4.0 자동 검사(A-6). 칸을 주는 서버에만 있다. 빠짐 확인을 끄면 서버는 글 확인도 돌리지 않으므로 흐리게 둔다.
     private var checksGroup: some View {
-        SettingsGroup(String(localized: "자동 검사"), footnote: store.serverSecretaryAlways ? String(localized: "지켜보기는 돌려보내지 않고 기록만 해요.")
-                                                                               : String(localized: "비서 모드를 켠 프로젝트에서만 돌아요. 지켜보기는 돌려보내지 않고 기록만 해요.")) {
+        SettingsGroup(String(localized: "자동 검사"), footnote: String(localized: "지켜보기는 돌려보내지 않고 기록만 해요.")) {
             SettingsRow(String(localized: "시킨 일 빠짐 확인"), hint: store.calling(String(localized: "대표님이 시킨 일을 하나씩 나눠, 빠진 채 완료하면 돌려보내요.")), stacksOnPhone: true) {
                 checkSegments(String(localized: "시킨 일 빠짐 확인"), \.items)
             }

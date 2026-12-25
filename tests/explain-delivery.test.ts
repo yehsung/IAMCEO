@@ -44,7 +44,7 @@ describe("새 칸은 아는 앱에만", () => {
     const paths = [`/api/sync?projectId=${t.project.id}`, `/api/sync?projectId=${t.project.id}&lite=1`, `/api/projects/${t.project.id}/state`, `/api/projects/${t.project.id}/decisions?status=open`, `/api/decisions/${card.id}`];
     for (const path of paths) for (let round = 0; round < 2; round++) {
       expect([path, of(await get(path, app("0.4.0")))]).toEqual([path, JSON.parse(JSON.stringify(card))]);
-      expect(of(await get(path, app("0.4.1", "macos"))).toolPermission!.explainText).toEqual(explainText);
+      expect(of(await get(path, app("0.5.0", "macos"))).toolPermission!.explainText).toEqual(explainText);
       for (const headers of [app("0.3.5"), app("0.3.4", "macos"), app("dev"), {}]) expect([path, of(await get(path, headers))]).toEqual([path, JSON.parse(JSON.stringify(old))]);
     }
   });

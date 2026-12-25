@@ -220,7 +220,7 @@ enum CLIUpdateText {
         lines.append(info.latestVerified ? String(localized: "IAMCEO가 화면 견본으로 확인한 판입니다.")
                                          : String(localized: "아직 IAMCEO가 확인하지 않은 판이라 화면 판독이 어긋날 수 있습니다."))
         if let live = info.liveSessions, live > 0 {
-            lines.append(String(localized: "떠 있는 총괄·팀장 \(live)명은 쉬는 때에 같은 대화로 다시 열려 새 판을 씁니다(일하는 중이면 그 턴이 끝난 뒤)."))
+            lines.append(String(localized: "실행 중인 AI \(live)명은 대기 중일 때 같은 대화로 다시 열려 새 버전을 씁니다(일하는 중이면 해당 턴이 끝난 뒤)."))
         }
         if let command = info.manualCommand, !command.isEmpty { lines.append(String(localized: "서버가 있는 Mac에서 실행할 명령: \(command)")) }
         lines.append(String(localized: "실패하면 옛 판이 그대로 남습니다."))

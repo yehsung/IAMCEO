@@ -15,7 +15,7 @@ private actor FakePages: MemberRecordService {
 /// 앱 위에 떠 있는 시트.
 @MainActor private final class Cover { var up = true }
 
-/// 0.4.1: 지난 기록 찾기(capabilities.recall)를 켠 비서 모드에서 팀 소식 칸과 팀장 대화방을 없앤다. 꺼진 서버는 앞 판과 같다.
+/// 0.4.0: 지난 기록 찾기(capabilities.recall)를 켠 비서 모드에서 팀 소식 칸과 팀장 대화방을 없앤다. 꺼진 서버는 앞 판과 같다.
 @MainActor final class RoomsHiddenTests: XCTestCase {
     private let mode = ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: "pm")
     private let roster = [Member(id: "pm", projectId: "p", name: "학습 웹 총괄", kind: "conductor"),

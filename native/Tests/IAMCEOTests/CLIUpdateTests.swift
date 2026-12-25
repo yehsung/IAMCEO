@@ -118,13 +118,13 @@ import XCTest
         XCTAssertEqual(CLIUpdateText.confirmTitle(claude), "Claude Code 2.1.323 → 2.1.332")
         let message = CLIUpdateText.confirmMessage(claude)
         XCTAssertTrue(message.contains("아직 IAMCEO가 확인하지 않은 판이라 화면 판독이 어긋날 수 있습니다."))
-        XCTAssertTrue(message.contains("떠 있는 총괄·팀장 3명은 쉬는 때에 같은 대화로 다시 열려 새 판을 씁니다(일하는 중이면 그 턴이 끝난 뒤)."))
+        XCTAssertTrue(message.contains("실행 중인 AI 3명은 대기 중일 때 같은 대화로 다시 열려 새 버전을 씁니다(일하는 중이면 해당 턴이 끝난 뒤)."))
         XCTAssertTrue(message.contains("brew upgrade --cask claude-code@latest"))
         XCTAssertTrue(message.contains("실패하면 옛 판이 그대로 남습니다."))
         var verified = claude; verified.latestVerified = true; verified.liveSessions = 0
         let quiet = CLIUpdateText.confirmMessage(verified)
         XCTAssertTrue(quiet.contains("IAMCEO가 화면 견본으로 확인한 판입니다."))
-        XCTAssertFalse(quiet.contains("떠 있는"))
+        XCTAssertFalse(quiet.contains("실행 중인 AI"))
     }
 
     // MARK: 이 기기 값과 서버 스냅샷

@@ -177,8 +177,8 @@ describe("반영(W11, §12-1)", () => {
     const after = t.store.getWorktree(wt.id)!;
     expect(after).toMatchObject({ mergeCommit: M, mergeBaseBefore: B, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, ffPending: false });
     expect(after.mergedAt).not.toBeNull();
-    expect(t.store.listActivity(t.lead.id).some(a => a.text.includes(`본판 반영 ${M.slice(0, 9)} · 커밋 1 · 파일 1`))).toBe(true);
-    expect(t.store.listActivity(member.id).some(a => a.text.includes("본판 반영"))).toBe(true);
+    expect(t.store.listActivity(t.lead.id).some(a => a.text.includes(`프로젝트에 합침 ${M.slice(0, 9)} · 커밋 1 · 파일 1`))).toBe(true);
+    expect(t.store.listActivity(member.id).some(a => a.text.includes("프로젝트에 합침"))).toBe(true);
     expect(git(t.work, "status", "--porcelain").out).toBe("");
     expect(existsSync(join(t.home, "run", `wt-${wt.id}.merge-msg`))).toBe(false);
     expect(await codeOf(t.orch.teamMerge(t.lead, { member: "pay", userQuote: "결제 붙인 것 본판에 반영해 주세요" }))).toBe("merge_nothing");

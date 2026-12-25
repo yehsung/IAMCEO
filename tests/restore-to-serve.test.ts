@@ -101,7 +101,9 @@ test("백업 → 새 Mac 의 빈 홈에 복원 → 조정 → 재개 → 서버 
     messages.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor);
-  expect(messages).toHaveLength(251);
+  // 비서 없이 쓰던 백업이라 0.4.0 이 처음 켜질 때 비서가 생기고 그 안내 글이 하나 는다. 옮겨 온 글은 그대로다.
+  expect(messages.filter(message => message.id === "msg_first" || message.who === "옮길 총괄")).toHaveLength(251);
+  expect(messages).toHaveLength(252);
   const first = messages.find(message => message.id === "msg_first")!;
   expect(first.body).toBe("첫 지시");
   expect(first.attachments[0]!.path.startsWith(join(realpathSync(join(root, "new-mac")), ".iamceo", "uploads"))).toBe(true);

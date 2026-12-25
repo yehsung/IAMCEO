@@ -161,6 +161,7 @@ import XCTest
         let server = WriteTestServer(), router = Router()
         server.change {
             $0.dropMessage = true; $0.messageLookupStatus = 503
+            $0.state.project.connection = ProjectConnection(ok: true)
             $0.state.messages = [Message(id: "ask", projectId: "p", at: SampleWorkspace.format(Date().addingTimeInterval(-60)), memberId: "s",
                                          body: "진행할까요?", choices: ["네", "아니요"])]
         }

@@ -211,28 +211,32 @@ describe("정기 백업은 서버를 멈추지 않는다", () => {
     await manager.stop();
   });
 
+  // 파일이 없어진 것으로는 백업이 실패하지 않는다(빼고 담는다). 읽지 못하는 것이 있어야 실패한다.
+  const block = (path: string) => { fs.unlinkSync(path); fs.mkdirSync(path); };
+  const unblock = (path: string, bytes: Buffer) => { fs.rmdirSync(path); fs.writeFileSync(path, bytes, { mode: 0o600 }); };
+
   test("타이머의 재시도는 실패가 이어질수록 간격을 늘리고, 성공하면 처음으로 돌아간다", async () => {
     const f = fixture(1);
     let now = Date.parse(at);
     const manager = new BackupManager({ home: f.home, backupDir: f.root, now: () => new Date(now) });
     const original = fs.readFileSync(f.paths[0]!);
-    fs.unlinkSync(f.paths[0]!);
+    block(f.paths[0]!);
     await manager.tick();
     expect(manager.lastError).not.toBeNull();
     const firstError = manager.lastError;
     // 원인이 사라져도 5분 안에는 타이머가 다시 돌리지 않는다.
-    fs.writeFileSync(f.paths[0]!, original, { mode: 0o600 });
+    unblock(f.paths[0]!, original);
     now += 299_999;
     await manager.tick();
     expect(manager.lastError).toBe(firstError);
     expect(f.names()).toEqual([]);
     // 두 번째 실패 뒤에는 10분을 기다린다.
-    fs.unlinkSync(f.paths[0]!);
+    block(f.paths[0]!);
     now += 1;
     await manager.tick();
     expect(manager.lastError).not.toBe(firstError);
     const secondError = manager.lastError;
-    fs.writeFileSync(f.paths[0]!, original, { mode: 0o600 });
+    unblock(f.paths[0]!, original);
     now += 599_999;
     await manager.tick();
     expect(manager.lastError).toBe(secondError);
@@ -242,11 +246,11 @@ describe("정기 백업은 서버를 멈추지 않는다", () => {
     expect(manager.lastError).toBeNull();
     expect(f.names()).toHaveLength(1);
     // 성공한 뒤의 첫 실패는 다시 5분부터다.
-    fs.unlinkSync(f.paths[0]!);
+    block(f.paths[0]!);
     now += 86_400_000;
     await manager.tick();
     expect(manager.lastError).not.toBeNull();
-    fs.writeFileSync(f.paths[0]!, original, { mode: 0o600 });
+    unblock(f.paths[0]!, original);
     now += 300_000;
     await manager.tick();
     expect(manager.lastError).toBeNull();
@@ -258,9 +262,9 @@ describe("정기 백업은 서버를 멈추지 않는다", () => {
     const f = fixture(1);
     const manager = new BackupManager({ home: f.home, backupDir: f.root, now: () => new Date(at) });
     const original = fs.readFileSync(f.paths[0]!);
-    fs.unlinkSync(f.paths[0]!);
+    block(f.paths[0]!);
     await expect(manager.run()).rejects.toThrow();
-    fs.writeFileSync(f.paths[0]!, original, { mode: 0o600 });
+    unblock(f.paths[0]!, original);
     expect(await manager.run()).not.toBeNull();
   });
 

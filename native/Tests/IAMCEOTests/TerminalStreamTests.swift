@@ -73,22 +73,27 @@ final class TerminalStreamTests: XCTestCase {
 
     /// 읽던 연결이 끊기면 서버가 CLI 를 맨 아래로 돌린다. 다시 붙으면 앱만 올라가 있는 것으로 안다.
     @MainActor func testADroppedReadingStreamEndsInsteadOfReattaching() async throws {
+        let steady = try await receivesUntilReadingEnds(readyAt: 1)
+        XCTAssertEqual(steady, 2)
+        let retried = try await receivesUntilReadingEnds(readyAt: 2)
+        XCTAssertEqual(retried, 3, "붙기 전의 실패는 한 번 다시 해 본다")
+    }
+
+    /// 그물은 연결마다 새로 만든다: dispose() 가 세션을 무효화해, 같은 세션으로 또 붙으면 NSException 으로 시험이 죽는다.
+    @MainActor private func receivesUntilReadingEnds(readyAt: Int) async throws -> Int {
         let network = try IsolatedTestNetwork { _ in IsolatedTestHTTPReply(status: 503) }
-        for (failsFirst, expected) in [(false, 2), (true, 3)] { // 붙기 전의 실패는 한 번 다시 해 본다.
-            var receives = 0
-            let client = TerminalStreamClient(session: network.session, receiveMessage: { _ in
-                receives += 1
-                if receives == (failsFirst ? 2 : 1) { return .string(#"{"type":"ready","mode":"control","cols":100,"rows":30}"#) }
-                throw URLError(.networkConnectionLost)
-            })
-            let done = expectation(description: "reading ended")
-            client.onControlEnded = { done.fulfill() }
-            client.connect(api: network.makeAPIClient(), memberID: "m", mode: .control, leaseID: "lease", sizePolicy: .core, purpose: .reading(announced: true))
-            await fulfillment(of: [done], timeout: 5)
-            XCTAssertEqual(receives, expected)
-            client.dispose()
-        }
-        await network.close()
+        var receives = 0
+        let client = TerminalStreamClient(session: network.session, receiveMessage: { _ in
+            receives += 1
+            if receives == readyAt { return .string(#"{"type":"ready","mode":"control","cols":100,"rows":30}"#) }
+            throw URLError(.networkConnectionLost)
+        })
+        let done = expectation(description: "reading ended")
+        client.onControlEnded = { done.fulfill() }
+        client.connect(api: network.makeAPIClient(), memberID: "m", mode: .control, leaseID: "lease", sizePolicy: .core, purpose: .reading(announced: true))
+        await fulfillment(of: [done], timeout: 5)
+        client.dispose(); await network.close()
+        return receives
     }
 
     /// 재현: 위를 보는 중 다른 기기가 크기를 바꿔 화면을 다시 받으면 가장 오래된 지난 줄로 튀었다.

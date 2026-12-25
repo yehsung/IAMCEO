@@ -72,7 +72,8 @@ enum LaunchOptions {
         if let count = fast ?? value(after: "--panel-cycle").flatMap(Int.init) {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(8))
-                guard let router else { return }
+                // 창이 쓰지 않는 여분의 Router(MainWindow.windowRouter)도 여기를 지난다. 그것까지 돌면 두 번이 겹쳐 재진다.
+                guard let router, router.store != nil else { return }
                 guard router.panels else {
                     NSLog("[MOTION] no side panel here, cycling tabs instead")
                     await MotionMeter.cycleTabs(router, count: count, every: .milliseconds(fast == nil ? 600 : 90))
@@ -94,8 +95,9 @@ enum LaunchOptions {
             }
         }
         if let count = chatScrollCycle {
-            Task { @MainActor in
+            Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(8))
+                guard router?.store != nil else { return }
                 await MotionMeter.cycleChat(count)
             }
         }

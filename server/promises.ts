@@ -9,7 +9,7 @@ import { ERROR_CODES } from "../shared/error-codes.ts";
 import { newId } from "./db.ts";
 import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
 import { lastSaidBefore, SAID_FRESH_MS, type SuggestionAnswer } from "./opener-consent.ts";
-import { nodToOffer } from "./owner-nods.ts";
+import { agreesToTell, mayAgreeToTell, nodToOffer } from "./owner-nods.ts";
 import { closePromise, daysSaid, promiseOf, promiseRows, sameDeed, savePromise, saysDone, saysNotYet, saysWillDo, type PromiseFacts, type PromiseKind, type PromiseRow } from "./promise-book.ts";
 import { ownerWordsStay } from "./recall-cuts.ts";
 import { spokenNow } from "./schedule-consent.ts";
@@ -96,13 +96,13 @@ export function takePromiseAnswer(store: Store, message: Message, now: number): 
   const { facts } = row, pressed = noFile ? facts.choices.indexOf(words) : -1, asked = `약속 물음 ${bracketed(facts.question)}`;
   const between = !!said && !!store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(message.projectId, message.id, said.at, message.at);
   const late = Date.parse(message.at) - Date.parse(said?.at ?? message.at), alone = noFile && !between;
-  const told = alone && late <= TOLD_MS && row.kind === "promise_done" ? saysDone(words) ? "yes" : saysNotYet(words) ? "no" : null : null, nod = told ?? (alone && late <= SAID_FRESH_MS ? nodToOffer(message.body) : null);
+  const told = alone && late <= TOLD_MS && row.kind === "promise_done" ? saysDone(words) ? "yes" : saysNotYet(words) ? "no" : null : null, nod = told ?? (alone && late <= SAID_FRESH_MS ? nodToOffer(message.body) ?? (row.kind === "promise" && agreesToTell(message.body) ? "yes" : null) : null);
   const answer: SuggestionAnswer = pressed === 0 || pressed < 0 && nod === "yes" ? "yes" : pressed === 1 || nod === "no" ? "no" : "said";
   // 답한 뒤에 덧붙인 글은 대표가 제 말로 쓴 것이다. 단추를 또 눌렀거나 마음을 바꾼 것만 본다.
   if (row.answer !== null && row.answer !== "said" && answer === "said") return null;
   if (row.answer !== answer) store.db.query("UPDATE secretary_openers SET answer = ?, answer_message_id = ?, updated_at = ? WHERE id = ?").run(answer, message.id, now, row.id);
   const note = (text: string): Answered => ({ answer, line: `\n[서버가 붙임, 대표 말 아님] ${text}` });
-  if (answer === "said") return note(`바로 앞 비서 글은 ${asked}이다. 이 글이 그 답인지는 글을 읽고 정한다. ${row.kind === "promise" && alone && nodToOffer(message.body) === "yes" ? `서버는 아직 예약하지 않았다. 좋다는 답이면 이 글과 #${facts.base} 를 근거로 그날(${facts.when.date} ${facts.when.time}) \`schedule\`의 create 를 쓴다. ` : ""}다른 때에 알려 달라고 하면 그 말을 근거로 \`schedule\`의 create 를 쓴다.`);
+  if (answer === "said") return note(`바로 앞 비서 글은 ${asked}이다. 이 글이 그 답인지는 글을 읽고 정한다. ${row.kind === "promise" && alone && (nodToOffer(message.body) === "yes" || mayAgreeToTell(message.body)) ? `서버는 아직 예약하지 않았다. 좋다는 답이면 이 글과 #${facts.base} 를 근거로 그날(${facts.when.date} ${facts.when.time}) \`schedule\`의 create 를 쓴다. ` : ""}다른 때에 알려 달라고 하면 그 말을 근거로 \`schedule\`의 create 를 쓴다.`);
   if (row.kind === "promise_done") {
     if (answer === "yes" && facts.scheduleId) closePromise(store.db, facts.scheduleId, now);
     return note(answer === "yes" ? `${asked}에 대표가 했다고 답했다. 그것을 기다리던 일이 있으면 이어서 하고, 없으면 한 문장만 답한다. 다른 결재나 다른 일의 답이 아니다.`

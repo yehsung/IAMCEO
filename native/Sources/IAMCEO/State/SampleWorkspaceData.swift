@@ -40,8 +40,8 @@ enum SampleWorkspaceData {
    "briefing": true,
    "suggestions": true,
    "ownerMemory": true,
-   "recall": false,
-   "projectMemory": false,
+   "recall": true,
+   "projectMemory": true,
    "siteLogin": false,
    "siteLoginView": false
   }
@@ -4330,8 +4330,8 @@ enum SampleWorkspaceData {
    "briefing": true,
    "suggestions": true,
    "ownerMemory": true,
-   "recall": false,
-   "projectMemory": false,
+   "recall": true,
+   "projectMemory": true,
    "siteLogin": false,
    "siteLoginView": false
   }

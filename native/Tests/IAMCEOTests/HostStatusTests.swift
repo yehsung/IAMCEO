@@ -875,7 +875,8 @@ private final class HomeServer: @unchecked Sendable {
     private let lock = NSLock()
     private var counts: [String: Int] = [:]
     private var capabilitiesBody: String
-    private var reply = IsolatedTestHTTPReply(data: Data(HostStatusTests.json.utf8))
+    /// 실제 시계로 그리는 홈이라 초기화 시각은 먼 뒷날로 둔다. 지나간 창은 '초기화됨'이라 iPhone 한 줄 요약에서 빠진다.
+    private var reply = IsolatedTestHTTPReply(data: Data(HostStatusTests.json.replacingOccurrences(of: #""resetsAt":"2026"#, with: #""resetsAt":"2099"#).utf8))
     /// 서버가 주는 프로젝트 상태(마지막으로 본 상태로도 쓴다).
     static let projectState = ProjectState(
         project: Project(id: "p", now: (1...6).map { "지금 상황 \($0)번째 줄: 결제 연동과 환불 화면을 손보는 중입니다." }.joined(separator: "\n"),

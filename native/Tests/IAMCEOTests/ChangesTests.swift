@@ -315,7 +315,7 @@ final class ChangesTests: XCTestCase {
     func testCardSaysOnlyWhatTheServerDid() {
         func text(_ kind: DecisionChange.Kind, _ state: DecisionChange.State) -> String? { ChangeText.card(DecisionChange(kind: kind, state: state)) }
         XCTAssertNil(text(.merge, .asked)); XCTAssertNil(text(.merge, .unknown)); XCTAssertNil(text(.unknown, .done))
-        XCTAssertEqual(text(.merge, .done), "반영했어요"); XCTAssertEqual(text(.push, .running), "GitHub에 올리는 중이에요"); XCTAssertEqual(text(.pr, .failed), "GitHub에 올리지 못했어요")
+        XCTAssertEqual(text(.merge, .done), "합쳤어요"); XCTAssertEqual(text(.push, .running), "GitHub에 올리는 중이에요"); XCTAssertEqual(text(.pr, .failed), "GitHub에 올리지 못했어요")
         for state in [ReviewItemState.State.same, .changed, .gone] { XCTAssertNotEqual(ChangeText.state(state), "반영됨") }
         XCTAssertNil(ChangeText.state(.unknown))
     }

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.0 본사 비서: iPhone 의 본사가 다른 프로젝트의 비서와 같은 틀로 보이고, 옛 서버와 비서 모드 프로젝트는 예전 그대로다(0.4.1 부터 Mac 도 이 틀이다).
+/// 0.4.0 본사 비서: iPhone 과 Mac 의 본사가 다른 프로젝트의 비서와 같은 틀로 보이고, 옛 서버의 본사는 예전 그대로다.
 /// iPhone 갈래(showsHqFront)를 켜서 Mac 시험에서도 본다.
 @MainActor
 final class HqFrontTests: XCTestCase {

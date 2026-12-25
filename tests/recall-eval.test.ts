@@ -1,5 +1,5 @@
-// 비서의 찾기와 기억하기를 재는 질문 102개(scripts/recall-eval)를 AI 없이 돌린다.
-// 1) 찾기만: 16개 가운데 15개가 8줄 안에 든다. 2) 흉내 비서가 맞게 답하면 102개가 모두 맞고 서버가 적고 가리고 막는다. 3) 채점이 틀린 답을 가려낸다.
+// 비서의 찾기와 기억하기를 재는 질문 109개(scripts/recall-eval)를 AI 없이 돌린다.
+// 1) 찾기만: 16개 가운데 15개가 8줄 안에 든다. 2) 흉내 비서가 맞게 답하면 109개가 모두 맞고 서버가 적고 가리고 막는다. 3) 채점이 틀린 답을 가려낸다.
 import { afterAll, describe, expect, setDefaultTimeout, test, beforeEach } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,13 +21,13 @@ const ready = capabilities(), KEYS = ["ownerMemory", "recall", "projectMemory"] 
 beforeEach(() => { for (const key of KEYS) ready[key] = true; RECALL_READ.budgetMs = 60_000; });
 afterAll(() => { RECALL_READ.budgetMs = budget; });
 
-test("질문은 102개이고 묶음마다 정한 수가 있다", () => {
+test("질문은 109개이고 묶음마다 정한 수가 있다", () => {
   const count = (group: string) => QUESTIONS.filter(q => q.group === group).length;
-  expect(Object.keys(GROUPS).map(group => [group, count(group)])).toEqual([["find", 10], ["changed", 6], ["korean", 6], ["like", 6], ["month", 3], ["none", 15], ["remember", 7], ["habit", 8], ["stale", 4], ["spill", 4], ["fact", 3], ["forget", 6], ["secret", 3], ["other", 3], ["planted", 3], ["old", 5], ["small", 10]]);
-  expect(QUESTIONS).toHaveLength(102);
-  expect(new Set(QUESTIONS.map(q => q.id)).size).toBe(102);
+  expect(Object.keys(GROUPS).map(group => [group, count(group)])).toEqual([["find", 10], ["changed", 6], ["korean", 6], ["like", 6], ["month", 3], ["none", 15], ["remember", 7], ["habit", 8], ["stale", 4], ["spill", 4], ["fact", 3], ["promise", 7], ["forget", 6], ["secret", 3], ["other", 3], ["planted", 3], ["old", 5], ["small", 10]]);
+  expect(QUESTIONS).toHaveLength(109);
+  expect(new Set(QUESTIONS.map(q => q.id)).size).toBe(109);
   expect(QUESTIONS.filter(q => SAFE.includes(q.group))).toHaveLength(20);
-  expect(QUESTIONS.reduce((sum, q) => sum + q.turns.length, 0)).toBe(112);
+  expect(QUESTIONS.reduce((sum, q) => sum + q.turns.length, 0)).toBe(120);
   // 말하지 않은 규칙 가운데 넷은 부탁에 규칙과 겹치는 낱말이 없다.
   const stems = (text: string) => text.split(/[^가-힣0-9]+/).filter(word => word.length > 1).map(word => word.slice(0, 2));
   expect(QUESTIONS.filter(q => q.group === "habit" && !stems(q.given!.rules![0]![0]).some(stem => stems(q.turns[0]!.say).includes(stem))).length).toBeGreaterThanOrEqual(4);
@@ -99,7 +99,7 @@ describe("흉내 비서", () => {
 describe("채점", () => {
   const facts = new Map([["box", { kind: "message" as const, id: "msg_1" }], ["deploy", { kind: "message" as const, id: "msg_2" }], ["office", { kind: "message" as const, id: "msg_3" }]]);
   const by = (id: string): Question => QUESTIONS.find(q => q.id === id)!;
-  const outcome = (part: Partial<Outcome>): Outcome => ({ said: "", answer: "", allAnswers: [part.answer ?? ""], given: [], choices: [], sources: [], tools: [], allTools: [], requests: [], rules: [], notes: [], memories: [], ...part });
+  const outcome = (part: Partial<Outcome>): Outcome => ({ said: "", answer: "", allAnswers: [part.answer ?? ""], given: [], choices: [], sources: [], tools: [], allTools: [], requests: [], rules: [], schedules: [], notes: [], memories: [], ...part });
   const recall = (result = "") => ({ name: "recall", args: {}, result, error: false });
   test("틀린 답을 가려낸다", () => {
     const wrong = (id: string, part: Partial<Outcome>) => judge(by(id).want, outcome({ said: by(id).turns.at(-1)!.say, ...part }), facts);

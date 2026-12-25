@@ -71,6 +71,7 @@ test("능력 값: 가릴 칸이 없으면 찾기를 열지 않고, 찾기와 기
   expect(able()).toEqual([true, true]);
   expect(able({ recall: false })).toEqual([false, false]);
   expect(able({ ownerMemory: false })).toEqual([true, false]);
+  ready.recall = false;
   expect(v040On(t.store.db, "recall")).toBe(false);
   ready.projectMemory = true; ready.recall = true; ready.ownerMemory = false;
   expect([v040On(t.store.db, "recall"), v040On(t.store.db, "projectMemory")]).toEqual([true, false]);

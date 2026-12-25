@@ -94,7 +94,7 @@ import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyS
 import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
-import { formatSystem, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
+import { formatSystem, isResumeWork, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
 import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
 import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
 import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
@@ -1713,7 +1713,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    */
   private progressReportFrom(run: ExecutionJournal, own: string): string | null {
     const deliveries = run.deliveryIds.map(id => this.getDelivery(id)).filter((d): d is Delivery => !!d && d.memberId === run.memberId);
-    if (deliveries.some(d => d.kind === "system" && d.text.startsWith(formatSystem("보고 보완: 실행 ")))) return own;
+    if (deliveries.some(d => d.kind === "system" && d.text.startsWith(formatSystem("보고 보완: 실행 ")) && !isResumeWork(d.text))) return own;
     if (this.getMember(run.memberId)?.kind === "worker") return null;
     // 0.3.0: 비서 요청(request)으로 깬 PM 의 턴도 대표의 일이다(모드가 꺼진 프로젝트에는 이 종류가 없다).
     return deliveries.some(d => d.wake && (d.kind === "user_message" || d.kind === "answer" || d.kind === "request")) ? own : null;
@@ -2514,7 +2514,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   patchWorktree(id: string, patch: WorktreePatch): WorktreeRecord {
     return this.transaction(() => {
       const before = this.getWorktree(id);
-      if (!before) throw new ApiError(404, "작업본 기록을 찾을 수 없습니다", "worktree_not_found");
+      if (!before) throw new ApiError(404, "작업 폴더 기록을 찾을 수 없습니다", "worktree_not_found");
       const sets: string[] = [], values: SQLQueryBindings[] = [];
       for (const [key, column] of Object.entries(WORKTREE_COLUMNS) as [keyof WorktreePatch, string][]) {
         if (!(key in patch)) continue;
@@ -2981,7 +2981,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private connectionOf(id: string, runnerEnabled: boolean, archived: boolean): ProjectConnection {
     if (archived) return { ok: false, reason: "archived", detail: "보관된 프로젝트입니다. 보관함에서 꺼내면 쓸 수 있습니다" };
     if (this.runnerUsable(runnerEnabled) || this.hasLiveManual(id)) return { ok: true, reason: null, detail: null };
-    if (!runnerEnabled) return { ok: false, reason: "runner_off", detail: "AI가 아직 연결되지 않았습니다. 총괄을 시작하세요" };
+    if (!runnerEnabled) return { ok: false, reason: "runner_off", detail: "AI가 아직 연결되지 않았습니다. 팀 화면에서 시작하세요" };
     const health = this.runnerHealth.get(this.effectiveBackend());
     return { ok: false, reason: "backend_down", detail: `herdr-core에 연결할 수 없습니다. 연결되면 쓸 수 있습니다${health?.detail ? ` (${health.detail})` : ""}` };
   }
@@ -3154,7 +3154,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const leadLang = lead?.kind === "conductor" ? this.defaultLeadLang(lead.name, project.name) : null;
       const name = this.projectConductorName(patch.name, leadLang ?? "ko");
       if (lead && leadLang && this.row("SELECT 1 FROM members WHERE project_id = ? AND id != ? AND name = ?", id, lead.id, name)) {
-        throw new ApiError(409, "새 총괄 이름과 같은 팀장이 있습니다", "lead_name_taken");
+        throw new ApiError(409, "PM 이름과 같은 팀장이 있습니다", "lead_name_taken");
       }
     }
     return { ...patch };
@@ -3434,7 +3434,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.transaction(() => {
       const project = this.requireProject(input.projectId);
       checkMemberText(input.name, input.role, input.kind);
-      if (input.kind === "worker" && RESERVED_HANDLES.has(input.handle)) throw new ApiError(400, `총괄 자리의 핸들이라 팀장에게 쓸 수 없습니다: ${input.handle}`, "handle_reserved");
+      if (input.kind === "worker" && RESERVED_HANDLES.has(input.handle)) throw new ApiError(400, `PM 자리의 핸들이라 팀장에게 쓸 수 없습니다: ${input.handle}`, "handle_reserved");
       if (!HANDLE_RE.test(input.handle)) throw new ApiError(400, "핸들은 영문 소문자로 시작하고 영문 소문자·숫자·_·- 만 쓸 수 있습니다(32자 이내)", "handle_invalid");
       // 0.4.0: 비서는 프로젝트에 하나다. 전환과 띄우기가 겹쳐도 둘째가 생기지 않는다(핸들은 secretary-2 로 비켜 갈 수 있어 핸들로는 막히지 않는다).
       if (input.kind === "secretary" && this.getSecretary(input.projectId)) throw new ApiError(409, "이 프로젝트에는 이미 비서가 있습니다", "secretary_exists");

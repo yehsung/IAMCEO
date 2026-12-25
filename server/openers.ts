@@ -286,7 +286,7 @@ export function briefingFacts(port: SignalPort, projectId: string, now: number, 
     const rec = d.options.find(o => o.k === d.rec)?.label;
     return { id: d.id, line: `${said(d.title)}${d.items ? ` — 정할 것 ${d.items.length}가지` : rec ? ` — 추천 ${said(rec)}` : ""}` };
   });
-  const decide = [...decisions, ...(decisions.length < SHOWN ? board.open.filter(r => unmerged(port, r, now)).map(r => ({ id: `${r.id}:unmerged`, line: `${title(r)} — 다 만들었고 아직 반영 안 함` })) : [])];
+  const decide = [...decisions, ...(decisions.length < SHOWN ? board.open.filter(r => unmerged(port, r, now)).map(r => ({ id: `${r.id}:unmerged`, line: `${title(r)} — 다 만들었고 아직 프로젝트에 합치지 않음` })) : [])];
 
   const before = { blocked: new Set(last?.blocked), decide: new Set(last?.decide) }, left = stuck.length + decide.length > 0;
   if (!done.length && !stuck.some(s => !before.blocked.has(s.id) && s.fresh()) && !decide.some(d => !before.decide.has(d.id)) && !(left && last?.at && now - last.at >= REPEAT_MS)) return null;

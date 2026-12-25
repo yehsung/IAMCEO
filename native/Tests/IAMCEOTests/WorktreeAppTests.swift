@@ -56,8 +56,8 @@ final class WorktreeAppTests: XCTestCase {
 
         // 칸이 없으면 지금 글 그대로, worktree 면 작업본 팀장 상한.
         XCTAssertEqual(waitReasonLabel("run_limit", used: 4, limit: 4), "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(4/4)")
-        XCTAssertEqual(waitReasonLabel("run_limit", used: 2, limit: 2, scope: "worktree"), "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(2/2)")
-        XCTAssertEqual(waitReasonLabel("run_limit", scope: "worktree"), "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중")
+        XCTAssertEqual(waitReasonLabel("run_limit", used: 2, limit: 2, scope: "worktree"), "작업 폴더를 따로 쓰는 팀장의 동시 실행 한도가 다 차서 차례를 기다리는 중(2/2)")
+        XCTAssertEqual(waitReasonLabel("run_limit", scope: "worktree"), "작업 폴더를 따로 쓰는 팀장의 동시 실행 한도가 다 차서 차례를 기다리는 중")
         XCTAssertEqual(waitReasonLabel("run_limit", used: 2, limit: 2, scope: "build"), "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(2/2)", "모르는 범위는 지금 글")
         XCTAssertEqual(waitReasonLabel("member_busy", scope: "worktree"), "지금 하던 일이 끝나면 전달")
 
@@ -68,7 +68,7 @@ final class WorktreeAppTests: XCTestCase {
                               deliveryInfo: [MessageDeliveryInfo(deliveryId: "d", memberId: "w", waitReason: "run_limit", runLimit: DeliveryRunLimit(used: 2, limit: 2, scope: "worktree"))],
                               delivery: "queued")
         let lines = ChatDeliveryWait.lines(message, target: nil)
-        XCTAssertEqual(lines.first?.label(), "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(2/2)")
+        XCTAssertEqual(lines.first?.label(), "작업 폴더를 따로 쓰는 팀장의 동시 실행 한도가 다 차서 차례를 기다리는 중(2/2)")
         // 범위만 바뀌어도 말풍선이 다시 그려진다.
         var other = message
         other.deliveryInfo?[0].runLimit = DeliveryRunLimit(used: 2, limit: 2)
@@ -96,11 +96,11 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertEqual(project.worktreesOff, WorktreesOff(code: "worktree_not_git", text: "서버가 준 글"))
         XCTAssertNil(try decode(Project.self, #"{"id":"p","worktreesOff":"no"}"#).worktreesOff)
         XCTAssertEqual(WorktreeText.status(split: false), "팀장들이 프로젝트 폴더를 함께 써요.")
-        XCTAssertEqual(WorktreeText.explanation(nil, off: project.worktreesOff, mergesFreely: false), "따로 나누지 못한 까닭: git 저장소가 아니에요", "화면 언어로 다시 그린다")
+        XCTAssertEqual(WorktreeText.explanation(nil, off: project.worktreesOff, mergesFreely: false), "따로 나누지 못한 이유: git 저장소가 아니에요", "화면 언어로 다시 그린다")
         XCTAssertEqual(WorktreeText.offReason(WorktreesOff(code: "worktree_new_reason", text: "서버가 준 글")), "서버가 준 글", "모르는 까닭")
         XCTAssertNil(WorktreeText.explanation(nil, off: nil, mergesFreely: false))
         // 지금은 못 나누지만 남은 폴더가 있는 프로젝트.
-        XCTAssertEqual(WorktreeText.explanation(ProjectWorktrees(enabled: false, base: "main"), off: project.worktreesOff, mergesFreely: false), "따로 나누지 못한 까닭: git 저장소가 아니에요")
+        XCTAssertEqual(WorktreeText.explanation(ProjectWorktrees(enabled: false, base: "main"), off: project.worktreesOff, mergesFreely: false), "따로 나누지 못한 이유: git 저장소가 아니에요")
     }
 
     /// 폴더가 없는 팀장에게만, 저절로 나누는 서버에서만 까닭을 보인다.
@@ -114,7 +114,7 @@ final class WorktreeAppTests: XCTestCase {
         var other = project; other.id = "q"
         XCTAssertNil(WorktreeText.sharedLine(member, project: other, always: true), "다른 프로젝트의 상태를 붙이지 않는다")
         project.worktrees = nil; project.worktreesOff = WorktreesOff(code: "worktree_submodules", text: "")
-        XCTAssertEqual(WorktreeText.sharedLine(member, project: project, always: true), "프로젝트 폴더를 함께 써요. 따로 나누지 못한 까닭: 서브모듈이 있어 폴더를 나누지 않아요")
+        XCTAssertEqual(WorktreeText.sharedLine(member, project: project, always: true), "프로젝트 폴더를 함께 써요. 따로 나누지 못한 이유: 서브모듈이 있어 폴더를 나누지 않아요")
         project.worktreesOff = nil
         XCTAssertNil(WorktreeText.sharedLine(member, project: project, always: true), "아직 확인하지 못했다")
 
@@ -272,8 +272,8 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertEqual(list.rows.map(\.id), ["a"])
         XCTAssertEqual(WorktreeText.outputsLine(list.outputs!), "파일 2개 · 1.5 GB")
 
-        XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 0), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
-        XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 4), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다. 산출물 4개는 지우지 않고 남깁니다.")
+        XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 0), "합치지 않은 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
+        XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 4), "합치지 않은 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다. 산출물 4개는 지우지 않고 남깁니다.")
         let refusal = WorktreeArchiveRefusal(ignored: (1...10).map { "f\($0)" }, largeFiles: ["big.mov"], outFiles: 1)
         XCTAssertEqual(WorktreeText.refusalMessage(refusal, limit: 3),
                        "이 파일들은 보관되지 않고 지워집니다.\n무시 파일: f1, f2, f3 외 7개\n50MB 넘는 파일: big.mov\n산출물 1개는 지우지 않고 남깁니다.")

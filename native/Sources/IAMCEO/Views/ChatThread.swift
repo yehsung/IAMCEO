@@ -83,7 +83,7 @@ private struct ChatConversation: View {
     @State private var presentedPreview = false
     /// 0.3.1: 빈 화면 감시·읽던 자리 감시의 상태 상자(참조라 바꿔도 몸체를 다시 계산하지 않는다).
     @State private var blankWatch = ChatBlankWatch()
-    /// 0.4.1: 글 목록에서 셈한 행. 재료가 같으면 다시 셈하지 않는다.
+    /// 0.4.0: 글 목록에서 셈한 행. 재료가 같으면 다시 셈하지 않는다.
     @State private var rowMemo = ChatRowMemo()
     @Environment(\.chatRoomy) private var roomy
     /// 0.3.4: 방금 도착해 떠오를 글.
@@ -285,7 +285,7 @@ private struct ChatConversation: View {
                 .background { ChatScrollHostProbe(anchor: anchor, scope: scopeID).frame(width: 0, height: 0) }
                 // The one content column (880 with 24 gutters, so cards and bubbles line up with the docked composer).
                 // 새 글이 붙는 동안의 빈 자리는 LazyVStack 밖의 여백이다. 안에 조건부 행으로 두면 목록의 배치가 끝없이 돌아 앱이 굳는다(12-23 시험).
-                // 0.4.1: 세 칸 화면은 여백 40(좁으면 20). 글 폭은 입력칸과 같이 많아야 800 이다. 다른 화면은 ceContentColumn 과 같은 값이다.
+                // 0.4.0: 세 칸 화면은 여백 40(좁으면 20). 글 폭은 입력칸과 같이 많아야 800 이다. 다른 화면은 ceContentColumn 과 같은 값이다.
                 .padding(.horizontal, look.gutter)
                 .padding(.top, 14).padding(.bottom, !isMac && context.messenger && needsGlideRoom(pillSpace: pillSpace) ? 72 : 0)
                 .frame(maxWidth: 880)
@@ -713,7 +713,7 @@ private struct ChatConversation: View {
         #endif
         if anchor.isInteracting && !wasInteracting { intentUsed = false }
         if wasInteracting != anchor.isInteracting { wasInteracting = anchor.isInteracting }
-        // 0.4.1: 오른쪽 칸을 여닫아 줄바꿈이 다시 됐다. 위의 어림이 크게 바뀌어 읽던 행이 화면 밖으로 나갔으면 그 행으로 되돌린다
+        // 0.4.0: 오른쪽 칸을 여닫아 줄바꿈이 다시 됐다. 위의 어림이 크게 바뀌어 읽던 행이 화면 밖으로 나갔으면 그 행으로 되돌린다
         // (행이 아직 보이면 아래의 '읽던 자리 지키기'가 맞춘다).
         let width = frames.values.map(\.width).max() ?? 0
         let rewrapped = blankWatch.rowWidth > 0 && width > 0 && abs(blankWatch.rowWidth - width) > 0.5
@@ -1194,7 +1194,7 @@ enum ChatThreadRow: Identifiable {
     }
 }
 
-/// 0.4.1: 행을 정하는 재료. 이것이 같으면 행도 같다.
+/// 0.4.0: 행을 정하는 재료. 이것이 같으면 행도 같다.
 struct ChatRowInput: Equatable {
     var messages = ChatThreadContent(items: [])
     /// 비서 칸에서만 채운다(비서가 쓴 글을 가른다).
@@ -1338,7 +1338,7 @@ private struct ChatRowContext {
     var requestCards: [String: [OwnerRequest]] = [:]
     /// 0.3.1(A4): 결재 카드를 다 열린 카드로 그릴 비서 글(같은 결재를 가리키는 글 가운데 가장 최근 것).
     var decisionCards: Set<String> = []
-    /// 0.3.4: 비서 칸의 메신저 모양(iPhone, 0.4.1 Mac 의 세 칸 화면).
+    /// 0.3.4: 비서 칸의 메신저 모양(iPhone, 0.4.0 Mac 의 세 칸 화면).
     var messenger = false
     var look = ChatLook()
     /// 내 글 가운데 가장 최근 글.
@@ -1371,7 +1371,7 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
 /// 묶음 사이·말하는 쪽이 바뀌는 곳은 12(메신저 묶기). 시각은 묶음의 마지막 말풍선에만 단다(groupEnd).
 /// 0.3.4 `clock`(iPhone 비서 칸): 글마다 시각을 다는 대신, 날이 바뀌거나 30분 넘게 떨어진 곳에 가운데 시각 한 줄('오늘 14:20'·'15:05').
 /// `unread`: 이 글 앞에 '여기부터 새 글' 줄을 둔다(ChatReadMark).
-/// 0.4.1 `look`: Mac 의 세 칸 화면은 같은 사람 2·바뀌는 곳 12. `cards`: 카드 앞뒤는 2분 안이라도 틈을 더 둔다.
+/// 0.4.0 `look`: Mac 의 세 칸 화면은 같은 사람 2·바뀌는 곳 12. `cards`: 카드 앞뒤는 2분 안이라도 틈을 더 둔다.
 @MainActor func chatThreadRows(_ messages: [Message], bubbles: Set<String> = [], clock: Bool = false, look: ChatLook = ChatLook(),
                                cards: ChatCardSpacing = ChatCardSpacing(), unread: String? = nil) -> [ChatThreadRow] {
     // Mac 의 메신저 모양.

@@ -725,7 +725,7 @@ func projectRailLine(_ project: ProjectSummary) -> String {
     if project.blockedCount > 0 { return String(localized: "승인 창 앞 \(project.blockedCount)명") }
     if project.errorCount > 0 { return String(localized: "오류 \(project.errorCount)명") }
     if project.presentedWorkingCount > 0 { return String(localized: "\(project.presentedWorkingCount)명 일하는 중") }
-    if !project.isHq && !project.runnerEnabled { return String(localized: "총괄 시작 전") }
+    if !project.isHq && !project.runnerEnabled { return String(localized: "시작 전") }
     // "N명 대기" read as N people waiting on the CEO; idle members are simply resting (the status label's wording).
     if project.memberCount > 0 { return String(localized: "모두 쉬는 중") }
     return String(localized: "아직 팀원 없음")
@@ -739,7 +739,7 @@ func projectUrgentLine(_ project: ProjectSummary, blockedRequests: Int = 0) -> S
     if project.errorCount > 0 { return String(localized: "오류 \(project.errorCount)명") }
     if blockedRequests > 0 { return String(localized: "막힌 요청 \(blockedRequests)건") }
     if project.presentedWorkingCount > 0 { return String(localized: "\(project.presentedWorkingCount)명 일하는 중") }
-    if !project.isHq && !project.runnerEnabled { return String(localized: "총괄 시작 전") }
+    if !project.isHq && !project.runnerEnabled { return String(localized: "시작 전") }
     return project.memberCount > 0 ? String(localized: "쉬는 중") : String(localized: "아직 팀원 없음")
 }
 /// 글이 이미 결재 수를 말하고 그것이 확인할 일의 전부면 배지를 두지 않는다(같은 수를 두 번 적지 않는다).

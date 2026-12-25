@@ -18,7 +18,7 @@ struct MemberDetailView: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
-    /// 0.4.1: 오른쪽 '현황' 칸 안의 한 겹. 닫기 대신 뒤로가 있고, 연결 줄은 대화 위에 이미 있다.
+    /// 0.4.0: 오른쪽 '현황' 칸 안의 한 겹. 닫기 대신 뒤로가 있고, 연결 줄은 대화 위에 이미 있다.
     @Environment(\.sidePanel) private var panel
     let memberID: String
     private let onClose: (() -> Void)?
@@ -826,7 +826,7 @@ struct MemberDetailView: View {
             } else if legacy {
                 teamNote(teamLegacyNote)
             } else if wakeable && !runnerOn {
-                teamNote(String(localized: "실행이 꺼져 있어 깨울 수 없습니다. 팀 화면에서 총괄을 시작하세요."))
+                teamNote(String(localized: "실행 중이 아니어서 깨울 수 없습니다. 팀 화면에서 시작하세요."))
             }
             if let note {
                 teamStatus(note, icon: "paperplane")

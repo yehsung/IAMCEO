@@ -28,10 +28,10 @@ const DAY = "내일 아침 9시에 매출 정리해 줘";
 describe("누가 받나", () => {
   test("켜진 서버의 비서만. 끈 서버의 비서, PM, 팀장, 비서 모드를 끈 프로젝트의 총괄은 예전 그대로다", async () => {
     const t = await world(), pay = await withWorker(t), names = (m: typeof t.pm) => listAgentTools(t.store.requireMember(m.id), t.orch).map(tool => tool.name);
-    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk"]);
+    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk", "recall"]);
     for (const m of [t.pm, pay]) expect(names(m)).not.toContain("schedule");
     ready.schedules = false;
-    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "remember", "first_talk"]);
+    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "remember", "first_talk", "recall"]);
     expect((await t.call(t.secretary, "schedule", { action: "list" })).isError).toBe(true);
     ready.schedules = true;
     const off = await started();
@@ -57,10 +57,10 @@ describe("누가 받나", () => {
   test("켜기 전에 뜬 비서는 쉬는 때 같은 대화로 한 번 다시 열린다. 꺼진 서버의 적용 기록에는 예약이 없다", async () => {
     ready.schedules = false;
     const t = await world(), before = t.store.requireMember(t.secretary.id).sessionId, opened = () => t.runner.starts.filter(s => s.memberId === t.secretary.id);
-    expect(t.store.getAppliedConfig(t.secretary.id)?.talkRole).toBe("memory+first_talk");
+    expect(t.store.getAppliedConfig(t.secretary.id)?.talkRole).toBe("memory+first_talk+recall+notes");
     ready.schedules = true;
     await t.orch.pump(t.secretary.id);
-    await until(() => t.store.getAppliedConfig(t.secretary.id)?.talkRole === "secretary+memory+first_talk", "비서 다시 열기");
+    await until(() => t.store.getAppliedConfig(t.secretary.id)?.talkRole === "secretary+memory+first_talk+recall+notes+promises", "비서 다시 열기");
     expect(opened()).toHaveLength(2);
     expect(opened()[1]).toMatchObject({ resume: true });
     expect(t.store.requireMember(t.secretary.id).sessionId).toBe(before);

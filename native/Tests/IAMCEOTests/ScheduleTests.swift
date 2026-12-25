@@ -281,7 +281,7 @@ final class ScheduleTests: XCTestCase {
         router.aingStageAttached = true
         router.openSchedules(focus: "a")
         XCTAssertEqual(router.aingStage?.tab, .schedules); XCTAssertEqual(router.aingStage?.scheduleID, "a")
-        // 0.4.1: Mac 의 세 칸에서는 '지금' 칸 안에서 연다.
+        // 0.4.0: Mac 의 세 칸에서는 '지금' 칸 안에서 연다.
         let store = DeskFixture.store(); defer { store.prepareForReplacement() }
         let desk = DeskFixture.router(store)
         desk.closePanel(); desk.openSchedules(focus: "a")

@@ -269,7 +269,7 @@ enum WorktreeText {
 
     /// 상태 줄 아래의 설명. 나누는 프로젝트면 끝난 일이 언제 어디에 합쳐지는지와 전부터 있던 팀장, 아니면 나누지 못한 까닭(모르면 nil).
     static func explanation(_ info: ProjectWorktrees?, off: WorktreesOff?, mergesFreely: Bool) -> String? {
-        guard let info, info.enabled else { return off.map { String(localized: "따로 나누지 못한 까닭: \(offReason($0))") } }
+        guard let info, info.enabled else { return off.map { String(localized: "따로 나누지 못한 이유: \(offReason($0))") } }
         var lines = [mergesFreely ? String(localized: "끝난 일은 묻지 않고 프로젝트에 합쳐요.") : String(localized: "끝난 일은 먼저 여쭤본 뒤 프로젝트에 합쳐요.")]
         if !info.base.isEmpty { lines.append(String(localized: "합치는 곳은 프로젝트 폴더의 \(info.base) 브랜치예요.")) }
         lines.append(String(localized: "전부터 있던 팀장은 파일을 고칠 일이 오면 그때 폴더를 받아요."))
@@ -333,7 +333,7 @@ enum WorktreeText {
     static func sharedLine(_ member: Member, project: Project?, always: Bool) -> String? {
         guard always, member.worktree == nil, member.kind == "worker", member.origin != "manual", let project, project.id == member.projectId else { return nil }
         if project.worktrees?.enabled == true { return String(localized: "프로젝트 폴더에서 일해요. 파일을 고칠 일이 오면 작업 폴더를 따로 받아요.") }
-        return project.worktreesOff.map { String(localized: "프로젝트 폴더를 함께 써요. 따로 나누지 못한 까닭: \(offReason($0))") }
+        return project.worktreesOff.map { String(localized: "프로젝트 폴더를 함께 써요. 따로 나누지 못한 이유: \(offReason($0))") }
     }
 
     /// 치워 둔 작업본(removed): 터미널 이어 열기 명령을 끄는 까닭.
@@ -347,7 +347,7 @@ enum WorktreeText {
 
     /// '보관하고 치우기' 확인 창의 글(산출물 수 포함, §12-4).
     static func archiveMessage(outFiles: Int) -> String {
-        let lead = String(localized: "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
+        let lead = String(localized: "합치지 않은 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
         return outFiles > 0 ? lead + " " + String(localized: "산출물 \(outFiles)개는 지우지 않고 남깁니다.") : lead
     }
 

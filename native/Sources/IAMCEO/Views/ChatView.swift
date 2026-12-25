@@ -12,7 +12,7 @@ import UIKit
 // Delivery stays honest and compact: "시간  전달 대기 / 보냄 / 보류 / 받음 / 실패". "받음" is never "done"; what a label
 // means is a tooltip (Mac) or a tap popover, never a standing line of text.
 // Mac: AppShell docks the shared ComposerBar under this screen, bound to `router.chatTarget`, so no composer here.
-// 0.4.1: Mac 의 비서 틀은 이 화면이 아니라 DeskChat(SecretaryDesk.swift)이 같은 ChatThread 를 그린다.
+// 0.4.0: Mac 의 비서 틀은 이 화면이 아니라 DeskChat(SecretaryDesk.swift)이 같은 ChatThread 를 그린다.
 // iOS: the composer is inline at the bottom; the recipient is picked by chips. (The recipients column is the wide
 // layout, which only Mac reaches: the iOS app is iPhone-only and iPad is not supported.)
 
@@ -70,7 +70,7 @@ struct ChatView: View {
                 // 0.3.4: 비서 칸(bare)의 머리(메뉴·아잉이·결재)는 AppShell.secretaryHeader 가 그린다.
                 if !bare, !store.isArchive, let member = scope.currentMember {
                     ToolbarItem(placement: .topBarTrailing) {
-                        let title = member.kind == "worker" ? String(localized: "\(member.name) 팀원 보기") : String(localized: "\(chatLeadLabel(member)) 보기")
+                        let title = member.kind == "worker" ? String(localized: "\(member.name) 팀원 보기") : String(localized: "\(store.replyName(member)) 보기")
                         Button { router.openMember(member.id) } label: { Image(systemName: "person.crop.circle") }
                             .help(title)
                             .accessibilityLabel(title)

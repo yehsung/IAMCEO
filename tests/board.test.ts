@@ -376,7 +376,7 @@ describe("ask_close", () => {
     await ended(t, v.id);
     await t.orch.closeMember(v.id);
     expect(t.store.requireDecision(e.id)).toMatchObject({ status: "closed", closeKind: null, closedBy: "시스템" });
-    expect(t.store.requireDecision(e.id).closeReason).toContain("명부에서 빠져");
+    expect(t.store.requireDecision(e.id).closeReason).toContain("팀원 목록에서 빠져");
     expect((await t.api("POST", `/api/decisions/${e.id}/reopen`)).status).toBe(409);
   });
 });

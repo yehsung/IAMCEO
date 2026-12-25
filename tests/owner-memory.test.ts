@@ -28,20 +28,20 @@ async function world() {
 describe("누가 받나", () => {
   test("도구와 지침은 켜진 서버의 비서에게만. 기억이 없어도 적는 법은 싣고, 끈 서버는 예전 그대로다", async () => {
     const t = await world(), pay = await withWorker(t), names = (m: Member) => listAgentTools(t.store.requireMember(m.id), t.orch).map(tool => tool.name), rules = (id: string) => t.runner.starts.filter(s => s.memberId === id).at(-1)!.rules;
-    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk"]);
+    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk", "recall"]);
     expect(rules(t.secretary.id)).toContain(memoryPart([]));
-    expect(t.store.getAppliedConfig(t.secretary.id)?.talkRole).toBe("secretary+memory+first_talk");
+    expect(t.store.getAppliedConfig(t.secretary.id)?.talkRole).toBe("secretary+memory+first_talk+recall+notes+promises");
     for (const m of [t.pm, pay]) {
       expect(names(m)).not.toContain("remember");
       expect(rules(m.id)).not.toContain(HEAD);
       expect(t.store.getAppliedConfig(m.id)).not.toHaveProperty("talkRole");
     }
     ready.ownerMemory = false;
-    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "first_talk"]);
+    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "first_talk", "recall"]);
     expect((await t.call(t.secretary, "remember", { action: "list" })).isError).toBe(true);
     const off = await secretaryOn(), plain = off.runner.starts.filter(s => s.memberId === off.secretary.id).at(-1)!.rules;
     expect(plain).not.toContain(HEAD);
-    expect(off.store.getAppliedConfig(off.secretary.id)?.talkRole).toBe("secretary+first_talk");
+    expect(off.store.getAppliedConfig(off.secretary.id)?.talkRole).toBe("secretary+first_talk+recall+promises");
     expect(off.store.getAppliedConfig(off.secretary.id)).not.toHaveProperty("ownerMemory");
     ready.ownerMemory = true;
     const other = await started();

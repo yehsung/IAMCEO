@@ -148,6 +148,7 @@ import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
 import { openers, type Openers } from "./openers.ts";
 import { countEmptyPromise } from "./empty-promises.ts";
+import { remindForget } from "./forget-follow.ts";
 import { notesOn } from "./project-notes.ts";
 import { mayRecall } from "./recall-may.ts";
 import { maySchedule, promisesOn, talkRoleOf, type ScheduleOfferArgs } from "./schedule-tool.ts";
@@ -157,7 +158,7 @@ import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, upstreamRefOf, workFolder, wtError, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
 import { newWorktreeId, offReason, WorktreeFlows, type CreatedWorktree, type WorktreeDoctorFacts } from "./flows/worktree.ts";
-import { giveWorkspace } from "./flows/worktree-attach.ts";
+import { giveWorkspace, pausedToAttach } from "./flows/worktree-attach.ts";
 import { mergesWithoutAsking, undeliveredNote, worktreeRosterFields, type MergeAskInput, type TeamMergeInput } from "./flows/worktree-merge.ts";
 import type { DiskFacts, LoginState } from "./doctor.ts";
 import { probeDisk, probeLogin } from "./doctor.ts";
@@ -167,7 +168,7 @@ import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 // 전달 글(§4)은 delivery-text.ts 가 만든다. 예전처럼 이 파일에서 가져가는 곳(시험)을 위해 같은 이름으로 내보낸다.
 import { isTidyNote, tidyNote, tidyNotices } from "./stale-notices.ts";
 import { partialAnswerOf } from "./decision-items.ts";
-import { bracketed, quotedInline, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
+import { bracketed, quotedInline, isResumeWork, RESUME_WORK, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
 export { formatAnswer, formatInstruction, formatReport, formatSystem, formatTidy, formatTodoDone, formatTodoUndone, formatUserMessage, guardLines, normalizeSpace, quoteNeedsContext, TIDY_HEAD } from "./delivery-text.ts";
 export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
 
@@ -2100,7 +2101,7 @@ export class Orchestrator implements OrchestratorApi {
     if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core") return;
     const delegated = run.reason === "awaiting_delegation" || this.runtime(member.id).delegated;
     const deliveries = run.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
-    const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")));
+    const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")) && !isResumeWork(d.text));
     // 0.4.0(S1): 하던 턴에 훅으로 받은 글과 그 글을 준 때. 그 앞에 남긴 보고·알림·맡김은 그 글을 처리한 흔적이 아니다. 보완 턴이면 앞 실행이 받은 글까지 본다.
     const heard = this.hookHeard(member.id, supplementOnly ? [...deliveries, ...this.supplementSource(member, deliveries)] : deliveries);
     // 비서 모드의 PM 이 훅으로 받은 요청(덧붙임·취소)은 그 턴이 다른 일을 맡긴 턴이어도 따로 본다.
@@ -2138,7 +2139,9 @@ export class Orchestrator implements OrchestratorApi {
     }
     // 0.4.0(S1): 하던 턴에 받은 글이 있으면 그 글을 준 뒤에 쓴 보고만 센다. 그 앞의 완료 보고는 그 글의 답이 아니다.
     const givenAt = heard.filter(h => !pmHeard || h.delivery.kind !== "request").map(h => h.at).sort().at(-1);
-    if (this.store.hasExecutionReport(givenAt ? { ...run, createdAt: givenAt, deliveryIds: [] } : run, opts)) return;
+    // 0.4.0: 작업 폴더를 받고 턴을 끝낸 Codex 팀장. 진행 글을 남겼어도 깨워 주지 않으면 아무도 그 일을 잇지 않는다.
+    const paused = supplementOnly ? null : pausedToAttach(this.store, member, run);
+    if (!paused && this.store.hasExecutionReport(givenAt ? { ...run, createdAt: givenAt, deliveryIds: [] } : run, opts)) return;
     this.store.claimExecutionNotice(run.runId, "report", () => {
       if (supplementOnly) {
         this.store.createMessage({ id: `msg_missing_report_${run.runId}`, projectId: member.projectId, who: "시스템", kind: "시스템", text: textRef("chat.missing_report", { name: member.name }), about: member.id });
@@ -2157,7 +2160,8 @@ export class Orchestrator implements OrchestratorApi {
       this.store.appendActivity(member.id, "system", textRef("activity.missing_report_requested"), `${run.runId}:missing_report`);
       // 보완 글의 머리('보고 보완: 실행 …의 결과만 post로')는 같다: 보완 턴의 보고가 원 실행의 보고로 이어진다(Store.hasReportMessage).
       const requestIds = !ownerWork && !supplementOnly ? [...new Set(requests.map(d => REQUEST_HEAD.exec(d.text)?.[1]).filter(Boolean))] : [];
-      const ask = requests.length && !ownerWork && !supplementOnly
+      const ask = paused ? `${RESUME_WORK} 받은 지시를 이제 ${paused.path} 에서 이어서 끝까지 하고, 그 결과를 남기세요.`
+        : requests.length && !ownerWork && !supplementOnly
         ? `받은 비서 요청${requestIds.length ? `(${requestIds.map(id => `#${id}`).join(", ")})` : ""}을 처리한 흔적 없이 턴이 끝났습니다. 팀장에게 맡기려면 team_assign(request_id), 직접 끝냈으면 owner_notify(완료, request_id), 못 하면 owner_notify(막힘, request_id)로 남기세요. 기존 업무를 다시 실행하지 마세요.`
         : "기존 업무를 다시 실행하지 마세요. 완료·막힘 또는 질문/위임 대기 상태를 명시하세요.";
       // 검토 뒤(talk-4): 비서(모드 켜짐)에게는 대화로 말하게 하는 글(보고꼴 '완료: …'을 대표 칸에 남기지 않게). Codex 는 끝 글을 못 읽은 때라 post 로.
@@ -2197,8 +2201,14 @@ export class Orchestrator implements OrchestratorApi {
       return { kind: "request", missing: handled ? [] : requestIds };
     }
     const reports = base.filter(d => d.wake && d.kind === "report" && d.refType === "message" && d.refId).map(d => d.refId!);
-    const reported = book.reportedRequestsByReports(member.projectId, reports);
-    const missing = reported.filter(id => !book.notifiedSince(member.projectId, member.id, since, id));
+    // 0.4.0: 반영 카드가 합쳐졌다는 글로 깬 턴. 그 카드로 들어간 요청이 아직 '보고됨'이면 여기서 끝났다고 알려야 한다.
+    const notes = base.filter(d => d.wake && d.kind === "system"), landed = notes.length ? serverCards(this.store).list("merge", member.projectId).filter(card => card.state === "done" && notes.some(d => d.text.includes(card.decisionId))) : [];
+    const reported = [...new Set([...book.reportedRequestsByReports(member.projectId, reports), ...landed.flatMap(card => card.target.requestIds).filter(id => book.request(id)?.stage === "reported")])];
+    // 0.4.0: 그 요청을 넣을지 묻는 반영 카드를 이 턴에 올렸으면 대표에게 알린 것이다(카드는 서버가 비서에게 알리고, 답이 오면 PM 이 다시 깬다).
+    // 여기서 또 물으면 PM 이 아직 넣지 않은 일을 '완료'나 '막힘'으로 적는다.
+    const asked = new Set(serverCards(this.store).list("merge", member.projectId)
+      .filter(card => card.createdAt >= Date.parse(since) && card.state !== "closed" && (this.store.getDecision(card.decisionId)?.status ?? "closed") !== "closed").flatMap(card => card.target.requestIds));
+    const missing = reported.filter(id => !asked.has(id) && !book.notifiedSince(member.projectId, member.id, since, id));
     // 0.4.0: 비서와 일하기 앞에 맡긴 일의 결과. 요청 번호가 없으니 그 턴에 무엇이든 알렸으면 된 것으로 본다.
     const earlier = missing.length ? [] : earlierWorkReports(this.store, member.projectId, reports);
     if (earlier.length) return { kind: "earlier", missing: book.notifiedSince(member.projectId, member.id, since) ? [] : earlier };
@@ -5187,7 +5197,7 @@ export class Orchestrator implements OrchestratorApi {
     const unopened = member.origin === "runner" && member.backend === "core" && !member.paneId && !this.pendingLifecycle(memberId);
     if (member.status === "asleep" || member.status === "offline" || unopened) {
       // 가져온 프로젝트는 총괄을 시작하기 전에는 어떤 세션도 움직이지 않는다고 약속했다.
-      if (!this.store.requireProject(member.projectId).runnerEnabled) throw new ApiError(409, "이 프로젝트는 실행이 꺼져 있습니다. 총괄을 먼저 시작하세요", "runner_disabled");
+      if (!this.store.requireProject(member.projectId).runnerEnabled) throw new ApiError(409, "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 먼저 시작하세요", "runner_disabled");
       rt.quickExits = 0; rt.quickExitNotified = false;
       const reopened = await this.reopen(member);
       if (!reopened) {
@@ -8053,7 +8063,7 @@ export class Orchestrator implements OrchestratorApi {
         // 0.3.1(C3): 실행기가 비서의 턴 끝 글을 싣는다. 모드가 꺼진 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남기지 않는다(그때 실행기는 늘 빈 글이었다).
         else if (member.kind !== "secretary") await this.fallbackReport(member, e.finalText, direct, turn);
       } else if (posted && secretaryChat && e.finalText.trim()) this.secretaryPostedFinal(member, turn, e.finalText);
-      if (secretaryChat) countEmptyPromise(this.store, member, turn?.startedAt ?? null);
+      if (secretaryChat) { countEmptyPromise(this.store, member, turn?.startedAt ?? null); remindForget(this.store, member, turn?.deliveries ?? [], turn?.startedAt ?? null); }
       // 상태 보고가 사라져 끝난 것으로 읽은 턴은 정말 끝났는지 모른다. 틱이 다시 본다.
       if (!e.inferred) this.openers.turnEnded(member, turn?.deliveries);
     }

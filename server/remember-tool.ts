@@ -71,7 +71,7 @@ export function runRemember(host: RuleToolHost, member: Member, a: AnyArgs): str
 }
 
 // ---- 대화에서 한 말 잊기 ----
-const FORGET = /잊(?:어(?!\s*버(?:렸|리지|릴))|으|자)|지워|지우|빼\s*(?:줘|주|자|고)|없던\s*(?:걸로|일로|것으로)|못\s*들은|꺼내지|말하지\s*(?:마|말)|\b(?:forget|delete|remove|erase|never mind)\b/i;
+const FORGET = /잊(?:어(?!\s*버(?:렸|리지|릴))|으(?!시면\s*(?:안|어떡|어떻))|자)|지워|지우|빼\s*(?:줘|주|자|고)|없던\s*(?:걸로|일로|것으로)|못\s*들은|꺼내지|말하지\s*(?:마|말)|\b(?:forget|delete|remove|erase|never mind)\b/i;
 /** 대표가 제 말로 잊으라고 했거나, 잊을지 물은 말에 좋다고 답했는가. */
 function toldToForget(store: Store, messageId: string, quote: string): boolean {
   const message = store.getMessage(messageId), asked = message && confirmedQuestion(store, message);

@@ -124,7 +124,7 @@ struct ComposerBar: View {
         }
     }
     /// 0.4.0: 보고 있는 자료로 답을 기다리는 결재와, 이 글을 그 답으로 보내기로 켠 것.
-    /// 0.4.1: 세 칸 화면에서는 결재함 칸에 펼쳐 둔 결재도 같다.
+    /// 0.4.0: 세 칸 화면에서는 결재함 칸에 펼쳐 둔 결재도 같다.
     private var viewedDecisions: [Decision] {
         guard contextFile == nil else { return ViewedDecision.open(on: contextFile, decisions: store.decisions) { store.file(id: $0) } }
         return ViewedDecision.open(expanded: expandedDecisionID, decisions: store.decisions).map { [$0] } ?? []
@@ -288,7 +288,7 @@ struct ComposerBar: View {
 
     /// The placeholder names the recipient only while the field is empty: once there is a draft the chip stays,
     /// focused or not, so a draft left on 홈 never hides who it goes to.
-    /// 0.4.1: 세 칸 화면은 아잉이에게 쓸 때 안내 글이 받는 이를 말한다. 다른 사람에게 쓸 때만 누구에게 가는지 단추로 보인다.
+    /// 0.4.0: 세 칸 화면은 아잉이에게 쓸 때 안내 글이 받는 이를 말한다. 다른 사람에게 쓸 때만 누구에게 가는지 단추로 보인다.
     private var targetPickerShown: Bool { deskBar ? !store.isSecretaryThread(target) : showsTargetPicker || (targetPickerOnFocus && (focused || hasDraftContent)) }
 
     /// A dock whose recipient the screen fixes (a worker's page on 팀) has no chip to show; it names the recipient
@@ -356,7 +356,7 @@ struct ComposerBar: View {
     }
 
     /// 0.3.4: 비서 대화의 입력줄(단순한 메신저 모양). 알약 하나 안에 왼쪽 +, 가운데 글, 오른쪽 둥근 보내기가 있다. 안내·첨부 줄은 입력칸 안 위쪽에 붙는다.
-    /// 0.4.1: Mac 의 세 칸 화면도 같다. 다른 칸과 Mac 의 옛 화면은 지금 그대로다.
+    /// 0.4.0: Mac 의 세 칸 화면도 같다. 다른 칸과 Mac 의 옛 화면은 지금 그대로다.
     private var slim: Bool { Self.slim(in: store, target: target) }
     @MainActor static func slim(in store: AppStore, target: String?) -> Bool { (!isMac || store.panelDesk) && store.isSecretaryThread(target) }
     /// Mac 세 칸 화면의 입력칸. 팀장에게 직접 쓸 때도 모양은 같고, 받는 이 단추가 더 보인다.
@@ -373,7 +373,7 @@ struct ComposerBar: View {
     }
 
     #if os(macOS)
-    /// 0.4.1: 한 줄 입력칸. 바탕은 불투명해 뒤 글이 비치지 않고, 커서가 있으면 선만 조금 밝아진다. 글을 치는 동안의 늘어남에는 움직임이 없다.
+    /// 0.4.0: 한 줄 입력칸. 바탕은 불투명해 뒤 글이 비치지 않고, 커서가 있으면 선만 조금 밝아진다. 글을 치는 동안의 늘어남에는 움직임이 없다.
     private var deskSurface: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(24), style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {

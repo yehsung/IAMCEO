@@ -139,7 +139,7 @@ export const STAGE_TEXT: Record<OwnerRequestStage, string> = {
  * 검토 r4-3: 작업본 팀장이 만든 것이 아직 본판에 들어가지 않은 reported 요청의 단계 글. '만들기 끝남'이라 하지 않는다(지침이 그 말을 끝난 일로 읽고
  * cancel 대신 되돌릴지 물어, 본판에 넣지 않으면 될 일이 '넣고 되돌리기'가 됐다). 이 단계의 취소는 서버가 받는다(본판에 넣지 않게 PM 에게 전한다).
  */
-export const STAGE_UNMERGED_TEXT = "만들었고 본판 반영 전(PM 정리 중)";
+export const STAGE_UNMERGED_TEXT = "만들었고 아직 프로젝트에 합치지 않음(PM 정리 중)";
 
 /**
  * 검토 r4-3: reported 요청인데, 이 요청에 이어진 작업본 팀장의 작업본이 반영을 기다린다(마지막으로 잰 앞섬이 있고 그 뒤 반영되지 않았다,

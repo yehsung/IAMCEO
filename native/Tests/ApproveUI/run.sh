@@ -28,7 +28,7 @@ case $WHO in old) REV=702e90e;; new) REV=HEAD;; *) REV=$WHO;; esac
 # 고침을 빼 보는 패치는 대화 화면이 한 파일이던 때의 줄에 맞는다. 화면을 여러 파일로 나누기 바로 앞 커밋(고침은 모두 들어 있다)에서 뺀다.
 [ -n "$OUT" ] && [ "$WHO" = new ] && REV=8f6f9e6
 NAME=$WHO-$KIND${OUT:+-without-$OUT}; mkdir -p "$W/out"; rm -rf "$W/stage"; mkdir -p "$W/stage" "$W/src"
-git -C "$ROOT" archive "$REV" native shared | tar -x -C "$W/stage" || exit 1
+git -C "$ROOT" archive "$REV" native shared tests/fixtures | tar -x -C "$W/stage" || exit 1
 put() { git -C "$ROOT" show "$1" -- "$3" > "$W/one.patch" && (cd "$W/stage" && patch -s -p1 $2 < "$W/one.patch") || { echo "패치 실패: $1 $2" >&2; exit 1; }; }
 T=native/Tests/IAMCEOTests
 [ -e "$W/stage/$T/ApprovalFreezeTests.swift" ] || put $SAMPLE "" native
@@ -41,7 +41,7 @@ for s in 4b23e8b 50659fb 9b49534 3c4b907 6573282 d16ff59 347107d bd2f1c6; do
   case $BACK in *" $s "*) put $s -R native/Sources; rm -f "$W/stage/$T/ApprovalReadingTests.swift" "$W/stage/$T/ChatThreadLayoutTests.swift";; esac
 done
 find "$W/stage" \( -name '*.orig' -o -name '*.rej' \) -delete
-rsync -rc --delete --exclude .build --exclude '*.xcodeproj' "$W/stage/native/" "$W/src/native/"; rsync -rc --delete "$W/stage/shared/" "$W/src/shared/"; rm -rf "$W/stage" "$W/one.patch"
+rsync -rc --delete --exclude .build --exclude '*.xcodeproj' "$W/stage/native/" "$W/src/native/"; rsync -rc --delete "$W/stage/shared/" "$W/src/shared/"; mkdir -p "$W/src/tests"; rsync -rc --delete "$W/stage/tests/fixtures/" "$W/src/tests/fixtures/"; rm -rf "$W/stage" "$W/one.patch"
 [ "$KIND" = check ] && { echo "== $NAME: 소스 준비됨 $W/src"; exit; }
 LOG=$W/out/$NAME.log; N=$W/src/native
 sum() { echo "== $NAME: 통과 $(grep -acE "^Test Case.* passed" "$LOG") 실패 $(grep -acE "^Test Case.* failed" "$LOG")  기록 $LOG"

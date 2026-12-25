@@ -37,10 +37,10 @@ import XCTest
     }
 
     func testReadsTheIntroFlagAndTheCommitChoice() throws {
-        XCTAssertEqual(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true}"#).secretaryIntro, true)
-        XCTAssertNil(try decode(Bootstrap.self, #"{"version":"0.3.4"}"#).secretaryIntro)
-        XCTAssertNil(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true}"#).secretaryIntroLeadRules)
-        XCTAssertEqual(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true,"secretaryIntroLeadRules":true}"#).secretaryIntroLeadRules, true, "직접 고친 총괄 규칙이 옮겨지지 않았다는 줄")
+        XCTAssertEqual(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true,"projects":[]}"#).secretaryIntro, true)
+        XCTAssertNil(try decode(Bootstrap.self, #"{"version":"0.3.4","projects":[]}"#).secretaryIntro)
+        XCTAssertNil(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true,"projects":[]}"#).secretaryIntroLeadRules)
+        XCTAssertEqual(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true,"secretaryIntroLeadRules":true,"projects":[]}"#).secretaryIntroLeadRules, true, "직접 고친 총괄 규칙이 옮겨지지 않았다는 줄")
         XCTAssertTrue(try decode(ProjectFlow.self, "{}").commitWithoutAsking, "칸이 없으면 묻지 않는다")
         let asks = try decode(ProjectFlow.self, #"{"commitWithoutAsking":false}"#)
         XCTAssertFalse(asks.commitWithoutAsking)
@@ -226,13 +226,13 @@ import XCTest
         notice.close(version: "0.4.0")
         XCTAssertFalse(notice.shows(store, version: "0.4.0"))
         XCTAssertFalse(SecretaryServerNotice(defaults: defaults).shows(store, version: "0.4.0"), "앱을 다시 켜도 그대로다")
-        XCTAssertTrue(notice.shows(store, version: "0.4.1"))
+        XCTAssertTrue(notice.shows(store, version: "0.5.0"))
         store.serverSecretaryAlways = true
-        XCTAssertFalse(notice.shows(store, version: "0.4.1"))
+        XCTAssertFalse(notice.shows(store, version: "0.5.0"))
 
         let using = try makeStore(secretary: secretary(), always: false); using.connectionStatus = .connected
         XCTAssertFalse(SecretaryServerNotice(defaults: nil).shows(using, version: "0.4.0"), "옛 서버에서 비서를 이미 쓰면 말하지 않는다")
-        XCTAssertFalse(notice.shows(AppStore(demo: true), version: "0.4.1"))
+        XCTAssertFalse(notice.shows(AppStore(demo: true), version: "0.5.0"))
     }
 
     // MARK: 견본

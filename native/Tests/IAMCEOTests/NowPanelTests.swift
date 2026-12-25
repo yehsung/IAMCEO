@@ -2,7 +2,7 @@ import XCTest
 @testable import IAMCEO
 
 #if os(macOS)
-/// 0.4.1 '지금' 칸: 무엇이 어느 차례로 나오고, 빈 묶음은 빠지며, 누르려던 줄이 바뀌지 않는다.
+/// 0.4.0 '지금' 칸: 무엇이 어느 차례로 나오고, 빈 묶음은 빠지며, 누르려던 줄이 바뀌지 않는다.
 @MainActor final class NowPanelTests: XCTestCase {
     private var stores: [AppStore] = []
     override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = [] }

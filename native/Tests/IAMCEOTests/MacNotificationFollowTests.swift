@@ -110,7 +110,7 @@ private final class FollowServer: @unchecked Sendable {
     private func quiet() async { try? await Task.sleep(for: .milliseconds(150)) }
     private func decision(_ id: String, _ project: String = "p") -> Decision { Decision(id: id, projectId: project, status: "open") }
 
-    /// 0.4.1 세 칸: 화면에 펼쳐 둔 결재와 늘 보이는 비서 대화는 조용히, 그 밖은 결재함이 열려 있어도 알린다.
+    /// 0.4.0 세 칸: 화면에 펼쳐 둔 결재와 늘 보이는 비서 대화는 조용히, 그 밖은 결재함이 열려 있어도 알린다.
     private func shown(_ router: Router, front: String = "s") -> MacNotificationPolicy.ShownPlaces {
         MacNotificationPolicy.ShownPlaces(places: Set(Destination.allCases.filter { router.shows($0) }), decisionID: router.shownDecisionID,
                                           memberID: router.shownMemberID, chatTarget: router.chatTarget ?? front, covered: false)

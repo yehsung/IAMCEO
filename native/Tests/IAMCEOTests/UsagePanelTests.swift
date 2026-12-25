@@ -87,6 +87,7 @@ import XCTest
         let members = UsageText.lines(report, by: .members, now: now)
         XCTAssertEqual(members.map(\.title), ["결제 연동", "화면 정리", "정산 검토"])
         XCTAssertEqual(members.map(\.hint), ["결제 앱 · 팀장 · Claude", "홈페이지 · 팀장 · Claude · 닫음", "결제 앱 · 총괄 · Codex"])
+        XCTAssertEqual(UsageText.lines(report, by: .members, pmProjects: ["p1"], now: now).last?.hint, "결제 앱 · PM · Codex", "비서가 있는 프로젝트의 총괄은 PM 이다")
         XCTAssertEqual(UsageText.lines(report, by: .projects, now: now).map(\.hint), ["2명", "1명 · 보관됨"])
         let calendar = Calendar.current
         let today = calendar.dateComponents([.year, .month, .day], from: Date())

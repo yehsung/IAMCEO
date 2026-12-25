@@ -12,8 +12,14 @@ import { capturePlain, captureSecretary, readChecksOff, withWorktrees, writeChec
 
 if (process.env.IAMCEO_WRITE_CHECKS_OFF === "1") {
   test("고정본을 다시 쓴다", async () => {
-    writeChecksOff({ plain: await capturePlain({ items: "off", text: "off" }), secretary: await captureSecretary({ items: "off", text: "off" }) });
+    writeChecksOff({ plain: await capturePlain({ items: "off", text: "off" }), secretary: await secretaryBase({ items: "off", text: "off" }) });
   }, 60_000);
+}
+
+/** 비서 모드 쪽: 0.4.0 의 새 도구가 없는 서버에서 뜨고, 뒤에 더한 지침 줄을 뺀다. 견줄 때와 다시 쓸 때가 같다. */
+async function secretaryBase(checks: ChecksRow): Promise<ChecksOffCase> {
+  const now = await withoutNewFeatures(() => captureSecretary(checks));
+  return { ...now, rules: { ...now.rules, pm: withoutLaterLines("pm", now.rules.pm!), worker: withoutLaterLines("worker", now.rules.worker!) } };
 }
 
 /** 칸마다 견준다. 통째로 견주면 어디가 다른지 읽기 어렵다. */
@@ -67,11 +73,7 @@ describe("T1 꺼짐 = 0.3.4 그대로", () => {
   }
   // items 가 off 면 text 도 off 로 본다. 비서 모드에는 0.4.0 의 새 도구가 실리므로(tests/v040-together.test.ts) 그 기능이 없는 서버로 견준다.
   for (const checks of [{ items: "off", text: "off" }, { items: "off", text: "on" }] as const satisfies readonly ChecksRow[]) {
-    test(`비서 모드 켬 · checks ${label(checks)}`, async () => {
-      const now = await withoutNewFeatures(() => captureSecretary(checks));
-      const rules = { ...now.rules, pm: withoutLaterLines("pm", now.rules.pm!), worker: withoutLaterLines("worker", now.rules.worker!) };
-      same({ ...now, rules }, readChecksOff("secretary"));
-    }, 30_000);
+    test(`비서 모드 켬 · checks ${label(checks)}`, async () => { same(await secretaryBase(checks), readChecksOff("secretary")); }, 30_000);
   }
 });
 

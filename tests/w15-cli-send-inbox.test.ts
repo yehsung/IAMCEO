@@ -106,7 +106,7 @@ describe("iamceo send", () => {
     expect(message).toMatchObject({ projectId: pay.id, mine: true, who: "나", body: "결제 흐름을 정리해 줘", targetMemberId: null });
     const deliveries = deliveriesOf(id);
     expect(deliveries).toHaveLength(1);
-    expect(deliveries[0]).toMatchObject({ member_id: lead.id, kind: "user_message" });
+    expect(deliveries[0]).toMatchObject({ member_id: store.getSecretary(pay.id)!.id, kind: "user_message" });
     expect(deliveries[0]!.text.startsWith(`[대표] "결제 흐름을 정리해 줘"`)).toBe(true);
   });
 
@@ -121,11 +121,11 @@ describe("iamceo send", () => {
     expect(deliveries.find(d => d.member_id === lead.id)!.text).toContain("결제 연동에게 직접 지시했습니다");
   });
 
-  test("--to 가 총괄이면 앱처럼 받는 사람을 비워 총괄 대화로 보낸다(@핸들도 받는다)", async () => {
+  test("--to 가 PM 이면 비서를 거치지 않고 PM 에게 바로 보낸다(@핸들도 받는다)", async () => {
     const sent = await cli(["send", "--project", pay.id, "--to", "@lead", "오늘 할 일"]);
     expect(sent.code).toBe(0);
     expect(sent.stdout).toContain("보냈습니다: 결제 → 총괄");
-    expect(store.requireMessage(messageId(sent.stdout)!).targetMemberId).toBeNull();
+    expect(store.requireMessage(messageId(sent.stdout)!).targetMemberId).toBe(lead.id);
   });
 
   test("--to 가 여럿에 맞거나 없으면 후보를 보이고 1로 끝난다(보내지 않는다)", async () => {
@@ -145,7 +145,7 @@ describe("iamceo send", () => {
   test("글 자리에 - 면 표준 입력에서 읽는다(끝 줄바꿈은 뺀다)", async () => {
     const sent = await cli(["send", "--project", "blog", "-"], { stdin: "첫 줄\n둘째 줄\n\n" });
     expect(sent.code).toBe(0);
-    expect(sent.stdout).toContain("보냈습니다: Blog → 총괄");
+    expect(sent.stdout).toContain("보냈습니다: Blog → Blog 비서");
     expect(store.requireMessage(messageId(sent.stdout)!)).toMatchObject({ projectId: blog.id, body: "첫 줄\n둘째 줄" });
     const empty = await cli(["send", "--project", "Blog", "-"], { stdin: "  \n" });
     expect(empty.code).toBe(1);
@@ -181,7 +181,7 @@ describe("iamceo send", () => {
   test("영어로도 같은 결과를 알린다", async () => {
     const sent = await cli(["send", "--project", "Blog", "hello"], { lang: "en" });
     expect(sent.code).toBe(0);
-    expect(sent.stdout).toContain("Sent: Blog → 총괄");
+    expect(sent.stdout).toContain("Sent: Blog → Blog 비서");
     expect(sent.stdout).toMatch(/Message ID: cli_[0-9a-f]{32}/);
   });
 

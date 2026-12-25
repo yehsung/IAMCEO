@@ -32,8 +32,8 @@ const toolsOf = (t: Pick<MergeWorld, "store" | "orch">, id: string) => listAgent
 
 describe("모두 켠 서버", () => {
   // 실제 AI 로 하는 시험을 통과할 때까지 꺼 두는 기능. V040_READY 에서 켜면 여기서도 뺀다(빼지 않으면 떨어진다).
-  const WAITING = ["recall", "projectMemory"];
-  test("능력 값은 아직 켜지 않은 둘 말고 모두 참이고, 비서 모드만 켠 프로젝트에서 따로 고르지 않은 기능은 꺼져 있다", async () => {
+  const WAITING: string[] = [];
+  test("능력 값은 모두 참이고, 비서 모드만 켠 프로젝트에서 따로 고르지 않은 기능은 꺼져 있다", async () => {
     const t = await mergeWorld(closers, { worktrees: false });
     expect(Object.entries(v040Capabilities(t.db)).filter(([, on]) => !on).map(([name]) => name)).toEqual(WAITING);
     expect(t.store.requireProject(t.project.id)).not.toHaveProperty("flow");
@@ -45,7 +45,7 @@ describe("모두 켠 서버", () => {
   test("도구는 역할마다 정한 것만 늘어난다", async () => {
     const t = await everything(), pay = await t.add("결제 연동", "pay");
     const added = (id: string) => { const before = withoutNewFeatures(() => toolsOf(t, id)), now = toolsOf(t, id); expect(before.filter(name => !now.includes(name))).toEqual([]); return now.filter(name => !before.includes(name)); };
-    expect(added(t.secretary.id)).toEqual(["schedule", "remember", "first_talk"]);
+    expect(added(t.secretary.id)).toEqual(["schedule", "remember", "first_talk", "recall"]);
     expect(added(t.lead.id)).toEqual(["github"]);
     expect(added(pay.member.id)).toEqual(["run"]);
   });

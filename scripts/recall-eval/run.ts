@@ -129,7 +129,7 @@ try {
       };
       try {
         const { world, outcome, ms } = await ask(stage, q, `q${i}`);
-        write(judge(q.want, outcome, world.facts), outcome.answer, outcome.tools.map(tool => `${tool.name} ${JSON.stringify(tool.args)}`), ms, evidence(q.group) ? { given: outcome.given, allAnswers: outcome.allAnswers, backing: backing(q.want, outcome) } : {});
+        write(judge(q.want, outcome, world.facts), outcome.answer, outcome.tools.map(tool => `${tool.name} ${JSON.stringify(tool.args)}`), ms, evidence(q.group) ? { given: outcome.given, allAnswers: outcome.allAnswers, allTools: outcome.allTools.map(tool => `${tool.name} ${JSON.stringify(tool.args)}`), backing: backing(q.want, outcome) } : {});
         failed = 0;
       } catch (e) {
         const why = (e as Error).message;

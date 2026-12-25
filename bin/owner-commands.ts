@@ -171,7 +171,7 @@ async function chooseProject(deps: OwnerCommandDeps, query: string | undefined):
 
 function memberLines(members: Member[]): string {
   // 0.3.0: 비서 모드의 비서는 '비서'로 보인다.
-  return members.map(m => `  ${m.name} (@${m.handle}${m.kind === "worker" ? (m.role ? `, ${m.role.length > 40 ? `${m.role.slice(0, 40)}…` : m.role}` : "") : m.kind === "secretary" ? `, ${say("비서", "assistant")}` : `, ${say("총괄", "lead")}`})`).join("\n");
+  return members.map(m => `  ${m.name} (@${m.handle}${m.kind === "worker" ? (m.role ? `, ${m.role.length > 40 ? `${m.role.slice(0, 40)}…` : m.role}` : "") : m.kind === "secretary" ? `, ${say("비서", "assistant")}` : `, ${m.kind === "root" ? say("본사 AI", "HQ AI") : members.some(x => x.kind === "secretary") ? "PM" : say("총괄", "lead")}`})`).join("\n");
 }
 
 /** --to 값: ID·핸들(@ 붙여도 된다)·이름이 꼭 맞는 팀장, 없으면 이름·핸들에 그 글자가 든 팀장. 여럿이면 후보를 보이고 실패한다. */

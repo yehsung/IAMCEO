@@ -17,7 +17,7 @@ import SwiftUI
 @MainActor func teamAddMemberHelp(_ store: AppStore, _ project: Project) -> String {
     if store.isDemo { return String(localized: "샘플에서는 팀장을 추가할 수 없습니다") }
     if !store.canWrite { return String(localized: "서버에 연결되면 추가할 수 있습니다") }
-    if !project.runnerEnabled { return String(localized: "총괄을 시작한 뒤 추가할 수 있습니다") }
+    if !project.runnerEnabled { return String(localized: "팀 화면에서 시작한 뒤 추가할 수 있습니다") }
     return String(localized: "새 CLI 세션을 띄워 팀장으로 등록합니다")
 }
 
@@ -168,7 +168,7 @@ struct OfficeView: View {
     @Environment(\.ceWide) private var wide
     /// Mac은 숨은 탭도 계속 올려 둔다. 보이지 않는 동안에는 장면을 한 프레임만 그리고 멈춘다.
     @Environment(\.ceTabVisible) private var tabVisible
-    /// 0.4.1: 오른쪽 '현황' 칸(528) 안. 카드 대신 줄이고, 말풍선 대신 그 사람의 줄이 켜진다.
+    /// 0.4.0: 오른쪽 '현황' 칸(528) 안. 카드 대신 줄이고, 말풍선 대신 그 사람의 줄이 켜진다.
     @Environment(\.sidePanel) private var panel
     @Environment(\.panelMoving) private var panelMoving
     #if os(macOS)
@@ -269,7 +269,7 @@ struct OfficeView: View {
 
     #if os(iOS)
     /// iPhone: the screen's title already says 팀, so the page starts with the 사무실/목록 switch and one line of counts.
-    /// 0.4.1: 지금 하는 일이 먼저, 장면은 그 아래(쉬는 사람은 한 줄로 접는다). 장면은 제 판 위에 있다. 팀장 추가 is the "+" in the bar, there only when it works.
+    /// 0.4.0: 지금 하는 일이 먼저, 장면은 그 아래(쉬는 사람은 한 줄로 접는다). 장면은 제 판 위에 있다. 팀장 추가 is the "+" in the bar, there only when it works.
     private func phone(_ list: [Member]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             CESegmentPill(selection: listSelection, items: [(false, String(localized: "사무실")), (true, String(localized: "목록"))])
@@ -666,9 +666,9 @@ struct OfficeView: View {
         } else {
             Color.clear
                 .contentShape(Rectangle())
-                .help("아직 팀장이 없습니다. 총괄이 일을 나누면 생깁니다.")
+                .help("아직 팀장이 없습니다. 일을 맡기면 생깁니다.")
                 .accessibilityElement()
-                .accessibilityLabel("빈 자리, 아직 팀장이 없습니다. 총괄이 일을 나누면 생깁니다.")
+                .accessibilityLabel("빈자리, 아직 팀장이 없습니다. 일을 맡기면 생깁니다.")
         }
     }
 

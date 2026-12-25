@@ -372,7 +372,7 @@ const GONE_ROUTES: [method: string, path: string, message: string][] = [
   ["GET", "/api/herdr/agents", "herdr 세션 목록은 없어졌습니다. 서버는 herdr 를 보지 않고, 팀장은 모두 herdr-core 에서 띄웁니다"],
   ["GET", "/api/projects/:id/adopt/preview", "기존 터미널 세션 편입은 없어졌습니다. 팀 화면에서 팀장을 새로 만들거나, 직접 띄운 세션에서 iamceo join 으로 붙이세요"],
   ["POST", "/api/projects/:id/adopt", "기존 터미널 세션 편입은 없어졌습니다. 팀 화면에서 팀장을 새로 만들거나, 직접 띄운 세션에서 iamceo join 으로 붙이세요"],
-  ["POST", "/api/members/:id/release", "편입 해제는 없어졌습니다. 이전 실행기의 세션이 남은 팀장은 팀 화면의 '새 세션으로 이어가기'로 옮겨 계속 쓸 수 있습니다. 명부에서 빼려면 총괄에게 그 팀장을 닫으라고 하세요"],
+  ["POST", "/api/members/:id/release", "편입 해제는 없어졌습니다. 이전 실행기의 세션이 남은 팀장은 팀 화면의 '새 세션으로 이어가기'로 옮겨 계속 쓸 수 있습니다. 팀원 목록에서 빼려면 대화에서 그 팀장을 닫아 달라고 하세요"],
   ["POST", "/api/members/:id/reopen-with-tools", "'도구 붙여 다시 열기'는 없어졌습니다. 이전 실행기의 세션은 그 터미널에서 확인하고, 이어서 맡기려면 팀장을 새로 만드세요"],
 ];
 
@@ -1139,7 +1139,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         ...v040Capabilities(store.db),
         ...programs.capability(),
         // 0.4.0: 대화창에서 사이트 로그인. 이 Mac 에서 Aside 를 찾았을 때만.
-        ...(orch.siteLogins?.capability() ?? { siteLogin: false, siteLoginView: false }),
+        ...(orch.siteLogins?.capability?.() ?? { siteLogin: false, siteLoginView: false }),
       } };
       return Response.json(body);
     }),
@@ -1530,7 +1530,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     route("GET", "/api/projects/:id/worktrees", async (_req, url, [id]) => {
       strictQuery(url, []);
       store.requireProject(id!);
-      if (!orch.worktreeList) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      if (!orch.worktreeList) throw new ApiError(501, "팀장별 작업 폴더를 지원하지 않습니다", "worktree_unsupported");
       return Response.json(await orch.worktreeList(id!) satisfies WorktreeListResult);
     }),
     route("PUT", "/api/projects/:id/worktrees", async (req, url, [id]) => {
@@ -1540,14 +1540,14 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         enabled: z.boolean(), base: z.string().max(200).optional(), pmMayMerge: z.boolean().optional(),
         maxActive: z.number().int().min(1).max(4).optional(), maxWorktrees: z.number().int().min(1).max(8).optional(),
       }));
-      if (!orch.setWorktreeMode) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      if (!orch.setWorktreeMode) throw new ApiError(501, "팀장별 작업 폴더를 지원하지 않습니다", "worktree_unsupported");
       return Response.json(await thenPreview(orch.setWorktreeMode(id!, body)) satisfies WorktreeModeResult);
     }),
     route("POST", "/api/projects/:id/worktrees/:wid/archive", async (req, url, [id, wid]) => {
       strictQuery(url, []);
       store.requireProject(id!);
       const body = await parseBody(req, z.strictObject({ confirm: z.boolean().optional() }));
-      if (!orch.archiveWorktree) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      if (!orch.archiveWorktree) throw new ApiError(501, "팀장별 작업 폴더를 지원하지 않습니다", "worktree_unsupported");
       try { return Response.json(await orch.archiveWorktree(id!, wid!, body.confirm === true) satisfies WorktreeArchiveResult); }
       catch (error) {
         // 지워질 무시 파일·큰 파일이 있으면 그 이름을 몸에 함께 싣는다(앱이 보이고 한 번 더 확인한다).
@@ -1559,7 +1559,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       strictQuery(url, []);
       store.requireProject(id!);
       await parseBody(req, z.strictObject({}));
-      if (!orch.clearWorktreeOutputs) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      if (!orch.clearWorktreeOutputs) throw new ApiError(501, "팀장별 작업 폴더를 지원하지 않습니다", "worktree_unsupported");
       return Response.json(await orch.clearWorktreeOutputs(id!) satisfies WorktreeOutputs);
     }),
     // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----

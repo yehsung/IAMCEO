@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 세 칸 화면의 폭 셈. 화면 없이 숫자만 본다.
+/// 0.4.0 세 칸 화면의 폭 셈. 화면 없이 숫자만 본다.
 final class DeskLayoutTests: XCTestCase {
     private func resolve(_ window: CGFloat, _ sidebar: CGFloat, _ panel: SidePanel?, hand: Bool = false, kept: Bool = false, was: Bool = false) -> DeskLayout {
         DeskLayout.resolve(window: window, sidebar: sidebar, panel: panel?.width, hiddenByHand: hand, keptByHand: kept, wasHidden: was)

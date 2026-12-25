@@ -106,3 +106,9 @@ export function namesIt(text: string, names: readonly string[], except = ""): bo
     return head.length === 2 && !PLAIN_HEADS.has(head) && (/^[a-z]/.test(word) ? word === target : target.startsWith(head));
   }));
 }
+
+/** '그날 다시 말씀드릴까요?'에 "응, 알려 줘", "그날 말해 줘"라고 한 답. 다른 때나 다른 일이 섞이면('아침에 알려 줘') 아니다. */
+const TELL = /^(?:응|으응|어|엉|네|넵|예|그래|좋아|ㅇㅇ|ㅇㅋ|요)*(?:그날|그때|다시|꼭|한번|미리말고|잊지않게|까먹지않게)*(?:알려|말해|얘기해|이야기해|말씀해)(?:줘|줘요|주세요|주라|줄래|줄래요)$/;
+export const mayAgreeToTell = (text: string): boolean => TELL.test(bare(text));
+/** '다시 말해 줘', '한번 말해 줘'만 있으면 방금 글을 다시 설명해 달라는 말일 수 있다. 서버가 정하지 않고 비서가 읽고 정한다. */
+export const agreesToTell = (text: string): boolean => mayAgreeToTell(text) && !/^(?:다시|한번)/.test(bare(text));

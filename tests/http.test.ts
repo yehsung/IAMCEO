@@ -472,7 +472,7 @@ describe("REST", () => {
       ["POST", `/api/projects/${p.id}/adopt`, { paneId: "p1", name: "편입 직원", role: "일", handle: "adopt1" }, /편입은 없어졌습니다.*iamceo join/],
       ["POST", `/api/projects/${p.id}/adopt`, { paneId: "" }, /편입은 없어졌습니다/],
       // 옛 실행기의 세션이 남은 팀장도 따라 할 수 있게 '새 세션으로 이어가기'를 먼저, 명부에서 빼는 길을 그다음에 안내한다.
-      ["POST", `/api/members/${m.id}/release`, undefined, /편입 해제는 없어졌습니다.*'새 세션으로 이어가기'.*총괄에게 그 팀장을 닫으라고 하세요/],
+      ["POST", `/api/members/${m.id}/release`, undefined, /편입 해제는 없어졌습니다.*'새 세션으로 이어가기'.*대화에서 그 팀장을 닫아 달라고 하세요/],
       ["POST", `/api/members/${m.id}/reopen-with-tools`, undefined, /도구 붙여 다시 열기'는 없어졌습니다/],
       // 없는 프로젝트·팀원이어도 '없어진 기능'이 먼저다(404 로 답하면 앱은 주소가 틀렸다고 본다).
       ["POST", "/api/projects/p_none/adopt", { paneId: "p1", name: "x", role: "r" }, /편입은 없어졌습니다/],
@@ -585,7 +585,7 @@ describe("새 읽기 계약", () => {
     expect(capabilities).toEqual({ contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: false, push: false, operations: false, revisions: true, windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true, worktreesAlways: true,
       decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, secretaryAlways: true, glance: true, glancePush: false, requestItems: true, syncParts: true, terminalReading: true,
       // 0.4.0: 기록 찾기 말고는 모두 된다(server/project-flow.ts V040_READY).
-      interject: true, provisionalDecisions: true, buildQueue: true, changes: true, mergeCards: true, checkpoints: true, github: true, programs: true, preview: true, leftovers: true, ownerAddress: true, schedules: true, hqSecretary: true, noticePreview: true, briefing: true, suggestions: true, ownerMemory: true, recall: false, projectMemory: false, siteLogin: false, siteLoginView: false } });
+      interject: true, provisionalDecisions: true, buildQueue: true, changes: true, mergeCards: true, checkpoints: true, github: true, programs: true, preview: true, leftovers: true, ownerAddress: true, schedules: true, hqSecretary: true, noticePreview: true, briefing: true, suggestions: true, ownerMemory: true, recall: true, projectMemory: true, siteLogin: false, siteLoginView: false } });
   });
 
   test("예외 로그에 비밀 query·헤더·오류 본문이 남지 않는다", async () => {

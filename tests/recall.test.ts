@@ -301,7 +301,7 @@ describe("찾기", () => {
     const at = new Date(Date.now() - 30 * 60_000).toISOString(), answered = { answered_at: at, answered_by: "secretary" };
     t.decision({ title: "간판 색", choice: "a", ...answered, answer_source_message_id: talks[1].yes.id, answer_quote: confirmQuote(t.store, by(talks[1].yes)) });
     const item = (id: string, yes: { id: string }) => ({ id, title: "상자 두께", options: [], rec: "", recReason: "", answer: { choice: null, note: null, at, answeredBy: "secretary", sourceMessageId: yes.id, quote: confirmQuote(t.store, by(yes)) } });
-    t.decision({ title: "상자 고르기", options: "[]", ...answered, items_json: JSON.stringify([item("1", talks[2].yes)]) });
+    t.decision({ title: "상자 고르기", options: "[]", ...answered, items_json: JSON.stringify({ lead: "", items: [item("1", talks[2].yes)] }) });
     const closed = t.owner("포장은 종이로 하자. 비염이 심해졌어", 2);
     t.decision({ title: "포장 재료", status: "closed", close_kind: "decided", closed_at: at, close_quote: closed.body });
     const secrets = ["치과", "이사 준비", "허리", "비염"], open = async (text: string, part: string) => t.recall({ open: keyIn(text, part) });

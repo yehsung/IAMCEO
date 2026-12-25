@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { CoreRunner, screenTurnError, type CoreRunnerDeps } from "../server/runner/core.ts";
+import { codexErrorLine, CoreRunner, screenTurnError, type CoreRunnerDeps } from "../server/runner/core.ts";
 import type { CoreTerminal } from "../server/runner/core-client.ts";
 import type { DeliveryDispatch, RunnerRecoveryStore, TerminalLease } from "../server/service-contracts.ts";
 import type { RunnerEvent, RunnerMember, StartOpts } from "../server/runner/types.ts";
@@ -243,6 +243,12 @@ describe("턴이 끝난 뒤 상태 보고가 사라진 CLI", () => {
     expect(plain.ends()).toHaveLength(2);
     expect(plain.ends()[1]).toMatchObject({ isError: false, turn: 2 });
     expect(plain.ends()[1]).not.toHaveProperty("inferred");
+  });
+  test("오류로 끝난 Codex 턴의 까닭은 입력칸 바로 위의 ■ 줄이다", () => {
+    const screen = (above: string) => ["› 안녕", "", above, "", "", "› Ask Codex to do anything", "", "  gpt-6 low · /w · session", "  ← for agents · ? for shortcuts"].join("\n");
+    expect(codexErrorLine(screen("■ The 'gpt-6' model is not supported when using Codex with a ChatGPT account."))).toBe("The 'gpt-6' model is not supported when using Codex with a ChatGPT account.");
+    expect(codexErrorLine(screen("• 끝났습니다"))).toBeNull();
+    expect(codexErrorLine(["■ 옛 오류", ...Array.from({ length: 8 }, (_, i) => `• 이어서 한 일 ${i}`)].join("\n"))).toBeNull();
   });
   test("화면 끝의 오류 줄 판독: 줄 머리가 CLI 의 오류 꼴이고 연결·한도일 때만", () => {
     expect(screenTurnError(above("  ⎿  API Error: 529 {\"type\":\"overloaded_error\"}"))).toBe('API Error: 529 {"type":"overloaded_error"}');

@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// Cards with nothing to show are not drawn. Rows are compact (mark · title · quiet context · at most one action);
 /// explanations live in tooltips and details. CLI state is never presented as task completion.
 struct HomeView: View {
-    /// 0.4.1 세 칸: 오른쪽 칸이 홈의 한 부분만 그린다. 셈과 누름은 홈과 같고 모양만 카드 대신 줄이다.
+    /// 0.4.0 세 칸: 오른쪽 칸이 홈의 한 부분만 그린다. 셈과 누름은 홈과 같고 모양만 카드 대신 줄이다.
     enum Part { case page, turn, todos, board }
     private let part: Part
     @Environment(AppStore.self) private var store
@@ -148,7 +148,9 @@ struct HomeView: View {
     /// Web: auto-fit columns of at least 320.
     private var twoColumn: Bool { wide && contentWidth >= 652 }
     private var isHq: Bool { store.projectIsHq == true }
-    private var leadLabel: String { isHq ? String(localized: "본사 AI") : String(localized: "총괄") }
+    /// 비서가 있는 프로젝트의 총괄은 PM 이다. '총괄'은 보관함과 옛 서버에서만 보인다.
+    private var withPM: Bool { store.projectSecretary != nil }
+    private var leadLabel: String { isHq ? String(localized: "본사 AI") : rankName("conductor", pm: withPM) }
     /// Web .hm-row / .hm-check: 44 on every platform.
     private var rowMinHeight: CGFloat { 44 }
     /// 내 차례: every row has the same 22pt leading column (glyph or checkbox), so titles start here
@@ -432,7 +434,7 @@ struct HomeView: View {
                 if hasNow {
                     nowBody(project.now)
                 } else {
-                    Text("아직 요약이 없습니다 — 판 정리를 맡기면 \(isHq ? String(localized: "본사 AI가") : String(localized: "총괄이")) 정리합니다")
+                    Text("아직 요약이 없습니다 — 판 정리를 맡기면 \(isHq ? String(localized: "본사 AI가") : withPM ? String(localized: "PM이") : String(localized: "총괄이")) 정리합니다")
                         .font(CEFont.note).foregroundStyle(CE.ink2)
                         .lineSpacing(CELeading.note)
                         .fixedSize(horizontal: false, vertical: true)
@@ -465,7 +467,7 @@ struct HomeView: View {
                 .disabled(!store.uiCanWrite)
             Button("취소", role: .cancel) {}
         } message: {
-            Text((isHq ? String(localized: "본사 AI가 \(Self.tidyHint).") : String(localized: "총괄이 \(Self.tidyHint).")) + (last.isEmpty ? "" : String(localized: "\n마지막 판 정리 \(last)")))
+            Text((isHq ? String(localized: "본사 AI가 \(Self.tidyHint).") : withPM ? String(localized: "PM이 \(Self.tidyHint).") : String(localized: "총괄이 \(Self.tidyHint).")) + (last.isEmpty ? "" : String(localized: "\n마지막 판 정리 \(last)")))
         }
         // Offered the header's room before the spacer, so the time shows whenever it fits.
         .layoutPriority(1)

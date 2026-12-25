@@ -705,7 +705,7 @@ final class SecretaryChatTests: XCTestCase {
             XCTAssertEqual(pill.height, isMac ? 28 : 44, accuracy: 0.5, "알약 높이(iPhone 은 시스템 단추 44)")
         }
         XCTAssertNotNil(probes.value["secretary.bubble.surface"], "받은 말풍선")
-        // 0.4.1: Mac 의 머리 줄은 세 칸 화면의 머리(DeskHead)로 옮겼다. 그리는 곳이 달라져 여기서는 그 줄의 재료만 본다.
+        // 0.4.0: Mac 의 머리 줄은 세 칸 화면의 머리(DeskHead)로 옮겼다. 그리는 곳이 달라져 여기서는 그 줄의 재료만 본다.
         XCTAssertNotNil(store.secretaryHeadline, "머리 상태 줄")
         // 입력칸에 쓰기 시작하면 알약이 사라진다(누르면 쓰던 글을 덮게 되므로).
         store.drafts.setText("결제 완료 메일 문구도", for: DraftStore.key(project: store.selectedProjectID, target: nil))

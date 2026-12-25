@@ -25,7 +25,7 @@ import { asksToCommit, mergeCardsOn } from "../project-flow.ts";
 import { provisionalBook } from "../provisional-book.ts";
 import { secretaryBook } from "../secretary-book.ts";
 import { isPm } from "../secretary.ts";
-import { serverCards } from "../server-cards.ts";
+import { serverCards, type ServerCard } from "../server-cards.ts";
 import { ApiError, type Store } from "../store.ts";
 import { BRANCH_PREFIX, LOCK_WAIT, WT_TIMEOUTS, isAncestor, upstreamRef, workSince, baseStatus, branchExists, headBranch, mainBranch, inProgress, mergeProcessAlive, outPath, porcelainPaths, revParse, summary, unlinkQuiet, wtError, type GitResult, type WorktreeGit, type WorktreeSummary } from "../worktrees.ts";
 import type { WorktreeFlows, WorktreeHost } from "./worktree.ts";
@@ -242,11 +242,14 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   // 0.4.0: 프로젝트 폴더가 다른 브랜치로 옮겨 갔다. 기준 브랜치가 그 안에 다 들어 있으면 기록이 따라가고, 아니면 카드로만 그 브랜치에 넣는다. 서버는 본판의 브랜치를 바꾸지 않는다.
   const stands = mainBranch(project.cwd);
   let onto: MergePlan["onto"];
+  // 카드에 말로 답했으면 그 카드에 적힌 브랜치와 커밋만 허락한 것이다. 누른 것과 같은 기준으로 본다(server/cards/merge.ts).
+  const answered = opts.basis === "check" ? answeredCard(ctx, lead, wt, input) : null, into = answered?.target.into ?? answered?.target.onto;
+  if (into && stands && stands !== into) throw cardChanged(store, "worktree.merge_card_said_branch", { branch: into });
   if (typeof opts.onto === "string" && stands !== opts.onto) throw wtError(409, "merge_base_not_checked_out");
   if (stands && stands !== wt.baseRef && !stands.startsWith(BRANCH_PREFIX)) {
     // onto 가 null 이면 '다른 브랜치로 바꾸지 않는다'는 뜻이라 따라가지도 않는다.
     const follows = opts.onto !== null && await ctx.flows.followsCheckout(project, wt, stands);
-    if (follows || opts.basis === "skip" && opts.onto !== null) { onto = { branch: stands, from: wt.baseRef, follows }; wt = { ...wt, baseRef: stands }; }
+    if (follows || opts.basis === "skip" && opts.onto !== null || into === stands) { onto = { branch: stands, from: wt.baseRef, follows }; wt = { ...wt, baseRef: stands }; }
   }
   const kept = wt.state === "kept";
   const member = wt.memberId ? store.getMember(wt.memberId) : null;
@@ -278,6 +281,10 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   const commits = await countOf(git, project.cwd, ["rev-list", "--count", `${B}..${T}`]);
   if (commits === null) throw wtError(409, "merge_unknown");
   if (commits === 0) throw wtError(409, "merge_nothing");
+  if (answered) {
+    const linked = isPm(store, lead) ? linkedRequests(store, wt) : [], seen = answered.target.requestIds;
+    if (T !== answered.target.target || linked.some(r => !seen.includes(r.id) || r.stage === "dropped" && Date.parse(r.closedAt ?? r.createdAt) >= answered.createdAt)) throw cardChanged(store, "worktree.merge_card_said_moved");
+  }
   // 5. 근거(대표 원문 또는 pmMayMerge, 비서 모드 PM 이면 이어진 요청과 시각을 맞춘다).
   const basis = opts.basis === "check" ? judgeBasis(ctx, lead, wt, input) : null;
   // 5b. 대표가 정하지 않은 채 카드가 닫힌, 먼저 한 커밋이 남아 있으면 'PM 이 알아서 반영'으로는 넣지 않는다. 카드(basis 없음)는 대표가 보고 누른다.
@@ -299,7 +306,7 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   const remote = Math.max(0, own - local), big = own > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0;
   if (basis?.auto) await autoCheck(ctx, project, wt, { since, target: T, behind, big });
   // 카드(basis 없음)에는 크기를 적어 대표가 보고 누른다.
-  else if (basis && big && !(input.large && basis.kind === "quote" && !basis.suggested)) {
+  else if (basis && big && !answered && !(input.large && basis.kind === "quote" && !basis.suggested)) {
     throw new ApiError(409, `${ERROR_CODES.merge_too_large.ko} (commits ${own}, files ${files}, remote ${remote})${cardHint(store, project.id)}`, "merge_too_large");
   } else if (basis?.kind === "pm" && behind) throw behindError(store, project.id);
   // 7. 본판이 기준 브랜치를 checkout 하고 있고, 진행 중인 merge·rebase·cherry-pick·index.lock 이 없다.
@@ -500,6 +507,19 @@ export async function awaitDoneTurnEnd(ctx: MergeCtx, lead: Member, input: TeamM
   while (Date.now() - started < limit && !ctx.host.closed() && store.getMember(member.id) && turnOpen()) await Bun.sleep(MERGE_TURN_POLL_MS);
   return Date.now() - started;
 }
+
+/** 이 대표 원문이 이 작업본의 반영 카드에 말로 한 답이면 그 카드(여럿이면 마지막). '고칠 것이 있어요'를 고른 글은 카드의 커밋을 허락한 것이 아니라 지금처럼 원문으로만 본다. */
+function answeredCard(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: TeamMergeInput): ServerCard<"merge"> | null {
+  const cards = input.userQuote?.trim() ? serverCards(ctx.store).list("merge", lead.projectId).filter(card => card.target.worktreeId === wt.id) : [];
+  const source = cards.length ? ctx.host.findQuoteSource?.(lead.projectId, input.userQuote!)?.id : null;
+  if (!source) return null;
+  return cards.filter(card => {
+    const decision = ctx.store.getDecision(card.decisionId);
+    return !!decision && (decision.id === source || decision.answerSourceMessageId === source) && (!decision.choice || decision.choice === decision.options[0]?.k);
+  }).sort((a, b) => a.createdAt - b.createdAt).at(-1) ?? null;
+}
+const cardChanged = (store: Store, code: "worktree.merge_card_said_moved" | "worktree.merge_card_said_branch", params: Record<string, string> = {}): ApiError =>
+  new ApiError(409, store.renderText(textRef(code, params)), "server_card_changed");
 
 /**
  * 근거(W11 검사 4·5, §12-1 ③). 대표 원문(findQuoteSource 로 확인된 글)이 '새것'이면 quote, 아니면 pmMayMerge 면 pm.

@@ -380,7 +380,7 @@ describe("T15·T22 board 대기 수와 인계 글", () => {
   }, SLOW);
 
   test("켤 때 PM 인계 글의 역할은 'PM' 이다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const handoff = t.store.listPending(t.pm.id).find(d => d.kind === "system" && d.text.includes("역할 변경: 비서 모드가 켜져"))?.text
       ?? t.runner.textsTo(t.pm.id).find(x => x.includes("역할 변경: 비서 모드가 켜져"));
     expect(handoff).toContain("역할: PM");

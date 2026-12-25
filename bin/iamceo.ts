@@ -26,7 +26,7 @@ const USAGE = `쓰는 법: iamceo <명령>
   join [--project 이름] [--name 이름] [--role 역할] [--handle 핸들] [--session UUID]
                          내가 띄운 CLI 를 팀장으로 등록하고 연결 명령을 알려 준다
   send [--project 이름|ID] [--to 팀장] "글"
-                         총괄(--to 면 그 팀장)에게 글을 보낸다. 앱에서 보낸 것과 같게 전달·기록된다.
+                         비서(--to 면 그 팀장)에게 글을 보낸다. 앱에서 보낸 것과 같게 전달·기록된다.
                          프로젝트는 지금 폴더로 고른다. 글 자리에 - 를 쓰면 표준 입력에서 읽는다
   inbox [--project 이름|ID] [--json]
                          대표 답을 기다리는 결재를 보여 준다
@@ -83,7 +83,7 @@ const USAGE_EN = `Usage: iamceo <command>
   join [--project name] [--name name] [--role role] [--handle handle] [--session UUID]
                          register a CLI you started yourself as staff and print the commands to connect it
   send [--project name|ID] [--to staff] "text"
-                         send a message to the lead (with --to, to that staff member), delivered and recorded as if sent from the app;
+                         send a message to the assistant (with --to, to that staff member), delivered and recorded as if sent from the app;
                          the project comes from the current folder; use - as the text to read it from standard input
   inbox [--project name|ID] [--json]
                          show the decisions waiting for your answer

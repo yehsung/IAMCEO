@@ -822,6 +822,13 @@ export const ERROR_CODES = {
   site_login_gone: { ko: "시간이 지나 화면을 닫았습니다. 다시 시작해 주세요", en: "The page was closed after a while. Start again" },
   site_login_closed: { ko: "이미 끝난 로그인입니다", en: "This sign-in is already finished" },
   site_login_no_note: { ko: "로그인 카드에는 메모를 붙일 수 없습니다. 비밀번호를 여기에 적지 마세요", en: "You can't add a note to a sign-in card. Don't write your password here" },
+  // 0.5.0 웹 일에 쓸 브라우저 고르기
+  site_login_no_aside: { ko: "이 Mac에서 Aside를 찾지 못했습니다. 설정에서 IAMCEO 브라우저로 바꿀 수 있습니다", en: "Aside wasn't found on this Mac. You can switch to the IAMCEO browser in Settings" },
+  site_login_by_hand: { ko: "이 로그인은 Mac의 브라우저에서 직접 해야 합니다", en: "Do this sign-in yourself in the browser on your Mac" },
+  web_browser_busy: { ko: "사이트에 로그인하는 중입니다. 끝난 뒤 다시 해 주세요", en: "A website sign-in is in progress. Try again when it's done" },
+  web_browser_no_aside: { ko: "이 Mac에 Aside가 없습니다. Aside를 설치한 뒤 다시 골라 주세요", en: "Aside isn't installed on this Mac. Install it, then choose it again" },
+  web_browser_name: { ko: "브라우저 이름을 40자까지 한 줄로 적어 주세요", en: "Enter the browser's name on one line, up to 40 characters" },
+  web_browser_clear_failed: { ko: "로그인 상태를 지우지 못했습니다. 잠시 뒤 다시 해 주세요", en: "Couldn't remove the sign-ins. Try again in a moment" },
   // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;
 

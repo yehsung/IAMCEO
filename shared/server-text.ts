@@ -920,9 +920,15 @@ export const SERVER_TEXTS = {
   // ---- 0.4.0 대화창에서 사이트 로그인(server/site-login/sessions.ts). 카드의 글은 로그인 칸을 그리지 못하는 옛 앱이 읽는다 ----
   "card.site_login.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
   "card.site_login": { ko: "{name:이} 적은 이유: {reason}\n\n**{host}** 로그인이 필요해요. IAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 로그인할 수 있어요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign-in needed for **{host}**. Update the IAMCEO app to the latest version to sign in right from this card. Don't write your password in a note or in the chat." },
+  // 0.5.0: 고른 브라우저가 Aside 일 때, 직접 정한 것일 때. 옛 앱에서도 Mac 에서 로그인한 뒤 누르면 된다.
+  "card.site_login_aside": { ko: "{name:이} 적은 이유: {reason}\n\nMac의 Aside에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in Aside on your Mac, then tap the button. Don't write your password in a note or in the chat." },
+  "card.site_login_custom": { ko: "{name:이} 적은 이유: {reason}\n\nMac의 {browser}에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in {browser} on your Mac, then tap the button. Don't write your password in a note or in the chat." },
   "card.site_login.option_done": { ko: "로그인했어요", en: "I've signed in" },
   "card.site_login.option_skip": { ko: "이번엔 안 할래요", en: "Not this time" },
   "card.site_login_update": { ko: "아직 로그인되지 않았어요. 앱을 업데이트하면 이 카드에서 로그인할 수 있어요", en: "Not signed in yet. Update the app to sign in from this card" },
+  "card.site_login_not_yet": { ko: "아직 로그인되지 않았어요. Mac의 Aside에서 로그인한 뒤 다시 눌러 주세요", en: "Not signed in yet. Sign in with Aside on your Mac, then tap again" },
+  "card.site_login_unsure": { ko: "로그인됐는지 확인하지 못했어요. 로그인된 것이 맞으면 한 번 더 눌러 주세요", en: "Couldn't confirm the sign-in. If you're signed in, tap once more" },
+  "card.site_login_no_aside": { ko: "이 Mac에서 Aside를 찾지 못했어요. 설정에서 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요", en: "Aside wasn't found on this Mac. Switch to the IAMCEO browser in Settings to continue" },
   "card.site_login_gone": { ko: "이 카드로는 로그인할 수 없어 거두었어요", en: "Withdrawn because this card can't be used to sign in" },
   "card.site_login_restarted": { ko: "확인하던 중에 서버가 다시 켜졌어요. 한 번 더 눌러 주세요", en: "The server restarted while checking. Tap once more" },
   "chat.site_login": { ko: "{host}에 로그인하면 하던 일을 이어서 할게요.", en: "Sign in to {host} and I'll pick up where we left off." },

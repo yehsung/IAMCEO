@@ -220,14 +220,67 @@ export interface ProgramRunLogs { text: string; cut: boolean }
  */
 export interface PreviewTicket { host: string; address?: string; port: number; proxyPort: number; username: string; password: string; expiresAt: string }
 
+// ---- 웹 일에 쓸 브라우저 고르기 (0.5.0, 능력 값 webBrowserChoice) ----
+export type WebBrowserKind = "own" | "aside" | "custom";
+/**
+ * Settings.webBrowser. 없으면 own(처음 값)이다. PUT /api/settings 의 webBrowser 로 통째로 바꾼다(대표 화면에서만. AI 도구에는 길이 없다).
+ * own IAMCEO 브라우저 · aside 이 Mac 에 깔린 Aside · custom 대표가 적은 이름(지침에 들어간다. 로그인은 대표가 Mac 에서 직접 한다).
+ * 거절: 409 web_browser_busy(로그인하는 중) · 409 web_browser_no_aside(Aside 가 없음) · 400 web_browser_name(이름이 비었거나 길거나 줄바꿈·제어 글자가 있음).
+ */
+export type WebBrowserChoice = { kind: "own" } | { kind: "aside" } | { kind: "custom"; name: string };
+/** 이름의 길이. 유니코드 글자 수로 센다. */
+export const WEB_BROWSER_NAME_MAX = 40;
+/** GET /api/site-browser. DELETE /api/site-browser/logins(IAMCEO 브라우저에 남은 로그인 상태를 모두 지운다. 로그인하는 중이면 409 web_browser_busy, 못 지웠으면 500 web_browser_clear_failed)도 이것을 준다. */
+export interface WebBrowserInfo {
+  choice: WebBrowserChoice;
+  /** 이 Mac 에 Aside 가 있는가. 고른 것이 aside 인데 false 면 지워진 것이다(저절로 바꾸지 않는다). */
+  aside: boolean;
+  /** IAMCEO 브라우저의 프로필이 있어 지울 로그인 상태가 있을 수 있다. 고른 것이 own 이 아니어도 싣는다. */
+  logins: boolean;
+}
+
 // ---- 대화창에서 사이트 로그인 ----
-/** 비서 모드 프로젝트의 총괄·팀장만 받는 도구. WORKER_TOOLS 에 넣지 않는다. */
-export const SITE_LOGIN_TOOLS = ["site_login"] as const;
+/** 비서 모드 프로젝트의 총괄·팀장만 받는 도구. WORKER_TOOLS 에 넣지 않는다. browser 는 웹 일에 IAMCEO 브라우저를 쓸 때만 있다(0.5.0). */
+export const SITE_LOGIN_TOOLS = ["site_login", "browser"] as const;
 export type SiteLoginToolArgs = { login_url: string; return_url?: string; reason: string };
+
+// ---- 웹 일에 쓸 브라우저 (0.5.0) ----
+/**
+ * Settings.webBrowser: 웹 일과 사이트 로그인에 쓸 브라우저. 서버에 하나이고 모든 프로젝트가 함께 쓴다. 고르지 않은 서버에는 칸이 없다(= own).
+ * own IAMCEO 브라우저(서버가 받아 띄우는 전용 브라우저) · aside 이 Mac 에 깔린 Aside · custom 대표가 이름을 적은 다른 브라우저(서버는 조종하지도 확인하지도 못한다).
+ * PUT /api/settings 의 webBrowser 로 바꾼다. 오류: web_browser_busy(409, 로그인이 진행 중) · web_browser_aside_missing(409, Aside 가 깔려 있지 않음) · web_browser_name_invalid(400).
+ */
+export type WebBrowserChoice = { kind: "own" } | { kind: "aside" } | { kind: "custom"; name: string };
+export type WebBrowserKind = WebBrowserChoice["kind"];
+/** custom 의 이름: 1~40자. 줄바꿈과 제어 글자는 받지 않는다. */
+export const WEB_BROWSER_NAME_MAX = 40;
+/** GET /api/web-browser. 능력 값 webBrowserChoice 가 참인 서버만. 묻는 것만으로 브라우저를 받거나 켜지 않는다. */
+export interface WebBrowserStatus {
+  choice: WebBrowserChoice;
+  /** 이 Mac 에 Aside 가 깔려 있는가. 없으면 aside 를 고를 수 없다. */
+  aside: boolean;
+  /** 고른 것을 지금 쓸 수 없는 까닭. aside_missing 은 골라 둔 Aside 가 지워졌다: 저절로 바꾸지 않고 'IAMCEO 브라우저로 바꾸기'를 보인다. */
+  problem?: "aside_missing" | "no_space" | "no_internet" | "browser_failed";
+  /** 로그인이 진행 중이라 지금은 바꿀 수 없다. */
+  busy?: true;
+  /** IAMCEO 브라우저: absent 아직 받지 않음(처음 필요할 때 받는다) · downloading 받는 중(percent 는 아직 모르면 없다) · ready 받아 두었다. */
+  own: { state: "absent" | "downloading" | "ready"; percent?: number; version?: string };
+}
+
+// ---- AI 팀의 browser 도구 (0.5.0) ----
+export const BROWSER_ACTIONS = ["open", "read", "click", "type", "select", "back", "shot", "close"] as const;
+export type BrowserAction = (typeof BROWSER_ACTIONS)[number];
+/** 한 번에 이어서 할 동작 하나. */
+export type BrowserStep = { action: "open" | "click" | "type" | "select" | "back"; url?: string; n?: string; text?: string; enter?: boolean; accept?: boolean };
+/** action 하나 또는 steps(차례로 하고, 하나가 안 되면 거기서 멈춘다). n 은 읽은 화면의 번호(e12). */
+export type BrowserToolArgs = { action?: BrowserAction; url?: string; n?: string; text?: string; enter?: boolean; accept?: boolean; from?: number; find?: string; all?: boolean; save?: boolean; steps?: BrowserStep[] };
+
+// ---- 로그인 카드 ----
 /** 화면에 있는 칸. id 만 있으면 아이디를 먼저 묻는 사이트다. */
 export interface SiteLoginFields { id: boolean; password: boolean }
-/** 칸을 그리지 않고 처음부터 '화면 보며 로그인'으로 가야 하는 까닭: 로그인 칸이 없음, 보안 키패드·키보드 보안, 그림 문자, 비밀번호 칸이 둘 이상. insecure 는 https 가 아닌 곳으로 보내는 화면이라 화면 보기로도 넣지 않는다(Mac 에서 직접만). */
-export type SiteLoginViewOnly = "no_form" | "keypad" | "captcha" | "many_passwords" | "insecure";
+/** 칸을 그리지 않고 처음부터 '화면 보며 로그인'으로 가야 하는 까닭: 로그인 칸이 없음, 보안 키패드·키보드 보안, 그림 문자, 비밀번호 칸이 둘 이상. insecure 는 https 가 아닌 곳으로 보내는 화면이라 화면 보기로도 넣지 않는다(Mac 에서 직접만).
+ * manual(0.5.0)은 '직접 정하기'로 고른 브라우저라 서버가 넣지도 보지도 못한다: 카드에는 '로그인했어요'와 '이번엔 안 할래요'만 보인다(browser.kind 가 custom). */
+export type SiteLoginViewOnly = "no_form" | "keypad" | "captcha" | "many_passwords" | "insecure" | "manual";
 /** form 카드에 넣음, view 화면 보며 로그인, mac Mac 에서 직접, owner_said 서버가 확인하지 못했지만 대표가 됐다고 함. */
 export type SiteLoginBy = "form" | "view" | "mac" | "owner_said";
 /** Decision.siteLogin: 로그인 카드. 주소는 모두 서버가 열린 화면에서 읽은 것이고, 비밀번호·인증번호·아이디는 어디에도 없다. */
@@ -246,15 +299,20 @@ export interface SiteLoginCard {
   newSite?: true;
   fields: SiteLoginFields;
   viewOnly?: SiteLoginViewOnly;
+  /** 0.5.0: 이 로그인을 하는 브라우저. 없으면 IAMCEO 브라우저(own)다. 카드의 약속 글은 이것에 맞는 말만 한다: '비밀번호를 저장하지 않아요'는 own 에서만 참이다. */
+  browser?: Exclude<WebBrowserChoice, { kind: "own" }>;
   /** checking 은 옛 앱의 '로그인했어요'를 확인하는 중, closed 는 하지 않기로 했거나 거둔 카드. */
   state: "asked" | "checking" | "done" | "closed";
   /** state 가 done 일 때만. */
   doneBy?: SiteLoginBy;
+  /** 0.5.0: 이 로그인을 하는 브라우저. 없으면 own. 고른 것을 바꾸면 열려 있는 카드도 새 값으로 바뀐다. */
+  browser?: WebBrowserChoice;
 }
 /**
  * preparing 전용 브라우저를 받거나 바꾸는 중(progress. 아직 화면을 열어 보지 않아 origin 은 팀장이 준 주소다. 칸을 그리지 않고 아무 값도 받지 않는다. 까닭이 붙으면 받지 못한 것이고 저절로 다시 받는다),
  * ready 칸을 그린다, sending 넣는 중, checking 확인하는 중, code 인증번호 칸, view 화면 보며 로그인, unsure 확인하지 못함,
  * ended 이번 시도가 끝남(다시 시작할 수 있다), done 로그인됨, closed 카드가 닫힘.
+ * browser 가 custom 이면 ready 와 끝(done·closed)뿐이다. fields 는 둘 다 false 이고, submit·view·show 는 409 site_login_by_hand, check 는 누름을 그대로 믿고 끝낸다(owner_said).
  */
 export type SiteLoginPhase = "preparing" | "ready" | "sending" | "checking" | "code" | "view" | "unsure" | "ended" | "done" | "closed";
 /**
@@ -263,8 +321,9 @@ export type SiteLoginPhase = "preparing" | "ready" | "sending" | "checking" | "c
  * still_out 다시 열어도 로그인 화면, expired 시간이 지남, failed 브라우저가 답하지 않음(넣기 전이다. 넣은 뒤면 unsure 의 unclear), code_locked 인증번호가 세 번 틀려 칸을 닫음.
  * too_many 는 틀린 것과 결과를 모르는 것을 더해 센다.
  * no_space·no_internet·browser_failed 는 preparing 에만: Mac 의 빈 공간이 3GB 아래, 받는 곳에 닿지 못함, 이 Mac 에서 켜지지 않음.
+ * no_aside 도 preparing 에만(0.5.0): Aside 를 골랐는데 이 Mac 에 없다. 앱은 'IAMCEO 브라우저로 바꾸기'(PUT /api/settings)를 보인다.
  */
-export type SiteLoginReason = "wrong" | "wrong_code" | "moved" | "too_many" | "password_next" | "change_password" | "blocked" | "unclear" | "still_out" | "expired" | "failed" | "code_locked" | "no_space" | "no_internet" | "browser_failed";
+export type SiteLoginReason = "wrong" | "wrong_code" | "moved" | "too_many" | "password_next" | "change_password" | "blocked" | "unclear" | "still_out" | "expired" | "failed" | "code_locked" | "no_space" | "no_internet" | "browser_failed" | "no_aside";
 /** GET /api/site-logins/:id (:id 는 결재 번호). submit·view·text·check·show·DELETE 도 이것을 준다. */
 export interface SiteLoginState {
   id: string;
@@ -280,18 +339,22 @@ export interface SiteLoginState {
   newSite?: true;
   fields: SiteLoginFields;
   viewOnly?: SiteLoginViewOnly;
+  /** 0.5.0: SiteLoginCard.browser 와 같다. custom 이면 submit·view·show 는 되지 않고, check 를 부르면 대표의 말을 믿고 끝난다(owner_said). */
+  browser?: Exclude<WebBrowserChoice, { kind: "own" }>;
   /** 24시간 안에 이 origin 에서 틀린 수. */
   wrong: number;
   /** 두 번 틀렸거나 결과를 모른다. 사이트가 계정을 잠글 수 있다고 알린다. */
   lockWarning?: true;
   /** preparing 에만. percent 는 받은 만큼(0~100, 아직 모르면 없다), updating 은 있던 것을 새 판으로 바꾸는 중. */
   progress?: { percent?: number; updating?: true };
-  /** 이제 싣지 않는다: 로그인은 IAMCEO 의 브라우저에서 하므로 다른 작업과 겹치지 않는다. */
+  /** Aside 로 로그인할 때만: 다른 작업이 같은 브라우저를 쓰고 있어 넣지 않는다(submit 은 409 site_login_busy). IAMCEO 브라우저에서는 겹치지 않는다. */
   busy?: { project?: string };
   /** 칸이나 화면이 닫히는 때(ISO). code·view 에만. */
   expiresAt?: string;
   /** 화면 보기에서만: 이 기기가 보고 있지 않으면 false. */
   viewing?: boolean;
+  /** 0.5.0: SiteLoginCard.browser 와 같다. */
+  browser?: WebBrowserChoice;
 }
 /** POST …/submit 의 몸(application/octet-stream): 이 JSON 한 줄 + 줄바꿈 + 비밀번호나 인증번호의 UTF-8 바이트(kind 가 id 면 비운다). */
 export interface SiteLoginSubmitHead { attempt: string; origin: string; kind: "id" | "password" | "code"; id?: string; confirmNew?: true }

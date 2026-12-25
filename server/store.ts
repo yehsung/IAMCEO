@@ -6294,6 +6294,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /**
+   * 이 실행이 일부러 싣지 않은 깨우지 않는 글을 그다음 턴의 글로 미룬다. 미루지 않으면 '턴이 지났는데 남았다'로 보여 '전달 확인 필요'가 떴다
+   * (서버를 다시 켠 뒤 준비 턴만 돌고 대표가 말하지 않은 비서). 한 번이라도 넣어 본 글은 건드리지 않는다.
+   */
+  passOverPassive(runId: string): void {
+    this.run(`UPDATE deliveries SET next_turn_after_run = (SELECT rowid FROM execution_journal WHERE run_id = ?)
+      WHERE member_id = (SELECT member_id FROM execution_journal WHERE run_id = ?) AND project_id = (SELECT project_id FROM execution_journal WHERE run_id = ?)
+        AND wake = 0 AND attempts = 0 AND status IN ('queued','held')`, runId, runId, runId);
+  }
+
   getLifecycleJournal(operationId: string): LifecycleJournal | null {
     const r = this.row("SELECT * FROM lifecycle_journal WHERE operation_id = ?", operationId);
     return r ? { operationId, memberId: r.member_id, projectId: r.project_id, intent: r.intent, phase: r.phase, identity: json(r.terminal_identity_json), runId: r.run_id, deliveryIds: json(r.delivery_ids_json), baseline: r.baseline_json === null ? null : json(r.baseline_json), reason: r.reason, exitCode: r.exit_code, createdAt: r.created_at, updatedAt: r.updated_at } : null;

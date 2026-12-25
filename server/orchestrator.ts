@@ -6809,6 +6809,8 @@ export class Orchestrator implements OrchestratorApi {
     if (review) run.reason = `board_review:${review.requestedRevision}:pending`;
     this.store.transaction(() => {
       this.store.saveExecutionJournal(run);
+      // 준비 턴은 설정 바꾸기 인계 글을 일부러 두고 간다(N11). 그 글이 기다리는 '다음 턴'은 이 턴이 아니라 그 뒤의 턴이다.
+      if (run.deliveryIds.some(id => isPrepTurn(this.store.requireDelivery(id)))) this.store.passOverPassive(run.runId);
       this.store.beginDelegationAck(run.runId, member.id, run.deliveryIds.map(id => this.store.requireDelivery(id)));
     });
     let original: Promise<SendResult> | null = null;

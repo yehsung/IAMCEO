@@ -185,8 +185,18 @@ describe("N11: 준비 턴 봉투와 설정 인계 글", () => {
     const prep = preps()[1]!;
     expect(prep).not.toMatch(/모델 변경|effort 변경|board 도구로/);
     expect(t.store.listPending(t.secretary.id).some(d => !d.wake && d.kind === "system" && d.text.includes("모델 변경"))).toBe(true);
+    // 실제 CLI 처럼 턴이 시작했다는 관측을 준다(실행 기록에 시작 시각이 남는다).
+    const turn = () => t.store.listPendingExecutions().find(run => run.memberId === t.secretary.id);
+    await until(() => !!turn()?.inputReceivedAt, "준비 턴 글이 들어감");
+    await until(() => { t.runner.cb({ type: "activity", memberId: t.secretary.id, kind: "text", text: "네" }); return !!turn()?.startedAt; }, "준비 턴 시작");
     t.runner.end(t.secretary.id);
     await until(() => !t.runner.isBusy(t.secretary.id), "준비 턴 끝");
+    // 일부러 남긴 글이다: 대표가 한동안 말하지 않아도 '전달 확인 필요'가 아니라 '다음 턴에 함께'다.
+    const kept = t.store.listPending(t.secretary.id).find(d => !d.wake && d.kind === "system" && d.text.includes("모델 변경"))!;
+    await until(() => t.store.deliveryWait(kept).waitReason !== "receipt_check", "준비 턴의 수신 확인 끝");
+    expect(t.store.deliveryWait(kept).waitReason).toBe("next_turn");
+    for (const minutes of [2, 5, 60]) t.store.detectDeliveryStalls(Date.now() + minutes * 60_000);
+    expect(t.store.listMessages(t.project.id).some(m => m.id === `msg_delivery_stalled_${kept.id}`)).toBe(false);
     const said = await t.orch.sendUserMessage(t.project.id, { text: "안녕하세요" });
     await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${said.id}`)), "대표 글 봉투");
     expect(textsTo(t, t.secretary.id).find(x => x.includes(`#${said.id}`))).toContain("모델 변경");

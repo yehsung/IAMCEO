@@ -18,6 +18,7 @@
 //   0.2.6 이 모르는 글·오류 코드는 받은 문장 그대로 보인다(설계된 대체). 새 서버의 새 글이면 기록으로 남겨 allow.json 으로만 넘긴다.
 // - 0.2.13 부터(COMPAT_SINCE_0_2_13): 상시 규칙 화면의 목록(GET /api/projects/:id/rules, ProjectRulesView.swift 에서 꺼낸 OwnerRuleList).
 //   0.3.1 서버는 비서 모드 프로젝트에 mode·pastCount·past·kind·requestId·sourceKind 같은 새 칸을 싣는다(0.2.13 은 모르는 칸이라 버린다).
+// - 0.4.0 부터(COMPAT_SINCE_0_4_0): 새로 읽는 응답만 따로 보는 검사는 아직 없다. 0.4.0 의 모델 파일이 부르는 짧은 함수만 옮겨 둔다.
 // 의도한 변경이면 allow.json 에 이유와 함께 적는다.
 // 덤프·견본 목록의 항목에 since(예: "COMPAT_SINCE_0_2_13")가 있으면 그 조건을 켠 해석기만 읽는다(앞 판 앱은 그 경로를 부르지 않는다).
 import Foundation
@@ -111,8 +112,18 @@ let compiledSince: Set<String> = {
     #if COMPAT_SINCE_0_2_13
     on.insert("COMPAT_SINCE_0_2_13")
     #endif
+    #if COMPAT_SINCE_0_4_0
+    on.insert("COMPAT_SINCE_0_4_0")
+    #endif
     return on
 }()
+
+#if COMPAT_SINCE_0_4_0
+/// 0.4.0 의 모델 파일이 부르는 짧은 이름(Design/Presentation.swift 원문. releases.json 의 mirrorOnly 가 원문과 같은지 본다).
+func providerName(_ cli: String) -> String {
+    switch cli { case "claude": "Claude"; case "codex": "Codex"; case "gemini": "Gemini"; default: cli.capitalized }
+}
+#endif
 
 #if COMPAT_SINCE_0_2_4
 /// 0.2.4 APIClient 가 2xx 가 아닌 답에서 APIError 를 만드는 세 줄을 그대로 옮겼다(원문은 요청 함수 한가운데라 꺼낼 수 없다).

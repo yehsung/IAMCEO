@@ -1746,6 +1746,8 @@ struct StatusStrips: View {
                 .accessibilityLabel("닫기")
             }
         }
+        // 세로로 쌓으면 Spacer 가 없어 띠가 글 너비로 줄어든다. 너비를 그대로 채운다.
+        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, alignment: .leading)
         // web: padding 8 8 8 14 around a 32pt button. iPhone: the button's 44pt hit area sets the height.
         .padding(.leading, 14).padding(.trailing, hasAction ? 8 : 14)
         .padding(.vertical, hasAction && !isMac ? 2 : 8)

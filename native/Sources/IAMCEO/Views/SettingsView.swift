@@ -1348,8 +1348,10 @@ struct SettingsView: View {
                         if let problem = saveError ?? firstModelError {
                             UnfoldingText(problem, limit: 2).font(CEFont.caption).foregroundStyle(CE.danger)
                                 .ceLineHeight(12, 1.4)
+                                .help(problem)
                         } else if let lockNotice {
                             UnfoldingText(lockNotice.title, limit: 1).font(CEFont.caption).foregroundStyle(CE.ink3)
+                                .help(lockNotice.title)
                         }
                     }
                     if !large { Spacer(minLength: CESpace.s) }
@@ -1377,6 +1379,8 @@ struct SettingsView: View {
                     if !large { Spacer(minLength: 0) }
                 }
             }
+            // 세로로 쌓으면 Spacer 가 없어 판이 글 너비로 줄어든다. 너비를 그대로 채운다.
+            .frame(maxWidth: large ? .infinity : nil, alignment: .leading)
             .padding(.leading, isMac ? 18 : 14).padding(.trailing, 8).padding(.vertical, 8)
             .frame(minHeight: isMac ? 60 : 56)
             .glassChrome(RoundedRectangle(cornerRadius: CERadius.plate, style: .continuous), tint: CE.borderless ? nil : CE.isStandard ? Color(red: 16 / 255, green: 11 / 255, blue: 38 / 255).opacity(0.86) : CE.surface.opacity(0.94))

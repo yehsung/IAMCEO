@@ -113,6 +113,8 @@ struct TerminalView: View {
                     .allowsHitTesting(!missingTerminal)
                     .accessibilityHidden(missingTerminal)
                     .overlay { if missingTerminal { sleepingTerminal } else if !client.painted { waitingTerminal } }
+                    // 터미널이 돌아왔으면 앞선 깨우기 실패 글은 지난 일이다. 나중에 다시 잠들 때 그 글이 나오지 않게 한다.
+                    .onChange(of: missingTerminal) { _, missing in if !missing { wakeNotice = nil } }
                     #if os(iOS)
                     .overlay(alignment: .bottomTrailing) { if !following, !missingTerminal { bottomButton } }
                     #endif

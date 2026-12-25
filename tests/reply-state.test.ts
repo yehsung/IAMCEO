@@ -386,6 +386,20 @@ describe("저장소와 실시간", () => {
     expect(new Store(f.db, new Bus()).requireMessage(sent.id).reply).toEqual(f.reply(sent.id));
   });
 
+  test("백업에서 되살려 격리한 이어가기 글은 스스로 들어가지 않으므로 일하는 중이 아니라 멈춤이다", async () => {
+    const f = fixture(); f.member("conductor"); const worker = f.member();
+    const sent = await f.orch.sendUserMessage(f.project.id, { text: "배포 스크립트를 고쳐 주세요", targetMemberId: worker.id });
+    await until(() => f.reply(sent.id)?.state === "working", "일하는 중");
+    await f.orch.sleepMember(worker.id, { force: true });
+    await until(() => f.reply(sent.id)?.state === "stopped", "끊김");
+    f.store.transaction(() => {
+      const resume = f.store.enqueue({ projectId: f.project.id, memberId: worker.id, kind: "system", text: RESTART_RESUME_TEXT, wake: true });
+      f.store.markHeld(resume.id, "delivery_unknown");
+      f.store.updateDeliveryRecovery(resume.id, f.store.getDeliveryRecovery(resume.id)!.version, { phase: "stopped", reason: "restore_reconciliation_required", nextCheckAt: null } as never);
+    });
+    expect(f.reply(sent.id)?.state).toBe("stopped");
+  });
+
   test("재시작 깨우기를 못 하면(표식이 실패로 닫힘) 다시 멈춤이다", async () => {
     const f = fixture(); f.member("conductor"); const worker = f.member();
     const sent = await f.orch.sendUserMessage(f.project.id, { text: "로그를 봐 주세요", targetMemberId: worker.id });

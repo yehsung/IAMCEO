@@ -101,6 +101,35 @@ describe("옛 전달이 있는 백업", () => {
     expect(texts(t).filter(x => x.includes("(옛 줄) 백업"))).toEqual([]);
     expect(t.orch.deliveryRecovery.memberNotices(old.memberId).items.filter(item => item.phase === "needs_owner")).toEqual([]);
   }, SLOW);
+
+  test("거둔 지시의 까닭은 되살려도 남고, 격리한 글은 '늦어진다'고 알리지 않는다", async () => {
+    let old!: Seeded, projectId = "", withdrawn = "";
+    const hours = 3 * 3_600_000;
+    const from = await original(async t => {
+      projectId = t.project.id;
+      const lead = await t.orch.startConductor(projectId);
+      await until(() => t.store.listMembers(projectId).every(m => m.status === "idle"), "다 쉼");
+      t.store.patchProject(projectId, { runnerEnabled: false });
+      old = seedOld(t.store, projectId, lead.id);
+      withdrawn = t.store.enqueue({ projectId, memberId: lead.id, kind: "instruction", text: "[총괄 지시] 거둘 일", wake: true }).id;
+      expect(t.store.withdrawQueued(withdrawn, "요청이 취소됨")).toBe(true);
+      expect(t.store.getDeliveryRecovery(withdrawn)).toMatchObject({ phase: "stopped", reason: "withdrawn" });
+      t.store.patchProject(projectId, { runnerEnabled: true });
+    });
+    const { home } = restored(from);
+    const t = await coreSetup({ home, projectId, live: false });
+    cleanups.push(() => t.core.stop(), () => t.stopServer());
+    expect(t.store.requireDelivery(withdrawn).status).toBe("failed");
+    expect(t.store.getDeliveryRecovery(withdrawn)).toMatchObject({ phase: "stopped", reason: "withdrawn" });
+    expect(t.store.getDeliveryRecovery(old.failed)).toMatchObject({ phase: "stopped" });
+
+    expect(t.store.requireDelivery(old.queued)).toMatchObject({ status: "held", holdReason: "delivery_unknown", lastError: "restore_reconciliation_required" });
+    const late = () => t.store.listDelayedDeliveries(Date.now() + hours).map(d => d.id);
+    expect(late()).toEqual([]);
+    // 그 뒤에 온 글은 예전처럼 늦어지면 알린다.
+    const fresh = t.store.enqueue({ projectId, memberId: old.memberId, kind: "user_message", text: "[대표]\n새 글", wake: true }).id;
+    expect(late()).toEqual([fresh]);
+  }, SLOW);
 });
 
 describe("예약", () => {

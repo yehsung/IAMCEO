@@ -3,7 +3,6 @@ import { DEFAULT_PUSH_BUNDLE_ID } from "../../shared/push.ts";
 import type { PushProviderStatus, PushTestResult } from "../../shared/push.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { ApiError } from "../store.ts";
-import { providerUsable } from "./store.ts";
 import type { PushStore } from "./store.ts";
 import type { NoticePreview } from "./preview.ts";
 import type { TextLang } from "../../shared/server-text.ts";
@@ -20,6 +19,13 @@ export interface PushRoutesContext {
 export interface PushAccess { deviceId: string | null; current: () => boolean }
 
 const MAX_BODY_BYTES = 8 * 1024;
+
+/**
+ * 시험 알림을 지금 보낼 수 있는가. 진짜 알림은 중계가 거절·중지된 동안에도 줄에 세우지만(store.ts providerUsable),
+ * 시험 알림은 바로 오는지 보려는 것이라 인터넷이 잠깐 끊긴 때가 아니면 보내지 못한다고 답한다.
+ */
+const sendsNow = (provider: PushProviderStatus): boolean =>
+  provider.state === "ready" || (provider.state === "temporarily_unavailable" && provider.lastError === "network_error");
 
 /**
  * 0.2.6 Y: 이 iPhone 이 알림을 받을 언어. 그 iPhone 이 보내는 등록(PUT)의 Accept-Language 첫 언어로 정한다
@@ -164,7 +170,7 @@ export function createPushHandler(ctx: PushRoutesContext): (req: Request, url: U
         const at = push.timestamp();
         if (!device.enabled || device.state !== "active" || !deviceToken ||
             !["authorized", "provisional", "ephemeral"].includes(device.authorization) || device.expiresAt <= at ||
-            !ctx.providers().some((provider) => provider.environment === device.environment && provider.bundleId === device.bundleId && providerUsable(provider))) {
+            !ctx.providers().some((provider) => provider.environment === device.environment && provider.bundleId === device.bundleId && sendsNow(provider))) {
           throw new ApiError(409, "이 기기에서 시험 알림을 보낼 수 없습니다", "push_test_unavailable");
         }
         const cutoff = new Date(Date.parse(at) - 60_000).toISOString();

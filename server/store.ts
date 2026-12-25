@@ -1997,7 +1997,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    */
   private continuationPending(memberId: string, runs: ExecutionJournal[]): boolean {
     const tail = runs.at(-1)!;
-    const pending = this.rows(`SELECT text, created_at FROM deliveries WHERE member_id = ? AND kind = 'system' AND status IN ('queued', 'held', 'delivering')`, memberId);
+    const pending = this.rows(`SELECT d.text, d.created_at FROM deliveries d WHERE d.member_id = ? AND d.kind = 'system' AND d.status IN ('queued', 'held', 'delivering') AND ${NOT_STOPPED}`, memberId);
     if (pending.some(d => supplementFor(d.text, runs) || (resumeText(d.text) && d.created_at >= tail.createdAt))) return true;
     const wake = this.getRestartWake(memberId);
     return !!wake && (wake.state === "pending" || wake.state === "opening") && runs.some(r => wake.runIds.includes(r.runId));
@@ -2764,8 +2764,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    * 예전에는 사유와 상관없이 고르는 순간 알린 것으로 적어(claimDelayedDeliveries), 정상 대기도 '막힘'으로 알리고 진짜 막힘은 다시 보지 않았다.
    */
   listDelayedDeliveries(at: number): Delivery[] {
-    return this.rows(`SELECT * FROM deliveries WHERE status IN ('queued','held') AND wake = 1 AND delay_notified_at IS NULL AND created_at <= ?
-      AND (kind IN ('answer','user_message','todo_done','request') OR (kind = 'instruction' AND (instr(text, ?) > 0 OR instr(text, ?) > 0))) ORDER BY rowid`,
+    // 백업에서 되살려 격리한 전달은 '전달 확인 필요'로 따로 묻는다. 늦어지는 것으로 알리면 되살린 날 옛 글마다 막힘 알림이 간다.
+    return this.rows(`SELECT d.* FROM deliveries d WHERE d.status IN ('queued','held') AND ${NOT_STOPPED} AND wake = 1 AND delay_notified_at IS NULL AND created_at <= ?
+      AND (kind IN ('answer','user_message','todo_done','request') OR (kind = 'instruction' AND (instr(text, ?) > 0 OR instr(text, ?) > 0))) ORDER BY d.rowid`,
       new Date(at - 30 * 60_000).toISOString(), `\n${OWNER_QUOTE_LABELS[0]}: `, `\n${OWNER_QUOTE_LABELS[1]}: `).map(toDelivery);
   }
   /** '막힘' 급의 지연 알림을 했다고 적는다. 이미 적힌 것이면 false(같은 전달을 두 번 알리지 않는다). */

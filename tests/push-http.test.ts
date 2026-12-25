@@ -322,6 +322,21 @@ describe("Push test outbox and targets", () => {
     expect(f.wakes()).toBe(1);
   });
 
+  test("중계가 거절하거나 기다리라고 한 동안 시험 알림은 보낼 수 없다고 답한다. 인터넷이 잠깐 끊긴 때는 줄에 세운다", async () => {
+    const f = await fixture();
+    const saved = await f.device(undefined, true);
+    const path = `/api/push/devices/${saved.id}/test`;
+    for (const lastError of ["auth_failed", null] as const) {
+      Object.assign(f.providers[0], { state: "temporarily_unavailable", lastError });
+      const refused = await read<{ code: string }>(f.request(path, "POST", { requestId: randomUUID() }), 409);
+      expect(refused.code).toBe("push_test_unavailable");
+    }
+    expect(f.push.listDeliveries()).toHaveLength(0);
+    Object.assign(f.providers[0], { state: "temporarily_unavailable", lastError: "network_error" });
+    await read(f.request(path, "POST", { requestId: randomUUID() }), 202);
+    expect(f.push.listDeliveries()).toHaveLength(1);
+  });
+
   test("alerts that belong to no project open their target (tailnet_off, cli_update)", async () => {
     const f = await fixture(); await f.device("ab".repeat(16), true);
     for (const [kind, target] of [["tailnet_off", { screen: "home" }], ["cli_update", { screen: "home", cli: "claude", version: "2.1.400" }]] as const) {

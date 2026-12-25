@@ -195,10 +195,12 @@ function quarantineOutbound(db: Database, at: string): void {
     last_error='${RESTORE_HELD_REASON}' WHERE status IN ('queued','held','delivering')
     OR status='failed' AND id IN (SELECT delivery_id FROM delivery_recovery WHERE phase IN ('checking','waiting','retry_wait','needs_owner'))`).run();
   // 끝난 실패도 복구 단계는 stopped 로 적는다. 비워 두면 서버가 뜬 뒤 전달 복구가 옛 실패를 다시 살핀다.
+  // 이미 stopped 인 실패는 까닭까지 그대로 둔다: 거둔 지시(withdrawn)의 까닭이 지워지면 그 요청이 끝난 것으로 넘어가지 못한다.
   db.query(`INSERT INTO delivery_recovery (delivery_id,phase,reason,updated_at)
     SELECT id,'stopped','${RESTORE_HELD_REASON}',? FROM deliveries WHERE status IN ('held','failed')
     ON CONFLICT(delivery_id) DO UPDATE SET phase='stopped',reason='${RESTORE_HELD_REASON}',
-    version=version+1,next_check_at=NULL,updated_at=excluded.updated_at`).run(at);
+    version=version+1,next_check_at=NULL,updated_at=excluded.updated_at
+    WHERE delivery_recovery.phase<>'stopped' OR (SELECT status FROM deliveries WHERE id=delivery_recovery.delivery_id)='held'`).run(at);
   db.query("UPDATE deliveries SET next_attempt_at=NULL WHERE status='failed'").run();
   db.query("UPDATE messages SET delivery='held',delivery_note='복원 후 수신 증거 조정 대기' WHERE delivery IN ('queued','held')").run();
   // Preserve wire_text/hash, native IDs, baselines, leases, and receipts as evidence.

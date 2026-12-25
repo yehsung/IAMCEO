@@ -1272,11 +1272,10 @@ function pmTurnHandles(store: Store, pm: Member, requestId: string): boolean {
 
 /**
  * 0.3.1(재실측 문제 5): 이 요청의 덧붙임 전달이 아직 PM 에게 들어가지 않았는가(줄에 있음). 보내는 중(delivering)은 이 턴의 봉투에 실린 것이라 PM 이 이미 읽었다
- * (끼워 넣지 못하는 실행기는 턴 사이에만 보낸다).
+ * (끼워 넣지 못하는 실행기는 턴 사이에만 보낸다). 백업에서 되살려 격리한 덧붙임은 스스로 들어가지 않으므로 기다리지 않는다.
  */
 function amendWaiting(store: Store, pm: Member, requestId: string): boolean {
-  const rows = store.db.query("SELECT text FROM deliveries WHERE member_id = ? AND kind = 'request' AND status IN ('queued','held')").all(pm.id) as { text: string }[];
-  return rows.some(row => REQUEST_AMEND_HEAD.exec(row.text)?.[1] === requestId);
+  return store.listPending(pm.id).some(d => d.kind === "request" && REQUEST_AMEND_HEAD.exec(d.text)?.[1] === requestId);
 }
 
 /**

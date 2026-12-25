@@ -738,11 +738,11 @@ function* listSteps(backupDir: string, verified?: Verified): Steps<BackupSnapsho
   return snapshots.sort(newestFirst);
 }
 
-/** Candidates by name and manifest only, newest first. */
 /** 0.5.0: 시계가 앞서 있던 동안 만든 백업인가. 그 시각까지 정기 백업을 미루지 않는다(그 백업은 지우지 않는다). 몇 분은 시계를 맞추며 생기는 차이다. */
 const CLOCK_SKEW_MS = 5 * 60_000;
 function inFuture(at: number, now: Date): boolean { return at > now.getTime() + CLOCK_SKEW_MS; }
 
+/** Candidates by name and manifest only, newest first. */
 function backupCandidates(backupDir: string): BackupSnapshot[] {
   const root = normalizeHome(backupDir);
   if (!existsSync(root)) return [];

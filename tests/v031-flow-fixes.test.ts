@@ -164,6 +164,20 @@ describe("문제 5 덧붙임과 요청 끝", () => {
     expect(stage(t, request.id)).toBe("done");
   }, SLOW);
 
+  test("백업에서 되살려 격리한 덧붙임은 스스로 들어가지 않으므로 완료를 막지 않는다", async () => {
+    const t = await secretaryOn();
+    const { request } = await handed(t, "README 를 다듬어 주세요", "README 다듬기");
+    const more = await say(t, "그리고 맨 아래 저작권 문구도 '오늘의 커피'로");
+    await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [more.id] });
+    const amend = t.store.listPending(t.pm.id).find(d => d.text.startsWith(`[비서 요청 덧붙임 #${request.id}]`))!;
+    // 복원이 남기는 모양(server/restore.ts quarantineOutbound).
+    t.store.markHeld(amend.id, "delivery_unknown");
+    t.store.updateDeliveryRecovery(amend.id, t.store.getDeliveryRecovery(amend.id)!.version, { phase: "stopped", reason: "restore_reconciliation_required", nextCheckAt: null } as never);
+    const done = await tool(t, t.pm, "owner_notify", { kind: "완료", title: "README 를 다듬었습니다", request_id: request.id });
+    expect(done.isError).toBeUndefined();
+    expect(stage(t, request.id)).toBe("done");
+  }, SLOW);
+
   test("끝난 지 10분 안의 요청에 덧붙이면 409 대신 다시 연다(PM 접수·조건 바뀜·끝난 때 비움), PM 에게 '다시 열었습니다', 묶인 한 번짜리 결정도 되살린다", async () => {
     const t = await secretaryOn();
     const { request } = await handed(t, "README 를 다듬어 주세요", "README 다듬기");

@@ -187,18 +187,19 @@ async function ads(): Promise<void> {
 
 /** 메모리와 얼린 탭의 CPU. 메모리는 목표일 뿐이라 넘어도 실패로 치지 않고 적는다. */
 async function weight(): Promise<void> {
-  await cold(); const { team, use } = fresh("w"), pages = ["/news", "/table", "/doc", "/form", "/enter", "/frames"], far = (i: number) => site.far.replace("login.", `w${i}.`);
+  let busy = true; // 메모리는 턴이 모두 끝나야 돌려받는다.
+  await cold(); const { team, use } = fresh("w", { busy: () => busy }), pages = ["/news", "/table", "/doc", "/form", "/enter", "/frames"], far = (i: number) => site.far.replace("login.", `w${i}.`);
   say("\n| 탭 | 프로세스 | 메모리 | 갈래(MB) |\n|---|---|---|---|");
   const at: Record<number, number> = {};
   for (const [i, path] of pages.entries()) { await use({ action: "open", url: far(i) + path }, `w${i}`); if (![1, 3, 6].includes(i + 1)) continue; await Bun.sleep(1_500); const now = await footprint(); at[i + 1] = now.mb; say(`| ${i + 1} | ${now.count} | ${now.mb}MB | ${now.kinds} |`); }
-  say(`탭 하나 ${at[1]}MB(목표 600), 하나 더마다 ${Math.round((at[6]! - at[1]!) / 5)}MB(목표 200)`);
-  await Bun.sleep(17_000); const frozen = await footprint(); say(`여섯을 모두 얼린 뒤 ${frozen.mb}MB (${frozen.kinds})`);
+  say(`탭 하나 ${at[1]}MB(목표 300), 하나 더마다 ${Math.round((at[6]! - at[1]!) / 5)}MB(목표 200)`);
+  busy = false; await Bun.sleep(17_000); const frozen = await footprint(); say(`여섯을 모두 얼린 뒤 ${frozen.mb}MB (${frozen.kinds})`);
   check("얼린 탭 여섯: 60초 동안 CPU 1초 안쪽", await cpuFor(60_000).then(sec => { say(`얼린 탭 여섯, 60초 동안 CPU ${sec.toFixed(2)}초`); return sec < 1; }));
-  await team.clear(); await Bun.sleep(500);
+  busy = true; await team.clear(); await Bun.sleep(500);
   const moving = await use({ action: "open", url: `${base}/ads` }, "w0"), awake = await cpuFor(8_000); await Bun.sleep(9_500); const asleep = await cpuFor(60_000);
   check(`움직이는 화면: 깨어 있을 때 8초에 CPU ${awake.toFixed(1)}초, 얼린 뒤 60초에 ${asleep.toFixed(2)}초(1초 안쪽)`, moving.includes("기사 글 77번") && awake > 0.2 && asleep < 1);
   for (let i = 0; i < 30; i++) await use({ action: "open", url: base + pages[i % pages.length]! }, "w0");
-  await Bun.sleep(1_500); const long = await footprint(); await Bun.sleep(17_000); const after = await footprint(); say(`한 탭에서 화면 30개를 연 뒤 ${long.mb}MB (${long.kinds}), 쉬어서 얼린 뒤 ${after.mb}MB (${after.kinds})`);
+  await Bun.sleep(1_500); const long = await footprint(); busy = false; await Bun.sleep(17_000); const after = await footprint(); say(`한 탭에서 화면 30개를 연 뒤 ${long.mb}MB (${long.kinds}), 쉬어서 얼린 뒤 ${after.mb}MB (${after.kinds}). 목표 600`);
   await team.stop();
 }
 

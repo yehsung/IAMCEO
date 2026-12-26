@@ -725,12 +725,16 @@ export async function rollback(options: RollbackOptions, deps: LifecycleDeps = {
     const blockers = stepDown.blockers.filter(blocker => blocker.code !== "program_running" || !options.stopPrograms);
     if (blockers.length) {
       const blocked = new StepDownBlocked(stepDown.blockers);
-      const copy = say("업그레이드 앞의 DB 사본으로 돌아가려면 --yes --database-copy 를 붙이세요. 업그레이드 뒤의 대화는 옆 사본으로만 남습니다.",
+      const copy = !record.database || !existsSync(record.database) ? "" : "\n" + say("업그레이드 앞의 DB 사본으로 돌아가려면 --yes --database-copy 를 붙이세요. 업그레이드 뒤의 대화는 옆 사본으로만 남습니다.",
         "To go back to the pre-upgrade database copy instead, add --yes --database-copy. Conversations made after the upgrade are then only kept in the copy set aside.");
-      if (!options.dryRun) throw new LifecycleError(`${blocked.message}\n${copy}`);
-      ctx.log(`${blocked.message}\n${copy}`);
+      if (!options.dryRun) throw new LifecycleError(`${blocked.message}${copy}`);
+      ctx.log(`${blocked.message}${copy}`);
     }
   }
+  // 사본이 없으면 서버를 내리기 전에 말한다. 예전에는 앱을 바꾼 뒤에야 알아 모두 되돌려 놓았다.
+  if (needsDatabase && !existsSync(record.database!)) throw new LifecycleError(say(
+    `업그레이드 직전의 DB 사본이 없어 ${label} 버전으로 돌아갈 수 없습니다(지워졌거나 옮겨졌습니다). 바꾼 것은 없으니 지금 버전을 그대로 쓰면 됩니다. 사본을 옮겨 두었다면 ${record.database} 에 다시 놓고 실행하세요.`,
+    `The database copy from just before the upgrade is missing (deleted or moved), so going back to ${label} isn't possible. Nothing was changed, and you can keep using the current version. If you moved the copy, put it back at ${record.database} and run this again.`));
   if (needsDatabase && compareVersions(record.from.version, "0.3.0") < 0 && planStepDown(live)?.secretary) ctx.log(say(
     `${record.from.version} 에서는 비서를 쓸 수 없습니다. 되돌리면 올린 뒤 비서와 나눈 대화를 포함해 그동안의 대화가 앱에서 보이지 않습니다. 다시 올리면 업그레이드 앞의 상태에서 새로 비서로 바꿉니다.`,
     `${record.from.version} can't work with an assistant. After rolling back, conversations made since the upgrade, including those with the assistant, no longer show in the app. Upgrading again switches to the assistant from the pre-upgrade state.`));

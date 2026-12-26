@@ -7,7 +7,7 @@
  * (isolated home, port 0, fake CLIs); it must report readiness with its own build ID and the release version.
  * --publish also pushes the cask to the Homebrew tap with plain git, as a GitHub noreply author (TAP_GIT_NAME and
  * TAP_GIT_EMAIL, or the release commit's own noreply author). Never the GitHub contents API: it stamps the account e-mail.
- * The Bun that compiles the daemon must be the one in the commit's .bun-version (CI builds the CLI assets with it too).
+ * The Bun that compiles the daemon must be the one in the commit's .bun-version (CI tests with it too).
  * Credentials ONLY: SIGN_IDENTITY, NOTARY_KEY_PATH, NOTARY_KEY_ID, NOTARY_ISSUER.
  * Commit changes first: only git archive inputs are built, never the working tree.
  */
@@ -57,7 +57,7 @@ export function checkRenderedCask(cask: string, version: string): string {
   return digest;
 }
 
-/** .bun-version: one X.Y.Z line, the Bun that compiles every release executable (this script locally, CI for the CLI assets). */
+/** .bun-version: one X.Y.Z line, the Bun that compiles the daemon in the DMG (this script locally); CI runs the tests with the same one. */
 export function parseBunVersion(text: string): string {
   const version = text.trim();
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(".bun-version must hold one X.Y.Z Bun version");
@@ -311,7 +311,7 @@ export async function releaseMac(options: ReleaseOptions): Promise<void> {
     for (const tool of ["bun", "git", "tar", "xcodegen", "xcodebuild", "codesign", "xcrun", "hdiutil", "ditto", "spctl", ...(options.upload ? ["gh"] : [])])
       if (!Bun.which(tool)) throw new Error(`Required release tool missing: ${tool}`);
   }
-  // One Bun for every release executable: this process compiles the daemon in the DMG, CI compiles the CLI assets, both from .bun-version.
+  // This process compiles the daemon in the DMG; CI tested the commit with the same Bun, both from .bun-version.
   let bunVersion: string | undefined;
   try { bunVersion = parseBunVersion(read(["git", "show", `${commit}:.bun-version`])); }
   catch (error) { if (!dry) throw new Error(`${tag} has no valid .bun-version: ${(error as Error).message}`); }
@@ -458,23 +458,11 @@ export async function releaseMac(options: ReleaseOptions): Promise<void> {
       else if (Bun.spawnSync(["hdiutil", "detach", mount], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode !== 0) run(["hdiutil", "detach", "-force", mount], root, true);
     }
     const digest = dry ? "<SHA256 of stapled DMG>" : createHash("sha256").update(readFileSync(dmg)).digest("hex");
-    let sums = `${digest}  ${dmgName}\n`;
-    if (options.upload) {
-      if (!dry) {
-        mkdirSync(join(work, "cli-sums"));
-      }
-      run(["gh", "release", "download", tag, "--repo", "yehsung/IAMCEO", "--pattern", "SHA256SUMS", "--dir", join(work, "cli-sums")]);
-      if (!dry) {
-        const lines = readFileSync(join(work, "cli-sums", "SHA256SUMS"), "utf8").trim().split("\n");
-        const cli = lines.filter(line => /^[a-f0-9]{64}  iamceo-darwin-(arm64|x64)$/.test(line));
-        if (cli.length !== 2 || new Set(cli.map(line => line.split("  ")[1])).size !== 2) throw new Error("Draft must contain checksums for both CLI assets");
-        sums = `${cli.join("\n")}\n${sums}`;
-      }
-    }
     if (!dry) {
       mkdirSync(out, { recursive: true });
       cpSync(dmg, join(out, dmgName));
-      writeFileSync(join(out, "SHA256SUMS"), sums);
+      // install.sh and `iamceo upgrade` (every version since 0.2.0) read only the DMG's line. The command-line binaries are no longer released.
+      writeFileSync(join(out, "SHA256SUMS"), `${digest}  ${dmgName}\n`);
       writeFileSync(join(out, "iamceo.rb"), renderCask(readFileSync(join(source, "packaging", "homebrew", "Casks", "iamceo.rb"), "utf8"), pkg.version, digest));
     }
     console.log(`${dry ? "[dry-run] Write " : "Wrote "}${out}/{${dmgName},SHA256SUMS,iamceo.rb}; checksum is taken AFTER stapling.`);

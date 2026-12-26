@@ -755,6 +755,20 @@ function backupCandidates(backupDir: string): BackupSnapshot[] {
   return candidates.sort(newestFirst);
 }
 
+/**
+ * from~to 사이에 만든 이 홈의 정상 스냅샷이 있는가. 끝까지 검증했다는 표시가 있고 그 뒤로 바뀌지 않은 것만 정상으로 본다
+ * (정기 백업은 만든 직후 표시를 남긴다). 아무것도 새로 해시하지 않고 쓰지도 않는다.
+ */
+export function soundBackupBetween(backupDir: string, home: string, from: number, to: number): boolean {
+  try {
+    const key = normalizeHome(home);
+    return backupCandidates(backupDir).some((candidate) => {
+      const at = Date.parse(candidate.manifest.createdAt);
+      return at >= from && at <= to && candidate.manifest.sourceHome === key && drain(alreadyVerified(new Map(), candidate));
+    });
+  } catch { return false; }
+}
+
 function policyValue(policy: Partial<BackupPolicy>): BackupPolicy {
   return z.object({ intervalMs: z.number().int().positive().safe(), daily: z.number().int().positive().safe(), weekly: z.number().int().nonnegative().safe() }).parse({ ...DEFAULT_BACKUP_POLICY, ...policy });
 }

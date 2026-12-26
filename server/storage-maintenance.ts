@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { readBackupJson } from "./backup.ts";
+import { sweepDbCopies, type DbCopyPlace, type DbCopySweep } from "./old-db-copies.ts";
 import { publicationManifestSchema, writePublicationManifest, type FileReferences, type PublicationManifest } from "./files.ts";
 import type { RecordPruneResult, Store } from "./store.ts";
 
@@ -33,6 +34,8 @@ export interface StorageMaintenanceOptions {
   records?: Pick<Store, "pruneInternalRecords">;
   /** B5: 프로젝트 내보내기의 임시 파일 폴더(<홈>/exports). 1시간 넘은 `.export-*.zip` 만 치운다. 업그레이드 기록(<홈>/upgrades)은 넘기지 않는다. */
   exportsDir?: string;
+  /** 0.5.0: 업데이트 직전과 비서를 두기 직전의 DB 사본. 30일이 지난 것을 지운다(server/old-db-copies.ts). */
+  dbCopies?: Omit<DbCopyPlace, "backupDir">;
   /** 0.4.0(S6): 되돌리기용으로 저장해 둔 것을 14일·폴더마다 100개로 줄인다(server/checkpoints.ts). git 을 부르므로 기다리지 않는다. */
   checkpoints?: { sweep(): Promise<unknown> };
   /** 시험용. 기본은 위 기한. */
@@ -98,6 +101,7 @@ export interface SweepResult {
   cleared?: string[];
   records?: RecordPruneResult;
   exports?: string[];
+  dbCopies?: DbCopySweep;
 }
 
 /** Independent service; the runtime owner schedules sweep under the data-home lock. */
@@ -165,6 +169,12 @@ export class StorageMaintenance {
         result.exports = leftovers.removed;
         for (const error of leftovers.errors) result.errors.push(`exports:${error}`);
       } catch { result.errors.push("exports"); }
+    }
+    if (this.options.dbCopies) {
+      try {
+        result.dbCopies = sweepDbCopies({ ...this.options.dbCopies, backupDir: this.options.backupDir }, now);
+        for (const error of result.dbCopies.errors) result.errors.push(`db-copy:${error}`);
+      } catch { result.errors.push("db-copies"); }
     }
     void this.options.checkpoints?.sweep().catch(error => console.warn("[checkpoints] 오래된 저장을 정리하지 못했습니다:", (error as Error).message));
     if (!existsSync(this.uploadsDir)) return result;

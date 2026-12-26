@@ -8,7 +8,7 @@ Mac 앱과 iPhone 앱을 내보내는 순서를 한 장에 적었습니다. 스�
 |---|---|---|---|
 | 버전 올리기 | 같은 커밋 | 같은 커밋 | 사람 |
 | 태그 만들고 올리기 | `git tag`, `git push` | 필요 없음 | 사람 |
-| CLI 자산과 초안 릴리스 | `release.yml` | 해당 없음 | 자동 |
+| 초안 릴리스(라이선스 글만 붙음) | `release.yml` | 해당 없음 | 자동 |
 | 빌드·서명·올리기 | `scripts/release-mac.ts` (공증한 DMG 안의 서버를 실제로 띄워 본 뒤에만 올림) | `scripts/release-ios.ts upload` | 스크립트 |
 | 실제로 깔아서 확인 | DMG 설치 | TestFlight 설치 | 사람 |
 | 공개 | `gh release edit` 또는 `--publish` | App Store Connect에서 버전 만들기 → `release-ios.ts submit` → 심사 → 출시 | 사람 + 스크립트 |
@@ -28,7 +28,7 @@ Mac 앱과 iPhone 앱을 내보내는 순서를 한 장에 적었습니다. 스�
 
 한 곳이라도 다르면 `tests/w1-tooling-version.test.ts`가 실패합니다. 바꾼 뒤 바로 확인합니다.
 
-실행 파일을 컴파일하는 Bun의 버전은 `.bun-version` 한 곳에 적습니다. CI(서버 시험, CLI 자산을 만드는 `release.yml`)는 이 파일로 Bun을 설치하고, `release-mac.ts`는 이 파일과 지금 Bun이 다르면 빌드하지 않습니다. 그래서 한 릴리스의 CLI 자산과 DMG 안 서버가 같은 Bun으로 만들어집니다. Bun을 올릴 때는 이 파일만 바꾸고, 감독자 Mac의 Bun도 같은 버전으로 맞춥니다. 출시하기 전에 [Bun 보안 공지](https://github.com/oven-sh/bun/security/advisories)를 보고, 이 버전에 해당하는 것이 있으면 먼저 올립니다. 실행 파일에 든 Bun은 다시 만들어야 고쳐집니다.
+실행 파일을 컴파일하는 Bun의 버전은 `.bun-version` 한 곳에 적습니다. CI(`ci.yml`, `release.yml`)는 이 파일로 Bun을 설치하고, `release-mac.ts`는 이 파일과 지금 Bun이 다르면 빌드하지 않습니다. 그래서 CI에서 시험한 Bun과 DMG 안 서버에 들어가는 Bun이 같습니다. Bun을 올릴 때는 이 파일만 바꾸고, 감독자 Mac의 Bun도 같은 버전으로 맞춥니다. 출시하기 전에 [Bun 보안 공지](https://github.com/oven-sh/bun/security/advisories)를 보고, 이 버전에 해당하는 것이 있으면 먼저 올립니다. 실행 파일에 든 Bun은 다시 만들어야 고쳐집니다.
 
 ```sh
 bash scripts/check.sh server tests/w1-tooling-version.test.ts
@@ -62,7 +62,8 @@ bash scripts/check.sh server tests/w1-tooling-version.test.ts
    ```sh
    git tag v0.0.0 && git push origin v0.0.0
    ```
-3. **(자동)** `.github/workflows/release.yml`이 태그의 커밋에서 `ci` 워크플로가 이미 통과했는지 먼저 봅니다(`ci` 작업, `scripts/ci-passed.sh`). 통과했으면 출시 앱 호환 검사와 서버 시험을 다시 돌리지 않습니다. 통과하지 않았거나, 아직 돌고 있거나, 확인하지 못했으면 출시 앱 호환 검사(`compat` 작업, §5)와 서버 시험을 여기서 모두 돌립니다. 그 밖의 단계(태그와 `package.json` 버전 대조, 타입 검사)는 늘 돌고, 끝나면 따로 도는 `draft` 작업이 CLI 실행 파일 두 개와 `SHA256SUMS`를 붙인 **초안(draft)** 릴리스를 만듭니다. 저장소에 쓰는 권한은 이 작업에만 있습니다. 초안은 "최신 릴리스"를 바꾸지 않습니다.
+3. **(자동)** `.github/workflows/release.yml`이 태그의 커밋에서 `ci` 워크플로가 이미 통과했는지 먼저 봅니다(`ci` 작업, `scripts/ci-passed.sh`). 통과했으면 출시 앱 호환 검사와 서버 시험을 다시 돌리지 않습니다. 통과하지 않았거나, 아직 돌고 있거나, 확인하지 못했으면 출시 앱 호환 검사(`compat` 작업, §5)와 서버 시험을 여기서 모두 돌립니다. 그 밖의 단계(태그와 `package.json` 버전 대조, 타입 검사)는 늘 돌고, 끝나면 따로 도는 `draft` 작업이 `LICENSE`와 `THIRD-PARTY-NOTICES.md`만 붙인 **초안(draft)** 릴리스를 만듭니다. DMG와 `SHA256SUMS`는 5번에서 올라갑니다. 저장소에 쓰는 권한은 이 작업에만 있습니다. 초안은 "최신 릴리스"를 바꾸지 않습니다.
+   - 명령줄 실행 파일(`iamceo-darwin-arm64`, `iamceo-darwin-x64`)은 0.4.0까지만 붙였습니다. `iamceo` 명령은 앱 안에 있고, Homebrew·설치 스크립트·`iamceo upgrade`는 모두 DMG만 받습니다. 이미 공개한 릴리스의 파일은 그대로 둡니다.
    - 워크플로가 실패하면 원인을 고친 뒤 `gh workflow run release.yml --ref v0.0.0`으로 다시 돌립니다.
 4. **(스크립트)** 먼저 무엇을 할지 봅니다. 아무것도 만들거나 올리지 않습니다.
    ```sh
@@ -76,7 +77,7 @@ bash scripts/check.sh server tests/w1-tooling-version.test.ts
    - 앱 시험(`check.sh swift`)을 빌드 전에 돌립니다. `--skip-tests`는 같은 조건에서만 씁니다.
    - 지금 Bun이 그 커밋의 `.bun-version`과 다르면 빌드하지 않습니다.
    - 공증·스테이플을 마친 DMG를 읽기 전용으로 마운트하고, 그 안의 서버(`IAMCEO.app/Contents/Resources/runtime/iamceo`)를 launchd가 띄우는 방식 그대로(감독 프로세스와 로그) 띄워 봅니다. 임시 홈, 포트 0, 가짜 CLI를 쓰고 실행 엔진은 없습니다. `/api/readiness`가 그 파일의 SHA-256을 build ID로, 릴리스 버전을 버전으로 알리고, 인증된 읽기가 되고, SIGTERM에 깨끗이 멈춰야 합니다. 하나라도 어긋나면 아무것도 올리지 않고 멈춥니다. 결과는 단계마다 한 줄씩 찍힙니다.
-   - 결과물은 `dist/release/`에 남습니다: `IAMCEO-버전-arm64.dmg`, `SHA256SUMS`, `iamceo.rb`.
+   - 결과물은 `dist/release/`에 남습니다: `IAMCEO-버전-arm64.dmg`, `SHA256SUMS`(DMG 한 줄), `iamceo.rb`.
 6. **(사람)** 초안에 올라간 DMG를 받아 직접 깔아 봅니다. 기존 데이터 위에 올리기 전에는 DB 사본으로 먼저 띄워 봅니다.
    ```sh
    bun run smoke:db <iamceo.db 경로>

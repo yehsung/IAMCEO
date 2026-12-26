@@ -555,7 +555,7 @@ describe("띄우는 길과 무게", () => {
     const args = pkg.scripts.build.split(" ");
     expect(args.splice(-2)).toEqual(["--outfile", "dist/iamceo"]);
     // 도우미만 따로 읽히게 나눠 담는다. 나누지 않으면 서버 코드까지 읽어 세션마다 12MB 를 더 쓴다.
-    for (const place of [pkg.scripts.build, ...await Promise.all(["build-native.ts", "build-release.ts", "check.sh"].map(name => Bun.file(join(ROOT, "scripts", name)).text()))]) {
+    for (const place of [pkg.scripts.build, ...await Promise.all(["build-native.ts", "check.sh"].map(name => Bun.file(join(ROOT, "scripts", name)).text()))]) {
       for (const line of place.split("\n").filter(line => line.includes("--compile") && line.includes("bin/iamceo.ts"))) expect(line).toContain("--splitting");
     }
     const build = Bun.spawnSync([process.execPath, ...args.slice(1), "--outfile", binary], { cwd: ROOT, stdout: "ignore", stderr: "pipe" });

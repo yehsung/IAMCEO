@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { startOpsRuntime, shutdownWithinBudget, waitForReadiness } from "../bin/iamceo.ts";
@@ -12,7 +12,7 @@ import { Bus } from "../server/bus.ts";
 import { Store } from "../server/store.ts";
 import { FilePublication, prepareImport, writePublicationManifest, type PublicationManifest } from "../server/files.ts";
 import { createStorageReferences, STAGING_GRACE_MS } from "../server/storage-maintenance.ts";
-import { verifyBackup } from "../server/backup.ts";
+import { BackupManager, verifyBackup } from "../server/backup.ts";
 import { DEFAULT_PUSH_BUNDLE_ID } from "../shared/push.ts";
 import type { APNsNotification, APNsResult } from "../server/push/apns.ts";
 
@@ -224,6 +224,21 @@ describe("operations runtime", () => {
     // 새 터미널에서는 다른 조작권을 곧바로 얻을 수 있다(옛 줄이 막지 않는다).
     runtime.store.saveLease({ memberId: member.id, claimId: "next-claim", leaseId: "next-lease", identity: { ...identity, terminalId: "another-terminal" }, expiresAt: Date.now() + 60_000, lastInputSequence: 0 });
     expect(runtime.store.inputState(member.id).lease?.claimId).toBe("next-claim");
+  });
+
+  test("DB 를 열 때는 남긴 30일 지난 이주 전 사본을, 도는 서버의 저장소 정리가 지운다(DB 판이 오르지 않아도)", async () => {
+    const settings = config(), day = 86_400_000, now = Date.now();
+    openDb(settings.dbPath).close();
+    const copy = (name: string, at: number) => { writeFileSync(join(settings.home, name), name); utimesSync(join(settings.home, name), at / 1000, at / 1000); return name; };
+    const old = copy(`iamceo.db.pre-v33-${now - 31 * day}-0000000a.bak`, now - 31 * day), secretary = copy(`iamceo.db.before-secretary-${now - 31 * day}.bak`, now - 31 * day);
+    const recent = copy(`iamceo.db.pre-v33-${now - 2 * day}-0000000b.bak`, now - 2 * day);
+    await new BackupManager({ home: settings.home, backupDir: join(settings.home, "backups"), now: () => new Date(now - day), offload: false }).run(true);
+    const runtime = await startOpsRuntime(settings, { client: client(), createOrchestrator: fakeOrchestrator, sweepIntervalMs: 20, maintenanceDelayMs: 100 });
+    stops.push(runtime.stop);
+    expect(existsSync(join(settings.home, old))).toBe(true);
+    const deadline = Date.now() + 5_000;
+    while (existsSync(join(settings.home, secretary)) && Date.now() < deadline) await Bun.sleep(10);
+    expect(readdirSync(settings.home).filter(name => name.endsWith(".bak"))).toEqual([recent]);
   });
 
   test("periodic backups and conservative storage sweep run under ownership and stop with the runtime", async () => {

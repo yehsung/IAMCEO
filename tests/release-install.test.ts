@@ -30,7 +30,7 @@ function fixture() {
   const dmgName = `IAMCEO-${pkg.version}-arm64.dmg`;
   writeFileSync(join(release, dmgName), "fake dmg bytes, never mounted by real hdiutil");
   const digest = createHash("sha256").update(readFileSync(join(release, dmgName))).digest("hex");
-  writeFileSync(join(release, "SHA256SUMS"), `${"b".repeat(64)}  iamceo-darwin-arm64\n${digest}  ${dmgName}\n`);
+  writeFileSync(join(release, "SHA256SUMS"), `${digest}  ${dmgName}\n`);
   writeFileSync(join(mountedApp, "Contents/Info.plist"), "fixture plist");
   script("curl", `output=
 url=
@@ -108,6 +108,14 @@ test("installer: latest checksummed DMG installs in a path with spaces, detaches
     `file://${f.release}/SHA256SUMS`, `file://${f.release}/${f.dmgName}`,
   ]);
   expect(new Bun.Glob("*").scanSync({ cwd: f.env.TMPDIR }).next().done).toBe(true);
+});
+
+test("installer: a checksum file from 0.4.0 or earlier, which also lists the command-line binaries, still installs the DMG", () => {
+  const f = fixture(), sums = join(f.release, "SHA256SUMS");
+  writeFileSync(sums, `${"b".repeat(64)}  iamceo-darwin-arm64\n${"c".repeat(64)}  iamceo-darwin-x64\n${readFileSync(sums, "utf8")}`);
+  const result = f.run();
+  expect(result.code, result.output).toBe(0);
+  expect(existsSync(join(f.dir, "IAMCEO.app/Contents/Info.plist"))).toBe(true);
 });
 
 test("installer: English messages when IAMCEO_LANG or LANG is not Korean, Korean when LANG starts with ko", () => {

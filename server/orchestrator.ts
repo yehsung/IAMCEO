@@ -447,7 +447,7 @@ interface Runtime {
   again: boolean;
   posted: boolean;
   /** 비서가 마지막으로 끝낸 턴의 끝 글(sameFinal). 다시 뜬 뒤 아직 끝낸 턴이 없으면 없다. */
-  lastFinal?: string;
+  lastFinal?: string; lastFinalAt?: number;
   delegated: boolean;
   direct: boolean;
   /** 방금 압축했거나 압축이 실패했다. 다음 턴이 끝나 새 usage 를 받기 전까지 다시 압축하지 않는다. */
@@ -8067,7 +8067,7 @@ export class Orchestrator implements OrchestratorApi {
         // 0.3.1(C3): 실행기가 비서의 턴 끝 글을 싣는다. 모드가 꺼진 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남기지 않는다(그때 실행기는 늘 빈 글이었다).
         else if (member.kind !== "secretary") await this.fallbackReport(member, e.finalText, direct, turn);
       } else if (posted && secretaryChat && e.finalText.trim()) this.secretaryPostedFinal(member, turn, e.finalText);
-      if (secretaryChat) { rt.lastFinal = normalizeSpace(e.finalText); if (turn) this.secretaryTurns.tellLateDeeds(member, turn, true); }
+      if (secretaryChat) { rt.lastFinal = normalizeSpace(e.finalText); rt.lastFinalAt = Date.now(); if (turn) this.secretaryTurns.tellLateDeeds(member, turn, true); }
       if (secretaryChat) { countEmptyPromise(this.store, member, turn?.startedAt ?? null); remindForget(this.store, member, turn?.deliveries ?? [], turn?.startedAt ?? null); }
       // 상태 보고가 사라져 끝난 것으로 읽은 턴은 정말 끝났는지 모른다. 틱이 다시 본다.
       if (!e.inferred) this.openers.turnEnded(member, turn?.deliveries);
@@ -8137,12 +8137,13 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /**
-   * 턴 없이 온 턴 끝이 앞에서 이미 다룬 글을 또 싣고 왔는가. 뒤 작업을 남긴 Claude 의 턴은 끝이 두 번 알려진다: 조용해졌을 때(CLAUDE_BACKGROUND_REASON) 한 번, core 가 쉬는 중을 알릴 때 한 번.
+   * 이 턴 끝이 앞에서 이미 다룬 글을 또 싣고 왔는가. 뒤 작업을 남긴 Claude 의 턴은 끝이 두 번 알려진다: 조용해졌을 때(CLAUDE_BACKGROUND_REASON) 한 번, core 가 쉬는 중을 알릴 때 한 번.
    * 둘 다 같은 표지로 같은 끝 글을 읽는다. 그 사이 Claude 가 스스로 말을 이었으면 글이 다르므로 남긴다.
+   * 턴이 있어도, 앞 턴이 뒤에 넣은 소식까지 읽고 한 글로 답했으면 그 소식의 턴 끝이 같은 글을 싣고 온다. 대표 글이 없는 턴에서 방금(1분 안) 다룬 글과 똑같을 때만 거른다: 대표가 또 물었거나 날마다 오는 같은 알림이면 남긴다.
    * 서버가 다시 떠서 앞의 끝을 기억하지 못하면 그 실행 뒤에 남긴 글, 남기지 않기로 하고 활동에만 적은 글과 견준다. 턴 도중에 다시 떠 이번이 첫 끝이면, 이미 답한 턴의 끝 글은 평소처럼 다룬다(secretaryPostedFinal).
    */
   private sameFinal(member: Member, rt: Runtime, turn: Turn | null, finalText: string, reason?: string | null): boolean {
-    if (turn) return false;
+    if (turn) return rt.lastFinal === normalizeSpace(finalText) && Date.now() - (rt.lastFinalAt ?? 0) < 60_000 && !replyTarget(this.store, turn.deliveries ?? []);
     if (rt.lastFinal !== undefined) return rt.lastFinal === normalizeSpace(finalText);
     const run = this.store.db.query<{ at: string; ended: string | null; reason: string | null; ids: string }, [string]>("SELECT created_at AS at, ended_at AS ended, reason, delivery_ids_json AS ids FROM execution_journal WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(member.id);
     if (!run) return false;

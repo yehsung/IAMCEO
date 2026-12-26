@@ -7,7 +7,7 @@ import { schedules } from "../server/schedules.ts";
 import { asksSecretValue, writesEnglish } from "../server/owner-asks.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
 import { helpers } from "./fixtures/openers.ts";
-import { secretaryOn, until } from "./secretary-fixture.ts";
+import { secretaryOn, until, untilUrgent } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
 const ready = capabilities();
@@ -405,6 +405,29 @@ describe("9. 다시 살펴 찾은 것", () => {
     t.finish(t.secretary.id, "간판은 PM에게 맡겨 두었습니다.");
     await t.settled(); await Bun.sleep(50);
     expect(t.bodies()).toEqual([text, "네, 간판은 맡겼어요."]);
+  });
+  test("대표 글과 소식을 한 번에 답한 Claude 의 같은 끝 글이 소식 턴의 끝에 또 와도 한 번만 남긴다", async () => {
+    const t = await world(), both = "국밥 어때요? 그리고 간판은 문구가 없어 멈춰 있으니 문구를 보내 주세요.", rt = () => (t.orch as unknown as { runtime(id: string): { lastFinalAt?: number } }).runtime(t.secretary.id);
+    const news = async (title: string) => {
+      const before = t.runner.textsTo(t.secretary.id).length;
+      expect((await t.orch.handleAgentTool(t.store.requireMember(t.pm.id), "owner_notify", { kind: "알림", title, urgent: true })).isError).toBeFalsy();
+      return async () => { await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).length > before && t.runner.isBusy(t.secretary.id), "소식을 받음"); await Bun.sleep(20); };
+    };
+    await t.ask("오늘 점심 뭐 먹지");
+    const came = await news("간판 문구가 없어 멈췄습니다");
+    t.finish(t.secretary.id, both);
+    await came();
+    await t.end(both); await Bun.sleep(50);
+    expect(t.bodies()).toEqual([both]);
+    // 다른 때의 소식이면 말이 같아도 남긴다(날마다 같은 알림).
+    rt().lastFinalAt = Date.now() - 10 * 60_000;
+    await (await news("간판 문구가 아직 없습니다"))();
+    await t.end(both);
+    await until(() => t.bodies().length === 2, "다른 때의 소식은 남음");
+    // 대표가 또 물었으면 말이 같아도 답한다.
+    await t.ask("점심 뭐라고?");
+    await t.end(both);
+    await until(() => t.bodies().length === 3, "대표에게 답함");
   });
   test("답한 턴 도중에 서버가 다시 떠도 그 턴의 끝 글이 두 번째 답으로 남지 않는다. 아직 답하지 않았으면 남긴다", async () => {
     const t = await world(), m = await t.ask("간판 바꿔 줘");

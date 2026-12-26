@@ -236,8 +236,20 @@ final class OfficeSecretaryDeskTests: XCTestCase {
             }
             // 자도 머리는 보인다.
             let asleep = OfficeSecretaryDesk.face(character, OfficeSecretaryPose(asleep: true)), head = try drawn(file(character.image()), alpha: 25)
-            XCTAssertLessThan(asleep.minY + head.minY * asleep.height, -4, "\(character)")
+            XCTAssertLessThan(asleep.minY + head.minY * asleep.height, -3.5, "\(character)")
         }
+    }
+
+    /// 비서의 몸집은 옆의 PM(도트 아잉이)과 비슷하다: 폭과 높이가 2도트 안에서 같다.
+    func testTheSecretaryIsAboutAsBigAsTheLead() throws {
+        let part = try drawn(file("aing-calm"), alpha: 128), face = OfficeSecretaryDesk.face(.aing, OfficeSecretaryPose())
+        let people = team(2), map = map(people, width: 338, character: .aing)
+        let actor = try XCTUnwrap(scene(map, people, character: .aing).actors(at: 0).first { $0.id == "pm" })
+        // 왕관을 뺀 몸.
+        let lead = OfficeShapeSet(accessory: nil).art(actor.frame).bounds
+        let width = part.width * face.width, height = -(face.minY + part.minY * face.height)
+        XCTAssertEqual(width, lead.width, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(height, 12); XCTAssertLessThanOrEqual(height, lead.height + 2)
     }
 
     /// 그림을 불러오지 못해도 자리가 비지 않는다: 같은 아잉이의 평소 얼굴, 그다음은 기본 아잉이.
@@ -257,7 +269,7 @@ final class OfficeSecretaryDeskTests: XCTestCase {
         let picture = try file("aing-calm")
         var asked: [String] = []
         _ = OfficeSecretaryLook(.gold, skin: .paper, pixel: 3, scale: 2) { name, size, scale in asked.append("\(name) \(size) \(scale)"); return picture }
-        XCTAssertEqual(asked, ["aing_gold-calm 96.0 2.0", "aing_gold-worried 96.0 2.0"])
+        XCTAssertEqual(asked, ["aing_gold-calm 60.0 2.0", "aing_gold-worried 60.0 2.0"])
     }
 
     /// 잠든 그림은 어두운 테마에서 어둡게, 밝은 테마에서는 옅게 가라앉는다(어둡게 하면 흰 바탕에 얼룩이 진다). 빈 곳은 그대로 비어 있다.

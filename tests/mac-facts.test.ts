@@ -64,6 +64,21 @@ test("첫 줄의 수는 지금 여유로 정한다. 모자라다고 적은 때�
   expect(many({ pressure: 4 })).toEqual([1, true]);
 });
 
+test("도는 일이 코어를 적게 쓰면 크기로 정한 수보다 많이 나눌 수 있다", () => {
+  const t = setup();
+  saveBuildQueueSetting(t.store, { auto: true });
+  for (let i = 0; i < 4; i++) { t.job(t.dev, `시험 ${i}`); t.world.at += 6 * 60_000; }
+  expect(Number(/한 번에 (\d)개까지$/.exec(macRosterLine(t.store)!)![1])).toBeGreaterThan(4);
+});
+test("10분 넘게 기다린 일이 있으면 가장 오래된 것의 시간과 까닭을 적는다. 분만 바뀌면 다시 싣지 않는다", () => {
+  const t = setup();
+  saveBuildQueueSetting(t.store, { auto: true });
+  t.job(t.dev, "첫 빌드"); t.world.load!.pressure = 2; t.job(t.other, "비밀 빌드");
+  t.world.at += 4 * 60_000; expect(t.notice()).toMatch(/기다림 1 · 메모리/);
+  t.world.at += 8 * 60_000; expect(t.notice()).toContain("기다림 1(가장 오래 12분째, 메모리 모자람)");
+  t.world.at += 60_000; expect(t.notice()).toBeNull();
+});
+
 test("다른 프로젝트의 일은 갈래와 분만 보인다", () => {
   const t = setup();
   t.job(t.other, "비밀 출시 빌드"); t.world.at += 6 * 60_000;

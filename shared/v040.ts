@@ -56,15 +56,19 @@ export interface DecisionProvisional {
 
 // ---- S3 빌드 줄 세우기 ----
 /** settings 의 buildQueue. */
-export interface BuildQueueSetting { enabled: boolean; slots: 1 | 2 | 3 }
+/** auto(0.5.0): 함께 돌릴 수를 Mac 의 크기와 여유로 정한다. 옛 앱에는 slots 에 지금 폭이 간다. */
+export interface BuildQueueSetting { enabled: boolean; slots: 1 | 2 | 3; auto?: boolean }
+/** 차례가 오지 않은 까닭. 앞의 일을 기다리면 없다. */
+export type BuildWaitReason = "alone" | "memory" | "disk" | "busy";
 export type BuildTicket =
   | { state: "pass" } | { state: "granted"; ticket: string; prefix: string }
   | { state: "queued"; ticket: string; ahead: number } | { state: "deny"; reason: string };
 export interface BuildQueueState {
   enabled: boolean;
   slots: number;
+  auto?: boolean;
   running: { ticket: string; memberId: string; label: string; since: string }[];
-  waiting: { ticket: string; memberId: string; label: string; since: string; ahead: number }[];
+  waiting: { ticket: string; memberId: string; label: string; since: string; ahead: number; reason?: BuildWaitReason }[];
 }
 
 // ---- S4 바뀐 파일 보기 · S5 반영 카드 ----
@@ -194,6 +198,8 @@ export type RunToolArgs = {
   screen?: boolean;
   port?: number;
   lines?: number;
+  /** 0.5.0: 끝나는 일을 맡긴다. heavy 는 차례대로, alone 은 다른 무거운 일이 없을 때 혼자. */
+  job?: "heavy" | "alone";
 };
 export interface ProgramRun {
   id: string;

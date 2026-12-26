@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { BUILD_LIMITS, BuildLane, installBuildLane, type BuildLanePort } from "../server/build-lane.ts";
 import { Bus } from "../server/bus.ts";
 import { openDb } from "../server/db.ts";
+import type { MacLoad } from "../server/lane-rules.ts";
+import { recordMacJob } from "../server/mac-jobs.ts";
+import type { MacMeter } from "../server/mac-load.ts";
 import type { Proc } from "../server/process-tree.ts";
 import { saveBuildQueueSetting } from "../server/project-flow.ts";
 import { Store } from "../server/store.ts";
@@ -17,16 +20,16 @@ const cleanups: (() => unknown)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
 const GiB = 1024 ** 3;
 
-function setup(options: { slots?: 1 | 2 | 3; on?: boolean; real?: boolean; limits?: BuildLanePort["limits"] } = {}) {
+function setup(options: { slots?: 1 | 2 | 3; auto?: boolean; meter?: MacMeter; hand?: boolean; on?: boolean; real?: boolean; limits?: BuildLanePort["limits"] } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-build-lane-"))), run = join(home, "run");
   mkdirSync(run);
   const db = openDb(join(home, "iamceo.db")), store = new Store(db, new Bus());
   const project = store.createProject({ name: "시범 앱", cwd: home });
   const [a, b, c] = ["하나", "둘", "셋"].map((name, i) => store.createMember({ projectId: project.id, handle: `m${i}`, name, kind: "worker", cwd: home }));
-  saveBuildQueueSetting(store, { enabled: options.on !== false, slots: options.slots ?? 1 });
+  saveBuildQueueSetting(store, { enabled: options.on !== false, ...(options.auto ? {} : { slots: options.slots ?? 1 }) });
   const world = { at: Date.now(), free: 100 * GiB as number | null, owner: new Set<string>(), ready: new Map<string, string[]>(), procs: [] as Proc[] | null, resumed: [] as string[] };
   const open = () => {
-    const lane = installBuildLane(store, new BuildLane({ store, runDir: run, freeBytes: () => world.free, ownerTurn: id => world.owner.has(id), readyNow: id => world.ready.get(id) ?? [], resumed: id => { world.resumed.push(id); },
+    const lane = installBuildLane(store, new BuildLane({ store, runDir: run, freeBytes: () => world.free, ownerTurn: id => world.owner.has(id), readyNow: id => world.ready.get(id) ?? [], resumed: id => { world.resumed.push(id); }, canHand: () => options.hand === true, meter: options.meter,
       now: () => options.real ? Date.now() : world.at, limits: { pollMs: 40, checkMs: 10, ...options.limits, ...(options.real ? {} : { sweepMs: 3_600_000 }) },
       ...(options.real ? {} : { table: { list: async pids => world.procs && world.procs.filter(p => !pids || pids.includes(p.pid)), listening: async () => [], folders: async () => new Map(), commands: async () => new Map(), signal: () => { throw new Error("신호를 보내면 안 된다"); } } }) }));
     store.setBuildWait(id => lane.waitOf(id));
@@ -280,6 +283,78 @@ describe("다시 켜진 뒤", () => {
     const next = t.open(); cleanups.push(() => next.close());
     expect(next.state().running).toEqual([]);
     expect(readdirSync(join(t.run, "build"))).toEqual([]);
+  });
+});
+
+describe("이 Mac 에 맞춘 차례(0.5.0)", () => {
+  const MIN = 60_000, load: MacLoad = { cpuPct: 10, pressure: 1, freeMemory: 0.6, freeDisk: 0.4, saving: false };
+  const meter = (over: Partial<MacLoad> = {}, cores = 12, gb = 64) => { const now = { ...load, ...over }; return { now, size: { cores, memoryBytes: gb * GiB }, read: () => now, sample: async () => {} }; };
+  const past = (t: ReturnType<typeof setup>, label: string, minutes: number) => { for (let i = 0; i < 2; i++) recordMacJob(t.store, { projectId: t.store.getMember(t.a.id)!.projectId, memberId: t.a.id, label, kind: "heavy", source: "hook", queuedAt: t.world.at, startedAt: t.world.at - minutes * MIN, endedAt: t.world.at, exitCode: 0, overlapped: false }); };
+  const job = (t: ReturnType<typeof setup>, member: { id: string }, kind: "heavy" | "alone", ran: string[] = [], command = "bench") => t.lane.enterJob({ memberId: member.id, label: "재기", kind, command, since: t.world.at, owner: false, onGrant: () => { ran.push(member.id); } });
+
+  test("여유가 있으면 크기만큼 함께 돌고, 모자라면 까닭을 보인다", async () => {
+    const mac = meter(), t = setup({ auto: true, meter: mac });
+    expect(t.lane.state()).toMatchObject({ auto: true, slots: 3 });
+    expect(t.ask(t.a).state).toBe("granted");
+    t.world.at += 15_000;
+    mac.now.pressure = 2;
+    expect(t.ask(t.b).state).toBe("queued");
+    expect(t.store.getMember(t.b.id)!.buildWait).toMatchObject({ reason: "memory" });
+    mac.now.pressure = 1; await t.lane.sweep();
+    expect(t.lane.state().running).toHaveLength(2);
+  });
+  test("오래 기다릴 것을 기록으로 알 때만 45초 뒤 한 번 돌려보내고, 다시 오면 처음 선 때를 이어 준다", async () => {
+    const t = setup({ hand: true });
+    past(t, "swift build", 12);
+    t.ask(t.a);
+    const second = t.ask(t.b), since = t.world.at;
+    expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "queued" });
+    t.world.at += 45_000;
+    const back = await t.lane.wait(t.b, ticketOf(second));
+    expect(back).toMatchObject({ state: "deny", reason: expect.stringContaining('job: "heavy"') });
+    const again = t.ask(t.b);
+    expect(t.lane.state().waiting[0]!.since).toBe(new Date(since).toISOString());
+    t.world.at += 60_000;
+    expect(await t.lane.wait(t.b, ticketOf(again))).toMatchObject({ state: "queued" });
+  });
+  test("기록이 없거나 짧게 끝날 일이면 돌려보내지 않는다. 너무 긴 명령도 그렇다", async () => {
+    for (const minutes of [0, 3, 12]) {
+      const t = setup({ hand: true });
+      if (minutes) past(t, "swift build", minutes);
+      t.ask(t.a);
+      const second = t.ask(t.b, minutes === 12 ? `swift build # ${"가".repeat(2_000)}` : "swift build");
+      t.world.at += 60_000;
+      expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "queued" });
+    }
+  });
+  test("혼자 도는 일이 있는 동안에만 짧은 시험도 서고, 표시 파일이 생겼다 없어진다", async () => {
+    const t = setup(), flag = join(t.run, "build", "alone"), ran: string[] = [];
+    expect(t.ask(t.b, "npx tsc --noEmit")).toEqual({ state: "pass" });
+    const ticket = job(t, t.a, "alone", ran);
+    await Promise.resolve();
+    expect(ran).toEqual([t.a.id]); expect(existsSync(flag)).toBe(true);
+    const waiting = t.ask(t.b, "npx tsc --noEmit");
+    expect(waiting.state).toBe("queued");
+    expect(t.store.getMember(t.b.id)!.buildWait).toMatchObject({ reason: "alone", label: "tsc" });
+    t.lane.finishJob(ticket, { exitCode: 0, turnRunId: null });
+    expect(await t.lane.wait(t.b, ticketOf(waiting))).toMatchObject({ state: "granted", prefix: expect.not.stringContaining("renice") });
+    expect(existsSync(flag)).toBe(false);
+  });
+  test("맡긴 일은 20분이 지나도 저절로 시작하지 않고, 최대 시간이 지난 일은 다른 일을 막지 않는다", async () => {
+    const t = setup(), ran: string[] = [], first = t.ask(t.a);
+    t.start(first, 900); await t.lane.sweep();
+    job(t, t.b, "heavy", ran);
+    t.world.at += 30 * MIN; await t.lane.sweep();
+    expect(ran).toEqual([]);
+    t.world.at += 10 * MIN; await t.lane.sweep(); await Promise.resolve();
+    expect(ran).toEqual([t.b.id]);
+  });
+  test("고르지 않은 서버의 처음 값은 Mac 의 크기로 정한다", () => {
+    for (const [mac, on] of [[meter({}, 8, 8), true], [meter(), false]] as const) {
+      const t = setup({ auto: true, meter: mac });
+      t.store.db.query("DELETE FROM settings WHERE key = 'buildQueue'").run();
+      expect(t.lane.state().enabled).toBe(on);
+    }
   });
 });
 

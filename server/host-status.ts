@@ -160,7 +160,7 @@ export async function runHostCommand(argv: string[], timeoutMs = HOST_COMMAND_TI
   finally { if (timer) clearTimeout(timer); }
 }
 
-function osCpuTimes(): CpuTimes | null {
+export function osCpuTimes(): CpuTimes | null {
   const list = cpus();
   if (!list.length) return null;
   let busy = 0, total = 0;

@@ -5,8 +5,15 @@ import SwiftUI
 
 enum BuildQueueText {
     /// '빌드 차례 기다리는 중 · 앞에 1개 · 3분째'
-    static func waiting(ahead: Int, since: String, now: Date = Date()) -> String {
-        let base = ahead > 0 ? String(localized: "빌드 차례 기다리는 중 · 앞에 \(ahead)개") : String(localized: "빌드 차례 기다리는 중")
+    static func waiting(ahead: Int, since: String, reason: BuildWaitReason? = nil, now: Date = Date()) -> String {
+        let why: String? = switch reason {
+        case .alone: String(localized: "혼자 돌려야 하는 작업이 끝나기를 기다리는 중")
+        case .memory: String(localized: "Mac 메모리에 여유가 생기기를 기다리는 중")
+        case .disk: String(localized: "Mac 저장 공간이 부족해 빌드 차례 기다리는 중")
+        case .busy: String(localized: "Mac이 바빠 잠시 기다리는 중")
+        case nil: nil
+        }
+        let base = why ?? (ahead > 0 ? String(localized: "빌드 차례 기다리는 중 · 앞에 \(ahead)개") : String(localized: "빌드 차례 기다리는 중"))
         return ChatReplyBoard.elapsed(base, since: since, now: now)
     }
     /// 먼저 하게 할 수 있는가: 줄에 남아 있고 맨 앞이 아니다.
@@ -27,7 +34,7 @@ struct BuildWaitLine: View {
         let _ = followRelativeTimes(store, visible: tabVisible)
         Button { open = true } label: {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(BuildQueueText.waiting(ahead: wait.ahead, since: wait.since)).foregroundStyle(CE.ink).monospacedDigit()
+                Text(BuildQueueText.waiting(ahead: wait.ahead, since: wait.since, reason: wait.reason)).foregroundStyle(CE.ink).monospacedDigit()
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.right").font(.ceSystem(size: 9, weight: .bold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
             }
@@ -161,16 +168,18 @@ struct BuildQueueGroup: View {
     /// 읽는 중이거나 읽지 못한 동안에는 줄만 잠근다. 다시 확인은 눌려야 한다.
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsRow(String(localized: "무거운 빌드는 한 번에 하나씩")) {
-                Toggle("무거운 빌드는 한 번에 하나씩", isOn: Binding(get: { queue?.enabled ?? false }, set: { save(BuildQueuePatch(enabled: $0)) }))
+            SettingsRow(String(localized: "무거운 빌드를 차례로 돌리기")) {
+                Toggle("무거운 빌드를 차례로 돌리기", isOn: Binding(get: { queue?.enabled ?? false }, set: { save(BuildQueuePatch(enabled: $0)) }))
                     .labelsHidden().settingsSwitch()
             }
             if let queue, queue.enabled {
                 RowDivider(inset: 0)
                 SettingsRow(String(localized: "한꺼번에 돌릴 빌드")) {
-                    SettingsSegments(options: (1...3).map { SettingsSegments.Option(id: "\($0)", title: String(localized: "\($0)개")) },
-                                     selection: "\(queue.slots)", label: String(localized: "한꺼번에 돌릴 빌드")) { picked in
-                        if let slots = Int(picked) { save(BuildQueuePatch(slots: slots)) }
+                    SettingsSegments(options: (queue.auto == nil ? [] : [SettingsSegments.Option(id: "auto", title: String(localized: "자동"))])
+                                        + (1...3).map { SettingsSegments.Option(id: "\($0)", title: String(localized: "\($0)개")) },
+                                     selection: queue.auto == true ? "auto" : "\(queue.slots)", label: String(localized: "한꺼번에 돌릴 빌드")) { picked in
+                        if picked == "auto" { save(BuildQueuePatch(auto: true)) }
+                        else if let slots = Int(picked) { save(BuildQueuePatch(slots: slots)) }
                     }
                     .fixedSize()
                 }
@@ -190,7 +199,8 @@ struct BuildQueueGroup: View {
         guard !saving, let before = queue else { return }
         saving = true; error = nil
         if let enabled = patch.enabled { queue?.enabled = enabled }
-        if let slots = patch.slots { queue?.slots = slots }
+        if let slots = patch.slots { queue?.slots = slots; if queue?.auto != nil { queue?.auto = false } }
+        if let auto = patch.auto { queue?.auto = auto }
         Task {
             let result = await store.mutate("build-queue", refreshAfter: false) { api in try await api.setBuildQueue(patch) }
             saving = false

@@ -3,13 +3,20 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BUILD_HOLD_MS, heavyBuild, RUN_HOLD_MS } from "../server/build-detect.ts";
+import { BUILD_HOLD_MS, buildOnly, heavyBuild, midWork, RUN_HOLD_MS } from "../server/build-detect.ts";
 import { readShell } from "../server/shell-read.ts";
 
 const root = mkdtempSync(join(tmpdir(), "iamceo-build-detect-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const file = (path: string, text: string) => { const full = join(root, path); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, text); chmodSync(full, 0o755); return full; };
 const label = (command: string, cwd = root) => heavyBuild(command, { cwd, home: root })?.label ?? null;
+
+describe("짧은 시험과 빌드만 하는 명령(0.5.0)", () => {
+  test.each([["tsc --noEmit", "tsc"], ["cd web && npx vitest run a.test.ts", "vitest"], ["bunx tsc -p .", "tsc"], ["python3 -m pytest -q", "pytest"], ["bun test tests/a.test.ts 2>&1 | tail", "bun test"], ["pnpm exec jest", "jest"],
+    ["npm test", null], ["tsc --version", null], ["grep -rn vitest .", null], ["echo 'bun test'", null]])("%s → %s", (command, name) => expect(midWork(command!, { cwd: root, home: root })).toBe(name));
+  test.each([["swift build -c release", true], ["cd ios && xcodebuild build | xcbeautify", true], ["./gradlew assembleRelease", true], ["swift build && swift test", false], ["swift build && .build/debug/App --bench", false], ["swift build && python3 bench.py", false], ["bun bench.ts", false]] as const)(
+    "%s: 빌드만 %p", (command, only) => expect(buildOnly(command, { cwd: root, home: root })).toBe(only));
+});
 
 describe("명령 글", () => {
   test.each([

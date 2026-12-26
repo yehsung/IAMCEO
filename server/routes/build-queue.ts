@@ -7,12 +7,13 @@ import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { ApiError, type Store } from "../store.ts";
 import type { Route, RouteKit } from "./kit.ts";
 
-const SettingSchema = z.strictObject({ enabled: z.boolean().optional(), slots: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional() });
+const SettingSchema = z.strictObject({ enabled: z.boolean().optional(), slots: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(), auto: z.boolean().optional() });
 const SlotSchema = z.strictObject({ command: z.string().min(1).max(1_000_000), cwd: z.string().min(1).max(4096), toolUseId: z.string().min(1).max(128), background: z.boolean(), subagent: z.boolean().optional() });
 const WaitSchema = z.strictObject({ ticket: z.string().min(1).max(64) });
 
 export function buildQueueRoutes({ store, route, parseBody, strictQuery }: RouteKit): Route[] {
-  const queue = () => Response.json(buildLane(store)?.state() ?? { ...buildQueueSetting(store), running: [], waiting: [] } satisfies BuildQueueState);
+  // auto 는 늘 싣는다: 앱이 '자동'을 아는 서버인지 이 칸으로 가른다.
+  const queue = () => Response.json({ auto: false, ...(buildLane(store)?.state() ?? { ...buildQueueSetting(store), running: [], waiting: [] }) } satisfies BuildQueueState);
   return [
     route("GET", "/api/build-queue", (_req, url) => {
       strictQuery(url, []);

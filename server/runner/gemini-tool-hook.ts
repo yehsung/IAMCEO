@@ -309,7 +309,7 @@ export function writeGeminiToolHook(runDir: string, options: GeminiToolHookScrip
   const content = [`const LOCAL_MS = ${local};`, `const TOTAL_MS = ${total};`, `const POLL_MS = ${poll};`, "const MAX_STRING = 24000;", `const CUT = ${JSON.stringify(PERMISSION_CUT_MARK)};`, `const MAX_INPUT = ${16 * 1024 * 1024};`,
     `const WRITE_TOOLS = ${JSON.stringify(GEMINI_WRITE_TOOLS)};`, `const READ_TOOLS = ${JSON.stringify(GEMINI_READ_TOOLS)};`, `const WEB_TOOLS = ${JSON.stringify(GEMINI_WEB_TOOLS)};`,
     `const PATH_KEYS = ${JSON.stringify(PATH_KEYS)};`, `const TIERS = ${JSON.stringify(GEMINI_SUBAGENT_TIERS)};`, `const OWN_SERVERS = ${JSON.stringify(options.ownServers ?? GEMINI_OWN_MCP_SERVERS)};`,
-    ...(guard ? [`const GUARD_FACTORY = ${gitGuardFactory.toString()};`] : []), ...(build ? [buildSlotLimits({ lostMs: options.lostMs }) + BUILD_SLOT_SOURCE] : []),
+    ...(guard ? [`const GUARD_FACTORY = ${gitGuardFactory.toString()};`] : []), ...(build ? [buildSlotLimits(runDir, { lostMs: options.lostMs }) + BUILD_SLOT_SOURCE] : []),
     SCRIPT.replace(guard ? "GIT_GUARD_BLOCK" : "\nGIT_GUARD_BLOCK", () => guard ? GUARD_BLOCK : "").replace(build ? "BUILD_BLOCK" : "\nBUILD_BLOCK", () => build ? BUILD_BLOCK : "")].join("\n");
   writePrivate(path, content);
   return path;

@@ -8,6 +8,7 @@ import XCTest
         XCTAssertEqual(BuildQueueText.waiting(ahead: 1, since: since, now: now), "빌드 차례 기다리는 중 · 앞에 1개 · 3분째")
         XCTAssertEqual(BuildQueueText.waiting(ahead: 0, since: since, now: now), "빌드 차례 기다리는 중 · 3분째")
         XCTAssertEqual(BuildQueueText.waiting(ahead: 2, since: "", now: now), "빌드 차례 기다리는 중 · 앞에 2개")
+        XCTAssertEqual(BuildQueueText.waiting(ahead: 1, since: since, reason: .busy, now: now), "Mac이 바빠 잠시 기다리는 중 · 3분째")
     }
     func testOnlyBuildsBehindTheFirstCanGoAhead() {
         let first = BuildQueueEntry(ticket: "a", ahead: 1), second = BuildQueueEntry(ticket: "b", ahead: 2)

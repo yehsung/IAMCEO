@@ -959,6 +959,7 @@ export const SERVER_TEXTS = {
   "activity.build_waited_out": { ko: "다른 빌드가 {minutes}분 넘게 끝나지 않아 기다리지 않고 시작했습니다: {label}", en: "Another build was still running after {minutes} min, so this one started without waiting: {label}" },
   "build.new_message": { ko: "새 글이 왔습니다. 읽고 나서 필요하면 빌드를 다시 하세요.", en: "A new message has arrived. Read it, then run the build again if you still need it." },
   "build.disk_critical": { ko: "이 Mac의 저장 공간이 {free}뿐이라 빌드를 시작하지 않았습니다. 직접 만든 빌드 결과부터 정리한 뒤 다시 하세요.", en: "This Mac has only {free} free, so the build wasn't started. Clean up build output you created, then try again." },
+  "build.hand_off": { ko: "이 Mac이 다른 무거운 일로 바빠 아직 시작하지 않았습니다(앞에 {ahead}개, {minutes}분쯤 더). 이 명령을 run의 job: \"heavy\"로 맡기면 차례가 될 때 서버가 돌리고 끝나면 알려 줍니다. 그동안 다른 일을 하거나 턴을 끝내세요. 셸로 다시 부르면 선 자리 그대로 기다립니다.", en: "This Mac is busy with other heavy work, so this hasn't started yet ({ahead} ahead, about {minutes} more min). Hand this command to run with job: \"heavy\" and the server will run it when it's its turn and tell you when it ends. Meanwhile do something else or end your turn. If you call it from the shell again, it keeps its place and waits." },
   "build.program_waiting": { ko: "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다.", en: "Waiting for another build to finish. This starts when it's its turn." },
   // ---- 서버의 Mac 스크립트 알림(osascript) 전용. 앱 표에는 넣지 않는다 ----
   "notice.api_usage.title": { ko: "API 연결·사용 한도", en: "Internet connection · usage limit" },

@@ -44,7 +44,7 @@ export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
 };
 
 /** IAMCEO_INTERJECT=0 이면 바로 말 전하기를 모든 프로젝트에서 끈다(능력 값·설정·도구·지침이 함께). 서버를 다시 띄울 때 읽는다. */
-const readyNow = (): Readonly<Record<V040Capability, boolean>> => process.env.IAMCEO_INTERJECT === "0" ? { ...V040_READY, interject: false } : V040_READY;
+export const readyNow = (): Readonly<Record<V040Capability, boolean>> => process.env.IAMCEO_INTERJECT === "0" ? { ...V040_READY, interject: false } : V040_READY;
 
 /** 능력마다 있어야 하는 표·칸(이주가 되지 않은 DB 면 false). 없는 것은 늘 된다. */
 type Need = readonly [table: string, column?: string];
@@ -159,9 +159,10 @@ export function mergeCardsOn(store: Pick<Store, "secretaryModeOn" | "worktreeMod
 }
 
 /** 지침에 넘길 켜진 기능(roles.ts RoleVars.FLOW). 하나도 없으면 빈 객체라 지침이 그대로다. */
-export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">, boolean>> & { siteLogin?: boolean; siteLoginTalk?: boolean } } {
+export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">, boolean>> & { macFlow?: boolean; siteLogin?: boolean; siteLoginTalk?: boolean } } {
   const on = (["interject", "provisional", "programs", "github"] as const).filter(key => flowOn(store, projectId, key, ready));
-  return on.length ? { FLOW: Object.fromEntries(on.map(key => [key, true])) } : {};
+  // 0.5.0: PM 이 roster 첫 줄(이 Mac 의 크기와 여유)에 맞춰 나누는 법. 줄이 꺼져 있어도 준다.
+  return on.length ? { FLOW: { ...Object.fromEntries(on.map(key => [key, true])), ...(on.includes("programs") && ready.buildQueue ? { macFlow: true } : {}) } } : {};
 }
 
 /** Project.flow: 듣는 기능이 하나라도 켜진 프로젝트에만. 아직 안 되는 기능은 false 로 싣는다. */
@@ -241,15 +242,22 @@ export function forgetFlow(store: Pick<Store, "db">, projectId: string): void {
 }
 
 // ---- S3 빌드 줄의 설정(줄 자체는 그 갈래가 만든다) ----
+/** 고르지 않은 서버의 처음 값. 줄(build-lane.ts)이 이 Mac 의 크기를 보고 정한다. 정하지 않으면 끔이다. */
+const queueDefault = new WeakMap<Store["db"], boolean>();
+export function setBuildQueueDefault(store: Pick<Store, "db">, on: boolean): void { queueDefault.set(store.db, on); }
+/** auto 면 함께 돌릴 수를 이 Mac 의 크기와 여유로 정한다. 0.4.0 은 켜기만 해도 1을 적었으므로, auto 칸이 없고 1이면 고른 것이 아니라 자동으로 읽는다. */
 export function buildQueueSetting(store: Pick<Store, "db">): BuildQueueSetting {
-  const saved = readObject(store, BUILD_QUEUE_KEY);
-  return { enabled: saved.enabled === true, slots: saved.slots === 2 || saved.slots === 3 ? saved.slots : DEFAULT_BUILD_QUEUE.slots };
+  const saved = readObject(store, BUILD_QUEUE_KEY), chosen = saved.slots === 2 || saved.slots === 3 ? saved.slots : null;
+  const auto = typeof saved.auto === "boolean" ? saved.auto : chosen === null;
+  return { enabled: typeof saved.enabled === "boolean" ? saved.enabled : queueDefault.get(store.db) ?? DEFAULT_BUILD_QUEUE.enabled, slots: auto ? DEFAULT_BUILD_QUEUE.slots : chosen ?? 1, ...(auto ? { auto } : {}) };
 }
 /** 지금 줄을 세우는가. 기능이 아직 안 되는 서버(능력 값)에서는 설정이 켜져 있어도 세우지 않는다. */
 export function buildQueueOn(store: Pick<Store, "db">): boolean { return readyNow().buildQueue && buildQueueSetting(store).enabled; }
 export function saveBuildQueueSetting(store: Pick<Store, "db" | "transaction">, patch: Partial<BuildQueueSetting>): BuildQueueSetting {
   return store.transaction(() => {
-    writeObject(store, BUILD_QUEUE_KEY, { ...buildQueueSetting(store), ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) });
+    // 수를 고르면 자동이 풀린다(옛 앱은 auto 를 모른다). 고르지 않은 칸은 적지 않는다: 적으면 처음 값이 바뀌어도 따라가지 못한다.
+    const given = Object.fromEntries(Object.entries({ ...(patch.slots !== undefined ? { auto: false } : {}), ...patch }).filter(([, value]) => value !== undefined));
+    writeObject(store, BUILD_QUEUE_KEY, { ...readObject(store, BUILD_QUEUE_KEY), ...given });
     return buildQueueSetting(store);
   });
 }

@@ -195,6 +195,30 @@ describe("서버가 없거나 이상할 때", () => {
   test("상대 경로는 던진다", () => { expect(() => buildHooks({ runDir: "run", mcpConfigFile: "/a" })).toThrow(); });
 });
 
+describe("셸 거름(0.5.0)", () => {
+  /** 서버에 묻는지만 본다. 진짜 판정은 서버가 한다. */
+  const setupFilter = () => {
+    const dir = temp(), config = join(dir, "m.json"), runDir = join(dir, "run"), asked: string[] = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async req => { asked.push(((await req.json()) as { command: string }).command); return Response.json({ state: "pass" }); } });
+    cleanups.push(() => server.stop(true));
+    writeFileSync(config, JSON.stringify({ mcpServers: { iamceo: { env: { IAMCEO_URL: `http://127.0.0.1:${server.port}`, IAMCEO_TOKEN: "t" } } } }));
+    const hook = (buildHooks({ runDir, mcpConfigFile: config }).PreToolUse as { hooks: { command: string }[] }[])[0]!.hooks[0]!.command;
+    return { runDir, asks: async (command: string, extra = {}) => { const before = asked.length; expect(await run(hook, call("/", { command, ...extra }))).toBeNull(); return asked.length > before; } };
+  };
+  test("빌드일 수 있는 것은 모두 묻고, 흔한 명령은 bun 을 띄우지 않고 끝낸다", async () => {
+    const t = setupFilter();
+    for (const command of ["swift build", "cd a && ./gradlew x", "/opt/build", "cd x && /opt/build", "a; /opt/build", "ls\n/opt/build", '"/opt/my build"', "A=1 /opt/build", "sleep 1 & /opt/build", "$HOME/go", "bash x", "sh x", ". x", "nice ./go", "if true; then /opt/build; fi", "x=$(./go)"]) expect([command, await t.asks(command)]).toEqual([command, true]);
+    for (const command of ["git status", "ls -la /Users/me", "cat /etc/hosts | head -3", "rg 'foo' src", "cd /a/b && git log --oneline -5", "bun test tests/a.test.ts", "npx tsc --noEmit", "echo 한글"]) expect([command, await t.asks(command)]).toEqual([command, false]);
+  }, 60_000);
+  test("짧은 시험은 혼자 도는 일의 표시가 있을 때만 묻는다", async () => {
+    const t = setupFilter();
+    expect(await t.asks("npx tsc --noEmit")).toBe(false);
+    mkdirSync(join(t.runDir, "build"), { recursive: true }); writeFileSync(join(t.runDir, "build", "alone"), "");
+    expect(await t.asks("npx tsc --noEmit")).toBe(true);
+    expect(await t.asks("git status")).toBe(false);
+  });
+});
+
 test("작업본 막기 훅과 함께 실려도 둘 다 남는다", () => {
   const dir = temp(), config = join(dir, "m.json");
   const guard = { v: 1 as const, texts: guardTexts("ko"), ctx: { profile: "own" as const, project: dir, commonDir: join(dir, ".git"), worktree: dir, branch: "iamceo/m", base: "main", remotes: [] } };

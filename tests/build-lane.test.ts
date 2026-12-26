@@ -317,6 +317,20 @@ describe("이 Mac 에 맞춘 차례(0.5.0)", () => {
     t.world.at += 60_000;
     expect(await t.lane.wait(t.b, ticketOf(again))).toMatchObject({ state: "queued" });
   });
+  test("이어 준 '처음 선 때'는 한 번만 쓴다. 끝난 뒤 같은 명령을 다시 돌리면 새로 선다", async () => {
+    const t = setup({ hand: true });
+    past(t, "swift build", 12);
+    const first = t.ask(t.a), second = t.ask(t.b);
+    t.world.at += 45_000;
+    expect((await t.lane.wait(t.b, ticketOf(second))).state).toBe("deny");
+    t.lane.release(ticketOf(first));
+    const again = t.ask(t.b);
+    expect(again.state).toBe("granted");
+    t.world.at += 60_000; t.lane.release(ticketOf(again));
+    t.ask(t.a); t.ask(t.c); t.world.at += 1_000; t.ask(t.b);
+    expect(t.lane.state().waiting.map(one => one.memberId)).toEqual([t.c.id, t.b.id]);
+    expect(t.lane.state().waiting[1]!.since).toBe(new Date(t.world.at).toISOString());
+  });
   test("기록이 없거나 짧게 끝날 일이면 돌려보내지 않는다. 너무 긴 명령도 그렇다", async () => {
     for (const minutes of [0, 3, 12]) {
       const t = setup({ hand: true });

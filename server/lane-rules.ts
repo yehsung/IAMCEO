@@ -51,6 +51,8 @@ export const LANE = {
   settleMs: 15_000,
   /** alone 을 위해 새 일을 막는 최대 시간. 도는 일의 남은 시간이 이보다 길면 막지 않는다. */
   clearMs: 10 * 60_000,
+  /** alone 이 이만큼 기다렸으면 남은 시간을 따지지 않고 비운다. 긴 빌드가 엇갈려 이어지면 '곧 끝나는' 때가 영영 오지 않는다. */
+  patienceMs: 30 * 60_000,
   /** alone 이 돈 것으로 보는 최대 시간. 전에 이보다 오래 걸렸으면 비우지 않는다. */
   aloneMs: 30 * 60_000,
   /** 줄에 일이 없는데 앱 밖의 프로그램이 바쁘면 이만큼까지 기다린다. */
@@ -107,15 +109,17 @@ export function planLane(input: LaneInput, waitMs: number = LANE.waitMs): LanePl
   for (const item of order) {
     // 셸은 끝없이 붙잡지 않는다. 혼자 도는 일이 있어도 시작하고, 그 일의 결과에 겹쳤다고 적는다.
     if (item.shell && now - item.since >= waitMs) { go(item, { late: true }); continue; }
+    // 비우는 동안에도 앞의 무거운 일이 아직 돌면 짧은 시험은 보낸다: 막아도 혼자 돌 때가 빨라지지 않는다.
+    if (clearing && item.kind === "mid" && active.some(one => one.kind !== "mid")) { go(item); continue; }
     if (clearing || (!crowd && active.some(clears))) { why.set(item.id, "alone"); continue; }
     if (item.kind === "mid") { go(item); continue; }
     if (item.kind === "alone" && !crowd) {
       if (active.length) {
         why.set(item.id, "ahead");
         // 도는 일이 곧 끝날 때만 새 일을 막고 비운다. 남은 시간을 모르면 정해 둔 만큼만 막는다.
-        clearing = clears(item) && active.every(one => one.typicalMs !== null && now - one.startedAt! < one.typicalMs
+        clearing = clears(item) && (now - item.since >= LANE.patienceMs || active.every(one => one.typicalMs !== null && now - one.startedAt! < one.typicalMs
           ? one.typicalMs - (now - one.startedAt!) <= LANE.clearMs
-          : now - Math.max(one.startedAt!, item.since) < LANE.clearMs);
+          : now - Math.max(one.startedAt!, item.since) < LANE.clearMs));
         continue;
       }
       const cpu = load?.cpuPct ?? null;

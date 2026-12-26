@@ -24,6 +24,10 @@ export const JOB_LIMITS = {
   member: 3,
   /** 이만큼 차례가 오지 않으면 돌리지 않고 알린다. */
   waitMs: 6 * 3_600_000,
+  /** 이만큼 넘게 돌고(보통 시간을 알면 그 두 배도) silentMs 동안 기록이 없으면 멈춘 것일 수 있다고 한 번 깨운다. 서버가 끄지는 않는다. */
+  slowMs: 60 * 60_000, silentMs: 30 * 60_000,
+  /** 살피기가 이만큼 끊겼으면 Mac 이 잔 것이다. 그동안은 기다린 시간으로 세지 않는다. */
+  sleptMs: 5 * 60_000,
   /** 깨우는 글에 싣는 기록의 끝 줄 수. */
   tail: 10,
 } as const;
@@ -38,12 +42,16 @@ export interface JobNote {
   mark?: string | null;
   /** 빌드만 하는 명령이라 혼자 돌리지 않는다. */
   plain?: boolean;
+  /** 도는 사이 서버가 다시 떴다. 그동안 다른 일이 함께 돌았는지 모른다. */
+  gap?: boolean;
+  /** 멈춘 것일 수 있다고 알린 글. */
+  quiet?: string;
   /** 끝난 것을 알렸다(또는 알릴 것이 없다). */
   told?: boolean;
 }
 export interface JobRow { id: string; project_id: string; member_id: string | null; name: string; command: string; cwd: string; job: string | null; job_json: string | null; state: string; started_at: number | null; exit_code: number | null }
-/** 끝난 까닭. exited: 스스로 끝남, failed: 띄우지 못함, lost: 서버가 꺼진 사이 끝나 결과를 모름, stopped: 껐다(누가·왜는 why). */
-export type JobEnd = { how: "exited"; code: number | null } | { how: "failed" } | { how: "lost"; reboot: boolean } | { how: "stopped"; why: "member" | "owner" | "cancelled" | "interrupted" | "gave_up" | "closed" };
+/** 끝난 까닭. exited: 스스로 끝남, failed: 띄우지 못함(까닭을 알면 reason), lost: 서버가 꺼진 사이 끝나 결과를 모름, stopped: 껐다(누가·왜는 why). */
+export type JobEnd = { how: "exited"; code: number | null } | { how: "failed"; reason?: string } | { how: "lost"; reboot: boolean } | { how: "stopped"; why: "member" | "owner" | "cancelled" | "interrupted" | "gave_up" | "closed" };
 
 export interface JobHost {
   store: Store;
@@ -69,8 +77,11 @@ export class RunJobs {
   /** run 도구가 끝나기를 기다리고 있다. 그 사이 끝나면 깨우지 않고 이 답으로 준다. */
   private readonly holders = new Map<string, { text: string | null; done: () => void }>();
   private readonly git: Pick<WorktreeGit, "run">;
+  private lookedAt: number;
+  /** 마지막으로 깬 때(또는 서버가 뜬 때). */
+  private wokeAt: number;
 
-  constructor(private readonly host: JobHost) { this.git = host.git ?? new WorktreeGit(); }
+  constructor(private readonly host: JobHost) { this.git = host.git ?? new WorktreeGit(); this.lookedAt = this.wokeAt = host.now(); }
 
   // ---- 맡기기 ----
   /** 새로 맡긴 줄의 메모. */
@@ -88,6 +99,14 @@ export class RunJobs {
     if (!row.member_id || !lane) { if (startedAt === null) this.host.launch(row.id); return; }
     this.tickets.set(row.id, lane.enterJob({ memberId: row.member_id, label: row.name, kind: row.job === "alone" ? "alone" : "heavy", command: row.command, since: note?.askedAt ?? this.host.now(), owner: note?.owner ?? false, startedAt, onGrant: () => this.host.launch(row.id) }));
   }
+  /** 서버가 다시 떠서 되찾은 도는 일. 정말 살아 있는지 알기 전에 먼저 자리를 쥔다: 그 사이 다른 일이 빈 줄로 보고 시작하지 않게 한다. */
+  readopt(row: JobRow): void {
+    const note = jobNote(row);
+    if (note) { row.job_json = JSON.stringify({ ...note, gap: true } satisfies JobNote); this.host.note(row.id, { ...note, gap: true }); }
+    this.enter(row, row.started_at ?? this.host.now());
+  }
+  /** 되찾아 보니 끝나 있었다. */
+  abandon(id: string): void { const ticket = this.tickets.get(id); this.tickets.delete(id); if (ticket) buildLane(this.host.store)?.abandonJob(ticket); }
   /** 띄우는 셸의 앞줄. 종료 코드를 파일에도 적어 서버가 꺼진 사이 끝난 것도 안다. 재는 일의 우선순위는 낮추지 않는다. */
   prefix(row: JobRow): string {
     rmSync(this.exitPath(row.id), { force: true });
@@ -153,7 +172,7 @@ export class RunJobs {
   private async report(row: JobRow, end: JobEnd, note: JobNote, facts: LaneFacts | null, record: string | null): Promise<void> {
     const changed = end.how === "exited" && note.mark ? await this.mark(row.cwd).then(now => now !== null && now !== note.mark) : false;
     if (this.host.closed()) return;
-    const text = this.endText(row, end, facts, changed), holder = this.holders.get(row.id), { store } = this.host;
+    const text = this.endText(row, end, note, facts, changed), holder = this.holders.get(row.id), { store } = this.host;
     store.transaction(() => {
       const now = this.host.rows("SELECT * FROM member_runs WHERE id = ?", row.id)[0], current = now ? jobNote(now) : null;
       // 그 사이 같은 이름으로 다시 맡겼으면 그 줄의 메모는 건드리지 않는다.
@@ -166,15 +185,16 @@ export class RunJobs {
       queueMicrotask(() => this.host.wake(memberId));
     });
   }
-  private endText(row: JobRow, end: JobEnd, facts: LaneFacts | null, changed: boolean): string {
+  private endText(row: JobRow, end: JobEnd, note: JobNote, facts: LaneFacts | null, changed: boolean): string {
     const head = end.how === "exited" ? `맡긴 일이 끝났다: ${row.name}(${end.code === null ? "종료 코드 모름" : `종료 코드 ${end.code}`})`
-      : end.how === "failed" ? `맡긴 일을 시작하지 못했다: ${row.name}. 명령과 폴더를 확인한다`
+      : end.how === "failed" ? `맡긴 일을 시작하지 못했다: ${row.name}. ${end.reason ?? "명령과 폴더를 확인한다"}`
       : end.how === "lost" ? `맡긴 일의 결과를 알 수 없다: ${row.name}. ${end.reboot ? "Mac 이 다시 켜져 끊겼다" : "서버가 꺼진 사이 끝났다"}. 기록을 보고 필요하면 다시 맡긴다`
       : end.why === "gave_up" ? `맡긴 일을 돌리지 못했다: ${row.name}. ${minutes(JOB_LIMITS.waitMs)} 동안 차례가 오지 않았다. 아직 필요하면 다시 맡긴다`
       : `맡긴 일을 멈췄다: ${row.name}. 대표가 껐거나 프로그램 켜 두기가 꺼졌다. 다시 맡기지 말고 셸로 할 일인지 본다`;
     const parts = facts ? [facts.waitedMs >= 5_000 ? `기다림 ${minutes(facts.waitedMs)}` : "", facts.ranMs !== null ? `돈 시간 ${minutes(facts.ranMs)}` : ""].filter(Boolean) : [];
     const warn = [
       row.job === "alone" && facts?.overlapped ? "겹침: 도는 동안 다른 무거운 일이 함께 돌았다. 잰 값이면 그 일이 끝난 뒤 다시 잰다" : "",
+      row.job === "alone" && note.gap && !facts?.overlapped ? "도는 사이 IAMCEO 서버가 다시 떠, 다른 무거운 일이 함께 돌았는지 다 보지 못했다. 잰 값이 이상하면 다시 잰다" : "",
       row.job === "alone" && !buildQueueOn(this.host.store) ? "이 Mac 은 빌드를 차례로 세우지 않는 설정이라 다른 빌드가 함께 돌았을 수 있다" : "",
       row.job === "alone" && facts?.crowdedPct ? `시작할 때 IAMCEO 밖의 프로그램이 CPU ${facts.crowdedPct}% 를 쓰고 있었다` : "",
       changed ? "도는 동안 파일이 바뀜: 이 결과는 지금 코드의 것이 아닐 수 있다" : "",
@@ -188,17 +208,31 @@ export class RunJobs {
   // ---- 묻기 ----
   private open(memberId: string): JobRow[] { return this.host.rows("SELECT * FROM member_runs WHERE member_id = ? AND job IS NOT NULL AND state IN ('starting','running')", memberId); }
   /** 아직 끝나지 않은 맡긴 일. */
-  pending(memberId: string): { id: string; name: string; turn: string | null }[] { return this.open(memberId).map(row => ({ id: row.id, name: row.name, turn: jobNote(row)?.turn ?? null })); }
-  /** 그 실행이 맡긴 일이 남았거나, 끝난 것을 알리는 글이 아직 들어가지 않았다. */
+  pending(memberId: string): { id: string; name: string; turn: string | null; quiet?: string }[] { return this.open(memberId).map(row => { const note = jobNote(row); return { id: row.id, name: row.name, turn: note?.turn ?? null, ...(note?.quiet ? { quiet: note.quiet } : {}) }; }); }
+  /** 그 실행이 맡긴 일(또는 오래 돈다고 알린 일)이 남았거나, 끝난 것을 알리는 글이 아직 들어가지 않았다. */
   awaits(memberId: string, runId: string): boolean {
-    return this.pending(memberId).some(job => job.turn === runId) || this.unreported(memberId, runId) || this.host.store.listPending(memberId).some(delivery => delivery.kind === "system" && jobTurnOf(this.host.store, delivery.id) === runId);
+    const jobs = this.pending(memberId), heard = jobs.some(job => job.quiet) ? this.host.store.getExecutionJournal(runId)?.deliveryIds ?? [] : [];
+    return jobs.some(job => job.turn === runId || !!job.quiet && heard.includes(job.quiet)) || this.unreported(memberId, runId) || this.host.store.listPending(memberId).some(delivery => delivery.kind === "system" && jobTurnOf(this.host.store, delivery.id) === runId);
   }
   /** 끝났지만 알리는 글을 아직 만드는 중이다. */
   private unreported(memberId: string, runId: string): boolean {
     return this.host.rows("SELECT * FROM member_runs WHERE member_id = ? AND job IS NOT NULL AND state IN ('stopped','failed')", memberId).some(row => { const note = jobNote(row); return note?.turn === runId && !note.told; });
   }
+  /** 살피기 시작할 때마다 부른다. */
+  look(): void { const now = this.host.now(); if (now - this.lookedAt >= JOB_LIMITS.sleptMs) this.wokeAt = now; this.lookedAt = now; }
+  /** 오래 돌며 기록도 없는 일은 멈춘 것일 수 있다(끝나지 않는 시험). 그대로 두면 팀장도 PM 도 끝없이 기다린다. 한 번만 깨운다. */
+  checkQuiet(row: JobRow, loggedAt: number): void {
+    const note = jobNote(row), now = this.host.now(), { store } = this.host, started = row.started_at;
+    if (!note || note.quiet || started === null || !row.member_id || now - Math.max(started, loggedAt, this.wokeAt) < JOB_LIMITS.silentMs || now - started < Math.max(JOB_LIMITS.slowMs, 2 * (typicalMs(store, row.project_id, row.name) ?? 0)) || !store.getMember(row.member_id)) return;
+    const memberId = row.member_id;
+    store.transaction(() => {
+      const delivery = store.enqueue({ projectId: row.project_id, memberId, kind: "system", wake: true, text: formatSystem(`맡긴 일이 ${minutes(now - started)}째 도는데 ${minutes(JOB_LIMITS.silentMs)} 넘게 새 기록이 없다: ${row.name}. 멈춘 것일 수 있다. run logs 로 보고, 멈췄으면 run stop 으로 끄고 까닭을 찾는다. 도는 것이면 그대로 두고 턴을 끝낸다`) });
+      this.host.note(row.id, { ...note, quiet: delivery.id });
+    });
+    queueMicrotask(() => this.host.wake(memberId));
+  }
   /** 6시간 넘게 차례를 기다린 것. */
-  stale(): string[] { return this.host.rows("SELECT * FROM member_runs WHERE job IS NOT NULL AND state = 'starting' AND started_at IS NULL").filter(row => this.host.now() - (jobNote(row)?.askedAt ?? this.host.now()) >= JOB_LIMITS.waitMs).map(row => row.id); }
+  stale(): string[] { return this.host.rows("SELECT * FROM member_runs WHERE job IS NOT NULL AND state = 'starting' AND started_at IS NULL").filter(row => this.host.now() - Math.max(jobNote(row)?.askedAt ?? this.host.now(), this.wokeAt) >= JOB_LIMITS.waitMs).map(row => row.id); }
   /** 서버가 꺼지며 알리지 못한 끝. */
   untold(): JobRow[] { return this.host.rows("SELECT * FROM member_runs WHERE job IS NOT NULL AND state IN ('stopped','failed')").filter(row => { const note = jobNote(row); return !!note && !note.told; }); }
 }

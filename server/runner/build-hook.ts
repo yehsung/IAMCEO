@@ -120,6 +120,11 @@ const COMMAND_AT = ['"command":"', "&", "& ", ";", "; ", "|", "| ", "\\n", "\\n 
 const COMMAND_IS = ["/", '\\"/', "'/", "./", "../", "~/", '\\"./', "sh ", ". "];
 const MID_WORDS = ["tsc", "vitest", "jest", "pytest", "bun test", "bun  test"];
 const pattern = (words: readonly string[]) => words.map(word => `*${quote(word)}*`).join("|");
+/**
+ * case 로는 '명령 자리의 상대 경로 스크립트'(cd /a && scripts/build, FOO=1 tools/ios)를 가려내지 못한다: 빈칸 없는 글자의 되풀이를 적을 수 없다.
+ * 위에서 걸리지 않았는데 / 가 있는 명령만 grep 하나(몇 ms)로 본다. bun 을 띄우는 것보다 훨씬 싸다.
+ */
+const SCRIPT_AT = String.raw`("command":"|[&;|({]|\\n)( |\\t)*([A-Za-z_][A-Za-z0-9_]*=[^ ]* +)*(\\"|')?[A-Za-z0-9_.-]+/[A-Za-z0-9_]`;
 /** 마지막 것은 앞에 값을 적은 명령(A=1 /a/build)이다. */
 const MAYBE_SHELL = `${pattern([...HEAVY_WORDS, ...COMMAND_AT.flatMap(at => COMMAND_IS.map(is => at + is))])}|*=*' /'*`;
 
@@ -151,6 +156,6 @@ export function buildHooks(input: { runDir: string; mcpConfigFile: string } & Bu
   if (!isAbsolute(input.runDir) || !isAbsolute(input.mcpConfigFile)) throw new Error("Build hook paths must be absolute");
   const script = writeBuildHook(input.runDir, input);
   const ask = `${bunScriptCommand(input.execPath ?? process.execPath, input.runDir, script)} ${quote(input.mcpConfigFile)} 2>/dev/null`;
-  const command = `cd ${quote(input.runDir)} 2>/dev/null || exit 0; iamceo_in=$(cat); iamceo_at=\${iamceo_in#*'"tool_input"'}; case "$iamceo_at" in ${MAYBE_SHELL}) ;; ${pattern(MID_WORDS)}) [ -e build/${ALONE_FLAG} ] || exit 0 ;; *) exit 0 ;; esac; printf '%s' "$iamceo_in" | ${ask}; exit 0`;
+  const command = `cd ${quote(input.runDir)} 2>/dev/null || exit 0; iamceo_in=$(cat); iamceo_at=\${iamceo_in#*'"tool_input"'}; case "$iamceo_at" in ${MAYBE_SHELL}) ;; *) case "$iamceo_at" in ${pattern(MID_WORDS)}) [ -e build/${ALONE_FLAG} ] ;; *) false ;; esac || case "$iamceo_at" in */*) printf '%s' "$iamceo_at" | /usr/bin/grep -qE ${quote(SCRIPT_AT)} ;; *) false ;; esac || exit 0 ;; esac; printf '%s' "$iamceo_in" | ${ask}; exit 0`;
   return { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command, timeout: BUILD_HOOK_TIMEOUT_S }] }] };
 }

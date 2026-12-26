@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { langsParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { LIVE_WORKTREE_STATES, type Member, type ProgramRun, type ProgramRunLogs, type RunToolArgs } from "../shared/types.ts";
+import { heavyBuild } from "./build-detect.ts";
 import { buildLane } from "./build-lane.ts";
 import { stripAnsi } from "./cli-login.ts";
 import { formatSystem } from "./delivery-text.ts";
@@ -254,7 +255,7 @@ export class ProgramRuns {
     await this.ready;
     const { id, wait } = await this.serial(async () => {
       this.requireOn(member.projectId);
-      if (this.store.getSettings().permissionMode !== "bypassPermissions") throw new ApiError(400, "이 프로젝트는 명령마다 대표에게 묻는 설정이라 맡길 수 없다. job 없이 셸로 돌린다", "run_command_blocked");
+      this.requireJobs();
       const row = this.rows("SELECT * FROM member_runs WHERE member_id = ? AND name = ?", member.id, input.name)[0] ?? null;
       if (row && (this.active(row) || row.state === "waiting")) throw new ApiError(409, JOB_NAME_BUSY, "run_limit");
       if (this.jobs.pending(member.id).length >= JOB_LIMITS.member) throw new ApiError(409, `맡겨 둔 일이 이미 ${JOB_LIMITS.member}개다. 끝난 뒤 맡기거나 run stop 으로 뺀다`, "run_limit");
@@ -262,6 +263,7 @@ export class ProgramRuns {
       if (!command) throw new ApiError(400, "맡길 command 를 적습니다", "run_not_found");
       if (/[^\P{C}\n\t]/u.test(command)) throw new ApiError(400, "명령에 보이지 않는 글자가 들어 있습니다", "run_command_blocked");
       const cwd = this.place(member.projectId, member.id, command, input.cwd ?? (input.command === undefined ? row?.cwd : undefined)), id = row?.id ?? `run_${randomBytes(8).toString("hex")}`;
+      this.requireRoom(input.job, command, cwd);
       if (!row) this.store.db.query("INSERT INTO member_runs (id, project_id, member_id, member_name, name, command, cwd, state, home, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'stopped', ?, ?)")
         .run(id, member.projectId, member.id, member.name, input.name, command, cwd, this.home, this.now());
       const { kind, note } = this.jobs.newNote(member, input.job, command, cwd);
@@ -274,17 +276,28 @@ export class ProgramRuns {
     });
     return await wait(this.deps.readyMs ?? RUN_LIMITS.readyMs, signal) ?? this.jobs.waitingText(this.need(id));
   }
+  /** 맡긴 명령은 대표에게 묻지 않고 돈다. 기다리는 사이 묻는 설정으로 바뀌었을 수 있어 띄울 때도 본다. */
+  private requireJobs(): void {
+    if (this.store.getSettings().permissionMode !== "bypassPermissions") throw new ApiError(400, "이 프로젝트는 명령마다 대표에게 묻는 설정이라 맡길 수 없다. job 없이 셸로 돌린다", "run_command_blocked");
+  }
+  /** 저장 공간이 위험하면 셸의 빌드가 거절되는 것과 같게 한다(build-lane.ts request). */
+  private requireRoom(job: string | null, command: string, cwd: string): void {
+    const full = job === "heavy" || heavyBuild(command, { cwd }) ? buildLane(this.store)?.noRoom() : null;
+    if (full) throw new ApiError(409, full, "run_limit");
+  }
   /** 차례가 됐다. serial 안에서만 부른다. */
   private async launch(id: string): Promise<void> {
     const row = this.row(id);
     if (this.closed || !row || !jobQueued(row)) return;
     try {
       this.requireOn(row.project_id);
+      this.requireJobs();
       this.place(row.project_id, row.member_id, row.command, row.cwd);
+      this.requireRoom(row.job, row.command, row.cwd);
       await this.begin(id);
     } catch (error) {
       console.warn(`[runs] ${id}: 맡긴 일을 시작하지 못했습니다:`, (error as Error).message);
-      if (!this.live.has(id)) { this.write(id, { state: "failed", stop_reason: "crashed", pid: null }); this.jobs.settle(row, { how: "failed" }); }
+      if (!this.live.has(id)) { this.write(id, { state: "failed", stop_reason: "crashed", pid: null }); this.jobs.settle(row, { how: "failed", ...(error instanceof ApiError && error.code !== "run_outside_folder" ? { reason: error.message } : {}) }); }
     }
   }
   /** 맡긴 일을 멈춘다: 기다리는 것은 줄에서 빼고 도는 것은 끈다. 끄지 못한 것이 있으면 false. */
@@ -634,6 +647,8 @@ export class ProgramRuns {
   private async adopt(tries = 4): Promise<void> {
     const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('starting','running')").filter(row => !this.live.has(row.id)), ours = rows.filter(row => normalizeHome(row.home) === this.home && !jobQueued(row));
     if (this.rows("SELECT * FROM member_runs WHERE state = 'waiting' LIMIT 1").length) this.watch();
+    // 돌던 맡긴 일이 먼저 자리를 쥔다. 살아 있는지 읽는 동안 기다리던 일이나 새 빌드가 빈 줄로 보고 시작하면 겹친다.
+    for (const row of ours) if (row.job && !this.jobs.has(row.id)) this.jobs.readopt(row);
     // 줄에 선 채 서버가 꺼진 맡긴 일은 처음 맡긴 때로 다시 선다. 꺼지며 알리지 못한 끝도 지금 알린다.
     for (const row of rows) if (jobQueued(row) && normalizeHome(row.home) === this.home && !this.jobs.has(row.id)) { this.jobs.enter(row); this.watch(); }
     for (const row of this.jobs.untold()) if (normalizeHome(this.need(row.id).home) === this.home) this.jobs.settle(row, { how: "exited", code: row.exit_code });
@@ -648,9 +663,11 @@ export class ProgramRuns {
     for (const row of ours) {
       const proc = row.boot_at !== null && !rebooted(row, boot) ? recorded(list, row) : undefined;
       if (!proc) {
-        const left = doubtful(list, row, boot);
-        if (left.length) { this.lost.set(row.id, { root: refOf(left[0]!), known: left.map(refOf) }); console.warn(`[runs] ${row.id}: 켜 둔 프로그램인지 확인할 수 없는 프로세스가 남아 있어 끄지 않았습니다(pid ${left.map(p => p.pid).join(", ")})`); }
         const reboot = rebooted(row, boot), code = row.job ? this.jobs.exitCode(row.id) : null;
+        // 끝난 것을 아는 맡긴 일이 남긴 것(gradle 데몬 등)은 서버가 떠 있을 때처럼 그대로 둔다(ended).
+        const left = code === null ? doubtful(list, row, boot) : [];
+        if (left.length) { this.lost.set(row.id, { root: refOf(left[0]!), known: left.map(refOf) }); console.warn(`[runs] ${row.id}: 켜 둔 프로그램인지 확인할 수 없는 프로세스가 남아 있어 끄지 않았습니다(pid ${left.map(p => p.pid).join(", ")})`); }
+        if (row.job) this.jobs.abandon(row.id);
         this.write(row.id, { state: "stopped", stop_reason: reboot ? "reboot" : "unknown", pid: null, ...(code === null ? {} : { exit_code: code }) });
         if (row.job) this.jobs.settle(row, code === null ? { how: "lost", reboot } : { how: "exited", code });
         continue;
@@ -658,7 +675,6 @@ export class ProgramRuns {
       const live: Live = { ref: refOf(proc), known: [], group: "leader", child: null, exit: null, launchedAt: row.started_at ?? this.now(), spawnedAt: proc.startedAt, stopping: false, waiting: 0, open: false, usedAt: row.last_used_at ?? this.now() };
       live.known = liveTree(list, treeOf(live)).map(refOf);
       this.live.set(row.id, live);
-      if (row.job) this.jobs.enter(row, row.started_at ?? this.now());
     }
   }
 
@@ -674,6 +690,7 @@ export class ProgramRuns {
   }
   private async look(): Promise<void> {
     if (this.closed) return;
+    this.jobs.look();
     const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('waiting','starting','running')");
     if (!rows.length && !this.live.size) { if (this.timer) clearInterval(this.timer); this.timer = null; return; }
     if (this.unread) await this.serial(() => this.adopt(1));
@@ -689,7 +706,7 @@ export class ProgramRuns {
       if (this.closed || !row) return;
       if (row.job && this.active(row)) {
         if (!this.on(project_id)) await this.serial(() => this.stopRow(this.need(id), "owner"));
-        else if (live) this.trimLog(id);
+        else if (live) { this.trimLog(id); this.jobs.checkQuiet(row, this.logTime(id)); }
         continue;
       }
       if (row.state === "waiting") {

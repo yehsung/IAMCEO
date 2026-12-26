@@ -45,11 +45,11 @@ export function recordMacJob(store: Pick<Store, "db">, job: MacJobRecord): strin
 /** 끝난 것을 알린 글을 잇는다. */
 export function linkMacJobWake(store: Pick<Store, "db">, id: string, deliveryId: string): void { store.db.query("UPDATE mac_jobs SET wake_delivery_id = ? WHERE id = ?").run(deliveryId, id); }
 
-/** 같은 프로젝트에서 같은 이름의 일이 보통 걸린 시간(최근 것의 가운데 값). 실패로 끝난 것은 빼고, 두 번 넘게 없으면 null. */
+/** 같은 프로젝트에서 같은 이름의 일이 보통 걸린 시간(최근 것의 가운데 값). 실패로 끝난 것과 도중에 멈춘 맡긴 일은 빼고(셸의 빌드는 종료 코드를 모른다), 두 번 넘게 없으면 null. */
 export function typicalMs(store: Pick<Store, "db">, projectId: string, label: string, now = Date.now()): number | null {
   if (!open(store.db)) return null;
   const list = store.db.query<{ ms: number }, [string, string, number, number]>(
-    "SELECT ended_at - started_at AS ms FROM mac_jobs WHERE project_id = ? AND label = ? AND started_at IS NOT NULL AND ended_at > ? AND COALESCE(exit_code, 0) = 0 ORDER BY ended_at DESC LIMIT ?")
+    "SELECT ended_at - started_at AS ms FROM mac_jobs WHERE project_id = ? AND label = ? AND started_at IS NOT NULL AND ended_at > ? AND (exit_code = 0 OR exit_code IS NULL AND source = 'hook') ORDER BY ended_at DESC LIMIT ?")
     .all(projectId, label, now - RECENT_MS, RECENT).map(row => row.ms).sort((a, b) => a - b);
   return list.length >= KNOWN ? list[list.length >> 1]! : null;
 }

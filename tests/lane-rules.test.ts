@@ -82,6 +82,16 @@ describe("혼자 도는 일", () => {
     expect(plan([ran("a", 20), alone({ since: NOW - 9 * MIN }), item("b")]).start).toEqual([]);
     expect(plan([ran("a", 20), alone({ since: NOW - 10 * MIN }), item("b")]).start).toEqual(["b"]);
   });
+  test("30분을 기다렸으면 앞의 일이 오래 남았어도 비운다. 긴 빌드가 엇갈려 이어져도 재기가 끝없이 밀리지 않는다", () => {
+    const long = [ran("a", 3, { typicalMs: 30 * MIN }), ran("c", 20)];
+    expect(plan([...long, alone({ since: NOW - 29 * MIN }), item("b")]).start).toEqual(["b"]);
+    expect(plan([...long, alone({ since: NOW - 30 * MIN }), item("b")])).toMatchObject({ start: [], why: { alone: "ahead", b: "alone" } });
+  });
+  test("비우는 동안에도 앞의 무거운 일이 도는 사이의 짧은 시험은 보낸다. 무거운 일이 끝나면 막는다", () => {
+    const wait = alone({ since: NOW - MIN }), short = item("m", { kind: "mid" });
+    expect(plan([ran("a", 3, { typicalMs: 8 * MIN }), wait, short, item("b")])).toMatchObject({ start: ["m"], why: { b: "alone" } });
+    expect(plan([ran("n", 1, { kind: "mid" }), wait, short])).toMatchObject({ start: [], why: { m: "alone" } });
+  });
   test("전에 30분을 넘긴 일은 비워 주지 않는다", () => {
     expect(plan([ran("a", 3, { typicalMs: 8 * MIN }), alone({ since: NOW - MIN, typicalMs: 31 * MIN }), item("b")]).start).toEqual(["b"]);
     expect(plan([ran("alone", 1, { kind: "alone", typicalMs: 31 * MIN }), item("b")]).start).toEqual(["b"]);

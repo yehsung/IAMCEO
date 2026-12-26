@@ -165,7 +165,9 @@ describe("끝", () => {
     let at = Date.now();
     const t = await setup({ now: () => at }); t.block();
     await t.hand("빌드", "touch started");
-    at += 6 * 3_600_000 - 1; await t.world.runs.sweep();
+    // 살피기가 끊기면 Mac 이 잔 것으로 보므로 4분씩 흐르게 한다.
+    for (let left = 6 * 60 - 4; left > 0; left -= 4) { at += 4 * 60_000; await t.world.runs.sweep(); }
+    at += 4 * 60_000 - 1; await t.world.runs.sweep();
     expect(t.told()).toEqual([]);
     at += 1; await t.world.runs.sweep();
     await t.done();

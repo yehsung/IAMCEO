@@ -207,8 +207,8 @@ describe("셸 거름(0.5.0)", () => {
   };
   test("빌드일 수 있는 것은 모두 묻고, 흔한 명령은 bun 을 띄우지 않고 끝낸다", async () => {
     const t = setupFilter();
-    for (const command of ["swift build", "cd a && ./gradlew x", "/opt/build", "cd x && /opt/build", "a; /opt/build", "ls\n/opt/build", '"/opt/my build"', "A=1 /opt/build", "sleep 1 & /opt/build", "$HOME/go", "bash x", "sh x", ". x", "nice ./go", "if true; then /opt/build; fi", "x=$(./go)"]) expect([command, await t.asks(command)]).toEqual([command, true]);
-    for (const command of ["git status", "ls -la /Users/me", "cat /etc/hosts | head -3", "rg 'foo' src", "cd /a/b && git log --oneline -5", "bun test tests/a.test.ts", "npx tsc --noEmit", "echo 한글"]) expect([command, await t.asks(command)]).toEqual([command, false]);
+    for (const command of ["swift build", "cd a && ./gradlew x", "/opt/build", "cd x && /opt/build", "a; /opt/build", "ls\n/opt/build", '"/opt/my build"', "A=1 /opt/build", "sleep 1 & /opt/build", "$HOME/go", "bash x", "sh x", ". x", "nice ./go", "if true; then /opt/build; fi", "x=$(./go)", "cd /a && scripts/build", "cd /a\nscripts/build x", "cd /a && FOO=1 tools/ios release", "cd /a; '/opt/build'", "bun test a.test.ts && cd /a && scripts/build"]) expect([command, await t.asks(command)]).toEqual([command, true]);
+    for (const command of ["git status", "ls -la /Users/me", "cat /etc/hosts | head -3", "rg 'foo' src", "cd /a/b && git log --oneline -5", "bun test tests/a.test.ts", "npx tsc --noEmit", "echo 한글", "cd /a && cat src/a.ts", "git add src/a.ts && git commit -m 'a/b'"]) expect([command, await t.asks(command)]).toEqual([command, false]);
   }, 60_000);
   test("짧은 시험은 혼자 도는 일의 표시가 있을 때만 묻는다", async () => {
     const t = setupFilter();

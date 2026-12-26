@@ -131,9 +131,12 @@ describe("Claude", () => {
   test("먼저 하게 하기(API)로 기다리던 빌드가 바로 시작한다", async () => {
     const t = await setup(), first = await worker(t, "first"), second = await worker(t, "second"), dir = temp();
     await run(buildHookOf(t, first.id)!.hooks[0]!.command, call(dir, { command: "swift build" }));
+    saveBuildQueueSetting(t.store, { slots: 1 });
     const waiting = run(buildHookOf(t, second.id)!.hooks[0]!.command, call(dir, { command: "swift build" }));
     await t.waitFor("줄", () => buildLane(t.store)!.state().waiting.length === 1);
     const res = await t.api("POST", `/api/build-queue/${buildLane(t.store)!.state().waiting[0]!.ticket}/skip`);
+    // auto 칸은 모든 답에 있다. 없으면 앱이 옛 서버로 본다.
+    expect(await res.clone().json()).toMatchObject({ auto: false });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ waiting: [] });
     expect((await waiting)!.updatedInput).toBeTruthy();
@@ -193,6 +196,30 @@ describe("서버가 없거나 이상할 때", () => {
     expect(await run(hookFor(url, { totalMs: 400 }), build())).toBeNull();
   });
   test("상대 경로는 던진다", () => { expect(() => buildHooks({ runDir: "run", mcpConfigFile: "/a" })).toThrow(); });
+});
+
+describe("셸 거름(0.5.0)", () => {
+  /** 서버에 묻는지만 본다. 진짜 판정은 서버가 한다. */
+  const setupFilter = () => {
+    const dir = temp(), config = join(dir, "m.json"), runDir = join(dir, "run"), asked: string[] = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async req => { asked.push(((await req.json()) as { command: string }).command); return Response.json({ state: "pass" }); } });
+    cleanups.push(() => server.stop(true));
+    writeFileSync(config, JSON.stringify({ mcpServers: { iamceo: { env: { IAMCEO_URL: `http://127.0.0.1:${server.port}`, IAMCEO_TOKEN: "t" } } } }));
+    const hook = (buildHooks({ runDir, mcpConfigFile: config }).PreToolUse as { hooks: { command: string }[] }[])[0]!.hooks[0]!.command;
+    return { runDir, asks: async (command: string, extra = {}) => { const before = asked.length; expect(await run(hook, call("/", { command, ...extra }))).toBeNull(); return asked.length > before; } };
+  };
+  test("빌드일 수 있는 것은 모두 묻고, 흔한 명령은 bun 을 띄우지 않고 끝낸다", async () => {
+    const t = setupFilter();
+    for (const command of ["swift build", "cd a && ./gradlew x", "/opt/build", "cd x && /opt/build", "a; /opt/build", "ls\n/opt/build", '"/opt/my build"', "A=1 /opt/build", "sleep 1 & /opt/build", "$HOME/go", "bash x", "sh x", ". x", "nice ./go", "if true; then /opt/build; fi", "x=$(./go)", "cd /a && scripts/build", "cd /a\nscripts/build x", "cd /a && FOO=1 tools/ios release", "cd /a; '/opt/build'", "bun test a.test.ts && cd /a && scripts/build"]) expect([command, await t.asks(command)]).toEqual([command, true]);
+    for (const command of ["git status", "ls -la /Users/me", "cat /etc/hosts | head -3", "rg 'foo' src", "cd /a/b && git log --oneline -5", "bun test tests/a.test.ts", "npx tsc --noEmit", "echo 한글", "cd /a && cat src/a.ts", "git add src/a.ts && git commit -m 'a/b'"]) expect([command, await t.asks(command)]).toEqual([command, false]);
+  }, 60_000);
+  test("짧은 시험은 혼자 도는 일의 표시가 있을 때만 묻는다", async () => {
+    const t = setupFilter();
+    expect(await t.asks("npx tsc --noEmit")).toBe(false);
+    mkdirSync(join(t.runDir, "build"), { recursive: true }); writeFileSync(join(t.runDir, "build", "alone"), "");
+    expect(await t.asks("npx tsc --noEmit")).toBe(true);
+    expect(await t.asks("git status")).toBe(false);
+  });
 });
 
 test("작업본 막기 훅과 함께 실려도 둘 다 남는다", () => {

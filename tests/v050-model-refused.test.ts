@@ -9,6 +9,7 @@ import { handleAgentTool, listAgentTools } from "../server/agent-tools.ts";
 import { CliLogins } from "../server/cli-login.ts";
 import { codexAccountModels, codexConfigModel } from "../server/codex-model.ts";
 import { doctorChecks, localDoctorFacts, serverDoctorFacts, type DoctorProbes } from "../server/doctor.ts";
+import { jobTurnOf, linkMacJobWake, recordMacJob } from "../server/mac-jobs.ts";
 import { modelRefused } from "../server/model-refused.ts";
 import { codexErrorLine } from "../server/runner/core.ts";
 import { codexScreenWorked, parseTurnWorked } from "../server/runner/turn-worked.ts";
@@ -609,6 +610,20 @@ describe("Claude·Gemini", () => {
     await t.waitFor("답 상태", () => reply(t, first)?.state === "replied");
     expect(t.runs(root(t).id).map(run => flag(run, "--model"))).toEqual([null, "sonnet"]);
     expect(turnsWith(t, root(t).id, "안녕하세요")).toHaveLength(2);
+  });
+
+  test("맡긴 일이 끝나 깨운 글이 거절돼 다시 들어가도, 그 일을 맡긴 턴과의 이음이 남는다", async () => {
+    // 깨우는 글이 들어온 그 턴에서 모델이 막힌다. 앞 턴이 도는 중에 막으면 깨우는 글은 처음부터 바뀐 모델로 들어간다.
+    const t = await mac("claude", (ctx, t, model) => { if (ctx.prompt.includes("맡긴 일이 끝났다")) t.allowed = new Set(["sonnet"]); return post(ctx, t, model); });
+    await say(t, t.hq().id, "안녕하세요"); await answered(t, "답 기본");
+    const hq = root(t), at = Date.now(), job = recordMacJob(t.store, { projectId: hq.projectId, memberId: hq.id, label: "전체시험", kind: "heavy", source: "run", turnRunId: "run_first", queuedAt: at, startedAt: at, endedAt: at, exitCode: 0, overlapped: false })!;
+    const woke = t.store.enqueue({ projectId: hq.projectId, memberId: hq.id, kind: "system", text: "[시스템] 맡긴 일이 끝났다: 전체시험(종료 코드 0)", wake: true });
+    linkMacJobWake(t.store, job, woke.id);
+    void t.orch.pump(hq.id);
+    await answered(t, "답 sonnet");
+    const again = t.store.db.query<{ id: string }, [string]>("SELECT id FROM deliveries WHERE text LIKE '%맡긴 일이 끝났다%' AND id <> ?").all(woke.id);
+    expect(again).toHaveLength(1);
+    expect(jobTurnOf(t.store, again[0]!.id)).toBe("run_first");
   });
 
   test("Gemini 도 같다", async () => {

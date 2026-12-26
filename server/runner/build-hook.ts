@@ -5,9 +5,12 @@
 // - updatedInput 은 입력 전체를 갈아 끼운다(문서). 받은 칸을 모두 복사하고 command 만 바꾼다. permissionDecision 은 거절할 때만 준다:
 //   allow 를 함께 주면 다른 훅의 판단을 건너뛰게 된다. 작업본 막기 훅(git-guard.ts)이 거절하면 그 거절이 이긴다.
 // - 거절은 종료 코드 2 가 아니라 JSON 으로 한다(2 는 훅 명령 줄이 까닭에 붙는다).
+// - 무거운 일이 없는 사람에게는 비용이 거의 없어야 한다: 빌드나 스크립트를 부를 글자가 없는 명령은 셸의 case 에서 끝나고 bun 을 띄우지 않는다(MAYBE_SHELL).
+//   짧은 시험(MID)은 혼자 돌아야 하는 일이 있다는 표시 파일이 있을 때만 서버에 묻는다.
 // - 팀장 열쇠는 명령줄에 싣지 않고, 127.0.0.1 로 가는 요청은 프록시를 거치지 않는다(permission-hook.ts 와 같다).
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { ALONE_FLAG } from "../lane-rules.ts";
 import { bunScriptCommand, shellQuote as quote } from "./bun-script.ts";
 
 export const BUILD_HOOK_MARKER = "iamceo-build-hook";
@@ -26,8 +29,10 @@ const ANSWER_MS = 65_000;
  */
 export const BUILD_SLOT_SOURCE = String.raw`
 const MAYBE_BUILD = /swift|xcodebuild|gradle|bundletool|simctl|cargo|flutter|\.(?:sh|bash|zsh|command)\b|(?:^|[^\w.-])(?:sh|bash|zsh|dash|ksh|source|eval)(?=\s)|(?:^|[\s;&|("'=])(?:\.{1,2}|~|\$\{?\w+\}?"?)?\/[\w.-]|(?:^|[;&|\n])\s*\.\s/;
+const MAYBE_MID = /\b(?:tsc|vitest|jest|pytest)\b|\bbun\s+test\b/;
+const flagged = (path) => { try { readFileSync(path); return true; } catch { return false; } };
 async function buildSlot(configPath, body) {
-  if (typeof body.command !== 'string' || !MAYBE_BUILD.test(body.command)) return null;
+  if (typeof body.command !== 'string' || !MAYBE_BUILD.test(body.command) && !(MAYBE_MID.test(body.command) && flagged(BUILD_ALONE_FLAG))) return null;
   // 이 Mac 의 서버로 가는 요청은 프록시를 거치지 않는다(팀장 열쇠가 밖으로 나가지 않게).
   for (const key of ['NO_PROXY', 'no_proxy']) process.env[key] = [process.env[key], '127.0.0.1', 'localhost', '::1'].filter(Boolean).join(',');
   const env = JSON.parse(readFileSync(configPath, 'utf8'))?.mcpServers?.iamceo?.env ?? {};
@@ -65,10 +70,10 @@ async function buildSlot(configPath, body) {
   return null;
 }
 `;
-export function buildSlotLimits(options: BuildHookOptions = {}): string {
+export function buildSlotLimits(runDir: string, options: BuildHookOptions = {}): string {
   const total = options.totalMs ?? BUILD_HOOK_TOTAL_MS, lost = options.lostMs ?? BUILD_HOOK_LOST_MS;
   if (![total, lost].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error("Invalid build hook limits");
-  return `const BUILD_TOTAL_MS = ${total};\nconst BUILD_LOST_MS = ${lost};\nconst BUILD_ANSWER_MS = ${ANSWER_MS};\n`;
+  return `const BUILD_TOTAL_MS = ${total};\nconst BUILD_LOST_MS = ${lost};\nconst BUILD_ANSWER_MS = ${ANSWER_MS};\nconst BUILD_ALONE_FLAG = ${JSON.stringify(join(runDir, "build", ALONE_FLAG))};\n`;
 }
 
 const SCRIPT = String.raw`
@@ -104,6 +109,25 @@ clearTimeout(safety);
 finish();
 `;
 
+/**
+ * 셸 거름: 훅의 입력(JSON 한 줄)에서 tool_input 뒤에 이 가운데 하나가 있을 때만 bun 을 띄운다. MAYBE_BUILD 보다 좁다: 명령 자리에 오지 않은 절대 경로
+ * (cd /a/b && git status, cat /x)는 스크립트가 아니므로 거른다. 변수나 감싸는 명령이 있으면 모르는 것이라 bun 이 본다.
+ */
+const HEAVY_WORDS = ["swift", "xcodebuild", "gradle", "bundletool", "simctl", "cargo", "flutter", ".sh", ".command", "bash", "zsh", "dash ", "ksh ", "source ", "eval ", "$", "`",
+  "nohup ", "env ", "nice ", "exec ", "caffeinate ", "sudo ", "timeout ", "time ", "arch ", "taskpolicy ", "stdbuf ", "xcrun ", "noglob ", "builtin ", " ./", " ../", " ~/", "  /", "\\t/"];
+/** 명령이 시작하는 자리. JSON 안이라 줄바꿈은 \n, 따옴표는 \" 두 글자다. */
+const COMMAND_AT = ['"command":"', "&", "& ", ";", "; ", "|", "| ", "\\n", "\\n ", "(", "( ", "{ ", "! ", "then ", "do ", "else "];
+const COMMAND_IS = ["/", '\\"/', "'/", "./", "../", "~/", '\\"./', "sh ", ". "];
+const MID_WORDS = ["tsc", "vitest", "jest", "pytest", "bun test", "bun  test"];
+const pattern = (words: readonly string[]) => words.map(word => `*${quote(word)}*`).join("|");
+/**
+ * case 로는 '명령 자리의 상대 경로 스크립트'(cd /a && scripts/build, FOO=1 tools/ios)를 가려내지 못한다: 빈칸 없는 글자의 되풀이를 적을 수 없다.
+ * 위에서 걸리지 않았는데 / 가 있는 명령만 grep 하나(몇 ms)로 본다. bun 을 띄우는 것보다 훨씬 싸다.
+ */
+const SCRIPT_AT = String.raw`("command":"|[&;|({]|\\n)( |\\t)*([A-Za-z_][A-Za-z0-9_]*=[^ ]* +)*(\\"|')?[A-Za-z0-9_.-]+/[A-Za-z0-9_]`;
+/** 마지막 것은 앞에 값을 적은 명령(A=1 /a/build)이다. */
+const MAYBE_SHELL = `${pattern([...HEAVY_WORDS, ...COMMAND_AT.flatMap(at => COMMAND_IS.map(is => at + is))])}|*=*' /'*`;
+
 export interface BuildHookOptions {
   execPath?: string;
   /** 시험에서만 줄인다. */
@@ -115,7 +139,7 @@ export interface BuildHookOptions {
 export function writeBuildHook(runDir: string, options: BuildHookOptions = {}): string {
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   const path = join(runDir, `${BUILD_HOOK_MARKER}.mjs`);
-  const content = `import { readFileSync, writeSync } from 'node:fs';\n${buildSlotLimits(options)}const MAX_INPUT = ${16 * 1024 * 1024};\n${BUILD_SLOT_SOURCE}${SCRIPT}`;
+  const content = `import { readFileSync, writeSync } from 'node:fs';\n${buildSlotLimits(runDir, options)}const MAX_INPUT = ${16 * 1024 * 1024};\n${BUILD_SLOT_SOURCE}${SCRIPT}`;
   let same = false;
   try { same = readFileSync(path, "utf8") === content; } catch { /* 처음 */ }
   if (!same) {
@@ -131,6 +155,7 @@ export function writeBuildHook(runDir: string, options: BuildHookOptions = {}): 
 export function buildHooks(input: { runDir: string; mcpConfigFile: string } & BuildHookOptions): Record<string, unknown> {
   if (!isAbsolute(input.runDir) || !isAbsolute(input.mcpConfigFile)) throw new Error("Build hook paths must be absolute");
   const script = writeBuildHook(input.runDir, input);
-  const command = `cd ${quote(input.runDir)} 2>/dev/null && ${bunScriptCommand(input.execPath ?? process.execPath, input.runDir, script)} ${quote(input.mcpConfigFile)} 2>/dev/null; exit 0`;
+  const ask = `${bunScriptCommand(input.execPath ?? process.execPath, input.runDir, script)} ${quote(input.mcpConfigFile)} 2>/dev/null`;
+  const command = `cd ${quote(input.runDir)} 2>/dev/null || exit 0; iamceo_in=$(cat); iamceo_at=\${iamceo_in#*'"tool_input"'}; case "$iamceo_at" in ${MAYBE_SHELL}) ;; *) case "$iamceo_at" in ${pattern(MID_WORDS)}) [ -e build/${ALONE_FLAG} ] ;; *) false ;; esac || case "$iamceo_at" in */*) printf '%s' "$iamceo_at" | /usr/bin/grep -qE ${quote(SCRIPT_AT)} ;; *) false ;; esac || exit 0 ;; esac; printf '%s' "$iamceo_in" | ${ask}; exit 0`;
   return { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command, timeout: BUILD_HOOK_TIMEOUT_S }] }] };
 }

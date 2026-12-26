@@ -117,6 +117,11 @@ const CLAUDE_INTERRUPTED = /^\[Request interrupted by user/;
  * 마지막 응답의 stop_reason(end_turn·stop_sequence·max_tokens)이다. API 오류 같은 가짜 응답(<synthetic>)은 글로 치지 않는다. Esc 로 멈춘 턴은 빈 글로 끝났다.
  */
 export function parseClaudeTurnFinal(text: string, markers: readonly string[]): ClaudeTurnFinal {
+  return scanClaudeTurnFinal(text, markers) ?? { state: "pending", text: "" };
+}
+
+/** parseClaudeTurnFinal 의 본체. 이 턴의 입력(표지)이 글 안에 없으면 null: 덜 쓰였거나, 읽은 꼬리보다 앞에 있다. */
+function scanClaudeTurnFinal(text: string, markers: readonly string[]): ClaudeTurnFinal | null {
   const wanted = markers.filter(marker => typeof marker === "string" && marker.length > 0);
   if (!wanted.length) return { state: "none", text: "" };
   const entries: Record<string, any>[] = [];
@@ -125,13 +130,14 @@ export function parseClaudeTurnFinal(text: string, markers: readonly string[]): 
     try { const entry = JSON.parse(line); if (entry && typeof entry === "object" && !Array.isArray(entry)) entries.push(entry); } catch { /* 조각난 줄 */ }
   }
   const userTexts = (entry: Record<string, any>): string[] => {
-    if (entry.type !== "user" || entry.isSidechain || entry.isMeta) return [];
+    // 압축 요약은 받은 글이 아니다. 요약에 이 턴의 표지가 옮겨 적히면 거기서부터 읽어 답을 놓친다.
+    if (entry.type !== "user" || entry.isSidechain || entry.isMeta || entry.isCompactSummary) return [];
     const content = entry.message?.content;
     if (typeof content === "string") return [content];
     return Array.isArray(content) ? content.filter((block: any) => block?.type === "text" && typeof block.text === "string").map((block: any) => block.text as string) : [];
   };
   const start = entries.findLastIndex(entry => userTexts(entry).some(body => wanted.some(marker => hasExactMarker(body, marker))));
-  if (start < 0) return { state: "pending", text: "" };
+  if (start < 0) return null;
   let answer: { id: string | null; texts: string[] } = { id: null, texts: [] };
   let ended = false;
   for (const entry of entries.slice(start + 1)) {
@@ -165,16 +171,27 @@ export function parseClaudeTurnFinal(text: string, markers: readonly string[]): 
   return ended ? { state: "done", text: answer.texts.join("\n") } : { state: "pending", text: "" };
 }
 
-/** 0.3.1(C3): 세션 기록 꼬리(1 MiB)에서 이 턴의 끝 글(parseClaudeTurnFinal). 파일을 못 읽으면 none. */
+/** 꼬리에 이 턴의 입력이 없을 때 넓혀 읽는 한도. */
+const TURN_FINAL_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * 0.3.1(C3): 세션 기록 꼬리(1 MiB)에서 이 턴의 끝 글(parseClaudeTurnFinal). 파일을 못 읽으면 none.
+ * 이 턴의 입력이 그 안에 없으면 네 배씩 넓혀 다시 읽는다: Claude Code 2.1.358 은 보낸 요청의 모양(도구 설명 전부)을 한 줄에 적어, 도구가 많으면
+ * 입력과 답 사이·답 뒤에 1 MB 넘는 줄이 끼어 답을 쓰고도 '결과 보고 누락'이 됐다(12-26 실측).
+ */
 export function readClaudeTurnFinal(path: string, markers: readonly string[], maxBytes = DEFAULT_TAIL_BYTES): ClaudeTurnFinal {
   let fd: number;
   try { fd = openSync(path, "r"); } catch { return { state: "none", text: "" }; }
   try {
     const size = statSync(path).size;
-    const length = Math.min(size, maxBytes);
-    const buffer = Buffer.alloc(length);
-    readSync(fd, buffer, 0, length, size - length);
-    return parseClaudeTurnFinal(buffer.toString("utf8"), markers);
+    for (let limit = maxBytes; ; limit = Math.min(limit * 4, TURN_FINAL_MAX_BYTES)) {
+      const length = Math.min(size, limit);
+      const buffer = Buffer.alloc(length);
+      readSync(fd, buffer, 0, length, size - length);
+      const found = scanClaudeTurnFinal(buffer.toString("utf8"), markers);
+      if (found) return found;
+      if (length >= size || limit >= TURN_FINAL_MAX_BYTES) return { state: "pending", text: "" };
+    }
   } catch { return { state: "none", text: "" }; } finally { closeSync(fd); }
 }
 

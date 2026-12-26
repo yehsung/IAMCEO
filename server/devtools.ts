@@ -118,6 +118,30 @@ export async function readLoginShellPath(options: { shell?: string; env?: NodeJS
   return result.timedOut ? null : parseLoginShellPath(result.output);
 }
 
+/** 셸이 스스로 정하는 값과 터미널의 값. 다른 셸에 물려주지 않는다. */
+const SHELL_OWN = /^(?:PWD|OLDPWD|SHLVL|_|TERM|TERM_.*|COLUMNS|LINES|IAMCEO_.*)$/;
+/** `env -0` 의 글을 칸으로. */
+export function parseLoginShellEnv(output: string): Record<string, string> | null {
+  const start = output.lastIndexOf(BEGIN), end = output.indexOf(END, start);
+  if (start < 0 || end < 0) return null;
+  const env: Record<string, string> = {};
+  for (const item of output.slice(start + BEGIN.length, end).split("\0")) {
+    const parts = /^([A-Za-z_]\w*)=([\s\S]*)$/.exec(item);
+    if (parts && !SHELL_OWN.test(parts[1]!)) env[parts[1]!] = parts[2]!;
+  }
+  return env.PATH ? env : null;
+}
+/** 0.5.0: 로그인 셸이 만드는 환경 변수 전체(JAVA_HOME 등). 맡긴 빌드가 대표의 터미널과 같은 도구를 쓰게 한다. 읽지 못하면 null. */
+export async function readLoginShellEnv(options: { shell?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; run?: RunCommand } = {}): Promise<Record<string, string> | null> {
+  const base = options.env ?? process.env;
+  let shell = options.shell;
+  if (!shell) { try { shell = userInfo().shell ?? undefined; } catch { shell = undefined; } }
+  shell ||= base.SHELL || "/bin/zsh";
+  if (!shell.startsWith("/") || !LOGIN_SHELLS.has(basename(shell))) return null;
+  const result = await (options.run ?? runCommand)([shell, "-l", "-i", "-c", `printf '\\n${BEGIN}'; /usr/bin/env -0; printf '${END}\\n'`], { timeoutMs: options.timeoutMs ?? LOGIN_SHELL_TIMEOUT_MS, env: loginShellEnv(base, shell) });
+  return result.timedOut ? null : parseLoginShellEnv(result.output);
+}
+
 // ---- PATH 비교 ----
 
 /** 두 PATH 에서 갈려 잡히는지 보는 개발 명령. */

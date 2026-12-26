@@ -39,7 +39,7 @@ describe("모두 켠 서버", () => {
     expect(t.store.requireProject(t.project.id)).not.toHaveProperty("flow");
     await t.orch.setSecretaryMode(t.project.id, { enabled: true });
     expect(t.store.requireProject(t.project.id).flow).toMatchObject({ interject: true, checkpoints: true, programs: true, briefing: true, suggestions: true, provisional: false, github: false });
-    expect(flowRoles(t.store, t.project.id)).toEqual({ FLOW: { interject: true, programs: true } });
+    expect(flowRoles(t.store, t.project.id)).toEqual({ FLOW: { interject: true, programs: true, macFlow: true } });
   });
 
   test("도구는 역할마다 정한 것만 늘어난다", async () => {

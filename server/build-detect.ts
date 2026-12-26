@@ -34,12 +34,24 @@ function readScript(path: string): string | null {
   } catch { return null; }
 }
 
-export function heavyBuild(command: string, options: DetectOptions): HeavyBuild | null {
+function walk(command: string, options: DetectOptions): Found | null {
   if (command.length > SCRIPT_BYTES || !/\S/.test(command)) return null;
-  const found: Found = { builds: [], runs: false, waits: false, scripts: 0, read: options.readFile ?? readScript, home: options.home ?? process.env.HOME ?? "/" };
+  const found: Found = { builds: [], mids: [], runs: false, waits: false, scripts: 0, read: options.readFile ?? readScript, home: options.home ?? process.env.HOME ?? "/" };
   try { new Walk(found, options.cwd, [], null, 0).text(command, 0); }
   catch (error) { console.warn("[build] 명령을 읽지 못해 줄 세우지 않습니다:", (error as Error).message); return null; }
-  if (found.waits || !found.builds.length) return null;
+  return found.waits ? null : found;
+}
+/** 0.5.0: 형 검사나 짧은 시험인가(그 이름). 혼자 돌아야 하는 일이 있을 때만 묻는다(build-lane.ts). */
+export function midWork(command: string, options: DetectOptions): string | null { return walk(command, options)?.mids[0] ?? null; }
+/** 0.5.0: 빌드만 하는 이름인가. 혼자 돌게 해 달라고 해도 재는 일이 아니므로 보통의 무거운 일로 돌린다. */
+export function buildOnly(command: string, options: DetectOptions): boolean {
+  const found = walk(command, options);
+  return !!found?.builds.length && !found.runs && !found.other && !found.mids.length && found.builds.every(build => /^(?:swift build|xcodebuild(?: (?:build|build-for-testing|archive|analyze|docbuild))?|cargo build|flutter build.*|bundletool .*|gradlew? \S*(?:assemble|bundle|build)\S*)$/.test(build.label));
+}
+
+export function heavyBuild(command: string, options: DetectOptions): HeavyBuild | null {
+  const found = walk(command, options);
+  if (!found?.builds.length) return null;
   const build = found.builds.find(build => build.holdMs === BUILD_HOLD_MS) ?? found.builds[0]!;
   // 빌드한 것을 이어서 켜면 그 프로그램이 끝날 때까지 셸이 산다.
   return found.runs ? { ...build, holdMs: RUN_HOLD_MS } : build;
@@ -48,13 +60,15 @@ export function heavyBuild(command: string, options: DetectOptions): HeavyBuild 
 /** 빌드해서 나온 프로그램이 있는 곳. */
 const PRODUCT = /(?:^|\/)(?:\.build|Build\/Products|target\/(?:[\w.-]+\/)?(?:debug|release))\//;
 /** runs: 마지막 빌드 뒤에 그 결과를 켰다. */
-interface Found { builds: HeavyBuild[]; runs: boolean; waits: boolean; scripts: number; read: (path: string) => string | null; home: string }
+interface Found { builds: HeavyBuild[]; /** 형 검사·시험 실행기. */ mids: string[]; /** 빌드도 폴더 옮기기도 아닌 명령이 있다. */ other?: boolean; runs: boolean; waits: boolean; scripts: number; read: (path: string) => string | null; home: string }
 
 const ASSIGN = /^([A-Za-z_]\w*)(\+?)=/;
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+/** macOS 의 time(-o 파일. 짧은 선택지와 붙여 -lo 로도 쓴다)과 GNU time. */
+const TIME = { value: /^(?:-[ahlpqv]*[of]|--output|--format)$/, stop: /^(?:--help|--version|-V)$/ };
 /** 뒤에 실제 명령이 오는 것. 값은 뒤의 한 낱말까지 먹는 선택지, positional 은 명령 앞의 맨 낱말 수. */
-const WRAPPERS: Record<string, { value?: readonly string[]; positional?: number; stop?: RegExp }> = {
-  env: { value: ["-u", "-P", "-C"] }, nice: { value: ["-n"] }, time: {}, nohup: {}, exec: { value: ["-a"] }, command: { stop: /^-[vV]/ }, builtin: {}, noglob: {}, nocorrect: {},
+const WRAPPERS: Record<string, { value?: readonly string[] | RegExp; positional?: number; stop?: RegExp }> = {
+  env: { value: ["-u", "-P", "-C"] }, nice: { value: ["-n", "--adjustment"] }, time: TIME, gtime: TIME, nohup: {}, exec: { value: ["-a"] }, command: { stop: /^-[vV]/ }, builtin: {}, noglob: {}, nocorrect: {},
   caffeinate: { value: ["-t", "-w"] }, stdbuf: { value: ["-i", "-o", "-e"] }, arch: { value: ["-arch", "-e", "-d"] }, sudo: { value: ["-u", "-g", "-p"] }, taskpolicy: { value: ["-c", "-d", "-g", "-t", "-l"] },
   timeout: { value: ["-k", "-s"], positional: 1 }, gtimeout: { value: ["-k", "-s"], positional: 1 },
   xcrun: { value: ["--sdk", "-sdk", "--toolchain", "-toolchain"], stop: /^(?:-f|--?find|--?show-|-h$|--help)/ },
@@ -98,6 +112,19 @@ function judge(name: string, args: readonly Value[]): HeavyBuild | null {
     case "flutter": return plain[0] === "build" ? heavy(`flutter build ${plain[1] ?? ""}`.trim()) : null;
     default: return null;
   }
+}
+
+/** 형 검사와 시험 실행기. 패키지 스크립트(npm test 등)는 무엇을 부르는지 몰라 세지 않는다. */
+const MID_RUNNERS = new Set(["tsc", "vitest", "jest", "pytest"]);
+function judgeMid(name: string, args: readonly Value[]): string | null {
+  const words = args.filter((arg): arg is string => arg !== null);
+  if (words.some(word => HELP.has(word))) return null;
+  if (MID_RUNNERS.has(name)) return name;
+  if (name === "bun" && args[0] === "test") return "bun test";
+  if (/^python[\d.]*$/.test(name)) return args[0] === "-m" && args[1] === "pytest" ? "pytest" : null;
+  const at = name === "npx" || name === "bunx" ? 0 : name === "bun" && args[0] === "x" || ["npm", "pnpm", "yarn"].includes(name) && args[0] === "exec" ? 1 : -1;
+  const next = at < 0 ? -1 : args.findIndex((arg, i) => i >= at && arg !== null && !arg.startsWith("-"));
+  return next < 0 ? null : MID_RUNNERS.has(args[next]!) ? args[next]! : null;
 }
 
 class Walk {
@@ -152,7 +179,7 @@ class Walk {
       const count = (re: RegExp) => before.match(re)?.length ?? 0;
       if (/^[ \t]*case\b/m.test(inside) || count(/^[ \t]*(?:while|until|for)\b/gm) > count(/\bdone\b/g)) continue;
       // 여기까지의 변수를 알기 위해 앞부분만 읽어 본다(찾은 것은 버린다).
-      const probe = new Walk({ ...this.found, builds: [], waits: false, read: () => null }, this.cwd, [...this.args], this.script, SCRIPT_LEVELS, this.vars);
+      const probe = new Walk({ ...this.found, builds: [], mids: [], waits: false, read: () => null }, this.cwd, [...this.args], this.script, SCRIPT_LEVELS, this.vars);
       probe.text(before, nest + 1);
       const word = readShell(head[1]!).items.find((item): item is Command => typeof item !== "string")?.words[0], value = word ? probe.expand(word)[0] : null;
       if (value === null || value === undefined) continue;
@@ -291,7 +318,7 @@ class Walk {
         const word = words[at]!;
         if (word === null) break;
         if (wrapper.stop?.test(word)) return;
-        if (word.startsWith("-")) { if (wrapper.value?.includes(word)) at++; continue; }
+        if (word.startsWith("-")) { if (wrapper.value instanceof RegExp ? wrapper.value.test(word) : wrapper.value?.includes(word)) at++; continue; }
         if (!(isEnv && ASSIGN.test(word))) break;
       }
       words = words.slice(at + (wrapper.positional ?? 0));
@@ -321,6 +348,9 @@ class Walk {
     if (SHELLS.has(base)) { this.shell(args, item, nest); return; }
     const build = judge(base, args);
     if (build) { this.found.builds.push(build); this.found.runs = build.holdMs === RUN_HOLD_MS; return; }
+    const mid = judgeMid(base, args);
+    if (mid) { this.found.mids.push(mid); return; }
+    if (!/^(?:echo|printf|true|:|mkdir|rm|tail|head|grep|tee|cat|xcbeautify|xcpretty)$/.test(base)) this.found.other = true;
     if (PRODUCT.test(name)) { this.found.runs = this.found.builds.length > 0; return; }
     if ((name.includes("/") || /\.(?:sh|bash|zsh|command)$/.test(name)) && !/^gradlew?$/.test(base)) this.open(name, args, false, false, nest);
   }

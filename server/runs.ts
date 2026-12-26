@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { langsParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { LIVE_WORKTREE_STATES, type Member, type ProgramRun, type ProgramRunLogs, type RunToolArgs } from "../shared/types.ts";
+import { heavyBuild } from "./build-detect.ts";
 import { buildLane } from "./build-lane.ts";
 import { stripAnsi } from "./cli-login.ts";
 import { formatSystem } from "./delivery-text.ts";
@@ -24,13 +25,14 @@ import { normalizeHome } from "./home-owner.ts";
 import { provisionalBook } from "./provisional-book.ts";
 import { liveTree, stopTrees, systemProcesses, type Listening, type Proc, type ProcessTable, type ProcRef, type StopOptions, type TreeTarget } from "./process-tree.ts";
 import { flowOn, projectFlows } from "./project-flow.ts";
+import { JOB_LIMITS, jobQueued, RunJobs, type JobEnd } from "./run-jobs.ts";
 import { programEnv } from "./runner/env.ts";
 import { maskSecrets } from "./secret-mask.ts";
 import { serverCards, type ServerCard, type ServerCardOutcome } from "./server-cards.ts";
 import { ApiError, type Store } from "./store.ts";
 import { configRemotes, isInside, outPath, realish, workFolder } from "./worktrees.ts";
 
-export const RUN_LIMITS = { member: 3, server: 8, portFrom: 43_000, portTo: 43_099, readyMs: 25_000, idleMs: 24 * 3_600_000, logMax: 2 * 1024 * 1024, logKeep: 512 * 1024, lines: 80, linesMax: 400 } as const;
+export const RUN_LIMITS = { member: 3, server: 8, portFrom: 43_000, portTo: 43_099, readyMs: 25_000, jobMs: 2_500, idleMs: 24 * 3_600_000, logMax: 2 * 1024 * 1024, logKeep: 512 * 1024, lines: 80, linesMax: 400 } as const;
 const SWEEP_MS = 5_000;
 /** 정한 포트가 아닌 포트를 열었을 때, 그 포트로 보기까지 기다리는 시간. */
 const OTHER_PORT_MS = 3_000;
@@ -47,6 +49,7 @@ type StopReason = NonNullable<ProgramRun["stopReason"]>;
 interface Row {
   id: string; project_id: string; member_id: string | null; member_name: string; name: string; command: string; cwd: string; screen: number;
   port: number | null; fixed_port: number; state: ProgramRun["state"]; stop_reason: string | null; exit_code: number | null; pid: number | null; proc_started: string | null;
+  job: string | null; job_json: string | null;
   boot_at: number | null; home: string; approved_hash: string | null; decision_id: string | null; started_at: number | null; last_used_at: number | null; updated_at: number;
 }
 /** 지금 살펴보는 프로그램. */
@@ -79,11 +82,16 @@ export interface ProgramRunsDeps {
   env?: Record<string, string | undefined>;
   /** 로그인 셸의 PATH. 처음 켤 때 한 번 읽는다. */
   loginPath?: () => Promise<string | null>;
+  /** 로그인 셸의 환경 변수. 맡긴 일(run-jobs.ts)에만 준다. 처음 돌릴 때 한 번 읽는다. */
+  loginEnv?: () => Promise<Record<string, string> | null>;
+  /** 깨우는 글을 넣었다. */
+  wake?: (memberId: string) => void;
   bootAt?: () => number | null;
   /** 프로그램에 주지 않을 포트(이 서버, 미리 보기 문). */
   reserved?: () => readonly number[];
   portBusy?: (port: number) => Promise<boolean>;
-  readyMs?: number; sweepMs?: number; idleMs?: number;
+  /** 켜 두는 프로그램의 준비를 기다리는 시간과, 맡긴 일이 금방 끝나는지 보는 시간. */
+  readyMs?: number; jobMs?: number; sweepMs?: number; idleMs?: number;
   stop?: StopOptions;
 }
 
@@ -127,6 +135,8 @@ function doubtful(list: readonly Proc[], row: Row, boot: number | null): Proc[] 
   if (root) return since(root) >= -3_000 && since(root) <= LAUNCH_MS ? [root] : [];
   return row.pid && !rebooted(row, boot) ? list.filter(p => p.pgid === row.pid && since(p) >= -3_000) : [];
 }
+const exitCodeOf = (exit: NonNullable<Live["exit"]>): number | null => exit.code ?? (exit.signal ? 128 + (osConstants.signals[exit.signal] ?? 0) : null);
+const JOB_NAME_BUSY = "같은 이름의 맡긴 일이나 프로그램이 이미 있다. 끝나면 알려 준다. 다시 하려면 run stop 으로 끄고 맡기거나 다른 이름을 쓴다";
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 const at = (ms: number | null): string | null => ms === null ? null : new Date(ms).toISOString();
 
@@ -147,12 +157,18 @@ export class ProgramRuns {
   private timer: ReturnType<typeof setInterval> | null = null;
   private sweeping: Promise<void> | null = null;
   private path: Promise<string | null> | null = null;
+  private shellEnv: Promise<Record<string, string> | null> | null = null;
+  /** 0.5.0: 맡긴 일의 차례와 끝. */
+  readonly jobs: RunJobs;
   private closed = false;
 
   constructor(private readonly store: Store, private readonly deps: ProgramRunsDeps) {
     this.table = deps.table ?? systemProcesses;
     this.now = deps.now ?? Date.now;
     this.home = normalizeHome(deps.home);
+    this.jobs = new RunJobs({ store, home: this.home, now: this.now, closed: () => this.closed, rows: (sql, ...params) => this.rows(sql, ...params), note: (id, note) => this.write(id, { job_json: JSON.stringify(note) }),
+      launch: id => { void this.serial(() => this.launch(id)).catch(error => console.warn(`[runs] ${id}: 맡긴 일을 띄우지 못했습니다:`, (error as Error).message)); },
+      tail: (id, lines) => this.readLog(id, lines).text, wake: id => deps.wake?.(id) });
     projectFlows(store).onChange((projectId, before, after) => { if (!this.closed && before.programs && !after.programs) void this.stopProject(projectId).catch(() => undefined); });
     this.ready = this.serial(() => this.adopt()).catch(error => { console.warn("[runs] 켜 둔 프로그램을 확인하지 못했습니다:", (error as Error).message); this.watch(); });
   }
@@ -161,9 +177,10 @@ export class ProgramRuns {
   onStopped(listener: (id: string) => void): void { this.stopped.push(listener); }
 
   // ---- 보기 ----
+  /** 대표의 화면에는 켜 둔 프로그램만 준다. 맡긴 일은 '빌드 순서'에 보인다. */
   async list(projectId: string, memberId?: string): Promise<ProgramRun[]> {
     await this.ready;
-    const rows = this.rows("SELECT * FROM member_runs WHERE project_id = ? ORDER BY COALESCE(started_at, updated_at) DESC, rowid DESC", projectId).filter(row => !memberId || row.member_id === memberId);
+    const rows = this.rows("SELECT * FROM member_runs WHERE project_id = ? ORDER BY COALESCE(started_at, updated_at) DESC, rowid DESC", projectId).filter(row => memberId ? row.member_id === memberId : !row.job);
     const watched = rows.some(row => this.live.has(row.id)), list = watched ? await this.table.list() : null;
     return rows.map(row => this.view(row, list));
   }
@@ -186,13 +203,19 @@ export class ProgramRuns {
     return new Set([...unread, ...[...this.live.values()].flatMap(live => [live.ref.pid, ...live.known.map(ref => ref.pid)])]);
   }
 
+  isJob(id: string): boolean { return !!this.row(id)?.job; }
+  jobKind(id: string): "heavy" | "alone" { return this.row(id)?.job === "alone" ? "alone" : "heavy"; }
+
   // ---- 켜기 ----
   /** run 도구. 켜고 준비될 때까지(최대 25초) 기다린다. */
   async start(member: Member, input: StartInput, signal?: AbortSignal): Promise<StartResult> {
     await this.ready;
     const { id, already } = await this.serial(async () => {
       this.requireOn(member.projectId);
-      const row = this.rows("SELECT * FROM member_runs WHERE member_id = ? AND name = ?", member.id, input.name)[0] ?? null;
+      const found = this.rows("SELECT * FROM member_runs WHERE member_id = ? AND name = ?", member.id, input.name)[0] ?? null;
+      if (found?.job && this.active(found)) throw new ApiError(409, JOB_NAME_BUSY, "run_limit");
+      if (found?.job) this.write(found.id, { job: null, job_json: null });
+      const row = found && { ...found, job: null, job_json: null };
       const command = (input.command ?? row?.command ?? "").trim();
       if (!command) throw new ApiError(400, "처음 켜는 프로그램에는 command 를 적습니다", "run_not_found");
       if (/[^\P{C}\n\t]/u.test(command)) throw new ApiError(400, "명령에 보이지 않는 글자가 들어 있습니다", "run_command_blocked");
@@ -223,6 +246,69 @@ export class ProgramRuns {
     }
     const run = this.view(this.need(id));
     return { run, already, open: this.live.get(id)?.open ?? false, tail: run.state === "starting" || run.state === "failed" || (run.state === "stopped" && !already) ? this.readLog(id, 20).text : "" };
+  }
+
+  /**
+   * 0.5.0: 끝나는 일을 맡는다. 차례가 되면 서버가 돌린다. 금방(jobMs) 끝나면 결과를, 아니면 지금 상태를 바로 답하고 끝날 때 깨운다: 붙잡고 있으면 팀장이 다음 일을 그만큼 늦게 시작한다.
+   * 명령마다 대표에게 물어야 하는 권한 방식에서는 받지 않는다: 빌드마다 카드가 열린다.
+   */
+  async startJob(member: Member, input: { name: string; command?: string; cwd?: string; job: "heavy" | "alone" }, signal?: AbortSignal): Promise<string> {
+    await this.ready;
+    const { id, wait } = await this.serial(async () => {
+      this.requireOn(member.projectId);
+      this.requireJobs();
+      const row = this.rows("SELECT * FROM member_runs WHERE member_id = ? AND name = ?", member.id, input.name)[0] ?? null;
+      if (row && (this.active(row) || row.state === "waiting")) throw new ApiError(409, JOB_NAME_BUSY, "run_limit");
+      if (this.jobs.pending(member.id).length >= JOB_LIMITS.member) throw new ApiError(409, `맡겨 둔 일이 이미 ${JOB_LIMITS.member}개다. 끝난 뒤 맡기거나 run stop 으로 뺀다`, "run_limit");
+      const command = (input.command ?? (row?.job ? row.command : "")).trim();
+      if (!command) throw new ApiError(400, "맡길 command 를 적습니다", "run_not_found");
+      if (/[^\P{C}\n\t]/u.test(command)) throw new ApiError(400, "명령에 보이지 않는 글자가 들어 있습니다", "run_command_blocked");
+      const cwd = this.place(member.projectId, member.id, command, input.cwd ?? (input.command === undefined ? row?.cwd : undefined)), id = row?.id ?? `run_${randomBytes(8).toString("hex")}`;
+      this.requireRoom(input.job, command, cwd);
+      if (!row) this.store.db.query("INSERT INTO member_runs (id, project_id, member_id, member_name, name, command, cwd, state, home, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'stopped', ?, ?)")
+        .run(id, member.projectId, member.id, member.name, input.name, command, cwd, this.home, this.now());
+      const { kind, note } = this.jobs.newNote(member, input.job, command, cwd);
+      closeSync(this.openLog(id));
+      this.write(id, { command, cwd, screen: 0, fixed_port: 0, port: null, member_name: member.name, home: this.home, job: kind, job_json: JSON.stringify(note), state: "starting", started_at: null, pid: null, proc_started: null, boot_at: null, stop_reason: null, exit_code: null, decision_id: null });
+      const wait = this.jobs.hold(id);
+      this.jobs.enter(this.need(id));
+      this.watch();
+      return { id, wait };
+    });
+    return await wait(this.deps.jobMs ?? RUN_LIMITS.jobMs, signal) ?? this.jobs.waitingText(this.need(id));
+  }
+  /** 맡긴 명령은 대표에게 묻지 않고 돈다. 기다리는 사이 묻는 설정으로 바뀌었을 수 있어 띄울 때도 본다. */
+  private requireJobs(): void {
+    if (this.store.getSettings().permissionMode !== "bypassPermissions") throw new ApiError(400, "이 프로젝트는 명령마다 대표에게 묻는 설정이라 맡길 수 없다. job 없이 셸로 돌린다", "run_command_blocked");
+  }
+  /** 저장 공간이 위험하면 셸의 빌드가 거절되는 것과 같게 한다(build-lane.ts request). */
+  private requireRoom(job: string | null, command: string, cwd: string): void {
+    const full = job === "heavy" || heavyBuild(command, { cwd }) ? buildLane(this.store)?.noRoom() : null;
+    if (full) throw new ApiError(409, full, "run_limit");
+  }
+  /** 차례가 됐다. serial 안에서만 부른다. */
+  private async launch(id: string): Promise<void> {
+    const row = this.row(id);
+    if (this.closed || !row || !jobQueued(row)) return;
+    try {
+      this.requireOn(row.project_id);
+      this.requireJobs();
+      this.place(row.project_id, row.member_id, row.command, row.cwd);
+      this.requireRoom(row.job, row.command, row.cwd);
+      await this.begin(id);
+    } catch (error) {
+      console.warn(`[runs] ${id}: 맡긴 일을 시작하지 못했습니다:`, (error as Error).message);
+      if (!this.live.has(id)) { this.write(id, { state: "failed", stop_reason: "crashed", pid: null }); this.jobs.settle(row, { how: "failed", ...(error instanceof ApiError && error.code !== "run_outside_folder" ? { reason: error.message } : {}) }); }
+    }
+  }
+  /** 맡긴 일을 멈춘다: 기다리는 것은 줄에서 빼고 도는 것은 끈다. 끄지 못한 것이 있으면 false. */
+  async stopJobs(ids: readonly string[], why: Extract<JobEnd, { how: "stopped" }>["why"]): Promise<boolean> {
+    await this.ready;
+    return this.serial(async () => {
+      let ok = true;
+      for (const id of ids) { const row = this.row(id); if (row?.job && this.active(row)) ok = await this.stopRow(row, "member", why) && ok; }
+      return ok;
+    });
   }
 
   /** 대표의 '켜기'. 저장된 명령만 켠다. 허락하지 않은 명령이면 카드로 묻고 waiting 을 돌려준다. 준비를 기다리지 않는다. */
@@ -357,7 +443,7 @@ export class ProgramRuns {
   private allowed(row: Row | null, hash: string): boolean { return this.store.getSettings().permissionMode === "bypassPermissions" || row?.approved_hash === hash; }
 
   private checkLimits(memberId: string | null, except?: string): void {
-    const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('starting','running')").filter(row => row.id !== except);
+    const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('starting','running') AND job IS NULL").filter(row => row.id !== except);
     if (rows.length >= RUN_LIMITS.server || (memberId && rows.filter(row => row.member_id === memberId).length >= RUN_LIMITS.member)) throw new ApiError(409, ERROR_CODES.run_limit.ko, "run_limit");
   }
 
@@ -376,27 +462,28 @@ export class ProgramRuns {
 
   /** 저장된 명령을 띄운다. serial 안에서만 부른다. */
   private async begin(id: string): Promise<void> {
-    const row = this.need(id);
-    this.checkLimits(row.member_id, id);
+    const row = this.need(id), job = row.job !== null;
+    if (!job) this.checkLimits(row.member_id, id);
     // 화면이 없는 프로그램은 명령에 {port} 를 적었거나 포트를 정했을 때만 번호를 준다.
-    const port = row.screen || row.fixed_port || row.command.includes("{port}") ? await this.pickPort(row) : null;
+    const port = !job && (row.screen || row.fixed_port || row.command.includes("{port}")) ? await this.pickPort(row) : null;
     const path = await (this.path ??= (this.deps.loginPath ?? (async () => null))().catch(() => null));
     if (this.closed) throw new ApiError(503, ERROR_CODES.run_off.ko, "run_off");
-    const env = programEnv(this.deps.env, { path, port }), launchedAt = this.now();
+    const shell = job ? await (this.shellEnv ??= (this.deps.loginEnv ?? (async () => null))().catch(() => null)) : null;
+    const env = programEnv(shell ? { ...(this.deps.env ?? process.env), ...shell } : this.deps.env, { path: shell?.PATH ?? path, port }), launchedAt = this.now();
     // 띄우기 전에 적는다: 띄우고 나서 서버가 꺼져도 무엇을 켜려 했는지 남는다.
     this.write(id, { state: "starting", port, stop_reason: null, exit_code: null, pid: null, proc_started: null, boot_at: (this.deps.bootAt ?? bootTime)(), home: this.home, decision_id: null, started_at: launchedAt, last_used_at: launchedAt });
     let child: ChildProcess;
     let log = -1;
     // 무거운 빌드면 셸이 스스로 차례를 기다린다. 여기서 기다리면 다른 프로그램을 켜고 끄는 일이 모두 멈춘다.
-    const build = buildLane(this.store)?.program(row.member_id, row.command, row.cwd) ?? null, command = port === null ? row.command : row.command.replaceAll("{port}", String(port));
+    const build = job ? null : buildLane(this.store)?.program(row.member_id, row.command, row.cwd) ?? null, command = port === null ? row.command : row.command.replaceAll("{port}", String(port));
     try {
       log = this.openLog(id);
-      child = spawn("/bin/zsh", ["-c", (build?.prefix ?? "") + command], { cwd: row.cwd, env, detached: true, stdio: ["ignore", log, log] });
+      child = spawn("/bin/zsh", ["-c", (job ? this.jobs.prefix(row) : build?.prefix ?? "") + command], { cwd: row.cwd, env, detached: true, stdio: ["ignore", log, log] });
     } catch (error) { if (build) buildLane(this.store)?.release(build.ticket); this.write(id, { state: "failed", stop_reason: "crashed" }); throw error; } finally { if (log >= 0) closeSync(log); }
     child.on("error", error => console.warn(`[runs] ${id}: 띄우지 못했습니다:`, error.message));
     if (!child.pid) { if (build) buildLane(this.store)?.release(build.ticket); this.write(id, { state: "failed", stop_reason: "crashed" }); throw new ApiError(500, "프로그램을 띄우지 못했습니다", "run_not_found"); }
     child.unref();
-    this.write(id, { pid: child.pid });
+    this.write(id, { pid: child.pid, ...(job ? { state: "running" as const } : {}) });
     // 시작 시각을 읽기 전에 끝날 수도 있다. 그때는 묶음에 남은 것만 찾는다.
     const live: Live = { ref: { pid: child.pid, started: "" }, known: [], group: "held", child, exit: null, launchedAt, spawnedAt: Date.now(), stopping: false, waiting: 0, open: false, usedAt: launchedAt, ...(build ? { build: { ticket: build.ticket, held: true, waiting: build.waiting } } : {}) };
     this.live.set(id, live);
@@ -406,6 +493,7 @@ export class ProgramRuns {
     });
     this.identify(id, live, await this.table.list([child.pid]));
     this.watch();
+    if (job) void this.jobs.started(this.need(id)).catch(() => undefined);
   }
   /** 띄운 것의 시작 시각을 적는다. 끝난 것을 아직 받지 않은 우리 자식이라 그 번호는 아직 우리 것이다. 아는지(또는 이미 끝났는지)를 돌려준다. */
   private identify(id: string, live: Live, list: readonly Proc[] | null): boolean {
@@ -502,7 +590,12 @@ export class ProgramRuns {
     return !held.some(row => this.lost.has(row.id));
   }
   /** 끈 것을 확인하면 true. 이미 꺼진 것도 true. serial 안에서만 부른다. */
-  private async stopRow(row: Row, reason: StopReason): Promise<boolean> {
+  private async stopRow(row: Row, reason: StopReason, why: Extract<JobEnd, { how: "stopped" }>["why"] = reason === "member" ? "member" : reason === "worktree_removed" ? "closed" : "owner"): Promise<boolean> {
+    if (jobQueued(row)) {
+      this.write(row.id, { state: "stopped", stop_reason: reason });
+      this.jobs.settle(row, { how: "stopped", why });
+      return true;
+    }
     if (row.state === "waiting") {
       if (row.decision_id) serverCards(this.store).withdraw(row.decision_id, textRef("card.run_start_gone"));
       this.write(row.id, { state: "stopped", stop_reason: reason, decision_id: null });
@@ -518,6 +611,7 @@ export class ProgramRuns {
     live.stopping = false;
     if (!ok) { if (live.exit) await this.ended(row.id, live); return false; }
     this.gone(row.id, { state: "stopped", stop_reason: reason, exit_code: null });
+    if (row.job) this.jobs.settle(row, { how: "stopped", why });
     return true;
   }
   private gone(id: string, patch: Partial<Row>): void {
@@ -532,10 +626,17 @@ export class ProgramRuns {
   private async ended(id: string, live: Live): Promise<void> {
     const row = this.row(id);
     if (this.closed || !row || this.live.get(id) !== live) return;
+    // 맡긴 일은 셸에서 돌린 것과 같게 둔다: 스스로 끝나며 남긴 것(gradle 데몬 등)을 끄지 않는다. 데몬을 끄면 다음 빌드가 느려진다.
+    if (row.job) {
+      const code = live.exit ? exitCodeOf(live.exit) : this.jobs.exitCode(id);
+      this.gone(id, { state: code === 0 ? "stopped" : "failed", stop_reason: code === 0 ? null : "crashed", exit_code: code });
+      this.jobs.settle(this.need(id), { how: "exited", code });
+      return;
+    }
     live.stopping = true;
     const [ok] = await stopTrees(this.table, [treeOf(live)], this.deps.stop);
     if (!ok) this.lost.set(id, treeOf(live));
-    const code = live.exit?.code ?? (live.exit?.signal ? 128 + (osConstants.signals[live.exit.signal] ?? 0) : null);
+    const code = live.exit ? exitCodeOf(live.exit) : null;
     // 화면이 없는 프로그램이 0 으로 끝난 것은 할 일을 마친 것이다. 개발 서버가 끝난 것은 0 이어도 죽은 것으로 본다.
     const finished = code === 0 && !row.screen;
     this.gone(id, finished ? { state: "stopped", stop_reason: null, exit_code: 0 } : { state: "failed", stop_reason: "crashed", exit_code: code });
@@ -545,9 +646,14 @@ export class ProgramRuns {
   // ---- 안쪽: 이어받기와 살피기 ----
   /** 켜진 것으로 적힌 줄을 이어받는다. 목록이나 부팅 시각을 읽지 못하면 줄을 그대로 두고 다음 살피기에서 다시 한다. */
   private async adopt(tries = 4): Promise<void> {
-    const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('starting','running')").filter(row => !this.live.has(row.id)), ours = rows.filter(row => normalizeHome(row.home) === this.home);
+    const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('starting','running')").filter(row => !this.live.has(row.id)), ours = rows.filter(row => normalizeHome(row.home) === this.home && !jobQueued(row));
     if (this.rows("SELECT * FROM member_runs WHERE state = 'waiting' LIMIT 1").length) this.watch();
-    for (const row of rows) if (!ours.includes(row)) this.write(row.id, { state: "stopped", stop_reason: "unknown", pid: null });
+    // 돌던 맡긴 일이 먼저 자리를 쥔다. 살아 있는지 읽는 동안 기다리던 일이나 새 빌드가 빈 줄로 보고 시작하면 겹친다.
+    for (const row of ours) if (row.job && !this.jobs.has(row.id)) this.jobs.readopt(row);
+    // 줄에 선 채 서버가 꺼진 맡긴 일은 처음 맡긴 때로 다시 선다. 꺼지며 알리지 못한 끝도 지금 알린다.
+    for (const row of rows) if (jobQueued(row) && normalizeHome(row.home) === this.home && !this.jobs.has(row.id)) { this.jobs.enter(row); this.watch(); }
+    for (const row of this.jobs.untold()) if (normalizeHome(this.need(row.id).home) === this.home) this.jobs.settle(row, { how: "exited", code: row.exit_code });
+    for (const row of rows) if (normalizeHome(row.home) !== this.home) this.write(row.id, { state: "stopped", stop_reason: "unknown", pid: null });
     const read = async () => ({ boot: (this.deps.bootAt ?? bootTime)(), list: await this.table.list() });
     let now = ours.length ? await read() : { boot: 0, list: [] };
     for (let again = 1; (!now.list || now.boot === null) && again < tries; again++) { await Bun.sleep(1_000); now = await read(); }
@@ -558,9 +664,13 @@ export class ProgramRuns {
     for (const row of ours) {
       const proc = row.boot_at !== null && !rebooted(row, boot) ? recorded(list, row) : undefined;
       if (!proc) {
-        const left = doubtful(list, row, boot);
+        const reboot = rebooted(row, boot), code = row.job ? this.jobs.exitCode(row.id) : null;
+        // 끝난 것을 아는 맡긴 일이 남긴 것(gradle 데몬 등)은 서버가 떠 있을 때처럼 그대로 둔다(ended).
+        const left = code === null ? doubtful(list, row, boot) : [];
         if (left.length) { this.lost.set(row.id, { root: refOf(left[0]!), known: left.map(refOf) }); console.warn(`[runs] ${row.id}: 켜 둔 프로그램인지 확인할 수 없는 프로세스가 남아 있어 끄지 않았습니다(pid ${left.map(p => p.pid).join(", ")})`); }
-        this.write(row.id, { state: "stopped", stop_reason: rebooted(row, boot) ? "reboot" : "unknown", pid: null });
+        if (row.job) this.jobs.abandon(row.id);
+        this.write(row.id, { state: "stopped", stop_reason: reboot ? "reboot" : "unknown", pid: null, ...(code === null ? {} : { exit_code: code }) });
+        if (row.job) this.jobs.settle(row, code === null ? { how: "lost", reboot } : { how: "exited", code });
         continue;
       }
       const live: Live = { ref: refOf(proc), known: [], group: "leader", child: null, exit: null, launchedAt: row.started_at ?? this.now(), spawnedAt: proc.startedAt, stopping: false, waiting: 0, open: false, usedAt: row.last_used_at ?? this.now() };
@@ -581,6 +691,7 @@ export class ProgramRuns {
   }
   private async look(): Promise<void> {
     if (this.closed) return;
+    this.jobs.look();
     const rows = this.rows("SELECT * FROM member_runs WHERE state IN ('waiting','starting','running')");
     if (!rows.length && !this.live.size) { if (this.timer) clearInterval(this.timer); this.timer = null; return; }
     if (this.unread) await this.serial(() => this.adopt(1));
@@ -590,9 +701,15 @@ export class ProgramRuns {
       if (list.some(p => p.pid === live.ref.pid && p.started === live.ref.started)) live.known = liveTree(list, treeOf(live)).map(refOf);
       else await this.serial(() => this.ended(id, live));
     }
+    for (const id of this.jobs.stale()) await this.serial(async () => { const row = this.row(id); if (row && jobQueued(row)) await this.stopRow(row, "idle", "gave_up"); });
     for (const { id, project_id } of rows) {
       const row = this.row(id), live = this.live.get(id);
       if (this.closed || !row) return;
+      if (row.job && this.active(row)) {
+        if (!this.on(project_id)) await this.serial(() => this.stopRow(this.need(id), "owner"));
+        else if (live) { this.trimLog(id); this.jobs.checkQuiet(row, this.logTime(id)); }
+        continue;
+      }
       if (row.state === "waiting") {
         // '켜지 않기'로 답했거나 카드가 닫혔다. 그 답은 보통 결재 길로 가므로 여기서 맞춘다.
         if (!this.asking(row)) await this.serial(async () => { const now = this.row(id); if (now?.state === "waiting" && now.decision_id === row.decision_id && !this.asking(now)) this.write(id, { state: "stopped", stop_reason: "owner", decision_id: null }); });
@@ -687,22 +804,29 @@ function runLine(run: ProgramRun): string {
   return [`${run.name}: ${STATE_TEXT[run.state]}${run.exitCode !== undefined ? `(종료 코드 ${run.exitCode})` : ""}`,
     ...(run.port !== null && (run.state === "running" || run.state === "starting") ? [run.screen ? `http://localhost:${run.port}` : `포트 ${run.port}`] : [])].join(" · ");
 }
+/** 맡긴 일의 상태는 프로그램과 말이 다르다. */
+function jobLine(run: ProgramRun): string {
+  const state = { waiting: "", starting: "차례를 기다림", running: "도는 중", stopped: run.exitCode === undefined ? "멈춤" : "끝남", failed: "끝남" }[run.state];
+  return `${run.name}(맡긴 일): ${state}${run.exitCode !== undefined ? `(종료 코드 ${run.exitCode})` : ""}`;
+}
 export async function runTool(store: Store, member: Member, args: RunToolArgs, signal?: AbortSignal): Promise<string> {
   const runs = programRuns(store);
   if (!runs) throw new ApiError(409, ERROR_CODES.run_off.ko, "run_off");
-  if (args.action === "list") return (await runs.list(member.projectId, member.id)).map(runLine).join("\n") || "켜 둔 프로그램이 없다";
+  const lineOf = (run: ProgramRun) => runs.isJob(run.id) ? jobLine(run) : runLine(run);
+  if (args.action === "list") return (await runs.list(member.projectId, member.id)).map(lineOf).join("\n") || "켜 둔 프로그램이 없다";
   await runs.ready;
   if (args.action !== "start") {
     const found = runs.find(member.id, args.name);
     if (!found) throw new ApiError(404, args.name ? `그 이름의 프로그램이 없다: ${args.name}` : "name 을 적는다. 이름은 run list 로 본다", "run_not_found");
     if (args.action === "logs") {
       const log = await runs.logs(found.id, args.lines);
-      return [runLine(found), log.cut ? "(앞부분 줄임)" : "", log.text || "(기록 없음)"].filter(Boolean).join("\n");
+      return [lineOf(found), log.cut ? "(앞부분 줄임)" : "", log.text || "(기록 없음)"].filter(Boolean).join("\n");
     }
-    if (args.action === "stop") return runLine(await runs.stop(found.id, "member"));
+    if (args.action === "stop") return lineOf(await runs.stop(found.id, "member"));
     if (found.state === "running" || found.state === "starting") await runs.stop(found.id, "member");
-    args = { ...args, name: found.name };
+    args = { ...args, name: found.name, ...(runs.isJob(found.id) ? { job: args.job ?? runs.jobKind(found.id) } : {}) };
   }
+  if (args.job) return runs.startJob(member, { name: args.name!, command: args.command, cwd: args.cwd, job: args.job }, signal);
   const { run, already, open, tail } = await runs.start(member, { name: args.name!, command: args.command, cwd: args.cwd, screen: args.screen, port: args.port }, signal);
   if (run.state === "waiting") return `${run.name}: 대표에게 켜도 되는지 물었다. 허락하면 서버가 켠다. 답을 받은 뒤 run list 로 확인한다. 그동안 할 일이 없으면 턴을 끝낸다`;
   return [`${runLine(run)}${already ? " · 이미 켜져 있던 것이다" : ""}`,
@@ -734,6 +858,9 @@ export async function stopRecordedPrograms(dbPath: string, home: string, deps: {
     db.exec("PRAGMA busy_timeout = 5000");
     if (!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'member_runs'").get()) return { stopped: 0, failed: 0 };
     const table = deps.table ?? systemProcesses, rows = db.query<Row, []>("SELECT * FROM member_runs WHERE state IN ('starting','running')").all().filter(row => normalizeHome(row.home) === normalizeHome(home));
+    // 차례를 기다리던 맡긴 일은 프로세스가 없다. 옛 판의 DB 에는 job 칸이 없어 값도 없다.
+    for (const row of rows.filter(jobQueued)) db.query("UPDATE member_runs SET state = 'stopped', stop_reason = 'owner', updated_at = ? WHERE id = ?").run(Date.now(), row.id);
+    rows.splice(0, rows.length, ...rows.filter(row => !jobQueued(row)));
     if (!rows.length) return { stopped: 0, failed: 0 };
     const list = await table.list(), boot = (deps.bootAt ?? bootTime)(), ours = list ? rows.filter(row => recorded(list, row)) : [];
     // 번호를 적기 전에 서버가 죽은 줄은 무엇을 찾아야 할지도 모른다.

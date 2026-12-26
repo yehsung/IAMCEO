@@ -162,7 +162,7 @@ struct AppShell: View {
             guard let link = PairingLink(url: url) else { store.errorMessage = PairingLink.rejectedMessage; return }
             Task { await store.receivePairingLink(link, device: UIDevice.current.name, external: true) }
             #else
-            store.errorMessage = String(localized: "이 링크는 iPhone에서 여는 연결 QR입니다.")
+            store.errorMessage = PairingLink.phoneOnlyMessage
             #endif
         }
         #if os(iOS)

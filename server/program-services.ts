@@ -2,7 +2,7 @@
 import type { Config } from "./config.ts";
 import { isTailscaleV4 } from "./config.ts";
 import { runStartCardHandler } from "./cards/run-start.ts";
-import { readLoginShellPath } from "./devtools.ts";
+import { readLoginShellEnv, readLoginShellPath } from "./devtools.ts";
 import { Leftovers, type LeftoverDeps } from "./leftovers.ts";
 import { PreviewDoor } from "./preview-proxy.ts";
 import { flowOn, projectFlows, V040_READY } from "./project-flow.ts";
@@ -25,10 +25,12 @@ export class ProgramServices {
     hosts: () => readonly string[];
     /** 확인된 Tailscale 주소. */
     detect: () => readonly string[];
+    /** 맡긴 일이 끝나 깨우는 글을 넣었다. */
+    wake?: (memberId: string) => void;
   }, deps: ProgramServiceDeps = {}) {
     this.runs = new ProgramRuns(store, { home: config.home, reserved: () => [net.port(), this.preview?.proxyPort ?? 0],
       // 시험(IAMCEO_TEST)에서는 진짜 로그인 셸을 부르지 않는다.
-      loginPath: process.env.IAMCEO_TEST === "1" ? undefined : () => readLoginShellPath(), ...deps.runs });
+      loginPath: process.env.IAMCEO_TEST === "1" ? undefined : () => readLoginShellPath(), loginEnv: process.env.IAMCEO_TEST === "1" ? undefined : () => readLoginShellEnv(), wake: net.wake, ...deps.runs });
     this.preview = new PreviewDoor({ runs: this.runs, serverPort: net.port, wanted: () => net.port() > 0 && this.wanted(), hosts: () => {
       const hosts = net.hosts(), every = hosts.some(host => host === "0.0.0.0" || host === "::" || host === "localhost");
       const loopback = every ? ["127.0.0.1"] : hosts.filter(host => host === "127.0.0.1" || host === "::1");

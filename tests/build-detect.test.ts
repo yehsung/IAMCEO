@@ -3,13 +3,20 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BUILD_HOLD_MS, heavyBuild, RUN_HOLD_MS } from "../server/build-detect.ts";
+import { BUILD_HOLD_MS, buildOnly, heavyBuild, midWork, RUN_HOLD_MS } from "../server/build-detect.ts";
 import { readShell } from "../server/shell-read.ts";
 
 const root = mkdtempSync(join(tmpdir(), "iamceo-build-detect-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const file = (path: string, text: string) => { const full = join(root, path); mkdirSync(dirname(full), { recursive: true }); writeFileSync(full, text); chmodSync(full, 0o755); return full; };
 const label = (command: string, cwd = root) => heavyBuild(command, { cwd, home: root })?.label ?? null;
+
+describe("짧은 시험과 빌드만 하는 명령(0.5.0)", () => {
+  test.each([["tsc --noEmit", "tsc"], ["cd web && npx vitest run a.test.ts", "vitest"], ["bunx tsc -p .", "tsc"], ["python3 -m pytest -q", "pytest"], ["bun test tests/a.test.ts 2>&1 | tail", "bun test"], ["pnpm exec jest", "jest"],
+    ["npm test", null], ["tsc --version", null], ["grep -rn vitest .", null], ["echo 'bun test'", null]])("%s → %s", (command, name) => expect(midWork(command!, { cwd: root, home: root })).toBe(name));
+  test.each([["swift build -c release", true], ["cd ios && xcodebuild build | xcbeautify", true], ["./gradlew assembleRelease", true], ["swift build && swift test", false], ["swift build && .build/debug/App --bench", false], ["swift build && python3 bench.py", false], ["bun bench.ts", false]] as const)(
+    "%s: 빌드만 %p", (command, only) => expect(buildOnly(command, { cwd: root, home: root })).toBe(only));
+});
 
 describe("명령 글", () => {
   test.each([
@@ -22,6 +29,14 @@ describe("명령 글", () => {
     ["xcodebuild -scheme App clean archive -archivePath /tmp/a", "xcodebuild archive"],
     ["env DEVELOPER_DIR=/X nice -n 10 xcrun --sdk macosx xcodebuild test", "xcodebuild test"],
     ["time swift build", "swift build"],
+    ["/usr/bin/time -o time.txt swift build", "swift build"],
+    ["/usr/bin/time -l -h -p -o 'time log.txt' swift test", "swift test"],
+    ["/usr/bin/time -al -otime.txt xcodebuild build", "xcodebuild build"],
+    ["/usr/bin/time -lo time.txt swift build", "swift build"],
+    ["/usr/bin/time -ofoo swift build", "swift build"],
+    ["gtime -v -f '%e %M' --output time.txt swift build", "swift build"],
+    ["gtime --format=%e --output=time.txt swift build", "swift build"],
+    ["nice -n 5 time -p -- swift build", "swift build"],
     ["FOO=1 BAR=2 swift build", "swift build"],
     ["caffeinate -i swift test", "swift test"],
     ["timeout 600 swift test", "swift test"],
@@ -45,6 +60,7 @@ describe("명령 글", () => {
 
   test.each([
     "swift --version", "swift package resolve", "swift build --show-bin-path", "swift build --help", "swift test --list-tests",
+    "/usr/bin/time -o swift build", "time -o out.txt git status", "gtime --help swift build",
     "xcodebuild -version", "xcodebuild -list -project A.xcodeproj", "xcodebuild -scheme A -showBuildSettings", "xcodebuild -help", "xcodebuild clean",
     "xcrun --find swift", "xcrun simctl list devices", "xcrun simctl io booted screenshot a.png", "xcrun simctl openurl booted https://a", "xcrun simctl shutdown all",
     "./gradlew --stop", "./gradlew tasks", "./gradlew :app:dependencies", "gradle --version", "cargo check", "flutter doctor",

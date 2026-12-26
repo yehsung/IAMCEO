@@ -66,6 +66,8 @@ export interface AgentToolResult {
 export type AskWaitResult = { done: false } | { done: true; text: string; decision: Decision };
 
 export interface OrchestratorApi {
+  /** 0.5.0: 줄에 넣은 글을 그 팀장에게 보낸다(맡긴 일이 끝났을 때 runs.ts 가 부른다). */
+  pump?(memberId: string): Promise<void>;
   terminalStreamInfo?(memberId: string): Promise<{ cols: number; rows: number }>;
   terminalStreamLease?(memberId: string): import("./service-contracts.ts").TerminalLease | null;
   renewTerminalStreamLease?(memberId: string, leaseId: string): number;

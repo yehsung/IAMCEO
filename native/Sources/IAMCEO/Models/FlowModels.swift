@@ -127,11 +127,14 @@ enum ProvisionalAction: String, Encodable, Sendable {
 
 // MARK: - 빌드 줄
 
+/// 0.5.0: 앞의 일 말고 다른 까닭으로 기다릴 때만 온다. 모르는 값이면 까닭 없이 보인다.
+enum BuildWaitReason: String, Codable, Sendable { case alone, memory, disk, busy }
 /// Member.buildWait: 빌드 차례를 기다리는 동안에만 있다. ahead 는 앞에 선 빌드 수.
 struct MemberBuildWait: Codable, Sendable, Equatable {
     var since = ""
     var ahead = 0
     var label = ""
+    var reason: BuildWaitReason? = nil
 }
 extension MemberBuildWait {
     init(from decoder: Decoder) throws {
@@ -139,6 +142,7 @@ extension MemberBuildWait {
         since = c.lenient(String.self, forKey: FlowKey("since")) ?? ""
         ahead = c.lenient(Int.self, forKey: FlowKey("ahead")) ?? 0
         label = c.lenient(String.self, forKey: FlowKey("label")) ?? ""
+        reason = c.lenient(BuildWaitReason.self, forKey: FlowKey("reason"))
     }
 }
 struct BuildQueueEntry: Decodable, Sendable, Equatable, Identifiable {
@@ -164,6 +168,8 @@ extension BuildQueueEntry {
 struct BuildQueueState: Decodable, Sendable, Equatable {
     var enabled: Bool
     var slots = 1
+    /// 0.5.0: 한꺼번에 돌릴 수를 Mac 이 정한다. 옛 서버면 nil 이고 '자동'을 고를 수 없다.
+    var auto: Bool? = nil
     var running: [BuildQueueEntry] = []
     var waiting: [BuildQueueEntry] = []
 }
@@ -172,14 +178,16 @@ extension BuildQueueState {
         let c = try decoder.container(keyedBy: FlowKey.self)
         enabled = try c.decode(Bool.self, forKey: FlowKey("enabled"))
         slots = c.lenient(Int.self, forKey: FlowKey("slots")) ?? 1
+        auto = c.lenient(Bool.self, forKey: FlowKey("auto"))
         running = c.lenientArray(BuildQueueEntry.self, forKey: FlowKey("running")) ?? []
         waiting = c.lenientArray(BuildQueueEntry.self, forKey: FlowKey("waiting")) ?? []
     }
 }
-/// PUT /api/build-queue 몸. slots 는 1·2·3.
+/// PUT /api/build-queue 몸. slots 는 1·2·3. auto 는 그 칸을 아는 서버에만 보낸다.
 struct BuildQueuePatch: Encodable, Sendable, Equatable {
     var enabled: Bool? = nil
     var slots: Int? = nil
+    var auto: Bool? = nil
 }
 
 // MARK: - 자동 검사

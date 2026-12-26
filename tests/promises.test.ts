@@ -80,7 +80,7 @@ describe("글자 보기", () => {
 describe("묻기", () => {
   test("답 끝에 물음과 단추를 달고 아직 예약하지 않는다. 같은 약속은 다시 묻지 않는다", async () => {
     const t = await world(), m = await t.say(SAID), r = await t.use(m, { reply: "네, 그렇게 알고 있을게요" });
-    expect(r.asked).toMatch(/^'견적서 보내기', .*오전 9시에 다시 말씀드릴까요\?$/);
+    expect(r.asked).toMatch(/^견적서 보내는 거, .*오전 9시에 다시 말씀드릴까요\?$/);
     expect(t.last()).toMatchObject({ kind: "답변", choices: [YES, NO], replyTo: m.id });
     expect(t.last().body).toStartWith(`네, 그렇게 알고 있을게요\n\n${r.asked}\n`);
     expect(t.all()).toEqual([]);
@@ -194,7 +194,7 @@ describe("때가 되면", () => {
     t.moveTo(schedule.nextAt!, 5 * MIN);
     await t.runs.tick();
     expect(t.sent).toEqual([]);
-    expect(t.last().body).toBe("'견적서 보내기', 오늘 하기로 하셨어요.");
+    expect(t.last().body).toBe("견적서 보내는 거, 오늘 하기로 하셨어요.");
     expect(t.book.get(schedule.id)).toMatchObject({ state: "done", lastRun: { outcome: "sent" } });
     expect(textsOf(t, t.secretary.id, "system").at(-1)).toContain("네가 할 일이 아니다");
     await t.rest();
@@ -202,7 +202,7 @@ describe("때가 되면", () => {
     expect(t.last().body).toContain("오늘 하기로");
     t.moveTo(schedule.nextAt!, DAY + 5 * MIN);
     t.own.tick(); t.own.tick();
-    const asked = t.says().filter(m => m.body.startsWith("'견적서 보내기', 하셨어요?"));
+    const asked = t.says().filter(m => m.body.startsWith("견적서 보내는 거, 하셨어요?"));
     expect(asked).toMatchObject([{ choices: ["했어요", "아직이에요"] }]);
     expect(t.line((await t.say("했어요")).id)).toContain("대표가 했다고 답했다");
     await t.rest();
@@ -216,7 +216,7 @@ describe("때가 되면", () => {
     await t.runs.tick(); await t.rest();
     t.moveTo(schedule.nextAt!, DAY + 5 * MIN);
     t.own.tick();
-    expect(t.last().body).toStartWith("'견적서 보내기', 하셨어요?");
+    expect(t.last().body).toStartWith("견적서 보내는 거, 하셨어요?");
     await Bun.sleep(3);
     t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: "비서", kind: "답변", body: "스토어 로그인은 하셨어요?" });
     await Bun.sleep(3);
@@ -234,7 +234,7 @@ describe("때가 되면", () => {
     expect(u.book.get(other.schedule.id)).toMatchObject({ state: "done", lastRun: { outcome: "skipped" } });
     await u.rest();
     u.own.tick();
-    expect(u.last().body).toStartWith("'견적서 보내기', 하셨어요?");
+    expect(u.last().body).toStartWith("견적서 보내는 거, 하셨어요?");
   });
   test("했다고 해서 끝냈거나 지웠으면 알리지도 묻지도 않는다", async () => {
     const t = await world(), { schedule } = await t.agreed(), done = await t.say("견적서 보냈어");

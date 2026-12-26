@@ -58,6 +58,10 @@ final class FlowModelTests: XCTestCase {
         XCTAssertEqual(queue.waiting.map(\.id), ["t2"]); XCTAssertEqual(queue.waiting[0].ahead, 1)
         XCTAssertThrowsError(try decode(BuildQueueState.self, #"{"error":"x"}"#))
         XCTAssertEqual(try object(BuildQueuePatch(slots: 3)), ["slots": 3] as NSDictionary)
+        XCTAssertEqual(try object(BuildQueuePatch(auto: true)), ["auto": true] as NSDictionary)
+        XCTAssertNil(queue.auto); XCTAssertEqual(try decode(BuildQueueState.self, #"{"enabled":true,"slots":2,"auto":true}"#).auto, true)
+        XCTAssertEqual(try decode(MemberBuildWait.self, #"{"since":"x","ahead":0,"label":"a","reason":"memory"}"#).reason, .memory)
+        XCTAssertNil(try decode(MemberBuildWait.self, #"{"since":"x","ahead":0,"label":"a","reason":"later"}"#).reason)
         XCTAssertEqual(try decode(Member.self, #"{"id":"m","buildWait":{"since":"x","ahead":2,"label":"swift build"}}"#).buildWait,
                        MemberBuildWait(since: "x", ahead: 2, label: "swift build"))
     }

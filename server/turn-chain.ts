@@ -2,6 +2,7 @@
 // 요청 흐름(flows/secretary.ts)과 요청의 저장(secretary-book.ts)이 함께 쓴다. store.ts 가 secretary-book.ts 를 부르므로 여기서 Store 는 타입으로만 쓰고,
 // flows/ 의 것도 가져오지 않는다. 가져오면 서버의 모듈 40개가 한 고리로 묶여, 불러오는 순서에 따라 켜지지 않는다(tests/import-order.test.ts).
 import { partialAnswerOf } from "./decision-items.ts";
+import { jobTurnOf } from "./mac-jobs.ts";
 import type { ExecutionJournal, Store } from "./store.ts";
 
 /** 보고 보완 글이 잇는 앞 실행(Store.hasReportMessage 와 같은 표지). */
@@ -15,7 +16,7 @@ export function executionAt(store: Store, memberId: string, at: string): Executi
   return row ? store.getExecutionJournal(row.run_id) : null;
 }
 
-/** 이 실행들에 실린 전달과, 보고 보완·결재 답으로 그 실행들이 이어 가는 앞 실행의 전달(flows/secretary.ts turnDeliveryIds 의 몸). 실행을 닫은 뒤면 부르는 쪽이 그 턴의 전달을 준다. */
+/** 이 실행들에 실린 전달과, 보고 보완·결재 답·맡긴 일의 끝으로 그 실행들이 이어 가는 앞 실행의 전달(flows/secretary.ts turnDeliveryIds 의 몸). 실행을 닫은 뒤면 부르는 쪽이 그 턴의 전달을 준다. */
 export function chainDeliveryIds(store: Store, memberId: string, runs: readonly Pick<ExecutionJournal, "runId" | "deliveryIds">[]): Set<string> {
   const member = { id: memberId };
   const ids = new Set(runs.flatMap(run => run.deliveryIds));
@@ -29,7 +30,8 @@ export function chainDeliveryIds(store: Store, memberId: string, runs: readonly 
       const delivery = store.getDelivery(id);
       let run: ExecutionJournal | null = null;
       if (delivery?.kind === "system") {
-        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1];
+        // 0.5.0: 맡긴 일이 끝나 깨운 글이면 그 일을 맡긴 실행을 잇는다.
+        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1] ?? jobTurnOf(store, delivery.id);
         run = source ? store.getExecutionJournal(source) : null;
       } else if (delivery?.kind === "answer" && (delivery.refType === "decision" || partialAnswerOf(delivery))) {
         const decision = store.getDecision(partialAnswerOf(delivery)?.decisionId ?? delivery.refId ?? "");

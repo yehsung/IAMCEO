@@ -10,7 +10,7 @@ import { loadConfig, updateConfigFile } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
 import { startServer } from "../server/http.ts";
 import type { OrchestratorApi } from "../server/orchestrator-api.ts";
-import { buildQueueSetting, flowOn, flowRoles, FlowRefused, projectFlowField, projectFlows, savedFlow, V040_READY, v040Capabilities } from "../server/project-flow.ts";
+import { buildQueueSetting, flowOn, flowRoles, FlowRefused, projectFlowField, projectFlows, saveBuildQueueSetting, savedFlow, setBuildQueueDefault, V040_READY, v040Capabilities } from "../server/project-flow.ts";
 import { flowPartsText, renderRole } from "../server/roles.ts";
 import { Store } from "../server/store.ts";
 import { withoutNewFeatures } from "./fixtures/capabilities.ts";
@@ -82,7 +82,7 @@ describe("처음 값과 저장", () => {
     expect(savedFlow(f.store, id).provisional).toBe(true);
     for (const broken of ["{", "[]", JSON.stringify({ enabled: "yes", slots: 9 })]) {
       f.put("buildQueue", broken);
-      expect(buildQueueSetting(f.store)).toEqual({ enabled: false, slots: 1 });
+      expect(buildQueueSetting(f.store)).toEqual({ enabled: false, slots: 1, auto: true });
     }
   });
 
@@ -200,7 +200,7 @@ describe("도구와 지침의 자리", () => {
     await projectFlows(f.store).set(id, { programs: true, interject: true });
     expect(tools()).toBe(before);
     expect(flowRoles(f.store, id)).toEqual({});
-    expect(flowRoles(f.store, id, ALL)).toEqual({ FLOW: { interject: true, provisional: true, programs: true } });
+    expect(flowRoles(f.store, id, ALL)).toEqual({ FLOW: { interject: true, provisional: true, programs: true, macFlow: true } });
     const vars = { PROJECT: "예시", NAME: "이름", ROLE: "", CONDUCTOR: "총괄" };
     for (const kind of ["conductor", "pm", "worker", "secretary", "root"] as const) expect(renderRole(kind, { ...vars, FLOW: { interject: true, provisional: false } })).toBe(renderRole(kind, vars));
     // provisional 조각도 채워졌다(S2). 총괄·PM·팀장에게만 한 덩어리가 더 붙고, 비서와 뿌리 지침은 켜도 그대로다.
@@ -262,10 +262,26 @@ describe("경로", () => {
   test("build-queue: 설정만 읽고 쓴다", async () => {
     const f = await serve(), path = "/api/build-queue";
     expect((await f.call(path, "GET", undefined, false)).status).toBe(401);
-    expect(await f.call(path)).toEqual({ status: 200, body: { enabled: false, slots: 1, running: [], waiting: [] } });
-    expect((await f.call(path, "PUT", { enabled: true })).body).toEqual({ enabled: true, slots: 1, running: [], waiting: [] });
-    expect((await f.call(path, "PUT", { slots: 3 })).body).toMatchObject({ enabled: true, slots: 3 });
-    for (const bad of [{ slots: 4 }, { slots: 0 }, { enabled: 1 }, { waiting: [] }]) expect(await f.call(path, "PUT", bad)).toMatchObject({ status: 400, body: { code: "invalid_body" } });
+    expect(await f.call(path)).toEqual({ status: 200, body: { enabled: false, slots: 1, auto: true, running: [], waiting: [] } });
+    expect((await f.call(path, "PUT", { enabled: true })).body).toEqual({ enabled: true, slots: 1, auto: true, running: [], waiting: [] });
+    // 수를 고르면 자동이 풀린다(옛 앱은 auto 를 모른다). auto 칸은 늘 있어 앱이 '자동'을 아는 서버인지 안다.
+    expect((await f.call(path, "PUT", { slots: 3 })).body).toMatchObject({ enabled: true, slots: 3, auto: false });
+    expect((await f.call(path, "PUT", { auto: true })).body).toMatchObject({ enabled: true, slots: 1, auto: true });
+    expect((await f.call(path, "PUT", { slots: 3 })).body).toMatchObject({ slots: 3, auto: false });
+    for (const bad of [{ slots: 4 }, { slots: 0 }, { enabled: 1 }, { auto: "yes" }, { waiting: [] }]) expect(await f.call(path, "PUT", bad)).toMatchObject({ status: 400, body: { code: "invalid_body" } });
     expect(buildQueueSetting(f.store)).toEqual({ enabled: true, slots: 3 });
+  });
+
+  test("build-queue: 0.4.0 이 켜며 적은 1은 고른 수가 아니라 자동으로 읽고, 고른 적 없는 스위치는 처음 값을 따른다", () => {
+    const f = fixture();
+    f.put("buildQueue", JSON.stringify({ enabled: true, slots: 1 }));
+    expect(buildQueueSetting(f.store)).toEqual({ enabled: true, slots: 1, auto: true });
+    f.put("buildQueue", JSON.stringify({ enabled: true, slots: 2 }));
+    expect(buildQueueSetting(f.store)).toEqual({ enabled: true, slots: 2 });
+    f.put("buildQueue", JSON.stringify({}));
+    setBuildQueueDefault(f.store, true);
+    expect(buildQueueSetting(f.store).enabled).toBe(true);
+    saveBuildQueueSetting(f.store, { enabled: false });
+    expect(buildQueueSetting(f.store).enabled).toBe(false);
   });
 });

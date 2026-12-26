@@ -11,6 +11,7 @@ import { ERROR_CODES } from "../shared/error-codes.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { CLI_PROVIDERS, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, memberConfig, type CliProvider, type Delivery, type Member } from "../shared/types.ts";
 import { codexAccountModels, codexConfigModel } from "./codex-model.ts";
+import { moveJobWake } from "./mac-jobs.ts";
 import { refusedModelName } from "./model-refused.ts";
 import type { ModelCatalogReader, ModelOption } from "./models.ts";
 import { secretaryDefaultModel } from "./secretary-ai.ts";
@@ -244,6 +245,7 @@ export class ModelRefusals {
     return this.store.transaction(() => { note(); return again.map(d => {
       const copy = this.store.enqueue({ projectId: d.projectId, memberId: member.id, kind: d.kind, wake: d.wake, urgent: d.urgent, text: d.text, refType: d.refType ?? null, refId: d.refId ?? null });
       for (const name of LINKED_TABLES) try { this.store.db.query(`UPDATE OR IGNORE ${name} SET delivery_id = ? WHERE delivery_id = ?`).run(copy.id, d.id); } catch { /* 그 표가 없는 DB */ }
+      moveJobWake(this.store, d.id, copy.id);
       if (d.refType === "message" && d.refId) this.store.setMessageDelivery(d.refId, "queued");
       return copy;
     }); });

@@ -1,7 +1,7 @@
 // IAMCEO 공유 계약: 서버·웹·MCP가 함께 쓰는 타입. 바꾸려면 docs/spec.md 와 같이 바꾼다.
 import type { ErrorCode } from "./error-codes.ts";
 import type { ServerTextParam, ServerTextRef, TextLang } from "./server-text.ts";
-import type { DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules, SiteLoginCard } from "./v040.ts";
+import type { BuildWaitReason, DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules, SiteLoginCard } from "./v040.ts";
 
 /** 0.4.0 의 기능별 타입(shared/v040.ts). 쓰는 쪽은 이 파일에서 읽는다. */
 export * from "./v040.ts";
@@ -599,7 +599,7 @@ export interface Member {
   /** 0.3.0: 작업본 팀장이면 그 작업본(브랜치·상태·앞섬·미커밋·산출물 자리). 기록이 없으면 싣지 않는다(옛 앱·꺼진 프로젝트는 지금 그대로). */
   worktree?: MemberWorktree;
   /** 0.4.0: 빌드 차례를 기다리는 중(S3). ahead 는 앞에 선 빌드 수. 기다릴 때만 싣는다. */
-  buildWait?: { since: string; ahead: number; label: string };
+  buildWait?: { since: string; ahead: number; label: string; /** 0.5.0: 앞의 일 말고 다른 까닭일 때만. */ reason?: BuildWaitReason };
 }
 
 /** 결재 답을 근거로 닫는 경우 후속 지시도 같은 검증된 답을 참조한다. */

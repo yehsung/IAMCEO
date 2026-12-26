@@ -11,6 +11,7 @@ import { loadConfig } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
 import { Bus } from "../server/bus.ts";
 import { Store } from "../server/store.ts";
+import { Orchestrator } from "../server/orchestrator.ts";
 
 const dirs: string[] = [];
 afterAll(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
@@ -120,5 +121,16 @@ describe("문맥 기준 옮기기와 프로젝트별 개인 도구", () => {
     expect(s.store.requireProject(p1.id).memberTools).toEqual({ connectors: true, plugins: true });
     expect(() => s.store.setMemberTools("nope", { plugins: true })).toThrow();
     s.db.close();
+  });
+  test("프로젝트에서 켜도 비서에는 싣지 않고, PM·팀장에는 싣는다", () => {
+    // 비서는 도구 설명을 미루지 않고 다 실어, 커넥터를 켠 프로젝트에서 첫 턴에 46만 토큰을 읽었다(12-26 실측).
+    resetPluginCache();
+    const launch = (Orchestrator.prototype as unknown as { claudeLaunch(m: unknown): { claudeTools: unknown } }).claudeLaunch;
+    const self = { store: { memberTools: () => ({ connectors: true, plugins: true }) }, providerHomes: { claudeHome: tmp("iamceo-no-plugins-") }, compactWindow: () => 500_000 };
+    const tools = (kind: string) => launch.call(self, { cli: "claude", kind, projectId: "p" }).claudeTools;
+    expect(tools("secretary")).toEqual({ connectors: false, disablePlugins: [] });
+    expect(tools("conductor")).toEqual({ connectors: true, disablePlugins: [] });
+    expect(tools("lead")).toEqual({ connectors: true, disablePlugins: [] });
+    resetPluginCache();
   });
 });

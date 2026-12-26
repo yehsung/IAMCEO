@@ -241,6 +241,8 @@ function whenFrom(a: ScheduleToolArgs, now: number, zone: string, before?: Sched
 }
 /** 일을 시킨 것이 아니라 그때 알려만 달라는 말인가. 남에게 알리거나, 다른 일을 하고 나서 알려 달라는 것은 할 일이다. */
 const TELL_ME = /(?:알려|말해|얘기해|이야기해|일러|상기시켜|리마인드\s*해)\s*(?:줘|주|달|줄)|\bremind me\b/i, TELLS_OTHERS = /(?<![나저])(?:에게|한테|께)(?=\s)|(?<=[가-힣])들에게/, TELLS = /알려|말해|얘기해|이야기해/;
+/** 대표가 그 사람에게 할 일을 알려 달라는 말('교수님께 메일 보내라고 알려 줘'). 여럿에게('직원들에게 …')는 남에게 알리라는 말이 많아 넣지 않는다. */
+const MY_DEED = /[^\s들](?:에게|한테|께)\s[^.!?\n]*(?:보내|드리|돌려주|갚|(?:전화|연락|답장|문자|메일|입금|송금|부탁|사과|전달)하|물어보)(?:라고|야\s*한다고)\s/;
 /** '-고'나 '-서'로 끝나지만 한 일이 아니라 물건의 이름인 말('재고 세라고 알려 줘', '견적서 보내라고 알려 줘'). */
 const THING = /(?:재|광|창|냉장|금|차|원|잔|경|신|참|최|권|입|출)고$|(?:에|안내|명세)서$/;
 /** 앞말을 물리거나 까닭을 대는 말이라 일을 하고 나서라는 뜻이 아닌 것('아침 말고 저녁에 알려 줘', '바쁠 거라서 저녁에 알려 줘'). '골라서'는 일이다. */
@@ -256,7 +258,7 @@ function afterWork(quote: string): boolean {
 }
 /** 비서에게 일을 시키는 말. */
 const ORDERS = /줘|주세요|주라|(?:해|하)라(?![고는])|시켜|하세요|\bplease\b/i;
-const onlyTells = (quote: string): boolean => TELL_ME.test(quote) && !TELLS_OTHERS.test(quote) && !afterWork(quote);
+const onlyTells = (quote: string): boolean => TELL_ME.test(quote) && (!TELLS_OTHERS.test(quote) || MY_DEED.test(quote)) && !afterWork(quote);
 /** 예약을 확인하는 말. 켜져 있어 다음 시각이 있는 예약에만 쓴다. */
 export const saySchedule = (store: Store, s: Schedule, now = schedules(store).now()): string =>
   describeWhen(s, Date.parse(s.nextAt!), now, langFor(store, s.quote), { title: s.title, reminder: s.reminder || onlyTells(s.quote) });

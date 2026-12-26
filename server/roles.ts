@@ -58,6 +58,7 @@ import flowSiteLogin from "./roles/parts/site-login.md" with { type: "text" };
 import flowSiteLoginTalk from "./roles/parts/site-login-secretary.md" with { type: "text" };
 import flowInterject from "./roles/parts/interject.md" with { type: "text" };
 import flowPrograms from "./roles/parts/programs.md" with { type: "text" };
+import flowMac from "./roles/parts/mac-flow.md" with { type: "text" };
 import hqSecretary from "./roles/parts/hq-secretary.md" with { type: "text" };
 import secretarySchedule from "./roles/parts/secretary-schedule.md" with { type: "text" };
 import flowProvisional from "./roles/parts/provisional.md" with { type: "text" };
@@ -317,11 +318,12 @@ export function worktreeRulesText(kind: RoleKey, vars: Pick<RoleVars, "WORKTREE"
  * 0.4.0 새 기능의 조각과 받는 역할. 기능 갈래는 자기 md 에 글을 쓰기만 하면 된다: 비어 있는 조각은 붙이지 않는다.
  * 비서 지침은 늘리지 않는다. 어느 템플릿에도 넣지 않으므로 기본 규칙의 지문(roleBaseHash)은 그대로다.
  */
-export type FlowPart = "interject" | "provisional" | "programs" | "github" | "siteLogin" | "siteLoginTalk";
+export type FlowPart = "interject" | "provisional" | "programs" | "macFlow" | "github" | "siteLogin" | "siteLoginTalk";
 const FLOW_PARTS: Readonly<Record<FlowPart, { text: string; kinds: readonly RoleKey[] }>> = {
   interject: { text: flowInterject, kinds: ["conductor", "pm", "worker"] },
   provisional: { text: flowProvisional, kinds: ["conductor", "pm", "worker"] },
   programs: { text: flowPrograms, kinds: ["worker"] },
+  macFlow: { text: flowMac, kinds: ["conductor", "pm"] },
   github: { text: flowGithub, kinds: ["conductor", "pm"] },
   siteLogin: { text: flowSiteLogin, kinds: ["pm", "worker"] },
   siteLoginTalk: { text: flowSiteLoginTalk, kinds: ["secretary"] },

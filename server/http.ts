@@ -2280,7 +2280,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     work: () => glanceReader.work(), read: () => glanceReader.read(), serverId: () => ctx.push!.store.serverId,
     ready: () => ctx.daemon?.().ready !== false, ...ctx.glanceClock }) : null;
   // 0.4.0(S8·S9·S10): 켜 둔 프로그램과 미리 보기 문.
-  const programs = new ProgramServices(store, config, { port: () => boundPort, hosts: () => hosts, detect: () => detect() }, ctx.programs);
+  const programs = new ProgramServices(store, config, { port: () => boundPort, hosts: () => hosts, detect: () => detect(), wake: memberId => { void ctx.orch.pump?.(memberId); } }, ctx.programs);
   const routes = apiRoutes(ctx, () => reachableUrls(hosts, boundPort), pairing, monitor, tailnetField, stillAuthorized, principalOf,
     { host: hostStatus, reader: glanceReader, pusher: glancePusher }, programs, () => tailnetHttps.pairingUrl(), () => syncHosts());
   // 0.4.0: 알림에 보일 비서 글의 앞부분. iPhone 의 알림 확장이 이 일만의 열쇠로 읽는다.

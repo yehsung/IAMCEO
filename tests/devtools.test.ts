@@ -9,7 +9,7 @@ import { DOCTOR_CHECK_IDS, type DoctorAction, type DoctorReport } from "../share
 import { Bus } from "../server/bus.ts";
 import { appendPath, isServicePathDir, loadConfig, savedServicePath, updateConfigFile, VERSION, type Config } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
-import { DevtoolsProbe, LOGIN_SHELL_CACHE_MS, hooksOffProjects, loginShellCommand, parseGhAuthStatus, parseLoginShellPath, pathDifferences, readLoginShellPath, restoreGitHooks, runCommand, servicePathDirState, type DevtoolsDeps, type DevtoolsFacts, type RunCommand } from "../server/devtools.ts";
+import { DevtoolsProbe, LOGIN_SHELL_CACHE_MS, hooksOffProjects, loginShellCommand, parseGhAuthStatus, parseLoginShellPath, pathDifferences, readLoginShellEnv, readLoginShellPath, restoreGitHooks, runCommand, servicePathDirState, type DevtoolsDeps, type DevtoolsFacts, type RunCommand } from "../server/devtools.ts";
 import { doctorChecks, formatDoctorReport, doctorReport, toolFolderLabel, type DoctorFacts } from "../server/doctor.ts";
 import { CLONE_HARDENING, gitConfigEntries, hardeningLeft, hardeningUnsetArgs } from "../server/git-hardening.ts";
 import { startServer, type RunningServer } from "../server/http.ts";
@@ -562,4 +562,18 @@ describe("GET /api/doctor · POST /api/devtools/*", () => {
     expect(savedServicePath(t.home)).toEqual([cargo]);
     expect(existsSync(join(open, "evil"))).toBe(true);
   });
+});
+
+test("로그인 셸의 환경은 표식 사이만 읽고, 셸과 터미널이 스스로 정하는 값은 뺀다(0.5.0)", async () => {
+  let asked: string[] = [];
+  const read = (body: string, timedOut = false) => readLoginShellEnv({ shell: "/bin/zsh", env: {}, run: async argv => {
+    asked = argv;
+    const [begin, end] = /printf '\\n([^']+)'.*printf '([^']+)\\n'/.exec(argv.at(-1)!)!.slice(1);
+    return { exitCode: 0, timedOut, output: `인사말 A=1\n${begin}${body}${end}\n` } as never;
+  } });
+  expect(await read("PATH=/a:/b\0JAVA_HOME=/jdk\0여러=x\0LINES=3\0MULTI=한 줄\n두 줄=2\0PWD=/x\0TERM=xterm\0IAMCEO_TOKEN=t\0")).toEqual({ PATH: "/a:/b", JAVA_HOME: "/jdk", MULTI: "한 줄\n두 줄=2" });
+  expect(asked.slice(0, 4)).toEqual(["/bin/zsh", "-l", "-i", "-c"]);
+  expect(await read("JAVA_HOME=/jdk\0")).toBeNull();
+  expect(await read("PATH=/a\0", true)).toBeNull();
+  expect(await readLoginShellEnv({ shell: "/opt/fish", env: {} })).toBeNull();
 });

@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { saysWillDo } from "../server/promise-book.ts";
 import * as nods from "../server/owner-nods.ts";
+import { deedName } from "../server/schedule-time.ts";
 import { schedules } from "../server/schedules.ts";
 import { asksSecretValue, writesEnglish } from "../server/owner-asks.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
@@ -133,7 +134,7 @@ describe("2. 약속 물음의 답", () => {
   test("그래 줘: 서버가 예약하고, 무엇을 알려 드리는지 말하게 한다", async () => {
     const t = await promised("응 그래 줘");
     expect(t.saved()).toMatchObject([{ title: "견적서 보내기", reminder: true }]);
-    expect(t.envelope(t.said.id)).toMatch(/내일\(.\) 오전 9시에 견적서 보내는 일을 알려 드릴게요/);
+    expect(t.envelope(t.said.id)).toMatch(/견적서 보내는 거, 내일\(.\) 오전 9시에 알려 드릴게요/);
   });
   test("못 알아들은 답에는 늘 아직 예약하지 않았다고 알린다", async () => {
     for (const answer of ["그럴까", "음 글쎄 뭐 그러든가", "그래?"]) {
@@ -256,14 +257,20 @@ describe("6. 예약을 확인하는 말", () => {
     expect(await say("Sort the stock every day at 10 am", { title: "Stock check", repeat: "daily" })).toMatch(/^I'll do "Stock check" every day at 10:00 AM, starting /);
   });
   test("알리기만 하는 예약은 알려 드린다고 한다", async () => {
-    expect(await say("내일 아침 10시에 회의 있다고 알려 줘", { title: "회의 알림", day: "tomorrow" })).toMatch(/^내일\(.\) 오전 10시에 회의를 알려 드릴게요$/);
-    expect(await say("매일 아침 10시에 약 먹으라고 말해 줘", { title: "약 먹기", repeat: "daily" })).toMatch(/부터 매일 오전 10시에 약 먹는 일을 알려 드릴게요$/);
+    expect(await say("내일 아침 10시에 회의 있다고 알려 줘", { title: "회의 알림", day: "tomorrow" })).toMatch(/^회의, 내일\(.\) 오전 10시에 알려 드릴게요$/);
+    expect(await say("매일 아침 10시에 약 먹으라고 말해 줘", { title: "약 먹기", repeat: "daily" })).toMatch(/^약 먹는 거, .*부터 매일 오전 10시에 알려 드릴게요$/);
     // '재고', '견적서'는 하고 난 일이 아니라 물건의 이름이다.
-    expect(await say("매달 말일 오전 10시에 재고 세야 한다고 알려 줘", { title: "재고 세기", repeat: "monthly", month_day: 31 })).toMatch(/매월 말일 오전 10시에 재고 세는 일을 알려 드릴게요$/);
-    expect(await say("내일 오전 10시에 견적서 보내라고 알려 줘", { title: "견적서 보내기", day: "tomorrow" })).toMatch(/견적서 보내는 일을 알려 드릴게요$/);
-    expect(await say("내일 오전 10시에 업체에 전화하라고 알려 줘", { title: "업체에 전화", day: "tomorrow" })).toMatch(/업체에 전화하는 일을 알려 드릴게요$/);
-    expect(await say("내일 오전 10시에 행사 날짜 정하라고 알려 줘", { title: "행사 날짜 정해서 알려 주기", day: "tomorrow" })).toMatch(/행사 날짜 정해서 알려 주는 일을 알려 드릴게요$/);
-    expect(await say("내일 오전 10시에 후기 이야기 하라고 알려 줘", { title: "손님 이야기", day: "tomorrow" })).toMatch(/손님 이야기를 알려 드릴게요$/);
+    expect(await say("매달 말일 오전 10시에 재고 세야 한다고 알려 줘", { title: "재고 세기", repeat: "monthly", month_day: 31 })).toMatch(/^재고 세는 거, .*매월 말일 오전 10시에 알려 드릴게요$/);
+    expect(await say("매주 월요일 오전 9시에 지난주 주문 정리해서 알려 줘", { title: "지난주 주문 정리해 알리기", repeat: "weekly", day: "mon", time: "09:00" })).toMatch(/^지난주 주문 정리해 알리는 건 .*할게요$/);
+    expect(["메뉴 설명 만들기", "창고 문 열기", "할인 가격 정해 주기", "로고 파일 전달하기", "영어 일기", "배너 문구"].map(deedName)).toEqual(["메뉴 설명 만드는 거", "창고 문 여는 거", "할인 가격 정해 주는 거", "로고 파일 전달하는 거", "영어 일기", "배너 문구"]);
+    // 남에게 할 일을 대표에게 알리는 것이다. 남에게 알리라는 말('직원들에게 …라고 알려 줘')은 아래에서 할 일로 본다.
+    expect(await say("내일 오후 4시에 교수님께 메일 보내라고 알려 줘", { title: "교수님께 메일 보내기 알림", day: "tomorrow", time: "16:00" })).toMatch(/^교수님께 메일 보내는 거, .*에 알려 드릴게요$/);
+    expect(await say("내일 오전 10시에 거래처 사장님한테 전화하라고 말해 줘", { title: "거래처 사장님한테 전화하기", day: "tomorrow" })).toMatch(/^거래처 사장님한테 전화하는 거, .*에 알려 드릴게요$/);
+    expect(await say("내일 오전 10시에 직원들에게 문자 보내라고 알려 줘", { title: "직원들에게 문자 안내", day: "tomorrow" })).toMatch(/할게요$/);
+    expect(await say("내일 오전 10시에 견적서 보내라고 알려 줘", { title: "견적서 보내기", day: "tomorrow" })).toMatch(/^견적서 보내는 거, .*에 알려 드릴게요$/);
+    expect(await say("내일 오전 10시에 업체에 전화하라고 알려 줘", { title: "업체에 전화", day: "tomorrow" })).toMatch(/^업체에 전화하는 거, .*에 알려 드릴게요$/);
+    expect(await say("내일 오전 10시에 행사 날짜 정하라고 알려 줘", { title: "행사 날짜 정해서 알려 주기", day: "tomorrow" })).toMatch(/^행사 날짜 정해서 알려 주는 거, .*에 알려 드릴게요$/);
+    expect(await say("내일 오전 10시에 후기 이야기 하라고 알려 줘", { title: "손님 이야기", day: "tomorrow" })).toMatch(/^손님 이야기, .*에 알려 드릴게요$/);
     for (const [text, title] of [["내일 오전 10시에 재고 세고 알려 줘", "재고 세기"], ["내일 오전 10시에 주문을 정리해서 알려 줘", "주문 정리"], ["내일 오전 10시에 창고 사진 모아서 말해 줘", "창고 사진 모으기"]] as const) expect(await say(text, { title, day: "tomorrow" })).toMatch(/할게요$/);
     expect(await say("내일 아침 10시에 직원들에게 회의라고 알려 줘", { title: "직원들에게 회의 알리기", day: "tomorrow" })).toMatch(/할게요$/);
   });
@@ -319,7 +326,7 @@ describe("물음의 답을 비서가 읽고 잡은 예약", () => {
     const said = await t.ask("뭐 그러든가 그럼");
     const made = await t.use("schedule", { action: "create", title: "견적서 보내기", source_message_ids: [m.id, said.id], user_quote: said.body, day: "tomorrow", time: "09:00" });
     expect(made.isError).toBeFalsy();
-    expect(JSON.parse(made.text.split("\n")[0]!).say).toMatch(/견적서 보내는 일을 알려 드릴게요$/);
+    expect(JSON.parse(made.text.split("\n")[0]!).say).toMatch(/^견적서 보내는 거, .*에 알려 드릴게요$/);
     expect(t.book.list(t.project.id)).toMatchObject([{ reminder: true }]);
   });
   test("영어로 한 약속은 영어로 묻는다", async () => {

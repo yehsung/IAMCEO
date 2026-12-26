@@ -27,6 +27,7 @@ import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../s
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, nameInternalIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { sameWorkRefusal, saysUndo, undoRefusal, undoTarget } from "../request-guard.ts";
 import { ApiError, type Store } from "../store.ts";
 import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
 import { answerFiles, confirmedDecision, saidOverFile } from "../viewed-file.ts";
@@ -60,6 +61,8 @@ export interface RequestCreateInput {
   reply?: string | null;
   /** 0.3.2: 되돌리기 요청이면 되돌릴 앞 요청 id. 이 요청이 끝나면 PM 정리만 남은 앞 요청도 끝난다. 모르는 번호면 잇지 않는다(대표의 일은 그대로 넘긴다). */
   reverts?: string | null;
+  /** 0.5.0: 결재에 답한 글에 다른 일도 함께 있을 때, 그 일을 시킨 대표의 말 그대로(request-guard.ts sameWorkRefusal). */
+  otherWork?: string | null;
 }
 /** request 도구 cancel. 취소를 말한 대표 글이 근거다. */
 export interface RequestCancelInput {
@@ -187,6 +190,9 @@ export interface SecretaryFlowPort {
   isBusy(member: Member): boolean;
   /** 0.5.0: 턴은 쉬지만 Codex 가 띄운 백그라운드 프로그램이 도는가. */
   programs?(member: Member): boolean;
+  /** 0.5.0: 서버에 맡긴 일(run 의 job) 가운데 끝나지 않은 것과 그것을 맡긴 실행. */
+  jobs?(member: Member): readonly { id: string; name: string; turn: string | null }[];
+  stopJobs?(ids: readonly string[]): void;
   /** 첨부를 그 직원의 폴더로 잇는다(flows/owner.ts). */
   attachmentsFor(member: Member, attachments: Attachment[]): Attachment[];
   /** PM(총괄)이 없을 때 띄우기 시작한다(flows/owner.ts 의 대표 글과 같은 모양). */
@@ -316,6 +322,14 @@ export class SecretaryFlows {
     }
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const summary = clipLine(input.summary?.trim() || firstLine(note) || firstLine(worded[0]?.body) || this.store.renderText(textRef("chat.request_files_only")), REQUEST_SUMMARY_MAX);
+    // 0.5.0: 결재에 답한 말이나 되돌릴지 묻지 않은 취소면 거래 전에 돌려준다(reply 도 남지 않는다).
+    const reverted = input.reverts ? book.request(bareId(input.reverts)) : null;
+    // 번호 없이 '「요청 이름」 되돌리기'라고 넘겨도 같다.
+    const listed = () => { const { open, closed } = book.list(project.id, 20); return [...open, ...closed]; };
+    const undo = undoRefusal(this.store, reverted?.projectId === project.id ? reverted : undoTarget(summary, listed()), worded.length ? worded : sources);
+    if (undo) throw new ApiError(409, undo, "request_closed");
+    const twice = sameWorkRefusal(this.store, project.id, sources, summary, input.otherWork);
+    if (twice) throw new ApiError(409, twice, "request_source_used");
     const quote = clipText(worded.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX);
     // 0.3.5: 한 대표 글을 하던 요청에 덧붙이고(amend) 남은 일을 새 요청으로 넘기면 두 글에 같은 원문이 실린다. PM 이 두 번 맡기지 않게 어디서 다루는지 적는다.
     const elsewhere = checkModes(this.store, project.id).items === "off" ? [] : this.openRequestsWith(project.id, sources);
@@ -341,7 +355,6 @@ export class SecretaryFlows {
         recordMessageId: record.id, deliveryId: delivery.id });
       // 0.3.5: 근거 대표 글마다 항목을 적는다(자동 검사가 꺼졌으면 아무것도 하지 않는다).
       noteRequestSources(this.store, project.id, id, sources);
-      const reverted = input.reverts ? book.request(bareId(input.reverts)) : null;
       if (reverted && reverted.projectId === project.id && reverted.id !== id) book.setReverts(id, reverted.id);
       // 0.3.1(C3): reply 를 주면 그 글이 이 요청의 답 글이다(그 아래에 요청 카드가 붙는다). 같은 거래라 '맡겼어요'와 요청이 함께 남는다.
       const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
@@ -389,14 +402,17 @@ export class SecretaryFlows {
       return { request, created: false, deliveryId: null, ...(replied ? { replyMessageId: replied.id } : {}) };
     }
     // 검토 뒤(talk-14): 끝난 일의 취소는 되돌릴지 묻는 것이다(지침 판단표). 묻지 않고 되돌리기 요청을 만들게 이끌지 않는다.
-    if (request.stage === "done") throw new ApiError(409, "이미 끝난 요청이에요. 대표에게 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)", "request_closed");
+    // 0.5.0: 대표가 끝난 것을 알고 되돌리라고 했으면 다시 묻게 하지 않는다.
+    const next = sources.some(m => saysUndo(m.body, request.summary)) ? "대표가 만든 것을 되돌리라고 한 말이면 다시 묻지 말고 새 요청으로 넘기세요(create, note \"「…」 되돌리기\", request_id 에 이 요청)"
+      : "이미 끝났다고 말하고, 바뀐 것이 있으면 대표에게 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)";
+    if (request.stage === "done") throw new ApiError(409, `이미 끝난 요청이에요. ${next}`, "request_closed");
     // 0.3.1(3차 실측 N1): 'reported'(팀장이 일을 끝내 보고했고 PM 이 마무리하는 중)도 멈출 것이 없다. 받으면 비서가 "멈추라고 전했어요"라고 사실과 다르게 말했다
     // (모델과 상관없이 4/4, 실제로는 PM 이 묻지 않고 되돌림). done 처럼 거절해 되돌릴지 묻게 한다. 거래 전이라 reply 도 남지 않는다.
     // 검토 r4-3: 작업본 팀장이 만든 것이 아직 본판에 들어가지 않았으면(reportedUnmerged) 받는다. 본판에 넣지 않으면 될 일을 '넣고 되돌리기'로 만들지 않게
     // PM 에게 반영하지 말라고 전하고, 대표에게는 서버가 사실대로 답한다(아래 chat.secretary_cancel_unmerged). 409 는 본판에 이미 들어간(공용 작업 폴더·반영 뒤) 경우만이다.
     // 글은 요청 성격(조사·문서처럼 만든 것이 없는 일)과 상관없게 '끝난'으로 쓴다.
     const unmerged = reportedUnmerged(this.store, request);
-    if (request.stage === "reported" && !unmerged) throw new ApiError(409, "팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). 대표에게 이미 끝났다고 말하고, 바뀐 것이 있으면 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)", "request_closed");
+    if (request.stage === "reported" && !unmerged) throw new ApiError(409, `팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). ${next}`, "request_closed");
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const reason = clipLine(sources.map(m => m.body).join(" / "), REQUEST_SUMMARY_MAX);
     // 멈춤의 근거는 취소를 말한 대표 글(가장 늦은 것)이다.
@@ -404,14 +420,14 @@ export class SecretaryFlows {
     const pm = this.store.getConductor(project.id);
     let halt: CancelHalt = { withdrawn: 0, stopping: [], continuing: [], closedDecisions: 0, keptDecisions: 0 };
     let stops: { member: Member; delivery: Delivery }[] = [];
-    let told: string[] = [];
+    let told: string[] = [], jobs: string[] = [];
     // 0.3.1(재실측 문제 7): PM 이 지금 이 요청(받은 요청·덧붙임)을 처리하는 턴이면 그 턴을 멈추고 취소를 먼저 넣는다(그 턴 안에서 취소된 일을 새로 맡기지 않게).
     // 이 요청과 상관없는 턴이면 멈추지 않는다(취소 전달은 급함이라 그 턴이 끝나면 맨 먼저 들어간다).
     const stopPm = !!pm && this.port.isBusy(pm) && pmTurnHandles(this.store, pm, request.id);
     const delivery = this.store.transaction(() => {
       book.setStage(request.id, "dropped", reason);
       noteRequestCancelled(this.store, request.id);
-      ({ halt, stops, told } = this.haltRequestWork(request, said));
+      ({ halt, stops, told, jobs } = this.haltRequestWork(request, said));
       if (unmerged) halt.unmerged = unmergedLeads(this.store, request);
       retireRequestDecisions(this.store, project.id, request.id);
       if (!pm) return null;
@@ -425,6 +441,7 @@ export class SecretaryFlows {
       return delivery;
     });
     this.markDelegated(secretary);
+    if (jobs.length) this.port.stopJobs?.(jobs);
     // 0.3.1(C3): reply 를 주면 대표에게 바로 남긴다('멈추라고 전했어요').
     // 검토 r4-3: 작업본 반영 전에 취소한 일은 멈출 것이 없다. 비서가 쓴 '멈추라고 전했어요' 대신 서버가 사실대로 남긴다(이미 만든 것을 본판에 넣지 않게 전함).
     const answer = input.reply?.trim() && unmerged ? this.store.renderText(textRef("chat.secretary_cancel_unmerged")) : input.reply;
@@ -595,7 +612,8 @@ export class SecretaryFlows {
    * (turnDeliveryIds: 보고 보완·결재 답으로 이어진 앞 실행까지)이면 급한 취소 알림을 넣고(멈춤은 커밋 뒤), 그 팀장이 이 일을 맡은 뒤 올린 열린 결재(도구 승인·
    * 사용 한도 카드는 빼고)를 '취소됨'으로 닫는다. 그 팀장이 쉬는 중이면 멈출 것이 없다.
    */
-  private haltRequestWork(request: OwnerRequest, said: Message): { halt: CancelHalt; stops: { member: Member; delivery: Delivery }[]; told: string[] } {
+  private haltRequestWork(request: OwnerRequest, said: Message): { halt: CancelHalt; stops: { member: Member; delivery: Delivery }[]; told: string[]; jobs: string[] } {
+    const jobs: string[] = [];
     const halt: CancelHalt = { withdrawn: 0, stopping: [], continuing: [], closedDecisions: 0, keptDecisions: 0 };
     const stops: { member: Member; delivery: Delivery }[] = [];
     // 멈출 턴은 없고 글만 넣은 팀장(커밋 뒤에 바로 보낸다).
@@ -615,11 +633,20 @@ export class SecretaryFlows {
       const worker = this.store.getMember(memberId);
       if (!worker || worker.kind !== "worker") continue;
       const turnIds = turnDeliveryIds(this.store, worker);
+      // 0.5.0: 이 요청의 턴이 맡긴 일은 서버가 멈춘다(커밋 뒤). 다른 일과 한 턴에 맡긴 것은 어느 일의 것인지 몰라 그대로 두고 팀장에게 맡긴다.
+      const mine = (this.port.jobs?.(worker) ?? []).filter(job => { const run = job.turn ? this.store.getExecutionJournal(job.turn) : null; return !!run && [...chainDeliveryIds(this.store, worker.id, [run])].some(id => linked.has(id)); });
+      const halted = mine.filter(job => this.onlyRequestWork(worker, chainDeliveryIds(this.store, worker.id, [this.store.getExecutionJournal(job.turn!)!]), request, linked));
+      jobs.push(...halted.map(job => job.id));
       const head = `대표가 이 일을 취소했습니다(비서 요청 '${quotedInline(clipLine(request.summary, 120))}'). 대표 원문: "${quotedInline(clipLine(said.body, 300))}".`;
       if (!(this.port.isBusy(worker) && [...turnIds].some(id => linked.has(id)))) {
         // 0.5.0: 턴은 끝났지만 이 일로 띄운 뒤 작업(하위 에이전트·빌드)이 아직 돈다. 멈출 턴은 없고, 이 상태의 팀장은 글을 바로 받는다.
         const behind = this.store.backgroundAwaitingRuns(worker.id).filter(run => [...chainDeliveryIds(this.store, worker.id, [run])].some(id => linked.has(id)));
-        if (behind.length) {
+        if (!behind.length && mine.length) {
+          this.store.enqueue({ projectId: worker.projectId, memberId: worker.id, kind: "system", wake: true, urgent: true,
+            text: formatSystem(`${head} ${halted.length ? `이 일로 서버에 맡긴 것(${halted.map(job => job.name).join(", ")})은 서버가 멈췄다.` : ""}${mine.length > halted.length ? " 다른 일과 함께 맡긴 것이 남아 있다. 이 일의 것이면 run stop 으로 뺀다." : ""} 더 진행하지 않는다. 고친 파일은 되돌리거나 지우지 말고 그대로 둔다(정리는 PM 이 정한다). 지금까지 한 것과 남은 상태를 post(알림) 한 줄로 남기고 턴을 끝낸다.`) });
+          (halt.background ??= []).push(worker.name);
+          told.push(worker.id);
+        } else if (behind.length) {
           const only = this.store.backgroundAwaitingRuns(worker.id).length === behind.length && this.onlyRequestWork(worker, chainDeliveryIds(this.store, worker.id, behind), request, linked);
           this.store.enqueue({ projectId: worker.projectId, memberId: worker.id, kind: "system", wake: true, urgent: true,
             text: formatSystem(`${head} 이 일로 뒤에서 돌고 있는 작업(하위 에이전트·빌드·명령)도 지금 멈추고 더 진행하지 않는다.${only ? "" : " 다른 일로 돌리는 뒤 작업은 그대로 둔다."} 고친 파일은 되돌리거나 지우지 말고 그대로 둔다(정리는 PM 이 정한다). 지금까지 한 것과 남은 상태를 post(알림) 한 줄로 남기고 턴을 끝낸다.`) });
@@ -654,7 +681,7 @@ export class SecretaryFlows {
         } catch (e) { if (!(e instanceof ApiError)) throw e; }
       }
     }
-    return { halt, stops, told };
+    return { halt, stops, told, jobs };
   }
 
   /**

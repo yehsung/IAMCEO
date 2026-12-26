@@ -11,6 +11,8 @@ import { toStorageError } from "./storage-errors.ts";
 import { UNDO_MAX } from "./provisional-book.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
+import { buildLane } from "./build-lane.ts";
+import { macRosterLine } from "./mac-facts.ts";
 import { runTool } from "./runs.ts";
 import { looseSchedule, maySchedule, promisesOn, REPEAT_SHAPES, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
 import { mayRemember } from "./owner-memory-read.ts";
@@ -50,6 +52,9 @@ import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./
  * '네' 한 마디로 끝내게 하고, 그 끝 글은 서버가 버린다(isSecretaryFiller).
  */
 export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요";
+
+/** 결재에 답한 뒤 대표에게 할 말. 본보기가 없으면 '갈색으로 전했어요'처럼 옮긴다. */
+const SAY_TOLD = `대표에게 말하듯 짧게 답하세요(예: "네, 그 색으로 해 달라고 전했어요." '그 색으로 전했어요'는 어색합니다)`;
 
 type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS | typeof WORKTREE_WORKER_TOOLS)[number];
 /** 비서와 본사 AI 가 기능이 켜졌을 때만 더 받는 도구(깃발 이름과 같다). SECRETARY_TOOLS·ROOT_TOOLS 에 넣지 않는다: 기능이 꺼진 서버의 도구 목록이 그대로여야 한다. */
@@ -898,7 +903,11 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   ),
 
   // 0.3.0(S8): 비서는 팀 도구로 고를 수 없으니 명부에서 뺀다(비서가 없는 프로젝트는 지금 그대로다).
-  roster: tool("팀 명부를 본다: 역할·상태·지금 일·다음·대기열·열린 결재·문맥 %·서브에이전트·병렬·모델·effort(대표가 설정에서 정한다. 대표가 바꾸라고 할 때만 team_model 로 바꾼다. null 은 CLI 기본). status 가 idle·asleep 이면 now 는 마지막에 하던 일이다. cwd 는 프로젝트 폴더가 아닌 곳에서 일하는 팀장에게만, branch 는 그 팀장 폴더가 git 작업본일 때만 있다(누가 어느 폴더·브랜치에서 일하는지).", z.strictObject({}), (orch, member) => reply(JSON.stringify(orch.roster(member.projectId).filter((m) => m.kind !== "secretary")))),
+  roster: tool("팀 명부를 본다: 역할·상태·지금 일·다음·대기열·열린 결재·문맥 %·서브에이전트·병렬·모델·effort(대표가 설정에서 정한다. 대표가 바꾸라고 할 때만 team_model 로 바꾼다. null 은 CLI 기본). status 가 idle·asleep 이면 now 는 마지막에 하던 일이다. cwd 는 프로젝트 폴더가 아닌 곳에서 일하는 팀장에게만, branch 는 그 팀장 폴더가 git 작업본일 때만 있다(누가 어느 폴더·브랜치에서 일하는지).", z.strictObject({}), async (orch, member) => {
+    await buildLane(orch.store)?.measure();
+    const line = macRosterLine(orch.store), list = JSON.stringify(orch.roster(member.projectId).filter((m) => m.kind !== "secretary"));
+    return reply(line ? `${line}\n${list}` : list);
+  }),
 
   project_now: tool(
     "팀 화면 맨 위 '지금 상황'을 고친다. 전체 상태와 대표에게 필요한 것을 늘 최신으로.",
@@ -989,8 +998,9 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     z.strictObject({
       action: z.enum(["create", "amend", "cancel"]).describe("create 넘기기 · amend 진행 중 요청에 덧붙이기 · cancel 취소"),
       source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, amend 는 덧붙인 글, cancel 은 그만두라고 한 글"),
-      note: z.string().optional().describe("PM 에게 덧붙일 맥락(대표 원문을 대신하지 않는다). create 의 첫 줄은 요청 추적판에 보일 한 줄 요약"),
+      note: z.string().optional().describe("PM 에게 덧붙일 맥락(대표 원문을 대신하지 않는다). create 의 첫 줄은 요청 추적판에 보일 한 줄 요약. 어느 것인지 모른다고 적게 되면 넘기지 말고 먼저 되묻는다"),
       request_id: text.optional().describe("amend·cancel: 그 요청 id(rq_…). create 는 끝난 일을 되돌릴 때만, 되돌릴 요청 id. 판 요약·requests 로 본다"),
+      user_quote: z.string().max(2_000).optional().describe("create: 결재와 같은 일로 보인다고 되돌아왔을 때만, 다른 일을 시킨 대표의 말 그대로"),
       reply: oneLine(300).optional().describe("대표에게 할 한 줄(300자까지, 예: '네, PM에게 맡겼어요.'). 서버가 바로 대표 대화에 남긴다"),
     }).superRefine((a, ctx) => {
       if (!a.source_message_ids?.length) ctx.addIssue({ code: "custom", path: ["source_message_ids"], message: "대표 글 번호(source_message_ids)를 1~5개 주세요" });
@@ -1027,7 +1037,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         // 0.3.1(재실측 문제 5): 끝난 지 얼마 안 된 요청을 다시 열어 덧붙였으면 그 말(notice)도 싣는다.
         return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${stageText(orch.store, request)}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
       }
-      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null });
+      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null, otherWork: a.user_quote ?? null });
       if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${stageText(orch.store, request)}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
       // 0.3.1(C5): 대표에게 PM 의 저장된 이름('X 총괄')을 옮기지 않게 'PM' 이라고만 한다.
       // 0.3.1(재실측 문제 13): 되물음으로 끝난 앞 글을 근거에서 뺐으면 그 말(notice)도 싣는다.
@@ -1062,12 +1072,12 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       if ("hold" in a && a.hold) return reply(`결재 #${decision.id} 는 대표가 답할 때까지 시작하지 않습니다. 카드는 열려 있습니다. 대표에게 짧게 답하세요`);
       if (decision.items && a.items) {
         const left = openItems(decision.items);
-        return reply(`결재 #${decision.id} 의 항목 ${a.items.length}개에 대표 말로 답했습니다. ${left.length ? `남은 항목: ${left.map((i) => `${i.id}. ${i.title}`).join(", ")}. 카드에 남아 있으니 대표에게 짧게 알리고, 짐작해 채우지 마세요` : "모두 답했습니다. 대표에게 짧게 답하세요"}`);
+        return reply(`결재 #${decision.id} 의 항목 ${a.items.length}개에 대표 말로 답했습니다. ${left.length ? `남은 항목: ${left.map((i) => `${i.id}. ${i.title}`).join(", ")}. 카드에 남아 있으니 대표에게 짧게 알리고, 짐작해 채우지 마세요. ${SAY_TOLD}` : `모두 답했습니다. ${SAY_TOLD}`}`);
       }
       const option = decision.options.find((o) => o.k === decision.choice);
       // 0.3.1(C5): 물은 이가 PM 이면 'PM'.
       const asker = decision.memberId && orch.store.getConductor(decision.projectId)?.id === decision.memberId ? "PM" : decision.who;
-      return reply(`결재 #${decision.id} 에 대표 말로 답했습니다${option ? ` → "${option.label}"` : ""}. 물은 ${asker}에게 대표 원문과 함께 전합니다. 대표에게 짧게 답하세요`);
+      return reply(`결재 #${decision.id} 에 대표 말로 답했습니다${option ? ` → "${option.label}"` : ""}. 물은 ${asker === "PM" || /(?:담당|팀장?)$/.test(asker) ? asker : `팀장(${asker})`}에게 대표 원문과 함께 전합니다. ${SAY_TOLD}`);
     },
   ),
 
@@ -1390,7 +1400,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
     },
   ),
   run: tool(
-    "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령(빌드·시험)에는 쓰지 않는다.",
+    "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령은 job 을 줄 때만 받는다: 이 Mac 의 차례대로 서버가 돌리고, 금방 끝나지 않으면 바로 돌아온 뒤 끝날 때 결과로 깨운다.",
     z.strictObject({
       action: z.enum(["start", "stop", "restart", "logs", "list"]),
       name: z.string().trim().min(1).max(40).regex(/^[^\p{C}\p{Z}/\\"'`]+$/u, "띄어쓰기·따옴표 없는 짧은 이름").optional().describe("프로그램 이름(예: web). start 에는 꼭 적는다"),
@@ -1399,6 +1409,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
       screen: z.boolean().optional().describe("브라우저로 여는 화면인가. 기본 true. tsc --watch 처럼 화면이 없으면 false"),
       port: z.number().int().min(1_024).max(65_535).optional().describe("꼭 그 번호여야 할 때만"),
       lines: z.number().int().min(1).max(400).optional().describe("logs 의 줄 수. 기본 80"),
+      job: z.enum(["heavy", "alone"]).optional().describe("끝나는 일을 맡길 때. heavy 는 오래 걸리는 빌드·전체 시험, alone 은 혼자 돌아야 믿을 수 있는 재기"),
     }).refine((a) => a.action !== "start" || a.name !== undefined, "start 에는 name 이 필요하다"),
     async (orch, member, a: RunToolArgs, signal) => reply(await runTool(orch.store, member, a, signal)),
   ),

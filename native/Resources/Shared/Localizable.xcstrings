@@ -689,12 +689,52 @@
         }
       }
     },
-    "무거운 빌드는 한 번에 하나씩" : {
+    "무거운 빌드를 차례로 돌리기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Run heavy builds one at a time"
+            "value" : "Take turns with heavy builds"
+          }
+        }
+      }
+    },
+    "혼자 돌려야 하는 작업이 끝나기를 기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for work that has to run alone"
+          }
+        }
+      }
+    },
+    "Mac 메모리에 여유가 생기기를 기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the Mac to have memory to spare"
+          }
+        }
+      }
+    },
+    "Mac 저장 공간이 부족해 빌드 차례 기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to build · the Mac is low on storage"
+          }
+        }
+      }
+    },
+    "Mac이 바빠 잠시 기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting a moment · the Mac is busy"
           }
         }
       }
@@ -5466,6 +5506,16 @@
         }
       }
     },
+    "iPhone을 연결하는 링크입니다. Mac에서는 서버 주소와 접속 코드로 연결해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This link connects an iPhone. On a Mac, connect with the server address and access code."
+          }
+        }
+      }
+    },
     "iPhone이 연결되었습니다." : {
       "localizations" : {
         "en" : {
@@ -7753,6 +7803,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connect to a server on another computer"
+          }
+        }
+      }
+    },
+    "다른 방법으로 연결" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other ways to connect"
+          }
+        }
+      }
+    },
+    "다른 Mac의 서버에 주소와 접속 코드로 연결합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to a server on another Mac with its address and access code"
           }
         }
       }
@@ -45188,7 +45258,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'{title}', {when}에 다시 말씀드릴까요?"
+            "value" : "{title}, {when}에 다시 말씀드릴까요?"
           }
         }
       }
@@ -45239,7 +45309,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'{title}', 하셨어요?"
+            "value" : "{title}, 하셨어요?"
           }
         }
       }
@@ -45290,7 +45360,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'{title}', {day} 하기로 하셨어요."
+            "value" : "{title}, {day} 하기로 하셨어요."
           }
         }
       }
@@ -57939,6 +58009,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 Mac의 저장 공간이 {free}뿐이라 빌드를 시작하지 않았습니다. 직접 만든 빌드 결과부터 정리한 뒤 다시 하세요."
+          }
+        }
+      }
+    },
+    "server.text.build.hand_off" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac is busy with other heavy work, so this hasn't started yet ({ahead} ahead, about {minutes} more min). Hand this command to run with job: \"heavy\" and the server will run it when it's its turn and tell you when it ends. Meanwhile do something else or end your turn. If you call it from the shell again, it keeps its place and waits."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac이 다른 무거운 일로 바빠 아직 시작하지 않았습니다(앞에 {ahead}개, {minutes}분쯤 더). 이 명령을 run의 job: \"heavy\"로 맡기면 차례가 될 때 서버가 돌리고 끝나면 알려 줍니다. 그동안 다른 일을 하거나 턴을 끝내세요. 셸로 다시 부르면 선 자리 그대로 기다립니다."
           }
         }
       }

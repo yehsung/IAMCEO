@@ -73,7 +73,7 @@ extension AppStore {
     }
 }
 
-private extension GlanceDestination {
+extension GlanceDestination {
     /// 한도와 Mac 의 값은 홈의 '메인 컴퓨터'에, Mac 의 세 칸에서는 현황 칸에 있다.
     func screen(panels: Bool) -> Destination { switch self { case .inbox: .inbox; case .chat: .chat; case .host: panels ? .team : .home } }
 }

@@ -46,6 +46,22 @@ final class LaunchIntroMathTests: XCTestCase {
         }
     }
 
+    /// 물들지 않고 바로 걷을 때(누르기, 알림·링크, 동작 줄이기)도 글자가 먼저 사라지고, 전체 길이는 그대로다.
+    func testTheWordIsGoneBeforeAQuickUncover() {
+        for duration in [0.1, 0.12, LaunchIntroMath.quiet] {
+            for step in 0...200 {
+                let t = duration * Double(step) / 200
+                if LaunchIntroMath.coverLeft(t, of: duration, waits: true) < 0.97 { XCTAssertEqual(LaunchIntroMath.wordLeft(t), 0, "덮개가 비칠 때 글자가 남지 않는다") }
+            }
+            for waits in [true, false] {
+                XCTAssertEqual(LaunchIntroMath.coverLeft(0, of: duration, waits: waits), 1); XCTAssertEqual(LaunchIntroMath.coverLeft(duration, of: duration, waits: waits), 0, accuracy: 0.0001)
+                let opens = LaunchIntroMath.quickOpens(duration, waits: waits)
+                XCTAssertLessThan(opens, duration * 0.6); XCTAssertLessThan(LaunchIntroMath.coverLeft(opens, of: duration, waits: waits), 0.4, "누를 수 있을 때는 누를 것이 보인다")
+            }
+            XCTAssertLessThan(LaunchIntroMath.coverLeft(0.01, of: duration, waits: false), 1, "글자가 이미 없으면 바로 걷힌다")
+        }
+    }
+
     func testTheFlightStartsAndEndsExactly() {
         XCTAssertEqual(LaunchIntroMath.path(0), 0); XCTAssertEqual(LaunchIntroMath.path(1), 1)
         XCTAssertEqual(LaunchIntroMath.scale(0, from: 5.8), 5.8, accuracy: 0.001); XCTAssertEqual(LaunchIntroMath.scale(1, from: 5.8), 1, accuracy: 0.0001)
@@ -338,6 +354,24 @@ final class LaunchIntroMathTests: XCTestCase {
             XCTAssertLessThan(Date().timeIntervalSince(touched), 0.5)
         }
     }
+    /// 진짜 레이어에서: 덮개가 비치는 동안 글자가 보이지 않는다(누르기, 머리 없이 누르기, 물들지 않는 켜기).
+    func testTheWordNeverLiesOverTheScreen() async throws {
+        for (name, quiet, head) in [("누르기", false, true), ("머리 없음", false, false), ("알림·링크", true, true)] {
+            let intro = LaunchIntro(shows: true, quiet: quiet, defaults: defaults)
+            show(store(), intro, head: head)
+            let view = try XCTUnwrap(cover(), name)
+            XCTAssertEqual(view.covering.word, 1, name)
+            if !quiet { if head, intro.head == nil { intro.placeHead(CGPoint(x: 100, y: 40)) }; view.touchesBegan([], with: nil) }
+            var clear = 0
+            let end = Date().addingTimeInterval(1.5)
+            while Date() < end, intro.shown {
+                let word = view.covering.word, shade = view.covering.cover
+                if shade < 0.95 { clear += 1; XCTAssertLessThan(word, 0.01, "\(name) 덮개 \(shade)") }
+                try? await Task.sleep(for: .milliseconds(3))
+            }
+            XCTAssertGreaterThan(clear, 0, name); XCTAssertFalse(intro.shown, name)
+        }
+    }
     /// 물드는 동안 머리의 자리가 바뀌거나 잠깐 사라져도(첫 화면이 다시 놓임) 새 자리로 바로 간다. 물든 뒤에도 없으면 그 자리에서 걷는다.
     func testTheHeadMayMoveWhileTheColorComesIn() async throws {
         for back in [true, false] {
@@ -372,11 +406,32 @@ final class LaunchIntroMathTests: XCTestCase {
         XCTAssertFalse(intro.shown); XCTAssertFalse(intro.hidesHead)
     }
     func testOpeningALinkUncoversItsScreen() async {
-        let intro = LaunchIntro(shows: true, defaults: defaults), store = store()
+        let intro = LaunchIntro(shows: true, defaults: defaults), store = store(), router = Router()
+        store.registerRouter(router)
+        router.destination = .chat
         show(store, intro)
         store.pendingGlance = .inbox
+        XCTAssertFalse(store.launchArrived(nil))
+        router.destination = .inbox
+        XCTAssertTrue(store.launchArrived(nil))
         await wait(1) { !intro.shown }
         XCTAssertFalse(intro.shown)
+    }
+    /// 링크로 켰으면 그 화면으로 옮긴 뒤에 걷는다. 끝내 옮기지 못해도 갇히지 않는다.
+    func testALinkLaunchWaitsForItsScreen() async {
+        for moves in [true, false] {
+            let intro = LaunchIntro(shows: true, defaults: defaults), store = store(), router = Router()
+            store.registerRouter(router)
+            router.destination = .chat
+            intro.cut(to: .inbox)
+            XCTAssertFalse(store.launchArrived(.inbox)); XCTAssertTrue(store.launchArrived(.chat)); XCTAssertTrue(store.launchArrived(nil))
+            show(store, intro)
+            await wait(0.3) { false }
+            XCTAssertEqual(cover()?.phase, .waiting, "지난 화면을 먼저 보이지 않는다")
+            if moves { router.destination = .inbox; XCTAssertTrue(store.launchArrived(.inbox)); await wait(0.4) { self.cover()?.phase != .waiting }; XCTAssertNotEqual(cover()?.phase, .waiting) }
+            await wait(2) { !intro.shown }
+            XCTAssertFalse(intro.shown)
+        }
     }
     /// 동작 줄이기·읽어 주기·알림: 시작 화면의 아잉이는 이어받되 물들거나 날지 않는다.
     func testQuietLaunchesFadeAtOnce() async {

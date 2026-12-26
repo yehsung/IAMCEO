@@ -86,7 +86,8 @@ import UIKit.UIGestureRecognizerSubclass
 
     func tabBarController(_ tabs: UITabBarController, animationControllerForTransitionFrom from: UIViewController, to: UIViewController)
         -> (any UIViewControllerAnimatedTransitioning)? {
-        guard !UIAccessibility.isReduceMotionEnabled, let a = index(of: from, in: tabs), let b = index(of: to, in: tabs), a != b else { return nil }
+        // 앱을 켜는 덮개가 있는 동안(링크로 켰을 때)에는 미끄러지지 않고 바로 그 화면이 된다.
+        guard !UIAccessibility.isReduceMotionEnabled, !LaunchIntro.shared.shown, let a = index(of: from, in: tabs), let b = index(of: to, in: tabs), a != b else { return nil }
         return SecretaryTabSlide(forward: b > a)
     }
 

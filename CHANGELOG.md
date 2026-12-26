@@ -15,7 +15,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **iPhone 연결 화면의 앱 그림을 지금 아이콘으로 바꿨습니다.**
 - **iPhone의 '현황' 탭이 '상태'가 됐습니다.** 열면 AI 사용 한도와 메인 컴퓨터가 스크롤 없이 한눈에 보입니다. 많이 찬 한도는 숫자와 막대의 색으로 알립니다.
   - **한도를 누르면 언제 초기화되는지 정확히 보입니다.** '2시간 뒤 초기화'가 그 자리에서 '12월 28일(월) 낮 12:00 초기화'로 바뀌고, 다시 누르면 돌아옵니다. Mac의 한도도 같습니다.
-  - **내가 할 일은 결재함에 있습니다.** 결재 아래에 할 일이 이어지고, 결재함 배지가 둘을 함께 셉니다. 할 일 알림을 누르면 그 자리가 열립니다. 결정 기록도 결재함 끝에 있습니다.
+  - **내가 할 일은 결재함에 있습니다.** 결재 아래에 할 일이 이어지고, 결재함 배지가 둘을 함께 셉니다. 둘 다 있으면 맨 위에 '결재 2 · 할 일 1'이 보이고, 누르면 할 일로 내려갑니다. 할 일 알림을 누르면 그 자리가 열립니다. 결정 기록도 결재함 끝에 있습니다.
   - **'지금 상황'과 '진척'은 아잉이 화면에 있습니다.** 진척은 한 줄로 접혀 있고 누르면 펼쳐집니다.
 - **아잉이가 살아 움직입니다(iPhone).** 숨 쉬고, 눈을 깜박이고, 가끔 기웃거리거나 통통 뜁니다. 일하는 중, 내 답을 기다리는 중, 걱정될 때, 쉴 때의 움직임이 저마다 다릅니다. '동작 줄이기'를 켜면 움직이지 않습니다.
   - **크게 연 아잉이 화면을 다듬었습니다.** 더 부드럽게 펼쳐지고 끝에서 살짝 출렁입니다. 이름이 또렷하게 보이고, 하는 일을 되풀이하던 글은 뺐습니다.
@@ -429,7 +429,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **The iPhone connection screen now shows the current app icon.**
 - **Status on iPhone opens with your limits and your Mac.** AI usage limits and the main computer now fit on the first screen without scrolling. A limit that is nearly used up is shown by the color of its number and bar.
   - **Tap a limit to see exactly when it resets.** "resets in 2h" changes in place to a time like "resets Mon 12:00 PM". Tap again to go back. Limits on Mac work the same way.
-  - **Your to-dos are in Inbox.** They follow the decisions, the Inbox badge counts both, and tapping a to-do notification opens them. Decision record is at the end of Inbox.
+  - **Your to-dos are in Inbox.** They follow the decisions, the Inbox badge counts both, and tapping a to-do notification opens them. When you have both, a line at the top such as 'Decisions 2 · To-dos 1' takes you down to the to-dos. Decision record is at the end of Inbox.
   - **Now and Progress are on the Aing screen.** Progress is a single line that opens when you tap it.
 - **Aing feels alive (iPhone).** Aing breathes, blinks, and now and then peeks around or hops. It moves differently when it's working, waiting for your answer, worried or resting. With Reduce Motion on, Aing stays still.
   - **A better Aing screen.** It opens more smoothly and settles with a small wobble. The name is easier to read, and the text that repeated what Aing is doing is gone.

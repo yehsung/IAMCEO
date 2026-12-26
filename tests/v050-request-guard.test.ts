@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { Member, OwnerRequest } from "../shared/types.ts";
 import { sameAsDecision, saysUndo, undoRefusal } from "../server/request-guard.ts";
 import { ownerSays, secretaryOn, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
+import { loginFixture } from "./site-login-fixture.ts";
 
 const SLOW = 30_000;
 type T = Awaited<ReturnType<typeof secretaryOn>>;
@@ -63,6 +64,14 @@ describe("결재에 답한 말", () => {
     expect((await create(t, [said.id], note, { user_quote: "배송 안내를 새로 써 줘" })).isError).toBe(true);
     expect((await create(t, [said.id], note, { user_quote: "배송 마감 안내 글씨도 키워 줘" })).isError).toBeUndefined();
     expect(requests(t)).toBe(1);
+  }, SLOW);
+
+  test("대표만 답하는 카드(사이트 로그인)가 열려 있어도 로그인에 관한 다른 일을 막지 않는다. 비서는 그 카드에 답할 수 없다", async () => {
+    const t = await loginFixture(), decision = await t.card();
+    const said = await say(t, "우리 앱 로그인 화면 글씨 좀 키워 줘");
+    expect((await create(t, [said.id], "앱 로그인 화면 글씨 키우기")).isError).toBeUndefined();
+    expect(requests(t)).toBe(1);
+    expect(t.store.getDecision(decision.id)?.status).toBe("open");
   }, SLOW);
 
   test("되돌려 준 일도 잃지 않는다: 두 글에 걸친 말, 부호가 다른 말로도 넘어가고 첨부만 보낸 일은 막지 않는다", async () => {

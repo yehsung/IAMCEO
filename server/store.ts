@@ -4859,6 +4859,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /** 이미 남긴 비서 글의 본문을 바꾼다(단추가 달린 물음에 그 뒤에 한 일을 덧붙일 때). 커밋 뒤 그 글의 message 사건을 낸다. */
+  setMessageBody(messageId: string, body: string): void {
+    this.transaction(() => {
+      this.run("UPDATE messages SET body = ? WHERE id = ?", body, messageId);
+      this.afterCommit(() => { const current = this.getMessage(messageId); if (current) this.bus.emit({ type: "message", message: current }); });
+    });
+  }
+
   /** 0.4.0: 비서 글에 '대표에 대한 기억' 표시(Message.ownerMemory)를 붙이거나 바꾼다. 바꾼 글마다 커밋 뒤 message 사건을 낸다. 칸이 없는 DB 면 아무것도 하지 않는다. */
   setMessageOwnerMemory(messageIds: readonly string[], mark: MessageOwnerMemory): void {
     if (!hasOwnerMemoryMarks(this.db)) return;

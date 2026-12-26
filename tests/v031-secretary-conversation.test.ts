@@ -790,6 +790,22 @@ describe("C3 post 뒤 꼬리 끊기", () => {
     expect(Date.now() - startedAt).toBeLessThan(800);
   }, SLOW);
 
+  test("0.5.0: 답한 뒤 대답 도구가 거절되면 고쳐 부를 때까지 모델 왕복 창보다 오래 기다린다. 거절 글은 이미 답했다고 알리고, 고쳐 부르면 예전 창으로 끊는다", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 100, tailModelMs: 200, tailFixMs: 5_000 } } });
+    const said = await say(t, "소개 글 고쳐 줘. 앞으로 문서는 존댓말로 써");
+    const source_message_id = said.id;
+    const early = await tool(t, t.secretary, "rule", { action: "add", kind: "없는 종류", text: "문서는 존댓말로", source_message_id });
+    expect(early.isError).toBe(true);
+    expect(early.text).not.toContain("이미 답했습니다");
+    await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id], note: "소개 글", reply: "네, 맡겼고 존댓말로 쓰라고 적어 둘게요." });
+    const late = await tool(t, t.secretary, "rule", { action: "add", kind: "없는 종류", text: "문서는 존댓말로", source_message_id });
+    expect(late.text).toContain("대표에게는 이미 답했습니다");
+    await Bun.sleep(700);
+    expect(t.runner.isBusy(t.secretary.id)).toBe(true);
+    expect((await tool(t, t.secretary, "rule", { action: "add", kind: "rule", text: "문서는 존댓말로", source_message_id })).isError).toBeUndefined();
+    await until(() => !t.runner.isBusy(t.secretary.id), "고쳐 부른 뒤 끊김", 3_000);
+  }, SLOW);
+
   test("검토 r4-5: Claude 비서는 기다리는 글이 없으면 답한 턴을 끊지 않는다(멈출 때마다 중단 기록이 남는다). 대표 글이 기다리면 예전처럼 끊는다", async () => {
     const base = await started({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 100, tailModelMs: 100 } } });
     await base.orch.setSecretaryMode(base.project.id, { enabled: true, cli: "claude" });
@@ -856,6 +872,11 @@ describe("C3 준비 턴·팀장용 문장·Claude 도구 미리 싣기", () => {
     const member = (extra: Partial<RunnerMember>): RunnerMember => ({ id: "m_s2launch", sessionGeneration: 1, projectId: "p", cli: "claude", handle: "secretary", name: "비서", cwd: dir, sessionId: null, paneId: null, model: null, effort: null, subagentModel: null, permissionMode: "default", kind: "secretary", ...extra });
     expect(providerLaunch(member({}), opts, { claudeBin: "/bin/echo" }).env.ENABLE_TOOL_SEARCH).toBe("false");
     expect(providerLaunch(member({ kind: "worker", handle: "pay" }), opts, { claudeBin: "/bin/echo" }).env.ENABLE_TOOL_SEARCH).toBeUndefined();
+    // 0.5.0: 비서는 명령 실행과 파일 고치기 도구 없이 뜬다. 다른 직원의 인자는 그대로다.
+    const off = (extra: Partial<RunnerMember>) => { const { argv } = providerLaunch(member(extra), opts, { claudeBin: "/bin/echo" }), at = argv.indexOf("--disallowedTools"); return at < 0 ? null : argv[at + 1]!.split(","); };
+    expect(off({})).toEqual(expect.arrayContaining(["Bash", "Edit", "Write", "Agent", "CronCreate"]));
+    expect(off({})).not.toContain("Read");
+    for (const kind of ["worker", "conductor"] as const) expect(off({ kind })).toBeNull();
     const home = mkdtempSync(join(tmpdir(), "iamceo-s2-gemini-"));
     mkdirSync(join(home, "run"), { recursive: true });
     const rules = join(home, "run", "m_s2gem.rules.md"), mcp = join(home, "run", "m_s2gem.mcp.json");

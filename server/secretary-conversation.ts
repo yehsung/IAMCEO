@@ -66,6 +66,8 @@ export const SECRETARY_CHAT = {
    * 기다리는 것이 없으면(tailCutIdle) post 로 답한 턴에도 둔다(검토 r4-2, SecretaryTurns.tailCutDue).
    */
   tailModelMs: 4_000,
+  /** 0.5.0: 대답 도구가 거절된 턴은 고쳐 부를 때까지 이만큼 기다린다(대표 글이 기다리면 두지 않는다: 같은 대화라 다음 턴에서 이어 고친다). */
+  tailFixMs: 15_000,
   /**
    * 3차 실측 N7: 비서가 post·request.reply 로 대표 글에 답한 턴은 기다리는 글이 없어도 꼬리를 끊는다(agy 는 도구 답 뒤 '네'를 쓰려고 모델을 한 번 더 부른다.
    * 실측 꼬리 중앙 4.1초·최대 15초, 그동안 앱은 '비서 바쁨'이고 소식이 그 뒤로 밀렸다). 답 뒤 새 모델 호출이 보이면 그 호출 뒤 모델 왕복 창(tailModelMs) 뒤에 끊어

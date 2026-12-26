@@ -357,6 +357,7 @@ struct TerminalWindowContent: View {
             if present, retained == nil { retained = store.members.first { $0.id == memberID } }
         }
         .frame(minWidth: 640, minHeight: 400)
+        .modifier(SettingsTitleBand())
         // The window's chrome follows the theme; the terminal surface itself stays dark in every theme (TerminalColors).
         .themeRoot()
     }

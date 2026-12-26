@@ -146,9 +146,9 @@ struct DecisionItemsPanel: View {
             memo(item, note: pick.note ?? "", required: required)
         } else {
             Button { live.noting.insert(item.id); live.focusNext = item.id } label: { Label("메모 남기기", systemImage: "square.and.pencil") }
-                .ceGhostButton().controlSize(.small)
-                // 폰과 Mac 깔끔: 단추 안쪽 여백(16)만큼 당겨 글이 위 줄과 같은 자리에서 시작하게 한다.
-                .padding(.leading, isMac && !CE.macClean ? 0 : -16)
+                .ceCardTextButton()
+                // 폰: 단추 안쪽 여백(16)만큼 당겨 글이 위 줄과 같은 자리에서 시작하게 한다(Mac 깔끔은 단추 모양이 스스로 맞춘다).
+                .padding(.leading, isMac ? 0 : -16)
                 .disabled(store.isArchive)
                 .accessibilityLabel("\(item.title) 메모")
         }

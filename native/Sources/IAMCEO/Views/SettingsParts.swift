@@ -78,6 +78,8 @@ enum SetupMetrics {
 extension CE {
     /// 값·코드·그림을 담는 우물의 바탕. 깔끔은 흰 바탕과 회색 카드 어디에 놓아도 보이는 옅은 회색이다.
     static func setupWell(_ opacity: Double = 0.5) -> Color { borderless ? wash.opacity(0.05) : bgDeep.opacity(opacity) }
+    /// 시트와 자료 칸의 바탕 위에 바로 놓이는 판(표, 원문, 폴더 목록, 고르는 타일). Mac 깔끔은 카드와 같은 면을 써서 밝게에서 바탕보다 어두운 판이 되지 않는다.
+    static func sheetFill(_ other: Color) -> Color { macClean ? palette.leadBubble : other }
     /// 상자의 가는 테두리(깔끔은 없음).
     static func setupRim(_ color: Color) -> Color { borderless ? .clear : color }
     /// 설정 카드 안의 칸(고르는 메뉴·숫자): 깔끔은 회색 카드 위의 흰 칸.
@@ -471,6 +473,7 @@ private struct SetupSelectLabel: View {
     /// Inside a settings row: shorter well, smaller corner.
     var compact = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.ceInsideGlass) private var insideCard
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: compact ? CERadius.r(10) : CERadius.control, style: .continuous)
         HStack(spacing: 6) {
@@ -482,7 +485,7 @@ private struct SetupSelectLabel: View {
         }
         .padding(.leading, compact ? 11 : 13).padding(.trailing, compact ? 11 : 13)
         .frame(maxWidth: .infinity, minHeight: compact ? SetupMetrics.rowControlHeight : SetupMetrics.inputHeight)
-        .background(compact ? CE.rowControl() : CE.setupWell(), in: shape)
+        .background(compact ? CE.rowControl() : insideCard ? CE.setupWell() : CE.sheetFill(CE.setupWell()), in: shape)
         .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.12))) }
         .contentShape(shape)
     }

@@ -176,7 +176,7 @@ private struct LocalCodeBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CE.setupWell(), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+        .background(CE.sheetFill(CE.setupWell()), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
         .task(id: text.utf8.count) {
             guard prepared == nil else { return }

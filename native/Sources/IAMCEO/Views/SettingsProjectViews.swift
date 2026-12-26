@@ -416,7 +416,7 @@ struct NewProjectView: View {
             .accessibilityLabel("폴더 바꾸기")
         }
         .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 10)
-        .background(CE.wash.opacity(CE.borderless ? 0.05 : 0.04), in: shape)
+        .background(CE.sheetFill(CE.wash.opacity(CE.borderless ? 0.05 : 0.04)), in: shape)
         .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "선택한 폴더: ") + cwd)
@@ -546,7 +546,8 @@ private struct FolderSourceTileStyle: ButtonStyle {
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: CERadius.r(13), style: .continuous)
             configuration.label
-                .background(CE.wash.opacity(configuration.isPressed ? 0.09 : hovering && isEnabled ? 0.065 : 0.04), in: shape)
+                .background(CE.wash.opacity(CE.macClean ? configuration.isPressed ? 0.08 : hovering && isEnabled ? 0.05 : 0 : configuration.isPressed ? 0.09 : hovering && isEnabled ? 0.065 : 0.04), in: shape)
+                .background(CE.sheetFill(.clear), in: shape)
                 .overlay { shape.strokeBorder(CE.setupRim(hovering && isEnabled ? CE.violet.opacity(0.55) : CE.wash.opacity(0.1)), lineWidth: hovering && isEnabled ? 1.25 : 1) }
                 .scaleEffect(configuration.isPressed && !(isMac && reduceMotion) ? 0.985 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)

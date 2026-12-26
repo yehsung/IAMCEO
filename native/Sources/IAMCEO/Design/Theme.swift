@@ -811,6 +811,34 @@ struct CEQuietButtonStyle: ButtonStyle {
 }
 
 /// Text-only action: no fill or rim until hovered (web .gbtn--ghost). Same sizes as the other buttons.
+/// Mac 깔끔의 카드 안에 있는 글 단추. 글이 위 줄과 같은 자리에서 시작하고, 올리면 옅은 면이 글보다 8 넓게 뜬다('모두 보기 ›'와 같다).
+struct MacCardTextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { TextBody(configuration: configuration) }
+    private struct TextBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+        var body: some View {
+            let metrics = CEButtonMetrics(.small, prominent: false), shape = RoundedRectangle(cornerRadius: CERadius.r(8), style: .continuous)
+            configuration.label
+                .font(metrics.font).tracking(-0.15).lineLimit(1)
+                .padding(.horizontal, 8).frame(minHeight: metrics.height)
+                .foregroundStyle(!isEnabled ? CE.ink3 : hovering ? CE.ink : CE.ink2)
+                .background(CE.wash.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.09 : hovering ? 0.06 : 0), in: shape)
+                .contentShape(shape)
+                .ceHover($hovering)
+                .padding(.horizontal, -8)
+        }
+    }
+}
+
+extension View {
+    /// 카드 안의 글 단추. Mac 깔끔이 아니면 지금까지의 작은 글 단추 그대로다.
+    @ViewBuilder func ceCardTextButton() -> some View {
+        if CE.macClean { buttonStyle(MacCardTextButtonStyle()) } else { ceGhostButton().controlSize(.small) }
+    }
+}
+
 struct CEGhostButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { GhostBody(configuration: configuration) }
     private struct GhostBody: View {

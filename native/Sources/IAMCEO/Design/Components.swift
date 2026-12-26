@@ -139,7 +139,10 @@ struct TabDrop: View {
     var body: some View {
         let shape = CECapsule()
         Group {
-            if !CE.isStandard {
+            if CE.macClean {
+                // 머리의 네 칸 단추와 같은 면: 밝게에서는 트랙보다 어두운 칸이 아니라 흰 칸이 고른 것이다.
+                shape.fill(CE.switchThumb)
+            } else if !CE.isStandard {
                 ThemedSelection(shape: shape)
             } else if reduceTransparency {
                 shape.fill(CE.violet.opacity(0.34)).overlay { shape.strokeBorder(CE.lineStrong) }
@@ -1689,7 +1692,7 @@ private struct CESegmentPillItem: View {
                 .frame(maxWidth: stretch ? .infinity : nil, minHeight: isMac ? 34 : 40)
                 .background {
                     if selected {
-                        CECapsule().fill(CE.borderless ? CE.style.dark ? CE.wash.opacity(0.16) : CE.bg : CE.selectionFill).padding(CE.borderless ? 2 : 0)
+                        CECapsule().fill(CE.macClean ? CE.switchThumb : CE.borderless ? CE.style.dark ? CE.wash.opacity(0.16) : CE.bg : CE.selectionFill).padding(CE.borderless ? 2 : 0)
                             .overlay { CECapsule().strokeBorder(CE.selectionLine, lineWidth: CE.borderWidth) }
                             .shadow(color: CE.isStandard ? CE.violet.opacity(0.45) : .clear, radius: 10, y: 2)
                             .matchedGeometryEffect(id: "drop", in: drop)

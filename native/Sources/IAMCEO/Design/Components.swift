@@ -650,7 +650,7 @@ struct BrandMark: View {
     var size: CGFloat = 22
     var body: some View {
         let tile = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-        Image("BrandMark")
+        Image(decorative: "BrandMark")
             .resizable()
             .interpolation(.high)
             .frame(width: size, height: size)

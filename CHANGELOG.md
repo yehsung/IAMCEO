@@ -11,6 +11,8 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 - **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 자료, 현황, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다. 화면 배치와 기능은 그대로입니다.
   - **예전 기본 테마를 쓰던 Mac은 업데이트하면 한 번 '깔끔'으로 바뀝니다.** 예전 모습은 설정 → 일반 → 테마의 '보라 밤'에서 다시 고를 수 있습니다. 다른 테마를 쓰고 있었다면 바뀌지 않습니다.
+- **처음 여는 화면이 간단해졌습니다(Mac).** `이 Mac에서 시작` 하나만 크게 보이고, 다른 Mac에 연결하는 주소와 접속 코드 칸은 `다른 방법으로 연결`을 누르면 펴집니다. 다른 Mac에 연결해 쓰던 경우나 시작이 되지 않은 경우에는 처음부터 펴져 있습니다.
+- **iPhone 연결 화면의 앱 그림을 지금 아이콘으로 바꿨습니다.**
 
 ### 0.4.0 — 2026-12-25
 
@@ -408,6 +410,8 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 - **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Files, Status and Settings share the same colors and cards, in dark and light. The layout and features are the same.
   - **If your Mac used the old default theme, it switches to Clean once when you update.** To go back, choose Violet Night under Settings → General → Theme. If you were using another theme, nothing changes.
+- **A simpler first screen (Mac).** Only `Start on this Mac` stands out. The address and access code for connecting to another Mac are under `Other ways to connect`. That part is already open if you were connected to another Mac or if starting did not work.
+- **The iPhone connection screen now shows the current app icon.**
 
 ### 0.4.0 — 2026-12-25
 

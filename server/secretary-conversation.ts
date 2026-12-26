@@ -4,6 +4,7 @@
 // - 시각·상수는 여기서 정하고(SECRETARY_CHAT), 언제 부르는지는 Orchestrator(pumpOnce·onTurnEnd)와 flows(member·secretary)가 정한다.
 // - AI 에게 주는 글이라 shared/server-text.ts 에 넣지 않는다(server/secretary.ts 와 같은 원칙). 대표가 보는 글은 server-text 코드로 남긴다.
 // - 이 파일은 store.ts 의 값을 가져오지 않는다(타입만): Store 가 secretary-book.ts 를 가져오고, 이 파일은 그 위에 선다.
+import { macBoardNote } from "./mac-facts.ts";
 import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, OwnerRequestStage, WorktreeRecord } from "../shared/types.ts";
 import { bracketed, clockTime, dayText, REQUEST_AMEND_CANCEL_HEAD, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "./delivery-text.ts";
 import { hasRecallCuts } from "./db-v34.ts";
@@ -342,11 +343,12 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
     for (const m of team) {
       const name = m.kind === "conductor" ? PM_LABEL : m.name;
       // 0.3.1(재실측 문제 19): 쉬는(잠든) 팀원의 진행형 마지막 일은 끝난 꼴로('…바꾸는 중' → '…바꾸는 일」 끝남'). 결재 기다림·막힘·오류와 이미 끝난 말은 그대로.
-      const finished = (m.status === "idle" || m.status === "asleep") && m.now?.trim() ? finishedWork(m.now) : null;
+      const mac = macBoardNote(store, m.id);
+      const finished = !mac && (m.status === "idle" || m.status === "asleep") && m.now?.trim() ? finishedWork(m.now) : null;
       const doing = m.now?.trim() ? (m.status === "working" ? ` · 지금 ${bracketed(clipLine(m.now, 60))}` : finished ? ` · 마지막 일 ${bracketed(clipLine(finished, 60))} 끝남` : ` · 마지막 일 ${bracketed(clipLine(m.now, 60))}`) : "";
       // 0.4.0: 옛 실행기(0.1.0)의 세션은 다시 열 수 없다. 그대로 두면 비서가 맡겼다고 말한 일이 시작되지 않는다.
       const stalled = m.kind === "conductor" && !!m.backend && m.backend !== "core" && !!(m.sessionId || m.paneId) ? " · 옛 세션이라 맡긴 일을 시작하지 못함(대표가 앱의 비서 대화 위 '바꾸기'를 눌러야 한다)" : "";
-      const text = `- ${name} · ${loginStopped(m) ? "로그인이 필요해 멈춤" : STATUS_TEXT[m.status] ?? m.status}${stalled}${doing}`;
+      const text = `- ${name} · ${loginStopped(m) ? "로그인이 필요해 멈춤" : STATUS_TEXT[m.status] ?? m.status}${mac && ` · ${mac}`}${stalled}${doing}`;
       lines.push({ text, key: text });
     }
   }

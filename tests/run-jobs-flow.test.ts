@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { buildLane } from "../server/build-lane.ts";
 import { projectFlows, saveBuildQueueSetting } from "../server/project-flow.ts";
 import { installProgramRuns, ProgramRuns } from "../server/runs.ts";
+import { boardDigest } from "../server/secretary-conversation.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
 import { ownerSays, secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
@@ -46,6 +47,7 @@ describe("맡기고 턴을 끝내면", () => {
     await t.finish(t.dev.id); await Bun.sleep(80);
     expect(t.texts().some(x => x.includes("보고 보완"))).toBe(false);
     expect(t.orch.roster(t.project.id).find(m => m.handle === t.dev.handle)?.mac).toContain("맡긴 일 도는 중");
+    expect(boardDigest(t.store, t.secretary).text).toContain("맡긴 빌드·시험이 도는 중");
     writeFileSync(join(t.work, "go"), "");
     await until(() => t.texts().some(x => x.includes("맡긴 일이 끝났다: 전체시험(종료 코드 0)")), "깨움");
     await t.orch.recordPost(t.store.requireMember(t.dev.id), { kind: "완료", title: "정산 화면 고침" });

@@ -42,6 +42,13 @@ export function macJobOf(store: Pick<Store, "db">, memberId: string): string | n
   return waiting ? `차례 기다림 ${minutes(waiting.forMs)}: ${waiting.label}` : null;
 }
 
+/** 비서의 판 요약에 붙는 말. 맡긴 일이 도는 팀장은 턴이 끝나 쉬는 것처럼 보여도 일이 남았다. */
+export function macBoardNote(store: Pick<Store, "db">, memberId: string): string {
+  const facts = buildLane(store)?.facts();
+  if (facts?.running.some(view => view.memberId === memberId && view.handed)) return "맡긴 빌드·시험이 도는 중";
+  return facts?.waiting.some(view => view.memberId === memberId) ? "빌드 차례 기다림" : "";
+}
+
 function busyLine(store: Pick<Store, "db">, projectId: string): { text: string; key: string } | null {
   const facts = buildLane(store)?.facts();
   if (!facts?.on) return null;

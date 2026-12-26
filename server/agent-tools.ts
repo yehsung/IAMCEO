@@ -11,6 +11,8 @@ import { toStorageError } from "./storage-errors.ts";
 import { UNDO_MAX } from "./provisional-book.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
+import { buildLane } from "./build-lane.ts";
+import { macRosterLine } from "./mac-facts.ts";
 import { runTool } from "./runs.ts";
 import { maySchedule, promisesOn, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
 import { mayRemember } from "./owner-memory-read.ts";
@@ -897,7 +899,11 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   ),
 
   // 0.3.0(S8): 비서는 팀 도구로 고를 수 없으니 명부에서 뺀다(비서가 없는 프로젝트는 지금 그대로다).
-  roster: tool("팀 명부를 본다: 역할·상태·지금 일·다음·대기열·열린 결재·문맥 %·서브에이전트·병렬·모델·effort(대표가 설정에서 정한다. 대표가 바꾸라고 할 때만 team_model 로 바꾼다. null 은 CLI 기본). status 가 idle·asleep 이면 now 는 마지막에 하던 일이다. cwd 는 프로젝트 폴더가 아닌 곳에서 일하는 팀장에게만, branch 는 그 팀장 폴더가 git 작업본일 때만 있다(누가 어느 폴더·브랜치에서 일하는지).", z.strictObject({}), (orch, member) => reply(JSON.stringify(orch.roster(member.projectId).filter((m) => m.kind !== "secretary")))),
+  roster: tool("팀 명부를 본다: 역할·상태·지금 일·다음·대기열·열린 결재·문맥 %·서브에이전트·병렬·모델·effort(대표가 설정에서 정한다. 대표가 바꾸라고 할 때만 team_model 로 바꾼다. null 은 CLI 기본). status 가 idle·asleep 이면 now 는 마지막에 하던 일이다. cwd 는 프로젝트 폴더가 아닌 곳에서 일하는 팀장에게만, branch 는 그 팀장 폴더가 git 작업본일 때만 있다(누가 어느 폴더·브랜치에서 일하는지).", z.strictObject({}), async (orch, member) => {
+    await buildLane(orch.store)?.measure();
+    const line = macRosterLine(orch.store), list = JSON.stringify(orch.roster(member.projectId).filter((m) => m.kind !== "secretary"));
+    return reply(line ? `${line}\n${list}` : list);
+  }),
 
   project_now: tool(
     "팀 화면 맨 위 '지금 상황'을 고친다. 전체 상태와 대표에게 필요한 것을 늘 최신으로.",
@@ -1387,7 +1393,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
     },
   ),
   run: tool(
-    "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령(빌드·시험)에는 쓰지 않는다.",
+    "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령은 job 을 줄 때만 받는다: 이 Mac 의 차례대로 서버가 돌리고, 25초 안에 끝나지 않으면 바로 돌아온 뒤 끝날 때 결과로 깨운다.",
     z.strictObject({
       action: z.enum(["start", "stop", "restart", "logs", "list"]),
       name: z.string().trim().min(1).max(40).regex(/^[^\p{C}\p{Z}/\\"'`]+$/u, "띄어쓰기·따옴표 없는 짧은 이름").optional().describe("프로그램 이름(예: web). start 에는 꼭 적는다"),
@@ -1396,6 +1402,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
       screen: z.boolean().optional().describe("브라우저로 여는 화면인가. 기본 true. tsc --watch 처럼 화면이 없으면 false"),
       port: z.number().int().min(1_024).max(65_535).optional().describe("꼭 그 번호여야 할 때만"),
       lines: z.number().int().min(1).max(400).optional().describe("logs 의 줄 수. 기본 80"),
+      job: z.enum(["heavy", "alone"]).optional().describe("끝나는 일을 맡길 때. heavy 는 오래 걸리는 빌드·전체 시험, alone 은 혼자 돌아야 믿을 수 있는 재기"),
     }).refine((a) => a.action !== "start" || a.name !== undefined, "start 에는 name 이 필요하다"),
     async (orch, member, a: RunToolArgs, signal) => reply(await runTool(orch.store, member, a, signal)),
   ),

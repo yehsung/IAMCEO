@@ -171,6 +171,8 @@ export const V34_COLUMNS: readonly (readonly [table: string, column: string, typ
   ["messages", "recall_cuts_json", "TEXT"], // 대표가 잊으라고 해 비서에게 다시 싣지 않을 자리: [[시작, 끝], …](UTF-16) 또는 "all". 글은 담지 않는다
   ["messages", "recall_sources_json", "TEXT"], // MessageSource[](shared/v040.ts): 비서 글의 근거가 된 지난 기록
   ["owner_memories", "until_date", "TEXT"], // 끝나는 날(YYYY-MM-DD). NULL 이면 계속
+  ["member_runs", "job", "TEXT"], // 0.5.0: 맡긴 일이면 heavy | alone. 줄에 선 동안은 state 가 starting 이고 started_at 이 비어 있다
+  ["member_runs", "job_json", "TEXT"], // 0.5.0: JobNote(server/run-jobs.ts)
   ["project_notes", "edited_by_owner", "INTEGER"], // 대표가 앱에서 글을 고쳤으면 1. quote 는 고치기 전의 말이라 지금 글의 근거가 아니다
 ];
 

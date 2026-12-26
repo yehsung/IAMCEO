@@ -136,6 +136,9 @@ import { type BackupHealth, LOGIN_NAMES, SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
 import { lateReason, NEEDS_OVERDUE } from "./late-reason.ts";
 import { BuildLane, installBuildLane } from "./build-lane.ts";
+import { macJobOf, takeMacNotice } from "./mac-facts.ts";
+import { OsMacMeter, type MacMeter } from "./mac-load.ts";
+import { programRuns } from "./runs.ts";
 import { DraftClear } from "./cards/draft-clear.ts";
 import { geminiInjectDir } from "./runner/gemini-inject.ts";
 import { ProvisionalFlows, type ProvisionalAction } from "./flows/provisional.ts";
@@ -331,6 +334,8 @@ export interface OrchestratorDeps {
   loginState?: ((provider: CliProvider) => LoginState) | null;
   /** 0.3.0: 저장 공간 읽기(작업본 15GiB 하한). 없으면 doctor.probeDisk. 시험은 넉넉한 값을 넘긴다. */
   disk?: (path: string) => DiskFacts | null;
+  /** 0.5.0: 이 Mac 의 크기와 여유(mac-load.ts). 시험이 정해 준다. */
+  macMeter?: MacMeter;
   /** 0.3.0: 작업본 쓰기 허용 판정에 쓰는 환경(IAMCEO_WORKTREE_WRITES). 없으면 process.env. */
   worktreeEnv?: NodeJS.ProcessEnv;
   /** 0.4.0(S7): gh 와, GitHub 와 이야기하는 git 의 환경(기본 worktreeEnv). 시험이 가짜 gh 를 PATH 에 둔다. */
@@ -403,6 +408,8 @@ export interface RosterEntry {
   ahead?: number | null;
   dirty?: number | null;
   mergeWaiting?: boolean;
+  /** 0.5.0: 이 팀장의 무거운 일(차례를 기다리거나 도는 것) 한 줄. 턴이 끝나 쉬는 것처럼 보여도 일이 남은 것을 안다. */
+  mac?: string;
 }
 
 /** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. 0.3.0: 비서도 같다(상한이 다 차도 대표 글이 바로 들어간다). */
@@ -942,7 +949,11 @@ export class Orchestrator implements OrchestratorApi {
       store: this.store,
       runDir: join(this.config.home, "run"),
       freeBytes: () => (deps.disk ?? probeDisk)(this.config.home)?.freeBytes ?? null,
-      ownerTurn: memberId => { const rt = this.runtime(memberId); return !!rt.direct || this.deliveryRequestIds(rt.turn?.deliveries ?? []).length > 0; },
+      // 비서 모드에서는 거의 모든 턴이 비서 요청의 일이라 그것으로는 앞뒤가 갈리지 않는다. 대표가 직접 쓴 글과 급한 지시만 먼저다.
+      ownerTurn: memberId => { const rt = this.runtime(memberId); return !!rt.direct || !!rt.turn?.deliveries?.some(d => d.urgent); },
+      canHand: memberId => { const member = this.store.getMember(memberId); return !!member && member.kind !== "secretary" && this.store.getSettings().permissionMode === "bypassPermissions" && flowOn(this.store, member.projectId, "programs") && !!programRuns(this.store); },
+      // 시험에서는 이 Mac 을 재지 않는다: 크기를 모르면 줄은 한 번에 하나이고 처음 값은 끔이다.
+      meter: deps.macMeter ?? (process.env.IAMCEO_TEST === "1" || process.env.NODE_ENV === "test" ? undefined : new OsMacMeter({ disk: () => (deps.disk ?? probeDisk)(this.config.home) })),
       readyNow: memberId => this.interject.readyNow(memberId),
       resumed: memberId => { const member = this.store.getMember(memberId); if (member) this.noteToolProgress(member); },
     }));
@@ -1072,7 +1083,8 @@ export class Orchestrator implements OrchestratorApi {
     }, deps.secretaryAlways ?? SECRETARY_ALWAYS);
     if (this.secretaryGate.on) this.store.secretaryVoice = { setup: id => this.secretaryGate.setupOf(id), silent: id => this.secretaryGate.mute(id), repeats: message => this.secretaryGate.repeats(message) };
     this.idleSleeper = new IdleSleeper({
-      members: () => this.closed || this.recovering ? [] : this.store.listAllMembers(),
+      // 맡긴 일이 남은 팀장은 재우지 않는다: 끝나면 곧 깨워야 한다.
+      members: () => this.closed || this.recovering ? [] : this.store.listAllMembers().filter(member => !this.jobsLeft(member.id)),
       hours: () => this.store.getSettings().idleSleepHours,
       // 인터넷 장애로 일이 끊긴 팀장은 스스로 재우지 않는다(잠든 팀장은 복구가 깨우지 않는다).
       resumable: (member) => this.apiRecovery.holdReason(member.id) !== "api_outage" && this.runnerOf(member).sessionExists?.(this.runnerMember(member, this.store.requireProject(member.projectId))) !== false,
@@ -1163,6 +1175,8 @@ export class Orchestrator implements OrchestratorApi {
       turnContext: memberId => this.runtime(memberId),
       isBusy: member => this.isBusy(member),
       programs: member => this.codexIdleLingering(member) !== null,
+      jobs: member => programRuns(this.store)?.jobs.pending(member.id) ?? [],
+      stopJobs: ids => { void programRuns(this.store)?.stopJobs(ids, "cancelled").catch(e => console.warn("맡긴 일을 멈추지 못했습니다:", (e as Error).message)); },
       attachmentsFor: (member, attachments) => this.ownerFlows.attachmentsFor(member, attachments),
       beginConductor: (project, retainOnFailure) => this.beginConductor(project, retainOnFailure),
       answerDecision: (decisionId, req, relayed) => {
@@ -2132,6 +2146,8 @@ export class Orchestrator implements OrchestratorApi {
     // secretary_mode_off 로 거절되므로, 보고 보완을 보내면 비서가 다시 깨어 거절당하기를 되풀이한다. 보내지 않고 잠재우기(펌프 끝·30초 틱)에 맡긴다.
     if (member.kind === "secretary" && !this.store.secretaryModeOn(member.projectId)) return;
     if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core") return;
+    // 0.5.0: 이 실행이 맡긴 일(run 의 job)이 남았다. 결과는 그 일이 끝나 깨운 턴에서 보고한다(그 턴의 끝에서 다시 본다).
+    if (member.kind === "worker" && programRuns(this.store)?.jobs.awaits(member.id, run.runId)) return;
     const delegated = run.reason === "awaiting_delegation" || this.runtime(member.id).delegated;
     const deliveries = run.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
     const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")) && !isResumeWork(d.text));
@@ -3523,7 +3539,7 @@ export class Orchestrator implements OrchestratorApi {
       const rt = this.runtime(member.id);
       if (rt.starting || rt.reopening || rt.pumping || rt.closing || this.configWrites.has(member.id) || this.terminal.terminalMutations.has(member.id)) throw new ApiError(409, `${member.name}의 세션을 처리하는 중입니다`, "session_busy");
     }
-    const busyNow = (m: Member) => m.status === "working" || m.status === "blocked" || (m.origin !== "manual" && (this.isBusy(m) || this.claudeLingering(m) || this.codexIdleLingering(m) !== null));
+    const busyNow = (m: Member) => m.status === "working" || m.status === "blocked" || this.jobsLeft(m.id) || (m.origin !== "manual" && (this.isBusy(m) || this.claudeLingering(m) || this.codexIdleLingering(m) !== null));
     // 정말 일하는 팀장을 먼저 알린다. 백그라운드 프로그램·뒤 작업만 남은 팀장(쉬는 중으로 보인다)은 그 까닭을 따로 알린다(핫픽스 B·C, 0.2.11 Codex 0.172).
     const programs = (m: Member) => this.lingering(m) ?? this.codexIdleLingering(m);
     const busy = members.find((m) => busyNow(m) && programs(m) === null && !this.claudeLingering(m)) ?? members.find(busyNow);
@@ -3736,6 +3752,9 @@ export class Orchestrator implements OrchestratorApi {
     for (const id of runs) this.urgentStopped.add(id);
     try {
       const result = await stop();
+      // 0.5.0: 멈춘 턴이 맡긴 일도 멈춘다. 다른 턴에 맡긴 것은 그대로 둔다.
+      const jobs = programRuns(this.store), own = jobs ? runs.flatMap(id => { const run = this.store.getExecutionJournal(id); return run ? jobs.jobs.pending(run.memberId).filter(job => job.turn === id).map(job => job.id) : []; }) : [];
+      if (own.length) void jobs!.stopJobs(own, "interrupted").catch(e => console.warn("맡긴 일을 멈추지 못했습니다:", (e as Error).message));
       // 턴 끝 이벤트를 받기 전에 서버가 다시 떠도 묻지 않게 실행 기록에도 적는다(메모리 표식은 재시작으로 사라진다).
       for (const id of runs) this.store.claimExecutionNotice(id, "report", () => {});
       return result;
@@ -5505,6 +5524,8 @@ export class Orchestrator implements OrchestratorApi {
       }
       this.endExecution(member, "interrupted", textRef("why.closed"));
       if (rt.turn) rt.turn.interrupted = true;
+      // 맡긴 일은 이 팀장의 결과를 기다리는 것이라 함께 멈춘다(끝나도 받을 사람이 없다).
+      if (this.jobsLeft(memberId)) await programRuns(this.store)!.stopJobs(programRuns(this.store)!.jobs.pending(memberId).map(job => job.id), "closed").catch(e => console.warn(`${member.name}: 맡긴 일을 멈추지 못했습니다:`, (e as Error).message));
       if (member.origin !== "manual") this.store.patchMember(memberId, { status: "asleep" });
       this.confirmStop(memberId);
       const dropped: string[] = [];
@@ -5577,6 +5598,7 @@ export class Orchestrator implements OrchestratorApi {
       subagentEffort: staffConfig(m.cli, settings).effort,
       ...this.rosterPlace(m, projectCwd),
       ...worktreeRosterFields(this.store, m),
+      ...(mac => mac ? { mac } : {})(macJobOf(this.store, m.id)),
     }));
   }
 
@@ -6441,6 +6463,9 @@ export class Orchestrator implements OrchestratorApi {
       // 0.3.5: PM 의 봉투에는 아무도 하고 있지 않은 항목을 바뀐 때만 한 줄로 싣는다(이것 때문에 깨우지 않는다).
       const openItems = takeOpenItemsNotice(this.store, member, fresh);
       if (openItems) fresh = [...fresh, openItems];
+      // 0.5.0: 일을 나눌 PM 에게 이 Mac 이 바쁠 때만 한 줄.
+      const mac = takeMacNotice(this.store, member, fresh);
+      if (mac) fresh = [...fresh, mac];
     }
     // real-cli-2 P5: Claude 의 압축을 '중단'으로 끊은 뒤 처음 넣는 봉투에는 맨 앞에 그 사실을 밝히는 한 줄을 싣는다. 앞 봉투가 거절돼 대기열에 남은 그 글도,
     // 이어가기 글이 혼자 나가는 봉투(sendablePending)에도 싣는다 — 끊긴 압축 바로 뒤의 입력이 무엇이든 그 앞에 서야 한다.
@@ -7289,13 +7314,16 @@ export class Orchestrator implements OrchestratorApi {
    * 개발 서버처럼 끝나지 않는 프로그램이 정말 멈춘 일을 끝없이 숨기지 않게 하루까지만 본다.
    */
   private workingBehind(member: Member): boolean {
-    return this.claudeLingering(member) && this.store.backgroundAwaitingRuns(member.id).some(run => Date.now() - Date.parse(run.endedAt!) < 86_400_000);
+    return this.jobsLeft(member.id) || this.claudeLingering(member) && this.store.backgroundAwaitingRuns(member.id).some(run => Date.now() - Date.parse(run.endedAt!) < 86_400_000);
   }
+
+  /** 0.5.0: 서버에 맡긴 일(run 의 job)이 기다리거나 돌고 있는가. */
+  private jobsLeft(memberId: string): boolean { return (programRuns(this.store)?.jobs.pending(memberId).length ?? 0) > 0; }
 
   /** 0.4.0(S6): 이 팀장이 자기 폴더의 파일을 지금 바꿀 수 있는가(턴·띄우기·다시 열기·뒤 작업). */
   private folderBusy(member: Member): boolean {
     const rt = this.runtimes.get(member.id);
-    return member.status === "working" || member.status === "blocked" || !!(rt && (rt.starting || rt.reopening || rt.closing || rt.worktreeHold)) || !!this.pendingLifecycle(member.id)
+    return member.status === "working" || member.status === "blocked" || this.jobsLeft(member.id) || !!(rt && (rt.starting || rt.reopening || rt.closing || rt.worktreeHold)) || !!this.pendingLifecycle(member.id)
       || this.isBusy(member) || this.lingering(member) !== null || this.claudeLingering(member) || this.codexIdleLingering(member) !== null;
   }
 
@@ -8495,7 +8523,7 @@ export class Orchestrator implements OrchestratorApi {
     if (!conductor) return;
     const candidates = awake
       // 백그라운드 프로그램만 남은 팀장은 쉬는 중으로 보여도 잠재우기가 거절된다(sleep_background_program). 후보로 권하지 않는다.
-      .filter((m) => (m.status === "idle" || m.status === "waiting") && m.queuedCount === 0 && this.store.listOpenDecisionsByMember(m.id).length === 0 && this.lingering(m) === null && !this.claudeLingering(m) && this.codexIdleLingering(m) === null)
+      .filter((m) => (m.status === "idle" || m.status === "waiting") && m.queuedCount === 0 && this.store.listOpenDecisionsByMember(m.id).length === 0 && this.lingering(m) === null && !this.claudeLingering(m) && this.codexIdleLingering(m) === null && !this.jobsLeft(m.id))
       .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
       .map((m) => m.name);
     const list = candidates.length ? `잠재울 후보(오래된 순): ${candidates.join(", ")}` : "지금 잠재울 수 있는 직원이 없습니다";

@@ -1311,7 +1311,9 @@ export interface TailnetHttpsStatus {
 }
 
 /** providers.gemini 는 Antigravity CLI(agy)가 깔려 있을 때만 싣는다. 없으면 미설치다(agy 가 없는 Mac 에서는 이미 나간 앱이 받는 응답이 그대로다). */
-export interface RuntimeInfo { backend: "core"; core: { installed: boolean; available: boolean; version: string | null; detail: string | null }; providers: Record<"claude" | "codex", ProviderRuntimeInfo> & Partial<Record<"gemini", ProviderRuntimeInfo>> }
+export interface RuntimeInfo { backend: "core"; core: { installed: boolean; available: boolean; version: string | null; detail: string | null }; providers: Record<"claude" | "codex", ProviderRuntimeInfo> & Partial<Record<"gemini", ProviderRuntimeInfo>>;
+  /** 0.5.0: AI 를 고르지 않으면 본사 AI·PM 이 시작할 AI(server/ai-pick.ts). 깔린 것이 하나도 없으면 null: 이때 프로젝트를 만들며 chiefCli 를 빼면 나중에 설치한 AI 로 시작한다. */
+  leadCli?: CliProvider | null }
 /**
  * login(0.4.0): 이 Mac 에 그 CLI 의 로그인 기록이 있는가. 확실할 때만 yes·no 이고, 없으면 옛 서버다. Gemini 는 남는 기록이 없어 늘 unknown 이다.
  * ready(0.4.0): 계정을 실제로 읽어 본 마지막 답(지금 쓸 수 있는가). 아직 읽지 않았으면 없다. 새 프로젝트 창의 비서 AI 처음 값과 안내 카드가 본다.

@@ -8,6 +8,7 @@ import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_GIT_HOOKS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_SECRETARY_CHECK_ID, DOCTOR_TERMINAL_TOOLS_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
 import { englishOf } from "../shared/error-codes.ts";
+import { LEAD_AI_ORDER } from "./ai-pick.ts";
 import { codexOtherSignIn } from "./cli-login.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
@@ -86,6 +87,8 @@ export interface DoctorFacts {
   engine: EngineFacts;
   /** gemini(Antigravity CLI)는 선택 칸이다. 없으면 깔려 있지 않은 것으로 본다. */
   providers: Record<"claude" | "codex", ProviderFacts> & Partial<Record<"gemini", ProviderFacts>>;
+  /** 0.5.0: Claude 로 대화한 적이 있는 총괄·팀장이 있다(처음 값만 Claude 이고 연 적이 없는 세션은 세지 않는다). 모르면 null 이거나 없다. */
+  claudeInUse?: boolean | null;
   /** Codex 를 쓰는 총괄·팀장이 있다. 모르면 null(선택 기능으로 본다). */
   codexInUse: boolean | null;
   /** Gemini 를 쓰는 총괄·팀장이 있다. 모르면 null 이거나 없다(쓰지 않는 것으로 본다). */
@@ -248,29 +251,52 @@ function terminalOnlyCheck(f: DoctorFacts, lang: DoctorLang, found: { dir: strin
     fix: found.pending ? t(lang, "추가해 두었습니다. 서버나 Mac을 다시 시작하면 적용됩니다.", "It has been added. It takes effect once the server or the Mac restarts.")
       : t(lang, "다시 설치하지 않아도 됩니다. 추가한 뒤 서버나 Mac을 다시 시작하면 됩니다.", "You don't need to reinstall it. Add it, then restart the server or the Mac."),
     more: t(lang, "터미널에서 서버 다시 시작: iamceo service install --restart", "Restart the server in Terminal: iamceo service install --restart"),
-    ...(line.state === "fail" ? { problem: found.pending ? t(lang, `서버를 다시 시작하면 ${line.name}를 쓸 수 있습니다`, `Restart the server to start using ${line.name}`)
+    ...(line.state === "fail" || line.state === "warn" ? { problem: found.pending ? t(lang, `서버를 다시 시작하면 ${line.name}를 쓸 수 있습니다`, `Restart the server to start using ${line.name}`)
       : t(lang, `이 Mac에 있는 ${line.name}를 IAMCEO가 찾지 못합니다`, `IAMCEO can't find ${line.name} on this Mac`) } : {}),
     actions: [{ kind: "service_path_add", dir: found.dir, commands: [line.command], pending: found.pending, label: line.name }] };
 }
+
+/** 0.5.0: 셋 중 하나만 쓸 수 있으면 된다. 깔려 있고 '로그인 안 됨'으로 확인되지 않은 것을 쓸 수 있는 것으로 본다. */
+const usableAi = (f: DoctorFacts): boolean => LEAD_AI_ORDER.some(cli => f.providers[cli]?.installed && f.providers[cli]?.login !== "no");
+/**
+ * 쓸 수 있는 AI 가 하나도 없을 때 그것을 문제로 알릴 줄 하나. 있으면 null 이고, 이때 나머지 AI 의 줄은 문제가 되지 않는다.
+ * 깔려 있는 것(로그인만 남았다), 터미널에만 있는 것(폴더만 더하면 된다), 아무것도 없으면 Claude 줄 차례다.
+ */
+function blockedAi(f: DoctorFacts): CliProvider | null {
+  if (usableAi(f)) return null;
+  return LEAD_AI_ORDER.find(cli => f.providers[cli]?.installed) ?? LEAD_AI_ORDER.find(cli => terminalFolder(f, CLI_INFO[cli].program)) ?? "claude";
+}
+/** 깔려 있지 않은 AI 의 판정: 그것이 까닭이면 문제, 쓰던 팀장이 있으면 확인 필요(다른 AI 도 없으면 문제), 아니면 선택. */
+function missingAiState(f: DoctorFacts, cli: CliProvider, inUse: boolean): DoctorCheck["state"] {
+  const blocked = blockedAi(f);
+  return blocked === cli || (blocked && inUse) ? "fail" : inUse ? "warn" : "unknown";
+}
+const notInstalled = (lang: DoctorLang) => t(lang, "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다", "Not installed · optional");
 
 function claudeCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const p = f.providers.claude;
   const version = versionOf(f, "claude");
   const installed = t(lang, `설치됨${version ? ` · ${version}` : ""}`, `Installed${version ? ` · ${version}` : ""}`) + newVersionNote(f, "claude", lang);
   if (!p.installed) {
-    const terminal = terminalFolder(f, CLI_INFO.claude.program);
-    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "claude", title: "Claude Code", name: "Claude Code", command: CLI_INFO.claude.program, state: "fail" });
-    return check("claude", "fail", "Claude Code", t(lang, "Claude Code를 찾지 못했습니다", "Claude Code was not found"),
+    const terminal = terminalFolder(f, CLI_INFO.claude.program), inUse = f.claudeInUse === true, state = missingAiState(f, "claude", inUse);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "claude", title: "Claude Code", name: "Claude Code", command: CLI_INFO.claude.program, state });
+    if (blockedAi(f) === "claude") return check("claude", "fail", "Claude Code", t(lang, "Claude Code, Codex CLI, Antigravity CLI(Gemini)를 모두 찾지 못했습니다", "None of Claude Code, the Codex CLI or the Antigravity CLI (Gemini) was found"),
+      t(lang, "셋 중 하나만 설치하고 로그인하면 됩니다. Claude Code(claude.com/claude-code)라면 터미널에서 claude를, Codex CLI(npm install -g @openai/codex)라면 codex를, Antigravity CLI(antigravity.google)라면 agy를 한 번 실행해 로그인하세요.",
+        "You only need one of the three, signed in. Install Claude Code (claude.com/claude-code) and run claude, the Codex CLI (npm install -g @openai/codex) and run codex, or the Antigravity CLI (antigravity.google) and run agy once in Terminal to sign in."),
+      t(lang, "이 Mac에 쓸 수 있는 AI가 없습니다", "This Mac has no AI to work with"));
+    if (inUse) return check("claude", state, "Claude Code", t(lang, "Claude Code를 쓰는 세션이 있는데 Claude Code를 찾지 못했습니다", "Some sessions use Claude Code, but it was not found"),
       t(lang, "Claude Code를 설치하고(claude.com/claude-code) 터미널에서 claude를 한 번 실행해 로그인하세요.",
         "Install Claude Code (claude.com/claude-code), then run claude once in Terminal and sign in."),
-      t(lang, "Claude Code가 설치되어 있지 않습니다", "Claude Code isn't installed"));
+      t(lang, "Claude Code가 설치되어 있지 않아 Claude 팀장이 일할 수 없습니다", "Claude sessions can't work because Claude Code isn't installed"));
+    return { ...check("claude", "unknown", "Claude Code", notInstalled(lang)), unused: true };
   }
   if (p.login === "yes") return check("claude", "ok", "Claude Code", `${installed} · ${t(lang, "로그인됨", "signed in")}`);
   if (p.login === "no") {
-    return check("claude", "warn", "Claude Code", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
+    const optional = f.claudeInUse === false && usableAi(f);
+    return { ...check("claude", blockedAi(f) === "claude" ? "fail" : optional ? "unknown" : "warn", "Claude Code", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
       t(lang, "로그인하지 않으면 팀장이 시작하지 못하고 멈춥니다. 앱의 설정 → AI 모델 → AI 계정에서 로그인하거나, 터미널에서 claude를 실행해 로그인하세요.",
         "Without it, sessions stop right after starting. Sign in under Settings → AI models → AI accounts in the app, or run claude in Terminal."),
-      t(lang, "Claude Code에 로그인해야 합니다", "Sign in to Claude Code"));
+      t(lang, "Claude Code에 로그인해야 합니다", "Sign in to Claude Code")), ...(optional ? { unused: true as const } : {}) };
   }
   return check("claude", "unknown", "Claude Code", `${installed} · ${t(lang, "로그인은 세션을 열 때 확인합니다", "sign-in is checked when a session starts")}`);
 }
@@ -280,21 +306,23 @@ function codexCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const version = versionOf(f, "codex");
   const installed = t(lang, `설치됨${version ? ` · ${version}` : ""}`, `Installed${version ? ` · ${version}` : ""}`) + newVersionNote(f, "codex", lang);
   if (!p.installed) {
-    const terminal = terminalFolder(f, CLI_INFO.codex.program);
-    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "codex", title: "Codex", name: "Codex", command: CLI_INFO.codex.program, state: f.codexInUse ? "fail" : "unknown" });
+    const terminal = terminalFolder(f, CLI_INFO.codex.program), state = missingAiState(f, "codex", f.codexInUse === true);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "codex", title: "Codex", name: "Codex", command: CLI_INFO.codex.program, state });
     if (f.codexInUse) {
-      return check("codex", "fail", "Codex", t(lang, "Codex를 쓰는 세션이 있는데 Codex를 찾지 못했습니다", "Some sessions use Codex, but Codex was not found"),
+      return check("codex", state, "Codex", t(lang, "Codex를 쓰는 세션이 있는데 Codex를 찾지 못했습니다", "Some sessions use Codex, but Codex was not found"),
         t(lang, "Codex CLI를 설치하고(npm install -g @openai/codex) 터미널에서 codex를 한 번 실행해 로그인하세요.",
           "Install the Codex CLI (npm install -g @openai/codex), then run codex once in Terminal and sign in."),
         t(lang, "Codex가 설치되어 있지 않아 Codex 팀장이 일할 수 없습니다", "Codex sessions can't work because Codex isn't installed"));
     }
-    return { ...check("codex", "unknown", "Codex", t(lang, "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다", "Not installed · optional")), unused: true };
+    return { ...check("codex", "unknown", "Codex", notInstalled(lang)), unused: true };
   }
   if (p.login === "yes") return check("codex", "ok", "Codex", `${installed} · ${t(lang, "로그인됨", "signed in")}`);
   if (p.login === "no") {
-    return { ...check("codex", f.codexInUse === false ? "unknown" : "warn", "Codex", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
+    // 다른 AI 도 쓸 수 없으면 '쓰지 않는 것'이 아니다: 여기에 로그인하면 시작할 수 있다.
+    const optional = f.codexInUse === false && usableAi(f);
+    return { ...check("codex", blockedAi(f) === "codex" ? "fail" : optional ? "unknown" : "warn", "Codex", `${installed} · ${t(lang, "로그인 기록을 찾지 못했습니다", "no sign-in found")}`,
       t(lang, "Codex를 쓰려면 앱의 설정 → AI 모델 → AI 계정에서 로그인하거나, 터미널에서 codex를 실행해 로그인하세요.", "To use Codex, sign in under Settings → AI models → AI accounts in the app, or run codex in Terminal."),
-      t(lang, "Codex에 로그인해야 합니다", "Sign in to Codex")), ...(f.codexInUse === false ? { unused: true as const } : {}) };
+      t(lang, "Codex에 로그인해야 합니다", "Sign in to Codex")), ...(optional ? { unused: true as const } : {}) };
   }
   return check("codex", "unknown", "Codex", `${installed} · ${t(lang, "로그인은 세션을 열 때 확인합니다", "sign-in is checked when a session starts")}`);
 }
@@ -311,21 +339,25 @@ const GEMINI_ACTIVE_RECENT_MS = 7 * 86_400_000;
  */
 function geminiCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck | null {
   const p = f.providers.gemini;
-  const inUse = f.geminiInUse === true;
-  if (!p?.installed && !inUse) return null;
+  const inUse = f.geminiInUse === true, blocked = blockedAi(f) === "gemini";
+  if (!p?.installed && !inUse && !blocked) return null;
   const id = DOCTOR_GEMINI_CHECK_ID, title = CLI_INFO.gemini.short;
   const firstRun = t(lang, "이 Mac의 터미널에서 agy를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝내세요.",
     "run agy once in Terminal on this Mac to sign in and finish the first-run setup (terms).");
   if (!p?.installed) {
-    const terminal = terminalFolder(f, CLI_INFO.gemini.program);
-    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id, title, name: "Antigravity CLI", command: CLI_INFO.gemini.program, state: "fail" });
-    return { id, state: "fail", title, problem: t(lang, "Antigravity CLI가 설치되어 있지 않아 Gemini 팀장이 일할 수 없습니다", "Gemini sessions can't work because the Antigravity CLI isn't installed"),
+    const terminal = terminalFolder(f, CLI_INFO.gemini.program), state = missingAiState(f, "gemini", inUse);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id, title, name: "Antigravity CLI", command: CLI_INFO.gemini.program, state });
+    return { id, state, title, problem: t(lang, "Antigravity CLI가 설치되어 있지 않아 Gemini 팀장이 일할 수 없습니다", "Gemini sessions can't work because the Antigravity CLI isn't installed"),
       detail: t(lang, "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다", "Some sessions use Gemini, but the Antigravity CLI (agy) was not found"),
       fix: t(lang, `Antigravity CLI를 설치한 뒤(curl -fsSL https://antigravity.google/cli/install.sh | bash) ${firstRun}`,
         `Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then ${firstRun}`) };
   }
   const version = versionOf(f, "gemini");
   const installed = t(lang, `Antigravity CLI 설치됨${version ? ` · ${version}` : ""}`, `Antigravity CLI installed${version ? ` · ${version}` : ""}`) + newVersionNote(f, "gemini", lang);
+  // 0.5.0: 서버가 계정을 읽어 로그인이나 첫 설정이 남은 것을 확인했을 때만 "no" 다(serverDoctorFacts). 쓰지 않으면 예전처럼 권하지 않는다.
+  if (p.login === "no" && (blocked || inUse)) return { id, state: blocked ? "fail" : "warn", title, detail: `${installed} · ${t(lang, "로그인이나 첫 설정이 남았습니다", "sign-in or first-run setup is not finished")}`,
+    fix: t(lang, `앱의 설정 → AI 모델 → AI 계정에서 로그인하거나, ${firstRun}`, `Sign in under Settings → AI models → AI accounts in the app, or ${firstRun}`),
+    problem: t(lang, "Gemini에 로그인해야 합니다", "Sign in to Gemini") };
   const activeAt = f.geminiActiveAt ? Date.parse(f.geminiActiveAt) : NaN;
   const age = f.now.getTime() - activeAt;
   if (Number.isFinite(age) && age <= GEMINI_ACTIVE_RECENT_MS) {
@@ -885,6 +917,7 @@ export interface ServerDoctorInput {
   tailnetSeen: boolean;
   /** 지금 확인된 Tailscale 주소(서버의 주소 감지). */
   detectedTailnet: string[];
+  claudeInUse?: boolean | null;
   codexInUse: boolean | null;
   /**
    * Gemini 를 쓰는 총괄·팀장(보관하지 않은 프로젝트)의 id. 하나라도 있으면 쓰는 것으로 본다. 없거나 모르면 비우거나 뺀다.
@@ -929,8 +962,9 @@ export async function serverDoctorFacts(input: ServerDoctorInput): Promise<Docto
     providers: {
       claude: { installed: runtime?.providers.claude.installed ?? probes.installed(config.claudeBin), login: probes.login("claude", homes) },
       codex: { installed: runtime?.providers.codex.installed ?? probes.installed(config.codexBin ?? "codex"), login: probes.login("codex", homes) },
-      ...(geminiInstalled ? { gemini: { installed: true, login: probes.login("gemini", homes) } } : {}),
+      ...(geminiInstalled ? { gemini: { installed: true, login: runtime?.providers.gemini?.ready === "login_needed" ? "no" as const : probes.login("gemini", homes) } } : {}),
     },
+    claudeInUse: input.claudeInUse ?? null,
     codexInUse: input.codexInUse,
     geminiInUse: geminiMemberIds ? geminiMemberIds.length > 0 : null,
     geminiActiveAt: geminiMemberIds ? geminiLastActiveAt(config.home, geminiMemberIds) : null,
@@ -1002,6 +1036,7 @@ export async function localDoctorFacts(input: LocalDoctorInput): Promise<DoctorF
       codex: { installed: probes.installed(codexBin), login: probes.login("codex", homes) },
       ...(probes.installed(geminiBin) ? { gemini: { installed: true, login: probes.login("gemini", homes) } } : {}),
     },
+    claudeInUse: config ? readClaudeInUse(config.dbPath) : null,
     codexInUse: config ? readCodexInUse(config.dbPath) : null,
     geminiInUse: geminiMemberIds ? geminiMemberIds.length > 0 : null,
     geminiActiveAt: geminiMemberIds ? geminiLastActiveAt(input.home, geminiMemberIds) : null,
@@ -1035,6 +1070,11 @@ function readTailnetSeen(dbPath: string): boolean {
 
 function readCodexInUse(dbPath: string): boolean | null {
   return readDb<boolean | null>(dbPath, db => !!db.query("SELECT 1 FROM members m JOIN projects p ON p.id = m.project_id WHERE m.cli = 'codex' AND p.archived = 0 LIMIT 1").get(), null);
+}
+
+/** Claude 는 고르기 전의 처음 값이기도 해서, 대화를 시작한 적이 있는 세션만 센다. */
+function readClaudeInUse(dbPath: string): boolean | null {
+  return readDb<boolean | null>(dbPath, db => !!db.query("SELECT 1 FROM members m JOIN projects p ON p.id = m.project_id WHERE m.cli = 'claude' AND m.session_id IS NOT NULL AND p.archived = 0 LIMIT 1").get(), null);
 }
 
 /** 비서 모드를 켠(보관하지 않은) 프로젝트가 하나라도 있는가. settings 의 secretaryMode 는 프로젝트 id → 설정이다(store.ts). */

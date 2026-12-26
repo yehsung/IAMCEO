@@ -4,17 +4,12 @@
 // - 모르는 것(unknown: 읽기가 늦거나 실패)은 못 쓰는 것으로 보지 않는다. Gemini 를 모르면 Gemini 그대로다.
 // - 모델도 목록에서 고른다: Claude 는 별칭(늘 지금 판을 가리킨다), Codex 는 그 계정의 모델 목록에 적힌 설명을 본다.
 import type { CliProvider, SecretaryAiPick, SecretaryAiState } from "../shared/types.ts";
+import { aiBlocked, pickAi, SECRETARY_AI_ORDER } from "./ai-pick.ts";
 import type { ModelList } from "./models.ts";
 import { SECRETARY_GEMINI_DEFAULT } from "./secretary-conversation.ts";
 
-/** 저절로 고르는 차례. */
-export const SECRETARY_AI_ORDER: readonly CliProvider[] = ["gemini", "claude", "codex"];
-
 /** 설정 화면이 비서 AI 를 물을 때와 비서를 켤 때 로그인 확인 하나를 기다리는 가장 긴 시간. */
 export const SECRETARY_AI_WAIT_MS = 3_000;
-
-/** 지금 쓸 수 없다고 아는 상태인가(모르면 아니다). */
-export const secretaryAiBlocked = (state: SecretaryAiState | undefined): boolean => state === "not_installed" || state === "login_needed";
 
 /**
  * 고른 적이 없는 프로젝트의 비서 AI. Gemini 를 쓸 수 있으면(또는 모르면) 다른 CLI 는 묻지 않는다(계정 확인 명령을 띄우지 않는다).
@@ -26,15 +21,11 @@ export async function pickSecretaryAi(read: (cli: CliProvider) => Promise<Secret
     const states: SecretaryAiPick["states"] = {};
     for (const cli of allowed) {
       states[cli] = await read(cli);
-      if (!secretaryAiBlocked(states[cli])) return { cli, states };
+      if (!aiBlocked(states[cli])) return { cli, states };
     }
     return { cli: null, states };
   }
-  const [first, ...others] = SECRETARY_AI_ORDER;
-  const states: SecretaryAiPick["states"] = { [first!]: await read(first!) };
-  if (!secretaryAiBlocked(states[first!])) return { cli: first!, states };
-  await Promise.all(others.map(async cli => { states[cli] = await read(cli); }));
-  return { cli: others.find(cli => states[cli] === "ready") ?? others.find(cli => states[cli] === "unknown") ?? null, states };
+  return pickAi(SECRETARY_AI_ORDER, read);
 }
 
 /**

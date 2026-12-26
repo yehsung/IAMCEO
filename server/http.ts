@@ -2459,6 +2459,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       tailnetHttps: httpsStatus,
       tailnetSeen: store.tailnetSeen() !== null,
       detectedTailnet: (() => { try { return detect(); } catch { return []; } })(),
+      claudeInUse: store.listAllMembers().some(member => activeProjects.has(member.projectId) && member.cli === "claude" && !!member.sessionId),
       codexInUse: store.listAllMembers().some(member => activeProjects.has(member.projectId) && member.cli === "codex"),
       geminiMemberIds: store.listAllMembers().filter(member => activeProjects.has(member.projectId) && member.cli === "gemini").map(member => member.id),
       // D9 의 CLI 버전 캐시를 쓴다(실행 파일이 그대로면 --version 을 다시 부르지 않는다). 없으면(시험) 모른다.

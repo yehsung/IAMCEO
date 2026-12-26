@@ -487,6 +487,38 @@ import UIKit
         XCTAssertEqual(DefaultProvider.choice(lead: nil, installed: ["claude": false, "codex": false, "gemini": true]), "claude")
     }
 
+    /// 0.5.0: 셋 중 하나만 있는 Mac. 총괄이 없거나 총괄의 AI 를 못 쓰면 서버가 고른 AI 로 시작한다.
+    @MainActor func testDefaultProviderTakesTheServersPickWhenTheLeadCannotBeUsed() throws {
+        let store = AppStore(persistCredentials: false)
+        defer { store.prepareForReplacement() }
+        func runtime(_ json: String) throws -> RuntimeDiagnostics { try JSONDecoder().decode(RuntimeDiagnostics.self, from: Data(json.utf8)) }
+        store.runtime = try runtime(#"{"providers":{"claude":{"installed":true,"ready":"login_needed"},"codex":{"installed":true,"ready":"ready"}},"leadCli":"codex"}"#)
+        XCTAssertEqual(DefaultProvider.choice(in: store), "codex", "Claude Code 가 깔려 있어도 로그인된 Codex")
+        store.runtime = try runtime(#"{"providers":{"claude":{"installed":false},"codex":{"installed":false}},"leadCli":null}"#)
+        XCTAssertEqual(DefaultProvider.choice(in: store), "claude")
+        XCTAssertTrue(DefaultProvider.nothingInstalled(picked: false, runtime: store.runtime))
+        XCTAssertFalse(DefaultProvider.nothingInstalled(picked: true, runtime: store.runtime))
+        XCTAssertNil(DefaultProvider.sent("claude", picked: false, runtime: store.runtime), "아무것도 없으면 나중에 설치한 AI 로 시작하게 비워 보낸다")
+        XCTAssertEqual(DefaultProvider.sent("claude", picked: true, runtime: store.runtime), "claude")
+        // 옛 서버는 이 칸이 없다: 늘 보내고, 처음 값도 예전 규칙이다.
+        let old = try runtime(#"{"providers":{"claude":{"installed":false},"codex":{"installed":false}}}"#)
+        XCTAssertFalse(old.picksLead); XCTAssertFalse(DefaultProvider.nothingInstalled(picked: false, runtime: old))
+        XCTAssertEqual(DefaultProvider.sent("claude", picked: false, runtime: old), "claude")
+        XCTAssertEqual(DefaultProvider.sent("claude", picked: false, runtime: nil), "claude")
+        // 지금 프로젝트의 총괄을 따라 서버의 값과 달라졌으면 보낸다.
+        let both = try runtime(#"{"providers":{"claude":{"installed":true},"codex":{"installed":true}},"leadCli":"claude"}"#)
+        XCTAssertEqual(DefaultProvider.sent("codex", picked: false, runtime: both), "codex")
+        XCTAssertNil(DefaultProvider.sent("claude", picked: false, runtime: both))
+    }
+
+    /// 0.5.0: 옛 서버의 점검표에서도 셋 중 하나가 있으면 Claude Code 가 없는 것은 문제가 아니다.
+    func testFallbackChecklistNeedsOnlyOneAI() {
+        func claude(_ providers: [String: ProviderRuntime]) -> DoctorCheck? { DoctorReport.fallback(RuntimeDiagnostics(providers: providers)).first { $0.id == "claude" } }
+        XCTAssertEqual(claude(["claude": ProviderRuntime(installed: false), "codex": ProviderRuntime(installed: true)])?.state, "unknown")
+        XCTAssertEqual(claude(["claude": ProviderRuntime(installed: false), "codex": ProviderRuntime(installed: false), "gemini": ProviderRuntime(installed: true)])?.unused, true)
+        XCTAssertEqual(claude(["claude": ProviderRuntime(installed: false), "codex": ProviderRuntime(installed: false)])?.state, "warn")
+    }
+
     /// 새 팀장·새 프로젝트 시트가 모델 목록(Gemini 포함)을 받기 전에 열리면 고르는 칸에 Gemini 가 없어 총괄이 Gemini 여도 Claude 로 정해진다.
     /// 목록이 온 뒤 고르는 칸이 바뀌면 다시 맞춘다. 사용자가 칸을 직접 고른 뒤에는 건드리지 않는다.
     func testSheetDefaultFollowsAGeminiLeadOnceTheModelListArrives() async throws {

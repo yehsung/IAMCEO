@@ -137,6 +137,8 @@ export const ERROR_CODES = {
   session_start_failed: { ko: "세션을 띄우지 못했습니다", en: "Couldn't start the session" },
   // 0.4.0: AI CLI 를 찾지 못해 세션을 띄우지 못했다(session_start_failed 의 reason). 이름을 끼우지 않고 CLI 마다 문장을 두어 영어 화면에서도 온전히 바뀐다.
   launch_cwd_missing: { ko: "작업 폴더가 없습니다", en: "The working folder doesn't exist" },
+  // 0.5.0: 셋 중 하나도 없다. 아직 AI 를 고르지 않은 본사·PM 이다.
+  ai_not_installed: { ko: "서버 Mac에 쓸 수 있는 AI가 없습니다. Claude Code, Codex CLI, Antigravity CLI(Gemini) 중 하나를 설치하고 로그인하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "There's no AI to use on the server Mac. Install Claude Code, Codex CLI, or Antigravity CLI (Gemini) and sign in. If one is already installed, check Runtime in Settings › AI models" },
   claude_not_installed: { ko: "서버 Mac에서 Claude Code를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Claude Code on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
   codex_not_installed: { ko: "서버 Mac에서 Codex CLI를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Codex CLI on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
   gemini_not_installed: { ko: "서버 Mac에서 Antigravity CLI(Gemini)를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Antigravity CLI (Gemini) on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
@@ -386,6 +388,7 @@ export const ERROR_CODES = {
   held_legacy_session: { ko: "이전 실행기의 세션입니다. 새 core 세션이 필요합니다", en: "This is a session from the previous engine. A new core session is needed" },
   held_blocked: { ko: "승인 창 앞에서 멈춤", en: "Stopped at an approval prompt" },
   held_login: { ko: "로그인이 필요해 기다립니다. 설정 › AI 모델 › AI 계정에서 로그인하면 이어 갑니다", en: "Waiting because you need to sign in. Sign in from Settings › AI models › AI accounts to continue" },
+  held_ai_missing: { ko: "이 Mac에 AI가 없어 기다립니다. Claude Code, Codex CLI, Antigravity CLI(Gemini) 중 하나를 설치하고 로그인하면 저절로 전달합니다", en: "Waiting because there's no AI on this Mac. Install Claude Code, Codex CLI, or Antigravity CLI (Gemini) and sign in, and this will be delivered on its own" },
   held_claude_missing: { ko: "이 Mac에 Claude Code가 없어 시작하지 못했습니다. 설치하고 로그인하거나 팀 화면에서 다른 AI로 바꾸면 전달합니다", en: "Couldn't start because Claude Code isn't on this Mac. Install it and sign in, or switch to another AI in Team, and this will be delivered" },
   held_codex_missing: { ko: "이 Mac에 Codex CLI가 없어 시작하지 못했습니다. 설치하고 로그인하거나 팀 화면에서 다른 AI로 바꾸면 전달합니다", en: "Couldn't start because Codex CLI isn't on this Mac. Install it and sign in, or switch to another AI in Team, and this will be delivered" },
   held_gemini_missing: { ko: "이 Mac에 Antigravity CLI(Gemini)가 없어 시작하지 못했습니다. 설치하고 로그인하거나 팀 화면에서 다른 AI로 바꾸면 전달합니다", en: "Couldn't start because Antigravity CLI (Gemini) isn't on this Mac. Install it and sign in, or switch to another AI in Team, and this will be delivered" },

@@ -7,7 +7,7 @@
 // 문지기(SECRETARY_ALWAYS)가 꺼져 있으면 on 이 거짓이고 아무 데서도 부르지 않는다.
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import type { CliProvider, Member, Message, SecretaryModeSetting, SecretarySetup } from "../shared/types.ts";
-import { SECRETARY_NEEDS_AI_NOTE } from "./hold-codes.ts";
+import { AI_MISSING_NOTE, SECRETARY_NEEDS_AI_NOTE } from "./hold-codes.ts";
 import { CoreError } from "./runner/core-client.ts";
 import type { RunnerStartResult } from "./runner/types.ts";
 import { adoptionOf } from "./secretary-carry.ts";
@@ -16,7 +16,8 @@ import { ApiError, type AppliedConfig, type Store } from "./store.ts";
 
 /** 쓸 AI 가 없어 비서를 띄우지 않았다. 띄우기 실패가 아니다. */
 export class SecretaryNeedsAi extends ApiError {
-  constructor() { super(409, SECRETARY_NEEDS_AI_NOTE, "held_secretary_ai"); }
+  /** none(0.5.0): 이 Mac 에 AI 가 하나도 없고, 무엇을 설치하든 그 AI 로 시작한다. */
+  constructor(none = false) { super(409, none ? AI_MISSING_NOTE : SECRETARY_NEEDS_AI_NOTE, none ? "held_ai_missing" : "held_secretary_ai"); }
 }
 
 /** 전부터 그 AI 로 말하던 비서를 다시 열 때 로그인 확인을 기다리는 시간. 늦으면 마지막으로 읽은 값을 쓴다: 부를 때마다 늦어지지 않게. */
@@ -33,6 +34,8 @@ type Needs = Extract<SecretaryStart, { needs: unknown }>["needs"];
 
 interface Trouble {
   blocked: Needs | null;
+  /** 0.5.0: 깔린 AI 가 하나도 없고, 무엇을 설치하든 그 AI 로 시작한다. */
+  none?: boolean;
   /** 잇달아 띄우지 못한 횟수와 마지막 까닭. */
   failures: number;
   error: string | null;
@@ -52,6 +55,8 @@ export interface SecretaryGatePort {
   desiredConfig(member: Member): AppliedConfig;
   dropGeminiRun(memberId: string): void;
   pump(memberId: string): void;
+  /** 0.5.0: 대표가 AI 를 고르지 않아 PM 을 따라 AI 가 바뀔 수 있는 비서인가(lead-ai.ts). */
+  follows?(projectId: string): boolean;
   now?(): number;
 }
 
@@ -73,6 +78,8 @@ export class SecretaryGate {
   /** 비서가 다시 말하게 된 때. 그 앞에 쌓인 소식은 대표가 이미 알림으로 받았다. */
   private readonly voiceBack = new Map<string, string>();
   private readonly checking = new Set<string>();
+  /** 살피는 사이에 또 살펴 달라고 한 프로젝트. 그사이 고른 AI 가 바뀌었을 수 있다. */
+  private readonly again = new Set<string>();
   private probedAt: number | null = null;
 
   constructor(private readonly port: SecretaryGatePort, public on: boolean) {}
@@ -101,7 +108,8 @@ export class SecretaryGate {
     return !!trouble && (!!trouble.blocked || trouble.failures >= SETUP_FAILURES);
   }
   /** 비서 앞 글을 보류할 때 대표에게 보일 까닭. 평소의 글이면 null. */
-  note(projectId: string): string | null { return this.troubles.get(projectId)?.blocked ? SECRETARY_NEEDS_AI_NOTE : null; }
+  note(projectId: string): string | null { const trouble = this.troubles.get(projectId); return !trouble?.blocked ? null : trouble.none ? AI_MISSING_NOTE : SECRETARY_NEEDS_AI_NOTE; }
+  private none(projectId: string, states: AiReadinessMap): boolean { return ALL.every(cli => states[cli] === "not_installed") && !!this.port.follows?.(projectId); }
 
   /** 지금은 띄워 보지 않고 글을 보류할 때인가. ownerWaiting: 아직 보류한 적 없는 대표의 글이 있다. */
   waiting(projectId: string, ownerWaiting: boolean): boolean {
@@ -163,10 +171,11 @@ export class SecretaryGate {
   }
 
   private async pass(member: Member): Promise<Member> {
-    const trace = readSecretaryAiTrace(this.port.store, member.projectId), decision = decideSecretaryStart(trace, await this.states(trace, true));
+    const trace = readSecretaryAiTrace(this.port.store, member.projectId), states = await this.states(trace, true), decision = decideSecretaryStart(trace, states);
     if ("needs" in decision) {
-      this.trouble(member.projectId, t => ({ blocked: decision.needs, failures: 0, error: null, tries: t.tries + 1 }));
-      throw new SecretaryNeedsAi();
+      const none = this.none(member.projectId, states);
+      this.trouble(member.projectId, t => ({ blocked: decision.needs, none, failures: 0, error: null, tries: t.tries + 1 }));
+      throw new SecretaryNeedsAi(none);
     }
     return this.dress(member, trace, decision.start);
   }
@@ -220,7 +229,7 @@ export class SecretaryGate {
   // ---- 다시 보기 ----
   /** 쓸 수 있는 AI 가 생겼을 수 있다(로그인을 확인했다). 막힌 비서를 모두 다시 본다. 기다리지 않는다. */
   recheck(): void {
-    if (this.on) for (const [projectId, trouble] of this.troubles) if (trouble.blocked) void this.check(projectId, false);
+    if (this.on) for (const [projectId, trouble] of this.troubles) if (trouble.blocked) { if (this.checking.has(projectId)) this.again.add(projectId); else void this.check(projectId, false); }
   }
   /** 30초 점검. 막힌 비서는 늘어나는 간격으로, 자고 있는 비서는 처음과 30분마다 살핀다(소식이 묶이기 전에 안다). */
   tick(): void {
@@ -246,12 +255,12 @@ export class SecretaryGate {
     if (this.checking.has(projectId) || this.starting.get(projectId) || live(secretary)) return;
     this.checking.add(projectId);
     try {
-      const trace = readSecretaryAiTrace(store, projectId), decision = decideSecretaryStart(trace, await this.states(trace, false));
+      const trace = readSecretaryAiTrace(store, projectId), states = await this.states(trace, false), decision = decideSecretaryStart(trace, states);
       if (this.port.closed() || this.starting.get(projectId)) return;
-      if ("needs" in decision) this.trouble(projectId, t => ({ blocked: decision.needs, failures: 0, error: null, tries: t.tries + (counted ? 1 : 0) }));
+      if ("needs" in decision) this.trouble(projectId, t => ({ blocked: decision.needs, none: this.none(projectId, states), failures: 0, error: null, tries: t.tries + (counted ? 1 : 0) }));
       else if (this.troubles.get(projectId)?.blocked) { this.clear(projectId); this.port.pump(secretary.id); }
     } catch (e) { console.warn(`${projectId}: 비서가 쓸 AI 를 확인하지 못했습니다:`, (e as Error).message); }
-    finally { this.checking.delete(projectId); }
+    finally { this.checking.delete(projectId); if (this.again.delete(projectId) && this.troubles.get(projectId)?.blocked) void this.check(projectId, false); }
   }
 
   // ---- 알림 ----

@@ -36,6 +36,8 @@ export interface TerminalControlPort {
   readonly loginState?: ((provider: CliProvider) => LoginState) | null;
   /** 0.4.0: 계정을 실제로 읽어 본 마지막 답(Orchestrator.secretaryAiKnown). 읽은 적이 없으면 undefined. */
   secretaryAiKnown(provider: CliProvider): SecretaryAiState | undefined;
+  /** 0.5.0: AI 를 고르지 않으면 시작할 AI(lead-ai.ts). 계정을 읽는 길이 없는 서버(시험)면 비어 있다. */
+  firstLead(): Pick<RuntimeInfo, "leadCli">;
   /** 세션을 띄우기·다시 열기·닫기·전달하는 중인지. */
   session(memberId: string): SessionActivity;
   /** 결과를 아직 모르는 지금 세대의 세션 작업(띄우기·끝내기) 기록. */
@@ -278,7 +280,7 @@ export class TerminalControl {
     return { backend: "core", core: { installed, available: available.ok, version, detail: available.ok ? null : available.detail ?? null }, providers: {
       claude: { installed: !!Bun.which(configured.claudeBin ?? "claude"), ...login("claude") }, codex: { installed: !!Bun.which(configured.codexBin ?? "codex"), ...login("codex") },
       ...(geminiInstalled ? { gemini: { installed: true, ...login("gemini") } } : {}),
-    } };
+    }, ...this.port.firstLead() };
   }
 
   async operation(operationId: string): Promise<OperationReceipt> {

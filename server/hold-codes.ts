@@ -51,7 +51,7 @@ export const HOLD_NOTES: Record<string, string> = {
   send_error: ERROR_CODES.held_send_error.ko,
 };
 /** 0.5.0: 띄우지 못한 까닭(그 팀장의 lastError)을 알면 '실행기에 연결할 수 없음' 대신 무엇을 할지 적는다. */
-const LAUNCH_NOTES = [["claude_not_installed", "held_claude_missing"], ["codex_not_installed", "held_codex_missing"], ["gemini_not_installed", "held_gemini_missing"], ["launch_cwd_missing", "held_folder_missing"]] as const satisfies readonly (readonly [ErrorCode, ErrorCode])[];
+const LAUNCH_NOTES = [["ai_not_installed", "held_ai_missing"], ["claude_not_installed", "held_claude_missing"], ["codex_not_installed", "held_codex_missing"], ["gemini_not_installed", "held_gemini_missing"], ["launch_cwd_missing", "held_folder_missing"]] as const satisfies readonly (readonly [ErrorCode, ErrorCode])[];
 export function launchHoldNote(lastError: string | null | undefined): string | null {
   const found = LAUNCH_NOTES.find(([code]) => lastError?.includes(ERROR_CODES[code].ko));
   return found ? ERROR_CODES[found[1]].ko : null;
@@ -66,6 +66,8 @@ export const PROVIDER_OUTAGE_NOTE = ERROR_CODES.held_provider_outage.ko;
 export const REOPEN_RETRY_NOTE = "새 설정으로 다시 여는 데 실패해 잠시 뒤 다시 엽니다";
 /** 0.4.0: 비서가 쓸 AI 가 없어 기다린다. 앱을 올리지 않은 사람에게는 이 글이 유일한 안내다(Project.secretary.setup 을 모른다). */
 export const SECRETARY_NEEDS_AI_NOTE = ERROR_CODES.held_secretary_ai.ko;
+/** 0.5.0: 이 Mac 에 AI 가 하나도 없어 기다린다. */
+export const AI_MISSING_NOTE = ERROR_CODES.held_ai_missing.ko;
 
 /** 0.5.0: 백업에서 되살린 홈이 격리한 전달의 복구 사유(server/restore.ts). 단계는 stopped 다. 스스로 다시 보내지 않고, 대표가 다시 보내거나 그만둔다. */
 export const RESTORE_HELD_REASON = "restore_reconciliation_required";

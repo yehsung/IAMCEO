@@ -155,12 +155,20 @@ struct PermissionChoiceSheet: View {
 /// 고른 AI 가 깔려 있지 않다는 안내 아래에 붙는 두 가지: 설치 방법과, 설치한 뒤 이 창을 닫지 않고 다시 확인하기.
 struct MissingCLIHelp: View {
     @Environment(AppStore.self) private var store
-    let cli: String
+    /// nil 이면 셋의 설치 안내를 함께 둔다(쓸 수 있는 AI 가 하나도 없을 때).
+    let cli: String?
     @State private var checking = false
     var body: some View {
         HStack(spacing: 10) {
-            if let guide = CLIInstall.guide(cli) {
-                Link("설치 방법 보기", destination: guide).ceSecondaryButton()
+            if let cli {
+                if let guide = CLIInstall.guide(cli) { Link("설치 방법 보기", destination: guide).ceSecondaryButton() }
+            } else {
+                Menu("설치 방법 보기") {
+                    ForEach(RankSettingsCLI.allCases, id: \.rawValue) { one in
+                        if let guide = CLIInstall.guide(one.rawValue) { Link(providerFullName(one.rawValue), destination: guide) }
+                    }
+                }
+                .ceSecondaryButton().fixedSize()
             }
             Button(checking ? "확인하는 중" : "다시 확인") {
                 checking = true
@@ -213,6 +221,7 @@ struct NewProjectView: View {
     /// 새 프로젝트에도 비서가 함께 생기는 서버인가. 아니면 화면은 예전 그대로다.
     private var withSecretary: Bool { store.serverSecretaryAlways }
     private var secretaryCLI: String { pickedSecretaryCLI ?? store.startingSecretaryCLI(pm: provider) }
+    private var noAI: Bool { DefaultProvider.nothingInstalled(picked: providerPicked, runtime: store.runtime) }
     private var coreUnavailable: CoreRuntime? {
         guard let core = store.runtime?.core, !core.available else { return nil }
         return core
@@ -271,7 +280,7 @@ struct NewProjectView: View {
             // 0.2.9: 처음 뜰 때 한 번만 지금 프로젝트의 총괄(본사는 본사 AI)이 쓰는 CLI 로 맞춘다.
             if !providerDefaulted { providerDefaulted = true; provider = DefaultProvider.choice(in: store) }
         }
-        .onChange(of: store.offeredCLIs) { _, _ in
+        .onChange(of: [store.offeredCLIs.map(\.rawValue), [store.runtime?.leadCli ?? ""]]) { _, _ in
             // 만들기를 누른 뒤(칸이 잠긴 동안)에는 건드리지 않는다: 보낸 값과 화면의 값이 달라지지 않게.
             let next = DefaultProvider.followed(current: provider, picked: providerPicked || working || partial != nil || createdID != nil,
                                                 choice: DefaultProvider.choice(in: store))
@@ -340,7 +349,14 @@ struct NewProjectView: View {
                                      selection: provider, label: leadAITitle, fill: true) { provider = $0; providerPicked = true }
                 }
                 // 새 팀장 시트와 같은 안내: 고른 CLI 가 깔려 있지 않으면 알리고, Gemini 면 첫 설정을 알린다.
-                if store.cliMissing(provider) {
+                if noAI {
+                    InlineNotice(tone: .attention, icon: "exclamationmark.triangle", title: String(localized: "서버 Mac에 쓸 수 있는 AI가 없습니다"),
+                                 detail: String(localized: "Claude Code, Codex CLI, Antigravity CLI(Gemini) 중 하나만 설치하고 로그인하면 됩니다. 먼저 만들어 두어도 설치한 AI로 시작합니다."),
+                                 actionTitle: String(localized: "실행 환경 보기"), action: {
+                        SettingsView.showRuntime(); dismiss(); router.showSettings = true
+                    })
+                    MissingCLIHelp(cli: nil)
+                } else if store.cliMissing(provider) {
                     InlineNotice(tone: .attention, icon: "exclamationmark.triangle", title: String(localized: "\(providerFullName(provider))가 설치돼 있지 않습니다"),
                                  detail: String(localized: "서버 Mac에 설치한 뒤 다시 확인해 주세요. 이미 설치했다면 실행 환경에서 이유를 볼 수 있습니다."),
                                  actionTitle: String(localized: "실행 환경 보기"), action: {
@@ -459,8 +475,9 @@ struct NewProjectView: View {
         error = nil
         working = true
         defer { working = false }
-        let result = await ProjectCreationNotice.shared.create(store: store, name: settingsTrim(name), cwd: settingsTrim(cwd), provider: provider,
-                                                                trustFolder: showsFolderTrust && trustFolder, secretaryCLI: withSecretary ? secretaryCLI : nil)
+        let result = await ProjectCreationNotice.shared.create(store: store, name: settingsTrim(name), cwd: settingsTrim(cwd),
+                                                                provider: DefaultProvider.sent(provider, picked: providerPicked, runtime: store.runtime),
+                                                                trustFolder: showsFolderTrust && trustFolder, secretaryCLI: withSecretary && !(noAI && pickedSecretaryCLI == nil) ? secretaryCLI : nil)
         switch result {
         case .created(let id): createdID = id
         case .partial(let id, let detail): partial = Partial(id: id, detail: detail)
@@ -476,7 +493,7 @@ struct NewProjectView: View {
         defer { working = false }
         if store.selectedProjectID != target.id { await store.selectProject(id: target.id) }
         guard namespace == store.writeNamespace, store.selectedProjectID == target.id else { return }
-        if await store.startConductor(cli: provider) {
+        if await store.startConductor(cli: DefaultProvider.sent(provider, picked: providerPicked, runtime: store.runtime)) {
             guard namespace == store.writeNamespace else { return }
             createdID = target.id; partial = nil
             ProjectCreationNotice.shared.finish(projectID: target.id, message: withSecretary ? String(localized: "비서와 PM이 준비되었습니다. 첫 일을 맡겨 보세요.") : String(localized: "총괄이 준비되었습니다. 첫 일을 맡겨 보세요."))

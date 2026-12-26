@@ -145,13 +145,14 @@ extension DoctorReport {
                               detail: core.installed ? String(localized: "설치됨 · 사용할 수 없음") : String(localized: "설치 필요"),
                               fix: String(localized: "실행 엔진이 없으면 팀장이 일할 수 없습니다. IAMCEO 앱을 다시 설치하세요."), more: core.detail),
         ]
+        // 셋 중 하나만 있으면 된다. 하나도 없을 때만 Claude Code 줄이 셋을 함께 알린다.
+        let none = !runtime.providers.values.contains(where: \.installed)
         for (cli, title) in [("claude", "Claude Code"), ("codex", "Codex")] {
             guard let provider = runtime.providers[cli] else { continue }
             checks.append(provider.installed
                 ? DoctorCheck(id: cli, state: "ok", title: title, detail: String(localized: "설치됨"))
-                // Codex 는 쓰지 않으면 없어도 된다. Claude Code 만 문제로 띄운다.
-                : cli == "claude"
-                    ? DoctorCheck(id: cli, state: "warn", title: title, detail: String(localized: "설치 필요"), fix: String(localized: "Claude Code를 설치하고 로그인한 뒤 다시 확인하세요."))
+                : cli == "claude" && none
+                    ? DoctorCheck(id: cli, state: "warn", title: title, detail: String(localized: "설치 필요"), fix: String(localized: "Claude Code, Codex CLI, Antigravity CLI(Gemini) 중 하나를 설치하고 로그인한 뒤 다시 확인하세요."))
                     : DoctorCheck(id: cli, state: "unknown", title: title, detail: String(localized: "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다"), unused: true))
         }
         // 서버는 Antigravity CLI 가 깔려 있을 때만 이 줄을 보낸다.

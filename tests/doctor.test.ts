@@ -92,7 +92,7 @@ describe("점검 판정", () => {
 
   test("Claude·Codex: 설치와 로그인. Codex 는 쓰는 팀장이 없으면 선택 기능이다", () => {
     const claude = (p: DoctorFacts["providers"]["claude"]) => byId(healthy({ providers: { ...healthy().providers, claude: p } })).claude!;
-    expect(claude({ installed: false, login: "no" }).state).toBe("fail");
+    expect(claude({ installed: false, login: "no" })).toMatchObject({ state: "unknown", unused: true });
     expect(claude({ installed: true, login: "no" })).toMatchObject({ state: "warn", detail: "설치됨 · 2.1.322 · 로그인 기록을 찾지 못했습니다" });
     expect(claude({ installed: true, login: "unknown" }).state).toBe("unknown");
     const codex = (p: DoctorFacts["providers"]["codex"], codexInUse: boolean | null) => byId(healthy({ providers: { ...healthy().providers, codex: p }, codexInUse })).codex!;
@@ -100,9 +100,36 @@ describe("점검 판정", () => {
     expect(optional.state).toBe("unknown");
     expect(optional.fix).toBeUndefined();
     expect(codex({ installed: false, login: "no" }, null).state).toBe("unknown");
-    expect(codex({ installed: false, login: "no" }, true).state).toBe("fail");
+    expect(codex({ installed: false, login: "no" }, true).state).toBe("warn");
     expect(codex({ installed: true, login: "no" }, true).state).toBe("warn");
     expect(codex({ installed: true, login: "no" }, false).state).toBe("unknown");
+  });
+
+  test("0.5.0: 셋 중 하나만 쓸 수 있으면 문제가 없고, 하나도 없을 때만 문제 하나를 낸다", () => {
+    const no = { installed: false, login: "no" as const }, out = { installed: true, login: "no" as const }, yes = { installed: true, login: "yes" as const };
+    const read = (providers: DoctorFacts["providers"], more: Partial<DoctorFacts> = {}) => {
+      const checks = doctorChecks(healthy({ providers, claudeInUse: false, codexInUse: false, geminiInUse: false, ...more })).filter(check => ["claude", "codex", "gemini"].includes(check.id));
+      return Object.fromEntries(checks.map(check => [check.id, `${check.state}${check.unused ? " 선택" : ""}`]));
+    };
+    expect(read({ claude: yes, codex: no })).toEqual({ claude: "ok", codex: "unknown 선택" });
+    expect(read({ claude: no, codex: yes })).toEqual({ claude: "unknown 선택", codex: "ok" });
+    expect(read({ claude: no, codex: no, gemini: { installed: true, login: "unknown" } })).toEqual({ claude: "unknown 선택", codex: "unknown 선택", gemini: "unknown 선택" });
+    expect(read({ claude: out, codex: yes })).toEqual({ claude: "unknown 선택", codex: "ok" });
+    // 하나도 없다: 줄 하나가 셋을 함께 알린다.
+    expect(read({ claude: no, codex: no })).toEqual({ claude: "fail", codex: "unknown 선택" });
+    const none = byId(healthy({ providers: { claude: no, codex: no }, codexInUse: false })).claude!;
+    expect(none.problem).toBe("이 Mac에 쓸 수 있는 AI가 없습니다");
+    for (const name of ["Claude Code", "Codex CLI", "Antigravity CLI"]) expect(none.fix).toContain(name);
+    // 깔려 있는데 로그인만 남았으면 그 AI 의 줄이 문제다(다른 것을 깔라고 하지 않는다).
+    expect(read({ claude: no, codex: out })).toEqual({ claude: "unknown 선택", codex: "fail" });
+    expect(read({ claude: no, codex: no, gemini: out })).toEqual({ claude: "unknown 선택", codex: "unknown 선택", gemini: "fail" });
+    expect(read({ claude: out, codex: out })).toEqual({ claude: "fail", codex: "warn" });
+    // 쓰던 팀장이 있는 AI 가 없어졌으면 다른 AI 가 있어도 알린다. 종료 코드는 바꾸지 않는다.
+    expect(read({ claude: no, codex: yes }, { claudeInUse: true })).toEqual({ claude: "warn", codex: "ok" });
+    // 터미널에만 있는 것이 있으면 새로 깔라고 하지 않고 그 줄이 문제다.
+    const terminal = { devtools: { git: { installed: false }, gh: { installed: false }, hooksOff: [], path: { missing: [{ dir: "/x/bin", commands: ["codex"], pending: false }], differs: [] } } as unknown as DoctorFacts["devtools"] };
+    const lines = read({ claude: no, codex: no }, terminal);
+    expect(lines).toEqual({ claude: "unknown 선택", codex: "fail" });
   });
 
   test("CLI 버전: 견본이 없는 버전이면 '확인되지 않은 CLI 버전'", () => {
@@ -311,9 +338,9 @@ describe("점검 판정: Gemini(Antigravity CLI)", () => {
     for (const check of doctorChecks(withGemini())) if (check.id !== "gemini") expect(check.state).toBe("ok");
   });
 
-  test("쓰는 팀장이 있으면: 없을 때는 문제, 있을 때는 첫 설정 안내, 최근에 대화가 돌았으면 정상", () => {
+  test("쓰는 팀장이 있으면: 없을 때는 확인 필요, 있을 때는 첫 설정 안내, 최근에 대화가 돌았으면 정상", () => {
     const missing = byId(healthy({ geminiInUse: true })).gemini!;
-    expect(missing).toMatchObject({ state: "fail", title: "Gemini", detail: "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다" });
+    expect(missing).toMatchObject({ state: "warn", title: "Gemini", detail: "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다" });
     expect(missing.fix).toBe("Antigravity CLI를 설치한 뒤(curl -fsSL https://antigravity.google/cli/install.sh | bash) 이 Mac의 터미널에서 agy를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝내세요.");
     expect(ids(healthy({ geminiInUse: true }))).toEqual(WITH_GEMINI);
     const en = byId(healthy({ geminiInUse: true }), "en").gemini!;
@@ -360,8 +387,8 @@ describe("점검 판정: Gemini(Antigravity CLI)", () => {
       for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix", "problem", "advisory", "unused"]).toContain(key);
     }
     const text = formatDoctorReport(doctorReport(healthy({ geminiInUse: true }), "ko", "0.2.10"), "ko");
-    expect(text).toContain("✗ Gemini — Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다");
-    expect(text.trim().split("\n").at(-1)).toBe("문제 1 · 확인 필요 0");
+    expect(text).toContain("! Gemini — Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다");
+    expect(text.trim().split("\n").at(-1)).toBe("문제 0 · 확인 필요 1");
   });
 });
 
@@ -610,13 +637,13 @@ describe("GET /api/doctor", () => {
     for (const check of report.checks) for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix", "problem", "advisory", "unused"]).toContain(key);
   });
 
-  test("Codex 를 쓰는 팀장이 있는데 Codex 가 없으면 문제다. 영어로도 준다", async () => {
+  test("Codex 를 쓰는 팀장이 있는데 Codex 가 없으면 확인 필요다(다른 AI 는 쓸 수 있다). 영어로도 준다", async () => {
     const t = await boot();
     const project = t.store.createProject({ name: "코덱스", cwd: t.config.home });
     t.store.createMember({ projectId: project.id, handle: "cx", name: "코덱스 팀장", kind: "worker", cli: "codex" });
     const report = await (await t.request("/api/doctor?lang=en")).json() as DoctorReport;
     const codex = report.checks.find(check => check.id === "codex")!;
-    expect(codex.state).toBe("fail");
+    expect(codex.state).toBe("warn");
     expect(codex.fix).toContain("npm install -g @openai/codex");
     expect(report.checks.find(check => check.id === "server")!.title).toBe("Server");
   });
@@ -641,13 +668,13 @@ describe("GET /api/doctor", () => {
     expect((await read()).find(check => check.id === "gemini")!.fix).toBeUndefined();
   });
 
-  test("Gemini: 쓰는 팀장이 있는데 Antigravity CLI 가 없으면 문제다. 팀장이 없으면 줄이 없다", async () => {
+  test("Gemini: 쓰는 팀장이 있는데 Antigravity CLI 가 없으면 확인 필요다. 팀장이 없으면 줄이 없다", async () => {
     const t = await boot();
     expect(((await (await t.request("/api/doctor")).json()) as DoctorReport).checks.some(check => check.id === "gemini")).toBe(false);
     const project = t.store.createProject({ name: "제미나이", cwd: t.config.home });
     t.store.createMember({ projectId: project.id, handle: "gm", name: "자료 조사", kind: "worker", cli: "gemini" });
     const report = await (await t.request("/api/doctor")).json() as DoctorReport;
-    expect(report.checks.find(check => check.id === "gemini")).toMatchObject({ state: "fail", detail: "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다" });
+    expect(report.checks.find(check => check.id === "gemini")).toMatchObject({ state: "warn", detail: "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다" });
     // Codex 줄은 Gemini 팀장 때문에 문제가 되지 않는다.
     expect(report.checks.find(check => check.id === "codex")).toMatchObject({ state: "unknown" });
   });

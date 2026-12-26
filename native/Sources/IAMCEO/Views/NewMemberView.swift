@@ -291,6 +291,7 @@ private enum NewMemberField: Hashable { case name, role, model }
 /// 설치된 쪽을 고른다(Codex 만 설치한 Mac 은 Codex). 둘 다 있거나 아직 모르면 Claude Code 다. 예전에는 늘 Claude Code 였다.
 /// Gemini 는 고를 수 있을 때만(`gemini`: 서버가 Gemini 를 안다) 고른다: 총괄이 Gemini 이고 Antigravity CLI 가 없다고 알려지지 않았으면
 /// 따르고, 총괄이 없는데 Claude Code·Codex 가 둘 다 없고 Antigravity CLI 만 있으면 Gemini 다. 그 밖에는 위 규칙 그대로다.
+/// 0.5.0: 총괄이 없거나 총괄의 CLI 를 지금 쓸 수 없으면 서버가 고른 것(GET /api/runtime 의 leadCli)이다. 옛 서버에서는 위 규칙 그대로다.
 enum DefaultProvider {
     /// installed: 아는 것만 넣는다(모르면 키가 없다).
     static func choice(lead: String?, installed: [String: Bool], gemini: Bool = false) -> String {
@@ -306,7 +307,16 @@ enum DefaultProvider {
         for cli in ["claude", "codex"] { if let known = store.runtime?.providers[cli]?.installed { installed[cli] = known } }
         // 서버는 Antigravity CLI 가 깔려 있을 때만 그 줄을 보낸다: 실행 환경을 읽었는데 줄이 없으면 깔려 있지 않은 것이다.
         if store.runtime != nil { installed["gemini"] = !store.cliMissing("gemini") }
-        return choice(lead: lead, installed: installed, gemini: store.offeredCLIs.contains(.gemini))
+        let gemini = store.offeredCLIs.contains(.gemini), usable = lead.map { !CLIInstall.missing($0, runtime: store.runtime) && !CLIInstall.signedOut($0, runtime: store.runtime) } ?? false
+        if !usable, let picked = store.runtime?.leadCli, let cli = RankSettingsCLI(cli: picked), cli != .gemini || gemini { return picked }
+        return choice(lead: lead, installed: installed, gemini: gemini)
+    }
+    /// 0.5.0: 고르지 않은 새 프로젝트에서 이 Mac 에 AI 가 하나도 없는가. 이때는 무엇을 설치하든 그 AI 로 시작한다.
+    static func nothingInstalled(picked: Bool, runtime: RuntimeDiagnostics?) -> Bool { !picked && runtime?.picksLead == true && runtime?.leadCli == nil }
+    /// 새 프로젝트를 만들며 보낼 AI. 직접 고르지 않았고 화면의 값이 서버가 고를 값과 같으면 보내지 않는다: 서버가 이 Mac 의 사정에 맞춰 시작하고,
+    /// 나중에 설치하거나 로그인한 AI 로도 시작한다.
+    static func sent(_ shown: String, picked: Bool, runtime: RuntimeDiagnostics?) -> String? {
+        picked || runtime?.picksLead != true || (runtime?.leadCli ?? shown) != shown ? shown : nil
     }
     /// 열려 있는 시트의 CLI 칸을 다시 맞춘 값. 시트가 모델 목록(Gemini 포함)을 받기 전에 열리면 고르는 칸에 Gemini 가 없어, 총괄이 Gemini 여도
     /// Claude 로 정해진다. 목록이 와서 고르는 칸이 바뀌면 그때의 처음 값(`choice`)으로 다시 맞춘다.

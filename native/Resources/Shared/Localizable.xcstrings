@@ -43027,13 +43027,32 @@
         }
       }
     },
-    "Claude Code를 설치하고 로그인한 뒤 다시 확인하세요." : {
-      "comment" : "0.4.0 설정 › AI 모델(실행 환경·역할별 모델)",
+    "서버 Mac에 쓸 수 있는 AI가 없습니다" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Install Claude Code and sign in, then check again."
+            "value" : "The server Mac has no AI to work with"
+          }
+        }
+      }
+    },
+    "Claude Code, Codex CLI, Antigravity CLI(Gemini) 중 하나만 설치하고 로그인하면 됩니다. 먼저 만들어 두어도 설치한 AI로 시작합니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You only need one of Claude Code, the Codex CLI or the Antigravity CLI (Gemini), signed in. You can create the project now; it starts with the one you install."
+          }
+        }
+      }
+    },
+    "Claude Code, Codex CLI, Antigravity CLI(Gemini) 중 하나를 설치하고 로그인한 뒤 다시 확인하세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install Claude Code, the Codex CLI or the Antigravity CLI (Gemini) and sign in, then check again."
           }
         }
       }

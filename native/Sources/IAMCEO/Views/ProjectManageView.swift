@@ -27,7 +27,7 @@ final class ProjectCreationNotice {
 
     static func scope(_ store: AppStore) -> String { store.writeNamespace + ":" + (store.serverID ?? "") }
 
-    func create(store: AppStore, name: String, cwd: String, provider: String, trustFolder: Bool = false, secretaryCLI: String? = nil) async -> Outcome {
+    func create(store: AppStore, name: String, cwd: String, provider: String?, trustFolder: Bool = false, secretaryCLI: String? = nil) async -> Outcome {
         guard !running, !store.pendingActions.contains("create-project") else { return .failed(String(localized: "이미 프로젝트를 만드는 중입니다.")) }
         let namespace = Self.scope(store), id = UUID(), before = Set(store.projects.map(\.id))
         begin(id: id, namespace: namespace)

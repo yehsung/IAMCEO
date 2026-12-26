@@ -610,7 +610,9 @@ struct AnswerRequest: Encodable, Sendable {
     var items: [DecisionItemReply]? = nil
 }
 struct CreateProjectRequest: Encodable, Sendable {
-    let name: String; let cwd: String; let goal: String; let startConductor: Bool; let chiefCli: String
+    let name: String; let cwd: String; let goal: String; let startConductor: Bool
+    /// 0.5.0: 고르지 않았으면 nil(칸을 싣지 않는다): 서버가 이 Mac 에서 쓸 수 있는 AI 로 시작한다. 옛 서버에는 늘 싣는다.
+    let chiefCli: String?
     /// true: the server answers the CLI's own "trust this folder?" window for this project. Left out otherwise.
     var trustFolder: Bool? = nil
     /// 비서가 쓸 AI. 모든 프로젝트에 비서가 있는 서버(capabilities.secretaryAlways)에만 싣는다. 옛 서버는 모르는 칸을 거절한다.

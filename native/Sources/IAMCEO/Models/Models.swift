@@ -1167,6 +1167,10 @@ struct RuntimeDiagnostics: Codable, Sendable, Equatable {
     var backend: String = "core"
     var core: CoreRuntime = CoreRuntime()
     var providers: [String: ProviderRuntime] = [:]
+    /// 0.5.0: AI 를 고르지 않으면 서버가 시작할 AI. 깔린 AI 가 하나도 없으면 nil(이때도 `picksLead` 는 참이다).
+    var leadCli: String? = nil
+    /// 0.5.0: AI 를 정하지 않고 프로젝트를 만들면 서버가 고르는가. 옛 서버는 늘 Claude 로 만든다.
+    var picksLead = false
 }
 extension RuntimeDiagnostics {
     init(from decoder: Decoder) throws {
@@ -1174,6 +1178,8 @@ extension RuntimeDiagnostics {
         backend = try c.decodeIfPresent(String.self, forKey: ModelKey("backend")) ?? "core"
         core = try c.decodeIfPresent(CoreRuntime.self, forKey: ModelKey("core")) ?? CoreRuntime()
         providers = try c.decodeIfPresent([String: ProviderRuntime].self, forKey: ModelKey("providers")) ?? [:]
+        leadCli = c.lenient(String.self, forKey: ModelKey("leadCli"))
+        picksLead = c.contains(ModelKey("leadCli"))
     }
 }
 

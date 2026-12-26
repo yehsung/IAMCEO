@@ -534,7 +534,7 @@ async function setup(args: string[]): Promise<void> {
   using owner = acquireHomeOwner(homeDir());
   const config = loadConfig();
   console.log(say(`데이터 폴더: ${config.home}\n실행기: herdr-core (${config.coreBin ?? "herdr-core"})`, `Data folder: ${config.home}\nEngine: herdr-core (${config.coreBin ?? "herdr-core"})`));
-  for (const cli of [config.claudeBin, config.codexBin ?? "codex"]) if (!Bun.which(cli)) console.log(say(`${cli} 명령을 찾지 못했습니다.`, `The ${cli} command was not found.`));
+  if (![config.claudeBin, config.codexBin ?? CLI_INFO.codex.program, config.geminiBin ?? CLI_INFO.gemini.program].some(cli => Bun.which(cli))) console.log(noAiText());
   if (values.backend && values.backend !== "core") throw new CliError(say("실행기는 herdr-core 하나입니다. --backend 옵션은 core만 지원합니다",
     "herdr-core is the only engine. --backend accepts core only"));
 
@@ -1290,6 +1290,10 @@ async function serviceRun(legacy = false): Promise<void> {
   }
 }
 
+/** 셋 중 하나만 있으면 된다(server/ai-pick.ts). 나중에 설치해도 서버가 스스로 찾아 시작한다. */
+const noAiText = () => say("쓸 수 있는 AI가 없습니다. Claude Code(claude), Codex CLI(codex), Antigravity CLI(agy) 중 하나를 설치하고 로그인하세요. 설치하면 서버가 스스로 찾습니다. 찾지 못하면 iamceo doctor 가 까닭을 알려 줍니다.",
+  "No AI to work with was found. Install one of Claude Code (claude), the Codex CLI (codex) or the Antigravity CLI (agy) and sign in. The server finds it by itself; if it doesn't, run iamceo doctor.");
+
 // ---- service ----
 const SERVICE_LABEL = "com.iamceo.server";
 
@@ -1436,8 +1440,7 @@ export async function service(args: string[], dependencies?: ServiceDependencies
   const plist = launchdPlist({ program: dependencies?.program ?? selfCommand("serve"), home, logDir, workingDir: home, env, path: servicePath(home, [fromShell(claude), fromShell(codex), fromShell(core)], config.extraPath) });
   if (dry) return console.log(say(`쓸 파일: ${plistPath}\n로그: ${join(logDir, "server.log")}\n실행할 명령: launchctl bootstrap ${target} ${plistPath}\n\n${plist}`,
     `File to write: ${plistPath}\nLog: ${join(logDir, "server.log")}\nCommand to run: launchctl bootstrap ${target} ${plistPath}\n\n${plist}`));
-  if (!claude) console.log(say("claude 명령을 찾지 못했습니다. Claude Code 를 설치한 뒤 iamceo service install 을 다시 실행하세요. 그때 찾은 위치를 서비스에 적어 둡니다.",
-    "The claude command was not found. Install Claude Code, then run iamceo service install again; the location found then is written into the service."));
+  if (!claude && !codex && !gemini) console.log(noAiText());
 
   const active = control("print", `${target}/${SERVICE_LABEL}`);
   if (existsSync(plistPath) || active.ok) {

@@ -421,7 +421,7 @@ describe("점검 판정: 개발 도구", () => {
     // 터미널에도 없거나 셸을 읽지 못했으면 예전처럼 설치를 권한다.
     for (const none of [devtools(), devtools({ path: null }), null]) {
       const item = line("claude", facts(none, { providers: missing }));
-      expect(item).toMatchObject({ state: "fail", detail: "Claude Code를 찾지 못했습니다" });
+      expect(item).toMatchObject({ state: "fail", detail: "Claude Code, Codex CLI, Antigravity CLI(Gemini)를 모두 찾지 못했습니다" });
       expect(item.actions).toBeUndefined();
     }
   });

@@ -100,11 +100,11 @@ import XCTest
         let calm = DoctorSummary(DoctorReport.fallback(fine))
         XCTAssertEqual(calm.problems, [], "쓰지 않는 Codex 가 없다고 문제로 띄우지 않는다")
         XCTAssertEqual(calm.rest.map(\.id), ["engine", "claude", "codex"])
-        let broken = try decode(RuntimeDiagnostics.self, #"{"core":{"installed":false,"available":false},"providers":{"claude":{"installed":false},"codex":{"installed":true},"gemini":{"installed":true}}}"#)
+        let broken = try decode(RuntimeDiagnostics.self, #"{"core":{"installed":false,"available":false},"providers":{"claude":{"installed":false},"codex":{"installed":false}}}"#)
         let summary = DoctorSummary(DoctorReport.fallback(broken))
-        XCTAssertEqual(summary.problems.map(\.id), ["engine", "claude"])
+        XCTAssertEqual(summary.problems.map(\.id), ["engine", "claude"], "쓸 수 있는 AI 가 하나도 없을 때만 문제다")
         XCTAssertTrue(summary.problems.allSatisfy { $0.fix != nil }, "문제에는 무엇을 하면 되는지가 있다")
-        XCTAssertEqual(summary.rest.map(\.id), ["codex", "gemini"])
+        XCTAssertEqual(summary.rest.map(\.id), ["codex"])
     }
 
     func testLoadShowsTheListAndKeepsTheOldRowsOnAnOlderServer() async throws {

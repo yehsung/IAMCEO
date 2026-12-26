@@ -125,6 +125,11 @@ export interface FakeCoreOptions {
   contextHome?: string;
   /** 가짜 agy 가 대화를 두는 곳(<geminiHome>/conversations/<id>.db, 빈 파일). CoreRunner 의 geminiHome 과 같아야 이어 열기 판단이 맞는다. */
   geminiHome?: string;
+  /**
+   * 주면 Codex 터미널이 실제 Codex 의 입력칸을 그리고 자기 기록(<codexHome>/sessions/…/rollout-….jsonl)을 남긴다: 서버가 세션을 알아내고 글을 받은 것을 확인한다.
+   * 없으면(기본) 예전 가짜 그대로다. CoreRunner 의 codexHome 과 같아야 한다.
+   */
+  codexHome?: string;
   /** 모든 턴에 붙는 기본 지시(옛 FAKE_CLAUDE_DIRECTIVES). 글 안의 @fake: 가 같은 이름이면 그쪽이 이긴다. */
   directives?: string;
   /** 글에 when 이 든 첫 규칙의 도구를 차례로 부른다(옛 FAKE_CLAUDE_SCRIPT). 인자의 $last 는 앞 도구 답의 마지막 #id 다. */
@@ -165,6 +170,8 @@ export interface FakeCoreOptions {
    */
   geminiMcp?: "lazy" | "stuck" | "no_panel" | "eager";
 }
+/** 가짜 Codex 의 빈 입력칸(0.172 실측 모양, FakeCoreOptions.codexHome). */
+const codexComposerScreen = (history: string) => `${history}\n› Ask Codex to do anything\n\n  GPT-6-Luna low · ~/workspace/sample-app\n  ? for shortcuts\n`;
 interface Holder {
   terminal: CoreTerminal; run: FakeRun; history: string; screen: string | null; draft: string;
   abort: AbortController | null; turn: FakeTurn | null; sent: number;
@@ -215,7 +222,7 @@ export async function startFakeCore(options: FakeCoreOptions) {
   };
   const render = (holder: Holder) => holder.screen ?? (holder.run.cli === "gemini"
     ? geminiComposerScreen(holder.history, holder.draft, holder.mcpPanel ? `${GEMINI_MCP_PANEL.replace("✓ iamceo  ", `✓ ${geminiServer(holder).name}  `)}IAMCEO · fake-model` : undefined, holder.turn ? "⣻  Generating..." : null)
-    : composerScreen(holder.history, holder.draft));
+    : holder.run.cli === "codex" && options.codexHome ? codexComposerScreen(holder.history) : composerScreen(holder.history, holder.draft));
   const conversationFile = (id: string) => options.geminiHome ? join(options.geminiHome, "conversations", `${id}.db`) : null;
   /**
    * 가짜 agy 의 상태줄: 실제 agy 가 상태줄 명령에 주는 JSON 을 서버와 같은 규칙(geminiStatusFromPayload)으로 기록 파일에 쓴다.
@@ -261,6 +268,18 @@ export async function startFakeCore(options: FakeCoreOptions) {
     geminiSteps.set(session, step + 1);
     appendFileSync(path, `${JSON.stringify({ step_index: step, status: "DONE", created_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"), ...entry })}\n`);
   }
+  /** 가짜 Codex 의 자기 기록. 세션 번호는 실제처럼 첫 글을 받을 때 정한다. */
+  function codexRecord(holder: Holder, type: string, payload: Record<string, unknown>) {
+    if (!options.codexHome || holder.run.cli !== "codex") return;
+    const line = (kind: string, body: Record<string, unknown>) => `${JSON.stringify({ timestamp: new Date().toISOString(), type: kind, payload: body })}\n`;
+    const dir = join(options.codexHome, "sessions", "2026", "12", "26");
+    if (!holder.run.sessionId) {
+      holder.run.sessionId = crypto.randomUUID();
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `rollout-test-${holder.run.sessionId}.jsonl`), line("session_meta", { id: holder.run.sessionId, session_id: holder.run.sessionId, cwd: holder.terminal.cwd, source: "cli", cli_version: "0.172.0" }));
+    }
+    appendFileSync(join(dir, `rollout-test-${holder.run.sessionId}.jsonl`), line(type, payload));
+  }
   function record(holder: Holder, entry: Record<string, unknown>) {
     const session = holder.run.sessionId;
     if (!session || holder.run.cli !== "claude") return;
@@ -270,6 +289,14 @@ export async function startFakeCore(options: FakeCoreOptions) {
     appendFileSync(path, `${JSON.stringify({ uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), sessionId: session, cwd: holder.terminal.cwd, ...entry })}\n`);
   }
   function bridge(holder: Holder): { url: string; token: string } {
+    // Codex 는 다리 설정을 -c 로, 주소·열쇠를 프로세스 환경으로 받는다(providers.ts). --mcp-config 는 없다.
+    if (holder.run.cli === "codex") {
+      const { IAMCEO_URL, IAMCEO_TOKEN } = holder.run.env;
+      if (!IAMCEO_URL || !IAMCEO_TOKEN || !holder.run.argv.some(arg => arg.startsWith("mcp_servers.iamceo.command="))) throw new Error("가짜 Codex 가 도구를 부르려면 MCP 설정과 그 환경이 있어야 합니다");
+      const url = new URL(IAMCEO_URL);
+      if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || url.port === "7878") throw new Error(`가짜 CLI 는 시험 서버만 부릅니다: ${IAMCEO_URL}`);
+      return { url: url.origin, token: IAMCEO_TOKEN };
+    }
     // agy 는 MCP 설정을 인자로 받지 않는다. 주입 폴더(--add-dir)의 .agents/mcp_config.json 을 읽는다. 그 설정은 열쇠를 싣지 않고,
     // 주입 폴더 밖의 환경 파일을 읽어 다리를 띄우는 sh 명령이다(gemini-inject.ts). 가짜 agy 도 그 파일에서 주소·열쇠를 읽는다.
     const file = holder.run.cli === "gemini" ? (holder.run.addDir ? join(holder.run.addDir, ".agents", "mcp_config.json") : null) : flagOf(holder.run.argv, "--mcp-config");
@@ -345,6 +372,8 @@ export async function startFakeCore(options: FakeCoreOptions) {
       // 모델을 부르기 직전의 훅: 마지막 사용자 글의 전달 표지만 남는다(서버의 기록 스크립트와 같은 규칙).
       geminiHook(holder, { event: "PreInvocation", invocation: 0, markers: [...new Set(prompt.match(/#iamceo_(?:b_[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/g) ?? [])], chars: prompt.length });
     }
+    codexRecord(holder, "event_msg", { type: "task_started", turn_id: `t${turn.index}` });
+    codexRecord(holder, "response_item", { type: "message", role: "user", content: [{ type: "input_text", text: prompt }] });
     // 받은 글이 세션 기록에 남는다. CoreRunner 의 수신 확인(전달 표지 찾기)이 이 줄을 읽는다.
     record(holder, { type: "user", message: { role: "user", content: prompt } });
     // agy 는 넣은 글을 지난 입력 상자(60칸 가로줄 + `> 글`, 이어진 줄은 두 칸 들여)로 남긴다(1.5.14 실측).
@@ -376,6 +405,8 @@ export async function startFakeCore(options: FakeCoreOptions) {
     // 문맥 사용량은 답 한 줄의 usage 로 남는다(턴 끝에 CoreRunner 가 세션 기록의 꼬리를 읽는다).
     record(holder, { type: "assistant", message: { id: `msg_${crypto.randomUUID()}`, model: "fake-model", role: "assistant", content: text ? [{ type: "text", text }] : [],
       usage: { input_tokens: 10, cache_read_input_tokens: Math.max(0, tokens - 10), cache_creation_input_tokens: 0, output_tokens: 5 } } });
+    if (text) codexRecord(holder, "response_item", { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text }] });
+    codexRecord(holder, "event_msg", { type: "task_complete", turn_id: `t${turn.index}`, last_agent_message: text || null });
     if (text) holder.history += gemini ? `\n  ${text}\n` : `⏺ ${text}\n`;
     await sleep(Number(directives.get("delay") ?? 0));
     if (directives.has("hang")) await sleep(600_000);
@@ -451,7 +482,7 @@ export async function startFakeCore(options: FakeCoreOptions) {
       const resumed = conversationFlag && conversationFile(conversationFlag) && existsSync(conversationFile(conversationFlag)!) ? conversationFlag : null;
       const run: FakeRun = { terminal: `t${++counter}`, memberId: labels["iamceo.member"] ?? null, projectId: labels["iamceo.project"] ?? null, cli, at: Date.now(),
         argv: p.argv, env: p.env ?? {}, cwd: p.cwd, labels, sessionFlag, resumeFlag, conversationFlag, addDir: cli === "gemini" ? flagOf(p.argv, "--add-dir") : null, settings,
-        sessionId: cli === "claude" ? sessionFlag ?? resumeFlag : cli === "gemini" ? resumed : null };
+        sessionId: cli === "claude" ? sessionFlag ?? resumeFlag : cli === "gemini" ? resumed : options.codexHome ? flagOf(p.argv, "resume") : null };
       const terminal: CoreTerminal = { address: run.terminal, argv: p.argv, cwd: p.cwd, labels, state: "live", cols: p.size?.cols ?? 160, rows: p.size?.rows ?? 50, turn: 0,
         status: options.startState === null ? null : { state: "idle", app: cli === "claude" ? "claude-code" : cli === "gemini" ? "antigravity" : "codex" }, reported: options.startState !== null, pid: 40_000 + counter };
       const holder: Holder = { terminal, run, history: "", screen: null, draft: "", abort: null, turn: null, sent: 0, release: null, mcp: cli !== "gemini" || options.geminiMcp === "eager", mcpPanel: false };
@@ -670,7 +701,7 @@ export interface CoreSetupOptions {
   notifier?: (title: string, body: string) => void;
   /** CoreRunner 의 간격·제한 시간. 기본은 빠른 시험용 값(pollMs 20 등)이다. */
   runnerDeps?: AssemblyOverrides["runnerDeps"];
-  fake?: Pick<FakeCoreOptions, "version" | "endState" | "startState" | "checksStart" | "geminiStatus" | "geminiAutoUnavailable" | "geminiCompact">;
+  fake?: Pick<FakeCoreOptions, "version" | "endState" | "startState" | "checksStart" | "geminiStatus" | "geminiAutoUnavailable" | "geminiCompact"> & { /** Codex 도 실제처럼 기록을 남긴다(FakeCoreOptions.codexHome). */ codexRecords?: boolean };
   /**
    * 옛 herdr 소켓 설정 자리. 주면 환경 변수(IAMCEO_HERDR_SOCKET)와 설정 파일(herdrSocket) 양쪽에 적는다.
    * 서버는 이 값을 읽지 않는다: 적혀 있어도 그 소켓을 열지 않는다는 것을 시험할 때 쓴다.
@@ -718,7 +749,7 @@ async function assemble(opts: CoreSetupOptions) {
   const home = opts.home ?? mkdtempSync(join(tmpdir(), "iamceo-core-"));
   const claudeHome = join(home, "claude-home"), codexHome = join(home, "codex-home"), geminiHome = join(home, "gemini-home");
   for (const dir of [claudeHome, codexHome, geminiHome]) mkdirSync(dir, { recursive: true });
-  const core = opts.core ?? await startFakeCore({ claudeHome, contextHome: home, geminiHome, directives: opts.directives, script: opts.script, onTurn: opts.onTurn, ...opts.fake });
+  const core = opts.core ?? await startFakeCore({ claudeHome, contextHome: home, geminiHome, directives: opts.directives, script: opts.script, onTurn: opts.onTurn, ...(opts.fake?.codexRecords ? { codexHome } : {}), ...opts.fake });
   if (opts.core) {
     if (core.claudeHome !== claudeHome) throw new Error("이어 쓰는 가짜 core 는 같은 home 으로 만든 것이어야 합니다");
     if (opts.directives !== undefined) core.setDirectives(opts.directives);

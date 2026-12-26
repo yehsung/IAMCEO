@@ -124,7 +124,9 @@ import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruc
 import { chainDeliveryIds, checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
 import { clipLine, MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
 import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, newsUntold, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
-import { pickSecretaryAi, secretaryAiBlocked, secretaryDefaultModel } from "./secretary-ai.ts";
+import { aiBlocked } from "./ai-pick.ts";
+import { LeadAi } from "./lead-ai.ts";
+import { pickSecretaryAi, secretaryDefaultModel } from "./secretary-ai.ts";
 // 지시·보고·ask 의 입력 모양은 flows/member.ts 에 있다. 예전처럼 이 파일에서 가져가는 곳(agent-tools.ts·시험)을 위해 내보낸다.
 export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/member.ts";
 import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "./text.ts";
@@ -407,7 +409,7 @@ export interface RosterEntry {
 /** 세션을 띄우지 못한 까닭을 문장 뒤에 붙인다. CLI 를 찾지 못한 것이면 무엇을 할지 적은 고정 문장만 싣고 reason 으로 가른다(영어 화면이 그 코드의 영어 문장으로 바꾼다). */
 function launchFailure(status: number, code: ErrorCode, prefix: string, error: unknown): ApiError {
   const reason = error instanceof CoreError ? error.reason : undefined, message = (error as Error).message;
-  return reason && (reason === "launch_cwd_missing" || (Object.values(CLI_NOT_INSTALLED) as ErrorCode[]).includes(reason)) ? new ApiError(status, message, code, reason) : new ApiError(status, `${prefix}: ${message}`, code);
+  return reason && (reason === "launch_cwd_missing" || reason === "ai_not_installed" || (Object.values(CLI_NOT_INSTALLED) as ErrorCode[]).includes(reason)) ? new ApiError(status, message, code, reason) : new ApiError(status, `${prefix}: ${message}`, code);
 }
 function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root" || kind === "secretary"; }
 /** 0.5.0: 같은 CLI 의 로그인 알림을 다시 내지 않는 시간. */
@@ -886,6 +888,8 @@ export class Orchestrator implements OrchestratorApi {
   private readonly secretaryTurns: SecretaryTurns;
   /** 0.4.0: 비서의 세션을 띄우기 바로 앞의 문(secretary-gate.ts). on 이 거짓이면 아무것도 하지 않는다. */
   readonly secretaryGate: SecretaryGate;
+  /** 0.5.0: 고르지 않은 본사 AI·PM 이 처음 쓸 AI. */
+  readonly leadAi: LeadAi;
 
   constructor(deps: OrchestratorDeps) {
     // config.home 으로 Gemini 모델 캐시의 자리(<home>/cache/gemini-models.json)가 정해진다.
@@ -1045,6 +1049,17 @@ export class Orchestrator implements OrchestratorApi {
       systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
       pump: memberId => this.pump(memberId),
     });
+    this.leadAi = new LeadAi({
+      store: this.store,
+      closed: () => this.closed,
+      readiness: () => { const read = this.secretaryAiState; return read && ((cli, fresh) => read(cli, fresh).catch(() => "unknown" as const)); },
+      known: cli => this.secretaryAiKnown?.(cli),
+      dropGeminiRun: memberId => this.removeGeminiRunDir(memberId),
+      // 한 턴도 돌지 않은 세션이라 끊을 일이 없다. 기다리던 글은 남아 다시 열면 들어간다.
+      reopen: async lead => { await this.sleepMember(lead.id, { force: lead.blockedCode !== "start_not_ready" }); await this.resumeMember(lead.id); },
+      pump: memberId => { void this.pump(memberId); },
+      secretaryChanged: () => this.secretaryGate.recheck(),
+    });
     this.secretaryGate = new SecretaryGate({
       store: this.store,
       closed: () => this.closed,
@@ -1053,6 +1068,7 @@ export class Orchestrator implements OrchestratorApi {
       desiredConfig: member => this.desiredConfig(member),
       dropGeminiRun: memberId => this.removeGeminiRunDir(memberId),
       pump: memberId => { void this.pump(memberId); },
+      follows: projectId => this.leadAi.withSecretary(projectId),
     }, deps.secretaryAlways ?? SECRETARY_ALWAYS);
     if (this.secretaryGate.on) this.store.secretaryVoice = { setup: id => this.secretaryGate.setupOf(id), silent: id => this.secretaryGate.mute(id), repeats: message => this.secretaryGate.repeats(message) };
     this.idleSleeper = new IdleSleeper({
@@ -1277,6 +1293,7 @@ export class Orchestrator implements OrchestratorApi {
       coreRunner: () => this.runners.get("core"),
       loginState: deps.loginState ?? null,
       secretaryAiKnown: provider => this.secretaryAiKnown?.(provider),
+      firstLead: () => this.secretaryAiState ? { leadCli: this.leadAi.shown() } : {},
       session: memberId => this.runtime(memberId),
       pendingLifecycle: memberId => this.pendingLifecycle(memberId),
       runnerOf: member => this.runnerOf(member),
@@ -1577,11 +1594,16 @@ export class Orchestrator implements OrchestratorApi {
     this.store.saveLifecycleJournal({ ...entry, phase, reason, identity, updatedAt: new Date().toISOString() });
   }
 
-  /** gate: 비서의 문(secretary-gate.ts). passed 는 문을 지난 뒤의 부름, picked 는 대표가 방금 이 AI 로 바꾼 부름이다. */
+  /** gate: 비서의 문(secretary-gate.ts)과 본사 AI·PM 의 처음 AI(lead-ai.ts). passed 는 문을 지난 뒤의 부름, picked 는 대표가 방금 이 AI 로 바꾼 부름이다. */
   private async startManaged(member: Member, project: Project, resume: boolean, prepared?: LifecycleJournal, gate?: "passed" | "picked"): Promise<GatedStart> {
     this.requireActive(this.store.requireProject(project.id));
     if (member.kind === "secretary" && this.secretaryGate.on && gate !== "passed") {
       return this.secretaryGate.start(member, gate === "picked", ready => this.startManaged(ready, project, resume && ready.cli === member.cli, prepared, "passed"));
+    }
+    if ((member.kind === "root" || member.kind === "conductor") && gate !== "passed" && this.leadAi.picks(project.id)) {
+      const ready = await this.leadAi.ready(member);
+      const started = await this.startManaged(ready, project, resume && ready.cli === member.cli, prepared, "passed");
+      return ready === member ? started : { ...started, applied: this.desiredConfig(ready) };
     }
     const previous = this.pendingLifecycle(member.id);
     if (previous && (previous.operationId !== prepared?.operationId || previous.phase !== "prepared")) throw new CoreError("starting_unknown", "미완료 생성 의도가 있어 소유 라벨로 확인하는 중입니다");
@@ -2809,6 +2831,8 @@ export class Orchestrator implements OrchestratorApi {
     // 0.4.0: 비서로 옮기지 못한 프로젝트를 다시 해 보고, 이어 답하기가 끝난 프로젝트를 적는다. 멈춘 글 넘기기보다 먼저다(받을 이가 바뀐다).
     this.tickStep("adoption", () => this.adoption.tick());
     this.tickStep("orphans", () => void this.ownerFlows.retryOrphans().catch((e) => console.warn("보류된 말 전달 재시도 실패:", (e as Error).message)));
+    // 0.5.0: 처음 쓸 AI 를 고르지 못한 본사·PM. 비서보다 먼저다(비서가 PM 의 AI 를 따라간다).
+    this.tickStep("lead_ai", () => this.leadAi.tick());
     // 0.4.0: 쓸 AI 가 없어 멈춘 비서를 늘어나는 간격으로 다시 본다.
     if (this.secretaryGate.on) this.tickStep("secretary_gate", () => this.secretaryGate.tick());
     // 0.3.0(S5): 닫는 때가 지난 소식 창을 비서에게 보낸다(급한 항목은 커밋 뒤 바로 보낸다: Store.onDigestDue).
@@ -2924,8 +2948,11 @@ export class Orchestrator implements OrchestratorApi {
   // ---- REST 겉면 ----
   async createProject(req: CreateProjectReq): Promise<Project> {
     const goal = req.goal?.trim();
+    // 0.5.0: AI 를 고르지 않았으면 이 Mac 에서 쓸 수 있는 것으로 시작한다.
+    const first = req.chiefCli ? null : await this.leadAi.first();
     const project = this.store.createProject({ name: req.name, cwd: req.cwd, now: goal, creationGoal: req.goal ?? null });
-    this.store.setChiefCli(project.id, req.chiefCli ?? "claude");
+    this.store.setChiefCli(project.id, req.chiefCli ?? first ?? "claude");
+    if (first) this.leadAi.created(project.id, !req.secretaryCli);
     this.adoption.created(project.id, req.secretaryCli);
     // 총괄을 띄우기 전에 남긴다. 첫 기동의 폴더 신뢰 창을 이 답으로 처리한다.
     if (req.trustFolder === true) this.store.trustProjectFolder(project.id, project.cwd);
@@ -3368,6 +3395,7 @@ export class Orchestrator implements OrchestratorApi {
   private async patchMemberConfigOnce(memberId: string, patch: PatchMemberReq, outcome?: ConfigOutcome): Promise<Member> {
     const before = this.store.requireMember(memberId);
     const beforeCli = before.cli;
+    if (patch.cli && (before.kind === "root" || before.kind === "conductor")) this.leadAi.chosen(before.projectId);
     // 재실측 문제 2(앱의 '비서 기본값'): Gemini 비서의 모델을 기본으로 되돌리면(null) 지금 세션도 비서 기본(neon · low)으로 연다. 예전에는 직급 기본
     // (agy 기본 carbon medium)으로 열렸다가 다음에 새로 띄울 때만 neon 이 됐다. 설정에는 null(기본)로 남긴다(rememberSecretaryModel).
     // 0.4.0: Claude·Codex 비서도 같다.
@@ -3541,6 +3569,7 @@ export class Orchestrator implements OrchestratorApi {
     this.requireActive(this.store.requireProject(projectId));
     if (!project.runnerEnabled) { this.store.patchProject(projectId, { runnerEnabled: true }); this.openers.skipPassed(projectId); }
     if (cli) {
+      this.leadAi.chosen(projectId);
       const lead = this.store.getConductor(projectId);
       if (!lead) this.store.setChiefCli(projectId, cli);
       else if (lead.cli !== cli && !lead.sessionId && !lead.paneId) await this.patchMemberConfig(lead.id, { cli });
@@ -4399,7 +4428,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.4.0: 서버가 뜰 때 전환 앞의 DB 사본을 만들지 못한 까닭(점검표). */
   get secretaryBackupError(): string | undefined { return this.adoption.startup?.backupError; }
   /** 0.4.0: 로그인된 AI 를 확인했다(cli-login.ts). AI 가 없어 멈춘 비서를 다시 본다. */
-  secretaryAiFound(): void { this.secretaryGate.recheck(); }
+  secretaryAiFound(): void { this.leadAi.recheck(); this.secretaryGate.recheck(); }
   /** 비서 AI 를 대표가 고른 적이 있는가. */
   private secretaryAiSettled(projectId: string): boolean { return this.secretaryGate.on ? this.store.secretaryAiChosen(projectId) : this.store.secretaryModeSaved(projectId); }
   /** 문지기를 켠 서버에서 저절로 골라도 되는 AI. 꺼진 서버면 undefined(예전 차례). */
@@ -4427,10 +4456,10 @@ export class Orchestrator implements OrchestratorApi {
     const seen = new Map<CliProvider, Promise<SecretaryAiState>>();
     const read = (cli: CliProvider): Promise<SecretaryAiState> => {
       let state = seen.get(cli);
-      if (!state) seen.set(cli, state = ask(cli).catch(() => "unknown" as const).then(known => secretaryAiBlocked(known) ? ask(cli, true).catch(() => known) : known));
+      if (!state) seen.set(cli, state = ask(cli).catch(() => "unknown" as const).then(known => aiBlocked(known) ? ask(cli, true).catch(() => known) : known));
       return state;
     };
-    if (asked && !secretaryAiBlocked(await read(asked))) return null;
+    if (asked && !aiBlocked(await read(asked))) return null;
     const pick = await pickSecretaryAi(read, allowed);
     // 문지기를 켠 서버는 거절하지 않는다: 켜 두고 'AI 가 필요해요'(Project.secretary.setup)로 보인다.
     if (!pick.cli && allowed) return { ...pick, cli: allowed[0]! };

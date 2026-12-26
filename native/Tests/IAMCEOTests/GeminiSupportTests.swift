@@ -414,7 +414,7 @@ import UIKit
         let fixture = try IsolatedTestNetwork { _ in XCTFail("샘플은 서버에 묻지 않는다"); throw URLError(.badURL) }
         let store = AppStore(demo: true, session: fixture.session, persistCredentials: false)
         defer { store.prepareForReplacement() }
-        try await waitWhile({ store.api == nil || store.bootstrap == nil }, timeout: .seconds(15))
+        try await waitWhile({ store.api == nil || store.bootstrap == nil || !store.canWrite }, timeout: .seconds(15))
         await store.refreshModels()
         XCTAssertEqual(store.offeredCLIs, [.claude, .codex, .gemini])
         XCTAssertEqual(store.modelCatalog.gemini?.models.map(\.value), RankSettingsCLI.gemini.models, "서버의 기본 목록")

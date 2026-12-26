@@ -329,7 +329,7 @@ private struct SiteLoginPanel: View {
             }
             skipButton
         case .byHand:
-            SiteLoginNote(text: String(localized: "이 브라우저는 로그인됐는지 자동으로 확인할 수 없어요. 비밀번호는 대화나 메모에 적지 마세요."))
+            SiteLoginNote(text: String(localized: "이 브라우저는 로그인됐는지 자동으로 확인할 수 없어요.\n비밀번호는 대화나 메모에 적지 마세요."))
             SiteLoginButton(title: String(localized: "로그인했어요"), filled: true, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
             skipButton
         case .form:
@@ -451,17 +451,17 @@ private struct SiteLoginPanel: View {
     /// 마지막 출구: Mac 에서 직접.
     private func directSteps(prominent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SiteLoginNote(text: model.browser == .aside ? String(localized: "Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러도 돼요. 비밀번호는 대화나 메모에 적지 마세요.")
-                : String(localized: "Mac에서 로그인 창을 열어 직접 로그인한 뒤 '로그인했어요'를 눌러도 돼요. 비밀번호는 대화나 메모에 적지 마세요."))
             showButton
             SiteLoginButton(title: String(localized: "로그인했어요"), filled: prominent, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
+            SiteLoginNote(text: model.browser == .aside ? String(localized: "Aside에서 로그인한 뒤 '로그인했어요'를 눌러 주세요.\n비밀번호는 대화나 메모에 적지 마세요.")
+                : String(localized: "Mac에서 로그인한 뒤 '로그인했어요'를 눌러 주세요.\n비밀번호는 대화나 메모에 적지 마세요."))
         }
     }
     /// 같은 길이지만 확인하는 단추가 이미 있는 카드에서 쓴다. 창을 열면 카드가 '로그인했어요'가 있는 모양으로 바뀐다.
     @ViewBuilder private var openOnMac: some View {
         showButton
-        SiteLoginNote(text: model.browser == .aside ? String(localized: "Mac의 Aside에서 직접 로그인할 수도 있어요. 비밀번호는 대화나 메모에 적지 마세요.")
-            : String(localized: "Mac에서 로그인 창을 열어 직접 로그인할 수도 있어요. 비밀번호는 대화나 메모에 적지 마세요."))
+        SiteLoginNote(text: model.browser == .aside ? String(localized: "Aside에서 직접 로그인할 수도 있어요.\n비밀번호는 대화나 메모에 적지 마세요.")
+            : String(localized: "Mac에서 직접 로그인할 수도 있어요.\n비밀번호는 대화나 메모에 적지 마세요."))
     }
     private var showButton: some View {
         SiteLoginButton(title: model.browser == .aside ? String(localized: "Mac의 Aside에서 열기") : String(localized: "Mac에서 로그인 창 열기"), busy: model.work == .show) { run { await model.show($0) } }.disabled(!idle)
@@ -505,7 +505,7 @@ private struct SiteLoginPanel: View {
                 if model.showsOther {
                     if canView, model.stage == .form {
                         viewButton(String(localized: "화면 보며 로그인"), filled: false)
-                        SiteLoginNote(text: String(localized: "간편 인증, 인증서, 소셜 로그인, QR 로그인은 화면을 보며 할 수 있어요."))
+                        SiteLoginNote(text: String(localized: "간편 인증, 인증서, 소셜, QR 로그인은 여기서 할 수 있어요."))
                     }
                     directSteps(prominent: false)
                 }

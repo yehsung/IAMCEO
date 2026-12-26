@@ -173,7 +173,7 @@ final class SiteLoginTests: XCTestCase {
 
     /// 카드의 글은 고른 브라우저에 맞는 말만 한다.
     func testWordsFollowTheChosenBrowser() async {
-        XCTAssertFalse(SiteLoginText.promise(.own).contains("Aside")); XCTAssertTrue(SiteLoginText.promise(.own).contains("저장하지 않아요"))
+        XCTAssertFalse(SiteLoginText.promise(.own).contains("Aside")); XCTAssertTrue(SiteLoginText.promise(.own).contains("저장하지 않고"))
         XCTAssertFalse(SiteLoginText.promise(.aside).contains("저장하지 않"), "Aside 가 저장하지 않는다고 말하지 않는다")
         XCTAssertTrue(SiteLoginText.viewOnly(.insecure, .aside).contains("Aside")); XCTAssertFalse(SiteLoginText.viewOnly(.insecure).contains("Aside"))
         let server = FakeSiteLogin(state { $0.browser = .aside }), model = SiteLoginModel(id: "d", card: card)

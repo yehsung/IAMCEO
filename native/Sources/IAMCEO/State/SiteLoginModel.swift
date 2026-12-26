@@ -327,8 +327,8 @@ enum SiteLoginText {
     static var skipped: String { String(localized: "로그인하지 않음") }
     /// 비밀번호 칸 아래의 약속. 고른 브라우저에 맞는 말만 한다: Aside 가 저장하는지는 IAMCEO 가 정하지 못한다.
     static func promise(_ browser: WebBrowserChoice) -> String {
-        browser == .aside ? String(localized: "비밀번호는 로그인에만 쓰고 AI에게 보내지 않아요. Aside에 저장되는지는 Aside 설정에 따라 달라요.")
-            : String(localized: "비밀번호는 로그인에만 쓰고 저장하지 않아요. AI에게도 보내지 않아요.")
+        browser == .aside ? String(localized: "비밀번호는 AI에게 보내지 않아요. Aside에 저장되는지는 Aside 설정에 따라 달라요.")
+            : String(localized: "비밀번호는 저장하지 않고 AI에게도 보내지 않아요.")
     }
     static func busy(_ project: String?) -> String {
         if let project, !project.isEmpty { return String(localized: "다른 작업(\(project))이 브라우저를 쓰고 있어요. 끝나면 로그인할 수 있어요") }

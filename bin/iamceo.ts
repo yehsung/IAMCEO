@@ -1177,9 +1177,10 @@ async function restoreNow(args: string[]): Promise<void> {
 
 /** 0.5.0: 같은 자리에 되살렸고 실행 엔진이 켜져 있으면, 되살린 DB 가 모르는 세션을 서버를 켜기 전에 끝낸다. 다른 홈과 함께 쓰는 소켓이면 건드리지 않는다. */
 async function endSessionsUnknownTo(home: string): Promise<void> {
-  const config = loadConfig(), own = join(home, "run", "core.sock"), socket = config.coreSocket ?? own;
-  if (socket !== own || !existsSync(own)) return;
-  const [{ endStraySessions }, { defaultCoreControl }, { acquireHomeOwner }] = await Promise.all([import("../server/lifecycle/stray-sessions.ts"), import("../server/lifecycle/uninstall.ts"), import("../server/home-owner.ts")]);
+  const config = loadConfig(), own = config.coreSocket ?? join(home, "run", "core.sock");
+  if (!existsSync(own)) return;
+  const [{ endStraySessions, sharedSocketNotice, usesOwnSocket }, { defaultCoreControl }, { acquireHomeOwner }] = await Promise.all([import("../server/lifecycle/stray-sessions.ts"), import("../server/lifecycle/uninstall.ts"), import("../server/home-owner.ts")]);
+  if (!usesOwnSocket(config)) return console.log(sharedSocketNotice(own));
   const owner = acquireHomeOwner(home);
   try { await endStraySessions(defaultCoreControl(own, Bun.which(config.coreBin ?? "herdr-core"), home), join(home, "iamceo.db"), console.log); }
   finally { owner.release(); }

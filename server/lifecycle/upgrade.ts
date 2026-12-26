@@ -19,7 +19,7 @@ import { compareVersions, releaseSource, stageRelease, type ReleaseTools } from 
 import { databaseSchema, keepLink, moveBundle, pendingWal, restoreDatabase, snapshotDatabase, waitHomeOwner, waitReady, type ReadinessCheck } from "./runtime.ts";
 import { planStepDown, runningPrograms, stopRunningPrograms, schedulesLine, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type ProgramProcesses, type StepDownPlan } from "./step-down.ts";
 import { claimUpgrade, clearUnfinishedUpgrades, isRollingBack, keptAsideCopies, latestRollbackTarget, markRollingBack, newUpgradeId, pruneUpgradeRecords, saveUpgradeRecord, upgradeDir, type UpgradeRecord } from "./state.ts";
-import { endStraySessions } from "./stray-sessions.ts";
+import { endStraySessions, sharedSocketNotice, usesOwnSocket } from "./stray-sessions.ts";
 import { savedTailnetHttps, TAILNET_SERVE_OFF_COMMAND, turnOffTailnetHttps } from "./tailnet-off.ts";
 import type { TailscaleRunner } from "../tailnet-https.ts";
 import { defaultCoreControl, type CoreControl } from "./uninstall.ts";
@@ -372,7 +372,11 @@ async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context,
       }
       // 끊긴 되돌리기를 이으면 앞서 빼 둔 DB 만이 켜 둔 프로그램을 안다.
       else if (resuming && way === "copy" && setAside) await settlePrograms(setAside);
-      if (done.databaseRestored || resuming && existsSync(live)) await endStraySessions(ctx.core ?? defaultCoreControl(config.coreSocket ?? join(inst.home, "run", "core.sock"), engineBin(inst, config), inst.home), live, ctx.log);
+      if (done.databaseRestored || resuming && existsSync(live)) {
+        const socket = config.coreSocket ?? join(inst.home, "run", "core.sock");
+        if (usesOwnSocket(config)) await endStraySessions(ctx.core ?? defaultCoreControl(socket, engineBin(inst, config), inst.home), live, ctx.log);
+        else ctx.log(sharedSocketNotice(socket));
+      }
     } finally { owner.release(); }
     // 3. 올리고 확인
     await startService(ctx.control);

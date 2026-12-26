@@ -839,10 +839,22 @@ describe("도중에 끊긴 업그레이드와 되돌리기", () => {
 
   test("DB 를 사본으로 되돌리면, 그 DB 가 모르는 팀장 세션을 옛 판을 켜기 전에 끝낸다", async () => {
     const { f } = await upgraded(true), order: string[] = [];
+    delete f.env.IAMCEO_CORE_SOCKET; // 시험 틀이 따로 정해 둔 소켓 대신 이 홈의 기본 소켓으로 본다.
     const core = { answers: async () => true, stop: async () => { order.push("stop"); return true; }, kill: async (address: string) => { order.push(`kill ${address} ${f.service.loaded}`); },
       terminals: async () => [{ address: "t1", state: "finished", labels: { "iamceo.member": "m_a" } }, { address: "t3", state: "live", labels: { "iamceo.member": "m_a" } }, { address: "t4", state: "live" }] as CoreTerminalInfo[] };
     await rollback({ yes: true }, f.deps({ core }));
     expect(order).toEqual(["kill t3 false"]);
     expect(f.logs.join("\n")).toContain("업그레이드 뒤에 새로 연 팀장 세션은");
+  });
+
+  test("실행 엔진 소켓을 따로 정해 두었으면 사본으로 되돌려도 다른 홈의 팀장일 수 있는 세션을 끝내지 않는다", async () => {
+    const { f } = await upgraded(true), killed: string[] = [];
+    delete f.env.IAMCEO_CORE_SOCKET;
+    updateConfigFile({ coreSocket: join(f.home, "shared-core.sock") }, f.env);
+    const core = { answers: async () => true, stop: async () => { killed.push("stop"); return true; }, kill: async (address: string) => { killed.push(address); },
+      terminals: async () => [{ address: "t9", state: "live", labels: { "iamceo.member": "m_other_home" } }] as CoreTerminalInfo[] };
+    await rollback({ yes: true }, f.deps({ core }));
+    expect(killed).toEqual([]);
+    expect(f.logs.join("\n")).toContain("소켓을 따로 정해 두어");
   });
 });

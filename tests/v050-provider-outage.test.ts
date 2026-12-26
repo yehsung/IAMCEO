@@ -176,3 +176,30 @@ test("bad-4: 서버가 쓰는 보류 까닭마다 사람이 읽는 문장과 코
     expect([reason, deliveryNoteCode(HOLD_NOTES[reason])]).not.toEqual([reason, null]);
   }
 });
+
+describe("이어가기 글이 갈 곳을 잃지 않는다(합친 뒤 점검)", () => {
+  test("복원으로 격리됐거나 대표가 그만둔 옛 이어가기 글을 다시 쓰지 않고 새 글을 넣는다", async () => {
+    const f = fixture();
+    f.service.providerFailure(f.member, "t1"); f.now += MIN; await f.service.tick();
+    const [old] = f.resumes();
+    // 복원이 남기는 모양(server/restore.ts quarantineOutbound).
+    f.db.query("UPDATE deliveries SET status='held', hold_reason='delivery_unknown' WHERE id = ?").run(old!.id);
+    f.db.query("INSERT INTO delivery_recovery (delivery_id,phase,reason,updated_at) VALUES (?,'stopped','restored',?) ON CONFLICT(delivery_id) DO UPDATE SET phase='stopped'").run(old!.id, new Date(f.now).toISOString());
+    f.restart();
+    f.service.providerFailure(f.member, "t2"); f.now += 2 * MIN; await f.service.tick();
+    expect(f.store.listSendablePending(f.member.id).map(d => d.text)).toEqual([PROVIDER_RESUME_TEXT]);
+    expect(f.resumes()).toHaveLength(2);
+  });
+
+  test("인터넷 장애와 AI 회사 장애 표시가 함께 남은 채 깨어나도 이어가기는 한 번만 넣는다", async () => {
+    const f = fixture();
+    f.service.networkFailure(f.member); f.store.patchMember(f.member.id, { status: "asleep" });
+    await f.service.tick(); f.now += 30_000; await f.service.tick();
+    f.service.providerFailure(f.store.requireMember(f.member.id), "t1"); f.store.patchMember(f.member.id, { status: "asleep" });
+    f.now += MIN; await f.service.tick();
+    f.store.patchMember(f.member.id, { status: "idle" });
+    expect(f.service.resumeWoken(f.store.requireMember(f.member.id))).toBe(true);
+    for (const d of f.store.listPending(f.member.id)) f.store.markDelivered(d.id);
+    expect(f.service.resumeWoken(f.store.requireMember(f.member.id))).toBe(false);
+  });
+});

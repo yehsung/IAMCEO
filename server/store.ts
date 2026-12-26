@@ -1907,6 +1907,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return { run: row ? this.getExecutionJournal(row.run_id) : null, start: dispatch.createdAt };
   }
 
+  /** 그때 뒤에 새로 넣은 글을 이 팀장이 받았는가. 받은 때로 견주지 않는다: 빨리 끝난 턴은 제 글의 받음 표시가 턴 끝보다 늦게 적힌다. */
+  receivedSince(memberId: string, at: string): boolean {
+    return this.row("SELECT 1 FROM deliveries WHERE member_id = ? AND status = 'delivered' AND created_at > ? LIMIT 1", memberId, at) !== null;
+  }
+
   /** 그 전달을 실은 실행(봉투 하나 = 실행 하나). 다시 넣었으면 실제로 받은 실행을 먼저 본다. */
   private replyRun(deliveryId: string): ExecutionJournal | null {
     const row = this.row(`SELECT e.run_id FROM delivery_dispatch_items i JOIN execution_journal e ON e.run_id = i.dispatch_id

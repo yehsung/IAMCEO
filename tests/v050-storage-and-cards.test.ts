@@ -56,6 +56,33 @@ describe("디스크가 꽉 차 멈춘 팀장", () => {
     free = DISK_RECOVERED_BYTES + 1; watch.tick(); expect(resumes()).toBe(2);
   }, 60_000);
 
+  test("서버를 다시 켜 오류 표시가 지워졌어도, 재워 두었어도 잇는다. 재운 팀장은 깨우지 않고 깨어날 때 먼저 잇는다", async () => {
+    let t = await coreSetup({ timings });
+    cleanups.push(() => t.close());
+    const stopped = await t.orch.createMember(t.project.id, { name: "결제 연동" }), slept = await t.orch.createMember(t.project.id, { name: "문서 정리" }), crashed = await t.orch.createMember(t.project.id, { name: "검색 개선" });
+    for (const m of [stopped, slept, crashed]) {
+      await t.orch.sendUserMessage(t.project.id, { text: "보고서를 써 줘 @fake:error=ENOSPC:no-space-left-on-device,write", targetMemberId: m.id });
+      await t.waitFor("오류", () => t.member(m.id).status === "error");
+    }
+    await t.orch.sleepMember(slept.id);
+    // Mac 을 다시 시작하면 터미널이 사라지고 오류 글은 '재시작으로 꺼짐'으로 바뀐다.
+    t.core.exit(stopped.id, null as never, "holder_lost");
+    await t.waitFor("꺼짐", () => t.member(stopped.id).lastErrorCode !== "last_error_storage_full");
+    t = await t.restart();
+    await t.waitFor("다시 열림", () => t.member(stopped.id).status === "idle" && t.member(stopped.id).lastError === null);
+    const resumes = (id: string) => t.store.listDeliveries(t.project.id).filter(d => d.memberId === id && d.text === STORAGE_RESUME_TEXT).map(d => d.status);
+    t.core.exit(crashed.id, 1);
+    await t.waitFor("CLI 가 꺼짐", () => t.member(crashed.id).status === "offline");
+    t.orch.continueAfterStorage(); t.orch.continueAfterStorage();
+    await t.waitFor("꺼진 팀장도 다시 열어 이음", () => resumes(crashed.id)[0] === "delivered" && t.member(crashed.id).status === "idle");
+    await t.waitFor("이어서 끝냄", () => resumes(stopped.id)[0] === "delivered" && t.member(stopped.id).status === "idle");
+    expect([resumes(stopped.id), resumes(slept.id), t.member(slept.id).status]).toEqual([["delivered"], [], "asleep"]);
+    await t.orch.sendUserMessage(t.project.id, { text: "이제 새 일을 해 줘", targetMemberId: slept.id });
+    await t.waitFor("깨어나 이음", () => resumes(slept.id)[0] === "delivered" && t.member(slept.id).status === "idle");
+    t.orch.continueAfterStorage(); await Bun.sleep(300);
+    expect([stopped, slept, crashed].map(m => resumes(m.id))).toEqual([["delivered"], ["delivered"], ["delivered"]]);
+  }, 60_000);
+
   test("저장 공간 오류만 가려낸다", () => {
     for (const text of ["ENOSPC: no space left on device, write", "write /x: No space left on device (os error 28)", "database or disk is full"]) expect(storageError(text)).toBe(true);
     for (const text of ["API Error: 529 Overloaded", "usage limit reached", "context window is full"]) expect(storageError(text)).toBe(false);

@@ -2,7 +2,10 @@
 // 서버는 그 세션을 '이 팀장의 터미널이 둘'로 보아 글을 넣지도, 재우지도, 새로 열지도 못한다(12-26 실제 엔진 0.1.18 로 확인).
 // 옛 판을 켜기 전에, 되돌린 DB 가 모르는 IAMCEO 세션만 끝낸다. DB 가 아는 세션은 그대로 이어진다.
 import { Database } from "bun:sqlite";
+import { basename, dirname } from "node:path";
 import { say } from "../cli-text.ts";
+import type { Config } from "../config.ts";
+import { normalizeHome } from "../home-owner.ts";
 import type { CoreControl, CoreTerminalInfo } from "./uninstall.ts";
 
 /**
@@ -20,6 +23,17 @@ export function knownTerminals(dbPath: string): Map<string, { member: string; ge
   } finally { db.close(); }
   return known;
 }
+
+/** 이 홈 안의 기본 소켓을 쓰는가. 따로 정한 소켓은 다른 홈과 함께 쓸 수 있고, 그 홈의 팀장도 이 DB 가 모르는 세션으로 보인다. 링크로 갈리는 같은 자리는 같게 본다. */
+export function usesOwnSocket(config: Pick<Config, "home" | "coreSocket">): boolean {
+  const socket = config.coreSocket;
+  if (!socket) return true;
+  const run = dirname(socket);
+  return basename(socket) === "core.sock" && basename(run) === "run" && normalizeHome(dirname(run)) === normalizeHome(config.home);
+}
+
+export const sharedSocketNotice = (socket: string): string => say(`실행 엔진 소켓을 따로 정해 두어(${socket}) 남은 팀장 세션을 끝내지 않았습니다. 팀장이 글을 받지 못하면 그 실행 엔진을 껐다 켜세요.`,
+  `The session engine uses a custom socket (${socket}), so leftover member sessions were not ended. If members do not receive messages, restart that session engine.`);
 
 /** 돌려주는 값은 끝낸 수. 끝내지 못하면 엔진을 끈다(직원들은 다음에 켤 때 같은 대화로 다시 열린다). 그것도 안 되면 경고만 남긴다. */
 export async function endStraySessions(core: CoreControl, dbPath: string, log: (line: string) => void): Promise<number> {

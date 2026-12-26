@@ -257,7 +257,11 @@ interface Stalled { memberId: string; errorKey?: string; failedAt: string; retry
 interface ProviderOutage { cli: CliProvider; since: string; members: Stalled[]; notifiedProjects: string[] }
 interface RecoveryState { providers?: ProviderOutage[];
   /** 0.5.0: AI 회사 장애로 턴이 끊긴 뒤 잠든 팀장. 깨어날 때 이어가기 글을 먼저 넣는다(resumeWoken). 인터넷 장애의 slept 와 같다. */
-  providerSlept?: string[]; outage: Outage | null; limits: LimitGroup[]; resumeOrder?: string[]; continuations?: Record<string, string> }
+  providerSlept?: string[];
+  /** 0.5.0: 저장 공간이 없어 턴이 끊긴 팀장과 그때(ISO). 서버를 다시 켜거나 쉬는 중 보고로 오류 표시가 지워져도 자리가 돌아오면 잇는다(storageWaiting). */
+  storageStopped?: Record<string, string>;
+  /** 0.5.0: 자리가 돌아왔을 때 잠들어 있던 팀장. 깨어날 때 이어가기 글을 먼저 넣는다(resumeWoken). */
+  storageSlept?: string[]; outage: Outage | null; limits: LimitGroup[]; resumeOrder?: string[]; continuations?: Record<string, string> }
 export interface ApiRecoveryOptions {
   store: Store;
   probe?: (url: string, signal: AbortSignal) => Promise<unknown>;
@@ -341,6 +345,8 @@ export class ApiRecovery {
       changed = true;
     }
     if (this.state.providerSlept?.some(id => !exists(id))) { this.state.providerSlept = this.state.providerSlept.filter(exists); changed = true; }
+    for (const id of Object.keys(this.state.storageStopped ?? {})) if (!exists(id)) { delete this.state.storageStopped![id]; changed = true; }
+    if (this.state.storageSlept?.some(id => !exists(id))) { this.state.storageSlept = this.state.storageSlept.filter(exists); changed = true; }
     const o = this.state.outage;
     if (o?.affected.some(a => !exists(a.memberId))) { o.affected = o.affected.filter(a => exists(a.memberId)); changed = true; }
     const limits = this.state.limits.filter(group => {
@@ -575,6 +581,7 @@ export class ApiRecovery {
   /** 이어가기 글을 넣는다. 기다리던 다른 전달보다 먼저, 혼자 나간다(prioritize). 아직 나가지 않은 이어가기 글이 있으면 그것을 쓴다. */
   continueAfter(member: Member, text: string): string {
     return this.transaction(() => {
+      delete this.state.storageStopped?.[member.id];
       const id = this.enqueueResume(member, null, text);
       this.save();
       return id;
@@ -602,6 +609,31 @@ export class ApiRecovery {
       }
       return { ...result, closed: result.ok };
     } finally { this.menuClosing.delete(member.id); }
+  }
+  /** 저장 공간이 없어 이 팀장의 턴이 끊겼다. */
+  storageFailure(memberId: string): void {
+    this.transaction(() => { (this.state.storageStopped ??= {})[memberId] = new Date(this.now()).toISOString(); this.save(); });
+  }
+  /** 저장 공간이 없어 멈춘 채인 팀장. 그 뒤에 글을 받아 다시 일한 팀장은 뺀다. */
+  storageWaiting(): Member[] {
+    const waiting: Member[] = [];
+    let changed = false;
+    for (const [id, at] of Object.entries(this.state.storageStopped ?? {})) {
+      const member = this.options.store.getMember(id);
+      if (member && !this.options.store.receivedSince(id, at)) { waiting.push(member); continue; }
+      delete this.state.storageStopped![id];
+      changed = true;
+    }
+    if (changed) this.save();
+    return waiting;
+  }
+  /** 자리가 돌아왔지만 이 팀장은 잠들어 있다. 깨우지 않고, 깨어날 때 잇게 표시만 옮긴다. */
+  storageAsleep(memberId: string): void {
+    this.transaction(() => {
+      delete this.state.storageStopped?.[memberId];
+      if (!this.state.storageSlept?.includes(memberId)) (this.state.storageSlept ??= []).push(memberId);
+      this.save();
+    });
   }
   preservesOrder(memberId: string): boolean { return this.state.resumeOrder?.includes(memberId) ?? false; }
   finishNetwork(memberId: string, provider = true): void {
@@ -804,7 +836,8 @@ export class ApiRecovery {
     if (!this.state.resumeOrder.includes(member.id)) this.state.resumeOrder.push(member.id);
     this.state.continuations ??= {};
     const previous = this.options.store.getDelivery(previousId ?? this.state.continuations[member.id] ?? "");
-    const id = previous && ["queued", "held"].includes(previous.status) ? previous.id : this.options.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text, wake: true }).id;
+    // 복원으로 격리했거나 대표가 그만둔 글은 줄에 남아 있어도 나가지 않는다. 다시 쓰면 이 팀장을 아무도 깨우지 않는다.
+    const id = previous && ["queued", "held"].includes(previous.status) && this.options.store.getDeliveryRecovery(previous.id)?.phase !== "stopped" ? previous.id : this.options.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text, wake: true }).id;
     this.state.continuations[member.id] = id;
     return id;
   }
@@ -917,6 +950,7 @@ export class ApiRecovery {
    */
   completed(memberId: string): void {
     this.providerSucceeded(memberId);
+    if (this.state.storageStopped?.[memberId]) { delete this.state.storageStopped[memberId]; this.save(); }
     const a = this.state.outage?.affected.find(a => a.memberId === memberId);
     if (!a && !this.preservesOrder(memberId) && !this.state.limits.some(g => g.members.some(m => m.memberId === memberId))) return;
     if (a) { a.awaitingResult = false; a.ended = false; a.exhausted = false; a.exhaustedAt = null; a.attempts = 0; a.slowRetries = 0; a.exhaustNotified = false; a.succeeded = true; delete a.slept; }
@@ -989,11 +1023,19 @@ export class ApiRecovery {
   }
   /** 잠든 채 장애가 끝난(AI 회사 장애면 다시 해 볼 때가 지난) 팀장이 깨어났다. 끊긴 일의 이어가기 글을 다른 전달보다 먼저 넣는다. 넣었으면 true. */
   resumeWoken(member: Member): boolean {
-    if (this.state.providerSlept?.includes(member.id)) {
-      this.transaction(() => { this.wokenProvider(member.id); this.enqueueResume(member, null, PROVIDER_RESUME_TEXT); this.save(); });
+    const o = this.state.outage, a = o?.affected.find(a => a.memberId === member.id);
+    const storage = this.state.storageSlept?.includes(member.id) ?? false;
+    if (storage || this.state.providerSlept?.includes(member.id)) {
+      this.transaction(() => {
+        this.wokenProvider(member.id);
+        if (storage) this.state.storageSlept = this.state.storageSlept!.filter(id => id !== member.id);
+        // 앞선 인터넷 장애의 표시도 함께 지운다. 남기면 다음 펌프가 같은 일을 한 번 더 잇는다.
+        if (a?.slept) { delete a.slept; a.ended = false; }
+        this.enqueueResume(member, null, storage ? STORAGE_RESUME_TEXT : PROVIDER_RESUME_TEXT);
+        this.save();
+      });
       return true;
     }
-    const o = this.state.outage, a = o?.affected.find(a => a.memberId === member.id);
     if (!a?.slept || o!.active && !a.carried) return false;
     this.transaction(() => { this.resumeOne(a, member); this.save(); });
     return true;

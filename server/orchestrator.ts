@@ -2647,17 +2647,18 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   private readonly storageResumedAt = new Map<string, number>();
-  /** 저장 공간이 없어 오류로 끝난 직원에게 이어가기를 한 번 넣는다. 그 뒤에 말을 걸어 다시 일하는 직원은 오류가 아니라 걸리지 않는다.
+  /** 저장 공간이 없어 오류로 끝난 직원에게 이어가기를 한 번 넣는다. 그 뒤에 말을 걸어 다시 일한 직원은 걸리지 않는다(storageWaiting). 재운 직원은 깨어날 때 잇는다.
    * 넉넉하지 않을 때(plenty=false)는 한 직원에게 한 시간에 한 번만 넣는다. 자리가 모자란 일을 1분마다 되풀이하지 않게 한다. */
   continueAfterStorage(plenty = true): void {
-    for (const member of this.store.listAllMembers()) {
-      if (member.status !== "error" || member.lastError !== ERROR_CODES.last_error_storage_full.ko || member.origin === "manual") continue;
+    for (const member of this.apiRecovery.storageWaiting()) {
       const project = this.store.getProject(member.projectId);
       if (!project || project.archived || !project.runnerEnabled) continue;
+      if (member.status === "asleep") { this.apiRecovery.storageAsleep(member.id); continue; }
+      if (!["error", "idle", "offline"].includes(member.status)) continue;
       if (!plenty && Date.now() - (this.storageResumedAt.get(member.id) ?? 0) < 3_600_000) continue;
       this.storageResumedAt.set(member.id, Date.now());
       this.apiRecovery.continueAfter(member, STORAGE_RESUME_TEXT);
-      this.store.patchMember(member.id, { lastError: null });
+      if (member.lastError === ERROR_CODES.last_error_storage_full.ko) this.store.patchMember(member.id, { lastError: null });
       void this.pump(member.id);
     }
   }
@@ -8202,7 +8203,7 @@ export class Orchestrator implements OrchestratorApi {
     // 0.5.0: 디스크가 가득 차거나 로그인이 풀려 끝난 턴은 영어 오류 대신 할 일을 적는다. 원문은 활동에 남긴다. 디스크는 자리가 돌아오면 continueAfterStorage 가 잇는다.
     const full = storageError(errorText), login = kind === "auth" && !/api.?key/i.test(errorText);
     if (full || login) this.store.appendActivity(member.id, "error", textRef("chat.member_error", { name: member.name, error: errorText }));
-    if (full) errorText = ERROR_CODES.last_error_storage_full.ko;
+    if (full) { errorText = ERROR_CODES.last_error_storage_full.ko; if (member.origin !== "manual") this.apiRecovery.storageFailure(member.id); }
     this.store.patchMember(member.id, { status: "error", lastError: errorText });
     // 로그인이 풀리면 그 계정을 쓰는 사람이 모두 멈춘다. 대화에는 첫 사람만 적는다(푸시와 같다. 모두의 이름은 '로그인이 필요합니다' 할 일에 모인다).
     const account = `${member.projectId}:${member.cli}`, again = login && Date.now() - (this.loginErrorAt.get(account) ?? 0) < LOGIN_ERROR_QUIET_MS;

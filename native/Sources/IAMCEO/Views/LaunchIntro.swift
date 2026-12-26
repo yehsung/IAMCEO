@@ -12,7 +12,7 @@ import os
 // - 덮개 아래에서는 앱이 평소처럼 시작한다: 접속 코드 읽기, 마지막 상태 보이기, 연결. 이 움직임을 기다리는 일은 없다.
 // - 움직임은 모두 미리 셈해 레이어에 건다. 그동안 주 스레드가 첫 화면을 놓느라 바빠도 시스템의 그리기 프로세스가 이어 간다.
 // - 앱을 새로 켤 때 한 번만. 뒤에 있던 앱으로 돌아올 때는 없다.
-// - 동작 줄이기, 읽어 주기(VoiceOver)·스위치 제어에서나 알림·위젯·링크로 들어오면 날지 않고, 색도 차오르지 않고 시작 화면의 아잉이가 바로 옅어진다.
+// - 동작 줄이기, 읽어 주기(VoiceOver)·스위치 제어에서나 알림·위젯·링크로 들어오면 날지 않고, 색도 차오르지 않고, 내용이 놓이는 대로 시작 화면의 아잉이가 옅어진다.
 
 /// 앱 하나에 하나. 화면이 보는 값은 둘뿐이라, 바뀔 때 덮개와 머리의 아잉이만 다시 그린다.
 @MainActor @Observable final class LaunchIntro {
@@ -27,7 +27,7 @@ import os
     /// 이번에 켤 때 아잉이가 날아왔고 아직 닿은 지 얼마 안 됐다. 그림에 영향이 없어 관찰하지 않는다.
     var greeted: Bool { landed.map { CACurrentMediaTime() - $0 < 0.6 } ?? hidesHead }
     @ObservationIgnored private var landed: CFTimeInterval?
-    /// 날지 않고 바로 옅어진다.
+    /// 색이 차오르거나 날지 않는다. 내용이 놓이는 대로 옅어진다.
     @ObservationIgnored private(set) var quiet: Bool
     /// 이번에 색이 차오를 아잉이: 지난번에 마지막으로 보던 것.
     @ObservationIgnored let picked: SecretaryCharacter
@@ -67,7 +67,6 @@ import os
     func cut() {
         guard shown else { return }
         quiet = true
-        // 창이 아직 없으면, 덮개가 올라가자마자 옅어진다.
         if let stage { stage.cut() } else if hidesHead { quietly { hidesHead = false } }
     }
     /// 덮개가 옅어지는 동안 머리의 아잉이는 제자리에 있다.
@@ -89,7 +88,7 @@ import os
 }
 
 extension NotificationAppDelegate {
-    /// 창을 만들기 전에, 무엇이 앱을 켰는지 안다. 링크나 알림이면 첫 프레임부터 옅어진다(화면이 뜬 뒤에야 오는 onOpenURL 을 기다리면 그만큼 늦다).
+    /// 창을 만들기 전에, 무엇이 앱을 켰는지 안다. 링크나 알림이면 색을 채우지 않는다(화면이 뜬 뒤에야 오는 onOpenURL 을 기다리면 그만큼 늦다).
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if options.notificationResponse != nil || !options.urlContexts.isEmpty || !options.userActivities.isEmpty { LaunchIntro.shared.cut() }
         return UISceneConfiguration(name: session.configuration.name, sessionRole: session.role)
@@ -232,7 +231,8 @@ final class LaunchIntroView: UIView {
         super.didMoveToWindow()
         guard window != nil else { link?.invalidate(); link = nil; return }
         guard link == nil else { return }
-        if intro.quiet { cut() } else { stand() }
+        if !intro.quiet { stand() }
+        tint()
         let link = CADisplayLink(target: LaunchTicker(self), selector: #selector(LaunchTicker.tick(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
@@ -250,8 +250,6 @@ final class LaunchIntroView: UIView {
             // 첫 화면을 놓느라 주 스레드가 늦게 왔어도, 아잉이는 화면에 올라간 때부터 움직이고 있다.
             let start = face.animation(forKey: Self.key)?.beginTime ?? 0
             began = start > 0 ? min(start, now) : now; last = now
-            // 첫 프레임부터 옅어지는 때는 그 프레임이 화면에 오른 지금부터 센다.
-            if phase != .waiting { left = now }
             return
         }
         let gap = now - last
@@ -264,7 +262,10 @@ final class LaunchIntroView: UIView {
             if now - left >= over { intro.finish() }
         case .waiting:
             guard let store else { intro.finish(); return }
-            calm.tick(placed: store.launchPlaced(head: intro.head != nil), gap: gap, frame: link.duration)
+            let placed = store.launchPlaced(head: intro.head != nil)
+            // 내용이 놓이기 전에 걷으면 그동안 빈 화면이 보인다. 놓인 바로 다음 프레임에 걷는다.
+            if intro.quiet { if placed || now - began >= plan.limit { fade(LaunchIntroMath.quiet) }; return }
+            calm.tick(placed: placed, gap: gap, frame: link.duration)
             switch LaunchIntroMath.move(shown: now - began, plan: plan, ready: calm.settled, head: intro.head != nil) {
             case .wait: break
             case .fly: fly(at: now)
@@ -298,7 +299,6 @@ final class LaunchIntroView: UIView {
         face.add(keyframes("transform", whole, samples { Self.shape(LaunchIntroMath.standing($0 * whole), path: 0) }), forKey: Self.key)
         fill()
         CATransaction.commit()
-        tint()
     }
     /// 가림막 두 장이 함께 올라간다: 색은 드러나고, 회색은 색이 덮인 뒤에 지워진다. 물결은 가림막이 옆으로 흘러 생긴다.
     private func fill() {
@@ -409,7 +409,7 @@ final class LaunchIntroView: UIView {
     private func hurry() {
         guard phase != .fading else { return }
         let duration = 0.12, now = CACurrentMediaTime()
-        guard let head = intro.head, let store else { return fade(0.1) }
+        guard !intro.quiet, let head = intro.head, let store else { return fade(0.1) }
         let to = convert(head, from: nil), place = holder.presentation() ?? holder, body = face.presentation() ?? face, shade = cover.presentation() ?? cover
         func ease(_ layer: CALayer, _ path: String, _ key: String, from: Any, to: Any) {
             let change = CABasicAnimation(keyPath: path)
@@ -465,7 +465,8 @@ final class LaunchIntroView: UIView {
         CATransaction.commit()
     }
 
-    fileprivate func cut() { fade(LaunchIntroMath.quiet) }
+    /// 알림·위젯·링크로 들어왔다. 아직 떠나지 않았으면 내용이 놓이는 대로 tick 이 걷고, 날아가는 중이면 바로 걷는다.
+    fileprivate func cut() { if phase == .flying { fade(LaunchIntroMath.quiet) } }
     @objc private func leftForeground() { intro.finish() }
 
     // MARK: 누르기

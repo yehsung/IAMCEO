@@ -153,6 +153,7 @@ final class LaunchIntroMathTests: XCTestCase {
 #if os(iOS)
 /// 진짜 창에 덮개를 올려 본다.
 @MainActor final class LaunchIntroViewTests: XCTestCase {
+    private let plan = LaunchIntroMath.Plan()
     private var defaults: UserDefaults!
     private var window: UIWindow!
     override func setUp() async throws {
@@ -213,7 +214,7 @@ final class LaunchIntroMathTests: XCTestCase {
         return bytes
     }
 
-    /// 맞춘 값은 그림에서 잰 것이다: 색 있는 아잉이의 두 눈이 회색 아잉이의 두 눈에 1pt 안으로 겹치고, 위아래 끝이 맞다. 그림을 바꾸면 여기서 알린다.
+    /// 맞춘 값은 그림에서 잰 것이다: 색 있는 아잉이의 두 눈이 회색 아잉이의 두 눈에 1pt 남짓 안으로 겹치고, 위아래 끝이 맞다. 그림을 바꾸면 여기서 알린다.
     func testTheFitPutsTheEyesTogether() throws {
         let side = 384
         func alpha(_ name: String) throws -> [UInt8] {
@@ -238,7 +239,7 @@ final class LaunchIntroMathTests: XCTestCase {
             let fit = LaunchIntroMath.fit(character)
             for (eye, goal) in zip(try eyes(character), grey) {
                 XCTAssertEqual(((eye.x - 0.5) * fit.scale + 0.5 + fit.x) * LaunchIntroMath.big, goal.x * LaunchIntroMath.big, accuracy: 1, "\(character)")
-                XCTAssertEqual(((eye.y - 0.5) * fit.scale + 0.5 + fit.y) * LaunchIntroMath.big, goal.y * LaunchIntroMath.big, accuracy: 1, "\(character)")
+                XCTAssertEqual(((eye.y - 0.5) * fit.scale + 0.5 + fit.y) * LaunchIntroMath.big, goal.y * LaunchIntroMath.big, accuracy: 1.2, "\(character) (개발 아잉이는 두 눈의 높이가 조금 다르다)")
             }
             let map = try alpha(character.image()), rows = (0..<side).filter { row in map[(row * side)..<((row + 1) * side)].contains { $0 > 5 } }
             func placed(_ row: Int) -> Double { (Double(row) / Double(side) - 0.5) * fit.scale + 0.5 + fit.y }
@@ -357,12 +358,31 @@ final class LaunchIntroMathTests: XCTestCase {
             let began = Date()
             show(store(), intro)
             XCTAssertFalse(intro.hidesHead, "머리의 아잉이는 제자리에 있다")
-            await wait { self.cover() != nil || !intro.shown }
-            XCTAssertNotEqual(cover()?.phase, .waiting)
+            await wait { self.cover()?.phase == .fading || !intro.shown }
+            XCTAssertLessThan(Date().timeIntervalSince(began), plan.fill + 0.2, "내용이 놓였으면 색이 차기를 기다리지 않는다")
             await wait(1.5) { !intro.shown }
             XCTAssertFalse(intro.shown)
             XCTAssertLessThan(Date().timeIntervalSince(began), 1.2)
         }
+    }
+    /// 내용이 놓이기 전에는 아잉이를 걷지 않는다. 먼저 걷으면 그동안 아무것도 없는 화면이 보인다.
+    func testAQuietLaunchKeepsAingUntilTheContentIsThere() async {
+        let intro = LaunchIntro(shows: true, quiet: true, defaults: defaults), store = store()
+        store.bootstrap = nil; store.credentialRestore = .reading
+        show(store, intro)
+        await wait(0.3) { false }
+        XCTAssertEqual(cover()?.phase, .waiting)
+        store.bootstrap = Bootstrap(projects: [ProjectSummary(id: "p")])
+        await wait(0.4) { self.cover()?.phase != .waiting }
+        XCTAssertNotEqual(cover()?.phase, .waiting)
+        await wait(1) { !intro.shown }
+        XCTAssertFalse(intro.shown)
+        // 끝내 놓이지 않아도 갇히지 않는다.
+        let stuck = LaunchIntro(shows: true, quiet: true, defaults: defaults), empty = self.store()
+        empty.bootstrap = nil; empty.credentialRestore = .reading
+        show(empty, stuck)
+        await wait(2.5) { !stuck.shown }
+        XCTAssertFalse(stuck.shown)
     }
     func testNoFlightForReducedMotionOrReaders() {
         XCTAssertTrue(LaunchIntro.allows(reduceMotion: false, voiceOver: false, switchControl: false))

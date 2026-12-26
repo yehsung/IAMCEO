@@ -1690,7 +1690,7 @@ struct MessageDeliveryInfo: Codable, Sendable, Equatable {
     var runLimit: DeliveryRunLimit? = nil
     /// 0.4.0: 하던 턴이 끝나기를 기다리지 않고, 지금 하는 작업 하나가 끝나면 읽는다. 그런 전달에만 있다.
     var interject: Bool? = nil
-    /// 0.5.0: 넓은 까닭 안의 진짜 까닭("login"·"provider"). 모르면 waitReason 만 본다.
+    /// 0.5.0: 넓은 까닭 안의 진짜 까닭("login"·"provider"·"model"). 모르면 waitReason 만 본다.
     var stopCause: String? = nil
 }
 struct DeliveryWaitReasonCount: Codable, Sendable, Equatable {

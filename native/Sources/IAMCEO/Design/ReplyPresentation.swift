@@ -14,7 +14,7 @@ struct MessageReply: Codable, Sendable, Equatable {
     var since: String? = nil
     /// queued·behind·waking·checking·blocked 의 까닭(서버의 waitReason, 또는 턴 도중의 approval·usage_limit·api_outage·error).
     var reason: String? = nil
-    /// 0.5.0: reason 이 approval·api_outage 일 때 진짜 까닭("login"·"provider"). 옛 서버는 싣지 않는다.
+    /// 0.5.0: reason 이 approval·api_outage 일 때 진짜 까닭("login"·"provider"·"model"). 옛 서버는 싣지 않는다.
     var stopCause: String? = nil
     // 0.3.1(R1): 받는 이가 비서일 때만 서버가 싣는다(모드 꺼진 글·옛 서버는 nil). 앱은 셈하지 않고 그린다.
     /// 이 글을 실은 턴이 시작한 때. replied·no_reply 뒤에도 남는다.
@@ -170,6 +170,7 @@ enum ChatReplyBoard {
             let base: String
             switch reply.reason {
             case "approval" where reply.stopCause == "login": base = String(localized: "\(name)\(s) 로그인을 기다리는 중")
+            case "approval" where reply.stopCause == "model": base = String(localized: "\(name)\(s) 쓸 수 있는 모델로 바꾸기를 기다리는 중")
             case "api_outage" where reply.stopCause == "provider": base = String(localized: "\(name)\(s) AI 회사 서버가 다시 답하기를 기다리는 중")
             case "approval": base = String(localized: "\(name)\(s) 승인 창 앞에서 기다리는 중")
             case "usage_limit": base = String(localized: "\(name)\(s) 사용 한도가 풀리기를 기다리는 중")

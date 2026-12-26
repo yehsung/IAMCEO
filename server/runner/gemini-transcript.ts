@@ -39,7 +39,7 @@ const count = (value: unknown): number | null => typeof value === "number" && Nu
 /**
  * 기록 파일 끝부분(최대 1 MiB)의 온전한 줄들(앞에서부터). 기록 뿌리 밖·링크·보통 파일이 아니면 null. 끝의 반쯤 쓴 줄은 버린다.
  */
-function tailEntries(geminiHome: string, conversationId: string): Record<string, unknown>[] | null {
+export function tailEntries(geminiHome: string, conversationId: string): Record<string, unknown>[] | null {
   const root = geminiTranscriptRoot(geminiHome), path = geminiTranscriptPath(geminiHome, conversationId);
   const target = path ? providerLogPath(root, path) : null;
   if (!target) return null;

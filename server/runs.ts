@@ -32,7 +32,7 @@ import { serverCards, type ServerCard, type ServerCardOutcome } from "./server-c
 import { ApiError, type Store } from "./store.ts";
 import { configRemotes, isInside, outPath, realish, workFolder } from "./worktrees.ts";
 
-export const RUN_LIMITS = { member: 3, server: 8, portFrom: 43_000, portTo: 43_099, readyMs: 25_000, idleMs: 24 * 3_600_000, logMax: 2 * 1024 * 1024, logKeep: 512 * 1024, lines: 80, linesMax: 400 } as const;
+export const RUN_LIMITS = { member: 3, server: 8, portFrom: 43_000, portTo: 43_099, readyMs: 25_000, jobMs: 2_500, idleMs: 24 * 3_600_000, logMax: 2 * 1024 * 1024, logKeep: 512 * 1024, lines: 80, linesMax: 400 } as const;
 const SWEEP_MS = 5_000;
 /** 정한 포트가 아닌 포트를 열었을 때, 그 포트로 보기까지 기다리는 시간. */
 const OTHER_PORT_MS = 3_000;
@@ -90,7 +90,8 @@ export interface ProgramRunsDeps {
   /** 프로그램에 주지 않을 포트(이 서버, 미리 보기 문). */
   reserved?: () => readonly number[];
   portBusy?: (port: number) => Promise<boolean>;
-  readyMs?: number; sweepMs?: number; idleMs?: number;
+  /** 켜 두는 프로그램의 준비를 기다리는 시간과, 맡긴 일이 금방 끝나는지 보는 시간. */
+  readyMs?: number; jobMs?: number; sweepMs?: number; idleMs?: number;
   stop?: StopOptions;
 }
 
@@ -248,7 +249,7 @@ export class ProgramRuns {
   }
 
   /**
-   * 0.5.0: 끝나는 일을 맡는다. 차례가 되면 서버가 돌리고, 25초 안에 끝나면 결과를, 아니면 지금 상태를 답한다(끝나면 깨운다).
+   * 0.5.0: 끝나는 일을 맡는다. 차례가 되면 서버가 돌린다. 금방(jobMs) 끝나면 결과를, 아니면 지금 상태를 바로 답하고 끝날 때 깨운다: 붙잡고 있으면 팀장이 다음 일을 그만큼 늦게 시작한다.
    * 명령마다 대표에게 물어야 하는 권한 방식에서는 받지 않는다: 빌드마다 카드가 열린다.
    */
   async startJob(member: Member, input: { name: string; command?: string; cwd?: string; job: "heavy" | "alone" }, signal?: AbortSignal): Promise<string> {
@@ -274,7 +275,7 @@ export class ProgramRuns {
       this.watch();
       return { id, wait };
     });
-    return await wait(this.deps.readyMs ?? RUN_LIMITS.readyMs, signal) ?? this.jobs.waitingText(this.need(id));
+    return await wait(this.deps.jobMs ?? RUN_LIMITS.jobMs, signal) ?? this.jobs.waitingText(this.need(id));
   }
   /** 맡긴 명령은 대표에게 묻지 않고 돈다. 기다리는 사이 묻는 설정으로 바뀌었을 수 있어 띄울 때도 본다. */
   private requireJobs(): void {

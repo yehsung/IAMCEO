@@ -29,6 +29,14 @@ describe("명령 글", () => {
     ["xcodebuild -scheme App clean archive -archivePath /tmp/a", "xcodebuild archive"],
     ["env DEVELOPER_DIR=/X nice -n 10 xcrun --sdk macosx xcodebuild test", "xcodebuild test"],
     ["time swift build", "swift build"],
+    ["/usr/bin/time -o time.txt swift build", "swift build"],
+    ["/usr/bin/time -l -h -p -o 'time log.txt' swift test", "swift test"],
+    ["/usr/bin/time -al -otime.txt xcodebuild build", "xcodebuild build"],
+    ["/usr/bin/time -lo time.txt swift build", "swift build"],
+    ["/usr/bin/time -ofoo swift build", "swift build"],
+    ["gtime -v -f '%e %M' --output time.txt swift build", "swift build"],
+    ["gtime --format=%e --output=time.txt swift build", "swift build"],
+    ["nice -n 5 time -p -- swift build", "swift build"],
     ["FOO=1 BAR=2 swift build", "swift build"],
     ["caffeinate -i swift test", "swift test"],
     ["timeout 600 swift test", "swift test"],
@@ -52,6 +60,7 @@ describe("명령 글", () => {
 
   test.each([
     "swift --version", "swift package resolve", "swift build --show-bin-path", "swift build --help", "swift test --list-tests",
+    "/usr/bin/time -o swift build", "time -o out.txt git status", "gtime --help swift build",
     "xcodebuild -version", "xcodebuild -list -project A.xcodeproj", "xcodebuild -scheme A -showBuildSettings", "xcodebuild -help", "xcodebuild clean",
     "xcrun --find swift", "xcrun simctl list devices", "xcrun simctl io booted screenshot a.png", "xcrun simctl openurl booted https://a", "xcrun simctl shutdown all",
     "./gradlew --stop", "./gradlew tasks", "./gradlew :app:dependencies", "gradle --version", "cargo check", "flutter doctor",

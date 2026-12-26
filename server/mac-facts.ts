@@ -5,7 +5,7 @@
 import type { Delivery, Member } from "../shared/types.ts";
 import { buildLane, type LaneView } from "./build-lane.ts";
 import { formatSystem } from "./delivery-text.ts";
-import { LANE, type MacLoad } from "./lane-rules.ts";
+import { diskShort, laneRoom, shortOf, type MacLoad } from "./lane-rules.ts";
 import type { Store } from "./store.ts";
 
 const HEAD = "이 Mac";
@@ -21,17 +21,19 @@ function kindWord(view: Pick<LaneView, "kind" | "label">): string {
 const minutes = (ms: number) => ms < 60_000 ? "방금 시작" : `${Math.floor(ms / 60_000)}분째`;
 const usual = (view: LaneView) => view.typicalMs === null ? "" : `·보통 ${Math.max(1, Math.round(view.typicalMs / 60_000))}분`;
 
-function scarce(load: MacLoad | null): string[] {
-  return [(load?.pressure ?? 1) > 1 ? "메모리 모자람" : "", load && load.freeDisk !== null && load.freeDisk < LANE.diskLeft ? `저장 공간 ${Math.round(load.freeDisk * 100)}% 남음` : ""].filter(Boolean);
+/** 모자란 것. 차례를 정하는 규칙과 같은 판정이라, 여기 적히면 한 번에 하나다. 폭이 하나면 남은 메모리의 비율은 차례에 쓰이지 않으므로 압박만 본다. */
+function scarce(load: MacLoad | null, width: number): string[] {
+  if (!load) return [];
+  return [(load.pressure ?? 1) > 1 || (width > 1 && shortOf(load, width) === "memory") ? "메모리 모자람" : "", diskShort(load) ? `저장 공간 ${Math.max(1, Math.round(load.freeDisk! * 100))}% 남음` : ""].filter(Boolean);
 }
 
 /** roster 답의 첫 줄(60자 안). 줄이 꺼져 있어도 준다: PM 은 이 수에 맞춰 나눈다. 크기를 모르면 null. */
 export function macRosterLine(store: Pick<Store, "db">): string | null {
   const facts = buildLane(store)?.facts();
   if (!facts?.size) return null;
-  const { size, load, width } = facts, short = scarce(load), cpu = load?.cpuPct ?? null;
+  const { size, load, width } = facts, short = scarce(load, width), cpu = load?.cpuPct ?? null;
   const room = short.length ? short.join("·") : cpu === null ? "여유 모름" : `${cpu > 100 * (1 - 1 / (width + 1)) ? "바쁨" : "여유 있음"}(CPU ${Math.round(cpu)}%)`;
-  return `${HEAD}: ${size.cores}코어·${Math.round(size.memoryBytes / GB)}GB · ${room} · 무거운 일은 한 번에 ${width}개까지`;
+  return `${HEAD}: ${size.cores}코어·${Math.round(size.memoryBytes / GB)}GB · ${room} · 무거운 일은 한 번에 ${laneRoom(load, width)}개까지`;
 }
 
 /** roster 의 mac 칸: 그 팀장이 줄에 선 일이나 돌고 있는 일. 없으면 null. */
@@ -52,7 +54,7 @@ export function macBoardNote(store: Pick<Store, "db">, memberId: string): string
 function busyLine(store: Pick<Store, "db">, projectId: string): { text: string; key: string } | null {
   const facts = buildLane(store)?.facts();
   if (!facts?.on) return null;
-  const heavy = facts.running.filter(view => view.kind !== "mid"), short = scarce(facts.load);
+  const heavy = facts.running.filter(view => view.kind !== "mid"), short = scarce(facts.load, facts.width);
   if (!heavy.length && !facts.waiting.length && !short.length) return null;
   const own = heavy.filter(view => view.projectId === projectId), others = heavy.filter(view => view.projectId !== projectId);
   const groups = (time: boolean) => [

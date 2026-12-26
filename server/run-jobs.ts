@@ -28,6 +28,8 @@ export const JOB_LIMITS = {
   slowMs: 60 * 60_000, silentMs: 30 * 60_000,
   /** 살피기가 이만큼 끊겼으면 Mac 이 잔 것이다. 그동안은 기다린 시간으로 세지 않는다. */
   sleptMs: 5 * 60_000,
+  /** 기다릴 시간이 다 됐을 때 이미 끝난 일이면, 알릴 글이 만들어질 때까지 더 기다리는 최대 시간(지문을 재는 상한보다 길다). */
+  endMs: 10_000,
   /** 깨우는 글에 싣는 기록의 끝 줄 수. */
   tail: 10,
 } as const;
@@ -75,7 +77,7 @@ export const jobQueued = (row: Pick<JobRow, "job" | "state" | "started_at">): bo
 export class RunJobs {
   private readonly tickets = new Map<string, string>();
   /** run 도구가 끝나기를 기다리고 있다. 그 사이 끝나면 깨우지 않고 이 답으로 준다. */
-  private readonly holders = new Map<string, { text: string | null; done: () => void }>();
+  private readonly holders = new Map<string, { text: string | null; ending: boolean; done: () => void }>();
   private readonly git: Pick<WorktreeGit, "run">;
   private lookedAt: number;
   /** 마지막으로 깬 때(또는 서버가 뜬 때). */
@@ -134,12 +136,14 @@ export class RunJobs {
   /** 맡기기 전에 부른다. 돌려준 것을 기다리면, 그 안에 끝난 일의 결과를 준다. 아니면 null 이고 그 뒤에는 깨워서 알린다. */
   hold(id: string): (ms: number, signal?: AbortSignal) => Promise<string | null> {
     let ended = () => {};
-    const end = new Promise<void>(done => { ended = done; }), holder = { text: null as string | null, done: () => ended() };
+    const end = new Promise<void>(done => { ended = done; }), holder = { text: null as string | null, ending: false, done: () => ended() };
     this.holders.set(id, holder);
     return async (ms, signal) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      if (!signal?.aborted) await Promise.race([end, new Promise<void>(done => { timer = setTimeout(done, ms); signal?.addEventListener("abort", () => done(), { once: true }); })]);
-      clearTimeout(timer);
+      const aborted = new Promise<void>(done => { signal?.addEventListener("abort", () => done(), { once: true }); });
+      const within = async (limit: number) => { let timer: ReturnType<typeof setTimeout> | undefined; await Promise.race([end, aborted, new Promise<void>(done => { timer = setTimeout(done, limit); })]); clearTimeout(timer); };
+      if (!signal?.aborted) await within(ms);
+      // 이미 끝나 글만 남았으면 그 글로 답한다. 여기서 돌아가면 곧바로 깨우느라 턴이 하나 더 든다.
+      if (holder.ending && holder.text === null && !signal?.aborted) await within(JOB_LIMITS.endMs);
       if (this.holders.get(id) === holder) this.holders.delete(id);
       return holder.text;
     };
@@ -167,6 +171,8 @@ export class RunJobs {
     rmSync(this.exitPath(row.id), { force: true });
     if (end.how === "stopped" && end.why === "interrupted" && row.member_id && this.host.store.getMember(row.member_id)) this.host.store.enqueue({ projectId: row.project_id, memberId: row.member_id, kind: "system", wake: false,
       text: formatSystem(`하던 턴이 멈춰 그 턴에 맡긴 일도 멈췄다: ${row.name}. 이어서 할 일이면 다시 맡긴다`) });
+    const holder = this.holders.get(row.id);
+    if (holder && !silent) holder.ending = true;
     if (!silent) void this.report(row, end, note, facts, record).catch(error => console.warn(`[runs] ${row.id}: 맡긴 일의 끝을 알리지 못했습니다:`, (error as Error).message));
   }
   private async report(row: JobRow, end: JobEnd, note: JobNote, facts: LaneFacts | null, record: string | null): Promise<void> {

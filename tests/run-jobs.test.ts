@@ -10,9 +10,9 @@ import { alive, cleanup, fixture, until, useProgramCleanup } from "./programs-fi
 
 useProgramCleanup();
 
-/** quick: 도구가 끝나기를 기다려 주는 시간. */
-async function setup(options: { quick?: number; queue?: boolean; now?: () => number } = {}) {
-  const woke: string[] = [], shared = { readyMs: options.quick ?? 50, wake: (id: string) => { woke.push(id); }, ...(options.now ? { now: options.now } : {}) };
+/** quick: 도구가 끝나기를 기다려 주는 시간. null 이면 실제 값. */
+async function setup(options: { quick?: number | null; queue?: boolean; now?: () => number } = {}) {
+  const woke: string[] = [], shared = { ...(options.quick === null ? { readyMs: 25_000 } : { jobMs: options.quick ?? 50 }), wake: (id: string) => { woke.push(id); }, ...(options.now ? { now: options.now } : {}) };
   const f = await fixture(shared);
   if (options.queue !== false) saveBuildQueueSetting(f.store, { enabled: true, slots: 1 });
   const openLane = () => { const lane = installBuildLane(f.store, new BuildLane({ store: f.store, runDir: join(f.home, "run"), freeBytes: () => null, ownerTurn: () => false, readyNow: () => [], resumed: () => {}, limits: { sweepMs: 100 } })); cleanup(() => lane.close()); return lane; };
@@ -56,6 +56,56 @@ describe("맡기기", () => {
     await t.world.runs.sweep(); await t.restart();
     expect(t.told()).toHaveLength(1);
     expect(t.world.runs.jobs.pending(t.worker.id)).toEqual([]);
+  }, 30_000);
+
+  test("금방 끝나지 않으면 켜 두는 프로그램만큼 붙잡지 않고 바로 돌아오고, 끝나면 한 번 깨운다", async () => {
+    const t = await setup({ quick: null }), at = Date.now();
+    expect(await t.hand("빌드", "until [ -e go ]; do sleep 0.05; done; echo 다 됐다")).toContain("빌드: 돌고 있다");
+    expect(Date.now() - at).toBeLessThan(12_000);
+    expect(t.told()).toEqual([]);
+    writeFileSync(join(t.work, "go"), "");
+    await t.done(); await until(() => t.woke.length === 1, "깨움"); await Bun.sleep(100);
+    expect(t.told()).toEqual([{ id: expect.any(String), wake: true, text: expect.stringContaining("다 됐다") }]);
+    expect(t.woke).toHaveLength(1);
+  }, 40_000);
+
+  test("돌아오는 때와 끝나는 때가 겹쳐도 결과는 답과 깨우기 가운데 한 곳에만 간다", async () => {
+    const t = await setup({ quick: 400 }), where = { answer: 0, wake: 0 };
+    for (let i = 0; i < 12; i++) {
+      const name = `일${i}`, answer = await t.hand(name, `sleep ${(0.1 + i * 0.04).toFixed(2)}`), here = answer.includes(`맡긴 일이 끝났다: ${name}(`);
+      const lines = () => t.told().filter(one => one.text.includes(`: ${name}(`)).length;
+      if (!here) await until(() => lines() > 0, `${name} 알림`);
+      await until(() => t.row(name).state === "stopped" && JSON.parse(t.row(name).job_json).told, `${name} 끝`);
+      expect([name, lines()]).toEqual([name, here ? 0 : 1]);
+      where[here ? "answer" : "wake"]++;
+    }
+    expect(where.answer + where.wake).toBe(12);
+    await until(() => t.woke.length === where.wake, "깨움");
+  }, 60_000);
+
+  test("끝난 것을 알릴 글을 만드는 사이 기다릴 시간이 다 되면, 턴을 하나 더 쓰지 않고 그 결과를 답한다", async () => {
+    const t = await setup({ quick: 3_000 }), jobs = t.world.runs.jobs as unknown as { git: { run(...args: unknown[]): Promise<unknown> } }, real = jobs.git;
+    let open = () => {}, slow = false;
+    const gate = new Promise<void>(done => { open = done; });
+    jobs.git = { run: async (...args) => { if (slow) await gate; return real.run(...args); } };
+    const at = Date.now(), answer = t.hand("빌드", "until [ -e go ]; do sleep 0.05; done");
+    await until(() => t.row("빌드")?.state === "running" && JSON.parse(t.row("빌드").job_json).mark, "지문");
+    slow = true; writeFileSync(join(t.work, "go"), "");
+    await until(() => t.row("빌드").state === "stopped", "끝");
+    await Bun.sleep(Math.max(0, at + 3_300 - Date.now())); open();
+    expect(await answer).toContain("맡긴 일이 끝났다: 빌드(종료 코드 0)");
+    expect(t.told()).toEqual([]);
+  }, 30_000);
+
+  test("기다리던 도구 호출이 끊기면 결과는 깨워서 준다", async () => {
+    const t = await setup({ quick: 20_000 }), stop = new AbortController();
+    const answer = runTool(t.store, t.worker, { action: "start", name: "빌드", command: "until [ -e go ]; do sleep 0.05; done", job: "heavy" } as never, stop.signal);
+    await until(() => t.row("빌드")?.state === "running", "시작");
+    stop.abort();
+    expect(await answer).toContain("돌고 있다");
+    writeFileSync(join(t.work, "go"), "");
+    await t.done();
+    expect(t.told()).toHaveLength(1);
   }, 30_000);
 
   test("줄이 꺼진 서버에서는 바로 돌린다", async () => {

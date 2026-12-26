@@ -1,7 +1,7 @@
 /** 0.5.0: 무거운 일의 차례(server/lane-rules.ts)와, 다섯 사람의 흉내(scripts/lane-sim.ts)로 본 처음 값의 근거. */
 import { describe, expect, test } from "bun:test";
 import { average, PEOPLE, STRAINS } from "../scripts/lane-sim.ts";
-import { LANE, laneDefaultOn, laneOrder, laneWidth, planLane, type LaneInput, type LaneItem, type MacLoad } from "../server/lane-rules.ts";
+import { LANE, laneDefaultOn, laneOrder, laneRoom, laneWidth, planLane, type LaneInput, type LaneItem, type MacLoad } from "../server/lane-rules.ts";
 
 const MIN = 60_000, GB = 1024 ** 3, NOW = 1_000 * MIN;
 const free: MacLoad = { cpuPct: 5, pressure: 1, freeMemory: 0.7, freeDisk: 0.4, saving: false };
@@ -65,6 +65,24 @@ describe("차례", () => {
     expect(plan([alone, item("shell", { since: NOW - 20 * MIN })]).raw).toEqual([{ id: "shell", late: true }]);
     expect(plan([alone, item("handed", { since: NOW - 300 * MIN, shell: false })])).toMatchObject({ start: [], why: { handed: "alone" } });
   });
+});
+
+test("PM 에게 보이는 수(laneRoom)는 둘째 일을 실제로 시작하는지와 같다", () => {
+  const sizes = [[8, 8], [10, 16], [12, 64]] as const, seen = new Set<number>();
+  for (const [cores, gb] of sizes) for (const pressure of [null, 1, 2, 4]) for (const freeMemory of [null, 0.05, 0.1, 0.15, 0.3]) for (const [freeDisk, freeDiskBytes] of [[null, null], [0.4, 200 * GB], [0.04, 80 * GB], [0.04, 10 * GB]] as const) for (const saving of [false, true]) {
+    const size = { cores, memoryBytes: gb * GB }, load: MacLoad = { cpuPct: 5, pressure, freeMemory, freeDisk, freeDiskBytes, saving }, room = laneRoom(load, laneWidth(size, saving));
+    const second = plan([ran("a", 5), item("b")], { size, load }).start.length > 0;
+    expect({ size, load, more: room > 1 }).toEqual({ size, load, more: second });
+    seen.add(room);
+  }
+  expect([...seen].sort()).toEqual([1, 2, 3]);
+});
+test("저장 공간은 5% 아래이면서 25GB 도 남지 않았을 때 모자란 것으로 본다. 남은 크기를 모르면 비율만 본다", () => {
+  const second = (over: Partial<MacLoad>) => plan([ran("a", 5), item("b")], { load: { ...free, ...over } });
+  expect(second({ freeDisk: 0.04, freeDiskBytes: 80 * GB }).start).toEqual(["b"]);
+  expect(second({ freeDisk: 0.01, freeDiskBytes: 24 * GB }).why).toEqual({ b: "disk" });
+  expect(second({ freeDisk: 0.1, freeDiskBytes: 24 * GB }).start).toEqual(["b"]);
+  expect(second({ freeDisk: 0.04 }).why).toEqual({ b: "disk" });
 });
 
 describe("혼자 도는 일", () => {

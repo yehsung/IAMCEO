@@ -3,7 +3,7 @@
 // 지키는 것
 // - 도는 무거운 일이 없으면 여유를 보지 않고 바로 시작한다. 한가한 Mac 에서 줄 때문에 늦어지지 않는다.
 // - 도는 일을 멈추지 않는다. 오래 도는 일은 판정에서 빼서(maxMs) 다른 일을 영영 막지 못하게 한다.
-// - 고정된 GB 값을 쓰지 않는다. Mac 의 크기에 대한 비율과 압박 단계로만 정한다.
+// - Mac 의 크기에 대한 비율과 압박 단계로 정한다. 고정된 GB 값은 큰 디스크에서 비율이 너무 커지는 것을 막는 데만 쓴다(diskEnough).
 
 /** heavy: 무거운 빌드·맡긴 일. mid: 짧은 시험·형 검사(혼자 도는 일이 있을 때만 선다). alone: 도는 동안 다른 무거운 일이 없어야 하는 일. */
 export type LaneKind = "heavy" | "mid" | "alone";
@@ -16,6 +16,8 @@ export interface MacLoad {
   pressure: number | null;
   /** 남은 메모리·저장 공간의 비율(0~1). */
   freeMemory: number | null; freeDisk: number | null;
+  /** 남은 저장 공간의 크기. 없으면 비율만 본다. */
+  freeDiskBytes?: number | null;
   /** 배터리로 쓰거나 저전력 모드다. 모르면 false. */
   saving: boolean;
 }
@@ -58,7 +60,8 @@ export const LANE = {
   /** 줄에 일이 없는데 앱 밖의 프로그램이 바쁘면 이만큼까지 기다린다. */
   calmMs: 5 * 60_000, calmPct: 25,
   coresPerJob: 4, memoryPerJob: 8 * 1024 ** 3, widest: 3,
-  diskLeft: 0.05,
+  /** 저장 공간이 이 비율보다 적으면 모자란 것으로 본다. 다만 diskEnough 가 남았으면 아니다: 2TB 의 5% 는 100GB 라 빌드 둘에 넉넉하다. 512GB 까지는 5% 가 더 작아 비율만 본 것과 같다. */
+  diskLeft: 0.05, diskEnough: 25 * 1024 ** 3,
 } as const;
 
 /** 한 번에 돌릴 무거운 일의 최대 수. 크기를 모르거나 전기를 아낄 때는 하나. 옛 앱이 1~3 만 읽어 3을 넘기지 않는다. */
@@ -75,6 +78,8 @@ export function laneWidth(size: MacSize | null, saving = false): 1 | 2 | 3 {
  */
 export function laneDefaultOn(size: MacSize): boolean { return size.memoryBytes < 1.5 * LANE.memoryPerJob; }
 
+export function diskShort(load: MacLoad): boolean { return load.freeDisk !== null && load.freeDisk < LANE.diskLeft && (load.freeDiskBytes ?? 0) < LANE.diskEnough; }
+
 /**
  * 둘째 일부터: 메모리와 저장 공간에 여유가 남았는가. 남았으면 null. CPU 는 보지 않는다: 함께 돌면 저마다 느려질 뿐 하는 일의 양은 같고, 바쁘다고 세워 두면
  * 앞의 일이 쓰지 않는 코어가 논다(흉내에서 CPU 를 보면 끝나는 시각이 3~14% 늦었다). 화면과 폰 연결이 버벅이지 않는 것은 수의 상한과 낮은 우선순위가 맡는다.
@@ -82,8 +87,10 @@ export function laneDefaultOn(size: MacSize): boolean { return size.memoryBytes 
 export function shortOf(load: MacLoad | null, width: number): LaneReason | null {
   if (!load || (load.pressure === null && load.freeMemory === null)) return "busy";
   if ((load.pressure ?? 1) > 1 || (load.freeMemory !== null && load.freeMemory < 1 / (width + 1) / 2)) return "memory";
-  return load.freeDisk !== null && load.freeDisk < LANE.diskLeft ? "disk" : null;
+  return diskShort(load) ? "disk" : null;
 }
+/** 지금 한 번에 돌릴 무거운 일의 수. 둘째를 시작하지 않을 여유면 하나다. PM 에게 보인다(mac-facts.ts). */
+export function laneRoom(load: MacLoad | null, width: number): number { return width > 1 && shortOf(load, width) ? 1 : width; }
 
 const counted = (item: LaneItem, now: number): boolean => item.startedAt !== null && now - item.startedAt < item.maxMs;
 /** 전에 너무 오래 걸린 재기는 비워 주지 않는다. */

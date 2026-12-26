@@ -39,10 +39,29 @@ test("한가하면 봉투에 아무것도 싣지 않고, roster 첫 줄은 60자
   expect(macRosterLine(t.store)).toBe("이 Mac: 12코어·64GB · 여유 있음(CPU 20%) · 무거운 일은 한 번에 3개까지");
   t.world.load = { cpuPct: 100, pressure: 4, freeMemory: 0.01, freeDisk: 0.02, saving: false };
   expect([...macRosterLine(t.store)!].length).toBeLessThanOrEqual(60);
-  expect(macRosterLine(t.store)).toContain("메모리 모자람·저장 공간 2% 남음");
+  expect(macRosterLine(t.store)).toBe("이 Mac: 12코어·64GB · 메모리 모자람·저장 공간 2% 남음 · 무거운 일은 한 번에 1개까지");
   // 줄이 꺼져 있어도 크기와 여유는 보인다. 무엇이 도는지는 모르므로 봉투에는 싣지 않는다.
   saveBuildQueueSetting(t.store, { enabled: false });
-  expect(macRosterLine(t.store)).toContain("한 번에 3개까지"); expect(t.notice()).toBeNull();
+  expect(macRosterLine(t.store)).toContain("한 번에 1개까지"); expect(t.notice()).toBeNull();
+  t.world.load = { ...t.world.load, pressure: 1, freeMemory: 0.5, freeDisk: 0.4 };
+  expect(macRosterLine(t.store)).toContain("한 번에 3개까지");
+});
+
+test("첫 줄의 수는 지금 여유로 정한다. 모자라다고 적은 때는 늘 하나다", () => {
+  const t = setup(), roomy = t.world.load!, many = (over: Partial<MacLoad>) => { t.world.load = { ...roomy, ...over }; const line = macRosterLine(t.store)!; return [Number(/한 번에 (\d)개까지$/.exec(line)![1]), /모자람|남음/.test(line)]; };
+  expect(many({})).toEqual([3, false]);
+  // 압박 단계가 보통이어도 남은 비율이 적으면 둘째가 시작하지 않는다.
+  expect(many({ freeMemory: 0.1 })).toEqual([1, true]);
+  expect(many({ pressure: 2 })).toEqual([1, true]);
+  expect(many({ saving: true })).toEqual([1, false]);
+  // 2TB 에서 40GB 가 남은 것은 모자란 것이 아니다. 10GB 는 모자라다.
+  expect(many({ freeDisk: 0.02, freeDiskBytes: 40 * GB })).toEqual([3, false]);
+  expect(many({ freeDisk: 0.005, freeDiskBytes: 10 * GB })).toEqual([1, true]);
+  // 수를 고른 사람도 모자랄 때는 하나씩 나눈다. 배터리만으로는 고른 수를 바꾸지 않는다.
+  saveBuildQueueSetting(t.store, { slots: 2 });
+  expect(many({})).toEqual([2, false]);
+  expect(many({ saving: true })).toEqual([2, false]);
+  expect(many({ pressure: 4 })).toEqual([1, true]);
 });
 
 test("다른 프로젝트의 일은 갈래와 분만 보인다", () => {

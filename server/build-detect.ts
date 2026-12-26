@@ -64,9 +64,11 @@ interface Found { builds: HeavyBuild[]; /** 형 검사·시험 실행기. */ mid
 
 const ASSIGN = /^([A-Za-z_]\w*)(\+?)=/;
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
+/** macOS 의 time(-o 파일. 짧은 선택지와 붙여 -lo 로도 쓴다)과 GNU time. */
+const TIME = { value: /^(?:-[ahlpqv]*[of]|--output|--format)$/, stop: /^(?:--help|--version|-V)$/ };
 /** 뒤에 실제 명령이 오는 것. 값은 뒤의 한 낱말까지 먹는 선택지, positional 은 명령 앞의 맨 낱말 수. */
-const WRAPPERS: Record<string, { value?: readonly string[]; positional?: number; stop?: RegExp }> = {
-  env: { value: ["-u", "-P", "-C"] }, nice: { value: ["-n"] }, time: {}, nohup: {}, exec: { value: ["-a"] }, command: { stop: /^-[vV]/ }, builtin: {}, noglob: {}, nocorrect: {},
+const WRAPPERS: Record<string, { value?: readonly string[] | RegExp; positional?: number; stop?: RegExp }> = {
+  env: { value: ["-u", "-P", "-C"] }, nice: { value: ["-n", "--adjustment"] }, time: TIME, gtime: TIME, nohup: {}, exec: { value: ["-a"] }, command: { stop: /^-[vV]/ }, builtin: {}, noglob: {}, nocorrect: {},
   caffeinate: { value: ["-t", "-w"] }, stdbuf: { value: ["-i", "-o", "-e"] }, arch: { value: ["-arch", "-e", "-d"] }, sudo: { value: ["-u", "-g", "-p"] }, taskpolicy: { value: ["-c", "-d", "-g", "-t", "-l"] },
   timeout: { value: ["-k", "-s"], positional: 1 }, gtimeout: { value: ["-k", "-s"], positional: 1 },
   xcrun: { value: ["--sdk", "-sdk", "--toolchain", "-toolchain"], stop: /^(?:-f|--?find|--?show-|-h$|--help)/ },
@@ -316,7 +318,7 @@ class Walk {
         const word = words[at]!;
         if (word === null) break;
         if (wrapper.stop?.test(word)) return;
-        if (word.startsWith("-")) { if (wrapper.value?.includes(word)) at++; continue; }
+        if (word.startsWith("-")) { if (wrapper.value instanceof RegExp ? wrapper.value.test(word) : wrapper.value?.includes(word)) at++; continue; }
         if (!(isEnv && ASSIGN.test(word))) break;
       }
       words = words.slice(at + (wrapper.positional ?? 0));

@@ -13,7 +13,7 @@ useProgramCleanup();
 const SLOW = 40_000, MIN = 60_000, GiB = 1024 ** 3;
 
 async function setup(options: { quick?: number; now?: () => number } = {}) {
-  const shared = { readyMs: options.quick ?? 50, wake: () => {}, ...(options.now ? { now: options.now } : {}) }, f = await fixture(shared), disk = { free: 100 * GiB as number | null };
+  const shared = { jobMs: options.quick ?? 50, wake: () => {}, ...(options.now ? { now: options.now } : {}) }, f = await fixture(shared), disk = { free: 100 * GiB as number | null };
   saveBuildQueueSetting(f.store, { enabled: true, slots: 1 });
   const openLane = (extra: Partial<BuildLanePort> = {}) => {
     const lane = installBuildLane(f.store, new BuildLane({ store: f.store, runDir: join(f.home, "run"), freeBytes: () => disk.free, ownerTurn: () => false, readyNow: () => [], resumed: () => {}, limits: { sweepMs: 100 }, ...(options.now ? { now: options.now } : {}), ...extra }));
@@ -43,7 +43,7 @@ import { Bus } from "${root}/bus.ts"; import { openDb } from "${root}/db.ts"; im
 import { BuildLane, installBuildLane } from "${root}/build-lane.ts"; import { installProgramRuns, ProgramRuns, runTool } from "${root}/runs.ts";
 const home = ${JSON.stringify(t.home)}, store = new Store(openDb(home + "/iamceo.db"), new Bus()), member = store.requireMember(${JSON.stringify(t.worker.id)});
 installBuildLane(store, new BuildLane({ store, runDir: home + "/run", freeBytes: () => null, ownerTurn: () => false, readyNow: () => [], resumed: () => {}, limits: { sweepMs: 100 } }));
-installProgramRuns(store, new ProgramRuns(store, { home, readyMs: 50 }));
+installProgramRuns(store, new ProgramRuns(store, { home, jobMs: 50 }));
 await runTool(store, member, { action: "start", name: "앞", command: ${JSON.stringify(wait("go", "echo end >> log; exit 7"))}, job: "heavy" });
 await runTool(store, member, { action: "start", name: "뒤", command: "[ -e go ] && echo after >> log || echo OVERLAP >> log", job: "heavy" });
 console.log("ready"); setInterval(() => {}, 1000);`);

@@ -28,7 +28,7 @@ test("재기 전과 오래된 값은 null 이고, 메모리·압박·저장 공�
   const { one, world } = meter();
   expect(one.read()).toBeNull();
   await one.sample();
-  expect(one.read()).toMatchObject({ cpuPct: null, pressure: 2, freeDisk: 0.1, saving: false });
+  expect(one.read()).toMatchObject({ cpuPct: null, pressure: 2, freeDisk: 0.1, freeDiskBytes: 50 * GB, saving: false });
   expect(one.read()!.freeMemory).toBeGreaterThan(0); expect(one.read()!.freeMemory).toBeLessThan(1);
   world.now += 15_000;
   expect(one.read()).toBeNull();

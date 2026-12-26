@@ -1393,7 +1393,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
     },
   ),
   run: tool(
-    "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령은 job 을 줄 때만 받는다: 이 Mac 의 차례대로 서버가 돌리고, 25초 안에 끝나지 않으면 바로 돌아온 뒤 끝날 때 결과로 깨운다.",
+    "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령은 job 을 줄 때만 받는다: 이 Mac 의 차례대로 서버가 돌리고, 금방 끝나지 않으면 바로 돌아온 뒤 끝날 때 결과로 깨운다.",
     z.strictObject({
       action: z.enum(["start", "stop", "restart", "logs", "list"]),
       name: z.string().trim().min(1).max(40).regex(/^[^\p{C}\p{Z}/\\"'`]+$/u, "띄어쓰기·따옴표 없는 짧은 이름").optional().describe("프로그램 이름(예: web). start 에는 꼭 적는다"),

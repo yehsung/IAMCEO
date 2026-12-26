@@ -62,6 +62,7 @@ export class OsMacMeter implements MacMeter {
       next.pressure = pressure && PRESSURE_LEVEL[pressure];
       const disk = this.deps.disk?.() ?? null;
       next.freeDisk = disk && disk.totalBytes > 0 ? disk.freeBytes / disk.totalBytes : null;
+      next.freeDiskBytes = disk && disk.freeBytes;
     }
     if (now - this.powerAt >= POWER_MS) {
       this.powerAt = now;

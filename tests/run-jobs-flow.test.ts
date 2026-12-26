@@ -19,7 +19,7 @@ async function setup() {
   t.store.patchSettings({ permissionMode: "bypassPermissions" });
   await projectFlows(t.store).set(t.project.id, { programs: true });
   saveBuildQueueSetting(t.store, { enabled: true, slots: 1 });
-  const runs = new ProgramRuns(t.store, { home: t.home, readyMs: 50, sweepMs: 3_600_000, stop: { graceMs: 1_500, pollMs: 60 }, wake: id => { void t.orch.pump(id); } });
+  const runs = new ProgramRuns(t.store, { home: t.home, readyMs: 50, jobMs: 50, sweepMs: 3_600_000, stop: { graceMs: 1_500, pollMs: 60 }, wake: id => { void t.orch.pump(id); } });
   installProgramRuns(t.store, runs);
   closers.push(async () => { await runs.stopProject(t.project.id).catch(() => false); await runs.close(); installProgramRuns(t.store, null); });
   const finish = async (id: string) => { await until(() => { if (t.runner.isBusy(id)) t.runner.end(id); return !t.runner.isBusy(id) && !t.store.listPendingExecutions().some(run => run.memberId === id); }, "턴 끝"); };

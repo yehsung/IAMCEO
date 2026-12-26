@@ -122,8 +122,8 @@ describe("S5 항목·정리", () => {
     t.store.createTodo({ projectId: t.project.id, title: "아직 열린 창" });
     const open = secretaryBook(t.store).openWindow(t.project.id)!;
     const result = t.store.pruneInternalRecords({ now: Date.now() + 91 * 86_400_000 });
-    // 창 하나와 그 항목 하나(CASCADE 도 지운 줄 수에 든다).
-    expect(result.digests).toBe(2);
+    // 지운 창의 수다. 함께 지워진 항목(CASCADE)은 세지 않는다.
+    expect(result.digests).toBe(1);
     expect(secretaryBook(t.store).window(sentId)).toBeNull();
     expect(t.store.db.query("SELECT COUNT(*) AS n FROM owner_digest_items WHERE digest_id = ?").get(sentId)).toEqual({ n: 0 });
     expect(secretaryBook(t.store).window(open.id)?.state).toBe("open");

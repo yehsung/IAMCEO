@@ -6523,7 +6523,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const statement = this.db.query(sql);
       for (;;) {
         if (clock() - started > budgetMs) { result.complete = false; return result; }
-        const changes = this.transaction(() => statement.run(...params, batch).changes, "immediate");
+        // 이 문장이 바로 지우거나 고친 줄만 센다. run().changes 는 Bun 1.3 에서 CASCADE 와 트리거로 바뀐 줄까지 들어 batch 와 견줄 수 없고, 1.4 와도 다르다.
+        const changes = this.transaction(() => { statement.run(...params, batch); return (this.db.query("SELECT changes() AS n").get() as { n: number }).n; }, "immediate");
         result[key] += changes;
         if (changes < batch) break;
       }
@@ -6690,7 +6691,7 @@ export interface RecordPruneResult {
   receipts: number;
   agentReceipts: number;
   recoveryOperations: number;
-  /** 0.3.0: 지운 비서 소식 기록 줄 수(보낸 지 recordMs 지난 창과, CASCADE 로 함께 지워진 그 항목). */
+  /** 0.3.0: 지운 비서 소식 창의 수(보낸 지 recordMs 지난 것). CASCADE 로 함께 지워진 항목은 세지 않는다. */
   digests: number;
   /** 0.3.0: 지운 작업본 기록(gone·archived 가 된 지 recordMs 지난 것). */
   worktrees: number;

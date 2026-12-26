@@ -80,6 +80,7 @@ import SwiftUI
         reader.attach(store: store, member: member); reader.onEnded = { ended.append($0) }
         XCTAssertEqual(reader.turn(-3, grid: (100, 30)), 0)
         XCTAssertEqual(reader.phase, .idle, "맨 아래에서 내려도 조작권을 받지 않는다")
+        reader.rest(above: 0, touching: true) // 화면은 끌기 시작할 때 손이 닿았다고 먼저 알린다. 늦게 알리면 그사이 맨 아래에서 쉬는 것으로 보고 놓는다.
         XCTAssertEqual(reader.turn(3, grid: (100, 30)), 3); XCTAssertEqual(reader.turn(100, grid: (100, 30)), 57, "화면 두 장까지만 모은다")
         try await waitWhile { connects == 0 }
         client.accept(.ready(mode: .control, cols: 100, rows: 30, expiresAt: nil))

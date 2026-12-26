@@ -4,6 +4,7 @@ import SwiftUI
 /// Mac 은 부른 쪽의 `.help` 가 전체 글을 보인다.
 struct UnfoldingText: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
     let limit: Int
     @State private var open = false
@@ -16,7 +17,7 @@ struct UnfoldingText: View {
         let label = Text(text).lineLimit(Self.lines(limit, open: open, largeText: typeSize.isAccessibilitySize, mac: isMac)).truncationMode(.tail)
         if isMac { label } else {
             label.contentShape(Rectangle())
-                .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { open.toggle() } }
+                .onTapGesture { withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { open.toggle() } }
                 .onChange(of: text) { _, _ in open = false }
         }
     }

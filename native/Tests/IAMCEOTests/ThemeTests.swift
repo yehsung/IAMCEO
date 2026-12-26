@@ -382,7 +382,7 @@ final class ThemeTests: XCTestCase {
             func on(_ fill: Color, _ under: RGB) throws -> RGB { let (color, alpha) = try srgb(fill); return over(color, alpha, under) }
             let bg = try srgb(CE.bg).0, card = try srgb(CE.palette.leadBubble).0
             let ink = try srgb(CE.ink).0, ink2 = try srgb(CE.ink2).0, ink3 = try srgb(CE.ink3).0, warn = try srgb(CE.attention).0
-            let rail = try on(CE.railFill, bg), option = try on(CE.controlFill, card), hover = try on(CE.optionHover, option)
+            let rail = try on(CE.railFill, bg), option = try on(CE.controlFill, card), hover = try on(CE.optionHover, card) // 덧칠이 아니라 선택지 면을 바꿔 칠한다
             let picked = try on(CE.pickedFill, card), quiet = try on(CE.quietFill, card), raised = try on(CE.raisedFill, bg)
             let track = try on(CE.switchTrack, bg), thumb = try on(CE.switchThumb, track)
             let pairs: [(String, RGB, RGB)] = [

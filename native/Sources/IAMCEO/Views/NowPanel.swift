@@ -240,7 +240,7 @@ private struct NowFootRows: View {
             if finished > 0 { row(RequestBoardText.sectionClosed, count: finished) { router.nowRoute = .finished } }
             if store.serverSchedules, NowContents(store).schedules == 0 { row(AingStageText.schedules, count: nil) { router.openSchedules() } }
         }
-        .padding(.top, 14)
+        .panelInset().padding(.top, 14)
     }
 
     private var finishedCount: Int {

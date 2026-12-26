@@ -449,6 +449,12 @@ describe("늦게 오는 자료", () => {
     t.chrome.page.drawnMark = () => { t.chrome.event("Page.lifecycleEvent", { frameId: targetId, loaderId: Reflect.get(t.browser.teamTab("a")!, "doc"), name: "load" }, at(t)); sent = performance.now(); return "10:200"; };
     expect(await t.browser.teamTab("a")!.navigate("https://www.example.com/fast", 5_000, true)).toBe("ok"); expect(performance.now() - sent).toBeLessThan(150);
   });
+  test("글을 이따금 재지 못해도(바쁜 Mac) 다시 잰 글이 그대로면 처음부터 다시 기다리지 않는다", async () => {
+    const t = setup(); let n = 0; await t.open(); t.chrome.neverLoads = true; t.chrome.page.drawnMark = () => ++n % 3 ? "10:200" : null; const from = performance.now();
+    expect(await t.browser.teamTab("a")!.navigate("https://www.example.com/fast", 5_000, true)).toBe("slow"); expect(performance.now() - from).toBeLessThan(3_000);
+    // 글이 정말 달라지면 다시 기다린다.
+    n = 0; t.chrome.page.drawnMark = () => `10:${++n}`; const again = performance.now(); await t.browser.teamTab("a")!.navigate("https://www.example.com/fast", 3_000, true); expect(performance.now() - again).toBeGreaterThan(2_900);
+  });
 });
 
 describe("멈추거나 죽은 화면", () => {

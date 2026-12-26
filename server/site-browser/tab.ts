@@ -372,9 +372,10 @@ export class Tab {
       const now = await this.mark(), at = Date.now();
       // 글을 재는 사이에 다 떴다. 이것을 보지 않으면 소식을 놓치고 250ms 를 더 기다린다.
       if (!waiting()) break;
-      if (!now || now !== mark) { mark = now; since = at; }
+      // 재지 못한 것(null)은 달라진 것이 아니다. 바쁜 Mac 에서 한 번 늦었다고 처음부터 다시 세면 8초를 또 기다린다. 다음에 잰 글이 앞과 같으면 이어 센다.
+      if (now !== null && (!now || now !== mark)) { mark = now; since = at; }
       const rest = [...this.going.keys()].filter(id => !this.streams.has(id)).map(id => this.about.get(id)?.type ?? ""), need = rest.every(type => LIGHT.test(type)) ? DRAWN.light : rest.every(type => LIGHT.test(type) || FETCH.test(type)) ? DRAWN.fetch : DRAWN.heavy;
-      if (mark && at - since >= need) break;
+      if (now && at - since >= need) break;
       await this.changed(Math.min(250, until - at));
     }
     if (!waiting()) return false;
@@ -382,12 +383,14 @@ export class Tab {
     if (landed()) { this.calmed = true; this.turning = false; this.asked = null; }
     return true;
   }
-  private async mark(): Promise<string> {
+  /** 글의 양. 글이 거의 없으면 빈 글, 재지 못했으면 null. */
+  private async mark(): Promise<string | null> {
     const send = (method: string, params: Record<string, unknown>) => this.host.send(method, params, this.sessionId, { soft: true, timeoutMs: 3_000 });
     try {
       const { executionContextId } = await send("Page.createIsolatedWorld", { frameId: this.targetId, worldName: WORLD });
-      return String((await send("Runtime.evaluate", { expression: inPage(drawnMark), contextId: executionContextId, returnByValue: true })).result?.value ?? "");
-    } catch { return ""; }
+      const got = (await send("Runtime.evaluate", { expression: inPage(drawnMark), contextId: executionContextId, returnByValue: true })).result?.value;
+      return typeof got === "string" ? got : null;
+    } catch { return null; }
   }
   /** 오가는 요청이 잠깐 멎을 때까지(ms 까지). 화면이 뜬 뒤에 스크립트가 칸을 그리거나 다른 주소로 넘기는 사이트가 많다. except 는 이미 기다려 본 요청이다. */
   async quiet(ms: number, still = 400, except?: ReadonlySet<string>): Promise<void> {

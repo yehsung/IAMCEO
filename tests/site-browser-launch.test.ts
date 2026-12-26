@@ -16,7 +16,7 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 test("관과 전용 프로필로만 띄우고, 포트·기록·보호 끄기는 싣지 않는다", () => {
   for (const mode of ["headless", "window"] as const) {
     const args = launchArgs({ profile: "/집/browser/profile", mode, version: "159.0.8154.112" }), all = args.join("\n");
-    for (const need of ["--user-data-dir=/집/browser/profile", "--remote-debugging-pipe", "--use-mock-keychain", "--disable-sync", "--no-first-run", "--disable-extensions", "--disable-breakpad"]) expect(args, need).toContain(need);
+    for (const need of ["--user-data-dir=/집/browser/profile", "--remote-debugging-pipe", "--use-mock-keychain", "--disable-sync", "--no-first-run", "--disable-extensions", "--disable-breakpad", /* 없으면 얼렸다 깨운 탭이 가장 낮은 우선순위로 남는다 */ "--disable-renderer-backgrounding"]) expect(args, need).toContain(need);
     expect(all).not.toMatch(/remote-debugging-port|enable-logging|--v=|no-sandbox|disable-web-security/);
     expect(args.includes("--headless=new")).toBe(mode === "headless");
     expect(args.includes("--force-device-scale-factor=2")).toBe(mode === "headless");

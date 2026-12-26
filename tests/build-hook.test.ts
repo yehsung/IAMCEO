@@ -131,6 +131,7 @@ describe("Claude", () => {
   test("먼저 하게 하기(API)로 기다리던 빌드가 바로 시작한다", async () => {
     const t = await setup(), first = await worker(t, "first"), second = await worker(t, "second"), dir = temp();
     await run(buildHookOf(t, first.id)!.hooks[0]!.command, call(dir, { command: "swift build" }));
+    saveBuildQueueSetting(t.store, { slots: 1 });
     const waiting = run(buildHookOf(t, second.id)!.hooks[0]!.command, call(dir, { command: "swift build" }));
     await t.waitFor("줄", () => buildLane(t.store)!.state().waiting.length === 1);
     const res = await t.api("POST", `/api/build-queue/${buildLane(t.store)!.state().waiting[0]!.ticket}/skip`);

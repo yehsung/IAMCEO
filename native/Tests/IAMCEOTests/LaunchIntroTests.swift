@@ -180,15 +180,39 @@ final class LaunchIntroMathTests: XCTestCase {
         XCTAssertFalse(window.hitTest(middle, with: nil) is LaunchIntroView)
         XCTAssertNotNil(window.hitTest(middle, with: nil))
     }
+    /// 기다리는 동안에도 날아가는 동안에도, 누르면 짧게 끝난다. 끝날 때까지 머리의 아잉이는 감춰 둔다(둘로 보이지 않게).
     func testATouchEntersAtOnce() async throws {
+        for phase in [LaunchIntroView.Phase.waiting, .flying] {
+            let intro = LaunchIntro(shows: true, defaults: defaults)
+            show(store(), intro)
+            await wait { intro.head != nil && self.cover()?.phase == phase }
+            let view = try XCTUnwrap(cover())
+            view.touchesBegan([], with: nil)
+            let touched = Date()
+            XCTAssertEqual(view.phase, .flying); XCTAssertTrue(intro.hidesHead); XCTAssertTrue(intro.shown, "앞 움직임이 바뀌었다고 끝난 것이 아니다")
+            await wait(1) { !intro.shown }
+            XCTAssertFalse(intro.shown); XCTAssertFalse(intro.hidesHead)
+            XCTAssertLessThan(Date().timeIntervalSince(touched), 0.5)
+        }
+    }
+    func testATouchWithoutAHeadFades() async throws {
         let intro = LaunchIntro(shows: true, defaults: defaults)
-        show(store(), intro)
-        await wait { intro.head != nil }
+        show(store(), intro, head: false)
+        await wait { self.cover() != nil }
         let view = try XCTUnwrap(cover())
         view.touchesBegan([], with: nil)
-        XCTAssertEqual(view.phase, .fading); XCTAssertFalse(intro.hidesHead)
+        XCTAssertEqual(view.phase, .fading)
         await wait(1) { !intro.shown }
         XCTAssertFalse(intro.shown)
+    }
+    /// 움직임이 끝났다는 알림이 오지 않아도(레이어의 움직임이 멈춤) 덮개에 갇히지 않는다.
+    func testTheCoverLeavesEvenIfTheAnimationNeverEnds() async throws {
+        let intro = LaunchIntro(shows: true, defaults: defaults)
+        show(store(), intro)
+        await wait { self.cover() != nil }
+        try XCTUnwrap(cover()).layer.speed = 0
+        await wait(2.5) { !intro.shown }
+        XCTAssertFalse(intro.shown); XCTAssertFalse(intro.hidesHead)
     }
     func testOpeningALinkUncoversItsScreen() async {
         let intro = LaunchIntro(shows: true, defaults: defaults), store = store()

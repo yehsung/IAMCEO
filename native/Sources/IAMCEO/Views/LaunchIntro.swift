@@ -156,7 +156,10 @@ final class LaunchIntroView: UIView {
             #endif
         }
     }
-    private var fadeOpens: Double = 0
+    /// 떠난 뒤 누름을 넘기는 때와, 늦어도 덮개가 사라져 있어야 하는 때(초).
+    private var opens: Double = 0, over: Double = 0
+    /// 가장 나중에 건 움직임만 덮개를 걷는다. 서두르느라 갈아 끼운 앞 움직임의 끝은 세지 않는다.
+    private var flight = 0
 
     init(store: AppStore, plan: LaunchIntroMath.Plan, intro: LaunchIntro) {
         self.store = store; self.plan = plan; self.intro = intro
@@ -219,9 +222,11 @@ final class LaunchIntroView: UIView {
         let gap = now - last
         last = now
         switch phase {
-        // 아직 덮여 있는 동안 두 번째 누름이 보이지 않는 단추에 닿지 않게 한다.
-        case .fading: if now - left >= fadeOpens { passes = true }
-        case .flying: if now - left >= plan.opens { passes = true }
+        case .fading, .flying:
+            // 아직 덮여 있는 동안 누름이 보이지 않는 단추에 닿지 않게 한다.
+            if now - left >= opens { passes = true }
+            // 덮개는 움직임이 끝날 때 걷힌다. 그 알림이 오지 않아도 갇히지 않게 여기서도 걷는다.
+            if now - left >= over { intro.finish() }
         case .waiting:
             guard let store else { intro.finish(); return }
             calm.tick(placed: store.launchPlaced(head: intro.head != nil), gap: gap, frame: link.duration)
@@ -263,7 +268,6 @@ final class LaunchIntroView: UIView {
         tint()
     }
     /// 바탕이 시작 화면과 다른 테마는 아잉이가 나타나는 동안 스며든다.
-
     private func tint() {
         let ground = UIColor(CE.bg).resolvedColor(with: traitCollection).cgColor
         guard cover.backgroundColor != ground else { return }
@@ -278,7 +282,7 @@ final class LaunchIntroView: UIView {
 
     private func fly(at now: CFTimeInterval) {
         guard let head = intro.head, let store else { return fade(plan.flight) }
-        phase = .flying; left = now
+        leave(.flying, at: now, for: plan.flight, opens: plan.opens)
         #if DEBUG
         LaunchMeter.mark("intro-fly")
         #endif
@@ -286,7 +290,7 @@ final class LaunchIntroView: UIView {
         // 다른 기기에서 아잉이를 바꿨거나 걱정하는 얼굴이면, 날아가는 동안 머리에 있을 얼굴로 바뀐다.
         let look = LaunchArt.image(store.shownCharacter.image(store.secretaryLook.mood))
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { self?.landed() } }
+        finishWhenDone()
         if let look, face.contents.map({ $0 as AnyObject }) !== look {
             let change = CATransition(); change.type = .fade; change.duration = plan.flight * 0.6
             face.add(change, forKey: Self.key + ".look")
@@ -314,7 +318,7 @@ final class LaunchIntroView: UIView {
         guard let head = intro.head else { return fade(0.12) }
         let to = convert(head, from: nil), from = holder.presentation()?.position ?? holder.position
         guard abs(to.x - holder.position.x) > 0.5 || abs(to.y - holder.position.y) > 0.5 else { return }
-        let rest = max(0.05, plan.flight - (CACurrentMediaTime() - left))
+        let rest = max(0.05, over - 0.25 - (CACurrentMediaTime() - left))
         let change = CABasicAnimation(keyPath: "position")
         change.fromValue = NSValue(cgPoint: from); change.toValue = NSValue(cgPoint: to); change.duration = rest
         change.timingFunction = CAMediaTimingFunction(name: .easeOut); change.isRemovedOnCompletion = false; change.fillMode = .both
@@ -324,19 +328,54 @@ final class LaunchIntroView: UIView {
         CATransaction.commit()
     }
 
-    private func landed() { if phase == .flying { intro.finish() } }
+    private func leave(_ next: Phase, at now: CFTimeInterval, for duration: Double, opens: Double) {
+        phase = next; left = now; self.opens = opens; over = duration + 0.25
+    }
+    /// 지금 거는 움직임이 끝나면 걷는다. 움직임을 걸기 전에 부른다.
+    private func finishWhenDone() {
+        flight += 1
+        let mine = flight
+        CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { if let self, self.flight == mine { self.intro.finish() } } }
+    }
+
+    /// 눌렀다: 덮개를 바로 걷고, 아잉이는 있던 데서 머리로 서둘러 간다(제자리에서 옅어지게 두면 머리의 것과 둘로 보인다). 머리가 없으면 옅어진다.
+    private func hurry() {
+        guard phase != .fading else { return }
+        let duration = 0.12, now = CACurrentMediaTime()
+        guard let head = intro.head, let store else { return fade(0.1) }
+        let to = convert(head, from: nil), place = holder.presentation() ?? holder, body = face.presentation() ?? face, shade = cover.presentation() ?? cover
+        let look = LaunchArt.image(store.shownCharacter.image(store.secretaryLook.mood))
+        func ease(_ layer: CALayer, _ path: String, _ key: String, from: Any, to: Any) {
+            let change = CABasicAnimation(keyPath: path)
+            change.fromValue = from; change.toValue = to; change.duration = duration
+            change.timingFunction = CAMediaTimingFunction(name: .easeOut); change.isRemovedOnCompletion = false; change.fillMode = .both
+            layer.add(change, forKey: key)
+        }
+        let start = (position: place.position, size: place.transform, body: body.transform, shown: body.opacity, shade: shade.opacity)
+        leave(.flying, at: now, for: duration, opens: duration * 0.5)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        finishWhenDone()
+        if let look { face.contents = look }
+        holder.position = to; holder.transform = CATransform3DIdentity; cover.opacity = 0
+        ease(holder, "position", Self.key, from: NSValue(cgPoint: start.position), to: NSValue(cgPoint: to))
+        ease(holder, "transform", Self.key + ".size", from: NSValue(caTransform3D: start.size), to: NSValue(caTransform3D: CATransform3DIdentity))
+        ease(face, "transform", Self.key, from: NSValue(caTransform3D: start.body), to: Self.shape(LaunchIntroMath.Pose()))
+        ease(face, "opacity", Self.key + ".shown", from: start.shown, to: 1)
+        ease(cover, "opacity", Self.key + ".shown", from: start.shade, to: 0)
+        CATransaction.commit()
+    }
 
     /// 날아갈 자리가 없거나 서둘러 들어갈 때: 제자리에서 옅어진다.
     private func fade(_ duration: Double) {
         guard phase != .fading else { return }
         let flew = phase == .flying
-        phase = .fading; left = CACurrentMediaTime(); fadeOpens = duration * 0.5
+        leave(.fading, at: CACurrentMediaTime(), for: duration, opens: duration * 0.5)
         intro.showHead()
         #if DEBUG
         LaunchMeter.mark("intro-fade")
         #endif
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { self?.intro.finish() } }
+        finishWhenDone()
         for (part, quick) in [(holder, 0.7), (cover, 1.0)] {
             let change = CABasicAnimation(keyPath: "opacity")
             change.fromValue = part.presentation()?.opacity ?? part.opacity; change.toValue = 0; change.duration = duration * quick
@@ -361,7 +400,7 @@ final class LaunchIntroView: UIView {
     var blocksTouches: Bool { !passes }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { blocksTouches && super.point(inside: point, with: event) }
     /// 누르면 바로 들어간다. 이 누름은 여기서 끝난다: 아직 보이지 않는 단추(결재 등)가 눌리면 안 된다.
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { fade(0.1) }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { hurry() }
 }
 
 /// CADisplayLink 는 대상을 붙든다. 화면을 붙들지 않게 사이에 둔다.

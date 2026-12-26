@@ -11,7 +11,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 - **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 자료, 현황, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다. 화면 배치와 기능은 그대로입니다.
   - **예전 기본 테마를 쓰던 Mac은 업데이트하면 한 번 '깔끔'으로 바뀝니다.** 예전 모습은 설정 → 일반 → 테마의 '보라 밤'에서 다시 고를 수 있습니다. 다른 테마를 쓰고 있었다면 바뀌지 않습니다.
-- **iPhone 앱을 새로 켜면 아잉이가 먼저 맞아 줍니다.** 화면 가운데에 나타난 아잉이가 0.5초 만에 대화 위 제자리로 날아가고, 그동안 마지막으로 본 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때는 짧게 걷히고, '동작 줄이기'를 켰다면 나오지 않습니다.
+- **iPhone 앱을 새로 켜면 아잉이가 먼저 맞아 줍니다.** 화면 가운데에 나타난 아잉이가 0.5초 만에 대화 위 제자리로 날아가고, 그동안 마지막으로 본 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 나오지 않습니다.
 
 ### 0.4.0 — 2026-12-25
 
@@ -409,7 +409,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 - **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Files, Status and Settings share the same colors and cards, in dark and light. The layout and features are the same.
   - **If your Mac used the old default theme, it switches to Clean once when you update.** To go back, choose Violet Night under Settings → General → Theme. If you were using another theme, nothing changes.
-- **Aing greets you when the iPhone app starts.** Aing appears in the middle of the screen and flies to its place above the chat in half a second, while the app prepares the last chat you saw. Tap the screen to go straight in. It clears right away when you open the app from a notification or widget, and doesn't appear if Reduce Motion is on.
+- **Aing greets you when the iPhone app starts.** Aing appears in the middle of the screen and flies to its place above the chat in half a second, while the app prepares the last chat you saw. Tap the screen to go straight in. It doesn't appear when you open the app from a notification or widget, or if Reduce Motion is on.
 
 ### 0.4.0 — 2026-12-25
 

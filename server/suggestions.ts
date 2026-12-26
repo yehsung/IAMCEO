@@ -17,6 +17,7 @@ import { schedules } from "./schedules.ts";
 import { CONFIRM_FRESH_MS } from "./secretary-asked.ts";
 import { clipLine, secretaryBook } from "./secretary-book.ts";
 import { ApiError, type Store } from "./store.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 const MINUTE = 60_000, DAY = 86_400_000;
 /** 대표가 이 안에 말했을 때만 묻는다. 자리에 없는 대표에게는 제안하지 않는다. */
@@ -73,7 +74,7 @@ function goodMoment(store: Store, secretary: Member, { now, awakeSince, zone }: 
   const { projectId } = secretary, today = localAt(now, zone).date;
   const wrote = store.lastOwnerChatAt(projectId, new Date(Math.max(now - HERE_MS, awakeSince)).toISOString());
   if (!wrote || rows(store, projectId, "local_date = ? LIMIT 1", today).length) return false;
-  const last = store.db.query<{ at: string; title: string; body: string; choices_json: string | null }, [string, string]>("SELECT at, title, body, choices_json FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL ORDER BY at DESC, rowid DESC LIMIT 1").get(projectId, secretary.id);
+  const last = store.db.query<{ at: string; title: string; body: string; choices_json: string | null }, [string, string]>(`SELECT at, title, body, choices_json FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND ${NOT_AI_NOTICE} ORDER BY at DESC, rowid DESC LIMIT 1`).get(projectId, secretary.id);
   if (!last || last.at <= wrote || now - Date.parse(last.at) < AFTER_REPLY_MS) return false;
   if (last.choices_json && last.choices_json !== "[]" || /[?？][^\p{L}\p{N}]*$/u.test((last.body || last.title).trim())) return false;
   const news = secretaryBook(store).openWindow(projectId);

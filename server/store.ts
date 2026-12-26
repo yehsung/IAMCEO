@@ -43,6 +43,7 @@ import type {
   MessageKind,
   MessageMemory,
   MessageOwnerMemory,
+  MessageSecretaryAi,
   MessageSource,
   Project,
   ProjectConnection,
@@ -136,6 +137,7 @@ import { activityTextFields, decisionTextFields, lastErrorCodeField, messageText
 // 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
 // 0.3.5 자동 검사의 장부(server/checks/book.ts). 같은 까닭으로 그 파일도 이 파일의 값을 가져오지 않는다(타입만).
 import { checksBook, decisionTextCheck, normalizeChecks } from "./checks/book.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 import { normalizeAutoSwitch, NOT_CHOSEN } from "./secretary-auto-setting.ts";
 import { DIGEST_DECISION_AWAY_MS, noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
 import { reminderTodoId } from "./stale-notices.ts";
@@ -340,6 +342,8 @@ export interface NewMessage {
   memory?: MessageMemory | null;
   /** 0.3.1(C4): 비서 글이 다룬 요청 id(Message.requestId). 비서 글에만 준다. */
   requestId?: string | null;
+  /** 0.5.0: 비서의 AI 가 바뀐 것을 알리는 글(Message.secretaryAi). 비서 글에만 준다. */
+  secretaryAi?: MessageSecretaryAi | null;
 }
 
 export interface NewFile {
@@ -1075,12 +1079,15 @@ function toMessage(r: Row): Message {
   };
 }
 
-function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory" | "sources"> {
+function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory" | "sources" | "secretaryAi"> {
   const choices = choicesOf(r.choices_json);
   const memory = memoryOf(r.memory_json);
-  const ownerMemory = ownerMemoryOf(r.owner_memory_json), sources = sourcesOf(r.recall_sources_json);
+  const ownerMemory = ownerMemoryOf(r.owner_memory_json), sources = sourcesOf(r.recall_sources_json), secretaryAi = secretaryAiOf(r.secretary_ai_json);
   return { ...(typeof r.reply_to === "string" && r.reply_to ? { replyTo: r.reply_to } : {}), ...(choices ? { choices } : {}), ...(memory ? { memory } : {}),
-    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}), ...(sources ? { sources } : {}) };
+    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}), ...(sources ? { sources } : {}), ...(secretaryAi ? { secretaryAi } : {}) };
+}
+function secretaryAiOf(value: unknown): MessageSecretaryAi | null {
+  try { const made = typeof value === "string" && value ? JSON.parse(value) as MessageSecretaryAi : null; return made?.event && made.episode && made.from ? made : null; } catch { return null; }
 }
 
 /** 0.2.10: 끝난 할 일·업무의 쪽 위치. (정렬 열쇠, id)를 base64url JSON 으로 싼다. 앱은 받은 그대로 돌려줄 뿐 풀지 않는다. */
@@ -1948,7 +1955,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    */
   private firstReply(projectId: string, memberId: string, start: string, end: string | null, skipped: ReplySpan[] = []): { id: string; at: string } | null {
     const row = this.row(`SELECT m.id, m.at FROM messages m WHERE m.project_id = ? AND m.member_id = ? AND m.mine = 0 AND m.at >= ?
-        AND (? IS NULL OR m.at < ?) AND m.kind <> '시스템' AND m.who <> '시스템'
+        AND (? IS NULL OR m.at < ?) AND m.kind <> '시스템' AND m.who <> '시스템'${this.hasAiNotices() ? ` AND m.${NOT_AI_NOTICE}` : ""}
         AND NOT EXISTS (SELECT 1 FROM json_each(?) s WHERE m.at >= json_extract(s.value, '$[0]') AND (json_extract(s.value, '$[1]') IS NULL OR m.at <= json_extract(s.value, '$[1]')))
       ORDER BY m.at, m.id LIMIT 1`, projectId, memberId, start, end, end, JSON.stringify(skipped.map(span => [span.from, span.to])));
     return row ? { id: row.id, at: row.at } : null;
@@ -2862,23 +2869,26 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         return value;
       })[mode]();
     } catch (error) {
-      this.commitFrames.pop();
+      for (const effect of this.commitFrames.pop()!) this.firstEffects.delete(effect);
       this.lastMessageMs = messageMs;
       throw error;
     }
     this.commitFrames.pop();
     const parent = this.commitFrames.at(-1);
     if (parent) parent.push(...frame);
-    else for (const effect of frame) {
+    else for (const effect of this.firstEffects.size ? [...frame.filter(f => this.firstEffects.has(f)), ...frame.filter(f => !this.firstEffects.has(f))] : frame) {
       // commit은 이미 성공했다. 알림 실패를 쓰기 실패로 오인해 재실행하지 않는다.
+      this.firstEffects.delete(effect);
       try { effect(); } catch (error) { console.error("Store afterCommit 오류:", error); }
     }
     return result;
   }
 
-  afterCommit(effect: () => void): void {
+  /** 0.5.0: 같은 쓰기의 다른 사건보다 먼저 낼 것. */
+  private readonly firstEffects = new Set<() => void>();
+  afterCommit(effect: () => void, first = false): void {
     const frame = this.commitFrames.at(-1);
-    if (frame) frame.push(effect);
+    if (frame) { frame.push(effect); if (first) this.firstEffects.add(effect); }
     else {
       if (this.db.inTransaction) throw new Error("Use Store.transaction for commit effects");
       effect();
@@ -4826,6 +4836,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           input.replyTo || null, input.choices?.length ? JSON.stringify(input.choices) : null, input.memory ? JSON.stringify(input.memory) : null, id);
       }
       if (input.requestId) this.run("UPDATE messages SET request_id = ? WHERE id = ?", input.requestId, id);
+      if (input.secretaryAi) this.run("UPDATE messages SET secretary_ai_json = ? WHERE id = ?", JSON.stringify(input.secretaryAi), id);
       const message = this.messageFrom(this.row("SELECT * FROM messages WHERE id = ?", id)!, false);
       // 보관 중 늦은 manual 보고도 저장한다. 푸시는 활성 프로젝트의 실제 작성자만 대상이다.
       if (this.recorder && !this.requireProject(message.projectId).archived && (!message.memberId || this.getMember(message.memberId)?.projectId === message.projectId)) {
@@ -4841,7 +4852,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         if (!input.mine) this.flushReplies();
         const current = this.getMessage(id);
         if (current) this.bus.emit({ type: "message", message: current });
-      });
+        // 0.5.0: 카드를 함께 알리는 글은 그 카드보다 먼저 보낸다. Mac 앱이 글로 이미 알린 카드를 또 알리지 않게.
+      }, !!input.secretaryAi?.event && !!input.decisionId);
       // Z: 팀장이 대화에 쓴 글은 그 팀장이 받은 대표 글의 답일 수 있다.
       if (!input.mine && input.memberId) this.noteReply(input.memberId);
       return message;
@@ -4956,6 +4968,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   private messageChannelColumn?: boolean;
   /** messages.channel 열이 있는가(openDb 가 늘 더한다. 이주만 돌린 시험 DB 에는 없다). */
+  private aiNoticeColumn: boolean | null = null;
+  /** 0.5.0: 이주만 돈 시험 DB 에는 열이 없다. */
+  private hasAiNotices(): boolean {
+    return this.aiNoticeColumn ??= this.rows("PRAGMA table_info(messages)").some((c) => c.name === "secretary_ai_json");
+  }
   private hasMessageChannel(): boolean {
     return this.messageChannelColumn ??= this.rows("PRAGMA table_info(messages)").some((c) => c.name === "channel");
   }

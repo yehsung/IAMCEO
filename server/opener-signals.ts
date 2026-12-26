@@ -12,6 +12,7 @@ import { CLOSED_STAGES, secretaryBook } from "./secretary-book.ts";
 import { reportedUnmerged, unmergedWorktrees } from "./secretary-conversation.ts";
 import { serverCards } from "./server-cards.ts";
 import type { Store } from "./store.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const STUCK_TIMES = 3, STUCK_WINDOW_MS = 7 * DAY, STUCK_SETTLED_MS = HOUR / 2;
@@ -67,7 +68,7 @@ export function toldAt(store: Store, secretaryId: string, request: Pick<OwnerReq
   // 그 소식을 실은 턴에 비서가 대표 칸에 남긴 글. 턴 끝 글은 실행을 닫은 바로 뒤에 적힌다.
   const spoken = store.db.query<{ at: string | null }, [string, string, string, string]>(`SELECT MIN(m.at) AS at FROM owner_digest_items i JOIN owner_digests g ON g.id = i.digest_id AND g.state = 'sent' JOIN deliveries d ON d.id = g.delivery_id AND d.status = 'delivered'
     JOIN execution_journal e ON e.member_id = d.member_id AND instr(e.delivery_ids_json, '"' || d.id || '"') > 0
-    JOIN messages m ON m.project_id = g.project_id AND m.member_id = ? AND m.mine = 0 AND m.channel IS NULL AND m.at >= e.created_at
+    JOIN messages m ON m.project_id = g.project_id AND m.member_id = ? AND m.mine = 0 AND m.channel IS NULL AND m.${NOT_AI_NOTICE} AND m.at >= e.created_at
       AND m.at < COALESCE((SELECT MIN(n.created_at) FROM execution_journal n WHERE n.member_id = e.member_id AND n.created_at > e.created_at), '9')
       AND (e.ended_at IS NULL OR julianday(m.at) <= julianday(e.ended_at) + 10.0 / 86400)
     WHERE i.request_id = ? AND i.created_at >= ? AND g.project_id = ?`).get(secretaryId, request.id, since, request.projectId)?.at ?? null;

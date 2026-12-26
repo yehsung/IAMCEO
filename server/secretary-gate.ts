@@ -16,6 +16,7 @@ import { adoptionOf } from "./secretary-carry.ts";
 import { newsItems } from "./secretary-conversation.ts";
 import { allowedSecretaryAis, decideSecretaryStart, readSecretaryAiTrace, SETUP_FAILURES, secretarySetup, setupRetryMs, type AiReadiness, type AiReadinessMap, type SecretaryAiTrace, type SecretaryStart } from "./secretary-setup.ts";
 import { ApiError, type AppliedConfig, type Store } from "./store.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 /** 쓸 AI 가 없어 비서를 띄우지 않았다. 띄우기 실패가 아니다. */
 export class SecretaryNeedsAi extends ApiError {
@@ -274,7 +275,7 @@ export class SecretaryGate {
     const { store } = this.port, secretary = store.getSecretary(projectId);
     if (!secretary) return;
     try {
-      const said = store.db.query<{ at: string | null }, [string, string]>("SELECT MAX(at) AS at FROM messages WHERE project_id = ? AND member_id = ?").get(projectId, secretary.id)?.at;
+      const said = store.db.query<{ at: string | null }, [string, string]>(`SELECT MAX(at) AS at FROM messages WHERE project_id = ? AND member_id = ? AND ${NOT_AI_NOTICE}`).get(projectId, secretary.id)?.at;
       const since = new Date(Math.max(this.now() - UNHEARD_MS, Date.parse(said ?? "") || 0)).toISOString();
       store.recordUnheard(projectId, since);
       quietAlertedNews(store, secretary);

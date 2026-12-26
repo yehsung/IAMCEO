@@ -11,6 +11,7 @@ import { localAt } from "./schedule-time.ts";
 import { clipLine, secretaryBook } from "./secretary-book.ts";
 import type { Store } from "./store.ts";
 import { langFor } from "./talk-lang.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 export interface Deed {
   /** 대표에게 할 한 문장(마침표 없이). */
@@ -107,7 +108,7 @@ function scheduleDeed(store: Store, action: string, result: Record<string, unkno
 
 /** 아직 말하지 않은 일을 대표에게 한 글로 남긴다. since 는 이 턴이 시작한 때. 남긴 말을 돌려주고, 다 말했으면 null 이다. */
 export function tellDeeds(store: Store, secretary: Member, deeds: readonly Deed[], since: string, deliveries?: SecretaryAnswerOptions["deliveries"]): string | null {
-  const written = store.db.query<{ id: string; title: string; body: string }, [string, string, string]>("SELECT id, title, body FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ? ORDER BY at, rowid").all(secretary.projectId, secretary.id, since);
+  const written = store.db.query<{ id: string; title: string; body: string }, [string, string, string]>(`SELECT id, title, body FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND ${NOT_AI_NOTICE} AND at >= ? ORDER BY at, rowid`).all(secretary.projectId, secretary.id, since);
   const said = normalizeSpace(written.map(m => `${m.title} ${m.body}`).join(" ").normalize("NFC")), untold = deeds.filter(deed => !deed.told(said));
   if (!untold.length) return null;
   const say = [...new Set(untold.map(deed => deed.say))].join(". ").replace(/(?<![.!?])$/, "."), last = written.at(-1), message = last && store.getMessage(last.id);

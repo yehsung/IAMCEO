@@ -2,6 +2,9 @@
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { CLI_INFO, type CliProvider, type MessageSecretaryAi } from "../shared/types.ts";
 
+/** 비서가 대표에게 말한 글만 고르는 SQL 조각. 자동 전환의 글은 서버가 비서의 이름으로 올린 안내라 답도 소식도 아니다. */
+export const NOT_AI_NOTICE = "secretary_ai_json IS NULL";
+
 const COMPANY: Record<CliProvider, string> = { claude: "Anthropic", codex: "OpenAI", gemini: "Google" };
 
 export type AiNotice = "switched" | "returned" | "extended" | "went_back" | "kept" | "ask" | "waited" | "soon" | "all_limited" | "unavailable" | "drained";

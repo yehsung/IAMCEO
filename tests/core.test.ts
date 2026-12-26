@@ -411,7 +411,9 @@ describe("store", () => {
       // 0.2.11: AI 도구 새 판 알림(기본 켬). 같은 까닭으로 늘 내려간다.
       notifyCliUpdates: true,
       // 0.3.5: 자동 검사 스위치(처음에는 막지 않고 적기만 한다).
-      checks: { items: "watch", text: "watch" } });
+      checks: { items: "watch", text: "watch" },
+      // 0.5.0: 비서 AI 자동 전환. 처음은 고른 적 없음이다.
+      secretaryAutoSwitch: { on: null, ais: [] } });
     expect(s.patchSettings({ compactAtPct: 60 }).compactAtPct).toBe(60);
     expect(ev.at(-1)).toMatchObject({ type: "settings" });
     expect(new Store(db, bus).getSettings().compactAtPct).toBe(60);

@@ -11,6 +11,7 @@ import { clipLine, secretaryBook, toTell } from "./secretary-book.ts";
 import { isOwnerChat, newsItems, newsUntold, SECRETARY_ANSWER_SQL } from "./secretary-conversation.ts";
 import { isPrepTurn, SECRETARY_ACT_TOOLS } from "./secretary-turns.ts";
 import type { ExecutionJournal, Store } from "./store.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 /** 이어가기 글을 거슬러 원래 봉투를 찾는 끝. */
 const CHAIN_MAX = 20;
@@ -81,7 +82,7 @@ export function settleCutRun(store: Store, secretary: Pick<Member, "id" | "proje
 
   const ids = owners.map(d => d.refId!);
   // 소식이 함께 실린 봉투에서는 제목 단 알림이 소식을 전한 글일 수 있다. 소식이 없었으면 대표 글에 이어진 글은 모두 답이다.
-  const isAnswer = ids.length && !carried.some(d => d.kind === "news") ? "1" : `(${SECRETARY_ANSWER_SQL} OR decision_id IS NOT NULL AND COALESCE(choices_json, '[]') NOT IN ('', '[]'))`;
+  const isAnswer = ids.length && !carried.some(d => d.kind === "news") ? NOT_AI_NOTICE : `(${SECRETARY_ANSWER_SQL} OR decision_id IS NOT NULL AND COALESCE(choices_json, '[]') NOT IN ('', '[]'))`;
   // 이 말이 이미 한 번 끊겨 다시 넣은 것이면 앞 턴에서 한 일도 함께 본다.
   const since = ids.length ? store.db.query<{ at: string | null }, string[]>(`SELECT MIN(e.created_at) AS at FROM (SELECT created_at, delivery_ids_json FROM execution_journal WHERE member_id = ? ORDER BY rowid DESC LIMIT ${CHAIN_MAX * 2}) e, json_each(e.delivery_ids_json) j
     JOIN deliveries d ON d.id = j.value WHERE d.kind = 'user_message' AND d.ref_id IN (${ids.map(() => "?").join(", ")})`).get(memberId, ...ids)?.at ?? origin.createdAt : origin.createdAt;

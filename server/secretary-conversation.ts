@@ -19,6 +19,7 @@ import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
 import { loginStopped } from "./member-stops.ts";
 import type { Store } from "./store.ts";
 import { workSince } from "./worktrees.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 /**
  * 0.3.1 비서 대화의 설정 상수. §6 실측(M4·M6)으로 고르는 갈래는 여기서 끈다(Orchestrator 의 시간 설정 secretary* 로 시험이 덮는다).
@@ -543,9 +544,9 @@ export function newsAnswerKind(store: Store, deliveries: readonly Delivery[]): "
  * 검토 뒤(engine-9·flows-6·engine-7): 대표 말에 대한 답으로 칠 비서 글. 턴 끝 답·request.reply 글(제목 없음)은 늘 답이다. post 는 결재 카드(decision_id, 서버가 이은 것 포함)와
  * 소식 글(kind 완료·막힘·알림)이 아닐 때만 답이다(요청 카드가 소식 말풍선 아래 붙거나, 결재 카드 post 만으로 대표 질문이 '답함'이 되지 않게).
  */
-export const SECRETARY_ANSWER_SQL = "(title = '' OR (decision_id IS NULL AND kind NOT IN ('완료','막힘','알림')))";
-export function isSecretaryAnswer(message: Pick<Message, "title" | "decisionId" | "kind">): boolean {
-  return !message.title || (!message.decisionId && !["완료", "막힘", "알림"].includes(message.kind));
+export const SECRETARY_ANSWER_SQL = `(${NOT_AI_NOTICE} AND (title = '' OR (decision_id IS NULL AND kind NOT IN ('완료','막힘','알림'))))`;
+export function isSecretaryAnswer(message: Pick<Message, "title" | "decisionId" | "kind" | "secretaryAi">): boolean {
+  return !message.secretaryAi && (!message.title || (!message.decisionId && !["완료", "막힘", "알림"].includes(message.kind)));
 }
 
 /** 이 직원의 지금 턴이 시작한 때(끝나지 않은 실행 가운데 가장 이른 것). 턴이 없으면 null. */
@@ -629,12 +630,12 @@ export function newsUntold(store: Store, secretary: Pick<Member, "id" | "project
     const every = news.flatMap(d => newsItems(store, d.id)), items = every.filter(item => toTell(item) && !staleDone(store, item));
     if (!items.length && every.some(item => item.alertedAt)) return false;
     if (!items.length) {
-      return !store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL
+      return !store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL AND ${NOT_AI_NOTICE}
         AND (decision_id IS NOT NULL${withRequest ? " OR request_id IS NOT NULL" : ""} OR (title != '' AND kind IN ('완료','막힘','알림'))) LIMIT 1`).get(secretary.projectId, secretary.id, since);
     }
     const pending = items.filter(item => !itemHandled(store, secretary, item)).length;
     if (!pending) return false;
-    const row = store.db.query(`SELECT COUNT(*) AS n FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL
+    const row = store.db.query(`SELECT COUNT(*) AS n FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL AND ${NOT_AI_NOTICE}
       AND decision_id IS NULL${withRequest ? " AND request_id IS NULL" : ""} AND title != '' AND kind IN ('완료','막힘','알림')`).get(secretary.projectId, secretary.id, since) as { n: number } | null;
     return (row?.n ?? 0) < pending;
   } catch { return false; }
@@ -801,7 +802,7 @@ export function noteTurnMemory(store: Store, secretary: Pick<Member, "id" | "pro
   let row: { id: string } | null = null;
   try {
     row = store.db.query<{ id: string }, [string, string, string]>(`SELECT id FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ?
-      AND kind <> '시스템' AND who <> '시스템' AND channel IS NULL ORDER BY at DESC, id DESC LIMIT 1`).get(secretary.projectId, secretary.id, since!);
+      AND kind <> '시스템' AND who <> '시스템' AND channel IS NULL AND ${NOT_AI_NOTICE} ORDER BY at DESC, id DESC LIMIT 1`).get(secretary.projectId, secretary.id, since!);
   } catch { return; }
   if (row) store.setMessageMemory(row.id, memory);
 }

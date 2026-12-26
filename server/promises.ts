@@ -21,6 +21,7 @@ import { isOwnerChat } from "./secretary-conversation.ts";
 import { ApiError, type Store } from "./store.ts";
 import { langFor } from "./talk-lang.ts";
 import type { Answered } from "./suggestions.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 24 * HOUR;
 const DEFAULT_TIME = "09:00";
@@ -73,7 +74,7 @@ export function prepareOffer(store: Store, member: Member, a: ScheduleOfferArgs)
   if (store.db.query("SELECT 1 FROM schedules WHERE project_id = ? AND state <> 'removed' AND EXISTS (SELECT 1 FROM json_each(source_ids_json) j WHERE j.value = ?) LIMIT 1").get(projectId, base.id)) throw refuse("promise_asked", "그 글로 잡은 예약이 이미 있습니다.");
   // 대표의 마지막 글 뒤에 비서가 이미 다른 것을 물었다.
   const wrote = store.db.query<{ at: string | null }, [string]>("SELECT MAX(at) AS at FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL").get(projectId)?.at ?? base.at;
-  if (store.db.query<Asking, [string, string, string]>("SELECT title, body, choices_json FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ?").all(projectId, member.id, wrote).some(asks)) throw refuse("promise_other_question", "방금 대표에게 물은 것의 답을 기다립니다.");
+  if (store.db.query<Asking, [string, string, string]>(`SELECT title, body, choices_json FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND ${NOT_AI_NOTICE} AND at >= ?`).all(projectId, member.id, wrote).some(asks)) throw refuse("promise_other_question", "방금 대표에게 물은 것의 답을 기다립니다.");
   const [last, before] = asked, shrugged = (row: PromiseRow | undefined) => !!row && (row.answer === null || row.answer === "no");
   if (shrugged(last) && shrugged(before) && now - last!.createdAt < REST_MS) throw refuse("promise_asked", "최근 두 번 마다했거나 답이 없어 당분간 묻지 않습니다.");
   if (book.full(projectId)) throw refuse("promise_asked", "예약이 가득 찼습니다.");
@@ -208,6 +209,6 @@ export function askDone(store: Store, secretary: Member, now: number): boolean {
 }
 /** 대표가 답하지 않은 비서의 물음도, 비서가 답하지 않은 대표의 글도 없는가. */
 function quietChat(store: Store, secretary: Member): boolean {
-  const last = store.db.query<Asking & { mine: number }, [string, string]>(`SELECT mine, title, body, choices_json FROM messages WHERE project_id = ? AND channel IS NULL AND (mine = 1 AND target_member_id IS NULL OR member_id = ?) ORDER BY at DESC, rowid DESC LIMIT 1`).get(secretary.projectId, secretary.id);
+  const last = store.db.query<Asking & { mine: number }, [string, string]>(`SELECT mine, title, body, choices_json FROM messages WHERE project_id = ? AND channel IS NULL AND (mine = 1 AND target_member_id IS NULL OR member_id = ?) AND ${NOT_AI_NOTICE} ORDER BY at DESC, rowid DESC LIMIT 1`).get(secretary.projectId, secretary.id);
   return !last || !last.mine && !asks(last);
 }

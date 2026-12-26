@@ -23,6 +23,7 @@ import type { InterruptReason } from "./service-contracts.ts";
 import type { ExecutionJournal, Store } from "./store.ts";
 import { lastErrorParam } from "./text-refs.ts";
 import { cleanText } from "./text.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 /** 0.3.1 비서 대화의 설정 상수를 시험이 덮는 칸(server/secretary-conversation.ts SECRETARY_CHAT). */
 export type SecretaryChatTimings = { -readonly [K in keyof typeof SECRETARY_CHAT]?: (typeof SECRETARY_CHAT)[K] extends boolean ? boolean : number };
@@ -427,7 +428,7 @@ export class SecretaryTurns {
   tellLateDeeds(member: Member, turn: SecretaryTurn, ended = false): string | null {
     const state = turn.secretary;
     if (!state?.deeds?.length || state.prep || !turn.startedAt || !ended && (state.answeredAt === null || this.port.secretaryOwnerUnanswered(member, turn))) return null;
-    if (ended && !this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ? LIMIT 1").get(member.projectId, member.id, turn.startedAt)) return null;
+    if (ended && !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND ${NOT_AI_NOTICE} AND at >= ? LIMIT 1`).get(member.projectId, member.id, turn.startedAt)) return null;
     const due = state.deeds.filter(({ deed, late }) => late || deed.schedule).map(({ deed }) => deed);
     state.deeds = [];
     return due.length ? tellDeeds(this.store, member, due, turn.startedAt, turn.deliveries) : null;
@@ -836,7 +837,7 @@ export class SecretaryTurns {
     if (!this.secretaryChatOn(member)) return false;
     this.store.appendActivity(member.id, "error", textRef("activity.secretary_turn_error", { error: lastErrorParam(errorText) }));
     const since = turn?.startedAt ?? null;
-    const answered = posted || (!!since && !!this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? LIMIT 1").get(member.projectId, member.id, since));
+    const answered = posted || (!!since && !!this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND ${NOT_AI_NOTICE} AND at >= ? LIMIT 1`).get(member.projectId, member.id, since));
     // 0.5.0: 글을 남겼어도 답하지 않은 대표 글이나 전하지 않은 소식이 있으면 그것만 다시 넣는다(결재 소식만 전하고 멈추면 대표의 질문이 답 없이 사라졌다).
     const ownerLeft = answered && this.port.secretaryOwnerUnanswered(member, turn), newsLeft = answered && this.port.secretaryNewsUntold(member, turn);
     if (answered && !ownerLeft && !newsLeft || turn?.secretary?.prep) {

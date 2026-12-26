@@ -185,6 +185,7 @@ import { detailParam, exitActivity, exitDetail, lastErrorParam } from "./text-re
 import { isTidyNote, tidyNote, tidyNotices } from "./stale-notices.ts";
 import { partialAnswerOf } from "./decision-items.ts";
 import { bracketed, quotedInline, isResumeWork, RESUME_WORK, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatProjectNow, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 export { formatAnswer, formatInstruction, formatReport, formatSystem, formatTidy, formatTodoDone, formatTodoUndone, formatUserMessage, guardLines, normalizeSpace, quoteNeedsContext, TIDY_HEAD } from "./delivery-text.ts";
 export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
 
@@ -8468,7 +8469,7 @@ export class Orchestrator implements OrchestratorApi {
       || this.store.db.query<{ text: string }, [string, string]>("SELECT text FROM activity WHERE member_id = ? AND kind = 'system' AND at >= ?").all(member.id, run.at).some(row => row.text.endsWith(`: ${clip}`))) return true;
     // 뒤 작업을 남기고 이미 끝난 실행이면 이 글은 그 뒤에 Claude 가 이은 말이다.
     const first = !!run.ended && Date.now() - Date.parse(run.ended) < 10_000 && (run.reason !== CLAUDE_BACKGROUND_REASON || reason === CLAUDE_BACKGROUND_REASON);
-    if (!first || !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ? LIMIT 1`).get(member.projectId, member.id, run.at)) return false;
+    if (!first || !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND ${NOT_AI_NOTICE} AND at >= ? LIMIT 1`).get(member.projectId, member.id, run.at)) return false;
     const deliveries = (JSON.parse(run.ids) as string[]).map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
     this.secretaryPostedFinal(member, { kind: "work", text: "", interrupted: false, deliveries, startedAt: run.at, secretary: { acted: true, answeredAt: null, lastToolAt: 0, toolsInFlight: 0, acting: 0, tailTimer: null } as SecretaryTurnState }, finalText);
     return true;
@@ -8529,7 +8530,7 @@ export class Orchestrator implements OrchestratorApi {
     if (!since) return false;
     const said = normalizeSpace(secretaryWords(this.store, member.projectId, answer).text);
     if (!said) return true;
-    const rows = this.store.db.query("SELECT title, body FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ?").all(member.projectId, member.id, since) as { title: string; body: string }[];
+    const rows = this.store.db.query(`SELECT title, body FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND ${NOT_AI_NOTICE} AND at >= ?`).all(member.projectId, member.id, since) as { title: string; body: string }[];
     return rows.some(row => normalizeSpace(`${row.title} ${row.body}`).includes(said));
   }
 

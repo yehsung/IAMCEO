@@ -1,7 +1,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
-import { DEFAULT_PUSH_BUNDLE_ID, PUSH_REPORT_GROUP_WINDOW_MS, pushPreferenceOf } from "../../shared/push.ts";
-import type { PushApproval, PushAuthorization, PushDeliveryState, PushEnvironment, PushEventKind, PushProviderStatus, PushReportGroup, RegisterPushDeviceRequest } from "../../shared/push.ts";
+import { DEFAULT_PUSH_BUNDLE_ID, PUSH_REPORT_GROUP_WINDOW_MS, pushPreferenceOf, pushSecretaryAi } from "../../shared/push.ts";
+import type { PushApproval, PushAuthorization, PushDeliveryState, PushEnvironment, PushEventKind, PushProviderStatus, PushReportGroup, PushSecretaryAi, RegisterPushDeviceRequest } from "../../shared/push.ts";
 import type { Message, ToolPermissionInfo } from "../../shared/types.ts";
 import type { PushReportGroupStore } from "../service-contracts.ts";
 import { ApiError } from "../store.ts";
@@ -346,6 +346,14 @@ export class PushStore implements PushReportGroupStore {
     try {
       const row = this.one<{ tool_permission_json: string | null }>("SELECT tool_permission_json FROM decisions WHERE id=?", value.target.decisionId);
       return row?.tool_permission_json ? approvalGroup((JSON.parse(row.tool_permission_json) as ToolPermissionInfo).explainText) : null;
+    } catch { return null; }
+  }
+  /** 0.5.0: 비서의 AI 가 바뀐 것을 알리는 글이면 그 내용. 보낼 때 그 글에서 읽는다. */
+  secretaryAiOf(value: PushEvent): PushSecretaryAi | null {
+    if (value.kind !== "secretary_reply" || value.target.screen !== "chat" || !value.sourceKey.startsWith("secretary-ai:")) return null;
+    try {
+      const row = this.one<{ secretary_ai_json: string | null }>("SELECT secretary_ai_json FROM messages WHERE id=?", value.target.messageId);
+      return row?.secretary_ai_json ? pushSecretaryAi(JSON.parse(row.secretary_ai_json)) : null;
     } catch { return null; }
   }
   /** 같은 일의 판만 바뀌었다: 사건을 새 판의 것으로 옮긴다. 사건이 없으면 아무것도 하지 않는다. */

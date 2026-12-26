@@ -70,6 +70,7 @@ export interface JobHost {
   git?: Pick<WorktreeGit, "run">;
 }
 
+interface Holder { text: string | null; ending: boolean; done: () => void }
 const minutes = (ms: number): string => ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}초` : `${Math.round(ms / 60_000)}분`;
 export const jobNote = (row: Pick<JobRow, "job_json">): JobNote | null => { try { return row.job_json ? JSON.parse(row.job_json) as JobNote : null; } catch { return null; } };
 export const jobQueued = (row: Pick<JobRow, "job" | "state" | "started_at">): boolean => !!row.job && row.state === "starting" && row.started_at === null;
@@ -77,7 +78,7 @@ export const jobQueued = (row: Pick<JobRow, "job" | "state" | "started_at">): bo
 export class RunJobs {
   private readonly tickets = new Map<string, string>();
   /** run 도구가 끝나기를 기다리고 있다. 그 사이 끝나면 깨우지 않고 이 답으로 준다. */
-  private readonly holders = new Map<string, { text: string | null; ending: boolean; done: () => void }>();
+  private readonly holders = new Map<string, Holder>();
   private readonly git: Pick<WorktreeGit, "run">;
   private lookedAt: number;
   /** 마지막으로 깬 때(또는 서버가 뜬 때). */
@@ -136,7 +137,7 @@ export class RunJobs {
   /** 맡기기 전에 부른다. 돌려준 것을 기다리면, 그 안에 끝난 일의 결과를 준다. 아니면 null 이고 그 뒤에는 깨워서 알린다. */
   hold(id: string): (ms: number, signal?: AbortSignal) => Promise<string | null> {
     let ended = () => {};
-    const end = new Promise<void>(done => { ended = done; }), holder = { text: null as string | null, ending: false, done: () => ended() };
+    const end = new Promise<void>(done => { ended = done; }), holder: Holder = { text: null, ending: false, done: () => ended() };
     this.holders.set(id, holder);
     return async (ms, signal) => {
       const aborted = new Promise<void>(done => { signal?.addEventListener("abort", () => done(), { once: true }); });
@@ -173,12 +174,14 @@ export class RunJobs {
       text: formatSystem(`하던 턴이 멈춰 그 턴에 맡긴 일도 멈췄다: ${row.name}. 이어서 할 일이면 다시 맡긴다`) });
     const holder = this.holders.get(row.id);
     if (holder && !silent) holder.ending = true;
-    if (!silent) void this.report(row, end, note, facts, record).catch(error => console.warn(`[runs] ${row.id}: 맡긴 일의 끝을 알리지 못했습니다:`, (error as Error).message));
+    if (!silent) void this.report(row, end, note, facts, record, holder).catch(error => console.warn(`[runs] ${row.id}: 맡긴 일의 끝을 알리지 못했습니다:`, (error as Error).message));
   }
-  private async report(row: JobRow, end: JobEnd, note: JobNote, facts: LaneFacts | null, record: string | null): Promise<void> {
+  private async report(row: JobRow, end: JobEnd, note: JobNote, facts: LaneFacts | null, record: string | null, asked: Holder | undefined): Promise<void> {
     const changed = end.how === "exited" && note.mark ? await this.mark(row.cwd).then(now => now !== null && now !== note.mark) : false;
     if (this.host.closed()) return;
-    const text = this.endText(row, end, note, facts, changed), holder = this.holders.get(row.id), { store } = this.host;
+    const text = this.endText(row, end, note, facts, changed), { store } = this.host;
+    // 이 일을 맡긴 부름이 아직 기다릴 때만 그 답으로 준다. 글을 만드는 사이 같은 이름으로 다시 맡긴 부름이면 앞의 결과를 제 것으로 받게 된다.
+    const holder = asked && this.holders.get(row.id) === asked ? asked : undefined;
     store.transaction(() => {
       const now = this.host.rows("SELECT * FROM member_runs WHERE id = ?", row.id)[0], current = now ? jobNote(now) : null;
       // 그 사이 같은 이름으로 다시 맡겼으면 그 줄의 메모는 건드리지 않는다.

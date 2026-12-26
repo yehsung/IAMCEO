@@ -97,6 +97,27 @@ describe("맡기기", () => {
     expect(t.told()).toEqual([]);
   }, 30_000);
 
+  test("앞 결과를 알릴 글을 만드는 사이 같은 이름으로 다시 맡겨도, 새 부름에 앞 결과를 답하지 않는다", async () => {
+    const t = await setup({ quick: 1_500 }), jobs = t.world.runs.jobs as unknown as { git: { run(...args: unknown[]): Promise<unknown> } }, real = jobs.git;
+    let open = () => {}, slow = false;
+    const gate = new Promise<void>(done => { open = done; });
+    jobs.git = { run: async (...args) => { if (slow) await gate; return real.run(...args); } };
+    expect(await t.hand("빌드", "until [ -e go ]; do sleep 0.05; done; echo 앞의 것; exit 3")).toContain("돌고 있다");
+    await until(() => JSON.parse(t.row("빌드").job_json).mark, "지문");
+    slow = true; writeFileSync(join(t.work, "go"), "");
+    await until(() => t.row("빌드").state === "failed", "끝");
+    const again = t.hand("빌드", "until [ -e go2 ]; do sleep 0.05; done; echo 뒤의 것");
+    await until(() => t.row("빌드").state === "running", "다시 시작");
+    open();
+    expect(await again).toContain("돌고 있다");
+    await t.done();
+    expect(t.told()[0]!.text).toContain("종료 코드 3");
+    writeFileSync(join(t.work, "go2"), "");
+    await t.done(2);
+    expect(t.told()).toHaveLength(2);
+    expect(t.told()[1]!.text).toContain("종료 코드 0");
+  }, 30_000);
+
   test("기다리던 도구 호출이 끊기면 결과는 깨워서 준다", async () => {
     const t = await setup({ quick: 20_000 }), stop = new AbortController();
     const answer = runTool(t.store, t.worker, { action: "start", name: "빌드", command: "until [ -e go ]; do sleep 0.05; done", job: "heavy" } as never, stop.signal);

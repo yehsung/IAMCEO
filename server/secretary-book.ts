@@ -10,8 +10,8 @@ import { newId, nowIso, OWNER_REQUEST_COLUMNS } from "./db.ts";
 import { PM_LABEL } from "../shared/server-text.ts";
 import { itemAnswerText } from "./decision-items.ts";
 import { bracketed, normalizeSpace } from "./delivery-text.ts";
-import { chainDeliveryIds } from "./flows/secretary.ts";
 import type { Store } from "./store.ts";
+import { chainDeliveryIds } from "./turn-chain.ts";
 
 /** 비서 요약의 길이 한도. */
 export const REQUEST_SUMMARY_MAX = 500;

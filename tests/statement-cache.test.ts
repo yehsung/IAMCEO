@@ -36,6 +36,20 @@ describe("준비된 문장 보관", () => {
     expect(after.prepares - before.prepares).toBe(0);
   });
 
+  // Bun 1.4 의 db.query 는 연결의 prepare 를 부르지 않아, 그것만 세면 준비한 수가 늘 0 이고 위 시험은 헛돈다.
+  test("새로 준비한 문장만 센다: 처음 본 글, 직접 준비한 것, 보관을 비운 뒤 다시 준비한 것", () => {
+    const db = openDb(file());
+    cleanup.push(() => db.close());
+    const counts = countQueries(db);
+    for (let round = 0; round < 3; round++) for (let i = 0; i < 40; i++) db.query(`SELECT ${i} AS fresh`).get();
+    expect(counts()).toEqual({ queries: 120, prepares: 40 });
+    for (let i = 0; i < 2; i++) db.prepare("SELECT 1 AS direct").get();
+    expect(counts()).toEqual({ queries: 120, prepares: 42 });
+    db.clearQueryCache();
+    db.query("SELECT 0 AS fresh").get();
+    expect(counts()).toEqual({ queries: 121, prepares: 43 });
+  });
+
   test("상한은 이주가 끝난 뒤에 걸리고, 이주에 실패해도 되돌아온다", () => {
     openDb(file()).close();
     expect(Database.MAX_QUERY_CACHE_SIZE).toBe(STATEMENT_CACHE_SIZE);

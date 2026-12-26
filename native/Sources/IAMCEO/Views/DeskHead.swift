@@ -157,7 +157,18 @@ struct DeskTop: View {
                 .frame(maxWidth: 880 - (roomy ? 80 : 40))
                 .padding(.horizontal, roomy ? 40 : 20)
                 .frame(maxWidth: .infinity)
+                .background { if CE.macClean, store.showsSecretaryIntro, store.isSecretaryThread(router.chatTarget) { introFloor } }
         }
+    }
+
+    /// 안내 카드 뒤의 바탕(Mac 깔끔). 대화가 카드 둘레에 잘린 채 비치지 않고, 카드 아래 28 에서 스러진다.
+    private var introFloor: some View {
+        VStack(spacing: 0) {
+            CE.bg
+            LinearGradient(colors: [CE.bg, CE.bg.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 28)
+        }
+        .padding(.bottom, -28)
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

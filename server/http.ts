@@ -2181,6 +2181,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   }
   /** 점검(A, cli_version)도 이 캐시를 쓴다: 실행 파일이 그대로면 --version 을 다시 부르지 않는다. 시험에서 넣지 않았으면 없다. */
   const cliVersions = ctx.cliVersions;
+  if (cliVersions && "cliVersion" in ctx.orch) ctx.orch.cliVersion = cli => cliVersions.snapshot()?.find(info => info.provider === cli)?.version ?? null;
   // 0.2.11: 새 판 확인(서버가 뜬 뒤 조금 있다 한 번, 그 뒤 6시간마다)과 대표가 누르는 원클릭 업데이트. 진행이 바뀌면 앱이 스냅샷을 다시 읽게 한다.
   let ownUpdates: CliUpdates | null = null;
   if (!ctx.cliUpdates && process.env.IAMCEO_TEST !== "1" && cliVersions) {
@@ -2452,7 +2453,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     // 검토 뒤: 개발 도구 확인(최대 약 8초)을 serverDoctorFacts 와 함께 돌린다. 예전에는 그 값을 넘기려고 먼저 기다려, 둘이 차례로 돌아
     // `iamceo doctor` 의 10초 제한을 넘기면 켜진 서버를 '꺼짐'으로 보고할 수 있었다.
     const [base, devtools] = await Promise.all([serverDoctorFacts({
-      config, ready: ctx.daemon?.().ready ?? true,
+      config, db: store.db, ready: ctx.daemon?.().ready ?? true,
       runtime: runtime as Parameters<typeof serverDoctorFacts>[0]["runtime"],
       engine: ctx.orch.engineStatus?.() ?? null,
       tailnet: tailnet.status() ?? null,

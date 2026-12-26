@@ -358,6 +358,9 @@ export class ModelCatalogReader {
     };
   }
 
+  /** Codex 의 설정 폴더(models_cache.json 이 있는 곳). */
+  get codexHome(): string { return dirname(this.paths.codex); }
+
   read(): ModelCatalog { return { claude: this.readList("claude"), codex: this.readList("codex"), gemini: this.readList("gemini") }; }
 
   /** 그 CLI 의 모델 목록에 있는 값인가. */

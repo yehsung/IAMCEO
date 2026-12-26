@@ -964,6 +964,7 @@ func waitReasonLabel(_ reason: String?, since: String? = nil, used: Int? = nil, 
     // 서버의 사유가 아니라 deliveryInfo.stopCause 다(ChatDeliveryWait).
     case "login": base = String(localized: "로그인하면 전달")
     case "provider": base = String(localized: "AI 회사 서버가 다시 답하면 전달")
+    case "model": base = String(localized: "쓸 수 있는 모델로 바꾸면 전달")
     case "manual_control": base = String(localized: "터미널에서 직접 조작 중이라 대기")
     case "runner_off": base = String(localized: "이 프로젝트 실행이 꺼져 있어 대기")
     case "archived": base = String(localized: "보관한 프로젝트라 보내지 않음")
@@ -984,7 +985,7 @@ func waitReasonLabel(_ reason: String?, since: String? = nil, used: Int? = nil, 
 /// The tone for a waiting reason: the CEO can act on approval and manual control; the rest resolve on their own.
 func waitReasonTone(_ reason: String?) -> Tone {
     switch reason {
-    case "approval", "manual_control", "login": .attention
+    case "approval", "manual_control", "login", "model": .attention
     case "runner_off", "unknown": .attention
     default: .neutral
     }

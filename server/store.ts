@@ -93,7 +93,7 @@ import { deliveryNoteCode, RESTORE_HELD_REASON } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
 import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
-import { stopCause } from "./member-stops.ts";
+import { STOP_WAIT, stopCause } from "./member-stops.ts";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
 import { formatSystem, isResumeWork, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
 import { classifyGeminiTurnError } from "./gemini-errors.ts";
@@ -1528,7 +1528,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const judged: DeliveryWaitReason | null = !verdict ? null : verdict.overdueAt && WATCHED_WAITS.has(verdict.waitReason) ? "unknown" : verdict.waitReason;
     if (judged && MEMBER_GATE_WAITS.has(judged)) {
       const member = judged === "approval" || judged === "api_outage" ? this.getMember(delivery.memberId) : null, cause = member && stopCause(member);
-      return { waitReason: judged, waitingSince, ...(cause && (cause === "login") === (judged === "approval") ? { stopCause: cause } : {}) };
+      return { waitReason: judged, waitingSince, ...(cause && STOP_WAIT[cause] === judged ? { stopCause: cause } : {}) };
     }
     // 이 전달 자신의 수신 확인. 거절이 이어져 다시 보낼 때를 기다리는 것은 수신 확인이 아니다.
     const recovery = this.getDeliveryRecovery(delivery.id);
@@ -4859,6 +4859,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /** 이미 남긴 비서 글의 본문을 바꾼다(단추가 달린 물음에 그 뒤에 한 일을 덧붙일 때). 커밋 뒤 그 글의 message 사건을 낸다. */
+  setMessageBody(messageId: string, body: string): void {
+    this.transaction(() => {
+      this.run("UPDATE messages SET body = ? WHERE id = ?", body, messageId);
+      this.afterCommit(() => { const current = this.getMessage(messageId); if (current) this.bus.emit({ type: "message", message: current }); });
+    });
+  }
+
   /** 0.4.0: 비서 글에 '대표에 대한 기억' 표시(Message.ownerMemory)를 붙이거나 바꾼다. 바꾼 글마다 커밋 뒤 message 사건을 낸다. 칸이 없는 DB 면 아무것도 하지 않는다. */
   setMessageOwnerMemory(messageIds: readonly string[], mark: MessageOwnerMemory): void {
     if (!hasOwnerMemoryMarks(this.db)) return;
@@ -6571,7 +6579,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const statement = this.db.query(sql);
       for (;;) {
         if (clock() - started > budgetMs) { result.complete = false; return result; }
-        const changes = this.transaction(() => statement.run(...params, batch).changes, "immediate");
+        // 이 문장이 바로 지우거나 고친 줄만 센다. run().changes 는 Bun 1.3 에서 CASCADE 와 트리거로 바뀐 줄까지 들어 batch 와 견줄 수 없고, 1.4 와도 다르다.
+        const changes = this.transaction(() => { statement.run(...params, batch); return (this.db.query("SELECT changes() AS n").get() as { n: number }).n; }, "immediate");
         result[key] += changes;
         if (changes < batch) break;
       }
@@ -6738,7 +6747,7 @@ export interface RecordPruneResult {
   receipts: number;
   agentReceipts: number;
   recoveryOperations: number;
-  /** 0.3.0: 지운 비서 소식 기록 줄 수(보낸 지 recordMs 지난 창과, CASCADE 로 함께 지워진 그 항목). */
+  /** 0.3.0: 지운 비서 소식 창의 수(보낸 지 recordMs 지난 것). CASCADE 로 함께 지워진 항목은 세지 않는다. */
   digests: number;
   /** 0.3.0: 지운 작업본 기록(gone·archived 가 된 지 recordMs 지난 것). */
   worktrees: number;

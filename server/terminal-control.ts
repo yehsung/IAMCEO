@@ -65,15 +65,15 @@ export class TerminalControl {
   coreRefusedSince: number | null = null;
   private coreRefusedLogged = false;
   /**
-   * 소켓 파일은 있는데 아무도 받지 않는 상태가 이어지면 죽은 core 가 남긴 소켓일 수 있다. 살아 있는 core 를 둘로 만들 위험이 있어
-   * 자동으로 지우거나 새로 띄우지는 않는다. 왜 실행기가 안 닿는지는 로그에 한 번 남긴다.
+   * 소켓 파일은 있는데 아무도 받지 않으면 죽은 core 가 남긴 소켓이거나, 살아 있지만 멈춘 core 다. 감시(CoreSupervisor)가 다시 띄운다.
+   * 살아 있는 core 는 제 잠금을 쥐고 있어 둘이 되지 않는다. 1분 넘게 이어지면 다시 띄우기가 듣지 않는 것이라 로그에 한 번 남긴다.
    */
   noteCoreRefused(refused: boolean): void {
     if (!refused) { this.coreRefusedSince = null; this.coreRefusedLogged = false; return; }
     this.coreRefusedSince ??= Date.now();
     if (this.coreRefusedLogged || Date.now() - this.coreRefusedSince < 60_000) return;
     this.coreRefusedLogged = true;
-    console.error("[core] herdr-core 소켓 파일은 있지만 1분 넘게 아무도 받지 않습니다. 죽은 core 가 남긴 소켓일 수 있습니다. 자동으로 지우거나 새로 띄우지 않습니다: core 가 정말 내려갔는지 확인한 뒤 소켓 파일을 지우면 다시 띄웁니다");
+    console.error("[core] herdr-core 소켓 파일은 있지만 1분 넘게 아무도 받지 않습니다. 다시 띄우기를 되풀이하고 있습니다. 계속되면 core 프로세스가 멈춰 있는지 확인해 주세요");
   }
 
   private engine: EngineStatus | null = null;

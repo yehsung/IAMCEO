@@ -136,13 +136,13 @@ export const SERVER_TEXTS = {
   "opener.unmerged": { ko: "'{title}' 일은 다 만들었는데 아직 프로젝트에 합치지 않았어요. 지금 합칠까요?", en: "'{title}' is built but not merged yet. Merge it now?" },
   "opener.repeat": { ko: "'{title}' 부탁을 요즘 {n}번 하셨어요. {when}에 제가 알아서 하도록 예약해 둘까요?", en: "You've asked for '{title}' {n} times lately. Should I schedule it for {when}?" },
   // 대표가 스스로 하겠다고 한 일(server/promises.ts). when 은 '12월 25일(금) 오전 9시', day 는 '오늘'이나 '12월 25일(금)에'다.
-  "opener.promise": { ko: "'{title}', {when}에 다시 말씀드릴까요?", en: "Should I remind you about '{title}' {when}?" },
+  "opener.promise": { ko: "{title}, {when}에 다시 말씀드릴까요?", en: "Should I remind you about '{title}' {when}?" },
   "opener.promise_yes": { ko: "네, 알려 주세요", en: "Yes, remind me" },
   "opener.promise_no": { ko: "안 알려 줘도 돼요", en: "No need" },
-  "opener.promise_done": { ko: "'{title}', 하셨어요?", en: "Did you get to '{title}'?" },
+  "opener.promise_done": { ko: "{title}, 하셨어요?", en: "Did you get to '{title}'?" },
   "opener.promise_done_yes": { ko: "했어요", en: "Done" },
   "opener.promise_done_no": { ko: "아직이에요", en: "Not yet" },
-  "chat.promise_due": { ko: "'{title}', {day} 하기로 하셨어요.", en: "Reminder: you planned to do '{title}' {day}." },
+  "chat.promise_due": { ko: "{title}, {day} 하기로 하셨어요.", en: "Reminder: you planned to do '{title}' {day}." },
   "opener.choice_yes": { ko: "그렇게 해 줘", en: "Go ahead" },
   "opener.choice_no": { ko: "괜찮아", en: "No thanks" },
   "opener.choice_stop": { ko: "제안 그만 받기", en: "Stop suggestions" },
@@ -151,7 +151,17 @@ export const SERVER_TEXTS = {
   "chat.secretary_cancel_amend_part": { ko: "네, 덧붙인 일 가운데 {what}만 하지 않을게요. 나머지는 그대로 할게요.", en: "Got it. Of what you added, I'll skip only {what}. The rest goes ahead as planned." },
   "chat.secretary_cancel_unmerged": { ko: "네, 이미 만든 것은 프로젝트에 합치지 않게 PM에게 전했어요.", en: "Got it. I told the PM not to merge what was already built." },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
-  "chat.secretary_model_refused": { ko: "비서가 쓰는 AI 모델을 지금 계정으로는 쓸 수 없어요. 팀 화면에서 비서의 모델이나 AI를 바꾼 뒤 다시 말씀해 주세요", en: "Your account can't use the AI model your assistant is set to. Change the assistant's model or AI on the Team screen, then send your message again." },
+  "chat.secretary_model_refused": { ko: "비서가 쓰는 AI 모델을 지금 계정으로는 쓸 수 없어요. 팀 화면에서 비서의 모델이나 AI를 바꾸면 기다리던 말씀에 이어서 답할게요", en: "Your account can't use the AI model your assistant is set to. Change the assistant's model or AI in Team and it'll answer the message that's waiting." },
+  // ---- 0.5.0 지금 계정이 쓸 수 없는 모델(server/model-refusal.ts). 바꿔 띄운 것은 같은 까닭마다 한 번만 알린다 ----
+  "chat.model_replaced": { ko: "이 계정에서 쓸 수 없는 모델({model})이 설정에 있어 {use:으로} 시작했어요.", en: "The model in your settings ({model}) isn't available to this account, so {use} is being used instead." },
+  // 설정이 아니라 IAMCEO 가 고른 기본(비서)일 때.
+  "chat.model_replaced_own": { ko: "{model} 모델을 이 계정에서 쓸 수 없어 {use:으로} 시작했어요.", en: "{model} isn't available to this account, so {use} is being used instead." },
+  "chat.model_replaced_default": { ko: "지금 설정된 기본 모델을 이 계정에서 쓸 수 없어 {use:으로} 시작했어요.", en: "The default model isn't available to this account, so {use} is being used instead." },
+  "chat.model_replaced_cli": { ko: "{model} 모델을 이 계정에서 쓸 수 없어 AI의 기본 모델로 시작했어요.", en: "{model} isn't available to this account, so the AI's default model is being used instead." },
+  "chat.model_refused_midway": { ko: "{name:이} 일하던 중에 쓰던 모델을 이 계정에서 더 쓸 수 없게 됐어요. 같은 일을 두 번 하지 않도록 거기서 멈췄어요. 이어서 하라고 말씀하시면 {use:으로} 이어서 할게요.", en: "{name}'s model became unavailable to this account partway through. The work was not repeated, so nothing is done twice. Say to continue and it'll pick up with {use}." },
+  "chat.model_refused_chosen": { ko: "{name:이} 쓰는 {model} 모델을 이 계정에서는 쓸 수 없어 멈췄어요. 팀 화면에서 {name}의 모델을 {use:으로} 바꾸면 기다리던 일을 이어서 해요.", en: "{name} stopped because this account can't use {model}. Change {name}'s model to {use} in Team and the waiting work will continue." },
+  "chat.model_refused_rank": { ko: "{name:이} 쓰는 {model} 모델을 이 계정에서는 쓸 수 없어 멈췄어요. 설정 › AI 모델에서 {use:으로} 바꾸면 기다리던 일을 이어서 해요.", en: "{name} stopped because this account can't use {model}. Change it to {use} in Settings › AI models and the waiting work will continue." },
+  "chat.model_refused_stopped": { ko: "이 계정에서 쓸 수 있는 모델을 찾지 못해 {name:이} 멈췄어요. 팀 화면에서 {name}의 모델이나 AI를 바꾸면 기다리던 일을 이어서 해요.", en: "{name} stopped because no model that works with this account was found. Change {name}'s model or AI in Team and the waiting work will continue." },
   // ---- 0.4.0 비서 없던 때에서 옮겨 온 프로젝트의 첫 인사(server/secretary-adopt.ts): 세 줄이고 줄마다 형편에 맞는 코드를 고른다. waiting 은 결재가 없으면 빈 글이다 ----
   "chat.secretary_arrived": { ko: "{hello}\n{work}\n{past}", en: "{hello}\n{work}\n{past}" },
   "chat.secretary_arrived_hello": { ko: "안녕하세요, 이제부터 제가 말씀을 받을게요.", en: "Hi, I'll be taking your messages from now on." },
@@ -737,6 +747,8 @@ export const SERVER_TEXTS = {
   "card.items_all_rec_desc": { ko: "남은 {count}개를 모두 추천대로 정합니다", en: "Settles the remaining {count} as recommended" },
 
   // ---- 낱말 ----
+  "word.default_model": { ko: "AI의 기본 모델", en: "the AI's default model" },
+  "word.other_model": { ko: "다른 모델", en: "another model" },
   "word.unknown": { ko: "알 수 없음", en: "unknown" },
   "word.unknown_cause": { ko: "원인 미확인", en: "unknown cause" },
   // 0.5.0: chat.member_error 의 {error} 자리. CLI 의 영어 원문은 활동에 남긴다.

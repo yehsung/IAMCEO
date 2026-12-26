@@ -346,7 +346,9 @@ struct RequestBoardList: View {
             if let list = currentList {
                 let rows = RequestBoardSections.split(list).closed
                 if rows.isEmpty { EmptyTile(icon: "checkmark.circle", title: String(localized: "아직 끝난 요청이 없습니다"), framed: false) }
-                ForEach(rows) { row($0) }
+                if CE.macClean {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, request in row(request, place: PanelListPlace(index, of: rows.count)) }
+                } else { ForEach(rows) { row($0) } }
                 if !rows.isEmpty {
                     Text(RequestBoardText.latestOnly).font(CEFont.caption).foregroundStyle(CE.ink3).frame(maxWidth: .infinity).padding(.top, 12)
                 }
@@ -445,8 +447,8 @@ struct RequestBoardList: View {
         .padding(.top, isMac ? 6 : refreshes ? 0 : 14)
     }
 
-    private func row(_ request: OwnerRequest) -> some View {
-        RequestBoardRow(request: request, expanded: expanded.contains(request.id), flash: flashID == request.id,
+    private func row(_ request: OwnerRequest, place: PanelListPlace? = nil) -> some View {
+        RequestBoardRow(request: request, expanded: expanded.contains(request.id), flash: flashID == request.id, place: place,
                         onToggle: {
                             withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) {
                                 if expanded.contains(request.id) { expanded.remove(request.id) } else { expanded.insert(request.id) }
@@ -498,6 +500,8 @@ struct RequestBoardRow: View {
     let request: OwnerRequest
     let expanded: Bool
     var flash = false
+    /// '끝난 요청'처럼 긴 목록이면 줄이 제 면을 그린다(Mac 깔끔).
+    var place: PanelListPlace?
     let onToggle: () -> Void
     let onJump: (RequestJump) -> Void
     /// iPhone: 막힌 요청에서 비서 대화의 입력칸으로 간다.
@@ -508,10 +512,12 @@ struct RequestBoardRow: View {
 
     /// 칸 안의 줄: 카드 없이 점, 제목, 담당과 시각, 오른쪽에 끝낸 수. 펼치면 같은 줄 아래로 열린다.
     private var flat: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let clean = CE.macClean
+        let dot = StatusDot(tone: request.stage == .blocked ? .danger : request.stage.isClosed ? .dim : .live, size: 7)
+        return VStack(alignment: .leading, spacing: 0) {
             Button(action: onToggle) {
-                HStack(spacing: 10) {
-                    StatusDot(tone: request.stage == .blocked ? .danger : request.stage.isClosed ? .dim : .live, size: 7)
+                HStack(alignment: clean ? .firstTextBaseline : .center, spacing: clean ? PanelCardMetrics.leadGap : 10) {
+                    if clean { dot.panelLead() } else { dot }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(request.summary).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(expanded ? nil : 2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -533,26 +539,27 @@ struct RequestBoardRow: View {
                 .frame(minHeight: 54)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(RowButtonStyle(radius: CERadius.row))
+            .buttonStyle(RowButtonStyle(radius: clean ? CERadius.control : CERadius.row))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
             .accessibilityHint(expanded ? RequestBoardText.collapse : RequestBoardText.expand)
             .help(store.calling(RequestBoardText.stageHelp(request.stage)))
             if expanded {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: clean ? 12 : 10) {
                     RequestStepDots(request: request)
                     detail
                     if request.stage == .blocked {
                         Button(String(localized: "\(SecretaryCharacter.name)에게 말하기"), action: onTalk).ceSecondaryButton().controlSize(.small)
                     }
                 }
-                .padding(.leading, 25).padding(.trailing, 8).padding(.top, 2).padding(.bottom, 12)
+                .padding(.leading, clean ? 8 + PanelCardMetrics.lead + PanelCardMetrics.leadGap : 25).padding(.trailing, 8).padding(.top, 2).padding(.bottom, 12)
                 .transition(.opacity)
             }
         }
-        .background { if flash { RoundedRectangle(cornerRadius: CERadius.row, style: .continuous).fill(CE.selectionFill) } }
+        .background { if flash { RoundedRectangle(cornerRadius: clean ? CERadius.control : CERadius.row, style: .continuous).fill(CE.selectionFill) } }
         .padding(.horizontal, -8)
-        .overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) }
+        .overlay(alignment: .bottom) { if !clean { Rectangle().fill(CE.line).frame(height: 1) } }
+        .modifier(PanelListRow(place: clean ? place : nil))
         .contextMenu { jumpButtons(menu: true) }
         .layoutProbe("request.row.\(request.id)")
     }
@@ -688,7 +695,7 @@ struct RequestBoardRow: View {
     // MARK: Mac 의 펼친 내용
 
     @ViewBuilder private var detail: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: CE.macClean && panel != nil ? 12 : 8) {
             if request.hasItemList { RequestItemsList(projectID: request.projectId, requestID: request.id).padding(.bottom, 4) }
             if !request.quote.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
@@ -778,7 +785,7 @@ struct NowRowPlaceholder: View {
             CECapsule().fill(CE.wash.opacity(0.05)).frame(width: 104, height: 8)
         }
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-        .overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) }
+        .overlay(alignment: .bottom) { if !CE.macClean { Rectangle().fill(CE.line).frame(height: 1) } }
         .accessibilityHidden(true)
     }
 }

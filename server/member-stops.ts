@@ -13,7 +13,10 @@ export function loginStartStuck(member: Pick<Member, "status" | "blockedCode"> &
 export function loginStopped(member: Stopped): boolean {
   return member.status === "blocked" && (member.blockedCode === "login_required" || member.blockedCode === "gemini_setup" || loginStartStuck(member));
 }
+/** 까닭마다 옛 앱이 아는 넓은 이름(waitReason·reason). 짝이 맞을 때만 stopCause 를 싣는다. */
+export const STOP_WAIT: Record<StopCause, "approval" | "api_outage"> = { login: "approval", model: "approval", provider: "api_outage" };
 export function stopCause(member: Stopped): StopCause | undefined {
   if (loginStopped(member)) return "login";
+  if (member.lastError === ERROR_CODES.last_error_model_refused.ko) return "model";
   return member.lastError === ERROR_CODES.last_error_provider_outage.ko ? "provider" : undefined;
 }

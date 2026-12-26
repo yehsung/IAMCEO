@@ -648,6 +648,10 @@ final class SampleServer: @unchecked Sendable {
             SampleStory.fill(&seed, now: now, language: language)
             // 화면 견본: `--decision-set` 은 결재함을 여러 갈래로 채운다.
             if LaunchOptions.demo, LaunchOptions.arguments.contains("--decision-set") { SampleSecretaryWorkspace.addDecisionSet(to: &seed, now: now, language: language) }
+            #if DEBUG
+            // 화면 견본: `--decision-items` 는 항목이 여럿인 결재 하나를 더한다.
+            if LaunchOptions.demo, LaunchOptions.arguments.contains("--decision-items") { SampleSecretaryWorkspace.addDecisionItems(to: &seed, now: now, language: language) }
+            #endif
         }
         else if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         if records { SampleSecretaryWorkspace.addRecordSources(to: &seed, now: now, language: language) }

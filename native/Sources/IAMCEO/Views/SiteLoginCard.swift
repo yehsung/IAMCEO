@@ -254,8 +254,8 @@ private struct SiteLoginPanel: View {
                 if let lockReason { SiteLoginNote(text: lockReason) }
             }
         }
-        // Mac 카드는 넓어도 칸은 읽기 좋은 폭까지만.
-        .frame(maxWidth: isMac ? 420 : .infinity, alignment: .leading)
+        // Mac 카드는 넓어도 칸은 읽기 좋은 폭까지만. 깔끔은 카드의 다른 칸(선택지)처럼 카드 폭을 채운다.
+        .frame(maxWidth: isMac && !CE.macClean ? 420 : .infinity, alignment: .leading)
         .animation(nil, value: model.stage)
         .confirmationDialog("이번에는 로그인하지 않고 진행할까요?", isPresented: $askingSkip, titleVisibility: .visible) {
             Button("로그인하지 않기") { skip() }
@@ -405,12 +405,12 @@ private struct SiteLoginPanel: View {
             if canView { viewButton(String(localized: "화면 보기"), filled: true) }
             SiteLoginButton(title: String(localized: "다시 확인"), filled: !canView, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
             if more {
-                Button("화면에서 로그인된 것을 확인했어요") { run { await model.check($0, sure: true) } }.ceGhostButton().controlSize(.small).disabled(!idle)
+                Button("화면에서 로그인된 것을 확인했어요") { run { await model.check($0, sure: true) } }.ceCardTextButton().disabled(!idle)
             } else {
                 SiteLoginButton(title: String(localized: "네, 로그인됐어요"), busy: model.work == .sure) { run { await model.check($0, sure: true) } }.disabled(!idle)
             }
             if state == .unclear || state == .stillOut, model.viewOnly == nil {
-                Button("아이디와 비밀번호 다시 넣기") { run { await model.stop($0) } }.ceGhostButton().controlSize(.small).disabled(!idle)
+                Button("아이디와 비밀번호 다시 넣기") { run { await model.stop($0) } }.ceCardTextButton().disabled(!idle)
             }
             footer(others: true)
         }
@@ -431,16 +431,16 @@ private struct SiteLoginPanel: View {
 
     private func footer(others: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            TeamWrapLayout(spacing: 8, lineSpacing: 2) {
+            TeamWrapLayout(spacing: CE.macClean ? 22 : 8, lineSpacing: 2) {
                 if others {
                     Button { model.showsOther.toggle() } label: {
                         Label("다른 방법으로 로그인", systemImage: model.showsOther ? "chevron.up" : "chevron.down")
                     }
-                    .ceGhostButton().controlSize(.small)
+                    .ceCardTextButton()
                     .accessibilityValue(model.showsOther ? String(localized: "펼침") : String(localized: "접힘"))
                     .layoutProbe("site-login.other")
                 }
-                Button("이번엔 안 할래요") { askingSkip = true }.ceGhostButton().controlSize(.small).disabled(!idle)
+                Button("이번엔 안 할래요") { askingSkip = true }.ceCardTextButton().disabled(!idle)
             }
             if others, model.showsOther {
                 if canView, model.stage == .form {
@@ -497,7 +497,7 @@ private struct SiteLoginManualPanel: View {
             if let lockReason { SiteLoginNote(text: lockReason) }
         }
         .disabled(sent != nil || lockReason != nil || store.isArchive)
-        .frame(maxWidth: isMac ? 420 : .infinity, alignment: .leading)
+        .frame(maxWidth: isMac && !CE.macClean ? 420 : .infinity, alignment: .leading)
     }
     private func answer(_ choice: String) {
         guard sent == nil else { return }

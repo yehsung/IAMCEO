@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { childEnv } from "./runner/env.ts";
-import { CoreError, coreRpc, type CoreHello } from "./runner/core-client.ts";
+import { coreAbsent, CoreError, coreRpc, type CoreHello } from "./runner/core-client.ts";
 import type { CoreRunnerOptions } from "./runner/core.ts";
 import type { RunnerMember, RunnerReattachResult } from "./runner/types.ts";
 
@@ -38,9 +38,10 @@ async function startOwned(options: CoreRunnerOptions): Promise<void> {
     if (hello.generation !== 1) throw new CoreError("unsupported_generation", "Owned core has an unsupported generation");
     return;
   } catch (error) {
-    // Refused connections, timeout, protocol errors and ownership changes do not
-    // prove absence. Never replace a potentially live server on those signals.
-    if (!(error instanceof CoreError) || error.deliveryEffect !== "not_written" || error.causeCode !== "ENOENT") throw error;
+    // Timeout, protocol errors and ownership changes do not prove absence. Never
+    // replace a potentially live server on those signals. Nobody accepting on the
+    // socket path does: a dead core leaves its socket file behind (see coreAbsent).
+    if (!coreAbsent(error)) throw error;
   }
   mkdirSync(options.stateDir!, { recursive: true, mode: 0o700 });
   mkdirSync(options.configDir!, { recursive: true, mode: 0o700 });

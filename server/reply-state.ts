@@ -16,6 +16,7 @@
 //   그동안 이 글은 끝난 상태 그대로이고, 그 턴에서 쓴 글은 이 글의 답이 아니다.
 // - 핫픽스 C: Claude 가 뒤 작업을 남기고 끝낸 턴(실행 기록 사유 claude_background_task)은 그 작업이 끝나 결과 보고를 확인할 때까지 '잇는 중'(continuing)이다.
 //   그동안 들어간 무관한 실행은 창을 닫지 않고 그 실행이 돈 구간만 창에서 뺀다(저장소가 정한다).
+import { STOP_WAIT } from "./member-stops.ts";
 import type { DeliveryStatus, DeliveryWaitInfo, DeliveryWaitReason, Member, MessageReply, ReplyReason, ReplyState, SecretaryDoing, StopCause } from "../shared/types.ts";
 
 /** 실행 기록에서 판정에 쓰는 칸. */
@@ -113,10 +114,10 @@ function open(run: ReplyRun, facts: ReplyFacts, received: string, continuing?: s
   return make("delivered", facts.memberId, run.inputReceivedAt ?? received);
 }
 
-/** 0.5.0: 막힌 글에 진짜 까닭(로그인·AI 회사 장애)을 더한다. 옛 앱이 아는 reason 은 그대로다. */
+/** 0.5.0: 막힌 글에 진짜 까닭(로그인·AI 회사 장애·쓸 수 없는 모델)을 더한다. 옛 앱이 아는 reason 은 그대로다. */
 export function judgeReply(facts: ReplyFacts): MessageReply | null {
   const reply = judge(facts);
-  return reply?.state === "blocked" && facts.member.stopCause && (reply.reason === "approval" && facts.member.stopCause === "login" || reply.reason === "api_outage" && facts.member.stopCause === "provider") ? { ...reply, stopCause: facts.member.stopCause } : reply;
+  return reply?.state === "blocked" && facts.member.stopCause && reply.reason === STOP_WAIT[facts.member.stopCause] ? { ...reply, stopCause: facts.member.stopCause } : reply;
 }
 /**
  * 답 상태를 정한다. 실패로 끝난 전달(다시 보내기 대상)은 기존 '실패' 표시가 맡으므로 null 이다.

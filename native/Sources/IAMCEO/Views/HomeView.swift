@@ -117,12 +117,12 @@ struct HomeView: View {
     private func washedTurn(_ turn: HomeTurn) -> some View {
         SidePanelSection(String(localized: "내 차례"), count: turn.count) {
             SteadyRows(rows: turn.rows) { rows in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: CE.macClean ? 0 : 6) {
                     ForEach(rows) { row in
                         if row.dividerAbove {
                             turnRow(row)
                                 .padding(.horizontal, 8)
-                                .background(CE.borderless ? CE.palette.leadBubble : CE.attention.opacity(0.09),
+                                .background(CE.macClean ? Color.clear : CE.borderless ? CE.palette.leadBubble : CE.attention.opacity(0.09),
                                             in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
                                 .padding(.horizontal, -8)
                         } else { turnRow(row) }
@@ -155,7 +155,7 @@ struct HomeView: View {
     private var rowMinHeight: CGFloat { 44 }
     /// 내 차례: every row has the same 22pt leading column (glyph or checkbox), so titles start here
     /// (web: 44 check − 11 margin + 2 padding = 35).
-    private var titleInset: CGFloat { part == .turn ? 18 : (rowMinHeight + 22) / 2 + 2 }
+    private var titleInset: CGFloat { part == .turn ? CE.macClean ? PanelCardMetrics.lead + PanelCardMetrics.leadGap : 18 : (rowMinHeight + 22) / 2 + 2 }
     private var glyphGap: CGFloat { titleInset - 22 }
 
     private var openDecisions: [Decision] { InboxHomePolicy.prioritized(store.decisions.filter { $0.status == "open" }, members: store.members, notices: store.deliveryNotices) }
@@ -752,8 +752,10 @@ struct HomeView: View {
 
     /// Leading 22pt glyph, then the title block. The title starts where todo titles start.
     private func turnLine<Lines: View>(_ icon: String, tint: Color, @ViewBuilder lines: () -> Lines) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: part == .turn ? 10 : glyphGap) {
-            if part == .turn {
+        HStack(alignment: .firstTextBaseline, spacing: part == .turn ? CE.macClean ? PanelCardMetrics.leadGap : 10 : glyphGap) {
+            if part == .turn, CE.macClean {
+                Circle().fill(tint).frame(width: 8, height: 8).panelLead().accessibilityHidden(true)
+            } else if part == .turn {
                 Circle().fill(tint).frame(width: 8, height: 8).alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 }.accessibilityHidden(true)
             } else { HomeGlyph(icon: icon, tint: tint) }
             // Web: title 14.5/1.4 and sub 13/1.45 with a 2px gap; SwiftUI has no half-leading, so the gap carries it.
@@ -890,7 +892,7 @@ struct HomeView: View {
                     HomeSub(text: [store.askerName(decision), waited ?? relativeTime(decision.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
             }
-            if part == .turn { Image(systemName: "chevron.right").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true) }
+            if part == .turn, !CE.macClean { Image(systemName: "chevron.right").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -1461,6 +1463,8 @@ struct HomeView: View {
         case "완료": .success
         case "질문": .accent
         case "막힘": .danger
+        // 바로 위 팀 목록의 같은 배지와 같은 색으로.
+        case "진행": CE.macClean ? .live : .neutral
         default: .neutral
         }
     }
@@ -1603,7 +1607,24 @@ struct HomeCard<Accessory: View, Content: View>: View {
         self.accessory = accessory(); self.content = content()
     }
 
-    var body: some View { if panel == nil { plate } else { section } }
+    var body: some View { if panel == nil { plate } else if CE.macClean { card } else { section } }
+
+    /// Mac 깔끔의 오른쪽 칸: 묶음 하나가 카드 하나(SidePanelSection 과 같은 틀).
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PanelHead(title: title, count: count.flatMap { $0 > 0 ? $0 : nil }, meta: meta) {
+                accessory
+                ForEach(links, id: \.title) { link in PanelLeadButton(title: link.title, action: link.action).accessibilityLabel("\(link.title) 열기") }
+            }
+            .padding(.top, 10).padding(.bottom, 2)
+            content
+        }
+        // 나란히 선 두 카드(메인 컴퓨터, AI 사용 한도)는 낮은 쪽이 높은 쪽만큼 늘어난다. 그 밖에는 내용만큼이다.
+        .frame(maxHeight: .infinity, alignment: .top)
+        .panelCard()
+        .padding(.top, PanelCardMetrics.gap)
+        .accessibilityElement(children: .contain)
+    }
 
     /// 오른쪽 칸 안: 카드 없이 묶음 제목과 줄(SidePanelSection 과 같은 모양에 머리의 단추만 더한다).
     private var section: some View {
@@ -1957,7 +1978,7 @@ private struct HomeNoteLine: View {
 struct HomeDivider: View {
     @Environment(\.sidePanel) private var panel
     var body: some View {
-        Rectangle().fill(CE.borderless && panel == nil ? .clear : CE.line).frame(height: 1).accessibilityHidden(true)
+        Rectangle().fill(CE.macClean || CE.borderless && panel == nil ? .clear : CE.line).frame(height: 1).accessibilityHidden(true)
     }
 }
 

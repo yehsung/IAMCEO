@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { handleAgentTool, listAgentTools } from "../server/agent-tools.ts";
 import { CliLogins } from "../server/cli-login.ts";
+import { CoreError } from "../server/runner/core-client.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { CLI_PROVIDERS, type CliProvider, type Project } from "../shared/types.ts";
 import { coreSetup, type CoreEnv, type CoreSetupOptions, type FakeTurnContext } from "./fixtures/core-harness.ts";
@@ -203,5 +204,118 @@ describe("여럿이 있거나 로그인이 남았을 때", () => {
     await delivered(t, waiting);
     await t.waitFor("팀장까지", () => t.store.listMembers(project.id).length === 3, 20_000);
     expect(t.store.listMembers(project.id).map(m => m.cli)).toEqual(["codex", "codex", "codex"]);
+  });
+});
+
+describe("고르는 사이에 형편이 바뀌었을 때", () => {
+  /** 띄우기를 붙잡아 두거나 실패시킨다. */
+  const starts = (t: Mac) => {
+    const runner = t.runner as unknown as { start(...args: unknown[]): Promise<unknown> }, start = runner.start.bind(runner);
+    return (before: (cli: CliProvider) => Promise<void> | void) => { runner.start = async (...args) => { await before((args[0] as { cli: CliProvider }).cli); return start(...args); }; };
+  };
+
+  test("본사를 띄우려고 AI 를 확인하는 동안 다른 확인이 먼저 AI 를 바꿨으면, 바뀐 AI 로 띄운다", async () => {
+    const t = await mac({ claude: "out", codex: "out" }, staff), read = t.orch.secretaryAiState!;
+    let release = () => {}, asked = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    t.orch.secretaryAiState = async (...args) => { if (!asked) { asked = true; await gate; } return read(...args); };
+    const waiting = await say(t, t.hq().id, "안녕하세요");
+    await t.waitFor("확인 시작", () => asked);
+    unlinkSync(join(t.home, "bin", "codex.out"));
+    await read("codex", true);
+    (t.orch.leadAi as unknown as { wear(projectId: string, cli: CliProvider): boolean }).wear(t.hq().id, "codex");
+    release();
+    await delivered(t, waiting);
+    expect(t.runs(lead(t)!.id).map(run => run.cli)).toEqual(["codex"]);
+    expect(lead(t)).toMatchObject({ cli: "codex" });
+  });
+
+  test("고른 AI 를 띄우다 한 번 실패해도, 이어지는 다시 띄우기가 앞 AI 로 돌아가지 않는다", async () => {
+    const t = await mac({ codex: "in" }, staff), tried: CliProvider[] = [];
+    // 본사의 자리를 먼저 만들어 재운다: 세션이 없는 채로 다시 여는 길이다.
+    t.store.createMember({ projectId: t.hq().id, handle: "root", name: "본사 AI", kind: "root", cli: "claude", origin: "runner", status: "offline", modelOverride: "opus" });
+    t.store.patchMember(lead(t)!.id, { effortOverride: "high", backend: "core" });
+    starts(t)(cli => { tried.push(cli); if (tried.length === 1) throw new CoreError("unavailable", "띄우지 못함", false, "rejected"); });
+    await delivered(t, await say(t, t.hq().id, "안녕하세요"));
+    expect(new Set(tried)).toEqual(new Set(["codex"]));
+    expect(t.runs(lead(t)!.id).map(run => run.cli)).toEqual(["codex"]);
+    // 앞 AI 에 맞춰 고른 모델과 생각 깊이도 넘어가지 않는다.
+    expect(lead(t)).toMatchObject({ modelOverride: null, effortOverride: null });
+    expect(t.runs(lead(t)!.id)[0]!.argv.join(" ")).not.toContain("opus");
+  });
+
+  test("Claude 를 띄우는 도중에 Codex 로그인이 끝나도, 뜨는 세션과 명부의 AI 가 어긋나지 않는다", async () => {
+    const t = await mac({ claude: "out", codex: "out" }, staff, { fake: { startState: null }, timings: { startGraceMs: 100, blockedNoticeMs: 60 }, runnerDeps: { startNotReadyMs: 60, loginState: () => "no" } });
+    let release = () => {}, launching = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    starts(t)(async cli => { if (cli === "claude") { launching = true; await gate; } });
+    const waiting = await say(t, t.hq().id, "안녕하세요");
+    await t.waitFor("띄우는 중", () => launching);
+    await t.signIn("codex");
+    await Bun.sleep(300);
+    expect(lead(t)).toMatchObject({ cli: "claude" });
+    release();
+    await t.waitFor("로그인을 기다림", () => t.store.getMessage(waiting)?.deliveryCode === "held_login");
+    expect(t.runs().find(run => run.terminal === lead(t)!.paneId)?.cli).toBe(lead(t)!.cli);
+    // 다 뜬 뒤의 확인이 Codex 로 바꿔 연다.
+    t.orch.leadAi.recheck();
+    const run = await t.waitFor("Codex 로 다시 열기", () => t.runs(lead(t)!.id).find(r => r.cli === "codex"));
+    await t.waitFor("터미널", () => lead(t)!.paneId === run.terminal);
+    t.core.setStatus(lead(t)!.id, { state: "idle", app: "codex" });
+    await delivered(t, waiting);
+  });
+
+  test("대표가 터미널에서만 이야기한 본사(서버에는 글이 없다)도 말한 것으로 보고, 로그인이 풀려도 다른 AI 로 바꾸지 않는다", async () => {
+    const t = await mac({ claude: "out", codex: "in" }, staff), id = crypto.randomUUID(), dir = join(t.config.claudeHome!, "projects", "-");
+    t.store.createMember({ projectId: t.hq().id, handle: "root", name: "본사 AI", kind: "root", cli: "claude", origin: "runner", status: "asleep" });
+    t.store.patchMember(lead(t)!.id, { sessionId: id, backend: "core" });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${id}.jsonl`), `${JSON.stringify({ type: "user", sessionId: id, message: { role: "user", content: "터미널에서 한 말" } })}\n`);
+    t.orch.leadAi.recheck();
+    await Bun.sleep(500);
+    expect(lead(t)).toMatchObject({ cli: "claude", sessionId: id });
+    await t.orch.resumeMember(lead(t)!.id);
+    expect(lead(t)).toMatchObject({ cli: "claude", sessionId: id });
+    expect(t.runs(lead(t)!.id).map(run => run.cli)).toEqual(["claude"]);
+  });
+
+  test("로그인한 AI 가 없을 때 AI 를 고르지 않고 만든 프로젝트: 다른 AI 에 로그인하면 PM 과 비서가 함께 그 AI 로 시작한다", async () => {
+    const t = await mac({ claude: "out", codex: "out" }, staff, { fake: { startState: null }, timings: { startGraceMs: 100, blockedNoticeMs: 60 }, runnerDeps: { startNotReadyMs: 60, loginState: () => "no" } });
+    const cwd = join(t.home, "새 일");
+    mkdirSync(cwd);
+    await t.api("POST", "/api/projects", { name: "새 일", cwd, startConductor: true });
+    const project = t.store.listProjects().find(p => p.name === "새 일")!;
+    expect(lead(t, project.id)).toMatchObject({ cli: "claude" });
+    await say(t, project.id, "소개 글을 써 주세요");
+    await t.waitFor("PM 이 로그인을 기다림", () => lead(t, project.id)?.blockedCode === "start_not_ready" || lead(t, project.id)?.status === "blocked");
+    await t.signIn("codex");
+    await t.waitFor("PM 과 비서", () => { const people = t.store.listMembers(project.id); return people.length === 2 && people.every(m => m.cli === "codex" && m.paneId); });
+  });
+
+  test("점검은 프로젝트가 늘어도 무거워지지 않는다: 고를 것이 없는 프로젝트는 자세히 읽지 않는다", async () => {
+    const t = await mac({ claude: "in" }, staff), { store } = t, tick = () => {
+      let reads = 0;
+      const plain = store.db.query.bind(store.db);
+      store.db.query = ((...args: Parameters<typeof plain>) => { reads++; return plain(...args); }) as typeof store.db.query;
+      try { t.orch.leadAi.tick(); } finally { store.db.query = plain as typeof store.db.query; }
+      return reads;
+    };
+    const one = tick();
+    for (let i = 0; i < 12; i++) store.createProject({ name: `일 ${i}`, cwd: t.home, runnerEnabled: true });
+    expect(tick()).toBe(one);
+    expect(one).toBeLessThan(6);
+  });
+
+  test("다른 AI 로 바꾸기가 거절돼 그대로면 고른 것으로 치지 않는다: 나중에 설치한 AI 로 시작한다", async () => {
+    const t = await mac({}, staff), waiting = await say(t, t.hq().id, "안녕하세요");
+    await t.waitFor("보류", () => t.store.getMessage(waiting)?.delivery === "held");
+    // 다시 띄워 보는 중에 누르면 거절된다(session_busy).
+    const rt = (t.orch as unknown as { runtime(id: string): { closing: boolean } }).runtime(lead(t)!.id);
+    rt.closing = true;
+    try { expect((await t.api("PATCH", `/api/members/${lead(t)!.id}`, { cli: "codex" })).status).toBe(409); } finally { rt.closing = false; }
+    expect(lead(t)).toMatchObject({ cli: "claude" });
+    t.install("gemini");
+    await delivered(t, waiting);
+    expect(lead(t)).toMatchObject({ cli: "gemini" });
   });
 });

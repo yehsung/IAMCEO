@@ -108,6 +108,8 @@ export interface OrchestratorApi {
   secretaryAiKnown?: ((cli: import("../shared/types.ts").CliProvider) => import("../shared/types.ts").SecretaryAiState | undefined) | null;
   /** 0.4.0: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts). */
   secretaryAiState?: ((cli: import("../shared/types.ts").CliProvider, fresh?: boolean, waitMs?: number) => Promise<import("../shared/types.ts").SecretaryAiState>) | null;
+  /** 0.5.0: 설치된 CLI 의 판을 묻는 길. 서버를 꾸릴 때 넣는다(http.ts). */
+  cliVersion?: ((cli: import("../shared/types.ts").CliProvider) => string | null) | null;
   /** 0.4.0: 로그인된 AI 를 확인했다. AI 가 없어 멈춘 비서를 다시 본다(Orchestrator.secretaryAiFound). */
   secretaryAiFound?(): void;
   /** 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가. 없으면 secretary-adopt.ts 의 SECRETARY_ALWAYS 다. */

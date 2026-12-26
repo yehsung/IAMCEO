@@ -6,6 +6,7 @@ import type { Attachment, Member, Message } from "../shared/types.ts";
 import { formatUserMessage, normalizeSpace } from "./delivery-text.ts";
 import { sanitizeName } from "./files.ts";
 import { gitHubText } from "./github-context.ts";
+import { askLines } from "./owner-asks.ts";
 import { briefingBefore } from "./opener-consent.ts";
 import { BRIEFING_REPLY_LINE } from "./opener-text.ts";
 import { reviewCode, reviewCount } from "./review-notes.ts";
@@ -60,7 +61,7 @@ function openerContext(store: Store, message: Message): string {
 
 /** 대표 글을 이 팀원에게 넣을 글. direct 는 대표가 그 팀장을 골라 보낸 글인가. given 은 그 팀원의 폴더로 이미 복제한 첨부다(주지 않으면 여기서 복제한다). */
 export function ownerMessageText(store: Store, home: string, member: Pick<Member, "id">, message: Message, direct = false, given = attachmentsFor(home, member, message.attachments)): string {
-  return formatUserMessage(message.body, given, message.id, direct, store.secretaryModeOn(message.projectId)) + messageContext(store, message);
+  return formatUserMessage(message.body, given, message.id, direct, store.secretaryModeOn(message.projectId)) + messageContext(store, message) + (direct ? "" : askLines(store, member, message));
 }
 
 /** 줄 첨부(attachmentsFor 의 답) 가운데 열 수 없는 것을 알리는 줄. 다 있으면 빈 글이다. */

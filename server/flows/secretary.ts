@@ -9,25 +9,27 @@ import type { AnswerReq, Attachment, Decision, Delivery, Member, Message, Messag
 import { textRef } from "../../shared/server-text.ts";
 import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAmend, formatRequestAmendCancel, formatSystem, instructionTask, isCleanupTask, normalizeQuote, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "../delivery-text.ts";
 import { newId } from "../db.ts";
-import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
+import { isHold, namedItems } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
+import { secretRequestLine, withoutAskedSecret } from "../owner-asks.ts";
 import { requireFreshWords } from "../owner-fresh.ts";
 import { attachSources, takeKeys } from "../recall.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
-import { namesIt, nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
+import { defers, namesIt, nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
 import type { ScheduleOfferArgs } from "../schedule-tool.ts";
 import { prepareOffer, saveAsked, withChoices } from "../promises.ts";
 import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
-import { jobTurnOf } from "../mac-jobs.ts";
-import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
+import { isPm, labelFileIds, nameInternalIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
-import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
+import { sameWorkRefusal, saysUndo, undoRefusal, undoTarget } from "../request-guard.ts";
+import { ApiError, type Store } from "../store.ts";
+import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
 import { answerFiles, confirmedDecision, saidOverFile } from "../viewed-file.ts";
 import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteAmendmentCancelled, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
 
@@ -59,6 +61,8 @@ export interface RequestCreateInput {
   reply?: string | null;
   /** 0.3.2: 되돌리기 요청이면 되돌릴 앞 요청 id. 이 요청이 끝나면 PM 정리만 남은 앞 요청도 끝난다. 모르는 번호면 잇지 않는다(대표의 일은 그대로 넘긴다). */
   reverts?: string | null;
+  /** 0.5.0: 결재에 답한 글에 다른 일도 함께 있을 때, 그 일을 시킨 대표의 말 그대로(request-guard.ts sameWorkRefusal). */
+  otherWork?: string | null;
 }
 /** request 도구 cancel. 취소를 말한 대표 글이 근거다. */
 export interface RequestCancelInput {
@@ -318,10 +322,18 @@ export class SecretaryFlows {
     }
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const summary = clipLine(input.summary?.trim() || firstLine(note) || firstLine(worded[0]?.body) || this.store.renderText(textRef("chat.request_files_only")), REQUEST_SUMMARY_MAX);
+    // 0.5.0: 결재에 답한 말이나 되돌릴지 묻지 않은 취소면 거래 전에 돌려준다(reply 도 남지 않는다).
+    const reverted = input.reverts ? book.request(bareId(input.reverts)) : null;
+    // 번호 없이 '「요청 이름」 되돌리기'라고 넘겨도 같다.
+    const listed = () => { const { open, closed } = book.list(project.id, 20); return [...open, ...closed]; };
+    const undo = undoRefusal(this.store, reverted?.projectId === project.id ? reverted : undoTarget(summary, listed()), worded.length ? worded : sources);
+    if (undo) throw new ApiError(409, undo, "request_closed");
+    const twice = sameWorkRefusal(this.store, project.id, sources, summary, input.otherWork);
+    if (twice) throw new ApiError(409, twice, "request_source_used");
     const quote = clipText(worded.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX);
     // 0.3.5: 한 대표 글을 하던 요청에 덧붙이고(amend) 남은 일을 새 요청으로 넘기면 두 글에 같은 원문이 실린다. PM 이 두 번 맡기지 않게 어디서 다루는지 적는다.
-    const elsewhere = checkModes(this.store, project.id).items === "off" ? [] : [...new Set(sources.map(m => book.requestIdContaining(project.id, m.id)))].flatMap(other => (other && book.request(other)) || []);
-    const shared = elsewhere.filter(r => !CLOSED_STAGES.has(r.stage)).map(r => ({ id: r.id, summary: r.summary }));
+    const elsewhere = checkModes(this.store, project.id).items === "off" ? [] : this.openRequestsWith(project.id, sources);
+    const shared = elsewhere.map(r => ({ id: r.id, summary: r.summary }));
     let pm = this.store.getConductor(project.id);
     let booting: Promise<void> | null = null;
     const { id, delivery, replied } = this.store.transaction(() => {
@@ -338,12 +350,11 @@ export class SecretaryFlows {
         text: textRef("chat.request_record", { id, summary: clipLine(summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, sources.flatMap(m => m.attachments));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequest(id, summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) }))), note, attachments, false, false, null, shared) });
+        text: formatRequest(id, summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) }))), note, attachments, false, false, null, shared) + secretRequestLine(sources) });
       book.insertRequest({ id, projectId: project.id, sourceMessageIds: [key.id, ...sources.filter(m => m.id !== key.id).map(m => m.id)], secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
       // 0.3.5: 근거 대표 글마다 항목을 적는다(자동 검사가 꺼졌으면 아무것도 하지 않는다).
       noteRequestSources(this.store, project.id, id, sources);
-      const reverted = input.reverts ? book.request(bareId(input.reverts)) : null;
       if (reverted && reverted.projectId === project.id && reverted.id !== id) book.setReverts(id, reverted.id);
       // 0.3.1(C3): reply 를 주면 그 글이 이 요청의 답 글이다(그 아래에 요청 카드가 붙는다). 같은 거래라 '맡겼어요'와 요청이 함께 남는다.
       const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
@@ -391,14 +402,17 @@ export class SecretaryFlows {
       return { request, created: false, deliveryId: null, ...(replied ? { replyMessageId: replied.id } : {}) };
     }
     // 검토 뒤(talk-14): 끝난 일의 취소는 되돌릴지 묻는 것이다(지침 판단표). 묻지 않고 되돌리기 요청을 만들게 이끌지 않는다.
-    if (request.stage === "done") throw new ApiError(409, "이미 끝난 요청이에요. 대표에게 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)", "request_closed");
+    // 0.5.0: 대표가 끝난 것을 알고 되돌리라고 했으면 다시 묻게 하지 않는다.
+    const next = sources.some(m => saysUndo(m.body, request.summary)) ? "대표가 만든 것을 되돌리라고 한 말이면 다시 묻지 말고 새 요청으로 넘기세요(create, note \"「…」 되돌리기\", request_id 에 이 요청)"
+      : "이미 끝났다고 말하고, 바뀐 것이 있으면 대표에게 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)";
+    if (request.stage === "done") throw new ApiError(409, `이미 끝난 요청이에요. ${next}`, "request_closed");
     // 0.3.1(3차 실측 N1): 'reported'(팀장이 일을 끝내 보고했고 PM 이 마무리하는 중)도 멈출 것이 없다. 받으면 비서가 "멈추라고 전했어요"라고 사실과 다르게 말했다
     // (모델과 상관없이 4/4, 실제로는 PM 이 묻지 않고 되돌림). done 처럼 거절해 되돌릴지 묻게 한다. 거래 전이라 reply 도 남지 않는다.
     // 검토 r4-3: 작업본 팀장이 만든 것이 아직 본판에 들어가지 않았으면(reportedUnmerged) 받는다. 본판에 넣지 않으면 될 일을 '넣고 되돌리기'로 만들지 않게
     // PM 에게 반영하지 말라고 전하고, 대표에게는 서버가 사실대로 답한다(아래 chat.secretary_cancel_unmerged). 409 는 본판에 이미 들어간(공용 작업 폴더·반영 뒤) 경우만이다.
     // 글은 요청 성격(조사·문서처럼 만든 것이 없는 일)과 상관없게 '끝난'으로 쓴다.
     const unmerged = reportedUnmerged(this.store, request);
-    if (request.stage === "reported" && !unmerged) throw new ApiError(409, "팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). 대표에게 이미 끝났다고 말하고, 바뀐 것이 있으면 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)", "request_closed");
+    if (request.stage === "reported" && !unmerged) throw new ApiError(409, `팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). ${next}`, "request_closed");
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const reason = clipLine(sources.map(m => m.body).join(" / "), REQUEST_SUMMARY_MAX);
     // 멈춤의 근거는 취소를 말한 대표 글(가장 늦은 것)이다.
@@ -521,7 +535,9 @@ export class SecretaryFlows {
    * 0.3.1(C2, ux-design R8): 대표가 진행 중인 요청에 조건을 덧붙였다(request 도구 amend, "아 그리고 커밋도", "6시 말고 7시로"). 새 요청을 만들지 않고
    * 한 거래에서: 요청의 근거 글·대표 원문에 덧붙인 글을 더하고 '조건 바뀜'(amended_at)을 적고, 팀 소식에 덧붙임 기록 글, PM 에게
    * `[비서 요청 덧붙임 #rq]` 전달(kind request, 깨움)을 넣는다. 단계는 그대로다(PM 이 같은 팀장에게 보충 지시로 반영한다, pm.md).
-   * 이미 이 요청의 근거인 글뿐이면 아무것도 하지 않고 created false. 다른 요청에 넘긴 글이면 거절(request_source_used), 끝난 요청이면 409 request_closed.
+   * 이미 이 요청의 근거인 글뿐이면 아무것도 하지 않고 created false. 끝난 요청이면 409 request_closed.
+   * 0.5.0: 다른 요청에 넘긴 글도 메모가 있으면 받는다(한 글로 두 요청을 함께 손봤다). 메모에 이 요청에 해당하는 말이 없으면 PM 이 글의 어느 부분인지 알 수 없어
+   * 거절한다(request_source_used).
    */
   async amendRequest(member: Member, input: RequestAmendInput): Promise<RequestResult> {
     const secretary = this.requireSecretary(member);
@@ -548,9 +564,9 @@ export class SecretaryFlows {
       const replied = this.replyWithoutChange(secretary, input.reply);
       return { request, created: false, deliveryId: null, ...(replied ? { replyMessageId: replied.id } : {}) };
     }
-    for (const m of added) {
-      const other = book.requestIdContaining(project.id, m.id);
-      if (other && other !== request.id) throw new ApiError(409, `이미 다른 요청(#${other})에 넘긴 대표 글입니다: ${m.id}`, "request_source_used");
+    const elsewhere = added.flatMap(m => book.requestIdsContaining(project.id, m.id)).find(other => other !== request.id);
+    if (elsewhere && note === null) {
+      throw new ApiError(409, `이미 다른 요청(#${elsewhere})에 넘긴 대표 글입니다. 덧붙이지 않았고 대표에게 남긴 말도 없습니다. 그 글에 이 요청을 손보는 말도 있으면 그 말만 note 에 적어 다시 부르세요`, "request_source_used");
     }
     let pm = this.store.getConductor(project.id);
     let booting: Promise<void> | null = null;
@@ -571,8 +587,10 @@ export class SecretaryFlows {
       const attachments = this.port.attachmentsFor(pm, added.flatMap(m => m.attachments));
       // 0.4.0: 놓치거나 지운 예약을 지금 하라고 했으면 그 원래 글도 다시 싣는다. 뒤의 글('응 지금 해 줘')만으로는 무엇을 하라는지 알 수 없다.
       const again = revived(this.store.db, sources, added, schedules(this.store).finishAsked(worded));
+      const carried = rest ? sources : sources.filter(m => added.includes(m) || again.includes(m));
+      const shared = note === null ? [] : this.openRequestsWith(project.id, carried).filter(r => r.id !== request.id).map(r => ({ id: r.id, summary: r.summary }));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, (rest ? sources : sources.filter(m => added.includes(m) || again.includes(m))).map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null) });
+        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, carried.map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null, shared) + secretRequestLine(carried) });
       book.addSources(request.id, added.map(m => m.id), clipText(wordedOf(added).map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
       noteRequestSources(this.store, project.id, request.id, added);
@@ -882,6 +900,7 @@ export class SecretaryFlows {
     }
     this.refuseEarlier(source, decision);
     const note = input.note == null ? null : input.note;
+    if (!input.choice && !input.items && note?.trim()) this.refuseDeferral(source, decision, note);
     if (decision.items && !input.items) throw new ApiError(400, `${ERROR_CODES.decision_items_required.ko}. 대표가 말한 항목만 items 로 답하고, 말하지 않은 항목은 비워 두세요`, "decision_items_required");
     if ([note, ...(input.items ?? []).map(i => i.note ?? null)].some(n => n !== null && Array.from(n).length > DECISION_ANSWER_NOTE_MAX)) throw new ApiError(400, `메모는 ${DECISION_ANSWER_NOTE_MAX}자까지입니다`, "decision_answer_note_too_long");
     const held = input.items?.find(i => !i.choice && i.note && isHold(i.note));
@@ -968,6 +987,15 @@ export class SecretaryFlows {
     throw new ApiError(409, `${ERROR_CODES.decision_answer_before_card.ko}. post 에 decision_id(${decision.id})를 달아 무엇을 정하는지와 추천을 한 줄로 묻고, 대표가 답하면 그 글 번호로 다시 부르세요${this.holdFirst(source, decision)}`, "decision_answer_before_card");
   }
 
+  /**
+   * 0.5.0: '그건 내가 직접 보고 정할게'는 아직 정하지 않았다는 말이다. 그 말을 메모로 적어 답하면 카드가 닫혀, 대표는 정할 자리를 잃고 물은 직원은 답을 받은 줄 안다.
+   * 정한 말이 섞인 글이면 그 말만 원문 그대로 메모에 적어 답한다.
+   */
+  private refuseDeferral(source: Message, decision: Decision, note: string): void {
+    if (!defers(source.body) || !defers(note) && normalizeSpace(source.body).includes(normalizeSpace(note))) return;
+    throw new ApiError(409, `대표가 아직 정하지 않았거나 직접 정하겠다고 한 글이라 결재 답이 아닙니다. 결재는 열어 두었습니다. 대표에게는 정하실 때까지 그대로 두겠다고만 말하세요. 그 글에 이 결재를 정한 말도 있으면 choice 로 고르거나, 그 말만 note 에 원문 그대로 적어 다시 부르세요${this.holdFirst(source, decision)}`, "decision_item_hold");
+  }
+
   /** 답이 없으면 추천안으로 곧 시작하는 결재는 되묻는 동안에도 시각이 가서, 대표가 이미 한 말과 다르게 시작할 수 있다. 먼저 세우라고 알린다(viewed-file.ts viewedDecisionLine 과 같은 안내). */
   private holdFirst(source: Message, decision: Decision): string {
     if (decision.provisional?.state !== "waiting") return "";
@@ -1000,6 +1028,12 @@ export class SecretaryFlows {
     ctx.delegated = true;
     const at = new Date().toISOString();
     for (const run of this.store.listPendingExecutions().filter(run => run.memberId === member.id)) this.store.saveExecutionJournal({ ...run, reason: "awaiting_delegation", updatedAt: at });
+  }
+
+  /** 이 대표 글들을 근거로 든 열린 요청(PM 에게 가는 글의 '다른 부분은 요청 #…에서 다룹니다'). */
+  private openRequestsWith(projectId: string, sources: readonly Message[]): OwnerRequest[] {
+    const book = secretaryBook(this.store);
+    return [...new Set(sources.flatMap(m => book.requestIdsContaining(projectId, m.id)))].flatMap(id => book.request(id) ?? []).filter(r => !CLOSED_STAGES.has(r.stage));
   }
 
   /** 0.3.5: 이 메모를 이 요청(또는 그 덧붙임)으로 이미 PM 에게 넘겼는가. PM 에게 간 글에는 메모만 줄마다 인용('> ')으로 실려 있다(대표 원문은 따옴표 안).
@@ -1163,17 +1197,6 @@ export function linkAssignment(store: Store, assignedBy: Member, delivery: Deliv
   return ids;
 }
 
-/** 보고 보완 글이 잇는 앞 실행(Store.hasReportMessage 와 같은 표지). */
-const SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의/;
-/** turnDeliveryIds 가 앞 실행을 거슬러 올라가는 단계 한도(결재 답 → 그 결재를 연 실행 → … 가 끝없이 이어지지 않게). */
-const TURN_CHAIN_MAX = 6;
-
-/** 이 팀장이 at 에 돌던(또는 그 직전에 시작한) 실행. 결재를 연 실행을 찾을 때 쓴다. */
-function executionAt(store: Store, memberId: string, at: string): ExecutionJournal | null {
-  const row = store.db.query("SELECT run_id FROM execution_journal WHERE member_id = ? AND created_at <= ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(memberId, at) as { run_id: string } | null;
-  return row ? store.getExecutionJournal(row.run_id) : null;
-}
-
 /**
  * 이 팀장의 지금 턴(끝나지 않은 실행)에 실린 전달과, 그 턴이 이어 가는 앞 실행의 전달.
  * - 보고 보완 글('[시스템] 보고 보완: 실행 <run>의 …')이면 그 앞 실행.
@@ -1189,36 +1212,6 @@ export function decisionRequestId(store: Store, decision: Pick<Decision, "projec
   const run = decision.memberId ? executionAt(store, decision.memberId, decision.createdAt) : null;
   const requests = run ? openRequestsOf(store, decision.projectId, chainDeliveryIds(store, run.memberId, [run])) : [];
   return requests.length === 1 ? requests[0]!.id : null;
-}
-
-/** 이 실행들에 실린 전달과, 보고 보완·결재 답으로 그 실행들이 이어 가는 앞 실행의 전달(turnDeliveryIds 의 몸). 실행을 닫은 뒤면 부르는 쪽이 그 턴의 전달을 준다. */
-export function chainDeliveryIds(store: Store, memberId: string, runs: readonly Pick<ExecutionJournal, "runId" | "deliveryIds">[]): Set<string> {
-  const member = { id: memberId };
-  const ids = new Set(runs.flatMap(run => run.deliveryIds));
-  const seen = new Set(runs.map(run => run.runId));
-  const checked = new Set<string>();
-  for (let hop = 0; hop < TURN_CHAIN_MAX; hop++) {
-    let grew = false;
-    for (const id of [...ids]) {
-      if (checked.has(id)) continue;
-      checked.add(id);
-      const delivery = store.getDelivery(id);
-      let run: ExecutionJournal | null = null;
-      if (delivery?.kind === "system") {
-        // 0.5.0: 맡긴 일이 끝나 깨운 글이면 그 일을 맡긴 실행을 잇는다.
-        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1] ?? jobTurnOf(store, delivery.id);
-        run = source ? store.getExecutionJournal(source) : null;
-      } else if (delivery?.kind === "answer" && (delivery.refType === "decision" || partialAnswerOf(delivery))) {
-        const decision = store.getDecision(partialAnswerOf(delivery)?.decisionId ?? delivery.refId ?? "");
-        run = decision?.memberId === member.id ? executionAt(store, member.id, decision.createdAt) : null;
-      }
-      if (!run || run.memberId !== member.id || seen.has(run.runId)) continue;
-      seen.add(run.runId);
-      for (const earlier of run.deliveryIds) if (!ids.has(earlier)) { ids.add(earlier); grew = true; }
-    }
-    if (!grew) break;
-  }
-  return ids;
 }
 
 /** 이 직원의 지금 턴이 시작한 때(끝나지 않은 실행 가운데 가장 이른 것). 턴이 없으면 null. */
@@ -1450,17 +1443,29 @@ export interface SecretaryAnswerOptions {
   choices?: string[];
 }
 
+/** 비서의 말을 대표가 읽을 글로: 이름처럼 쓴 요청·결재 번호는 그 이름으로 바꾸고 나머지 내부 번호는 지운다. */
+export function secretaryWords(store: Store, projectId: string, text: string): { text: string; removed: number } {
+  let named = 0;
+  const words = nameInternalIds(text, id => {
+    const request = id.startsWith("rq_") ? secretaryBook(store).request(id) : null, decision = id.startsWith("d_") ? store.getDecision(id) : null;
+    const name = request?.projectId === projectId ? request.summary : decision?.projectId === projectId ? decision.title : null;
+    if (name) named++;
+    return name;
+  });
+  const { text: said, removed } = stripInternalIds(words);
+  return { text: said, removed: removed + named };
+}
+
 /**
  * 0.3.1(C3): 비서가 대표에게 한 답을 비서 글(kind '답변', 대표 대화)로 남긴다(request.reply·턴 끝 답 글). 한 거래에서: 내부 번호를 지우고(지운 수는 비서 활동),
  * 그 턴 봉투의 마지막 대표 글을 replyTo 로, 소식 한 건의 결재·요청을 잇고(C4), 배정 확인에 '비서가 말함'을 적고(서버의 '넘겼습니다' 글을 겹쳐 남기지 않게),
  * 이 턴에 만든 요청의 답 글로 잇는다. 지운 뒤 비면 null(아무것도 남기지 않는다).
  */
 export function recordSecretaryAnswer(store: Store, secretary: Member, text: string, options: SecretaryAnswerOptions = {}): Message | null {
-  const cited = takeKeys(store, secretary, text.trim()), stripped = stripInternalIds(cited.text.trim());
-  const body = stripped.text.trim();
-  if (!body) return null;
+  const cited = takeKeys(store, secretary, text.trim()), stripped = secretaryWords(store, secretary.projectId, cited.text.trim());
+  if (!stripped.text.trim()) return null;
   return store.transaction(() => {
-    const deliveries = options.deliveries ?? turnDeliveries(store, secretary.id);
+    const deliveries = options.deliveries ?? turnDeliveries(store, secretary.id), body = withoutAskedSecret(store, deliveries, stripped.text.trim());
     const since = options.since ?? turnStartAt(store, secretary.id);
     const links = options.news === false ? {} : newsLinks(store, secretary, deliveries, {}, since);
     const requestId = links.requestId ?? null;

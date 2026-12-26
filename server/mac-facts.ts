@@ -3,9 +3,10 @@
 //
 // 다른 프로젝트의 일은 갈래와 분만 보인다. 이름·명령·프로젝트·팀장은 어떤 자리에도 싣지 않는다.
 import type { Delivery, Member } from "../shared/types.ts";
-import { buildLane, type LaneView } from "./build-lane.ts";
+import type { LaneView } from "./build-lane.ts";
 import { formatSystem } from "./delivery-text.ts";
 import { diskShort, laneRoom, shortOf, type MacLoad } from "./lane-rules.ts";
+import { buildLane } from "./lane-registry.ts";
 import type { Store } from "./store.ts";
 
 const HEAD = "이 Mac";

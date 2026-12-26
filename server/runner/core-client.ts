@@ -19,6 +19,15 @@ export class CoreError extends Error {
   constructor(readonly kind: string, message: string, readonly uncertain = false, readonly deliveryEffect: "not_written" | "rejected" | "unknown" = uncertain ? "unknown" : "rejected", readonly causeCode?: string, readonly reason?: ErrorCode) { super(message); this.name = "CoreError"; }
 }
 
+/**
+ * 소켓 자리에서 아무도 듣지 않아 요청이 닿지 않았다: 소켓이 없거나(ENOENT), 강제로 죽은 엔진이 소켓만 남겼거나(ECONNREFUSED), 소켓이 아닌 파일이 있다(ENOTSOCK).
+ * Bun 1.3 은 셋을 모두 ENOENT 로 알리고 1.4 부터 갈라 알린다. 살아 있는 엔진도 오래 멈춰 대기열이 차면 ECONNREFUSED 를 낸다.
+ * 그때 'server start' 를 불러도 엔진이 제 잠금(core.lock)을 쥐고 있어 둘이 되지 않고 그 시작만 실패한다(0.1.18 로 확인).
+ */
+export function coreAbsent(error: unknown): boolean {
+  return error instanceof CoreError && error.deliveryEffect === "not_written" && ["ENOENT", "ECONNREFUSED", "ENOTSOCK"].includes(error.causeCode ?? "");
+}
+
 export function coreSocketPath(session = process.env.HC_SESSION || "default"): string {
   if (process.env.HC_SOCKET) return process.env.HC_SOCKET;
   if (!/^[a-zA-Z0-9_.-]+$/.test(session)) throw new CoreError("config", "Invalid herdr-core session name");

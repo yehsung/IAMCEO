@@ -2,7 +2,7 @@
 // 설정 저장·조회는 Store(getSecretaryMode·setSecretaryMode·getSecretary·getOwnerFacing·messageChannelFor), 세션 띄우기·잠재우기는
 // Orchestrator(setSecretaryMode·ensureSecretary)가 맡는다. AI 에게 주는 글이라 shared/server-text.ts 에 넣지 않는다(그 파일의 원칙).
 import type { Member } from "../shared/types.ts";
-import { PM_LABEL, type ServerTextParam, type ServerTextRef } from "../shared/server-text.ts";
+import { josaKo, particleRoKo, PM_LABEL, type ServerTextParam, type ServerTextRef } from "../shared/server-text.ts";
 import { formatSystem } from "./delivery-text.ts";
 import { commitFreelyText, pmDirectText, secretaryModeWorkerText } from "./roles.ts";
 import type { Store } from "./store.ts";
@@ -99,6 +99,29 @@ export function stripInternalIds(text: string): { text: string; removed: number 
     return body ? indent + bullet + body : "";
   }).join("\n").replace(MASK, (_whole, index: string) => kept[Number(index)] ?? "");
   return { text: out, removed };
+}
+
+/** 요청·결재 번호 바로 뒤에 조사나 '이에요'가 붙은 자리. 백틱으로 감쌌어도 같다. */
+const NAMED_ID = /(?<![A-Za-z0-9_/`])`?#?((?:rq|d)_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{12})`?(이에요|예요|이예요|입니다|이고|고|이며|이라고|라고|으로|로|은|는|이|가|을|를|과|와|의|에|도|만)(?![가-힣])/g;
+const PAIRS: readonly (readonly [withFinal: string, without: string])[] = [["이에요", "예요"], ["이고", "고"], ["이라고", "라고"], ["이며", "며"], ["과", "와"]];
+const endsWithFinal = (word: string): boolean => josaKo(word, "은").endsWith("은");
+/**
+ * 0.5.0: 비서가 요청·결재 번호를 이름처럼 썼으면('요청 번호는 rq_…예요') 그 이름 「…」으로 바꾼다. 번호만 지우면 '요청 번호는 이에요'처럼 말이 깨졌다.
+ * nameOf 가 이름을 주는 것만 바꾸고, 뒤에 조사가 없는 번호는 그대로 두어 stripInternalIds 가 지운다.
+ */
+export function nameInternalIds(text: string, nameOf: (id: string) => string | null): string {
+  return text.replace(NAMED_ID, (whole, id: string, after: string) => {
+    const name = nameOf(id)?.replace(/[「」\n]/g, " ").trim();
+    if (!name) return whole;
+    const label = (tail: string) => `「${name}」${tail}`;
+    if (after === "으로" || after === "로") { const ro = particleRoKo(name); return label(ro === "(으)로" ? after : ro); }
+    for (const kind of ["이", "을", "은"] as const) {
+      const other = { 이: "가", 을: "를", 은: "는" }[kind];
+      if (after === kind || after === other) return label(endsWithFinal(name) ? kind : other);
+    }
+    const pair = PAIRS.find(([a, b]) => after === a || after === b || a === "이에요" && after === "이예요");
+    return label(pair ? pair[endsWithFinal(name) ? 0 : 1] : after);
+  });
 }
 
 /** 0.3.1(재실측 문제 15): 자료 id(INTERNAL_ID 의 f_ 꼴). */

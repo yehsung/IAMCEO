@@ -40,7 +40,7 @@ describe("S8 도구 목록", () => {
     // 0.3.1(R5): 비서 post 에 빠른 답 단추(choices).
     expect(props(await tools(t.secretary), "post")).toEqual(["report_id", "kind", "title", "body", "decision_id", "file_ids", "choices", "sources"]);
     // 0.3.1(C2·C3): request 는 reply(대표에게 할 한 줄)를 받고 action 에 amend 가 있다.
-    expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "request_id", "reply"]);
+    expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "request_id", "user_quote", "reply"]);
     expect(props(await tools(t.secretary), "requests")).toEqual(["request_id"]);
     expect(props(await tools(t.secretary), "decision_answer")).toEqual(["decision_id", "choice", "note", "items", "source_message_id", "user_quote"]);
 
@@ -118,7 +118,10 @@ describe("S8 비서 도구", () => {
     await until(() => t.store.requireMessage(said.id).reply?.state === "replied", "대표 글에 답함");
     // 비서 판은 보고 묶음·정정 인자를 받지 않는다.
     expect(await t.call(t.secretary, "post", { kind: "진행", title: "x", group: "g" })).toMatchObject({ isError: true });
-    expect(await t.call(t.secretary, "post", { title: "x" })).toMatchObject({ isError: true, text: expect.stringContaining("kind와 title") });
+    expect(await t.call(t.secretary, "post", { kind: "진행" })).toMatchObject({ isError: true, text: expect.stringContaining("title이 필요합니다") });
+    // 0.5.0: kind 를 빼면 진행이다(되묻는 말이 거절돼 답이 한 번 더 늦었다).
+    expect((await t.call(t.secretary, "post", { title: "어느 화면을 고칠까요? 메뉴와 지도가 있어요", choices: ["메뉴", "지도"] })).isError).toBeUndefined();
+    expect(t.store.listMessages(t.project.id).filter(m => m.memberId === t.secretary.id && !m.channel).at(-1)).toMatchObject({ kind: "진행", choices: ["메뉴", "지도"] });
     // report_id 로 팀 소식 글의 원본을 본다.
     const worker = await withWorker(t);
     const report = await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "완료", title: "환불 버튼을 넣었습니다" });
@@ -199,7 +202,7 @@ describe("S8 비서 도구", () => {
     expect(await t.call(t.secretary, "decision_answer", { decision_id: decision.id, choice: "a" })).toMatchObject({ isError: true, text: expect.stringContaining("source_message_id") });
     expect(await t.call(t.secretary, "decision_answer", { decision_id: decision.id, choice: "z", source_message_id: said.id })).toMatchObject({ isError: true });
     const answered = await t.call(t.secretary, "decision_answer", { decision_id: `#${decision.id}`, choice: "a", source_message_id: `#${said.id}` });
-    expect(answered).toEqual({ text: `결재 #${decision.id} 에 대표 말로 답했습니다 → "전액 환불". 물은 결제 연동에게 대표 원문과 함께 전합니다. 대표에게 짧게 답하세요` });
+    expect(answered).toEqual({ text: `결재 #${decision.id} 에 대표 말로 답했습니다 → "전액 환불". 물은 팀장(결제 연동)에게 대표 원문과 함께 전합니다. 대표에게 말하듯 짧게 답하세요(예: "네, 그 색으로 해 달라고 전했어요." '그 색으로 전했어요'는 어색합니다)` });
     expect(t.store.requireDecision(decision.id)).toMatchObject({ choice: "a", answeredBy: "secretary", answerSourceMessageId: said.id });
     await until(() => t.runner.textsTo(worker.id).some(x => x.includes(`[대표 답(비서 전달) '환불 정책'] 대표 원문 "전액 환불로 해 주세요" #${said.id}`)), "팀장이 답을 받음");
   });

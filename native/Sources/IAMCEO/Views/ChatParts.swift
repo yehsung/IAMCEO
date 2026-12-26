@@ -31,7 +31,7 @@ struct ChatDeliveryWait {
         }.compactMap { info -> Self? in
             guard let reason = info.waitReason, !reason.isEmpty else { return nil }
             // 0.4.0: 하던 턴이 끝나기 전에 읽을 글이면 그렇게 말한다.
-            return Self(reason: info.interject == true ? InterjectWait.reason : ["login", "provider"].contains(info.stopCause) ? info.stopCause! : reason, since: info.waitingSince, used: info.runLimit?.used, limit: info.runLimit?.limit, scope: info.runLimit?.scope)
+            return Self(reason: info.interject == true ? InterjectWait.reason : ["login", "provider", "model"].contains(info.stopCause) ? info.stopCause! : reason, since: info.waitingSince, used: info.runLimit?.used, limit: info.runLimit?.limit, scope: info.runLimit?.scope)
         }
         if pending, let phase = target?.lifecycleState?.phase, ["starting", "starting_unknown", "reconnecting"].contains(phase),
            !lines.contains(where: { $0.reason == "waking" }) {

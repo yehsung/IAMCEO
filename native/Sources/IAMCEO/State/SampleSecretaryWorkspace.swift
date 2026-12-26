@@ -494,6 +494,30 @@ enum SampleSecretaryWorkspace {
         seed.state["decisions"] = decisions
     }
 
+    #if DEBUG
+    /// 항목마다 고르고 한 번에 보내는 결재: 이름만 있는 선택지, 설명이 붙은 선택지, 되돌리기 어려운 항목.
+    static func addDecisionItems(to seed: inout Seed, now: Date, language: AppLanguage) {
+        func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
+        var decisions = seed.state["decisions"] as? [Object] ?? []
+        guard var value = decisions.first(where: { $0["id"] as? String == openDecisionID }) else { return }
+        let at = SampleWorkspace.format(now.addingTimeInterval(-12 * 60))
+        value["id"] = "d-sec-items"; value["title"] = t("답장 문구 세 가지를 정해 주세요", "Three choices for the reply copy"); value["detail"] = ""
+        value["itemsLead"] = t("정해 주시면 오늘 안에 고칩니다.", "Once you choose, it gets fixed today.")
+        value["options"] = [Object](); value["rec"] = NSNull(); value["fileId"] = NSNull(); value["createdAt"] = at; value["updatedAt"] = at
+        value["items"] = [
+            ["id": "1", "title": t("답장 길이", "Reply length"), "rec": "a", "recReason": t("짧은 답장에 다시 묻는 문의가 적었습니다", "Short replies got fewer follow-ups"),
+             "options": [["k": "a", "label": t("짧게", "Short")], ["k": "b", "label": t("자세히", "Detailed")], ["k": "c", "label": t("문의마다 다르게", "Depends on the ticket")]] as [Object]] as Object,
+            ["id": "2", "title": t("사과 문구", "Apology"), "rec": "a",
+             "options": [["k": "a", "label": t("첫 줄에 넣기", "In the first line"), "desc": t("늦은 까닭을 바로 알립니다", "Says why it is late right away")],
+                         ["k": "b", "label": t("끝에 넣기", "At the end"), "desc": t("답을 먼저 보여 줍니다", "Shows the answer first")]] as [Object]] as Object,
+            ["id": "3", "title": t("옛 문구 지우기", "Delete the old copy"), "irreversible": true,
+             "options": [["k": "a", "label": t("지우기", "Delete")], ["k": "b", "label": t("남겨 두기", "Keep")]] as [Object]] as Object,
+        ] as [Object]
+        decisions.append(value)
+        seed.state["decisions"] = decisions
+    }
+    #endif
+
     /// 0.3.4 승인 카드 네 갈래: 지우는 명령(훅), 다 보이지 않는 명령(훅), 번호 창(화면), 못 읽은 창(화면·글로 답하기).
     /// 모양은 shared/types.ts ToolPermissionInfo 와 같다. 명령은 모두 지어낸 예시다.
     static func permissionCards(base: Object, now: Date, language: AppLanguage) -> [Object] {

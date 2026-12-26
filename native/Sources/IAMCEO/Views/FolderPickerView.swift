@@ -76,7 +76,7 @@ struct FolderPickerView: View {
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(5)
                     }
-                    .background(CE.wash.opacity(CE.borderless ? 0.04 : 0.025), in: shape)
+                    .background(CE.sheetFill(CE.wash.opacity(CE.borderless ? 0.04 : 0.025)), in: shape)
                     .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
                 }
                 if let error {

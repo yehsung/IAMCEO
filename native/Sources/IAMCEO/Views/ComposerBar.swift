@@ -383,11 +383,17 @@ struct ComposerBar: View {
             inputRow
         }
         .padding(6)
-        .background { shape.fill(CE.plateSolid).shadow(color: CE.shadow.opacity(CE.style.dark ? 0.35 : 0.1), radius: 10, y: 4) }
+        .background {
+            if CE.macClean {
+                MacRaisedSurface(shape: shape, fill: CE.composerFill, focused: focused)
+            } else {
+                shape.fill(CE.plateSolid).shadow(color: CE.shadow.opacity(CE.style.dark ? 0.35 : 0.1), radius: 10, y: 4)
+            }
+        }
         .overlay {
             if dropTargeted {
                 shape.strokeBorder(CE.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])).allowsHitTesting(false)
-            } else {
+            } else if !CE.macClean {
                 shape.strokeBorder(contrast == .increased || reduceTransparency ? CE.lineStrong : CE.wash.opacity(focused ? 0.18 : 0.1), lineWidth: focused && contrast == .increased ? 2 : 1)
                     .animation(CEMotion.use(CEMotion.fade, reduce: reduceMotion), value: focused)
                     .allowsHitTesting(false)
@@ -1463,7 +1469,8 @@ private struct TargetChipStyle: ButtonStyle {
                 .padding(.horizontal, 10).frame(height: 28)
                 .background(direct ? CE.violet.opacity(lit ? 0.52 : 0.42) : CE.wash.opacity(lit ? 0.13 : 0.08), in: CECapsule())
                 .overlay {
-                    CECapsule().strokeBorder(direct ? CE.violet.opacity(0.95) : missing ? CE.danger.opacity(0.6) : CE.wash.opacity(0.1))
+                    // Mac 깔끔은 면만 둔다. 받는 이가 없을 때의 빨간 선은 남긴다.
+                    if missing || !CE.macClean { CECapsule().strokeBorder(direct ? CE.violet.opacity(0.95) : missing ? CE.danger.opacity(0.6) : CE.wash.opacity(0.1)) }
                 }
                 .frame(maxWidth: 220)
                 .contentShape(CECapsule())

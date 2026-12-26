@@ -111,10 +111,12 @@ extension View {
 
 private struct CardPill: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.ceInsideGlass) private var insideCard
     let tint: Double
     func body(content: Content) -> some View {
         if CE.borderless {
-            content.background(CE.chipBg, in: CECapsule())
+            // 어두운 Mac 깔끔: 카드 위에서는 카드와 같은 색이 되어 고를 수 있는 칸이 보이지 않는다.
+            content.background(CE.macClean && CE.style.dark && insideCard ? CE.controlFill : CE.chipBg, in: CECapsule())
         } else if !CE.isStandard {
             // Other themes: the theme's surface with its line (and its soft shadow where the theme casts one).
             content.background { ThemedCardSurface(shape: CECapsule(), floating: true) }
@@ -137,7 +139,10 @@ struct TabDrop: View {
     var body: some View {
         let shape = CECapsule()
         Group {
-            if !CE.isStandard {
+            if CE.macClean {
+                // 머리의 네 칸 단추와 같은 면: 밝게에서는 트랙보다 어두운 칸이 아니라 흰 칸이 고른 것이다.
+                shape.fill(CE.switchThumb)
+            } else if !CE.isStandard {
                 ThemedSelection(shape: shape)
             } else if reduceTransparency {
                 shape.fill(CE.violet.opacity(0.34)).overlay { shape.strokeBorder(CE.lineStrong) }
@@ -220,10 +225,16 @@ struct ThemedCardSurface<S: InsettableShape>: View {
     var raised = false
     var floating = false
     var body: some View {
+        if CE.macClean {
+            if floating { MacRaisedSurface(shape: shape) } else { MacCardFill(shape: shape) }
+        } else { themed }
+    }
+
+    private var themed: some View {
         let style = CE.style
         let dark = style.dark
         let flat = style.elevation == .flat && !floating
-        ZStack {
+        return ZStack {
             shape.fill(CE.borderless ? floating ? CE.bg : CE.palette.leadBubble : flat ? CE.surfaceAlt : CE.surface)
             if raised, !CE.borderless { shape.fill(CE.violet.opacity(dark ? 0.14 : 0.07)) }
             if raised, !CE.borderless {
@@ -1612,7 +1623,8 @@ struct RelativeTimeText: View {
 /// Inset hairline between rows inside a glass panel.
 struct RowDivider: View {
     var inset: CGFloat = 14
-    var body: some View { Rectangle().fill(CE.line).frame(height: 1).padding(.leading, inset) }
+    // 밝은 Mac 깔끔: 회색 바탕에 맞춘 선은 흰 카드 위에서 진하다. 카드 속 줄 사이는 옅게.
+    var body: some View { Rectangle().fill(CE.macClean && !CE.style.dark ? CE.wash.opacity(0.08) : CE.line).frame(height: 1).padding(.leading, inset) }
 }
 
 extension View {
@@ -1680,7 +1692,7 @@ private struct CESegmentPillItem: View {
                 .frame(maxWidth: stretch ? .infinity : nil, minHeight: isMac ? 34 : 40)
                 .background {
                     if selected {
-                        CECapsule().fill(CE.borderless ? CE.style.dark ? CE.wash.opacity(0.16) : CE.bg : CE.selectionFill).padding(CE.borderless ? 2 : 0)
+                        CECapsule().fill(CE.macClean ? CE.switchThumb : CE.borderless ? CE.style.dark ? CE.wash.opacity(0.16) : CE.bg : CE.selectionFill).padding(CE.borderless ? 2 : 0)
                             .overlay { CECapsule().strokeBorder(CE.selectionLine, lineWidth: CE.borderWidth) }
                             .shadow(color: CE.isStandard ? CE.violet.opacity(0.45) : .clear, radius: 10, y: 2)
                             .matchedGeometryEffect(id: "drop", in: drop)

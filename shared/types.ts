@@ -981,10 +981,11 @@ export interface FileDoc {
 /** retry_wait: 거절이 이어져 다시 보낼 시각을 기다리는 중. 모르는 값은 앱이 '전달을 기다리는 중'으로 보여 준다. */
 export type DeliveryWaitReason = "next_turn" | "run_limit" | "member_busy" | "waking" | "receipt_check" | "approval" | "manual_control" | "runner_off" | "archived" | "api_outage" | "usage_limit" | "retry_wait" | "unknown";
 /**
- * 0.5.0: 넓은 까닭 안의 진짜 까닭. login 은 로그인이 필요해 멈춤(waitReason·reason 은 옛 앱이 아는 approval 그대로), provider 는 AI 회사 서버의 장애(api_outage 그대로).
+ * 0.5.0: 넓은 까닭 안의 진짜 까닭. login 은 로그인이 필요해 멈춤(waitReason·reason 은 옛 앱이 아는 approval 그대로), provider 는 AI 회사 서버의 장애(api_outage 그대로),
+ * model 은 지금 계정이 쓸 수 없는 모델이라 모델을 바꾸기를 기다림(approval 그대로).
  * 모르는 값이면 앱은 waitReason·reason 만 본다.
  */
-export type StopCause = "login" | "provider";
+export type StopCause = "login" | "provider" | "model";
 export interface DeliveryWaitInfo {
   /** 0.5.0: waitReason 이 approval·api_outage 일 때 진짜 까닭(알 때만). */
   stopCause?: StopCause;

@@ -207,6 +207,16 @@ describe("되돌리기에 쓰는 사본", () => {
       expect(f.sweep().removed.sort(), how).toEqual([after, secretary].sort());
     }
   });
+
+  test("미래 시각으로 적힌 끝난 업그레이드가 있어도, 도중에 멈춘 업그레이드의 사본을 남긴다", async () => {
+    const f = setup();
+    await f.backup(NOW - DAY);
+    const mine = f.migration(NOW - 40 * DAY + HOUR);
+    f.record(NOW + 500 * DAY);
+    f.record(NOW - 40 * DAY, { phase: "replaced" });
+    expect(f.sweep()).toEqual({ removed: [], errors: [] });
+    expect(f.copies()).toEqual([mine]);
+  });
 });
 
 test("저장소 정리가 함께 지우고 결과에 적는다", async () => {

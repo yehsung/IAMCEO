@@ -182,11 +182,17 @@ private struct DeskStage: View {
 /// 가운데의 대화. 받는 값이 없어 칸을 여닫고 바꿔도 다시 셈하지 않는다.
 struct DeskChat: View {
     @Environment(AppStore.self) private var store
+    /// 입력칸 위에 빠른 답이 떠 있다(Mac 깔끔에서 그 위의 글을 스러지게 한다). 빠른 답을 고르는 셈을 두 번 하지 않게 높이로 안다.
+    @State private var replying = false
 
     var body: some View {
         Group {
             if store.hasState {
-                VStack(spacing: 0) { ChatThread(); ChatQuickReplies() }
+                VStack(spacing: 0) {
+                    ChatThread().environment(\.quickRepliesBelow, replying)
+                    VStack(spacing: 0) { ChatQuickReplies() }
+                        .onGeometryChange(for: Bool.self) { $0.size.height > 1 } action: { replying = $0 }
+                }
                     .transition(.asymmetric(insertion: .opacity.animation(CEMotion.fade), removal: .identity))
             } else {
                 ChatPlaceholder()
@@ -208,6 +214,22 @@ private struct DeskCeiling: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
+}
+
+/// 빠른 답 바로 위 28 에서 글이 스러진다(Mac 깔끔). 빠른 답이 없으면 입력칸 바닥(DeskFloor)이 이미 스러지게 하므로 그리지 않는다.
+struct DeskReplyFade: View {
+    @Environment(\.quickRepliesBelow) private var shown
+    var body: some View {
+        if shown, CE.macClean {
+            LinearGradient(colors: [CE.bg.opacity(0), CE.bg], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// 대화 바로 아래에 빠른 답 줄이 있다(세 칸 화면).
+    @Entry var quickRepliesBelow = false
 }
 
 /// 덮은 칸을 Esc 로 닫는다. 한글을 조합하는 중이거나 시트·메뉴가 떠 있으면 그쪽이 먼저다.

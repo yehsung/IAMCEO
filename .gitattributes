@@ -1,0 +1,2 @@
+# 비서 대화 시험의 끝까지 보지 않는 문제는 git diff·show 에 내용이 보이지 않게 한다(고치는 사람이 우연히 읽지 않게). 합치기에는 상관없다.
+scripts/talk-eval/held-out-2.ts -diff

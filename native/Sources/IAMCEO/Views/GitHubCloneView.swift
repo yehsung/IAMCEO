@@ -104,7 +104,7 @@ struct GitHubCloneView: View {
                         }.padding(5)
                     }
                     .frame(height: isMac ? 300 : 280)
-                    .background(CE.wash.opacity(CE.borderless ? 0.04 : 0.025), in: shape)
+                    .background(CE.sheetFill(CE.wash.opacity(CE.borderless ? 0.04 : 0.025)), in: shape)
                     .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
                 }
             } else {
@@ -155,7 +155,7 @@ struct GitHubCloneView: View {
                     .disabled(cloning || loading)
             }
             .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 10)
-            .background(CE.wash.opacity(0.04), in: shape)
+            .background(CE.sheetFill(CE.wash.opacity(0.04)), in: shape)
             .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(preview.isEmpty ? String(localized: "받을 위치: \(parent)") : String(localized: "최종 폴더: ") + preview)

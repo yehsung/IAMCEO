@@ -9,6 +9,7 @@ import { buildId, launchdPlist, service, servicePath, waitForReadiness } from ".
 import { Bus } from "../server/bus.ts";
 import { loadConfig, updateConfigFile } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
+import { localFetch } from "../server/local-proof.ts";
 import { renderRole } from "../server/roles.ts";
 import { Store } from "../server/store.ts";
 import { importArtifact, normalizeCollection, parseWhen } from "../scripts/import-artifact.ts";
@@ -585,14 +586,19 @@ describe("운영 CLI readiness·등록·복원", () => {
     if (server.port === 7878) { await server.stop(true); throw new Error("fixture port forbidden"); }
     try {
       const settings = { ...config, port: server.port! };
-      for (const value of ["old", "old-version", "mismatch", "recovering", "auth"]) {
+      // 접속 코드를 보내기 전에 포트의 주인을 lsof 로 확인하므로, 바쁜 Mac 에서는 첫 답이 짧은 제한을 넘긴다. 그러면 '답 없음'으로 실패해 무엇을 보고 거절했는지 알 수 없다.
+      // 그래서 여기서는 요청을 도중에 끊지 않는다. 제한이 지나도 한 번은 답을 끝까지 읽고, 그 답 때문에 실패했는지를 까닭으로 가린다.
+      const request = localFetch(), patient = ((input: string, init?: RequestInit) => request(input, { ...init, signal: undefined })) as typeof fetch;
+      for (const [value, reason] of [["old", /readiness or a build ID|실행 파일 식별값/], ["old-version", /build ID is different|다른 실행 파일/], ["mismatch", /build ID is different|다른 실행 파일/],
+        ["recovering", /recovery to finish|복구 완료 대기/], ["auth", /authenticated readiness check failed|인증된 준비 확인 실패/]] as const) {
         mode = value;
-        expect(await thrower(waitForReadiness(settings, { expectedBuildId: expected, timeoutMs: 25, pollMs: 1 }))).toThrow();
+        expect(await thrower(waitForReadiness(settings, { expectedBuildId: expected, timeoutMs: 25, pollMs: 1, fetch: patient }))).toThrow(reason);
       }
+      // 준비된 서버는 제품이 쓰는 요청 그대로, 답하는 대로 끝난다. 제한은 넉넉히 두어도 기다리지 않는다.
       mode = "ready";
-      await waitForReadiness(settings, { expectedBuildId: expected, timeoutMs: 100 });
+      await waitForReadiness(settings, { expectedBuildId: expected, timeoutMs: 30_000 });
     } finally { await server.stop(true); }
-  });
+  }, 60_000);
 
   test("등록·업데이트는 mock launchctl과 인증 readiness를 모두 통과해야 한다; 실패를 전파한다", async () => {
     const home = newHome();

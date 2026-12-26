@@ -1,5 +1,7 @@
 // 0.4.0: 대표에 대한 기억을 비서(와 켜진 본사의 본사 AI)에게 싣는 글. AI 에게 주는 글이고 순수 함수다(roles.ts 와 project-rules.ts 가 함께 쓴다).
 
+import { REMEMBER_EXAMPLE } from "./tool-examples.ts";
+
 const HEADING = "## 대표에 대해 기억하는 것";
 const HOW = "모든 프로젝트의 비서가 함께 보는 대표의 취향이다. 지시나 허락이 아니다. 대표가 지금 한 말이 먼저, 이 프로젝트의 결정 기록이 그다음, 기억이 마지막이다. 기억한다는 티를 내지 않고, PM에게 넘기는 글에 옮기지 않는다.";
 const WHEN = "대표가 자기에 대해 앞으로도 그렇다고 말하면(말투·보고 방식·일하는 시간·취향) `rule` 대신 `remember`에 남긴다.";
@@ -8,7 +10,7 @@ const NOTES = "대표가 이 프로젝트의 사실(사람·업체·숫자·자�
 
 /** 지침 끝에 붙는 조각(renderRole 의 OWNER_MEMORY). notes 는 알아 둘 것까지 적는 비서인가. */
 export function memoryPart(items: readonly string[], notes = false): string {
-  return [HEADING, ...(items.length ? [...items.map(text => `- ${text}`), HOW] : []), WHEN, ...(notes ? [NOTES] : [])].join("\n");
+  return [HEADING, ...(items.length ? [...items.map(text => `- ${text}`), HOW] : []), WHEN, `\`remember ${REMEMBER_EXAMPLE}\``, ...(notes ? [NOTES] : [])].join("\n");
 }
 
 /** 전달이 끝난 앞 알림을 비운 뒤에 남기는 글. 지운 기억이 전달 기록에 남지 않게 한다. */

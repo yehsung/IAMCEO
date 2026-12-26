@@ -1,7 +1,7 @@
 // 0.5.0: 이 Mac 에서 줄을 거쳐 돈 무거운 일의 기록(표 mac_jobs). '보통 몇 분'과, 맡긴 일이 어느 턴의 것인지를 여기서 안다.
 // 명령 글은 적지 않는다. 판 번호를 올리지 않는다: 표를 더하기만 해 이전 판 서버도 이 DB 를 그대로 연다.
 import type { Database } from "bun:sqlite";
-import { newId } from "./db.ts";
+import { randomBytes } from "node:crypto";
 import type { LaneKind } from "./lane-rules.ts";
 import type { Store } from "./store.ts";
 
@@ -35,7 +35,8 @@ function open(db: Database): boolean {
 /** 적은 줄의 번호. 적지 못하면 null. */
 export function recordMacJob(store: Pick<Store, "db">, job: MacJobRecord): string | null {
   if (!open(store.db)) return null;
-  const id = newId("mj_");
+  // db.ts 의 newId 를 부르지 않는다: 이 파일을 쓰는 turn-chain.ts 가 저장소의 모듈 고리에 묶인다.
+  const id = `mj_${randomBytes(8).toString("hex")}`;
   try {
     store.db.query("INSERT INTO mac_jobs (id, project_id, member_id, label, kind, source, turn_run_id, wake_delivery_id, queued_at, started_at, ended_at, exit_code, overlapped) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(id, job.projectId, job.memberId, job.label, job.kind, job.source, job.turnRunId ?? null, null, job.queuedAt, job.startedAt, job.endedAt, job.exitCode, job.overlapped ? 1 : 0);

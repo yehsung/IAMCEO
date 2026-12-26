@@ -3,7 +3,7 @@
 // 처음에는 tests/orchestrator.test.ts 의 대표 시험 11건을 core 로 옮겨 본 증명도 함께 있었다. 그 11건은 orchestrator.test.ts 에
 // 같거나 더 넓은 단정으로 있어 여기서는 지웠다(턴 왕복·턴 종료 처리·대기열·동시 상한·잠재우기·자동 압축·ask).
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -99,6 +99,21 @@ describe("틀의 손잡이", () => {
     t.core.setStatus(w.id, { state: "idle" });
     await t.waitFor("풀림", () => t.member(w.id).status === "idle");
   });
+});
+
+test("엔진이 강제로 죽어 소켓 파일만 남아도 감시가 엔진을 다시 켜고, 팀장은 같은 터미널로 이어 간다", async () => {
+  const t = await setup({ timings: { healthMs: 50 } });
+  const w = await worker(t);
+  const marker = join(t.home, "core-started"), bin = join(t.home, "fake-core");
+  writeFileSync(bin, `#!/bin/sh\necho "$1 $2" >> "${marker}"\nexit 1\n`, { mode: 0o700 });
+  t.config.coreBin = bin;
+  await t.core.leaveDeadSocket();
+  expect(existsSync(t.core.socketPath)).toBe(true);
+  await t.waitFor("엔진을 다시 켜는 명령", () => existsSync(marker));
+  expect(readFileSync(marker, "utf8")).toStartWith("server start\n");
+  await t.core.setRefusing(false);
+  await t.orch.assign(t.project.id, w.handle, { text: "다시 켜진 뒤 @fake:post=끝" });
+  await t.waitFor("턴", () => t.turns(w.id).some(c => c.prompt.includes("다시 켜진 뒤") && c.outcome === "done"));
 });
 
 describe("엔진이 닿지 않는 두 가지 모양", () => {

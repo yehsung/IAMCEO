@@ -44,6 +44,35 @@ import XCTest
     }
     #endif
 
+    /// 깔끔(Mac)에서는 고르기 전에 채워진 선택지가 없다. 이미 고른 것처럼 보이는 추천을 실수로 누르지 않게 한다. 다른 테마의 모양은 그대로다.
+    func testCleanMacNeverFillsAnOption() {
+        func filled(picked: Bool, recommended: Bool, some: Bool, clean: Bool) -> Bool {
+            InlineDecisionPill.filled(picked: picked, recommended: recommended, somethingPicked: some, clean: clean)
+        }
+        for picked in [false, true] { for recommended in [false, true] { for some in [false, true] {
+            XCTAssertFalse(filled(picked: picked, recommended: recommended, some: some, clean: true), "채운 단추는 '…로 결정' 하나뿐이다")
+        } } }
+        XCTAssertTrue(filled(picked: false, recommended: true, some: false, clean: false))
+        XCTAssertFalse(filled(picked: false, recommended: true, some: true, clean: false))
+        XCTAssertTrue(filled(picked: true, recommended: false, some: true, clean: false))
+    }
+
+    /// 경고와 배경은 배경이 근거 문장 하나뿐일 때만 한 줄로 합친다. 다른 문장이 있으면 배경을 다 보인다.
+    func testWarningReplacesTheBackgroundOnlyWhenItIsTheWholeText() {
+        var one = decision; one.detail = " 이 일은 되돌릴 수 없습니다.\n"
+        let evidence = DecisionRisk.assess(one)?.evidence
+        XCTAssertNotNil(evidence)
+        XCTAssertTrue(InlineDecisionFold.evidenceIsWhole(one, evidence: evidence))
+        XCTAssertFalse(InlineDecisionFold.evidenceIsWhole(decision, evidence: DecisionRisk.assess(decision)?.evidence), "앞뒤 문장이 사라지면 안 된다")
+        XCTAssertFalse(InlineDecisionFold.evidenceIsWhole(one, evidence: nil))
+    }
+
+    /// 줄마다 제 면을 그리는 목록: 한 줄뿐이면 위아래가 모두 둥글다.
+    func testListPlaces() {
+        XCTAssertEqual(PanelListPlace(0, of: 1), PanelListPlace(first: true, last: true))
+        XCTAssertEqual((0..<3).map { PanelListPlace($0, of: 3) }, [.init(first: true, last: false), .init(first: false, last: false), .init(first: false, last: true)])
+    }
+
     func testNothingClosesByWritingAlone() {
         var review = DecisionReview(decision: decision)
         review.note = "파란 쪽이 좋겠어요"

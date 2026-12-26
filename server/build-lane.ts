@@ -498,7 +498,4 @@ const handKeyOf = (memberId: string, command: string): string => `${memberId} ${
 const UNREAD: MacLoad = { cpuPct: null, pressure: null, freeMemory: null, freeDisk: null, saving: false };
 export interface LaneView { projectId: string | null; memberId: string; kind: LaneKind; label: string; handed: boolean; typicalMs: number | null; forMs: number }
 
-const lanes = new WeakMap<Store["db"], BuildLane>();
-/** 이 DB 를 쓰는 서버의 빌드 줄. orchestrator.ts 가 만들어 넣고 runs.ts·경로가 꺼내 쓴다. */
-export function buildLane(store: Pick<Store, "db">): BuildLane | null { return lanes.get(store.db) ?? null; }
-export function installBuildLane(store: Pick<Store, "db">, lane: BuildLane): BuildLane { lanes.set(store.db, lane); return lane; }
+export { buildLane, installBuildLane } from "./lane-registry.ts";

@@ -76,6 +76,15 @@ A usage-limit card arrives in **Inbox**. If you wait, work continues on its own 
 - **The 5-hour and weekly limits** are shared by every model, so the card offers no model choice. Wait and it continues on its own.
 - **Gemini (the Antigravity CLI)** has separate 5-hour and weekly limits per model group. When one group runs out, the card offers the models of a group that has not reached its limit (for example, a model in the Claude and GPT models group). The reset time is the one Antigravity reports for that group. IAMCEO does not change Antigravity's AI credits setting (continuing on credits).
 
+### It says a model isn't available to this account
+
+This appears after you downgrade your plan, switch accounts, or a model is retired.
+
+- **If you never picked a model,** IAMCEO starts with one your account can use and tells you once. There is nothing to do. Your CLI settings file is not changed. The checklist line for that AI stays at "needs a look". To clear it, change the model in the settings file (for Codex, `model` in `~/.codex/config.toml`) to an available one, or pick a model under **Settings → AI models**.
+- **If you picked the model yourself,** it is not changed. Work stops and a message says which model to switch to. Change models by rank under **Settings → AI models**, or one person's model in **Team**. The message you sent is kept and delivered once you change it.
+- **If you upgraded your plan or signed in again,** press **Check again** on the waiting message. Signing in with a different account retries on its own.
+- **If it happened partway through work,** it stops there so nothing is done twice. Tell it to continue and it picks up with an available model.
+
 ### The network or the AI service is down
 
 The app shows a waiting banner. Nothing you sent is lost; it is delivered once the outage clears. While the server believes an AI service is down, it sends an empty check request to see whether it is back. For a Gemini (Antigravity CLI) staff member, Antigravity first retries on its own for a little over two minutes. Meanwhile that member shows "Retrying network", and if it lasts over a minute or finally fails, the same waiting banner follows.

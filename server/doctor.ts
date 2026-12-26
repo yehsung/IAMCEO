@@ -11,10 +11,13 @@ import { englishOf } from "../shared/error-codes.ts";
 import { LEAD_AI_ORDER } from "./ai-pick.ts";
 import { codexOtherSignIn } from "./cli-login.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
+import { codexAccountModels, codexConfigModel } from "./codex-model.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
 import type { WorktreeDoctorFacts } from "./flows/worktree.ts";
 import { secretaryDoctorFacts, type SecretaryDoctorFacts } from "./secretary-report.ts";
 import type { DevtoolsFacts } from "./devtools.ts";
+import { configuredModels, modelRefusalFacts, type ModelRefusalFacts } from "./model-refusal.ts";
+import { ModelCatalogReader } from "./models.ts";
 import { roleCustomizations, type RoleCustomization } from "./roles.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
 
@@ -110,6 +113,10 @@ export interface DoctorFacts {
   devtools?: DevtoolsFacts | null;
   /** 0.3.0(W13): 팀장별 작업본(server/flows/worktree.ts doctorFacts). 작업본을 쓰는 프로젝트가 없으면 없다(항목도 없다). */
   worktrees?: WorktreeDoctorFacts | null;
+  /** 0.5.0: Codex 설정에 적힌 모델로 띄울 팀원이 있는데 그 모델이 지금 계정의 목록에 없다(codex-model.ts). use 는 IAMCEO 가 대신 쓰는 모델. */
+  codexModel?: { model: string; use: string | null } | null;
+  /** 0.5.0: 모델을 바꿔 쓰는 중이거나 모델 때문에 멈춘 세션(model-refusal.ts). 없으면 비거나 없다. */
+  modelRefusals?: ModelRefusalFacts | null;
   /** 0.4.0: 비서로 바꾼 결과와 멈춘 비서(secretary-report.ts). 알릴 것이 없으면 없다(항목도 없다). */
   secretary?: SecretaryDoctorFacts | null;
 }
@@ -272,6 +279,34 @@ function missingAiState(f: DoctorFacts, cli: CliProvider, inUse: boolean): Docto
   return blocked === cli || (blocked && inUse) ? "fail" : inUse ? "warn" : "unknown";
 }
 const notInstalled = (lang: DoctorLang) => t(lang, "설치하지 않았습니다 · 쓰지 않으면 괜찮습니다", "Not installed · optional");
+
+/** 0.5.0: 쓸 수 있는 CLI 인데 정해진 모델을 지금 계정이 못 쓴다. 문제가 없으면 받은 줄 그대로다. */
+function modelIssue(f: DoctorFacts, lang: DoctorLang, line: DoctorCheck, cli: CliProvider): DoctorCheck {
+  const now = f.modelRefusals?.[cli], listed = cli === "codex" ? f.codexModel : null;
+  if (!f.providers[cli]?.installed || line.state === "fail" || line.state === "warn" || !now && !listed) return line;
+  const model = listed?.model ?? now?.model ?? null, use = now?.use ?? listed?.use ?? null, held = now?.held ?? 0;
+  const named = model ? t(lang, `정해진 모델(${model})을 이 계정에서 쓸 수 없습니다`, `The selected model (${model}) isn't available to this account`)
+    : t(lang, "기본 모델을 이 계정에서 쓸 수 없습니다", "The default model isn't available to this account");
+  const effect = held ? t(lang, `${held}개 세션이 모델을 바꾸기를 기다립니다`, `${counted(held, "session")} ${held === 1 ? "is" : "are"} waiting for a different model`)
+    : use ? t(lang, `대신 ${use} 모델로 시작합니다`, `${use} is used instead`) : null;
+  return { ...line, state: "warn", detail: [line.detail, named, effect].filter(Boolean).join(" · "),
+    fix: (held ? t(lang, "설정 → AI 모델이나 팀 화면에서 쓸 수 있는 모델로 바꾸면 기다리던 일을 이어서 합니다.", "Pick an available model under Settings → AI models or in Team, and the waiting work will continue.")
+      : t(lang, "지금도 일할 수 있습니다. 모델을 직접 정하려면 설정 → AI 모델에서 고르세요.", "Work can continue as is. To choose the model yourself, pick one under Settings → AI models."))
+      + (listed ? t(lang, " Codex 설정 파일(~/.codex/config.toml)의 model을 고쳐도 됩니다.", " You can also change model in the Codex settings file (~/.codex/config.toml).") : ""),
+    problem: t(lang, `${CLI_INFO[cli].short}에 정해진 모델을 이 계정에서 쓸 수 없습니다`, `The model set for ${CLI_INFO[cli].short} isn't available to this account`) };
+}
+
+/** 모델 사실 둘(codexModel·modelRefusals). 서버와 명령줄이 같이 쓴다. 읽지 못하면 비운다. */
+function modelFacts(db: Database | null, homes: { claudeHome?: string; codexHome?: string }, cliVersions: CliVersionInfo[] | null, now: Date, env?: NodeJS.ProcessEnv): Pick<DoctorFacts, "codexModel" | "modelRefusals"> {
+  try {
+    const models = new ModelCatalogReader(homes, env),
+      // 설정 파일의 모델로 띄울 Codex 팀원이 없으면(Codex 를 쓰지 않거나 모델을 모두 골라 두었으면) 그 파일에 무엇이 적혀 있든 알릴 일이 아니다.
+      wanted = db && configuredModels({ db }).some(member => member.cli === "codex" && member.model === null) ? codexConfigModel(models.codexHome).model : null;
+    const listed = wanted ? codexAccountModels({ home: models.codexHome, version: cliVersions?.find(info => info.provider === "codex")?.version ?? null, env, now: now.getTime() }) : null;
+    return { codexModel: wanted && listed && !listed.has(wanted) ? { model: wanted, use: models.read().codex.models.find(m => listed.has(m.value))?.value ?? null } : null,
+      modelRefusals: db ? modelRefusalFacts({ db }) : null };
+  } catch { return {}; }
+}
 
 function claudeCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const p = f.providers.claude;
@@ -651,7 +686,7 @@ function terminalToolsCheck(missing: NonNullable<DevtoolsFacts["path"]>["missing
  */
 export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): DoctorCheck[] {
   const builders: Record<(typeof DOCTOR_CHECK_IDS)[number], (f: DoctorFacts, lang: DoctorLang) => DoctorCheck> = {
-    server: serverCheck, engine: engineCheck, claude: claudeCheck, codex: codexCheck, cli_version: cliVersionCheck,
+    server: serverCheck, engine: engineCheck, claude: (f, l) => modelIssue(f, l, claudeCheck(f, l), "claude"), codex: (f, l) => modelIssue(f, l, codexCheck(f, l), "codex"), cli_version: cliVersionCheck,
     tailscale: tailscaleCheck, service: serviceCheck, backup: backupCheck, disk: diskCheck,
   };
   const checks: DoctorCheck[] = [];
@@ -659,7 +694,7 @@ export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): Docto
     checks.push(builders[id](facts, lang));
     if (id === "codex") {
       const gemini = geminiCheck(facts, lang);
-      if (gemini) checks.push(gemini);
+      if (gemini) checks.push(modelIssue(facts, lang, gemini, "gemini"));
     }
   }
   if (facts.devtools) checks.push(...devtoolsChecks(facts.devtools, lang));
@@ -905,6 +940,8 @@ type BackupStatusLike = { lastSuccessAt: string | null; failing: boolean; failur
 
 /** 서버 안에서 모은다(GET /api/doctor). 실행 엔진·Tailscale 꺼짐·백업 상태는 서버가 이미 아는 값을 쓴다. */
 export interface ServerDoctorInput {
+  /** 0.5.0: 모델 거절 기록을 읽을 DB. 없으면 그 사실만 빠진다. */
+  db?: Database;
   config: DoctorConfig;
   ready: boolean;
   runtime: (RuntimeInfo & { backup?: BackupStatusLike }) | null;
@@ -987,6 +1024,7 @@ export async function serverDoctorFacts(input: ServerDoctorInput): Promise<Docto
     disk: probes.disk(config.home),
     roles: readRoles(config.home),
     secretaryModeInUse: readSecretaryModeInUse(config.dbPath),
+    ...modelFacts(input.db ?? null, homes, cliVersions, now),
     devtools: input.devtools ?? null,
   };
 }
@@ -1049,6 +1087,7 @@ export async function localDoctorFacts(input: LocalDoctorInput): Promise<DoctorF
     } : null,
     disk: probes.disk(existsSync(input.home) ? input.home : homedir()),
     roles: existsSync(input.home) ? readRoles(input.home) : null,
+    ...(config ? readDb(config.dbPath, db => modelFacts(db, homes, cliVersions, now, env), modelFacts(null, homes, cliVersions, now, env)) : {}),
     ...(config ? { secretaryModeInUse: readSecretaryModeInUse(config.dbPath), secretary: readDb(config.dbPath, db => secretaryDoctorFacts({ db }, input.home), null) } : {}),
   };
 }

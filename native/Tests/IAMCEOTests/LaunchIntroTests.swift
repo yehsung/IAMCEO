@@ -183,14 +183,17 @@ final class LaunchIntroMathTests: XCTestCase {
             let app = LaunchIntroView(store: store(), plan: LaunchIntroMath.Plan(), intro: LaunchIntro(shows: true, defaults: defaults))
             for view in [system, app] { view.frame = frame; view.layoutIfNeeded() }
             // 창에 붙기 전, 움직임과 테마 바탕이 걸리기 전의 모습.
-            let scale = window.screen.scale, first = try pixels(system, scale), second = try pixels(app, scale), low = CGPoint(x: frame.midX, y: frame.maxY - 72), high = CGPoint(x: frame.midX - 80, y: frame.midY - 220)
+            let scale = window.screen.scale, first = try pixels(system, scale), second = try pixels(app, scale), low = CGPoint(x: frame.midX, y: frame.maxY - 72), high = CGPoint(x: frame.midX - 80, y: max(108, frame.midY - 220))
             let firstWord = try pixels(system, scale, at: low), secondWord = try pixels(app, scale, at: low), firstStars = try pixels(system, scale, at: high), secondStars = try pixels(app, scale, at: high)
             for view in [system, app] { window.addSubview(view); view.setNeedsLayout(); view.layoutIfNeeded() }
             defer { system.removeFromSuperview(); app.removeFromSuperview() }
             let pictures = system.subviews.compactMap { $0 as? UIImageView }
             XCTAssertEqual(pictures.count, 5); XCTAssertTrue(pictures.allSatisfy { $0.image != nil })
             XCTAssertEqual(pictures.map(\.frame), [app.glowSeat.frame, app.shadowSeat.frame, app.starsSeat.frame, app.seat.frame, app.wordSeat.frame], "\(size)")
-            XCTAssertEqual(pictures.map(\.frame.size), [LaunchIntroMath.glow.size, LaunchIntroMath.shadow.size, LaunchIntroMath.stars.size, CGSize(width: LaunchIntroMath.big, height: LaunchIntroMath.big), LaunchIntroMath.word])
+            // 화면의 픽셀에 맞추느라 3분의 1pt 까지는 달라질 수 있다.
+            for (picture, wanted) in zip(pictures, [LaunchIntroMath.glow.size, LaunchIntroMath.shadow.size, LaunchIntroMath.stars.size, CGSize(width: LaunchIntroMath.big, height: LaunchIntroMath.big), LaunchIntroMath.word]) {
+                XCTAssertEqual(picture.frame.width, wanted.width, accuracy: 0.5); XCTAssertEqual(picture.frame.height, wanted.height, accuracy: 0.5)
+            }
             XCTAssertEqual(size.1 - Int(pictures[4].frame.midY.rounded()), 72)
             XCTAssertGreaterThan(Set(first[(first.count / 2 - 1000)..<(first.count / 2)]).count, 32, "아잉이가 그려졌다")
             let most = first == second ? 0 : zip(first, second).lazy.map { abs(Int($0) - Int($1)) }.max() ?? 255

@@ -12,23 +12,23 @@ function stop(why: string): never { console.error(why); process.exit(2); }
 const { values: opt } = (() => {
   try {
     return parseArgs({ args: process.argv.slice(2), options: {
-      yes: { type: "boolean" }, tone: { type: "boolean" }, report: { type: "boolean" }, rejudge: { type: "boolean" }, all: { type: "boolean" }, "held-out": { type: "boolean" }, cli: { type: "string", default: "gemini" }, model: { type: "string", default: "" }, effort: { type: "string", default: "" },
+      yes: { type: "boolean" }, tone: { type: "boolean" }, report: { type: "boolean" }, rejudge: { type: "boolean" }, all: { type: "boolean" }, "held-out": { type: "boolean" }, "held-out-2": { type: "boolean" }, cli: { type: "string", default: "gemini" }, model: { type: "string", default: "" }, effort: { type: "string", default: "" },
       rounds: { type: "string", default: "1" }, group: { type: "string", default: "" }, only: { type: "string", default: "" }, shard: { type: "string", default: "1/1" }, name: { type: "string", default: "base" }, "judge-model": { type: "string", default: "sonnet" },
     } });
   } catch (e) { return stop((e as Error).message); }
 })();
-const cli = opt.cli === "gemini" || opt.cli === "claude" ? opt.cli : stop(`--cli 는 gemini 나 claude 입니다: ${opt.cli}`), rounds = Number(opt.rounds), hidden = !!opt["held-out"], set: Set_ = hidden ? "held-out" : "dev";
+const cli = opt.cli === "gemini" || opt.cli === "claude" ? opt.cli : stop(`--cli 는 gemini 나 claude 입니다: ${opt.cli}`), rounds = Number(opt.rounds), set: Set_ = opt["held-out-2"] ? "held-out-2" : opt["held-out"] ? "held-out" : "dev", hidden = set !== "dev";
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 10) stop("--rounds 는 1~10 입니다");
 const [part, parts] = (/^(\d+)\/(\d+)$/.exec(opt.shard)?.slice(1).map(Number) ?? []) as [number?, number?];
 if (!part || !parts || part > parts) stop("--shard 는 1/3 처럼 적습니다");
 if (!/^[\w-]+$/.test(opt.name)) stop("--name 은 영문과 숫자, - 만 씁니다");
-const QUESTIONS: readonly Question[] = hidden ? (await import("./held-out.ts")).HELD_OUT : (await import("./questions.ts")).QUESTIONS;
+const QUESTIONS: readonly Question[] = set === "held-out-2" ? (await import("./held-out-2.ts")).HELD_OUT_2 : hidden ? (await import("./held-out.ts")).HELD_OUT : (await import("./questions.ts")).QUESTIONS;
 const groups = opt.group.split(",").filter(Boolean), only = opt.only.split(",").filter(Boolean), unknown = groups.filter(group => !(group in GROUPS));
 if (unknown.length) stop(`없는 갈래: ${unknown.join(", ")}. ${Object.keys(GROUPS).join(", ")}`);
 if (hidden && only.length) stop("끝까지 보지 않는 문제는 골라서 돌리지 않습니다");
 const missing = only.filter(id => !QUESTIONS.some(q => q.id === id));
 if (missing.length) stop(`없는 문제: ${missing.join(", ")}`);
-const run = { cli, model: [opt.model || "기본", opt.effort].filter(Boolean).join("/") }, dir = join(repo, ".tmp/talk-eval"), out = join(dir, `${opt.name}${hidden ? ".held-out" : ""}.jsonl`), toneOut = out.replace(/\.jsonl$/, ".tone.jsonl"), heardOut = out.replace(/\.jsonl$/, ".heard.jsonl");
+const run = { cli, model: [opt.model || "기본", opt.effort].filter(Boolean).join("/") }, dir = join(repo, ".tmp/talk-eval"), out = join(dir, `${opt.name}${hidden ? `.${set}` : ""}.jsonl`), toneOut = out.replace(/\.jsonl$/, ".tone.jsonl"), heardOut = out.replace(/\.jsonl$/, ".heard.jsonl");
 mkdirSync(dir, { recursive: true });
 const read = <T>(path: string): T[] => existsSync(path) ? readLines<T>(readFileSync(path, "utf8")) : [];
 const wanted = QUESTIONS.filter(q => (!groups.length || groups.includes(q.group)) && (!only.length || only.includes(q.id)));
@@ -51,7 +51,7 @@ function show(line: Line): void {
 function report(): number {
   const all = lines(), tones = read<ToneLine>(toneOut);
   if (!hidden) for (const line of all) if (opt.all || line.wrong.length) show(line);
-  console.log(`\n${run.cli} · ${run.model} · ${hidden ? "끝까지 보지 않는 문제" : "고칠 때 보는 문제"} · ${out}`);
+  console.log(`\n${run.cli} · ${run.model} · ${hidden ? `끝까지 보지 않는 문제${set === "held-out-2" ? "(둘째 벌)" : ""}` : "고칠 때 보는 문제"} · ${out}`);
   const point = (n: number | null) => n === null ? "-" : n.toFixed(1);
   for (const row of score(all, tones)) console.log(`${row.right}/${row.all}`.padStart(8), `${row.all ? Math.round(row.right / row.all * 100) : 0}%`.padStart(5), ` 말하기 규칙 ${row.mannerly}/${row.all}  말투 ${point(row.tone)}  자연스러움 ${point(row.natural)}  ${row.name}`);
   const ms = all.flatMap(line => line.turns.map(turn => turn.ms)).sort((a, b) => a - b);

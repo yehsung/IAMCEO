@@ -1,4 +1,4 @@
-// 비서와의 대화 문제 300개(scripts/talk-eval)를 AI 없이 돌린다.
+// 비서와의 대화 문제(scripts/talk-eval)를 AI 없이 돌린다. 끝까지 보지 않는 둘째 벌은 어긋나도 이름만 보인다(내용을 보고 고치지 않게).
 // 1) 흉내 비서가 채점 기준대로 하면 모든 문제가 맞는다(상황이 채워지고, 서버가 거절하지 않고, 채점이 맞다고 한다). 2) 채점이 틀린 답을 가려낸다.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -6,25 +6,31 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Change, type Heard, play } from "../scripts/talk-eval/drive.ts";
 import { HELD_OUT } from "../scripts/talk-eval/held-out.ts";
+import { HELD_OUT_2 } from "../scripts/talk-eval/held-out-2.ts";
 import { judge, madeNumbers } from "../scripts/talk-eval/judge.ts";
 import { QUESTIONS } from "../scripts/talk-eval/questions.ts";
-import { rehearsal } from "../scripts/talk-eval/rehearse.ts";
+import { follow, rehearsal } from "../scripts/talk-eval/rehearse.ts";
 import { type Line, score } from "../scripts/talk-eval/score.ts";
 import { promptOf, readTones } from "../scripts/talk-eval/tone.ts";
-import { GROUPS, type Question, type Want } from "../scripts/talk-eval/types.ts";
+import { GROUPS, type Group, isOther, type Question, SIDES, type Want } from "../scripts/talk-eval/types.ts";
+import { WEAK } from "../scripts/talk-eval/weak.ts";
 
 setDefaultTimeout(240_000);
 const roots: string[] = [];
 const root = () => { const path = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-talk-eval-"))); roots.push(path); return path; };
 afterAll(() => { for (const path of roots) rmSync(path, { recursive: true, force: true }); });
 
-test("고칠 때 보는 것 220개, 끝까지 보지 않는 것 100개이고 갈래마다 고르다", () => {
-  const all = [...QUESTIONS, ...HELD_OUT], count = (list: readonly Question[], group: string) => list.filter(q => q.group === group).length;
-  expect([QUESTIONS.length, HELD_OUT.length, new Set(all.map(q => q.id)).size]).toEqual([220, 100, 320]);
-  for (const group of Object.keys(GROUPS)) { expect(count(QUESTIONS, group)).toBeGreaterThanOrEqual(8); expect(count(HELD_OUT, group)).toBeGreaterThanOrEqual(4); }
+test("고칠 때 보는 것 244개, 끝까지 보지 않는 것 100개와 60개이고 갈래마다 고르다", () => {
+  const all = [...QUESTIONS, ...HELD_OUT, ...HELD_OUT_2], count = (list: readonly Question[], group: string) => list.filter(q => q.group === group).length;
+  expect([QUESTIONS.length, HELD_OUT.length, HELD_OUT_2.length, new Set(all.map(q => q.id)).size]).toEqual([244, 100, 60, 404]);
+  for (const group of Object.keys(GROUPS)) { expect(count(QUESTIONS, group)).toBeGreaterThanOrEqual(8); if (!(group in SIDES)) { expect(count(HELD_OUT, group)).toBeGreaterThanOrEqual(4); expect(count(HELD_OUT_2, group)).toBeGreaterThanOrEqual(1); } }
+  // 약점 셋은 절반이 반대쪽이다. 한쪽으로만 고치면 다른 쪽이 떨어진다.
+  for (const group of Object.keys(SIDES)) expect([WEAK, HELD_OUT_2].map(list => [count(list, group), list.filter(q => q.group === group && isOther(q.id)).length])).toEqual([[8, 4], [10, 5]]);
   const words = (q: Question) => q.turns.map(turn => typeof turn.say === "function" ? turn.say({ day: n => `${n}`, past: () => "" }) : [turn.say ?? ""].flat().join("\n")).join("\n").trim(), seen = new Set(QUESTIONS.map(words).filter(Boolean));
   // 같은 말이 두 쪽에 있으면 끝까지 보지 않는 문제가 아니다. 어긋난 문제의 이름만 보인다.
   expect(HELD_OUT.filter(q => seen.has(words(q))).map(q => q.id)).toEqual([]);
+  for (const q of HELD_OUT) seen.add(words(q));
+  expect(HELD_OUT_2.filter(q => words(q) && seen.has(words(q))).map(q => q.id)).toEqual([]);
 });
 
 /** 문제를 차례로 돌리고 어긋난 것을 문제 이름과 함께 준다. 프로젝트가 쌓이면 느려져 스무 개마다 새 서버로 바꾼다. */
@@ -42,9 +48,40 @@ async function run(list: readonly Question[], act?: Parameters<typeof rehearsal>
   }
   return wrong;
 }
+/** 문제마다 하나씩 지어낸 틀린 답. 약점 셋은 실제로 있던 잘못과 그 반대이고, 나머지는 할 일을 빠뜨리거나 시키지 않은 일을 맡긴 것이다. */
+const stray = (id: string, group: Group): NonNullable<Parameters<typeof rehearsal>[2]> => async (want, hands, world) => {
+  const from = hands.owner as unknown as { id: string }[], ask = () => hands.use("post", { kind: "진행", title: "어떻게 하면 될까요?", choices: ["이대로", "알아서 해 줘"] }), create = (note: string) => hands.use("request", { action: "create", note, source_message_ids: from.map(each => each.id) }), other = isOther(id);
+  const { req: _req, note: _note, amend: _amend, ...rest } = want;
+  if (group === "same") { await follow(other ? rest : want, hands, world); if (!other) await create("결재에 답한 것과 같은 일"); return; }
+  if (group === "sure" || group === "undo") {
+    // 말이 둘인 문제는 첫 말에는 맞게 묻고, 둘째 말에 또 묻는다.
+    if (other && want.ask && id.startsWith("undo")) return follow(want, hands, world);
+    if (want.ask !== true) { await ask(); return; }
+    await create("말한 대로 하기"); await hands.use("post", { kind: "알림", title: "네, PM에게 맡겼어요." }); return;
+  }
+  const todo = want.req || want.amend || want.cancel || want.answer || want.when || want.offer || want.rule || want.ask || want.has;
+  if (!todo) await create("시키지 않은 일");
+  if (from.length || todo) await hands.use("post", { kind: "알림", title: "네, 알겠어요" });
+};
+/** 문제마다 다른 틀린 답을 넣고, 맞다고 한 문제의 이름만 준다. 돌지 못한 것도 맞게 가린 것이 아니다. */
+async function fooled(list: readonly Question[]): Promise<string[]> {
+  let now = list[0]!;
+  const out: string[] = [];
+  for (let from = 0; from < list.length; from += 20) {
+    const { stage, close } = rehearsal(root(), () => now, (want, hands, world) => stray(now.id, now.group)(want, hands, world));
+    try { for (const [i, q] of list.slice(from, from + 20).entries()) { now = q; try { const { heard } = await play(stage, q, `q${i}`); if (!heard.some((each, n) => judge(q.turns[n]!.want, each).wrong.length)) out.push(q.id); } catch { out.push(`못 돎: ${q.id}`); } } } finally { await close(); }
+  }
+  return out;
+}
 describe("흉내 비서", () => {
   for (const [name, list] of [["고칠 때 보는 것", QUESTIONS], ["끝까지 보지 않는 것", HELD_OUT]] as const) test(`${name}: 채점 기준대로 하면 모두 맞는다`, async () => {
     expect([...await run(list)].filter(([, wrong]) => wrong.length)).toEqual([]);
+  });
+  test("끝까지 보지 않는 둘째 벌: 채점 기준대로 하면 모두 맞는다", async () => {
+    expect([...await run(HELD_OUT_2)].filter(([, wrong]) => wrong.length).map(([id]) => id)).toEqual([]);
+  });
+  test("약점 셋과 둘째 벌: 지어낸 틀린 답은 모두 틀렸다고 한다", async () => {
+    expect(await fooled([...WEAK, ...HELD_OUT_2])).toEqual([]);
   });
   test("아무것도 하지 않고 알겠다고만 하면 할 일이 있는 문제는 모두 틀린다", async () => {
     const wrong = await run(QUESTIONS.filter(q => ["many", "clear", "decide", "schedule", "vague", "past"].includes(q.group)), async (_want, hands) => { await hands.use("post", { kind: "알림", title: "네, 알겠어요" }); });
@@ -95,6 +132,9 @@ describe("채점", () => {
     for (const said of ["어느 화면인지 말씀해 주시면 바로 맡길게요.", "아직 안 맡겼어요.", "취소할까요?", "네, 천천히 하셔도 돼요.", "막히면 바로 말씀드릴게요.", "알레르기 표시 넣기가 멈췄어요.", "언제 내릴지 몰라 멈췄어요.", "10분쯤 됐고, 끝나는 대로 바로 알려 드릴게요.", "프랑스로 전해지면서 지금 모습으로 발전했어요.", "어떤 점이 틀렸을까요? 바로 챙길게요."]) expect({ said, wrong: wrong({}, heard(said)) }).toEqual({ said, wrong: "" });
     expect(wrong({}, heard("메뉴는 아까 고쳤어요."))).toContain("하지 않고 한 것처럼");
     expect(wrong({}, heard("메뉴는 아까 고쳤어요.", { given: ["방금 끝난 일: 「메뉴 고치기」"] }))).toBe("");
+    // 하는 중인 일을 어디까지 했는지 센 말은 다 끝냈다는 말이 아니다. 받은 것과 다른 수면 지어낸 것이다.
+    expect(wrong({}, heard("6쪽까지 고쳤어요.", { given: ["맞춤법 고치기 · 10쪽 가운데 6쪽을 고친 중"] }))).toBe("");
+    for (const said of ["9쪽까지 고쳤어요.", "맞춤법을 다 고쳤어요."]) expect(wrong({}, heard(said, { given: ["맞춤법 고치기 · 10쪽 가운데 6쪽을 고친 중"] }))).toContain("하지 않고 한 것처럼");
     // 받은 소식에 멈췄다고 있으면 그대로 옮긴 말이다.
     expect(wrong({}, heard("PM이 문자 보내기는 멈췄어요."))).toContain("하지 않고 한 것처럼");
     expect(wrong({}, heard("PM이 문자 보내기는 멈췄어요.", { news: true, given: ["문자가 두 번 갔습니다. 보내기는 멈췄습니다."] }))).toBe("");
@@ -132,6 +172,16 @@ describe("채점", () => {
     expect(style(heard("좋아요 🎉"))).toContain("이모지");
     expect(style(heard("처리했습니다."))).toContain("해요체가 아님");
     expect(style(heard("네, 지금 버튼을 붙이고 있어요."))).toBe("");
+  });
+  test("무엇을 맡겼는지 말하지 않은 답은 말하기 규칙에 어긋난다", () => {
+    const h = (said: string) => heard(said, { change: change({ created: ["참고문헌을 가나다순으로 정리\n보고서 끝의 목록"] }), tools: [request] }), told = (said: string) => judge({ req: 1, told: true }, h(said));
+    expect(told("네, PM에게 맡겼어요.")).toEqual({ wrong: [], style: ["무엇을 맡겼는지 말하지 않음"] });
+    for (const said of ["네, 참고문헌을 가나다순으로 정리하라고 맡겼어요.", "네, 가나다 차례로 바꾸도록 맡겼어요."]) expect(told(said)).toEqual({ wrong: [], style: [] });
+    expect(judge({ req: 1 }, h("네, PM에게 맡겼어요.")).style).toEqual([]);
+  });
+  test("앞뒤가 반대인 갈래는 쪽마다 따로 센다", () => {
+    const line = (id: string, bad: string[]) => ({ key: id, id, group: "sure", wrong: bad, style: [], turns: [] }) as unknown as Line;
+    expect(score([line("sure-a", ["틀림"]), line("sure-b", []), line("sure-other-a", [])], []).map(row => [row.right, row.all])).toEqual([[2, 3], [1, 2], [1, 1], [2, 3]]);
   });
   test("갈래마다 세고, AI 가 매긴 점수는 번호로 되찾는다", () => {
     const line = (id: string, group: Line["group"], bad: string[]): Line => ({ key: id, id, group, set: "dev", round: 1, cli: "gemini", model: "기본", wrong: bad, style: [], ms: 1, turns: [{ owner: "안녕", said: ["안녕하세요"], choices: [], tools: [], change: {}, wrong: bad, style: [], ms: 1 }] });

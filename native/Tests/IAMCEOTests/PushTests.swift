@@ -365,8 +365,9 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(service.state, .enabled)
         let device = try await api.pushDevice(id: service.installationID)
         XCTAssertEqual(device.enabled, true)
-        // 앱을 다시 켜도 지난 끄기를 마저 보내지 않는다.
-        let restored = PushNotificationService(provider: MockPushOS(), environment: .sandbox, defaults: defaults)
+        // 앱을 다시 켜도 지난 끄기를 마저 보내지 않는다. iPhone 의 알림 허용은 앱을 다시 켜도 그대로다.
+        let relaunched = MockPushOS(); relaunched.current = os.current
+        let restored = PushNotificationService(provider: relaunched, environment: .sandbox, defaults: defaults)
         restored.setHost(try host(api)); await restored.foreground()
         let after = try await api.pushDevice(id: service.installationID)
         XCTAssertEqual(after.enabled, true)

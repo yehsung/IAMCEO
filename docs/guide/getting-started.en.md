@@ -103,6 +103,7 @@ Instructions, reports, decisions and files work with any of the three. A few thi
 |---|---|---|---|
 | Deliver messages while working | Yes | No. Read when the current turn ends | No. Read when the current turn ends |
 | Start with the recommendation | Yes | No. Waits for your answer | Yes |
+| Take turns with heavy builds | Yes | Only builds the lead hands to IAMCEO. Builds run straight from its shell do not wait their turn | Yes |
 | Answer tool approvals in the app | Allow or deny card | A card with the choices shown in the terminal | Allow or deny card |
 | Sign in from the app | Yes | Yes | Sign-in only. The first-run setup (terms) is done in Terminal |
 | Add a session you opened yourself (`iamceo join`) | Yes | No instructions provided | No instructions provided |

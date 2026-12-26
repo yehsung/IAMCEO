@@ -134,6 +134,8 @@ describe("Claude", () => {
     const waiting = run(buildHookOf(t, second.id)!.hooks[0]!.command, call(dir, { command: "swift build" }));
     await t.waitFor("줄", () => buildLane(t.store)!.state().waiting.length === 1);
     const res = await t.api("POST", `/api/build-queue/${buildLane(t.store)!.state().waiting[0]!.ticket}/skip`);
+    // auto 칸은 모든 답에 있다. 없으면 앱이 옛 서버로 본다.
+    expect(await res.clone().json()).toMatchObject({ auto: false });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ waiting: [] });
     expect((await waiting)!.updatedInput).toBeTruthy();

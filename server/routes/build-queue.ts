@@ -29,7 +29,7 @@ export function buildQueueRoutes({ store, route, parseBody, strictQuery }: Route
       strictQuery(url, []);
       const lane = buildLane(store);
       if (!lane) throw new ApiError(409, ERROR_CODES.build_queue_off.ko, "build_queue_off");
-      return Response.json(lane.skip(ticket!));
+      return Response.json({ auto: false, ...lane.skip(ticket!) } satisfies BuildQueueState);
     }),
   ];
 }

@@ -150,6 +150,7 @@ struct ConnectionView: View {
             focusFirstField()
         }
         .onChange(of: store.credentialRestore) { _, _ in focusFirstField() }
+        .modifier(SettingsTitleBand())
         #endif
     }
 
@@ -190,8 +191,9 @@ struct ConnectionView: View {
 
     /// web .su-code: a thick glass card (radius 30, tint .66), every child 12 apart.
     private var card: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SetupBrand()
+        let centered = CE.macClean
+        return VStack(alignment: centered ? .center : .leading, spacing: 12) {
+            if centered { BrandMark(size: 64).padding(.bottom, 4) } else { SetupBrand() }
             Text(isMac ? "AI 팀에 연결" : "Mac과 연결").font(SetupFont.title).tracking(isMac ? -0.5 : 0).foregroundStyle(CE.ink)
                 .ceLineHeight(24, 1.3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -200,8 +202,9 @@ struct ConnectionView: View {
             Text("한 번 연결하면 다음부터는 자동으로 연결합니다.")
                 .font(SetupFont.lead).foregroundStyle(CE.ink2)
                 .ceLineHeight(14.5, 1.55)
+                .multilineTextAlignment(centered ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 6)
+                .padding(.bottom, centered ? 12 : 6)
             credentialNotice
             #if os(iOS)
             if restoringConnection {
@@ -251,7 +254,19 @@ struct ConnectionView: View {
                 .accessibilityElement(children: .combine)
             } else if let connectionError { SetupError(connectionError) }
             orDivider
-            DisclosureGroup("다른 컴퓨터의 서버에 연결", isExpanded: $showManual) { manualFields }
+            if centered {
+                Button { withAnimation(CEMotion.fold) { showManual.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text("다른 컴퓨터의 서버에 연결")
+                        Image(systemName: showManual ? "chevron.up" : "chevron.down").font(.ceSystem(size: 10, weight: .semibold)).accessibilityHidden(true)
+                    }
+                }
+                .ceSecondaryButton().controlSize(.small)
+                .accessibilityValue(showManual ? "펼침" : "접힘")
+                if showManual { VStack(alignment: .leading, spacing: 12) { manualFields }.padding(.top, 4) }
+            } else {
+                DisclosureGroup("다른 컴퓨터의 서버에 연결", isExpanded: $showManual) { manualFields }
+            }
             #endif
             // 0.5.0: 처음 쓰는 사람은 '이 Mac에서 시작'만 누르면 된다. 접속 코드를 찾는 명령은 다른 서버에 연결하거나 연결이 안 될 때만 보인다.
             if !isMac || showManual || connectionError != nil { foot }
@@ -365,9 +380,9 @@ struct ConnectionView: View {
 
     private var orDivider: some View {
         HStack(spacing: 10) {
-            Rectangle().fill(CE.line).frame(height: 1)
+            if !CE.macClean { Rectangle().fill(CE.line).frame(height: 1) }
             Text("또는").font(CEFont.meta).foregroundStyle(CE.ink3)
-            Rectangle().fill(CE.line).frame(height: 1)
+            if !CE.macClean { Rectangle().fill(CE.line).frame(height: 1) }
         }
         .padding(.vertical, 2)
         .accessibilityHidden(true)
@@ -435,18 +450,22 @@ struct ConnectionView: View {
                 .lineSpacing(SetupFont.hintLeading)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            // Mac 깔끔: 긴 명령은 가운데를 줄이지 않고 줄을 바꿔 전체를 보인다.
+            let wraps = CE.macClean && ServerAccessCommand.isLong(accessCommand)
+            let chip = RoundedRectangle(cornerRadius: wraps ? CERadius.control : 15, style: .continuous)
             Button { copyAccessCommand() } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: wraps ? 10 : 7) {
                     Image(systemName: "terminal").font(.ceSystem(size: 10.5, weight: .semibold)).foregroundStyle(CE.ink2)
-                    Text(accessCommand).font(SetupFont.code).foregroundStyle(CE.ink).lineLimit(1)
-                        .truncationMode(.middle)
+                    Text(accessCommand).font(SetupFont.code).foregroundStyle(CE.ink).lineLimit(wraps ? nil : 1)
+                        .truncationMode(.middle).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: wraps)
                     Text(copiedCommand ? "복사함" : "복사").font(CEFont.meta.weight(.semibold))
                         .foregroundStyle(copiedCommand ? CE.success : CE.accent)
                         .fixedSize()
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, wraps ? 14 : 12).padding(.vertical, wraps ? 9 : 0)
                 .frame(minHeight: 30)
-                .background(CE.wash.opacity(0.08), in: CECapsule())
+                .background { if wraps { chip.fill(CE.quietFill) } else { CECapsule().fill(CE.wash.opacity(0.08)) } }
                 .overlay { CECapsule().strokeBorder(CE.setupRim(CE.line)) }
                 .frame(minHeight: isMac ? nil : 44)
                 .contentShape(Rectangle())

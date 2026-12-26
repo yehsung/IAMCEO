@@ -1001,8 +1001,27 @@ struct ProjectSidebar: View {
             .padding(.horizontal, 8).padding(.bottom, 8)
         }
         .scrollIndicators(.never)
-        .ceBar(.bottom) { footer }
+        .modifier(RailFooterDock(footer: footer))
         .background { SidebarSurface() }
+    }
+
+    /// 목록 아래에 붙는 줄. 시스템 막대는 목록과의 사이에 선을 긋는다. Mac 깔끔은 선 없이 목록이 바탕색 속으로 스러지게 한다.
+    private struct RailFooterDock<Footer: View>: ViewModifier {
+        let footer: Footer
+        func body(content: Content) -> some View {
+            if CE.macClean {
+                content.safeAreaInset(edge: .bottom, spacing: 0) {
+                    footer.background {
+                        CE.railFill.overlay(alignment: .top) {
+                            LinearGradient(colors: [CE.railFill.opacity(0), CE.railFill], startPoint: .top, endPoint: .bottom).frame(height: 16).offset(y: -16)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+            } else {
+                content.ceBar(.bottom) { footer }
+            }
+        }
     }
 
     private var brand: some View {
@@ -1028,6 +1047,10 @@ struct ProjectSidebar: View {
             HStack(spacing: 10) {
                 // 0.3.4: 비서 모드 프로젝트는 그 비서(아잉이)로 구분한다.
                 if let character = store.secretaryCharacter(of: project) { SecretaryAvatar(character: character, size: 32).padding(.leading, -4) }
+                // Mac 깔끔: 아잉이가 없는 프로젝트도 같은 자리에 폴더를 두어 이름이 한 줄로 시작한다(iPhone 메뉴와 같다).
+                else if CE.macClean {
+                    Image(systemName: "folder").font(.ceSystem(size: 15)).foregroundStyle(CE.ink2).frame(width: 32, height: 32).padding(.leading, -4).accessibilityHidden(true)
+                }
                 // web .pj__main: name 14.5/600 and sub 12, both at line-height 1.3, 1px apart (≈ 3pt here).
                 VStack(alignment: .leading, spacing: 3) {
                     Text(project.name).font(.ceSystem(size: 14.5, weight: .semibold)).tracking(-0.15)
@@ -1079,7 +1102,7 @@ struct ProjectSidebar: View {
     /// 한 줄: 왼쪽 연결 상태(누르면 동기화), 오른쪽 아이콘 셋. 같은 일은 메뉴 막대에도 있다.
     private var footer: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 4)
+            if !CE.macClean { Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 4) }
             HStack(spacing: 2) {
                 connectionMark.frame(maxWidth: .infinity, alignment: .leading)
                 Button { router.showArchive = true } label: { footerIcon("archivebox") }
@@ -1110,7 +1133,7 @@ struct ProjectSidebar: View {
         } label: {
             HStack(spacing: 7) {
                 Circle().fill(state.color).frame(width: 7, height: 7)
-                    .shadow(color: state.glow ? state.color.opacity(0.7) : .clear, radius: 4)
+                    .shadow(color: state.glow && !CE.macClean ? state.color.opacity(0.7) : .clear, radius: 4)
                 Text(state.text).font(.ceSystem(size: 12.5)).foregroundStyle(state.danger ? CE.danger : CE.ink2).lineLimit(1)
                 Spacer(minLength: 4)
                 if store.isLoading { ProgressView().controlSize(.mini) }
@@ -1183,7 +1206,7 @@ private struct RailRowStyle: ButtonStyle {
         @Environment(\.isEnabled) private var isEnabled
         @State private var hovering = false
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: CERadius.row, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: CE.macClean ? CERadius.control : CERadius.row, style: .continuous)
             let lit = isEnabled && (hovering || configuration.isPressed)
             let themedSelection = selected && !CE.isStandard
             configuration.label
@@ -1212,11 +1235,15 @@ private struct RailRowStyle: ButtonStyle {
 /// it a solid colour with a line at its trailing edge. Reduce Transparency: solid in every theme.
 private struct SidebarSurface: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
         let style = CE.style
         Group {
             if style.isStandard {
                 Color.clear
+            } else if CE.macClean {
+                // 면의 차이로만 나눈다. '대비 높이기'에서만 선을 둔다.
+                CE.railFill.overlay(alignment: .trailing) { if contrast == .increased { Rectangle().fill(CE.lineStrong).frame(width: 1) } }
             } else if style.sidebar == .solid || reduceTransparency {
                 CE.palette.sidebar
                     .overlay(alignment: .trailing) { Rectangle().fill(CE.line).frame(width: style.borderWidth) }

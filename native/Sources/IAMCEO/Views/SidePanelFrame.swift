@@ -120,6 +120,104 @@ import SwiftUI
 
 // MARK: - 칸 안의 부품
 
+/// 카드로 나눈 칸(Mac 깔끔)의 여백. 다른 테마는 선으로 나눈 지금 모양이라 칸 가장자리 여백(18) 하나뿐이다.
+enum PanelCardMetrics {
+    /// 칸 가장자리에서 카드까지.
+    static func edge(_ panel: SidePanel?) -> CGFloat { !CE.macClean ? 18 : panel == .now ? 10 : 12 }
+    /// 카드 가장자리에서 글까지. 결재 카드는 지금의 18.
+    static func inset(_ panel: SidePanel?) -> CGFloat { !CE.macClean ? 0 : panel == .now ? 14 : panel == .inbox ? 18 : 16 }
+    static func bottom(_ panel: SidePanel?) -> CGFloat { panel == .now ? 6 : 8 }
+    /// 묶음과 묶음 사이. 묶음이 스스로 위에 갖는다(빈 묶음의 자리가 벌어지지 않게).
+    static let gap: CGFloat = 10
+    /// 카드 속 줄의 앞자리(점·그림)와 거기서 글까지.
+    static let lead: CGFloat = 16
+    static let leadGap: CGFloat = 8
+}
+
+private struct PanelEdgePadding: ViewModifier {
+    @Environment(\.sidePanel) private var panel
+    func body(content: Content) -> some View { content.padding(.horizontal, PanelCardMetrics.edge(panel)) }
+}
+
+private struct PanelInsetPadding: ViewModifier {
+    @Environment(\.sidePanel) private var panel
+    func body(content: Content) -> some View { content.padding(.horizontal, PanelCardMetrics.inset(panel)) }
+}
+
+/// 칸의 카드 한 장(Mac 깔끔). 단색 면 하나뿐이라 스크롤할 때 더 칠하는 것이 없다. 수백 줄이 될 수 있는 목록은 이것으로 감싸지 않는다.
+private struct PanelCard: ViewModifier {
+    @Environment(\.sidePanel) private var panel
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, PanelCardMetrics.inset(panel)).padding(.bottom, PanelCardMetrics.bottom(panel))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { MacCardFill(shape: RoundedRectangle(cornerRadius: CERadius.card, style: .continuous)) }
+            .environment(\.ceInsideGlass, true)
+    }
+}
+
+extension View {
+    /// 칸의 목록을 감싸는 좌우 여백.
+    func panelEdge() -> some View { modifier(PanelEdgePadding()) }
+    /// 카드 밖(바탕 위)의 글을 카드 속 글과 같은 줄에서 시작하게 한다. 다른 테마에서는 0.
+    func panelInset() -> some View { modifier(PanelInsetPadding()) }
+    /// Mac 깔끔에서만 카드로 감싼다. 다른 테마에서는 아무것도 바꾸지 않는다.
+    @ViewBuilder func panelCard() -> some View { if CE.macClean { modifier(PanelCard()) } else { self } }
+}
+
+extension View {
+    /// 카드 속 줄의 앞자리(Mac 깔끔): 점과 그림이 모두 폭 16 가운데, 제목 첫 줄 높이에 온다. 글까지는 `PanelCardMetrics.leadGap`.
+    func panelLead() -> some View { frame(width: PanelCardMetrics.lead).alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 } }
+}
+
+/// 긴 목록에서 그 줄이 첫 줄인지 끝 줄인지.
+struct PanelListPlace: Equatable {
+    var first: Bool
+    var last: Bool
+    init(first: Bool, last: Bool) { self.first = first; self.last = last }
+    init(_ index: Int, of count: Int) { first = index == 0; last = index == count - 1 }
+}
+
+/// 수백 줄이 될 수 있는 목록의 카드(Mac 깔끔). 긴 카드 하나를 칠하지 않고 줄마다 제 면을 그린다. 첫 줄 위와 끝 줄 아래만 둥글다.
+struct PanelListFace: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let place: PanelListPlace
+    var body: some View {
+        let top = place.first ? CERadius.card : 0, bottom = place.last ? CERadius.card : 0
+        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
+        shape.fill(CE.palette.leadBubble)
+            .overlay { if contrast == .increased { shape.strokeBorder(CE.lineStrong) } }
+            // 줄 높이가 소수로 떨어져도 이음매가 보이지 않게 아래 줄과 1 겹친다.
+            .padding(.bottom, place.last ? 0 : -1)
+            .allowsHitTesting(false)
+    }
+}
+
+/// 카드 여백과 줄의 면을 함께. 자리가 없으면(카드 하나에 든 줄, 다른 테마) 아무것도 바꾸지 않는다.
+struct PanelListRow: ViewModifier {
+    @Environment(\.sidePanel) private var panel
+    let place: PanelListPlace?
+    func body(content: Content) -> some View {
+        if let place {
+            content
+                .padding(.horizontal, PanelCardMetrics.inset(panel))
+                .padding(.top, place.first ? 6 : 0).padding(.bottom, place.last ? 6 : 0)
+                .background { PanelListFace(place: place) }
+                .environment(\.ceInsideGlass, true)
+        } else { content }
+    }
+}
+
+/// 첫 화면의 목록이 칸 위에서 칼로 자른 듯 끊기지 않게 하는 바탕색 한 장(Mac 깔끔).
+struct PanelCeiling: View {
+    var body: some View {
+        if CE.macClean {
+            LinearGradient(colors: [CE.bg, CE.bg.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 16)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
 private struct SidePanelAim: Equatable {
     var open: String?
     var jumps: Int
@@ -157,6 +255,7 @@ struct SidePanelStack<Root: View, Detail: View>: View {
             root()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.ceTabVisible, tabVisible && rootDrawn)
+                .overlay(alignment: .top) { PanelCeiling() }
                 .ceSlide(reduceMotion ? 0 : -0.3 * width * depth)
                 .opacity(rootDrawn ? reduceMotion ? Double(1 - depth) : 1 : 0)
                 .allowsHitTesting(!inside)
@@ -252,7 +351,7 @@ struct SidePanelBar<Trailing: View>: View {
         }
         .padding(.leading, 8).padding(.trailing, 14)
         .frame(height: 44)
-        .overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) }
+        .overlay(alignment: .bottom) { if !CE.macClean { Rectangle().fill(CE.line).frame(height: 1) } }
         .background {
             if let panel {
                 Button("뒤로", action: onBack).keyboardShortcut("[", modifiers: .command).disabled(!router.shows(panel.destination)).hidden()
@@ -265,18 +364,48 @@ extension SidePanelBar where Trailing == EmptyView {
     init(back: String, title: String, onBack: @escaping () -> Void) { self.init(back: back, title: title, onBack: onBack) { EmptyView() } }
 }
 
-/// 칸 안의 묶음: 제목(13/600)과 수, 오른쪽 단추. 카드 모양이 없다.
+/// 칸 안의 묶음: 제목과 수, 오른쪽 단추. Mac 깔끔은 카드 하나 안에 머리와 줄이 든다.
+/// `boxed: false` 는 머리만 바탕 위에 두고 줄이 저마다 카드가 된다(`SidePanelRow(plate:)`). 다른 테마는 카드 없이 선으로 나눈다.
 struct SidePanelSection<Content: View>: View {
     private let title: String
     private let count: Int?
     private let actionTitle: String?
     private let action: (() -> Void)?
+    /// 단추가 다른 곳으로 간다('모두 보기'). 하는 단추('추천대로 모두 결정')에는 › 를 붙이지 않는다.
+    private let leads: Bool
+    private let boxed: Bool
     private let content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    init(_ title: String, count: Int? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title; self.count = count; self.actionTitle = actionTitle; self.action = action; self.content = content()
+    @Environment(\.sidePanel) private var panel
+    init(_ title: String, count: Int? = nil, actionTitle: String? = nil, leads: Bool = false, boxed: Bool = true, action: (() -> Void)? = nil,
+         @ViewBuilder content: () -> Content) {
+        self.title = title; self.count = count; self.actionTitle = actionTitle; self.leads = leads; self.boxed = boxed; self.action = action
+        self.content = content()
     }
-    var body: some View {
+    var body: some View { if CE.macClean { clean } else { lined } }
+
+    @ViewBuilder private var clean: some View {
+        let inset = PanelCardMetrics.inset(panel)
+        Group {
+            if boxed {
+                VStack(alignment: .leading, spacing: 0) { cleanHead.padding(.top, 10).padding(.bottom, 2); content }.panelCard()
+            } else {
+                VStack(alignment: .leading, spacing: 0) { cleanHead.padding(.top, 10).padding(.bottom, 4).padding(.horizontal, inset); content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.top, PanelCardMetrics.gap)
+    }
+
+    private var cleanHead: some View {
+        PanelHead(title: title, count: count) {
+            if let actionTitle, let action {
+                if leads { PanelLeadButton(title: actionTitle, action: action) } else { Button(actionTitle, action: action).ceGhostButton().controlSize(.mini) }
+            }
+        }
+    }
+
+    private var lined: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 HStack(spacing: 7) {
@@ -301,17 +430,66 @@ struct SidePanelSection<Content: View>: View {
     }
 }
 
-/// 칸 안의 한 줄(최소 54, 현황은 44). 아래에 구분선 하나.
+/// 카드의 머리(Mac 깔끔): 제목 14/600, 수, 오른쪽 끝에 단추.
+struct PanelHead<Trailing: View>: View {
+    let title: String
+    var count: Int?
+    var meta: String?
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        HStack(spacing: 7) {
+            HStack(spacing: 7) {
+                Text(title).font(.ceSystem(size: 14, weight: .semibold)).foregroundStyle(CE.ink).lineLimit(1)
+                if let count {
+                    Text(verbatim: "\(count)").font(.ceSystem(size: 14)).monospacedDigit().foregroundStyle(CE.ink3)
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : CEMotion.change, value: count)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if let meta, !meta.isEmpty { Text(meta).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1) }
+            Spacer(minLength: 8)
+            trailing
+        }
+        .frame(minHeight: 28)
+    }
+}
+
+/// 카드 머리의 '모두 보기 ›': 다른 곳으로 간다. 글 끝이 카드 속 글 끝과 맞고, 올리면 옅은 면이 글보다 8 넓게 뜬다.
+struct PanelLeadButton: View {
+    let title: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(title).font(.ceSystem(size: 12.5, weight: .medium)).lineLimit(1)
+                Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(CE.ink2)
+            .padding(.horizontal, 8).frame(height: 26)
+        }
+        .buttonStyle(RowButtonStyle(radius: CERadius.r(8)))
+        .fixedSize()
+        .padding(.trailing, -8)
+    }
+}
+
+/// 칸 안의 한 줄(최소 54, 현황은 44). 아래에 구분선 하나. Mac 깔끔은 선이 없고, `plate` 면 줄 하나가 카드 하나다.
 struct SidePanelRow<Label: View>: View {
+    @Environment(\.sidePanel) private var panel
     private let minHeight: CGFloat
     private let chevron: Bool
+    private let plate: Bool
     private let help: String?
     private let action: () -> Void
     private let label: Label
-    init(minHeight: CGFloat = 54, chevron: Bool = true, help: String? = nil, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
-        self.minHeight = minHeight; self.chevron = chevron; self.help = help; self.action = action; self.label = label()
+    init(minHeight: CGFloat = 54, chevron: Bool = true, plate: Bool = false, help: String? = nil, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.minHeight = minHeight; self.chevron = chevron; self.plate = plate; self.help = help; self.action = action; self.label = label()
     }
     var body: some View {
+        let clean = CE.macClean, card = clean && plate
         Button(action: action) {
             HStack(spacing: 10) {
                 label.frame(maxWidth: .infinity, alignment: .leading)
@@ -320,27 +498,34 @@ struct SidePanelRow<Label: View>: View {
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.vertical, 7).padding(.horizontal, 8)
-            .frame(minHeight: minHeight)
+            .padding(.vertical, 7).padding(.horizontal, card ? PanelCardMetrics.inset(panel) : 8)
+            .frame(minHeight: card ? max(58, minHeight) : minHeight)
         }
-        .buttonStyle(RowButtonStyle(radius: CERadius.row))
+        .buttonStyle(RowButtonStyle(radius: card ? CERadius.card : clean ? CERadius.control : CERadius.row))
+        .background { if card { MacCardFill(shape: RoundedRectangle(cornerRadius: CERadius.card, style: .continuous)) } }
         // 마우스를 올린 면은 글보다 8 넓게, 글은 묶음 제목과 같은 자리에.
-        .padding(.horizontal, -8)
-        .overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) }
+        .padding(.horizontal, card ? 0 : -8)
+        .padding(.vertical, card ? 4 : 0)
+        .overlay(alignment: .bottom) { if !clean { Rectangle().fill(CE.line).frame(height: 1) } }
         .help(help ?? "")
     }
 }
 
 /// 칸의 바탕. 대화 위를 지나갈 때 글이 비치지 않게 창 배경의 같은 자리를 깔고 그 위에 아주 옅은 면을 얹는다.
+/// Mac 깔끔은 대화와 같은 단색 한 장이고, 칸은 그 위의 카드로 나뉜다.
 struct SidePanelSurface: View {
     var body: some View {
         ZStack {
-            #if os(macOS)
-            BackdropSlice()
-            #else
-            CE.bg
-            #endif
-            CE.wash.opacity(0.022)
+            if CE.macClean {
+                CE.bg
+            } else {
+                #if os(macOS)
+                BackdropSlice()
+                #else
+                CE.bg
+                #endif
+                CE.wash.opacity(0.022)
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -383,7 +568,9 @@ struct SidePanelFrame: View {
         .frame(maxHeight: .infinity)
         .clipShape(PanelEdge(visible: edge))
         .overlay(alignment: .leading) {
+            // Mac 깔끔은 카드가 경계를 만든다. 대화를 덮을 때와 카드가 없는 자료 읽기에서만 선을 둔다.
             Rectangle().fill(CE.line).frame(width: 1).ceSlide(PanelTrack.travel - edge)
+                .opacity(!CE.macClean || over || track.shown == .files && router.fileID != nil ? 1 : 0)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
         .environment(\.panelMoving, track.busy)
@@ -465,7 +652,7 @@ struct PanelSwitcher: View {
             HStack(spacing: 0) { ForEach(SidePanel.allCases) { segment($0) } }
                 .background(alignment: .leading) { thumb }
                 .padding(2)
-                .background(CE.wash.opacity(CE.isStandard ? 0.075 : 0.06), in: CECapsule())
+                .background(CE.switchTrack, in: CECapsule())
                 .overlay { if !CE.isStandard && !CE.borderless { CECapsule().strokeBorder(CE.line, lineWidth: CE.borderWidth) } }
                 .accessibilityElement(children: .contain)
             toggle
@@ -476,7 +663,7 @@ struct PanelSwitcher: View {
     @ViewBuilder private var thumb: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(13), style: .continuous)
         Group {
-            if CE.isStandard { shape.fill(CE.wash.opacity(0.17)) } else { ThemedSelection(shape: shape) }
+            if CE.isStandard || CE.macClean { shape.fill(CE.switchThumb) } else { ThemedSelection(shape: shape) }
         }
         .frame(width: Self.cell.width, height: Self.cell.height)
         .offset(x: CGFloat(router.panel.order) * Self.cell.width)

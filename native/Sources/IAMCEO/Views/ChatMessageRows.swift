@@ -519,7 +519,8 @@ struct ChatDaySeparator: View {
     var plain = false
     var body: some View {
         if plain {
-            Text(label).font(CEFont.tech(.caption2)).foregroundStyle(CE.ink3)
+            // Mac 은 고정폭 글꼴 대신 다른 작은 글과 같은 12, 숫자만 고정폭.
+            Text(label).font(CE.macClean ? CEFont.caption.monospacedDigit() : CEFont.tech(.caption2)).foregroundStyle(CE.ink3)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)
                 .accessibilityAddTraits(.isHeader)

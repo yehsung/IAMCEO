@@ -314,9 +314,11 @@ struct InboxKeyCap: View {
     let text: String
     var size: CGFloat = 20
     var width: CGFloat?
+    /// 고른 선택지 위: 면이 밝아 ink2 로는 읽기 어렵다.
+    var strong = false
     var body: some View {
         Text(verbatim: text)
-            .font(.ceSystem(size: size > 20 ? 12 : 11, weight: .medium)).monospacedDigit().foregroundStyle(CE.ink2)
+            .font(.ceSystem(size: size > 20 ? 12 : 11, weight: .medium)).monospacedDigit().foregroundStyle(strong ? CE.ink : CE.ink2)
             .frame(width: width ?? size, height: size)
             .background(CE.wash.opacity(0.08), in: RoundedRectangle(cornerRadius: CERadius.r(size > 20 ? 6 : 5), style: .continuous))
     }
@@ -350,6 +352,16 @@ struct InboxKeyHint: View {
 
 // MARK: - 조각
 
+/// '추천' 알약(Mac 깔끔). 추천은 이 알약으로만 알린다: 줄을 채우면 이미 고른 것처럼 보이고, 되돌리기 어려운 답을 잘못 누르기 쉽다.
+struct RecommendedPill: View {
+    var body: some View {
+        Text("추천").font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(CE.ink)
+            .padding(.horizontal, 8).frame(height: 18)
+            .background(CE.chipFill, in: CECapsule())
+            .fixedSize()
+    }
+}
+
 /// 선택지 한 줄: 번호, 이름과 '추천', 설명, 고르면 체크. 고르기 전에는 추천도 같은 면이다.
 struct InboxPanelOption: View {
     let option: DecisionOption
@@ -364,16 +376,20 @@ struct InboxPanelOption: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
-        let notes = [recommended ? String(localized: "추천") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
+        let pill = recommended && CE.macClean
+        let notes = [recommended && !pill ? String(localized: "추천") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
                      option.needsNote ? String(localized: "메모 필요") : nil].compactMap { $0 }.joined(separator: " · ")
         Button(action: action) {
             HStack(spacing: 12) {
-                if let number { InboxKeyCap(text: "\(number)", size: 22).accessibilityHidden(true) }
+                if let number { InboxKeyCap(text: "\(number)", size: 22, strong: picked && CE.macClean).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 2) {
                     let name = Text(option.label).font(.ceSystem(size: 14.5, weight: .semibold)).foregroundStyle(isEnabled || picked ? CE.ink : CE.ink2)
                         .fixedSize(horizontal: false, vertical: true)
-                    if notes.isEmpty { name } else {
-                        let note = Text(notes).font(.ceSystem(size: 12)).foregroundStyle(CE.ink2)
+                    if notes.isEmpty, !pill { name } else {
+                        let note = HStack(spacing: 6) {
+                            if pill { RecommendedPill() }
+                            if !notes.isEmpty { Text(notes).font(.ceSystem(size: 12)).foregroundStyle(CE.ink2) }
+                        }
                         // 이름이 길면 꼬리말을 아랫줄로 내린다.
                         ViewThatFits(in: .horizontal) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) { name; note.fixedSize() }
@@ -407,8 +423,8 @@ struct InboxPanelOption: View {
     }
 
     private var fill: Color {
-        if picked { return CE.isStandard ? CE.violet.opacity(0.36) : CE.selectionFill }
-        if CE.borderless { return hovering && isEnabled ? CE.wash.opacity(0.08) : CE.controlFill }
+        if picked { return CE.isStandard ? CE.violet.opacity(0.36) : CE.pickedFill }
+        if CE.borderless { return hovering && isEnabled ? CE.optionHover : CE.controlFill }
         return CE.wash.opacity(hovering && isEnabled ? 0.085 : 0.05)
     }
 }
@@ -451,7 +467,7 @@ struct InboxPanelDecisionRow: View {
     var body: some View {
         let _ = MinuteClock.shared.minute
         let open = decision.status == "open"
-        SidePanelRow(action: action) {
+        SidePanelRow(plate: true, action: action) {
             HStack(spacing: 10) {
                 mark(open: open).frame(width: apart && open ? 18 : 9)
                 VStack(alignment: .leading, spacing: 2) {

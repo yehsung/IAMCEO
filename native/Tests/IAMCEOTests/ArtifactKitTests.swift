@@ -23,6 +23,29 @@ final class ArtifactKitTests: XCTestCase {
         XCTAssertTrue(doc.contains("<title>a&lt;b</title>"))
     }
 
+    /// 0.5.0 Mac 깔끔: 자료의 바탕만 앱의 바탕과 맞춘다. 키트 글자는 그대로 두고 뒤에 붙이며, 작성자가 정한 색이 늘 이긴다.
+    func testMacCleanPageSitsOnTheAppBackgroundWithoutTouchingTheKit() {
+        defer { ThemeStore.shared.preview(.standard, dark: true) }
+        let author = "<style>body{background:#fff}</style><p>본문</p>"
+        ThemeStore.shared.preview(.standard, dark: true)
+        let violet = ArtifactKit.document(author), violetFrame = ArtifactKit.sandboxDocument(author)
+        XCTAssertTrue(violet.contains("<style>" + ArtifactKit.css + "</style>"))
+        XCTAssertTrue(violetFrame.contains("height:100%;background:#090713}"))
+        ThemeStore.shared.preview(.clean, dark: true)
+        let page = ArtifactKit.document(author), frame = ArtifactKit.sandboxDocument(author)
+        if isMac {
+            let kit = page.range(of: ArtifactKit.css)!, calm = page.range(of: ArtifactKit.cleanCSS)!
+            XCTAssertLessThan(kit.upperBound, calm.lowerBound)
+            XCTAssertLessThan(calm.upperBound, page.range(of: "body{background:#fff}")!.lowerBound)
+            for rule in ArtifactKit.cleanCSS.split(separator: "\n") { XCTAssertTrue(rule.hasPrefix(":where("), String(rule)) }
+            XCTAssertTrue(ArtifactKit.cleanCSS.contains("background:#101114"))
+            XCTAssertTrue(frame.contains("height:100%;background:#101114}"))
+            XCTAssertFalse(frame.contains("height:100%;background:#090713}"))
+        } else {
+            XCTAssertEqual(page, violet); XCTAssertEqual(frame, violetFrame)
+        }
+    }
+
     func testNestedFramesAndLinksAreRenamed() {
         let doc = ArtifactKit.document("<LINK rel=preconnect href=\"https://x.test\"><iframe src=\"https://x.test\"></iframe><frameset></frameset><linked>ok</linked>\u{0}")
         XCTAssertFalse(doc.lowercased().contains("<link "))

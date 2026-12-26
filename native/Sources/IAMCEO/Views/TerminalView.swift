@@ -109,6 +109,8 @@ struct TerminalView: View {
             VStack(alignment: .leading, spacing: 10) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in statusRow(now: context.date) }
                 terminal
+                    // Mac 깔끔: 글이 판의 둥근 모서리에 붙지 않게 안쪽을 띄운다.
+                    .padding(.horizontal, CE.macClean ? 12 : 0).padding(.vertical, CE.macClean ? 10 : 0)
                     .opacity(missingTerminal ? 0 : 1)
                     .allowsHitTesting(!missingTerminal)
                     .accessibilityHidden(missingTerminal)
@@ -123,7 +125,7 @@ struct TerminalView: View {
                     }
                     .background(TerminalColors.background)
                     .clipShape(RoundedRectangle(cornerRadius: CERadius.r(12)))
-                    .overlay { RoundedRectangle(cornerRadius: CERadius.r(12)).strokeBorder(CE.line) }
+                    .overlay { if !CE.macClean { RoundedRectangle(cornerRadius: CERadius.r(12)).strokeBorder(CE.line) } }
                 if let notice = session.notice {
                     // web .tm-note: 13.5 at line-height 1.5.
                     Text(friendlyError(TerminalPresentation.message(notice))).font(CEFont.note).foregroundStyle(CE.attention)
@@ -357,6 +359,7 @@ struct TerminalWindowContent: View {
             if present, retained == nil { retained = store.members.first { $0.id == memberID } }
         }
         .frame(minWidth: 640, minHeight: 400)
+        .modifier(SettingsTitleBand())
         // The window's chrome follows the theme; the terminal surface itself stays dark in every theme (TerminalColors).
         .themeRoot()
     }

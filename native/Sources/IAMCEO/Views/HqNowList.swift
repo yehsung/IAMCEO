@@ -120,7 +120,9 @@ private struct HqNowRow: View {
         let time = relativeTime(at)
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if live || tone != nil { StatusDot(tone: tone ?? .live, pulsing: live, size: 7) }
+                if CE.macClean, live || tone != nil {
+                    StatusDot(tone: tone ?? .live, pulsing: live, size: 7).panelLead()
+                } else if live || tone != nil { StatusDot(tone: tone ?? .live, pulsing: live, size: 7) }
                 Text(text).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(live ? 3 : 2).multilineTextAlignment(.leading)
             }
             if let detail {

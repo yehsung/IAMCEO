@@ -362,9 +362,12 @@ struct TableBlock: View {
     /// A narrow table still spans the box (web min-width 100%): the spare width is shared out by column width.
     private func fill(_ widths: [CGFloat]) -> [CGFloat] {
         let total = widths.reduce(0, +)
-        let room = boxWidth - 2
+        // Mac 깔끔은 테두리가 없어 상자 끝까지 채우고, 내림으로 남은 몫은 마지막 열이 가진다(머리 줄이 끝에서 끊겨 보이지 않게).
+        let room = boxWidth - (CE.macClean ? 0 : 2)
         guard total > 0, room > total else { return widths }
-        return widths.map { ($0 * room / total).rounded(.down) }
+        var filled = widths.map { ($0 * room / total).rounded(.down) }
+        if CE.macClean, let last = filled.indices.last { filled[last] += room - filled.reduce(0, +) }
+        return filled
     }
 
     private func grid(_ table: ParsedTable, widths: [CGFloat]) -> some View {
@@ -391,7 +394,7 @@ struct TableBlock: View {
         }
         .frame(height: tall ? cap : nil)
         .scrollBounceBehavior(.basedOnSize)
-        .background(CE.setupWell())
+        .background(CE.sheetFill(CE.setupWell()))
         .clipShape(shape)
         .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -431,7 +434,7 @@ struct TableBlock: View {
             }
         }
         .background(CE.isStandard ? Color(hex: 0x1A1533) : CE.surfaceAlt)
-        .overlay(alignment: .bottom) { Rectangle().fill(CE.isStandard ? CE.wash.opacity(0.14) : CE.lineStrong).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(CE.isStandard ? CE.wash.opacity(0.14) : CE.macClean ? CE.line : CE.lineStrong).frame(height: 1) }
     }
 
     /// Header tap cycles ascending → descending → original order. Empty cells always sink.

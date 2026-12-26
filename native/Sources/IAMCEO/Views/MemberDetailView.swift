@@ -330,7 +330,7 @@ struct MemberDetailView: View {
                 }
                 .frame(maxWidth: 760, alignment: .leading)
                 // The plates start where the name in the drawer header does (18), as the web dialog's body does.
-                .padding(.horizontal, drawer ? 18 : 16)
+                .padding(.horizontal, drawer ? edge : 16)
                 .padding(.top, drawer ? 4 : 10)
                 .padding(.bottom, drawer ? 14 : 24)
                 .frame(maxWidth: .infinity)
@@ -395,6 +395,9 @@ struct MemberDetailView: View {
         }
     }
 
+    /// 칸 안에서는 목록의 카드와 같은 자리에 카드를 놓는다(Mac 깔끔 12, 다른 테마 18).
+    private var edge: CGFloat { panel != nil ? PanelCardMetrics.edge(panel) : 18 }
+
     /// 뒤로가 데려가는 칸의 이름.
     private var panelBack: String { (backTo ?? router.panelOrigins[.status] ?? .status).title }
 
@@ -409,7 +412,8 @@ struct MemberDetailView: View {
             }
             headerDetails(m)
         }
-        .padding(.horizontal, 18).padding(.vertical, 12)
+        // 글은 카드 속 글과 같은 자리에서 시작한다.
+        .padding(.horizontal, CE.macClean ? edge + 16 : 18).padding(.vertical, 12)
     }
 
     private var missingBody: some View {
@@ -718,9 +722,15 @@ struct MemberDetailView: View {
                             TeamFactRow(label: String(localized: "결재")) {
                                 // Web .tm-inlink: decisions waiting for me pull the eye (wait colour, semibold, underlined).
                                 Button { goInbox(m) } label: {
-                                    Text("\(decisions)건 대기 · 결재함으로").fontWeight(.semibold).foregroundStyle(CE.attention)
-                                        .underline(true, color: CE.attention.opacity(0.7))
-                                        .teamTallHitArea()
+                                    HStack(spacing: 5) {
+                                        Text("\(decisions)건 대기 · 결재함으로").fontWeight(.semibold).foregroundStyle(CE.attention)
+                                            .underline(!CE.macClean, color: CE.attention.opacity(0.7))
+                                        // Mac 깔끔: 밑줄 대신 다른 곳으로 가는 줄의 › 를 단다.
+                                        if CE.macClean {
+                                            Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).foregroundStyle(CE.attention).accessibilityHidden(true)
+                                        }
+                                    }
+                                    .teamTallHitArea()
                                 }
                                 .buttonStyle(DetailPressStyle())
                                 .help("결재함 열기")

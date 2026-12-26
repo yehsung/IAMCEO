@@ -310,6 +310,9 @@ private struct ChatConversation: View {
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif
+            #if os(macOS)
+            .overlay(alignment: .bottom) { DeskReplyFade() }
+            #endif
             .overlay(alignment: .bottom) {
                 ZStack {
                     if !displayed.isEmpty && (!pinned || showingContext) {
@@ -1095,6 +1098,8 @@ private struct ChatConversation: View {
                     .systemGlassButton(prominent: count > 0).buttonBorderShape(.capsule).tint(count > 0 ? CE.borderless ? CE.accentFill : CE.violet : nil)
             } else if count > 0 {
                 Button(action: action) { label }.ceProminentButton()
+            } else if CE.macClean {
+                Button(action: action) { label }.buttonStyle(MacRaisedButtonStyle())
             } else {
                 Button(action: action) { label }.ceSecondaryButton()
             }

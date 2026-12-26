@@ -543,8 +543,9 @@ private struct SecretaryPillSurface: ViewModifier {
         #if os(iOS)
         content.liquidGlass(CECapsule())
         #else
-        content.background(CE.wash.opacity(pressed ? 0.17 : hovering ? 0.13 : 0.07), in: CECapsule())
-            .overlay { CECapsule().strokeBorder(CE.wash.opacity(0.1)) }
+        content.background(CE.macClean ? CE.quietFill : CE.wash.opacity(pressed ? 0.17 : hovering ? 0.13 : 0.07), in: CECapsule())
+            .background { if CE.macClean, pressed || hovering { CECapsule().fill(CE.wash.opacity(pressed ? 0.08 : 0.05)) } }
+            .overlay { if !CE.macClean { CECapsule().strokeBorder(CE.wash.opacity(0.1)) } }
         #endif
     }
 }

@@ -342,10 +342,12 @@ struct SettingsView: View {
             sidebar
             page(section)
                 .id(section)
-                .ceBar(.bottom) { saveBarHost }
+                .modifier(SaveBarDock(bar: saveBarHost))
         }
-        .frame(width: 780, height: 700)
+        // 깔끔: 역할 이름 아래 설명('본사 AI도 같음')이 낱말 가운데서 끊기지 않는 폭.
+        .frame(width: CE.macClean ? 812 : 780, height: 700)
         .background { AmbientBackground() }
+        .modifier(SettingsTitleBand())
         .navigationTitle(section.title)
     }
 
@@ -358,8 +360,8 @@ struct SettingsView: View {
         .frame(width: 196)
         .frame(maxHeight: .infinity, alignment: .top)
         .background {
-            (CE.isStandard ? Color.black.opacity(0.24) : CE.palette.sidebar)
-                .overlay(alignment: .trailing) { Rectangle().fill(CE.line).frame(width: CE.borderWidth) }
+            (CE.isStandard ? Color.black.opacity(0.24) : CE.macClean ? CE.railFill : CE.palette.sidebar)
+                .overlay(alignment: .trailing) { if !CE.macClean { Rectangle().fill(CE.line).frame(width: CE.borderWidth) } }
                 .ignoresSafeArea()
         }
     }
@@ -1383,7 +1385,7 @@ struct SettingsView: View {
             .frame(maxWidth: large ? .infinity : nil, alignment: .leading)
             .padding(.leading, isMac ? 18 : 14).padding(.trailing, 8).padding(.vertical, 8)
             .frame(minHeight: isMac ? 60 : 56)
-            .glassChrome(RoundedRectangle(cornerRadius: CERadius.plate, style: .continuous), tint: CE.borderless ? nil : CE.isStandard ? Color(red: 16 / 255, green: 11 / 255, blue: 38 / 255).opacity(0.86) : CE.surface.opacity(0.94))
+            .modifier(SaveBarSurface())
             .frame(maxWidth: 880)
             .padding(.horizontal, isMac ? 24 : 16).padding(.top, CESpace.s).padding(.bottom, CESpace.m)
             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1663,6 +1665,41 @@ extension SettingsView {
                 }
             }
             #endif
+        }
+    }
+}
+
+#if os(macOS)
+/// Mac 깔끔: 제목 띠의 덧칠과 아래 선을 뺀다. 제목은 왼쪽 목록 위에 있어 넘긴 글과 겹치지 않는다.
+struct SettingsTitleBand: ViewModifier {
+    func body(content: Content) -> some View {
+        if CE.macClean { content.toolbarBackground(.hidden, for: .windowToolbar) } else { content }
+    }
+}
+
+/// 저장 막대의 자리. 시스템 막대는 창이 뒤에 있을 때 목록과의 사이에 선과 띠를 긋는다. Mac 깔끔은 막대만 띄우고 그 아래로 글이 스러지게 한다.
+private struct SaveBarDock<Bar: View>: ViewModifier {
+    let bar: Bar
+    func body(content: Content) -> some View {
+        if CE.macClean {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                bar.background {
+                    LinearGradient(colors: [CE.bg.opacity(0), CE.bg], startPoint: .top, endPoint: .center).allowsHitTesting(false)
+                }
+            }
+        } else {
+            content.ceBar(.bottom) { bar }
+        }
+    }
+}
+#endif
+
+/// 저장 막대의 면. Mac 깔끔은 넘긴 글이 비치지 않는 단색, 다른 테마와 iPhone 은 유리.
+private struct SaveBarSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.plate, style: .continuous)
+        if CE.macClean { content.background { MacRaisedSurface(shape: shape) } } else {
+            content.glassChrome(shape, tint: CE.borderless ? nil : CE.isStandard ? Color(red: 16 / 255, green: 11 / 255, blue: 38 / 255).opacity(0.86) : CE.surface.opacity(0.94))
         }
     }
 }

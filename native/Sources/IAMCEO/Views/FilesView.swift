@@ -247,7 +247,7 @@ struct FilesView: View {
                     if showsChips { kindChips }
                     if let searchError { Text(searchError).font(CEFont.secondary).foregroundStyle(CE.danger).fixedSize(horizontal: false, vertical: true) }
                 }
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+                .padding(.horizontal, PanelCardMetrics.edge(panel)).padding(.top, 14).padding(.bottom, CE.macClean ? 10 : 8)
                 FilePanelList(files: shown, listed: listedFiles, results: model.resultsByID, openDecisions: openDecisionsByFile, filtered: !query.isEmpty || activeKind != nil,
                               searching: searchingBodies, cursor: cursor, focused: $listFocused,
                               open: { id, byKey in if byKey { openFromKeys(id) } else { openedByKey = nil; router.showFile(id) } },
@@ -734,11 +734,19 @@ private struct FilePanelList<RowMenu: View>: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(rows) { file in
-                        row(file)
+                    if CE.macClean {
+                        // 목록 전체가 카드 하나로 보인다. 면은 줄마다 제 것이라 긴 목록도 보이는 줄만 칠한다.
+                        let first = rows.first?.id, last = rows.last?.id
+                        ForEach(rows) { file in
+                            row(file).modifier(PanelListRow(place: PanelListPlace(first: file.id == first, last: file.id == last)))
+                        }
+                    } else {
+                        ForEach(rows) { file in
+                            row(file)
+                        }
                     }
                 }
-                .padding(.horizontal, 18).padding(.bottom, 24)
+                .padding(.horizontal, PanelCardMetrics.edge(.files)).padding(.bottom, 24)
                 .onGeometryChange(for: Bool.self) { $0.frame(in: .named(filePanelSpace)).minY < -8 } action: { scrolled in
                     attention.scrolled = scrolled; releaseIfIdle()
                 }
@@ -777,12 +785,19 @@ private struct FilePanelList<RowMenu: View>: View {
 
     private func row(_ file: FileDoc) -> some View {
         let selected = file.id == cursor.id
-        return SidePanelRow {
+        return SidePanelRow(chevron: !CE.macClean) {
             // 누른 줄은 이미 보이니 목록을 밀지 않는다.
             cursor.follows = false; cursor.id = file.id
             open(file.id, false)
         } label: {
-            FileRow(file: file, openDecisions: openDecisions[file.id] ?? 0, selected: selected, searchResult: results[file.id], inPanel: true)
+            let line = FileRow(file: file, openDecisions: openDecisions[file.id] ?? 0, selected: selected, searchResult: results[file.id], inPanel: true)
+            if CE.macClean {
+                HStack(alignment: .top, spacing: PanelCardMetrics.leadGap) {
+                    Image(systemName: fileKindIcon(file.kind)).font(.ceSystem(size: 13)).foregroundStyle(CE.ink3)
+                        .frame(width: PanelCardMetrics.lead, height: 20).padding(.top, 2).accessibilityHidden(true)
+                    line
+                }
+            } else { line }
         }
         .background { if selected { FileCursorMark().padding(.horizontal, -8) } }
         .contextMenu { menu(file) }

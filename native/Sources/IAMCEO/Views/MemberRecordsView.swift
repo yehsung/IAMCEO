@@ -76,6 +76,8 @@ struct MemberRecordPlates: View {
                     if isPM {
                         Button(everyone ? String(localized: "PM 보고만 보기") : String(localized: "팀 전체 기록 보기")) { everyone.toggle(); shownReports = everyone ? 15 : 5 }
                             .ceGhostButton().controlSize(.small)
+                            // 글 끝이 아래 시각의 끝과 맞는다.
+                            .padding(.trailing, CE.macClean ? -14 : 0).padding(.vertical, CE.macClean ? -6 : 0)
                             .help(String(localized: "팀원 목록에서 제외된 팀장의 보고와 팀 운영 기록까지 봅니다"))
                     }
                 }

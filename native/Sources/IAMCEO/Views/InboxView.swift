@@ -1081,9 +1081,10 @@ private extension InboxView {
     func panelScroll(_ model: InboxPanelModel) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) { panelContent(model) }
-                .padding(.horizontal, 18).padding(.bottom, 24)
+                .panelEdge().padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .overlay(alignment: .top) { PanelCeiling() }
         .modifier(InboxPanelScrollWatch(places: places))
         .modifier(InboxPanelKeys(live: $keysLive, inMemo: { router.inlineFieldFocused }) { press($0) })
         // 막힌 뒤에 답이 생겼으면 마우스로 고른 것이다.
@@ -1107,7 +1108,7 @@ private extension InboxView {
                 ForEach(model.singles) { panelRow($0, apart: false) }
                 ForEach(model.groups) { panelGroup($0) }
                 if !model.apart.isEmpty || !model.approvals.isEmpty {
-                    SidePanelSection(String(localized: "열어서 확인할 것"), count: model.apart.count + model.approvals.count) {
+                    SidePanelSection(String(localized: "열어서 확인할 것"), count: model.apart.count + model.approvals.count, boxed: false) {
                         ForEach(model.apart) { panelRow($0, apart: true) }
                         ForEach(model.approvals) { panelApproval($0) }
                     }
@@ -1132,6 +1133,7 @@ private extension InboxView {
             InboxKeyHint(options: keyCard?.options.count, blocked: session.keyGate.blocked)
                 .opacity(live ? 1 : 0).animation(CEMotion.fade, value: live)
         }
+        .panelInset()
         .frame(height: 46)
     }
 
@@ -1165,7 +1167,7 @@ private extension InboxView {
             .padding(EdgeInsets(top: 13, leading: 18, bottom: 14, trailing: 18))
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.ceInsideGlass, true)
-            .background(CE.wash.opacity(0.045), in: shape)
+            .background { if CE.macClean { MacCardFill(shape: shape) } else { shape.fill(CE.wash.opacity(0.045)) } }
             .overlay { if !CE.borderless { shape.strokeBorder(CE.line, lineWidth: CE.borderWidth) } }
             .overlay { FlashRing(on: flashID == id, radius: CERadius.card) }
             .id(id)
@@ -1192,7 +1194,7 @@ private extension InboxView {
         let offers = !targets.isEmpty && !armed && gateOpen && !store.isArchive
         let skipped = block.decisions.filter { latest($0.id)?.status == "open" }.count - targets.count
         SidePanelSection(ahead ? String(localized: "먼저 하고 있는 것") : group, count: block.decisions.count,
-                         actionTitle: !offers ? nil : ahead ? String(localized: "\(targets.count)개 모두 이대로") : String(localized: "추천대로 모두 결정"),
+                         actionTitle: !offers ? nil : ahead ? String(localized: "\(targets.count)개 모두 이대로") : String(localized: "추천대로 모두 결정"), boxed: false,
                          action: { fold { session.batchArmed[group] = targets.map(\.id); session.batchErrors[group] = nil } }) {
             if armed {
                 VStack(alignment: .trailing, spacing: 4) {
@@ -1224,7 +1226,7 @@ private extension InboxView {
                     CLIApprovalCard(member: member, session: session.approval("\(store.selectedProjectID ?? "")/\(member.id)"), fallback: String(localized: "여기서 답할 수 없는 창입니다. 화면을 보고 터미널에서 승인하거나 거절하세요."))
                 }
             } else {
-                SidePanelRow(help: MemberStatusInfo(member).explanation, action: { expand(id) }) {
+                SidePanelRow(plate: true, help: MemberStatusInfo(member).explanation, action: { expand(id) }) {
                     HStack(spacing: 10) {
                         Image(systemName: "terminal").font(.ceSystem(size: 13, weight: .medium)).foregroundStyle(CE.approval).frame(width: 18).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
@@ -1246,7 +1248,7 @@ private extension InboxView {
         let count = max(0, doneCount - (list.done.count - model.done.count))
         if count > 0 {
             InboxPanelDoneHead(count: count, expanded: showsDone) { fold { showsDone.toggle() } }
-                .padding(.top, 6)
+                .panelInset().padding(.top, 6)
             if showsDone {
                 if let notice = reopenedNotice {
                     InlineNotice(tone: .accent, icon: "arrow.uturn.backward.circle", title: String(localized: "다시 열었습니다"), detail: "'\(notice.title)'",

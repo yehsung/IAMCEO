@@ -28,7 +28,7 @@ struct RequestProgressCard: View {
     // MARK: 0.4.0 Mac 세 칸 화면의 두 줄 카드
 
     private var deskCard: some View {
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: CE.macClean ? CERadius.card : CERadius.r(14), style: .continuous)
         let blocked = request.stage == .blocked
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {

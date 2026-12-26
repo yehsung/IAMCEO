@@ -80,7 +80,7 @@ enum LocalFileLinks {
         // Bare prose joined by a slash (especially Korean) is ambiguous; filenames and explicit paths above work.
         return components.allSatisfy { part in part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) } }
     }
-    static func applying(to input: AttributedString) -> AttributedString {
+    static func applying(to input: AttributedString, style: ThemeStyle = CE.style) -> AttributedString {
         var result = input
         let plain = String(input.characters)
         // Code defines exact boundaries. Exclude it from prose even when it is a URL.
@@ -89,7 +89,7 @@ enum LocalFileLinks {
             let value = String(input[range].characters)
             if input[range].runs.allSatisfy({ $0.link == nil }), let target = target(value) {
                 result[range].link = url(target.path, line: target.line)
-                result[range].foregroundColor = CE.accent
+                result[range].foregroundColor = style.palette.accent
                 result[range].underlineStyle = .single
             }
         }
@@ -121,7 +121,7 @@ enum LocalFileLinks {
                       return parts.path != String(result[run.range].characters)
                   }) else { continue }
             result[span].link = url(target.path, line: target.line)
-            result[span].foregroundColor = CE.accent
+            result[span].foregroundColor = style.palette.accent
             result[span].underlineStyle = .single
         }
         return result

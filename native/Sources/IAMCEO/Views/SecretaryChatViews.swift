@@ -195,7 +195,7 @@ struct ChatSecretaryRow: View {
 
     /// 말풍선에 넣을 글(제목·본문). 자동 보고 머리('(자동) ')는 떼고, 본문이 제목과 같으면 한 번만.
     /// `card`: 바로 아래에 그릴 결재 카드. 그 카드의 제목과 똑같은 말풍선은 뺀다(같은 제목을 두 번 읽지 않게). 비서가 덧붙인 말은 그대로 둔다.
-    static func parts(_ message: Message, card: Decision? = nil) -> [String] {
+    nonisolated static func parts(_ message: Message, card: Decision? = nil) -> [String] {
         func clean(_ value: String) -> String {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             return (trimmed.hasPrefix("(자동) ") ? String(trimmed.dropFirst(5)) : trimmed).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -222,7 +222,7 @@ struct ChatSecretaryRow: View {
 
     /// 종류 꼬리표 대신: 완료는 초록 점, 막힘은 빨간 점 + '막힘'. 그 밖(진행·알림·답변)은 없음.
     enum Mark: Equatable { case done, blocked }
-    static func mark(_ kind: String) -> Mark? {
+    nonisolated static func mark(_ kind: String) -> Mark? {
         switch kind {
         case "완료": .done
         case "막힘": .blocked

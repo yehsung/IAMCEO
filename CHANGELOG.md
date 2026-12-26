@@ -17,6 +17,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **내가 할 일은 결재함에 있습니다.** 결재 아래에 할 일이 이어지고, 결재함 배지가 둘을 함께 셉니다. 할 일 알림을 누르면 그 자리가 열립니다. 결정 기록도 결재함 끝에 있습니다.
   - **'지금 상황'과 '진척'은 아잉이 화면에 있습니다.** 진척은 한 줄로 접혀 있고 누르면 펼쳐집니다.
 - **팀 화면의 비서 아잉이가 PM과 비슷한 크기가 됐습니다.**
+- **iPhone 앱을 새로 켜면 아잉이가 먼저 맞아 줍니다.** 화면 가운데에 나타난 아잉이가 0.5초 만에 대화 위 제자리로 날아가고, 그동안 마지막으로 본 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 나오지 않습니다.
 
 ### 0.4.0 — 2026-12-25
 
@@ -420,6 +421,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **Your to-dos are in Inbox.** They follow the decisions, the Inbox badge counts both, and tapping a to-do notification opens them. Decision record is at the end of Inbox.
   - **Now and Progress are on the Aing screen.** Progress is a single line that opens when you tap it.
 - **The assistant in the office is now about the same size as the PM.**
+- **Aing greets you when the iPhone app starts.** Aing appears in the middle of the screen and flies to its place above the chat in half a second, while the app prepares the last chat you saw. Tap the screen to go straight in. It doesn't appear when you open the app from a notification or widget, or if Reduce Motion is on.
 
 ### 0.4.0 — 2026-12-25
 

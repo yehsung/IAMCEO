@@ -17,12 +17,14 @@ extension AppStore {
     // MARK: Last seen state
 
     /// 시작할 때: 저장한 연결의 마지막 상태가 있으면 읽기 전용으로 띄운다. 연결은 화면이 평소대로 시작한다.
-    func restoreLastSeen() {
+    /// `kept` 는 미리 읽어 둔 것(readLastSeenAhead). 없으면 여기서 읽는다.
+    func restoreLastSeen(_ kept: LastSeenReading? = nil) {
         guard !isDemo, offline.enabled, bootstrap == nil, connectedCredentials == nil, keepsLastSeen(for: endpoint),
               !accessCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let validated = try? ServerEndpoint(endpoint) else { return }
         let namespace = DraftStore.endpointNamespace(validated)
-        guard let snapshot = offline.readLastSeen(namespace: namespace) else { return }
+        let snapshot = if let kept, kept.namespace == namespace { offline.adopt(kept) } else { offline.readLastSeen(namespace: namespace) }
+        guard let snapshot else { return }
         showLastSeen(snapshot)
     }
 

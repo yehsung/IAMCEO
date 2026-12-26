@@ -102,7 +102,10 @@ struct SecretaryStatusHeader: View {
                 // 늘 유리 원 안에 있고, 누르면 이 원이 그대로 커진다. 다섯 탭에서 움직이는 아잉이는 이 하나다.
                 SecretaryOrb(character: store.shownCharacter, size: AingStageMath.seed * 2)
                     .overlay {
-                        SecretaryLife(size: AingStageMath.seed * 2 * SecretaryOrbAvatar.share).offset(y: -AingStageMath.seed * 2 * SecretaryOrbAvatar.lift)
+                        SecretaryLife(size: AingStageMath.seed * 2 * SecretaryOrbAvatar.share)
+                            // 0.5.0: 앱에 들어올 때 아잉이가 여기로 날아온다. 닿을 때까지는 선 자세로 기다린다.
+                            .modifier(LaunchHeadSpot())
+                            .offset(y: -AingStageMath.seed * 2 * SecretaryOrbAvatar.lift)
                             // 떠나 있는 동안에는 큰 아잉이만 움직인다.
                             .environment(\.ceCovered, covered || anchor.lifted)
                     }

@@ -1232,11 +1232,12 @@ enum MarkdownBlock: Equatable {
 
 /// Inline markdown for Text: bold, italic, `code` (monospaced on a faint chip), links and ~~strikethrough~~. A single
 /// `~` is kept as a tilde: Apple's parser would strike out everything between two of them ("0.0~3.9 ... 3.9~7.3").
-func markdownInline(_ value: String) -> AttributedString {
+/// `style` 은 글자 색을 정하는 테마다. 화면 밖에서 미리 해석할 때(LaunchText)는 주 스레드에서 읽어 둔 것을 넘긴다.
+func markdownInline(_ value: String, style: ThemeStyle = CE.style) -> AttributedString {
     // 같은 문단은 다시 그릴 때마다 다시 해석하지 않는다(대화·자료는 스크롤할 때마다 본문을 다시 계산한다).
-    guard value.utf8.count <= 4_000 else { return markdownInlineUncached(value) }
+    guard value.utf8.count <= 4_000 else { return markdownInlineUncached(value, style: style) }
     // 테마마다 글자 색이 다르므로 테마 열쇠를 붙여 기억한다(바꾼 테마가 옛 색을 꺼내 쓰지 않게).
-    return MarkdownInlineCache.shared.value(CE.style.key + "\u{1}" + value) { markdownInlineUncached(value) }
+    return MarkdownInlineCache.shared.value(style.key + "\u{1}" + value) { markdownInlineUncached(value, style: style) }
 }
 
 private final class MarkdownInlineCache: @unchecked Sendable {
@@ -1258,15 +1259,15 @@ private final class MarkdownInlineCache: @unchecked Sendable {
     }
 }
 
-func markdownInlineUncached(_ value: String) -> AttributedString {
+func markdownInlineUncached(_ value: String, style: ThemeStyle = CE.style) -> AttributedString {
     let source = markdownEscapingSingleTildes(value)
     var result = (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
         ?? AttributedString(value)
     for run in result.runs where run.inlinePresentationIntent?.contains(.code) == true {
-        result[run.range].backgroundColor = CE.isStandard ? CE.wash.opacity(0.08) : CE.chipBg
-        result[run.range].foregroundColor = CE.isStandard ? CE.ink : CE.codeText
+        result[run.range].backgroundColor = style.isStandard ? style.palette.wash.opacity(0.08) : style.palette.chipBg
+        result[run.range].foregroundColor = style.isStandard ? style.palette.ink : style.palette.codeText
     }
-    return LocalFileLinks.applying(to: result)
+    return LocalFileLinks.applying(to: result, style: style)
 }
 
 /// `\~` for every tilde that is not part of a `~~` pair, outside `code` spans (where a backslash would show).

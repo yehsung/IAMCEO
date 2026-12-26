@@ -329,10 +329,11 @@ final class AingLifeView: UIView {
     }
 
     /// 형편과, 움직여도 되는지(보이는 화면인지).
-    func live(_ next: AingMood, moving on: Bool) {
+    /// `softly` 면 시계의 자세로 건너뛰지 않고 지금 선 자세에서 이어 간다(앱을 켤 때 날아온 아잉이가 막 닿은 자리).
+    func live(_ next: AingMood, moving on: Bool, softly: Bool = false) {
         guard next != mood || on != moving else { return }
         // 새로 나타난 것은 시계의 지금 자세에서 바로 시작한다: 머리의 아잉이와 큰 아잉이가 자리를 바꾸는 프레임에 자세가 이어진다.
-        let joins = !moving
+        let joins = !moving && !softly
         mood = next; moving = on
         run(again: true, joins: joins)
     }
@@ -426,15 +427,20 @@ final class AingLifeView: UIView {
     }
 }
 
+extension EnvironmentValues {
+    /// 움직이기 시작할 때 시계의 자세로 바로 가지 않고 선 자세에서 이어 간다.
+    @Entry var aingStartsSoftly = false
+}
+
 private struct AingLifeSurface: UIViewRepresentable {
     let face: CGImage, eyes: CGImage?
     let size: CGFloat
-    let mood: AingMood, moving: Bool
+    let mood: AingMood, moving: Bool, softly: Bool
     let cue: AingCue?
     func makeUIView(context: Context) -> AingLifeView { AingLifeView() }
     func updateUIView(_ view: AingLifeView, context: Context) {
         view.dress(face: face, eyes: eyes, size: size)
-        view.live(mood, moving: moving)
+        view.live(mood, moving: moving, softly: softly)
         view.follow(cue)
     }
 }
@@ -448,13 +454,14 @@ struct AingLifeAvatar: View {
     var cue: AingCue? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ceMoves) private var moves
+    @Environment(\.aingStartsSoftly) private var softly
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         Group {
             if !reduceMotion, let face = LayerFaces.image(named: character.image(picture), size: size, scale: displayScale) {
                 AingLifeSurface(face: face, eyes: LayerFaces.image(named: character.closedEyes(picture), size: size, scale: displayScale),
-                                size: size, mood: mood, moving: moves, cue: cue)
+                                size: size, mood: mood, moving: moves, softly: softly, cue: cue)
             } else {
                 SecretaryAvatar(character: character, mood: picture, size: size)
             }

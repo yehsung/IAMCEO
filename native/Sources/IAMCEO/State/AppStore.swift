@@ -652,9 +652,9 @@ final class AppStore: ProjectManagementStore {
     }
 
     /// 저장한 접속 코드를 읽었다. F1: 그 연결의 마지막 상태가 있으면 빈 연결 화면 대신 읽기 전용으로 띄운다(연결은 화면이 평소대로 시작한다).
-    func adoptRestoredCredentials() {
+    func adoptRestoredCredentials(_ kept: LastSeenReading? = nil) {
         retriesSavedConnection = !isDemo
-        restoreLastSeen()
+        restoreLastSeen(kept)
         restoredCredentials = ConnectionRecovery.showsSavedConnection(endpoint: endpoint, accessCode: accessCode, useQR: false)
     }
 

@@ -6,30 +6,41 @@ import XCTest
 final class LaunchIntroMathTests: XCTestCase {
     private let plan = LaunchIntroMath.Plan()
 
-    func testReadyAppEntersInHalfASecondAndALateOneByTheLimit() {
-        XCTAssertEqual(plan.hop + plan.flight, 0.5, accuracy: 0.001, "준비가 됐으면 0.5초")
-        XCTAssertEqual(plan.latest + plan.flight, 0.9, accuracy: 0.001, "준비가 늦어도 0.9초에는 들어가 있다")
-        XCTAssertEqual(LaunchIntroMath.move(at: 0.1, plan: plan, ready: true, head: true), .wait, "나타나는 것은 다 보인다")
-        XCTAssertEqual(LaunchIntroMath.move(at: plan.hop, plan: plan, ready: true, head: true), .fly)
-        XCTAssertEqual(LaunchIntroMath.move(at: 0.4, plan: plan, ready: false, head: true), .wait)
-        XCTAssertEqual(LaunchIntroMath.move(at: plan.latest, plan: plan, ready: false, head: true), .fly, "준비를 끝없이 기다리지 않는다")
-        XCTAssertLessThan(plan.hop + plan.opens, 0.36, "화면이 드러나면 움직임이 끝나기 전이라도 누를 수 있다")
-        XCTAssertLessThan(LaunchIntroMath.cover(plan.opens / plan.flight), 0.4, "누를 수 있을 때는 누를 것이 보인다")
+    private func move(_ pressed: Double, _ shown: Double, ready: Bool = true, head: Bool = true) -> LaunchIntroMath.Move {
+        LaunchIntroMath.move(pressed: pressed, shown: shown, plan: plan, ready: ready, head: head)
     }
 
+    /// 0.7초는 앱을 누른 때부터 센다. 시작 화면의 아잉이가 그때부터 보인다.
+    func testTheLeastTimeCountsFromThePress() {
+        XCTAssertEqual(plan.least, 0.7)
+        XCTAssertEqual(move(0.25, 0.05), .wait, "아주 빨리 켜졌으면 0.7초는 보인다")
+        XCTAssertEqual(move(plan.least - plan.leave + 0.001, 0.05), .fly, "떠나는 움직임까지 더해 0.7초")
+        XCTAssertEqual(move(0.8, 0.03), .fly, "켜지는 데 오래 걸렸으면 준비되는 즉시")
+        XCTAssertEqual(move(3, 0.03), .fly)
+        XCTAssertLessThanOrEqual(plan.leave, 0.4, "떠나는 움직임이 길어 들어가는 것이 늦어지지 않는다")
+    }
+    func testALateAppStillEntersByTheLimit() {
+        XCTAssertEqual(plan.latest + plan.leave, 0.9, accuracy: 0.001, "준비가 늦어도 첫 프레임에서 0.9초에는 들어가 있다")
+        XCTAssertEqual(move(1.4, 0.4, ready: false), .wait)
+        XCTAssertEqual(move(1.6, plan.latest, ready: false), .fly, "준비를 끝없이 기다리지 않는다")
+        XCTAssertEqual(LaunchIntroMath.Plan(least: 2).limit, 2, "길게 늘여 볼 때도 뒤집히지 않는다")
+    }
+    func testTheScreenShowsAsSoonAsItLeaves() {
+        XCTAssertLessThan(plan.opens, 0.2, "화면이 드러나면 움직임이 끝나기 전이라도 누를 수 있다")
+        XCTAssertLessThan(LaunchIntroMath.cover(plan.opens / plan.leave), 0.4, "누를 수 있을 때는 누를 것이 보인다")
+        XCTAssertLessThan(LaunchIntroMath.cover(plan.crouch / plan.leave), 0.8, "웅크리는 동안에도 벌써 드러난다")
+    }
     func testWithoutAHeadItFadesInPlace() {
-        XCTAssertEqual(LaunchIntroMath.move(at: plan.hop, plan: plan, ready: true, head: false), .fade)
-        XCTAssertEqual(LaunchIntroMath.move(at: plan.latest, plan: plan, ready: false, head: false), .fade)
-        XCTAssertEqual(LaunchIntroMath.move(at: 0.1, plan: plan, ready: true, head: false), .wait)
+        XCTAssertEqual(move(0.8, 0.05, head: false), .fade)
+        XCTAssertEqual(move(1.6, plan.latest, ready: false, head: false), .fade)
+        XCTAssertEqual(move(0.1, 0.05, head: false), .wait)
     }
-
-    func testOtherLengthsKeepTheirShape() {
-        for length in [0.4, 0.5, 0.7] {
-            let plan = LaunchIntroMath.Plan(length: length)
-            XCTAssertEqual(plan.hop + plan.flight, length, accuracy: 0.001)
-            XCTAssertGreaterThanOrEqual(plan.latest, plan.hop)
-        }
-        XCTAssertEqual(LaunchIntroMath.Plan(length: 2).limit, 2, "길게 늘여 볼 때도 뒤집히지 않는다")
+    func testThePressIsTheBirthUnlessTheAppWasStartedAhead() {
+        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 100, window: 100.4, prewarmed: false), 100)
+        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 100, window: 103, prewarmed: false), 100, "느린 기기에서 오래 걸린 것은 그만큼 센다")
+        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 100, window: 100.4, prewarmed: true), 100.4, "미리 데워 둔 앱")
+        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 100, window: 700, prewarmed: false), 700, "뒤에서 먼저 켜져 있던 앱")
+        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 101, window: 100, prewarmed: false), 100, "시계를 고쳐 앞뒤가 바뀌어도")
     }
 
     func testTheFlightStartsAndEndsExactly() {
@@ -41,17 +52,31 @@ final class LaunchIntroMathTests: XCTestCase {
         for step in 0...100 { let now = LaunchIntroMath.path(Double(step) / 100); XCTAssertGreaterThan(now, before, "되돌아가지 않는다"); before = now }
     }
 
-    /// 한 프레임(1/120초)에 튀는 곳이 없다.
-    func testStandingNeverJumps() {
-        var last = LaunchIntroMath.standing(0, plan: plan)
-        XCTAssertEqual(last.shown, 0, "첫 프레임은 시작 화면과 같은 단색이다")
+    /// 시작 화면의 그림에서 이어받아, 한 프레임(1/120초)에 튀는 곳 없이 숨 쉬다 웅크려 떠난다.
+    func testStandingContinuesTheLaunchScreen() {
+        XCTAssertEqual(LaunchIntroMath.standing(0), LaunchIntroMath.Pose(), "첫 프레임은 시작 화면의 그림 그대로다")
+        XCTAssertLessThan(abs(LaunchIntroMath.standing(0.05).stretch) * LaunchIntroMath.big, 0.15, "시스템이 그림을 바꿔 끼우는 동안에는 멈춘 듯하다")
+        var last = 0.0
         for frame in 1...108 {
-            let now = LaunchIntroMath.standing(Double(frame) / 120, plan: plan)
-            XCTAssertLessThan(abs(now.scale - last.scale), 0.07); XCTAssertLessThan(abs(now.lift - last.lift), 0.03); XCTAssertLessThan(abs(now.stretch - last.stretch), 0.03)
+            let now = LaunchIntroMath.standing(Double(frame) / 120).stretch
+            XCTAssertLessThan(abs(now - last), 0.001); XCTAssertLessThanOrEqual(now, 0.0351); XCTAssertGreaterThanOrEqual(now, 0)
             last = now
         }
-        XCTAssertEqual(last, LaunchIntroMath.Pose(), "떠나지 못하면 반듯이 서서 기다린다")
-        XCTAssertLessThan(LaunchIntroMath.standing(plan.hop, plan: plan).stretch, -0.05, "웅크렸다가 떠난다")
+        XCTAssertGreaterThan(LaunchIntroMath.standing(0.5).stretch, 0.02, "기다리는 동안 살아 있어 보인다")
+    }
+    func testLeavingStartsFromTheBreathAndCrouchesFirst() {
+        for start in [0, 0.035] {
+            XCTAssertEqual(LaunchIntroMath.leaving(0, from: start, plan: plan), start, accuracy: 0.0001)
+            XCTAssertEqual(LaunchIntroMath.leaving(plan.crouch, from: start, plan: plan), LaunchIntroMath.crouched, accuracy: 0.0001)
+            XCTAssertEqual(LaunchIntroMath.leaving(plan.leave, from: start, plan: plan), 0, accuracy: 0.0001)
+            var last = start
+            for step in 1...100 {
+                let now = LaunchIntroMath.leaving(plan.leave * Double(step) / 100, from: start, plan: plan)
+                XCTAssertLessThan(abs(now - last), 0.03); last = now
+            }
+        }
+        XCTAssertEqual(LaunchIntroMath.flown(plan.crouch, plan: plan), 0, "웅크리는 동안은 제자리다")
+        XCTAssertEqual(LaunchIntroMath.flown(plan.leave, plan: plan), 1, accuracy: 0.0001)
     }
 
     func testCalmNeedsTwoQuietFramesInARow() {
@@ -140,6 +165,40 @@ final class LaunchIntroMathTests: XCTestCase {
         store.bootstrap = Bootstrap(projects: [ProjectSummary(id: "p")])
         return store
     }
+    /// 앱의 첫 프레임은 시스템 시작 화면과 한 픽셀도 다르지 않다. 폭이 홀수 픽셀인 iPhone(393pt, 375pt)에서는 한가운데가 픽셀 사이에 온다.
+    func testTheFirstFrameIsTheLaunchScreen() throws {
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "UILaunchStoryboardName") as? String, "LaunchScreen")
+        window.isHidden = false
+        for size in [(320, 568), (375, 667), (375, 812), (390, 844), (393, 852), (402, 874), (414, 896), (420, 912), (430, 932), (440, 956), (852, 393), (1024, 1366)] {
+            let frame = CGRect(x: 0, y: 0, width: size.0, height: size.1)
+            let system = try XCTUnwrap(UIStoryboard(name: "LaunchScreen", bundle: .main).instantiateInitialViewController()?.view)
+            let app = LaunchIntroView(store: store(), plan: LaunchIntroMath.Plan(), intro: LaunchIntro(shows: true, defaults: defaults))
+            for view in [system, app] { view.frame = frame; view.layoutIfNeeded() }
+            // 창에 붙기 전, 움직임과 테마 바탕이 걸리기 전의 모습.
+            let scale = window.screen.scale, first = try pixels(system, scale), second = try pixels(app, scale)
+            for view in [system, app] { window.addSubview(view); view.setNeedsLayout(); view.layoutIfNeeded() }
+            defer { system.removeFromSuperview(); app.removeFromSuperview() }
+            let still = try XCTUnwrap(system.subviews.compactMap { $0 as? UIImageView }.first)
+            XCTAssertNotNil(still.image)
+            XCTAssertEqual(still.frame, app.seat.frame, "\(size)")
+            XCTAssertEqual(still.frame.width, LaunchIntroMath.big)
+            XCTAssertGreaterThan(Set(first[(first.count / 2 - 1000)..<(first.count / 2)]).count, 32, "아잉이가 그려졌다")
+            let most = first == second ? 0 : zip(first, second).lazy.map { abs(Int($0) - Int($1)) }.max() ?? 255
+            XCTAssertLessThanOrEqual(most, 6, "\(size)")
+        }
+    }
+    /// 움직임을 걸지 않은 첫 모습. 아잉이가 있는 가운데만 본다.
+    private func pixels(_ view: UIView, _ scale: CGFloat) throws -> [UInt8] {
+        let side = 140 * scale, width = Int(side)
+        var bytes = [UInt8](repeating: 0, count: width * width * 4)
+        let context = try XCTUnwrap(CGContext(data: &bytes, width: width, height: width, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.translateBy(x: 0, y: side); context.scaleBy(x: scale, y: -scale)
+        context.translateBy(x: -((view.bounds.midX - 70) * scale).rounded() / scale, y: -((view.bounds.midY - 70) * scale).rounded() / scale)
+        view.layer.render(in: context)
+        return bytes
+    }
+
     private func cover() -> LaunchIntroView? {
         func find(_ view: UIView) -> LaunchIntroView? { view as? LaunchIntroView ?? view.subviews.lazy.compactMap(find).first }
         return find(window)
@@ -203,7 +262,8 @@ final class LaunchIntroMathTests: XCTestCase {
         for phase in [LaunchIntroView.Phase.waiting, .flying] {
             let intro = LaunchIntro(shows: true, defaults: defaults)
             show(store(), intro)
-            await wait { intro.head != nil && self.cover()?.phase == phase }
+            // 준비가 끝난 앱은 몇 프레임 만에 떠난다. 기다리는 모습은 띄우자마자 본다.
+            if phase == .waiting { if intro.head == nil { intro.placeHead(CGPoint(x: 100, y: 40)) } } else { await wait { self.cover()?.phase == phase } }
             let view = try XCTUnwrap(cover())
             view.touchesBegan([], with: nil)
             let touched = Date()
@@ -239,7 +299,23 @@ final class LaunchIntroMathTests: XCTestCase {
         await wait(1) { !intro.shown }
         XCTAssertFalse(intro.shown)
     }
-    func testNoIntroForReducedMotionOrReaders() {
+    /// 동작 줄이기·읽어 주기·알림: 시작 화면의 아잉이는 이어받되 날지 않고, 0.7초를 기다리지도 않는다.
+    func testQuietLaunchesFadeAtOnce() async {
+        let cutEarly = LaunchIntro(shows: true, defaults: defaults)
+        cutEarly.cut()
+        XCTAssertTrue(cutEarly.shown, "창이 생기기 전에 알림으로 켜진 것을 알아도 아잉이가 툭 사라지지 않는다")
+        for intro in [LaunchIntro(shows: true, quiet: true, defaults: defaults), cutEarly] {
+            let began = Date()
+            show(store(), intro)
+            XCTAssertFalse(intro.hidesHead, "머리의 아잉이는 제자리에 있다")
+            await wait { self.cover() != nil || !intro.shown }
+            XCTAssertNotEqual(cover()?.phase, .waiting)
+            await wait(1.5) { !intro.shown }
+            XCTAssertFalse(intro.shown)
+            XCTAssertLessThan(Date().timeIntervalSince(began), 1.2)
+        }
+    }
+    func testNoFlightForReducedMotionOrReaders() {
         XCTAssertTrue(LaunchIntro.allows(reduceMotion: false, voiceOver: false, switchControl: false))
         XCTAssertFalse(LaunchIntro.allows(reduceMotion: true, voiceOver: false, switchControl: false))
         XCTAssertFalse(LaunchIntro.allows(reduceMotion: false, voiceOver: true, switchControl: false))
@@ -248,10 +324,10 @@ final class LaunchIntroMathTests: XCTestCase {
         XCTAssertFalse(intro.shown); XCTAssertFalse(intro.hidesHead)
     }
     func testRemembersTheCharacterForTheNextLaunch() {
-        XCTAssertEqual(LaunchIntro(shows: true, defaults: defaults).character, .aing, "처음이면 보라 아잉이")
+        XCTAssertEqual(LaunchIntro.remembered(defaults), .aing, "처음이면 보라 아잉이")
         LaunchIntro(shows: true, defaults: defaults).remember(.santa)
         LaunchIntro(shows: true, defaults: defaults).remember(nil)
-        XCTAssertEqual(LaunchIntro(shows: true, defaults: defaults).character, .santa, "비서 틀이 아닌 화면을 봐도 지우지 않는다")
+        XCTAssertEqual(LaunchIntro.remembered(defaults), .santa, "비서 틀이 아닌 화면을 봐도 지우지 않는다")
     }
 }
 #endif

@@ -18,22 +18,14 @@ import UIKit
     /// 첫 화면에 보일 것이 왔는가.
     private var placed: () -> Bool = { false }
 
-    /// 프로세스가 생긴 때(CACurrentMediaTime 과 같은 시계).
-    nonisolated private static let born: CFTimeInterval = {
-        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
-        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return CACurrentMediaTime() }
-        let start = info.kp_proc.p_starttime
-        return CACurrentMediaTime() - (Date().timeIntervalSince1970 - (Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000))
-    }()
-    private static func since(_ time: CFTimeInterval) -> Double { (time - born) * 1000 }
+    private static func since(_ time: CFTimeInterval) -> Double { (time - LaunchClock.born) * 1000 }
 
     private static func say(_ text: String) { fputs("[LAUNCH] \(text)\n", stderr) }
 
     /// 처음 한 번만 적는다.
-    static func mark(_ name: String) {
+    static func mark(_ name: String, at time: CFTimeInterval = CACurrentMediaTime()) {
         guard enabled, shared.seen.insert(name).inserted else { return }
-        let now = CACurrentMediaTime()
-        say(String(format: "%@ %.0f", name, since(now)))
+        say(String(format: "%@ %.0f", name, since(time)))
     }
 
     static func start(placed: @escaping () -> Bool) {

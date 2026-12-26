@@ -126,8 +126,9 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         # 0.3.4: 잠금화면 실시간 표시. 갱신은 1분에 한 번(우선순위 5)이라 '자주 갱신' 권한은 청하지 않는다.
         NSSupportsLiveActivities: true
-        UILaunchScreen:
-          UIColorName: LaunchBackground
+        # 0.5.0: 앱을 누른 바로 그때 시스템이 보이는 화면(Resources/iOS/LaunchScreen.storyboard). 정지 그림만 되므로 늘 기본 아잉이다.
+        # 앱의 첫 프레임(Views/LaunchIntro.swift)이 같은 자리에서 이어받는다. UIImageName 은 그림이 놓이는 자리를 정할 수 없어 쓰지 않는다.
+        UILaunchStoryboardName: LaunchScreen
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
         NSLocalNetworkUsageDescription: 내 Mac의 IAMCEO 서버에 연결합니다.

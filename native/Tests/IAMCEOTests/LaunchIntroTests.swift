@@ -181,20 +181,22 @@ final class LaunchIntroMathTests: XCTestCase {
             let app = LaunchIntroView(store: store(), plan: LaunchIntroMath.Plan(), intro: LaunchIntro(shows: true, defaults: defaults))
             for view in [system, app] { view.frame = frame; view.layoutIfNeeded() }
             // 창에 붙기 전, 움직임과 테마 바탕이 걸리기 전의 모습.
-            let scale = window.screen.scale, first = try pixels(system, scale), second = try pixels(app, scale), low = CGPoint(x: frame.midX, y: frame.maxY - 72)
-            let firstWord = try pixels(system, scale, at: low), secondWord = try pixels(app, scale, at: low)
+            let scale = window.screen.scale, first = try pixels(system, scale), second = try pixels(app, scale), low = CGPoint(x: frame.midX, y: frame.maxY - 72), high = CGPoint(x: frame.midX - 80, y: frame.midY - 220)
+            let firstWord = try pixels(system, scale, at: low), secondWord = try pixels(app, scale, at: low), firstStars = try pixels(system, scale, at: high), secondStars = try pixels(app, scale, at: high)
             for view in [system, app] { window.addSubview(view); view.setNeedsLayout(); view.layoutIfNeeded() }
             defer { system.removeFromSuperview(); app.removeFromSuperview() }
             let pictures = system.subviews.compactMap { $0 as? UIImageView }
-            XCTAssertEqual(pictures.count, 2); XCTAssertTrue(pictures.allSatisfy { $0.image != nil })
-            XCTAssertEqual(pictures.map(\.frame), [app.seat.frame, app.wordSeat.frame], "\(size)")
-            XCTAssertEqual(pictures[0].frame.size, CGSize(width: LaunchIntroMath.big, height: LaunchIntroMath.big)); XCTAssertEqual(pictures[1].frame.size, LaunchIntroMath.word)
-            XCTAssertEqual(size.1 - Int(pictures[1].frame.midY.rounded()), 72)
+            XCTAssertEqual(pictures.count, 5); XCTAssertTrue(pictures.allSatisfy { $0.image != nil })
+            XCTAssertEqual(pictures.map(\.frame), [app.glowSeat.frame, app.shadowSeat.frame, app.starsSeat.frame, app.seat.frame, app.wordSeat.frame], "\(size)")
+            XCTAssertEqual(pictures.map(\.frame.size), [LaunchIntroMath.glow.size, LaunchIntroMath.shadow.size, LaunchIntroMath.stars.size, CGSize(width: LaunchIntroMath.big, height: LaunchIntroMath.big), LaunchIntroMath.word])
+            XCTAssertEqual(size.1 - Int(pictures[4].frame.midY.rounded()), 72)
             XCTAssertGreaterThan(Set(first[(first.count / 2 - 1000)..<(first.count / 2)]).count, 32, "아잉이가 그려졌다")
             let most = first == second ? 0 : zip(first, second).lazy.map { abs(Int($0) - Int($1)) }.max() ?? 255
             XCTAssertLessThanOrEqual(most, 6, "\(size)")
             XCTAssertGreaterThan(firstWord.max() ?? 0, 180, "글자가 그려졌다")
             XCTAssertLessThanOrEqual(zip(firstWord, secondWord).lazy.map { abs(Int($0) - Int($1)) }.max() ?? 255, 6, "글자 \(size)")
+            XCTAssertGreaterThan(firstStars.enumerated().lazy.filter { $0.offset % 4 != 3 }.map(\.element).max() ?? 0, 90, "별이 그려졌다")
+            XCTAssertLessThanOrEqual(zip(firstStars, secondStars).lazy.map { abs(Int($0) - Int($1)) }.max() ?? 255, 6, "빛과 별 \(size)")
         }
     }
     /// 움직임을 걸지 않은 첫 모습. 아잉이가 있는 가운데나 글자가 있는 아래쪽(`at`)만 본다.
@@ -237,6 +239,24 @@ final class LaunchIntroMathTests: XCTestCase {
                 XCTAssertEqual(((eye.y - 0.5) * fit.scale + 0.5 + fit.y) * LaunchIntroMath.big, goal.y * LaunchIntroMath.big, accuracy: 1.2, "\(character) (개발 아잉이는 두 눈의 높이가 조금 다르다)")
             }
         }
+    }
+
+    /// 물든 빛은 회색 빛과 모양이 같고 색만 다르다. 캐릭터마다 색이 다르다.
+    func testTheLightTakesTheColorAndKeepsItsShape() throws {
+        func bytes(_ image: CGImage) throws -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let context = try XCTUnwrap(CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return bytes
+        }
+        let plain = try bytes(try XCTUnwrap(LaunchArt.image("LaunchGlow"))), gold = try bytes(try XCTUnwrap(LaunchArt.tinted("LaunchGlow", LaunchIntroMath.tone(.gold))))
+        XCTAssertEqual(plain.count, gold.count)
+        for at in stride(from: 3, to: plain.count, by: 4 * 97) { XCTAssertLessThanOrEqual(abs(Int(plain[at]) - Int(gold[at])), 1) }
+        let middle = (346 * 644 + 322) * 4
+        XCTAssertGreaterThan(Int(gold[middle]), Int(gold[middle + 2]) + 15, "노란 빛"); XCTAssertEqual(Int(plain[middle + 3]), 43, accuracy: 2, "가장 밝은 곳도 은은하다")
+        let tones = SecretaryCharacter.allCases.map { LaunchIntroMath.tone($0) }
+        XCTAssertFalse(tones.indices.contains { tones[..<$0].contains(tones[$0]) })
     }
 
     private func cover() -> LaunchIntroView? {

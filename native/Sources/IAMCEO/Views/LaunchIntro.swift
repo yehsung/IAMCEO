@@ -5,8 +5,8 @@ import os
 
 // MARK: - 0.5.0 앱에 들어갈 때의 짧은 움직임(iPhone)
 //
-// 앱을 누르면 시스템 시작 화면(Resources/iOS/LaunchScreen.storyboard)이 바로 한가운데에 회색 아잉이를, 아래쪽에 IAMCEO 를 보인다. 정지 그림이라 누구에게나 같다.
-// 앱의 첫 프레임은 그 그림과 한 픽셀도 다르지 않은 자리·크기에서 이어받는다. 첫 화면이 놓이면 지난번에 보던 아잉이의 색으로 몸 전체가 한꺼번에 물들고,
+// 앱을 누르면 시스템 시작 화면(Resources/iOS/LaunchScreen.storyboard)이 바로 한가운데에 회색 아잉이를, 뒤에 은은한 빛과 작은 별을, 아래쪽에 IAMCEO 를 보인다. 정지 그림이라 누구에게나 같다.
+// 앱의 첫 프레임은 그 그림과 한 픽셀도 다르지 않은 자리·크기에서 이어받는다. 첫 화면이 놓이면 지난번에 보던 아잉이의 색으로 몸 전체와 뒤의 빛이 한꺼번에 물들고,
 // 이어서 머리의 유리 원 안 제자리로 날아가며 덮개가 걷힌다(때와 모양의 셈은 State/LaunchIntroMath.swift).
 // - 회색 그림 위에 색 있는 그림을 겹쳐 두고 진하기만 바꾼다. 그림을 새로 그리지 않는다.
 // - 덮개 아래에서는 앱이 평소처럼 시작한다: 접속 코드 읽기, 마지막 상태 보이기, 연결. 이 움직임을 기다리는 일은 없다.
@@ -162,12 +162,16 @@ final class LaunchIntroView: UIView {
     private let intro: LaunchIntro
     private let plan: LaunchIntroMath.Plan
     private(set) var phase = Phase.waiting
+    /// 덮개 위의 바탕 그림: 빛과 별(회색, 그 위의 물든 것), 발밑 그림자. 덮개에 얹혀 있어 화면이 드러나는 만큼 함께 사라진다.
+    private let glow = CALayer(), glowTint = CALayer(), shadow = CALayer(), stars = CALayer(), starsTint = CALayer()
     private let cover = CALayer(), holder = CALayer(), face = CALayer(), word = CALayer()
     /// 회색 아잉이(시작 화면의 그림)와 그 위의 색 있는 아잉이. 색 있는 것은 회색의 눈에 맞춰 놓는다.
     private let still = CALayer(), look = CALayer()
     private var fit: LaunchIntroMath.Fit
+    /// 물들 아잉이.
+    private var worn: SecretaryCharacter
     /// 시작 화면의 그림과 똑같이 놓은 빈 자리(LaunchScreen.storyboard 와 같은 제약). 픽셀에 맞추는 반올림까지 UIKit 이 똑같이 한다.
-    let seat = UIView(), wordSeat = UIView()
+    let seat = UIView(), wordSeat = UIView(), glowSeat = UIView(), shadowSeat = UIView(), starsSeat = UIView()
     /// 한가운데를 떠났다. 그 앞까지는 화면 크기가 바뀌면 따라간다.
     private var gone = false
     private var link: CADisplayLink?
@@ -188,18 +192,27 @@ final class LaunchIntroView: UIView {
     private var flight = 0
 
     init(store: AppStore, plan: LaunchIntroMath.Plan, intro: LaunchIntro) {
-        self.store = store; self.plan = plan; self.intro = intro; fit = LaunchIntroMath.fit(intro.picked)
+        self.store = store; self.plan = plan; self.intro = intro; worn = intro.picked; fit = LaunchIntroMath.fit(intro.picked)
         super.init(frame: .zero)
         intro.stage = self
         accessibilityElementsHidden = true
         backgroundColor = .clear
-        for place in [seat, wordSeat] { place.isHidden = true; place.translatesAutoresizingMaskIntoConstraints = false; addSubview(place) }
+        for place in [glowSeat, shadowSeat, starsSeat, seat, wordSeat] { place.isHidden = true; place.translatesAutoresizingMaskIntoConstraints = false; addSubview(place) }
         NSLayoutConstraint.activate([seat.widthAnchor.constraint(equalToConstant: Self.big), seat.heightAnchor.constraint(equalToConstant: Self.big),
                                      seat.centerXAnchor.constraint(equalTo: centerXAnchor), seat.centerYAnchor.constraint(equalTo: centerYAnchor),
                                      wordSeat.widthAnchor.constraint(equalToConstant: LaunchIntroMath.word.width), wordSeat.heightAnchor.constraint(equalToConstant: LaunchIntroMath.word.height),
                                      wordSeat.centerXAnchor.constraint(equalTo: centerXAnchor), wordSeat.centerYAnchor.constraint(equalTo: bottomAnchor, constant: -LaunchIntroMath.wordRise)])
+        for (place, piece) in [(glowSeat, LaunchIntroMath.glow), (shadowSeat, LaunchIntroMath.shadow), (starsSeat, LaunchIntroMath.stars)] {
+            NSLayoutConstraint.activate([place.widthAnchor.constraint(equalToConstant: piece.size.width), place.heightAnchor.constraint(equalToConstant: piece.size.height),
+                                         place.centerXAnchor.constraint(equalTo: centerXAnchor), place.centerYAnchor.constraint(equalTo: centerYAnchor, constant: piece.y)])
+        }
         // 시스템 시작 화면과 같은 색, 같은 그림에서 시작한다.
         cover.backgroundColor = UIColor(named: "LaunchBackground")?.cgColor ?? UIColor(CE.bg).cgColor
+        // 얹힌 그림이 덮개와 따로 옅어져도 차이가 보이지 않는다. 화면만 한 그림을 한 장 더 만드는 일을 아낀다.
+        cover.allowsGroupOpacity = false
+        for (part, piece) in [(glow, LaunchIntroMath.glow), (shadow, LaunchIntroMath.shadow), (stars, LaunchIntroMath.stars)] { part.contents = LaunchArt.image(piece.image) }
+        for part in [glow, glowTint, shadow, stars, starsTint] { cover.addSublayer(part) }
+        glowTint.opacity = 0; starsTint.opacity = 0
         layer.addSublayer(cover)
         word.contents = LaunchArt.image(LaunchArt.word)
         layer.addSublayer(word)
@@ -222,7 +235,10 @@ final class LaunchIntroView: UIView {
         super.layoutSubviews()
         CATransaction.begin(); CATransaction.setDisableActions(true)
         cover.frame = bounds
-        if !gone { holder.position = seat.center; word.frame = wordSeat.frame }
+        if !gone {
+            holder.position = seat.center; word.frame = wordSeat.frame
+            for (part, place) in [(glow, glowSeat), (glowTint, glowSeat), (shadow, shadowSeat), (stars, starsSeat), (starsTint, starsSeat)] { part.frame = place.frame }
+        }
         CATransaction.commit()
     }
 
@@ -301,20 +317,25 @@ final class LaunchIntroView: UIView {
     /// 물들 그림을 정한다. 보통은 지난번에 보던 아잉이라 이미 걸려 있고, 그사이 바꿨거나 걱정하는 얼굴이면 물들기 전에 그것으로 바꿔 둔다.
     private func dress(_ store: AppStore) {
         let character = store.shownCharacter, name = character.image(store.secretaryLook.mood)
+        worn = character
         guard name != intro.picked.image(), let picture = LaunchArt.image(name == character.image() ? LaunchArt.colored(character) : name) else { return }
         look.contents = picture
         fit = LaunchIntroMath.fit(character)
         look.transform = Self.place(fit, path: 0)
     }
-    /// 회색 위로 색 있는 아잉이가 진해지고, 다 덮은 뒤 회색이 걷힌다. 물들던 도중이면 그 진하기에서 이어 간다.
+    /// 회색 위로 색 있는 아잉이가 진해지고, 다 덮은 뒤 회색이 걷힌다. 뒤의 빛과 별은 같은 때에 같은 만큼 물든다. 물들던 도중이면 그 진하기에서 이어 간다.
     private func tint(at now: CFTimeInterval, for duration: Double) {
-        let plan = plan, color = look.presentation()?.opacity ?? look.opacity, grey = still.presentation()?.opacity ?? still.opacity
-        look.opacity = 1; still.opacity = 0
-        look.add(keyframes("opacity", duration, from: now, samples { max(Double(color), LaunchIntroMath.color($0 * plan.tint, plan: plan)) }), forKey: Self.key + ".shown")
-        still.add(keyframes("opacity", duration, from: now, samples { min(Double(grey), LaunchIntroMath.grey($0 * plan.tint, plan: plan)) }), forKey: Self.key + ".shown")
-        let shade = word.presentation()?.opacity ?? word.opacity
-        word.opacity = 0
-        word.add(keyframes("opacity", duration, from: now, samples { min(Double(shade), LaunchIntroMath.word($0 * plan.tint, plan: plan)) }), forKey: Self.key + ".shown")
+        let plan = plan, tone = LaunchIntroMath.tone(worn)
+        glowTint.contents = LaunchArt.tinted(LaunchIntroMath.glow.image, tone); starsTint.contents = LaunchArt.tinted(LaunchIntroMath.stars.image, tone.spark)
+        func change(_ part: CALayer, to end: Float, _ value: @escaping (Double) -> Double) {
+            let start = Double(part.presentation()?.opacity ?? part.opacity)
+            part.opacity = end
+            part.add(keyframes("opacity", duration, from: now, samples { let next = value($0 * plan.tint); return end > 0 ? max(start, next) : min(start, next) }), forKey: Self.key + ".shown")
+        }
+        for part in [look, glowTint, starsTint] { change(part, to: 1) { LaunchIntroMath.color($0, plan: plan) } }
+        for part in [glow, stars] { change(part, to: 0) { 1 - LaunchIntroMath.color($0, plan: plan) } }
+        change(still, to: 0) { LaunchIntroMath.grey($0, plan: plan) }
+        change(word, to: 0) { LaunchIntroMath.word($0, plan: plan) }
     }
     /// 회색의 눈에 맞춘 크기와 자리에서, 날아가는 몫(`path`)만큼 제 크기와 자리로 돌아온다.
     private static func place(_ fit: LaunchIntroMath.Fit, path: Double) -> CATransform3D {
@@ -333,6 +354,14 @@ final class LaunchIntroView: UIView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         cover.backgroundColor = ground
         cover.add(change, forKey: Self.key)
+        // 밝은 바탕에서 그림자가 얼룩처럼 진해 보이지 않게 한다.
+        var light: CGFloat = 0
+        if UIColor(cgColor: ground).getWhite(&light, alpha: nil), light > 0.5 {
+            let soften = CABasicAnimation(keyPath: "opacity")
+            soften.fromValue = shadow.opacity; soften.toValue = 0.3; soften.duration = 0.2
+            shadow.opacity = 0.3
+            shadow.add(soften, forKey: Self.key)
+        }
         CATransaction.commit()
     }
 
@@ -516,9 +545,9 @@ enum LaunchArt {
         guard ahead else { return }
         let picked = LaunchIntro.remembered()
         Task.detached(priority: .userInitiated) {
-            _ = load(still)
-            _ = load(word)
-            _ = load(colored(picked))
+            for name in [still, word, LaunchIntroMath.glow.image, LaunchIntroMath.shadow.image, LaunchIntroMath.stars.image, colored(picked)] { _ = image(name) }
+            let tone = LaunchIntroMath.tone(picked)
+            _ = tinted(LaunchIntroMath.glow.image, tone); _ = tinted(LaunchIntroMath.stars.image, tone.spark)
         }
         Task.detached(priority: .userInitiated) { LaunchText.fonts() }
     }
@@ -527,12 +556,27 @@ enum LaunchArt {
     private static func load(_ name: String) -> CGImage? {
         guard let image = UIImage(named: name) else { return nil }
         guard let plain = (image.preparingForDisplay() ?? image).cgImage else { return nil }
-        let made = glowing.contains(name) ? feathered(plain) ?? plain : plain
-        return ready.withLock { kept in
+        return keep(glowing.contains(name) ? feathered(plain) ?? plain : plain, name)
+    }
+    private static func keep(_ made: CGImage, _ name: String) -> CGImage {
+        ready.withLock { kept in
             if let first = kept[name] { return first }
             kept[name] = made
             return made
         }
+    }
+    /// 바탕 그림의 색만 바꾼 것. 켤 때 한 번 뒤에서 만들어 두고 쓴다.
+    static func tinted(_ name: String, _ tone: LaunchIntroMath.Tone) -> CGImage? {
+        let key = "\(name) \(tone.red) \(tone.green) \(tone.blue)"
+        if let made = ready.withLock({ $0[key] }) { return made }
+        guard let plain = image(name), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: plain.width, height: plain.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let whole = CGRect(x: 0, y: 0, width: plain.width, height: plain.height)
+        context.draw(plain, in: whole)
+        context.setBlendMode(.sourceIn)
+        context.setFillColor(CGColor(srgbRed: tone.red / 255, green: tone.green / 255, blue: tone.blue / 255, alpha: 1))
+        context.fill(whole)
+        return context.makeImage().map { keep($0, key) }
     }
 
     /// 스스로 빛나는 아잉이. 빛이 그림의 네모난 끝까지 번져 있어, 크게 보이면 끝이 잘려 보인다.

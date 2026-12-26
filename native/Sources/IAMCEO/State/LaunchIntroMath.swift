@@ -12,6 +12,11 @@ enum LaunchIntroMath {
     static let big: CGFloat = 200
     /// 글자(LaunchWord)의 크기와, 화면 아래 끝에서 글자 한가운데까지(pt). LaunchScreen.storyboard 와 같다.
     static let word = CGSize(width: 108, height: 22), wordRise: CGFloat = 72
+    /// 아잉이 뒤의 바탕 그림. 자리는 화면 한가운데에서 아래로 `y`(pt)만큼이라 화면 크기가 달라도 아잉이를 따라간다. LaunchScreen.storyboard 와 같다.
+    struct Scenery: Equatable { let image: String, size: CGSize, y: CGFloat }
+    static let glow = Scenery(image: "LaunchGlow", size: CGSize(width: 644, height: 692), y: -5)
+    static let shadow = Scenery(image: "LaunchShadow", size: CGSize(width: 170, height: 24), y: 86)
+    static let stars = Scenery(image: "LaunchStars", size: CGSize(width: 328, height: 444), y: -72)
     /// 날지 않고 들어갈 때 옅어지는 시간(초): 알림·위젯·링크로 켤 때, 동작 줄이기, 읽어 주기.
     static let quiet = 0.15
 
@@ -48,6 +53,31 @@ enum LaunchIntroMath {
     static func grey(_ t: Double, plan: Plan) -> Double { 1 - smooth((t - plan.tint * 0.7) / (plan.tint * 0.3)) }
     /// 아래쪽 글자의 진하기. 물드는 끝에 사라져, 드러나는 화면의 입력칸·탭 막대와 겹치지 않는다.
     static func word(_ t: Double, plan: Plan) -> Double { 1 - smooth((t - plan.tint * 0.45) / (plan.tint * 0.5)) }
+
+    /// 뒤의 빛이 물드는 색(0~255). 몸에서 가장 눈에 띄는 색을 빛처럼 밝힌 것이다.
+    struct Tone: Equatable {
+        let red, green, blue: Double
+        init(_ red: Double, _ green: Double, _ blue: Double) { self.red = red; self.green = green; self.blue = blue }
+        /// 별은 이 색을 살짝만 띤다.
+        var spark: Tone { Tone(red * 0.5 + 122, green * 0.5 + 122, blue * 0.5 + 122) }
+    }
+    static func tone(_ character: SecretaryCharacter) -> Tone {
+        switch character {
+        case .aing: Tone(153, 121, 246)
+        case .gold: Tone(235, 187, 75)
+        case .rainbow: Tone(146, 196, 226)
+        case .ruby: Tone(230, 104, 212)
+        case .busan: Tone(112, 178, 226)
+        case .seoul: Tone(98, 110, 218)
+        case .dev: Tone(170, 148, 206)
+        case .strawberryCake: Tone(240, 138, 168)
+        case .chocoCake: Tone(208, 140, 100)
+        case .hwoo: Tone(136, 120, 198)
+        case .pepero: Tone(226, 96, 88)
+        case .santa: Tone(230, 86, 86)
+        case .reindeer: Tone(214, 146, 96)
+        }
+    }
 
     /// 회색 아잉이의 눈에 그 캐릭터의 눈이 겹치게 맞춘 크기와 자리. 눈이 어긋나면 색이 지나가는 동안 눈이 넷으로 보인다.
     /// 단위는 그림 한 변(1)이고 자리는 가운데에서 옮긴 만큼이다. 그림을 바꾸면 LaunchIntroTests 가 알린다.

@@ -14,14 +14,14 @@ import { decisionFacts, ruleLabel, rulesNow, requestStays, secretFree, type Deci
 import { ownerDecisionsLines } from "./roles.ts";
 import { hideSecrets } from "./said-secrets.ts";
 import { scheduledRun } from "./schedule-consent.ts";
-import { clipLine } from "./secretary-book.ts";
+import { clipLine, clipReport } from "./secretary-book.ts";
 import { adoptionOf } from "./secretary-carry.ts";
 import { boardDigest, HANDOVER_HEAD, recentClosedRequests } from "./secretary-conversation.ts";
 import type { Store } from "./store.ts";
 
 /** 싣는 만큼(글자). fullWindow 보다 문맥 창이 작은 모델에서는 talk 만 그대로 두고 나머지를 창에 비례해 줄인다. */
 export const CARRY = {
-  message: 2_000, talk: 8_000, words: 6_000, wordsDays: 14, answers: 3_000, closed: 3_000, days: 7, digest: 5_000, now: 4_000, rules: 30, fullWindow: 200_000,
+  message: 2_000, talk: 8_000, words: 6_000, wordsDays: 14, answers: 3_000, closed: 4_000, days: 7, digest: 5_000, now: 4_000, rules: 30, fullWindow: 200_000,
 } as const;
 const DAY_MS = 86_400_000;
 /** 이보다 오래된 끊긴 글에는 뒤에 다른 이야기가 이어졌으면 '아직 답하지 않음'을 붙이지 않는다. 며칠 전 말에 이제 와서 답하지 않게. */
@@ -141,7 +141,7 @@ function closedLines(store: Store, projectId: string, now: number): string[] {
   const shown = new Set(recentClosedRequests(store, projectId, now).map(request => request.id));
   return store.db.query<RequestRow, [string, string]>("SELECT * FROM owner_requests WHERE project_id = ? AND stage IN ('done', 'dropped') AND closed_at >= ? ORDER BY closed_at, rowid").all(projectId, new Date(now - CARRY.days * DAY_MS).toISOString())
     .filter(row => !shown.has(row.id) && requestStays(store, row) && ownerWordsStay(store, projectId, null, row.summary))
-    .map(row => `- ${row.id} ${dayText(row.closed_at!)} ${bracketed(clipLine(secretFree(row.summary), 160))} ${row.stage === "dropped" ? "그만둠" : "끝"}${row.close_note ? ` · ${bracketed(clipLine(secretFree(row.close_note), 240))}` : ""}`);
+    .map(row => `- ${row.id} ${dayText(row.closed_at!)} ${bracketed(clipLine(secretFree(row.summary), 160))} ${row.stage === "dropped" ? "그만둠" : "끝"}${row.close_note ? ` · ${bracketed(clipReport(secretFree(row.close_note), 240))}` : ""}`);
 }
 
 function ruleLines(store: Store, projectId: string, returned: boolean, now: number): string[] {

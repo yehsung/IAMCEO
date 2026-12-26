@@ -138,3 +138,17 @@ test("전에 정한 것과 달라지는 말이면 요청 글만이 아니라 대
   // 준비 턴에는 새 말이 없어 답하는 법을 적지 않는다.
   expect(t.carry({ prep: true })!.talk).not.toContain("전에 정한 것과 달라지는데");
 });
+
+test("긴 끝맺음 글은 줄여 싣되, 뒤쪽에 적힌 '안 해 본 것'은 남긴다. 확인하지 않은 일을 확인했다고 말하지 않게", async () => {
+  const t = await world(), secretaryId = t.secretary.id;
+  const note = `표지 색을 바꿨고 화면에서 확인했습니다\n\n**확인한 것**\n${"- 밝은 모드와 어두운 모드에서 같은 순서를 밟았습니다.\n".repeat(12)}\n**안 해 본 것**\n- 진짜 인쇄기로는 뽑아 보지 않았습니다.`;
+  const add = (id: string, hours: number, closeNote: string) => t.store.db.query("INSERT INTO owner_requests (id, project_id, secretary_id, summary, quote, source_message_id, source_message_ids_json, stage, stage_at, created_at, updated_at, closed_at, close_note) VALUES (?, ?, ?, '표지 바꾸기', '바꿔 줘', ?, '[]', 'done', ?, ?, ?, ?, ?)").run(id, t.project.id, secretaryId, `msg_${id}`, ago(hours), ago(hours), ago(hours), ago(hours), closeNote);
+  add("rq_old", 60, note); add("rq_new", 2, note); add("rq_plain", 61, `모두 끝났습니다. ${"긴 이야기입니다. ".repeat(60)}`);
+  // 제목 없이 문장으로만 적은 보고도 그 문장을 남긴다.
+  add("rq_said", 62, `표지를 바꿨습니다. ${"긴 이야기입니다. ".repeat(40)}실제 인쇄소에서는 안 해 봤습니다. 다음 주에 합니다.`);
+  t.owner("그거 됐어?", 1);
+  const { lead } = t.carry()!, line = (id: string) => lead.split("\n").find(x => x.startsWith(`- ${id} `))!;
+  for (const id of ["rq_old", "rq_new"]) { expect(line(id)).toContain("안 해 본 것"); expect(line(id)).toContain("진짜 인쇄기로는 뽑아 보지 않았습니다"); expect(line(id).length).toBeLessThan(560); }
+  expect(line("rq_said")).toContain("… 실제 인쇄소에서는 안 해 봤습니다");
+  expect(line("rq_plain").length).toBeLessThan(330); expect(line("rq_plain")).toEndWith("…」");
+});

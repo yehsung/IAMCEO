@@ -14,7 +14,7 @@ import { adoptionOf } from "./secretary-carry.ts";
 import { projectRules } from "./project-rules.ts";
 import { recallable } from "./recall-cuts.ts";
 import { repoFactsLine } from "./repo-facts.ts";
-import { clipLine, itemsLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
+import { clipLine, clipReport, itemsLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
 import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
 import { loginStopped } from "./member-stops.ts";
 import type { Store } from "./store.ts";
@@ -334,8 +334,10 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
   if (closed.length) {
     lines.push({ text: "최근 끝난 요청(24시간):", key: "c" });
     for (const r of closed) {
-      const text = `- ${r.id} ${bracketed(clipLine(r.summary, 80))} ${r.closedAt ? `${clockTime(r.closedAt)} ` : ""}${r.stage === "dropped" ? "취소(멈추라고 PM 에게 전함)" : "끝"}${r.closeNote ? ` · ${bracketed(clipLine(r.closeNote, 120))}` : ""}`;
-      lines.push({ text, key: text });
+      const line = (note: string | null) => `- ${r.id} ${bracketed(clipLine(r.summary, 80))} ${r.closedAt ? `${clockTime(r.closedAt)} ` : ""}${r.stage === "dropped" ? "취소(멈추라고 PM 에게 전함)" : "끝"}${note ? ` · ${bracketed(note)}` : ""}`;
+      // 이어받은 대화는 그 보고를 들은 적이 없다: 줄여도 '안 해 본 것'은 남긴다. 열쇠는 평소 판과 같아야 다음 봉투에 또 싣지 않는다.
+      const key = line(r.closeNote ? clipLine(r.closeNote, 120) : null);
+      lines.push({ text: carried && r.closeNote ? line(clipReport(r.closeNote, 120)) : key, key });
     }
   }
   if (!decisions.length && !requests.length) lines.push({ text: "열린 결재·요청 없음.", key: "none" });

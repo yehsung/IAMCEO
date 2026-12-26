@@ -7,6 +7,7 @@ import type { Backend, CliProvider, Decision, DecisionOption, Member, PatchMembe
 import { limitedModelName, modelCreditLimit, USAGE_ACCOUNT_RESUME_TEXT, USAGE_MODEL_PREFIX, usageModelResumeText, withRo, type ApiRecovery, type TurnErrorKind } from "./api-outage.ts";
 import { formatSystem } from "./delivery-text.ts";
 import { geminiExhaustedResetAt, geminiGroupAvailable, geminiGroupExhausted, geminiModelKey, geminiStatusResetAt, geminiStatusUsage, geminiUsageGroup, type AgyUsage, type GeminiQuotaReader } from "./gemini-quota.ts";
+import { geminiScreenCovered, saveGeminiLimitScreen } from "./gemini-limit-screen.ts";
 import type { ModelCatalogReader } from "./models.ts";
 import { josa } from "./roles.ts";
 import { CoreError } from "./runner/core-client.ts";
@@ -398,6 +399,7 @@ export class UsageSwitch {
    * 크레딧 설정(useG1Credits·AI Credit Overages)은 건드리지 않는다: 켜 두었으면 agy 가 한도에서 멈추지 않고 크레딧으로 이어 간다(유료 선택은 대표 몫).
    */
   geminiUsageFailure(member: Member, errorText: string, errorKey: string | undefined, status: GeminiStatusRecord | null): void {
+    void this.watchLimitScreen(member);
     this.port.apiRecovery().usageFailure(member, errorText, null, errorKey, { resetsAt: this.geminiQuota ? null : geminiStatusResetAt(status, this.geminiModelNames(member)) });
     const quota = this.geminiQuota;
     if (!quota) return;
@@ -412,6 +414,24 @@ export class UsageSwitch {
       if (at) this.port.apiRecovery().noteUsageReset(member.id, at);
     }).catch(error => console.warn("Gemini 사용 한도 초기화 시각을 읽지 못했습니다:", (error as Error).message));
   }
+
+  /** 0.5.0: 한도 뒤에 입력칸을 가린 창이 떴는가. 창의 생김새를 모르므로 키는 보내지 않고, 화면을 가려서 저장하고 카드에 할 일을 적는다. */
+  private async watchLimitScreen(member: Member): Promise<void> {
+    try {
+      for (const wait of this.limitScreenWaits) {
+        await Bun.sleep(wait);
+        const current = this.port.closed() ? null : this.store.getMember(member.id);
+        if (!current?.paneId || current.paneId !== member.paneId || !this.port.apiRecovery().usageLimited(member.id)) return;
+        const screen = await this.port.runnerFor(current)?.screen(this.port.runnerMember(current, this.store.requireProject(current.projectId))) ?? "";
+        if (!geminiScreenCovered(screen)) continue;
+        saveGeminiLimitScreen(this.config.home, screen);
+        this.port.apiRecovery().noteFailure(member.id, this.store.renderText(textRef("card.usage_limit.press_esc")));
+        return;
+      }
+    } catch (error) { console.warn("한도 뒤의 Antigravity 화면을 확인하지 못했습니다:", (error as Error).message); }
+  }
+  /** 창이 늦게 뜰 수 있어 두 번 본다. */
+  limitScreenWaits = [2_000, 6_000];
 
   /**
    * 한도 글에 나온 모델 이름에 맞는 그 CLI 모델 목록의 값들(소문자). 'Fable 5.2'(크레딧 글)는 그 모델, 'Fable'·'Opus'(메뉴 제목의 모델 한도)는

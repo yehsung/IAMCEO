@@ -510,6 +510,7 @@ enum ServerTextCatalog {
         case "card.usage_limit.credit_at": return String(localized: "server.text.card.usage_limit.credit_at", defaultValue: "이 모델의 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 {at}에 크레딧이 채워질 때 자동으로 이어갑니다.")
         case "card.usage_limit.reset_at": return String(localized: "server.text.card.usage_limit.reset_at", defaultValue: "{at}에 한도가 풀리면 자동으로 이어갑니다. 기다리셔도 됩니다.")
         case "card.usage_limit.probe": return String(localized: "server.text.card.usage_limit.probe", defaultValue: "한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다.")
+        case "card.usage_limit.press_esc": return String(localized: "server.text.card.usage_limit.press_esc", defaultValue: "창이 떠 있습니다. 터미널에서 Esc를 눌러 주세요")
         case "card.usage_limit.option_model": return String(localized: "server.text.card.usage_limit.option_model", defaultValue: "{model:으로} 바꿔 이어가기")
         case "card.usage_limit.option_resume": return String(localized: "server.text.card.usage_limit.option_resume", defaultValue: "계정을 바꿨거나 한도를 늘렸어요 · 이어가기")
         case "card.merge.title": return String(localized: "server.text.card.merge.title", defaultValue: "{name}의 작업을 합칠까요?")

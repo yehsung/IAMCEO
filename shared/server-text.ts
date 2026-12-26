@@ -616,6 +616,7 @@ export const SERVER_TEXTS = {
   "card.usage_limit.credit_at": { ko: "이 모델의 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 {at}에 크레딧이 채워질 때 자동으로 이어갑니다.", en: "This model is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill at {at}." },
   "card.usage_limit.reset_at": { ko: "{at}에 한도가 풀리면 자동으로 이어갑니다. 기다리셔도 됩니다.", en: "It continues automatically when the limit resets at {at}. You can just wait." },
   "card.usage_limit.probe": { ko: "한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다.", en: "It checks now and then whether the limit has reset and continues automatically. You can just wait." },
+  "card.usage_limit.press_esc": { ko: "창이 떠 있습니다. 터미널에서 Esc를 눌러 주세요", en: "A dialog is open. Press Esc in the terminal" },
   "card.usage_limit.option_model": { ko: "{model:으로} 바꿔 이어가기", en: "Switch to {model} and continue" },
   "card.usage_limit.option_resume": { ko: "계정을 바꿨거나 한도를 늘렸어요 · 이어가기", en: "I switched accounts or raised my limit · Continue" },
   // ---- 0.4.0(S5) 반영 카드(flows/worktree-merge.ts askMerge·cards/merge.ts). summary 는 총괄이 쓴 글이다 ----

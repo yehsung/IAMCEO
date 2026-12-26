@@ -63,7 +63,9 @@ final class StabnsvcServiceGuardTests: XCTestCase {
             _ = try await LocalHostService.run(URL(fileURLWithPath: "/bin/sleep"), arguments: ["600"], environment: [:], timeout: 0.2)
             XCTFail("A hung child must not be awaited forever")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("제한 시간"), error.localizedDescription)
+            // 할 일과 까닭은 화면에, 멈춘 명령은 '자세히'에 남는다.
+            XCTAssertTrue(error.localizedDescription.contains("시간이 너무 오래 걸립니다"), error.localizedDescription)
+            XCTAssertEqual((error as? LocalHostError)?.detail?.hasPrefix("sleep 600: "), true)
         }
         // 취소해도 끝난다.
         let waiting = Task { try await LocalHostService.run(URL(fileURLWithPath: "/bin/sleep"), arguments: ["600"], environment: [:], timeout: 600) }

@@ -18,22 +18,14 @@ import UIKit
     /// 첫 화면에 보일 것이 왔는가.
     private var placed: () -> Bool = { false }
 
-    /// 프로세스가 생긴 때(CACurrentMediaTime 과 같은 시계).
-    nonisolated private static let born: CFTimeInterval = {
-        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
-        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return CACurrentMediaTime() }
-        let start = info.kp_proc.p_starttime
-        return CACurrentMediaTime() - (Date().timeIntervalSince1970 - (Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000))
-    }()
-    private static func since(_ time: CFTimeInterval) -> Double { (time - born) * 1000 }
+    private static func since(_ time: CFTimeInterval) -> Double { (time - LaunchClock.born) * 1000 }
 
     private static func say(_ text: String) { fputs("[LAUNCH] \(text)\n", stderr) }
 
     /// 처음 한 번만 적는다.
-    static func mark(_ name: String) {
+    static func mark(_ name: String, at time: CFTimeInterval = CACurrentMediaTime()) {
         guard enabled, shared.seen.insert(name).inserted else { return }
-        let now = CACurrentMediaTime()
-        say(String(format: "%@ %.0f", name, since(now)))
+        say(String(format: "%@ %.0f", name, since(time)))
     }
 
     static func start(placed: @escaping () -> Bool) {
@@ -62,6 +54,17 @@ import UIKit
         Self.say(String(format: "first-second longest=%.0f late=%.0f", early.map(\.length).max() ?? 0, early.map { $0.length - 16.7 }.reduce(0, +)))
         Self.say("done")
     }
+}
+
+/// 화면이 다 놓였는가: 보일 것이 온 뒤로 주 스레드가 밀리지 않은 프레임이 잇달아 둘이면 그렇다고 본다.
+struct LaunchCalm: Equatable {
+    static let needed = 2
+    private(set) var frames = 0
+    /// `gap` 은 앞 프레임과의 사이, `frame` 은 한 프레임의 길이(초).
+    mutating func tick(placed: Bool, gap: Double, frame: Double) {
+        frames = placed && gap <= max(frame, 1.0 / 60) * 1.6 ? frames + 1 : 0
+    }
+    var settled: Bool { frames >= Self.needed }
 }
 
 /// 시작 화면을 재는 자리. 창의 뿌리에 붙인다.

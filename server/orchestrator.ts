@@ -160,6 +160,7 @@ import { openers, type Openers } from "./openers.ts";
 import { v040On } from "./project-flow.ts";
 import { settleCutRun, type CutOutcome } from "./secretary-cut.ts";
 import { SecretarySwitch, type SecretarySwitchAsk, type SwitchResult } from "./secretary-switch.ts";
+import { autoSwitchPatch } from "./secretary-auto-setting.ts";
 import { handoverTo } from "./secretary-handover.ts";
 import { countEmptyPromise } from "./empty-promises.ts";
 import { remindForget } from "./forget-follow.ts";
@@ -3483,7 +3484,7 @@ export class Orchestrator implements OrchestratorApi {
 
   private async updateSettingsOnce(patch: SettingsPatch): Promise<Settings> {
     const normalized = this.models.settingsPatch(patch, this.store.getSettings());
-    patch = normalized.patch;
+    patch = await autoSwitchPatch(normalized.patch, this.store.getSettings(), async cli => await this.secretaryAiState?.(cli) === "ready");
     const response = (settings: Settings): Settings => normalized.resetEfforts.length ? { ...settings, resetEfforts: normalized.resetEfforts } : settings;
     if (this.archiving.size) throw new ApiError(409, "프로젝트 보관을 처리하는 중입니다", "archive_busy");
     // 실행기는 core 하나다. 설정의 backend 값은 출시된 앱이 읽는 칸이라 "core" 로 고정해 둔다.

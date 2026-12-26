@@ -926,6 +926,8 @@ export interface Message {
   ownerMemory?: MessageOwnerMemory;
   /** 0.4.0: 비서가 지난 기록에서 찾아 이 답의 근거로 쓴 것. 누르면 그 기록을 연다. 비서 글에만, 있을 때만 싣는다. */
   sources?: MessageSource[];
+  /** 0.5.0: 비서의 AI 가 바뀐 것을 알리는 글. 대표 글에 대한 답이 아니다. 비서 글에만, 있을 때만 싣는다. */
+  secretaryAi?: MessageSecretaryAi;
 }
 /** 0.3.1(R5): 비서 글의 '기록함' 칩. ruleId 는 결정 기록 id(`r_…`), text 는 그 기록 본문. */
 export interface MessageMemory { ruleId: string; text: string }
@@ -1250,6 +1252,55 @@ export interface Settings {
   ownerAddress?: string;
   /** 0.4.0: 비서가 대표에 대해 기억하는가. 끈 서버에만 있다(없으면 켜짐). PUT /api/settings 에 true 를 보내면 칸이 없어진다. */
   ownerMemory?: false;
+  /** 0.5.0: 비서 AI 자동 전환. 이 칸을 아는 서버는 늘 싣는다(없으면 옛 서버). */
+  secretaryAutoSwitch?: SecretaryAutoSwitch;
+}
+
+/** 0.5.0: 비서가 쓰는 AI 의 사용 한도가 차면 다른 AI 로 답하고, 풀리면 돌아온다. */
+export interface SecretaryAutoSwitch {
+  /** null 은 고른 적 없음(처음 한도가 찼을 때 비서가 묻는다). */
+  on: boolean | null;
+  /** 대표가 허락한 AI. 이 밖의 AI 로는 바꾸지 않는다. on 이 true 가 아니면 비어 있다. */
+  ais: CliProvider[];
+}
+
+/**
+ * 0.5.0: 비서가 사용 한도에 걸려 있거나 다른 AI 를 빌려 쓰는 동안의 상태. 자동 전환을 꺼 두었어도 한도에 걸린 동안에는 싣는다. 없으면 평소다.
+ * from 은 대표가 비서에게 정해 둔 AI, to 는 한도 때문에 잠시 쓰는 AI 다.
+ */
+export interface SecretaryAiSwitch {
+  state: "asking" | "switched" | "returning" | "waiting";
+  /** 한 번의 한도. 뜻은 보지 않고 누를 때 그대로 싣는다. */
+  episode: string;
+  from: CliProvider;
+  /** switched·returning 이면 늘 있다. */
+  to: CliProvider | null;
+  window: "five_hour" | "weekly" | "other";
+  /** from 의 한도가 풀리는 때. 모르면 null. */
+  resetsAt: string | null;
+  /** 이 상태가 된 때. */
+  since: string;
+  /** 버튼을 붙일 비서 글. */
+  messageId: string | null;
+  /** asking: 고를 수 있는 AI(차례대로). */
+  choices?: CliProvider[];
+  /** asking·waiting: 사용 한도 카드가 이 프로젝트에 있을 때만. */
+  decisionId?: string;
+  /** returning 의 까닭. */
+  cause?: "reset" | "owner" | "off";
+  /** waiting 의 까닭. 앱은 이것으로 화면을 가르지 않는다. */
+  why?: "soon" | "five_hour" | "all_limited" | "unavailable" | "drained" | "declined" | "off" | "no_other";
+}
+/** 0.5.0: POST /api/projects/:id/secretary/ai-switch. cli 는 use 에만 있다. */
+export interface SecretaryAiSwitchReq { episode: string; action: "return" | "keep" | "use" | "wait"; cli?: CliProvider }
+export interface SecretaryAiSwitchResult { project: Project }
+/** 0.5.0: 비서의 AI 가 바뀐 것을 알리는 비서 글에만 붙는다. alert 는 이 글로 기기에 알릴지(ring 소리, quiet 소리 없이, none 알리지 않음). */
+export interface MessageSecretaryAi {
+  event: "switched" | "returned" | "ask" | "stuck" | "note";
+  episode: string;
+  from: CliProvider;
+  to: CliProvider | null;
+  alert: "ring" | "quiet" | "none";
 }
 
 /** 0.3.5: off 0.3.4 와 같다 · watch 적기만 하고 돌려보내지 않는다(앱·비서에게 보이지 않는다) · on 돌려보내고 앱과 비서 소식에 보인다. */
@@ -1477,7 +1528,9 @@ export interface CreateProjectReq {
 export interface CreateMemberReq { name: string; role?: string; cli?: CliProvider; modelOverride?: string | null }
 export interface PatchProjectReq { name?: string; cwd?: string; runnerEnabled?: boolean; now?: string; archived?: boolean }
 /** PUT /api/settings. ranks·codexRanks·geminiRanks 는 고친 칸만 보내도 된다(나머지 유지). */
-export type SettingsPatch = Partial<Omit<Settings, RanksKey | "resetEfforts" | "checks" | "ownerMemory">> & {
+export type SettingsPatch = Partial<Omit<Settings, RanksKey | "resetEfforts" | "checks" | "ownerMemory" | "secretaryAutoSwitch">> & {
+  /** 0.5.0: ais 를 보내지 않으면 서버가 지금 로그인된 AI 로 채운다. on 이 null 이면 바꾸지 않는다. */
+  secretaryAutoSwitch?: { on: boolean | null; ais?: CliProvider[] };
   /** 0.4.0: false 면 끄고, true 면 처음 값(켜짐)으로 되돌린다. */
   ownerMemory?: boolean;
   /** 0.3.5: 고친 칸만 보내도 된다(나머지 유지). */

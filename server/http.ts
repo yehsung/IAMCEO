@@ -540,6 +540,8 @@ const SettingsSchema = z
     ownerAddress: z.string().max(200),
     // 0.4.0: 대표에 대한 기억. false 면 끄고, true 면 저장한 줄을 지운다(처음 값이 켜짐이다).
     ownerMemory: z.boolean(),
+    // 0.5.0: 비서 AI 자동 전환. ais 를 비우면 서버가 채운다. on:null 은 거절하지 않고 무시한다(받은 설정을 통째로 돌려보내는 화면).
+    secretaryAutoSwitch: z.strictObject({ on: z.boolean().nullable(), ais: z.array(z.enum(["claude", "codex", "gemini"])).max(10).optional() }),
   })
   .partial()
   .strict();
@@ -630,7 +632,7 @@ function operationResponse(receipt: OperationReceipt): Response {
       const { memberId, action, claimId, sessionGeneration, inputSequence, leaseId, expiresAt } = receipt.result;
       result = { memberId, action, claimId, sessionGeneration, inputSequence, leaseId, expiresAt }; break;
     }
-    case "settings": result = { settings: publicFields(receipt.result.settings, ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault", "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks"]), revision: receipt.result.revision }; break;
+    case "settings": result = { settings: publicFields(receipt.result.settings, ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault", "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks", "secretaryAutoSwitch"]), revision: receipt.result.revision }; break;
     case "member_config": result = { member: receiptMember(receipt.result.member), configRevision: receipt.result.configRevision, sessionGeneration: receipt.result.sessionGeneration }; break;
     case "todo_done": result = { todo: publicFields(receipt.result.todo, ["id", "projectId", "memberId", "who", "title", "detail", "done", "doneAt", "createdAt", "outcome", "closeReason", "closedBy"]), revision: receipt.result.revision }; break;
   }
@@ -1133,6 +1135,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         secretaryCharacters: true,
         // 0.4.0: 모든 프로젝트가 비서와 일한다. 새 앱은 이 값이 참이면 비서를 켜고 끄는 스위치를 보이지 않는다.
         secretaryAlways: secretaryAlways(),
+        // 0.5.0: 비서 AI 자동 전환(Settings.secretaryAutoSwitch, Project.secretary.aiSwitch, POST …/secretary/ai-switch, Message.secretaryAi).
+        secretaryAutoSwitch: !!orch.pressSecretaryAiSwitch,
         // 0.3.4: 위젯이 읽는 한 묶음(GET /api/glance)과, 이 Mac 의 APNs 키로 위젯·실시간 표시를 갱신할 수 있는가(PUT /api/glance/push).
         glance: true,
         glancePush: glance.pusher?.available() ?? false,

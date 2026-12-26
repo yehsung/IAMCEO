@@ -136,6 +136,7 @@ import { activityTextFields, decisionTextFields, lastErrorCodeField, messageText
 // 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
 // 0.3.5 자동 검사의 장부(server/checks/book.ts). 같은 까닭으로 그 파일도 이 파일의 값을 가져오지 않는다(타입만).
 import { checksBook, decisionTextCheck, normalizeChecks } from "./checks/book.ts";
+import { normalizeAutoSwitch, NOT_CHOSEN } from "./secretary-auto-setting.ts";
 import { DIGEST_DECISION_AWAY_MS, noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
 import { reminderTodoId } from "./stale-notices.ts";
 import { ownerName, pmLabelRef, stripInternalIds } from "./secretary.ts";
@@ -588,6 +589,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyCliUpdates: true,
   // 0.3.5: 자동 검사 스위치(settings 표의 키 하나, 옛 판은 무시한다). 처음에는 막지 않고 적기만 한다.
   checks: DEFAULT_CHECKS,
+  // 0.5.0: 비서 AI 자동 전환. 늘 내려 보내 앱이 '이 서버는 안다'고 알게 한다(settings 표의 키 하나, 옛 판은 무시한다). 처음은 고른 적 없음이다.
+  secretaryAutoSwitch: NOT_CHOSEN,
 };
 
 /** 0.4.0: 고른 서버에만 줄이 있는 설정. 처음 값을 DEFAULT_SETTINGS 에 두지 않아, 고르지 않은 서버의 설정은 앞 판과 글자까지 같다. null 로 고치면 줄을 지운다. */
@@ -5848,6 +5851,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     settings.geminiRanks = Object.fromEntries((Object.keys(DEFAULT_GEMINI_RANKS) as Rank[]).map((rank) => [rank, { ...DEFAULT_GEMINI_RANKS[rank], ...settings.geminiRanks?.[rank] }])) as Settings["geminiRanks"];
     settings.contextWindows = { ...DEFAULT_CONTEXT_WINDOWS, ...settings.contextWindows };
     settings.checks = normalizeChecks(settings.checks);
+    settings.secretaryAutoSwitch = normalizeAutoSwitch(settings.secretaryAutoSwitch);
     return settings;
   }
 
@@ -5867,6 +5871,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         next.geminiRanks = Object.fromEntries((Object.keys(DEFAULT_GEMINI_RANKS) as Rank[]).map((rank) => [rank, { ...before.geminiRanks[rank], ...patch.geminiRanks![rank] }]));
       }
       if (patch.checks) next.checks = normalizeChecks({ ...before.checks, ...patch.checks });
+      if (patch.secretaryAutoSwitch?.on === null) delete next.secretaryAutoSwitch;
+      else if (patch.secretaryAutoSwitch) next.secretaryAutoSwitch = normalizeAutoSwitch(patch.secretaryAutoSwitch);
       if (patch.ownerAddress !== undefined) {
         const name = parseOwnerAddress(patch.ownerAddress);
         if (name === undefined) throw new ApiError(400, ERROR_CODES.owner_address_invalid.ko, "owner_address_invalid");

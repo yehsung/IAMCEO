@@ -537,6 +537,7 @@ enum ServerErrorText {
         "secretary_mode_busy": (ko: "비서 설정을 바꾸는 중입니다. 잠시 뒤 다시 하세요", en: "Assistant settings are being changed. Try again in a moment"),
         "secretary_adopt_failed": (ko: "아직 비서로 바꾸지 못했습니다. 그동안 총괄이 답하고, 서버가 잠시 뒤 다시 해 봅니다. 이유는 설정 › AI 모델의 실행 환경에서 볼 수 있습니다", en: "This project couldn't switch to the assistant yet. The lead keeps answering, and the server tries again shortly. See Runtime under Settings › AI models for the reason"),
         "secretary_ai_not_ready": (ko: "고른 AI가 설치되어 있지 않거나 로그인되어 있지 않아 바꾸지 않았어요. Mac의 AI 계정에서 로그인한 뒤 다시 골라 주세요.", en: "That AI isn't installed or signed in, so the assistant wasn't switched. Sign in under AI accounts on the Mac, then choose it again."),
+        "secretary_ai_switch_changed": (ko: "비서가 쓰는 AI가 그사이 바뀌었어요. 다시 확인해 주세요.", en: "Your assistant's AI changed in the meantime. Please check again."),
         "secretary_exists": (ko: "이 프로젝트에는 이미 비서가 있습니다", en: "This project already has an assistant"),
         "secretary_always_on": (ko: "이제 모든 프로젝트에서 비서와 일해요. 앱을 업데이트하면 이 스위치가 사라져요.", en: "Every project now works with an assistant. This switch goes away when you update the app."),
         "secretary_only": (ko: "비서만 쓸 수 있습니다", en: "Only the assistant can do this"),

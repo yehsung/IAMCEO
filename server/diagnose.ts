@@ -132,7 +132,7 @@ function safeRows<T>(read: () => T, fallback: T): T {
 }
 
 const SETTINGS_KEYS = ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault",
-  "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks"];
+  "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks", "secretaryAutoSwitch"];
 
 function databaseSummary(db: Database): Record<string, unknown> {
   const all = (sql: string) => db.query<Record<string, unknown>, []>(sql).all();

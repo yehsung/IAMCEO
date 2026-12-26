@@ -95,6 +95,7 @@ struct HostStatusCardView: View {
     let onOpen: () -> Void
 
     @ScaledMetric(relativeTo: .footnote) private var nameWidth: CGFloat = 54
+    @State private var exact = LimitReset.sample
 
     /// 머리의 '자세히'. 값이 오기 전의 자리에는 열 것이 없어 두지 않는다.
     var headerLinks: [HomeLink] {
@@ -104,30 +105,37 @@ struct HostStatusCardView: View {
     var body: some View {
         HomeCard(title: String(localized: "메인 컴퓨터"), meta: note, links: headerLinks) {
             let rows = status.map { HostStatusText.limitRows($0, now: now) } ?? placeholderCLIs.map { HostLimitRow(cli: $0, windows: []) }
-            HomeRowButton(vertical: 6, action: onOpen) {
-                VStack(alignment: .leading, spacing: 10) {
-                    // 첫 줄·계기 아래 줄은 값이 없어도 그린다('—'): 값이 와도, 칸 하나를 잠깐 읽지 못해도 높이가 같다.
-                    let line = status.map(HostStatusText.hostLine) ?? ""
-                    Text(verbatim: line.isEmpty ? "—" : line).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1)
-                        .layoutProbe("host.line")
-                    gauges
-                    if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                HomeRowButton(vertical: 6, action: onOpen) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        // 첫 줄·계기 아래 줄은 값이 없어도 그린다('—'): 값이 와도, 칸 하나를 잠깐 읽지 못해도 높이가 같다.
+                        let line = status.map(HostStatusText.hostLine) ?? ""
+                        Text(verbatim: line.isEmpty ? "—" : line).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1)
+                            .layoutProbe("host.line")
+                        gauges
+                    }
+                    .background(HostOpenProbe())
+                }
+                // 값이 오기 전의 자리는 눌러도 열 것이 없다: 단추를 끄고, 마우스를 올려도 밝아지지 않게 한다.
+                .disabled(status == nil)
+                .allowsHitTesting(status != nil)
+                .help(String(localized: "메인 컴퓨터 자세히 보기"))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(status.map { HostStatusText.accessibilitySummary($0, now: now) } ?? String(localized: "메인 컴퓨터"))
+                .accessibilityHint(status == nil ? "" : String(localized: "메인 컴퓨터 자세히 보기"))
+                .accessibilityAddTraits(status == nil ? [] : .isButton)
+                // 빈 자리는 Button 이 원래 가진 단추 성격도 뺀다(VoiceOver 가 쓸 수 없는 단추로 읽지 않게).
+                .accessibilityRemoveTraits(status == nil ? .isButton : [])
+                if !rows.isEmpty {
+                    // 한도는 누르면 그 자리에서 초기화 시각을 보인다. 읽을 글은 위의 단추가 모두 가진다.
+                    VStack(alignment: .leading, spacing: 10) {
                         HomeDivider()
                         limits(rows)
                     }
+                    .padding(.top, 4).padding(.bottom, 6)
+                    .accessibilityHidden(true)
                 }
-                .background(HostOpenProbe())
             }
-            // 값이 오기 전의 자리는 눌러도 열 것이 없다: 단추를 끄고, 마우스를 올려도 밝아지지 않게 한다.
-            .disabled(status == nil)
-            .allowsHitTesting(status != nil)
-            .help(String(localized: "메인 컴퓨터 자세히 보기"))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(status.map { HostStatusText.accessibilitySummary($0, now: now) } ?? String(localized: "메인 컴퓨터"))
-            .accessibilityHint(status == nil ? "" : String(localized: "메인 컴퓨터 자세히 보기"))
-            .accessibilityAddTraits(status == nil ? [] : .isButton)
-            // 빈 자리는 Button 이 원래 가진 단추 성격도 뺀다(VoiceOver 가 쓸 수 없는 단추로 읽지 않게).
-            .accessibilityRemoveTraits(status == nil ? .isButton : [])
         }
         .layoutProbe("host.card")
         .layoutProbe(status == nil ? "host.placeholder" : "host.value")
@@ -181,22 +189,100 @@ struct HostStatusCardView: View {
         }
     }
 
-    /// "5시간 23% · 2시간 뒤", "주간 초기화됨". 사용률은 80% 이상 주의, 95% 이상 경고 색.
+    /// "5시간 23% · 2시간 뒤", "주간 초기화됨". 사용률은 80% 이상 주의, 95% 이상 경고 색. 누르면 남은 시간이 정확한 시각으로 바뀐다.
     private func windowItem(_ window: UsageLimitWindow, long: Bool) -> some View {
-        let level = HostLevel(pct: window.used(at: now))
-        return HStack(alignment: .firstTextBaseline, spacing: 5) {
+        let level = HostLevel(pct: window.used(at: now)), moments = HostStatusText.resetMoments(window, now: now)
+        return LimitResetButton(window: window, exact: $exact, now: now) { shown in HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(UsageText.windowLabel(window) ?? window.window)
                 .font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(1)
             Text(UsageText.used(window, now: now))
                 .font(CEFont.secondary.weight(.semibold)).monospacedDigit().foregroundStyle(level.tone?.color ?? CE.ink)
                 .lineLimit(1).fixedSize().layoutPriority(1)
             if let reset = HostStatusText.resetText(window, long: long, now: now) {
-                Text(verbatim: "· \(reset)")
-                    .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2)
-                    .lineLimit(1).fixedSize().layoutPriority(1)
+                // 두 글의 자리를 늘 함께 두어, 바뀌어도 옆의 창이 움직이지 않는다.
+                let moment = (long ? moments.first : moments.last) ?? reset
+                ZStack(alignment: .leading) {
+                    Text(verbatim: "· \(reset)").opacity(shown ? 0 : 1)
+                    Text(verbatim: "· \(moment)").opacity(shown ? 1 : 0)
+                }
+                .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2)
+                .lineLimit(1).fixedSize().layoutPriority(1)
             }
-        }
+        } }
         .help(HostStatusText.limitHint(window, now: now) ?? "")
+    }
+}
+
+enum LimitReset {
+    /// 화면 견본: `--limit-times <provider.window,…>` 는 그 창을 누른 모습으로 시작한다.
+    static var sample: Set<String> {
+        #if DEBUG
+        LaunchOptions.demo ? Set(LaunchOptions.value(after: "--limit-times")?.split(separator: ",").map(String.init) ?? []) : []
+        #else
+        []
+        #endif
+    }
+}
+
+/// 한도 창 하나를 누르는 자리. 누르면 그 창의 '2시간 뒤 초기화'가 정확한 시각으로 바뀌고, 다시 누르면 돌아온다. 시각을 모르면 누를 것이 없다.
+struct LimitResetButton<Label: View>: View {
+    let window: UsageLimitWindow
+    /// 정확한 시각을 보이는 창들.
+    @Binding var exact: Set<String>
+    var now = Date()
+    /// 받는 값: 지금 정확한 시각을 보이는가.
+    @ViewBuilder let label: (Bool) -> Label
+
+    var body: some View {
+        if HostStatusText.untilReset(window, now: now) != nil {
+            Button { withAnimation(CEMotion.reduced) { if exact.remove(window.id) == nil { exact.insert(window.id) } } } label: {
+                label(exact.contains(window.id))
+                    .padding(.vertical, Self.reach).contentShape(Rectangle()).padding(.vertical, -Self.reach)
+            }
+            .buttonStyle(LimitPressStyle())
+            .accessibilityHint(String(localized: "남은 시간과 초기화 시각을 바꿔 보여 줍니다"))
+        } else {
+            label(false)
+        }
+    }
+    /// 위아래로 넓힌 누르는 자리. 창 사이의 간격(9)을 넘지 않는다.
+    private static var reach: CGFloat { isMac ? 2 : 4.5 }
+}
+private struct LimitPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.6 : 1) }
+}
+
+/// 초기화 줄의 글. 남은 시간이 늘 자리를 정하고 정확한 시각은 그 위에 겹치므로, 눌러도 높이와 배치가 그대로다.
+/// 정확한 시각은 들어가는 가장 긴 것을 고른다("12월 28일(월) 낮 12:00 초기화" → "28일(월) 낮 12:00").
+struct LimitResetText: View {
+    let window: UsageLimitWindow
+    let long: Bool
+    let exact: Bool
+    var alignment: Alignment = .leading
+    /// 옆 칸과의 사이로 넘어가도 되는 만큼.
+    var spill: CGFloat = 0
+    var now = Date()
+
+    var body: some View {
+        let left = HostStatusText.resetText(window, long: long, now: now), moments = exact ? HostStatusText.resetMoments(window, now: now) : []
+        // 모르거나 이미 초기화된 창도 줄의 자리는 남긴다.
+        Text(verbatim: left ?? " ").lineLimit(1).minimumScaleFactor(alignment == .leading ? 1 : 0.7)
+            .fixedSize(horizontal: alignment == .leading, vertical: false).opacity(moments.isEmpty ? 1 : 0)
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .overlay(alignment: alignment) {
+                if let last = moments.last {
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(moments.dropLast(), id: \.self) { Text(verbatim: $0).lineLimit(1).fixedSize() }
+                        Text(verbatim: last).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity, alignment: alignment)
+                    .padding(alignment == .leading ? .trailing : .leading, -spill)
+                    .transition(.opacity)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(HostStatusText.resetSpoken(window, now: now) ?? "")
+            .accessibilityHidden(left == nil)
     }
 }
 

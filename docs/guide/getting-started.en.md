@@ -70,14 +70,14 @@ If you updated from a version without the assistant, see what changes in the [up
 | Decisions | Cards in the chat, or **Inbox** | Cards in the chat, or **Inbox** on the right |
 | Your to-dos | **Inbox** | **Now** on the right |
 | Staff status and terminals | **Team** | **Status** on the right |
-| AI limits | **Status** | **Status** on the right |
+| AI limits | **Status**. Tap a limit to see exactly when it resets | **Status** on the right. Clicking works the same way |
 | Other projects | The menu at the top left | The list on the left |
 
 On Mac the right side shows one of **Now**, **Inbox**, **Files** and **Status**, and you switch between them with ⌘1 to ⌘4.
 
 - Short questions the assistant asks to understand your request appear in the chat with quick replies. Decisions and approvals from the team appear as cards.
 - If you tell the assistant your answer to an open decision, it answers the card with your words. The card says so, and you can answer again. For decisions that are hard to undo, such as a deploy or a deletion, pressing the card yourself is safer.
-- Choose how the assistant looks with **Change character**. Set what it calls you in **Settings → General → What to call me**.
+- To change how the assistant looks on iPhone, tap Aing at the top, then tap the big Aing or the pencil. **Change character** in the left menu opens the same page. On Mac, use **Change character**. Set what it calls you in **Settings → General → What to call me**.
 
 Project settings also has these options. Some rows may be missing, depending on the server version. In projects updated from a version without the assistant, the morning briefing and suggestions are off.
 

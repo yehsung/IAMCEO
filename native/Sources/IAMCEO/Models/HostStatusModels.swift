@@ -375,6 +375,47 @@ enum HostStatusText {
         return long ? String(localized: "\(span) 뒤 초기화") : String(localized: "\(span) 뒤")
     }
 
+    /// 한도 줄을 눌렀을 때 보이는 정확한 초기화 시각. 자리에 들어가는 것을 고르도록 긴 것부터 준다. 모르거나 지났으면 빈 줄.
+    /// "12월 28일(월) 낮 12:00 초기화" → "28일(월) 낮 12:00 초기화" → "28일(월) 낮 12:00". 오늘·내일이면 "오늘 밤 9:33 초기화".
+    static func resetMoments(_ window: UsageLimitWindow, now: Date = Date()) -> [String] {
+        guard let at = parseISODate(window.resetsAt), at > now else { return [] }
+        let days = resetDays(at, now: now)
+        return days.map { String(localized: "\($0.inside) 초기화") } + days.map(\.alone)
+    }
+
+    /// 읽어 주기에는 처음부터 정확한 시각을 준다.
+    static func resetSpoken(_ window: UsageLimitWindow, now: Date = Date()) -> String? { resetMoments(window, now: now).first }
+
+    /// 그 시각을 사람이 말하는 대로. 긴 것부터. 날짜는 이 기기의 시간대로 센다. 영어의 today 는 문장 안에서 소문자다(`inside`).
+    private static func resetDays(_ at: Date, now: Date) -> [(alone: String, inside: String)] {
+        let calendar = Calendar.current, hour = calendar.component(.hour, from: at), format = resetClock(hour)
+        let clock = appFormatted(at, ko: format, en: "jmm")
+        func near(_ text: String) -> [(alone: String, inside: String)] {
+            [(text, AppLanguage.current == .en ? text.prefix(1).lowercased() + text.dropFirst() : text)]
+        }
+        if calendar.isDate(at, inSameDayAs: now) {
+            return near(AppLanguage.current == .en && hour >= 18 ? "Tonight \(clock)" : String(localized: "오늘 \(clock)"))
+        }
+        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(at, inSameDayAs: next) { return near(String(localized: "내일 \(clock)")) }
+        var days = [appFormatted(at, ko: "M월 d일(E) \(format)", en: "EEEMMMdjmm")]
+        // 한 달 안이면 달을 빼도 헷갈리지 않는다.
+        if at.timeIntervalSince(now) < 27 * 86_400 { days.append(appFormatted(at, ko: "d일(E) \(format)", en: "EEEjmm")) }
+        return days.map { ($0, $0) }
+    }
+
+    /// 하루의 어느 때인지 붙인 열두 시간 시각. 밤 12시는 어느 날인지 헷갈려 "새벽 0:30"으로 적는다.
+    private static func resetClock(_ hour: Int) -> String {
+        switch hour {
+        case ..<6: "'새벽' H:mm"
+        case ..<9: "'아침' H:mm"
+        case ..<12: "'오전' H:mm"
+        case 12: "'낮' h:mm"
+        case ..<18: "'오후' h:mm"
+        case ..<21: "'저녁' h:mm"
+        default: "'밤' h:mm"
+        }
+    }
+
     /// 상세의 한 창: "14:20 초기화 · 2시간 12분 뒤" (오늘이 아니면 날짜도).
     static func resetHint(_ window: UsageLimitWindow, now: Date = Date()) -> String? {
         guard let at = parseISODate(window.resetsAt), at > now else { return nil }
@@ -439,7 +480,7 @@ enum HostStatusText {
         parts.append(["SSD", percent(status.disk?.usedPct), diskDetail(status) ?? ""].filter { !$0.isEmpty }.joined(separator: " "))
         for row in limitRows(status, now: now) {
             let windows = row.windows.map { window in
-                [UsageText.windowLabel(window) ?? "", UsageText.used(window, now: now), resetText(window, long: true, now: now) ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+                [UsageText.windowLabel(window) ?? "", UsageText.used(window, now: now), resetSpoken(window, now: now) ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
             }
             parts.append("\(providerName(row.cli)) " + (windows + [limitAge(row.windows, now: now)].compactMap { $0 }).joined(separator: ", "))
         }

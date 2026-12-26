@@ -58069,6 +58069,17 @@
           }
         }
       }
+    },
+    "남은 시간과 초기화 시각을 바꿔 보여 줍니다" : {
+      "comment" : "0.5.0 AI 사용 한도 줄을 누를 때(읽어 주기의 안내)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switches between time left and the reset time"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

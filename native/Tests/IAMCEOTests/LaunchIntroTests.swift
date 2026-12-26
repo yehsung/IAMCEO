@@ -161,6 +161,24 @@ final class LaunchIntroMathTests: XCTestCase {
         await wait { self.cover() == nil }
         XCTAssertNil(cover(), "덮개가 남지 않는다")
     }
+    /// 날아오는 동안 머리의 아잉이는 서서 기다리고(딴짓이나 눈 깜박임 도중에 바뀌지 않게), 닿은 뒤에 움직이기 시작한다.
+    func testTheHeadWaitsStillUntilItLands() async {
+        final class Seen { var moves: [Bool] = []; var soft: [Bool] = [] }
+        struct Probe: View {
+            let seen: Seen
+            @Environment(\.ceMoves) private var moves
+            @Environment(\.aingStartsSoftly) private var soft
+            var body: some View { let _ = { seen.moves.append(moves); seen.soft.append(soft) }(); Color.red.frame(width: 44, height: 44) }
+        }
+        let intro = LaunchIntro(shows: true, defaults: defaults), seen = Seen()
+        window.rootViewController = UIHostingController(rootView: Probe(seen: seen).modifier(LaunchHeadSpot(intro: intro)).modifier(LaunchIntroHost(intro: intro)).environment(store()))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        XCTAssertEqual(seen.moves.last, false)
+        await wait { !intro.shown && seen.moves.last == true }
+        XCTAssertEqual(seen.moves.last, true); XCTAssertEqual(seen.soft.last, true, "선 자세에서 이어 간다")
+        XCTAssertFalse(LaunchIntro(shows: false, defaults: defaults).greeted, "움직임 없이 켠 때는 평소처럼")
+    }
     func testFadesWithoutAHead() async {
         let intro = LaunchIntro(shows: true, defaults: defaults)
         show(store(), intro, head: false)

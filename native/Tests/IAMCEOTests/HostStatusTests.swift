@@ -148,6 +148,49 @@ import UIKit
         XCTAssertNil(HostStatusText.resetHint(past, now: Self.now))
     }
 
+    /// 한도 줄을 누르면 보이는 정확한 시각. 이 기기의 시간대로 오늘·내일과 하루의 때를 가른다.
+    func testExactResetTimeReadsLikeSpeech() throws {
+        let calendar = Calendar.current
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0, month: Int = 12) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute)))
+        }
+        let now = try at(26, 10)
+        func moments(_ date: Date, now: Date) -> [String] {
+            HostStatusText.resetMoments(UsageLimitWindow(provider: "claude", window: "seven_day", windowMinutes: 10_080, usedPct: 10, resetsAt: ISO8601DateFormatter().string(from: date)), now: now)
+        }
+        XCTAssertEqual(moments(try at(28, 12), now: now), ["12월 28일(월) 낮 12:00 초기화", "28일(월) 낮 12:00 초기화", "12월 28일(월) 낮 12:00", "28일(월) 낮 12:00"])
+        XCTAssertEqual(moments(try at(26, 21, 33), now: now), ["오늘 밤 9:33 초기화", "오늘 밤 9:33"])
+        for (hour, text) in [(0, "새벽 0:05"), (5, "새벽 5:05"), (8, "아침 8:05"), (11, "오전 11:05"), (12, "낮 12:05"), (17, "오후 5:05"), (18, "저녁 6:05"), (23, "밤 11:05")] {
+            XCTAssertEqual(moments(try at(27, hour, 5), now: now).last, "내일 \(text)")
+        }
+        XCTAssertEqual(moments(try at(27, 0, 5), now: try at(26, 23, 50)).last, "내일 새벽 0:05", "15분 뒤라도 날이 바뀌면 내일")
+        XCTAssertEqual(moments(try at(28, 15, month: 11), now: try at(20, 9, month: 10)), ["11월 28일(토) 오후 3:00 초기화", "11월 28일(토) 오후 3:00"], "먼 날은 달을 빼지 않는다")
+        XCTAssertEqual(moments(try at(26, 9), now: now), [], "지난 시각")
+        XCTAssertEqual(HostStatusText.resetMoments(UsageLimitWindow(provider: "claude", window: "five_hour", windowMinutes: 300, usedPct: 10), now: now), [], "모르는 시각")
+        try AppLanguage.withOverride(.en) {
+            XCTAssertTrue(try XCTUnwrap(moments(try at(28, 12), now: now).last).hasPrefix("Mon"))
+            XCTAssertTrue(try XCTUnwrap(moments(try at(26, 21, 33), now: now).last).hasPrefix("Tonight 9:33"))
+            XCTAssertTrue(try XCTUnwrap(moments(try at(26, 21, 33), now: now).first).hasPrefix("tonight 9:33"), "문장 가운데에서는 소문자(시험에는 번역 표가 없어 뒤는 한국어다)")
+            XCTAssertTrue(try XCTUnwrap(moments(try at(29, 12), now: now).first).hasPrefix("Tue"), "요일은 소문자로 바꾸지 않는다")
+        }
+    }
+
+    /// 눌러서 글이 바뀌어도 자리의 크기가 같다.
+    func testTheResetLineKeepsItsSizeWhenPressed() {
+        let window = UsageLimitWindow(provider: "claude", window: "seven_day", windowMinutes: 10_080, usedPct: 63, resetsAt: ISO8601DateFormatter().string(from: Self.now.addingTimeInterval(200_000)))
+        func size(_ exact: Bool, _ width: CGFloat, _ alignment: Alignment) -> CGSize {
+            let view = LimitResetText(window: window, long: true, exact: exact, alignment: alignment, spill: 12, now: Self.now).font(CEFont.meta)
+            #if os(macOS)
+            return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 400))
+            #else
+            return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 400))
+            #endif
+        }
+        for width in [109, 136, 160, 330] as [CGFloat] {
+            for alignment in [Alignment.leading, .trailing] { XCTAssertEqual(size(true, width, alignment), size(false, width, alignment), "폭 \(width)") }
+        }
+    }
+
     /// 30~59초 묵은 값도 '방금 기준'이 아니라 받은 시각으로 적는다(카드 머리·iPhone 요약 같은 글).
     func testStaleTextUsesTheClockTime() throws {
         let received = Self.now

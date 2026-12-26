@@ -112,6 +112,7 @@ private struct StatusLimitGauge: View {
     let row: HostLimitRow
     /// 부르는 쪽이 넘긴다: 값이 그대로여도 1분마다 남은 시간이 흐른다.
     let now: Date
+    @State private var exact = LimitReset.sample
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -123,9 +124,11 @@ private struct StatusLimitGauge: View {
                 }
             }
             HStack(alignment: .top, spacing: 14) {
-                if row.windows.isEmpty { bar(nil, reset: nil) { Text(verbatim: "—").foregroundStyle(CE.ink2) } }
+                if row.windows.isEmpty { bar(nil) { Text(verbatim: "—").foregroundStyle(CE.ink2) } reset: { Text(verbatim: " ").accessibilityHidden(true) } }
                 ForEach(row.windows) { window in
-                    bar(window.used(at: now), reset: HostStatusText.resetText(window, long: false, now: now)) { title(window) }
+                    LimitResetButton(window: window, exact: $exact, now: now) { shown in
+                        bar(window.used(at: now)) { title(window) } reset: { LimitResetText(window: window, long: false, exact: shown, spill: 10, now: now) }
+                    }
                 }
             }
         }
@@ -133,11 +136,11 @@ private struct StatusLimitGauge: View {
         .layoutProbe("host.gauge.limit.\(row.cli)")
     }
 
-    private func bar<Title: View>(_ used: Double?, reset: String?, @ViewBuilder title: () -> Title) -> some View {
+    private func bar<Title: View, Reset: View>(_ used: Double?, @ViewBuilder title: () -> Title, @ViewBuilder reset: () -> Reset) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             title()
             HostMeter(value: used, level: HostLevel(pct: used))
-            Text(verbatim: reset ?? " ").foregroundStyle(CE.ink3).accessibilityHidden(reset == nil)
+            reset().foregroundStyle(CE.ink3)
         }
         .font(CEFont.meta).monospacedDigit().lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -226,6 +229,8 @@ struct StatusLimitRow: View {
     let row: HostLimitRow
     var plan: String?
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// 초기화 시각을 정확히 보이는 창들(누를 때마다 바뀐다).
+    @State private var exact = LimitReset.sample
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -278,7 +283,7 @@ struct StatusLimitRow: View {
     /// 반쪽 폭: 이름과 사용률, 막대, 그 아래 초기화까지 남은 시간.
     private func half(_ window: UsageLimitWindow) -> some View {
         let used = window.used(at: Date()), level = HostLevel(pct: used)
-        return VStack(alignment: .leading, spacing: 4) {
+        return LimitResetButton(window: window, exact: $exact) { shown in VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(UsageText.windowLabel(window) ?? window.window).foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
                 Spacer(minLength: 4)
@@ -286,29 +291,26 @@ struct StatusLimitRow: View {
             }
             .font(CEFont.secondary)
             HostMeter(value: used, level: level)
-            // 모르거나 이미 초기화된 창도 줄의 자리는 남긴다.
-            Text(verbatim: HostStatusText.resetText(window, long: true) ?? " ").font(CEFont.meta).foregroundStyle(CE.ink3).lineLimit(1).fixedSize()
-                .accessibilityHidden(HostStatusText.resetText(window, long: true) == nil)
+            LimitResetText(window: window, long: true, exact: shown, spill: 12).font(CEFont.meta).foregroundStyle(CE.ink3)
         }
         .monospacedDigit()
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading) }
         .accessibilityElement(children: .combine)
     }
 
     /// 한 줄을 다 쓰는 창.
     private func limit(_ window: UsageLimitWindow) -> some View {
         let used = window.used(at: Date()), level = HostLevel(pct: used)
-        return VStack(alignment: .leading, spacing: 5) {
+        return LimitResetButton(window: window, exact: $exact) { shown in VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(UsageText.windowLabel(window) ?? window.window).foregroundStyle(CE.ink2).lineLimit(1)
-                Spacer(minLength: 8)
-                if let reset = HostStatusText.resetText(window, long: true) { Text(reset).foregroundStyle(CE.ink3).lineLimit(1) }
+                LimitResetText(window: window, long: true, exact: shown, alignment: .trailing).foregroundStyle(CE.ink3)
                 Text(UsageText.used(window)).fontWeight(.semibold).foregroundStyle(level.tone?.color ?? CE.ink).fixedSize()
                     .frame(minWidth: 38, alignment: .trailing)
             }
             .font(CEFont.secondary).monospacedDigit()
             HostMeter(value: used, level: level)
-        }
+        } }
         .accessibilityElement(children: .combine)
     }
 }

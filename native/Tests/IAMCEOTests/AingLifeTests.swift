@@ -117,6 +117,19 @@ import XCTest
         XCTAssertNil(view.breather.animation(forKey: AingLifeView.loop))
     }
 
+    /// 앱을 켤 때 날아온 아잉이는 선 자세로 닿는다. 머리의 것은 시계의 자세로 건너뛰지 않고 거기서 이어 간다.
+    func testTheHeadStartsFromStandingAfterTheLaunchFlight() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 80, height: 80))
+        let flown = try dressed(), swapped = try dressed()
+        for view in [flown, swapped] { window.addSubview(view); view.live(.calm, moving: false) }
+        flown.live(.calm, moving: true, softly: true)
+        let blend = try XCTUnwrap(flown.breather.animation(forKey: AingLifeView.blend) as? CABasicAnimation)
+        XCTAssertEqual((blend.fromValue as? NSValue)?.caTransform3DValue.m22 ?? 0, AingLife.standing.tall, accuracy: 0.0001)
+        XCTAssertGreaterThan(try XCTUnwrap(flown.breather.animation(forKey: AingLifeView.loop)).beginTime, blend.beginTime, "되풀이는 넘어간 다음부터")
+        swapped.live(.calm, moving: true)
+        XCTAssertNil(swapped.breather.animation(forKey: AingLifeView.blend), "머리와 큰 아잉이가 자리를 바꿀 때는 하던 자세를 바로 잇는다")
+    }
+
     func testSleepingKeepsTheEyesShutAndNoEyesMeansNoBlink() throws {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 80, height: 80))
         let view = try dressed()

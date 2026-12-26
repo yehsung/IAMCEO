@@ -13,12 +13,17 @@ enum ConnectionRecovery {
     /// 401 을 뜻하는 서버 코드. 영어 화면에서는 그 문장이 영어로 오므로(ServerErrorDisplay) 코드의 두 문장으로 알아본다.
     static let unauthorizedCodes = ["unauthorized", "device_revoked", "auth_changed", "agent_token_invalid"]
 
-    static func reason(_ raw: String) -> String {
+    static func isUnauthorized(_ raw: String) -> Bool {
         let text = raw.lowercased()
-        if text.contains("401") || text.contains("인증이 필요") || text.contains("unauthorized")
-            || unauthorizedCodes.contains(where: { ServerErrorText.matches(raw, code: $0) }) {
+        return text.contains("401") || text.contains("인증이 필요") || text.contains("unauthorized")
+            || unauthorizedCodes.contains { ServerErrorText.matches(raw, code: $0) }
+    }
+
+    static func reason(_ raw: String) -> String {
+        if isUnauthorized(raw) {
             return String(localized: "접속 코드가 맞지 않거나 바뀌었습니다. Mac에서 새 QR을 만들어 다시 연결해 주세요.")
         }
+        let text = raw.lowercased()
         if text.contains("timed out") || text.contains("시간이 초과") || text.contains("timeout") {
             return String(localized: "Mac의 응답을 기다리다 시간이 지났습니다.")
         }
@@ -29,6 +34,39 @@ enum ConnectionRecovery {
         !useQR && !endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !accessCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+}
+
+/// Mac 연결 화면의 '다른 방법으로 연결'. 처음에는 접혀 있고, 접힌 쪽이 답인 때에만 스스로 펴진다.
+struct ConnectionFold: Equatable {
+    enum Reason: Hashable {
+        /// 다른 Mac 의 서버를 쓰던 사람이다(저장한 주소가 이 Mac 이 아니다).
+        case otherMac
+        /// '이 Mac에서 시작'이 되지 않았다.
+        case startFailed
+        /// 접속 코드가 맞지 않는다. 새 코드를 넣는 칸이 접힌 쪽에 있다.
+        case codeRejected
+        /// iPhone 에서 여는 연결 링크를 이 Mac 에서 열었다.
+        case phoneLink
+    }
+    private(set) var open = false
+    /// 이미 한 번 펴 준 까닭. 사람이 접은 뒤에는 저절로 되풀이하는 연결이 같은 까닭으로 다시 펴지 않는다.
+    private var noted: Set<Reason> = []
+
+    /// 이 Mac 의 서버에 닿지 않은 것뿐이면 nil: 그때의 답은 '이 Mac에서 시작'이다.
+    static func reason(thisMac: Bool, startFailed: Bool, rawError: String?) -> Reason? {
+        if startFailed { return .startFailed }
+        if rawError == PairingLink.phoneOnlyMessage { return .phoneLink }
+        if let rawError, ConnectionRecovery.isUnauthorized(rawError) { return .codeRejected }
+        return thisMac ? nil : .otherMac
+    }
+
+    mutating func note(_ reason: Reason?) {
+        guard let reason, noted.insert(reason).inserted else { return }
+        open = true
+    }
+    mutating func toggle() { open.toggle() }
+    /// 사람이 다시 해 본다. 같은 까닭으로 또 안 되면 다시 펴 준다.
+    mutating func retry() { noted.subtract([.startFailed, .codeRejected]) }
 }
 
 /// A consumed/expired QR alone is not evidence of a connected phone.
@@ -75,6 +113,8 @@ struct PairingLink: Sendable, Equatable {
         return host == "localhost" || host == "127.0.0.1" || host == "::1" || Tailnet.isTailnetHost(host)
     }
 
+    /// Mac 에서 연 연결 링크에 대한 답.
+    static let phoneOnlyMessage = String(localized: "이 링크는 iPhone에서 여는 연결 QR입니다.")
     static let rejectedMessage = String(localized: "연결 링크를 열지 않았습니다. 주소가 Tailscale 주소가 아니거나 링크가 온전하지 않습니다. Mac의 설정 → iPhone 연결에서 나온 QR을 써 주세요.")
 
     var url: URL {

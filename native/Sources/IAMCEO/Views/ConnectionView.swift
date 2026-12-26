@@ -72,8 +72,10 @@ struct ConnectionView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.appSession) private var appSession
     @State private var revealCode = false
+    #if os(iOS)
     /// iPhone: manual address + code entry is a fallback behind the QR flow.
     @State private var showManual = false
+    #endif
     @State private var copiedCommand = false
     @State private var copyTick = 0
     @FocusState private var focus: Field?
@@ -82,6 +84,10 @@ struct ConnectionView: View {
     @State private var localStartError: String?
     /// 종료 코드·버전·경로 같은 기술 정보. 접어 둔다.
     @State private var localStartDetail: String?
+    /// 서버는 켜졌는데 이어서 한 연결이 되지 않았다. 까닭은 연결 쪽의 글이 말한다.
+    @State private var startedButNotConnected = false
+    /// '다른 방법으로 연결'을 접고 편 상태.
+    @State private var otherWays = ConnectionFold()
     #endif
 
     private enum Field: Hashable { case endpoint, code }
@@ -147,8 +153,11 @@ struct ConnectionView: View {
         #if os(macOS)
         .onAppear {
             if !store.isDemo { serviceProgram = Self.readServiceProgram() }
-            focusFirstField()
+            otherWays.note(foldReason)
+            // 방금 편 칸은 한 번 그려진 뒤에야 커서를 받는다.
+            Task { @MainActor in focusFirstField() }
         }
+        .onChange(of: foldReason) { _, reason in withAnimation(CEMotion.fold) { otherWays.note(reason) } }
         .onChange(of: store.credentialRestore) { _, _ in focusFirstField() }
         .modifier(SettingsTitleBand())
         #endif
@@ -156,8 +165,23 @@ struct ConnectionView: View {
 
     #if os(macOS)
     private func focusFirstField() {
-        guard !connecting, !store.credentialRestore.isPending, store.accessCode.isEmpty else { return }
-        focus = store.endpoint.isEmpty ? .endpoint : .code
+        guard otherWays.open, !connecting, !store.credentialRestore.isPending, store.accessCode.isEmpty else { return }
+        // 이 Mac 의 주소는 처음부터 적혀 있는 값이다. 다른 Mac 에 연결하려면 주소부터 바꾼다.
+        focus = store.endpoint.isEmpty || endpointIsThisMac ? .endpoint : .code
+    }
+
+    private var endpointIsThisMac: Bool { AppStore.serverIsThisMac(endpoint: store.endpoint, onMac: true) }
+    /// 접어 둔 쪽이 답인 까닭. 없으면 '이 Mac에서 시작'만 보인다.
+    private var foldReason: ConnectionFold.Reason? {
+        ConnectionFold.reason(thisMac: endpointIsThisMac, startFailed: localStartError != nil || startedButNotConnected, rawError: store.rawErrorMessage)
+    }
+    /// 다른 Mac 에 연결하는 중에는 '이 Mac에서 시작'을 채운 단추로 권하지 않는다(누르면 이 Mac 에 서버가 새로 생긴다).
+    private var startLeads: Bool { !otherWays.open || endpointIsThisMac || settingsTrim(store.endpoint).isEmpty }
+
+    private func toggleOtherWays() {
+        withAnimation(CEMotion.fold) { otherWays.toggle() }
+        // 펴면 글을 바로 넣을 수 있게 첫 칸으로, 접으면 없어진 칸에 커서를 남기지 않는다.
+        if otherWays.open { Task { @MainActor in focusFirstField() } } else { focus = nil }
     }
 
     /// Reads only; never loads or changes the service.
@@ -253,24 +277,10 @@ struct ConnectionView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)
             } else if let connectionError { SetupError(connectionError) }
-            orDivider
-            if centered {
-                Button { withAnimation(CEMotion.fold) { showManual.toggle() } } label: {
-                    HStack(spacing: 6) {
-                        Text("다른 컴퓨터의 서버에 연결")
-                        Image(systemName: showManual ? "chevron.up" : "chevron.down").font(.ceSystem(size: 10, weight: .semibold)).accessibilityHidden(true)
-                    }
-                }
-                .ceSecondaryButton().controlSize(.small)
-                .accessibilityValue(showManual ? "펼침" : "접힘")
-                if showManual { VStack(alignment: .leading, spacing: 12) { manualFields }.padding(.top, 4) }
-            } else {
-                DisclosureGroup("다른 컴퓨터의 서버에 연결", isExpanded: $showManual) { manualFields }
-            }
+            otherWaysSection
             #endif
-            // 0.5.0: 처음 쓰는 사람은 '이 Mac에서 시작'만 누르면 된다. 접속 코드를 찾는 명령은 다른 서버에 연결하거나 연결이 안 될 때만 보인다.
-            if !isMac || showManual || connectionError != nil { foot }
             #if os(iOS)
+            foot
             HStack(alignment: .center, spacing: 12) {
                 Link("개인정보 처리방침", destination: URL(string: "https://github.com/yehsung/IAMCEO/blob/main/PRIVACY.md")!)
                     .font(CEFont.meta).foregroundStyle(CE.ink3)
@@ -283,7 +293,8 @@ struct ConnectionView: View {
         }
         .padding(.horizontal, 22).padding(.top, 26).padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.ceInsideGlass, true)
+        // Mac 깔끔은 카드 없이 바탕에 바로 놓는다. 카드 안이라고 하면 밝게에서 입력칸이 바탕과 같은 색이 된다.
+        .environment(\.ceInsideGlass, !CE.macClean)
         .modifier(ThickCardSurface())
     }
 
@@ -373,37 +384,60 @@ struct ConnectionView: View {
                     .padding(.vertical, isMac ? 0 : 5)
                 }
                 .ceProminentButton()
+                #if os(macOS)
+                .keyboardShortcut(!startLeads && focus == nil ? KeyboardShortcut.defaultAction : nil)
+                #endif
                 .controlSize(.large)
                 .disabled(!canConnect)
                 .padding(.top, 4)
     }
 
+    #if os(iOS)
     private var orDivider: some View {
         HStack(spacing: 10) {
-            if !CE.macClean { Rectangle().fill(CE.line).frame(height: 1) }
+            Rectangle().fill(CE.line).frame(height: 1)
             Text("또는").font(CEFont.meta).foregroundStyle(CE.ink3)
-            if !CE.macClean { Rectangle().fill(CE.line).frame(height: 1) }
+            Rectangle().fill(CE.line).frame(height: 1)
         }
         .padding(.vertical, 2)
         .accessibilityHidden(true)
     }
+    #endif
 
     #if os(macOS)
+    /// 0.5.0: 처음 쓰는 사람은 '이 Mac에서 시작'만 누르면 된다. 다른 Mac 에 연결하는 칸과 접속 코드를 찾는 명령은 여기에 접어 둔다.
+    private var otherWaysSection: some View {
+        VStack(spacing: 14) {
+            Button { toggleOtherWays() } label: {
+                HStack(spacing: 6) {
+                    Text("다른 방법으로 연결")
+                    Image(systemName: otherWays.open ? "chevron.up" : "chevron.down").font(.ceSystem(size: 10, weight: .semibold)).accessibilityHidden(true)
+                }
+            }
+            .ceGhostButton().controlSize(.small)
+            .help("다른 Mac의 서버에 주소와 접속 코드로 연결합니다")
+            .accessibilityValue(otherWays.open ? "펼침" : "접힘")
+            if otherWays.open {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("다른 컴퓨터의 서버에 연결").font(SetupFont.caption).foregroundStyle(CE.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    manualFields
+                    foot
+                }
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 10)
+    }
+
     private var localStart: some View {
         VStack(spacing: 8) {
-            Button { startLocal() } label: {
-                HStack(spacing: 7) {
-                    if localHost.isStarting {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "desktopcomputer").font(.ceSystem(size: 14, weight: .semibold))
-                    }
-                    Text(localHost.isStarting ? "준비하는 중" : "이 Mac에서 시작")
-                }
-                .frame(maxWidth: .infinity)
+            Group {
+                if startLeads { startButton.ceProminentButton() } else { startButton.ceSecondaryButton() }
             }
-            .ceProminentButton()
-            .keyboardShortcut(.defaultAction)
+            // 주소나 코드를 적는 중의 Return 은 '연결하기'다. 이 Mac 에 서버를 새로 만들지 않는다.
+            .keyboardShortcut(startLeads && focus == nil ? KeyboardShortcut.defaultAction : nil)
             .controlSize(.large)
             .disabled(localHost.isStarting || connecting)
             Text(localHost.isStarting && !localHost.statusText.isEmpty ? localHost.statusText : String(localized: "이 Mac의 서버를 찾아 바로 연결합니다. 없으면 새로 준비합니다."))
@@ -424,16 +458,33 @@ struct ConnectionView: View {
         }
     }
 
+    private var startButton: some View {
+        Button { startLocal() } label: {
+            HStack(spacing: 7) {
+                if localHost.isStarting {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "desktopcomputer").font(.ceSystem(size: 14, weight: .semibold))
+                }
+                Text(localHost.isStarting ? "준비하는 중" : "이 Mac에서 시작")
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     /// Same flow as before the redesign: explicit start, then connect with the local config's code.
     private func startLocal() {
+        otherWays.retry()
         Task {
             localStartError = nil
             localStartDetail = nil
+            startedButNotConnected = false
             do {
                 let connection = try await localHost.start()
                 store.endpoint = connection.url.absoluteString
                 store.accessCode = connection.accessCode
                 await store.connect()
+                startedButNotConnected = store.connectionStatus == .failed
             } catch {
                 localStartError = friendlyLoadError(error, what: "이 Mac의 연결", verb: "준비하지")
                 localStartDetail = (error as? LocalHostError)?.detail
@@ -498,6 +549,10 @@ struct ConnectionView: View {
 
     private func connect() {
         guard canConnect else { return }
+        #if os(macOS)
+        otherWays.retry()
+        localStartError = nil; localStartDetail = nil; startedButNotConnected = false
+        #endif
         Task { await store.connect() }
     }
 

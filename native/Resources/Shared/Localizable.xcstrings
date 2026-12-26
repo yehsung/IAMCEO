@@ -7757,6 +7757,26 @@
         }
       }
     },
+    "다른 방법으로 연결" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other ways to connect"
+          }
+        }
+      }
+    },
+    "다른 Mac의 서버에 주소와 접속 코드로 연결합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to a server on another Mac with its address and access code"
+          }
+        }
+      }
+    },
     "다른 터미널 요청을 처리하는 중" : {
       "localizations" : {
         "en" : {

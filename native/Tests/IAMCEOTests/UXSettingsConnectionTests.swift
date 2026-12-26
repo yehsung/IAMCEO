@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import SwiftUI
 import XCTest
 @testable import IAMCEO
 
@@ -111,6 +113,121 @@ private final class UXMemoryDefaults: UserDefaults, @unchecked Sendable {
         XCTAssertFalse(ConnectionRecovery.showsSavedConnection(endpoint: "https://mac.example", accessCode: "code", useQR: true))
         XCTAssertFalse(ConnectionRecovery.showsSavedConnection(endpoint: " ", accessCode: "code", useQR: false))
         XCTAssertFalse(ConnectionRecovery.showsSavedConnection(endpoint: "https://mac.example", accessCode: "\n", useQR: false))
+    }
+
+    /// Mac 첫 화면: 처음 쓰는 사람에게는 '이 Mac에서 시작'만 보인다. 이 Mac 의 서버가 꺼진 것뿐일 때도 답은 그 단추다.
+    func testOtherWaysToConnectStayFoldedWhenStartingOnThisMacIsTheAnswer() {
+        XCTAssertNil(ConnectionFold.reason(thisMac: true, startFailed: false, rawError: nil))
+        for raw in ["Could not connect to the server.", "서버에 연결할 수 없습니다.", "The request timed out."] {
+            XCTAssertNil(ConnectionFold.reason(thisMac: true, startFailed: false, rawError: raw), raw)
+        }
+        var fold = ConnectionFold()
+        XCTAssertFalse(fold.open)
+        fold.note(nil)
+        XCTAssertFalse(fold.open)
+        fold.toggle()
+        XCTAssertTrue(fold.open, "한 번 누르면 펴진다")
+    }
+
+    func testOtherWaysToConnectOpenByThemselvesWhenTheAnswerIsThere() {
+        XCTAssertEqual(ConnectionFold.reason(thisMac: false, startFailed: false, rawError: nil), .otherMac)
+        XCTAssertEqual(ConnectionFold.reason(thisMac: false, startFailed: false, rawError: "The request timed out."), .otherMac)
+        XCTAssertEqual(ConnectionFold.reason(thisMac: true, startFailed: true, rawError: nil), .startFailed)
+        XCTAssertEqual(ConnectionFold.reason(thisMac: true, startFailed: false, rawError: PairingLink.phoneOnlyMessage), .phoneLink)
+        for raw in ["인증이 필요합니다", "401 Unauthorized"] {
+            XCTAssertEqual(ConnectionFold.reason(thisMac: true, startFailed: false, rawError: raw), .codeRejected, raw)
+        }
+        for reason in [ConnectionFold.Reason.otherMac, .startFailed, .phoneLink, .codeRejected] {
+            var fold = ConnectionFold()
+            fold.note(reason)
+            XCTAssertTrue(fold.open, "\(reason)")
+        }
+    }
+
+    /// 저절로 되풀이하는 연결은 까닭을 지웠다 다시 적는다. 그때마다 사람이 접은 것을 펴지 않는다.
+    func testFoldedByHandStaysFoldedUntilThePersonTriesAgain() {
+        var fold = ConnectionFold()
+        fold.note(.codeRejected)
+        fold.toggle()
+        fold.note(nil)
+        fold.note(.codeRejected)
+        XCTAssertFalse(fold.open)
+        fold.note(.startFailed)
+        XCTAssertTrue(fold.open, "다른 까닭이면 편다")
+        fold.toggle()
+        fold.retry()
+        fold.note(.startFailed)
+        XCTAssertTrue(fold.open, "다시 해 보고 또 안 되면 편다")
+        fold.toggle()
+        fold.note(.otherMac); fold.toggle(); fold.retry(); fold.note(.otherMac)
+        XCTAssertFalse(fold.open, "다른 Mac 을 쓰던 사람이 접은 것은 다시 해 봐도 접힌 채다")
+    }
+
+    #if os(macOS)
+    func testThisMacAndAnotherMacAreToldApartByAddress() {
+        for mine in ["http://127.0.0.1:7878", "http://localhost:7878/", " http://127.0.0.1:9000 "] {
+            XCTAssertTrue(AppStore.serverIsThisMac(endpoint: mine, onMac: true), mine)
+        }
+        for other in ["https://mac.example.ts.net", "http://100.64.0.1:7878", ""] {
+            XCTAssertFalse(AppStore.serverIsThisMac(endpoint: other, onMac: true), other)
+        }
+    }
+
+    /// 실제 화면: 주소와 접속 코드 칸은 접혀 있을 때 없고, 접힌 쪽이 답일 때 처음부터 있다.
+    func testFirstScreenShowsAddressAndCodeOnlyWhenTheyAreTheAnswer() async throws {
+        let network = try IsolatedTestNetwork()
+        func fields(endpoint: String, error: String? = nil) async -> Int {
+            let store = AppStore(session: network.session, persistCredentials: false)
+            store.endpoint = endpoint; store.errorMessage = error
+            let hosting = NSHostingView(rootView: ConnectionView().environment(store))
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1040, height: 680), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = hosting
+            defer { window.contentView = nil; window.close() }
+            func count(_ view: NSView) -> Int { ((view as? NSTextField)?.isEditable == true ? 1 : 0) + view.subviews.map(count).reduce(0, +) }
+            for _ in 0..<20 { hosting.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(20)) }
+            return count(hosting)
+        }
+        let mine = "http://127.0.0.1:7878"
+        let first = await fields(endpoint: mine)
+        XCTAssertEqual(first, 0, "처음에는 '이 Mac에서 시작'만")
+        let off = await fields(endpoint: mine, error: "서버에 연결할 수 없습니다.")
+        XCTAssertEqual(off, 0, "이 Mac 의 서버가 꺼졌을 때도 '이 Mac에서 시작'")
+        let other = await fields(endpoint: "https://mac.example.ts.net")
+        XCTAssertEqual(other, 2, "다른 Mac 을 쓰던 사람")
+        let rejected = await fields(endpoint: mine, error: "인증이 필요합니다")
+        XCTAssertEqual(rejected, 2, "접속 코드가 맞지 않을 때")
+        let link = await fields(endpoint: mine, error: PairingLink.phoneOnlyMessage)
+        XCTAssertEqual(link, 2, "연결 링크를 열었을 때")
+        await network.close()
+    }
+    #endif
+
+    /// 화면 속 앱 그림(BrandMark)은 앱 아이콘에서 줄여 만든 다른 파일이다. 아이콘만 바꾸고 이것을 잊으면 옛 그림이 남는다(iPhone 에서 있었다).
+    func testBrandMarkIsTheCurrentAppIcon() throws {
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources")
+        func pixels(_ path: String) throws -> [Int] {
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(resources.appendingPathComponent(path) as CFURL, nil), path)
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil), path)
+            var bytes = [UInt8](repeating: 0, count: 16 * 16 * 4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 64,
+                                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.interpolationQuality = .high
+                context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            }
+            return bytes.map(Int.init)
+        }
+        for (icon, folder) in [("iOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png", "iOS"),
+                               ("macOS/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png", "macOS")] {
+            let expected = try pixels(icon)
+            for name in ["BrandMark", "BrandMark@2x", "BrandMark@3x"] {
+                let shown = try pixels("\(folder)/Assets.xcassets/BrandMark.imageset/\(name).png")
+                let difference = zip(expected, shown).map { abs($0 - $1) }.reduce(0, +) / expected.count
+                XCTAssertLessThan(difference, 12, "\(folder) \(name) 이 지금 앱 아이콘과 다르다")
+            }
+        }
     }
 
     func testTypingManualCredentialsDoesNotRestoreSavedConnection() async throws {

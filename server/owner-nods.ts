@@ -27,13 +27,13 @@ const LONGEST = 40;
 
 const bare = (text: string): string => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").replace(/(?<!ㅇ)[ㅋㅎㅠㅜ]+/g, "");
 
-function kindsOf(said: string): Nod[] | null {
+function kindsOf(said: string, tokens: readonly (readonly [string, Nod | null])[] = TOKENS): Nod[] | null {
   // dead[i]: 여기서부터는 끝까지 나눌 수 없다. 같은 자리를 두 번 보지 않는다.
   const dead = new Set<number>();
   const from = (at: number): Nod[] | null => {
     if (at === said.length) return [];
     if (dead.has(at)) return null;
-    for (const [word, kind] of TOKENS) {
+    for (const [word, kind] of tokens) {
       if (!said.startsWith(word, at)) continue;
       const rest = from(at + word.length);
       if (rest) return kind ? [kind, ...rest] : rest;
@@ -116,3 +116,36 @@ const TELL = /^(?:응|으응|어|엉|네|넵|예|그래|좋아|ㅇㅇ|ㅇㅋ|요
 export const mayAgreeToTell = (text: string): boolean => TELL.test(bare(text));
 /** '다시 말해 줘', '한번 말해 줘'만 있으면 방금 글을 다시 설명해 달라는 말일 수 있다. 서버가 정하지 않고 비서가 읽고 정한다. */
 export const agreesToTell = (text: string): boolean => mayAgreeToTell(text) && !/^(?:다시|한번)/.test(bare(text));
+
+// ---- 약속 물음의 답에만 쓰는 맞장구 ----
+// '다시 말씀드릴까요?'는 알림 하나를 정하는 물음이라 흔한 말을 넓게 받는다. 결재, 제안, 기억의 근거는 위의 것만 쓴다: 여기를 넓혀도 돈, 배포, 삭제의 허락은 넓어지지 않는다.
+const each = (stems: readonly string[], ends: readonly string[]): string[] => stems.flatMap(stem => ends.map(end => stem + end));
+const GIVE = ["줘", "줘요", "주세요", "주라", "줘라", "주십시오", "주시죠", "주면돼", "주면돼요", "주시면돼요", "줄래", "줄래요", "주면좋겠어", "주면좋겠어요", "주면좋겠다", "주면좋지", "주면좋지요", "주면고맙지", "주면고맙겠어", "주면고맙겠어요", "주면고마워", "주시면좋겠어요", "주시면감사하겠습니다", "주면감사하죠"];
+const PROMISE_YES: readonly string[] = [
+  ...each(["그래", "그렇게해", "그리해", "해", "알려", "말해", "얘기해", "이야기해", "말씀해", "일러", "챙겨", "예약해", "알림해", "알림잡아", "알림맞춰", "잡아", "상기시켜", "리마인드해"], GIVE),
+  "예약해", "예약해요", "예약해둬", "잡아둬", "챙겨둬", "그러면돼", "그러면돼요", "그러죠",
+  ...each(["", "그렇게", "그걸로", "그렇게좀", "좀"], ["부탁", "부탁해", "부탁해요", "부탁할게", "부탁할게요", "부탁합니다", "부탁드려", "부탁드려요", "부탁드릴게요", "부탁드립니다"]),
+  ...each(["", "그게", "그러면", "그럼", "그편이"], ["좋겠어", "좋겠어요", "좋겠네", "좋겠네요", "좋겠다", "좋겠습니다", "좋지", "좋지요", "좋죠"]),
+  "좋은생각", "좋은생각이야", "좋은생각이에요", "좋은생각이네", "좋은생각이네요", "물론", "물론이지", "물론이죠", "물론이에요", "물론입니다", "당연하지", "당연하죠", "당연히",
+  "ofcourse", "absolutely", "definitely", "certainly", "perfect", "goodidea", "thatsagoodidea", "soundsgreat", "thatworks", "thatworksforme", "worksforme", "dothat", "pleasedo", "dothatplease", "remindme", "remindmethen", "remindmethatday", "remindmeaboutit",
+  "letmeknow", "tellme", "thatdbegreat", "thatwouldbegreat", "thatwouldbenice", "thatdbenice", "thatwouldhelp", "idlikethat", "iwouldlikethat", "idlovethat", "alright", "forsure",
+];
+/** 답의 뜻을 바꾸지 않는 말. 다른 때나 조건은 여기 없다: '아침에 알려 줘', '시간 되면 알려 줘'는 비서가 읽고 정한다. */
+const PROMISE_PLAIN: readonly string[] = ["그날", "그날에", "그때", "그때에", "그럼", "그러면", "꼭", "잊지말고", "잊지않게", "안잊게", "까먹지말고", "까먹지않게", "안까먹게", "잊어버리지않게", "제발", "좀", "나한테", "저한테", "다시", "한번", "한번더", "then", "thatday", "onthatday", "me"];
+const PROMISE_TOKENS = [...TOKENS, ...PROMISE_YES.map(word => [word, "yes"] as const), ...PROMISE_PLAIN.map(word => [word, null] as const)].sort((a, b) => b[0].length - a[0].length);
+/** 물음표가 붙었어도 부탁하는 말이다. */
+const ASKS_KINDLY = /(?:줄래|주실래|주시겠어|줄\s*수\s*있(?:어|나|을까))요?\s*[?？]|\b(?:can|could|would|will) you\b/i;
+/**
+ * '그날 다시 말씀드릴까요?'에 대한 답. 글 전체가 좋다거나 됐다는 말일 때만 값을 준다. 거절과 좋다는 말이 섞였거나 되묻는 말, 조건이나 다른 때가 붙은 말은 null 이고 비서가 읽고 정한다.
+ */
+export function promiseNod(text: string): Nod | null {
+  if (/[?？]/.test(text) && !ASKS_KINDLY.test(text)) return null;
+  const nod = nodToOffer(text);
+  if (nod) return nod;
+  if (agreesToTell(text)) return "yes";
+  const said = bare(text);
+  // '다시 말해 줘'는 방금 글을 다시 설명해 달라는 말일 수 있다.
+  if (!said || said.length > LONGEST || /^(?:다시|한번)/.test(said) || /[그이]대로/.test(said)) return null;
+  const kinds = kindsOf(said, PROMISE_TOKENS);
+  return kinds?.includes("yes") && !kinds.includes("no") ? "yes" : null;
+}

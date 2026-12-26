@@ -12,7 +12,7 @@ import { UNDO_MAX } from "./provisional-book.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
 import { runTool } from "./runs.ts";
-import { maySchedule, promisesOn, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
+import { looseSchedule, maySchedule, promisesOn, REPEAT_SHAPES, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
 import { mayRemember } from "./owner-memory-read.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { FirstTalkSchema, mayFirstTalk, runFirstTalk, type FirstTalkArgs } from "./first-talk.ts";
@@ -1507,7 +1507,7 @@ function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
 
 /** 0.5.0: 칸이 많아 인자 이름을 짐작하기 쉬운 도구. 틀리면 맞는 모양을 함께 돌려준다(어느 칸이 틀렸는지만 알리면 다른 이름으로 다시 틀렸다). */
 const ARG_EXAMPLES: Readonly<Record<string, string>> = {
-  schedule: `${SCHEDULE_CREATE_EXAMPLE} · 매주는 day 대신 "repeat":"weekly","weekdays":["mon"] · 매월은 "repeat":"monthly","month_day":1 · 바꾸거나 지울 때는 {"action":"update|remove","schedule_id":"…","source_message_ids":["msg_…"],"user_quote":"…"}`,
+  schedule: `${SCHEDULE_CREATE_EXAMPLE} · ${REPEAT_SHAPES} · 바꾸거나 지울 때는 {"action":"update|remove","schedule_id":"…","source_message_ids":["msg_…"],"user_quote":"…"}`,
   remember: `${REMEMBER_EXAMPLE} · 고치거나 뺄 때는 {"action":"update|remove","memory_id":"…","source_message_id":"msg_…","user_quote":"…"}`,
 };
 
@@ -1528,6 +1528,7 @@ export async function handleAgentTool(orch: Orchestrator, member: Member, name: 
   if (member.kind === "secretary" && name !== "post" && openers(orch.store).talkOnly(member)) return { text: ERROR_CODES.opener_talk_only.ko, isError: true };
   const tool = toolFor(member, flags, name as ToolName);
   args = withoutFlowArgs(name, flags, args);
+  if (name === "schedule") args = looseSchedule(args);
   const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? lenientCheckArgs(orch.store, member, name as ToolName, tool.schema as z.ZodType, args) : withoutCheckArgs(member, name as ToolName, args));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "인자"}: ${i.message}`).join("; ");

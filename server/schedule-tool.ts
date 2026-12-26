@@ -22,6 +22,7 @@ import { describeWhen, isTime, localAt, momentText, resolveDay } from "./schedul
 import { ScheduleRefused, SCHEDULE_TITLE_MAX, schedules } from "./schedules.ts";
 import { CLOSED_STAGES, secretaryBook } from "./secretary-book.ts";
 import { ApiError, type AppliedConfig, type Store } from "./store.ts";
+import { langFor } from "./talk-lang.ts";
 import { oneLineProblem } from "./text.ts";
 
 /** 근거인 대표 글 가운데 하나는 이 안에 쓴 것이어야 한다. */
@@ -66,7 +67,7 @@ export const ScheduleSchema = z.strictObject({
   day: z.string().max(20).optional().describe("once: today · tomorrow · mon…sun · next-mon…next-sun · YYYY-MM-DD"),
   in_minutes: z.number().int().min(1).max(10_080).optional().describe("once: day·time 대신 몇 분 뒤"),
   weekdays: z.array(z.enum(DAYS)).max(7).optional().describe("weekly: mon…sun"),
-  month_day: z.number().int().min(1).max(31).optional().describe("monthly: 1~31"),
+  month_day: z.number().int().min(1).max(31).optional().describe("monthly: 1~31. 말일은 31"),
   time: z.string().max(5).optional().describe("HH:MM, 24시간"),
 });
 export type ScheduleToolArgs = z.output<typeof ScheduleSchema>;
@@ -103,7 +104,14 @@ export function basisOf(store: Store, projectId: string, ids: readonly string[],
     if (scheduledRun(store.db, id)) throw new ApiError(409, "예약으로 들어온 글로는 예약을 만들거나 고칠 수 없습니다. 지금 할 일만 합니다", "schedule_from_run");
     return message;
   });
-  const quote = normalizeQuote(raw), first = quote ? sources.find(m => ownerWrote(store.db, m, text => quoteMatches(text, quote))) : undefined;
+  const writer = (said: string) => said ? sources.find(m => ownerWrote(store.db, m, text => quoteMatches(text, said))) : undefined;
+  let quote = normalizeQuote(raw), first = writer(quote);
+  // 두 글의 말을 한 줄로 이어 댔다('내일 재 볼게 / 저녁 6시에 알려 줘'). 토막이 모두 대표의 말 그대로면 가장 나중 글의 토막을 근거로 쓴다.
+  if (!first && sources.length > 1) {
+    const parts = raw.split(/\s*\n\s*|\s+\/\s+/).map(normalizeQuote).filter(Boolean).map(said => ({ said, by: writer(said) }));
+    const last = parts.every(part => part.by && part.said.length > 1) ? parts.reduce<(typeof parts)[number] | undefined>((late, part) => late && late.by!.at > part.by!.at ? late : part, undefined) : undefined;
+    if (last) { quote = last.said; first = last.by; }
+  }
   if (!first) throw new ApiError(400, "user_quote 를 그 대표 글에서 찾지 못했습니다. 고치거나 요약하지 말고 그대로 주세요", "item_quote_missing");
   const place = findQuote(first.body, quote);
   return { sources: [first, ...sources.filter(m => m !== first)], quote: place ? first.body.slice(place.start, place.end).trim() : quote, left: place ? leftOf(first.body, place) : "" };
@@ -185,6 +193,29 @@ const need = <T>(value: T | undefined, name: string): T => {
   if (value === undefined || value === "") throw new ApiError(400, `${name} 이(가) 필요합니다`, "schedule_time_invalid");
   return value;
 };
+/** 되풀이의 모양. 거절 글과 맞는 모양의 예가 함께 쓴다. */
+export const REPEAT_SHAPES = '매주는 day 대신 "repeat":"weekly","weekdays":["mon"], 매월은 day 대신 "repeat":"monthly","month_day":1(말일은 31)로 줍니다. 하루에 여러 번은 없으니 하루 한 번을 권합니다';
+const LAST_DAY = /^(?:-1|last(?:[ _-]?day.*)?|end(?:[ _-]?of[ _-]?month)?|month[ _-]?end|eom|말일|마지막\s*날)$/i;
+/** 뜻이 하나뿐인데 모양만 다른 인자를 맞춘다: 매월의 day·"last"·-1·"31", 매주의 day "mon", "9:00". 뜻을 알 수 없으면 그대로 두어 거절되게 한다. */
+export function looseSchedule(raw: Record<string, unknown>): Record<string, unknown> {
+  const a = { ...raw }, text = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+  // 이름만 다르게 적은 예약 번호.
+  if (a.schedule_id === undefined && /^#?sch_/.test(text(a.id)) && a.action !== "create") { a.schedule_id = text(a.id); delete a.id; }
+  if (/^\d:\d\d$/.test(text(a.time))) a.time = `0${text(a.time)}`;
+  if (a.repeat === "monthly") {
+    const date = (value: unknown) => { const said = text(value); return LAST_DAY.test(said) ? 31 : /^\d{1,2}일?$/.test(said) ? parseInt(said, 10) : null; };
+    const given = date(a.month_day), day = date(a.day);
+    if (given !== null) a.month_day = given;
+    if (day !== null && (a.month_day === undefined || a.month_day === day)) { a.month_day = day; delete a.day; }
+  }
+  if (a.repeat === "weekly") {
+    const name = (value: unknown) => { const said = text(value).toLowerCase(), short = said.slice(0, 3); return (DAYS as readonly string[]).includes(short) && /^(?:mon|tue|wed|thu|fri|sat|sun)(?:day|s|sday|nesday|rs|rsday|urday)?$/.test(said) ? short : null; };
+    if (typeof a.weekdays === "string") a.weekdays = a.weekdays.split(/[\s,]+/).filter(Boolean);
+    if (Array.isArray(a.weekdays)) a.weekdays = a.weekdays.map(day => name(day) ?? day);
+    if (name(a.day) && (a.weekdays === undefined || Array.isArray(a.weekdays) && !a.weekdays.length)) { a.weekdays = [name(a.day)]; delete a.day; }
+  }
+  return a;
+}
 /** 도구의 시각 인자를 저장할 모양으로. before 를 주면 말하지 않은 칸은 그대로 둔다(고치기). */
 function whenFrom(a: ScheduleToolArgs, now: number, zone: string, before?: Schedule): ScheduleWhen {
   const repeat = a.repeat ?? (a.in_minutes !== undefined ? "once" : before?.repeat ?? "once");
@@ -202,11 +233,29 @@ function whenFrom(a: ScheduleToolArgs, now: number, zone: string, before?: Sched
     if (!date) throw new ApiError(400, `day 를 읽을 수 없습니다: ${a.day}. today · tomorrow · mon…sun · next-mon…next-sun · YYYY-MM-DD 로 주세요`, "schedule_time_invalid");
     return { repeat, date, time };
   }
-  if (a.day !== undefined) throw new ApiError(400, "day 는 한 번 예약에만 씁니다. 매주는 weekdays, 매월은 month_day 로 주세요", "schedule_time_invalid");
+  if (a.day !== undefined) throw new ApiError(400, `day 는 한 번 예약에만 씁니다. ${REPEAT_SHAPES}`, "schedule_time_invalid");
   if (repeat === "weekly") return { repeat, weekdays: a.weekdays?.length ? a.weekdays.map(day => DAYS.indexOf(day) + 1) : need(before?.weekdays, "weekdays"), time };
   if (repeat === "monthly") return { repeat, monthDay: need(a.month_day ?? before?.monthDay, "month_day"), time };
   return { repeat, time };
 }
+/** 일을 시킨 것이 아니라 그때 알려만 달라는 말인가. 남에게 알리거나, 다른 일을 하고 나서 알려 달라는 것은 할 일이다. */
+const TELL_ME = /(?:알려|말해|얘기해|이야기해|일러|상기시켜|리마인드\s*해)\s*(?:줘|주|달|줄)|\bremind me\b/i, TELLS_OTHERS = /(?<![나저])(?:에게|한테|께)(?=\s)|(?<=[가-힣])들에게/, TELLS = /알려|말해|얘기해|이야기해/;
+/** '-고'나 '-서'로 끝나지만 한 일이 아니라 물건의 이름인 말('재고 세라고 알려 줘', '견적서 보내라고 알려 줘'). */
+const THING = /(?:재|광|창|냉장|금|차|원|잔|경|신|참|최|권|입|출)고$|(?:에|안내|명세)서$/;
+/** 어떤 일을 하고 나서 알려 달라는 말인가('주문을 세고 알려 줘', '정리해서 알려 줘'). '-서'는 앞 글자가 받침 없이 ㅏㅐㅓㅔㅕㅘㅙㅝ 로 끝날 때만 풀이말이다. */
+function afterWork(quote: string): boolean {
+  return quote.split(/[.!?\n]/).some(line => [...line.matchAll(/([가-힣]+)\s+/g)].some(({ 0: all, 1: word = "", index }) => {
+    if (THING.test(word) || !TELLS.test(line.slice(index + all.length))) return false;
+    if (/[^라다자냐]고$/.test(word)) return true;
+    const before = /[가-힣]서$/.test(word) ? word.charCodeAt(word.length - 2) - 0xac00 : -1;
+    return before >= 0 && before % 28 === 0 && [0, 1, 4, 5, 6, 9, 10, 14].includes(Math.floor(before / 28) % 21);
+  }));
+}
+const onlyTells = (quote: string): boolean => TELL_ME.test(quote) && !TELLS_OTHERS.test(quote) && !afterWork(quote);
+/** 예약을 확인하는 말. 켜져 있어 다음 시각이 있는 예약에만 쓴다. */
+export const saySchedule = (store: Store, s: Schedule, now = schedules(store).now()): string =>
+  describeWhen(s, Date.parse(s.nextAt!), now, langFor(store, s.quote), { title: s.title, reminder: s.reminder || onlyTells(s.quote) });
+
 export function titleFrom(raw: string): string {
   const title = normalizeSpace(raw), problem = title ? oneLineProblem(title, SCHEDULE_TITLE_MAX) : "비어 있습니다";
   if (problem) throw new ApiError(400, `title 이 잘못되었습니다: ${problem}`, "invalid_body");
@@ -217,7 +266,7 @@ export function runSchedule(store: Store, member: Member, a: ScheduleToolArgs): 
   const book = schedules(store), now = book.now(), lang = store.reportLang();
   const at = (s: Schedule) => s.nextAt === null ? null : momentText(Date.parse(s.nextAt), now, s.timeZone, lang);
   const brief = (s: Schedule) => ({ id: s.id, title: s.title, repeat: s.repeat, next: at(s) });
-  const say = (s: Schedule) => describeWhen(s, Date.parse(s.nextAt!), now, lang);
+  const say = (s: Schedule) => saySchedule(store, s, now);
   if (a.action === "list") {
     const all = book.list(member.projectId);
     return JSON.stringify({ schedules: all.slice(0, LIST_MAX).map(s => ({ ...brief(s), state: s.state, source: `#${s.sourceMessageId}`, ...(s.weekdays ? { weekdays: s.weekdays.map(day => DAYS[day - 1]) } : {}), ...(s.monthDay ? { month_day: s.monthDay } : {}), ...(s.reminder ? { reminder: true } : {}),
@@ -227,9 +276,10 @@ export function runSchedule(store: Store, member: Member, a: ScheduleToolArgs): 
   if (a.action === "create") {
     const title = titleFrom(a.title ?? ""), zone = Intl.DateTimeFormat().resolvedOptions().timeZone, when = whenFrom(a, now, zone);
     if (a.in_minutes === undefined) requireHalf(store, basisOf(store, member.projectId, ids, quote).sources, when, now, zone);
-    const { schedule, existing, widened, left } = createSchedule(store, { projectId: member.projectId, createdBy: member.id, title, sourceIds: ids, quote, inMinutes: a.in_minutes !== undefined,
+    const { schedule: made, existing, widened, left } = createSchedule(store, { projectId: member.projectId, createdBy: member.id, title, sourceIds: ids, quote, inMinutes: a.in_minutes !== undefined,
       when, asked: [a.repeat ?? "once", a.day ?? null, a.in_minutes ?? null, a.weekdays ?? null, a.month_day ?? null, a.time ?? null] });
-    if (!existing) adoptPromise(store.db, schedule, now);
+    if (!existing) adoptPromise(store.db, made, ids.map(id => id.trim().replace(/^#/, "")), now);
+    const schedule = existing ? made : book.get(made.id);
     const risky = schedule.repeat !== "once" && RISKY_DECISION.test(`${schedule.quote} ${schedule.title}`);
     return JSON.stringify({ schedule: brief(schedule), ...(schedule.state === "active" ? { say: say(schedule) } : { state: schedule.state }), ...(left ? { left: left.length > LEFT_MAX ? `${left.slice(0, LEFT_MAX)}…` : left } : {}),
       ...(risky || widened ? { note: [...(widened ? ["같은 때로 잡아 둔 이 예약의 말을 넓혔다. 예약은 하나이니 지우지 않는다."] : []), ...(risky ? ["배포·삭제처럼 되돌리기 어려운 일은 때마다 결재로 확인받는다고 함께 말한다."] : [])].join(" ") } : {}), ...(existing ? { existing: true } : {}) });

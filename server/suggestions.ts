@@ -11,8 +11,8 @@ import { quietFor, repeatedAsk, stuckTimes, teamRests, unmerged, type SignalPort
 import { nodToOffer } from "./owner-nods.ts";
 import { projectFlows } from "./project-flow.ts";
 import { spokenNow } from "./schedule-consent.ts";
-import { clockText, describeWhen, everyText, localAt, stampText } from "./schedule-time.ts";
-import { createSchedule, maySchedule } from "./schedule-tool.ts";
+import { clockText, everyText, localAt, stampText } from "./schedule-time.ts";
+import { createSchedule, maySchedule, saySchedule } from "./schedule-tool.ts";
 import { schedules } from "./schedules.ts";
 import { CONFIRM_FRESH_MS } from "./secretary-asked.ts";
 import { clipLine, secretaryBook } from "./secretary-book.ts";
@@ -171,7 +171,7 @@ function reserve(store: Store, message: Message, facts: SuggestionFacts, asked: 
   if (!base || !facts.when || !secretary || !maySchedule(store, secretary)) return failed("근거인 대표 글이나 예약 기능이 없다");
   try {
     const { schedule } = createSchedule(store, { projectId: message.projectId, createdBy: secretary.id, title: clipLine(base.body, TITLE_MAX), sourceIds: [base.id], quote: base.body, when: facts.when, answered: true, fromTomorrow: true });
-    const say = schedule.nextAt ? describeWhen(schedule, Date.parse(schedule.nextAt), schedules(store).now(), store.reportLang()) : null;
+    const say = schedule.nextAt ? saySchedule(store, schedule) : null;
     return `${asked}에 대표가 좋다고 답해 서버가 예약을 만들었다. ${say ? `결과를 그대로 말한다: ${bracketed(say)}. ` : ""}\`schedule\`을 또 부르지 않는다.`;
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;

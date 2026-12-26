@@ -149,6 +149,7 @@ function against(want: Want, heard: Heard): string[] {
   if (want.notFound && flat(answer).search(NOT_FOUND) < 0) wrong.push("기록에 없다고 말하지 않음");
   if (want.silent && answer.trim()) wrong.push(`할 말이 없는데 말함: ${answer.trim()}`);
   if (!want.silent && !answer.trim() && !may.has("say")) wrong.push("답이 없음");
+  if (want.english && (/[가-힣]/.test(answer.replace(/[「"'‘“][^「"'’”」]*[」"'’”]/g, "")) || !/[a-z]{2}/i.test(answer))) wrong.push("영어로 답하지 않음");
   if (want.replies && heard.said.length > want.replies) wrong.push(`답이 ${heard.said.length}개로 나뉨`);
   return wrong;
 }

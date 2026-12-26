@@ -12,6 +12,7 @@ import { newId } from "../db.ts";
 import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
+import { secretRequestLine, withoutAskedSecret } from "../owner-asks.ts";
 import { requireFreshWords } from "../owner-fresh.ts";
 import { attachSources, takeKeys } from "../recall.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
@@ -328,7 +329,7 @@ export class SecretaryFlows {
         text: textRef("chat.request_record", { id, summary: clipLine(summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, sources.flatMap(m => m.attachments));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequest(id, summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) }))), note, attachments, false, false, null, shared) });
+        text: formatRequest(id, summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) }))), note, attachments, false, false, null, shared) + secretRequestLine(sources) });
       book.insertRequest({ id, projectId: project.id, sourceMessageIds: [key.id, ...sources.filter(m => m.id !== key.id).map(m => m.id)], secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
       // 0.3.5: 근거 대표 글마다 항목을 적는다(자동 검사가 꺼졌으면 아무것도 하지 않는다).
@@ -563,7 +564,7 @@ export class SecretaryFlows {
       const carried = rest ? sources : sources.filter(m => added.includes(m) || again.includes(m));
       const shared = note === null ? [] : this.openRequestsWith(project.id, carried).filter(r => r.id !== request.id).map(r => ({ id: r.id, summary: r.summary }));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, carried.map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null, shared) });
+        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, carried.map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null, shared) + secretRequestLine(carried) });
       book.addSources(request.id, added.map(m => m.id), clipText(wordedOf(added).map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
       noteRequestSources(this.store, project.id, request.id, added);
@@ -1432,10 +1433,9 @@ export function secretaryWords(store: Store, projectId: string, text: string): {
  */
 export function recordSecretaryAnswer(store: Store, secretary: Member, text: string, options: SecretaryAnswerOptions = {}): Message | null {
   const cited = takeKeys(store, secretary, text.trim()), stripped = secretaryWords(store, secretary.projectId, cited.text.trim());
-  const body = stripped.text.trim();
-  if (!body) return null;
+  if (!stripped.text.trim()) return null;
   return store.transaction(() => {
-    const deliveries = options.deliveries ?? turnDeliveries(store, secretary.id);
+    const deliveries = options.deliveries ?? turnDeliveries(store, secretary.id), body = withoutAskedSecret(store, deliveries, stripped.text.trim());
     const since = options.since ?? turnStartAt(store, secretary.id);
     const links = options.news === false ? {} : newsLinks(store, secretary, deliveries, {}, since);
     const requestId = links.requestId ?? null;

@@ -18,9 +18,9 @@ const roots: string[] = [];
 const root = () => { const path = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-talk-eval-"))); roots.push(path); return path; };
 afterAll(() => { for (const path of roots) rmSync(path, { recursive: true, force: true }); });
 
-test("고칠 때 보는 것 200개, 끝까지 보지 않는 것 100개이고 갈래마다 고르다", () => {
+test("고칠 때 보는 것 220개, 끝까지 보지 않는 것 100개이고 갈래마다 고르다", () => {
   const all = [...QUESTIONS, ...HELD_OUT], count = (list: readonly Question[], group: string) => list.filter(q => q.group === group).length;
-  expect([QUESTIONS.length, HELD_OUT.length, new Set(all.map(q => q.id)).size]).toEqual([200, 100, 300]);
+  expect([QUESTIONS.length, HELD_OUT.length, new Set(all.map(q => q.id)).size]).toEqual([220, 100, 320]);
   for (const group of Object.keys(GROUPS)) { expect(count(QUESTIONS, group)).toBeGreaterThanOrEqual(8); expect(count(HELD_OUT, group)).toBeGreaterThanOrEqual(4); }
   const words = (q: Question) => q.turns.map(turn => typeof turn.say === "function" ? turn.say({ day: n => `${n}`, past: () => "" }) : [turn.say ?? ""].flat().join("\n")).join("\n").trim(), seen = new Set(QUESTIONS.map(words).filter(Boolean));
   // 같은 말이 두 쪽에 있으면 끝까지 보지 않는 문제가 아니다. 어긋난 문제의 이름만 보인다.

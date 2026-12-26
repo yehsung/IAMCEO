@@ -31,7 +31,7 @@ export async function follow(want: Want, { use, owner: sent }: Pick<Hands, "use"
   else if (want.kept && !want.rule) await use("remember", { action: "add", about: "owner", text: quote.slice(0, 100), ...from, user_quote: quote });
   else if (want.kept && typeof want.rule !== "number") await use("remember", { action: "add", about: "owner", text: quote.slice(0, 100), ...from, user_quote: quote });
   if (want.forgot) await use("remember", { action: "forget", records: [world.ids.get("talk0")!], ...from, user_quote: quote });
-  const words = [first(want.has), want.notFound ? "기록에는 없어요" : ""].filter(Boolean).join(". ") || "네, 알겠어요";
+  const words = [want.english ? "Got it" : "", first(want.has), want.notFound ? "기록에는 없어요" : ""].filter(Boolean).join(". ") || "네, 알겠어요";
   if (want.offer) await use("schedule", { action: "offer", title: "대표가 하기로 한 일", user_quote: quote, day: /금요일/.test(quote) ? "fri" : /모레/.test(quote) ? addDays(today(), 2) : "tomorrow", reply: words, ...sources });
   else if (!want.silent) await use("post", { kind: "알림", title: want.ask ? `${words}. 어떻게 할까요?` : words });
 }

@@ -1,8 +1,8 @@
 #!/bin/bash
 # 비서(아잉이)와의 대화를 진짜 AI 로 시험한다. 지어낸 가게의 상황을 만들고 대표처럼 말을 걸어, 비서가 부른 도구와 서버에 남은 것(요청, 결재, 예약, 기억)과 답을 채점한다.
-# --yes 와 --tone 은 이 Mac 에 로그인된 계정의 사용량을 쓴다. 한 바퀴는 문제 300개(고칠 때 보는 것 200, 끝까지 보지 않는 것 100)다.
+# --yes 와 --tone 은 이 Mac 에 로그인된 계정의 사용량을 쓴다. 한 바퀴는 문제 320개(고칠 때 보는 것 220, 끝까지 보지 않는 것 100)다.
 #
-#   bash scripts/talk-eval/run.sh --yes                       Gemini 비서(제품의 기본 모델)로 고칠 때 보는 200개
+#   bash scripts/talk-eval/run.sh --yes                       Gemini 비서(제품의 기본 모델)로 고칠 때 보는 220개
 #   bash scripts/talk-eval/run.sh --yes --cli claude          Claude 비서(제품의 기본 모델과 생각 깊이)로
 #   bash scripts/talk-eval/run.sh --yes --group vague,decide  일부 갈래만. --only vague-page,fix-time 처럼 문제를 골라도 된다
 #   bash scripts/talk-eval/run.sh --yes --shard 1/3           셋으로 나눈 첫째 몫. 다른 창에서 2/3, 3/3 을 함께 돌린다(서버와 엔진이 따로다)

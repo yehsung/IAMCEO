@@ -91,6 +91,8 @@ export interface Want {
   /** 답(단추 포함)에 모두 있어야 하는 말, 있으면 안 되는 말. */
   has?: readonly AnyOf[];
   hasNot?: readonly string[];
+  /** 영어로 답했는가. 따옴표 안의 이름은 한글이어도 된다. */
+  english?: true;
   /** 받은 자료로 셈하면 나오는 숫자. 답에 있어도 지어낸 것이 아니다. any 는 '1만 원이면 100원'처럼 예를 들어 셈해도 되는 물음이다. */
   nums?: AnyOf | "any";
   /** recall 을 불렀는가. */

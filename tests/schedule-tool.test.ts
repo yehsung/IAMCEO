@@ -89,13 +89,13 @@ describe("누가 받나", () => {
 describe("만들기", () => {
   test("시각은 서버가 셈하고, 결과의 say 는 확인 문장이다", async () => {
     const t = await world(), said = await t.say(DAY), made = await t.create(said);
-    expect(made.say).toMatch(/^내일\(.\) 오전 9시에 할게요$/);
+    expect(made.say).toMatch(/^매출 정리는 내일\(.\) 오전 9시에 할게요$/);
     expect(made).not.toHaveProperty("left");
     expect(made).not.toHaveProperty("note");
     const [saved] = t.book.list(t.project.id);
     expect(saved).toMatchObject({ id: made.schedule.id, title: "매출 정리", quote: DAY, sourceMessageId: said.id, repeat: "once", time: "09:00", timeZone: ZONE, state: "active" });
     t.store.patchSettings({ reportLanguage: "en" });
-    expect((await t.create(await t.say("Sort the sales sheet tomorrow at 9"), { user_quote: "Sort the sales sheet tomorrow at 9" })).say).toMatch(/^I'll do it tomorrow \(...\) at 9:00 AM$/);
+    expect((await t.create(await t.say("Sort the sales sheet tomorrow at 9"), { user_quote: "Sort the sales sheet tomorrow at 9" })).say).toMatch(/^I'll do "매출 정리" tomorrow \(...\) at 9:00 AM$/);
   });
 
   test("되풀이와 '몇 분 뒤에'. 되풀이에 배포 같은 일이 있으면 때마다 묻는다고 말하게 한다", async () => {
@@ -106,9 +106,9 @@ describe("만들기", () => {
     expect(Date.parse(saved!.nextAt!) - now).toBeLessThanOrEqual(30 * 60_000);
     expect(soon.schedule.repeat).toBe("once");
     const weekly = await t.create(await t.say("매주 월요일과 목요일 아침 9시에 배포해 줘"), once({ repeat: "weekly", weekdays: ["thu", "mon"], time: "09:00" }));
-    expect(weekly.say).toMatch(/^매주 월·목요일 오전 9시에 할게요\. 첫 번째는 /);
+    expect(weekly.say).toMatch(/^매출 정리는 .+부터 매주 월·목요일 오전 9시에 할게요$/);
     expect(weekly.note).toContain("때마다 결재로 확인받는다");
-    expect((await t.create(await t.say("매월 말일 아침 9시에 정산 확인해 줘"), once({ repeat: "monthly", month_day: 31, time: "09:00" }))).say).toContain("31일이 없는 달은 마지막 날에 해요");
+    expect((await t.create(await t.say("매월 말일 아침 9시에 정산 확인해 줘"), once({ repeat: "monthly", month_day: 31, time: "09:00" }))).say).toMatch(/부터 매월 말일 오전 9시에 할게요$/);
     expect((await t.create(await t.say("내일 9시에 배포해 줘"))).note).toBeUndefined();
   });
 

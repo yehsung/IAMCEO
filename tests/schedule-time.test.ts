@@ -96,7 +96,7 @@ describe("시계와 시간대", () => {
 
   test("이 Mac 의 시간대가 바뀌어도 예약은 만든 시간대를 지킨다", () => {
     const daily = rule({ repeat: "daily" }), monthly = rule({ repeat: "monthly", monthDay: 31, timeZone: NEW_YORK });
-    const all = () => [run(daily, NOW, 3), run(monthly, NOW, 3), resolveDay("today", at("2026-12-24T15:10:00Z"), SEOUL, "09:00"), describeWhen(daily, nextAfter(daily, at(NOW))!, at(NOW), "ko")];
+    const all = () => [run(daily, NOW, 3), run(monthly, NOW, 3), resolveDay("today", at("2026-12-24T15:10:00Z"), SEOUL, "09:00"), describeWhen(daily, nextAfter(daily, at(NOW))!, at(NOW), "ko", { title: "재고 정리" })];
     process.env.TZ = SEOUL;
     const home = all();
     for (const zone of [NEW_YORK, "Pacific/Kiritimati", "UTC"]) { process.env.TZ = zone; expect(all()).toEqual(home); }
@@ -156,29 +156,29 @@ describe("날짜를 부르는 말", () => {
 describe("확인 문장", () => {
   const say = (part: Partial<ScheduleRule> & Pick<ScheduleRule, "repeat">, now = NOW) => {
     const r = rule(part), next = nextAfter(r, at(now))!;
-    return [describeWhen(r, next, at(now), "ko"), describeWhen(r, next, at(now), "en")];
+    return [describeWhen(r, next, at(now), "ko", { title: "재고 정리" }), describeWhen(r, next, at(now), "en", { title: "Stock check" })];
   };
   test("한 번", () => {
-    expect(say({ repeat: "once", date: "2026-12-25" })).toEqual(["내일(금) 오전 9시에 할게요", "I'll do it tomorrow (Fri) at 9:00 AM"]);
-    expect(say({ repeat: "once", date: "2026-12-28" })).toEqual(["12월 28일(월) 오전 9시에 할게요", "I'll do it on Mon, Dec 28 at 9:00 AM"]);
-    expect(say({ repeat: "once", date: "2027-01-04" })).toEqual(["2027년 1월 4일(월) 오전 9시에 할게요", "I'll do it on Mon, Jan 4, 2027 at 9:00 AM"]);
-    expect(say({ repeat: "once", date: "2026-12-24", time: "15:00" })).toEqual(["오늘 오후 3시에 할게요", "I'll do it today at 3:00 PM"]);
-    expect(say({ repeat: "once", date: "2026-12-25", time: "09:30" })[0]).toBe("내일(금) 오전 9시 30분에 할게요");
-    expect(say({ repeat: "once", date: "2026-12-25", time: "12:00" })).toEqual(["내일(금) 낮 12시에 할게요", "I'll do it tomorrow (Fri) at 12:00 PM"]);
-    expect(say({ repeat: "once", date: "2026-12-25", time: "00:00" })).toEqual(["내일(금) 0시에 할게요", "I'll do it tomorrow (Fri) at 12:00 AM"]);
+    expect(say({ repeat: "once", date: "2026-12-25" })).toEqual(["재고 정리는 내일(금) 오전 9시에 할게요", "I'll do \"Stock check\" tomorrow (Fri) at 9:00 AM"]);
+    expect(say({ repeat: "once", date: "2026-12-28" })).toEqual(["재고 정리는 12월 28일(월) 오전 9시에 할게요", "I'll do \"Stock check\" on Mon, Dec 28 at 9:00 AM"]);
+    expect(say({ repeat: "once", date: "2027-01-04" })).toEqual(["재고 정리는 2027년 1월 4일(월) 오전 9시에 할게요", "I'll do \"Stock check\" on Mon, Jan 4, 2027 at 9:00 AM"]);
+    expect(say({ repeat: "once", date: "2026-12-24", time: "15:00" })).toEqual(["재고 정리는 오늘 오후 3시에 할게요", "I'll do \"Stock check\" today at 3:00 PM"]);
+    expect(say({ repeat: "once", date: "2026-12-25", time: "09:30" })[0]).toBe("재고 정리는 내일(금) 오전 9시 30분에 할게요");
+    expect(say({ repeat: "once", date: "2026-12-25", time: "12:00" })).toEqual(["재고 정리는 내일(금) 낮 12시에 할게요", "I'll do \"Stock check\" tomorrow (Fri) at 12:00 PM"]);
+    expect(say({ repeat: "once", date: "2026-12-25", time: "00:00" })).toEqual(["재고 정리는 내일(금) 0시에 할게요", "I'll do \"Stock check\" tomorrow (Fri) at 12:00 AM"]);
     // 없어진 시각이면 실제로 도는 시각을 말한다.
-    expect(say({ repeat: "once", date: "2027-03-14", time: "02:30", timeZone: NEW_YORK }, "2027-03-13T12:00:00Z")[0]).toBe("내일(일) 오전 3시 30분에 할게요");
+    expect(say({ repeat: "once", date: "2027-03-14", time: "02:30", timeZone: NEW_YORK }, "2027-03-13T12:00:00Z")[0]).toBe("재고 정리는 내일(일) 오전 3시 30분에 할게요");
   });
 
   test("되풀이", () => {
-    expect(say({ repeat: "daily" })).toEqual(["매일 오전 9시에 할게요. 첫 번째는 내일(금)이에요", "I'll do it every day at 9:00 AM, starting tomorrow (Fri)"]);
-    expect(say({ repeat: "daily", time: "18:00" })).toEqual(["매일 오후 6시에 할게요. 첫 번째는 오늘이에요", "I'll do it every day at 6:00 PM, starting today"]);
-    expect(say({ repeat: "weekdays" })).toEqual(["평일마다 오전 9시에 할게요. 첫 번째는 내일(금)이에요", "I'll do it every weekday at 9:00 AM, starting tomorrow (Fri)"]);
-    expect(say({ repeat: "weekly", weekdays: [1] })).toEqual(["매주 월요일 오전 9시에 할게요. 첫 번째는 12월 28일(월)이에요", "I'll do it every Monday at 9:00 AM, starting Mon, Dec 28"]);
-    expect(say({ repeat: "weekly", weekdays: [1, 4] })).toEqual(["매주 월·목요일 오전 9시에 할게요. 첫 번째는 12월 28일(월)이에요", "I'll do it every Monday and Thursday at 9:00 AM, starting Mon, Dec 28"]);
-    expect(say({ repeat: "weekly", weekdays: [1, 3, 5] })[1]).toBe("I'll do it every Monday, Wednesday, and Friday at 9:00 AM, starting tomorrow (Fri)");
-    expect(say({ repeat: "monthly", monthDay: 31 })).toEqual(["매월 31일 오전 9시에 할게요. 31일이 없는 달은 마지막 날에 해요", "I'll do it on the 31st of each month at 9:00 AM, or the last day of shorter months"]);
-    expect(say({ repeat: "monthly", monthDay: 5 })).toEqual(["매월 5일 오전 9시에 할게요. 첫 번째는 2027년 1월 5일(화)이에요", "I'll do it on the 5th of each month at 9:00 AM, starting Tue, Jan 5, 2027"]);
+    expect(say({ repeat: "daily" })).toEqual(["재고 정리는 내일(금)부터 매일 오전 9시에 할게요", "I'll do \"Stock check\" every day at 9:00 AM, starting tomorrow (Fri)"]);
+    expect(say({ repeat: "daily", time: "18:00" })).toEqual(["재고 정리는 오늘부터 매일 오후 6시에 할게요", "I'll do \"Stock check\" every day at 6:00 PM, starting today"]);
+    expect(say({ repeat: "weekdays" })).toEqual(["재고 정리는 내일(금)부터 평일마다 오전 9시에 할게요", "I'll do \"Stock check\" every weekday at 9:00 AM, starting tomorrow (Fri)"]);
+    expect(say({ repeat: "weekly", weekdays: [1] })).toEqual(["재고 정리는 12월 28일(월)부터 매주 월요일 오전 9시에 할게요", "I'll do \"Stock check\" every Monday at 9:00 AM, starting Mon, Dec 28"]);
+    expect(say({ repeat: "weekly", weekdays: [1, 4] })).toEqual(["재고 정리는 12월 28일(월)부터 매주 월·목요일 오전 9시에 할게요", "I'll do \"Stock check\" every Monday and Thursday at 9:00 AM, starting Mon, Dec 28"]);
+    expect(say({ repeat: "weekly", weekdays: [1, 3, 5] })[1]).toBe("I'll do \"Stock check\" every Monday, Wednesday, and Friday at 9:00 AM, starting tomorrow (Fri)");
+    expect(say({ repeat: "monthly", monthDay: 31 })).toEqual([expect.stringMatching(/^재고 정리는 .+부터 매월 말일 오전 9시에 할게요$/), "I'll do \"Stock check\" on the last day of each month at 9:00 AM, starting Thu, Dec 31"]);
+    expect(say({ repeat: "monthly", monthDay: 5 })).toEqual(["재고 정리는 2027년 1월 5일(화)부터 매월 5일 오전 9시에 할게요", "I'll do \"Stock check\" on the 5th of each month at 9:00 AM, starting Tue, Jan 5, 2027"]);
     expect([1, 2, 3, 11, 12, 13, 21, 22, 23].map(monthDay => /the (\S+) of/.exec(say({ repeat: "monthly", monthDay })[1]!)![1])).toEqual(["1st", "2nd", "3rd", "11th", "12th", "13th", "21st", "22nd", "23rd"]);
   });
 });

@@ -20,6 +20,7 @@ import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { ownerWrote } from "../review-notes.ts";
+import { withoutAskedSecret } from "../owner-asks.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { attachSources, takeKeys } from "../recall.ts";
 import { openers } from "../openers.ts";
@@ -696,6 +697,7 @@ export class MemberFlows {
       if (this.store.secretaryModeOn(member.projectId)) {
         const deliveries = turnDeliveries(this.store, member.id);
         const since = turnStartAt(this.store, member.id);
+        input = { ...input, title: withoutAskedSecret(this.store, deliveries, input.title), ...(input.body ? { body: withoutAskedSecret(this.store, deliveries, input.body) } : {}) };
         // 0.3.1(R5): 빠른 답 단추와, 이 턴에 결정 기록을 남겼으면 '기록함' 칩.
         const choices = (input.choices ?? []).map(choice => choice.trim()).filter(Boolean);
         // 검토 뒤(compat-2): 옛 앱(0.2.13)은 choices 칸을 모른다. 질문 글에 고를 것이 하나도 이름으로 없으면 본문 끝에 '고를 것: …' 한 줄을 함께 남긴다

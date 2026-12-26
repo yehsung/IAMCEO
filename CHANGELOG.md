@@ -7,6 +7,11 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.5.0 — 준비 중
+
+- **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 자료, 현황, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다. 화면 배치와 기능은 그대로입니다.
+  - **예전 기본 테마를 쓰던 Mac은 업데이트하면 한 번 '깔끔'으로 바뀝니다.** 예전 모습은 설정 → 일반 → 테마의 '보라 밤'에서 다시 고를 수 있습니다. 다른 테마를 쓰고 있었다면 바뀌지 않습니다.
+
 ### 0.4.0 — 2026-12-25
 
 - **비서 없이 쓰던 프로젝트도 비서와 일합니다.** 이제 모든 프로젝트에서 비서(아잉이)가 말씀을 받고, 총괄은 PM이 되어 팀장에게 일을 나눠 줍니다. 업데이트하면 저절로 바뀌고, 프로젝트마다 비서를 켜거나 끄던 스위치는 없어집니다.
@@ -398,6 +403,11 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - 첫 공개. 내 Mac에서 서버를 켜고 브라우저로 Claude Code 세션 여럿을 총괄과 팀으로 부립니다. 홈·결재함·팀·대화·자료 다섯 화면. Claude Code 전용, AGPL-3.0-only.
 
 ## English
+
+### 0.5.0 — In progress
+
+- **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Files, Status and Settings share the same colors and cards, in dark and light. The layout and features are the same.
+  - **If your Mac used the old default theme, it switches to Clean once when you update.** To go back, choose Violet Night under Settings → General → Theme. If you were using another theme, nothing changes.
 
 ### 0.4.0 — 2026-12-25
 

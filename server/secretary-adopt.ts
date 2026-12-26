@@ -28,8 +28,6 @@ const FAILED_KEY = "secretaryAdoptionFailed";
 const DAY_MS = 86_400_000;
 /** 새 소식이 이보다 오래 없던 소식 묶음은 전환할 때 전하지 않고 닫는다. */
 const OLD_NEWS_MS = DAY_MS;
-/** 전환 앞의 사본을 지키는 동안. */
-export const BACKUP_KEEP_DAYS = 90;
 
 export interface AdoptPort {
   store: Store;
@@ -94,7 +92,6 @@ export function adoptAll(port: AdoptPort & { dbPath: string; since: number }): A
   };
   try {
     projects = waitingAdoption(store, true);
-    pruneAdoptionBackups(port.dbPath, now);
     pruneRecords(store);
     // 옮길 것이 하나도 없는 서버(새로 만든 서버, 모두 비서와 일하던 서버)에는 안내 카드가 뜰 일이 없다. 앞 기동이 전환 도중에 꺼졌으면 그 기록이 답한다.
     if (!projects.length) { settleIntro(store); return summary; }
@@ -370,7 +367,7 @@ function pruneRecords(store: Store): void {
 
 // ---- 전환 앞의 사본 ----
 // 이주 전 사본(iamceo.db.pre-v*.bak)은 새 이주마다 오래된 것부터 지워진다(db.ts, 옛 판 서버도 그렇게 지운다). 전환을 되돌릴 길은 이 사본뿐이라
-// 그 정리에 걸리지 않는 이름으로 따로 지킨다. 이어 붙인 이름(하드 링크)이라 디스크를 더 쓰지 않는다.
+// 그 정리에 걸리지 않는 이름으로 따로 지킨다. 이어 붙인 이름(하드 링크)이라 디스크를 더 쓰지 않는다. 30일이 지나면 이주 전 사본과 함께 저장소 정리가 지운다(old-db-copies.ts).
 const keptName = /\.before-secretary-(\d+)\.bak$/;
 
 function kept(dbPath: string): { path: string; at: number }[] {
@@ -403,10 +400,6 @@ function keepBackup(store: Store, dbPath: string, since: number, now: number, re
     throw e;
   }
   return basename(target);
-}
-
-function pruneAdoptionBackups(dbPath: string, now: number): void {
-  for (const entry of kept(dbPath)) if (now - entry.at > BACKUP_KEEP_DAYS * DAY_MS) try { unlinkSync(entry.path); } catch { /* 다음 기동에 다시 본다. */ }
 }
 
 // ---- 미리 띄우기 ----

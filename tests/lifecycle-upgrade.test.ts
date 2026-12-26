@@ -207,6 +207,20 @@ describe("설치판 업그레이드", () => {
   });
 
   // 리뷰 safety-2: 되돌리기로 옆에 빼 둔 '업그레이드 뒤 대화' DB 는 오래된 기록을 정리할 때도 지우지 않는다.
+  test("rollback: 업그레이드 직전의 DB 사본이 없으면 아무것도 바꾸기 전에 쉬운 말로 알린다", async () => {
+    const f = releaseFixture();
+    f.onStart(version => { if (version === "0.2.4") bumpSchema(join(f.home, "iamceo.db")); });
+    await upgrade({ from: f.release("0.2.4") }, f.deps());
+    rmSync(listUpgradeRecords(f.home)[0]!.database!);
+    const calls = f.service.calls.filter(call => call !== "print").length;
+    for (const options of [{ dryRun: true }, { yes: true }, { yes: true, databaseCopy: true }]) {
+      await expect(rollback(options, f.deps())).rejects.toThrow("업그레이드 직전의 DB 사본이 없어 0.2.3 버전으로 돌아갈 수 없습니다");
+    }
+    expect(f.service.calls.filter(call => call !== "print")).toHaveLength(calls);
+    expect(versionAt(f.app)).toBe("0.2.4");
+    expect(latestRollbackTarget(f.home)!.phase).toBe("done");
+  });
+
   test("rollback 이 옆에 빼 둔 DB 는 그 뒤 업그레이드를 두 번 더 해도 남는다(큰 사본만 정리한다)", async () => {
     const f = releaseFixture();
     let tick = 0;

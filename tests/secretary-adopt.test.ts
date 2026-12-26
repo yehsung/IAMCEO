@@ -10,7 +10,7 @@ import { openDb } from "../server/db.ts";
 import { ownerMessageText } from "../server/owner-delivery.ts";
 import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
-import { adoptAll, adoptFailures, adoptOne, adoptSome, BACKUP_KEEP_DAYS, refuseSecretaryOff, SECRETARY_ALWAYS, waitingAdoption, warmOrder, warmSecretaries, type AdoptPort } from "../server/secretary-adopt.ts";
+import { adoptAll, adoptFailures, adoptOne, adoptSome, refuseSecretaryOff, SECRETARY_ALWAYS, waitingAdoption, warmOrder, warmSecretaries, type AdoptPort } from "../server/secretary-adopt.ts";
 import { adoptionOf, answersCarried, carriedLeft, earlierWorkReports, settleCarried } from "../server/secretary-carry.ts";
 import { allowedSecretaryAis, chooseSecretaryAi, decideSecretaryStart, readSecretaryAiTrace, secretaryIntroField, secretarySetup, secretarySilent, seeSecretaryIntro, setupRetryMs, type AiReadiness, type SecretaryAiTrace } from "../server/secretary-setup.ts";
 import { Store } from "../server/store.ts";
@@ -687,7 +687,7 @@ describe("T30 전환 앞의 사본", () => {
   });
 
   const files = (home: string, part: string) => readdirSync(home).filter(name => name.includes(part));
-  test("이번 이주의 사본을 이어 붙여 지키고, 이주 전 사본이 지워져도 남는다. 90일 뒤에 지운다", () => {
+  test("이번 이주의 사본을 이어 붙여 지키고, 이주 전 사본이 지워져도 남는다. 기한은 저장소 정리가 본다(old-db-copies.test.ts)", () => {
     const t = old();
     t.adopt();
     const { backup } = adoptionOf(t.store, "shop")!, [migrated] = files(t.home, ".pre-v");
@@ -696,8 +696,9 @@ describe("T30 전환 앞의 사본", () => {
     rmSync(join(t.home, migrated!));
     for (let i = 0; i < 3; i++) open(t.home, t.path).adopt();
     expect(files(t.home, "before-secretary")).toEqual([backup!]);
-    t.adopt({ now: () => Date.now() + (BACKUP_KEEP_DAYS + 1) * 86_400_000 });
-    expect(files(t.home, "before-secretary")).toEqual([]);
+    // 정상 백업이 있는지 보지 않고 기동만으로 지우지 않는다.
+    t.adopt({ now: () => Date.now() + 91 * 86_400_000 });
+    expect(files(t.home, "before-secretary")).toEqual([backup!]);
   });
 
   test("이번에 이주하지 않았으면 새로 만든다", () => {

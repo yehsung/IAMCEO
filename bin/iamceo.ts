@@ -348,6 +348,8 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
       references: createStorageReferences(store, config.inboxDir),
       // E4: 같은 정리 주기에 끝난 지 오래된 안쪽 기록(보낸 글 사본 30일, 실행 기록·영수증 90일)도 정리한다.
       records: store,
+      // 0.5.0: 업데이트 직전 DB 사본의 기한(30일). DB 판이 오래 오르지 않아도 지워지게 여기서 본다.
+      dbCopies: { dbPath: config.dbPath, home: config.home },
       checkpoints: orch.checkpoints,
       // B5: 내보내기 도중에 서버가 꺼져 남은 임시 zip(1시간 넘은 것만). 업그레이드 기록(upgrades/)은 넘기지 않는다.
       exportsDir: join(config.home, "exports") });

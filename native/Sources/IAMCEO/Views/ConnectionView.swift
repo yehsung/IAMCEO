@@ -16,6 +16,22 @@ private struct SetupBrand: View {
     }
 }
 
+#if os(macOS)
+/// 앞세울 단추만 채운다. 주소를 적는 동안 바뀌어도 같은 단추로 남아 커서와 화면 읽기의 자리가 끊기지 않는다.
+private struct LeadingButtonStyle: ViewModifier {
+    let leads: Bool
+    func body(content: Content) -> some View {
+        content.buttonStyle(Style(leads: leads))
+    }
+    private struct Style: ButtonStyle {
+        let leads: Bool
+        @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+            if leads { CEFilledButtonStyle().makeBody(configuration: configuration) } else { CEQuietButtonStyle().makeBody(configuration: configuration) }
+        }
+    }
+}
+#endif
+
 /// The command chip on the connection screen: brightens under the pointer, gives a little when pressed.
 private struct CopyChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { ChipBody(configuration: configuration) }
@@ -121,6 +137,14 @@ struct ConnectionView: View {
     }
     private var connectionError: String? {
         guard !connecting, let raw = store.errorMessage, !raw.isEmpty else { return nil }
+        #if os(macOS)
+        // '이 Mac에서 시작'을 누른 뒤에는 그 결과만 말한다. 앞선 연결의 오류가 '준비하는 중'이나 새 오류와 나란히 남지 않게.
+        if localHost.isStarting || localStartError != nil { return nil }
+        // 링크로는 이 Mac 을 연결할 수 없다. 펴 둔 칸을 쓰라고 말한다.
+        if store.rawErrorMessage == PairingLink.phoneOnlyMessage {
+            return String(localized: "iPhone을 연결하는 링크입니다. Mac에서는 서버 주소와 접속 코드로 연결해 주세요.")
+        }
+        #endif
         return friendlyConnectionError(raw)
     }
     private var endpointHint: String? {
@@ -141,7 +165,7 @@ struct ConnectionView: View {
                     .accessibilityHidden(store.credentialRestore == .reading)
                     .frame(maxWidth: 420)
                     .padding(.horizontal, CESpace.l)
-                    .padding(.vertical, isMac ? 36 : CESpace.xxl)
+                    .padding(.vertical, CE.macClean ? 12 : isMac ? 36 : CESpace.xxl)
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -327,6 +351,7 @@ struct ConnectionView: View {
                 SetupField(String(localized: "서버 주소"), hint: endpointHint) {
                     TextField("서버 주소", text: $store.endpoint, prompt: Text(isMac ? "http://127.0.0.1:7878" : "https://your-mac.tailnet.ts.net"))
                         .labelsHidden()
+                        .accessibilityLabel("서버 주소")
                         .font(SetupFont.input)
                         .focused($focus, equals: .endpoint)
                         .onSubmit { focus = .code }
@@ -349,6 +374,7 @@ struct ConnectionView: View {
                             }
                         }
                         .labelsHidden()
+                        .accessibilityLabel("접속 코드")
                         .font(store.accessCode.isEmpty ? SetupFont.input : SetupFont.codeInput)
                         .focused($focus, equals: .code)
                         .onSubmit { connect() }
@@ -383,9 +409,12 @@ struct ConnectionView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, isMac ? 0 : 5)
                 }
-                .ceProminentButton()
                 #if os(macOS)
+                // 채운 단추는 하나만: '이 Mac에서 시작'이 앞설 때는 조용한 단추다. 꺼진 조용한 단추는 면이 없어 글로만 보이므로, 꺼져 있을 때는 늘 면이 있는 쪽을 쓴다.
+                .modifier(LeadingButtonStyle(leads: !startLeads || !canConnect))
                 .keyboardShortcut(!startLeads && focus == nil ? KeyboardShortcut.defaultAction : nil)
+                #else
+                .ceProminentButton()
                 #endif
                 .controlSize(.large)
                 .disabled(!canConnect)
@@ -433,13 +462,12 @@ struct ConnectionView: View {
 
     private var localStart: some View {
         VStack(spacing: 8) {
-            Group {
-                if startLeads { startButton.ceProminentButton() } else { startButton.ceSecondaryButton() }
-            }
-            // 주소나 코드를 적는 중의 Return 은 '연결하기'다. 이 Mac 에 서버를 새로 만들지 않는다.
-            .keyboardShortcut(startLeads && focus == nil ? KeyboardShortcut.defaultAction : nil)
-            .controlSize(.large)
-            .disabled(localHost.isStarting || connecting)
+            startButton
+                .modifier(LeadingButtonStyle(leads: startLeads))
+                // 주소나 코드를 적는 중의 Return 은 '연결하기'다. 이 Mac 에 서버를 새로 만들지 않는다.
+                .keyboardShortcut(startLeads && focus == nil ? KeyboardShortcut.defaultAction : nil)
+                .controlSize(.large)
+                .disabled(localHost.isStarting || connecting)
             Text(localHost.isStarting && !localHost.statusText.isEmpty ? localHost.statusText : String(localized: "이 Mac의 서버를 찾아 바로 연결합니다. 없으면 새로 준비합니다."))
                 .font(SetupFont.hint).foregroundStyle(CE.ink2)
                 .lineSpacing(SetupFont.hintLeading)
@@ -447,13 +475,17 @@ struct ConnectionView: View {
                 .frame(maxWidth: .infinity)
                 .fixedSize(horizontal: false, vertical: true)
             if let localStartError {
-                SetupError(localStartError)
-                if let localStartDetail, !localStartDetail.isEmpty {
-                    DisclosureGroup("자세히") {
-                        Text(localStartDetail).font(CEFont.mono).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    SetupError(localStartError)
+                    if let localStartDetail, !localStartDetail.isEmpty {
+                        DisclosureGroup("자세히") {
+                            Text(localStartDetail).font(CEFont.mono).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .font(SetupFont.hint).foregroundStyle(CE.ink2)
                     }
-                    .font(SetupFont.hint).foregroundStyle(CE.ink2)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
             }
         }
     }
@@ -510,6 +542,7 @@ struct ConnectionView: View {
                     Text(accessCommand).font(SetupFont.code).foregroundStyle(CE.ink).lineLimit(wraps ? nil : 1)
                         .truncationMode(.middle).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: wraps)
+                        .frame(maxWidth: wraps ? .infinity : nil, alignment: .leading)
                     Text(copiedCommand ? "복사함" : "복사").font(CEFont.meta.weight(.semibold))
                         .foregroundStyle(copiedCommand ? CE.success : CE.accent)
                         .fixedSize()

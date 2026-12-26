@@ -5466,6 +5466,16 @@
         }
       }
     },
+    "iPhone을 연결하는 링크입니다. Mac에서는 서버 주소와 접속 코드로 연결해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This link connects an iPhone. On a Mac, connect with the server address and access code."
+          }
+        }
+      }
+    },
     "iPhone이 연결되었습니다." : {
       "localizations" : {
         "en" : {

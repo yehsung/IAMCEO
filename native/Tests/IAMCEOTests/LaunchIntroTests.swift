@@ -6,23 +6,23 @@ import XCTest
 final class LaunchIntroMathTests: XCTestCase {
     private let plan = LaunchIntroMath.Plan()
 
-    private func move(_ pressed: Double, _ shown: Double, ready: Bool = true, head: Bool = true) -> LaunchIntroMath.Move {
-        LaunchIntroMath.move(pressed: pressed, shown: shown, plan: plan, ready: ready, head: head)
+    private func move(_ shown: Double, ready: Bool = true, head: Bool = true) -> LaunchIntroMath.Move {
+        LaunchIntroMath.move(shown: shown, plan: plan, ready: ready, head: head)
     }
 
-    /// 0.7초는 앱을 누른 때부터 센다. 시작 화면의 아잉이가 그때부터 보인다.
-    func testTheLeastTimeCountsFromThePress() {
-        XCTAssertEqual(plan.least, 0.7)
-        XCTAssertEqual(move(0.25, 0.05), .wait, "아주 빨리 켜졌으면 0.7초는 보인다")
-        XCTAssertEqual(move(plan.least - plan.leave + 0.001, 0.05), .fly, "떠나는 움직임까지 더해 0.7초")
-        XCTAssertEqual(move(0.8, 0.03), .fly, "켜지는 데 오래 걸렸으면 준비되는 즉시")
-        XCTAssertEqual(move(3, 0.03), .fly)
-        XCTAssertLessThanOrEqual(plan.leave, 0.4, "떠나는 움직임이 길어 들어가는 것이 늦어지지 않는다")
+    func testTheColorFillsFirstThenItLeavesWithoutWaiting() {
+        XCTAssertEqual(plan.fill, 0.4)
+        XCTAssertEqual(plan.soonest, plan.fill, accuracy: 0.0001, "다 찬 뒤 더 기다리지 않는다")
+        XCTAssertEqual(move(0.39), .wait, "색이 다 차기 전에는 떠나지 않는다")
+        XCTAssertEqual(move(0.401), .fly)
+        XCTAssertGreaterThanOrEqual(plan.least, 0.7, "켜지는 시간을 빼고도 0.7초는 보인다")
+        XCTAssertLessThanOrEqual(plan.least, 0.8, "들어가는 것이 늦어지지 않는다")
     }
     func testALateAppStillEntersByTheLimit() {
         XCTAssertEqual(plan.latest + plan.leave, 0.9, accuracy: 0.001, "준비가 늦어도 첫 프레임에서 0.9초에는 들어가 있다")
-        XCTAssertEqual(move(1.4, 0.4, ready: false), .wait)
-        XCTAssertEqual(move(1.6, plan.latest, ready: false), .fly, "준비를 끝없이 기다리지 않는다")
+        XCTAssertGreaterThanOrEqual(plan.latest, plan.fill)
+        XCTAssertEqual(move(0.45, ready: false), .wait)
+        XCTAssertEqual(move(plan.latest, ready: false), .fly, "준비를 끝없이 기다리지 않는다")
         XCTAssertEqual(LaunchIntroMath.Plan(least: 2).limit, 2, "길게 늘여 볼 때도 뒤집히지 않는다")
     }
     func testTheScreenShowsAsSoonAsItLeaves() {
@@ -31,21 +31,35 @@ final class LaunchIntroMathTests: XCTestCase {
         XCTAssertLessThan(LaunchIntroMath.cover(plan.crouch / plan.leave), 0.8, "웅크리는 동안에도 벌써 드러난다")
     }
     func testWithoutAHeadItFadesInPlace() {
-        XCTAssertEqual(move(0.8, 0.05, head: false), .fade)
-        XCTAssertEqual(move(1.6, plan.latest, ready: false, head: false), .fade)
-        XCTAssertEqual(move(0.1, 0.05, head: false), .wait)
+        XCTAssertEqual(move(0.401, head: false), .fade)
+        XCTAssertEqual(move(plan.latest, ready: false, head: false), .fade)
+        XCTAssertEqual(move(0.1, head: false), .wait)
     }
-    func testThePressIsTheBirthUnlessTheAppWasStartedAhead() {
-        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 100, window: 100.4, prewarmed: false), 100)
-        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 100, window: 103, prewarmed: false), 100, "느린 기기에서 오래 걸린 것은 그만큼 센다")
-        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 100, window: 100.4, prewarmed: true), 100.4, "미리 데워 둔 앱")
-        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 100, window: 700, prewarmed: false), 700, "뒤에서 먼저 켜져 있던 앱")
-        XCTAssertEqual(LaunchIntroMath.pressedAt(born: 101, window: 100, prewarmed: false), 100, "시계를 고쳐 앞뒤가 바뀌어도")
+
+    /// 색은 발끝 아래에서 시작해 머리끝까지 되돌아가지 않고 오르고, 끝에서는 색이 다 덮이고 회색이 다 지워져 있다.
+    func testTheWaterlineRisesFromTheFeetPastTheHead() {
+        let grey = LaunchIntroMath.fit(.aing), side = LaunchIntroMath.big
+        for character in SecretaryCharacter.allCases {
+            let fit = LaunchIntroMath.fit(character)
+            func veil(_ y: Double, _ p: Double, _ x: CGFloat) -> (color: Double, grey: Double) {
+                LaunchIntroMath.veil(x: x, y: y * side - LaunchIntroMath.waterline(p, fit: fit))
+            }
+            for x in stride(from: CGFloat(0), to: 280, by: 7) {
+                XCTAssertEqual(veil(fit.bottom, 0, x).color, 0, accuracy: 0.0001, "\(character) 첫 프레임에는 색이 없다")
+                XCTAssertEqual(veil(grey.bottom, 0, x).grey, 1, accuracy: 0.0001, "\(character)")
+                XCTAssertEqual(veil(fit.top, 1, x).color, 1, accuracy: 0.0001, "\(character) 머리끝까지 찬다")
+                XCTAssertEqual(veil(grey.top, 1, x).grey, 0, accuracy: 0.0001, "\(character) 회색 조각이 남지 않는다")
+            }
+            let lines = (0...48).map { LaunchIntroMath.waterline(Double($0) / 48, fit: fit) }
+            for (now, next) in zip(lines, lines.dropFirst()) { XCTAssertLessThan(next, now); XCTAssertLessThan(now - next, 11, "한 프레임에 툭 차지 않는다") }
+        }
+        // 회색은 색이 다 덮인 자리에서만 지워진다: 경계에서 뒤가 비치지 않는다.
+        for y in stride(from: CGFloat(0), to: 80, by: 0.5) { let at = LaunchIntroMath.veil(x: 30, y: y); XCTAssertTrue(at.grey == 1 || at.color == 1) }
     }
 
     func testTheFlightStartsAndEndsExactly() {
         XCTAssertEqual(LaunchIntroMath.path(0), 0); XCTAssertEqual(LaunchIntroMath.path(1), 1)
-        XCTAssertEqual(LaunchIntroMath.scale(0, from: 2.56), 2.56, accuracy: 0.001); XCTAssertEqual(LaunchIntroMath.scale(1, from: 2.56), 1, accuracy: 0.0001)
+        XCTAssertEqual(LaunchIntroMath.scale(0, from: 5.8), 5.8, accuracy: 0.001); XCTAssertEqual(LaunchIntroMath.scale(1, from: 5.8), 1, accuracy: 0.0001)
         XCTAssertEqual(LaunchIntroMath.stretch(0, from: -0.1), -0.1); XCTAssertEqual(LaunchIntroMath.stretch(1, from: -0.1), 0)
         XCTAssertEqual(LaunchIntroMath.cover(0), 1); XCTAssertEqual(LaunchIntroMath.cover(1), 0)
         var before = -1.0
@@ -59,13 +73,13 @@ final class LaunchIntroMathTests: XCTestCase {
         var last = 0.0
         for frame in 1...108 {
             let now = LaunchIntroMath.standing(Double(frame) / 120).stretch
-            XCTAssertLessThan(abs(now - last), 0.001); XCTAssertLessThanOrEqual(now, 0.0351); XCTAssertGreaterThanOrEqual(now, 0)
+            XCTAssertLessThan(abs(now - last), 0.001); XCTAssertLessThanOrEqual(now, 0.0251); XCTAssertGreaterThanOrEqual(now, 0)
             last = now
         }
-        XCTAssertGreaterThan(LaunchIntroMath.standing(0.5).stretch, 0.02, "기다리는 동안 살아 있어 보인다")
+        XCTAssertGreaterThan(LaunchIntroMath.standing(0.4).stretch, 0.01, "기다리는 동안 살아 있어 보인다")
     }
     func testLeavingStartsFromTheBreathAndCrouchesFirst() {
-        for start in [0, 0.035] {
+        for start in [0, 0.025] {
             XCTAssertEqual(LaunchIntroMath.leaving(0, from: start, plan: plan), start, accuracy: 0.0001)
             XCTAssertEqual(LaunchIntroMath.leaving(plan.crouch, from: start, plan: plan), LaunchIntroMath.crouched, accuracy: 0.0001)
             XCTAssertEqual(LaunchIntroMath.leaving(plan.leave, from: start, plan: plan), 0, accuracy: 0.0001)
@@ -189,14 +203,47 @@ final class LaunchIntroMathTests: XCTestCase {
     }
     /// 움직임을 걸지 않은 첫 모습. 아잉이가 있는 가운데만 본다.
     private func pixels(_ view: UIView, _ scale: CGFloat) throws -> [UInt8] {
-        let side = 140 * scale, width = Int(side)
+        let side = 216 * scale, width = Int(side)
         var bytes = [UInt8](repeating: 0, count: width * width * 4)
         let context = try XCTUnwrap(CGContext(data: &bytes, width: width, height: width, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.translateBy(x: 0, y: side); context.scaleBy(x: scale, y: -scale)
-        context.translateBy(x: -((view.bounds.midX - 70) * scale).rounded() / scale, y: -((view.bounds.midY - 70) * scale).rounded() / scale)
+        context.translateBy(x: -((view.bounds.midX - 108) * scale).rounded() / scale, y: -((view.bounds.midY - 108) * scale).rounded() / scale)
         view.layer.render(in: context)
         return bytes
+    }
+
+    /// 맞춘 값은 그림에서 잰 것이다: 색 있는 아잉이의 두 눈이 회색 아잉이의 두 눈에 1pt 안으로 겹치고, 위아래 끝이 맞다. 그림을 바꾸면 여기서 알린다.
+    func testTheFitPutsTheEyesTogether() throws {
+        let side = 384
+        func alpha(_ name: String) throws -> [UInt8] {
+            let image = try XCTUnwrap(UIImage(named: name)?.cgImage, name)
+            var bytes = [UInt8](repeating: 0, count: side * side * 4)
+            let context = try XCTUnwrap(CGContext(data: &bytes, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return stride(from: 3, to: bytes.count, by: 4).map { bytes[$0] }
+        }
+        /// 감은 눈 그림이 덮는 자리의 가운데(왼쪽, 오른쪽). 단위는 그림 한 변.
+        func eyes(_ character: SecretaryCharacter) throws -> [CGPoint] {
+            let map = try alpha(character.image() + "-eyes")
+            return [0..<(side / 2), (side / 2)..<side].map { columns in
+                var low = CGPoint(x: side, y: side), high = CGPoint.zero
+                for y in 0..<side { for x in columns where map[y * side + x] > 40 { low = CGPoint(x: min(low.x, CGFloat(x)), y: min(low.y, CGFloat(y))); high = CGPoint(x: max(high.x, CGFloat(x)), y: max(high.y, CGFloat(y))) } }
+                return CGPoint(x: (low.x + high.x) / 2 / CGFloat(side), y: (low.y + high.y) / 2 / CGFloat(side))
+            }
+        }
+        let grey = try eyes(.aing)
+        for character in SecretaryCharacter.allCases {
+            let fit = LaunchIntroMath.fit(character)
+            for (eye, goal) in zip(try eyes(character), grey) {
+                XCTAssertEqual(((eye.x - 0.5) * fit.scale + 0.5 + fit.x) * LaunchIntroMath.big, goal.x * LaunchIntroMath.big, accuracy: 1, "\(character)")
+                XCTAssertEqual(((eye.y - 0.5) * fit.scale + 0.5 + fit.y) * LaunchIntroMath.big, goal.y * LaunchIntroMath.big, accuracy: 1, "\(character)")
+            }
+            let map = try alpha(character.image()), rows = (0..<side).filter { row in map[(row * side)..<((row + 1) * side)].contains { $0 > 5 } }
+            func placed(_ row: Int) -> Double { (Double(row) / Double(side) - 0.5) * fit.scale + 0.5 + fit.y }
+            XCTAssertEqual(placed(try XCTUnwrap(rows.first)), fit.top, accuracy: 0.006, "\(character)"); XCTAssertEqual(placed(try XCTUnwrap(rows.last) + 1), fit.bottom, accuracy: 0.006, "\(character)")
+        }
     }
 
     private func cover() -> LaunchIntroView? {
@@ -212,6 +259,8 @@ final class LaunchIntroMathTests: XCTestCase {
         let intro = LaunchIntro(shows: true, defaults: defaults), began = Date()
         show(store(), intro)
         XCTAssertTrue(intro.hidesHead, "날아오는 동안 머리에 아잉이가 둘이 되지 않는다")
+        await wait(0.2) { false }
+        XCTAssertEqual(cover()?.phase, .waiting, "준비가 끝났어도 색이 차오르는 동안은 떠나지 않는다")
         await wait { intro.head != nil && self.cover()?.phase == .flying }
         XCTAssertEqual(cover()?.phase, .flying)
         await wait { !intro.shown }
@@ -299,7 +348,7 @@ final class LaunchIntroMathTests: XCTestCase {
         await wait(1) { !intro.shown }
         XCTAssertFalse(intro.shown)
     }
-    /// 동작 줄이기·읽어 주기·알림: 시작 화면의 아잉이는 이어받되 날지 않고, 0.7초를 기다리지도 않는다.
+    /// 동작 줄이기·읽어 주기·알림: 시작 화면의 아잉이는 이어받되 날지 않고, 색이 차오르는 것을 기다리지도 않는다.
     func testQuietLaunchesFadeAtOnce() async {
         let cutEarly = LaunchIntro(shows: true, defaults: defaults)
         cutEarly.cut()

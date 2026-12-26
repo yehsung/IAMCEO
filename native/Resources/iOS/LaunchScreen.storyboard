@@ -17,10 +17,10 @@
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
                             <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="LaunchAing" translatesAutoresizingMaskIntoConstraints="NO" id="launch-aing">
-                                <rect key="frame" x="140.66666666666666" y="370" width="112" height="112"/>
+                                <rect key="frame" x="96.666666666666671" y="326" width="200" height="200"/>
                                 <constraints>
-                                    <constraint firstAttribute="width" constant="112" id="launch-w"/>
-                                    <constraint firstAttribute="height" constant="112" id="launch-h"/>
+                                    <constraint firstAttribute="width" constant="200" id="launch-w"/>
+                                    <constraint firstAttribute="height" constant="200" id="launch-h"/>
                                 </constraints>
                             </imageView>
                         </subviews>
@@ -38,7 +38,7 @@
         </scene>
     </scenes>
     <resources>
-        <image name="LaunchAing" width="112" height="112"/>
+        <image name="LaunchAing" width="200" height="200"/>
         <namedColor name="LaunchBackground">
             <color red="0.062745098039215685" green="0.066666666666666666" blue="0.078431372549019607" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
         </namedColor>

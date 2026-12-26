@@ -6,28 +6,15 @@ import UIKit
 
 // 0.5.0: 앱을 켤 때 첫 화면을 빨리, 끊기지 않게 보이려고 주 스레드 밖에서 미리 하는 일.
 
-#if os(iOS)
-/// 앱을 누른 때. 시작 화면의 아잉이가 그때부터 보이므로, 얼마나 보였는지는 여기서 센다. 때는 모두 CACurrentMediaTime 과 같은 시계다.
+#if DEBUG && os(iOS)
+/// 프로세스가 생긴 때(CACurrentMediaTime 과 같은 시계). 켜지는 시간을 잴 때만 쓴다.
 @MainActor enum LaunchClock {
-    /// 프로세스가 생긴 때.
     static let born: CFTimeInterval = {
         var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
         guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return CACurrentMediaTime() }
         let start = info.kp_proc.p_starttime
         return CACurrentMediaTime() - (Date().timeIntervalSince1970 - (Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000))
     }()
-    /// iOS 가 누르기 전에 미리 켜 두었는가. 이 표시는 켜진 뒤 사라지므로 `start` 에서 읽어 둔다.
-    private static let prewarmed = ProcessInfo.processInfo.environment["ActivePrewarm"] == "1"
-    private static var window: CFTimeInterval?
-
-    /// main 의 맨 앞에서 부른다.
-    static func start() {
-        _ = born; _ = prewarmed
-        NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: nil) { _ in
-            MainActor.assumeIsolated { if window == nil { window = CACurrentMediaTime() } }
-        }
-    }
-    static var pressed: CFTimeInterval { LaunchIntroMath.pressedAt(born: born, window: window ?? CACurrentMediaTime(), prewarmed: prewarmed) }
 }
 #endif
 

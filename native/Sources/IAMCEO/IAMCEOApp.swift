@@ -220,7 +220,6 @@ enum IAMCEOLauncher {
     @MainActor static func main() {
         AppLanguageLaunch.prepare()
         #if os(iOS)
-        LaunchClock.start()
         LaunchArt.warm()
         #if DEBUG
         LaunchMeter.mark("main")

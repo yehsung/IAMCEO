@@ -21,7 +21,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **크게 연 아잉이 화면을 다듬었습니다.** 더 부드럽게 펼쳐지고 끝에서 살짝 출렁입니다. 이름이 또렷하게 보이고, 하는 일을 되풀이하던 글은 뺐습니다.
   - **아잉이를 꾸미는 화면이 따로 생겼습니다.** 큰 아잉이나 연필을 누르면 열립니다. 고르는 대로 큰 아잉이가 바로 바뀌고, 나를 부르는 이름도 여기서 정합니다.
 - **팀 화면의 비서 아잉이가 PM과 비슷한 크기가 됐습니다.**
-- **iPhone 앱을 누르면 빈 화면 대신 회색 아잉이가 바로 보입니다.** 마지막으로 본 프로젝트의 아잉이 색이 발끝부터 머리까지 차오르고, 다 차면 대화 위 제자리로 날아갑니다. 그동안 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 날아가지 않고 바로 내용이 보입니다.
+- **iPhone 앱을 누르면 빈 화면 대신 회색 아잉이가 바로 보입니다.** 마지막으로 본 프로젝트의 아잉이 색으로 부드럽게 물든 다음 대화 위 제자리로 날아갑니다. 그동안 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 날아가지 않고 바로 내용이 보입니다.
 
 ### 0.4.0 — 2026-12-25
 
@@ -429,7 +429,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **A better Aing screen.** It opens more smoothly and settles with a small wobble. The name is easier to read, and the text that repeated what Aing is doing is gone.
   - **Aing has its own edit page.** Tap the big Aing or the pencil to open it. The big Aing changes as you pick, and you can set what it calls you here too.
 - **The assistant in the office is now about the same size as the PM.**
-- **A gray Aing is there as soon as you tap the iPhone app.** Instead of an empty screen, you see it fill from feet to head with the color of the Aing from the project you last had open. Then it flies to its place above the chat. The chat gets ready in the meantime. Tap the screen to go straight in. When you open the app from a notification or widget, or if Reduce Motion is on, Aing doesn't fly and the content appears right away.
+- **A gray Aing is there as soon as you tap the iPhone app.** Instead of an empty screen, you see it take on the color of the Aing from the project you last had open, then fly to its place above the chat. The chat gets ready in the meantime. Tap the screen to go straight in. When you open the app from a notification or widget, or if Reduce Motion is on, Aing doesn't fly and the content appears right away.
 
 ### 0.4.0 — 2026-12-25
 

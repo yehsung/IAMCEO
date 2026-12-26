@@ -8,7 +8,7 @@
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <scenes>
-        <!--아잉이의 한가운데는 안전 영역이 아니라 화면의 한가운데다. 자리와 크기를 바꾸면 Views/LaunchIntro.swift 의 seat 도 함께 바꾼다(LaunchIntroTests 가 견준다).-->
+        <!--아잉이의 한가운데는 안전 영역이 아니라 화면의 한가운데고, 글자는 그림(LaunchWord)이다. 자리와 크기를 바꾸면 Views/LaunchIntro.swift 의 seat·wordSeat 도 함께 바꾼다(LaunchIntroTests 가 견준다).-->
         <scene sceneID="launch-scene">
             <objects>
                 <viewController id="launch-vc" sceneMemberID="viewController">
@@ -23,12 +23,21 @@
                                     <constraint firstAttribute="height" constant="200" id="launch-h"/>
                                 </constraints>
                             </imageView>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="LaunchWord" translatesAutoresizingMaskIntoConstraints="NO" id="launch-word">
+                                <rect key="frame" x="142.66666666666666" y="769" width="108" height="22"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="108" id="launch-ww"/>
+                                    <constraint firstAttribute="height" constant="22" id="launch-wh"/>
+                                </constraints>
+                            </imageView>
                         </subviews>
                         <viewLayoutGuide key="safeArea" id="launch-safe"/>
                         <color key="backgroundColor" name="LaunchBackground"/>
                         <constraints>
                             <constraint firstItem="launch-aing" firstAttribute="centerX" secondItem="launch-view" secondAttribute="centerX" id="launch-x"/>
                             <constraint firstItem="launch-aing" firstAttribute="centerY" secondItem="launch-view" secondAttribute="centerY" id="launch-y"/>
+                            <constraint firstItem="launch-word" firstAttribute="centerX" secondItem="launch-view" secondAttribute="centerX" id="launch-wx"/>
+                            <constraint firstItem="launch-word" firstAttribute="centerY" secondItem="launch-view" secondAttribute="bottom" constant="-72" id="launch-wy"/>
                         </constraints>
                     </view>
                 </viewController>
@@ -39,6 +48,7 @@
     </scenes>
     <resources>
         <image name="LaunchAing" width="200" height="200"/>
+        <image name="LaunchWord" width="108" height="22"/>
         <namedColor name="LaunchBackground">
             <color red="0.062745098039215685" green="0.066666666666666666" blue="0.078431372549019607" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
         </namedColor>

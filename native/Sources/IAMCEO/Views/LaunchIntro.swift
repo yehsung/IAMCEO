@@ -5,14 +5,14 @@ import os
 
 // MARK: - 0.5.0 앱에 들어갈 때의 짧은 움직임(iPhone)
 //
-// 앱을 누르면 시스템 시작 화면(Resources/iOS/LaunchScreen.storyboard)이 바로 한가운데에 회색 아잉이를 보인다. 정지 그림이라 누구에게나 같다.
-// 앱의 첫 프레임은 그 그림과 한 픽셀도 다르지 않은 자리·크기에서 이어받고, 지난번에 보던 아잉이의 색이 발끝에서 머리까지 차오른 다음,
-// 머리의 유리 원 안 제자리로 날아가고 덮개가 걷힌다(때와 모양의 셈은 State/LaunchIntroMath.swift).
-// - 색은 두 그림(회색, 색 있는 것)에 씌운 가림막 두 장을 함께 올려 채운다. 그림을 새로 그리지 않는다.
+// 앱을 누르면 시스템 시작 화면(Resources/iOS/LaunchScreen.storyboard)이 바로 한가운데에 회색 아잉이를, 아래쪽에 IAMCEO 를 보인다. 정지 그림이라 누구에게나 같다.
+// 앱의 첫 프레임은 그 그림과 한 픽셀도 다르지 않은 자리·크기에서 이어받는다. 첫 화면이 놓이면 지난번에 보던 아잉이의 색으로 몸 전체가 한꺼번에 물들고,
+// 이어서 머리의 유리 원 안 제자리로 날아가며 덮개가 걷힌다(때와 모양의 셈은 State/LaunchIntroMath.swift).
+// - 회색 그림 위에 색 있는 그림을 겹쳐 두고 진하기만 바꾼다. 그림을 새로 그리지 않는다.
 // - 덮개 아래에서는 앱이 평소처럼 시작한다: 접속 코드 읽기, 마지막 상태 보이기, 연결. 이 움직임을 기다리는 일은 없다.
 // - 움직임은 모두 미리 셈해 레이어에 건다. 그동안 주 스레드가 첫 화면을 놓느라 바빠도 시스템의 그리기 프로세스가 이어 간다.
 // - 앱을 새로 켤 때 한 번만. 뒤에 있던 앱으로 돌아올 때는 없다.
-// - 동작 줄이기, 읽어 주기(VoiceOver)·스위치 제어에서나 알림·위젯·링크로 들어오면 날지 않고, 색도 차오르지 않고, 내용이 놓이는 대로 시작 화면의 아잉이가 옅어진다.
+// - 동작 줄이기, 읽어 주기(VoiceOver)·스위치 제어에서나 알림·위젯·링크로 들어오면 물들거나 날지 않고, 내용이 놓이는 대로 시작 화면의 아잉이가 옅어진다.
 
 /// 앱 하나에 하나. 화면이 보는 값은 둘뿐이라, 바뀔 때 덮개와 머리의 아잉이만 다시 그린다.
 @MainActor @Observable final class LaunchIntro {
@@ -27,9 +27,9 @@ import os
     /// 이번에 켤 때 아잉이가 날아왔고 아직 닿은 지 얼마 안 됐다. 그림에 영향이 없어 관찰하지 않는다.
     var greeted: Bool { landed.map { CACurrentMediaTime() - $0 < 0.6 } ?? hidesHead }
     @ObservationIgnored private var landed: CFTimeInterval?
-    /// 색이 차오르거나 날지 않는다. 내용이 놓이는 대로 옅어진다.
+    /// 물들거나 날지 않는다. 내용이 놓이는 대로 옅어진다.
     @ObservationIgnored private(set) var quiet: Bool
-    /// 이번에 색이 차오를 아잉이: 지난번에 마지막으로 보던 것.
+    /// 이번에 물들 아잉이: 지난번에 마지막으로 보던 것.
     @ObservationIgnored let picked: SecretaryCharacter
     /// 머리 아잉이의 중심, 화면 좌표. 머리가 없으면 nil.
     @ObservationIgnored private(set) var head: CGPoint?
@@ -88,7 +88,7 @@ import os
 }
 
 extension NotificationAppDelegate {
-    /// 창을 만들기 전에, 무엇이 앱을 켰는지 안다. 링크나 알림이면 색을 채우지 않는다(화면이 뜬 뒤에야 오는 onOpenURL 을 기다리면 그만큼 늦다).
+    /// 창을 만들기 전에, 무엇이 앱을 켰는지 안다. 링크나 알림이면 물들이지 않는다(화면이 뜬 뒤에야 오는 onOpenURL 을 기다리면 그만큼 늦다).
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if options.notificationResponse != nil || !options.urlContexts.isEmpty || !options.userActivities.isEmpty { LaunchIntro.shared.cut() }
         return UISceneConfiguration(name: session.configuration.name, sessionRole: session.role)
@@ -162,17 +162,18 @@ final class LaunchIntroView: UIView {
     private let intro: LaunchIntro
     private let plan: LaunchIntroMath.Plan
     private(set) var phase = Phase.waiting
-    private let cover = CALayer(), holder = CALayer(), face = CALayer()
-    /// 회색 아잉이(시작 화면의 그림)와 그 위의 색 있는 아잉이. `color` 는 색을 가리는 틀이고, 그림은 회색의 눈에 맞춰 놓은 `look` 이 갖는다.
-    private let still = CALayer(), color = CALayer(), look = CALayer()
-    private let fit: LaunchIntroMath.Fit
+    private let cover = CALayer(), holder = CALayer(), face = CALayer(), word = CALayer()
+    /// 회색 아잉이(시작 화면의 그림)와 그 위의 색 있는 아잉이. 색 있는 것은 회색의 눈에 맞춰 놓는다.
+    private let still = CALayer(), look = CALayer()
+    private var fit: LaunchIntroMath.Fit
     /// 시작 화면의 그림과 똑같이 놓은 빈 자리(LaunchScreen.storyboard 와 같은 제약). 픽셀에 맞추는 반올림까지 UIKit 이 똑같이 한다.
-    let seat = UIView()
+    let seat = UIView(), wordSeat = UIView()
     /// 한가운데를 떠났다. 그 앞까지는 화면 크기가 바뀌면 따라간다.
     private var gone = false
     private var link: CADisplayLink?
-    private var began: CFTimeInterval = 0, last: CFTimeInterval = 0, left: CFTimeInterval = 0
-    private var calm = LaunchCalm()
+    private var began: CFTimeInterval = 0, left: CFTimeInterval = 0
+    /// 한가운데에서 뛰어오르는 때. 그 앞(물드는 동안)에는 머리의 자리가 바뀌어도 가는 길만 다시 건다.
+    private var leaps: CFTimeInterval = 0
     /// 누름을 아래 화면에 넘긴다.
     private var passes = false {
         didSet {
@@ -192,13 +193,16 @@ final class LaunchIntroView: UIView {
         intro.stage = self
         accessibilityElementsHidden = true
         backgroundColor = .clear
-        seat.isHidden = true; seat.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(seat)
+        for place in [seat, wordSeat] { place.isHidden = true; place.translatesAutoresizingMaskIntoConstraints = false; addSubview(place) }
         NSLayoutConstraint.activate([seat.widthAnchor.constraint(equalToConstant: Self.big), seat.heightAnchor.constraint(equalToConstant: Self.big),
-                                     seat.centerXAnchor.constraint(equalTo: centerXAnchor), seat.centerYAnchor.constraint(equalTo: centerYAnchor)])
+                                     seat.centerXAnchor.constraint(equalTo: centerXAnchor), seat.centerYAnchor.constraint(equalTo: centerYAnchor),
+                                     wordSeat.widthAnchor.constraint(equalToConstant: LaunchIntroMath.word.width), wordSeat.heightAnchor.constraint(equalToConstant: LaunchIntroMath.word.height),
+                                     wordSeat.centerXAnchor.constraint(equalTo: centerXAnchor), wordSeat.centerYAnchor.constraint(equalTo: bottomAnchor, constant: -LaunchIntroMath.wordRise)])
         // 시스템 시작 화면과 같은 색, 같은 그림에서 시작한다.
         cover.backgroundColor = UIColor(named: "LaunchBackground")?.cgColor ?? UIColor(CE.bg).cgColor
         layer.addSublayer(cover)
+        word.contents = LaunchArt.image(LaunchArt.word)
+        layer.addSublayer(word)
         let whole = CGRect(x: 0, y: 0, width: Self.big, height: Self.big)
         holder.bounds = whole
         layer.addSublayer(holder)
@@ -207,14 +211,9 @@ final class LaunchIntroView: UIView {
         face.bounds = whole
         face.position = CGPoint(x: Self.big / 2, y: Self.big)
         holder.addSublayer(face)
-        for part in [still, color, look] { part.frame = whole }
-        for picture in [still, look] { picture.contentsGravity = .resizeAspect; picture.minificationFilter = .trilinear }
+        for picture in [still, look] { picture.frame = whole; picture.contentsGravity = .resizeAspect; picture.minificationFilter = .trilinear; face.addSublayer(picture) }
         still.contents = LaunchArt.image(LaunchArt.still)
-        // 색은 창에 붙어 차오르기 시작할 때부터 보인다.
-        color.isHidden = true
-        color.addSublayer(look)
-        face.addSublayer(still)
-        face.addSublayer(color)
+        look.opacity = 0
         NotificationCenter.default.addObserver(self, selector: #selector(leftForeground), name: UIApplication.didEnterBackgroundNotification, object: nil)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -223,7 +222,7 @@ final class LaunchIntroView: UIView {
         super.layoutSubviews()
         CATransaction.begin(); CATransaction.setDisableActions(true)
         cover.frame = bounds
-        if !gone { holder.position = seat.center }
+        if !gone { holder.position = seat.center; word.frame = wordSeat.frame }
         CATransaction.commit()
     }
 
@@ -232,12 +231,13 @@ final class LaunchIntroView: UIView {
         guard window != nil else { link?.invalidate(); link = nil; return }
         guard link == nil else { return }
         if !intro.quiet { stand() }
-        tint()
+        ground()
         let link = CADisplayLink(target: LaunchTicker(self), selector: #selector(LaunchTicker.tick(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         self.link = link
         #if DEBUG
+        LaunchMeter.mark("pressed", at: LaunchClock.pressed)
         LaunchMeter.mark("intro-view")
         #endif
     }
@@ -249,15 +249,15 @@ final class LaunchIntroView: UIView {
         guard began > 0 else {
             // 첫 화면을 놓느라 주 스레드가 늦게 왔어도, 아잉이는 화면에 올라간 때부터 움직이고 있다.
             let start = face.animation(forKey: Self.key)?.beginTime ?? 0
-            began = start > 0 ? min(start, now) : now; last = now
+            began = start > 0 ? min(start, now) : now
             return
         }
-        let gap = now - last
-        last = now
         switch phase {
         case .fading, .flying:
             // 아직 덮여 있는 동안 누름이 보이지 않는 단추에 닿지 않게 한다.
             if now - left >= opens { passes = true }
+            // 물드는 동안 머리가 사라져 돌아오지 않았다.
+            if phase == .flying, intro.head == nil, now >= leaps { return fade(0.12) }
             // 덮개는 움직임이 끝날 때 걷힌다. 그 알림이 오지 않아도 갇히지 않게 여기서도 걷는다.
             if now - left >= over { intro.finish() }
         case .waiting:
@@ -265,12 +265,9 @@ final class LaunchIntroView: UIView {
             let placed = store.launchPlaced(head: intro.head != nil)
             // 내용이 놓이기 전에 걷으면 그동안 빈 화면이 보인다. 놓인 바로 다음 프레임에 걷는다.
             if intro.quiet { if placed || now - began >= plan.limit { fade(LaunchIntroMath.quiet) }; return }
-            calm.tick(placed: placed, gap: gap, frame: link.duration)
-            switch LaunchIntroMath.move(shown: now - began, plan: plan, ready: calm.settled, head: intro.head != nil) {
-            case .wait: break
-            case .fly: fly(at: now)
-            case .fade: fade(plan.flight, grows: true)
-            }
+            // 놓였으면 바로 물들기 시작한다. 첫 화면의 남은 일은 물드는 동안 덮개 아래에서 끝난다.
+            guard LaunchIntroMath.leaves(pressed: now - LaunchClock.pressed, shown: now - began, plan: plan, ready: placed) else { return }
+            fly(at: now)
         }
     }
 
@@ -292,35 +289,33 @@ final class LaunchIntroView: UIView {
         return NSValue(caTransform3D: CATransform3DMakeScale(pose.wide * (1 + (rest.width - 1) * path), pose.tall * (1 + (rest.height - 1) * path), 1))
     }
 
-    /// 창에 붙자마자 건다. 첫 화면(마지막 상태)을 놓기 전에 화면에 올라가야, 그 일이 길어도 아잉이가 먼저 나와 있고 색도 제때 차오른다.
+    /// 창에 붙자마자 건다. 첫 화면(마지막 상태)을 놓기 전에 화면에 올라가야, 그 일이 길어도 아잉이가 멈춰 있지 않는다.
     private func stand() {
         let whole = plan.limit
         CATransaction.begin(); CATransaction.setDisableActions(true)
         face.add(keyframes("transform", whole, samples { Self.shape(LaunchIntroMath.standing($0 * whole), path: 0) }), forKey: Self.key)
-        fill()
+        look.contents = LaunchArt.image(LaunchArt.colored(intro.picked))
+        look.transform = Self.place(fit, path: 0)
         CATransaction.commit()
     }
-    /// 가림막 두 장이 함께 올라간다: 색은 드러나고, 회색은 색이 덮인 뒤에 지워진다. 물결은 가림막이 옆으로 흘러 생긴다.
-    private func fill() {
-        guard let picture = LaunchArt.image(LaunchArt.colored(intro.picked)), let veils = LaunchArt.veils else { return }
+    /// 물들 그림을 정한다. 보통은 지난번에 보던 아잉이라 이미 걸려 있고, 그사이 바꿨거나 걱정하는 얼굴이면 물들기 전에 그것으로 바꿔 둔다.
+    private func dress(_ store: AppStore) {
+        let character = store.shownCharacter, name = character.image(store.secretaryLook.mood)
+        guard name != intro.picked.image(), let picture = LaunchArt.image(name == character.image() ? LaunchArt.colored(character) : name) else { return }
         look.contents = picture
+        fit = LaunchIntroMath.fit(character)
         look.transform = Self.place(fit, path: 0)
-        for (part, veil, start) in [(color, veils.color, CGFloat(0)), (still, veils.grey, -LaunchArt.above)] {
-            let mask = CALayer()
-            mask.contents = veil
-            mask.anchorPoint = .zero
-            mask.bounds = CGRect(x: 0, y: 0, width: CGFloat(veil.width) * LaunchArt.grain, height: CGFloat(veil.height) * LaunchArt.grain)
-            mask.position = waterline(1, start)
-            mask.add(keyframes("position", plan.fill, samples { NSValue(cgPoint: self.waterline($0, start)) }), forKey: Self.key)
-            part.mask = mask
-        }
-        color.isHidden = false
     }
-    private func waterline(_ p: Double, _ start: CGFloat) -> CGPoint {
-        CGPoint(x: -LaunchArt.beside - LaunchIntroMath.drift * (1 - p), y: LaunchIntroMath.waterline(p, fit: fit) + start)
+    /// 회색 위로 색 있는 아잉이가 진해지고, 다 덮은 뒤 회색이 걷힌다. 물들던 도중이면 그 진하기에서 이어 간다.
+    private func tint(at now: CFTimeInterval, for duration: Double) {
+        let plan = plan, color = look.presentation()?.opacity ?? look.opacity, grey = still.presentation()?.opacity ?? still.opacity
+        look.opacity = 1; still.opacity = 0
+        look.add(keyframes("opacity", duration, from: now, samples { max(Double(color), LaunchIntroMath.color($0 * plan.tint, plan: plan)) }), forKey: Self.key + ".shown")
+        still.add(keyframes("opacity", duration, from: now, samples { min(Double(grey), LaunchIntroMath.grey($0 * plan.tint, plan: plan)) }), forKey: Self.key + ".shown")
+        let shade = word.presentation()?.opacity ?? word.opacity
+        word.opacity = 0
+        word.add(keyframes("opacity", duration, from: now, samples { min(Double(shade), LaunchIntroMath.word($0 * plan.tint, plan: plan)) }), forKey: Self.key + ".shown")
     }
-    /// 다 찼다: 가림막을 걷고 색 있는 아잉이만 남긴다.
-    private func filled() { color.mask = nil; still.mask = nil; still.isHidden = !color.isHidden }
     /// 회색의 눈에 맞춘 크기와 자리에서, 날아가는 몫(`path`)만큼 제 크기와 자리로 돌아온다.
     private static func place(_ fit: LaunchIntroMath.Fit, path: Double) -> CATransform3D {
         let left = 1 - path, scale = 1 + (fit.scale - 1) * left
@@ -329,7 +324,7 @@ final class LaunchIntroView: UIView {
         return place
     }
     /// 시작 화면의 바탕은 기본 테마(깔끔, 어둡게)의 바탕이다. 그것과 다른 테마나 밝은 화면은 이어받은 뒤 스며든다.
-    private func tint() {
+    private func ground() {
         let ground = UIColor(CE.bg).resolvedColor(with: traitCollection).cgColor
         guard cover.backgroundColor != ground else { return }
         let change = CABasicAnimation(keyPath: "backgroundColor")
@@ -341,50 +336,61 @@ final class LaunchIntroView: UIView {
         CATransaction.commit()
     }
 
+    /// 물들고, 끝나면 이어서 머리로 난다. 모두 한 번에 걸어 두므로 물든 뒤 멈칫하지 않는다.
     private func fly(at now: CFTimeInterval) {
-        guard let head = intro.head, let store else { return fade(plan.flight, grows: true) }
-        let plan = plan, whole = plan.leave
+        guard let head = intro.head, let store else { return arrive(at: now) }
+        let plan = plan, whole = plan.whole
         gone = true
+        leaps = now + plan.tint
         leave(.flying, at: now, for: whole, opens: plan.opens)
         #if DEBUG
-        LaunchMeter.mark("intro-fly")
+        LaunchMeter.mark("intro-tint", at: now)
+        LaunchMeter.mark("intro-fly", at: leaps)
         #endif
-        let start = LaunchIntroMath.standing(now - began).stretch, from = holder.position, to = convert(head, from: nil), big = Double(Self.big / Self.faceSize), fit = fit
+        let start = LaunchIntroMath.standing(now - began).stretch, big = Double(Self.big / Self.faceSize)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         finishWhenDone()
-        filled()
-        // 그사이 아잉이를 바꿨거나 걱정하는 얼굴이면, 웅크려서 뛰어오르는 동안 머리에 있을 얼굴로 바뀐다.
-        if let other = other(store) {
-            let change = CATransition(); change.type = .fade; change.duration = plan.crouch + plan.flight * 0.25
-            look.add(change, forKey: Self.key + ".look")
-            look.contents = other
-        }
+        dress(store)
+        tint(at: now, for: plan.tint)
+        let fit = fit
         look.transform = CATransform3DIdentity
         look.add(keyframes("transform", whole, from: now, samples { NSValue(caTransform3D: Self.place(fit, path: LaunchIntroMath.path(LaunchIntroMath.flown($0 * whole, plan: plan)))) }), forKey: Self.key)
-        holder.position = to
+        route(to: convert(head, from: nil))
         holder.transform = Self.small
-        holder.add(keyframes("position", whole, from: now, samples { let p = LaunchIntroMath.path(LaunchIntroMath.flown($0 * whole, plan: plan)); return NSValue(cgPoint: CGPoint(x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p)) }), forKey: Self.key)
         holder.add(keyframes("transform.scale", whole, from: now, samples { LaunchIntroMath.scale(LaunchIntroMath.flown($0 * whole, plan: plan), from: big) / big }), forKey: Self.key + ".size")
         face.add(keyframes("transform", whole, from: now, samples {
             Self.shape(LaunchIntroMath.Pose(stretch: LaunchIntroMath.leaving($0 * whole, from: start, plan: plan)), path: LaunchIntroMath.path(LaunchIntroMath.flown($0 * whole, plan: plan)))
         }), forKey: Self.key)
         cover.opacity = 0
-        cover.add(keyframes("opacity", whole, from: now, samples { LaunchIntroMath.cover($0) }), forKey: Self.key + ".shown")
+        cover.add(keyframes("opacity", whole, from: now, samples { LaunchIntroMath.cover(LaunchIntroMath.flown($0 * whole, plan: plan)) }), forKey: Self.key + ".shown")
         CATransaction.commit()
     }
-
-    /// 머리에 보일 그림. 색이 차오른 그림과 같으면 nil.
-    private func other(_ store: AppStore) -> CGImage? {
-        let name = store.shownCharacter.image(store.secretaryLook.mood)
-        return name == intro.picked.image() ? nil : LaunchArt.image(name)
+    /// 한가운데에서 머리까지의 길.
+    private func route(to: CGPoint) {
+        let plan = plan, from = seat.center
+        holder.position = to
+        holder.add(keyframes("position", plan.whole, from: left, samples { let p = LaunchIntroMath.path(LaunchIntroMath.flown($0 * plan.whole, plan: plan)); return NSValue(cgPoint: CGPoint(x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p)) }), forKey: Self.key)
+    }
+    /// 날아갈 머리가 없는 화면(연결 전)에 들어간다: 똑같이 물든 다음 제자리에서 옅어진다.
+    private func arrive(at now: CFTimeInterval) {
+        leaps = now + plan.tint
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        tint(at: now, for: plan.tint)
+        CATransaction.commit()
+        fade(plan.flight, after: plan.tint)
     }
 
     /// 날아가는 동안 머리가 움직였다(위에 안내 줄이 생기는 등). 남은 시간 안에 새 자리로 간다.
     fileprivate func headMoved() {
         guard phase == .flying else { return }
-        guard let head = intro.head else { return fade(0.12) }
+        guard let head = intro.head else { if CACurrentMediaTime() >= leaps { fade(0.12) }; return }
         let to = convert(head, from: nil), from = holder.presentation()?.position ?? holder.position
         guard abs(to.x - holder.position.x) > 0.5 || abs(to.y - holder.position.y) > 0.5 else { return }
+        if CACurrentMediaTime() < leaps {
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            route(to: to)
+            return CATransaction.commit()
+        }
         let rest = max(0.05, over - 0.25 - (CACurrentMediaTime() - left))
         let change = CABasicAnimation(keyPath: "position")
         change.fromValue = NSValue(cgPoint: from); change.toValue = NSValue(cgPoint: to); change.duration = rest
@@ -407,8 +413,9 @@ final class LaunchIntroView: UIView {
 
     /// 눌렀다: 덮개를 바로 걷고, 아잉이는 있던 데서 머리로 서둘러 간다(제자리에서 옅어지게 두면 머리의 것과 둘로 보인다). 머리가 없으면 옅어진다.
     private func hurry() {
-        guard phase != .fading else { return }
         let duration = 0.12, now = CACurrentMediaTime()
+        // 머리가 없는 화면에서 아직 물드는 중이면 그것도 서두른다.
+        if phase == .fading { guard now < leaps else { return }; phase = .waiting }
         guard !intro.quiet, let head = intro.head, let store else { return fade(0.1) }
         let to = convert(head, from: nil), place = holder.presentation() ?? holder, body = face.presentation() ?? face, shade = cover.presentation() ?? cover
         func ease(_ layer: CALayer, _ path: String, _ key: String, from: Any, to: Any) {
@@ -419,18 +426,16 @@ final class LaunchIntroView: UIView {
         }
         let start = (position: place.position, size: place.transform, body: body.transform, shade: shade.opacity)
         gone = true
+        leaps = now
+        let waiting = phase == .waiting
         leave(.flying, at: now, for: duration, opens: duration * 0.5)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         finishWhenDone()
-        // 덜 찼으면 남은 색이 가는 동안 마저 찬다.
-        let level = began > 0 ? min(1, (now - began) / plan.fill) : 0
-        for (part, start) in [(color, CGFloat(0)), (still, -LaunchArt.above)] {
-            guard let mask = part.mask else { continue }
-            ease(mask, "position", Self.key, from: NSValue(cgPoint: waterline(level, start)), to: NSValue(cgPoint: waterline(1, start)))
-        }
-        ease(look, "transform", Self.key, from: NSValue(caTransform3D: (look.presentation() ?? look).transform), to: NSValue(caTransform3D: CATransform3DIdentity))
+        if waiting { dress(store) }
+        // 덜 물들었으면 가는 동안 마저 물든다.
+        tint(at: now, for: duration)
+        ease(look, "transform", Self.key, from: NSValue(caTransform3D: waiting ? look.transform : (look.presentation() ?? look).transform), to: NSValue(caTransform3D: CATransform3DIdentity))
         look.transform = CATransform3DIdentity
-        if let other = other(store) { look.contents = other }
         holder.position = to; holder.transform = Self.small; cover.opacity = 0
         ease(holder, "position", Self.key, from: NSValue(cgPoint: start.position), to: NSValue(cgPoint: to))
         ease(holder, "transform", Self.key + ".size", from: NSValue(caTransform3D: start.size), to: NSValue(caTransform3D: Self.small))
@@ -439,26 +444,31 @@ final class LaunchIntroView: UIView {
         CATransaction.commit()
     }
 
-    /// 날아갈 자리가 없거나 서둘러 들어갈 때: 제자리에서 옅어진다. 머리가 없는 화면에 들어갈 때만 살짝 커진다(`grows`).
-    private func fade(_ duration: Double, grows: Bool = false) {
+    /// 날아갈 자리가 없거나 서둘러 들어갈 때: 제자리에서 옅어진다. 물들고 나서(`delay`) 걷힐 때만 살짝 커진다.
+    private func fade(_ duration: Double, after delay: Double = 0) {
         guard phase != .fading else { return }
-        leave(.fading, at: CACurrentMediaTime(), for: duration, opens: duration * 0.5)
+        let now = CACurrentMediaTime()
+        leave(.fading, at: now, for: delay + duration, opens: delay + duration * 0.5)
         intro.showHead()
         #if DEBUG
         LaunchMeter.mark("intro-fade")
         #endif
         CATransaction.begin(); CATransaction.setDisableActions(true)
         finishWhenDone()
-        for (part, quick) in [(holder, 0.7), (cover, 1.0)] {
+        var parts: [(CALayer, Double)] = [(holder, 0.7), (cover, 1.0)]
+        // 글자는 물드는 동안 먼저 사라지고 있다. 물들지 않고 걷을 때만 아잉이와 함께 옅어진다.
+        if delay == 0 { parts.append((word, 0.7)) }
+        for (part, quick) in parts {
             let change = CABasicAnimation(keyPath: "opacity")
             change.fromValue = part.presentation()?.opacity ?? part.opacity; change.toValue = 0; change.duration = duration * quick
+            change.beginTime = delay > 0 ? now + delay : 0
             change.timingFunction = CAMediaTimingFunction(name: .easeOut); change.isRemovedOnCompletion = false; change.fillMode = .both
             part.opacity = 0
             part.add(change, forKey: Self.key + ".shown")
         }
-        if grows {
+        if delay > 0 {
             let grow = CABasicAnimation(keyPath: "transform.scale")
-            grow.fromValue = 1; grow.toValue = 1.06; grow.duration = duration
+            grow.fromValue = 1; grow.toValue = 1.06; grow.duration = duration; grow.beginTime = now + delay
             grow.timingFunction = CAMediaTimingFunction(name: .easeOut); grow.isRemovedOnCompletion = false; grow.fillMode = .both
             holder.add(grow, forKey: Self.key + ".size")
         }
@@ -496,7 +506,8 @@ enum LaunchArt {
     }
     /// 시작 화면의 그림. LaunchScreen.storyboard 와 같은 파일이고 화면의 픽셀에 꼭 맞는 크기다.
     static let still = "LaunchAing"
-    /// 차오를 그림. 기본 아잉이는 시작 화면과 같은 크기로 따로 둔 것을 쓴다(회색보다 흐려 보이지 않게).
+    static let word = "LaunchWord"
+    /// 물들 그림. 기본 아잉이는 시작 화면과 같은 크기로 따로 둔 것을 쓴다(회색보다 흐려 보이지 않게).
     static func colored(_ character: SecretaryCharacter) -> String { character == .aing ? "LaunchAingColor" : character.image() }
     private static let ready = OSAllocatedUnfairLock<[String: CGImage]>(initialState: [:])
 
@@ -506,9 +517,9 @@ enum LaunchArt {
         let picked = LaunchIntro.remembered()
         Task.detached(priority: .userInitiated) {
             _ = load(still)
+            _ = load(word)
             _ = load(colored(picked))
         }
-        Task.detached(priority: .userInitiated) { _ = veils }
         Task.detached(priority: .userInitiated) { LaunchText.fonts() }
     }
     static func image(_ name: String) -> CGImage? { ready.withLock { $0[name] } ?? load(name) }
@@ -522,33 +533,6 @@ enum LaunchArt {
             kept[name] = made
             return made
         }
-    }
-
-    // MARK: 가림막
-
-    /// 가림막은 부드러운 띠뿐이라 이만큼(pt) 성기게 그려 늘려 쓴다.
-    static let grain: CGFloat = 2
-    /// 회색 가림막이 경계 위로 덮는 높이와, 두 가림막이 아잉이 양옆으로 넘치는 너비(금색의 빛, 빼빼로의 상자까지).
-    static let above: CGFloat = 240, beside: CGFloat = 40
-    /// 아잉이의 색을 드러내는 것과 회색을 지우는 것. 경계 아래로는 발끝이 다 덮이고도 남는다.
-    static let veils: (color: CGImage, grey: CGImage)? = {
-        let width = LaunchIntroMath.big + 2 * beside + LaunchIntroMath.drift, edge = 2 * LaunchIntroMath.wave + LaunchIntroMath.band
-        guard let color = veil(width, 340, { LaunchIntroMath.veil(x: $0, y: $1).color }),
-              let grey = veil(width, above + edge + LaunchIntroMath.clear + 2 * grain, { LaunchIntroMath.veil(x: $0, y: $1 - above).grey }) else { return nil }
-        return (color, grey)
-    }()
-    private static func veil(_ width: CGFloat, _ height: CGFloat, _ alpha: (CGFloat, CGFloat) -> Double) -> CGImage? {
-        let columns = Int((width / grain).rounded(.up)), rows = Int((height / grain).rounded(.up))
-        var bytes = [UInt8](); bytes.reserveCapacity(columns * rows * 4)
-        for row in 0..<rows {
-            for column in 0..<columns {
-                let value = UInt8((alpha((CGFloat(column) + 0.5) * grain, (CGFloat(row) + 0.5) * grain) * 255).rounded())
-                for _ in 0..<4 { bytes.append(value) }
-            }
-        }
-        guard let data = CGDataProvider(data: Data(bytes) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        return CGImage(width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: columns * 4, space: space,
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// 스스로 빛나는 아잉이. 빛이 그림의 네모난 끝까지 번져 있어, 크게 보이면 끝이 잘려 보인다.

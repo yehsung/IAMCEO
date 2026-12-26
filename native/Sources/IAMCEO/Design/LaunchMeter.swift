@@ -56,6 +56,17 @@ import UIKit
     }
 }
 
+/// 화면이 다 놓였는가: 보일 것이 온 뒤로 주 스레드가 밀리지 않은 프레임이 잇달아 둘이면 그렇다고 본다.
+struct LaunchCalm: Equatable {
+    static let needed = 2
+    private(set) var frames = 0
+    /// `gap` 은 앞 프레임과의 사이, `frame` 은 한 프레임의 길이(초).
+    mutating func tick(placed: Bool, gap: Double, frame: Double) {
+        frames = placed && gap <= max(frame, 1.0 / 60) * 1.6 ? frames + 1 : 0
+    }
+    var settled: Bool { frames >= Self.needed }
+}
+
 /// 시작 화면을 재는 자리. 창의 뿌리에 붙인다.
 struct LaunchMeterHooks: ViewModifier {
     @Environment(AppStore.self) private var store

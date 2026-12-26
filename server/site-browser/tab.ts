@@ -40,11 +40,13 @@ interface Built { css: Set<string>; js: Map<string, number>; own: number }
 const HANGING_MS = 10_000, HOLD_MS = 60_000;
 /** 답을 이만큼 기다리다 화면이 그만둔 요청은 마음이 바뀐 것이 아니라 서버가 늦은 것이다(velog 는 글 목록을 5초까지만 기다리고 빈 채로 둔다). */
 const GAVE_UP_MS = 3_000;
+/** 이보다 빨리 취소한 것은 마음이 바뀐 것이다. 이만큼은 기다렸고 화면이 늘지도 않았으면 1~2초만 기다리는 화면일 수 있다. */
+const CHANGED_MS = 900;
 /** 앞 화면의 스크립트가 답하는지 묻는 시간, 멈춘 스크립트를 끝낸 뒤 다시 묻는 시간. */
 const ALIVE_MS = 2_000, REVIVE_MS = 3_000;
-/** 받지 못한 자료의 갈래. again 은 다시 하면 될 수 있는 것(5xx, 끊김, 너무 잦음), never 는 사이트가 주지 않은 것(404 같은 답), far 는 화면의 글이 될 것인지 알 수 없는 다른 주소의 것. */
-export interface Losses { again: number; never: number; far: number; /** 무엇인지 견줄 이름. 화면이나 기록에 내지 않는다. */ keys: string[] }
-interface Lost { at: number; why: "again" | "never" | "cut"; far: boolean }
+/** 받지 못한 자료의 갈래. again 은 다시 하면 될 수 있는 것(5xx, 끊김, 너무 잦음), never 는 사이트가 주지 않은 것(404 같은 답), quit 은 화면이 10초 넘게 붙들고 있다 그만둔 것(늦은 자료인지 소식 기다리기인지 알 수 없다), far 는 화면의 글이 될 것인지 알 수 없는 다른 주소의 것. */
+export interface Losses { again: number; never: number; quit: number; far: number; /** 무엇인지 견줄 이름. 화면이나 기록에 내지 않는다. */ keys: string[] }
+interface Lost { at: number; why: "again" | "never" | "quit" | "cut"; far: boolean; path: string; /** 그만둘 때까지 기다린 시간. */ waited: number }
 interface About { type: string; /** 보낸 때(브라우저의 시계, 초). */ at: number; frame: string; loader: string; /** 물음표 앞까지의 주소. */ path: string; key: string; /** 화면과 같은 사이트의 것이거나, 그 사이트의 스크립트가 부른 것이거나, 그 화면을 만드는 다른 사이트(CDN)의 스크립트가 제 사이트에서 부른 것. */ near: boolean; /** 어느 쪽인지 모르는 것. */ far: boolean; /** 이 요청이 허락을 물으려고 먼저 보낸 것(preflight)이면 본 요청의 번호. */ asks: string; /** 프레임의 문서와 같은 사이트의 것. */ own: boolean; /** 답이 오기 시작했다. */ came: boolean; /** 오는 중이라고 AI 에게 말했다. */ told: boolean }
 const siteOf = (url: unknown): string => { const host = hostOf(String(url ?? "")); return host && registrableDomain(host); };
 /** load 가 오지 않는 화면에서, 글이 이만큼 그대로면 그만 기다린다. 남은 것이 그림뿐일 때, 화면이 스스로 부른 자료일 때(load 도 이것은 기다리지 않는다), 스크립트나 프레임일 때. */
@@ -293,26 +295,28 @@ export class Tab {
     const key = about?.key ?? requestId, ok = status >= 100 && status < 400;
     if (ok) this.lostData.delete(key); else this.missedData(type, key, about, status < 100 || status >= 500 || status === 408 || status === 425 || status === 429 ? "again" : "never");
   }
-  /** at 은 브라우저의 시계(초). 바쁜 Mac 에서는 소식이 몰려 와 우리 시계로 재면 짧아진다. */
+  /** at 은 브라우저의 시계(초). 바쁜 Mac 에서는 소식이 몰려 와 우리 시계로 재면 짧아진다. 답의 머리만 오고 몸이 늦어 그만둔 것도 받지 못한 것이다(velog 의 5초는 몸까지 다 받는 시간이다). 화면이 멈춰 있으면 5초만 기다리려던 것도 10초 뒤에 그만둔다. */
   canceled(type: string, requestId: string, at = 0): void {
-    const about = this.about.get(requestId), waited = about && !about.came && !this.endless(requestId) ? (at - about.at) * 1_000 : 0;
-    this.missedData(type, about?.key ?? requestId, about, waited >= GAVE_UP_MS && waited < HANGING_MS ? "again" : "cut");
+    const about = this.about.get(requestId), waited = about && !this.streams.has(requestId) ? (at - about.at) * 1_000 : 0;
+    this.missedData(type, about?.key ?? requestId, about, waited < GAVE_UP_MS ? "cut" : waited < HANGING_MS ? "again" : "quit", waited);
   }
   /** 서버가 오류를 줬다. 화면은 아직 모를 수 있다. */
   refused(requestId: string, status: number): void { const id = this.about.get(requestId)?.asks || requestId; if (this.going.has(id)) this.refusals.set(id, status); }
   /** 규칙(CORS)에 막혀 화면이 받지 못했다. 늘 거절되는 요청은 실패가 아니지만, 앞단 서버가 준 502 에 허락하는 머리글이 빠져서 막힌 것은 받지 못한 자료다. */
   walled(type: string, requestId: string): void { const status = this.refusals.get(requestId); if (status) this.answered(type, status, requestId); }
-  private missedData(type: string, key: string, about: About | undefined, why: "again" | "never" | "cut"): void {
+  private missedData(type: string, key: string, about: About | undefined, why: Lost["why"], waited = 0): void {
     // 광고와 방문 기록이 실패한 것은 화면의 글과 관계없다. 갈래를 아직 모르면 센다. 다른 주소의 것은 따로 센다: 글이 빠졌는지 알 수 없다.
     if (type !== "XHR" && type !== "Fetch") return;
     const sure = !about || about.near || about.own && this.big.has(about.frame);
-    if (sure || about.far && this.shown(about)) this.lostData.set(key, { at: ++this.marks, why, far: !sure });
+    if (sure || about.far && this.shown(about)) this.lostData.set(key, { at: ++this.marks, why, far: !sure, path: about?.path ?? "", waited });
   }
-  /** since 뒤에 받지 못하고 아직도 받지 못한 자료. cut 이면 취소된 것도 센다. */
+  /** since 뒤에 받지 못하고 아직도 받지 못한 자료. cut 이면 취소된 것도 센다. 그만둔 것과 같은 주소를 다시 부르고 있으면 소식 기다리기다: 받지 못한 것으로 세지 않는다(오는 중인 것으로 남는다). */
   losses(since: number, cut: boolean): Losses {
-    const all = [...this.lostData].filter(([, one]) => one.at > since && (cut || one.why !== "cut")), found = all.filter(([, one]) => !one.far);
-    return { far: all.length - found.length, again: found.filter(([, one]) => one.why !== "never").length, never: found.filter(([, one]) => one.why === "never").length, keys: found.map(([key]) => key) };
+    const asking = new Set([...this.going.keys()].map(id => this.about.get(id)?.path)), all = [...this.lostData].filter(([, one]) => one.at > since && (cut || one.why !== "cut" && !(one.why === "quit" && asking.has(one.path)))), near = all.filter(([, one]) => !one.far), found = near.filter(([, one]) => cut || one.why !== "quit");
+    return { far: all.length - near.length, quit: near.length - found.length, again: found.filter(([, one]) => one.why !== "never").length, never: found.filter(([, one]) => one.why === "never").length, keys: found.map(([key]) => key) };
   }
+  /** since 뒤에 화면이 1~3초 기다리다 그만두고 다시 받지 않은 이 화면의 자료의 수. 마음이 바뀐 것일 수도 있어 losses 에는 넣지 않는다. */
+  cuts(since: number): number { return [...this.lostData.values()].filter(one => one.at > since && one.why === "cut" && !one.far && one.waited >= CHANGED_MS).length; }
   event({ method, params, sessionId }: CdpEvent): void {
     switch (method) {
       case "Page.lifecycleEvent":

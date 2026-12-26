@@ -8,6 +8,7 @@ import type { AgentDaemon, AgentReply } from "../server/site-browser/agent.ts";
 import { AgentGone, AgentInstall } from "../server/site-browser/agent.ts";
 import { BROWSER_LIMITS, type OwnBrowserOptions } from "../server/site-browser/browser.ts";
 import { homeIp } from "../server/site-browser/guard.ts";
+import { peekEnd } from "../server/site-browser/page-facts.ts";
 import { bring, BrowserTeam, type TeamPort } from "../server/site-browser/team.ts";
 import { FakeChrome } from "./site-browser-fixture.ts";
 import { until } from "./site-login-fixture.ts";
@@ -384,6 +385,8 @@ describe("늦게 오는 자료", () => {
     tab.sent({ requestId, timestamp: 100, type, frameId: frameId ?? tab.targetId, loaderId: "L", documentURL: "https://www.example.com/one", request: { url, method }, initiator: asks ? { type: "preflight", requestId: asks } : html ? { type: "parser", url: "https://www.example.com/one" } : { type: "script", stack: { callFrames: [{ url: by }] } } });
   };
   const done = (t: ReturnType<typeof setup>, requestId: string) => t.chrome.event("Network.loadingFinished", { requestId }, at(t)), answer = (t: ReturnType<typeof setup>, requestId: string, status: number, type = "Fetch", mimeType = "application/json") => t.chrome.event("Network.responseReceived", { requestId, type, response: { status, mimeType } }, at(t));
+  /** 화면이 스스로 그만뒀다. after 는 보낸 뒤 지난 시간(브라우저의 시계). */
+  const quit = (t: ReturnType<typeof setup>, requestId: string, after: number) => t.chrome.event("Network.loadingFailed", { requestId, timestamp: 100 + after / 1_000, type: "Fetch", errorText: "net::ERR_ABORTED", canceled: true }, at(t));
   /** 넘어간 소식이 처리된 뒤에 한다. */
   const onLanding = (t: ReturnType<typeof setup>, work: () => void) => { t.chrome.landed = () => { setTimeout(work, 5); }; };
   const MAYBE_MORE = "아직 자료를 불러오는 중이라 빠진 것이 있을 수 있다. read 로 다시 읽는다";
@@ -485,10 +488,36 @@ describe("늦게 오는 자료", () => {
       const out = await t.team.run(t.who("a"), { action: "read", all: true }); expect([name, back]).toEqual([name, backs]); expect(out.text).toContain("모두 불러왔다");
     }
   });
-  test("서버가 늦어 화면이 기다리다 그만둔 자료는 받지 못한 것이다. 바로 취소한 것, 답이 오던 것, 소식을 기다리던 것은 아니다", async () => {
+  test("서버가 늦어 화면이 기다리다 그만둔 자료는 받지 못한 것이다. 답의 머리만 온 것도 같다. 바로 취소한 것과 계속 흘려보내는 것은 아니다", async () => {
     const t = setup(); Object.assign(t.chrome.page, { scrollOnce: () => ({ end: true, height: 1 }), peekEnd: null });
-    const all = async (after: number, more: () => void = () => {}) => { await t.open(); ask(t, "list"); more(); await until(() => t.browser.teamTab("a")!.pending().has("list"), "보냄"); t.chrome.event("Network.loadingFailed", { requestId: "list", timestamp: 100 + after / 1_000, type: "Fetch", errorText: "net::ERR_ABORTED", canceled: true }, at(t)); return (await t.team.run(t.who("a"), { action: "read", all: true })).text; };
-    expect(await all(5_000)).toContain("1번 실패했다. 빠진 것이 있을 수 있다"); for (const text of [await all(500), await all(30_000), await all(5_000, () => answer(t, "list", 200))]) expect(text).toContain("모두 불러왔다");
+    const all = async (after: number, more: () => void = () => {}, then: () => void = () => {}) => { await t.open(); ask(t, "list"); more(); quit(t, "list", after); then(); return (await t.team.run(t.who("a"), { action: "read", all: true })).text; };
+    for (const text of [await all(5_000), await all(5_000, () => answer(t, "list", 200))]) expect(text).toContain("1번 실패했다. 빠진 것이 있을 수 있다");
+    for (const text of [await all(500), await all(5_000, () => answer(t, "list", 200, "Fetch", "text/event-stream"))]) expect(text).toContain("모두 불러왔다");
+    // 5초만 기다리는 화면도 멈춰 있으면 10초 넘어 그만둔다. 소식 기다리기일 수도 있어 받지 못했다고 단정하지 않는다.
+    for (const text of [await all(11_000), await all(11_000, () => answer(t, "list", 200))]) { expect(text).toContain("화면이 기다리다 그만둔 자료가 1개 있어 빠진 것이 있을 수 있다"); expect(text).not.toContain("모두 불러왔다"); }
+    const poll = await all(30_000, undefined, () => ask(t, "again", { url: "https://api.example.com/list" })); expect(poll).toContain("끝까지 내렸다"); expect(poll).not.toContain("그만둔"); expect(poll).not.toContain("모두 불러왔다");
+  });
+  test("더 불러오려다 곧바로 그만두고 화면이 늘지 않으면 모두 불러왔다고 하지 않는다. 다시 받았거나 그 뒤에 늘었으면 그대로다", async () => {
+    for (const [name, then, whole] of [["그만둠", () => {}, false], ["다시 받음", (t: ReturnType<typeof setup>) => { ask(t, "two", { url: "https://api.example.com/list" }); answer(t, "two", 200); done(t, "two"); }, true], ["다른 주소", () => {}, true]] as const) {
+      const t = setup(); let down = 0; await t.open(); const far = name === "다른 주소" ? { url: "https://other.example.net/list", by: "https://other.example.net/a.js" } : {};
+      Object.assign(t.chrome.page, { peekEnd: null, scrollBack: () => {}, scrollOnce: () => { if (++down === 1) { ask(t, "list", far); quit(t, "list", 1_000); then(t); } return { end: true, height: 9 }; } });
+      const out = (await t.team.run(t.who("a"), { action: "read", all: true })).text; expect([name, out.includes("모두 불러왔다"), out.includes("그만둔 자료가 1개")]).toEqual([name, whole, !whole]);
+    }
+    const t = setup(); let down = 0; await t.open(); Object.assign(t.chrome.page, { peekEnd: null, scrollBack: () => {}, scrollOnce: () => { if (++down === 2) { ask(t, "old"); quit(t, "old", 1_000); } return { end: true, height: Math.min(down, 5) }; } });
+    expect((await t.team.run(t.who("a"), { action: "read", all: true })).text).toContain("모두 불러왔다");
+  });
+  test("스크립트가 아직 화면에 붙는 중이면 마칠 때까지 기다렸다가 한 번 더 내린다. 끝내 쉬지 않으면 모두 불러왔다고 하지 않는다", async () => {
+    for (const [rests, backs, whole] of [[["rest"], 0, true], [["worked", "rest"], 1, true], [["busy", "worked", "rest"], 2, true], [["busy", "busy"], 1, false]] as const) {
+      const t = setup(); let n = 0, back = 0; await t.open(); Object.assign(t.chrome.page, { peekEnd: null, pageRest: () => rests[Math.min(n++, rests.length - 1)], scrollBack: () => { back++; }, scrollOnce: () => ({ end: true, height: 9 }) });
+      const out = (await t.team.run(t.who("a"), { action: "read", all: true })).text; expect([rests, back, out.includes("모두 불러왔다"), out.includes("끝까지 내")]).toEqual([rests, backs, whole, true]);
+    }
+  });
+  test("맨 아래를 보고 앞자리로 돌아온 화면은 다시 그린 뒤에 읽는다", async () => {
+    // 보이는 줄만 두는 목록: 내리거나 올린 뒤 다음 프레임에 그 자리의 줄을 그린다.
+    const world = globalThis as any, was = [world.window, world.document], root = { scrollTop: 0, scrollHeight: 2_000 }, body = { textContent: "맨 위" };
+    const move = ({ top }: { top: number }) => { root.scrollTop = Math.min(top, 1_000); setTimeout(() => { body.textContent = root.scrollTop ? "맨 아래" : "맨 위"; frames.splice(0).forEach(one => one()); }, 40); }, frames: (() => void)[] = [];
+    Object.assign(root, { scrollTo: move }); world.window = { innerHeight: 1_000, get scrollY() { return root.scrollTop; }, requestAnimationFrame: (one: () => void) => frames.push(one) }; world.document = { scrollingElement: root, body };
+    try { const at = await peekEnd(); expect([body.textContent, await peekEnd(at as { height: number; text: string; top: number }), body.textContent]).toEqual(["맨 아래", true, "맨 위"]); } finally { [world.window, world.document] = was; }
   });
   test("글을 재는 사이에 다 뜨면 더 기다리지 않는다", async () => {
     const t = setup(); let sent = 0; await t.open(); t.chrome.neverLoads = true; const { targetId } = t.browser.teamTab("a")!;

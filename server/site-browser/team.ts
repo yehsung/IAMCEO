@@ -16,7 +16,7 @@ import { AgentDaemon, AgentGone, type AgentInstall, type AgentReply } from "./ag
 import { SECRET_MARK, URL_MARK, type TeamLink } from "./bridge.ts";
 import { BROWSER_LIMITS, type OwnBrowser } from "./browser.ts";
 import { appScheme, teamUrl } from "./guard.ts";
-import { pageFacts, pageSize, pageWords, peekEnd, scrollBack, scrollOnce, type FrameFacts } from "./page-facts.ts";
+import { pageFacts, pageRest, pageSize, pageWords, peekEnd, scrollBack, scrollOnce, type FrameFacts } from "./page-facts.ts";
 import { guardText, PAGE_MAX, pageDiff, pageFind, pagePart, pageText, siteText, type PageLine, type PageText } from "./page-text.ts";
 import { CdpError } from "./pipe.ts";
 import type { Losses, Tab, TabDownload } from "./tab.ts";
@@ -687,9 +687,13 @@ export class BrowserTeam {
     await this.wait(tab, call, opened);
     const first = await this.look(seat, call, args.save), waited = new Set<string>();
     // 더 불러오는 화면인데 늘어나는 것을 보지 못했다: 내릴 때 화면이 아직 준비되지 않았거나, 늦게 온 자료가 빈자리만 채웠다. 끝이라고 하기 전에 되돌아갔다가 한 번 더 내린다.
-    let view: View & { coming?: boolean } = first, lines = first.page.lines, why = "", times = 0, idle = seat.more!.is, again = false;
-    for (let height = -1; ;) {
-      const got = await scroll(false, true);
+    let view: View & { coming?: boolean } = first, lines = first.page.lines, why = "", times = 0, idle = seat.more!.is, again = false, grew = false, busy = false, joined = false;
+    // 마지막으로 늘어난 것을 본 뒤의 눈금. 더 불러오려다 그만둔 자료(1~2초만 기다리는 화면)를 여기서부터 센다.
+    let grown = idle ? seat.more!.since.at : tab.marks;
+    for (let height = -1, mark = grown; ;) {
+      const seen = tab.marks, got = await scroll(false, true);
+      if (height >= 0 && got.height > height) { grown = mark; grew = true; busy = false; }
+      mark = seen;
       await tab.quiet(2_000, STILL, waited);
       // 다 기다려도 끝나지 않는 것 가운데 화면의 글이 될 것이 아니면 다음부터는 기다리지 않는다.
       const coming = new Set(tab.coming().map(one => one.id));
@@ -697,7 +701,10 @@ export class BrowserTeam {
       if (coming.size) idle = true; else if (height >= 0 && got.height > height) idle = false;
       if (got.end && got.height === height) {
         await Bun.sleep(400);
-        if (!tab.waits(waited) && (await scroll(false, true)).height === height) { if (!idle || again) break; again = true; const [frame] = await tab.frames(); if (frame) await tab.run(frame, scrollBack).catch(() => null); }
+        const [frame] = await tab.frames();
+        // 한 번도 늘지 않은 화면: 스크립트가 아직 화면에 붙는 중이면 여기까지 내린 것을 모른다. 마칠 때까지 기다렸다가 한 번 더 내린다.
+        if (!grew && frame) { const rest = await tab.run(frame, pageRest, 2_000).catch(() => "rest"); if (busy && rest !== "busy" && !joined) { joined = true; again = false; } busy = rest === "busy"; idle ||= busy || rest === "worked"; }
+        if (!tab.waits(waited) && (await scroll(false, true)).height === height) { if (!idle || again) break; again = true; if (frame) await tab.run(frame, scrollBack).catch(() => null); }
       }
       height = got.height;
       if (++times >= this.limits.scrolls) { why = `${times}번 내린 뒤 멈췄다. 더 남아 있을 수 있다`; break; }
@@ -725,8 +732,9 @@ export class BrowserTeam {
     const lost = await this.missed(tab, seat.more!.since);
     if (lost.again + lost.never) notes.push(`${this.lacking(seat, tab, lost)}${why ? `. ${why}` : ""}`); else if (why) notes.push(why);
     // 오지 않는다고 이미 말한 자료도 온 것은 아니다.
-    const left = view.coming || tab.coming(true).length > 0 || tab.unsure > 0;
-    if (!why && !(lost.again + lost.never)) notes.push(lost.far ? `끝까지 내렸다. 다른 주소의 자료 ${lost.far}개는 받지 못했다. 광고나 기록일 수도 있지만, 찾는 글이 여기에 없으면 확인하지 못했다고 보고한다` : left || notes.includes(SLOW) ? "끝까지 내렸다" : "끝까지 내려 모두 불러왔다");
+    const left = busy || view.coming || tab.coming(true).length > 0 || tab.unsure > 0;
+    const quit = lost.quit + tab.cuts(grown);
+    if (!why && !(lost.again + lost.never)) notes.push(quit ? `끝까지 내렸다. 화면이 기다리다 그만둔 자료가 ${quit}개 있어 빠진 것이 있을 수 있다. 찾는 글이 여기에 없으면 open 으로 다시 열어 모으고, 그래도 없으면 확인하지 못했다고 보고한다` : lost.far ? `끝까지 내렸다. 다른 주소의 자료 ${lost.far}개는 받지 못했다. 광고나 기록일 수도 있지만, 찾는 글이 여기에 없으면 확인하지 못했다고 보고한다` : left || notes.includes(SLOW) ? "끝까지 내렸다" : "끝까지 내려 모두 불러왔다");
     if (view.coming && view.tab === tab) this.coming(tab, call);
     const total = lines.reduce((n, l) => n + l.text.length + 1, 0), prefix = `${notes.join("\n")}\n`;
     if (args.save) return prefix + this.save(seat, view, lines);

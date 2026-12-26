@@ -74,6 +74,18 @@ export function browserSite(): Site {
       if (from >= 40 && fail === "500") return new Response("잠시 뒤에", { status: 500 });
       if (from >= 40 && fail === "drop") { server?.timeout(req, 1); await Bun.sleep(5_000); return new Response("늦음", { status: 504 }); }
       return Response.json(FEED.slice(from, from + 20)); }
+    // 보이는 줄만 두고, 끝에 오면 더 부르고, 5초(t)까지만 기다리는 목록. body 면 답의 머리만 먼저 주고, block 이면 부른 뒤 화면이 멈추고, work 면 스크립트가 그만큼 일한 뒤에야 목록에 붙는다. n 은 모두 몇 줄인가.
+    if (path === "/patient") {
+      const q = (key: string, or: number) => Number(url.searchParams.get(key) ?? or), n = q("n", 60);
+      return page("기다리다 그만두는 목록", `<h1>선반</h1><div id=l style="position:relative"></div><div id=m style="height:20px"></div><script>const H=90;let have=20,dead=0;function draw(){l.style.height=have*H+'px';const a=Math.max(0,Math.floor(scrollY/H)-3),b=Math.min(have,Math.ceil((scrollY+innerHeight)/H)+3);let h='';for(let i=a;i<b;i++)h+='<p style="position:absolute;margin:0;top:'+i*H+'px">선반 '+(i+1)+'번 물건</p>';l.innerHTML=h}
+async function more(){if(dead||have>=${n})return;if(${q("block", 0)})setTimeout(()=>{const e=performance.now()+${q("block", 0)};while(performance.now()<e);},30);try{const r=await fetch('/patient-api?ms=${q("ms", 0)}&body=${q("body", 0)}',{cache:'no-store',signal:AbortSignal.timeout(${q("t", 5_000)})});have=Math.min(${n},have+(await r.json()).length)}catch{dead=1}draw();watch()}
+function watch(){const o=new IntersectionObserver(e=>{if(e.some(x=>x.isIntersecting)){o.disconnect();more()}},{rootMargin:'0px 0px 300px'});o.observe(m)}
+addEventListener('scroll',draw,{passive:true});draw();let left=${q("work", 0)};const c=new MessageChannel();c.port1.onmessage=()=>{const e=performance.now();while(left>0&&performance.now()-e<5);if((left-=5)>0)c.port2.postMessage(0);else watch()};c.port2.postMessage(0)</script>`);
+    }
+    if (path === "/patient-api") {
+      const text = JSON.stringify(Array(20).fill(0)), body = Number(url.searchParams.get("body")); await Bun.sleep(Number(url.searchParams.get("ms")));
+      return new Response(body ? new ReadableStream({ async start(to) { try { to.enqueue(new TextEncoder().encode(text.slice(0, 5))); await Bun.sleep(body); to.enqueue(new TextEncoder().encode(text.slice(5))); to.close(); } catch { /* 화면이 그만뒀다 */ } } }) : text, { headers: { "content-type": "application/json" } });
+    }
     if (path === "/windowed") return page("보이는 줄만 두는 목록", `<h1>재고</h1><div id=v style="height:500px;overflow-y:auto;position:relative"><div id=s style="position:relative;height:${WINDOWED.length * 30}px"></div></div><script>const D=${JSON.stringify(WINDOWED)};function draw(){const a=Math.max(0,Math.floor(v.scrollTop/30)-3);s.innerHTML=D.slice(a,a+24).map((t,i)=>'<div style="position:absolute;height:30px;top:'+(a+i)*30+'px">'+t+'</div>').join('')}v.addEventListener('scroll',draw);draw()</script>`);
     // 바깥 화면을 내리는 목록: 보이는 줄만 두고, 내릴 때마다 느린 요청을 보낸다.
     if (path === "/window-root") return page("바깥을 내리는 목록", `<div id=s style="position:relative;height:${WINDOWED.length * 30}px"></div><script>const D=${JSON.stringify(WINDOWED)};function draw(){const a=Math.max(0,Math.floor(scrollY/30)-3);s.innerHTML=D.slice(a,a+40).map((t,i)=>'<div style="position:absolute;height:30px;top:'+(a+i)*30+'px">'+t+'</div>').join('')}let once=0;addEventListener('scroll',()=>{draw();if(!once++)fetch('/slow?ms=4000')});draw()</script>`);

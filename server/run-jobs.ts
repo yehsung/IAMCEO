@@ -12,6 +12,7 @@ import type { Member, RunToolArgs } from "../shared/types.ts";
 import { buildOnly } from "./build-detect.ts";
 import { buildLane, type LaneFacts } from "./build-lane.ts";
 import { formatSystem } from "./delivery-text.ts";
+import { LANE, LANE_WHY } from "./lane-rules.ts";
 import { jobTurnOf, linkMacJobWake, recordMacJob, typicalMs } from "./mac-jobs.ts";
 import { buildQueueOn } from "./project-flow.ts";
 import { shellQuote } from "./runner/bun-script.ts";
@@ -153,7 +154,7 @@ export class RunJobs {
   waitingText(row: JobRow): string {
     const ticket = this.tickets.get(row.id), lane = buildLane(this.host.store), facts = ticket ? lane?.factsOf(ticket) : null, usual = facts?.typicalMs ?? (row.member_id ? typicalMs(this.host.store, row.project_id, row.name) : null);
     const plain = jobNote(row)?.plain ? " 빌드만 하는 명령이라 혼자 돌리지 않고 다른 무거운 일과 같은 차례로 돌린다." : "";
-    const state = jobQueued(row) ? `차례를 기다린다(앞에 ${ticket && lane ? lane.aheadOf(ticket) : 0}개)` : "돌고 있다";
+    const state = jobQueued(row) ? `차례를 기다린다(앞에 ${ticket && lane ? lane.aheadOf(ticket) : 0}개${facts?.reason && facts.reason !== "ahead" ? `, ${LANE_WHY[facts.reason]}` : ""})` : "돌고 있다";
     return `${row.name}: ${state}${usual ? ` · 보통 ${minutes(usual)}` : ""}.${plain} 끝나면 결과로 깨운다. 그동안 이 폴더의 코드를 고치지 말고(결과가 어느 코드의 것인지 모르게 된다) 읽기·조사·글을 하고, 없으면 post(진행) 한 줄을 남기고 턴을 끝낸다`;
   }
 
@@ -200,7 +201,7 @@ export class RunJobs {
       : end.how === "lost" ? `맡긴 일의 결과를 알 수 없다: ${row.name}. ${end.reboot ? "Mac 이 다시 켜져 끊겼다" : "서버가 꺼진 사이 끝났다"}. 기록을 보고 필요하면 다시 맡긴다`
       : end.why === "gave_up" ? `맡긴 일을 돌리지 못했다: ${row.name}. ${minutes(JOB_LIMITS.waitMs)} 동안 차례가 오지 않았다. 아직 필요하면 다시 맡긴다`
       : `맡긴 일을 멈췄다: ${row.name}. 대표가 껐거나 프로그램 켜 두기가 꺼졌다. 다시 맡기지 말고 셸로 할 일인지 본다`;
-    const parts = facts ? [facts.waitedMs >= 5_000 ? `기다림 ${minutes(facts.waitedMs)}` : "", facts.ranMs !== null ? `돈 시간 ${minutes(facts.ranMs)}` : ""].filter(Boolean) : [];
+    const parts = facts ? [facts.waitedMs >= 5_000 ? `기다림 ${minutes(facts.waitedMs)}${facts.waitedMs >= LANE.longMs && facts.reason ? `(${LANE_WHY[facts.reason]})` : ""}` : "", facts.ranMs !== null ? `돈 시간 ${minutes(facts.ranMs)}` : ""].filter(Boolean) : [];
     const warn = [
       row.job === "alone" && facts?.overlapped ? "겹침: 도는 동안 다른 무거운 일이 함께 돌았다. 잰 값이면 그 일이 끝난 뒤 다시 잰다" : "",
       row.job === "alone" && note.gap && !facts?.overlapped ? "도는 사이 IAMCEO 서버가 다시 떠, 다른 무거운 일이 함께 돌았는지 다 보지 못했다. 잰 값이 이상하면 다시 잰다" : "",

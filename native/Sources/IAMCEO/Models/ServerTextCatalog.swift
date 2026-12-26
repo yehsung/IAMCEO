@@ -831,9 +831,15 @@ enum ServerTextCatalog {
         case "activity.draft_clear_unknown": return String(localized: "server.text.activity.draft_clear_unknown", defaultValue: "입력창의 글을 지웠는지 확인하지 못했습니다. 터미널에서 확인해 주세요")
         case "activity.build_waited": return String(localized: "server.text.activity.build_waited", defaultValue: "다른 빌드가 끝나기를 {minutes}분 기다린 뒤 시작했습니다: {label}")
         case "activity.build_waited_out": return String(localized: "server.text.activity.build_waited_out", defaultValue: "다른 빌드가 {minutes}분 넘게 끝나지 않아 기다리지 않고 시작했습니다: {label}")
+        case "activity.build_waiting_ahead": return String(localized: "server.text.activity.build_waiting_ahead", defaultValue: "앞의 빌드가 끝나지 않아 {minutes}분째 기다리고 있습니다: {label}")
+        case "activity.build_waiting_alone": return String(localized: "server.text.activity.build_waiting_alone", defaultValue: "혼자 돌려야 하는 작업이 끝나지 않아 {minutes}분째 기다리고 있습니다: {label}")
+        case "activity.build_waiting_memory": return String(localized: "server.text.activity.build_waiting_memory", defaultValue: "이 Mac의 메모리에 여유가 없어 {minutes}분째 기다리고 있습니다: {label}")
+        case "activity.build_waiting_disk": return String(localized: "server.text.activity.build_waiting_disk", defaultValue: "이 Mac의 저장 공간이 부족해 {minutes}분째 기다리고 있습니다: {label}")
+        case "activity.build_waiting_busy": return String(localized: "server.text.activity.build_waiting_busy", defaultValue: "다른 작업이 이 Mac의 CPU를 모두 쓰고 있어 {minutes}분째 기다리고 있습니다: {label}")
         case "build.new_message": return String(localized: "server.text.build.new_message", defaultValue: "새 글이 왔습니다. 읽고 나서 필요하면 빌드를 다시 하세요.")
         case "build.disk_critical": return String(localized: "server.text.build.disk_critical", defaultValue: "이 Mac의 저장 공간이 {free}뿐이라 빌드를 시작하지 않았습니다. 직접 만든 빌드 결과부터 정리한 뒤 다시 하세요.")
         case "build.hand_off": return String(localized: "server.text.build.hand_off", defaultValue: "이 Mac이 다른 무거운 일로 바빠 아직 시작하지 않았습니다(앞에 {ahead}개, {minutes}분쯤 더). 이 명령을 run의 job: \"heavy\"로 맡기면 차례가 될 때 서버가 돌리고 끝나면 알려 줍니다. 그동안 다른 일을 하거나 턴을 끝내세요. 셸로 다시 부르면 선 자리 그대로 기다립니다.")
+        case "build.hand_off_waited": return String(localized: "server.text.build.hand_off_waited", defaultValue: "이 Mac이 다른 무거운 일로 바빠 {minutes}분을 기다려도 차례가 오지 않았습니다(앞에 {ahead}개). 이 명령을 run의 job: \"heavy\"로 맡기면 선 자리 그대로 기다렸다가 서버가 돌리고 끝나면 알려 줍니다. 그동안 다른 일을 하거나 턴을 끝내세요. 셸로 다시 부르면 더 기다리지 않고 시작하지만, 도는 일과 겹쳐 모두 느려집니다.")
         case "build.program_waiting": return String(localized: "server.text.build.program_waiting", defaultValue: "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다.")
         default: return nil
         }

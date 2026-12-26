@@ -292,16 +292,55 @@ describe("이 Mac 에 맞춘 차례(0.5.0)", () => {
   const past = (t: ReturnType<typeof setup>, label: string, minutes: number) => { for (let i = 0; i < 2; i++) recordMacJob(t.store, { projectId: t.store.getMember(t.a.id)!.projectId, memberId: t.a.id, label, kind: "heavy", source: "hook", queuedAt: t.world.at, startedAt: t.world.at - minutes * MIN, endedAt: t.world.at, exitCode: 0, overlapped: false }); };
   const job = (t: ReturnType<typeof setup>, member: { id: string }, kind: "heavy" | "alone", ran: string[] = [], command = "bench") => t.lane.enterJob({ memberId: member.id, label: "재기", kind, command, since: t.world.at, owner: false, onGrant: () => { ran.push(member.id); } });
 
-  test("여유가 있으면 크기만큼 함께 돌고, 모자라면 까닭을 보인다", async () => {
+  test("여유가 있으면 함께 돌고, 모자라면 까닭을 보인다", async () => {
     const mac = meter(), t = setup({ auto: true, meter: mac });
     expect(t.lane.state()).toMatchObject({ auto: true, slots: 3 });
     expect(t.ask(t.a).state).toBe("granted");
-    t.world.at += 15_000;
+    t.world.at += 30_000;
     mac.now.pressure = 2;
     expect(t.ask(t.b).state).toBe("queued");
     expect(t.store.getMember(t.b.id)!.buildWait).toMatchObject({ reason: "memory" });
     mac.now.pressure = 1; await t.lane.sweep();
     expect(t.lane.state().running).toHaveLength(2);
+  });
+  test("코어가 남으면 넷째도 시작한다. 그래도 옛 앱에는 1~3 만 보이고 도는 목록에는 모두 있다", async () => {
+    const mac = meter({ cpuPct: 30 }), t = setup({ auto: true, meter: mac });
+    for (const member of [t.a, t.b, t.c, t.a]) { expect(t.ask(member).state).toBe("granted"); t.world.at += 60_000; }
+    expect(t.lane.state().running).toHaveLength(4);
+    expect([1, 2, 3]).toContain(t.lane.state().slots);
+    mac.now.cpuPct = 100;
+    expect(t.ask(t.b).state).toBe("queued");
+    expect(t.lane.state().waiting[0]).toMatchObject({ ahead: 4, reason: "busy" });
+  });
+  test("한꺼번에 맡겨도 몰려 시작하지 않고, 몫이 드러나는 대로 하나씩 더 시작한다", async () => {
+    const mac = meter(), t = setup({ auto: true, meter: mac }), ran: string[] = [];
+    for (let i = 0; i < 6; i++) job(t, [t.a, t.b, t.c][i % 3]!, "heavy", ran, `bench ${i}`);
+    await Promise.resolve();
+    expect(ran).toHaveLength(2);
+    mac.now.cpuPct = 40; t.world.at += 20_000; await t.lane.sweep(); await Promise.resolve();
+    expect(ran).toHaveLength(2);
+    t.world.at += 40_000; await t.lane.sweep(); await Promise.resolve();
+    expect(ran.length).toBeGreaterThan(2); expect(ran.length).toBeLessThan(6);
+  });
+  test("기다리는 일이 없으면 명령을 돌리지 않고 CPU 표본만 뜬다", async () => {
+    const asked: string[] = [], mac = { ...meter(), sample: async () => { asked.push("sample"); }, glance: () => { asked.push("glance"); } }, t = setup({ auto: true, meter: mac }), first = t.ask(t.a);
+    t.start(first, 900); await t.lane.sweep();
+    expect(asked).toEqual(["glance"]);
+    mac.now.cpuPct = 100; t.ask(t.b); await t.lane.sweep();
+    expect(asked).toEqual(["glance", "sample"]);
+  });
+  test("10분 넘게 기다리면 까닭을 활동에 남기고, 그 뒤에는 한 시간마다 남긴다", async () => {
+    const mac = meter({ pressure: 2 }), t = setup({ auto: true, meter: mac }), ran: string[] = [], first = t.ask(t.a);
+    t.start(first, 900); await t.lane.sweep();
+    const ticket = job(t, t.b, "heavy", ran), told = () => t.texts(t.b.id).filter(code => code!.startsWith("activity.build_waiting_"));
+    t.world.at += 9 * MIN; await t.lane.sweep(); expect(told()).toEqual([]);
+    t.world.at += MIN; await t.lane.sweep(); await t.lane.sweep(); expect(told()).toEqual(["activity.build_waiting_memory"]);
+    expect(t.lane.factsOf(ticket)).toMatchObject({ reason: "memory" });
+    mac.now.pressure = null; mac.now.cpuPct = 100;
+    t.world.at += 20 * MIN; await t.lane.sweep(); expect(told()).toHaveLength(1);
+    // 도는 일이 끝나지 않아도 40분이 지나면 판정에서 빠지므로 그때는 시작한다.
+    t.world.at += 11 * MIN; await t.lane.sweep(); await Promise.resolve(); expect(ran).toEqual([t.b.id]);
+    expect(t.lane.factsOf(ticket)).toMatchObject({ reason: "busy" });
   });
   test("오래 기다릴 것을 기록으로 알 때만 45초 뒤 한 번 돌려보내고, 다시 오면 처음 선 때를 이어 준다", async () => {
     const t = setup({ hand: true });
@@ -316,6 +355,34 @@ describe("이 Mac 에 맞춘 차례(0.5.0)", () => {
     expect(t.lane.state().waiting[0]!.since).toBe(new Date(since).toISOString());
     t.world.at += 60_000;
     expect(await t.lane.wait(t.b, ticketOf(again))).toMatchObject({ state: "queued" });
+  });
+  test("기록이 없어도 스무 개가 상한에서 한꺼번에 시작하지 않는다: 다 되기 전에 한 번 돌려보내고, 맡기면 선 자리를 이어 준다", async () => {
+    const mac = meter(), t = setup({ auto: true, meter: mac, hand: true }), crew = [t.a, t.b, t.c], asked = Array.from({ length: 20 }, (_, i) => ({ member: crew[i % 3]!, command: `swift build --product p${i}` })).map(one => ({ ...one, ticket: t.ask(one.member, one.command) }));
+    mac.now.cpuPct = 100;
+    const waiting = asked.filter(one => one.ticket.state === "queued"), since = new Date(t.world.at).toISOString();
+    expect(waiting).toHaveLength(18);
+    // 도는 둘은 끝나지 않는다.
+    asked.filter(one => one.ticket.state === "granted").forEach((one, i) => t.start(one.ticket, 900 + i)); await t.lane.sweep();
+    t.world.at += 19.5 * MIN;
+    const back = await Promise.all(waiting.map(one => t.lane.wait(one.member, ticketOf(one.ticket))));
+    expect(back.filter(one => one.state === "granted").length).toBeLessThanOrEqual(1);
+    const denied = waiting.filter((_, i) => back[i]!.state === "deny");
+    expect(denied.length).toBeGreaterThanOrEqual(17);
+    expect(back.find(one => one.state === "deny")).toMatchObject({ reason: expect.stringContaining('job: "heavy"') });
+    const ran: string[] = [];
+    for (const one of denied.slice(1)) job(t, one.member, "heavy", ran, one.command);
+    t.world.at += 5 * MIN; await t.lane.sweep(); await Promise.resolve();
+    expect(ran.length).toBeLessThanOrEqual(1);
+    expect(t.lane.state().waiting[0]!.since).toBe(since);
+    // 그래도 셸로 다시 부르면 막지 않는다.
+    expect(t.ask(denied[0]!.member, denied[0]!.command).state).toBe("granted");
+  });
+  test("맡길 수 없는 셸(서브에이전트, run 이 없는 팀장)은 지금처럼 20분에 시작한다", async () => {
+    const t = setup({ hand: true }), first = t.ask(t.a);
+    t.start(first, 900); await t.lane.sweep();
+    const sub = t.lane.request(t.b, { command: "swift build", cwd: t.home, toolUseId: "sub", background: false, subagent: true });
+    t.world.at += 19.6 * MIN; expect((await t.lane.wait(t.b, ticketOf(sub))).state).toBe("queued");
+    t.world.at += MIN; expect((await t.lane.wait(t.b, ticketOf(sub))).state).toBe("granted");
   });
   test("이어 준 '처음 선 때'는 한 번만 쓴다. 끝난 뒤 같은 명령을 다시 돌리면 새로 선다", async () => {
     const t = setup({ hand: true });

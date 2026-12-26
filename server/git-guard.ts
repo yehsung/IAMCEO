@@ -615,6 +615,13 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     }
     words.shift();
   };
+  /** 뒤에 실제 명령이 오는 것과, 저마다 값을 따로 받는 옵션(짧은 글자, 긴 이름). */
+  const PREFIXES: Record<string, { short: string; long: string[] } | undefined> = {
+    command: { short: "", long: [] }, nohup: { short: "", long: [] }, exec: { short: "a", long: [] }, nice: { short: "n", long: ["--adjustment"] },
+    time: { short: "of", long: ["--output", "--format"] }, gtime: { short: "of", long: ["--output", "--format"] }, caffeinate: { short: "tw", long: [] },
+    xcrun: { short: "", long: ["-sdk", "--sdk", "-toolchain", "--toolchain"] },
+    sudo: { short: "ughpCDRTUrt", long: ["--user", "--group", "--host", "--prompt", "--close-from", "--chdir", "--chroot", "--command-timeout", "--other-user", "--role", "--type"] },
+  };
   /** 조각 첫머리의 셸 예약어와, 뒤에 실제 명령이 오는 것(env·nice·timeout·xargs…)을 벗긴다. 앞붙인 변수는 local 에 담고, env -u 는 env 에서도 뺀다. env -C 로 옮긴 폴더들을 돌려준다. */
   const peel = (words: string[], local: Record<string, string | undefined>, env: Record<string, string | undefined>): string[] => {
     const hops: string[] = [];
@@ -641,11 +648,14 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
         }
         continue;
       }
-      if (["command", "exec", "nohup", "time", "sudo", "nice", "xcrun", "caffeinate"].includes(head)) {
+      const valued = Object.hasOwn(PREFIXES, head) ? PREFIXES[head] : undefined;
+      if (valued) {
         words.shift();
-        while (words.length && words[0]!.startsWith("-")) {
+        while (words.length && words[0]!.startsWith("-") && words[0] !== "-") {
           const flag = words.shift()!;
-          if ((head === "nice" && flag === "-n") || (head === "sudo" && ["-u", "-g"].includes(flag))) words.shift();
+          if (flag === "--") break;
+          // 값이 붙어 있지 않은 옵션이면 다음 낱말은 명령이 아니라 값이다. 묶어 쓴 짧은 옵션(-lo 파일)은 값을 받는 글자가 마지막일 때만 그렇다.
+          if (valued.long.includes(flag) || (!flag.startsWith("--") && [...flag.slice(1)].findIndex(letter => valued.short.includes(letter)) === flag.length - 2)) words.shift();
         }
         continue;
       }

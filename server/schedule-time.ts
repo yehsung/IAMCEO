@@ -1,5 +1,6 @@
 // 0.4.0 예약의 시각 셈. 순수 함수만 둔다: 지금 시각은 받아서 쓰고, 이 Mac 의 시간대는 읽지 않는다(예약은 만들 때의 시간대를 지킨다).
 // 벽시계 날짜·시각과 시간대 이름을 저장하고, UTC 는 여기서 셈한다.
+import { josaKo } from "../shared/server-text.ts";
 import type { ScheduleWhen } from "../shared/types.ts";
 
 export type ScheduleRule = ScheduleWhen & { timeZone: string };
@@ -151,19 +152,29 @@ export function everyText(rule: Pick<ScheduleWhen, "repeat" | "weekdays" | "mont
 /** 문장 가운데에 넣는 때. 영어는 날짜 앞에 on 을 붙인다(today, tomorrow 는 그대로). 한국어는 받은 그대로다. */
 export const inSentence = (when: string, lang: "ko" | "en"): string => lang === "ko" || /^(?:today|tomorrow)\b/.test(when) ? when : `on ${when}`;
 
-/** 예약을 확인하는 한 문장. next 는 첫(또는 다음) 실행이다. */
-export function describeWhen(rule: ScheduleRule, next: number, now: number, lang: "ko" | "en"): string {
-  const ko = lang === "ko";
-  if (rule.repeat === "once") {
-    const text = momentText(next, now, rule.timeZone, lang);
-    return ko ? `${text}에 할게요` : `I'll do it ${inSentence(text, lang)}`;
-  }
+/** 제목 끝의 '하기'·'알림'은 말로 하면 군더더기다('재고 정리하기는 할게요'). 떼고 남는 것이 없으면 그대로 둔다. */
+const spokenTitle = (title: string, reminder: boolean): string => {
+  const short = title.trim().replace(reminder ? /\s*(?:알림|리마인드|알리기|(?<![서고]\s*)알려\s*(?:주기|드리기))$/ : /(?<=[가-힣]{2})하기$/, "").trim();
+  return short || title.trim();
+};
+/** 알려 드릴 일의 이름을 말로 잇는다: '업체에 전화하기' → '업체에 전화하는 일을'. '-기'로 끝나는 이름씨(이야기, 일기)를 건드리지 않게 흔한 풀이말만 바꾼다. */
+const DOING = /(?<=[가-힣]하|정하|찾|보내|주|받|고르|바꾸|세|찍|넣|올리|챙기|가져오|맡기|옮기|부르|치우|먹|보|쓰|사|내|재|찾아가|만나)기$/;
+/** 풀이말이 빠진 이름: '업체에 전화'. */
+const DO_NOUN = /[가-힣](?:에|에게|께|한테)\s+(?:전화|연락|답장|방문|입금|송금)$/;
+const toldTitle = (title: string): string => /\s/.test(title) && DOING.test(title) ? `${title.slice(0, -1)}는 일을` : DO_NOUN.test(title) ? `${title}하는 일을` : josaKo(title, "을");
+/** 대표의 말을 그대로 옮긴 제목('매일 주문 확인해 줘')은 할 일 이름이 아니다. */
+const SENTENCE = /(?:줘|줄래|세요|[어아해까]요|니다|하자|[가-힣]{2}해)[.!?~]*$/;
+const NAME_MAX = 40;
+/** 예약을 확인하는 한 문장: 무엇을 언제 하는지. next 는 첫(또는 다음) 실행이고, reminder 면 일을 하지 않고 대표에게 알리기만 한다. */
+export function describeWhen(rule: ScheduleRule, next: number, now: number, lang: "ko" | "en", what: { title: string; reminder?: boolean }): string {
+  const ko = lang === "ko", reminder = !!what.reminder, title = spokenTitle(what.title, reminder), named = !!title && Array.from(title).length <= NAME_MAX && !SENTENCE.test(title);
+  const monthDay = rule.monthDay ?? 1, last = rule.repeat === "monthly" && monthDay === 31, short = rule.repeat === "monthly" && (monthDay === 29 || monthDay === 30);
   const first = dayText(localAt(next, rule.timeZone).date, localAt(now, rule.timeZone).date, lang), time = clockText(rule.time, lang);
-  const monthDay = rule.monthDay ?? 1;
-  if (rule.repeat === "monthly" && monthDay > 28) {
-    return ko ? `매월 ${monthDay}일 ${time}에 할게요. ${monthDay}일이 없는 달은 마지막 날에 해요`
-      : `I'll do it on the ${ordinal(monthDay)} of each month at ${time}, or the last day of shorter months`;
+  if (ko) {
+    const at = rule.repeat === "once" ? momentText(next, now, rule.timeZone, lang) : `${first}부터 ${last ? "매월 말일" : everyText(rule, lang)} ${time}`, name = named ? title : "말씀하신 일";
+    return `${reminder ? `${at}에 ${toldTitle(name)} 알려 드릴게요` : `${josaKo(name, "은")} ${at}에 할게요`}${short ? `. ${monthDay}일이 없는 달은 마지막 날에 ${reminder ? "알려 드려요" : "해요"}` : ""}`;
   }
-  const every = everyText(rule, lang);
-  return ko ? `${every} ${time}에 할게요. 첫 번째는 ${first}이에요` : `I'll do it ${every} at ${time}, starting ${first}`;
+  const lead = reminder ? named ? `I'll remind you about "${title}"` : "I'll remind you" : named ? `I'll do "${title}"` : "I'll do it";
+  if (rule.repeat === "once") { const text = momentText(next, now, rule.timeZone, lang); return `${lead} ${inSentence(text, lang)}`; }
+  return `${lead} ${last ? "on the last day of each month" : everyText(rule, lang)} at ${time}${short ? ", or the last day of shorter months" : ""}, starting ${first}`;
 }

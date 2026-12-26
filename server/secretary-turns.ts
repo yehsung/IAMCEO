@@ -6,11 +6,13 @@ import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import type { Delivery, Member, SecretaryDoing } from "../shared/types.ts";
 import { API_RESUME_TEXT, PROVIDER_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
 import { openers } from "./openers.ts";
+import { promiseHint } from "./promises.ts";
 import type { AgentToolResult } from "./orchestrator-api.ts";
 import { geminiHookEventsDir, geminiTurnWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./runner/gemini-hooks.ts";
 import { hookEventsTrusted } from "./runner/hook-events.ts";
 import type { Runner } from "./runner/types.ts";
 import { secretaryBook } from "./secretary-book.ts";
+import { type Deed, deedOf, tellDeeds } from "./secretary-deeds.ts";
 import { boardDigest, handoverText, isOwnerChat, PREP_TURN_TEXT, SECRETARY_CHAT } from "./secretary-conversation.ts";
 import { v040On } from "./project-flow.ts";
 import type { InterruptReason } from "./service-contracts.ts";
@@ -44,6 +46,12 @@ export interface SecretaryTurnState {
    * request.reply 턴처럼 모델 왕복 창 뒤에 끊는다(꼬리 끊기를 기다리는 글이 없을 때도 하게 되어, 그 덧붙임을 1초에 끊지 않게).
    */
   workAfterAnswer?: boolean;
+  /** 0.5.0: 이 턴에 거절됐고 아직 고쳐 부르지 않은 대답 도구. 있으면 꼬리 끊기가 더 기다린다(tailFixMs): 모델이 거절 글을 읽고 고쳐 부르는 중이다. */
+  refused?: Set<string>;
+  /** 이 턴에 성공했고 아직 대표에게 말했는지 보지 않은 일. late 는 이미 답한 뒤에 한 것이다: 끝 글로는 대표에게 가지 않는다. */
+  deeds?: { deed: Deed; late: boolean }[];
+  /** 빠뜨린 약속 물음을 한 번 알려 줬다(promises.ts promiseHint). */
+  hinted?: boolean;
   /** 마지막 도구 호출이 시작하거나 끝난 때(ms). */
   lastToolAt: number;
   /** 지금 도는 도구 호출 수. 도는 중에는 멈추지 않는다. */
@@ -69,6 +77,10 @@ export function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
 }
 /** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
 const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule", "remember", "first_talk"]);
+/** 답한 뒤의 도구 결과에 든 끝내라는 말(agent-tools.ts SECRETARY_SPOKE). 할 일이 남았으면 뗀다. */
+const END_WITH_YES = /\s*할 말이 없으면 '네' 한 마디로 끝내세요/;
+/** 0.5.0: 대표에게 답한 뒤 거절된 대답 도구의 결과 끝에 붙인다(AI 에게 주는 글). */
+const REFUSED_AFTER_ANSWER = "대표에게는 이미 답했습니다. 대표가 시킨 일이면 고쳐서 다시 부르고, 그래도 안 되면 post 로 되지 않았다고 바로잡으세요(턴 끝 글은 대표에게 가지 않습니다)";
 /** action list 가 보기만 하는 도구. */
 const LISTS: ReadonlySet<string> = new Set(["rule", "schedule", "remember"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
@@ -217,12 +229,19 @@ export class SecretaryTurns {
         // acting 을 내리는 것과 같은 순간에 acted 를 세운다(그 사이 소식 사본을 남길지 보는 쪽이 '대답 없음'으로 읽지 않게).
         if (acts && result && !result.isError) {
           current.state.acted = true;
-          if (name === "post") current.state.answeredAt ??= Date.now();
+          current.state.refused?.delete(name);
+          // post 로 말했으면 거절된 일도 그 말로 알렸다고 본다.
+          if (name === "post") { current.state.answeredAt ??= Date.now(); current.state.refused = undefined; }
+        } else if (acts && result?.isError) {
+          (current.state.refused ??= new Set()).add(name);
+          // 0.5.0: 이미 답한 턴의 끝 글은 대표에게 가지 않는다. '예약했어요'라고 답한 뒤 예약이 거절되면 그 말을 바로잡을 길은 post 뿐이다.
+          if (current.state.answeredAt !== null) result = { ...result, text: `${result.text}\n${REFUSED_AFTER_ANSWER}` };
         }
       }
       this.noteSecretaryTool(member.id, name, args, false);
     }
     if (current) {
+      if (acts && result && !result.isError) result = this.afterDeed(member, current, name, args, result);
       this.scheduleTailCut(member.id);
       // 검토 뒤(engine-6): 도구가 도는 동안에는 소식 턴을 멈추지 않았다. 다 끝났는데 아직 대답 전이고 대표 글이 기다리면 지금 다시 본다.
       if (!current.state.acted && current.state.toolsInFlight === 0 && this.port.knownRuntime(member.id)?.turn === current.turn) {
@@ -373,6 +392,36 @@ export class SecretaryTurns {
     return { doing: entry.doing ?? (entry.thinking ? "thinking" : null), slow: this.secretarySlow(entry) };
   }
 
+  /** 성공한 일을 적어 두고, 빠뜨린 약속 물음이나 답한 뒤에 한 일이 있으면 도구의 결과 끝에 알린다. */
+  private afterDeed(member: Member, { turn, state }: { turn: SecretaryTurn; state: SecretaryTurnState }, name: string, args: Record<string, unknown>, result: AgentToolResult): AgentToolResult {
+    try {
+      const deed = deedOf(this.store, name, args, result.text);
+      if (deed) (state.deeds ??= []).push({ deed, late: state.answeredAt !== null });
+      // 함께 부른 도구가 도는 중이면 그것까지 끝난 뒤에 본다.
+      if (state.toolsInFlight > 0 || turn.interrupted) return result;
+      const told = this.tellLateDeeds(member, turn);
+      const asked = name === "schedule" && args.action === "offer";
+      const hint = state.hinted || asked ? null : promiseHint(this.store, member, turn.deliveries ?? [], state.answeredAt !== null);
+      if (hint) { state.hinted = true; (state.refused ??= new Set()).add("schedule"); }
+      if (asked) state.hinted = true;
+      if (!told && !hint) return result;
+      return { ...result, text: [hint ? result.text.replace(END_WITH_YES, "") : result.text, ...(told ? [`서버가 대표에게 알렸다: 「${told}」. 같은 말을 또 하지 않는다${hint ? "" : ". 할 일이 더 없으면 '네' 한 마디로 끝낸다"}`] : []), ...(hint ? [hint] : [])].join("\n") };
+    } catch (e) { console.warn(`${member.id}: 비서가 한 일을 알리지 못했습니다:`, (e as Error).message); return result; }
+  }
+
+  /**
+   * 이 턴에 한 일 가운데 대표가 듣지 못한 것을 남긴다. 턴 도중에는 이미 답했을 때만(아직이면 비서가 끝 글로 말한다), 턴이 끝날 때(ended)는 대표에게 간 글이 하나라도 있을 때 본다.
+   * 아무 글도 없이 끝난 턴은 서버가 비서에게 답하라고 한 번 더 묻는다(requestMissingReport).
+   */
+  tellLateDeeds(member: Member, turn: SecretaryTurn, ended = false): string | null {
+    const state = turn.secretary;
+    if (!state?.deeds?.length || state.prep || !turn.startedAt || !ended && (state.answeredAt === null || this.port.secretaryOwnerUnanswered(member, turn))) return null;
+    if (ended && !this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ? LIMIT 1").get(member.projectId, member.id, turn.startedAt)) return null;
+    const due = state.deeds.filter(({ deed, late }) => late || deed.schedule).map(({ deed }) => deed);
+    state.deeds = [];
+    return due.length ? tellDeeds(this.store, member, due, turn.startedAt, turn.deliveries) : null;
+  }
+
   /** 0.3.1(C3): 비서가 request.reply 로 대표에게 답했다(flows/secretary.ts). */
   noteSecretaryAnswered(memberId: string): void {
     const current = this.secretaryTurn(memberId);
@@ -426,6 +475,8 @@ export class SecretaryTurns {
     // 3차 실측 N4: 대표 글이 기다리면 request.reply 턴도 창 없이 끊는다(맡긴 직후 '얼마나 걸려?'·'아 취소해'가 4.3~4.6초 뒤에 읽혔다. 대표 글이 rule 보다 먼저다).
     // 0.3.5: 대표 글이 기다리면 더 일찍 끊는다(tailCutOwnerMs). 모으기를 0.6초로 줄여 멈춤이 그 안에 끝나려면 1초를 기다릴 수 없다.
     if (pending.some(isOwnerChat)) return base + Math.min(this.chat.tailCutOwnerMs, this.chat.tailCutMs);
+    // 0.5.0: 거절된 대답 도구를 아직 고쳐 부르지 않았다. 거절 글을 읽고 인자를 고치는 왕복은 보통 창(4초)을 넘기도 해서, 끊으면 '예약했어요'라는 말만 남고 예약은 없었다.
+    if (state.refused?.size) return Math.max(cut, base + this.chat.tailFixMs);
     // 3차 실측 N7: 답한 뒤 다른 도구를 부른 턴(workAfterAnswer)도 request.reply 턴처럼 창을 둔다. 검토 r4-2: 기다리는 것이 없으면 늘 창을 둔다.
     if (pending.some(d => d.wake) && !state.replied && !state.workAfterAnswer) return cut;
     const entry = this.secretaryActivity.get(memberId);

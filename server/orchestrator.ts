@@ -121,7 +121,7 @@ import { earlierWorkReports, staysLead } from "./secretary-carry.ts";
 import { isPm, PM_LABEL, pmLabelRef, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupplementHead, secretarySupplementText, stripInternalIds, tellOwnerLine } from "./secretary.ts";
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
 import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruction, planItems, progressAfterReturn, takeOpenItemsNotice, unansweredLine } from "./flows/checks.ts";
-import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
+import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, secretaryWords, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
 import { clipLine, MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
 import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, newsUntold, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
 import { aiBlocked } from "./ai-pick.ts";
@@ -458,6 +458,8 @@ interface Runtime {
   pumpReported: boolean;
   again: boolean;
   posted: boolean;
+  /** 비서가 마지막으로 끝낸 턴의 끝 글(sameFinal). 다시 뜬 뒤 아직 끝낸 턴이 없으면 없다. */
+  lastFinal?: string; lastFinalAt?: number;
   delegated: boolean;
   direct: boolean;
   /** 방금 압축했거나 압축이 실패했다. 다음 턴이 끝나 새 usage 를 받기 전까지 다시 압축하지 않는다. */
@@ -8224,10 +8226,11 @@ export class Orchestrator implements OrchestratorApi {
       const tidyOnly = tidied && !!turn?.deliveries?.every((d) => d.kind === "system");
       if (!posted && e.finalText.trim()) {
         if (tidyOnly) this.store.appendActivity(member.id, "system", textRef("activity.tidy", { text: normalizeSpace(e.finalText).slice(0, 300) }));
-        else if (secretaryChat) this.secretaryFinalText(member, turn, e.finalText);
+        else if (secretaryChat) { if (!this.sameFinal(member, rt, turn, e.finalText, e.reason)) this.secretaryFinalText(member, turn, e.finalText); }
         // 0.3.1(C3): 실행기가 비서의 턴 끝 글을 싣는다. 모드가 꺼진 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남기지 않는다(그때 실행기는 늘 빈 글이었다).
         else if (member.kind !== "secretary") await this.fallbackReport(member, e.finalText, direct, turn);
       } else if (posted && secretaryChat && e.finalText.trim()) this.secretaryPostedFinal(member, turn, e.finalText);
+      if (secretaryChat) { rt.lastFinal = normalizeSpace(e.finalText); rt.lastFinalAt = Date.now(); if (turn) this.secretaryTurns.tellLateDeeds(member, turn, true); }
       if (secretaryChat) { countEmptyPromise(this.store, member, turn?.startedAt ?? null); remindForget(this.store, member, turn?.deliveries ?? [], turn?.startedAt ?? null); }
       // 상태 보고가 사라져 끝난 것으로 읽은 턴은 정말 끝났는지 모른다. 틱이 다시 본다.
       if (!e.inferred) this.openers.turnEnded(member, turn?.deliveries);
@@ -8304,7 +8307,34 @@ export class Orchestrator implements OrchestratorApi {
       this.store.appendActivity(member.id, "system", textRef("activity.secretary_monologue", { text: normalizeSpace(finalText).slice(0, 200) }));
       return;
     }
+    // 이 턴에 이미 남긴 글이면 또 남기지 않는다(secretaryPostedFinal 과 같다).
+    if (turn?.startedAt && this.secretaryRepeats(member, turn.startedAt, answer)) {
+      this.store.appendActivity(member.id, "system", textRef("activity.secretary_final_dropped", { text: normalizeSpace(finalText).slice(0, 200) }));
+      return;
+    }
     recordSecretaryAnswer(this.store, member, answer, { deliveries: turn?.deliveries ?? [], since: turn?.startedAt ?? null });
+  }
+
+  /**
+   * 이 턴 끝이 앞에서 이미 다룬 글을 또 싣고 왔는가. 뒤 작업을 남긴 Claude 의 턴은 끝이 두 번 알려진다: 조용해졌을 때(CLAUDE_BACKGROUND_REASON) 한 번, core 가 쉬는 중을 알릴 때 한 번.
+   * 둘 다 같은 표지로 같은 끝 글을 읽는다. 그 사이 Claude 가 스스로 말을 이었으면 글이 다르므로 남긴다.
+   * 턴이 있어도, 앞 턴이 뒤에 넣은 소식까지 읽고 한 글로 답했으면 그 소식의 턴 끝이 같은 글을 싣고 온다. 대표 글이 없는 턴에서 방금(1분 안) 다룬 글과 똑같을 때만 거른다: 대표가 또 물었거나 날마다 오는 같은 알림이면 남긴다.
+   * 서버가 다시 떠서 앞의 끝을 기억하지 못하면 그 실행 뒤에 남긴 글, 남기지 않기로 하고 활동에만 적은 글과 견준다. 턴 도중에 다시 떠 이번이 첫 끝이면, 이미 답한 턴의 끝 글은 평소처럼 다룬다(secretaryPostedFinal).
+   */
+  private sameFinal(member: Member, rt: Runtime, turn: Turn | null, finalText: string, reason?: string | null): boolean {
+    if (turn) return rt.lastFinal === normalizeSpace(finalText) && Date.now() - (rt.lastFinalAt ?? 0) < 60_000 && !replyTarget(this.store, turn.deliveries ?? []);
+    if (rt.lastFinal !== undefined) return rt.lastFinal === normalizeSpace(finalText);
+    const run = this.store.db.query<{ at: string; ended: string | null; reason: string | null; ids: string }, [string]>("SELECT created_at AS at, ended_at AS ended, reason, delivery_ids_json AS ids FROM execution_journal WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(member.id);
+    if (!run) return false;
+    const clip = normalizeSpace(finalText).slice(0, 200);
+    if (this.secretaryRepeats(member, run.at, finalText)
+      || this.store.db.query<{ text: string }, [string, string]>("SELECT text FROM activity WHERE member_id = ? AND kind = 'system' AND at >= ?").all(member.id, run.at).some(row => row.text.endsWith(`: ${clip}`))) return true;
+    // 뒤 작업을 남기고 이미 끝난 실행이면 이 글은 그 뒤에 Claude 가 이은 말이다.
+    const first = !!run.ended && Date.now() - Date.parse(run.ended) < 10_000 && (run.reason !== CLAUDE_BACKGROUND_REASON || reason === CLAUDE_BACKGROUND_REASON);
+    if (!first || !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ? LIMIT 1`).get(member.projectId, member.id, run.at)) return false;
+    const deliveries = (JSON.parse(run.ids) as string[]).map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
+    this.secretaryPostedFinal(member, { kind: "work", text: "", interrupted: false, deliveries, startedAt: run.at, secretary: { acted: true, answeredAt: null, lastToolAt: 0, toolsInFlight: 0, acting: 0, tailTimer: null } as SecretaryTurnState }, finalText);
+    return true;
   }
 
   /**
@@ -8360,7 +8390,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 검토 뒤(engine-7): 이 끝 글이 이 턴의 앞 비서 글(post) 안에 이미 다 들어 있는가(같은 말을 두 번 남기지 않게). */
   private secretaryRepeats(member: Member, since: string | null, answer: string): boolean {
     if (!since) return false;
-    const said = normalizeSpace(stripInternalIds(answer).text);
+    const said = normalizeSpace(secretaryWords(this.store, member.projectId, answer).text);
     if (!said) return true;
     const rows = this.store.db.query("SELECT title, body FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ?").all(member.projectId, member.id, since) as { title: string; body: string }[];
     return rows.some(row => normalizeSpace(`${row.title} ${row.body}`).includes(said));

@@ -77,7 +77,7 @@ describe("영어 날짜 앞의 on", () => {
   });
   test("한 번만 하는 예약의 말", () => {
     const now = Date.parse("2026-12-25T00:00:00Z"), next = Date.parse("2026-12-31T00:00:00Z");
-    const say = describeWhen({ repeat: "once", date: "2026-12-31", time: "09:00", timeZone: "Asia/Seoul" } as never, next, now, "en");
-    expect(say).toStartWith("I'll do it on ");
+    const say = describeWhen({ repeat: "once", date: "2026-12-31", time: "09:00", timeZone: "Asia/Seoul" } as never, next, now, "en", { title: "Stock count" });
+    expect(say).toStartWith("I'll do \"Stock count\" on ");
   });
 });

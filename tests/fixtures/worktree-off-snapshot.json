@@ -525,7 +525,7 @@
     "settings": null,
     "geminiHook": "{\"v\":1,\"cwd\":\"<WORK_B>\",\"injectDir\":\"<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>\",\"injectDeny\":\"작업 폴더는 <WORK_B> 입니다. <HOME>/run/<b-secretary>.gemini/agy/<b-secretary> 는 IAMCEO 가 이 세션에 넣은 설정 폴더라 여기에 파일을 만들거나 고치지 않습니다. 같은 파일을 <WORK_B> 아래 경로로 다시 쓰세요.\",\"permission\":null,\"tier\":null}\n"
    },
-   "rules": "sha256:4e82fd544c22b260:4966",
+   "rules": "sha256:d99055ef9ae55847:4948",
    "desiredConfig": {
     "model": "gemini-4-neon",
     "effort": "low",
@@ -533,9 +533,9 @@
     "staffEffort": null
    },
    "tools": [
-    "post:ca107ca7e35ecf98",
+    "post:cfbafab1df406288",
     "board:3e657d95cfe7360c",
-    "request:d2f7053f45b9778a",
+    "request:ae212ebf49cf49d0",
     "requests:31a76eac475144f4",
     "rule:0fe70a079c405a8c",
     "decision_answer:dc734a9db1960b6e"

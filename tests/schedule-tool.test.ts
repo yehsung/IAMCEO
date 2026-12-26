@@ -38,14 +38,22 @@ describe("누가 받나", () => {
     expect(listAgentTools(off.pm, off.orch).map(tool => tool.name)).not.toContain("schedule");
   });
 
-  test("지침 조각은 비서에게만 붙고 400바이트 안이다", async () => {
+  test("지침 조각은 비서에게만 붙고 600바이트 안이다. 인자의 예는 도구가 받는 모양이고, 틀린 인자로 부르면 그 예를 돌려준다", async () => {
     const t = await world(), rules = (id: string) => t.runner.starts.filter(s => s.memberId === id).at(-1)!.rules;
     expect(rules(t.secretary.id)).toContain("## 예약\n");
     expect(rules(t.pm.id)).not.toContain("## 예약\n");
     const vars = { PROJECT: "시범 웹", NAME: "비서", ROLE: "", CONDUCTOR: "총괄" };
     const plain = renderRole("secretary", vars), added = renderRole("secretary", { ...vars, SCHEDULE: true });
     expect(added.startsWith(plain.trimEnd())).toBe(true);
-    expect(Buffer.byteLength(added) - Buffer.byteLength(plain)).toBeLessThanOrEqual(400);
+    expect(Buffer.byteLength(added) - Buffer.byteLength(plain)).toBeLessThanOrEqual(600);
+    const examples = [...renderRole("secretary", { ...vars, SCHEDULE: true, PROMISES: true, OWNER_MEMORY: { items: [] } }).matchAll(/`(schedule|remember) (\{.*?\})`/g)].map(m => ({ name: m[1]!, args: JSON.parse(m[2]!) as Record<string, unknown> }));
+    expect(examples.map(e => `${e.name} ${e.args.action}`)).toEqual(["schedule create", "schedule offer", "remember add"]);
+    for (const { name, args } of examples) {
+      const props = (listAgentTools(t.store.requireMember(t.secretary.id), t.orch).find(tool => tool.name === name)!.inputSchema as { properties: Record<string, { enum?: unknown[] }> }).properties;
+      for (const [key, value] of Object.entries(args)) expect({ name, key, known: key in props && (!props[key]!.enum || props[key]!.enum!.includes(value)) }).toEqual({ name, key, known: true });
+    }
+    const wrong = await t.call(t.secretary, "schedule", { action: "add", when: "내일 9시" });
+    expect(wrong).toMatchObject({ isError: true, text: expect.stringContaining('맞는 모양: {"action":"create"') });
     expect(renderRole("worker", { ...vars, SCHEDULE: true })).toBe(renderRole("worker", vars));
   });
 
@@ -81,13 +89,13 @@ describe("누가 받나", () => {
 describe("만들기", () => {
   test("시각은 서버가 셈하고, 결과의 say 는 확인 문장이다", async () => {
     const t = await world(), said = await t.say(DAY), made = await t.create(said);
-    expect(made.say).toMatch(/^내일\(.\) 오전 9시에 할게요$/);
+    expect(made.say).toMatch(/^매출 정리는 내일\(.\) 오전 9시에 할게요$/);
     expect(made).not.toHaveProperty("left");
     expect(made).not.toHaveProperty("note");
     const [saved] = t.book.list(t.project.id);
     expect(saved).toMatchObject({ id: made.schedule.id, title: "매출 정리", quote: DAY, sourceMessageId: said.id, repeat: "once", time: "09:00", timeZone: ZONE, state: "active" });
     t.store.patchSettings({ reportLanguage: "en" });
-    expect((await t.create(await t.say("Sort the sales sheet tomorrow at 9"), { user_quote: "Sort the sales sheet tomorrow at 9" })).say).toMatch(/^I'll do it tomorrow \(...\) at 9:00 AM$/);
+    expect((await t.create(await t.say("Sort the sales sheet tomorrow at 9"), { user_quote: "Sort the sales sheet tomorrow at 9" })).say).toMatch(/^I'll do "매출 정리" tomorrow \(...\) at 9:00 AM$/);
   });
 
   test("되풀이와 '몇 분 뒤에'. 되풀이에 배포 같은 일이 있으면 때마다 묻는다고 말하게 한다", async () => {
@@ -98,9 +106,9 @@ describe("만들기", () => {
     expect(Date.parse(saved!.nextAt!) - now).toBeLessThanOrEqual(30 * 60_000);
     expect(soon.schedule.repeat).toBe("once");
     const weekly = await t.create(await t.say("매주 월요일과 목요일 아침 9시에 배포해 줘"), once({ repeat: "weekly", weekdays: ["thu", "mon"], time: "09:00" }));
-    expect(weekly.say).toMatch(/^매주 월·목요일 오전 9시에 할게요\. 첫 번째는 /);
+    expect(weekly.say).toMatch(/^매출 정리는 .+부터 매주 월·목요일 오전 9시에 할게요$/);
     expect(weekly.note).toContain("때마다 결재로 확인받는다");
-    expect((await t.create(await t.say("매월 말일 아침 9시에 정산 확인해 줘"), once({ repeat: "monthly", month_day: 31, time: "09:00" }))).say).toContain("31일이 없는 달은 마지막 날에 해요");
+    expect((await t.create(await t.say("매월 말일 아침 9시에 정산 확인해 줘"), once({ repeat: "monthly", month_day: 31, time: "09:00" }))).say).toMatch(/부터 매월 말일 오전 9시에 할게요$/);
     expect((await t.create(await t.say("내일 9시에 배포해 줘"))).note).toBeUndefined();
   });
 
@@ -109,6 +117,26 @@ describe("만들기", () => {
     const made = await t.create(said, { user_quote: "내일 9시에 배포해 줘" });
     expect(made.left).toBe("단, 시험이 다 통과했을 때만");
     expect(t.book.get(made.schedule.id).quote).toBe("내일 9시에 배포해 줘");
+  });
+
+  test("0.5.0: 5~8시라고만 했으면 오전인지 오후인지 한 번 묻게 한다. 가리는 말이 있거나, 물어서 답을 받았거나, 오늘 오전이 지났으면 그대로 잡는다", async () => {
+    const t = await world(), at = async (text: string, time: string, args: Record<string, unknown> = {}) => t.create(await t.say(text), { time, ...args });
+    for (const [text, time] of [["내일 7시에 주문 정리해 줘", "07:00"], ["내일 7시에 주문 정리해 줘", "19:00"], ["내일 여섯 시에 알려 줘", "18:00"], ["내일 8시 반에 알려 줘", "08:30"], ["Send the report tomorrow at 6", "06:00"]] as const) {
+      expect({ text, error: (await at(text, time)).error }).toEqual({ text, error: expect.stringContaining("오전인지 오후인지") });
+    }
+    expect(t.book.list(t.project.id)).toHaveLength(0);
+    for (const [text, time] of [["내일 아침 7시에 정리해 줘", "07:00"], ["내일 저녁 8시에 알려 줘", "20:00"], ["내일 19시에 알려 줘", "19:00"], ["내일 07:00에 알려 줘", "07:00"], ["Ping me tomorrow at 7pm", "19:00"], ["내일 10시에 알려 줘", "10:00"], ["내일 2시에 알려 줘", "14:00"], ["어제 7시간 걸린 일을 내일 오후에 정리해 줘", "17:00"]] as const) {
+      expect({ text, error: (await at(text, time)).error }).toEqual({ text, error: undefined });
+    }
+    const what = await t.say("모레 7시에 재고 알려 줘"), when = await t.say("오전 7시");
+    expect((await t.create(what, { day: "wed", time: "07:00" })).error).toContain("오전인지 오후인지");
+    expect((await t.create(what, { source_message_ids: [what.id, when.id], day: "wed", time: "07:00" })).error).toBeUndefined();
+    // 물은 글에 가리는 말이 있고 '응'이라고만 답했다.
+    const ask = await t.say("모레 8시에 매장 사진 챙겨 줘");
+    await t.call(t.secretary, "post", { kind: "진행", title: "오전 8시로 잡을까요?", choices: ["네", "오후 8시"] });
+    await Bun.sleep(3);
+    const yes = await t.say("응");
+    expect((await t.create(ask, { source_message_ids: [ask.id, yes.id], day: "thu", time: "08:00" })).error).toBeUndefined();
   });
 
   test("되물은 두 글: 인용한 말이 든 글이 첫째 근거가 되고, 저장하는 말은 대표가 쓴 그대로다", async () => {

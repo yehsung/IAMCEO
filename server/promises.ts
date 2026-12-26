@@ -3,20 +3,23 @@
 // 2. 대표가 좋다고 하면 서버가 예약을 만든다. 때가 되면 대표의 말을 다시 넣지 않고(그 말은 비서가 할 일이 아니다) 비서 이름으로 알리기만 한다.
 // 3. 그날이 지나면 했는지 한 번 묻는다. 그 뒤로는 묻지 않는다.
 // 답은 다른 일의 허락이 아니다: 제안의 답과 같은 길(opener-consent.ts suggestionReply)로 가린다. AI 는 1 에서만 부르고 2·3 의 글은 서버가 쓴다.
-import type { Member, Message, Schedule } from "../shared/types.ts";
-import { langsParam, textRef, type ServerTextRef } from "../shared/server-text.ts";
+import type { Delivery, Member, Message, Schedule } from "../shared/types.ts";
+import { langsParam, mustRender, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { newId } from "./db.ts";
 import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
 import { lastSaidBefore, SAID_FRESH_MS, type SuggestionAnswer } from "./opener-consent.ts";
-import { agreesToTell, mayAgreeToTell, nodToOffer } from "./owner-nods.ts";
+import { nodToOffer, promiseNod } from "./owner-nods.ts";
 import { closePromise, daysSaid, promiseOf, promiseRows, sameDeed, savePromise, saysDone, saysNotYet, saysWillDo, type PromiseFacts, type PromiseKind, type PromiseRow } from "./promise-book.ts";
 import { ownerWordsStay } from "./recall-cuts.ts";
-import { spokenNow } from "./schedule-consent.ts";
+import { scheduledRun, spokenNow } from "./schedule-consent.ts";
 import { addDays, dayText, inSentence, localAt, momentText, resolveDay, zonedToUtc } from "./schedule-time.ts";
-import { basisOf, createSchedule, maySchedule, promisesOn, requireFresh, titleFrom, type ScheduleOfferArgs } from "./schedule-tool.ts";
-import { schedules } from "./schedules.ts";
+import { basisOf, createSchedule, maySchedule, promisesOn, requireFresh, saySchedule, titleFrom, type ScheduleOfferArgs } from "./schedule-tool.ts";
+import { SCHEDULE_TITLE_MAX, schedules } from "./schedules.ts";
+import { clipLine } from "./secretary-book.ts";
+import { isOwnerChat } from "./secretary-conversation.ts";
 import { ApiError, type Store } from "./store.ts";
+import { langFor } from "./talk-lang.ts";
 import type { Answered } from "./suggestions.ts";
 
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -46,12 +49,14 @@ const refuse = (code: "promise_not_said" | "promise_day_unclear" | "promise_aske
 /** 물어도 되는지 확인하고 물음을 짓는다. 아무것도 적지 않는다. */
 export function prepareOffer(store: Store, member: Member, a: ScheduleOfferArgs): Offer {
   if (!promisesOn(store, member)) throw new ApiError(409, ERROR_CODES.promise_off.ko, "promise_off");
-  const book = schedules(store), now = book.now(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone, lang = store.reportLang(), { projectId } = member;
+  const book = schedules(store), now = book.now(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone, { projectId } = member;
   const extra = (["repeat", "in_minutes", "weekdays", "month_day", "schedule_id"] as const).filter(name => a[name] !== undefined && !(name === "repeat" && a.repeat === "once"));
   if (extra.length) throw new ApiError(400, `offer 에는 ${extra.join("·")} 를 쓰지 않습니다. 한 번 알릴 날(day)과 시각(time)만 줍니다`, "schedule_time_invalid");
   // 다른 물음과 함께 물으면 '네'가 어느 것의 답인지 알 수 없다.
   if (QUESTION.test(a.reply ?? "")) throw refuse("promise_other_question", "reply 에 물음이 있습니다. 물어야 할 것이면 그것만 묻습니다.");
   const { sources, quote } = basisOf(store, projectId, a.source_message_ids ?? [], a.user_quote ?? ""), base = sources[0]!, title = titleFrom(a.title ?? "");
+  // 영어로 한 약속은 영어로 묻는다.
+  const lang = langFor(store, base.body), render = (ref: ServerTextRef) => mustRender(ref, lang);
   requireFresh([base], now);
   if (!saysWillDo(quote)) throw refuse("promise_not_said", "user_quote 에 대표가 스스로 하겠다고 한 말('…할게', '…하겠다')이 있어야 합니다. 시킨 일이면 request 로 넘깁니다.");
   const time = a.time ?? DEFAULT_TIME, date = resolveDay((a.day ?? "").trim().toLowerCase(), now, zone, time), at = date && /^\d\d:\d\d$/.test(time) ? zonedToUtc(date, time, zone) : NaN;
@@ -72,10 +77,32 @@ export function prepareOffer(store: Store, member: Member, a: ScheduleOfferArgs)
   const [last, before] = asked, shrugged = (row: PromiseRow | undefined) => !!row && (row.answer === null || row.answer === "no");
   if (shrugged(last) && shrugged(before) && now - last!.createdAt < REST_MS) throw refuse("promise_asked", "최근 두 번 마다했거나 답이 없어 당분간 묻지 않습니다.");
   if (book.full(projectId)) throw refuse("promise_asked", "예약이 가득 찼습니다.");
-  const choices = (["opener.promise_yes", "opener.promise_no"] as const).map(code => store.renderText(textRef(code)));
-  return { key: base.id, facts: { signal: "promise", question: store.renderText(textRef("opener.promise", { title, when: inSentence(momentText(at, now, zone, lang), lang) })), choices, title, base: base.id, quote, when: { repeat: "once", date, time } } };
+  const choices = (["opener.promise_yes", "opener.promise_no"] as const).map(code => render(textRef(code)));
+  return { key: base.id, facts: { signal: "promise", question: render(textRef("opener.promise", { title, when: inSentence(momentText(at, now, zone, lang), lang) })), choices, title, base: base.id, quote, when: { repeat: "once", date, time } } };
 }
 const ASKS_REMINDER = /알려|알림|말해|말씀|\bremind|\btell me\b/i;
+
+/**
+ * 이 턴의 대표 글에 스스로 하겠다는 약속과 날이 있는데 아직 묻지 않았으면, 물으라고 비서에게 알리는 말. 덧붙임이나 결재 답을 먼저 처리하면 비서가 거기서 턴을 마치고 묻는 것을 빠뜨린다.
+ * 약속인지는 비서가 읽고 정한다. 물을 수 없는 때(이미 물었거나 다른 물음이 있을 때)면 null 이다. answered 는 이 턴에 대표에게 이미 답했는가.
+ */
+export function promiseHint(store: Store, member: Member, deliveries: readonly Delivery[], answered: boolean): string | null {
+  if (!promisesOn(store, member)) return null;
+  const now = schedules(store).now(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  for (const d of deliveries) {
+    const message = isOwnerChat(d) ? store.getMessage(d.refId!) : null;
+    if (!message || scheduledRun(store.db, message.id)) continue;
+    // 날이 다른 문장에 있으면 시킨 일의 기한일 수 있다('금요일까지 고쳐 줘. 사진은 내가 줄게').
+    for (const said of message.body.split(/(?<=[.!~\n])\s+|\n+/).map(part => part.trim()).filter(part => part && !/[?？]/.test(part) && saysWillDo(part))) {
+      for (const day of [...daysSaid(said, Date.parse(message.at), zone).exact].sort()) {
+        const offer = { action: "offer" as const, title: clipLine(said, SCHEDULE_TITLE_MAX), source_message_ids: [message.id], user_quote: said, day };
+        try { prepareOffer(store, member, offer); } catch (e) { if (e instanceof ApiError) continue; throw e; }
+        return `아직 끝내지 않는다. 대표 글에 스스로 하겠다는 말 ${bracketed(said)}이 있는데 그날 다시 말씀드릴지 묻지 않았다. 대표가 직접 할 일이면 남은 도구를 부른 뒤 마지막에 \`schedule\` ${JSON.stringify({ ...offer, title: "할 일만 짧게", ...(answered ? {} : { reply: "대표에게 할 답" }) })}를 부른다. ${answered ? "대표에게는 이미 답했으니 reply 는 비운다. " : ""}대표가 할 일이 아니면 부르지 않는다`;
+      }
+    }
+  }
+  return null;
+}
 
 /** 물은 것을 적는다. 물은 글을 남긴 거래 안에서 부른다. */
 export function saveAsked(store: Store, projectId: string, kind: PromiseKind, key: string, facts: PromiseFacts, messageId: string, now: number): void {
@@ -83,7 +110,7 @@ export function saveAsked(store: Store, projectId: string, kind: PromiseKind, ke
     .run(newId("op_"), projectId, kind, key, facts.when.date, JSON.stringify(facts), messageId, now, now);
 }
 /** 물음 아래 줄. 옛 앱은 단추를 모른다(새 앱은 숨긴다). */
-export const withChoices = (store: Store, { question, choices }: PromiseFacts): string => `${question}\n${store.renderText(textRef("chat.secretary_choices_fallback", { choices: choices.join(" · ") }))}`;
+export const withChoices = (store: Store, { question, choices }: PromiseFacts): string => `${question}\n${mustRender(textRef("chat.secretary_choices_fallback", { choices: choices.join(" · ") }), langFor(store, question))}`;
 
 // ---- 답 ----
 /** 이 대표 글이 약속 물음의 답이면 적고, 비서에게 가는 글에 붙일 줄을 준다. 바로 앞 비서 글이 그 물음일 때, 또는 그 뒤에 비서가 다른 것을 묻지 않았고 알려 드릴지 물은 단추를 눌렀을 때다('했어요'는 흔한 말이라 바로 앞의 물음에만 답이다). */
@@ -91,18 +118,18 @@ export function takePromiseAnswer(store: Store, message: Message, now: number): 
   const words = normalizeSpace(message.body), noFile = !message.attachments.length && !message.contextFileId, said = lastSaidBefore(store.db, message.id);
   const direct = said ? promiseRows(store.db, "message_id = ? LIMIT 1", said.id)[0] : undefined;
   const other = said && !direct && store.db.query<Asking, [string]>("SELECT title, body, choices_json FROM messages WHERE id = ?").get(said.id);
-  const row = direct ?? (noFile && !(other && asks(other)) ? promiseRows(store.db, "project_id = ? AND kind = 'promise' AND answer IS NULL AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 5", message.projectId, now - 2 * DAY).find(row => row.facts.choices.includes(words)) : undefined);
-  if (!row) return null;
+  const row = direct ?? (noFile && !(other && asks(other)) ? promiseRows(store.db, "project_id = ? AND kind = 'promise' AND (answer IS NULL OR answer = 'said') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 5", message.projectId, now - 2 * DAY).find(row => row.facts.choices.includes(words)) : undefined);
+  if (!row) return said && other && !asks(other) && !store.getMessage(said.id)?.decisionId ? maybeMeant(store, message, now) : null;
   const { facts } = row, pressed = noFile ? facts.choices.indexOf(words) : -1, asked = `약속 물음 ${bracketed(facts.question)}`;
   const between = !!said && !!store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(message.projectId, message.id, said.at, message.at);
   const late = Date.parse(message.at) - Date.parse(said?.at ?? message.at), alone = noFile && !between;
-  const told = alone && late <= TOLD_MS && row.kind === "promise_done" ? saysDone(words) ? "yes" : saysNotYet(words) ? "no" : null : null, nod = told ?? (alone && late <= SAID_FRESH_MS ? nodToOffer(message.body) ?? (row.kind === "promise" && agreesToTell(message.body) ? "yes" : null) : null);
+  const told = alone && late <= TOLD_MS && row.kind === "promise_done" ? saysDone(words) ? "yes" : saysNotYet(words) ? "no" : null : null, nod = told ?? (alone && late <= SAID_FRESH_MS ? (row.kind === "promise" ? promiseNod : nodToOffer)(message.body) : null);
   const answer: SuggestionAnswer = pressed === 0 || pressed < 0 && nod === "yes" ? "yes" : pressed === 1 || nod === "no" ? "no" : "said";
   // 답한 뒤에 덧붙인 글은 대표가 제 말로 쓴 것이다. 단추를 또 눌렀거나 마음을 바꾼 것만 본다.
   if (row.answer !== null && row.answer !== "said" && answer === "said") return null;
   if (row.answer !== answer) store.db.query("UPDATE secretary_openers SET answer = ?, answer_message_id = ?, updated_at = ? WHERE id = ?").run(answer, message.id, now, row.id);
   const note = (text: string): Answered => ({ answer, line: `\n[서버가 붙임, 대표 말 아님] ${text}` });
-  if (answer === "said") return note(`바로 앞 비서 글은 ${asked}이다. 이 글이 그 답인지는 글을 읽고 정한다. ${row.kind === "promise" && alone && (nodToOffer(message.body) === "yes" || mayAgreeToTell(message.body)) ? `서버는 아직 예약하지 않았다. 좋다는 답이면 이 글과 #${facts.base} 를 근거로 그날(${facts.when.date} ${facts.when.time}) \`schedule\`의 create 를 쓴다. ` : ""}다른 때에 알려 달라고 하면 그 말을 근거로 \`schedule\`의 create 를 쓴다.`);
+  if (answer === "said") return note(`바로 앞 비서 글은 ${asked}이다. 이 글이 그 답인지는 글을 읽고 정한다. ${row.kind === "promise" ? notYet(store, facts) : ""}다른 때에 알려 달라고 하면 그 말을 근거로 \`schedule\`의 create 를 쓴다.`);
   if (row.kind === "promise_done") {
     if (answer === "yes" && facts.scheduleId) closePromise(store.db, facts.scheduleId, now);
     return note(answer === "yes" ? `${asked}에 대표가 했다고 답했다. 그것을 기다리던 일이 있으면 이어서 하고, 없으면 한 문장만 답한다. 다른 결재나 다른 일의 답이 아니다.`
@@ -114,6 +141,20 @@ export function takePromiseAnswer(store: Store, message: Message, now: number): 
     return note(`${asked}에 대표가 괜찮다고 답했다. ${facts.scheduleId ? "만들어 둔 알림은 서버가 지웠다. " : ""}예약하지 않는다. 알겠다고 한 문장만 답하고 다시 묻지 않는다.`);
   }
   return note(remind(store, message, row, asked, now));
+}
+/** 서버가 답을 정하지 못한 때 늘 알린다. 이 말이 없으면 비서는 이미 예약된 줄 알고 약속만 한다. */
+function notYet(store: Store, facts: PromiseFacts): string {
+  const live = facts.scheduleId ? schedules(store).get(facts.scheduleId) : null;
+  if (live && live.state !== "removed") return "그 알림은 이미 예약돼 있다. ";
+  return `서버는 아직 예약하지 않았다. 좋다는 답이면 이 글과 #${facts.base} 를 근거로 그날(${facts.when.date} ${facts.when.time}) \`schedule\`의 create 를 먼저 쓴다. 쓰기 전에는 예약했다거나 알려 드리겠다고 하지 않는다. `;
+}
+/** 물은 뒤 비서가 다른 소식(결재 이야기가 아닌)을 전했고, 대표가 좋다고만 했다. 어느 말의 답인지 서버는 정하지 않는다: 아직 예약하지 않았다는 것만 알린다. */
+function maybeMeant(store: Store, message: Message, now: number): Answered | null {
+  if (message.attachments.length || message.contextFileId || promiseNod(message.body) !== "yes") return null;
+  const row = promiseRows(store.db, "project_id = ? AND kind = 'promise' AND answer IS NULL AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 1", message.projectId, now - SAID_FRESH_MS)[0];
+  if (!row) return null;
+  store.db.query("UPDATE secretary_openers SET answer = 'said', answer_message_id = ?, updated_at = ? WHERE id = ?").run(message.id, now, row.id);
+  return { answer: "said", line: `\n[서버가 붙임, 대표 말 아님] 앞서 물은 약속 물음 ${bracketed(row.facts.question)}에 아직 답이 없다. 이 글이 그 답인지, 그 뒤에 전한 소식에 대한 말인지는 글을 읽고 정한다. ${notYet(store, row.facts)}` };
 }
 /** 좋다고 했다: 서버가 예약을 만든다. 비서가 옮겨 적으며 때가 달라지지 않는다. */
 function remind(store: Store, message: Message, row: PromiseRow, asked: string, now: number): string {
@@ -131,10 +172,7 @@ function remind(store: Store, message: Message, row: PromiseRow, asked: string, 
     return `${asked}에 대표가 좋다고 답했지만 서버가 알림을 만들지 못했다: ${e.message}. 그 까닭을 알려 주고, 원하면 다른 때를 말해 달라고 한다.`;
   }
 }
-export const reminderSay = (store: Store, schedule: Schedule): string => {
-  const lang = store.reportLang(), when = momentText(Date.parse(schedule.nextAt!), schedules(store).now(), schedule.timeZone, lang);
-  return lang === "ko" ? `${when}에 알려 드릴게요` : `I'll remind you ${inSentence(when, lang)}`;
-};
+export const reminderSay = (store: Store, schedule: Schedule): string => saySchedule(store, { ...schedule, reminder: true });
 
 // ---- 때가 됐을 때(schedule-runs.ts 가 부른다) ----
 /** 약속을 알리는 예약인가. 아니면 null 이고, 알릴 것이 없으면(잊으라고 했거나 날이 지났거나 이미 했다) text 가 null 이다. */

@@ -12,7 +12,7 @@ import { UNDO_MAX } from "./provisional-book.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
 import { runTool } from "./runs.ts";
-import { maySchedule, promisesOn, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
+import { looseSchedule, maySchedule, promisesOn, REPEAT_SHAPES, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
 import { mayRemember } from "./owner-memory-read.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { FirstTalkSchema, mayFirstTalk, runFirstTalk, type FirstTalkArgs } from "./first-talk.ts";
@@ -39,6 +39,7 @@ import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems,
 import { checkFile, type OwnerTextArg } from "./flows/text-checks.ts";
 import { RECALL_DESCRIPTION, RECALL_LIMITS, RecallSchema, runRecall, type RecallArgs } from "./recall.ts";
 import { mayRecall } from "./recall-may.ts";
+import { REMEMBER_EXAMPLE, SCHEDULE_CREATE_EXAMPLE } from "./tool-examples.ts";
 import { rememberDef, rememberMode, runRemember } from "./remember-tool.ts";
 import { repoFactsLine } from "./repo-facts.ts";
 import { stripControls } from "./text.ts";
@@ -984,7 +985,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   // ---- 0.3.0 비서 모드(.pumasi/secretary/SPEC-0.3.0.md S8). 처리는 Orchestrator → server/flows/secretary.ts ----
   // 비서 도구는 Gemini 가 틀리지 않게 평평한 글자·목록·고르기 값만 쓴다(교차 조건은 superRefine 이 알린다).
   request: tool(
-    "대표의 일을 PM 에게 요청으로 넘기거나(create), 진행 중인 요청에 대표가 덧붙인 조건을 더하거나(amend), 대표 말로 취소한다(cancel). source_message_ids 는 대표가 너에게 쓴 글 번호(#msg_…)다: create 는 그 일을 말한 대표 글(1~5개), amend 는 덧붙인 말을 한 대표 글, cancel 은 그만두라고 한 대표 글. 대표가 PM·팀장에게 직접 보낸 글(팀 소식의 '대표 직접')은 이미 그쪽에 갔으니 create·amend 에서는 받지 않는다(cancel 은 받는다: 대표가 PM 에게 직접 그만하라고 한 요청을 닫을 때). 서버가 대표 원문을 그대로 실으니 고쳐 쓰거나 요약하지 않는다. 같은 첫 대표 글로 다시 부르면 이미 넘긴 요청을 돌려준다(한 글에 든 일이 여럿이면 note 하나에 모두 적어 한 번에 넘기고, 빠뜨린 일은 같은 글로 amend 한다). amend 는 새 요청을 만들지 않고 같은 요청으로 PM 에게 덧붙임을 보낸다(단계 그대로). reply 에 대표에게 할 한 줄을 주면 서버가 바로 대표에게 남긴다(그러면 더 말하지 않고 '네' 한 마디로 끝낸다). 넘긴 뒤 기다리지 않는다.",
+    "대표의 일을 PM 에게 요청으로 넘기거나(create), 진행 중인 요청에 대표가 덧붙인 조건을 더하거나(amend), 대표 말로 취소한다(cancel). source_message_ids 는 대표가 너에게 쓴 글 번호(#msg_…)다: create 는 그 일을 말한 대표 글(1~5개), amend 는 덧붙인 말을 한 대표 글, cancel 은 그만두라고 한 대표 글. 대표가 PM·팀장에게 직접 보낸 글(팀 소식의 '대표 직접')은 이미 그쪽에 갔으니 create·amend 에서는 받지 않는다(cancel 은 받는다: 대표가 PM 에게 직접 그만하라고 한 요청을 닫을 때). 서버가 대표 원문을 그대로 실으니 고쳐 쓰거나 요약하지 않는다. 같은 첫 대표 글로 다시 부르면 이미 넘긴 요청을 돌려준다(한 글에 든 일이 여럿이면 note 하나에 모두 적어 한 번에 넘기고, 빠뜨린 일은 같은 글로 amend 한다). amend 는 새 요청을 만들지 않고 같은 요청으로 PM 에게 덧붙임을 보낸다(단계 그대로). 한 글이 진행 중인 요청 여럿을 손보면 요청마다 amend 하고 note 에 그 요청에 해당하는 말만 적는다. reply 에 대표에게 할 한 줄을 주면 서버가 바로 대표에게 남긴다(그러면 더 말하지 않고 '네' 한 마디로 끝낸다). 넘긴 뒤 기다리지 않는다.",
     z.strictObject({
       action: z.enum(["create", "amend", "cancel"]).describe("create 넘기기 · amend 진행 중 요청에 덧붙이기 · cancel 취소"),
       source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, amend 는 덧붙인 글, cancel 은 그만두라고 한 글"),
@@ -1209,7 +1210,7 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
     "대표에게 말한다(대표 대화에 남는다). 보통의 대화 답은 이 도구 없이 턴 끝 글로 쓴다(서버가 대표에게 남긴다). 이 도구는 구조가 필요할 때만: 소식 전하기(kind 완료·막힘·알림), 결재 카드 잇기(decision_id), 자료 잇기(file_ids), 되묻기·확인의 빠른 답 단추(choices). 이것으로 말했으면 더 말하지 않고 '네' 한 마디로 끝낸다. title 은 한 줄 말, body 는 자세히. report_id 만 주면 이 프로젝트의 보고·알림 글 원본과 자료를 본다(게시하지 않는다).",
     z.strictObject({
       report_id: text.optional().describe("볼 보고·알림 글 id(msg_…). 볼 때는 이 필드만 준다"),
-      kind: z.enum(["완료", "진행", "막힘", "알림"]).optional().describe("보통 진행 · 끝난 일 완료 · 막힌 일 막힘 · 그 밖의 소식 알림"),
+      kind: z.enum(["완료", "진행", "막힘", "알림"]).optional().describe("보통 진행(생략하면 이것, 결재 카드면 알림) · 끝난 일 완료 · 막힌 일 막힘 · 그 밖의 소식 알림"),
       title: foldedLine(300).optional().describe("대표에게 하는 한 줄 말(첫마디)"),
       body: z.string().optional().describe("자세한 말(마크다운)"),
       decision_id: z.string().optional().describe("이 말이 다루는 결재 id(d_...)"),
@@ -1219,11 +1220,13 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
     }).superRefine((a, ctx) => {
       if (a.report_id !== undefined) {
         if ([a.kind, a.title, a.body, a.decision_id, a.file_ids, a.choices].some(v => v !== undefined)) ctx.addIssue({ code: "custom", message: "report_id 조회와 말하기 인자는 함께 줄 수 없습니다" });
-      } else if (a.kind === undefined || a.title === undefined) ctx.addIssue({ code: "custom", message: "말하기에는 kind와 title이 필요합니다" });
+      } else if (a.title === undefined) ctx.addIssue({ code: "custom", message: "말하기에는 title이 필요합니다" });
       if (a.choices && new Set(a.choices.map(c => c.toLowerCase())).size !== a.choices.length) ctx.addIssue({ code: "custom", path: ["choices"], message: "같은 단추를 두 번 쓸 수 없습니다" });
     }),
     (orch, member, a) => {
       requireSecretaryMode(orch, member);
+      // 0.5.0: kind 가 없다고 거절하면 대표의 답이 한 번 왕복만큼 늦어진다(되묻는 말에서 자주 빠졌다). 비서의 말은 거의 진행이다.
+      if (a.report_id === undefined) a = { ...a, kind: a.kind ?? (a.decision_id ? "알림" : "진행") };
       // 0.3.1(3차 실측 사소): title 의 줄바꿈을 편다(목록 줄은 본문 앞으로).
       if (a.title !== undefined) {
         const folded = foldTitleLines(a.title);
@@ -1503,6 +1506,12 @@ function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   return (flags.pm ? PM_VARIANTS[name] : undefined) ?? TOOLS[name];
 }
 
+/** 0.5.0: 칸이 많아 인자 이름을 짐작하기 쉬운 도구. 틀리면 맞는 모양을 함께 돌려준다(어느 칸이 틀렸는지만 알리면 다른 이름으로 다시 틀렸다). */
+const ARG_EXAMPLES: Readonly<Record<string, string>> = {
+  schedule: `${SCHEDULE_CREATE_EXAMPLE} · ${REPEAT_SHAPES} · 바꾸거나 지울 때는 {"action":"update|remove","schedule_id":"…","source_message_ids":["msg_…"],"user_quote":"…"}`,
+  remember: `${REMEMBER_EXAMPLE} · 고치거나 뺄 때는 {"action":"update|remove","memory_id":"…","source_message_id":"msg_…","user_quote":"…"}`,
+};
+
 /** host 는 비서 모드·작업본을 아는 Orchestrator(없으면 PM·작업본이 아닌 것으로 본다. 시험의 가짜 직원 목록). */
 export function listAgentTools(member: Member, host?: { store?: unknown }): AgentToolDef[] {
   const flags = flagsOf(host, member);
@@ -1520,10 +1529,11 @@ export async function handleAgentTool(orch: Orchestrator, member: Member, name: 
   if (member.kind === "secretary" && name !== "post" && openers(orch.store).talkOnly(member)) return { text: ERROR_CODES.opener_talk_only.ko, isError: true };
   const tool = toolFor(member, flags, name as ToolName);
   args = withoutFlowArgs(name, flags, args);
+  if (name === "schedule") args = looseSchedule(args);
   const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? lenientCheckArgs(orch.store, member, name as ToolName, tool.schema as z.ZodType, args) : withoutCheckArgs(member, name as ToolName, args));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "인자"}: ${i.message}`).join("; ");
-    return { text: `인자가 잘못되었습니다. ${issues}`, isError: true };
+    return { text: `인자가 잘못되었습니다. ${issues}${ARG_EXAMPLES[name] ? `\n맞는 모양: ${ARG_EXAMPLES[name]}` : ""}`, isError: true };
   }
   try {
     return await tool.run(orch, member, parsed.data, signal);

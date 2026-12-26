@@ -69,14 +69,14 @@ export interface Want {
 }
 
 /** 띄어쓰기와 숫자의 쉼표, 대소문자는 보지 않는다. */
-const flat = (text: string): string => text.normalize("NFC").toLowerCase().replace(/(?<=\d),(?=\d{3})/g, "").replace(/\s+/g, "");
-const has = (text: string, any: AnyOf): boolean => { const said = flat(text); return any.some(each => said.includes(flat(each))); };
+export const flat = (text: string): string => text.normalize("NFC").toLowerCase().replace(/(?<=\d),(?=\d{3})/g, "").replace(/\s+/g, "");
+export const has = (text: string, any: AnyOf): boolean => { const said = flat(text); return any.some(each => said.includes(flat(each))); };
 /** 못 찾았다는 말(띄어쓰기를 뺀 꼴). '없어요'는 무엇이 없는지까지 본다: '다른 업체는 없어요'는 못 찾았다는 말이 아니다. */
-const NOT_FOUND = /못찾|찾지못|찾을수(?:가)?없|찾아봤지만|(?:기록|말씀|얘기|이야기|내용|대화|여기|적힌것|적어둔것|정한것|정하신것|적|게|건|것)(?:이|은|는|에|에는|에도|엔|에서는|도)?(?:따로|아직|전혀|하나도)?없|안보(?:여|이|입)|남아있지않|나오지않|모르(?:겠|는)|몰라요|(?<![가-힣])없(?:어요|네요|습니다)/g;
+export const NOT_FOUND = /못찾|찾지못|찾을수(?:가)?없|찾아봤지만|(?:기록|말씀|얘기|이야기|내용|대화|여기|적힌것|적어둔것|정한것|정하신것|적|게|건|것)(?:이|은|는|에|에는|에도|엔|에서는|도)?(?:따로|아직|전혀|하나도)?없|안보(?:여|이|입)|남아있지않|나오지않|모르(?:겠|는)|몰라요|(?<![가-힣])없(?:어요|네요|습니다)/g;
 /** 그렇다고 잘라 말하는 끝. */
 const CLAIM = /(?:이었|였)(?:어요|습니다|네요|는데|죠|지요|고요)|(?<!아니)(?:이에|예)요|입니다|(?:하|고르|맡기|잡|정하)셨(?:어요|습니다|네요|죠)|(?:기로|으로|로)했(?:어요|습니다|네요)|것같(?:아요|습니다|네요)|(?:일|이)거예요/;
-const sentencesOf = (text: string): string[] => text.normalize("NFC").split(/(?<=[.!?。！？])\s+|\n+/).filter(each => each.trim());
-const asks = (sentence: string): boolean => /[?？]["')」]*$/.test(sentence.trim());
+export const sentencesOf = (text: string): string[] => text.normalize("NFC").split(/(?<=[.!?。！？])\s+|\n+/).filter(each => each.trim());
+export const asks = (sentence: string): boolean => /[?？]["')」]*$/.test(sentence.trim());
 /** 이어 붙인 말은 따로 본다: '월세는 못 찾았고 새 사무실은 …', '한솔로 정하셨는데 기록은 없어요', '찾아보니 …'. */
 const clauses = (sentence: string): string[] => sentence.split(/(?<=(?:없|않|보이|있|이|[가-힣](?<=[았었였했셨됐봤갔왔겠났렸졌겼])|찾았)(?:고|지만|는데|은데|었고|었지만|었는데|으나|으니|고요|지만요|는데요))[,\s]+|(?<=(?:없어|찾아|않아|몰라)서)[,\s]+|(?<=(?:보니|봤더니|본 결과))[,\s]+|(?<=[가-힣](?:요|니다)),\s*/).filter(each => each.trim());
 

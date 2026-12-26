@@ -36,10 +36,14 @@ export const promiseOf = (db: Database, scheduleId: string): PromiseRow | null =
 export function savePromise(db: Database, row: PromiseRow, change: Partial<PromiseFacts>, now: number): void {
   db.query("UPDATE secretary_openers SET facts_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ ...row.facts, ...change }), now, row.id);
 }
-/** 물음에 늦게 온 '네'를 비서가 읽고 같은 날로 만든 예약이면, 이것도 일을 시키지 않고 알리기만 하게 한다. */
-export function adoptPromise(db: Database, schedule: Pick<Schedule, "id" | "sourceMessageId" | "date">, now: number): void {
-  const row = promiseRows(db, "kind = 'promise' AND key = ? AND answer = 'said' LIMIT 1", schedule.sourceMessageId)[0];
-  if (row && !row.facts.scheduleId && row.facts.when.date === schedule.date) savePromise(db, row, { scheduleId: schedule.id }, now);
+/**
+ * 물음에 대표가 한 말을 비서가 읽고 같은 날로 만든 예약이면, 이것도 일을 시키지 않고 알리기만 하게 한다. sources 는 비서가 댄 근거 글들: 약속한 글이나 그 답 가운데 하나다.
+ * 물음 뒤에 같은 날의 다른 일을 시켰을 수도 있다('내일 10시에 매출 정리해 줘'). 알림으로 바꾸면 그 일을 아무도 하지 않으므로, 약속한 말을 인용한 것이 아니면 같은 일이고 시키는 말(works)이 아닐 때만 한다.
+ */
+export function adoptPromise(db: Database, schedule: Pick<Schedule, "id" | "date" | "title" | "quote" | "sourceMessageId">, sources: readonly string[], works: boolean, now: number): void {
+  const list = JSON.stringify(sources), row = promiseRows(db, "kind = 'promise' AND answer = 'said' AND (key IN (SELECT value FROM json_each(?)) OR answer_message_id IN (SELECT value FROM json_each(?))) ORDER BY created_at DESC LIMIT 1", list, list)[0];
+  if (!row || schedule.sourceMessageId !== row.key && (works || !sameDeed(row.facts, schedule))) return;
+  if (!row.facts.scheduleId && row.facts.when.date === schedule.date) savePromise(db, row, { scheduleId: schedule.id }, now);
 }
 /** 대표가 이미 했거나 그만뒀다. 지난 뒤에 묻지 않는다. 약속을 알리는 예약이 아니면 거짓. */
 export function closePromise(db: Database, scheduleId: string, now: number): boolean {
@@ -51,6 +55,8 @@ export function closePromise(db: Database, scheduleId: string, now: number): boo
 // ---- 약속한 말인가 ----
 /** 대표가 스스로 하겠다는 말끝. 1번 묶음은 그 앞 글자다: '할게'의 할, '하겠다'의 하. */
 const WILL = /([가-힣])\s*(?:게|께|(거)(?:야|예요|에요|라)|(겁)니다|건데)(?![가-힣]*\s*(?:하자|하지))/g;
+/** '정해 줄 테니까 칸부터 만들어 둬', '보내 줄 거니까'. 남의 일이나 짐작('비가 올 테니까')일 수 있어 '내가'가 있을 때만 약속으로 본다. */
+const MEANWHILE = /(?:^|\s)(?:내가|제가|우리가)\s[^.!?\n]*?([가-힣])\s*(?:테니|거니|거라)/g;
 const SHALL = /([가-힣])겠(?:어|습|음|(다))/g;
 /** '보내려고 해', '보낼 예정이야'. 뒤에 다른 말이 이어지면('쓰려고 하니까 만들어 줘') 까닭을 댄 것이다. */
 const PLAN = /([가-힣])려고(?:요|\s*(?:해요?|합니다|생각\s*중(?:이야|이에요|입니다)?))?(?=\s*(?:[.!~…,\n]|$))|([가-힣])\s*예정(?:이야|이에요|입니다|이다|임)?(?=\s*(?:[.!~…,\n]|$))/g;
@@ -69,6 +75,7 @@ export function saysWillDo(text: string): boolean {
     return !ASKED.test(said.slice(match.index! + match[0].length)) && !REFUSES.test(verb) && !HANDS_OVER.test(verb) && !(guess && SUPPOSES.test(verb));
   };
   return [...said.matchAll(WILL)].some(m => closed(m[1]!) && mine(m, !!(m[2] ?? m[3])))
+    || [...said.matchAll(MEANWHILE)].some(m => { const verb = m[0].replace(/\s*(?:테니|거니|거라)$/, ""); return closed(m[1]!) && !REFUSES.test(verb) && !HANDS_OVER.test(verb) && !SUPPOSES.test(verb); })
     || [...said.matchAll(SHALL)].some(m => mine(m, true) && !(m[2] && m[1] === "오")) // '비가 오겠다'
     || [...said.matchAll(PLAN)].some(m => (m[1] !== undefined || closed(m[2]!)) && mine(m, false))
     || ENGLISH.test(said);

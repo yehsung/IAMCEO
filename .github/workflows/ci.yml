@@ -2,7 +2,7 @@
 # 출시 가지는 main 에 넣기 전에 손으로 돌린다: gh workflow run ci --ref <가지>. 통과한 그 커밋을 그대로 main 으로 옮긴다(docs/releasing.md 6절).
 # 불안정한 시험이 릴리스 태그를 민 순간에 처음 드러나지 않게 하려는 것이다.
 # release-mac.ts --upload 는 이 워크플로(또는 release)가 그 커밋에서 성공했는지 확인한다.
-# Bun 은 .bun-version 하나에서 읽는다(로컬 릴리스의 DMG 안 데몬, release.yml 의 CLI 자산과 같은 Bun).
+# Bun 은 .bun-version 하나에서 읽는다(로컬 릴리스의 DMG 안 데몬, release.yml 의 시험과 같은 Bun).
 # iPhone 시험(check.sh ios)은 여기서 돌리지 않는다: xcode-27 이미지에 어떤 iPhone 시뮬레이터가 있는지 확인하지 못했다.
 # 로컬에서만 돈다(check.sh all). 넣으려면 그 이미지의 `xcrun simctl list devices available` 을 먼저 확인한다(docs/releasing.md).
 # 액션은 40자리 커밋으로 고정한다(태그는 옮길 수 있다). 올릴 때는 커밋과 뒤의 판 번호를 함께 바꾼다.

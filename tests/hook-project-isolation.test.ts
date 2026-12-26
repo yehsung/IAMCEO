@@ -160,7 +160,6 @@ describe("MCP 다리(iamceo mcp)", () => {
   test("릴리스 빌드는 컴파일 실행 파일의 .env·bunfig.toml 자동 읽기를 끈다", () => {
     const root = resolve(import.meta.dir, "..");
     const places = [
-      readFileSync(join(root, "scripts", "build-release.ts"), "utf8"),
       readFileSync(join(root, "scripts", "build-native.ts"), "utf8"),
       readFileSync(join(root, "scripts", "check.sh"), "utf8"),
       readFileSync(join(root, "package.json"), "utf8"),

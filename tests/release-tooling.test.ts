@@ -50,8 +50,7 @@ test(".bun-version: 한 줄의 X.Y.Z 이고, 워크플로는 그 파일에서 Bu
     const setups = yml.match(/oven-sh\/setup-bun@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+bun-version-file: \.bun-version/g) ?? [];
     expect(setups.length, workflow).toBe((yml.match(/oven-sh\/setup-bun@/g) ?? []).length);
   }
-  // CLI 자산을 만드는 스크립트와 DMG 를 만드는 스크립트가 같은 파일을 본다.
-  expect(text("scripts/build-release.ts")).toContain('".bun-version"');
+  // DMG 를 만드는 스크립트도 같은 파일을 본다.
   expect(text("scripts/release-mac.ts")).toContain(":.bun-version`");
 });
 
@@ -73,10 +72,22 @@ test("워크플로: 저장소에 쓰는 권한은 초안을 만드는 작업에�
   }
   // 넘긴 이름과 올리는 이름이 같다.
   const passed = release.jobs.release!.steps.find(step => step.uses?.includes("upload-artifact"))!.with as { name: string; path: string };
-  const [take, , publish] = release.jobs.draft!.steps;
+  const [take, publish, ...more] = release.jobs.draft!.steps;
+  expect(more).toEqual([]);
   expect(take!.with!.name).toBe(passed.name);
-  for (const file of passed.path.trim().split("\n")) expect(publish!.run).toContain(` ${file.trim().replace("dist/release/", "")} `);
-  expect(publish!.run).toContain(" --draft ");
+  const files = passed.path.trim().split("\n").map(file => file.trim());
+  expect(publish!.run).toStartWith(`cd assets && gh release create "$GITHUB_REF_NAME" ${files.join(" ")} --verify-tag --draft `);
+  // 저장소에 있는 글만 붙인다: 만들지 않은 파일을 넘기면 워크플로가 태그를 민 뒤에야 실패한다.
+  expect(files).toEqual(["LICENSE", "THIRD-PARTY-NOTICES.md"]);
+  for (const file of files) expect(existsSync(join(root, file)), file).toBe(true);
+});
+
+test("릴리스: 명령줄 실행 파일은 붙이지 않는다. SHA256SUMS 에는 DMG 한 줄만 적는다", () => {
+  // 0.4.0 까지 붙인 iamceo-darwin-* 을 받는 것은 v0.1.0 의 설치 스크립트뿐이었다. Homebrew·install.sh·iamceo upgrade 는 DMG 만 받는다.
+  for (const file of ["scripts/release-mac.ts", "install.sh", "server/lifecycle/release.ts", "packaging/homebrew/Casks/iamceo.rb"]) expect(text(file), file).not.toContain("iamceo-darwin");
+  const yml = text(".github/workflows/release.yml").split("\n").filter(line => !line.trim().startsWith("#")).join("\n");
+  expect(yml).not.toMatch(/iamceo-darwin|SHA256SUMS|build:release/);
+  expect(text("scripts/release-mac.ts")).toContain('writeFileSync(join(out, "SHA256SUMS"), `${digest}  ${dmgName}\\n`);');
 });
 
 test("tap 작성자: GitHub noreply 주소만 받는다. 환경 변수가 먼저, 없으면 릴리스 커밋의 작성자", () => {
@@ -208,6 +219,9 @@ test("release dry-run: 공증한 DMG 를 마운트해 안의 데몬을 띄워 �
   expect(result.output).toContain("/IAMCEO.app/Contents/Resources/runtime/iamceo");
   expect(result.output).toContain("Fixture <GitHub noreply address>");
   expect(result.output).toContain("never the GitHub contents API");
+  // 초안의 옛 체크섬을 받아 합치지 않는다. 올리는 것은 DMG 와 새 SHA256SUMS 둘이다.
+  expect(result.output).not.toContain("'gh' 'release' 'download'");
+  expect(result.output.split("\n").find(line => line.includes("'gh' 'release' 'upload'"))).toMatch(/dist\/release\/IAMCEO-[\d.]+-arm64\.dmg' '[^']*dist\/release\/SHA256SUMS' '--clobber'$/);
   expect(result.output).not.toContain(NOREPLY);
   // dry-run 은 git 읽기 말고 아무것도 실행하지 않는다.
   expect(f.calls().every(call => call.startsWith("git rev-parse") || call.startsWith("git show"))).toBe(true);

@@ -1,4 +1,5 @@
-# v* 태그는 CLI 자산이 있는 draft만 만든다. draft는 latest를 바꾸지 않는다.
+# v* 태그는 라이선스 글만 붙은 draft를 만든다. draft는 latest를 바꾸지 않는다.
+# 명령줄 실행 파일(iamceo-darwin-*)은 0.4.0 까지만 붙였다. iamceo 명령은 DMG 의 앱 안에 있다. DMG 와 SHA256SUMS 는 release-mac.ts 가 올린다.
 # 감독자: 같은 태그를 release-mac.ts --ref vX.Y.Z --upload 로 빌드/서명/공증/첨부,
 # DMG와 설치를 확인한 다음 gh release edit vX.Y.Z --draft=false --latest 로 공개한다.
 # release-mac.ts --upload --publish 는 확인을 마친 감독자용 선택 경로다.
@@ -64,7 +65,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      # CLI 자산은 .bun-version 의 Bun 으로 만든다. 감독자 Mac 의 release-mac.ts 도 같은 파일로 DMG 안 데몬의 Bun 을 확인한다.
+      # 시험도 DMG 안 데몬을 만드는 것과 같은 Bun(.bun-version)으로 돈다. 감독자 Mac 의 release-mac.ts 가 같은 파일로 확인한다.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -79,18 +80,12 @@ jobs:
         # check.sh supplies IAMCEO_TEST=1, temporary HOME/IAMCEO_HOME, port 0,
         # non-live socket paths and fake provider/core executables.
         run: bun run test:server
-      - run: bun run build:release
-      - run: test "$(dist/release/iamceo-darwin-arm64 version)" = "${GITHUB_REF_NAME#v}"
-      - run: cp LICENSE THIRD-PARTY-NOTICES.md dist/release/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-assets
           path: |
-            dist/release/iamceo-darwin-arm64
-            dist/release/iamceo-darwin-x64
-            dist/release/SHA256SUMS
-            dist/release/LICENSE
-            dist/release/THIRD-PARTY-NOTICES.md
+            LICENSE
+            THIRD-PARTY-NOTICES.md
           if-no-files-found: error
           retention-days: 3
   draft:
@@ -105,10 +100,8 @@ jobs:
         with:
           name: release-assets
           path: assets
-      - name: 넘겨받은 파일이 만든 것과 같은지
-        run: cd assets && sha256sum --check --strict SHA256SUMS
       - name: 릴리스
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: cd assets && gh release create "$GITHUB_REF_NAME" iamceo-darwin-arm64 iamceo-darwin-x64 SHA256SUMS LICENSE THIRD-PARTY-NOTICES.md --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes
+        run: cd assets && gh release create "$GITHUB_REF_NAME" LICENSE THIRD-PARTY-NOTICES.md --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes

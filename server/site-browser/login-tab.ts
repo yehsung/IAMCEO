@@ -1,9 +1,9 @@
 // 0.4.0: 대화창에서 사이트 로그인 — 로그인 하나가 쓰는 탭(SiteTab). 아이디와 비밀번호를 넣는 곳은 여기뿐이다.
 //
-// 비밀 값의 길: 바이트 그대로 Tab.secret → CdpPipe.sendSecret 으로 한 번 가고, 부른 쪽(sessions.ts)이 덮는다. 화면 안의 코드에도 인자에도 싣지 않는다.
-// 넣기 바로 앞에 주소·https·칸의 종류를 다시 보고, 넣은 뒤에 초점이 다른 칸으로 옮겨 갔으면 비우고 실패로 본다.
+// 비밀 값의 길: 바이트 그대로 Tab.secret → CdpPipe.sendSecret 으로 한 번 가고, 부른 쪽(sessions.ts)이 덮는다. 화면에서는 사이트와 떨어진 세계의 우리 함수(typeField)만 받는다.
+// 넣기 바로 앞에 주소·https·칸의 종류를 다시 보고, 초점을 주는 것과 넣는 것을 그 문서 안에서 한 번에 한다: 로그인 화면에 끼워진 다른 사이트의 틀이 초점을 뺏어도 값이 그리로 가지 않는다.
 import type { SiteLoginInput } from "../../shared/types.ts";
-import { checkField, clearSecrets, filledField, focusOf, lookFrame, markedField, mergeLooks, readyField, type PageLook } from "../site-login/page-code.ts";
+import { checkField, clearSecrets, filledField, focusOf, lookFrame, markedField, mergeLooks, readyField, typeField, type PageLook } from "../site-login/page-code.ts";
 import { BrowserGone, PageFailed, type PutInput, type PutResult, type Seen, type SiteTab, type ViewShot } from "../site-login/port.ts";
 import type { OwnBrowser } from "./browser.ts";
 import { CdpError } from "./pipe.ts";
@@ -31,8 +31,10 @@ export class LoginTab implements SiteTab {
 
   // ---- 열기 ----
   private async visit(url: string): Promise<{ tab: Tab; look: PageLook }> {
-    const until = Date.now() + OPEN_MS, tab = await this.browser.loginTab();
+    const until = Date.now() + OPEN_MS, [tab, may] = await Promise.all([this.browser.loginTab(), this.browser.mayOpen(url)]);
     try {
+      // 이름은 공개인데 이 Mac 이나 집 안을 가리킨다. 넘어간 뒤의 주소까지는 보지 않는다: 요청을 가로채면 비밀번호가 실려 온다(docs/security.md).
+      if (!may) throw new PageFailed();
       // 둘을 함께 열다 하나가 실패해 닫힌 뒤에 뜬 것이다.
       if (this.over) throw new BrowserGone("끝난 세션");
       if (await tab.navigate(url, OPEN_MS) !== "ok") throw new PageFailed();
@@ -87,13 +89,12 @@ export class LoginTab implements SiteTab {
 
   // ---- 넣기 ----
   /** 표시된 칸을 찾아 넣어도 되는지 보고 초점을 준다. */
-  private async ready(tab: Tab, name: string, origin: string, onlyPassword: boolean): Promise<{ frame: TabFrame; length: number } | PutResult> {
+  private async ready(tab: Tab, name: string, origin: string, onlyPassword: boolean): Promise<TabFrame | PutResult> {
     for (const frame of await tab.frames()) {
       const check = await tab.run(frame, checkField, name, origin, onlyPassword, this.allowLocal).catch(() => "none" as const);
       if (check === "none") continue;
       if (check !== "ok") return check;
-      const length = await tab.run(frame, readyField, name, !name.startsWith("focus-"));
-      return length >= 0 ? { frame, length } : "failed";
+      return await tab.run(frame, readyField, name, !name.startsWith("focus-")) >= 0 ? frame : "failed";
     }
     return "none";
   }
@@ -104,10 +105,12 @@ export class LoginTab implements SiteTab {
   async fillId({ mark, origin, id, press }: { mark: string; origin: string; id: string; press: boolean }): Promise<PutResult> {
     const tab = await this.main(), name = `id-${mark}`;
     try {
-      const found = await this.ready(tab, name, origin, false);
-      if (typeof found === "string") return found;
-      try { await tab.type(id, found.frame.sessionId); } catch { return "failed"; }
-      if (press) await this.go(tab, found.frame, mark, name);
+      const frame = await this.ready(tab, name, origin, false);
+      if (typeof frame === "string") return frame;
+      const got = await tab.run(frame, typeField, id, origin, name, 0).catch(() => "failed" as const);
+      if (typeof got === "string") return got;
+      if (!got.put) return "failed";
+      if (press) await this.go(tab, frame, mark, name);
       return "sent";
     } catch (error) { throw plain(error); }
   }
@@ -115,26 +118,23 @@ export class LoginTab implements SiteTab {
     const main = await this.main(), tab = input.field === "focus" ? this.at && !this.at.closed ? this.at : null : main, name = `${input.field}-${input.mark}`;
     if (!tab) return "none";
     try {
-      const found = await this.ready(tab, name, input.origin, !!input.onlyPassword);
-      if (typeof found === "string") return found;
-      const { frame, length } = found;
-      if (input.boxes) {
-        // 한 자리씩 나뉜 칸은 사이트가 글자마다 다음 칸으로 옮긴다.
-        for (let i = 0; i < secret.length;) {
-          let end = i + 1;
-          while (end < secret.length && (secret[end]! & 0xc0) === 0x80) end++;
-          await tab.secret(secret.subarray(i, end), frame.sessionId);
-          await Bun.sleep(30);
-          i = end;
-        }
-      } else await tab.secret(secret, frame.sessionId);
+      const frame = await this.ready(tab, name, input.origin, !!input.onlyPassword);
+      if (typeof frame === "string") return frame;
+      let got = await tab.secret(frame, input.boxes ? secret.subarray(0, letter(secret, 0)) : secret, typeField, input.origin, name, 0);
+      // 한 자리씩 나뉜 칸은 사이트가 글자마다 다음 칸으로 옮긴다. 그사이 다른 화면으로 넘어갔으면(그 화면의 우리 자리가 없어졌으면) 남은 글자를 치지 않는다.
+      if (input.boxes) for (let i = letter(secret, 0); typeof got !== "string"; i = letter(secret, i)) {
+        await Bun.sleep(30);
+        if (i >= secret.length) break;
+        got = await tab.secret(frame, secret.subarray(i, letter(secret, i)), typeField, input.origin, null, got.doc).catch((error: unknown) => { if (error instanceof CdpError && error.why === "refused") return "moved" as const; throw error; });
+      }
+      if (typeof got === "string") { await this.clearIn(tab); return got; }
       const after = await tab.run(frame, checkField, name, input.origin, false, this.allowLocal).catch(() => "none" as const);
       // 다 치자 스스로 넘어가는 화면이 있다. 넣은 것은 분명하므로 결과를 보러 간다.
       if (after === "none") return "sent";
       if (after === "moved" || after === "insecure") { await this.clearIn(tab); return "moved"; }
       const filled = await tab.run(frame, filledField, name).catch(() => null);
-      // 다 채우면 다음 칸으로 옮기는 화면은 괜찮다: 그 칸의 글자 수가 달라졌다. 그대로면 글이 다른 칸에 들어간 것이다.
-      if (!input.boxes && filled && !(filled.length > 0 && (filled.focused || filled.length !== length))) { await tab.run(frame, clearFocused).catch(() => undefined); await this.clearIn(tab); return "failed"; }
+      // 다 채우면 다음 칸으로 옮기는 화면은 괜찮다: 그 칸의 글자 수가 달라졌다(put). 그대로면 사이트가 받지 않은 것이다.
+      if (!input.boxes && filled && !(filled.length > 0 && got.put)) { await tab.run(frame, clearFocused).catch(() => undefined); await this.clearIn(tab); return "failed"; }
       if (input.field !== "focus") await this.go(tab, frame, input.mark, name);
       return "sent";
     } catch (error) { throw plain(error); }
@@ -205,6 +205,9 @@ export class LoginTab implements SiteTab {
     try { await this.back(); if (this.tab) await this.browser.dropTab(this.tab); } finally { this.tab = null; this.done(); }
   }
 }
+
+/** i 에서 시작하는 글자(UTF-8) 다음의 자리. */
+const letter = (bytes: Uint8Array, i: number): number => { do i++; while (i < bytes.length && (bytes[i]! & 0xc0) === 0x80); return i; };
 
 /* eslint-disable */
 /** 초점이 있는 칸을 비운다(비밀 값이 엉뚱한 칸에 들어갔을 수 있다). */

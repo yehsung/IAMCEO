@@ -69,11 +69,15 @@ export class CdpPipe {
     if (!this.over) this.write(encoder.encode(`${JSON.stringify({ id, method, params: params ?? {}, ...(sessionId ? { sessionId } : {}) })}\0`)).catch(() => this.end());
     return answer;
   }
-  /** 초점이 있는 칸에 비밀 값을 친다(Input.insertText). secret 은 부른 쪽이 지운다. 줄바꿈과 제어 글자는 부르기 전에 걸러져 있어야 한다. */
-  async sendSecret(sessionId: string, secret: Uint8Array): Promise<void> {
-    const { id, answer } = this.expect("Input.insertText", sessionId, {});
+  /**
+   * 비밀 값을 화면 하나(to.contextId)에서 도는 우리 함수의 첫 인자로 준다. secret 은 부른 쪽이 지운다. 줄바꿈과 제어 글자는 부르기 전에 걸러져 있어야 한다.
+   * '초점이 있는 곳에 치라'(Input.insertText)로 보내지 않는다: 그 순간 초점을 가진 다른 사이트의 틀에 써진다(재 봄).
+   */
+  async sendSecret(sessionId: string, secret: Uint8Array, to: { contextId: number; code: string; rest: readonly unknown[] }): Promise<any> {
+    const { id, answer } = this.expect("Runtime.callFunctionOn", sessionId, {});
     if (this.over) return answer;
-    const head = encoder.encode(`{"id":${id},"method":"Input.insertText","sessionId":${JSON.stringify(sessionId)},"params":{"text":"`), tail = encoder.encode('"}}\0');
+    const head = encoder.encode(`{"id":${id},"method":"Runtime.callFunctionOn","sessionId":${JSON.stringify(sessionId)},"params":{"functionDeclaration":${JSON.stringify(to.code)},"executionContextId":${to.contextId},"returnByValue":true,"arguments":[{"value":"`);
+    const tail = encoder.encode(`"}${to.rest.map(value => `,{"value":${JSON.stringify(value)}}`).join("")}]}}\0`);
     let extra = 0;
     for (const b of secret) if (b === 0x22 || b === 0x5c) extra++;
     const bytes = new Uint8Array(head.length + secret.length + extra + tail.length);
@@ -82,7 +86,7 @@ export class CdpPipe {
     for (const b of secret) { if (b === 0x22 || b === 0x5c) bytes[at++] = 0x5c; bytes[at++] = b; }
     bytes.set(tail, at);
     try { await this.write(bytes); } catch { this.end(); } finally { bytes.fill(0); }
-    await answer;
+    return answer;
   }
   private async write(bytes: Uint8Array): Promise<void> { await this.io.write(bytes); }
 

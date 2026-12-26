@@ -68,6 +68,28 @@ test("팀의 탭은 이 Mac 과 집 안의 주소를 열지 못한다. 보내기
   expect(chrome.sent("Fetch.failRequest").map(m => m.params.requestId).sort()).toEqual(["1", "3"]);
 });
 
+test("나뉜 번호 칸: 글자마다 하나씩 치고, 그사이 다른 화면으로 넘어가면 남은 글자를 치지 않는다", async () => {
+  const { chrome, browser } = setup(), tab = await browser.session(), origin = "https://login.example.co.kr", typed = () => chrome.sent("Runtime.callFunctionOn").map(m => m.params.arguments.map((a: any) => a.value)); await tab.open(`${origin}/`);
+  const put = () => { chrome.lines.length = 0; return tab.put({ field: "code", mark: "k", origin, boxes: true }, new TextEncoder().encode("4한8")); };
+  expect(await put()).toBe("sent"); expect(typed()).toEqual([["4", origin, "code-k", 0], ["한", origin, null, 1], ["8", origin, null, 1]]);
+  // 주소가 달라졌다고 답하거나, 그 화면의 우리 자리가 없어졌다.
+  for (const gone of ["moved", "refused"]) { let n = 0; chrome.page.typeField = () => n++ ? gone : { doc: 1, put: true }; expect([gone, await put()]).toEqual([gone, "moved"]); expect(typed()).toHaveLength(2); }
+  await tab.close();
+});
+
+test("아이디도 넣은 뒤에 들어갔는지 본다", async () => {
+  const { chrome, browser } = setup(), tab = await browser.session(), origin = "https://login.example.co.kr"; await tab.open(`${origin}/`);
+  const fill = () => tab.fillId({ mark: "k", origin, id: "who", press: false }); expect(await fill()).toBe("sent");
+  chrome.page.typeField = { doc: 1, put: false }; expect(await fill()).toBe("failed"); chrome.page.typeField = "moved"; expect(await fill()).toBe("moved"); await tab.close();
+});
+
+test("로그인 화면도 공개 이름이 집 안을 가리키면 열지 않는다. 다른 탭처럼 요청을 가로채지는 않는다", async () => {
+  const { chrome, browser } = setup({ allow: async url => url.hostname !== "rebind.example.com" }), tab = await browser.session();
+  for (const work of [tab.open("https://rebind.example.com/"), tab.peek("https://rebind.example.com/")]) expect(await work.then(() => "열림", e => e.constructor.name)).toBe("PageFailed");
+  expect(chrome.sent("Page.navigate")).toEqual([]); expect(chrome.tabs.size).toBe(0);
+  await tab.open("https://login.example.co.kr/"); expect(chrome.sent("Fetch.enable")).toEqual([]); await tab.close();
+});
+
 test("멈춘 탭은 그 탭만 닫히고, 브라우저가 죽으면 모두 닫힌 뒤 다시 켜지며, 되풀이해 죽으면 쉰다", async () => {
   const { chrome, browser } = setup(), a = await browser.openTeam("a"), b = await browser.openTeam("b");
   chrome.mute.add(`Page.getLayoutMetrics ${chrome.tabs.get(a.targetId)!.sessionId}`);

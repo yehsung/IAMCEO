@@ -134,7 +134,12 @@ export class FakeChrome {
       case "Accessibility.getFullAXTree": return say({ nodes: this.ax[sessionId!] ?? [] });
       case "DOM.getDocument": return say({ root: { backendNodeId: 1 } });
       case "Runtime.evaluate": return say({ result: { value: this.inPage(String(params.expression), tab?.url ?? "") } });
-      case "Input.insertText": return this.failInsert ? pipe.say({ id, error: { message: `넣지 못함: ${params.text}` }, sessionId }) : say();
+      // 비밀 값은 우리 함수(typeField)의 첫 인자로 온다.
+      case "Runtime.callFunctionOn": {
+        if (!/^function typeField\(/.test(params.functionDeclaration)) return say();
+        if (this.failInsert) return pipe.say({ id, error: { message: `넣지 못함: ${params.arguments[0].value}` }, sessionId });
+        const value = this.inPage(`(${params.functionDeclaration})`, tab?.url ?? ""); return value === "refused" ? pipe.say({ id, error: { message: "Cannot find context with specified id" }, sessionId }) : say({ result: { value } });
+      }
       case "Storage.getCookies": return say({ cookies: this.cookies });
       default: return say();
     }
@@ -143,7 +148,7 @@ export class FakeChrome {
     const name = /^\((?:async )?function (\w+)/.exec(code)?.[1];
     if (name === "lookFrame") { const { origin, pathname: path } = new URL(url); return { origin, path, doc: 1, loaded: true, passwords: 1, id: true, code: false, codeBoxes: 0, change: false, logout: false, captcha: false, keypad: false, action: true, area: 100_000 }; }
     if (name && name in this.page) { const value = this.page[name]; return typeof value === "function" ? value() : value; }
-    return name === "checkField" ? "ok" : name === "readyField" ? 0 : name === "filledField" ? { length: 5, focused: true } : null;
+    return name === "checkField" ? "ok" : name === "readyField" ? 0 : name === "filledField" ? { length: 5, focused: true } : name === "typeField" ? { doc: 1, put: true } : null;
   }
   /** 이 가짜를 띄우는 브라우저. 실행 파일 자리에는 빈 파일을 둔다. */
   browser(home: string, more: Partial<OwnBrowserOptions> = {}): OwnBrowser {

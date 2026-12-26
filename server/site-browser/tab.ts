@@ -12,7 +12,7 @@ import { fieldOf, listFields, pickFields, secretFields, secretKind, veilField, v
 export type TabOwner = "login" | `team:${string}`;
 export interface TabHost {
   send(method: string, params: Record<string, unknown>, sessionId?: string, options?: SendOptions): Promise<any>;
-  secret(sessionId: string, bytes: Uint8Array): Promise<void>;
+  secret(sessionId: string, bytes: Uint8Array, to: { contextId: number; code: string; rest: readonly unknown[] }): Promise<any>;
   /** 이 탭이 여는 문서의 주소를 보내기 전에 본다(팀 탭만). */
   allowed(tab: Tab, url: string): Promise<boolean>;
 }
@@ -518,9 +518,12 @@ export class Tab {
     const key = KEYS[name], send = (type: string, more: Record<string, unknown>) => this.host.send("Input.dispatchKeyEvent", { type, ...more }, sessionId, { soft: true });
     await this.input([send("text" in key ? "keyDown" : "rawKeyDown", key), send("keyUp", { key: key.key, code: key.code, windowsVirtualKeyCode: key.windowsVirtualKeyCode })]);
   }
-  /** 초점이 있는 칸에 친다. 비밀 값은 secret 으로만 친다. */
-  async type(text: string, sessionId = this.sessionId): Promise<void> { await this.host.send("Input.insertText", { text }, sessionId); }
-  secret(bytes: Uint8Array, sessionId = this.sessionId): Promise<void> { return this.host.secret(sessionId, bytes); }
+  /** 비밀 값을 첫 인자로 주며 프레임에서 fn 을 부른다. 비밀 값은 이 길로만 간다. */
+  async secret<T>(frame: TabFrame, bytes: Uint8Array, fn: (value: string, ...rest: any[]) => T, ...rest: unknown[]): Promise<T> {
+    const got = await this.host.secret(frame.sessionId, bytes, { contextId: frame.contextId, code: String(fn), rest });
+    if (got.exceptionDetails) throw new CdpError("Runtime.callFunctionOn", "refused");
+    return got.result?.value;
+  }
 
   // ---- 그 밖에 ----
   /** 화면이 다른 앱을 열려다 막힌 스킴(없으면 빈 글). 화면을 그대로 두고 막은 것은 한 번만 준다. */

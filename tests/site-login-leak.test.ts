@@ -87,7 +87,9 @@ test("넣는 호출: 비밀 값은 관으로 한 번만 가고 인자·환경·�
     await tab.close();
     const holds = chrome.lines.filter(line => line.includes(PASSWORD));
     expect(holds.length).toBeGreaterThanOrEqual(1);
-    expect(holds.every(line => JSON.parse(line).method === "Input.insertText")).toBe(true);
+    // 떨어진 세계의 우리 함수에 첫 인자로만 간다. '초점이 있는 곳에 치라'고 시키면 다른 사이트의 틀이 초점을 뺏어 받아 간다.
+    for (const line of holds) { const { method, params } = JSON.parse(line); expect([method, params.arguments[0].value, line.split(PASSWORD).length]).toEqual(["Runtime.callFunctionOn", PASSWORD, 2]); expect(params.functionDeclaration).toStartWith("function typeField("); }
+    expect(chrome.sent("Input.insertText")).toEqual([]);
     // 인자와 환경에는 비밀번호도 아이디도 없고, 환경에는 이 서버의 것이 하나도 넘어가지 않는다.
     expect(JSON.stringify(chrome.starts)).not.toContain(PASSWORD); expect(JSON.stringify(chrome.starts)).not.toContain(WHO);
     expect(Object.keys(chrome.starts[0]!.env).filter(key => /^(IAMCEO|CLAUDE|ANTHROPIC|CHROME)/.test(key))).toEqual([]);

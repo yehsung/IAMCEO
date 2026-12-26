@@ -9,7 +9,7 @@ import type { AnswerReq, Attachment, Decision, Delivery, Member, Message, Messag
 import { textRef } from "../../shared/server-text.ts";
 import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAmend, formatRequestAmendCancel, formatSystem, instructionTask, isCleanupTask, normalizeQuote, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "../delivery-text.ts";
 import { newId } from "../db.ts";
-import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
+import { isHold, namedItems } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
 import { requireFreshWords } from "../owner-fresh.ts";
@@ -26,7 +26,8 @@ import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../s
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
-import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
+import { ApiError, type Store } from "../store.ts";
+import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
 import { answerFiles, confirmedDecision, saidOverFile } from "../viewed-file.ts";
 import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteAmendmentCancelled, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
 
@@ -1148,17 +1149,6 @@ export function linkAssignment(store: Store, assignedBy: Member, delivery: Deliv
   return ids;
 }
 
-/** 보고 보완 글이 잇는 앞 실행(Store.hasReportMessage 와 같은 표지). */
-const SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의/;
-/** turnDeliveryIds 가 앞 실행을 거슬러 올라가는 단계 한도(결재 답 → 그 결재를 연 실행 → … 가 끝없이 이어지지 않게). */
-const TURN_CHAIN_MAX = 6;
-
-/** 이 팀장이 at 에 돌던(또는 그 직전에 시작한) 실행. 결재를 연 실행을 찾을 때 쓴다. */
-function executionAt(store: Store, memberId: string, at: string): ExecutionJournal | null {
-  const row = store.db.query("SELECT run_id FROM execution_journal WHERE member_id = ? AND created_at <= ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(memberId, at) as { run_id: string } | null;
-  return row ? store.getExecutionJournal(row.run_id) : null;
-}
-
 /**
  * 이 팀장의 지금 턴(끝나지 않은 실행)에 실린 전달과, 그 턴이 이어 가는 앞 실행의 전달.
  * - 보고 보완 글('[시스템] 보고 보완: 실행 <run>의 …')이면 그 앞 실행.
@@ -1174,35 +1164,6 @@ export function decisionRequestId(store: Store, decision: Pick<Decision, "projec
   const run = decision.memberId ? executionAt(store, decision.memberId, decision.createdAt) : null;
   const requests = run ? openRequestsOf(store, decision.projectId, chainDeliveryIds(store, run.memberId, [run])) : [];
   return requests.length === 1 ? requests[0]!.id : null;
-}
-
-/** 이 실행들에 실린 전달과, 보고 보완·결재 답으로 그 실행들이 이어 가는 앞 실행의 전달(turnDeliveryIds 의 몸). 실행을 닫은 뒤면 부르는 쪽이 그 턴의 전달을 준다. */
-export function chainDeliveryIds(store: Store, memberId: string, runs: readonly Pick<ExecutionJournal, "runId" | "deliveryIds">[]): Set<string> {
-  const member = { id: memberId };
-  const ids = new Set(runs.flatMap(run => run.deliveryIds));
-  const seen = new Set(runs.map(run => run.runId));
-  const checked = new Set<string>();
-  for (let hop = 0; hop < TURN_CHAIN_MAX; hop++) {
-    let grew = false;
-    for (const id of [...ids]) {
-      if (checked.has(id)) continue;
-      checked.add(id);
-      const delivery = store.getDelivery(id);
-      let run: ExecutionJournal | null = null;
-      if (delivery?.kind === "system") {
-        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1];
-        run = source ? store.getExecutionJournal(source) : null;
-      } else if (delivery?.kind === "answer" && (delivery.refType === "decision" || partialAnswerOf(delivery))) {
-        const decision = store.getDecision(partialAnswerOf(delivery)?.decisionId ?? delivery.refId ?? "");
-        run = decision?.memberId === member.id ? executionAt(store, member.id, decision.createdAt) : null;
-      }
-      if (!run || run.memberId !== member.id || seen.has(run.runId)) continue;
-      seen.add(run.runId);
-      for (const earlier of run.deliveryIds) if (!ids.has(earlier)) { ids.add(earlier); grew = true; }
-    }
-    if (!grew) break;
-  }
-  return ids;
 }
 
 /** 이 직원의 지금 턴이 시작한 때(끝나지 않은 실행 가운데 가장 이른 것). 턴이 없으면 null. */

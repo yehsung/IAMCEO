@@ -670,6 +670,11 @@ export async function startFakeCore(options: FakeCoreOptions) {
      * 내려간 동안의 요청은 calls 에 남지 않는다(받은 적이 없다).
      */
     async setRefusing(refusing: boolean) { await (refusing ? unlisten() : listen()); },
+    /**
+     * 엔진이 강제로 죽었다(kill -9·충돌·전원 꺼짐): 소켓 파일만 남고 듣는 쪽이 없다. 되돌릴 때는 setRefusing(false) 를 부른다.
+     * 이때의 연결 오류를 Bun 1.3 은 ENOENT, 1.4 는 ECONNREFUSED 로 알린다.
+     */
+    async leaveDeadSocket() { await unlisten(); await deadSocket(socketPath); },
     setDirectives(directives: string) { state.directives = directives; },
     setScript(script: FakeScriptRule[]) { state.script = script; },
     setOnTurn(fn: FakeCoreOptions["onTurn"] | null) { state.onTurn = fn ?? null; },
@@ -685,6 +690,14 @@ export async function startFakeCore(options: FakeCoreOptions) {
   };
 }
 export type FakeCore = Awaited<ReturnType<typeof startFakeCore>>;
+
+/** 듣는 쪽이 없는 소켓 파일을 남긴다. 이름을 바꾼 뒤 닫으면 Bun 이 처음 이름만 지운다. 하위 프로세스를 띄워 죽이지 않아도 된다. */
+export async function deadSocket(path: string): Promise<void> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(`${path}.new`, resolve); });
+  renameSync(`${path}.new`, path);
+  await new Promise<void>(resolve => server.close(() => resolve()));
+}
 
 export interface CoreSetupOptions {
   /** IAMCEO 홈(DB·설정·실행 파일). 넘기면 그 폴더를 그대로 쓴다(재시작 시험). 프로젝트 폴더도 기본은 이곳이다. */

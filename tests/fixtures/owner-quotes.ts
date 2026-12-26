@@ -2,6 +2,7 @@
 // 대표 글이 근거로 실리는 길을 한 번씩 지나게 하고, 팀장·PM·비서의 줄에 쌓인 글과 도구의 답을 모은다. 번호와 때만 차례 이름으로 바꾼다.
 // 기준본(owner-quotes.json)은 이 파일을 판정이 없던 743a635 의 코드에서 돌려 만들었다. 시험은 tests/schedule-consent.test.ts 에 있다.
 // 0.4.0: 프로젝트가 처음부터 비서와 시작하므로 PM 에게 가던 '비서 모드가 켜져' 알림 한 줄은 기준본에서 뺐다.
+// 0.5.0: 팀이 적은 까닭이 대표나 서버의 말로 읽히지 않게 따옴표로 싸고 '적은 까닭'을 붙인다(server/flows/member.ts closeAsk). 기준본의 닫힘 알림 두 줄만 그에 맞췄다.
 import { ownerSays, secretaryOn, started, until, withWorker } from "../secretary-fixture.ts";
 
 /** 번호(접두어_…)는 처음 나온 차례로, 시각은 T 로 바꾼다. */

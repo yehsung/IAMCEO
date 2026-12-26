@@ -89,7 +89,7 @@ import type { Config } from "./config.ts";
 import { briefly, type AgentToolDef, type AgentToolResult, type AskWaitResult, type OrchestratorApi } from "./orchestrator-api.ts";
 import { josa, renderRole, type RoleVars } from "./roles.ts";
 import { noteCommitRuleChange, noteOwnerAddressChange, noteOwnerMemoryChange, notePmRefusesPeers, noteRulesAfterCompact, noteSecretaryModeChange, noteStaleOwnerAddress, noteStaleOwnerMemory, noteReturnedMemory, dropMemoryNotice, projectRules, takeMemoryNotice, takeRuleNotice } from "./project-rules.ts";
-import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
+import { coreAbsent, CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, InterruptReason, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
 import type { DeliveryRecoveryRequest, DeliveryRecoveryResult, MemberTools, MemberToolsReq, ProjectDeleteWorktrees, WorktreeArchiveResult, WorktreeOutputs, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeRecord } from "../shared/types.ts";
@@ -121,7 +121,7 @@ import { earlierWorkReports, staysLead } from "./secretary-carry.ts";
 import { isPm, PM_LABEL, pmLabelRef, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupplementHead, secretarySupplementText, stripInternalIds, tellOwnerLine } from "./secretary.ts";
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
 import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruction, planItems, progressAfterReturn, takeOpenItemsNotice, unansweredLine } from "./flows/checks.ts";
-import { chainDeliveryIds, checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
+import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
 import { clipLine, MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
 import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, newsUntold, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
 import { aiBlocked } from "./ai-pick.ts";
@@ -157,6 +157,7 @@ import { remindForget } from "./forget-follow.ts";
 import { notesOn } from "./project-notes.ts";
 import { mayRecall } from "./recall-may.ts";
 import { maySchedule, promisesOn, talkRoleOf, type ScheduleOfferArgs } from "./schedule-tool.ts";
+import { chainDeliveryIds } from "./turn-chain.ts";
 import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
 import { isMemoryNotice } from "./owner-memory-text.ts";
 import { isStorageFull } from "./storage-errors.ts";
@@ -1359,7 +1360,7 @@ export class Orchestrator implements OrchestratorApi {
         } catch (error) {
           this.terminal.noteEngine(null);
           this.terminal.noteCoreRefused(error instanceof CoreError && error.causeCode === "ECONNREFUSED");
-          return error instanceof CoreError && error.causeCode === "ENOENT" && error.deliveryEffect === "not_written" ? "absent" : "unknown";
+          return coreAbsent(error) ? "absent" : "unknown";
         }
       },
       startOwned: () => ensureCoreServer({ coreBin: this.config.coreBin, socketPath: this.coreSocket(), session: "iamceo", stateDir: join(this.config.home, "core-state"), configDir: join(this.config.home, "core-config") }),

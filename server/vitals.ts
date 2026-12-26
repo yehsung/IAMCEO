@@ -30,13 +30,15 @@ export interface WorkCounters { atMs: number; cpuMs: number; queries: number; pr
 
 /**
  * 0.3.5: 이 연결로 부른 쿼리 수와 그 가운데 문장을 새로 준비한 수를 센다. 준비한 수가 쿼리 수에 가까우면 문장 보관(server/db.ts STATEMENT_CACHE_SIZE)이
- * 듣지 않는 것이다. db.query 는 보관한 것이 없을 때 이 연결의 prepare 를 부른다. SQL 글은 남기지 않는다.
+ * 듣지 않는 것이다. 보관한 문장은 같은 객체로 돌아오므로 처음 보는 문장 객체를 센다. db.query 가 이 연결의 prepare 를 부르는지는 Bun 판마다 다르다
+ * (1.3 은 부르고 1.4 는 부르지 않는다). SQL 글은 남기지 않는다.
  */
 export function countQueries(db: Database): () => { queries: number; prepares: number } {
   let queries = 0, prepares = 0;
-  const query = db.query, prepare = db.prepare;
-  db.query = function (this: Database, ...args: Parameters<Database["query"]>) { queries++; return query.apply(this, args); } as Database["query"];
-  db.prepare = function (this: Database, ...args: Parameters<Database["prepare"]>) { prepares++; return prepare.apply(this, args); } as Database["prepare"];
+  const query = db.query, prepare = db.prepare, seen = new WeakSet<object>();
+  const count = <T extends object>(statement: T): T => { if (!seen.has(statement)) { seen.add(statement); prepares++; } return statement; };
+  db.query = function (this: Database, ...args: Parameters<Database["query"]>) { queries++; return count(query.apply(this, args)); } as Database["query"];
+  db.prepare = function (this: Database, ...args: Parameters<Database["prepare"]>) { return count(prepare.apply(this, args)); } as Database["prepare"];
   return () => ({ queries, prepares });
 }
 

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { CORE_SIZE, CoreSupervisor, ensureCoreServer, writeCoreDefaults, type CoreSupervisorDeps } from "../server/core-supervisor.ts";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CoreError } from "../server/runner/core-client.ts";
+import { deadSocket } from "./fixtures/core-harness.ts";
 import type { RunnerMember, RunnerReattachResult } from "../server/runner/types.ts";
 import { rejection, thrower } from "./fixtures/settle.ts";
 
@@ -92,3 +93,22 @@ test("a connected hello timeout never invokes the startup executable", async () 
     expect(existsSync(marker)).toBe(false);
   } finally { for (const socket of sockets) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); rmSync(dir, { recursive: true, force: true }); }
 });
+
+// 엔진이 강제로 죽으면(kill -9·충돌·전원 꺼짐) 소켓 파일이 남는다. Bun 1.3 은 그 연결을 ENOENT, 1.4 는 ECONNREFUSED(보통 파일이면 ENOTSOCK)로 알린다.
+// 1.4 에서는 이것을 '살아 있을지 모름'으로 읽어, 사람이 소켓 파일을 지울 때까지 엔진이 켜지지 않았다.
+for (const [what, leave] of [["죽은 엔진이 남긴 소켓", deadSocket], ["소켓 자리에 놓인 보통 파일", async (path: string) => { writeFileSync(path, "x"); }]] as const) {
+  test(`${what}이 있어도 엔진을 다시 켠다`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "iamceo-supervisor-")), path = join(dir, "c.sock"), ready = join(dir, "ready.sock"), bin = join(dir, "fake-core");
+    // 엔진은 켜지면서 제 소켓을 그 자리에 놓는다. 여기서는 이 시험이 듣고 있는 소켓을 그 자리로 옮긴다.
+    writeFileSync(bin, `#!/bin/sh\n/bin/mv -f "${ready}" "${path}"\n`); chmodSync(bin, 0o700);
+    const server = createServer(socket => socket.on("data", chunk => { socket.end(`${JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(String(chunk)).id, result: { generation: 1, version: "0", methods: [], features: [] } })}\n`); }));
+    await new Promise<void>(resolve => server.listen(ready, resolve));
+    try {
+      await leave(path);
+      expect(existsSync(path)).toBe(true);
+      await ensureCoreServer({ coreBin: bin, socketPath: path, session: "iamceo-test", stateDir: join(dir, "state"), configDir: join(dir, "config") });
+      expect(lstatSync(path).isSocket()).toBe(true);
+      expect(existsSync(ready)).toBe(false);
+    } finally { await new Promise<void>(resolve => server.close(() => resolve())); rmSync(dir, { recursive: true, force: true }); }
+  });
+}

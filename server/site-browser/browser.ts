@@ -412,7 +412,7 @@ export class OwnBrowser implements SiteBrowser {
   private adopt(live: Live, targetId: string, sessionId: string, owner: TabOwner, openerId?: string): Tab {
     const tab = new Tab({
       send: (method, params, at, options) => live.cdp.send(method, params, at, options),
-      secret: (at, bytes) => live.cdp.sendSecret(at, bytes),
+      secret: (at, bytes, to) => live.cdp.sendSecret(at, bytes, to),
       allowed: (_tab, raw) => this.mayOpen(raw),
     }, targetId, sessionId, owner, openerId);
     live.tabs.set(targetId, tab); live.sessions.set(sessionId, tab);

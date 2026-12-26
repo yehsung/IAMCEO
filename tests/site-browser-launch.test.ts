@@ -104,8 +104,8 @@ test("관: 답 하나가 너무 크면 그 답만 버리고, 뒤에 온 것과 �
 
 test("관: 비밀 값의 따옴표·역슬래시·한글이 그대로 가고, 거절한 답의 글은 오류에 싣지 않는다", async () => {
   const t = pipe(), value = `지"어\\낸{}'\u{1F600}`;
-  const sent = t.cdp.sendSecret("S1", new TextEncoder().encode(value));
-  expect(t.said(0)).toEqual({ id: 1, method: "Input.insertText", sessionId: "S1", params: { text: value } });
+  const sent = t.cdp.sendSecret("S1", new TextEncoder().encode(value), { contextId: 7, code: 'function put(value) { return "\\n" }', rest: ["https://a.kr", null, 1.5] });
+  expect(t.said(0)).toEqual({ id: 1, method: "Runtime.callFunctionOn", sessionId: "S1", params: { functionDeclaration: 'function put(value) { return "\\n" }', executionContextId: 7, returnByValue: true, arguments: [{ value }, { value: "https://a.kr" }, { value: null }, { value: 1.5 }] } });
   t.io.say({ id: 1, error: { message: `넣지 못함 ${value}` }, sessionId: "S1" });
   const error = await sent.then(() => null, e => e as CdpError);
   expect(error?.why).toBe("refused"); expect(`${error!.stack}${JSON.stringify(error)}`).not.toContain("넣지 못함");

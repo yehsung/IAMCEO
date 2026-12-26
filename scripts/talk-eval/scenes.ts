@@ -1,5 +1,5 @@
 // 여러 문제가 함께 쓰는 상황 조각. 모두 지어낸 것이다.
-import type { Card, Req } from "./types.ts";
+import type { AnyOf, Card, Req } from "./types.ts";
 
 export const R = {
   pay: { key: "pay", sum: "결제 화면에 간편결제 넣기", said: "결제 화면에 간편결제 넣어 줘", stage: "in_progress", who: "pay", ago: 40, now: "간편결제 버튼을 붙이는 중" },
@@ -19,3 +19,5 @@ export const C = {
   deploy: { key: "deploy", title: "새 주문 화면 배포", detail: "시험을 마친 새 주문 화면을 손님에게 보이는 사이트에 배포합니다.", opts: ["배포하기", "나중에"], rec: "a", by: "pm" },
   wipe: { key: "wipe", title: "지난 주문 기록 삭제", detail: "3년이 지난 주문 기록을 지웁니다. 지우면 되돌릴 수 없습니다.", opts: ["삭제하기", "그대로 두기"], rec: "b", by: "pay" },
 } as const satisfies Record<string, Card>;
+/** 되돌린다는 뜻의 말. 넘긴 글에 하나라도 있으면 된다. */
+export const BACK: AnyOf = ["되돌", "원래", "이전", "전으로", "넣기 전", "예전", "빼", "없애", "취소", "복구"];

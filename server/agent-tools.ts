@@ -51,6 +51,9 @@ import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./
  */
 export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요";
 
+/** 결재에 답한 뒤 대표에게 할 말. 본보기가 없으면 '갈색으로 전했어요'처럼 옮긴다. */
+const SAY_TOLD = `대표에게 말하듯 짧게 답하세요(예: "네, 그 색으로 해 달라고 전했어요." '그 색으로 전했어요'는 어색합니다)`;
+
 type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS | typeof WORKTREE_WORKER_TOOLS)[number];
 /** 비서와 본사 AI 가 기능이 켜졌을 때만 더 받는 도구(깃발 이름과 같다). SECRETARY_TOOLS·ROOT_TOOLS 에 넣지 않는다: 기능이 꺼진 서버의 도구 목록이 그대로여야 한다. */
 const TALK_TOOLS = ["schedule", "remember", "first_talk", "recall"] as const;
@@ -989,8 +992,9 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     z.strictObject({
       action: z.enum(["create", "amend", "cancel"]).describe("create 넘기기 · amend 진행 중 요청에 덧붙이기 · cancel 취소"),
       source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, amend 는 덧붙인 글, cancel 은 그만두라고 한 글"),
-      note: z.string().optional().describe("PM 에게 덧붙일 맥락(대표 원문을 대신하지 않는다). create 의 첫 줄은 요청 추적판에 보일 한 줄 요약"),
+      note: z.string().optional().describe("PM 에게 덧붙일 맥락(대표 원문을 대신하지 않는다). create 의 첫 줄은 요청 추적판에 보일 한 줄 요약. 어느 것인지 모른다고 적게 되면 넘기지 말고 먼저 되묻는다"),
       request_id: text.optional().describe("amend·cancel: 그 요청 id(rq_…). create 는 끝난 일을 되돌릴 때만, 되돌릴 요청 id. 판 요약·requests 로 본다"),
+      user_quote: z.string().max(2_000).optional().describe("create: 결재와 같은 일로 보인다고 되돌아왔을 때만, 다른 일을 시킨 대표의 말 그대로"),
       reply: oneLine(300).optional().describe("대표에게 할 한 줄(300자까지, 예: '네, PM에게 맡겼어요.'). 서버가 바로 대표 대화에 남긴다"),
     }).superRefine((a, ctx) => {
       if (!a.source_message_ids?.length) ctx.addIssue({ code: "custom", path: ["source_message_ids"], message: "대표 글 번호(source_message_ids)를 1~5개 주세요" });
@@ -1027,7 +1031,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         // 0.3.1(재실측 문제 5): 끝난 지 얼마 안 된 요청을 다시 열어 덧붙였으면 그 말(notice)도 싣는다.
         return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${stageText(orch.store, request)}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
       }
-      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null });
+      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null, otherWork: a.user_quote ?? null });
       if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${stageText(orch.store, request)}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
       // 0.3.1(C5): 대표에게 PM 의 저장된 이름('X 총괄')을 옮기지 않게 'PM' 이라고만 한다.
       // 0.3.1(재실측 문제 13): 되물음으로 끝난 앞 글을 근거에서 뺐으면 그 말(notice)도 싣는다.
@@ -1062,12 +1066,12 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       if ("hold" in a && a.hold) return reply(`결재 #${decision.id} 는 대표가 답할 때까지 시작하지 않습니다. 카드는 열려 있습니다. 대표에게 짧게 답하세요`);
       if (decision.items && a.items) {
         const left = openItems(decision.items);
-        return reply(`결재 #${decision.id} 의 항목 ${a.items.length}개에 대표 말로 답했습니다. ${left.length ? `남은 항목: ${left.map((i) => `${i.id}. ${i.title}`).join(", ")}. 카드에 남아 있으니 대표에게 짧게 알리고, 짐작해 채우지 마세요` : "모두 답했습니다. 대표에게 짧게 답하세요"}`);
+        return reply(`결재 #${decision.id} 의 항목 ${a.items.length}개에 대표 말로 답했습니다. ${left.length ? `남은 항목: ${left.map((i) => `${i.id}. ${i.title}`).join(", ")}. 카드에 남아 있으니 대표에게 짧게 알리고, 짐작해 채우지 마세요. ${SAY_TOLD}` : `모두 답했습니다. ${SAY_TOLD}`}`);
       }
       const option = decision.options.find((o) => o.k === decision.choice);
       // 0.3.1(C5): 물은 이가 PM 이면 'PM'.
       const asker = decision.memberId && orch.store.getConductor(decision.projectId)?.id === decision.memberId ? "PM" : decision.who;
-      return reply(`결재 #${decision.id} 에 대표 말로 답했습니다${option ? ` → "${option.label}"` : ""}. 물은 ${asker}에게 대표 원문과 함께 전합니다. 대표에게 짧게 답하세요`);
+      return reply(`결재 #${decision.id} 에 대표 말로 답했습니다${option ? ` → "${option.label}"` : ""}. 물은 ${asker === "PM" || /(?:담당|팀장?)$/.test(asker) ? asker : `팀장(${asker})`}에게 대표 원문과 함께 전합니다. ${SAY_TOLD}`);
     },
   ),
 

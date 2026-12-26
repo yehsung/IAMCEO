@@ -32,9 +32,10 @@ export async function build(store: Store, orch: { setSecretaryMode(id: string, r
   dressFolder(cwd, scene.repo);
   // 대표에 대한 기억은 서버에 하나라 앞 문제의 것을 비운다.
   store.db.query("DELETE FROM owner_memories").run();
-  const project = store.createProject({ name: PROJECT, cwd }), projectId = project.id;
+  const project = store.createProject({ name: scene.place?.project ?? PROJECT, cwd }), projectId = project.id;
   const add = (handle: string, name: string, kind: "conductor" | "worker") => store.createMember({ projectId, handle, name, kind, cwd, status: "asleep" });
-  const pm = add("lead", "총괄", "conductor"), staff = { pay: add("pay", LEADS.pay, "worker"), ui: add("ui", LEADS.ui, "worker"), ship: add("ship", LEADS.ship, "worker") };
+  const team = scene.place?.team ?? LEADS, handles = scene.place ? { pay: "team-1", ui: "team-2", ship: "team-3" } : { pay: "pay", ui: "ui", ship: "ship" };
+  const pm = add("lead", "총괄", "conductor"), staff = { pay: add(handles.pay, team.pay, "worker"), ui: add(handles.ui, team.ui, "worker"), ship: add(handles.ship, team.ship, "worker") };
   await orch.setSecretaryMode(projectId, { enabled: true, cli });
   // 새 프로젝트의 처음 값으로 돌려 약속 챙기기도 함께 잰다. 아침 브리핑은 시험 도중에 끼어들어 끈다.
   projectFlows(store).save(projectId, { suggestions: true, briefing: false });
@@ -45,6 +46,8 @@ export async function build(store: Store, orch: { setSecretaryMode(id: string, r
 
 /** 지난 기록을 묻는 상황에만 넣는다. 이 말들이 이어받는 최근 대화를 채워, 지난 기록은 찾아야 나온다. */
 const FILLER: readonly (readonly ["나" | "비서", string])[] = [["나", "첫 화면 사진이 잘 나왔네"], ["비서", "네, 밝은 사진이라 눈에 잘 띄어요."], ["나", "모바일에서도 잘 보이지?"], ["비서", "네, 휴대폰에서도 같은 사진이 보여요."], ["나", "글씨체는 이대로 두자"], ["비서", "네, 지금 글씨체 그대로 둘게요."], ["나", "오늘은 손님이 좀 있었어"], ["비서", "바쁘셨겠어요."], ["나", "내일은 조금 늦게 볼게"], ["비서", "네, 편하실 때 보세요."], ["나", "매장 안내 글은 읽어 봤어"], ["비서", "고칠 곳이 있으면 말씀해 주세요."], ["나", "지금은 괜찮아"], ["비서", "네, 알겠어요."], ["나", "수요일에 또 얘기하자"], ["비서", "네, 그때 뵐게요."]];
+/** 빵집이 아닌 프로젝트에 넣는 것. 가게나 화면 이야기가 없다. */
+const PLAIN: typeof FILLER = [["나", "어제 준 거 잘 봤어"], ["비서", "네, 고칠 곳이 있으면 말씀해 주세요."], ["나", "지금은 괜찮아"], ["비서", "네, 알겠어요."], ["나", "오늘은 좀 피곤하네"], ["비서", "오늘은 푹 쉬세요."], ["나", "내일은 조금 늦게 볼게"], ["비서", "네, 편하실 때 보세요."], ["나", "비가 많이 온다"], ["비서", "나가실 때 우산 챙기세요."], ["나", "글씨체는 이대로 두자"], ["비서", "네, 지금 글씨체 그대로 둘게요."], ["나", "주말엔 쉴 거야"], ["비서", "네, 잘 쉬세요."], ["나", "수요일에 또 얘기하자"], ["비서", "네, 그때 뵐게요."]];
 
 function fill(store: Store, { projectId, secretary, pm, staff, ids }: World, scene: Scene): void {
   const db = store.db, book = secretaryBook(store), now = Date.now(), at = (minutes: number) => new Date(now - minutes * MINUTE).toISOString();
@@ -56,7 +59,7 @@ function fill(store: Store, { projectId, secretary, pm, staff, ids }: World, sce
   };
   // 비서가 뜨기 전에 있던 일은 소식으로 다시 오지 않는다. 마지막에 소식 묶음을 비운다.
   for (const [days, who, text] of scene.past ?? []) say(who, text, new Date(now - days * DAY).toISOString(), who === "나" || who === "비서" ? {} : { kind: "완료" });
-  if (scene.past) for (const [i, [who, text]] of FILLER.entries()) say(who, text, at(2 * 1_440 - i));
+  if (scene.past) for (const [i, [who, text]] of (scene.place ? PLAIN : FILLER).entries()) say(who, text, at(2 * 1_440 - i));
   for (const req of scene.reqs ?? []) {
     const ago = req.ago ?? 30, asked = say("나", req.said, at(ago)), summary = req.sum;
     const reply = say("비서", `네, ${summary}, PM에게 맡겼어요.`, at(ago - 0.2));

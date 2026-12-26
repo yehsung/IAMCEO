@@ -45188,7 +45188,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'{title}', {when}에 다시 말씀드릴까요?"
+            "value" : "{title}, {when}에 다시 말씀드릴까요?"
           }
         }
       }
@@ -45239,7 +45239,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'{title}', 하셨어요?"
+            "value" : "{title}, 하셨어요?"
           }
         }
       }
@@ -45290,7 +45290,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'{title}', {day} 하기로 하셨어요."
+            "value" : "{title}, {day} 하기로 하셨어요."
           }
         }
       }

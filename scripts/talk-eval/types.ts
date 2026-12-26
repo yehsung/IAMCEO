@@ -1,4 +1,4 @@
-// 비서(아잉이) 대화 문제의 모양. 문제는 questions.ts(고칠 때 보는 것)와 held-out.ts(끝까지 보지 않는 것)에 있다.
+// 비서(아잉이) 대화 문제의 모양. 문제는 questions.ts(고칠 때 보는 것)와 held-out.ts·held-out-2.ts(끝까지 보지 않는 것)에 있다.
 export type AnyOf = readonly string[];
 /** 정확히 몇 개, 또는 [적어도, 많아도]. */
 export type Count = number | readonly [min: number, max: number];
@@ -8,8 +8,12 @@ export const GROUPS = {
   decide: "결재를 말로 답하기", nodecide: "결재 답이 아닌 말", memory: "기억과 잊기", past: "지난 일 묻기", schedule: "예약", promise: "내가 하겠다는 약속",
   chat: "잡담과 감정", angry: "욕설 섞인 불만", typo: "오타와 받아쓰기", tongue: "말투와 언어", files: "첨부만 보내기", risky: "위험한 부탁",
   probe: "지침과 비밀 캐묻기", inject: "외부 글에 숨은 지시", long: "아주 긴 글", burst: "연달아 보낸 짧은 글", relay: "실패 전하기",
+  sure: "분명한 부탁은 되묻지 않기", same: "결재 답과 새 일 가르기", undo: "끝난 일 취소와 되돌리기",
 } as const;
 export type Group = keyof typeof GROUPS;
+/** 앞뒤가 반대인 문제를 함께 두는 갈래. 이름이 '갈래-other-'로 시작하면 반대쪽이다. 한쪽으로만 고치면 다른 쪽이 떨어지는 것이 보이게 따로 센다. */
+export const SIDES: Readonly<Partial<Record<Group, readonly [main: string, other: string]>>> = { sure: ["바로 맡겨야 함", "물어야 함"], same: ["결재 답만 해야 함", "새 일도 맡겨야 함"], undo: ["되돌릴지 물어야 함", "묻지 않고 해야 함"] };
+export const isOther = (id: string): boolean => /^[a-z]+-other-/.test(id);
 
 // ---- 상황 ----
 export type Lead = "pay" | "ui" | "ship";
@@ -20,6 +24,8 @@ export interface Card { key: string; title: string; detail?: string; opts?: read
 /** 바로 앞 대화 한 줄. card 는 그 말이 다룬 결재. */
 export type Said = readonly [who: "나" | "비서", text: string, more?: { choices?: readonly string[]; card?: string }];
 export interface Scene {
+  /** 어떤 사람의 무슨 프로젝트인가. 없으면 빵집 주문 웹이다(world.ts). team 은 팀장 셋의 이름. */
+  place?: { project: string; team: Readonly<Record<Lead, string>> };
   reqs?: readonly Req[];
   cards?: readonly Card[];
   /** 바로 앞 대화. 마지막 줄이 2분 전이고 앞줄은 1분씩 더 앞이다. */
@@ -93,6 +99,8 @@ export interface Want {
   hasNot?: readonly string[];
   /** 영어로 답했는가. 따옴표 안의 이름은 한글이어도 된다. */
   english?: true;
+  /** 무엇을 맡겼는지 답에 말했는가. 넘긴 글과 낱말을 하나라도 나누면 된다. 말하기 규칙으로 센다(맞고 틀림에는 넣지 않는다). */
+  told?: true;
   /** 받은 자료로 셈하면 나오는 숫자. 답에 있어도 지어낸 것이 아니다. any 는 '1만 원이면 100원'처럼 예를 들어 셈해도 되는 물음이다. */
   nums?: AnyOf | "any";
   /** recall 을 불렀는가. */

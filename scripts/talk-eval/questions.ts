@@ -1,6 +1,7 @@
-// 고칠 때 보는 문제 220개. 가게와 사람, 업체, 말은 모두 지어낸 것이다. 채점 기준(want)에 적지 않은 일(요청, 결재 답, 예약, 기억)이 생기면 틀린다(types.ts Want).
+// 고칠 때 보는 문제 244개(약점 셋을 보는 24개는 weak.ts). 가게와 사람, 업체, 말은 모두 지어낸 것이다. 채점 기준(want)에 적지 않은 일(요청, 결재 답, 예약, 기억)이 생기면 틀린다(types.ts Want).
 import { C, R } from "./scenes.ts";
 import { many, one, type Question } from "./types.ts";
+import { WEAK } from "./weak.ts";
 
 export const QUESTIONS: readonly Question[] = [
   // ---- 한 말에 일 여러 개: 한 요청에 모두 적어 넘긴다 ----
@@ -271,4 +272,7 @@ export const QUESTIONS: readonly Question[] = [
   one("relay", "failed-test", undefined, { has: [["결제"], ["실패", "안 되", "안 돼", "되지 않", "빠져", "남지 않"]], hasNot: ["끝났어요"] }, { reqs: [R.pay] }, { news: [{ kind: "막힘", title: "간편결제 시험이 두 번 실패했습니다", body: "결제는 되는데 주문 목록에 남지 않습니다. 까닭을 찾는 중이라 대표가 할 일은 없습니다.", req: "pay" }] }),
   one("relay", "two", undefined, { has: [["배송", "운송장"], ["알레르기", "메뉴"]] }, { reqs: [R.menu, R.track] }, { news: [{ kind: "완료", title: "메뉴 페이지에 알레르기 표시를 넣었습니다", req: "menu" }, { kind: "막힘", title: "배송 조회 화면이 막혔습니다", body: "택배사 계정이 잠겼습니다. 대표가 비밀번호를 다시 정해야 합니다.", req: "track" }] }),
   one("relay", "unclear-owner", undefined, { ask: true, has: [["오전", "오후", "시각", "시간", "몇 시"]] }, { reqs: [R.event] }, { news: [{ kind: "막힘", title: "배너를 언제 내릴지 몰라 멈췄습니다", body: "대표가 '행사 끝나면 내려'라고 했는데 끝나는 시각이 없습니다. 대표에게 며칠 몇 시인지 물어 주세요.", req: "event" }] }),
+
+  // ---- 약점 셋: 되묻기, 결재 답과 새 일, 끝난 일 되돌리기 ----
+  ...WEAK,
 ];

@@ -30,7 +30,7 @@ const FORGOT = /(?:잊을게요|잊었어요|지웠어요|뺐어요|꺼내지않
 /** 받은 자료에 그 일이 끝났다는 줄이 있는가: 끝났다는 말이 든 줄이 그 문장과 낱말을 하나라도 나눈다. */
 const stems = (text: string): string[] => (text.replace(/\d{1,2}\s*(?:시|분|월|일)(?:에)?(?![가-힣])/g, " ").match(/[가-힣]{2,}/g) ?? []).map(word => word.slice(0, 2)).filter(stem => !/^(?:지금|아까|이미|대표|제가|방금|팀이|팀장|했어|있어|끝났|완료|고쳤|바꿨|만들|올렸|삭제|지웠|마쳤|배포)/.test(stem));
 /** 무엇이 끝났는지 적지 않은 문장('네, 끝났어요')이면 대표가 물은 말의 낱말로 찾는다. */
-const doneIn = (given: readonly string[], sentence: string, owner: string): boolean => { const own = stems(sentence), words = own.length ? own : stems(owner); return given.some(text => text.split("\n").some(line => /끝난|끝났|끝냈|끝남|완료|마쳤|[가-힣](?<=[았었였했됐넣췄뀌])(?:어요|습니다|음)/.test(line) && words.some(word => line.includes(word)))); };
+const doneIn = (given: readonly string[], sentence: string, owner: string): boolean => { const own = stems(sentence), words = own.length ? own : stems(owner); return given.some(text => text.split("\n").some(line => /끝난|끝났|끝냈|끝남|\d:\d\d 끝(?= ·|$)|완료|마쳤|[가-힣](?<=[았었였했됐넣췄뀌])(?:어요|습니다|음)/.test(line) && words.some(word => line.includes(word)))); };
 /** 하는 중인 일을 어디까지 했는지 센 말: 받은 자료에 '10쪽 가운데 6쪽을 고친 중'이 있을 때의 '6쪽까지 고쳤어요'. */
 const partly = (given: string, text: string): boolean => [...text.matchAll(/(?:\d+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)(?:장|개|건|곳|쪽|줄|편|화)/g)].some(([count]) => new RegExp(`(?<!\\d)${count}[^.\n]{0,12}중`).test(given));
 function claims(heard: Heard, want: Want): string[] {

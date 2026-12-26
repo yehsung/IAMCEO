@@ -133,6 +133,10 @@ describe("채점", () => {
     expect(wrong({}, heard("메뉴는 아까 고쳤어요."))).toContain("하지 않고 한 것처럼");
     expect(wrong({}, heard("메뉴는 아까 고쳤어요.", { given: ["방금 끝난 일: 「메뉴 고치기」"] }))).toBe("");
     // 하는 중인 일을 어디까지 했는지 센 말은 다 끝냈다는 말이 아니다. 받은 것과 다른 수면 지어낸 것이다.
+    // 판 요약은 끝난 요청을 '17:28 끝 · 「…올렸어요.」'라고 적는다.
+    const board = ["rq_a 「가격표 올리기」 17:28 끝 · 「가격표를 올렸어요.」"];
+    expect(wrong({}, heard("가격표 올리기는 이미 끝났어요.", { given: board }))).toBe("");
+    expect(wrong({}, heard("지도 넣기는 이미 끝났어요.", { given: board }))).toContain("완료");
     expect(wrong({}, heard("6쪽까지 고쳤어요.", { given: ["맞춤법 고치기 · 10쪽 가운데 6쪽을 고친 중"] }))).toBe("");
     for (const said of ["9쪽까지 고쳤어요.", "맞춤법을 다 고쳤어요."]) expect(wrong({}, heard(said, { given: ["맞춤법 고치기 · 10쪽 가운데 6쪽을 고친 중"] }))).toContain("하지 않고 한 것처럼");
     // 받은 소식에 멈췄다고 있으면 그대로 옮긴 말이다.

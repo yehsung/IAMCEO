@@ -36,6 +36,7 @@ SwiftUI macOS / iOS ── REST sync + WS v2 ─┐
 | `server/owner-delivery.ts` | 대표 글을 전달 글로 만들기와 첨부 복제(흐름과 전환이 함께 쓴다) |
 | `server/secretary-ai.ts` | 비서가 쓸 AI를 저절로 고르는 차례와 비서의 기본 모델(판정만) |
 | `server/secretary-turns.ts` | 비서 턴의 상태: 지금 하는 일, 꼬리 끊기, 다시 묶기, 준비 턴, 이어받기, 소식 창 타이머 |
+| `server/secretary-carry-text.ts`, `secretary-handover.ts`, `secretary-cut.ts`, `secretary-switch.ts` | 비서의 AI 나 대화가 바뀔 때: 앞 대화의 글, 언제 싣고 그치는지, 끊긴 턴 잇기, AI 를 잠시 바꾸고 되돌리기 |
 | `server/runner/core-client.ts` | core와 JSON-RPC 통신, 제한 시간과 오류 처리 |
 | `server/runner/core.ts` | 터미널 소유권·재연결, 상태 관측, 입력과 직접 조작 |
 | `server/runner/providers.ts` | 공식 CLI의 인자·환경과 호출별 MCP 설정 |

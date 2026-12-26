@@ -36,11 +36,8 @@ export function isGeminiCheckpoint(entry: Record<string, unknown> | null): boole
 
 const count = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 
-/**
- * 기록 파일 끝부분(최대 1 MiB)의 온전한 줄들(앞에서부터). 기록 뿌리 밖·링크·보통 파일이 아니면 null. 끝의 반쯤 쓴 줄은 버린다.
- */
-export function tailEntries(geminiHome: string, conversationId: string): Record<string, unknown>[] | null {
-  const root = geminiTranscriptRoot(geminiHome), path = geminiTranscriptPath(geminiHome, conversationId);
+/** 기록 파일 끝부분의 온전한 줄들(앞에서부터). 기록 뿌리 밖·링크·보통 파일이 아니면 null. 끝의 반쯤 쓴 줄은 버린다. */
+export function tailLines(root: string, path: string | null, maxBytes: number): string[] | null {
   const target = path ? providerLogPath(root, path) : null;
   if (!target) return null;
   let fd: number;
@@ -48,22 +45,26 @@ export function tailEntries(geminiHome: string, conversationId: string): Record<
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile()) return null;
-    const length = Math.min(stat.size, TAIL_BYTES), start = stat.size - length;
+    const length = Math.min(stat.size, maxBytes), start = stat.size - length;
     const bytes = Buffer.alloc(length);
     if (readSync(fd, bytes, 0, length, start) !== length) return null;
     const lines = bytes.toString("utf8").split("\n");
     if (start > 0) lines.shift(); // 앞의 잘린 줄
     lines.pop(); // 끝(줄바꿈 뒤 빈 글 또는 반쯤 쓴 줄)
-    const out: Record<string, unknown>[] = [];
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      try {
-        const value: unknown = JSON.parse(line);
-        if (value && typeof value === "object" && !Array.isArray(value)) out.push(value as Record<string, unknown>);
-      } catch { /* 깨진 줄은 건너뛴다 */ }
-    }
-    return out;
+    return lines;
   } catch { return null; } finally { try { closeSync(fd); } catch { /* 이미 닫혔다 */ } }
+}
+
+/** 기록 파일 끝부분(최대 1 MiB)의 줄들을 푼 것. 읽지 못하면 null. */
+export function tailEntries(geminiHome: string, conversationId: string): Record<string, unknown>[] | null {
+  const lines = tailLines(geminiTranscriptRoot(geminiHome), geminiTranscriptPath(geminiHome, conversationId), TAIL_BYTES);
+  return lines && lines.flatMap(line => {
+    if (!line.trim()) return [];
+    try {
+      const value: unknown = JSON.parse(line);
+      return value && typeof value === "object" && !Array.isArray(value) ? [value as Record<string, unknown>] : [];
+    } catch { return []; /* 깨진 줄은 건너뛴다 */ }
+  });
 }
 
 /** 마지막 모델 호출의 프롬프트 크기와 모델 이름(geminiPromptTokens). */

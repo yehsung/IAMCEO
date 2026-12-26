@@ -102,6 +102,19 @@ export function clipLine(text: string, max: number): string {
   const chars = Array.from(line);
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : line;
 }
+/** 보고에서 아직 해 보지 않은 것을 적은 대목. 보고 형식대로 굵은 제목으로 적기도 하고 문장으로만 적기도 한다. */
+const NOT_DONE_HEAD = /(?:아직인|(?:아직 )?(?:안 해 ?본|안 된|못 해 ?본|확인 못 한|해 ?보지 (?:못한|않은)|확인하지 (?:못한|않은)|하지 (?:못한|않은)|남은)) (?:것|일|고장)|한계:|\bnot (?:yet )?(?:tested|verified|checked)\b/i;
+const NOT_DONE_SAID = /안 해 ?봤|못 해 ?봤|해 ?보지 (?:못했|않았)|확인(?:하지|은) (?:못했|않았|아직)|아직 확인/;
+/** 보고를 앞에서부터 줄이되, 잘린 쪽에 '안 해 본 것'이 있으면 그 대목도 남긴다. 앞만 실으면 확인하지 않은 일을 확인했다고 말하게 된다. */
+export function clipReport(text: string, max: number, rest: number = 160): string {
+  const line = normalizeSpace(text), chars = Array.from(line);
+  if (chars.length <= max) return line;
+  const head = chars.slice(0, max).join(""), tail = chars.slice(max).join("");
+  const title = NOT_DONE_HEAD.exec(tail)?.index, said = NOT_DONE_SAID.exec(tail)?.index;
+  // 문장으로만 적었으면 그 문장(글머리)의 처음부터 싣는다.
+  const from = title ?? (said === undefined ? undefined : Math.max(0, ...[". ", " - ", "** "].map(mark => { const i = tail.lastIndexOf(mark, said); return i < 0 ? 0 : i + mark.length; })));
+  return from === undefined ? `${head}…` : `${head}… ${clipLine(tail.slice(from), rest)}`;
+}
 
 export class SecretaryBook {
   private ready: boolean | null = null;

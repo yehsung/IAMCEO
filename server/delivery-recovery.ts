@@ -204,8 +204,9 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
 
   /**
    * preface(0.3.1 C3·C6): 봉투 맨 앞에 붙이는 서버 덩어리(비서의 판 요약·이어받기). 전달이 아니라 이 봉투의 글에만 있다(표식 없이 맨 앞, 수신 확인은 전달마다의 표식으로 한다).
+   * talk(0.5.0): 첫 깨우는 전달 바로 앞에 붙이는 서버 덩어리(이어받기의 앞 대화). 새 말과 앞 대화 사이에 다른 글이 끼지 않게 한다. preface 처럼 이 봉투의 글에만 있다.
    */
-  prepareDispatch(deliveryIds: string[], identity: RunnerTerminalIdentity, baseline: DeliveryBaseline, preface: string | null = null, channel?: "hook"): DeliveryDispatch {
+  prepareDispatch(deliveryIds: string[], identity: RunnerTerminalIdentity, baseline: DeliveryBaseline, preface: string | null = null, channel?: "hook", talk: string | null = null): DeliveryDispatch {
     return this.store.transaction(() => {
       if (!deliveryIds.length || new Set(deliveryIds).size !== deliveryIds.length) throw new ApiError(400, "봉투 항목이 올바르지 않습니다", "envelope_invalid");
       const deliveries = deliveryIds.map(id => this.store.requireDelivery(id));
@@ -220,7 +221,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
           : d.attempts === 0 && phase === "none";
         if (d.memberId !== first.memberId || d.projectId !== first.projectId || d.kind === "compact" || !["queued", "held"].includes(d.status) || !admissible || this.sourceRevision(d) === null) throw new ApiError(409, "새 전달 봉투를 만들 수 없습니다", "envelope_create_refused");
       }
-      const dispatch = this.saveEnvelope(deliveries, identity, baseline, "prepared", preface, channel);
+      const dispatch = this.saveEnvelope(deliveries, identity, baseline, "prepared", preface, channel, talk);
       for (const d of deliveries) {
         const r = this.record(d.id);
         this.store.updateDeliveryRecovery(d.id, r.version, { phase: "none", reason: null, nextCheckAt: null });
@@ -228,12 +229,13 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
       return dispatch;
     });
   }
-  private saveEnvelope(deliveries: Delivery[], identity: RunnerTerminalIdentity, baseline: DeliveryBaseline, transportState: DeliveryDispatch["transportState"], preface: string | null = null, channel?: "hook"): DeliveryDispatch {
+  private saveEnvelope(deliveries: Delivery[], identity: RunnerTerminalIdentity, baseline: DeliveryBaseline, transportState: DeliveryDispatch["transportState"], preface: string | null = null, channel?: "hook", talk: string | null = null): DeliveryDispatch {
     const first = deliveries[0];
     const member = this.store.requireMember(first.memberId);
     const markers = deliveries.map(d => ({ deliveryId: d.id, marker: this.record(d.id).marker ?? `#iamceo_${randomBytes(16).toString("base64url")}` }));
     const bundleMarker = `#iamceo_b_${randomBytes(16).toString("base64url")}`;
-    const wireText = (preface?.trim() ? `${preface.trim()}${channel === "hook" ? "\n" : "\n\n"}` : "") + deliveries.map((d, index) => `${d.text}\n${markers[index].marker}`).join("\n\n") + `\n${bundleMarker}`;
+    const before = talk?.trim() ? Math.max(0, deliveries.findIndex(d => d.wake)) : -1;
+    const wireText = (preface?.trim() ? `${preface.trim()}${channel === "hook" ? "\n" : "\n\n"}` : "") + deliveries.map((d, index) => `${index === before ? `${talk!.trim()}\n\n` : ""}${d.text}\n${markers[index].marker}`).join("\n\n") + `\n${bundleMarker}`;
     const createdAt = this.iso(Math.max(this.now(), Date.parse(this.store.lastDispatch(member.id)?.createdAt ?? this.iso())));
     const dispatch: DeliveryDispatch = { dispatchId: randomUUID(), memberId: first.memberId, projectId: first.projectId,
       cli: member.cli, backend: member.backend ?? "core", identity, baseline, markers, bundleMarker, wireText,

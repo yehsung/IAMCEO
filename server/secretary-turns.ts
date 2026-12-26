@@ -10,11 +10,15 @@ import { promiseHint } from "./promises.ts";
 import type { AgentToolResult } from "./orchestrator-api.ts";
 import { geminiHookEventsDir, geminiTurnWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./runner/gemini-hooks.ts";
 import { hookEventsTrusted } from "./runner/hook-events.ts";
+import type { EnvelopeTrace } from "./runner/conversation-log.ts";
 import type { Runner } from "./runner/types.ts";
+import { carryText } from "./secretary-carry-text.ts";
 import { secretaryBook } from "./secretary-book.ts";
+import { cutDeedsText } from "./secretary-cut.ts";
 import { type Deed, deedOf, tellDeeds } from "./secretary-deeds.ts";
 import { boardDigest, handoverText, isOwnerChat, PREP_TURN_TEXT, SECRETARY_CHAT } from "./secretary-conversation.ts";
 import { v040On } from "./project-flow.ts";
+import { handoverForget, handoverLate, handoverMissed, handoverNeed, handoverSent, handoverSqueezed, type HandoverNeed } from "./secretary-handover.ts";
 import type { InterruptReason } from "./service-contracts.ts";
 import type { ExecutionJournal, Store } from "./store.ts";
 import { lastErrorParam } from "./text-refs.ts";
@@ -76,7 +80,7 @@ export function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
   return d.kind === "system" && d.text === PREP_TURN_TEXT;
 }
 /** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
-const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule", "remember", "first_talk"]);
+export const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule", "remember", "first_talk"]);
 /** 답한 뒤의 도구 결과에 든 끝내라는 말(agent-tools.ts SECRETARY_SPOKE). 할 일이 남았으면 뗀다. */
 const END_WITH_YES = /\s*할 말이 없으면 '네' 한 마디로 끝내세요/;
 /** 0.5.0: 대표에게 답한 뒤 거절된 대답 도구의 결과 끝에 붙인다(AI 에게 주는 글). */
@@ -147,7 +151,14 @@ export interface SecretaryTurnsPort {
   settle(member: Member, clearError?: boolean): void;
   systemMessage(projectId: string, body: string | ServerTextRef, about?: Member | null): void;
   pump(memberId: string): Promise<void>;
+  /** 그 실행의 봉투가 지금 대화의 기록에 남아 있는가, 그 뒤에 압축이 있었는가. 읽을 수 없으면 null. */
+  traceRun(member: Member, runId: string): EnvelopeTrace | null;
+  /** 이 비서가 쓸 모델의 문맥 창(토큰). 모르면 null. */
+  contextWindow(member: Member): number | null;
 }
+
+/** 비서 봉투에 서버가 붙이는 것. text 는 맨 앞, talk 는 첫 깨우는 전달(새 말) 바로 앞이다. */
+export interface EnvelopePreface { text: string; talk: string | null; commit(): void; sent(runId: string): void }
 
 export class SecretaryTurns {
   private readonly store: Store;
@@ -657,39 +668,49 @@ export class SecretaryTurns {
   /**
    * 0.3.1(C6): 이 비서의 지금 세션에 '이어받기'를 아직 싣지 않았는가. 세션 세대마다(새 세션·CLI 바꿈) 표시가 새로 시작하고, 세션 id 가 바뀌면(세션을 잃고
    * 새로 열림, Gemini 대화가 바뀜) 다시 싣는다. 모드를 다시 켜면 표시를 지운다(resetSecretaryHandover: 꺼진 동안의 대표↔총괄 대화를 이어받게).
+   * 0.5.0: 찾기를 끈 판만 이렇게 본다. 켠 판은 server/secretary-handover.ts 다.
    */
   private handoverDue(member: Member): boolean {
     let marker: { sessionId?: string | null } | undefined;
     try { marker = this.store.getContextState(member.id)?.baseline?.secretaryHandover as { sessionId?: string | null } | undefined; } catch { return false; }
-    if (!marker || this.handoverCompacted(member.id)) return true;
+    if (!marker) return true;
     return !!marker.sessionId && !!member.sessionId && marker.sessionId !== member.sessionId;
   }
 
-  /** 0.4.0: 압축 뒤라 이어받기를 다시 실을 차례인가(noteCompacted 가 적는다). */
-  private handoverCompacted(memberId: string): boolean {
-    try { return !!(this.store.getContextState(memberId)?.baseline?.secretaryHandover as { compacted?: boolean } | undefined)?.compacted; } catch { return false; }
+  /** 압축이 끝났다: 다음 봉투에 판 요약을 다 싣는다. 찾기를 켠 판은 앞 대화도 요약 속에서 흐려지고 Gemini 에는 무엇을 남길지 전할 수 없어 이어받기도 한 번 더 싣는다. */
+  noteCompacted(memberId: string): void {
+    this.forgetDigestKey(memberId);
+    if (v040On(this.store.db, "recall")) handoverSqueezed(this.store, memberId);
   }
 
   /**
-   * 압축이 끝났다: 다음 봉투에 판 요약을 다 싣는다. 0.4.0(찾기를 켠 판): 앞 대화도 요약 속에서 흐려지고 Gemini 에는 무엇을 남길지 전할 수 없어 이어받기도 한 번 더 싣는다.
-   * 아직 이어받기를 싣지 않은 세션이면 그대로 둔다(어차피 싣는다).
+   * 0.5.0: 이어 연 줄 알았던 Gemini 대화가 새 대화였다(실행기는 첫 글이 들어간 뒤에야 안다). 그 글에 이어받기가 실려 있었으면 할 일이 없다.
+   * 실리지 않았으면 답하기 전일 때 그 턴을 멈추고 이어받기를 붙여 다시 넣고, 이미 답했으면 다음 봉투에 그 사실과 함께 싣는다. member 는 새 대화 id 를 가진 명부다.
    */
-  noteCompacted(memberId: string): void {
-    this.forgetDigestKey(memberId);
-    if (!v040On(this.store.db, "recall")) return;
-    this.store.transaction(() => {
-      const state = this.store.getContextState(memberId), marker = state?.baseline?.secretaryHandover as { sessionId?: string | null } | undefined;
-      if (state && marker) this.store.saveContextState({ ...state, baseline: { ...state.baseline, secretaryHandover: { ...marker, compacted: true } } });
-    });
+  conversationReplaced(member: Member): void {
+    this.forgetDigestKey(member.id);
+    const run = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
+    if (!handoverMissed(this.store, member, run?.runId ?? null)) return;
+    const turn = this.port.knownRuntime(member.id)?.turn ?? null, state = turn?.secretary;
+    if (!turn || !state || state.prep || turn.interrupted) return;
+    if (!(turn.deliveries ?? []).some(d => d.wake && (isOwnerChat(d) || d.kind === "news"))) return;
+    void this.askAgain(member, turn).catch(e => console.warn(`${member.name}: 이어받기를 붙여 다시 넣지 못했습니다:`, (e as Error).message));
+  }
+  /** 막 넣은 턴은 잠깐 멈출 수 없다(수신 확인 중). 조금씩 기다렸다 멈추고, 그 사이 답했거나 끝내 멈추지 못했으면 다음 봉투가 바로잡게 한다. */
+  private async askAgain(member: Member, turn: SecretaryTurn): Promise<void> {
+    const state = turn.secretary!, live = () => !this.port.closed() && this.port.knownRuntime(member.id)?.turn === turn && !state.acted && state.acting === 0;
+    for (let i = 0; i < 100 && live() && (state.restarting || this.port.turnStopBlocker(member) !== null); i++) await Bun.sleep(100);
+    if (live() && !state.restarting) { state.restarting = true; await this.restartSecretaryTurn(member, turn, "owner"); }
+    if (!turn.interrupted && !this.port.closed()) handoverLate(this.store, this.store.requireMember(member.id));
   }
 
-  /** 이어받기를 실었다고 적는다(세션 id 를 아직 모르면 null, 알게 되면 고쳐 적는다). */
+  /** 찾기를 끈 판: 이어받기를 실었다고 적는다(세션 id 를 아직 모르면 null, 알게 되면 고쳐 적는다). */
   private markHandover(member: Member): void {
     try {
       this.store.transaction(() => {
         const state = this.store.ensureContextState(member.id);
         const marker = state.baseline?.secretaryHandover as { sessionId?: string | null } | undefined;
-        if (marker && !this.handoverCompacted(member.id) && (marker.sessionId ?? null) === (member.sessionId ?? null)) return;
+        if (marker && (marker.sessionId ?? null) === (member.sessionId ?? null)) return;
         this.store.saveContextState({ ...state, baseline: { ...(state.baseline ?? {}), secretaryHandover: { sessionId: member.sessionId ?? null } } });
       });
     } catch (e) { console.warn(`${member.id}: 이어받기 표시를 적지 못했습니다:`, (e as Error).message); }
@@ -698,28 +719,38 @@ export class SecretaryTurns {
   /** 0.3.1(C6): 모드를 다시 켰다. 다음 봉투에 이어받기를 싣고 판 요약을 다 싣는다. */
   resetSecretaryHandover(memberId: string): void {
     this.secretaryDigestKeys.delete(memberId);
-    try {
-      this.store.transaction(() => {
-        const state = this.store.getContextState(memberId);
-        if (!state?.baseline?.secretaryHandover) return;
-        const { secretaryHandover: _done, ...baseline } = state.baseline;
-        this.store.saveContextState({ ...state, baseline });
-      });
-    } catch (e) { console.warn(`${memberId}: 이어받기 표시를 지우지 못했습니다:`, (e as Error).message); }
+    try { handoverForget(this.store, memberId); }
+    catch (e) { console.warn(`${memberId}: 이어받기 표시를 지우지 못했습니다:`, (e as Error).message); }
   }
 
   /**
    * 0.3.1(C3·C6): 비서 봉투 맨 앞에 붙일 서버 덩어리. 새 세션이면 이어받기, 늘 판 요약(앞 봉투와 같으면 '앞과 같음'). commit 은 봉투를 넣은 뒤에 부른다
    * (넣지 못한 봉투의 요약을 '앞'으로 치지 않게).
+   * 0.5.0: 이어받기의 앞 대화(talk)는 새 말 바로 앞에 따로 붙인다. sent 는 봉투를 넣기 직전에 그 실행 번호로 부른다. 준비 턴(prep)에는 이어받을 것이 있을 때만 붙이고 없으면 null 이다.
    */
-  secretaryPreface(member: Member, deliveries: readonly Delivery[]): { text: string; commit: () => void } {
+  secretaryPreface(member: Member, deliveries: readonly Delivery[], prep = false): EnvelopePreface | null {
     const now = Date.now();
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
-    const parts: string[] = [];
-    const handover = this.handoverDue(member), compacted = this.handoverCompacted(member.id);
+    const remember = (key: string) => { this.secretaryDigestKeys.set(member.id, { generation, sessionId: member.sessionId ?? null, key }); };
+    if (v040On(this.store.db, "recall")) {
+      let need: HandoverNeed | null = null;
+      try { need = handoverNeed(this.store, member, runId => this.port.traceRun(member, runId)); }
+      catch (e) { console.warn(`${member.id}: 이어받기 표시를 읽지 못했습니다:`, (e as Error).message); }
+      if (need) {
+        // 이 봉투에 실리거나 아직 줄에 있는 대표 글은 앞 대화에서 뺀다(두 번 보인다).
+        const exclude = new Set([...deliveries, ...this.store.listPending(member.id)].filter(isOwnerChat).map(d => d.refId!));
+        const carry = carryText(this.store, member, { exclude, ...need, window: this.port.contextWindow(member), prep, now });
+        const sent = (runId: string) => handoverSent(this.store, member, runId, need);
+        if (carry) return { text: cleanText(carry.lead), talk: cleanText(carry.talk), commit: () => remember(carry.digestKey), sent };
+        if (prep) return null;
+        const digest = boardDigest(this.store, member, now);
+        return { text: cleanText(digest.text), talk: null, commit: () => remember(digest.key), sent };
+      }
+    }
+    if (prep) return null;
+    const parts: string[] = [], old = !v040On(this.store.db, "recall"), handover = old && this.handoverDue(member);
     if (handover) {
-      const exclude = new Set(deliveries.filter(isOwnerChat).map(d => d.refId!));
-      const text = handoverText(this.store, member, exclude, undefined, compacted);
+      const text = handoverText(this.store, member, new Set(deliveries.filter(isOwnerChat).map(d => d.refId!)));
       if (text) parts.push(text);
     }
     const digest = boardDigest(this.store, member, now);
@@ -727,11 +758,9 @@ export class SecretaryTurns {
     const same = !handover && !!last && last.generation === generation && last.sessionId === (member.sessionId ?? null) && last.key === digest.key;
     parts.push(same ? digest.same : digest.text);
     return {
-      text: cleanText(parts.join("\n\n")),
-      commit: () => {
-        this.secretaryDigestKeys.set(member.id, { generation, sessionId: member.sessionId ?? null, key: digest.key });
-        if (handover || !this.handoverDue(member)) this.markHandover(this.store.getMember(member.id) ?? member);
-      },
+      text: cleanText(parts.join("\n\n")), talk: null,
+      commit: () => { remember(digest.key); if (old) this.markHandover(this.store.getMember(member.id) ?? member); },
+      sent: () => {},
     };
   }
 
@@ -819,6 +848,9 @@ export class SecretaryTurns {
     if (deliveries.length && !retried && this.chat.errorRetries > 0) {
       const book = secretaryBook(this.store);
       this.store.transaction(() => {
+        // 0.5.0: 답하기 전에 이미 맡기거나 남긴 일이 있으면 함께 적는다(같은 일을 두 번 하지 않게).
+        const done = since && v040On(this.store.db, "recall") && deliveries.some(isOwnerChat) ? cutDeedsText(this.store, member.id, since) : null;
+        if (done) this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", wake: false, text: done });
         for (const d of deliveries) {
           const copy = this.store.enqueue({ projectId: d.projectId, memberId: member.id, kind: d.kind, wake: true, text: d.text, refType: d.refType ?? null, refId: d.refId ?? null });
           if (d.kind === "news") book.moveDelivery(d.id, copy.id);

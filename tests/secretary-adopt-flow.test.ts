@@ -15,7 +15,8 @@ import { projectFlows } from "../server/project-flow.ts";
 import { commitFreelyText, renderRole } from "../server/roles.ts";
 import { adoptAll, adoptOne, waitingAdoption } from "../server/secretary-adopt.ts";
 import { adoptionOf } from "../server/secretary-carry.ts";
-import { boardDigest, handoverText } from "../server/secretary-conversation.ts";
+import { carryText, type CarryOptions } from "../server/secretary-carry-text.ts";
+import { boardDigest } from "../server/secretary-conversation.ts";
 import { Store } from "../server/store.ts";
 import type { Member } from "../shared/types.ts";
 import { fillOldServer, insertRow, OLD_SHAPES } from "./old-server.ts";
@@ -24,6 +25,8 @@ import { FakeRunner, setup, started, until, withWorker } from "./secretary-fixtu
 const closers: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
+/** 비서가 받는 이어받기 전부(앞붙임과 앞 대화). */
+const handoverText = (store: Store, secretary: Member, options?: CarryOptions) => { const made = carryText(store, secretary, options); return made && `${made.lead}\n\n${made.talk}`; };
 type Live = Awaited<ReturnType<typeof started>>;
 /** 비서 없이 쓰던, 지금 떠 있는 프로젝트를 옮긴다(문지기는 그대로 꺼져 있다). */
 const adopt = (t: Live) => {
@@ -306,7 +309,7 @@ describe("T7 이어받기", () => {
   }
   for (const noise of [70, 500]) test(`팀장 글 ${noise}개 뒤에도 대표의 지시, 총괄의 답, 할 일, 진행판, 끝나지 않은 글, 규칙이 있다`, () => {
     const { store, secretary } = handed(noise), text = handoverText(store, secretary)!;
-    for (const part of ["대표: 「결제 화면을 새로 만들어 줘」", "총괄(PM): 「결제 담당에게 맡겼습니다」", "비서가 없던 동안 대표↔총괄 대화", "대표의 안 끝난 할 일 1:\n· 「사업자 번호 알려 주기」", "진행판의 진행 중 1:\n· 「영수증 만들기」",
+    for (const part of ["대표: 「결제 화면을 새로 만들어 줘」", "총괄(PM): 「결제 담당에게 맡겼습니다」", "대표의 안 끝난 할 일 1:\n· 「사업자 번호 알려 주기」", "진행판의 진행 중 1:\n· 「영수증 만들기」",
       "「영수증은 어떻게 돼?」", "최근: 「글은 짧게 쓴다」"]) expect(text).toContain(part);
     expect(text).toContain("총괄이 먼저 받아 답하는 중인 대표 글");
     expect(text).not.toContain("「진행 ");
@@ -316,7 +319,7 @@ describe("T7 이어받기", () => {
 
   test("할 일과 끝나지 않은 글은 비서가 한 번 말한 뒤와 압축 뒤에는 싣지 않는다", () => {
     const { store, secretary } = handed(1);
-    expect(handoverText(store, secretary, new Set(), undefined, true)).not.toContain("안 끝난 할 일");
+    expect(handoverText(store, secretary, { compacted: true })).not.toContain("안 끝난 할 일");
     store.createMessage({ projectId: "shop", memberId: secretary.id, who: secretary.name, kind: "답변", body: "네, 확인했어요" });
     expect(handoverText(store, secretary)).not.toContain("안 끝난 할 일");
   });

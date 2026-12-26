@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LOGIN_RESUME_TEXT, USAGE_RESUME_TEXT } from "../server/api-outage.ts";
+import { USAGE_RESUME_TEXT } from "../server/api-outage.ts";
 import type { Runner } from "../server/runner/types.ts";
 import { schedules } from "../server/schedules.ts";
 import { listOwnerMemories } from "../server/owner-memory.ts";
@@ -96,9 +96,9 @@ for (const cli of ALL) describe(`${cli} 비서`, () => {
     const launched = starts(t).length;
     (t.runner as Runner).usageLimitSnapshot = async () => ({ menu: null, state: "idle" });
     await t.orch.apiRecovery.resumeUsage(t.store.listDecisions(t.project.id).find(d => d.usageLimit)!.id);
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(USAGE_RESUME_TEXT)), "이어가기");
-    if (!t.runner.textsTo(t.secretary.id).some(x => x.includes("이것도 봐 주세요"))) endWith(t, "멈췄던 것부터 말씀드릴게요. 절반쯤 됐어요.");
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("이것도 봐 주세요")), "보류된 말이 감");
+    // 0.5.0: '이어서 하세요' 대신 끊긴 말을 그대로 다시 묻고, 기다리던 말도 같은 봉투에 싣는다.
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(`#${said.id}`) && x.includes("이것도 봐 주세요")), "이어가기");
+    expect(t.runner.textsTo(t.secretary.id).some(x => x.includes(USAGE_RESUME_TEXT))).toBe(false);
     endWith(t, "둘 다 봤어요. 순조로워요.");
     await until(() => says(t).some(m => m.body.includes("순조로워요")), "답 글");
     expect(starts(t)).toHaveLength(launched);
@@ -108,7 +108,7 @@ for (const cli of ALL) describe(`${cli} 비서`, () => {
 
   test("로그인 오류: 되풀이해 넣지 않고, 로그인 글을 대표 칸에 한 번 남긴다", async () => {
     const t = await secretaryOn({ cli });
-    await ownerSays(t, "지금 진행 상황 알려 주세요");
+    const asked = await ownerSays(t, "지금 진행 상황 알려 주세요");
     const sent = t.runner.textsTo(t.secretary.id).length;
     const error = cli === "gemini" ? "Verification required. Please complete verification in your browser to continue." : cli === "claude" ? "Invalid API key · Please run /login (authentication_failed)" : "unexpected status 401 Unauthorized";
     t.runner.fail(t.secretary.id, error);
@@ -126,9 +126,9 @@ for (const cli of ALL) describe(`${cli} 비서`, () => {
     await t.orch.cliLoggedIn(cli, "새 계정", "옛 계정");
     await until(() => starts(t).length > launched, "다시 열림");
     expect(starts(t).at(-1)).toMatchObject({ cli, resume: true });
-    // Gemini 는 멈춘 일을 이어 가라는 글이 먼저 간다(Claude 의 같은 길은 진짜 실행기의 막힘 코드가 있어야 해 cli-account-reopen 시험이 본다).
+    // Gemini 는 끊긴 말을 다시 받는다(Claude 의 같은 길은 진짜 실행기의 막힘 코드가 있어야 해 cli-account-reopen 시험이 본다).
     if (cli === "gemini") {
-      await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(LOGIN_RESUME_TEXT)) && t.runner.isBusy(t.secretary.id), "이어가기");
+      await until(() => t.runner.textsTo(t.secretary.id).filter(x => x.includes(`#${asked.id}`)).length === 2 && t.runner.isBusy(t.secretary.id), "이어가기");
       endWith(t, "멈췄던 것부터 말씀드릴게요. 절반쯤 됐어요.");
     }
     const again = await ownerSays(t, "이제 다시 알려 주세요");

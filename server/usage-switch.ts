@@ -2,6 +2,7 @@
 // 한도 카드의 모델 선택지와 그 답, Gemini 한도 묶음 읽기, 설정을 바꾼 세션의 인계 글 첫머리도 여기 있다. 갖고 있는 상태는 없다(한도 보류는 api-outage.ts).
 // 세션을 끝내고 띄우는 일(switchProvider)과 전달 펌프는 Orchestrator 가 맡는다. 여기서는 UsageSwitchPort 로만 묻고 부른다.
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
+import type { CutOutcome } from "./secretary-cut.ts";
 import type { Backend, CliProvider, Decision, DecisionOption, Member, PatchMemberReq, Project } from "../shared/types.ts";
 import { limitedModelName, modelCreditLimit, USAGE_ACCOUNT_RESUME_TEXT, USAGE_MODEL_PREFIX, usageModelResumeText, withRo, type ApiRecovery, type TurnErrorKind } from "./api-outage.ts";
 import { formatSystem } from "./delivery-text.ts";
@@ -77,6 +78,8 @@ export interface UsageSwitchPort {
   /** 이 팀장의 일을 알릴 총괄. 알리지 않을 팀장(비서)이면 null. */
   teamLead(member: Member): Member | null;
   noticeInterrupted(member: Member, run: ExecutionJournal, why: string | ServerTextRef): void;
+  /** 0.5.0: 끊긴 비서 턴을 잇는다. 비서가 아니거나 이을 턴이 아니면 false. endless 는 한도처럼 때가 되면 풀리는 까닭이다. */
+  resumeSecretary(member: Member, run: ExecutionJournal, endless?: boolean): CutOutcome | false;
   systemMessage(projectId: string, body: string | ServerTextRef, about?: Member | null): void;
   /** 직원별 모델·effort 를 바꾸는 겉면(쓰는 중 겹침 막기 포함). */
   patchMemberConfig(memberId: string, patch: PatchMemberReq, outcome?: ConfigOutcome): Promise<Member>;
@@ -254,6 +257,7 @@ export class UsageSwitch {
     let wakeConductor: string | null = null;
     let resumed = false;
     this.store.claimExecutionNotice(run.runId, "interruption", () => {
+      if (this.port.resumeSecretary(member, run, true)) { resumed = continued; return; }
       // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
       const lead = this.port.teamLead(member);
       if (!continued || change.kind === "cli") {

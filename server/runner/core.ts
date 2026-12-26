@@ -18,6 +18,7 @@ import { claudeBusyReason, claudeQuietScreen, draftKeepable, inputText, screenCo
 import { GEMINI_FOLDER_TRUST_CODE, GEMINI_SELECTED_OPTION, GEMINI_SETUP_CODE, GEMINI_SETUP_NOTE, geminiDraft, geminiFolderTrust, geminiMcpPanel, geminiRetry, geminiSetupBlocked, geminiTurnToStop } from "./gemini-screen.ts";
 import { geminiStatusPath, readGeminiStatus, type GeminiStatusRecord } from "./gemini-status.ts";
 import { clearGeminiTurn, geminiHookEventsDir, geminiHookLastWrite, geminiHooksRecordTurns, geminiTurnWatch, parseGeminiHookLine, readGeminiDeliveryEvidence, readGeminiHookConversation, readGeminiTurnStop, type GeminiHookConversationWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./gemini-hooks.ts";
+import { traceEnvelope, type EnvelopeTrace } from "./conversation-log.ts";
 import { geminiHasModelResponse, geminiPromptTokens, geminiTranscriptPath, geminiTranscriptRoot, geminiTurnFinalText } from "./gemini-transcript.ts";
 import { geminiTurnErrorText } from "../gemini-errors.ts";
 import { geminiInjectDir, geminiMcpServerName } from "./gemini-inject.ts";
@@ -2191,6 +2192,12 @@ export class CoreRunner implements FullRunner {
       });
       return matches.length === 1 ? matches[0]! : null;
     } catch { return null; }
+  }
+  traceEnvelope(member: RunnerMember, bundleMarker: string): EnvelopeTrace {
+    const cli = providerFor(member), home = this.providerHome(member);
+    if (!member.sessionId) return { kept: false, compacted: false };
+    return cli === "gemini" ? traceEnvelope(cli, geminiTranscriptRoot(home), geminiTranscriptPath(home, member.sessionId), bundleMarker)
+      : traceEnvelope(cli, join(home, cli === "claude" ? "projects" : "sessions"), this.sessionLogPath(member, member.sessionId), bundleMarker);
   }
   private readonly goneEvidence = new Map<string, DeliveryEvidenceCursor>();
   /**

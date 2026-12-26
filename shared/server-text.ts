@@ -150,6 +150,10 @@ export const SERVER_TEXTS = {
   "chat.secretary_cancel_amend": { ko: "네, 덧붙인 일({what})은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요.", en: "Got it. I won't do what you added ({what}). The work already finished stays as is." },
   "chat.secretary_cancel_amend_part": { ko: "네, 덧붙인 일 가운데 {what}만 하지 않을게요. 나머지는 그대로 할게요.", en: "Got it. Of what you added, I'll skip only {what}. The rest goes ahead as planned." },
   "chat.secretary_cancel_unmerged": { ko: "네, 이미 만든 것은 프로젝트에 합치지 않게 PM에게 전했어요.", en: "Got it. I told the PM not to merge what was already built." },
+  // 0.5.0: 비서의 AI 가 바뀌었다(server/secretary-switch.ts).
+  "chat.secretary_switched": { ko: "이제 {to:으로} 답할게요. 나눈 이야기와 맡긴 일은 이어받았어요.", en: "I'll answer with {to} from now on. I've picked up our conversation and the work in progress." },
+  "chat.secretary_switched_quota": { ko: "{from} 한도가 풀릴 때까지 {to:으로} 이어서 답할게요. 나눈 이야기와 맡긴 일은 이어받았어요.", en: "I'll keep answering with {to} until the {from} limit resets. I've picked up our conversation and the work in progress." },
+  "chat.secretary_switched_quota_until": { ko: "{from} 한도가 차서 {at}까지 {to:으로} 이어서 답할게요. 나눈 이야기와 맡긴 일은 이어받았어요.", en: "The {from} limit is used up, so I'll keep answering with {to} until {at}. I've picked up our conversation and the work in progress." },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
   "chat.secretary_model_refused": { ko: "비서가 쓰는 AI 모델을 지금 계정으로는 쓸 수 없어요. 팀 화면에서 비서의 모델이나 AI를 바꾸면 기다리던 말씀에 이어서 답할게요", en: "Your account can't use the AI model your assistant is set to. Change the assistant's model or AI in Team and it'll answer the message that's waiting." },
   // ---- 0.5.0 지금 계정이 쓸 수 없는 모델(server/model-refusal.ts). 바꿔 띄운 것은 같은 까닭마다 한 번만 알린다 ----
@@ -284,6 +288,9 @@ export const SERVER_TEXTS = {
   "activity.news_reopened_skipped": { ko: "다시 연 요청의 지난 '끝' 소식 {count}건은 비서에게 넣지 않았습니다(덧붙인 일을 하는 중)", en: "Outdated 'done' updates for a reopened request, not passed to the assistant: {count} (the added work is still in progress)" },
   "activity.news_closed_decision_skipped": { ko: "그 사이 닫힌 결재 소식 {count}건은 비서에게 넣지 않았습니다", en: "Left out {count} news item(s) about decisions that were closed in the meantime" },
   "activity.secretary_turn_error": { ko: "비서 턴 오류: {error}", en: "Assistant turn error: {error}" },
+  "activity.secretary_switch_returned": { ko: "비서가 다시 {to:으로} 답합니다", en: "The assistant is answering with {to} again" },
+  "activity.secretary_switch_reverted": { ko: "{to:이} 뜨지 않아 비서를 {from:으로} 되돌렸습니다", en: "{to} didn't start, so the assistant went back to {from}" },
+  "activity.secretary_cut_resumed": { ko: "비서 턴이 답을 마치기 전에 끊겨, 하던 말을 이어서 넣었습니다", en: "The assistant's turn was cut off before it finished, so the same conversation was picked up again" },
   "activity.secretary_turn_retry": { ko: "비서 턴이 답하기 전에 오류로 끝나 같은 글을 한 번 다시 넣었습니다", en: "The assistant's turn ended with an error before answering, so the same messages went in once more" },
   "activity.secretary_monologue": { ko: "비서의 턴 끝 글이 대표에게 하는 말이 아니라 남기지 않았습니다: {text}", en: "The assistant's final text wasn't addressed to you, so it wasn't posted: {text}" },
   "activity.secretary_final_dropped": { ko: "비서가 이 턴에 이미 대표에게 답해 턴 끝 글은 남기지 않았습니다: {text}", en: "The assistant had already answered you in this turn, so its final text wasn't posted: {text}" },

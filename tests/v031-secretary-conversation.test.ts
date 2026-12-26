@@ -1026,7 +1026,9 @@ describe("T11 비서 턴 오류: 로그인(인증) 오류", () => {
     expect(activity(t, t.secretary.id).some(x => x.includes("같은 글을 한 번 다시 넣었습니다"))).toBe(false);
     const errors = messages(t).filter(m => m.textCode === "chat.member_error");
     expect(errors).toHaveLength(1);
-    expect(errors[0]!.body).toContain("UNAUTHENTICATED");
+    // 0.5.0: 영어 원문 대신 어디서 로그인하는지 알린다.
+    expect(errors[0]!.body).toContain("AI 계정에서 Gemini에 로그인하면 이어 갑니다");
+    expect(errors[0]!.body).not.toContain("UNAUTHENTICATED");
     expect(messages(t).some(m => m.textCode === "chat.secretary_turn_failed")).toBe(false);
     expect(t.store.listPending(t.secretary.id).filter(d => d.refId === said.id)).toHaveLength(0);
   }, SLOW);

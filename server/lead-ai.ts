@@ -133,12 +133,10 @@ export class LeadAi {
   }
   /** 고를 수 있고 지금 AI 를 쓸 수 없는 프로젝트. */
   private waiting(): string[] {
-    const { store, known } = this.port, hq = store.listProjects().find(p => p.isHq)?.id;
-    const auto = Object.entries(this.marks()).filter(([, mark]) => mark?.auto).map(([id]) => id);
-    return [...new Set([...(hq ? [hq] : []), ...auto])].filter(id => {
-      const project = store.getProject(id);
-      return !!project && !project.archived && project.runnerEnabled && aiBlocked(known(store.chiefCli(id))) && this.picks(id);
-    });
+    const { store, known } = this.port, marks = this.marks();
+    // 점검마다 도는 길이라 프로젝트를 통째로 읽지 않는다(listProjects 는 프로젝트마다 조회가 스무 번 안팎이다).
+    return store.db.query<{ id: string; is_hq: number }, []>("SELECT id, is_hq FROM projects WHERE archived = 0 AND runner_enabled = 1 ORDER BY is_hq DESC, created_at, rowid").all()
+      .filter(({ id, is_hq }) => (!!is_hq || marks[id]?.auto === true) && aiBlocked(known(store.chiefCli(id))) && this.picks(id)).map(({ id }) => id);
   }
   private async check(ids = this.waiting()): Promise<void> {
     if (this.checking || !ids.length || this.port.closed()) return;

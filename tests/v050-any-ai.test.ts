@@ -292,6 +292,20 @@ describe("고르는 사이에 형편이 바뀌었을 때", () => {
     await t.waitFor("PM 과 비서", () => { const people = t.store.listMembers(project.id); return people.length === 2 && people.every(m => m.cli === "codex" && m.paneId); });
   });
 
+  test("점검은 프로젝트가 늘어도 무거워지지 않는다: 고를 것이 없는 프로젝트는 자세히 읽지 않는다", async () => {
+    const t = await mac({ claude: "in" }, staff), { store } = t, tick = () => {
+      let reads = 0;
+      const plain = store.db.query.bind(store.db);
+      store.db.query = ((...args: Parameters<typeof plain>) => { reads++; return plain(...args); }) as typeof store.db.query;
+      try { t.orch.leadAi.tick(); } finally { store.db.query = plain as typeof store.db.query; }
+      return reads;
+    };
+    const one = tick();
+    for (let i = 0; i < 12; i++) store.createProject({ name: `일 ${i}`, cwd: t.home, runnerEnabled: true });
+    expect(tick()).toBe(one);
+    expect(one).toBeLessThan(6);
+  });
+
   test("다른 AI 로 바꾸기가 거절돼 그대로면 고른 것으로 치지 않는다: 나중에 설치한 AI 로 시작한다", async () => {
     const t = await mac({}, staff), waiting = await say(t, t.hq().id, "안녕하세요");
     await t.waitFor("보류", () => t.store.getMessage(waiting)?.delivery === "held");

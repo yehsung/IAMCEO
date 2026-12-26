@@ -24,7 +24,7 @@ export const FIXED_STALE_MS = 3 * 60 * 60_000;
 /** 시험이 /private/tmp 에 글자로 적어 만드는 폴더의 이름(뒤에 `-` 와 mkdtemp 의 여섯 글자가 붙는다). */
 export const FIXED_PREFIXES: readonly string[] = [
   "archive-read", "changing", "clone-security", "copy", "ct", "delete-export", "delivery-http", "fake-github", "fakehome", "fifo", "file-search", "folders",
-  "forked-git", "log", "no-gh", "only-git", "operations-http", "ops", "projection", "realtime", "release-test", "roots", "search-failure", "search-migration",
+  "forked-git", "log", "no-gh", "only-git", "operations-http", "ops", "projection", "realtime", "release-test", "roots", "rs", "search-failure", "search-migration",
   "search-mixed", "search-startup", "stab-http", "stab-service", "terminal-test", "w11-window",
 ].map(name => `iamceo-${name}`);
 

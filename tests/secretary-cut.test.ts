@@ -94,6 +94,21 @@ for (const way of ["다른 AI 로 바꿈", "같은 AI 의 한도가 풀림"] as 
   });
 });
 
+test("까닭 모를 오류로 끊겨 같은 말을 다시 물을 때도, 이미 맡긴 일을 적어 두 번 하지 않게 한다", async () => {
+  const w = await carryWorld("gemini"); await w.talk("표지는 파랑으로");
+  const m = await w.hears("전단지 만들어 줘"); await asks(w, m.id);
+  w.runner.fail(w.S, "stream closed");
+  await until(() => w.envelope(m.id).length === 2, "다시 물음");
+  const env = w.sent().at(-1)!;
+  expect(env).toContain("이 말로 이미 한 일"); expect(env).toContain("전단지 만들기");
+  expect(env.indexOf(CUT_RESUME_HEAD)).toBeLessThan(env.indexOf(`#${m.id}`));
+  expect(requests(w)).toBe(1);
+  // 한 일이 없었으면 말만 다시 묻는다.
+  await w.act("post", { kind: "진행", title: "맡겼어요" }); await w.finish();
+  const n = await w.hears("언제 돼?"); w.runner.fail(w.S, "stream closed");
+  await until(() => w.envelope(n.id).length === 2, "다시 물음 2"); expect(w.sent().at(-1)!).not.toContain(CUT_RESUME_HEAD);
+});
+
 test("세션이 까닭 없이 사라지면 끊긴 말을 새 대화에 다시 묻고, 대표 대화에 실행 번호를 적지 않는다", async () => {
   const w = await carryWorld("gemini"); await w.talk("표지는 파랑으로");
   const m = await w.hears("전단지는 언제 돼?");

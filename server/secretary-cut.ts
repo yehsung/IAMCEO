@@ -44,6 +44,13 @@ function deedsOf(store: Store, memberId: string, from: string, to: string): stri
   });
 }
 
+const doneText = (deeds: readonly string[]) => [`${CUT_RESUME_HEAD} 아래 대표 말은 답하기 전에 턴이 끊겨 다시 온 것이다. 이 말로 이미 한 일:`, ...deeds, "이 일은 다시 하지 않는다. 아직 하지 않은 것이 있으면 그것만 하고, 대표에게 답한다."].join("\n");
+/** 까닭 모를 오류로 끊겨 같은 대화에 같은 말을 다시 넣을 때(secretary-turns.ts onSecretaryTurnError) 그 앞에 붙일 글. 한 일이 없으면 null. */
+export function cutDeedsText(store: Store, memberId: string, from: string): string | null {
+  const deeds = deedsOf(store, memberId, from, new Date().toISOString());
+  return deeds.length ? doneText(deeds) : null;
+}
+
 /** 끊긴 실행 하나를 잇는다. endless: 한도처럼 때가 되면 풀리는 까닭이라 넣은 횟수를 세지 않는다. */
 export function settleCutRun(store: Store, secretary: Pick<Member, "id" | "projectId">, run: ExecutionJournal, options: { endless?: boolean } = {}): CutOutcome {
   const { id: memberId, projectId } = secretary;
@@ -87,7 +94,7 @@ export function settleCutRun(store: Store, secretary: Pick<Member, "id" | "proje
   const received = !!(origin.inputReceivedAt || origin.startedAt);
   const left = [...owners.filter(d => !waiting.has(d.refId!)), ...others].filter(d => d.status === "delivered" || d.status === "delivering" && received);
   if (!options.endless && owners.some(d => (row(store, "SELECT COUNT(*) AS n FROM deliveries WHERE member_id = ? AND ref_type = 'message' AND ref_id = ? AND kind = 'user_message' AND attempts > 0", memberId, d.refId!)!.n as number) >= SENT_MAX)) return { kind: "stopped", first: again[0]?.id ?? null };
-  if (deeds.length && (left.length || waiting.size)) told([`${CUT_RESUME_HEAD} 아래 대표 말은 답하기 전에 턴이 끊겨 다시 온 것이다. 이 말로 이미 한 일:`, ...deeds, "이 일은 다시 하지 않는다. 아직 하지 않은 것이 있으면 그것만 하고, 대표에게 답한다."].join("\n"), false);
+  if (deeds.length && (left.length || waiting.size)) told(doneText(deeds), false);
   const copies = left.map(copy);
   return { kind: copies.length || waiting.size ? "again" : again.length ? "news" : "none", first: copies[0]?.id ?? again[0]?.id ?? null };
 }

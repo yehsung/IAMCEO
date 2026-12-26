@@ -125,3 +125,16 @@ test("받은 봉투의 차례: 이어받기, 앞 대화, 새 말", async () => {
   expect(text.indexOf(TALK_HEAD)).toBeLessThan(text.indexOf("그거 다시 보여 줘"));
   expect(text.split("그거 다시 보여 줘")).toHaveLength(2);
 });
+
+test("전에 정한 것과 달라지는 말이면 요청 글만이 아니라 대표에게 하는 답에 적으라고, 앞쪽과 새 말 바로 앞에 모두 적는다", async () => {
+  const t = await world();
+  t.owner("표지는 파랑으로", 3); t.said("네, 파랑이요", 2.9);
+  const { lead, talk } = t.carry()!;
+  expect(lead).toContain("대표에게 하는 답의 첫머리에 전에는 어떻게 하기로 하셨는지를 적고"); expect(lead).toContain("요청 글이나 결정 기록에만 적으면 대표는 모른다");
+  expect(lead).toContain("이미 끝난 일이면 새로 맡기기 전에 그 사실부터 말한다"); expect(lead).toContain("그런 일은 없었다고 먼저 말한다");
+  expect(talk.trimEnd().split("\n").at(-1)).toContain("전에 정한 것과 달라지는데 대표가 그것을 말하지 않았으면 전에는 어떻게 하기로 하셨는지도 답에 적는다");
+  // 대표가 스스로 바꾼다고 한 말에까지 옛 결정을 되풀이하지 않는다.
+  expect(lead).toContain("스스로 바꾼다고 했거나 방금 물은 것에 답한 것이면 되풀이하지 않는다");
+  // 준비 턴에는 새 말이 없어 답하는 법을 적지 않는다.
+  expect(t.carry({ prep: true })!.talk).not.toContain("전에 정한 것과 달라지는데");
+});

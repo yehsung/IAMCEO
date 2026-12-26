@@ -14,6 +14,7 @@ import type { EnvelopeTrace } from "./runner/conversation-log.ts";
 import type { Runner } from "./runner/types.ts";
 import { carryText } from "./secretary-carry-text.ts";
 import { secretaryBook } from "./secretary-book.ts";
+import { cutDeedsText } from "./secretary-cut.ts";
 import { type Deed, deedOf, tellDeeds } from "./secretary-deeds.ts";
 import { boardDigest, handoverText, isOwnerChat, PREP_TURN_TEXT, SECRETARY_CHAT } from "./secretary-conversation.ts";
 import { v040On } from "./project-flow.ts";
@@ -847,6 +848,9 @@ export class SecretaryTurns {
     if (deliveries.length && !retried && this.chat.errorRetries > 0) {
       const book = secretaryBook(this.store);
       this.store.transaction(() => {
+        // 0.5.0: 답하기 전에 이미 맡기거나 남긴 일이 있으면 함께 적는다(같은 일을 두 번 하지 않게).
+        const done = since && v040On(this.store.db, "recall") && deliveries.some(isOwnerChat) ? cutDeedsText(this.store, member.id, since) : null;
+        if (done) this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", wake: false, text: done });
         for (const d of deliveries) {
           const copy = this.store.enqueue({ projectId: d.projectId, memberId: member.id, kind: d.kind, wake: true, text: d.text, refType: d.refType ?? null, refId: d.refId ?? null });
           if (d.kind === "news") book.moveDelivery(d.id, copy.id);

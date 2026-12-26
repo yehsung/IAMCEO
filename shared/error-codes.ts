@@ -835,7 +835,7 @@ export const ERROR_CODES = {
   site_login_other: { ko: "다른 사이트에 로그인하는 중입니다. 그 로그인을 먼저 끝내 주세요", en: "Another sign-in is in progress. Finish that one first" },
   site_login_too_many: { ko: "세 번 시도해도 로그인되지 않아 멈췄습니다. 계정이 잠길 수 있으니 화면을 보며 로그인해 주세요", en: "Stopped after three tries to keep the account from being locked. Sign in by viewing the page" },
   site_login_confirm_new: { ko: "IAMCEO에서 처음 로그인하는 사이트입니다. 주소가 맞는지 확인해 주세요", en: "This is your first sign-in on this site through IAMCEO. Check that the address is right" },
-  site_login_focus: { ko: "비밀번호 칸을 먼저 눌러 주세요", en: "Tap the password field first" },
+  site_login_focus: { ko: "비밀번호 칸을 먼저 눌러 주세요", en: "Select the password field first" },
   site_login_not_viewing: { ko: "다른 기기에서 화면을 보고 있습니다. 다시 열어 주세요", en: "Another device is viewing the page. Open it again" },
   site_login_gone: { ko: "시간이 지나 화면을 닫았습니다. 다시 시작해 주세요", en: "The page was closed after a while. Start again" },
   site_login_closed: { ko: "이미 끝난 로그인입니다", en: "This sign-in is already finished" },

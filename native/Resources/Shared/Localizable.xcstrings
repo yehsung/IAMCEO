@@ -40634,7 +40634,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continue Signing In"
+            "value" : "Continue signing in"
           }
         }
       }
@@ -40644,7 +40644,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Close Sign-In Page"
+            "value" : "Close sign-in page"
           }
         }
       }
@@ -40714,7 +40714,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yes, Sign In"
+            "value" : "Yes, sign in"
           }
         }
       }
@@ -40724,7 +40724,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I've Checked and I'm Signed In"
+            "value" : "I've checked and I'm signed in"
           }
         }
       }
@@ -40744,7 +40744,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in on your Mac, then tap “I've Signed In”.\nDon't write your password in chat or in a note."
+            "value" : "Sign in on your Mac, then press “I've signed in”.\nDon't write your password in chat or in a note."
           }
         }
       }
@@ -40754,7 +40754,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open Sign-In Window on Mac"
+            "value" : "Open sign-in window on Mac"
           }
         }
       }
@@ -40939,7 +40939,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Switch to IAMCEO Browser"
+            "value" : "Switch to the IAMCEO browser"
           }
         }
       }
@@ -41247,7 +41247,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No, Keep Going"
+            "value" : "No, keep going"
           }
         }
       }
@@ -41277,7 +41277,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use the Card"
+            "value" : "Use the card"
           }
         }
       }
@@ -41287,7 +41287,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tap the password field, then type here"
+            "value" : "Select the password field, then type here"
           }
         }
       }
@@ -41297,7 +41297,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tap a field, then type here"
+            "value" : "Select a field, then type here"
           }
         }
       }
@@ -41587,7 +41587,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That code isn't right. To get a new one, tap “View Page”"
+            "value" : "That code isn't right. To get a new one, press “View page”"
           }
         }
       }
@@ -41697,7 +41697,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A “Google Chrome for Testing” window is open on your Mac. Sign in within 20 minutes, then tap “I've Signed In”"
+            "value" : "A “Google Chrome for Testing” window is open on your Mac. Sign in within 20 minutes, then press “I've signed in”"
           }
         }
       }
@@ -41717,7 +41717,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter Username and Password Again"
+            "value" : "Enter username and password again"
           }
         }
       }
@@ -41727,7 +41727,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yes, Enter It"
+            "value" : "Yes, enter it"
           }
         }
       }
@@ -41767,7 +41767,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you've finished verifying, tap the site's own button to confirm"
+            "value" : "If you've finished verifying, press the site's own button to confirm"
           }
         }
       }
@@ -41777,7 +41777,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tap a field on the page first"
+            "value" : "Select a field on the page first"
           }
         }
       }
@@ -41787,7 +41787,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That isn't a password field. Tap the eye button to show what you type, then type it"
+            "value" : "That isn't a password field. Press the eye button to show what you type, then type it"
           }
         }
       }
@@ -41808,7 +41808,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The sign-in page is open in Aside on your Mac. Sign in within 20 minutes, then tap “I've Signed In”"
+            "value" : "The sign-in page is open in Aside on your Mac. Sign in within 20 minutes, then press “I've signed in”"
           }
         }
       }
@@ -41818,7 +41818,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in with %@ on your Mac, then tap “I've Signed In”"
+            "value" : "Sign in with %@ on your Mac, then press “I've signed in”"
           }
         }
       }
@@ -41860,7 +41860,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in with Aside on your Mac, then tap “I've Signed In”.\nDon't write your password in chat or in a note."
+            "value" : "Sign in with Aside on your Mac, then press “I've signed in”.\nDon't write your password in chat or in a note."
           }
         }
       }
@@ -44023,7 +44023,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I'm Signed In"
+            "value" : "I'm signed in"
           }
         }
       }
@@ -58605,7 +58605,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in Aside on your Mac, then tap “I've signed in”. Don't write your password in the chat or in a note."
+            "value" : "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in Aside on your Mac, then press “I've signed in”. Don't write your password in the chat or in a note."
           }
         },
         "ko" : {
@@ -58622,7 +58622,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in {browser} on your Mac, then tap “I've signed in”. Don't write your password in the chat or in a note."
+            "value" : "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in {browser} on your Mac, then press “I've signed in”. Don't write your password in the chat or in a note."
           }
         },
         "ko" : {
@@ -58690,7 +58690,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not signed in yet. Sign in with Aside on your Mac, then tap again"
+            "value" : "Not signed in yet. Sign in with Aside on your Mac, then press the button again"
           }
         },
         "ko" : {
@@ -58707,7 +58707,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't confirm the sign-in. If you're signed in, tap once more"
+            "value" : "Couldn't confirm the sign-in. If you're signed in, press the button again"
           }
         },
         "ko" : {
@@ -58758,7 +58758,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The server restarted while checking. Tap once more"
+            "value" : "The server restarted while checking. Press the button again"
           }
         },
         "ko" : {

@@ -25,10 +25,10 @@ async function setup(options: { quick?: number; now?: () => number } = {}) {
   const hand = (name: string, command: string, job: "heavy" | "alone" = "heavy") => runTool(f.store, f.worker, { action: "start", name, command, job } as never);
   const ask = (command = "swift build") => world.lane.request(ios, { command, cwd: f.work, toolUseId: crypto.randomUUID(), background: false });
   const told = () => f.store.listPending(f.worker.id).filter(d => d.kind === "system").map(d => d.text);
-  const row = (name: string) => f.store.db.query<{ id: string; state: string; pid: number | null; job_json: string }, [string]>("SELECT * FROM member_runs WHERE name = ?").get(name)!;
+  const row = (name: string) => f.store.db.query<{ id: string; state: string; pid: number | null; proc_started: string | null; job_json: string }, [string]>("SELECT * FROM member_runs WHERE name = ?").get(name)!;
   /** 서버가 정리할 틈 없이 죽은 것과 같게 한다: 줄과 살피기를 버리고 같은 폴더로 새로 연다. ready 를 기다리지 않는다. */
   const crash = () => { void world.runs.close(); world.lane.close(); world.lane = openLane(); world.runs = f.reopen(shared); };
-  return { ...f, world, disk, ios, hand, ask, told, row, crash, running: (name: string) => until(() => row(name).state === "running", `${name} 시작`), go: (name: string) => writeFileSync(join(f.work, name), "") };
+  return { ...f, world, disk, ios, hand, ask, told, row, crash, /* 시작 시각까지 적힌 뒤다. 그 전에 죽으면 제 것인지 확인할 수 없어 '결과를 알 수 없다'로 끝난다(runs.ts recorded). Mac 이 바쁘면 그 사이가 길다. */ running: (name: string) => until(() => row(name).state === "running" && row(name).proc_started !== null, `${name} 시작`), go: (name: string) => writeFileSync(join(f.work, name), "") };
 }
 const wait = (file: string, after = "") => `until [ -e ${file} ]; do sleep 0.05; done${after && `; ${after}`}`;
 

@@ -839,6 +839,7 @@ enum ServerTextCatalog {
         case "build.new_message": return String(localized: "server.text.build.new_message", defaultValue: "새 글이 왔습니다. 읽고 나서 필요하면 빌드를 다시 하세요.")
         case "build.disk_critical": return String(localized: "server.text.build.disk_critical", defaultValue: "이 Mac의 저장 공간이 {free}뿐이라 빌드를 시작하지 않았습니다. 직접 만든 빌드 결과부터 정리한 뒤 다시 하세요.")
         case "build.hand_off": return String(localized: "server.text.build.hand_off", defaultValue: "이 Mac이 다른 무거운 일로 바빠 아직 시작하지 않았습니다(앞에 {ahead}개, {minutes}분쯤 더). 이 명령을 run의 job: \"heavy\"로 맡기면 차례가 될 때 서버가 돌리고 끝나면 알려 줍니다. 그동안 다른 일을 하거나 턴을 끝내세요. 셸로 다시 부르면 선 자리 그대로 기다립니다.")
+        case "build.hand_off_waited": return String(localized: "server.text.build.hand_off_waited", defaultValue: "이 Mac이 다른 무거운 일로 바빠 {minutes}분을 기다려도 차례가 오지 않았습니다(앞에 {ahead}개). 이 명령을 run의 job: \"heavy\"로 맡기면 선 자리 그대로 기다렸다가 서버가 돌리고 끝나면 알려 줍니다. 그동안 다른 일을 하거나 턴을 끝내세요. 셸로 다시 부르면 더 기다리지 않고 시작하지만, 도는 일과 겹쳐 모두 느려집니다.")
         case "build.program_waiting": return String(localized: "server.text.build.program_waiting", defaultValue: "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다.")
         default: return nil
         }

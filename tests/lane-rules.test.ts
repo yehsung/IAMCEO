@@ -61,6 +61,20 @@ describe("시작", () => {
       expect(plan([ran("a", 5), ran("c", 5), ran("d", 5), old("b")], { load })).toMatchObject({ start: [], why: { b: "ahead" } });
     }
   });
+  test("10분을 기다려도 여유가 나지 않으면, 메모리 압박이 없을 때 크기로 정한 수까지는 시작한다. 종일 한 줄로 서지 않는다", () => {
+    const old = item("b", { since: NOW - LANE.relaxMs });
+    for (const load of [{ cpuPct: 100 }, { freeMemory: 0.02 }]) {
+      expect(plan([ran("a", 20), item("b", { since: NOW - LANE.relaxMs + 1 })], { load: { ...free, ...load } }).start).toEqual([]);
+      expect(plan([ran("a", 20), old], { load: { ...free, ...load } }).start).toEqual(["b"]);
+      expect(plan([ran("a", 20), ran("c", 20), ran("d", 20), old], { load: { ...free, ...load } }).start).toEqual([]);
+      // macOS 가 모자란다고 하거나 압박을 모르면 풀지 않는다. 하나만 들어가는 크기의 Mac 도 그대로다.
+      for (const pressure of [2, 4, null]) expect(plan([ran("a", 20), old], { load: { ...free, ...load, pressure } }).start).toEqual([]);
+      expect(plan([ran("a", 20), old], { load: { ...free, ...load }, size: { cores: 8, memoryBytes: 8 * GB } }).start).toEqual([]);
+    }
+    // 방금 시작한 일이 얼마나 쓰는지 드러난 뒤에 하나씩 더한다.
+    expect(plan([ran("a", 4), old], { load: { ...free, freeMemory: 0.02 } }).start).toEqual([]);
+    expect(plan([ran("a", 20), old, item("c", { since: NOW - LANE.relaxMs })], { load: { ...free, cpuPct: 100 } }).start).toEqual(["b"]);
+  });
   test("정한 수가 있으면 여유를 보지 않고 그 수만큼", () => {
     expect(plan([item("a"), item("b"), item("c")], { slots: 2, load: { ...free, cpuPct: 99 } }).start).toEqual(["a", "b"]);
   });
@@ -79,6 +93,8 @@ describe("차례", () => {
     const again = item("again", { kind: "alone", since: NOW - 3 * MIN }), other = item("other", { projectId: "p2" });
     expect(order([again, other], "p1")).toEqual(["other", "again"]);
     expect(order([again], "p1")).toEqual(["again"]);
+    // 다른 프로젝트의 일이 끊이지 않아도 10분이 지나면 온 차례로 선다.
+    expect(order([{ ...again, since: NOW - 10 * MIN }, other], "p1")).toEqual(["again", "other"]);
   });
   test("셸은 20분이 지나면 무엇이 돌든 시작한다. 맡긴 일은 저절로 시작하지 않는다", () => {
     const alone = ran("alone", 5, { kind: "alone", maxMs: 30 * MIN });
@@ -113,7 +129,8 @@ test("저장 공간은 5% 아래이면서 25GB 도 남지 않았을 때 모자�
 });
 
 test("맨 앞의 무거운 일이 기다리면 뒤의 것도 지나가지 못하고, 도는 일이 다 끝나면 Mac 이 바빠도 시작한다. 끝없이 밀리지 않는다", () => {
-  const busy = { load: { ...free, cpuPct: 100 } }, head = item("head", { since: NOW - 60 * MIN, shell: false }), next = [1, 2, 3].map(i => item(`n${i}`, { since: NOW - i }));
+  // 압박을 모르면 10분이 지나도 여유 없이 더 시작하지 않는다.
+  const busy = { load: { ...free, cpuPct: 100, pressure: null } }, head = item("head", { since: NOW - 60 * MIN, shell: false }), next = [1, 2, 3].map(i => item(`n${i}`, { since: NOW - i }));
   expect(plan([ran("a", 5), head, ...next], busy)).toMatchObject({ start: [], why: { head: "busy", n1: "busy" } });
   expect(plan([head, ...next], busy).start).toEqual(["head"]);
   // 새 일이 1분마다 오고 도는 일이 늘 Mac 을 채워도, 먼저 온 것부터 하나씩 시작한다.
@@ -122,7 +139,7 @@ test("맨 앞의 무거운 일이 기다리면 뒤의 것도 지나가지 못하
     const now = NOW + minute * MIN;
     items = items.filter(one => one.startedAt === null || now - one.startedAt < 10 * MIN);
     items.push(item(`w${minute}`, { since: now, shell: false, owner: minute % 2 === 0 }));
-    for (const { id } of planLane({ now, items, size: { cores: 12, memoryBytes: 64 * GB }, load: { ...free, cpuPct: 100 }, slots: null, lastAlone: null }).start) { items = items.map(one => one.id === id ? { ...one, startedAt: now } : one); started.push(id); }
+    for (const { id } of planLane({ now, items, size: { cores: 12, memoryBytes: 64 * GB }, load: { ...free, cpuPct: 100, pressure: null }, slots: null, lastAlone: null }).start) { items = items.map(one => one.id === id ? { ...one, startedAt: now } : one); started.push(id); }
   }
   expect(started.length).toBeGreaterThan(20);
   // 대표가 시킨 일이 앞설 수 있는 것은 처음 10분뿐이다.
@@ -186,5 +203,14 @@ describe("흉내", () => {
     expect(row.late.minutes).toBeLessThanOrEqual(row.off.endMin * 0.02);
     expect(row.new.worstWaitMin).toBeLessThan(60);
     expect(row.new.memoryShort).toBeLessThan(row.off.memoryShort);
+  }, 120_000);
+  test("셸의 빌드 스무 개가 한꺼번에 와도 20분 뒤에 몰려 시작하지 않는다", () => {
+    const row = compare(work("i"), WORLD, big, 40);
+    expect(row.new.peakLoad).toBeLessThan(big.cores * 4);
+    expect(row.new.endMin).toBeLessThan(row.off.endMin / 2);
+  }, 120_000);
+  test("여유를 늘 모자라게 읽어도 한 줄로 굳지 않는다", () => {
+    const blindTo = (load: Partial<MacLoad>) => ((input: LaneInput) => planLane({ ...input, load: { ...input.load!, ...load } })) as never;
+    for (const load of [{ cpuPct: 100 }, { freeMemory: 0.02 }]) expect(compare(work("f"), WORLD, big, 20, blindTo(load)).before!.endMin).toBeLessThan(300);
   }, 120_000);
 });

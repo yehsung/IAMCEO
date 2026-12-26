@@ -9,7 +9,7 @@
  * 일의 크기와 겹칠 때 느려지는 정도는 정한 값이다(잰 값이 아니다). 그래서 가정(World)을 바꿔 가며 본다. 일은 단계마다 쓰는 코어가 다르다: 준비(하나쯤) → 컴파일(많이) → 링크(하나쯤).
  * 기다리는 동안 팀장이 다른 일을 하는 것은 세지 않는다(줄에 불리하게 둔 것이다). 진짜 빌드는 돌리지 않는다.
  */
-import { planLane, type LaneItem, type LaneKind, type MacLoad } from "../server/lane-rules.ts";
+import { LANE, planLane, type LaneItem, type LaneKind, type MacLoad } from "../server/lane-rules.ts";
 
 const MIN = 60_000, TICK = 5_000, GB = 1024 ** 3;
 interface Phase { /** 혼자 돌 때 걸리는 시간. */ ms: number; cores: number; gb: number }
@@ -76,6 +76,7 @@ export const WORKS: readonly Work[] = [
   { key: "f", title: "(바) 큰 일 여섯이 한꺼번에", mac: { cores: 12, gb: 64, baseGb: 40 }, make: (rand, cores) => ["p1", "p1", "p2", "p2", "p3", "p3"].map(project => lead(rand, cores, project, 4, [0, 2], [[1, suite("앱 시험", 15, 50, 5, 2)], [1, build("앱 빌드", 8, 25, 4, 0.5)]])) },
   { key: "g", title: "(사) 앱 둘, 밖의 프로그램이 코어 8개를 두 시간", mac: { cores: 12, gb: 64, baseGb: 40 }, make: apps(["p1", "p1", "p2", "p2"]), outside: minute => minute >= 20 && minute < 140 ? 8 : 0.5 },
   { key: "h", title: "(아) 온종일 빌드만, 팀장 여섯", mac: { cores: 12, gb: 64, baseGb: 40 }, make: (rand, cores) => ["p1", "p1", "p2", "p2", "p3", "p3"].map(project => lead(rand, cores, project, 14, [1, 4], [[1, build("빌드", 3, 12, 4)]])) },
+  { key: "i", title: "(자) 셸의 빌드 스무 개가 한꺼번에", mac: { cores: 12, gb: 64, baseGb: 40 }, make: (rand, cores) => Array.from({ length: 20 }, (_, i) => lead(rand, cores, `p${i % 4 + 1}`, 1, [0, 0.2], [[1, build("빌드", 4, 9, 4)]])) },
 ];
 export const MACS: readonly (Mac & { title: string })[] = [
   { title: "8코어·8GB", cores: 8, gb: 8, baseGb: 4.5 }, { title: "8코어·16GB", cores: 8, gb: 16, baseGb: 8 }, { title: "10코어·16GB", cores: 10, gb: 16, baseGb: 8 }, { title: "10코어·24GB", cores: 10, gb: 24, baseGb: 12 },
@@ -108,6 +109,8 @@ export function simulate(work: Work, mode: Mode, seed: number, world: World = WO
       one.busy = true;
       waiting.set(id, { step, lead: one.id, item: { id, kind, projectId: one.project, since: now, startedAt: null, maxMs: kind === "alone" ? 30 * MIN : 40 * MIN, typicalMs: median(known), owner: false, shell: !handed } });
     }
+    // 기록이 없어 셸에서 기다리던 것도 상한이 다 되면 run 에 맡긴다(build-lane.ts handOff). 상한에서 한꺼번에 시작하지 않는다.
+    for (const one of waiting.values()) if (mode === "new" && one.step.kind === "heavy" && one.item.shell && now - one.item.since >= LANE.waitMs - 30_000) { one.item.shell = false; out.extraTurns++; }
     if (waiting.size) {
       if (mode === "off") for (const id of [...waiting.keys()]) start(id);
       else {

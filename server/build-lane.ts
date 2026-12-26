@@ -47,6 +47,8 @@ export const BUILD_LIMITS = {
   tellMs: LANE.longMs, againTellMs: 60 * 60_000,
   /** 셸이 이만큼 기다렸고 앞으로 longMs 넘게 더 기다릴 것을 기록으로 알면, 한 번 돌려보내며 run 에 맡기라고 알린다. */
   handMs: 45_000, longMs: 5 * 60_000,
+  /** 기록이 없어 돌려보내지 못한 셸도 waitMs 를 다 기다리기 이만큼 앞서 한 번 돌려보낸다. 그냥 두면 기다리던 셸들이 상한에서 한꺼번에 시작한다. */
+  lastMs: 30_000,
   /** 돌려보낸 명령이 이 안에 다시 오면 처음 선 때를 이어 주고 다시 돌려보내지 않는다. */
   againMs: 10 * 60_000,
 } as const;
@@ -192,20 +194,27 @@ export class BuildLane {
 
   /**
    * 오래 기다릴 것을 기록으로 알 때만 한 번 돌려보낸다. 맡기면 끝난 뒤 깨우는 턴이 하나 더 들어, 짧게 기다릴 일이면 셸에서 기다리는 편이 싸다.
-   * 기록이 없으면 돌려보내지 않는다.
+   * 기록이 없으면 기다림의 상한이 다 됐을 때만 돌려보낸다: 셸은 상한에서 여유를 보지 않고 시작하므로, 여럿이 함께 기다렸으면 그때 모두 겹친다. 다시 셸로 부르면 바로 시작한다.
    */
   private handOff(entry: Entry): BuildTicket | null {
     const now = this.now();
     if (!entry.handKey || now - entry.since < this.limits.handMs) return null;
     const active = this.active(), line = this.line(), before = line.slice(0, line.indexOf(entry)).filter(one => one.kind !== "mid");
-    if (!active.length || [...active, ...before].some(one => one.typicalMs === null)) return null;
+    if (!active.length) return null;
+    if (now - entry.since >= this.limits.waitMs - this.limits.lastMs) return this.handBack(entry, textRef("build.hand_off_waited", { ahead: String(active.length + before.length), minutes: String(Math.round((now - entry.since) / 60_000)) }));
+    if ([...active, ...before].some(one => one.typicalMs === null)) return null;
     const left = active.map(one => Math.max(0, one.typicalMs! - (now - one.grantedAt!)));
     // 먼저 끝나는 것 뒤에 하나가 시작하고, 앞에 기다리는 것은 지금 함께 도는 수만큼 나란히 끝난다고 본다.
     const wait = Math.min(...left) + before.reduce((sum, one) => sum + one.typicalMs!, 0) / active.length;
     if (wait < this.limits.longMs) return null;
+    return this.handBack(entry, textRef("build.hand_off", { ahead: String(active.length + before.length), minutes: String(Math.round(wait / 60_000)) }));
+  }
+  /** 선 때를 적어 두고 돌려보낸다. */
+  private handBack(entry: Entry, reason: ServerTextRef): BuildTicket {
+    const now = this.now();
     for (const [key, one] of this.handed) if (one.until <= now) this.handed.delete(key);
-    this.handed.set(entry.handKey, { since: entry.since, until: now + this.limits.againMs });
-    return { state: "deny", reason: this.port.store.renderText(textRef("build.hand_off", { ahead: String(active.length + before.length), minutes: String(Math.round(wait / 60_000)) })) };
+    this.handed.set(entry.handKey!, { since: entry.since, until: now + this.limits.againMs });
+    return { state: "deny", reason: this.port.store.renderText(reason) };
   }
   private handedSince(key: string): number | null { const one = this.handed.get(key); return one && one.until > this.now() ? one.since : null; }
 

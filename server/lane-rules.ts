@@ -2,7 +2,7 @@
 //
 // 지키는 것
 // - 도는 무거운 일이 없으면 여유를 보지 않고 바로 시작한다. 한가한 Mac 에서 줄 때문에 늦어지지 않는다.
-// - 둘째부터는 개수가 아니라 지금 남은 코어와 메모리로 정한다. 재는 값은 이 Mac 전체의 것이라 IAMCEO 밖의 일도 들어 있다.
+// - 둘째부터는 정해 둔 개수가 아니라 지금 남은 코어와 메모리로 정한다. 끝(코어 수의 2/3)은 재는 값에 속았을 때를 위한 것이다. 재는 값은 이 Mac 전체의 것이라 IAMCEO 밖의 일도 들어 있다.
 // - 막 시작한 일은 아직 코어를 쓰지 않는다. 그 일이 쓸 몫을 잡아 두고, 재는 값에 드러나는 만큼 풀어 간다. 한순간 비어 보여 한꺼번에 시작하지 않는다.
 // - 도는 일을 멈추지 않는다. 오래 도는 일은 판정에서 빼서(maxMs) 다른 일을 영영 막지 못하게 한다.
 // - 맨 앞의 무거운 일이 시작하지 못하면 뒤의 무거운 일도 기다린다. 먼저 가는 것은 짧은 시험(mid)뿐이라 큰 일이 끝없이 밀리지 않는다.
@@ -64,6 +64,11 @@ export const LANE = {
   memoryPerCore: 0.7 * 1024 ** 3, memoryRampMs: 5 * 60_000, keepMemory: 1 / 3,
   /** 여유를 읽지 못했을 때: 이만큼은 다시 재기를 기다리고, 그 뒤에는 Mac 의 크기로 정한 수(laneWidth)만큼만, 이 사이를 두고 시작한다. */
   readMs: 10_000, settleMs: 15_000,
+  /**
+   * 이만큼 기다렸고 macOS 가 메모리 압박이 없다고 하면, 재는 값이 모자라도 크기로 정한 수(laneWidth)까지는 하나씩 더 시작한다.
+   * 메모리를 늘 많이 쓰거나 밖의 프로그램이 늘 바쁜 Mac 에서는 여유가 끝내 나지 않아 종일 한 줄로 선다.
+   */
+  relaxMs: 10 * 60_000,
   /** alone 을 위해 새 일을 막는 최대 시간. 도는 일의 남은 시간이 이보다 길면 막지 않는다. */
   clearMs: 10 * 60_000,
   /** alone 이 이만큼 기다렸으면 남은 시간을 따지지 않고 비운다. 긴 빌드가 엇갈려 이어지면 '곧 끝나는' 때가 영영 오지 않는다. */
@@ -72,8 +77,10 @@ export const LANE = {
   aloneMs: 30 * 60_000,
   /** 줄에 일이 없는데 앱 밖의 프로그램이 바쁘면 이만큼까지 기다린다. */
   calmMs: 5 * 60_000, calmPct: 25,
-  /** PM 에게 보이는 수의 끝. 차례에는 쓰지 않는다. */
+  /** PM 에게 보이는 수의 끝. */
   most: 8,
+  /** 코어가 남아 보여도 코어 수의 이만큼까지만 함께 돌린다. 내려받기나 준비로 한동안 쉬던 일들이 나중에 함께 컴파일하거나, 재는 값이 늘 비었다고 나와도 끝없이 늘지 않는다. */
+  crowd: 2 / 3,
   coresPerJob: 4, memoryPerJob: 8 * 1024 ** 3, widest: 3,
   /** 저장 공간이 이 비율보다 적으면 모자란 것으로 본다. 다만 diskEnough 가 남았으면 아니다: 2TB 의 5% 는 100GB 라 빌드 둘에 넉넉하다. 512GB 까지는 5% 가 더 작아 비율만 본 것과 같다. */
   diskLeft: 0.05, diskEnough: 25 * 1024 ** 3,
@@ -105,11 +112,12 @@ function shortOf(started: readonly number[], size: MacSize | null, load: MacLoad
     if (waited < LANE.readMs || started.some(at => now - at < LANE.settleMs)) return "busy";
     return started.length < laneWidth(size) ? null : "ahead";
   }
+  if (started.length >= Math.max(laneWidth(size), Math.floor(size.cores * LANE.crowd))) return "ahead";
   const need = size.cores * LANE.coreShare, needBytes = need * LANE.memoryPerCore;
   let cores = size.cores * (1 - load.cpuPct! / 100), bytes = size.memoryBytes * load.freeMemory!;
   for (const at of started) { cores -= need * Math.max(0, 1 - (now - at) / LANE.rampMs); bytes -= needBytes * Math.max(LANE.keepMemory, 1 - (now - at) / LANE.memoryRampMs); }
-  if (bytes < needBytes) return "memory";
-  return cores < size.cores * LANE.spare ? "busy" : null;
+  const short = bytes < needBytes ? "memory" : cores < size.cores * LANE.spare ? "busy" : null;
+  return short && waited >= LANE.relaxMs && load.pressure === 1 && started.length < laneWidth(size) && started.every(at => now - at >= (short === "memory" ? LANE.memoryRampMs : LANE.rampMs)) ? null : short;
 }
 
 /**
@@ -134,12 +142,13 @@ const counted = (item: LaneItem, now: number): boolean => item.startedAt !== nul
 /** 전에 너무 오래 걸린 재기는 비워 주지 않는다. */
 const clears = (item: LaneItem): boolean => item.kind === "alone" && (item.typicalMs ?? 0) <= LANE.aloneMs;
 
-/** 기다리는 것을 차례대로: 상한의 절반을 넘게 기다린 것, 대표가 직접 쓴 글의 일, 온 차례. 한 프로젝트가 alone 을 이어서 하면 다른 프로젝트가 먼저다. */
+/** 기다리는 것을 차례대로: 상한의 절반을 넘게 기다린 것, 대표가 직접 쓴 글의 일, 온 차례. 한 프로젝트가 alone 을 이어서 하면 처음 그만큼은 다른 프로젝트가 먼저다. */
 export function laneOrder(input: Pick<LaneInput, "now" | "items" | "lastAlone">, waitMs: number = LANE.waitMs): LaneItem[] {
   const waiting = input.items.filter(item => item.startedAt === null);
   const rank = new Map(waiting.map(item => {
     const again = item.kind === "alone" && input.lastAlone !== null && item.projectId === input.lastAlone && waiting.some(other => other.projectId !== item.projectId);
-    return [item.id, again ? 3 : input.now - item.since >= waitMs / 2 ? 0 : item.owner ? 1 : 2] as const;
+    // 오래 기다린 것이 먼저다. 다른 프로젝트의 일이 끊이지 않으면 이어서 온 재기가 영영 맨 뒤에 남는다.
+    return [item.id, input.now - item.since >= waitMs / 2 ? 0 : again ? 3 : item.owner ? 1 : 2] as const;
   }));
   return waiting.sort((a, b) => rank.get(a.id)! - rank.get(b.id)! || a.since - b.since);
 }

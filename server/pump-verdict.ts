@@ -34,6 +34,8 @@ export const PUMP_VERDICTS = {
   approval: { wait: "approval", ko: "승인 창 앞에서 멈췄다", rejudge: false },
   // K(E2) 합치기: 도구 승인 카드가 결재함에 열려 있다(앱에는 새 값 없이 approval). 카드가 답·시간 초과로 닫히면 사건 없이 낡으므로 다시 판정한다.
   tool_permission: { wait: "approval", ko: "도구 승인 카드에 대표의 답을 기다린다", rejudge: true },
+  // 0.5.0: 앱에는 새 값 없이 approval(사람이 할 일이 있다)이고, 진짜 까닭은 stopCause "model" 로 싣는다.
+  model_refused: { wait: "approval", ko: "지금 계정이 쓸 수 없는 모델이라 바꾸기를 기다린다", rejudge: false },
   manual_control: { wait: "manual_control", ko: "대표가 터미널을 직접 조작하는 중", rejudge: false },
   receipt_check: { wait: "receipt_check", ko: "앞 전달의 수신을 확인하는 중", rejudge: false },
   sending: { wait: "receipt_check", ko: "보내는 중(수신 확인 전)", rejudge: false },

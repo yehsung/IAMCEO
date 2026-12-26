@@ -93,7 +93,7 @@ import { deliveryNoteCode, RESTORE_HELD_REASON } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
 import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
-import { stopCause } from "./member-stops.ts";
+import { STOP_WAIT, stopCause } from "./member-stops.ts";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
 import { formatSystem, isResumeWork, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
 import { classifyGeminiTurnError } from "./gemini-errors.ts";
@@ -1528,7 +1528,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const judged: DeliveryWaitReason | null = !verdict ? null : verdict.overdueAt && WATCHED_WAITS.has(verdict.waitReason) ? "unknown" : verdict.waitReason;
     if (judged && MEMBER_GATE_WAITS.has(judged)) {
       const member = judged === "approval" || judged === "api_outage" ? this.getMember(delivery.memberId) : null, cause = member && stopCause(member);
-      return { waitReason: judged, waitingSince, ...(cause && (cause === "login") === (judged === "approval") ? { stopCause: cause } : {}) };
+      return { waitReason: judged, waitingSince, ...(cause && STOP_WAIT[cause] === judged ? { stopCause: cause } : {}) };
     }
     // 이 전달 자신의 수신 확인. 거절이 이어져 다시 보낼 때를 기다리는 것은 수신 확인이 아니다.
     const recovery = this.getDeliveryRecovery(delivery.id);

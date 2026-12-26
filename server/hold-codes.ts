@@ -49,6 +49,7 @@ export const HOLD_NOTES: Record<string, string> = {
   usage_limit: USAGE_WAIT_NOTE,
   api_outage: "인터넷 연결 복구를 기다립니다",
   send_error: ERROR_CODES.held_send_error.ko,
+  model_refused: ERROR_CODES.held_model_refused.ko,
 };
 /** 0.5.0: 띄우지 못한 까닭(그 팀장의 lastError)을 알면 '실행기에 연결할 수 없음' 대신 무엇을 할지 적는다. */
 const LAUNCH_NOTES = [["ai_not_installed", "held_ai_missing"], ["claude_not_installed", "held_claude_missing"], ["codex_not_installed", "held_codex_missing"], ["gemini_not_installed", "held_gemini_missing"], ["launch_cwd_missing", "held_folder_missing"]] as const satisfies readonly (readonly [ErrorCode, ErrorCode])[];
@@ -100,6 +101,7 @@ const DELIVERY_NOTE_CODES: ReadonlyMap<string, ErrorCode> = new Map<string, Erro
   [USAGE_WAIT_NOTE, "held_usage_limit"],
   [REOPEN_RETRY_NOTE, "held_reopen_retry"],
   [SECRETARY_NEEDS_AI_NOTE, "held_secretary_ai"],
+  [HOLD_NOTES.model_refused!, "held_model_refused"],
   // 0.2.6 Y: 전달 복구·실패 메모(server/delivery-recovery.ts, orchestrator.ts, store.ts 의 정해진 문장). 앱은 영어 화면에서 코드의 영어 문장을 쓴다.
   // 자동 재전송 상한·미전달 확인·입력 제출 확인 메모는 넣지 않는다: 앱이 문장 머리로 알아보고 자기 문장(번역 포함)으로 바꿔 보인다.
   ...NOTE_CODES.map(code => [ERROR_CODES[code].ko, code] as [string, ErrorCode]),

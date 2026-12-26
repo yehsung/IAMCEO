@@ -43613,6 +43613,16 @@
         }
       }
     },
+    "쓸 수 있는 모델로 바꾸면 전달" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Will be delivered once you switch to an available model"
+          }
+        }
+      }
+    },
     "AI 회사 서버가 다시 답하면 전달" : {
       "localizations" : {
         "en" : {
@@ -43659,6 +43669,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@%2$@ is waiting for you to sign in"
+          }
+        }
+      }
+    },
+    "%@%@ 쓸 수 있는 모델로 바꾸기를 기다리는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ is waiting for a model this account can use"
           }
         }
       }
@@ -45400,13 +45420,149 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your account can't use the AI model your assistant is set to. Change the assistant's model or AI on the Team screen, then send your message again."
+            "value" : "Your account can't use the AI model your assistant is set to. Change the assistant's model or AI in Team and it'll answer the message that's waiting."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "비서가 쓰는 AI 모델을 지금 계정으로는 쓸 수 없어요. 팀 화면에서 비서의 모델이나 AI를 바꾼 뒤 다시 말씀해 주세요"
+            "value" : "비서가 쓰는 AI 모델을 지금 계정으로는 쓸 수 없어요. 팀 화면에서 비서의 모델이나 AI를 바꾸면 기다리던 말씀에 이어서 답할게요"
+          }
+        }
+      }
+    },
+    "server.text.chat.model_replaced" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model in your settings ({model}) isn't available to this account, so {use} is being used instead."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 계정에서 쓸 수 없는 모델({model})이 설정에 있어 {use:으로} 시작했어요."
+          }
+        }
+      }
+    },
+    "server.text.chat.model_replaced_own" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{model} isn't available to this account, so {use} is being used instead."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{model} 모델을 이 계정에서 쓸 수 없어 {use:으로} 시작했어요."
+          }
+        }
+      }
+    },
+    "server.text.chat.model_replaced_default" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The default model isn't available to this account, so {use} is being used instead."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 설정된 기본 모델을 이 계정에서 쓸 수 없어 {use:으로} 시작했어요."
+          }
+        }
+      }
+    },
+    "server.text.chat.model_replaced_cli" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{model} isn't available to this account, so the AI's default model is being used instead."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{model} 모델을 이 계정에서 쓸 수 없어 AI의 기본 모델로 시작했어요."
+          }
+        }
+      }
+    },
+    "server.text.chat.model_refused_midway" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}'s model became unavailable to this account partway through. The work was not repeated, so nothing is done twice. Say to continue and it'll pick up with {use}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name:이} 일하던 중에 쓰던 모델을 이 계정에서 더 쓸 수 없게 됐어요. 같은 일을 두 번 하지 않도록 거기서 멈췄어요. 이어서 하라고 말씀하시면 {use:으로} 이어서 할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.model_refused_chosen" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name} stopped because this account can't use {model}. Change {name}'s model to {use} in Team and the waiting work will continue."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name:이} 쓰는 {model} 모델을 이 계정에서는 쓸 수 없어 멈췄어요. 팀 화면에서 {name}의 모델을 {use:으로} 바꾸면 기다리던 일을 이어서 해요."
+          }
+        }
+      }
+    },
+    "server.text.chat.model_refused_rank" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name} stopped because this account can't use {model}. Change it to {use} in Settings › AI models and the waiting work will continue."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name:이} 쓰는 {model} 모델을 이 계정에서는 쓸 수 없어 멈췄어요. 설정 › AI 모델에서 {use:으로} 바꾸면 기다리던 일을 이어서 해요."
+          }
+        }
+      }
+    },
+    "server.text.chat.model_refused_stopped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name} stopped because no model that works with this account was found. Change {name}'s model or AI in Team and the waiting work will continue."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 계정에서 쓸 수 있는 모델을 찾지 못해 {name:이} 멈췄어요. 팀 화면에서 {name}의 모델이나 AI를 바꾸면 기다리던 일을 이어서 해요."
           }
         }
       }
@@ -54315,6 +54471,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "남은 {count}개를 모두 추천대로 정합니다"
+          }
+        }
+      }
+    },
+    "server.text.word.default_model" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the AI's default model"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI의 기본 모델"
+          }
+        }
+      }
+    },
+    "server.text.word.other_model" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "another model"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 모델"
           }
         }
       }

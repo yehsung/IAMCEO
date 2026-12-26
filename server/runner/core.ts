@@ -30,6 +30,8 @@ import { CLI_NOT_INSTALLED, GEMINI_LAUNCH_LABEL, providerFor, providerLaunch, is
 import { codexBindingMarker, discoverCodexSession, observeCompactBoundary, type CodexBindingCursor, type CompactBoundaryBaseline, type CompactBoundaryCursor } from "./core-context.ts";
 import { readDeliveryEvidence, readJsonlRange, parseCodexSessionMeta, providerLogPath, type DeliveryEvidenceCursor, type JsonlCursor } from "./delivery-evidence.ts";
 import type { DeliveryDispatch, InterruptReason, RunnerRecoveryStore, StoppedInputState, TerminalLease } from "../service-contracts.ts";
+import { codexScreenWorked, geminiTurnWorked, readTurnWorked } from "./turn-worked.ts";
+import { modelRefused } from "../model-refused.ts";
 import { readClaudeTurnFinal, readTranscriptTail, transcriptPath } from "./transcript.ts";
 import { HookShadow } from "./hook-compare.ts";
 import { HookEventReader, HookFileReader, hookEventsMark, hookEventsTrusted, isCompactEndHook, isHookEventsMark, type HookEventsMark } from "./hook-events.ts";
@@ -916,7 +918,9 @@ export class CoreRunner implements FullRunner {
     else if (status === "gone" && providerFor(track.member) === "gemini" && !track.sessionId && terminal.reason !== "not_found") this.geminiCleared.set(track.member.id, terminal.address);
     // Pump input has its own mandatory composer read. Diagnostic screen reads must
     // not consume that attempt's deadline or hide its pre-write timeout boundary.
-    const screen = terminal.state === "live" && (!this.operation.getStore() || status === "blocked") ? await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 }).then(r => r.text, () => null) : null;
+    // 0.5.0: Codex 는 오류의 까닭을 화면에만 적는다. 읽지 않으면 거절된 모델·한도를 '까닭 모를 오류'로 본다(넣자마자 거절된 턴은 넣기 작업 안에서 보인다).
+    const unexplained = reported === "error" && !terminal.status?.msg && providerFor(track.member) === "codex" && (initial || (terminal.turn ?? 0) > track.endedTurn);
+    const screen = terminal.state === "live" && (!this.operation.getStore() || status === "blocked" || unexplained) ? await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 }).then(r => r.text, () => null) : null;
     this.workSegment?.("observe");
     this.validateTrack(track);
     // 0.2.7: 서브에이전트 수. 붙는 순간의 첫 관측에서는 내지 않는다(아직 pane 사건 전이라 총괄이 이 터미널을 모른다). 다음 관측이 낸다.
@@ -951,7 +955,9 @@ export class CoreRunner implements FullRunner {
     if (initial && state === "error" && !track.compact) {
       // Antigravity CLI 의 보고 글은 base64 일 수 있다(1.5.14 원시 보고). 풀어서 쓴다. 붙기 전의 훅 기록은 보지 않는다(이 터미널의 턴인지 모른다).
       track.lastError = usage?.raw ?? (providerFor(track.member) === "gemini" ? geminiTurnErrorText({ oscMsg: terminal.status?.msg }) : codexError(terminal.status?.msg) || "CLI reported an error");
-      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: true, errorText: track.lastError });
+      const errorText = track.lastError, worked = !usage && modelRefused(errorText) ? { worked: await this.turnWorked(track, screen, 0) } : {};
+      this.validateTrack(track);
+      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: true, errorText, ...worked });
     }
     // A compact OSC turn belongs exclusively to its control operation.
     if (track.compact && !["failed", "succeeded"].includes(track.compact.phase)) { await this.checkCompact(track); track.endedTurn = Math.max(track.endedTurn, terminal.turn ?? 0); }
@@ -968,6 +974,9 @@ export class CoreRunner implements FullRunner {
       const stop = gemini ? await this.geminiTurnStop(track, state === "error") : null;
       // 0.3.1(C3): 비서의 턴 끝 글. 오류·사용 한도·보고가 사라져 끝으로 읽은 턴은 읽지 않는다(서버도 그 글을 쓰지 않는다).
       const finalText = state !== "error" && !usage && !track.lost && stop?.reason !== "ERROR" ? await this.secretaryTurnFinal(track, stop) : (track.secretaryStopSent = false, "");
+      const reported = state !== "error" ? null : gemini ? geminiTurnErrorText({ oscMsg: terminal.status?.msg, stopError: stop?.error ?? null }) : codexError(terminal.status?.msg) || "CLI reported an error";
+      const geminiFailed = gemini && state !== "error" && !usage && stop?.reason === "ERROR" ? geminiTurnErrorText({ stopError: stop.error ?? null }) : null;
+      const worked = !usage && modelRefused(reported ?? geminiFailed) ? { worked: await this.turnWorked(track, screen) } : {};
       this.validateTrack(track);
       track.endedTurn = terminal.turn ?? track.endedTurn;
       track.pending = false;
@@ -975,14 +984,13 @@ export class CoreRunner implements FullRunner {
       // 상태줄 agent_state 는 idle)와 Stop ERROR(error 글)다. 정상 끝은 done(msg 는 답 첫 줄), Esc 중단·승인 거절은 done 없이 idle 이고 Stop 이 없다:
       // 그런 턴은 아래에서 오류가 아니다(Stop 이 없으면 geminiFailed 는 null). done·idle 로 알렸어도 그 턴의 Stop 이 ERROR 면 오류로 끝난 턴으로 본다
       // (이어가기 판단이 OSC 보고 모양에 매이지 않게. 대화형에서 그런 턴은 아직 못 봤다).
-      const geminiFailed = gemini && state !== "error" && !usage && stop?.reason === "ERROR" ? geminiTurnErrorText({ stopError: stop.error ?? null }) : null;
       clearGeminiTurn(track.geminiTurn);
       // An idle report never clears an unresolved external write fence.
       // A turn read as over only because its report vanished mostly ended in an API error, so it is no proof of a
       // working connection (inferred). When the CLI's own error line sits above the composer, end it as that error.
       const failed = track.lost && !usage && wording ? screenTurnError(screen!) : geminiFailed;
-      track.lastError = usage?.raw ?? (state === "error" ? gemini ? geminiTurnErrorText({ oscMsg: terminal.status?.msg, stopError: stop?.error ?? null }) : codexError(terminal.status?.msg) || "CLI reported an error" : failed);
-      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: failed ? "" : finalText, isError: state === "error" || !!usage || !!failed, ...(state === "error" || usage || failed ? { errorText: track.lastError! } : {}), ...(track.lost ? { inferred: true } : {}) });
+      track.lastError = usage?.raw ?? reported ?? failed;
+      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: failed ? "" : finalText, isError: state === "error" || !!usage || !!failed, ...(state === "error" || usage || failed ? { errorText: track.lastError! } : {}), ...worked, ...(track.lost ? { inferred: true } : {}) });
     }
     if (status === "gone") track.pending = false;
     if (screen !== null && ["idle", "done", "error"].includes(state ?? "") && !usage) {
@@ -1089,6 +1097,22 @@ export class CoreRunner implements FullRunner {
       result = read();
     }
     return result.state === "done" ? result.text : "";
+  }
+  /** 0.5.0: 모델 거절로 끝난 이 턴이 그 전에 일을 시작했는가(turn-worked.ts). 기록이 화면보다 늦을 수 있어 잠깐 기다리고, 끝내 모르면 null. */
+  private async turnWorked(track: Track, screen: string | null, waitMs = this.deps.secretaryFinalWaitMs ?? SECRETARY_FINAL_WAIT_MS): Promise<boolean | null> {
+    const provider = providerFor(track.member), markers = this.turnMarkers(track);
+    const read = (): boolean | null => {
+      if (!track.sessionId || !markers.length) return null;
+      if (provider === "gemini") return geminiTurnWorked(this.providerHome(track.member), track.sessionId, markers);
+      const path = this.logPath(track);
+      return path ? readTurnWorked(provider, path, markers) : null;
+    };
+    let worked = read();
+    for (let waited = 0; worked === null && waited < waitMs && !this.closed && this.tracks.get(track.member.id) === track; waited += 50) {
+      await Bun.sleep(50);
+      worked = read();
+    }
+    return worked ?? (provider === "codex" && screen !== null ? codexScreenWorked(screen) : null);
   }
   /**
    * 0.3.1(C3): 지금 끝난 턴의 입력에 실린 전달 표지. 이 세대·이 터미널에 마지막으로 쓴 봉투(lastWrittenRun)의 묶음·전달 표지가 먼저이고,
@@ -2061,10 +2085,11 @@ export class CoreRunner implements FullRunner {
       }
       // 0.3.1(C3): 뒤 작업을 남기고 끝낸 비서 턴의 끝 글(오류로 끝난 턴은 읽지 않는다).
       const finalText = quiet.error ? (track.secretaryStopSent = false, "") : await this.secretaryTurnFinal(track, null);
-      this.validateTrack(track);
       const errorText = quiet.error ? `${quiet.error.error}${quiet.error.text ? `: ${quiet.error.text}` : ""}` : null;
+      const worked = modelRefused(errorText) ? { worked: await this.turnWorked(track, null) } : {};
+      this.validateTrack(track);
       track.lastError = errorText;
-      this.event(track, { type: "turn_end", memberId: track.member.id, finalText, isError: !!errorText, ...(errorText ? { errorText } : {}),
+      this.event(track, { type: "turn_end", memberId: track.member.id, finalText, isError: !!errorText, ...(errorText ? { errorText } : {}), ...worked,
         ...(quiet.kind === "error" ? {} : { reason: quiet.kind === "login" ? CLAUDE_LOGIN_REASON : CLAUDE_BACKGROUND_REASON }), turn: null, ...(measuredTurn !== null ? { contextTurn: measuredTurn } : {}) });
     }
     const key = `${track.member.id}:${track.member.sessionGeneration ?? -1}:${terminal.address}`;
@@ -3360,8 +3385,13 @@ export function screenTurnError(screen: string): string | null {
 
 /** 오류로 끝난 Codex 턴의 까닭: 입력칸 바로 위의 '■ …' 줄(0.180 실측: 쓸 수 없는 모델). 오류로 끝났을 때만 부른다. */
 export function codexErrorLine(screen: string): string | null {
-  const lines = screen.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(-6);
-  return lines.findLast(line => line.startsWith("■ "))?.slice(2).trim() || null;
+  const lines = screen.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/).map(line => line.trim());
+  const start = lines.findLastIndex(line => line.startsWith("■ "));
+  if (start < 0) return null;
+  // 좁은 화면에서는 긴 오류가 다음 줄로 접힌다. 빈 줄 앞까지가 한 오류다.
+  const end = lines.findIndex((line, at) => at > start && !line);
+  const error = lines.slice(start, end < 0 ? start + 1 : end);
+  return lines.slice(start + error.length).filter(Boolean).length < 6 ? error.join(" ").slice(2).trim() || null : null;
 }
 
 /**

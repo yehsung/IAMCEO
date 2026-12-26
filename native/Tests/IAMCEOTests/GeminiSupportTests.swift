@@ -509,6 +509,11 @@ import UIKit
         let both = try runtime(#"{"providers":{"claude":{"installed":true},"codex":{"installed":true}},"leadCli":"claude"}"#)
         XCTAssertEqual(DefaultProvider.sent("codex", picked: false, runtime: both), "codex")
         XCTAssertNil(DefaultProvider.sent("claude", picked: false, runtime: both))
+        // 비서: 직접 골랐거나, PM 의 AI 를 보내거나, PM 과 다른 AI 로 보였을 때만 보낸다.
+        XCTAssertNil(DefaultProvider.sentSecretary("claude", picked: false, lead: nil, shownLead: "claude"), "PM 을 따라간다")
+        XCTAssertEqual(DefaultProvider.sentSecretary("claude", picked: true, lead: nil, shownLead: "claude"), "claude")
+        XCTAssertEqual(DefaultProvider.sentSecretary("gemini", picked: false, lead: nil, shownLead: "claude"), "gemini")
+        XCTAssertEqual(DefaultProvider.sentSecretary("claude", picked: false, lead: "claude", shownLead: "claude"), "claude", "옛 서버에는 예전처럼 늘 보낸다")
     }
 
     /// 0.5.0: 옛 서버의 점검표에서도 셋 중 하나가 있으면 Claude Code 가 없는 것은 문제가 아니다.

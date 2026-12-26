@@ -24,6 +24,10 @@ export interface LeadAiPort {
   readiness(): ((cli: CliProvider, fresh: boolean) => Promise<SecretaryAiState>) | null;
   known(cli: CliProvider): SecretaryAiState | undefined;
   dropGeminiRun(memberId: string): void;
+  /** 세션을 띄우거나 닫는 중인가. 이때 명부의 AI 를 바꾸면 뜨는 세션과 어긋난다. */
+  moving(memberId: string): boolean;
+  /** 그 세션의 대화 기록이 CLI 에 남아 있는가(대표가 터미널에서만 이야기했으면 서버에는 글이 없다). */
+  hasSession(member: Member): boolean;
   /** 로그인을 기다리며 멈춘 세션을 끝내고 다시 연다(다시 열 때 ready 를 지난다). */
   reopen(member: Member): Promise<void>;
   pump(memberId: string): void;
@@ -45,8 +49,16 @@ export class LeadAi {
   shown(): CliProvider | null { return knownAi(LEAD_AI_ORDER, cli => this.port.known(cli) ?? "unknown"); }
   /** first 로 만든 프로젝트다. 말하기 전까지는 다시 고를 수 있다. */
   created(projectId: string, secretary: boolean): void { this.mark(projectId, { auto: true, secretary }); }
-  /** 대표가 이 프로젝트의 본사 AI·PM 의 AI 를 골랐다. */
-  chosen(projectId: string): void { if (this.marks()[projectId]?.auto !== false) this.mark(projectId, { auto: false }); }
+  /** 대표가 이 프로젝트의 본사 AI·PM 의 AI 를 골랐다. 바꾸지 못하고 끝났으면 돌려받은 것을 불러 앞 기록으로 되돌린다. */
+  chosen(projectId: string): () => void {
+    const before = this.marks()[projectId];
+    if (before?.auto === false) return () => {};
+    this.mark(projectId, { auto: false });
+    return () => {
+      const { [projectId]: _chosen, ...others } = this.marks();
+      saveSetting(this.port.store, KEY, before ? { ...others, [projectId]: before } : others);
+    };
+  }
 
   /** 서버가 골라도 되는 프로젝트인가. */
   picks(projectId: string): boolean {
@@ -62,7 +74,7 @@ export class LeadAi {
   withSecretary(projectId: string): boolean { const mark = this.marks()[projectId]; return mark?.auto === true && mark.secretary && this.picks(projectId); }
   /** 이 세션에 글이 들어갔거나 말한 적이 있는가. 실행 기록은 오래되면 지워지므로 글과 지난 세션도 본다. */
   private spoke(lead: Member): boolean {
-    return !!this.port.store.db.query(`SELECT 1 WHERE EXISTS (SELECT 1 FROM execution_journal WHERE member_id = ?1)
+    return !!lead.sessionId && this.port.hasSession(lead) || !!this.port.store.db.query(`SELECT 1 WHERE EXISTS (SELECT 1 FROM execution_journal WHERE member_id = ?1)
       OR EXISTS (SELECT 1 FROM messages WHERE project_id = ?2 AND member_id = ?1 AND mine = 0 AND who <> '시스템')
       OR EXISTS (SELECT 1 FROM member_session_history WHERE member_id = ?1 AND session_id IS NOT NULL)`).get(lead.id, lead.projectId);
   }
@@ -83,9 +95,11 @@ export class LeadAi {
   async ready(member: Member): Promise<Member> {
     const cli = await this.pick();
     if (!cli) throw new CoreError("unavailable", ERROR_CODES.ai_not_installed.ko, false, "rejected", undefined, "ai_not_installed");
-    if (!this.wear(member.projectId, cli) || cli === member.cli) return member;
-    const { sessionId, modelOverride, effortOverride } = this.port.store.requireMember(member.id);
-    return { ...member, cli, sessionId, modelOverride, effortOverride };
+    // 묻는 사이에 대표가 골랐으면 그대로 둔다.
+    if (this.picks(member.projectId)) this.wear(member.projectId, cli);
+    // 건네받은 member 는 낡았을 수 있다(묻는 사이에 check 가 바꿨거나, 앞선 띄우기가 실패해 다시 온 부름이다). 명부의 AI 로 띄운다.
+    const now = this.port.store.requireMember(member.id);
+    return now.cli === member.cli ? member : { ...member, cli: now.cli, sessionId: now.sessionId, modelOverride: now.modelOverride, effortOverride: now.effortOverride };
   }
 
   /** 명부와 처음 AI 를 맞춘다. 앞 AI 의 모델·생각 깊이와 쓰지 않은 세션 번호는 새 AI 로 넘기지 않는다. 바꿨으면 true. */
@@ -134,7 +148,8 @@ export class LeadAi {
       if (!cli || this.port.closed()) return;
       for (const id of ids) {
         const { store } = this.port, lead = store.getConductor(id);
-        if (cli === store.chiefCli(id) || !this.picks(id)) continue;
+        // 띄우는 중이면 다음 점검이 다시 본다.
+        if (cli === store.chiefCli(id) || !this.picks(id) || lead && this.port.moving(lead.id)) continue;
         // 떠 있는 세션은 로그인을 기다리며 멈춘 것만 바꾼다. 대표가 그 터미널을 직접 쓰는 중이면 두고, 새 AI 도 로그인이 남았으면 바꿀 까닭이 없다.
         if (lead?.paneId && (!loginStopped(lead) || store.inputState(lead.id).lease || aiBlocked(this.port.known(cli)))) continue;
         if (lead?.paneId) { await this.port.reopen(lead); continue; }

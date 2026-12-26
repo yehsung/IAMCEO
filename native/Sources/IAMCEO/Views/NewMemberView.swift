@@ -318,6 +318,11 @@ enum DefaultProvider {
     static func sent(_ shown: String, picked: Bool, runtime: RuntimeDiagnostics?) -> String? {
         picked || runtime?.picksLead != true || (runtime?.leadCli ?? shown) != shown ? shown : nil
     }
+    /// 함께 보낼 비서의 AI. 둘 다 직접 고르지 않았고 PM 과 같은 AI 로 보였으면 보내지 않는다: PM 이 다른 AI 로 시작하면 비서도 따라간다.
+    /// 보내면 고른 것이 되어, 나중에 다른 AI 에 로그인했을 때 PM 만 바뀌고 비서는 'AI 가 필요해요'에 남는다.
+    static func sentSecretary(_ shown: String, picked: Bool, lead: String?, shownLead: String) -> String? {
+        picked || lead != nil || shown != shownLead ? shown : nil
+    }
     /// 열려 있는 시트의 CLI 칸을 다시 맞춘 값. 시트가 모델 목록(Gemini 포함)을 받기 전에 열리면 고르는 칸에 Gemini 가 없어, 총괄이 Gemini 여도
     /// Claude 로 정해진다. 목록이 와서 고르는 칸이 바뀌면 그때의 처음 값(`choice`)으로 다시 맞춘다.
     /// 사용자가 칸을 직접 고른 뒤(`picked`)에는 건드리지 않는다.

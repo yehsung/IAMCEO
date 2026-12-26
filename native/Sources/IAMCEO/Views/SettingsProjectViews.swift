@@ -475,9 +475,10 @@ struct NewProjectView: View {
         error = nil
         working = true
         defer { working = false }
-        let result = await ProjectCreationNotice.shared.create(store: store, name: settingsTrim(name), cwd: settingsTrim(cwd),
-                                                                provider: DefaultProvider.sent(provider, picked: providerPicked, runtime: store.runtime),
-                                                                trustFolder: showsFolderTrust && trustFolder, secretaryCLI: withSecretary && !(noAI && pickedSecretaryCLI == nil) ? secretaryCLI : nil)
+        let lead = DefaultProvider.sent(provider, picked: providerPicked, runtime: store.runtime)
+        let secretary = withSecretary ? DefaultProvider.sentSecretary(secretaryCLI, picked: pickedSecretaryCLI != nil, lead: lead, shownLead: provider) : nil
+        let result = await ProjectCreationNotice.shared.create(store: store, name: settingsTrim(name), cwd: settingsTrim(cwd), provider: lead,
+                                                                trustFolder: showsFolderTrust && trustFolder, secretaryCLI: secretary)
         switch result {
         case .created(let id): createdID = id
         case .partial(let id, let detail): partial = Partial(id: id, detail: detail)

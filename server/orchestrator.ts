@@ -1055,6 +1055,8 @@ export class Orchestrator implements OrchestratorApi {
       readiness: () => { const read = this.secretaryAiState; return read && ((cli, fresh) => read(cli, fresh).catch(() => "unknown" as const)); },
       known: cli => this.secretaryAiKnown?.(cli),
       dropGeminiRun: memberId => this.removeGeminiRunDir(memberId),
+      moving: memberId => { const rt = this.runtime(memberId); return !!rt.starting || !!rt.reopening || rt.closing || !!this.pendingLifecycle(memberId); },
+      hasSession: lead => this.runnerOf(lead).sessionExists?.(this.runnerMember(lead, this.store.requireProject(lead.projectId))) === true,
       // 한 턴도 돌지 않은 세션이라 끊을 일이 없다. 기다리던 글은 남아 다시 열면 들어간다.
       reopen: async lead => { await this.sleepMember(lead.id, { force: lead.blockedCode !== "start_not_ready" }); await this.resumeMember(lead.id); },
       pump: memberId => { void this.pump(memberId); },
@@ -3395,13 +3397,14 @@ export class Orchestrator implements OrchestratorApi {
   private async patchMemberConfigOnce(memberId: string, patch: PatchMemberReq, outcome?: ConfigOutcome): Promise<Member> {
     const before = this.store.requireMember(memberId);
     const beforeCli = before.cli;
-    if (patch.cli && (before.kind === "root" || before.kind === "conductor")) this.leadAi.chosen(before.projectId);
+    const unchoose = patch.cli && (before.kind === "root" || before.kind === "conductor") ? this.leadAi.chosen(before.projectId) : null;
     // 재실측 문제 2(앱의 '비서 기본값'): Gemini 비서의 모델을 기본으로 되돌리면(null) 지금 세션도 비서 기본(neon · low)으로 연다. 예전에는 직급 기본
     // (agy 기본 carbon medium)으로 열렸다가 다음에 새로 띄울 때만 neon 이 됐다. 설정에는 null(기본)로 남긴다(rememberSecretaryModel).
     // 0.4.0: Claude·Codex 비서도 같다.
     const applied = before.kind === "secretary" ? this.secretaryDefaultPatch(before, patch) : patch;
     let updated: Member;
     try { updated = await this.usageSwitch.applyMemberConfig(memberId, applied, outcome); }
+    catch (e) { if (this.store.getMember(memberId)?.cli === beforeCli) unchoose?.(); throw e; }
     finally { if (patch.cli) this.rememberSecretaryCli(memberId, patch.cli); }
     if (!patch.cli || patch.cli === beforeCli) this.rememberSecretaryModel(updated, patch);
     return updated;
@@ -3569,10 +3572,9 @@ export class Orchestrator implements OrchestratorApi {
     this.requireActive(this.store.requireProject(projectId));
     if (!project.runnerEnabled) { this.store.patchProject(projectId, { runnerEnabled: true }); this.openers.skipPassed(projectId); }
     if (cli) {
-      this.leadAi.chosen(projectId);
       const lead = this.store.getConductor(projectId);
-      if (!lead) this.store.setChiefCli(projectId, cli);
-      else if (lead.cli !== cli && !lead.sessionId && !lead.paneId) await this.patchMemberConfig(lead.id, { cli });
+      if (lead && lead.cli !== cli && !lead.sessionId && !lead.paneId) await this.patchMemberConfig(lead.id, { cli });
+      else { this.leadAi.chosen(projectId); if (!lead) this.store.setChiefCli(projectId, cli); }
     }
     const conductor = await this.ensureConductor(projectId);
     if (conductor.status === "asleep") await this.resumeMember(conductor.id);

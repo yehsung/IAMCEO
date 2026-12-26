@@ -107,7 +107,7 @@ struct AnsweredBody: View {
                 }
                 if decision.status == "answered", let asker, ["blocked", "error", "asleep", "offline"].contains(asker.status) {
                     let info = MemberStatusInfo(asker.status)
-                    let askerName = store.displayName(asker)
+                    let askerName = decision.siteLogin == nil ? store.displayName(asker) : store.answerReceiver(decision)
                     Label("\(askerName)\(particleIGa(askerName)) '\(info.label)' 상태라 아직 받지 못했습니다", systemImage: info.icon)
                         .font(CEFont.note).foregroundStyle(CE.attention).lineSpacing(CELeading.note)
                         .fixedSize(horizontal: false, vertical: true)
@@ -165,8 +165,7 @@ private struct AnswerFlow: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         let received = decision.status == "delivered"
-        let asker = store.askerName(decision)
-        let who = asker.isEmpty ? String(localized: "담당자") : asker
+        let who = store.answerReceiver(decision)
         // Web .ibx-flow: 12.5 / 600, gap 5, a 12×8 arrow.
         // iPhone: 지금 상태 한 낱말만.
         Group {

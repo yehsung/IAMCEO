@@ -6,7 +6,7 @@ import XCTest
 /// 0.4.0 대화창에서 사이트 로그인: 모양 읽기, 비밀 값의 몸, 비우는 때, 다시 보내지 않기, 화면 보기, 견본 서버.
 @MainActor
 final class SiteLoginTests: XCTestCase {
-    private let card = DecisionSiteLogin(origin: "https://go.example.kr", host: "go.example.kr", domain: "example.kr", reason: "자료 받기", by: "지도 자료",
+    private let card = DecisionSiteLogin(origin: "https://go.example.kr", host: "go.example.kr", domain: "example.kr", reason: "자료 받기",
                                          fields: .init(id: true, password: true), state: .asked)
     private func state(_ phase: SiteLoginState.Phase = .ready, _ reason: SiteLoginState.Reason? = nil, attempt: String = "a1",
                        host: String = "go.example.kr", change: (inout SiteLoginState) -> Void = { _ in }) -> SiteLoginState {
@@ -163,7 +163,7 @@ final class SiteLoginTests: XCTestCase {
         let server = FakeSiteLogin(state { $0.browser = .custom("내 브라우저") }), model = SiteLoginModel(id: "d", card: mine)
         model.loginID = "kim"; model.password = "pw"
         XCTAssertEqual(model.stage, .byHand); XCTAssertFalse(model.canSubmit)
-        XCTAssertEqual(model.line?.text, "Mac의 내 브라우저에서 로그인한 뒤 눌러 주세요")
+        XCTAssertEqual(model.line?.text, "Mac의 내 브라우저에서 로그인한 뒤 '로그인했어요'를 눌러 주세요")
         await model.refresh(server)
         XCTAssertEqual(model.stage, .byHand); XCTAssertNil(model.pollSeconds)
         await server.set(state(.done)); await model.check(server)
@@ -173,8 +173,8 @@ final class SiteLoginTests: XCTestCase {
 
     /// 카드의 글은 고른 브라우저에 맞는 말만 한다.
     func testWordsFollowTheChosenBrowser() async {
-        XCTAssertFalse(SiteLoginText.promise(.own).contains("Aside")); XCTAssertTrue(SiteLoginText.promise(.own).contains("지워요"))
-        XCTAssertFalse(SiteLoginText.promise(.aside).contains("지워요"), "Aside 가 저장하지 않는다고 말하지 않는다")
+        XCTAssertFalse(SiteLoginText.promise(.own).contains("Aside")); XCTAssertTrue(SiteLoginText.promise(.own).contains("저장하지 않아요"))
+        XCTAssertFalse(SiteLoginText.promise(.aside).contains("저장하지 않"), "Aside 가 저장하지 않는다고 말하지 않는다")
         XCTAssertTrue(SiteLoginText.viewOnly(.insecure, .aside).contains("Aside")); XCTAssertFalse(SiteLoginText.viewOnly(.insecure).contains("Aside"))
         let server = FakeSiteLogin(state { $0.browser = .aside }), model = SiteLoginModel(id: "d", card: card)
         await model.show(server)

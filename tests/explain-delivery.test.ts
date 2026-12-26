@@ -95,7 +95,7 @@ describe("0.5.0: 사이트 로그인 카드도 아는 앱에만", () => {
     for (const path of paths) for (let round = 0; round < 2; round++) for (const [headers, knows] of [[app("0.5.0"), true], [app("0.5.1", "macos"), true], [app("dev"), true], [app("0.4.0"), false], [app("0.4.0", "macos"), false], [app("0.3.5"), false], [{}, false]] as const) {
       const got = of(await at(path, headers)); expect([path, headers, got]).toEqual([path, headers, knows ? { ...plain, siteLogin } : plain]);
     }
-    expect(plain).toMatchObject({ options: [{ k: "done", label: "로그인했어요" }, { k: "skip", label: "이번엔 안 할래요" }] });
+    expect(plain).toMatchObject({ options: [{ k: "done", label: "로그인했어요" }, { k: "skip", label: "로그인하지 않기" }] });
     // 0.4.0 앱의 사전에 있는 이름을 쓰면 그 앱이 옛 안내(Aside 에서 로그인)를 그린다.
     expect(JSON.stringify(plain)).not.toContain('"card.site_login"');
     const able = async (headers: Record<string, string>) => { const { capabilities: c } = await at("/api/capabilities", headers); return [c.siteLogin, c.siteLoginView, c.webBrowserChoice]; };

@@ -7213,6 +7213,16 @@
         }
       }
     },
+    "입력하는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entering"
+          }
+        }
+      }
+    },
     "넣는 중입니다. 아직 받은 것은 아닙니다." : {
       "localizations" : {
         "ko" : {
@@ -39488,32 +39498,32 @@
         }
       }
     },
-    "%@에서 쓰는 로그인이에요" : {
+    "이용할 사이트: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is the sign-in for %@"
+            "value" : "Signing in to use: %@"
           }
         }
       }
     },
-    "%@%@ 적은 이유: %@" : {
+    "로그인 필요 이유: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@%2$@ says it's for: %3$@"
+            "value" : "Why sign-in is needed: %@"
           }
         }
       }
     },
-    "처음 로그인하는 곳이에요. 직접 시킨 일이 맞는지 주소를 확인해 주세요" : {
+    "처음 로그인하는 사이트예요. 주소가 맞는지 확인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is your first sign-in here. Check that the address matches what you asked for"
+            "value" : "This is your first sign-in on this site. Check that the address is right"
           }
         }
       }
@@ -39538,12 +39548,12 @@
         }
       }
     },
-    "이번에는 로그인하지 않고 진행할까요?" : {
+    "로그인하지 않고 진행할까요?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continue without signing in this time?"
+            "value" : "Continue without signing in?"
           }
         }
       }
@@ -39558,12 +39568,12 @@
         }
       }
     },
-    "팀장이 로그인 없이 할 수 있는 다른 방법을 찾아요." : {
+    "로그인 없이 할 수 있는 다른 방법을 찾아볼게요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The staff member will look for a way that doesn't need signing in."
+            "value" : "Your team will look for a way that doesn't need signing in."
           }
         }
       }
@@ -39578,32 +39588,22 @@
         }
       }
     },
-    "화면 이어서 보기" : {
+    "로그인 계속하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Back to the Page"
+            "value" : "Continue Signing In"
           }
         }
       }
     },
-    "다 했어요" : {
+    "로그인 화면 닫기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I'm Done"
-          }
-        }
-      }
-    },
-    "화면 닫기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close Page"
+            "value" : "Close Sign-In Page"
           }
         }
       }
@@ -39628,12 +39628,12 @@
         }
       }
     },
-    "비밀번호는 비서와 팀장에게 보내지 않아요. 내 Mac의 브라우저에 한 번 넣고 지워요." : {
+    "비밀번호는 로그인에만 쓰고 저장하지 않아요. AI에게도 보내지 않아요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your password isn't sent to your assistant or staff. It's entered once in your Mac's browser, then erased."
+            "value" : "Your password is used only to sign in. It isn't saved or sent to AI."
           }
         }
       }
@@ -39658,22 +39658,22 @@
         }
       }
     },
-    "처음 로그인하는 곳이에요. %@에 넣을까요?" : {
+    "처음 로그인하는 사이트예요. %@ 주소가 맞나요?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is your first sign-in here. Enter it on %@?"
+            "value" : "This is your first sign-in on this site. Is %@ the right address?"
           }
         }
       }
     },
-    "주소가 맞아요, 로그인" : {
+    "맞아요, 로그인하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Address Is Right, Sign In"
+            "value" : "Yes, Sign In"
           }
         }
       }
@@ -39683,7 +39683,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I checked the page and I'm signed in"
+            "value" : "I've Checked and I'm Signed In"
           }
         }
       }
@@ -39698,17 +39698,17 @@
         }
       }
     },
-    "Mac 앞에 있으면 로그인 창을 열어 직접 로그인할 수 있어요. 끝나면 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
+    "Mac에서 로그인 창을 열어 직접 로그인한 뒤 '로그인했어요'를 눌러도 돼요. 비밀번호는 대화나 메모에 적지 마세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you're at your Mac, you can open a sign-in window and sign in there. When you're done, tap “I've Signed In”. Don't write your password in a note or in chat."
+            "value" : "You can also open a sign-in window on your Mac, sign in there, then tap “I've Signed In”. Don't write your password in chat or in a note."
           }
         }
       }
     },
-    "Mac에 로그인 창 열기" : {
+    "Mac에서 로그인 창 열기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39718,19 +39718,17 @@
         }
       }
     },
-    "비밀번호는 비서와 팀장에게 보내지 않아요. 내 Mac의 Aside에 한 번 넣어요. Aside가 저장할지는 Aside 설정을 따라요." : {
-      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+    "비밀번호는 로그인에만 쓰고 AI에게 보내지 않아요. Aside에 저장되는지는 Aside 설정에 따라 달라요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your password isn't sent to the assistant or staff. It's entered once in Aside on your Mac. Whether Aside saves it depends on your Aside settings."
+            "value" : "Your password is used only to sign in and isn't sent to AI. Whether Aside saves it depends on your Aside settings."
           }
         }
       }
     },
-    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요" : {
-      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 입력할 수 없어요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39751,13 +39749,12 @@
         }
       }
     },
-    "Mac의 %@에서 로그인한 뒤 눌러 주세요" : {
-      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+    "Mac의 %@에서 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in with %@ on your Mac, then tap below"
+            "value" : "Sign in with %@ on your Mac, then tap “I've Signed In”"
           }
         }
       }
@@ -39784,24 +39781,22 @@
         }
       }
     },
-    "이 브라우저에서 로그인됐는지는 확인할 수 없어요. 로그인을 마친 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
-      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+    "이 브라우저는 로그인됐는지 자동으로 확인할 수 없어요. 비밀번호는 대화나 메모에 적지 마세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "IAMCEO can't check whether you're signed in with this browser, so tap only after you've finished. Don't write your password in a note or in chat."
+            "value" : "IAMCEO can't check whether you're signed in with this browser. Don't write your password in chat or in a note."
           }
         }
       }
     },
-    "Mac 앞에 있으면 Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
-      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+    "Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러도 돼요. 비밀번호는 대화나 메모에 적지 마세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you're at your Mac, sign in yourself in Aside there, then tap “I've Signed In”. Don't write your password in a note or in chat."
+            "value" : "You can also sign in yourself in Aside on your Mac, then tap “I've Signed In”. Don't write your password in chat or in a note."
           }
         }
       }
@@ -40059,7 +40054,7 @@
         }
       }
     },
-    "Mac의 저장 공간이 모자라 브라우저를 받지 못했어요. 3GB 넘게 비우면 저절로 다시 받아요." : {
+    "Mac의 저장 공간이 부족해 브라우저를 받지 못했어요. 3GB 넘게 비우면 자동으로 다시 받아요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40069,7 +40064,7 @@
         }
       }
     },
-    "Mac이 인터넷에서 브라우저를 받지 못했어요. 연결되면 저절로 다시 받아요." : {
+    "Mac이 인터넷에서 브라우저를 받지 못했어요. 연결되면 자동으로 다시 받아요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40079,7 +40074,7 @@
         }
       }
     },
-    "이 Mac에서 전용 브라우저를 켜지 못했어요. 잠시 뒤 저절로 다시 해 봐요." : {
+    "이 Mac에서 전용 브라우저를 켜지 못했어요. 잠시 뒤 자동으로 다시 시도해요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40139,32 +40134,22 @@
         }
       }
     },
-    "다른 방법으로 로그인" : {
+    "다른 방법" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Other ways to sign in"
+            "value" : "Other options"
           }
         }
       }
     },
-    "이번엔 안 할래요" : {
+    "간편 인증, 인증서, 소셜 로그인, QR 로그인은 화면을 보며 할 수 있어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not this time"
-          }
-        }
-      }
-    },
-    "간편 인증, 인증서, 소셜 로그인, QR은 Mac의 화면을 여기서 보며 눌러요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "For app approval, certificates, social sign-in or QR codes, view your Mac's page here and tap through it."
+            "value" : "For app approval, certificates, social sign-in or QR codes, view the page and sign in there."
           }
         }
       }
@@ -40189,12 +40174,12 @@
         }
       }
     },
-    "사이트가 다른 앱을 열려고 해서 막았어요. 앱이 필요하면 카드의 '다른 방법으로 로그인'에서 Mac에서 직접 로그인해 주세요" : {
+    "사이트가 다른 앱을 열려고 해서 막았어요. 앱이 필요하면 카드의 '다른 방법'에서 로그인 창을 열어 Mac에서 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The site tried to open another app, so it was blocked. If you need the app, sign in on your Mac from \"Other ways to sign in\" on the card"
+            "value" : "The site tried to open another app, so it was blocked. If you need the app, open the sign-in window on your Mac from “Other options” on the card"
           }
         }
       }
@@ -40209,12 +40194,12 @@
         }
       }
     },
-    "그림이라 내용을 읽어 드릴 수 없어요. 카드의 '다른 방법으로 로그인'에서 Mac에서 직접 로그인하는 방법을 쓸 수 있어요." : {
+    "화면이 그림이라 내용을 읽을 수 없어요. 카드의 '다른 방법'에서 로그인 창을 열면 Mac에서 직접 로그인할 수 있어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is a picture, so its contents can't be read aloud. On the card, “Other ways to sign in” has a way to sign in directly on your Mac."
+            "value" : "This is a picture, so its contents can't be read aloud. To sign in directly on your Mac, open the sign-in window from “Other options” on the card."
           }
         }
       }
@@ -40229,7 +40214,7 @@
         }
       }
     },
-    "연결이 끊겼어요. 이어지면 화면을 다시 보여 드릴게요" : {
+    "연결이 끊겼어요. 다시 연결되면 화면을 보여 드릴게요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40259,7 +40244,7 @@
         }
       }
     },
-    "화면에 로그인된 것이 보이나요?" : {
+    "화면에 로그인된 상태로 나오나요?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40269,27 +40254,27 @@
         }
       }
     },
-    "더 해 볼게요" : {
+    "아니요, 계속하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keep Trying"
+            "value" : "No, Keep Going"
           }
         }
       }
     },
-    "사이트가 묻고 있어요" : {
+    "사이트 메시지" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The site is asking"
+            "value" : "Message from the site"
           }
         }
       }
     },
-    "비밀번호는 카드에 넣는 쪽이 더 안전해요" : {
+    "비밀번호는 카드에서 입력하는 편이 더 안전해요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40299,7 +40284,7 @@
         }
       }
     },
-    "카드에 넣기" : {
+    "카드에서 입력하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40309,7 +40294,7 @@
         }
       }
     },
-    "비밀번호 칸을 누른 뒤 쓰세요" : {
+    "비밀번호 칸을 누른 뒤 입력" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40319,7 +40304,7 @@
         }
       }
     },
-    "칸을 누른 뒤 여기에 쓰세요" : {
+    "칸을 누른 뒤 여기에 입력" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40329,7 +40314,7 @@
         }
       }
     },
-    "보이게 쓰기" : {
+    "입력 내용 보기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40339,7 +40324,7 @@
         }
       }
     },
-    "가리고 쓰기" : {
+    "입력 내용 가리기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40349,7 +40334,7 @@
         }
       }
     },
-    "바꾸면 적던 글자를 지웁니다" : {
+    "바꾸면 입력하던 내용이 지워져요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40359,7 +40344,7 @@
         }
       }
     },
-    "넣기" : {
+    "입력" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40389,7 +40374,7 @@
         }
       }
     },
-    "연결되지 않아 하지 못했어요. 다시 눌러 주세요" : {
+    "연결되지 않아 처리하지 못했어요. 다시 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40399,7 +40384,7 @@
         }
       }
     },
-    "넣을 수 없는 글자가 있어요. 다시 적어 주세요" : {
+    "입력할 수 없는 글자가 있어요. 다시 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40409,7 +40394,7 @@
         }
       }
     },
-    "연결이 끊겼어요. 다시 이어지면 결과를 보여 드릴게요" : {
+    "연결이 끊겼어요. 다시 연결되면 결과를 보여 드릴게요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40489,7 +40474,7 @@
         }
       }
     },
-    "이 사이트는 화면의 보안 키패드를 눌러야 해요. 화면을 보며 로그인해 주세요" : {
+    "보안 키패드를 쓰는 사이트예요. 화면을 보며 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40499,12 +40484,12 @@
         }
       }
     },
-    "그림 문자를 확인하는 사이트예요. 화면을 보며 로그인해 주세요" : {
+    "보안 문자를 입력해야 하는 사이트예요. 화면을 보며 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This site shows a captcha. View the page to sign in"
+            "value" : "This site asks for a captcha. View the page to sign in"
           }
         }
       }
@@ -40519,7 +40504,7 @@
         }
       }
     },
-    "간편 인증처럼 화면에서 골라야 하는 사이트예요. 화면을 보며 로그인해 주세요" : {
+    "화면에서 로그인 방법을 골라야 하는 사이트예요. 화면을 보며 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40529,17 +40514,17 @@
         }
       }
     },
-    "Mac의 브라우저에 넣는 중이에요" : {
+    "사이트에 입력하는 중이에요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entering it in your Mac's browser"
+            "value" : "Entering it on the site"
           }
         }
       }
     },
-    "연결이 끊겨 넣지 못했어요. 다시 눌러 주세요" : {
+    "연결이 끊겨 입력하지 못했어요. 다시 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40549,7 +40534,7 @@
         }
       }
     },
-    "화면을 벗어나 적던 비밀번호를 지웠어요. 다시 적어 주세요" : {
+    "화면을 벗어나 입력하던 내용을 지웠어요. 다시 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40579,17 +40564,17 @@
         }
       }
     },
-    "인증번호가 맞지 않아요. 새로 받으려면 화면 보기를 눌러 주세요" : {
+    "인증번호가 맞지 않아요. 새로 받으려면 '화면 보기'를 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That code isn't right. To get a new one, tap View Page"
+            "value" : "That code isn't right. To get a new one, tap “View Page”"
           }
         }
       }
     },
-    "세 번 해도 로그인되지 않아 멈췄어요. 화면을 보며 로그인하거나 비밀번호 찾기를 해 주세요" : {
+    "세 번 시도해도 로그인되지 않아 멈췄어요. 화면을 보며 로그인하거나 비밀번호를 찾아 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40599,7 +40584,7 @@
         }
       }
     },
-    "아이디를 넣었어요. 이제 비밀번호를 넣어 주세요" : {
+    "아이디를 입력했어요. 이제 비밀번호를 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40609,17 +40594,17 @@
         }
       }
     },
-    "로그인은 된 것 같은데, 사이트가 비밀번호를 바꾸라고 해요. 화면에서 이어서 해 주세요" : {
+    "로그인된 것 같지만 사이트에서 비밀번호를 바꾸라고 해요. 화면을 보며 바꿔 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You seem to be signed in, but the site wants you to change your password. Continue on the page"
+            "value" : "You seem to be signed in, but the site wants you to change your password. Change it on the page"
           }
         }
       }
     },
-    "사이트가 사람인지 확인하고 있어요. 화면에서 이어서 해 주세요" : {
+    "사이트에서 사람인지 확인하고 있어요. 화면을 보며 계속해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40639,7 +40624,7 @@
         }
       }
     },
-    "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 해 주세요" : {
+    "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 시도해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40659,7 +40644,7 @@
         }
       }
     },
-    "인증번호가 세 번 맞지 않아 멈췄어요. 화면에서 번호를 새로 받아 이어서 해 주세요" : {
+    "인증번호가 세 번 맞지 않아 멈췄어요. 화면에서 새 인증번호를 받아 계속해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40679,7 +40664,7 @@
         }
       }
     },
-    "로그인 화면이 닫혀 이어서 하지 못했어요. 다시 로그인해 주세요" : {
+    "로그인 화면이 중간에 닫혔어요. 다시 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40699,7 +40684,7 @@
         }
       }
     },
-    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac에 로그인 창을 열어 직접 로그인해 주세요" : {
+    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 입력할 수 없어요. 꼭 필요하면 Mac에서 로그인 창을 열어 직접 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40709,7 +40694,7 @@
         }
       }
     },
-    "아이디와 비밀번호 다시 넣기" : {
+    "아이디와 비밀번호 다시 입력하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40719,27 +40704,27 @@
         }
       }
     },
-    "주소가 맞아요, 넣기" : {
+    "맞아요, 입력하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Address Is Right, Enter"
+            "value" : "Yes, Enter It"
           }
         }
       }
     },
-    "로그인 화면을 열어 두었어요" : {
+    "로그인 화면이 열려 있어요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The sign-in page is still open"
+            "value" : "The sign-in page is open"
           }
         }
       }
     },
-    "연결이 끊겼어요. 이어지면 지금 상태를 보여 드릴게요" : {
+    "연결이 끊겼어요. 다시 연결되면 현재 상태를 보여 드릴게요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40749,7 +40734,7 @@
         }
       }
     },
-    "로그인 화면이 바뀌어 넣지 않았어요. 위 주소가 맞는지 보고 다시 눌러 주세요" : {
+    "로그인 화면이 바뀌어 입력하지 않았어요. 위 주소가 맞는지 확인하고 다시 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40759,17 +40744,17 @@
         }
       }
     },
-    "사이트의 '인증 완료'까지 눌러 주세요" : {
+    "인증을 마쳤다면 사이트의 확인 버튼도 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Now tap the site's own button to finish verifying"
+            "value" : "If you've finished verifying, tap the site's own button to confirm"
           }
         }
       }
     },
-    "화면에서 넣을 칸을 먼저 눌러 주세요" : {
+    "화면에서 입력할 칸을 먼저 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40779,7 +40764,7 @@
         }
       }
     },
-    "비밀번호 칸이 아니에요. 눈 버튼을 눌러 보이게 바꾼 뒤 적어 주세요" : {
+    "비밀번호 칸이 아니에요. 눈 버튼을 눌러 글자가 보이게 바꾼 뒤 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40789,7 +40774,7 @@
         }
       }
     },
-    "들어갔는지 확인하지 못했어요. 화면을 보고 필요하면 다시 넣어 주세요" : {
+    "입력됐는지 확인하지 못했어요. 화면을 보고 필요하면 다시 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -42909,6 +42894,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "As your team works, the tokens and cost the AI uses add up here."
+          }
+        }
+      }
+    },
+    "사이트 로그인" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site sign-in"
+          }
+        }
+      }
+    },
+    "로그인됐어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'm Signed In"
+          }
+        }
+      }
+    },
+    "Mac에서 로그인 창을 열어 직접 로그인할 수도 있어요. 비밀번호는 대화나 메모에 적지 마세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can also open a sign-in window on your Mac and sign in there. Don't write your password in chat or in a note."
+          }
+        }
+      }
+    },
+    "Mac의 Aside에서 직접 로그인할 수도 있어요. 비밀번호는 대화나 메모에 적지 마세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can also sign in yourself in Aside on your Mac. Don't write your password in chat or in a note."
           }
         }
       }
@@ -56247,13 +56272,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} says it's for: {reason}\n\nSign-in needed for **{host}**. Update the IAMCEO app to the latest version to sign in right from this card. Don't write your password in a note or in the chat."
+            "value" : "Why sign-in is needed: {reason}\n\nSign-in needed for **{host}**. Update the IAMCEO app to the latest version to sign in right from this card. Don't write your password in a note or in the chat."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} 적은 이유: {reason}\n\n**{host}** 로그인이 필요해요. IAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 로그인할 수 있어요. 비밀번호를 메모나 대화에 적지 마세요."
+            "value" : "로그인 필요 이유: {reason}\n\n**{host}** 로그인이 필요해요. IAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 로그인할 수 있어요. 비밀번호는 대화나 메모에 적지 마세요."
           }
         }
       }
@@ -56264,13 +56289,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in Aside on your Mac, then tap the button. Don't write your password in a note or in the chat."
+            "value" : "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in Aside on your Mac, then tap the button. Don't write your password in a note or in the chat."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} 적은 이유: {reason}\n\nMac의 Aside에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."
+            "value" : "로그인 필요 이유: {reason}\n\nMac의 Aside에서 **{host}**에 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호는 대화나 메모에 적지 마세요."
           }
         }
       }
@@ -56281,13 +56306,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in {browser} on your Mac, then tap the button. Don't write your password in a note or in the chat."
+            "value" : "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in {browser} on your Mac, then tap the button. Don't write your password in a note or in the chat."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} 적은 이유: {reason}\n\nMac의 {browser}에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."
+            "value" : "로그인 필요 이유: {reason}\n\nMac의 {browser}에서 **{host}**에 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호는 대화나 메모에 적지 마세요."
           }
         }
       }
@@ -56315,13 +56340,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not this time"
+            "value" : "Don't sign in"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이번엔 안 할래요"
+            "value" : "로그인하지 않기"
           }
         }
       }
@@ -56400,13 +56425,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Withdrawn because this card can't be used to sign in"
+            "value" : "Closed because this card can't be used to sign in"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 카드로는 로그인할 수 없어 거두었어요"
+            "value" : "이 카드로는 로그인할 수 없어 닫았어요"
           }
         }
       }
@@ -56423,7 +56448,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "확인하던 중에 서버가 다시 켜졌어요. 한 번 더 눌러 주세요"
+            "value" : "확인하던 중에 서버가 다시 시작됐어요. 한 번 더 눌러 주세요"
           }
         }
       }
@@ -56451,13 +56476,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} is asking you to sign in to {host}. Check the address first to make sure it matches what you asked for."
+            "value" : "Sign-in is needed for {host}. It's your first time on this site, so check that the address is right."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} {host} 로그인을 부탁했어요. 시키신 일이 맞는지 주소를 먼저 확인해 주세요."
+            "value" : "{host}에 로그인이 필요해요. 처음 쓰는 사이트라 주소가 맞는지 먼저 확인해 주세요."
           }
         }
       }

@@ -72,6 +72,8 @@ export function summarizeWork({ projects, members, decisions }: GlanceWorkSource
   const active = members.filter(member => projectNames.has(member.projectId));
   const open = decisions.filter(decision => decision.status === "open" && projectNames.has(decision.projectId));
   const names = new Map(active.map(member => [member.id, member.name]));
+  /** 사이트 로그인은 누가 요청했는지 보이지 않는다. 카드를 전한 비서의 이름을 적는다. */
+  const secretaries = new Map(active.filter(member => member.kind === "secretary").map(member => [member.projectId, member.name]));
   const item = (id: string, name: string, projectId: string, doing: string, state: GlanceItem["state"], since: string | null): GlanceItem =>
     ({ id, name: glanceName(name), project: projectNames.get(projectId)!, doing: glanceLine(doing, GLANCE_DOING_MAX), state, since });
 
@@ -84,7 +86,8 @@ export function summarizeWork({ projects, members, decisions }: GlanceWorkSource
     for (const id of [decision.memberId, ...(decision.usageLimit?.memberIds ?? [])]) if (id) shown.add(id);
     // 도구 승인 카드의 제목에는 명령·경로가 들어 있다. 하는 일의 종류만 싣는다.
     const doing = decision.kind === "tool_permission" ? decision.toolPermission?.action ?? "" : decision.title;
-    return item(decision.id, (decision.memberId && names.get(decision.memberId)) || decision.who, decision.projectId, doing, "waiting", decision.createdAt);
+    const who = decision.siteLogin ? secretaries.get(decision.projectId) ?? decision.siteLogin.domain : (decision.memberId && names.get(decision.memberId)) || decision.who;
+    return item(decision.id, who, decision.projectId, doing, "waiting", decision.createdAt);
   });
   const blocked: GlanceItem[] = [], working: GlanceItem[] = [];
   let blockedCount = 0, workingCount = 0, resting = 0;

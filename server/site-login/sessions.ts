@@ -112,8 +112,8 @@ export class SiteLogins {
   private mine(): Pick<Card["target"], "browser"> { const choice = this.choice(); return { browser: choice.kind === "own" ? undefined : choice }; }
   /** 로그인한 뒤 팀장이 무엇으로 이어서 하는가. */
   private resume(): string { const choice = this.choice(); return choice.kind === "own" ? "browser 도구로 원래 주소를 열어" : `${choice.kind === "aside" ? "Aside" : choice.name} 에서 새 탭으로 원래 주소를 다시 열어`; }
-  private words(card: Pick<Card["target"], "origin" | "reason" | "browser">, name: string) {
-    const params = { host: hostOf(card.origin), name, reason: card.reason };
+  private words(card: Pick<Card["target"], "origin" | "reason" | "browser">) {
+    const params = { host: hostOf(card.origin), reason: card.reason };
     return card.browser?.kind === "aside" ? textRef("card.site_login_aside", params) : card.browser?.kind === "custom" ? textRef("card.site_login_custom", { ...params, browser: card.browser.name }) : textRef("card.site_login_own", params);
   }
   /** 로그인하는 중이거나(값을 넣거나 확인하거나 화면을 보는 중) 대표가 로그인 창을 쓰는 중인가. 그동안은 브라우저를 바꾸거나 로그인 상태를 지우지 않는다. */
@@ -136,10 +136,10 @@ export class SiteLogins {
     this.forget();
     const { store } = this.port, cards = store.db.query<{ id: string }, []>("SELECT decision_id AS id FROM server_cards WHERE kind = 'site_login' AND state = 'asked'").all().map(row => serverCards(store).get(row.id) as Card).filter(card => !this.isOver(card));
     for (const card of cards) {
-      const by = this.choice().kind, before = this.rows.get(card.decisionId), target = this.port.store.getMember(card.target.memberId);
+      const by = this.choice().kind, before = this.rows.get(card.decisionId);
       const patch: Partial<Card["target"]> = by === "custom" ? { ...this.mine(), fields: { id: false, password: false }, viewOnly: undefined, pending: undefined } : { ...this.mine(), fields: { id: false, password: false }, viewOnly: undefined, pending: true };
       this.rows.set(card.decisionId, { phase: "ready", attempt: token(), trusted: before?.trusted ?? new Set() });
-      store.transaction(() => { serverCards(store).retarget(card, patch, true); store.rewriteDecisionText(card.decisionId, this.words({ ...card.target, ...patch }, target?.name ?? store.requireDecision(card.decisionId).who)); });
+      store.transaction(() => { serverCards(store).retarget(card, patch, true); store.rewriteDecisionText(card.decisionId, this.words({ ...card.target, ...patch })); });
     }
     this.boot();
   }
@@ -198,12 +198,13 @@ export class SiteLogins {
   private raise(member: Member, target: Omit<Card["target"], "memberId" | "wrongAt" | "asked" | "browser">): void {
     const { store } = this.port, project = store.requireProject(member.projectId);
     if (project.archived || this.closed) throw refuse(409, "ask_project_archived");
+    // name 은 글에 쓰지 않는다. 0.4.0 앱의 사전(chat.site_login_new)이 찾으므로 값은 계속 보낸다.
     const params = { host: hostOf(target.origin), name: member.name, reason: target.reason };
     const card = store.transaction(() => {
       const card = serverCards(store).ask({ kind: "site_login", target: { memberId: member.id, ...target, ...this.mine(), wrongAt: [], asked: 0 },
         decision: { projectId: member.projectId, memberId: member.id, who: member.name, title: "", detail: "",
           options: [{ k: "done", label: "" }, { k: "skip", label: "" }],
-          texts: { text: this.words({ ...target, ...this.mine() }, member.name), options: { done: { label: textRef("card.site_login.option_done") }, skip: { label: textRef("card.site_login.option_skip") } } } } });
+          texts: { text: this.words({ ...target, ...this.mine() }), options: { done: { label: textRef("card.site_login.option_done") }, skip: { label: textRef("card.site_login.option_skip") } } } } });
       // 비서가 이 소식을 받아 말할 때까지 기다리지 않는다. 비서 글이 결재를 이으면 소식은 '전한 것'으로 빠지고 결재 알림도 이 글의 알림이 대신한다. 그래서 결재 뒤에 만든다.
       const secretary = store.secretaryModeOn(member.projectId) ? store.getSecretary(member.projectId) : null;
       if (secretary) store.createMessage({ projectId: member.projectId, memberId: secretary.id, who: secretary.name, kind: "알림", text: textRef(target.newSite ? "chat.site_login_new" : "chat.site_login", params), decisionId: card.id });
@@ -287,7 +288,7 @@ export class SiteLogins {
     if (member.id !== memberId && !waiting.includes(member.id)) serverCards(this.port.store).retarget(found, { waiting: [...waiting, member.id] }, true);
     return `${hostOf(origin)} 로그인 카드가 이미 올라가 있다. 이 턴을 여기서 끝내고 기다린다. 로그인이 끝나거나 카드가 닫히면 [시스템] 글로 깨운다`;
   }
-  /** 대표가 방금 '이번엔 안 할래요'라고 한 곳이면 그 답 글. 대표가 이 프로젝트에 새로 말하면 다시 물을 수 있다. */
+  /** 대표가 방금 '로그인하지 않기'를 고른 곳이면 그 답 글. 대표가 이 프로젝트에 새로 말하면 다시 물을 수 있다. */
   private declined(projectId: string, origin: string, but?: string): string | null {
     const { store } = this.port, last = serverCards(store).list("site_login", projectId).find(card => card.target.origin === origin && card.decisionId !== but), decision = last && store.getDecision(last.decisionId);
     if (!decision?.answeredAt || decision.choice !== "skip" || this.now() - Date.parse(decision.answeredAt) > SITE_LOGIN_LIMITS.skipMs) return null;
@@ -464,7 +465,7 @@ export class SiteLogins {
     }
     live.by = "form";
     let put: PutResult = "sent";
-    // 여는 동안 다른 기기에서 '이번엔 안 할래요'를 눌렀으면 넣지 않는다.
+    // 여는 동안 다른 기기에서 '로그인하지 않기'를 눌렀으면 넣지 않는다.
     this.open(id);
     if (!code && look.id && head.id) put = await live.tab.fillId({ mark: tag, origin: head.origin, id: head.id.trim(), press: head.kind === "id" });
     if (put === "sent" && head.kind !== "id") {
@@ -607,7 +608,7 @@ export class SiteLogins {
     });
   }
 
-  // ---- 다 했어요 · Mac 에서 직접 ----
+  // ---- 로그인했어요 · Mac 에서 직접 ----
   async check(id: string, sure: boolean): Promise<SiteLoginState> {
     const hand = this.open(id);
     if (this.byHand(hand)) { await this.finish(hand, "owner_said"); return this.view_(this.card(id)); }

@@ -8,6 +8,7 @@ import ImageIO
 /// `--demo --secretary-preview --secretary-first --screen chat --site-login <갈래[,갈래…]|all>`
 /// - 갈래마다 카드 한 장과 비서 글 한 줄을 대화 끝에 넣는다. 칸에 적고 누르면 넣는 중 → 확인하는 중 → 끝으로 넘어간다(`codeflow` 는 인증번호를 거친다).
 /// - `--site-login-browser` 를 더하면 화면 보기를 바로 연다. `--site-login-frame login|form|password|dialog|popup|insecure|elsewhere|ended` 로 그 화면을 고른다.
+/// - `--site-login-others` 는 카드의 '다른 방법'을 펼친 채로 연다.
 /// 주소는 모두 지어낸 것이고, 적은 값은 어디에도 보내거나 남기지 않는다.
 enum SampleSiteLogin {
     typealias Object = [String: Any]
@@ -130,7 +131,7 @@ enum SampleSiteLogin {
             decision["id"] = decisionID(kind)
             decision["title"] = en ? "Sign in to \(host)" : "\(host) 로그인이 필요해요"
             decision["detail"] = ""
-            decision["options"] = [["k": "done", "label": en ? "I've signed in" : "로그인했어요"], ["k": "skip", "label": en ? "Not this time" : "이번엔 안 할래요"]]
+            decision["options"] = [["k": "done", "label": en ? "I've signed in" : "로그인했어요"], ["k": "skip", "label": en ? "Don't sign in" : "로그인하지 않기"]]
             decision["rec"] = NSNull(); decision["createdAt"] = at; decision["updatedAt"] = at
             decision["siteLogin"] = card(kind, language: language)
             if kind == .done || kind == .skipped {
@@ -142,8 +143,8 @@ enum SampleSiteLogin {
             message["id"] = "sa-site-\(kind.rawValue)"; message["at"] = at; message["kind"] = "알림"; message["title"] = ""
             message["decisionId"] = decisionID(kind)
             message["body"] = kind == .new
-                ? en ? "Map data is asking you to sign in to \(host). Check the address first to make sure it matches what you asked for."
-                    : "지도 자료 팀장이 \(host) 로그인을 부탁했어요. 시키신 일이 맞는지 주소를 먼저 확인해 주세요."
+                ? en ? "Sign-in is needed for \(host). It's your first time on this site, so check that the address is right."
+                    : "\(host)에 로그인이 필요해요. 처음 쓰는 사이트라 주소가 맞는지 먼저 확인해 주세요."
                 : en ? "Sign in to \(host) and I'll pick up where we left off." : "\(host)에 로그인하면 하던 일을 이어서 할게요."
             seed.messages.append(message)
         }

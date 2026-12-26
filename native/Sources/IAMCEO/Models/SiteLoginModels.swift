@@ -21,9 +21,8 @@ struct DecisionSiteLogin: Codable, Sendable, Equatable {
     var domain = ""
     /// 이어서 할 화면의 host. host 와 다를 때만.
     var from: String? = nil
-    /// 팀장이 적은 이유(확인된 말이 아니다).
+    /// AI가 적은 이유(확인된 말이 아니다). 서버는 누가 올렸는지(by)도 보내지만 화면에 쓰지 않아 읽지 않는다.
     var reason = ""
-    var by = ""
     var newSite = false
     var fields = SiteLoginFields()
     var viewOnly: SiteLoginViewOnly? = nil
@@ -112,7 +111,6 @@ extension DecisionSiteLogin {
         domain = try c.decode(String.self, forKey: SiteLoginKey("domain"))
         from = c.lenient(String.self, forKey: SiteLoginKey("from"))
         reason = c.lenient(String.self, forKey: SiteLoginKey("reason")) ?? ""
-        by = c.lenient(String.self, forKey: SiteLoginKey("by")) ?? ""
         newSite = c.lenient(Bool.self, forKey: SiteLoginKey("newSite")) ?? false
         fields = c.lenient(SiteLoginFields.self, forKey: SiteLoginKey("fields")) ?? SiteLoginFields()
         viewOnly = c.lenient(SiteLoginViewOnly.self, forKey: SiteLoginKey("viewOnly"))

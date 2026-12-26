@@ -535,6 +535,10 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(store.senderName(oldPost), "학습 웹 총괄", "모드 켜기 전 총괄 글(채널 없음)은 그 이름 그대로")
         XCTAssertEqual(store.askerName(asked), "PM")
         XCTAssertEqual(store.askerName(byWorker), "화면")
+        var signIn = byWorker
+        signIn.siteLogin = DecisionSiteLogin(origin: "https://go.example.kr", host: "go.example.kr", domain: "example.kr")
+        XCTAssertEqual(store.askerName(signIn), "사이트 로그인", "누가 요청했는지 보이지 않는다")
+        XCTAssertEqual(store.answerReceiver(signIn), "담당자"); XCTAssertEqual(store.answerReceiver(byWorker), "화면")
         XCTAssertEqual(store.replyName(roster[0]), "PM")
         XCTAssertEqual(ChatReplyBoard.label(MessageReply(state: "working", memberId: "pm", since: iso(0)), name: store.replyName(roster[0]), now: base),
                        "PM이 답을 쓰는 중…")

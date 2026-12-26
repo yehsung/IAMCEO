@@ -6,7 +6,7 @@ import AppKit
 // MARK: - 0.4.0 화면 보며 로그인
 //
 // 간편 인증·인증서·소셜 로그인·QR·보안 키패드처럼 칸으로 안 되는 길. 내 Mac 브라우저의 그 탭 하나를 그림으로 보고 누른다.
-// iPhone 은 화면 전체, Mac 은 시트. 닫아도 탭은 남아 카드에서 이어 볼 수 있다. 끝내는 것은 '다 했어요'다.
+// iPhone 은 화면 전체, Mac 은 시트. 닫아도 탭은 남아 카드에서 이어 볼 수 있다. 끝내는 것은 '완료'다.
 
 struct SiteLoginBrowserPresentation: ViewModifier {
     @Binding var isPresented: Bool
@@ -61,8 +61,10 @@ struct SiteLoginBrowserView: View {
     @State private var dragged: CGFloat = 0
     @State private var panStart: CGSize?
     @State private var wasAway = false
-    /// '다 했어요'의 답을 이 화면에서 기다린다.
+    /// '완료'의 답을 이 화면에서 기다린다.
     @State private var checking = false
+    /// 사이트가 묻는 글의 높이.
+    @State private var dialogHeight: CGFloat = 0
     @FocusState private var typing: Bool
     @GestureState private var pinch: CGFloat = 1
 
@@ -124,7 +126,7 @@ struct SiteLoginBrowserView: View {
             }
             Spacer(minLength: 6)
             Button { finish() } label: {
-                if model.work == .check || checking && model.stage == .working { ProgressView().controlSize(.small).accessibilityLabel("확인하는 중") } else { Text("다 했어요") }
+                if model.work == .check || checking && model.stage == .working { ProgressView().controlSize(.small).accessibilityLabel("확인하는 중") } else { Text("완료") }
             }
             .ceProminentButton().controlSize(isMac ? .regular : .small)
             .disabled(viewer.link != .live || model.work != nil || model.stage == .working || !store.uiCanWrite)
@@ -174,7 +176,7 @@ struct SiteLoginBrowserView: View {
             .onChange(of: proxy.size) { _, size in if opened == nil, size.width > 1 { opened = size } }
             .accessibilityElement(children: viewer.link == .live ? .ignore : .contain)
             .accessibilityLabel("Mac 브라우저의 로그인 화면")
-            .accessibilityHint("그림이라 내용을 읽어 드릴 수 없어요. 카드의 '다른 방법으로 로그인'에서 Mac에서 직접 로그인하는 방법을 쓸 수 있어요.")
+            .accessibilityHint("화면이 그림이라 내용을 읽을 수 없어요. 카드의 '다른 방법'에서 로그인 창을 열면 Mac에서 직접 로그인할 수 있어요.")
             .accessibilityScrollAction { edge in
                 switch edge {
                 case .bottom: send(.scroll(x: 0.5, y: 0.5, dy: 0.7))
@@ -229,7 +231,7 @@ struct SiteLoginBrowserView: View {
         case .opening:
             notice(String(localized: "Mac에서 로그인 화면을 여는 중이에요"), busy: true)
         case .lost:
-            VStack { SiteLoginLineView(line: .init(tone: .working, text: String(localized: "연결이 끊겼어요. 이어지면 화면을 다시 보여 드릴게요"))).padding(12).background(CE.surface, in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)); Spacer() }.padding(12)
+            VStack { SiteLoginLineView(line: .init(tone: .working, text: String(localized: "연결이 끊겼어요. 다시 연결되면 화면을 보여 드릴게요"))).padding(12).background(CE.surface, in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)); Spacer() }.padding(12)
         case .elsewhere:
             notice(String(localized: "다른 기기에서 이 화면을 보고 있어요"), action: String(localized: "여기서 보기"))
         case .ended(let why):
@@ -259,7 +261,7 @@ struct SiteLoginBrowserView: View {
                 if let hint = viewer.hint { SiteLoginLineView(line: .init(tone: hint == .returned ? .plain : .warning, text: hint.text)) }
                 else if checking, case .refused(let why)? = model.notice { SiteLoginLineView(line: .init(tone: .failure, text: why)) }
                 if viewer.frame?.app == true {
-                    SiteLoginLineView(line: .init(tone: .warning, text: String(localized: "사이트가 다른 앱을 열려고 해서 막았어요. 앱이 필요하면 카드의 '다른 방법으로 로그인'에서 Mac에서 직접 로그인해 주세요")))
+                    SiteLoginLineView(line: .init(tone: .warning, text: String(localized: "사이트가 다른 앱을 열려고 해서 막았어요. 앱이 필요하면 카드의 '다른 방법'에서 로그인 창을 열어 Mac에서 로그인해 주세요")))
                         .layoutProbe("site-login.browser.app")
                 }
                 if viewer.frame?.form == true { formShortcut }
@@ -273,14 +275,14 @@ struct SiteLoginBrowserView: View {
     private var result: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let line = model.line { SiteLoginLineView(line: line) }
-            Text("화면에 로그인된 것이 보이나요?").font(CEFont.note).foregroundStyle(CE.ink2)
-            TeamWrapLayout(spacing: 8, lineSpacing: 8) {
-                Button("더 해 볼게요") { checking = false }.ceSecondaryButton()
+            Text("화면에 로그인된 상태로 나오나요?").font(CEFont.note).foregroundStyle(CE.ink2)
+            SiteLoginAnswerRow {
+                Button("아니요, 계속하기") { checking = false }.siteLoginAnswer(filled: false)
                 Button("네, 로그인됐어요") {
                     guard let api = store.api else { return }
                     Task { await model.check(api, sure: true) }
                 }
-                .ceSecondaryButton()
+                .siteLoginAnswer(filled: false)
             }
             .disabled(model.work != nil || !connected)
         }
@@ -289,15 +291,15 @@ struct SiteLoginBrowserView: View {
     private func confirmAddress(_ origin: String) -> some View {
         let host = URLComponents(string: origin)?.host ?? origin
         return VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "처음 로그인하는 곳이에요. \(host)에 넣을까요?")).font(CEFont.body.weight(.semibold)).foregroundStyle(CE.ink)
+            Text(String(localized: "처음 로그인하는 사이트예요. \(host) 주소가 맞나요?")).font(CEFont.body.weight(.semibold)).foregroundStyle(CE.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Button("취소") { viewer.cancelConfirm() }.ceSecondaryButton()
-                Button("주소가 맞아요, 넣기") {
+            SiteLoginAnswerRow {
+                Button("취소") { viewer.cancelConfirm() }.siteLoginAnswer(filled: false)
+                Button("맞아요, 입력하기") {
                     guard let api = store.api, connected else { return }
                     Task { await viewer.enter(api, confirmed: origin) }
                 }
-                .ceProminentButton().disabled(!viewer.canEnter || !connected || !store.uiCanWrite)
+                .siteLoginAnswer(filled: true).disabled(!viewer.canEnter || !connected || !store.uiCanWrite)
             }
         }
         .layoutProbe("site-login.browser.confirm")
@@ -305,19 +307,26 @@ struct SiteLoginBrowserView: View {
     /// 사이트가 되묻는 창은 대표가 답한다.
     private func dialogPanel(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("사이트가 묻고 있어요").font(CEFont.meta).foregroundStyle(CE.ink2)
-            ScrollView { Text(verbatim: text).font(CEFont.body).foregroundStyle(CE.ink).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 120)
-            HStack(spacing: 8) {
-                Button("취소") { send(.answer(false)) }.ceSecondaryButton()
-                Button("확인") { send(.answer(true)) }.ceProminentButton()
+            Text("사이트 메시지").font(CEFont.meta).foregroundStyle(CE.ink2)
+            // 넘겨 보는 칸은 주는 만큼 늘어난다. 글의 높이만큼만 주어 단추가 물음 바로 아래에 붙게 한다.
+            ScrollView {
+                Text(verbatim: text).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dialogHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(120, max(20, dialogHeight)))
+            SiteLoginAnswerRow {
+                Button("취소") { send(.answer(false)) }.siteLoginAnswer(filled: false)
+                Button("확인") { send(.answer(true)) }.siteLoginAnswer(filled: true)
             }
         }
+        .layoutProbe("site-login.browser.dialog")
     }
     private var formShortcut: some View {
         HStack(spacing: 8) {
-            Text("비밀번호는 카드에 넣는 쪽이 더 안전해요").font(CEFont.note).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+            Text("비밀번호는 카드에서 입력하는 편이 더 안전해요").font(CEFont.note).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            Button("카드에 넣기") {
+            Button("카드에서 입력하기") {
                 guard let api = store.api else { return }
                 Task { if await model.stop(api) { dismiss() } }
             }
@@ -330,9 +339,9 @@ struct SiteLoginBrowserView: View {
             HStack(spacing: 6) {
                 Group {
                     if viewer.hidden {
-                        SecureField("비밀번호 칸을 누른 뒤 쓰세요", text: $viewer.text, prompt: Text("비밀번호 칸을 누른 뒤 쓰세요")).textContentType(.password)
+                        SecureField("비밀번호 칸을 누른 뒤 입력", text: $viewer.text, prompt: Text("비밀번호 칸을 누른 뒤 입력")).textContentType(.password)
                     } else {
-                        TextField("칸을 누른 뒤 여기에 쓰세요", text: $viewer.text, prompt: Text("칸을 누른 뒤 여기에 쓰세요"))
+                        TextField("칸을 누른 뒤 여기에 입력", text: $viewer.text, prompt: Text("칸을 누른 뒤 여기에 입력"))
                     }
                 }
                 .focused($typing)
@@ -347,11 +356,11 @@ struct SiteLoginBrowserView: View {
                         .frame(width: 28, height: 24).contentShape(Rectangle().inset(by: isMac ? 0 : -10))
                 }
                 .buttonStyle(.plain).disabled(!viewer.canReveal)
-                .accessibilityLabel(viewer.hidden ? String(localized: "보이게 쓰기") : String(localized: "가리고 쓰기"))
-                .accessibilityHint("바꾸면 적던 글자를 지웁니다")
+                .accessibilityLabel(viewer.hidden ? String(localized: "입력 내용 보기") : String(localized: "입력 내용 가리기"))
+                .accessibilityHint("바꾸면 입력하던 내용이 지워져요")
             }
             .ceField(focused: typing)
-            Button { enter() } label: { if viewer.entering { ProgressView().controlSize(.small).accessibilityLabel("넣는 중") } else { Text("넣기") } }
+            Button { enter() } label: { if viewer.entering { ProgressView().controlSize(.small).accessibilityLabel("입력하는 중") } else { Text("입력") } }
                 .ceProminentButton().fixedSize().disabled(!viewer.canEnter || !connected || !store.uiCanWrite)
         }
         .privacySensitive()
@@ -371,6 +380,30 @@ struct SiteLoginBrowserView: View {
     }
     private func key(_ title: String, _ icon: String, _ key: SiteLoginInput.Key) -> some View {
         Button { send(.key(key)) } label: { Label(title, systemImage: icon) }.ceGhostButton().controlSize(.small)
+    }
+}
+
+/// 물음 아래의 답 단추 둘. iPhone 은 결재 카드처럼 같은 폭으로 나란히(글이 길면 쌓아서), Mac 은 오른쪽 끝에.
+private struct SiteLoginAnswerRow<Buttons: View>: View {
+    @ViewBuilder let buttons: Buttons
+    var body: some View {
+        #if os(macOS)
+        HStack(spacing: 8) { Spacer(minLength: 0); buttons }
+        #else
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { buttons }.lineLimit(1).environment(\.decisionPillFits, true)
+            VStack(spacing: 8) { buttons }
+        }
+        #endif
+    }
+}
+private extension View {
+    @ViewBuilder func siteLoginAnswer(filled: Bool) -> some View {
+        #if os(macOS)
+        if filled { ceProminentButton().controlSize(.small) } else { ceSecondaryButton().controlSize(.small) }
+        #else
+        buttonStyle(DecisionPillStyle(filled: filled))
+        #endif
     }
 }
 

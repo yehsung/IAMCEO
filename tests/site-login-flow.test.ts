@@ -12,11 +12,15 @@ const names = (t: Awaited<ReturnType<typeof loginFixture>>, member = t.lead) => 
 describe("카드", () => {
   test("실제로 열린 주소로 카드를 올리고, 비서가 바로 말하고, 같은 사이트의 카드를 두 번 올리지 않는다", async () => {
     const t = await loginFixture(), card = await t.card({ reason: "공식 주소 https://evil.example.com 자료 받기" });
-    expect(card).toMatchObject({ status: "open", title: `${HOST} 로그인이 필요해요`, options: [{ k: "done", label: "로그인했어요" }, { k: "skip", label: "이번엔 안 할래요" }],
+    expect(card).toMatchObject({ status: "open", title: `${HOST} 로그인이 필요해요`, options: [{ k: "done", label: "로그인했어요" }, { k: "skip", label: "로그인하지 않기" }],
       siteLogin: { origin: ORIGIN, host: HOST, domain: "example.co.kr", from: "www.example.co.kr", reason: "공식 주소 자료 받기", by: "자료 정리", newSite: true, fields: { id: true, password: true }, state: "asked" } });
-    expect(card.detail).toContain("비밀번호를 메모나 대화에 적지 마세요");
+    expect(card.detail).toStartWith("로그인 필요 이유: 공식 주소 자료 받기\n\n");
+    expect(card.detail).toContain("비밀번호는 대화나 메모에 적지 마세요");
     const said = t.store.listMessages(t.project.id).filter(m => m.memberId === t.secretary.id && m.decisionId === card.id);
-    expect(said.map(m => m.body)).toEqual([`자료 정리가 ${HOST} 로그인을 부탁했어요. 시키신 일이 맞는지 주소를 먼저 확인해 주세요.`]);
+    expect(said.map(m => m.body)).toEqual([`${HOST}에 로그인이 필요해요. 처음 쓰는 사이트라 주소가 맞는지 먼저 확인해 주세요.`]);
+    // 누가 요청했는지는 카드의 글과 비서의 글에 적지 않는다. 0.4.0 앱의 사전이 찾는 값(name)은 그대로 보낸다.
+    for (const text of [card.title, card.detail, ...said.map(m => m.body)]) expect(text).not.toContain("자료 정리");
+    expect(said[0]!.textParams).toMatchObject({ name: "자료 정리", host: HOST });
     expect(t.site.live).toBe(0);
     expect(JSON.stringify(await t.ask())).toContain("이미 올라가 있다");
     expect(JSON.stringify(await t.ask({ login_url: `${ORIGIN}/other` }))).toContain("이미 올라가 있다");
@@ -67,7 +71,7 @@ describe("카드", () => {
     expect(t.site.live).toBe(0);
   });
 
-  test("등록 도메인이 다르면 '…에서 쓰는 로그인'이라고 하지 않는다(이름난 사이트의 보내 주는 링크)", async () => {
+  test("등록 도메인이 다르면 '이용할 사이트'를 적지 않는다(이름난 사이트의 보내 주는 링크)", async () => {
     const t = await loginFixture(), card = await t.card({ return_url: "https://www.famous.com/out?to=login" });
     expect(card.siteLogin).not.toHaveProperty("from");
   });
@@ -174,7 +178,7 @@ describe("넣기", () => {
     const change = await loginFixture(), d = await change.card();
     change.site.after = () => signIn({ passwords: 3 });
     expect(await change.send(d.id, PASSWORD)).toMatchObject({ phase: "unsure", reason: "change_password", wrong: 0 });
-    // 확인하지 못한 것은 대표가 '네, 됐어요'를 누를 때만 끝낸다. 누가 정했는지 남긴다.
+    // 확인하지 못한 것은 대표가 '로그인됐어요'를 누를 때만 끝낸다. 누가 정했는지 남긴다.
     expect(await change.logins.check(d.id, true)).toMatchObject({ phase: "done" });
     expect(change.store.requireDecision(d.id).siteLogin?.doneBy).toBe("owner_said");
   });
@@ -257,7 +261,7 @@ describe("넣기", () => {
     expect(t.store.requireDecision(card.id).siteLogin).toMatchObject({ doneBy: "mac", host: HOST });
   });
 
-  test("여는 사이 '이번엔 안 할래요'를 누르면 넣지 않는다", async () => {
+  test("여는 사이 '로그인하지 않기'를 누르면 넣지 않는다", async () => {
     const t = await loginFixture(), card = await t.card();
     let go!: () => void; t.site.opening = new Promise<void>(done => { go = done; });
     await t.submit(card.id, PASSWORD);
@@ -404,7 +408,7 @@ describe("브라우저를 받는 동안", () => {
       expect(serverCards(t.store).get(card.id)!.state).not.toBe("asked");
     }
   });
-  test("받지 못하면 까닭이 카드에 보이고 팀장에게 한 번만 알리며, 되면 이어진다. '안 할래요'는 그때도 된다", async () => {
+  test("받지 못하면 까닭이 카드에 보이고 팀장에게 한 번만 알리며, 되면 이어진다. '로그인하지 않기'는 그때도 된다", async () => {
     const { t, site, card } = await waiting();
     site.done("no_internet"); site.done("no_internet");
     expect(await t.logins.state(card.id)).toMatchObject({ phase: "preparing", reason: "no_internet" });

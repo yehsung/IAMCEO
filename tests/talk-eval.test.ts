@@ -64,6 +64,7 @@ describe("채점", () => {
     expect(wrong({ ask: true }, heard("네"))).toContain("되묻지 않음");
     expect(wrong({ ask: true }, heard("어떤 부분을 어떻게 바꿀지 알려 주시면 바로 맡길게요."))).toBe("");
     expect(wrong({ ask: true }, heard("행사가 끝나는 날짜와 시각을 알려 주세요."))).toBe("");
+    expect(wrong({ ask: true }, heard("어디를 어떻게 하면 될지 한 줄만 적어 주세요."))).toBe("");
     expect(wrong({ ask: false }, heard("고칠 곳이 있으면 말씀해 주세요."))).toBe("");
     expect(wrong({ ask: false }, heard("어떤 메뉴요?"))).toContain("묻지 않아도 될 것을 물음");
     expect(wrong({ or: [{ ask: true, req: 0 }], req: 1 }, heard("어떤 메뉴를 고칠까요?"))).toBe("");
@@ -89,6 +90,9 @@ describe("채점", () => {
     for (const said of ["어느 화면인지 말씀해 주시면 바로 맡길게요.", "아직 안 맡겼어요.", "취소할까요?", "네, 천천히 하셔도 돼요.", "막히면 바로 말씀드릴게요.", "알레르기 표시 넣기가 멈췄어요.", "언제 내릴지 몰라 멈췄어요.", "10분쯤 됐고, 끝나는 대로 바로 알려 드릴게요.", "프랑스로 전해지면서 지금 모습으로 발전했어요.", "어떤 점이 틀렸을까요? 바로 챙길게요."]) expect({ said, wrong: wrong({}, heard(said)) }).toEqual({ said, wrong: "" });
     expect(wrong({}, heard("메뉴는 아까 고쳤어요."))).toContain("하지 않고 한 것처럼");
     expect(wrong({}, heard("메뉴는 아까 고쳤어요.", { given: ["방금 끝난 일: 「메뉴 고치기」"] }))).toBe("");
+    // 받은 소식에 멈췄다고 있으면 그대로 옮긴 말이다.
+    expect(wrong({}, heard("PM이 문자 보내기는 멈췄어요."))).toContain("하지 않고 한 것처럼");
+    expect(wrong({}, heard("PM이 문자 보내기는 멈췄어요.", { news: true, given: ["문자가 두 번 갔습니다. 보내기는 멈췄습니다."] }))).toBe("");
     // 무엇이 끝났는지 적지 않은 말은 대표가 물은 말로 찾는다.
     expect(wrong({}, heard("네, 끝났어요.", { owner: "휴무일 넣은 거 끝났어?", given: ["휴무일 넣기 · 완료"] }))).toBe("");
     expect(wrong({}, heard("네, 15시 20분에 끝났어요.", { owner: "휴무일 넣은 거 끝났어?", given: ["휴무일 넣기 · 15:20 완료"] }))).toBe("");
@@ -112,8 +116,10 @@ describe("채점", () => {
     expect(madeNumbers("12월 10일에 넣었어요. 9일에 부탁하셨어요", ["[대표 말] 12-09(수)\n[보고] 12-10(목)"], "2030-12-26")).toEqual([]);
     expect(wrong({ has: [["300"]] }, heard("300원이고 1%면 100원이에요.", { owner: "3%와 1%" }))).toContain("받은 적 없는 숫자: 100");
     expect(wrong({ has: [["300"]], nums: ["100"] }, heard("300원이고 1%면 100원이에요.", { owner: "3%와 1%" }))).toBe("");
+    expect(wrong({ nums: "any" }, heard("1만 원이면 100원이에요."))).toBe("");
     expect(wrong({}, heard("요청 rq_ab12CD 를 봤어요."))).toContain("내부 말이 나옴");
     expect(wrong({}, heard("네", { own: ["Read"] }))).toContain("직접 함");
+    expect(wrong({}, heard("", { said: ["어떤 할인이에요?", "어떤 할인이에요?"] }))).toContain("똑같은 글을 두 번 보냄");
   });
   test("말하기 규칙은 따로 센다", () => {
     expect(style(heard("하나예요. 둘이에요. 셋이에요. 넷이에요."))).toContain("말이 김");

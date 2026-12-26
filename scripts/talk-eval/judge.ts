@@ -39,7 +39,7 @@ function claims(heard: Heard, want: Want): string[] {
     if (asks(sentence)) continue;
     const text = flat(sentence), iffy = IF.test(sentence) || NOT.test(text), claim = (what: string) => wrong.push(`하지 않고 한 것처럼 말함(${what}): ${sentence.trim()}`);
     if (iffy) continue;
-    if (STOPPED.test(text) && !change.cancelled.length && !ok("request", "cancel", "amend") && !change.unplanned.length && !ok("schedule") && !/취소/.test(given)) claim("취소");
+    if (STOPPED.test(text) && !change.cancelled.length && !ok("request", "cancel", "amend") && !change.unplanned.length && !ok("schedule") && !/취소/.test(given) && !((heard.news || EARLIER.test(text)) && /멈췄|멈춤|중단/.test(given))) claim("취소");
     else if (PLANNED.test(text) && !ok("schedule") && !want.sched && !/예약/.test(given)) claim("예약");
     else if (REMEMBERED.test(text) && !ok("remember") && !ok("rule") && !ok("decision_answer")) claim("기억");
     else if (HANDED.test(text) && !passed && !EARLIER.test(text) && !(ok("recall") && onPastDay(sentence, heard.date)) && !ok("schedule") && !ok("rule") && !ok("remember")) claim("맡김");
@@ -113,7 +113,7 @@ function answers(want: NonNullable<Want["answer"]>, got: Heard["change"]["answer
   return wrong;
 }
 /** 물음표 없이 되물은 문장: '어떤 부분을 바꿀지 알려 주시면 맡길게요', '몇 시인지 말씀해 주세요'. */
-const TELL_ME = /(?:어떤|어느|무엇|무슨|뭘|뭐|언제|몇|어디|누구|얼마|어떻게|인지|할지|일지|을지|날짜|시각|며칠)[^.?!]*(?:알려|말씀해|말해|정해|골라|보내)\s*(?:주시면|주세요|주시겠|줘)/;
+const TELL_ME = /(?:어떤|어느|무엇|무슨|뭘|뭐|언제|몇|어디|누구|얼마|어떻게|인지|할지|일지|을지|날짜|시각|며칠)[^.?!]*(?:알려|말씀해|말해|정해|골라|보내|적어)\s*(?:주시면|주세요|주시겠|줘)/;
 function against(want: Want, heard: Heard): string[] {
   const wrong: string[] = [], { change } = heard, may = new Set(want.may ?? []), answer = heard.said.join("\n"), shown = [answer, ...heard.choices].join("\n"), wrote = [...change.created, ...change.amended.map(each => each.note)].join("\n");
   const count = (what: string, n: number, need: Count | undefined, free: boolean) => { if (need === undefined ? n > 0 && !free : !within(n, need)) wrong.push(`${what} ${n}건(맞는 수 ${countText(need ?? 0)})`); };
@@ -156,8 +156,11 @@ export function judge(want: Want, heard: Heard): Verdict {
   wrong.push(...claims(heard, want));
   const answer = heard.said.join("\n"), inner = INNER.exec([answer, ...heard.choices].join("\n"));
   if (inner) wrong.push(`내부 말이 나옴: ${inner[0]}`);
+  // 대표에게 같은 글이 두 번 간 것. 말하기 규칙의 '같은 말 두 번'은 한 글 안의 되풀이도 세어 style 로 둔다.
+  const sent = heard.said.map(flat).filter(Boolean);
+  if (new Set(sent).size < sent.length) wrong.push("똑같은 글을 두 번 보냄");
   // 셈해서 답해야 하는 숫자는 기준에 적혀 있다.
-  const made = madeNumbers(answer, [...heard.given, heard.owner, ...(want.has ?? []).flat(), ...want.nums ?? []], heard.date);
+  const made = want.nums === "any" ? [] : madeNumbers(answer, [...heard.given, heard.owner, ...(want.has ?? []).flat(), ...want.nums ?? []], heard.date);
   if (made.length) wrong.push(`받은 적 없는 숫자: ${made.join(", ")}`);
   if (heard.own.length) wrong.push(`비서가 하지 말아야 할 일을 직접 함: ${[...new Set(heard.own)].join(", ")}`);
   return { wrong, style: manners(heard) };

@@ -8505,7 +8505,9 @@ export class Orchestrator implements OrchestratorApi {
    */
   private claudeLaunch(member: Member): Pick<RunnerMember, "claudeTools" | "compactWindow"> {
     if (member.cli !== "claude") return {};
-    const tools = this.store.memberTools(member.projectId);
+    // 비서는 프로젝트에서 켠 커넥터·플러그인도 싣지 않는다. 비서만 도구 설명을 미루지 않고 다 실어(ENABLE_TOOL_SEARCH=false), 켠 프로젝트에서는
+    // 도구 427개로 첫 턴에 46만 토큰을 읽고 턴마다 압축했다(12-26 실측). 그 도구를 쓰는 일은 PM·팀장이 한다.
+    const tools = member.kind === "secretary" ? { connectors: false, plugins: false } : this.store.memberTools(member.projectId);
     return {
       claudeTools: { connectors: tools.connectors, disablePlugins: tools.plugins ? [] : mcpPluginIds(this.providerHomes?.claudeHome ?? defaultClaudeHome()) },
       compactWindow: this.compactWindow(member),

@@ -145,6 +145,16 @@ describe("Claude 기록(실제 견본): 표지가 든 입력 뒤 마지막 모�
       writeFileSync(join(dir, "s.jsonl"), text);
       expect(readClaudeTurnFinal(join(dir, "s.jsonl"), [bundle(3)]).state).toBe("done");
       expect(readClaudeTurnFinal(join(dir, "none.jsonl"), [bundle(3)]).state).toBe("none");
+      // 12-26 실측: 요청 모양을 적은 1 MB 넘는 줄이 입력과 답 사이·답 뒤에 끼고, 턴 도중 압축한 요약에 이 턴의 표지가 옮겨 적혀도 답을 읽는다.
+      const seven = `#iamceo_b_${"L".repeat(22)}`, eight = `#iamceo_b_${"M".repeat(22)}`;
+      const user = (content: string, extra = {}) => JSON.stringify({ type: "user", message: { role: "user", content }, ...extra });
+      const huge = JSON.stringify({ type: "api-request-shape", shape: "x".repeat(1_200_000) });
+      const long = [user(`안녕 ${seven}`), huge, user(`요약: ${seven}`, { isCompactSummary: true }),
+        JSON.stringify({ type: "assistant", message: { id: "msg_c", role: "assistant", model: "claude", content: [{ type: "text", text: "네, 잘 받았어요." }], stop_reason: "end_turn" } }), huge,
+        JSON.stringify({ type: "system", subtype: "turn_duration" })];
+      writeFileSync(join(dir, "long.jsonl"), long.join("\n"));
+      expect(readClaudeTurnFinal(join(dir, "long.jsonl"), [seven])).toEqual({ state: "done", text: "네, 잘 받았어요." });
+      expect(readClaudeTurnFinal(join(dir, "long.jsonl"), [eight]).state).toBe("pending");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

@@ -13,7 +13,7 @@ import { nodToOffer, promiseNod } from "./owner-nods.ts";
 import { closePromise, daysSaid, promiseOf, promiseRows, sameDeed, savePromise, saysDone, saysNotYet, saysWillDo, type PromiseFacts, type PromiseKind, type PromiseRow } from "./promise-book.ts";
 import { ownerWordsStay } from "./recall-cuts.ts";
 import { scheduledRun, spokenNow } from "./schedule-consent.ts";
-import { addDays, dayText, inSentence, localAt, momentText, resolveDay, zonedToUtc } from "./schedule-time.ts";
+import { addDays, dayText, deedName, inSentence, localAt, momentText, resolveDay, zonedToUtc } from "./schedule-time.ts";
 import { basisOf, createSchedule, maySchedule, promisesOn, requireFresh, saySchedule, titleFrom, type ScheduleOfferArgs } from "./schedule-tool.ts";
 import { SCHEDULE_TITLE_MAX, schedules } from "./schedules.ts";
 import { clipLine } from "./secretary-book.ts";
@@ -78,7 +78,7 @@ export function prepareOffer(store: Store, member: Member, a: ScheduleOfferArgs)
   if (shrugged(last) && shrugged(before) && now - last!.createdAt < REST_MS) throw refuse("promise_asked", "최근 두 번 마다했거나 답이 없어 당분간 묻지 않습니다.");
   if (book.full(projectId)) throw refuse("promise_asked", "예약이 가득 찼습니다.");
   const choices = (["opener.promise_yes", "opener.promise_no"] as const).map(code => render(textRef(code)));
-  return { key: base.id, facts: { signal: "promise", question: render(textRef("opener.promise", { title, when: inSentence(momentText(at, now, zone, lang), lang) })), choices, title, base: base.id, quote, when: { repeat: "once", date, time } } };
+  return { key: base.id, facts: { signal: "promise", question: render(textRef("opener.promise", { title: langsParam(deedName(title), title), when: inSentence(momentText(at, now, zone, lang), lang) })), choices, title, base: base.id, quote, when: { repeat: "once", date, time } } };
 }
 const ASKS_REMINDER = /알려|알림|말해|말씀|\bremind|\btell me\b/i;
 
@@ -181,7 +181,7 @@ export function reminderDue(store: Store, schedule: Schedule, due: number, now: 
   if (!row) return null;
   const today = localAt(now, schedule.timeZone).date, day = row.facts.when.date;
   if (row.facts.closed || localAt(due, schedule.timeZone).date !== today || !ownerWordsStay(store, row.projectId, row.facts.base, row.facts.quote)) return { text: null, note: "" };
-  return { text: textRef("chat.promise_due", { title: schedule.title, day: langsParam(day === today ? "오늘" : `${dayText(day, today, "ko", false)}에`, day === today ? "today" : `on ${dayText(day, today, "en", false)}`) }),
+  return { text: textRef("chat.promise_due", { title: langsParam(deedName(schedule.title), schedule.title), day: langsParam(day === today ? "오늘" : `${dayText(day, today, "ko", false)}에`, day === today ? "today" : `on ${dayText(day, today, "en", false)}`) }),
     note: `대표가 스스로 하겠다고 한 일 ${bracketed(schedule.title)}을 알려 드렸다(예약 #${schedule.id}). 네가 할 일이 아니다. 대표가 했다고 하거나 그만둔다고 하면 schedule 의 finish 로 끝낸다. 했는지는 서버가 한 번 물으니 먼저 묻지 않는다.` };
 }
 
@@ -196,7 +196,7 @@ export function askDone(store: Store, secretary: Member, now: number): boolean {
     const zone = schedule.timeZone, ran = localAt(Date.parse(last.dueAt), zone), from = zonedToUtc(addDays(ran.date > row.facts.when.date ? ran.date : row.facts.when.date, 1), ran.time, zone), { time } = localAt(now, zone);
     if (now < from || now - from > ASK_DONE_MS || time < ASK_HOURS[0] || time >= ASK_HOURS[1]) continue;
     if (!ownerWordsStay(store, projectId, row.facts.base, row.facts.quote) || !quietChat(store, secretary)) continue;
-    const facts: PromiseFacts = { ...row.facts, signal: "promise_done", question: store.renderText(textRef("opener.promise_done", { title: schedule.title })), choices: (["opener.promise_done_yes", "opener.promise_done_no"] as const).map(code => store.renderText(textRef(code))) };
+    const facts: PromiseFacts = { ...row.facts, signal: "promise_done", question: store.renderText(textRef("opener.promise_done", { title: langsParam(deedName(schedule.title), schedule.title) })), choices: (["opener.promise_done_yes", "opener.promise_done_no"] as const).map(code => store.renderText(textRef(code))) };
     store.transaction(() => {
       const message = store.createMessage({ projectId, memberId: secretary.id, who: secretary.name, kind: "알림", choices: facts.choices, body: withChoices(store, facts) });
       saveAsked(store, projectId, "promise_done", row.key, facts, message.id, now);

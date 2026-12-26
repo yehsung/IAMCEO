@@ -202,7 +202,7 @@ describe("S8 비서 도구", () => {
     expect(await t.call(t.secretary, "decision_answer", { decision_id: decision.id, choice: "a" })).toMatchObject({ isError: true, text: expect.stringContaining("source_message_id") });
     expect(await t.call(t.secretary, "decision_answer", { decision_id: decision.id, choice: "z", source_message_id: said.id })).toMatchObject({ isError: true });
     const answered = await t.call(t.secretary, "decision_answer", { decision_id: `#${decision.id}`, choice: "a", source_message_id: `#${said.id}` });
-    expect(answered).toEqual({ text: `결재 #${decision.id} 에 대표 말로 답했습니다 → "전액 환불". 물은 결제 연동에게 대표 원문과 함께 전합니다. 대표에게 짧게 답하세요` });
+    expect(answered).toEqual({ text: `결재 #${decision.id} 에 대표 말로 답했습니다 → "전액 환불". 물은 팀장(결제 연동)에게 대표 원문과 함께 전합니다. 대표에게 말하듯 짧게 답하세요(예: "네, 그 색으로 해 달라고 전했어요." '그 색으로 전했어요'는 어색합니다)` });
     expect(t.store.requireDecision(decision.id)).toMatchObject({ choice: "a", answeredBy: "secretary", answerSourceMessageId: said.id });
     await until(() => t.runner.textsTo(worker.id).some(x => x.includes(`[대표 답(비서 전달) '환불 정책'] 대표 원문 "전액 환불로 해 주세요" #${said.id}`)), "팀장이 답을 받음");
   });

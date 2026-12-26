@@ -1068,7 +1068,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       const option = decision.options.find((o) => o.k === decision.choice);
       // 0.3.1(C5): 물은 이가 PM 이면 'PM'.
       const asker = decision.memberId && orch.store.getConductor(decision.projectId)?.id === decision.memberId ? "PM" : decision.who;
-      return reply(`결재 #${decision.id} 에 대표 말로 답했습니다${option ? ` → "${option.label}"` : ""}. 물은 ${asker}에게 대표 원문과 함께 전합니다. 대표에게 짧게 답하세요`);
+      return reply(`결재 #${decision.id} 에 대표 말로 답했습니다${option ? ` → "${option.label}"` : ""}. 물은 ${asker === "PM" || /(?:담당|팀장?)$/.test(asker) ? asker : `팀장(${asker})`}에게 대표 원문과 함께 전합니다. 대표에게 말하듯 짧게 답하세요(예: "네, 그 색으로 해 달라고 전했어요." '그 색으로 전했어요'는 어색합니다)`);
     },
   ),
 

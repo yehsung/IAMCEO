@@ -27,7 +27,7 @@ import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../s
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, nameInternalIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
-import { sameWorkRefusal, saysUndo, undoRefusal } from "../request-guard.ts";
+import { sameWorkRefusal, saysUndo, undoRefusal, undoTarget } from "../request-guard.ts";
 import { ApiError, type Store } from "../store.ts";
 import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
 import { answerFiles, confirmedDecision, saidOverFile } from "../viewed-file.ts";
@@ -322,8 +322,8 @@ export class SecretaryFlows {
     // 0.5.0: 결재에 답한 말이나 되돌릴지 묻지 않은 취소면 거래 전에 돌려준다(reply 도 남지 않는다).
     const reverted = input.reverts ? book.request(bareId(input.reverts)) : null;
     // 번호 없이 '「요청 이름」 되돌리기'라고 넘겨도 같다.
-    const finished = () => { const { open, closed } = book.list(project.id, 20); return [...open, ...closed].find(r => summary.includes(r.summary)) ?? null; };
-    const undo = undoRefusal(this.store, reverted?.projectId === project.id ? reverted : /되돌리/.test(summary) ? finished() : null, worded.length ? worded : sources);
+    const listed = () => { const { open, closed } = book.list(project.id, 20); return [...open, ...closed]; };
+    const undo = undoRefusal(this.store, reverted?.projectId === project.id ? reverted : undoTarget(summary, listed()), worded.length ? worded : sources);
     if (undo) throw new ApiError(409, undo, "request_closed");
     const twice = sameWorkRefusal(this.store, project.id, sources, summary, input.otherWork);
     if (twice) throw new ApiError(409, twice, "request_source_used");
@@ -400,7 +400,7 @@ export class SecretaryFlows {
     }
     // 검토 뒤(talk-14): 끝난 일의 취소는 되돌릴지 묻는 것이다(지침 판단표). 묻지 않고 되돌리기 요청을 만들게 이끌지 않는다.
     // 0.5.0: 대표가 끝난 것을 알고 되돌리라고 했으면 다시 묻게 하지 않는다.
-    const next = sources.some(m => saysUndo(m.body)) ? "대표가 만든 것을 되돌리라고 한 말이면 다시 묻지 말고 새 요청으로 넘기세요(create, note \"「…」 되돌리기\", request_id 에 이 요청)"
+    const next = sources.some(m => saysUndo(m.body, request.summary)) ? "대표가 만든 것을 되돌리라고 한 말이면 다시 묻지 말고 새 요청으로 넘기세요(create, note \"「…」 되돌리기\", request_id 에 이 요청)"
       : "이미 끝났다고 말하고, 바뀐 것이 있으면 대표에게 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)";
     if (request.stage === "done") throw new ApiError(409, `이미 끝난 요청이에요. ${next}`, "request_closed");
     // 0.3.1(3차 실측 N1): 'reported'(팀장이 일을 끝내 보고했고 PM 이 마무리하는 중)도 멈출 것이 없다. 받으면 비서가 "멈추라고 전했어요"라고 사실과 다르게 말했다

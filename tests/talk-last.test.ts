@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { saysWillDo } from "../server/promise-book.ts";
 import * as nods from "../server/owner-nods.ts";
+import { deedName } from "../server/schedule-time.ts";
 import { schedules } from "../server/schedules.ts";
 import { asksSecretValue, writesEnglish } from "../server/owner-asks.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
@@ -260,6 +261,12 @@ describe("6. 예약을 확인하는 말", () => {
     expect(await say("매일 아침 10시에 약 먹으라고 말해 줘", { title: "약 먹기", repeat: "daily" })).toMatch(/^약 먹는 거, .*부터 매일 오전 10시에 알려 드릴게요$/);
     // '재고', '견적서'는 하고 난 일이 아니라 물건의 이름이다.
     expect(await say("매달 말일 오전 10시에 재고 세야 한다고 알려 줘", { title: "재고 세기", repeat: "monthly", month_day: 31 })).toMatch(/^재고 세는 거, .*매월 말일 오전 10시에 알려 드릴게요$/);
+    expect(await say("매주 월요일 오전 9시에 지난주 주문 정리해서 알려 줘", { title: "지난주 주문 정리해 알리기", repeat: "weekly", day: "mon", time: "09:00" })).toMatch(/^지난주 주문 정리해 알리는 건 .*할게요$/);
+    expect(["메뉴 설명 만들기", "창고 문 열기", "할인 가격 정해 주기", "로고 파일 전달하기", "영어 일기", "배너 문구"].map(deedName)).toEqual(["메뉴 설명 만드는 거", "창고 문 여는 거", "할인 가격 정해 주는 거", "로고 파일 전달하는 거", "영어 일기", "배너 문구"]);
+    // 남에게 할 일을 대표에게 알리는 것이다. 남에게 알리라는 말('직원들에게 …라고 알려 줘')은 아래에서 할 일로 본다.
+    expect(await say("내일 오후 4시에 교수님께 메일 보내라고 알려 줘", { title: "교수님께 메일 보내기 알림", day: "tomorrow", time: "16:00" })).toMatch(/^교수님께 메일 보내는 거, .*에 알려 드릴게요$/);
+    expect(await say("내일 오전 10시에 거래처 사장님한테 전화하라고 말해 줘", { title: "거래처 사장님한테 전화하기", day: "tomorrow" })).toMatch(/^거래처 사장님한테 전화하는 거, .*에 알려 드릴게요$/);
+    expect(await say("내일 오전 10시에 직원들에게 문자 보내라고 알려 줘", { title: "직원들에게 문자 안내", day: "tomorrow" })).toMatch(/할게요$/);
     expect(await say("내일 오전 10시에 견적서 보내라고 알려 줘", { title: "견적서 보내기", day: "tomorrow" })).toMatch(/^견적서 보내는 거, .*에 알려 드릴게요$/);
     expect(await say("내일 오전 10시에 업체에 전화하라고 알려 줘", { title: "업체에 전화", day: "tomorrow" })).toMatch(/^업체에 전화하는 거, .*에 알려 드릴게요$/);
     expect(await say("내일 오전 10시에 행사 날짜 정하라고 알려 줘", { title: "행사 날짜 정해서 알려 주기", day: "tomorrow" })).toMatch(/^행사 날짜 정해서 알려 주는 거, .*에 알려 드릴게요$/);

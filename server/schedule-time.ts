@@ -157,11 +157,15 @@ const spokenTitle = (title: string, reminder: boolean): string => {
   const short = title.trim().replace(reminder ? /\s*(?:알림|리마인드|알리기|(?<![서고]\s*)알려\s*(?:주기|드리기))$/ : /(?<=[가-힣]{2})하기$/, "").trim();
   return short || title.trim();
 };
-/** 알려 드릴 일의 이름을 말로 잇는다: '업체에 전화하기' → '업체에 전화하는 거'. '-기'로 끝나는 이름씨(이야기, 일기)를 건드리지 않게 흔한 풀이말만 바꾼다. */
-const DOING = /(?<=[가-힣]하|정하|찾|보내|주|받|고르|바꾸|세|찍|넣|올리|챙기|가져오|맡기|옮기|부르|치우|먹|보|쓰|사|내|재|찾아가|만나)기$/;
+/** '-기'로 끝나는 이름씨(이야기, 일기)를 건드리지 않게 흔한 풀이말만 바꾼다. */
+const DOING = /(?:(?<=[가-힣])하|정하|찾|보내|주|받|고르|바꾸|세|찍|넣|올리|챙기|맡기|옮기|부르|치우|먹|보|쓰|사|내|재|만나|적|읽|만들|고치|마치|닦|씻|비우|지우|채우|버리|모으|나누|붙이|떼|돌리|빌리|맞추|들르|오|가|걸|열|닫|켜|끄|풀|팔|달|묻|듣|굽|뽑|잡|놓|다듬|키우|줄이|늘리|내리|알리|들|않)기$/;
+/** 풀이말을 '-는'으로: 보내 → 보내는, 만들 → 만드는(ㄹ 받침은 떨어진다). */
+const doingOf = (title: string): string => { const stem = title.slice(0, -1), code = stem.charCodeAt(stem.length - 1); return `${(code - 0xac00) % 28 === 8 ? stem.slice(0, -1) + String.fromCharCode(code - 8) : stem}는`; };
 /** 풀이말이 빠진 이름: '업체에 전화'. */
 const DO_NOUN = /[가-힣](?:에|에게|께|한테)\s+(?:전화|연락|답장|방문|입금|송금)$/;
-const toldTitle = (title: string): string => /\s/.test(title) && DOING.test(title) ? `${title.slice(0, -1)}는 거` : DO_NOUN.test(title) ? `${title}하는 거` : title;
+const isDoing = (title: string): boolean => /\s/.test(title) && DOING.test(title);
+/** 할 일의 이름을 말로 잇는다: '업체에 전화하기' → '업체에 전화하는 거'. */
+export const deedName = (title: string): string => isDoing(title) ? `${doingOf(title)} 거` : DO_NOUN.test(title) ? `${title}하는 거` : title;
 /** 대표의 말을 그대로 옮긴 제목('매일 주문 확인해 줘')은 할 일 이름이 아니다. */
 const SENTENCE = /(?:줘|줄래|세요|[어아해까]요|니다|하자|[가-힣]{2}해)[.!?~]*$/;
 const NAME_MAX = 40;
@@ -172,7 +176,7 @@ export function describeWhen(rule: ScheduleRule, next: number, now: number, lang
   const first = dayText(localAt(next, rule.timeZone).date, localAt(now, rule.timeZone).date, lang), time = clockText(rule.time, lang);
   if (ko) {
     const at = rule.repeat === "once" ? momentText(next, now, rule.timeZone, lang) : `${first}부터 ${last ? "매월 말일" : everyText(rule, lang)} ${time}`, name = named ? title : "말씀하신 일";
-    return `${reminder ? `${toldTitle(name)}, ${at}에 알려 드릴게요` : `${josaKo(name, "은")} ${at}에 할게요`}${short ? `. ${monthDay}일이 없는 달은 마지막 날에 ${reminder ? "알려 드려요" : "해요"}` : ""}`;
+    return `${reminder ? `${deedName(name)}, ${at}에 알려 드릴게요` : `${isDoing(name) ? `${doingOf(name)} 건` : josaKo(name, "은")} ${at}에 할게요`}${short ? `. ${monthDay}일이 없는 달은 마지막 날에 ${reminder ? "알려 드려요" : "해요"}` : ""}`;
   }
   const lead = reminder ? named ? `I'll remind you about "${title}"` : "I'll remind you" : named ? `I'll do "${title}"` : "I'll do it";
   if (rule.repeat === "once") { const text = momentText(next, now, rule.timeZone, lang); return `${lead} ${inSentence(text, lang)}`; }

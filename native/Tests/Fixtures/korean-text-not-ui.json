@@ -84,6 +84,8 @@
   "'오후' h:mm": "한국어 시각 꼴(한도의 초기화 시각): 영어 화면은 appFormatted 의 템플릿을 쓴다(HostStatusText)",
   "'저녁' h:mm": "한국어 시각 꼴(한도의 초기화 시각): 영어 화면은 appFormatted 의 템플릿을 쓴다(HostStatusText)",
   "'밤' h:mm": "한국어 시각 꼴(한도의 초기화 시각): 영어 화면은 appFormatted 의 템플릿을 쓴다(HostStatusText)",
+  "**가** `a`": "켤 때 글꼴과 글 해석기를 미리 부르는 글자. 화면에 나오지 않는다(AppStore+Launch)",
+  "아잉이 가나다 Aa 0:00": "켤 때 글꼴을 미리 부르는 글자. 화면에 나오지 않는다(AppStore+Launch)",
   "비서 아잉이가 메시지를 보냈어요.": "서버가 비서 글마다 보내는 알림의 고정 문구. 받은 본문과 견줄 때만 쓴다(ProjectNotice)"
  },
  "prefixes": {

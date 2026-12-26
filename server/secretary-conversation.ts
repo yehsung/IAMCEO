@@ -14,7 +14,7 @@ import { adoptionOf } from "./secretary-carry.ts";
 import { projectRules } from "./project-rules.ts";
 import { recallable } from "./recall-cuts.ts";
 import { repoFactsLine } from "./repo-facts.ts";
-import { clipLine, clipReport, itemsLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
+import { clipLine, clipReport, itemsLine, secretaryBook, toTell, type DigestItem } from "./secretary-book.ts";
 import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
 import { loginStopped } from "./member-stops.ts";
 import type { Store } from "./store.ts";
@@ -512,7 +512,7 @@ function itemRequest(item: DigestItem): string | null {
 export function newsLinks(store: Store, secretary: Pick<Member, "id" | "projectId">, deliveries: readonly Delivery[], already: { decisionId?: string | null }, since: string | null): { decisionId?: string; requestId?: string } {
   const news = deliveries.filter(d => d.kind === "news");
   if (!news.length) return {};
-  const items = news.flatMap(d => newsItems(store, d.id)).filter(item => item.wake);
+  const items = news.flatMap(d => newsItems(store, d.id)).filter(toTell);
   // 0.3.4: 열린 결재만 센다. 1분 모으는 사이 고쳐 올려 닫힌 앞 카드가 함께 있으면 둘로 세어 새 카드를 잇지 못했다.
   const decisions = [...new Set(items.map(item => itemDecision(store, item)).filter((id): id is string => !!id && store.getDecision(id)?.status === "open"))];
   const requests = [...new Set(items.map(itemRequest).filter((id): id is string => !!id))];
@@ -530,7 +530,7 @@ export function newsLinks(store: Store, secretary: Pick<Member, "id" | "projectI
  */
 export function newsAnswerKind(store: Store, deliveries: readonly Delivery[]): "완료" | "막힘" | "알림" | "답변" {
   // 검토 뒤(srv-4): 다시 연 요청의 '끝' 항목은 끝 소식으로 치지 않는다(덧붙인 일은 아직 하는 중이다).
-  const items = deliveries.filter(d => d.kind === "news").flatMap(d => newsItems(store, d.id)).filter(item => item.wake && !staleDone(store, item));
+  const items = deliveries.filter(d => d.kind === "news").flatMap(d => newsItems(store, d.id)).filter(item => toTell(item) && !staleDone(store, item));
   const notifyKind = (item: DigestItem) => item.kind === "owner_notify" && item.refType === "message" && item.refId ? store.getMessage(item.refId)?.kind ?? null : null;
   if (items.some(item => item.kind === "request_blocked" || notifyKind(item) === "막힘")) return "막힘";
   if (items.some(item => item.kind === "request_done" || notifyKind(item) === "완료")) return "완료";
@@ -626,7 +626,8 @@ export function newsUntold(store: Store, secretary: Pick<Member, "id" | "project
   if (!news.length) return false;
   const withRequest = hasMessageRequestColumn(store);
   try {
-    const items = news.flatMap(d => newsItems(store, d.id)).filter(item => item.wake && !staleDone(store, item));
+    const every = news.flatMap(d => newsItems(store, d.id)), items = every.filter(item => toTell(item) && !staleDone(store, item));
+    if (!items.length && every.some(item => item.alertedAt)) return false;
     if (!items.length) {
       return !store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL
         AND (decision_id IS NOT NULL${withRequest ? " OR request_id IS NOT NULL" : ""} OR (title != '' AND kind IN ('완료','막힘','알림'))) LIMIT 1`).get(secretary.projectId, secretary.id, since);

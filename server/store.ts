@@ -2794,6 +2794,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       return true;
     });
   }
+  /** 0.5.0: 아직 넣지 않은 전달이 더는 깨우지 않게 한다(quietAlertedNews). */
+  quietDelivery(id: string): void { this.run("UPDATE deliveries SET wake = 0 WHERE id = ? AND status IN ('queued','held') AND attempts = 0", id); }
   /** 0.3.1(C4): 대표가 since(ISO) 뒤에 대표 대화(비서 칸, channel 없음)에 쓴 마지막 글의 시각. 없으면 null. */
   lastOwnerChatAt(projectId: string, since: string): string | null {
     const channel = this.hasMessageChannel() ? " AND channel IS NULL" : "";
@@ -2909,11 +2911,19 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   recordUnheard(projectId: string, since: string): void {
     if (!this.recorder || !this.hasMessageChannel() || this.requireProject(projectId).archived) return;
     this.transaction(() => {
+      const book = secretaryBook(this);
       for (const r of this.rows("SELECT * FROM messages WHERE project_id = ? AND channel = 'team' AND mine = 0 AND kind IN ('완료','막힘') AND at > ? ORDER BY at, rowid", projectId, since)) {
         const message = this.messageFrom(r, false);
         if (message.memberId && this.getMember(message.memberId)?.projectId === projectId) this.recorder!.message(message, { secretarySilent: true });
+        if (this.recorder!.alerted?.({ message: message.id })) book.markAlerted(projectId, "message", message.id);
       }
+      // 결재 알림은 비서의 말과 상관없이 나간다. 비서가 전하기 전이면 그 소식도 알림이 대신했다.
+      for (const r of this.rows("SELECT id FROM decisions WHERE project_id = ? AND status = 'open' AND created_at > ?", projectId, since)) if (this.recorder!.alerted?.({ decision: r.id })) book.markAlerted(projectId, "decision", r.id);
     });
+  }
+  /** 비서가 말하지 못하는 동안이고, 이 글이나 결재는 방금 알림으로 나갔는가. */
+  alertedNow(projectId: string, what: { message?: string; decision?: string }): boolean {
+    return !!this.silentNow(projectId).secretarySilent && !!this.recorder?.alerted?.(what);
   }
 
   /** 결재 카드가 바뀐 자리: 푸시 기록(recorder)과 0.3.0 비서 소식(모드 프로젝트에서 카드가 열림)을 같은 트랜잭션에서 남긴다. */

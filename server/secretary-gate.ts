@@ -10,7 +10,10 @@ import type { CliProvider, Member, Message, SecretaryModeSetting, SecretarySetup
 import { AI_MISSING_NOTE, SECRETARY_NEEDS_AI_NOTE } from "./hold-codes.ts";
 import { CoreError } from "./runner/core-client.ts";
 import type { RunnerStartResult } from "./runner/types.ts";
+import { quietAlertedNews } from "./flows/secretary.ts";
+import { toTell } from "./secretary-book.ts";
 import { adoptionOf } from "./secretary-carry.ts";
+import { newsItems } from "./secretary-conversation.ts";
 import { allowedSecretaryAis, decideSecretaryStart, readSecretaryAiTrace, SETUP_FAILURES, secretarySetup, setupRetryMs, type AiReadiness, type AiReadinessMap, type SecretaryAiTrace, type SecretaryStart } from "./secretary-setup.ts";
 import { ApiError, type AppliedConfig, type Store } from "./store.ts";
 
@@ -57,6 +60,8 @@ export interface SecretaryGatePort {
   pump(memberId: string): void;
   /** 0.5.0: 대표가 AI 를 고르지 않아 PM 을 따라 AI 가 바뀔 수 있는 비서인가(lead-ai.ts). */
   follows?(projectId: string): boolean;
+  /** 0.5.0: 비서가 사용 한도로 멈췄거나, 대표의 말만 받는 동안인가. 팀의 완료·막힘을 서버가 바로 알린다. */
+  limited?(projectId: string): boolean;
   now?(): number;
 }
 
@@ -100,7 +105,7 @@ export class SecretaryGate {
    * 실행을 꺼 두어도 직접 붙인 세션(iamceo join)은 일하고 보고하므로, 그 완료와 막힘을 바로 알린다.
    */
   mute(projectId: string): boolean {
-    return this.silent(projectId) || this.on && !!this.port.store.db.query("SELECT 1 FROM projects WHERE id = ? AND runner_enabled = 0").get(projectId);
+    return this.silent(projectId) || this.on && !!this.port.limited?.(projectId) || this.on && !!this.port.store.db.query("SELECT 1 FROM projects WHERE id = ? AND runner_enabled = 0").get(projectId);
   }
   /** 비서가 막혔거나 잇달아 뜨지 못한 동안인가. 다시 해 보는 잠깐(starting)에도 앞의 까닭이 풀리기 전이면 참이다. */
   private silent(projectId: string): boolean {
@@ -272,17 +277,21 @@ export class SecretaryGate {
       const said = store.db.query<{ at: string | null }, [string, string]>("SELECT MAX(at) AS at FROM messages WHERE project_id = ? AND member_id = ?").get(projectId, secretary.id)?.at;
       const since = new Date(Math.max(this.now() - UNHEARD_MS, Date.parse(said ?? "") || 0)).toISOString();
       store.recordUnheard(projectId, since);
+      quietAlertedNews(store, secretary);
     } catch (e) { console.warn(`${projectId}: 밀린 소식을 알리지 못했습니다:`, (e as Error).message); }
   }
+  /** 0.5.0: 비서가 방금 한도로 멈췄다. 막힌 것을 알았을 때와 같이 밀린 완료·막힘을 알린다. */
+  limitedNow(projectId: string): void { if (this.on) this.tellUnheard(projectId); }
   /** 비서의 이 글이, 말하지 못하던 동안 이미 알림으로 나간 소식만 전하는 글인가. */
   repeats(message: Pick<Message, "projectId" | "memberId">): boolean {
     const back = this.voiceBack.get(message.projectId), { store } = this.port;
-    if (!this.on || !back || !message.memberId || store.getMember(message.memberId)?.kind !== "secretary") return false;
+    if (!this.on || !message.memberId || store.getMember(message.memberId)?.kind !== "secretary") return false;
     const run = store.lastWrittenExecution(message.memberId, store.memberRevisions(message.memberId).sessionGeneration);
     const waking = (run?.deliveryIds ?? []).flatMap(id => store.getDelivery(id) ?? []).filter(d => d.wake);
     if (!waking.length || waking.some(d => d.kind !== "news")) return false;
     const newest = (id: string, at: string): string => store.db.query<{ at: string | null }, [string]>(
       "SELECT MAX(i.created_at) AS at FROM owner_digests d JOIN owner_digest_items i ON i.digest_id = d.id WHERE d.delivery_id = ?").get(id)?.at ?? at;
-    return waking.every(d => newest(d.id, d.createdAt) <= back);
+    const alerted = (id: string): boolean => { const items = newsItems(store, id); return items.some(item => item.alertedAt) && !items.some(toTell); };
+    return waking.every(d => !!back && newest(d.id, d.createdAt) <= back || alerted(d.id));
   }
 }

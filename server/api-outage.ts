@@ -297,6 +297,8 @@ export interface ApiRecoveryOptions {
    * previousId: 앞서 넣은 전달(아직 줄에 있으면 그것을 쓴다).
    */
   resumeCut?: (member: Member, previousId: string | null) => string | null | undefined;
+  /** 0.5.0: 이 팀장이 새로 한도에 걸려 보류됐다(이미 보류 중이면 부르지 않는다). 커밋 뒤에 부른다. */
+  held?: (member: Member) => void;
   /** 이 팀장이 이 글로 한도에 걸렸을 때 막힌 모델 값들(쓰던 모델, 글에 이름이 나온 모델). 카드가 blockedModels 로 기억한다. */
   limitedModels?: (member: Member, raw: string) => string[];
   /**
@@ -695,6 +697,7 @@ export class ApiRecovery {
    */
   usageFailure(member: Member, raw: string, menu: UsageMenu | null = null, errorKey?: string, hint: { resetsAt?: string | null } = {}): void {
     const store = this.options.store;
+    const fresh = !this.usageLimited(member.id);
     const hinted = hint.resetsAt && Number.isFinite(Date.parse(hint.resetsAt)) ? new Date(Date.parse(hint.resetsAt)).toISOString() : null;
     this.transaction(() => {
       this.state.limits = this.state.limits.filter(g => g.members.length > 0);
@@ -746,6 +749,7 @@ export class ApiRecovery {
       this.holdPending(member.id, "usage_limit");
       this.updateCard(group);
       this.save();
+      if (fresh) store.afterCommit(() => this.options.held?.(member));
       if (this.started) this.start();
     });
   }

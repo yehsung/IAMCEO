@@ -1130,6 +1130,7 @@ export class Orchestrator implements OrchestratorApi {
       dropGeminiRun: memberId => this.removeGeminiRunDir(memberId),
       pump: memberId => { void this.pump(memberId); },
       follows: projectId => this.leadAi.withSecretary(projectId),
+      limited: projectId => this.secretaryLimited(projectId),
     }, deps.secretaryAlways ?? SECRETARY_ALWAYS);
     if (this.secretaryGate.on) this.store.secretaryVoice = { setup: id => this.secretaryGate.setupOf(id), silent: id => this.secretaryGate.mute(id), repeats: message => this.secretaryGate.repeats(message) };
     this.idleSleeper = new IdleSleeper({
@@ -1404,6 +1405,7 @@ export class Orchestrator implements OrchestratorApi {
       },
       choices: (cli, limited, blocked) => this.usageSwitch.usageModelChoices(cli, limited, blocked),
       limitedModels: (member, raw) => this.usageSwitch.usageBlockedModels(member, raw),
+      held: member => { if (member.kind === "secretary") this.secretaryGate.limitedNow(member.projectId); },
       resumeCut: (member, previousId) => this.resumeLimitedSecretary(member, previousId),
       modelScoped: (cli, limited) => cli === "gemini" ? this.usageSwitch.geminiLimitScoped(limited.memberId) : modelScopedLimit(limited.raw),
     });
@@ -2146,6 +2148,12 @@ export class Orchestrator implements OrchestratorApi {
     if (conductor) this.store.enqueue({ projectId: member.projectId, memberId: conductor.id, kind: "system", text: formatSystem(`${member.name}의 실행 ${run.runId}이 중단되었습니다. 전달 ${run.deliveryIds.join(", ")}. 기존 변경과 보고를 확인한 뒤 후속 지시를 결정하세요.`), wake: true });
     // 쉬고 있는 총괄이 다음 점검(30초)까지 기다리지 않게 바로 민다.
     if (conductor) this.store.afterCommit(() => void this.pump(conductor.id));
+  }
+
+  /** 0.5.0: 비서가 사용 한도로 멈춰 팀 소식을 전하지 못하는 동안인가. */
+  private secretaryLimited(projectId: string): boolean {
+    const secretary = this.store.getSecretary(projectId);
+    return !!secretary && !!this.apiRecovery?.usageLimited(secretary.id);
   }
 
   private readonly secretarySwitch: SecretarySwitch;

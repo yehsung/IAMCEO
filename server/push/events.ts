@@ -64,6 +64,13 @@ export class PushEventRecorder implements DomainRecorder {
       this.push.cancelInvalidPending();
     });
   }
+  alerted(what: { message?: string; decision?: string }): boolean {
+    const { db } = this.push, sent = "EXISTS (SELECT 1 FROM push_deliveries d WHERE d.event_id = e.id AND d.state <> 'cancelled')";
+    if (what.decision) return !!db.query(`SELECT 1 FROM push_events e WHERE e.kind = 'decision' AND substr(e.source_key, 1, ?1) = ?2 AND ${sent} LIMIT 1`).get(`ask:${what.decision}:`.length, `ask:${what.decision}:`);
+    if (!what.message) return false;
+    return !!db.query(`SELECT 1 FROM push_events e WHERE e.source_key = ? AND ${sent}`).get(`report-blocked:${what.message}`)
+      || !!db.query("SELECT 1 FROM push_report_group_reports r JOIN push_report_group_recipients p ON p.group_id = r.group_id WHERE r.message_id = ? AND p.cancelled_at IS NULL LIMIT 1").get(what.message);
+  }
   decisionTouched(before: Decision, after: Decision): void {
     this.requireDomainTransaction();
     this.push.moveSource(`ask:${before.id}:${before.updatedAt}`, `ask:${after.id}:${after.updatedAt}`);

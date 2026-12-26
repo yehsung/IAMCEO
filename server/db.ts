@@ -1309,6 +1309,11 @@ export function ensureSecretarySchema(db: Database): string[] {
       for (const [column, type] of OWNER_REQUEST_COLUMNS) if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE owner_requests ADD COLUMN ${column} ${type}`);
     })();
   } catch (error) { failed.push("owner_requests 0.3.1 열"); why.add(dbErrorCode(error)); }
+  // 0.5.0: 비서가 한도로 멈춘 동안 서버가 알림으로 먼저 보낸 소식 항목의 때. NULL 이면 비서가 전할 소식이다. 옛 판은 이 열을 모른 채 예전처럼 비서가 전한다.
+  try {
+    const columns = db.query<{ name: string }, []>("PRAGMA table_info(owner_digest_items)").all();
+    if (columns.length && !columns.some(c => c.name === "alerted_at")) db.exec("ALTER TABLE owner_digest_items ADD COLUMN alerted_at TEXT");
+  } catch (error) { failed.push("owner_digest_items.alerted_at"); why.add(dbErrorCode(error)); }
   if (failed.length) console.warn(`[db] 비서 모드 색인·표를 만들지 못했습니다${retryNote(why)}: ${failed.join(", ")}`);
   return failed;
 }

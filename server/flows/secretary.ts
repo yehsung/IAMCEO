@@ -24,9 +24,9 @@ import { schedules } from "../schedules.ts";
 import type { ScheduleOfferArgs } from "../schedule-tool.ts";
 import { prepareOffer, saveAsked, withChoices } from "../promises.ts";
 import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../secretary-asked.ts";
-import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
+import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook, toTell } from "../secretary-book.ts";
 import { isPm, labelFileIds, nameInternalIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
-import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsItems, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { sameWorkRefusal, saysUndo, undoRefusal, undoTarget } from "../request-guard.ts";
 import { ApiError, type Store } from "../store.ts";
 import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
@@ -842,8 +842,10 @@ export class SecretaryFlows {
         const quiet = all.filter(item => item.kind === "owner_quiet");
         const later = quiet.some(item => quietDue(item) <= now) ? [] : quiet;
         const items = later.length ? all.filter(item => item.kind !== "owner_quiet") : all;
-        if (!items.some(item => item.wake)) { if (later.length) { carried = Math.min(...later.map(quietDue)); book.setClosesAt(window.id, new Date(carried).toISOString()); } return null; }
-        const delivery = this.store.enqueue({ projectId: project.id, memberId: secretary.id, kind: "news", wake: true, text: formatDigest(items) });
+        // 0.5.0: 비서가 멈춘 동안 이미 알림으로 나간 소식으로는 깨우지 않는다. 버리지 않고 다음 봉투에 얹는다.
+        const wake = items.some(toTell);
+        if (!wake && !items.some(item => item.alertedAt)) { if (later.length) { carried = Math.min(...later.map(quietDue)); book.setClosesAt(window.id, new Date(carried).toISOString()); } return null; }
+        const delivery = this.store.enqueue({ projectId: project.id, memberId: secretary.id, kind: "news", wake, text: formatDigest(items) });
         book.markSent(window.id, delivery.id, at);
         if (later.length) carried = book.carryQuiet(window, later);
         return delivery;
@@ -1488,6 +1490,17 @@ export function recordSecretaryAnswer(store: Store, secretary: Member, text: str
   });
 }
 
+/** 0.5.0: 비서가 멈추기 전에 넣어 둔 소식 전달 가운데, 그 뒤 서버가 알림으로 보낸 것은 비서를 깨우지 않게 바꾼다. 아직 넣지 않은 전달만 본다. */
+export function quietAlertedNews(store: Store, secretary: Pick<Member, "id">): void {
+  store.transaction(() => {
+    for (const d of store.listPending(secretary.id)) {
+      if (d.kind !== "news" || !d.wake || d.attempts > 0) continue;
+      const items = newsItems(store, d.id);
+      if (items.some(item => item.alertedAt) && store.rewriteQueuedText(d.id, formatDigest(items)) && !items.some(toTell)) store.quietDelivery(d.id);
+    }
+  });
+}
+
 /**
  * 0.3.1(C4 겹침 막기): 비서에게 넣으려는 소식 전달 가운데 비서가 그 뒤 이미 대표에게 전한 항목(decisionId·requestId 로 다룬 글)을 뺀다. 남은 깨우는 항목이 없으면
  * 그 전달을 거두고(넣지 않는다) false, 몇 개만 뺐으면 글을 다시 쓰고 true, 그대로면 true. 이미 봉투에 실린 적이 있는 전달은 건드리지 않는다(true).
@@ -1507,7 +1520,7 @@ export function trimHandledNews(store: Store, secretary: Member, delivery: Deliv
     if (stale) store.appendActivity(secretary.id, "system", textRef("activity.news_reopened_skipped", { count: String(stale) }));
     if (closed) store.appendActivity(secretary.id, "system", textRef("activity.news_closed_decision_skipped", { count: String(closed) }));
   };
-  if (!keep.some(item => item.wake)) {
+  if (delivery.wake ? !keep.some(toTell) : !keep.length) {
     if (store.withdrawQueued(delivery.id, note)) { noteActivity(); return false; }
     return true;
   }

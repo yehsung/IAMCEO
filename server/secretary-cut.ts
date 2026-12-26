@@ -4,11 +4,11 @@
 // - 답도 한 일도 없으면 같은 글을 다시 넣는다. 한 일만 있으면 그것을 적어 답만 하게 한다. 이미 답했으면 남은 일이 있을 때만 잇게 한다. 못 전한 소식은 소식만 다시 넣는다.
 import type { Delivery, Member } from "../shared/types.ts";
 import { CUT_RESUME_HEAD, isResumeText } from "./api-outage.ts";
-import { bracketed } from "./delivery-text.ts";
+import { bracketed, formatDigest } from "./delivery-text.ts";
 import { openers } from "./openers.ts";
 import { secretFree } from "./recall-search.ts";
-import { clipLine, secretaryBook } from "./secretary-book.ts";
-import { isOwnerChat, newsUntold, SECRETARY_ANSWER_SQL } from "./secretary-conversation.ts";
+import { clipLine, secretaryBook, toTell } from "./secretary-book.ts";
+import { isOwnerChat, newsItems, newsUntold, SECRETARY_ANSWER_SQL } from "./secretary-conversation.ts";
 import { isPrepTurn, SECRETARY_ACT_TOOLS } from "./secretary-turns.ts";
 import type { ExecutionJournal, Store } from "./store.ts";
 
@@ -70,6 +70,13 @@ export function settleCutRun(store: Store, secretary: Pick<Member, "id" | "proje
   const news = carried.filter(d => d.kind === "news" && d.wake && !openers(store).isBriefing(d.id) && newsUntold(store, secretary, [d], origin.createdAt));
   const copy = (d: Delivery) => store.enqueue({ projectId, memberId, kind: d.kind, wake: true, text: d.text, refType: d.refType ?? null, refId: d.refId ?? null });
   const again = news.map(d => { const made = copy(d); secretaryBook(store).moveDelivery(d.id, made.id); return made; });
+  // 그사이 서버가 알림으로 보낸 소식은 비서를 깨우지 않고, 대표가 물으면 답할 수 있게 다음 봉투에 얹는다.
+  for (const d of carried) {
+    if (d.kind !== "news" || !d.wake || news.includes(d) || openers(store).isBriefing(d.id)) continue;
+    const items = newsItems(store, d.id);
+    if (!items.some(item => item.alertedAt) || items.some(toTell)) continue;
+    secretaryBook(store).moveDelivery(d.id, store.enqueue({ projectId, memberId, kind: "news", wake: false, text: formatDigest(items) }).id);
+  }
   if (!owners.length && !others.length) return { kind: again.length ? "news" : "none", first: again[0]?.id ?? null };
 
   const ids = owners.map(d => d.refId!);

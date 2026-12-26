@@ -1,6 +1,6 @@
 // AI 팀의 browser 도구가 아끼면서도 빠뜨리거나 느려지지 않는지 재고, 합격선을 넘으면 실패한다. 견주는 기준선은 아무것도 줄이지 않은 agent-browser(동작마다 전체 snapshot)다.
-//   IAMCEO_BROWSER_PATH=… IAMCEO_AGENT_BROWSER_PATH=… bun scripts/browser-budget.ts [--part=facts,chars,tasks,huge,ads,weight,rest,server] [--times=3] [--off] [--record]
-//   facts 는 정답 목록(빠짐 0, 또는 빠졌다고 말함), chars 는 AI 가 받는 글자 수, tasks 는 기준선과 견주기, huge 는 아주 긴 문서, ads 는 광고 프레임이 많은 화면을 되풀이해 열기, weight 는 메모리와 얼린 탭의 CPU, rest 는 쉴 때 프로세스 0개, server 는 서버의 쉴 때 CPU.
+//   IAMCEO_BROWSER_PATH=… IAMCEO_AGENT_BROWSER_PATH=… bun scripts/browser-budget.ts [--part=facts,chars,opens,tasks,huge,ads,weight,rest,server] [--times=3] [--off] [--record]
+//   facts 는 정답 목록(빠짐 0, 또는 빠졌다고 말함), chars 는 AI 가 받는 글자 수, opens 는 가벼운 화면을 여는 시간, tasks 는 기준선과 견주기, huge 는 아주 긴 문서, ads 는 광고 프레임이 많은 화면을 되풀이해 열기, weight 는 메모리와 얼린 탭의 CPU, rest 는 쉴 때 프로세스 0개, server 는 서버의 쉴 때 CPU.
 //   --off 는 최적화를 하나씩 꺼서도 재고, --record 는 늘 도는 시험(tests/browser-budget.test.ts)이 쓰는 화면 구조를 다시 적는다.
 // 사이트는 127.0.0.1 의 가짜(scripts/browser-site.ts), 홈은 임시 폴더다. 시간은 바쁜 Mac 에서 크게 흔들리므로 기준선과 번갈아 재어 가운데 값끼리만 견준다.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -110,7 +110,7 @@ const fresh = (id: string, more: Partial<TeamPort> = {}) => { const cwd = join(w
 /** 브라우저를 껐다가 새로 켜게 한다. */
 const cold = () => (browser as unknown as { stop(): Promise<void> }).stop();
 const comma = (n: number) => n.toLocaleString("en-US");
-const LIMIT = { answer: 13_500, same: 200, small: 500, find: 1_500, save: 1_500, stuck: 250 } as const;
+const LIMIT = { answer: 13_500, same: 200, small: 500, find: 1_500, save: 1_500, stuck: 250, /** 가벼운 화면을 여는 시간이 기준선보다 이만큼 넘게 길면 안 된다. */ open: 180 } as const;
 
 /** 화면마다 정답 목록. 줄이지 않은 것에서도 재어 무엇이 원래 없던 것인지 함께 적는다. */
 async function facts(): Promise<void> {
@@ -152,6 +152,29 @@ async function chars(): Promise<void> {
   say("\n| 화면 | 동작 | 글자 | 한도 |\n|---|---|---|---|"); for (const [page, name, got, most] of rows) say(`| ${page} | ${name} | ${comma(got)} | ${comma(most)} |`);
   check("동작마다 글자 수가 한도 안이다", rows.every(([, , got, most]) => got <= most), rows.filter(([, , got, most]) => got > most));
   await team.stop();
+}
+
+/** 가벼운 화면을 같은 사이트 안에서 이어 여는 시간. 기준선(여는 명령과 전체 snapshot)과 한 번씩 번갈아 재어 가운데 값끼리 견준다. 우리 것은 앞 화면이 멈췄는지, 자료가 더 오는지, 내리면 더 나오는지까지 본 시간이다. */
+async function opens(): Promise<void> {
+  const { team, use } = fresh("opens"), times = Math.max(15, Number(arg("times") ?? 25)), pages = ["/like", "/list?p=1", "/form"];
+  await browser.openTeam("base"); const { link: _, ...to } = browser.bridge.open("base"), daemon = await AgentDaemon.start(agentPath!, browser.dir, to), plain = async (command: Record<string, unknown>) => { browser.bridge.link("base")!.begin(false); return daemon.call(command); };
+  // 바쁜 Mac 에서는 한 번 튄 것만으로 넘는다. 넘으면 두 번까지 다시 잰다: 느려진 것이면 세 번 모두 넘는다(고치기 전에는 세 번 모두 317ms 넘게 더 걸렸다).
+  let took: { ours: number[]; base: number[] }, a = 0, b = 0;
+  for (let round = 0; round < 3; round++) {
+    took = { ours: [], base: [] };
+    // 첫 번은 붙는 시간이 섞이므로 버린다.
+    for (let i = -1; i < times; i++) for (const kind of i % 2 ? ["ours", "base"] as const : ["base", "ours"] as const) {
+      const url = base + pages[(i + 3) % pages.length], at = performance.now();
+      if (kind === "ours") await use({ action: "open", url }); else { await plain({ action: "navigate", url }); await plain({ action: "snapshot" }); }
+      if (i >= 0) took[kind].push(Math.round(performance.now() - at));
+      await Bun.sleep(200);
+    }
+    a = middle(took.base); b = middle(took.ours);
+    if (b <= a + LIMIT.open) break;
+    say(`가벼운 화면 열기 가운데 ${b}ms, 기준선 ${a}ms(부하 ${load()})`);
+  }
+  check(`가벼운 화면 열기 ${times}번: 가운데 ${b}ms(기준선 ${a}ms, 합격선 기준선 + ${LIMIT.open}ms)`, b <= a + LIMIT.open, took!);
+  await daemon.stop(); browser.bridge.close("base"); await browser.closeTeam("base"); await team.stop();
 }
 
 /** 아주 긴 문서: 멈추지 않고, 함께 쓰는 다른 직원의 탭과 서버를 붙들지 않는다. */
@@ -236,7 +259,7 @@ async function tasks(): Promise<void> {
   for (const [i, ms] of slow.entries()) if (ms > base0[i]!) say(`  더 걸린 과제: ${tasks[i]![0]} ${base0[i]}ms → ${ms}ms`);
   if (process.argv.includes("--off")) for (const key of ["delta"] as const) { const runs: Score[][] = []; for (let i = 0; i < times; i++) runs.push(await round("ours", tasks, { [key]: true })); const c = merge(runs); say(`${key} 를 끄면: ${sum(c, "ok")}개 ${sum(c, "ms")}ms 부름 ${sum(c, "calls")} ${sum(c, "chars").toLocaleString("en-US")}자 (켠 것 ${sum(b, "ms")}ms ${sum(b, "chars").toLocaleString("en-US")}자)`); }
 }
-const PARTS = { facts, chars, tasks, huge, ads, weight, rest, server: () => serverIdle(explicit!, agentPath!, say, check, Number(arg("seconds") ?? 60)) };
+const PARTS = { facts, chars, opens, tasks, huge, ads, weight, rest, server: () => serverIdle(explicit!, agentPath!, say, check, Number(arg("seconds") ?? 60)) };
 try {
   say(`부하 ${load()}`);
   for (const name of (arg("part") ?? Object.keys(PARTS).join(",")).split(",") as (keyof typeof PARTS)[]) await PARTS[name]();

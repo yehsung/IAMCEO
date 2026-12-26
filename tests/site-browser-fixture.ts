@@ -35,6 +35,11 @@ export class FakeChrome {
   neverLoads = false;
   /** 화면이 내려와 있는 만큼. */
   scrolled = 0;
+  /** 새 화면으로 넘어간 바로 뒤에 부른다. */
+  landed: (sessionId: string) => void = () => {};
+  /** 스크립트가 멈춘 탭의 세션 → 멈춘 스크립트를 끝내면 되살아나는가. 여는 명령에는 답하지만 새 화면으로 넘어가지 않는다. */
+  hung = new Map<string, boolean>();
+  private held: (() => void)[] = [];
   /** 답하지 않는 명령. */
   mute = new Set<string>();
   cookies: Record<string, unknown>[] = [];
@@ -98,6 +103,9 @@ export class FakeChrome {
     if (held && /^(?:Runtime\.|DOM\.|Page\.(?:captureScreenshot|createIsolatedWorld|getFrameTree))/.test(method)) { held.push(message); return; }
     const say = (result: unknown = {}) => pipe.say({ id, result, ...(sessionId ? { sessionId } : {}) });
     if (this.mute.has(method) || this.mute.has(`${method} ${sessionId}`)) return;
+    const stopped = this.hung.has(sessionId ?? "");
+    if (stopped && method === "Runtime.terminateExecution") { if (this.hung.get(sessionId!)) { this.hung.delete(sessionId!); say(); for (const go of this.held.splice(0)) go(); } return; }
+    if (stopped && /^(?:Runtime\.|DOM\.|Accessibility\.|Emulation\.|Page\.(?:captureScreenshot|createIsolatedWorld|setWebLifecycleState))/.test(method)) { this.held.push(() => this.answer(pipe, message)); return; }
     const [targetId, tab] = [...this.tabs].find(([, t]) => t.sessionId === sessionId) ?? ["", null];
     switch (method) {
       case "Browser.getVersion": return say({ product: "Chrome/1.2.3.4" });
@@ -108,10 +116,15 @@ export class FakeChrome {
       case "Page.navigate": {
         const loaderId = `L${++this.n}`;
         if (this.files[params.url]) { say({ frameId: targetId, loaderId, isDownload: true, errorText: "net::ERR_ABORTED" }); this.download(this.files[params.url]!, targetId); return; }
-        if (tab) tab.url = params.url;
         say({ frameId: targetId, loaderId });
-        this.event("Page.frameNavigated", { frame: { id: targetId, url: params.url }, type: "Navigation" }, sessionId);
-        return this.event("Page.lifecycleEvent", { frameId: targetId, loaderId, name: this.neverLoads ? "DOMContentLoaded" : "load" }, sessionId);
+        const go = () => {
+          if (tab) tab.url = params.url;
+          this.event("Page.frameNavigated", { frame: { id: targetId, loaderId, url: params.url }, type: "Navigation" }, sessionId);
+          this.event("Page.lifecycleEvent", { frameId: targetId, loaderId, name: this.neverLoads ? "DOMContentLoaded" : "load" }, sessionId);
+          this.landed(sessionId!);
+        };
+        if (stopped) this.held.push(go); else go();
+        return;
       }
       case "Page.getFrameTree": return say({ frameTree: { frame: { id: targetId } } });
       case "Page.createIsolatedWorld": return say({ executionContextId: 7 });

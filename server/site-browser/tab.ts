@@ -3,6 +3,7 @@
 // - 우리 코드는 사이트와 떨어진 세계(createIsolatedWorld)에서 돈다. 사이트의 스크립트가 보거나 바꾸지 못한다.
 // - 로그인 탭에서는 Runtime.enable·Log.enable·Fetch.enable 을 부르지 않는다. 콘솔 글과 requestPaused 에 비밀번호가 실려 온다.
 // - 새 창과 다른 출처 프레임은 멈춘 채로 붙는다. 필요한 명령을 한꺼번에 쓰고 끝에 runIfWaitingForDebugger 를 쓴다(답을 기다리면 영영 멈춘다).
+import { hostOf, registrableDomain } from "../site-login/address.ts";
 import { CdpError, PIPE_LIMITS, type CdpEvent, type SendOptions } from "./pipe.ts";
 import { appScheme } from "./guard.ts";
 import { fieldOf, listFields, pickFields, secretFields, secretKind, veilField, veilFields, type SecretKind, type SecretScene, type SiteField } from "./secret.ts";
@@ -23,6 +24,18 @@ export interface TabDownload { guid: string; name: string; bytes: number; state:
 
 /** 글이 다 나왔는지와 상관없는 요청. 이것만 남았으면 화면이 더 달라지지 않는다. */
 const LIGHT = /^(?:Image|Media|Font|Ping|Manifest|Prefetch|TextTrack)$/, FETCH = /^(?:XHR|Fetch|EventSource|Preflight)$/;
+/** 끝나지 않는 것이 정상인 답(서버가 계속 흘려보내는 것). 이것이 이어진다고 화면이 덜 뜬 것이 아니다. */
+const STREAM = /event-stream|ndjson|jsonl|stream\+json|x-mixed-replace|grpc/i;
+/** 오류와 방문 기록을 보내는 정해진 주소(Sentry, Google 애널리틱스). 광고 차단을 피하려고 제 사이트의 주소로 돌려 보내는 곳이 많아 사이트만으로는 가리지 못한다(다나와에서 봄). */
+const LOGGING = /\/api\/\d+\/(?:envelope|store)\/?$|\/[gj]\/collect$/;
+/** 이 시간 넘게 그대로인 요청은 기다릴 것으로 치지 않는다(서버가 붙들고 있는 요청). 쉴 때 얼려도 되는지는 더 오래 본다: 느린 주문의 결과를 놓치지 않는다. */
+const HANGING_MS = 10_000, HOLD_MS = 60_000;
+/** 앞 화면의 스크립트가 답하는지 묻는 시간, 멈춘 스크립트를 끝낸 뒤 다시 묻는 시간. */
+const ALIVE_MS = 2_000, REVIVE_MS = 3_000;
+/** 받지 못한 자료의 갈래. again 은 다시 하면 될 수 있는 것(5xx, 끊김, 너무 잦음), never 는 사이트가 주지 않은 것(404 같은 답). */
+export interface Losses { again: number; never: number; /** 무엇인지 견줄 이름. 화면이나 기록에 내지 않는다. */ keys: string[] }
+interface About { type: string; frame: string; loader: string; /** 물음표 앞까지의 주소. */ path: string; key: string; /** 화면과 같은 사이트의 것이거나 그 사이트의 스크립트가 부른 것. */ near: boolean; /** 프레임의 문서와 같은 사이트의 것. */ own: boolean; /** 오는 중이라고 AI 에게 말했다. */ told: boolean }
+const siteOf = (url: unknown): string => { const host = hostOf(String(url ?? "")); return host && registrableDomain(host); };
 /** load 가 오지 않는 화면에서, 글이 이만큼 그대로면 그만 기다린다. 남은 것이 그림뿐일 때, 화면이 스스로 부른 자료일 때(load 도 이것은 기다리지 않는다), 스크립트나 프레임일 때. */
 const DRAWN = { light: 1_000, fetch: 2_000, heavy: 8_000 } as const;
 const WORLD = "iamceo", SCALE = 2, KEYS = {
@@ -65,10 +78,18 @@ export class Tab {
   ended: "crashed" | "stuck" | "gone" | "" = "";
   /** 지금 주소(기다리지 않고 볼 때). 화면이 갑자기 닫혔을 때 다시 열 주소로만 쓴다. */
   at = "";
-  /** 화면이 스스로 부른 자료(fetch·XHR) 가운데 받지 못한 수. 화면이 바뀌어도 이어 센다. */
-  failed = 0;
-  /** 취소로 끝난 자료 요청(XHR·fetch). 화면이 스스로 그만둔 것이 대부분이지만, 브라우저의 네트워크 프로세스가 죽어도 취소라고 온다(OwnBrowser.network 로 가린다). */
-  dropped = 0;
+  /** 맨 바깥 화면이 새 문서로 넘어간 수. */
+  page = 0;
+  /** 자료를 받지 못할 때마다 하나씩 는다. 어느 때부터 센 것인지 가르는 눈금이다. */
+  marks = 0;
+  /** 지금 문서로 넘어간 순간의 눈금. 화면이 뜨면서 받지 못한 것도 이 뒤에 있다. */
+  start = 0;
+  /** 이 화면이 스스로 부른 자료(fetch·XHR) 가운데 받지 못한 것: 주소 → 눈금. 같은 요청을 다시 해서 받으면 지운다. cut 은 취소로 끝난 것이다: 화면이 스스로 그만둔 것이 대부분이지만, 브라우저의 네트워크 프로세스가 죽어도 취소라고 온다(OwnBrowser.network 로 가린다). */
+  private readonly lostData = new Map<string, { at: number; why: "again" | "never" | "cut" }>();
+  /** 앞 화면들에서 받지 못한 것(문서마다). 뒤로 가면 앞 화면이 빠진 채 그대로 돌아온다. */
+  private readonly keptLosses = new Map<string, [string, { at: number; why: "again" | "never" | "cut" }][]>();
+  /** 큰 다른 출처 프레임(작은 것은 대개 광고다). 읽을 때 넓이를 보고 정한다(team.ts). */
+  big: ReadonlySet<string> = new Set();
   /** 맨 바깥 화면이 막힌 주소로 가려 해 보내지 않았다. */
   denied = false;
   /** 다른 앱을 여는 주소로 가려다 막혀 화면이 오류 화면이 됐다: 그 스킴. */
@@ -87,9 +108,18 @@ export class Tab {
   /** 이 탭이 지금까지 보낸 요청 수. */
   requests = 0;
   private dialogSession = "";
-  private readonly going = new Set<string>();
-  /** 오가는 요청의 갈래. 다리를 거쳐 알게 된 것만 있다(browser.ts). */
-  private readonly kinds = new Map<string, "light" | "fetch">();
+  /** 오가는 요청: 번호 → 보낸 때와 세션. */
+  private readonly going = new Map<string, { at: number; session: string }>();
+  /** 오가는 요청의 갈래와 주소. 다리를 거쳐 알게 된 것만 있다(browser.ts). */
+  private readonly about = new Map<string, About>();
+  /** 계속 흘려보내는 요청(EventSource 등). */
+  private readonly streams = new Set<string>();
+  /** 이 화면에서 오래 붙들려 있던 요청의 주소. 화면이 같은 것을 되풀이해 부르면(소식 기다리기) 바로 알아본다. */
+  private readonly hanging = new Set<string>();
+  /** 오래 오지 않는다고 AI 에게 말한 주소. */
+  private readonly given = new Set<string>();
+  /** 지금 문서(loaderId). */
+  private doc = "";
   /** 구조까지 다 온 문서(DOMContentLoaded). */
   private drawn = "";
   /** 다 뜨지 않은 화면을 그만 기다리기로 했다. */
@@ -111,10 +141,38 @@ export class Tab {
   get team(): boolean { return this.owner !== "login"; }
   /** 되묻는 창이 떠 있고 사람이 답해야 하는가. 팀의 탭은 도구가 곧 답하므로 그대로 기다린다(team.ts). */
   private get held(): boolean { return !!this.dialog && !this.team; }
-  /** 지금 오가는 요청의 번호(그림과 글꼴은 뺀다). 어떤 동작이 새로 보낸 것인지 가를 때 앞뒤를 견준다. */
-  pending(): ReadonlySet<string> { return new Set([...this.going].filter(id => this.kinds.get(id) !== "light")); }
+  /** 지금 오가는 요청의 번호(그림과 글꼴, 계속 흘려보내는 것은 뺀다). 어떤 동작이 새로 보낸 것인지 가를 때 앞뒤를 견준다. */
+  pending(): ReadonlySet<string> { return new Set([...this.going.keys()].filter(id => !LIGHT.test(this.about.get(id)?.type ?? "") && !this.streams.has(id))); }
+  /** 계속 흘려보내는 요청이거나, 이 화면에서 오래 붙들려 있던 것과 같은 주소다. */
+  private endless(id: string): boolean { return this.streams.has(id) || this.hanging.has(this.about.get(id)?.path ?? ""); }
+  /** 끝나기를 기다릴 요청인가. 갈래를 모르는 로그인 탭에서는 모두 기다린다. */
+  private awaited(id: string, at: number): boolean {
+    if (!this.team) return true;
+    if (this.endless(id)) return false;
+    if (Date.now() - at < HANGING_MS) return true;
+    const path = this.about.get(id)?.path;
+    if (path) this.hanging.add(path);
+    return false;
+  }
   /** 아직 끝나지 않은 요청이 있는가. */
-  get busy(): boolean { return this.going.size > 0; }
+  get busy(): boolean { return this.waits(); }
+  /** 지금 오가는 요청 모두. 이미 있던 것 말고 새로 생긴 것만 기다릴 때 쓴다. */
+  underway(): Set<string> { return new Set(this.going.keys()); }
+  /** except 말고 기다릴 요청이 있는가. */
+  waits(except?: ReadonlySet<string>): boolean { for (const [id, { at }] of this.going) if (!except?.has(id) && this.awaited(id, at)) return true; return false; }
+  /** 얼리면 놓칠 것이 있는가. 오래 걸리는 주문도 1분까지는 기다린다. 계속 흘려보내는 요청이 있는 화면은 소켓이 있는 화면처럼 둔다. */
+  get holding(): boolean { return this.live || this.streams.size > 0 || [...this.going.values()].some(({ at }) => Date.now() - at < HOLD_MS); }
+  /** 화면의 글이 될 자료 가운데 아직 오는 중인 것: 화면이 스스로 부른 것(XHR·fetch, 늦게 부른 스크립트, 안쪽 문서)이고 이 사이트의 것이거나 이 사이트의 스크립트가 부른 것. 작은 프레임(광고)의 것과 계속 흘려보내는 것은 뺀다. 다른 사이트의 스크립트는 10초까지만 본다: 그보다 오래 걸리는 것은 광고였다(CNN 에서 봄). 오래 오지 않는다고 이미 말한 것(told)과 같은 주소도 뺀다(all 이면 넣는다). */
+  coming(all = false): { id: string; ms: number; told: boolean }[] {
+    const out: { id: string; ms: number; told: boolean }[] = [], now = Date.now();
+    for (const [id, { at }] of this.going) {
+      const one = this.about.get(id);
+      if (one && /^(?:XHR|Fetch|Script|Document)$/.test(one.type) && !this.streams.has(id) && (all || !this.given.has(one.path)) && (one.near || one.own && this.big.has(one.frame)) && (one.type !== "Script" || one.own || now - at < HANGING_MS)) out.push({ id, ms: now - at, told: one.told });
+    }
+    return out;
+  }
+  /** 오는 중이라고 AI 에게 말했다. last 면 오래 오지 않는다고 말한 것이라, 이 화면에서 같은 주소는 다시 말하지 않는다. */
+  told(ids: readonly string[], last = false): void { for (const id of ids) { const one = this.about.get(id); if (one) { one.told = true; if (last) this.given.add(one.path); } } }
   /** 다른 화면으로 넘어가는 중인가(문서를 기다리거나 아직 다 뜨지 않음). */
   get moving(): boolean { return this.asked !== null || this.turning; }
   /** 소켓으로 갱신되는 화면인가. */
@@ -145,6 +203,8 @@ export class Tab {
     const at = this.sessions.indexOf(sessionId);
     if (at <= 0) return false;
     this.sessions.splice(at, 1); this.targets.delete(sessionId);
+    // 떨어진 프레임이 보내던 요청은 끝났다는 소식이 오지 않는다.
+    for (const [id, one] of this.going) if (one.session === sessionId) this.over(id);
     return true;
   }
   /** 이 프레임만 죽었거나 답하지 않는다. 떼어 내고 화면은 그대로 쓴다. 떼어 낸 프레임을 주고, 탭 자체의 세션이면 null. */
@@ -175,21 +235,51 @@ export class Tab {
   }
   wake(): void { for (const work of [...this.watchers]) work(); }
   end(): void { if (!this.closed) { this.closed = true; this.dialog = null; this.wake(); } }
-  network(name: string, requestId: string): void {
+  private over(id: string): void { this.going.delete(id); this.about.delete(id); this.streams.delete(id); }
+  /** 이 프레임이 보내던 요청을 잊는다. 끝났다는 소식이 오지 않는다. keep 은 새로 넘어간 문서다. */
+  private left(frame: string, session?: string, keep?: string): void { for (const [id, one] of this.about) if (one.frame === frame && one.loader !== keep && (!session || this.going.get(id)?.session === session)) this.over(id); }
+  network(name: string, requestId: string, sessionId = this.sessionId): void {
     if (name === "webSocketCreated") this.sockets.add(requestId); else if (name === "webSocketClosed") this.sockets.delete(requestId);
     if (requestId === this.asked && (name === "loadingFinished" || name === "loadingFailed")) { this.asked = null; this.wake(); }
-    if (name === "requestWillBeSent") { this.going.add(requestId); this.requests++; } else if (name === "loadingFinished" || name === "loadingFailed") { this.going.delete(requestId); this.kinds.delete(requestId); }
+    // 넘겨 준 주소로 다시 부를 때도 번호가 같다. 처음 보낸 때를 둔다.
+    if (name === "requestWillBeSent") { if (!this.going.has(requestId)) this.going.set(requestId, { at: Date.now(), session: sessionId }); this.requests++; } else if (name === "loadingFinished" || name === "loadingFailed") this.over(requestId);
   }
-  /** 이 요청의 갈래(Image, Fetch …). */
-  kind(requestId: string, type: string): void { if (LIGHT.test(type)) this.kinds.set(requestId, "light"); else if (FETCH.test(type)) this.kinds.set(requestId, "fetch"); }
-  /** 받은 답의 상태(받지 못했으면 0). 목록을 더 불러오다 실패한 것을 끝으로 잘못 알지 않게 센다. */
-  answered(type: string, status: number): void { if ((type === "XHR" || type === "Fetch") && (status < 100 || status >= 400)) this.failed++; }
-  canceled(type: string): void { if (type === "XHR" || type === "Fetch") this.dropped++; }
+  /** 다리의 세션에서 온 요청: 갈래(Image, Fetch …), 주소, 어느 프레임의 것인가. */
+  sent(params: Record<string, any>): void {
+    const url = String(params.request?.url ?? "").split("#")[0]!, type = String(params.type), id = String(params.requestId);
+    if (type === "EventSource") this.streams.add(id);
+    const here = siteOf(this.at), site = siteOf(url), frame = String(params.frameId ?? "");
+    // 부른 스크립트는 맨 안쪽 것만 본다. 바깥까지 보면 화면이 부른 광고와 기록 도구의 요청이 모두 이 사이트의 것이 된다.
+    const by = (params.initiator?.stack?.callFrames as { url?: string }[] | undefined)?.find(one => one.url)?.url ?? params.initiator?.url;
+    // 문서 요청의 프레임이 맨 바깥 화면이면 화면이 넘어가는 것이다(moving 이 본다).
+    const none = type === "Document" && frame === this.targetId || LOGGING.test(url.split("?")[0]!);
+    this.about.set(id, { type, frame, loader: String(params.loaderId ?? ""), path: url.split("?")[0]!, key: `${params.request?.method ?? "GET"} ${url} ${params.request?.postData === undefined ? "" : Bun.hash(String(params.request.postData))}`, near: !none && !!here && (site === here || siteOf(by) === here && siteOf(params.documentURL) === here), own: !none && !!site && site === siteOf(params.documentURL), told: false });
+  }
+  /** 받은 답(받지 못했으면 status 0). 목록을 더 불러오다 실패한 것을 끝으로 잘못 알지 않게 센다. 알게 되기 전에 끝난 요청일 수 있으므로 network() 보다 먼저 부른다. */
+  answered(type: string, status: number, requestId: string, mime = ""): void {
+    if (STREAM.test(mime)) this.streams.add(requestId);
+    const about = this.about.get(requestId);
+    // 스크립트가 받아 온 영상과 그림은 글이 되지 않는다. 보다가 그만두면 끊긴 것으로 온다(유튜브에서 봄).
+    if (about && /^(?:video|audio|image|font)\/|yt-ump/i.test(mime)) about.near = about.own = false;
+    const key = about?.key ?? requestId, ok = status >= 100 && status < 400;
+    if (ok) this.lostData.delete(key); else this.missedData(type, key, about, status < 100 || status >= 500 || status === 408 || status === 425 || status === 429 ? "again" : "never");
+  }
+  canceled(type: string, requestId: string): void { const about = this.about.get(requestId); this.missedData(type, about?.key ?? requestId, about, "cut"); }
+  private missedData(type: string, key: string, about: About | undefined, why: "again" | "never" | "cut"): void {
+    // 광고와 방문 기록이 실패한 것은 화면의 글과 관계없다. 무엇인지 모르면 센다.
+    if (type !== "XHR" && type !== "Fetch" || about && !about.near && !(about.own && this.big.has(about.frame))) return;
+    this.lostData.set(key, { at: ++this.marks, why });
+  }
+  /** since 뒤에 받지 못하고 아직도 받지 못한 자료. cut 이면 취소된 것도 센다. */
+  losses(since: number, cut: boolean): Losses {
+    const found = [...this.lostData].filter(([, one]) => one.at > since && (cut || one.why !== "cut"));
+    return { again: found.filter(([, one]) => one.why !== "never").length, never: found.filter(([, one]) => one.why === "never").length, keys: found.map(([key]) => key) };
+  }
   event({ method, params, sessionId }: CdpEvent): void {
     switch (method) {
       case "Page.lifecycleEvent":
         // 화면을 맡은 프로세스가 바뀌면 문서 요청이 끝났다는 소식이 오지 않는다. 문서 요청의 번호는 loaderId 다.
-        this.going.delete(params.loaderId);
+        this.over(params.loaderId);
         if (params.name === "DOMContentLoaded" && params.frameId === this.targetId) { this.drawn = params.loaderId; this.wake(); }
         if (params.name === "load" && params.frameId === this.targetId) { this.loaded.push(params.loaderId); if (this.loaded.length > 20) this.loaded.shift(); this.wake(); }
         return;
@@ -198,13 +288,17 @@ export class Tab {
         this.frameIds.add(params.frame.id);
         // 앞 화면이 보내던 요청은 끝났다는 소식이 오지 않기도 한다.
         if (params.frame.id === this.targetId) {
-          this.going.clear(); this.kinds.clear(); this.lostFrames.clear(); this.sockets.clear(); this.asked = null; this.at = `${params.frame.url ?? ""}${params.frame.urlFragment ?? ""}`;
+          if (this.lostData.size) { this.keptLosses.set(this.doc, [...this.lostData]); if (this.keptLosses.size > 10) this.keptLosses.delete(this.keptLosses.keys().next().value!); }
+          this.going.clear(); this.about.clear(); this.streams.clear(); this.hanging.clear(); this.given.clear(); this.lostData.clear(); this.lostFrames.clear(); this.sockets.clear(); this.big = new Set();
+          this.page++; this.start = this.marks; this.doc = String(params.frame.loaderId ?? "");
+          if (params.type === "BackForwardCacheRestore") { this.start = 0; for (const [key, one] of this.keptLosses.get(this.doc) ?? []) this.lostData.set(key, one); }
+          this.asked = null; this.at = `${params.frame.url ?? ""}${params.frame.urlFragment ?? ""}`;
           // 앞 화면이 끝내 다 뜨지 않은 채였으면 새 화면이 뜨기 시작했다는 소식이 따로 오지 않는다.
           if (this.calmed) { this.calmed = false; this.turning = params.type !== "BackForwardCacheRestore"; }
           this.lost = appScheme(String(params.frame.unreachableUrl ?? "")); this.wake();
-        }
+        } else this.left(params.frame.id, sessionId, String(params.frame.loaderId ?? ""));
         return;
-      case "Page.frameDetached": if (params.reason !== "swap") this.lostFrames.delete(params.frameId); return;
+      case "Page.frameDetached": if (params.reason !== "swap") this.lostFrames.delete(params.frameId); this.left(params.frameId, params.reason === "swap" ? sessionId : undefined); return;
       case "Page.navigatedWithinDocument": if (params.frameId === this.targetId) this.at = String(params.url ?? ""); return;
       case "Page.frameRequestedNavigation": this.tried ||= appScheme(String(params.url ?? "")); return;
       case "Page.frameStartedLoading": if (params.frameId === this.targetId) { this.turning = true; this.calmed = false; } return;
@@ -238,27 +332,55 @@ export class Tab {
       await Bun.sleep(50);
     }
   }
-  /** 열고 다 뜰 때까지(ms 까지) 기다린다. early 면 다 떴다는 소식(load)이 없어도 글이 다 나와 그대로인 화면에서는 그만 기다린다. slow 는 다 뜨지 않은 채로 넘어왔다는 뜻이다. */
-  async navigate(url: string, ms: number, early = false): Promise<"ok" | "slow" | "failed" | "download"> {
-    const until = Date.now() + ms;
+  /** 열고 다 뜰 때까지(ms 까지) 기다린다. early 면 다 떴다는 소식(load)이 없어도 글이 다 나와 그대로인 화면에서는 그만 기다린다. slow 는 새 화면으로 넘어갔지만 다 뜨지 않았다는 뜻이고, stuck 은 앞 화면이 멈춰 새 화면으로 넘어가지 못했다는 뜻이다. */
+  async navigate(url: string, ms: number, early = false): Promise<"ok" | "slow" | "failed" | "download" | "stuck"> {
+    const until = Date.now() + ms, was = this.page, landed = () => this.page !== was;
+    let dead = false, asking = false;
+    const ask = () => { if (asking) return; asking = true; void this.revive().then(ok => { asking = false; if (!ok && !landed()) { dead = true; this.wake(); } }); };
+    // 앞 화면의 스크립트가 멈춰 있으면 같은 사이트의 새 화면으로 넘어가지 못한다. 이동이 시작된 뒤에는 Chrome 이 멈춘 스크립트를 끝내라는 말을 넘기지 않으므로 먼저 묻는다(보통 화면은 1ms 안에 답한다).
+    if (early && siteOf(this.at) && siteOf(this.at) === siteOf(url) && !await this.revive()) return "stuck";
     let got: { loaderId?: string; errorText?: string; isDownload?: boolean };
     try { got = await this.send("Page.navigate", { url }, { timeoutMs: ms, soft: true }); } catch (error) { if (error instanceof CdpError && error.why !== "gone") return "failed"; throw error; }
     if (got.isDownload) return "download";
     if (got.errorText) return "failed";
-    const { loaderId } = got, waiting = () => !!loaderId && !this.loaded.includes(loaderId) && !this.closed && !this.held;
+    const { loaderId } = got;
+    // 뜨자마자 다른 주소로 넘기는 화면은 넘어간 것을 본다. 앞의 것이 다 떴다는 소식은 오지 않는다.
+    const waiting = () => !!loaderId && !this.loaded.includes(loaderId) && !(early && landed() && this.loaded.includes(this.doc)) && !this.closed && !this.held;
+    if (!early) { while (waiting() && Date.now() < until) await this.changed(until - Date.now()); return "ok"; }
+    while (waiting() && !landed() && Date.now() < until) {
+      if (dead) return "stuck";
+      const at = Date.now();
+      await this.changed(Math.min(ALIVE_MS, until - at));
+      if (Date.now() - at >= ALIVE_MS) ask();
+    }
+    if (waiting() && !landed()) return "stuck";
+    return await this.drawnOut(waiting, landed, until) ? "slow" : "ok";
+  }
+  /** 화면의 스크립트가 답하는가. 답하지 않으면 멈춘 스크립트를 끝내고 다시 묻는다. 그래도 답하지 않으면 false. 새 문서로 넘어간 뒤에는 끝내지 않는다. */
+  async revive(): Promise<boolean> {
+    const was = this.page, answers = (ms: number) => this.host.send("Runtime.evaluate", { expression: "0" }, this.sessionId, { soft: true, timeoutMs: ms }).then(() => true, (error: unknown) => error instanceof CdpError && error.why !== "late" && !this.closed);
+    if (await answers(ALIVE_MS) || this.page !== was) return true;
+    if (this.closed) return false;
+    void this.host.send("Runtime.terminateExecution", {}, this.sessionId, { soft: true, timeoutMs: REVIVE_MS }).catch(() => undefined);
+    return await answers(REVIVE_MS) || this.page !== was;
+  }
+  /** waiting 이 끝나거나 until 까지 기다린다. 구조까지 온 새 문서에서 글이 다 나와 그대로면 그만 기다린다. 다 뜨지 않은 채로 그만뒀으면 true. */
+  private async drawnOut(waiting: () => boolean, landed: () => boolean, until: number): Promise<boolean> {
     let mark = "", since = 0;
     while (waiting() && Date.now() < until) {
-      if (!early || this.drawn !== loaderId) { await this.changed(until - Date.now()); continue; }
+      if (!landed() || !this.doc || this.drawn !== this.doc) { await this.changed(Math.min(250, until - Date.now())); continue; }
       const now = await this.mark(), at = Date.now();
+      // 글을 재는 사이에 다 떴다. 이것을 보지 않으면 소식을 놓치고 250ms 를 더 기다린다.
+      if (!waiting()) break;
       if (!now || now !== mark) { mark = now; since = at; }
-      const rest = [...this.going].map(id => this.kinds.get(id)), need = rest.every(kind => kind === "light") ? DRAWN.light : rest.every(kind => kind) ? DRAWN.fetch : DRAWN.heavy;
+      const rest = [...this.going.keys()].filter(id => !this.streams.has(id)).map(id => this.about.get(id)?.type ?? ""), need = rest.every(type => LIGHT.test(type)) ? DRAWN.light : rest.every(type => LIGHT.test(type) || FETCH.test(type)) ? DRAWN.fetch : DRAWN.heavy;
       if (mark && at - since >= need) break;
       await this.changed(Math.min(250, until - at));
     }
-    if (!waiting() || !early) return "ok";
+    if (!waiting()) return false;
     // 이 화면은 다 뜬 것으로 친다. 그러지 않으면 누를 때마다 다 뜨기를 다시 기다린다.
-    this.calmed = true; this.turning = false; this.asked = null;
-    return "slow";
+    if (landed()) { this.calmed = true; this.turning = false; this.asked = null; }
+    return true;
   }
   private async mark(): Promise<string> {
     const send = (method: string, params: Record<string, unknown>) => this.host.send(method, params, this.sessionId, { soft: true, timeoutMs: 3_000 });
@@ -267,17 +389,23 @@ export class Tab {
       return String((await send("Runtime.evaluate", { expression: inPage(drawnMark), contextId: executionContextId, returnByValue: true })).result?.value ?? "");
     } catch { return ""; }
   }
-  /** 오가는 요청이 잠깐 멎을 때까지(ms 까지). 화면이 뜬 뒤에 스크립트가 칸을 그리거나 다른 주소로 넘기는 사이트가 많다. */
-  async quiet(ms: number, still = 400): Promise<void> {
+  /** 오가는 요청이 잠깐 멎을 때까지(ms 까지). 화면이 뜬 뒤에 스크립트가 칸을 그리거나 다른 주소로 넘기는 사이트가 많다. except 는 이미 기다려 본 요청이다. */
+  async quiet(ms: number, still = 400, except?: ReadonlySet<string>): Promise<void> {
     const until = Date.now() + ms;
     for (let since = Date.now(); Date.now() < until && !this.closed && !this.held;) {
-      const left = this.busy ? 25 : still - (Date.now() - since);
-      if (this.busy) since = Date.now(); else if (left <= 0) return;
+      const busy = this.waits(except), left = busy ? 25 : still - (Date.now() - since);
+      if (busy) since = Date.now(); else if (left <= 0) return;
       await Bun.sleep(Math.min(25, left));
     }
   }
   /** 다른 화면으로 넘어가는 중이면 다 뜰 때까지(ms 까지). */
   async settled(ms: number): Promise<void> { for (const until = Date.now() + ms; this.moving && !this.closed && !this.held && Date.now() < until;) await this.changed(Math.min(250, until - Date.now())); }
+  /** settled 와 같되, 새 화면의 글이 다 나와 그대로면 그만 기다린다. 다 뜨지 않은 새 화면에서 그만뒀으면 slow. 아직 새 화면으로 넘어가지 못했으면 waiting. */
+  async arrived(ms: number, was: number): Promise<"ok" | "slow" | "waiting"> {
+    const landed = () => this.page !== was && this.asked === null;
+    if (!await this.drawnOut(() => this.moving && !this.closed, landed, Date.now() + ms)) return "ok";
+    return landed() ? "slow" : "waiting";
+  }
   /** 프레임들. 첫째가 맨 바깥 화면이다. 넘어가는 중이라 맨 바깥 화면이 없으면 빈 목록. */
   async frames(): Promise<TabFrame[]> {
     type Tree = { frame: { id: string }; childFrames?: Tree[] };

@@ -167,7 +167,7 @@ export class OwnBrowser implements SiteBrowser {
       const live: Live = { mode, root: now.root, tabs: new Map(), sessions: new Map(), fresh: new Map(), creating: 0, steady: false, asked: false, dead: false, windows: new Set(), linked: new Map() } as unknown as Live;
       Object.assign(live, this.open(launchCommand(now.bin, launchArgs({ profile: this.profile, mode, version: now.version, lang, allowLocal })), {
         event: event => this.event(live, event),
-        network: (name, requestId, sessionId) => live.sessions.get(sessionId)?.network(name, requestId),
+        network: (name, requestId, sessionId) => live.sessions.get(sessionId)?.network(name, requestId, sessionId),
         openNetwork: (name, sessionId) => passedNetwork(name) && live.linked.has(sessionId) || (name === "responseReceived" || name === "loadingFailed") && !!live.sessions.get(sessionId)?.team,
         paused: sessionId => !!live.sessions.get(sessionId)?.dialog,
         stuck: (sessionId, method) => this.stuck(live, sessionId, method),
@@ -337,7 +337,7 @@ export class OwnBrowser implements SiteBrowser {
       // 다리가 붙인 세션에서 붙은 프레임도 그 직원의 것이다.
       if (method === "Target.attachedToTarget") { live.linked.set(params.sessionId, link); link.framed(params, sessionId!); }
       else if (method === "Target.detachedFromTarget") this.unlink(live, params.sessionId, params.targetId, sessionId);
-      else { if (method === "Network.requestWillBeSent") link.sessions.get(sessionId!)?.kind(String(params.requestId), String(params.type)); link.heard(event); }
+      else { if (method === "Network.requestWillBeSent") link.sessions.get(sessionId!)?.sent(params); link.heard(event); }
       return;
     }
     switch (method) {
@@ -384,13 +384,14 @@ export class OwnBrowser implements SiteBrowser {
     }
     const tab = sessionId ? live.sessions.get(sessionId) : undefined;
     if (method === "Network.responseReceived") {
-      if (tab && params.type === "Document" && this.options.peer?.(String(params.response?.remoteIPAddress ?? "")) === false) { console.warn("[browser] 이 Mac 이나 집 안을 가리키는 주소라 탭을 닫습니다"); tab.barred = true; void this.closeTab(live, tab); } else tab?.answered(String(params.type), Number(params.response?.status));
+      if (tab && params.type === "Document" && this.options.peer?.(String(params.response?.remoteIPAddress ?? "")) === false) { console.warn("[browser] 이 Mac 이나 집 안을 가리키는 주소라 탭을 닫습니다"); tab.barred = true; void this.closeTab(live, tab); } else tab?.answered(String(params.type), Number(params.response?.status), String(params.requestId), String(params.response?.mimeType ?? ""));
       return;
     }
     if (method === "Network.loadingFailed") {
-      tab?.network("loadingFailed", String(params.requestId));
+      const id = String(params.requestId);
       // 화면이 넘어가며 그만둔 것과 규칙(CORS, 막힌 주소)으로 늘 거절되는 것은 실패가 아니다.
-      if (params.canceled) tab?.canceled(String(params.type)); else if (!params.blockedReason && !params.corsErrorStatus) tab?.answered(String(params.type), 0);
+      if (params.canceled) tab?.canceled(String(params.type), id); else if (!params.blockedReason && !params.corsErrorStatus) tab?.answered(String(params.type), 0, id);
+      tab?.network("loadingFailed", id, sessionId);
       return;
     }
     if (method === "Inspector.targetCrashed") {

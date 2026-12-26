@@ -354,3 +354,112 @@ describe("준비", () => {
     two.browser.install.wait("b"); two.team.settled(null); expect(told).toHaveLength(2); two.team.settled(null); expect([told.length, asked]).toEqual([2, 1]);
   });
 });
+
+describe("늦게 오는 자료", () => {
+  const at = (t: ReturnType<typeof setup>) => [...t.chrome.tabs.values()].at(-1)!.sessionId;
+  /** 화면이 자료를 하나 부른 것처럼. 우리 세션과 다리의 세션에서 온다. */
+  const ask = (t: ReturnType<typeof setup>, requestId: string, more: { url?: string; type?: string; by?: string; method?: string; frameId?: string } = {}) => {
+    const { url = `https://api.example.com/${requestId}`, type = "Fetch", by = "https://www.example.com/app.js", method = "GET", frameId } = more, tab = t.browser.teamTab("a")!;
+    t.chrome.event("Network.requestWillBeSent", { requestId, request: {} }, at(t));
+    tab.sent({ requestId, type, frameId: frameId ?? tab.targetId, loaderId: "L", documentURL: "https://www.example.com/one", request: { url, method }, initiator: { type: "script", stack: { callFrames: [{ url: by }] } } });
+  };
+  const done = (t: ReturnType<typeof setup>, requestId: string) => t.chrome.event("Network.loadingFinished", { requestId }, at(t)), answer = (t: ReturnType<typeof setup>, requestId: string, status: number, type = "Fetch", mimeType = "application/json") => t.chrome.event("Network.responseReceived", { requestId, type, response: { status, mimeType } }, at(t));
+  /** 넘어간 소식이 처리된 뒤에 한다. */
+  const onLanding = (t: ReturnType<typeof setup>, work: () => void) => { t.chrome.landed = () => { setTimeout(work, 5); }; };
+  const MAYBE_MORE = "아직 자료를 불러오는 중이라 빠진 것이 있을 수 있다. read 로 다시 읽는다";
+  test("자료가 아직 오는 중이면 열기, 찾기, 저장, 끝까지 읽기, 링크로 넘어감에서 모두 그렇다고 말한다", async () => {
+    const t = setup({ limits: { comingMs: 60, scrollMs: 300 } }); onLanding(t, () => ask(t, "late")); Object.assign(t.chrome.page, { scrollOnce: () => ({ end: true, height: 1 }) });
+    for (const more of [{}, { find: "합계" }, { save: true }, { all: true }] as const) { const out = await t.team.run(t.who("a"), { action: "open", url: "https://www.example.com/one", ...more }); expect(out.text).toContain(MAYBE_MORE); expect(out.text).not.toContain("모두 불러왔다"); }
+    // 링크를 누르면 새 문서로 넘어간다.
+    t.chrome.landed = () => {}; await t.open(); const { targetId } = t.browser.teamTab("a")!;
+    t.agent.did = async c => { if (c.action !== "click") return; t.chrome.event("Page.frameNavigated", { frame: { id: targetId, loaderId: "L9", url: "https://www.example.com/two" }, type: "Navigation" }, at(t)); await Bun.sleep(10); ask(t, "late2"); };
+    const went = (await t.team.run(t.who("a"), { action: "click", n: "e2" })).text; expect(went).toContain(MAYBE_MORE); expect(went).not.toContain("답을 기다리는 중");
+  });
+  test("기다리는 사이에 오면 그 글까지 읽고 아무 말도 하지 않는다", async () => {
+    const t = setup(); onLanding(t, () => { ask(t, "late"); setTimeout(() => { t.agent.tree += '\n- StaticText "늦게 온 합계"'; done(t, "late"); }, 1_800); });
+    const out = await t.open(); expect(out.text).toContain("늦게 온 합계"); expect(out.text).not.toContain("불러오는 중");
+  });
+  test("관계없는 요청에는 붙지 않는다: 광고와 기록, 그림, 계속 흘려보내는 답", async () => {
+    const t = setup(); onLanding(t, () => {
+      ask(t, "ad", { url: "https://ads.example.net/bid", by: "https://ads.example.net/tag.js" }); ask(t, "img", { type: "Image" }); ask(t, "ping", { type: "Ping" }); ask(t, "sse", { type: "EventSource" }); ask(t, "log", { url: "https://relay.example.com/api/5/envelope/?v=7", method: "POST" });
+      ask(t, "ad-frame", { url: "https://ads.example.net/in", by: "https://ads.example.net/in.js", frameId: "small" }); ask(t, "stream"); answer(t, "stream", 200, "Fetch", "text/event-stream");
+    });
+    const out = await t.open(); expect(out.text).toContain("# 처음"); expect(out.text).not.toContain("불러오는 중");
+  });
+  test("다시 읽어도 오지 않으면 얼마나 됐는지 한 번 말하고, 그 뒤에는 말하지 않는다", async () => {
+    const t = setup({ limits: { comingMs: 50, againMs: 50 } }); onLanding(t, () => ask(t, "poll", { url: "https://www.example.com/poll?n=1" })); expect((await t.open()).text).toContain(MAYBE_MORE);
+    const read = async () => (await t.team.run(t.who("a"), { action: "read" })).text; expect(await read()).toMatch(/자료 1개가 \d+초째 오지 않는다/);
+    expect(await read()).not.toContain("오지 않는다"); done(t, "poll"); ask(t, "poll2", { url: "https://www.example.com/poll?n=2" }); await Bun.sleep(20);
+    expect(await read()).not.toMatch(/오지 않는다|불러오는 중/);
+  });
+  test("오지 않는 광고 스크립트는 10초가 지나면 말하지 않는다. 이 사이트의 스크립트는 말한다", async () => {
+    const t = setup({ limits: { comingMs: 50, againMs: 50 } }); await t.open(); const tab = t.browser.teamTab("a")!, ids = () => tab.coming().map(one => one.id);
+    ask(t, "ad", { type: "Script", url: "https://ads.example.net/sync.js" }); ask(t, "own", { type: "Script" }); await until(() => ids().length === 2, "둘 다 오는 중");
+    const going = Reflect.get(tab, "going") as Map<string, { at: number }>; for (const id of ["ad", "own"]) going.get(id)!.at -= 11_000;
+    expect(ids()).toEqual(["own"]); expect((await t.team.run(t.who("a"), { action: "read" })).text).toMatch(/자료 1개가 1[12]초째 오지 않는다/);
+  });
+  test("오래 붙들린 요청과 계속 흘려보내는 답은 바쁨으로 치지 않지만, 1분까지는 얼리지 않는다", async () => {
+    const t = setup(); await t.open(); const tab = t.browser.teamTab("a")!; ask(t, "slow"); await until(() => tab.busy, "바쁨");
+    const going = Reflect.get(tab, "going") as Map<string, { at: number }>; going.get("slow")!.at -= 11_000; expect(tab.busy).toBe(false); expect(tab.holding).toBe(true); expect(tab.pending().has("slow")).toBe(true);
+    going.get("slow")!.at -= 60_000; expect(tab.holding).toBe(false);
+    ask(t, "sse", { type: "EventSource" }); await until(() => tab.holding, "흘려보내기"); expect(tab.busy).toBe(false);
+  });
+  test("사라지거나 다른 프로세스로 옮겨 간 프레임의 요청은 잊는다", async () => {
+    const t = setup(); await t.open(); const tab = t.browser.teamTab("a")!, frame = t.chrome.frame(); await until(() => tab.owns(frame), "프레임");
+    t.chrome.event("Network.requestWillBeSent", { requestId: "in-frame", request: {} }, frame); await until(() => tab.busy, "바쁨"); t.chrome.event("Target.detachedFromTarget", { sessionId: frame, targetId: `frame-${frame}` }, at(t)); await until(() => !tab.busy, "잊기");
+    for (const reason of ["remove", "swap"]) { ask(t, reason, { frameId: "child" }); await until(() => tab.busy, "바쁨"); t.chrome.event("Page.frameDetached", { frameId: "child", reason }, at(t)); await until(() => !tab.busy, "잊기"); }
+  });
+  test("화면이 뜰 때 받지 못한 자료도 센다. 열면서 끝까지 읽어도 같다", async () => {
+    const t = setup(); Object.assign(t.chrome.page, { scrollOnce: () => ({ end: true, height: 1 }), peekEnd: null }); onLanding(t, () => { ask(t, "b"); answer(t, "b", 500); done(t, "b"); });
+    const plain = await t.open(); expect(plain.text).not.toContain("내리면 글이 더"); expect((await t.team.run(t.who("a"), { action: "read", all: true })).text).toContain("1번 실패했다. 빠진 것이 있을 수 있다. 다 필요하면 open 으로 다시 열어 모은다");
+    // 다시 열어도 같은 것을 받지 못했다. 또 열라고 하지 않는다.
+    const again = (await t.team.run(t.who("a"), { action: "open", url: "https://www.example.com/one", all: true })).text; expect(again).toContain("1번 실패했다"); expect(again).toContain("다시 열어도 같다. 확인하지 못한 것이 있다고 보고한다"); expect(again).not.toContain("api.example.com");
+  });
+  test("다시 해서 받은 것과 관계없는 요청의 실패는 세지 않고, 없다고 답한 것은 다시 열라고 하지 않는다", async () => {
+    const t = setup(); Object.assign(t.chrome.page, { scrollOnce: () => ({ end: true, height: 1 }), peekEnd: null }); const all = async (work: () => void) => { onLanding(t, work); return (await t.team.run(t.who("a"), { action: "open", url: "https://www.example.com/one", all: true })).text; };
+    expect(await all(() => { ask(t, "one", { url: "https://www.example.com/list" }); answer(t, "one", 503); done(t, "one"); ask(t, "two", { url: "https://www.example.com/list" }); answer(t, "two", 200); done(t, "two"); })).toContain("모두 불러왔다");
+    // 주소가 같아도 다른 요청이 된 것은 다시 받은 것이 아니다.
+    expect(await all(() => { ask(t, "one", { url: "https://www.example.com/list" }); answer(t, "one", 503); done(t, "one"); ask(t, "two", { url: "https://www.example.com/list", method: "POST" }); answer(t, "two", 200); done(t, "two"); })).toContain("1번 실패했다");
+    expect(await all(() => { ask(t, "clip"); answer(t, "clip", 200, "Fetch", "video/mp4"); answer(t, "clip", 0); done(t, "clip"); })).toContain("모두 불러왔다");
+    expect(await all(() => { ask(t, "log", { url: "https://log.example.net/v", by: "https://log.example.net/t.js" }); answer(t, "log", 500); done(t, "log"); })).toContain("모두 불러왔다");
+    const none = await all(() => { for (const id of ["x", "y"]) { ask(t, id); answer(t, id, 404); done(t, id); } }); expect(none).toContain("사이트가 주지 않은 자료가 2개 있다"); expect(none).not.toMatch(/모두 불러왔다|open 으로 다시/);
+  });
+  test("글을 재는 사이에 다 뜨면 더 기다리지 않는다", async () => {
+    const t = setup(); let sent = 0; await t.open(); t.chrome.neverLoads = true; const { targetId } = t.browser.teamTab("a")!;
+    t.chrome.page.drawnMark = () => { t.chrome.event("Page.lifecycleEvent", { frameId: targetId, loaderId: Reflect.get(t.browser.teamTab("a")!, "doc"), name: "load" }, at(t)); sent = performance.now(); return "10:200"; };
+    expect(await t.browser.teamTab("a")!.navigate("https://www.example.com/fast", 5_000, true)).toBe("ok"); expect(performance.now() - sent).toBeLessThan(150);
+  });
+});
+
+describe("멈추거나 죽은 화면", () => {
+  const at = (t: ReturnType<typeof setup>) => [...t.chrome.tabs.values()].at(-1)!.sessionId;
+  test("멈춘 화면에서 바로 열면 멈춘 스크립트를 끝내고 그 탭에서 연다", async () => {
+    const t = setup(); await t.open(); const tab = t.browser.teamTab("a")!; t.chrome.hung.set(at(t), true);
+    const from = Date.now(), out = await t.open("a", "https://www.example.com/two"); expect(out.isError).toBeUndefined(); expect(out.text).toContain("www.example.com/two"); expect(out.text).not.toContain("다 뜨지 않았다"); expect(Date.now() - from).toBeLessThan(5_000); expect(t.browser.teamTab("a")).toBe(tab);
+  });
+  test("되살아나지 않으면 새 탭에서 연다", async () => {
+    const t = setup(); await t.open(); const tab = t.browser.teamTab("a")!; t.chrome.hung.set(at(t), false);
+    const out = await t.open("a", "https://www.example.com/two"); expect(out.isError).toBeUndefined(); expect(out.text).toContain("www.example.com/two"); expect(t.browser.teamTab("a")).not.toBe(tab); expect(t.browser.teamTabs()).toHaveLength(1);
+  });
+  test("새 탭에서도 안 되면 읽었다고도 주소가 틀렸다고도 하지 않는다", async () => {
+    const t = setup(); await t.open(); t.chrome.hung.set(at(t), false); const { attach } = t.chrome; t.chrome.attach = function (...a) { const id = attach.apply(this, a); this.hung.set(this.tabs.get(id)!.sessionId, false); return id; };
+    const bad = await t.open("a", "https://www.example.com/three"); expect(bad.isError).toBe(true); expect(bad.text).toContain("사이트가 멈춰 답하지 않는다"); expect(bad.text).not.toMatch(/읽었다|주소가 틀렸/);
+  });
+  test("읽는 도중 화면이 죽으면 데몬의 답을 기다리지 않는다", async () => {
+    const t = setup(); await t.open(); t.agent.did = async c => { if (c.action !== "snapshot") return; t.chrome.event("Inspector.targetCrashed", {}, at(t)); await Bun.sleep(3_000); throw new AgentGone(); };
+    const from = Date.now(), out = await t.team.run(t.who("a"), { action: "read" }); expect(out.text).toContain("화면이 죽었다. open 으로 다시 연다"); expect(Date.now() - from).toBeLessThan(1_500);
+    t.agent.did = () => {}; expect((await t.open()).isError).toBeUndefined();
+  });
+  test("쓰거나 고르다가 까닭 모르게 실패하면 이미 됐을 수 있다고 하고, 하기 전에 거절된 것만 못 했다고 한다", async () => {
+    const t = setup(); t.agent.tree += '\n- combobox "지역" [ref=e5]'; await t.open(); let error = ""; t.agent.did = c => c.action === "fill" || c.action === "select" ? { success: false, error } : undefined;
+    const write = async (said: string) => { error = said; return (await t.team.run(t.who("a"), { action: "type", n: "e3", text: "가" })).text; }, pick = async (said: string) => { error = said; return (await t.team.run(t.who("a"), { action: "select", n: "e5", text: "가" })).text; };
+    for (const said of ["Operation timed out. The page may still be loading or the element may not exist.", "CDP error (Input.insertText): Internal error", "Element not found: the element is no longer in the page"]) expect(await write(said)).toBe("쓰지 못했다고 나왔지만 이미 됐을 수 있다. 다시 하기 전에 read 로 확인한다");
+    expect(await write("not_editable: Element @e3 (<div>) cannot be filled")).toContain("글을 쓰는 칸이 아니거나"); expect(await write("read_only: Element @e3 (<input>) is readonly and cannot be filled")).toContain("글을 쓰는 칸이 아니거나"); expect(await write("disabled: Element @e3 (<input>) is disabled and cannot be filled")).toContain("쓸 수 없게"); expect(await write("Unknown ref: e3")).toContain("없어졌다");
+    expect(await pick("select failed: the page script raised an error")).toContain("이미 됐을 수 있다"); expect(await pick("Element not found: the element is no longer in the page")).toContain("이미 됐을 수 있다"); expect(await pick("not_editable: select target is not a <select> or a role=combobox/listbox element")).toContain("고르기 칸이 아니다");
+  });
+  test("일하는 직원의 탭은 닫지 않고 새로 여는 쪽이 기다린다. 한동안 쓰지 않은 것은 자리를 내준다", async () => {
+    const t = setup({ limits: { tabs: 2, daemons: 2, queueMs: 300, staleMs: 1_500 } }); for (const id of ["a", "b", "c"]) t.busy.add(id); await t.open("a"); await t.open("b");
+    expect((await t.open("c")).text).toContain("바쁘다"); expect((await t.team.run(t.who("a"), { action: "click", n: "e2" })).isError).toBeUndefined(); expect((await t.team.run(t.who("b"), { action: "click", n: "e2" })).isError).toBeUndefined();
+    await Bun.sleep(1_500); expect((await t.open("c")).isError).toBeUndefined();
+  });
+});

@@ -15,6 +15,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **지금 어느 AI로 답하는지 보입니다.** 바뀔 때 비서가 대화에서 알리고, AI 사용 한도와 비서 이름 아래에도 표시합니다. 비서가 알린 글의 버튼으로 바로 돌아가거나 그 AI를 계속 쓸 수 있습니다.
   - **알림은 바뀔 때 한 번 옵니다.** 돌아올 때는 소리 없이 알림 센터에만 남습니다.
   - **그동안 대화와 진행 상황이 그 AI를 만든 회사로 전송되고, 그 AI의 사용 한도를 함께 씁니다.** 동의한 AI로만 바꾸며, Gemini, Claude, Codex 순서로 쓸 수 있는 것을 고릅니다. 프로젝트의 비서만 바뀝니다. 본사와 PM, 팀장은 지금처럼 한도가 풀리기를 기다립니다.
+  - **바꾸지 않아 비서가 멈춰 있어도 일이 끝나거나 막히면 바로 알립니다.** 한도가 풀린 뒤 같은 소식을 다시 전하지 않습니다.
 - **AI가 하나만 있어도 처음부터 끝까지 쓸 수 있습니다.** Claude, Codex, Gemini 가운데 하나만 설치하고 로그인하면 됩니다. 본사와 PM은 이 Mac에서 쓸 수 있는 AI로 시작합니다. 하나도 없으면 무엇을 설치할지 알려 주고, 보낸 글은 보관했다가 로그인하면 전합니다.
 - **iPhone의 '현황' 탭이 '상태'가 됐습니다.** 열면 AI 사용 한도와 메인 컴퓨터가 스크롤 없이 한눈에 보입니다. 많이 찬 한도는 숫자와 막대의 색으로 알립니다.
   - **한도를 누르면 언제 초기화되는지 정확히 보입니다.** '2시간 뒤 초기화'가 그 자리에서 '12월 28일(월) 낮 12:00 초기화'로 바뀌고, 다시 누르면 돌아옵니다. Mac의 한도도 같습니다.
@@ -479,6 +480,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **You can see which AI is answering.** Your assistant tells you in the chat when it switches, and it also shows with your AI usage limits and under the assistant's name. Buttons on that message let you go back right away or keep using the new AI.
   - **You get one notification when it switches.** Going back is silent and only stays in Notification Center.
   - **While it's switched, your chat and project progress are sent to the company that makes that AI, and its usage limit is shared.** Only AIs you agreed to are used, in the order Gemini, Claude, Codex. Only project assistants switch. HQ, the PM and staff wait for the reset as before.
+  - **If you don't switch and your assistant is paused, you're still notified right away when work finishes or gets stuck.** Your assistant doesn't repeat the same news after the limit resets.
 - **One AI is enough for everything.** Install and sign in to any one of Claude, Codex or Gemini. HQ and the PM start with an AI you can use on this Mac. If there is none, the app tells you what to install, keeps what you write and passes it on once you sign in.
 - **Status on iPhone opens with your limits and your Mac.** AI usage limits and the main computer now fit on the first screen without scrolling. A limit that is nearly used up is shown by the color of its number and bar.
   - **Tap a limit to see exactly when it resets.** "resets in 2h" changes in place to a time like "resets Mon 12:00 PM". Tap again to go back. Limits on Mac work the same way.

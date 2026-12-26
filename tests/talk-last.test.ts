@@ -333,3 +333,76 @@ describe("물음의 답을 비서가 읽고 잡은 예약", () => {
     expect(t.book.list(t.project.id)).toMatchObject([{ reminder: true }]);
   });
 });
+
+describe("9. 다시 살펴 찾은 것", () => {
+  const promised = async () => {
+    const t = await world(), m = await t.ask("견적서는 내가 내일까지 보내 줄게");
+    await t.use("schedule", { action: "offer", title: "견적서 보내기", source_message_ids: [m.id], user_quote: m.body, day: "tomorrow", reply: "네, 알겠어요." });
+    await t.end();
+    return { ...t, m };
+  };
+  test("약속 물음 뒤에 같은 날의 다른 일을 시키면 그 예약은 알림이 아니라 할 일이다", async () => {
+    const t = await promised(), other = await t.ask("내일 오전 10시에 매출 정리해 줘");
+    const made = await t.use("schedule", { action: "create", title: "매출 정리", source_message_ids: [other.id], user_quote: other.body, day: "tomorrow", time: "10:00" });
+    expect(made.isError).toBeFalsy();
+    expect(t.book.list(t.project.id).map(s => [s.title, !!s.reminder])).toEqual([["매출 정리", false]]);
+    expect(JSON.parse(made.text.split("\n")[0]!).say).toMatch(/^매출 정리는 .*할게요$/);
+  });
+  test("방금 글을 다시 말해 달라는 것은 좋다는 답이 아니다", () => {
+    for (const text of ["아 다시 말해 줘", "음 다시 얘기해 줘", "좀 다시 말해 줘", "진짜 다시 말해 줘", "제발 다시 말해 줘", "오 한번 더 말해 줘", "나한테 다시 말해 줘"]) expect([text, nods.promiseNod(text)]).toEqual([text, null]);
+    for (const text of ["그날 다시 말해 줘", "응 다시 알려 줘", "그럼 그때 다시 말해 줘"]) expect([text, nods.promiseNod(text)]).toEqual([text, "yes"]);
+  });
+  test("몇 분 뒤라고 이미 말했으면 같은 알림을 또 말하지 않는다", async () => {
+    const t = await world(), m = await t.ask("30분 뒤에 전화하라고 알려 줘");
+    await t.use("schedule", { action: "create", title: "전화하기", source_message_ids: [m.id], user_quote: m.body, in_minutes: 30 });
+    await t.end("네, 30분 뒤에 알려 드릴게요.");
+    expect(t.bodies()).toEqual(["네, 30분 뒤에 알려 드릴게요."]);
+  });
+  test("항목 가운데 일부만 답했으면 남은 것이 있다고 말한다. 이번 일에서 정한 것은 앞으로 지킬 것이라고 하지 않는다", async () => {
+    const t = await world(), item = (title: string) => ({ title, options: [{ k: "a", label: "예" }, { k: "b", label: "아니요" }], rec: "a", recReason: "손님이 찾아서" });
+    const decision = t.decision("전단 만들기", { options: [], items: [item("쿠폰 넣기"), item("지도 넣기")] });
+    const m = await t.ask("간판 바꿔 줘. 쿠폰은 넣어");
+    await t.use("request", { action: "create", source_message_ids: [m.id], note: "간판 바꾸기", reply: "네, 간판은 맡겼어요." });
+    const answered = await t.use("decision_answer", { decision_id: decision.id, items: [{ item: decision.items![0]!.id, choice: "a", quote: "쿠폰은 넣어" }], source_message_id: m.id });
+    expect([answered.text, !!answered.isError]).toEqual([answered.text, false]);
+    expect(t.bodies().at(-1)).toBe("'전단 만들기' 결재는 말씀하신 것만 답했어요. 1가지는 카드에 남아 있어요.");
+    const kept = await t.use("rule", { action: "add", kind: "decision", text: "이번 전단은 가로로 만든다", source_message_id: m.id });
+    expect([kept.text, !!kept.isError]).toEqual([kept.text, false]);
+    expect(t.bodies().at(-1)).toBe("정하신 것을 적어 뒀어요: 이번 전단은 가로로 만든다.");
+  });
+  test("붙여 넣은 영어 오류일 수도 있으면 대표의 말인지 보고 정하게 한다", async () => {
+    const t = await world(), m = await t.ask("TypeError: Cannot read properties of undefined at the login page");
+    expect(t.envelope(m.id)).toMatch(/붙여 넣은|영어로 답한다/);
+    expect(t.envelope(m.id)).toContain("붙여 넣은");
+  });
+  /** 서버가 다시 떠서 턴의 기억을 잃었다. */
+  const restart = (t: Awaited<ReturnType<typeof world>>) => { const rt = (t.orch as unknown as { runtime(id: string): Record<string, unknown> }).runtime(t.secretary.id); rt.turn = null; rt.posted = false; rt.lastFinal = undefined; };
+  test("서버가 다시 뜬 뒤 온 두 번째 끝: 남긴 글도 남기지 않기로 한 글도 되살아나지 않는다", async () => {
+    const t = await world(), text = "어떤 할인을 누구에게 보낼까요?";
+    await t.ask("회원들한테 할인 문자 돌려");
+    t.finish(t.secretary.id, text, { turn: null, reason: "claude_background_task" } as never);
+    await t.settled(); restart(t);
+    t.finish(t.secretary.id, text);
+    await t.settled(); await Bun.sleep(50);
+    expect(t.bodies()).toEqual([text]);
+    const m = await t.ask("간판 바꿔 줘");
+    await t.use("request", { action: "create", source_message_ids: [m.id], note: "간판 바꾸기", reply: "네, 간판은 맡겼어요." });
+    t.finish(t.secretary.id, "간판은 PM에게 맡겨 두었습니다.", { turn: null, reason: "claude_background_task" } as never);
+    await t.settled(); restart(t);
+    t.finish(t.secretary.id, "간판은 PM에게 맡겨 두었습니다.");
+    await t.settled(); await Bun.sleep(50);
+    expect(t.bodies()).toEqual([text, "네, 간판은 맡겼어요."]);
+  });
+  test("답한 턴 도중에 서버가 다시 떠도 그 턴의 끝 글이 두 번째 답으로 남지 않는다. 아직 답하지 않았으면 남긴다", async () => {
+    const t = await world(), m = await t.ask("간판 바꿔 줘");
+    await t.use("request", { action: "create", source_message_ids: [m.id], note: "간판 바꾸기", reply: "네, 간판은 맡겼어요." });
+    restart(t);
+    t.finish(t.secretary.id, "간판은 PM에게 맡겨 두었습니다.");
+    await t.settled(); await Bun.sleep(50);
+    expect(t.bodies()).toEqual(["네, 간판은 맡겼어요."]);
+    await t.ask("지금 어디까지 됐어?");
+    restart(t);
+    t.finish(t.secretary.id, "간판 문구를 고르는 중이에요.");
+    await until(() => t.bodies().length === 2, "답이 남음");
+  });
+});

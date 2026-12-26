@@ -22,7 +22,7 @@ const NOTE = "\n[서버가 붙임, 대표 말 아님] ";
 /** 비서에게 가는 대표 글 끝에 붙일 줄. 붙일 것이 없으면 빈 글이다. */
 export function askLines(store: Store, member: Pick<Member, "id">, message: Message): string {
   if (message.targetMemberId || store.getMember(member.id)?.kind !== "secretary") return "";
-  return (speaksEnglish(store, message) ? `${NOTE}대표가 영어로 썼다. 영어로 답한다.` : "")
+  return (speaksEnglish(store, message) ? `${NOTE}대표가 영어로 썼다. 붙여 넣은 오류나 남의 글이 아니라 대표가 한 말이면 영어로 답한다.` : "")
     + (asksSecretValue(message.body) ? `${NOTE}비밀 값을 달라는 말이면 값은 대화에 적지 않는다. 대화에는 적지 않는다고 하고 어디서 볼 수 있는지를 알려 준다. 어디인지 모르면 값이 아니라 그 자리만 찾아 달라고 PM에게 넘긴다.` : "");
 }
 /** PM 에게 넘기는 요청의 근거 글 가운데 비밀 값을 달라는 것이 있으면 붙일 줄. */

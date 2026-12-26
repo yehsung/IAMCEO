@@ -144,8 +144,8 @@ export function promiseNod(text: string): Nod | null {
   if (nod) return nod;
   if (agreesToTell(text)) return "yes";
   const said = bare(text);
-  // '다시 말해 줘'는 방금 글을 다시 설명해 달라는 말일 수 있다.
-  if (!said || said.length > LONGEST || /^(?:다시|한번)/.test(said) || /[그이]대로/.test(said)) return null;
+  // '다시 말해 줘', '아 다시 말해 줘'는 방금 글을 다시 설명해 달라는 말일 수 있다.
+  if (!said || said.length > LONGEST || /^(?:아|오|와|음|흠|좀|제발|진짜|정말|나한테|저한테)*(?:다시|한번)/.test(said) || /[그이]대로/.test(said)) return null;
   const kinds = kindsOf(said, PROMISE_TOKENS);
   return kinds?.includes("yes") && !kinds.includes("no") ? "yes" : null;
 }

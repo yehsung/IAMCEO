@@ -11,6 +11,7 @@ import { mayFirstTalk } from "./first-talk.ts";
 import { skipScheduled } from "./flows/checks.ts";
 import { hqSecretaryOn } from "./hq-secretary.ts";
 import { mayRemember } from "./owner-memory-read.ts";
+import { promiseNod } from "./owner-nods.ts";
 import { notesOn } from "./project-notes.ts";
 import { mayRecall } from "./recall-may.ts";
 import { flowOn, V040_READY } from "./project-flow.ts";
@@ -251,6 +252,8 @@ function afterWork(quote: string): boolean {
     return before >= 0 && before % 28 === 0 && [0, 1, 4, 5, 6, 9, 10, 14].includes(Math.floor(before / 28) % 21);
   }));
 }
+/** 비서에게 일을 시키는 말. */
+const ORDERS = /줘|주세요|주라|(?:해|하)라(?![고는])|시켜|하세요|\bplease\b/i;
 const onlyTells = (quote: string): boolean => TELL_ME.test(quote) && !TELLS_OTHERS.test(quote) && !afterWork(quote);
 /** 예약을 확인하는 말. 켜져 있어 다음 시각이 있는 예약에만 쓴다. */
 export const saySchedule = (store: Store, s: Schedule, now = schedules(store).now()): string =>
@@ -278,7 +281,7 @@ export function runSchedule(store: Store, member: Member, a: ScheduleToolArgs): 
     if (a.in_minutes === undefined) requireHalf(store, basisOf(store, member.projectId, ids, quote).sources, when, now, zone);
     const { schedule: made, existing, widened, left } = createSchedule(store, { projectId: member.projectId, createdBy: member.id, title, sourceIds: ids, quote, inMinutes: a.in_minutes !== undefined,
       when, asked: [a.repeat ?? "once", a.day ?? null, a.in_minutes ?? null, a.weekdays ?? null, a.month_day ?? null, a.time ?? null] });
-    if (!existing) adoptPromise(store.db, made, ids.map(id => id.trim().replace(/^#/, "")), now);
+    if (!existing) adoptPromise(store.db, made, ids.map(id => id.trim().replace(/^#/, "")), ORDERS.test(made.quote) && !onlyTells(made.quote) && promiseNod(made.quote) !== "yes", now);
     const schedule = existing ? made : book.get(made.id);
     const risky = schedule.repeat !== "once" && RISKY_DECISION.test(`${schedule.quote} ${schedule.title}`);
     return JSON.stringify({ schedule: brief(schedule), ...(schedule.state === "active" ? { say: say(schedule) } : { state: schedule.state }), ...(left ? { left: left.length > LEFT_MAX ? `${left.slice(0, LEFT_MAX)}…` : left } : {}),

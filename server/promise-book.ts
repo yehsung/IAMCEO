@@ -36,10 +36,14 @@ export const promiseOf = (db: Database, scheduleId: string): PromiseRow | null =
 export function savePromise(db: Database, row: PromiseRow, change: Partial<PromiseFacts>, now: number): void {
   db.query("UPDATE secretary_openers SET facts_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ ...row.facts, ...change }), now, row.id);
 }
-/** 물음에 대표가 한 말을 비서가 읽고 같은 날로 만든 예약이면, 이것도 일을 시키지 않고 알리기만 하게 한다. sources 는 비서가 댄 근거 글들: 약속한 글이나 그 답 가운데 하나다. */
-export function adoptPromise(db: Database, schedule: Pick<Schedule, "id" | "date">, sources: readonly string[], now: number): void {
+/**
+ * 물음에 대표가 한 말을 비서가 읽고 같은 날로 만든 예약이면, 이것도 일을 시키지 않고 알리기만 하게 한다. sources 는 비서가 댄 근거 글들: 약속한 글이나 그 답 가운데 하나다.
+ * 물음 뒤에 같은 날의 다른 일을 시켰을 수도 있다('내일 10시에 매출 정리해 줘'). 알림으로 바꾸면 그 일을 아무도 하지 않으므로, 약속한 말을 인용한 것이 아니면 같은 일이고 시키는 말(works)이 아닐 때만 한다.
+ */
+export function adoptPromise(db: Database, schedule: Pick<Schedule, "id" | "date" | "title" | "quote" | "sourceMessageId">, sources: readonly string[], works: boolean, now: number): void {
   const list = JSON.stringify(sources), row = promiseRows(db, "kind = 'promise' AND answer = 'said' AND (key IN (SELECT value FROM json_each(?)) OR answer_message_id IN (SELECT value FROM json_each(?))) ORDER BY created_at DESC LIMIT 1", list, list)[0];
-  if (row && !row.facts.scheduleId && row.facts.when.date === schedule.date) savePromise(db, row, { scheduleId: schedule.id }, now);
+  if (!row || schedule.sourceMessageId !== row.key && (works || !sameDeed(row.facts, schedule))) return;
+  if (!row.facts.scheduleId && row.facts.when.date === schedule.date) savePromise(db, row, { scheduleId: schedule.id }, now);
 }
 /** 대표가 이미 했거나 그만뒀다. 지난 뒤에 묻지 않는다. 약속을 알리는 예약이 아니면 거짓. */
 export function closePromise(db: Database, scheduleId: string, now: number): boolean {

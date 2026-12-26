@@ -8063,7 +8063,7 @@ export class Orchestrator implements OrchestratorApi {
       const tidyOnly = tidied && !!turn?.deliveries?.every((d) => d.kind === "system");
       if (!posted && e.finalText.trim()) {
         if (tidyOnly) this.store.appendActivity(member.id, "system", textRef("activity.tidy", { text: normalizeSpace(e.finalText).slice(0, 300) }));
-        else if (secretaryChat) { if (!this.sameFinal(member, rt, turn, e.finalText)) this.secretaryFinalText(member, turn, e.finalText); }
+        else if (secretaryChat) { if (!this.sameFinal(member, rt, turn, e.finalText, e.reason)) this.secretaryFinalText(member, turn, e.finalText); }
         // 0.3.1(C3): 실행기가 비서의 턴 끝 글을 싣는다. 모드가 꺼진 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남기지 않는다(그때 실행기는 늘 빈 글이었다).
         else if (member.kind !== "secretary") await this.fallbackReport(member, e.finalText, direct, turn);
       } else if (posted && secretaryChat && e.finalText.trim()) this.secretaryPostedFinal(member, turn, e.finalText);
@@ -8138,13 +8138,23 @@ export class Orchestrator implements OrchestratorApi {
 
   /**
    * 턴 없이 온 턴 끝이 앞에서 이미 다룬 글을 또 싣고 왔는가. 뒤 작업을 남긴 Claude 의 턴은 끝이 두 번 알려진다: 조용해졌을 때(CLAUDE_BACKGROUND_REASON) 한 번, core 가 쉬는 중을 알릴 때 한 번.
-   * 둘 다 같은 표지로 같은 끝 글을 읽는다. 그 사이 Claude 가 스스로 말을 이었으면 글이 다르므로 남긴다. 서버가 다시 떠서 앞의 끝을 기억하지 못하면 그 실행 뒤의 글과 견준다.
+   * 둘 다 같은 표지로 같은 끝 글을 읽는다. 그 사이 Claude 가 스스로 말을 이었으면 글이 다르므로 남긴다.
+   * 서버가 다시 떠서 앞의 끝을 기억하지 못하면 그 실행 뒤에 남긴 글, 남기지 않기로 하고 활동에만 적은 글과 견준다. 턴 도중에 다시 떠 이번이 첫 끝이면, 이미 답한 턴의 끝 글은 평소처럼 다룬다(secretaryPostedFinal).
    */
-  private sameFinal(member: Member, rt: Runtime, turn: Turn | null, finalText: string): boolean {
+  private sameFinal(member: Member, rt: Runtime, turn: Turn | null, finalText: string, reason?: string | null): boolean {
     if (turn) return false;
     if (rt.lastFinal !== undefined) return rt.lastFinal === normalizeSpace(finalText);
-    const since = this.store.db.query<{ at: string | null }, [string]>("SELECT MAX(created_at) AS at FROM execution_journal WHERE member_id = ?").get(member.id)?.at ?? null;
-    return this.secretaryRepeats(member, since, finalText);
+    const run = this.store.db.query<{ at: string; ended: string | null; reason: string | null; ids: string }, [string]>("SELECT created_at AS at, ended_at AS ended, reason, delivery_ids_json AS ids FROM execution_journal WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(member.id);
+    if (!run) return false;
+    const clip = normalizeSpace(finalText).slice(0, 200);
+    if (this.secretaryRepeats(member, run.at, finalText)
+      || this.store.db.query<{ text: string }, [string, string]>("SELECT text FROM activity WHERE member_id = ? AND kind = 'system' AND at >= ?").all(member.id, run.at).some(row => row.text.endsWith(`: ${clip}`))) return true;
+    // 뒤 작업을 남기고 이미 끝난 실행이면 이 글은 그 뒤에 Claude 가 이은 말이다.
+    const first = !!run.ended && Date.now() - Date.parse(run.ended) < 10_000 && (run.reason !== CLAUDE_BACKGROUND_REASON || reason === CLAUDE_BACKGROUND_REASON);
+    if (!first || !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ? LIMIT 1`).get(member.projectId, member.id, run.at)) return false;
+    const deliveries = (JSON.parse(run.ids) as string[]).map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
+    this.secretaryPostedFinal(member, { kind: "work", text: "", interrupted: false, deliveries, startedAt: run.at, secretary: { acted: true, answeredAt: null, lastToolAt: 0, toolsInFlight: 0, acting: 0, tailTimer: null } as SecretaryTurnState }, finalText);
+    return true;
   }
 
   /**

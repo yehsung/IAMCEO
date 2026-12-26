@@ -165,7 +165,7 @@ iamceo rollback
 새 Mac으로 옮기거나 Mac을 다시 설치했을 때, 백업에서 대화·결재·자료를 되살립니다.
 
 1. **옛 Mac에서** 가장 최근 백업 폴더(`~/.iamceo/backups/snapshot-<번호>`, 또는 `iamceo backup --directory <외장 디스크>`로 만든 것)를 새 Mac으로 복사합니다. 새 Mac에서는 데이터 폴더(`~/.iamceo`) **밖**, 예를 들어 데스크탑에 둡니다. 백업에는 접속 코드가 들어 있으니 비밀번호처럼 다룹니다. 역할 지침을 고쳐 썼다면 `~/.iamceo/roles` 폴더도 함께 복사해 두었다가, 복원을 마친 뒤 새 Mac의 `~/.iamceo/roles`에 넣습니다. 옛 Mac을 계속 쓸 생각이 아니면, 복사한 뒤 옛 Mac에서 `iamceo uninstall`로 IAMCEO를 멈춥니다(데이터는 남습니다).
-2. **새 Mac에서** IAMCEO, Claude Code(로그인까지), 필요하면 Codex와 Tailscale을 설치합니다. 아직 **이 Mac에서 시작**은 누르지 않습니다. 누르면 새 데이터 폴더가 생겨 복원이 거절됩니다. 이미 눌렀고 새 Mac에 남길 데이터가 없다면 `iamceo uninstall --purge`로 그 폴더를 지운 뒤 복원합니다.
+2. **새 Mac에서** IAMCEO와 옛 Mac에서 쓰던 AI(Claude Code, Codex CLI, Antigravity CLI. 로그인까지), 필요하면 Tailscale을 설치합니다. 아직 **이 Mac에서 시작**은 누르지 않습니다. 누르면 새 데이터 폴더가 생겨 복원이 거절됩니다. 이미 눌렀고 새 Mac에 남길 데이터가 없다면 `iamceo uninstall --purge`로 그 폴더를 지운 뒤 복원합니다.
 3. 앱이 쓰는 데이터 폴더(`~/.iamceo`)로 복원합니다. 복원은 **비어 있거나 아직 없는 폴더**에만 되고, 발신을 꺼 둔 채로 만듭니다. 옛 Mac과 사용자 이름이 같아 백업을 만든 경로와 같아도 됩니다. 데이터가 남아 있는 폴더는 덮어쓰지 않고 거절합니다.
 
    ```sh

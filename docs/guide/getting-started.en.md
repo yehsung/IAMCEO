@@ -9,9 +9,11 @@ IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The se
 ## Before you start
 
 - [ ] **An Apple Silicon Mac on macOS 14 (Sonoma) or later.** Intel Macs are not supported.
-- [ ] **Claude Code, installed and signed in.** Install it from [claude.com/claude-code](https://claude.com/claude-code), then run `claude` once in Terminal and sign in. HQ and the PM use Claude Code by default. Without a sign-in, staff stop right after starting.
-- [ ] **(Optional) Codex CLI.** To run staff on Codex, install it and run `codex` once in Terminal to sign in.
-- [ ] **(Optional) Antigravity CLI.** To run the assistant, PM or staff on Gemini (in a new project the assistant uses Gemini by default, or the same AI as the PM if Gemini isn't ready to use), install the [Antigravity CLI](https://antigravity.google/docs/getting-started) and run `agy` once in Terminal to sign in and finish the first-run setup (terms). You do the sign-in and accept the terms yourself; IAMCEO never does it for you.
+- [ ] **At least one AI, installed and signed in.** Any one of the three is enough. Without a sign-in, staff stop right after starting.
+  - **Claude Code:** install it from [claude.com/claude-code](https://claude.com/claude-code), then run `claude` once in Terminal and sign in.
+  - **Codex CLI:** [install it](https://github.com/openai/codex), then run `codex` once in Terminal and sign in.
+  - **Antigravity CLI (Gemini):** [install it](https://antigravity.google/docs/getting-started), then run `agy` once in Terminal to sign in and finish the first-run setup (terms). You do the sign-in and accept the terms yourself; IAMCEO never does it for you.
+  - If you have several, HQ and the PM start on Claude Code and the assistant in a new project starts on Gemini. You can change this per project. A few features depend on the AI → [What differs by AI](#what-differs-by-ai)
 - [ ] **(For the iPhone) Tailscale.** Install [Tailscale](https://tailscale.com) on the Mac and the iPhone and sign in with the same account. See [Connecting an iPhone](iphone.en.md).
 - [ ] **You understand the permission mode.** By default the assistant, PM and staff run commands without stopping at approval prompts ("don't ask"). You pick one of three modes on first start. What is blocked and what is not is in [Security](../security.en.md).
 
@@ -45,7 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | IA
 2. **Choose how staff run commands.** **Don't ask** (preselected), **Ask only when risky** or **Ask every time**. Change it later in **Settings → General → Permissions**. A change applies to sessions opened after it.
 3. **Create a project.** Press **New project** and pick a project folder; you can also make a new folder or bring in a GitHub repository. You also choose the AI for the assistant (**AI for the assistant**) and the AI for the PM here. With "Trust this folder and let the AI run commands in it" on, which is the default, the server answers the folder-trust prompt that the CLI shows the first time in that folder.
    - You can pick folders inside the home folder of the Mac that runs the server. External disks, folders outside your home folder and the home folder itself can't be picked. iCloud Drive is at the top of the list.
-   - HQ works in your home folder. If you have never used Claude Code there, it asks whether to trust the home folder the first time you message HQ. If you trust it, the HQ AI can read and change files and run commands there. You answer once. Until you do, your other projects work as usual.
+   - HQ works in your home folder. If HQ uses Claude Code and you have never opened Claude Code there, it asks whether to trust the home folder the first time you message HQ. If you trust it, the HQ AI can read and change files and run commands there. You answer once. Until you do, your other projects work as usual.
 4. **Tell Aing, your assistant, what you want.** Aing passes it to the PM, the PM hands it to the right staff, and Aing tells you when work is done or stuck → [Working with the assistant](#working-with-the-assistant)
 5. **Decisions collect in Inbox, deliverables in Files, and your own to-dos in Status on iPhone or Now on Mac.** **Team** on iPhone and **Status** on Mac show each staff member as working, idle, at an approval prompt or asleep, and open their real terminal so you can type into it.
 
@@ -58,7 +60,7 @@ From 0.4.0 every project has an assistant, Aing. Aing takes what you say, answer
 If you updated from a version without the assistant, see what changes in the [upgrade guide](upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant).
 
 - **AI for the assistant:** you pick it when you create a project. Gemini (the Antigravity CLI) is selected at first, or the same AI as the PM if Gemini isn't ready to use. To change it later, press **Edit** on the project in **Settings → General → Project**. The CLI you pick has to be installed and signed in on this Mac.
-- **When no AI is available:** the chat shows the card **The assistant needs an AI to run on**. What you write in the meantime is kept, and reaches the assistant once you sign in to an AI on the Mac.
+- **When no AI is available:** the chat shows the card **The assistant needs an AI to run on**. What you write in the meantime is kept, and reaches the assistant once you sign in to an AI on the Mac. If no AI is installed at all, messages to HQ and the PM wait the same way: install one of the three and sign in, and they start on it. Once HQ or a PM has spoken, its AI is never changed for you.
 - **Talk to the PM directly:** to skip the assistant, press this button under the PM in Team (the **Team** tab on iPhone, **Status** on the right on Mac).
 
 | | iPhone | Mac |
@@ -92,6 +94,18 @@ Project settings also has these options. Some rows may be missing, depending on 
 **Commit without asking** in Project settings decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. When it's off, they also always ask before merging finished work into your project. Pushing and deploying are always asked about.
 
 To schedule work, tell the assistant, for example "sort the support questions every morning at 9". The Mac has to be awake; a task missed by more than two hours is not run until you say so.
+
+## What differs by AI
+
+Instructions, reports, decisions and files work with any of the three. A few things work only as far as the CLI supports them.
+
+| | Claude Code | Codex | Gemini (Antigravity CLI) |
+|---|---|---|---|
+| Deliver messages while working | Yes | No. Read when the current turn ends | No. Read when the current turn ends |
+| Start with the recommendation | Yes | No. Waits for your answer | Yes |
+| Answer tool approvals in the app | Allow or deny card | A card with the choices shown in the terminal | Allow or deny card |
+| Sign in from the app | Yes | Yes | Sign-in only. The first-run setup (terms) is done in Terminal |
+| Add a session you opened yourself (`iamceo join`) | Yes | No instructions provided | No instructions provided |
 
 ## Chat: who has your message
 

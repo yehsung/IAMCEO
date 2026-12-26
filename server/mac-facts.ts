@@ -3,9 +3,9 @@
 //
 // 다른 프로젝트의 일은 갈래와 분만 보인다. 이름·명령·프로젝트·팀장은 어떤 자리에도 싣지 않는다.
 import type { Delivery, Member } from "../shared/types.ts";
-import type { LaneView } from "./build-lane.ts";
+import type { BuildLane, LaneView } from "./build-lane.ts";
 import { formatSystem } from "./delivery-text.ts";
-import { diskShort, laneRoom, shortOf, type MacLoad } from "./lane-rules.ts";
+import { diskShort, LANE, LANE_WHY } from "./lane-rules.ts";
 import { buildLane } from "./lane-registry.ts";
 import type { Store } from "./store.ts";
 
@@ -22,19 +22,17 @@ function kindWord(view: Pick<LaneView, "kind" | "label">): string {
 const minutes = (ms: number) => ms < 60_000 ? "방금 시작" : `${Math.floor(ms / 60_000)}분째`;
 const usual = (view: LaneView) => view.typicalMs === null ? "" : `·보통 ${Math.max(1, Math.round(view.typicalMs / 60_000))}분`;
 
-/** 모자란 것. 차례를 정하는 규칙과 같은 판정이라, 여기 적히면 한 번에 하나다. 폭이 하나면 남은 메모리의 비율은 차례에 쓰이지 않으므로 압박만 본다. */
-function scarce(load: MacLoad | null, width: number): string[] {
-  if (!load) return [];
-  return [(load.pressure ?? 1) > 1 || (width > 1 && shortOf(load, width) === "memory") ? "메모리 모자람" : "", diskShort(load) ? `저장 공간 ${Math.max(1, Math.round(load.freeDisk! * 100))}% 남음` : ""].filter(Boolean);
-}
+type Facts = NonNullable<ReturnType<BuildLane["facts"]>>;
+/** 모자란 것. 차례를 정하는 규칙과 같은 판정이라(laneRoom), 여기 적히면 한 번에 하나다. */
+const scarce = ({ load, room }: Facts): string => [room.short === "memory" ? LANE_WHY.memory : "", load && diskShort(load) ? `저장 공간 ${Math.max(1, Math.round(load.freeDisk! * 100))}% 남음` : ""].filter(Boolean).join("·");
 
 /** roster 답의 첫 줄(60자 안). 줄이 꺼져 있어도 준다: PM 은 이 수에 맞춰 나눈다. 크기를 모르면 null. */
 export function macRosterLine(store: Pick<Store, "db">): string | null {
   const facts = buildLane(store)?.facts();
   if (!facts?.size) return null;
-  const { size, load, width } = facts, short = scarce(load, width), cpu = load?.cpuPct ?? null;
-  const room = short.length ? short.join("·") : cpu === null ? "여유 모름" : `${cpu > 100 * (1 - 1 / (width + 1)) ? "바쁨" : "여유 있음"}(CPU ${Math.round(cpu)}%)`;
-  return `${HEAD}: ${size.cores}코어·${Math.round(size.memoryBytes / GB)}GB · ${room} · 무거운 일은 한 번에 ${laneRoom(load, width)}개까지`;
+  const { size, load, room: { count } } = facts, cpu = load?.cpuPct ?? null;
+  const room = scarce(facts) || (cpu === null ? "여유 모름" : `${cpu > 75 ? "바쁨" : "여유 있음"}(CPU ${Math.round(cpu)}%)`);
+  return `${HEAD}: ${size.cores}코어·${Math.round(size.memoryBytes / GB)}GB · ${room} · 무거운 일은 한 번에 ${count}개까지`;
 }
 
 /** roster 의 mac 칸: 그 팀장이 줄에 선 일이나 돌고 있는 일. 없으면 null. */
@@ -55,14 +53,14 @@ export function macBoardNote(store: Pick<Store, "db">, memberId: string): string
 function busyLine(store: Pick<Store, "db">, projectId: string): { text: string; key: string } | null {
   const facts = buildLane(store)?.facts();
   if (!facts?.on) return null;
-  const heavy = facts.running.filter(view => view.kind !== "mid"), short = scarce(facts.load, facts.width);
-  if (!heavy.length && !facts.waiting.length && !short.length) return null;
+  const heavy = facts.running.filter(view => view.kind !== "mid"), short = scarce(facts), oldest = facts.waiting.reduce<LaneView | null>((old, view) => old && old.forMs >= view.forMs ? old : view, null);
+  if (!heavy.length && !facts.waiting.length && !short) return null;
   const own = heavy.filter(view => view.projectId === projectId), others = heavy.filter(view => view.projectId !== projectId);
   const groups = (time: boolean) => [
     ...own.slice(0, 2).map(view => `${[...view.label].slice(0, 24).join("")}${time ? ` ${minutes(view.forMs)}` : ""}${usual(view)}`), ...(own.length > 2 ? [`그 밖 ${own.length - 2}`] : []),
     ...(others.length ? [`다른 프로젝트 ${others.length} — ${others.slice(0, 2).map(view => `${kindWord(view)}${time ? ` ${minutes(view.forMs)}` : ""}`).join(", ")}`] : []),
   ].join(", ");
-  const line = (time: boolean) => [...(heavy.length ? [`도는 무거운 일 ${heavy.length}(${groups(time)})`] : []), ...(facts.waiting.length ? [`기다림 ${facts.waiting.length}`] : []), ...short].join(" · ");
+  const line = (time: boolean) => [...(heavy.length ? [`도는 무거운 일 ${heavy.length}(${groups(time)})`] : []), ...(facts.waiting.length ? [`기다림 ${facts.waiting.length}${oldest && oldest.forMs >= LANE.longMs ? `(가장 오래${time ? ` ${minutes(oldest.forMs)}` : ""}, ${LANE_WHY[oldest.reason ?? "ahead"]})` : ""}`] : []), ...(short ? [short] : [])].join(" · ");
   return { text: line(true), key: line(false) };
 }
 

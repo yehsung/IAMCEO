@@ -18,7 +18,7 @@ import { ERROR_CODES } from "../shared/error-codes.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import type { BuildQueueState, BuildTicket, Member } from "../shared/types.ts";
 import { BUILD_HOLD_MS, heavyBuild, midWork, RUN_HOLD_MS } from "./build-detect.ts";
-import { ALONE_FLAG, LANE, laneDefaultOn, laneOrder, laneWidth, planLane, type LaneItem, type LaneKind, type LaneReason, type MacLoad, type MacSize } from "./lane-rules.ts";
+import { ALONE_FLAG, LANE, laneDefaultOn, laneOrder, laneRoom, laneWidth, planLane, type LaneItem, type LaneKind, type LaneReason, type MacLoad, type MacSize } from "./lane-rules.ts";
 import { recordMacJob, typicalMs } from "./mac-jobs.ts";
 import type { MacMeter } from "./mac-load.ts";
 import { systemProcesses, type ProcessTable } from "./process-tree.ts";
@@ -43,6 +43,8 @@ export const BUILD_LIMITS = {
   checkMs: 2_000,
   /** 이보다 오래 기다린 것만 활동에 남긴다. */
   noteMs: 60_000,
+  /** 이만큼 기다렸으면 아직 시작하지 못한 까닭을 활동에 남기고, 그 뒤에는 againTellMs 마다 다시 남긴다. */
+  tellMs: LANE.longMs, againTellMs: 60 * 60_000,
   /** 셸이 이만큼 기다렸고 앞으로 longMs 넘게 더 기다릴 것을 기록으로 알면, 한 번 돌려보내며 run 에 맡기라고 알린다. */
   handMs: 45_000, longMs: 5 * 60_000,
   /** 돌려보낸 명령이 이 안에 다시 오면 처음 선 때를 이어 주고 다시 돌려보내지 않는다. */
@@ -77,7 +79,7 @@ export interface BuildLanePort {
 /** 맡긴 일의 자리(run-jobs.ts). 차례가 되면 onGrant 를 부르고, 끝나면 그쪽이 finish 를 부른다. */
 export interface LaneJob { memberId: string; label: string; kind: "heavy" | "alone"; command: string; since: number; owner: boolean; onGrant: () => void; /** 서버가 다시 떠서 도는 것을 되찾았으면 시작한 때. */ startedAt?: number | null }
 /** 자리를 놓을 때의 사실. */
-export interface LaneFacts { waitedMs: number; ranMs: number | null; startedAt: number | null; since: number; overlapped: boolean; crowdedPct: number | null; typicalMs: number | null }
+export interface LaneFacts { waitedMs: number; ranMs: number | null; startedAt: number | null; since: number; overlapped: boolean; crowdedPct: number | null; typicalMs: number | null; /** 아직 시작하지 못한(시작했으면 마지막으로 기다린) 까닭. */ reason: LaneReason | null }
 
 interface Entry {
   ticket: string; memberId: string; projectId: string | null; kind: LaneKind; label: string; holdMs: number; since: number;
@@ -90,6 +92,8 @@ interface Entry {
   grantedAt: number | null; pid: number | null; started: string | null;
   asking: number; seenAt: number;
   typicalMs: number | null; reason: LaneReason | null;
+  /** 다음에 까닭을 알릴 때. */
+  tellAt: number;
   /** 최대 시간이 지나 판정에서 뺐다. 끝나는 것은 계속 본다(기록과 겹침). */
   out: boolean;
   /** 혼자 돌아야 하는 일이 다른 무거운 일과 함께 돌았다. */
@@ -117,7 +121,6 @@ export class BuildLane {
   private closed = false;
   /** 돌려보낸 명령(팀장과 명령) → 처음 선 때. */
   private readonly handed = new Map<string, { since: number; until: number }>();
-  private lastStartAt: number | null = null;
   private lastAlone: string | null = null;
   private lookedAt = 0;
   private flagged = false;
@@ -197,8 +200,8 @@ export class BuildLane {
     const active = this.active(), line = this.line(), before = line.slice(0, line.indexOf(entry)).filter(one => one.kind !== "mid");
     if (!active.length || [...active, ...before].some(one => one.typicalMs === null)) return null;
     const left = active.map(one => Math.max(0, one.typicalMs! - (now - one.grantedAt!)));
-    // 폭이 하나면 앞의 것이 모두 끝나야 하고, 넓으면 먼저 끝나는 것 뒤에 시작한다.
-    const wait = Math.min(...left) + before.reduce((sum, one) => sum + one.typicalMs!, 0) / this.width();
+    // 먼저 끝나는 것 뒤에 하나가 시작하고, 앞에 기다리는 것은 지금 함께 도는 수만큼 나란히 끝난다고 본다.
+    const wait = Math.min(...left) + before.reduce((sum, one) => sum + one.typicalMs!, 0) / active.length;
     if (wait < this.limits.longMs) return null;
     for (const [key, one] of this.handed) if (one.until <= now) this.handed.delete(key);
     this.handed.set(entry.handKey, { since: entry.since, until: now + this.limits.againMs });
@@ -223,17 +226,17 @@ export class BuildLane {
     const entry = this.entries.get(ticket);
     if (!entry) return null;
     const now = this.now(), started = entry.state === "waiting" ? null : entry.grantedAt;
-    return { waitedMs: (started ?? now) - entry.since, ranMs: started === null ? null : now - started, startedAt: started, since: entry.since, overlapped: entry.overlapped, crowdedPct: entry.crowdedPct, typicalMs: entry.typicalMs };
+    return { waitedMs: (started ?? now) - entry.since, ranMs: started === null ? null : now - started, startedAt: started, since: entry.since, overlapped: entry.overlapped, crowdedPct: entry.crowdedPct, typicalMs: entry.typicalMs, reason: entry.reason };
   }
   aheadOf(ticket: string): number { const line = this.line(), i = line.findIndex(entry => entry.ticket === ticket); return i < 0 ? 0 : this.ahead(i); }
 
   // ---- PM 에게 보이는 사실(mac-facts.ts) ----
   /** on 이 false 면 줄이 꺼져 있어 무엇이 도는지 모른다. 크기와 여유는 그때도 안다. 최대 시간이 지나 판정에서 뺀 일도 아직 돌고 있으면 도는 것으로 보인다. */
-  facts(): { on: boolean; size: MacSize | null; load: MacLoad | null; width: number; running: LaneView[]; waiting: LaneView[] } | null {
+  facts(): { on: boolean; size: MacSize | null; load: MacLoad | null; room: ReturnType<typeof laneRoom>; running: LaneView[]; waiting: LaneView[] } | null {
     if (this.closed || !readyNow().buildQueue) return null;
-    const view = (entry: Entry): LaneView => ({ projectId: entry.projectId, memberId: entry.memberId, kind: entry.kind, label: entry.label, handed: entry.job !== null, typicalMs: entry.typicalMs, forMs: this.now() - (entry.state === "waiting" ? entry.since : entry.grantedAt!) });
-    const load = this.port.meter?.read() ?? null, size = this.port.meter?.size ?? null, on = this.on();
-    return { on, size, load, width: on ? this.width() : laneWidth(size, load?.saving ?? false), running: [...this.entries.values()].filter(entry => entry.state === "granted" || entry.state === "running").map(view), waiting: this.line().map(view) };
+    const view = (entry: Entry): LaneView => ({ projectId: entry.projectId, memberId: entry.memberId, kind: entry.kind, label: entry.label, handed: entry.job !== null, typicalMs: entry.typicalMs, reason: entry.state === "waiting" ? entry.reason : null, forMs: this.now() - (entry.state === "waiting" ? entry.since : entry.grantedAt!) });
+    const load = this.port.meter?.read() ?? null, size = this.port.meter?.size ?? null, on = this.on(), { auto, slots } = buildQueueSetting(this.port.store), started = this.active().filter(entry => entry.kind !== "mid").map(entry => entry.grantedAt!);
+    return { on, size, load, room: laneRoom({ now: this.now(), size, load, slots: on && !auto ? slots : null, started }), running: [...this.entries.values()].filter(entry => entry.state === "granted" || entry.state === "running").map(view), waiting: this.line().map(view) };
   }
   /** roster 를 부르기 전에 한 번 잰다. */
   async measure(): Promise<void> { if (!this.closed && readyNow().buildQueue) await this.port.meter?.sample(true); }
@@ -280,7 +283,7 @@ export class BuildLane {
 
   // ---- 안쪽: 줄 ----
   private on(): boolean { return buildQueueOn(this.port.store); }
-  /** 정한 수가 있으면 그 수, 없으면 Mac 의 크기로. */
+  /** 앱에 보이는 수. 정한 수가 없으면 Mac 의 크기로 정한 1~3 이다. 실제로 함께 도는 수는 남은 코어와 메모리가 정해 이보다 많을 수 있는데, 옛 앱의 고르기에는 1~3 만 있다. */
   private width(): number { const { auto, slots } = buildQueueSetting(this.port.store); return auto ? laneWidth(this.port.meter?.size ?? null, this.port.meter?.read()?.saving ?? false) : slots; }
   private active(): Entry[] { return [...this.entries.values()].filter(holds); }
   private aloneAround(): boolean { return [...this.entries.values()].some(entry => entry.kind === "alone" && !entry.out); }
@@ -288,7 +291,7 @@ export class BuildLane {
     const at = this.now(), { memberId, kind, label, job = null } = input, projectId = this.port.store.getMember(memberId)?.projectId ?? null, started = job?.startedAt ?? null;
     const entry: Entry = { ticket: `bt_${randomBytes(8).toString("hex")}`, memberId, projectId, kind, label, holdMs: input.holdMs, since: input.since ?? at, state: started === null ? "waiting" : "running", toolUseId: input.toolUseId,
       program: input.toolUseId === null && !job, subagent: input.subagent ?? false, grantedAt: started, pid: null, started: null, asking: 0, seenAt: at,
-      typicalMs: projectId ? typicalMs(this.port.store, projectId, label, at) : null, reason: null, out: started !== null && at - started >= input.holdMs, overlapped: false, crowdedPct: null, job, handKey: input.handKey ?? null, commandKey: input.commandKey ?? null };
+      typicalMs: projectId ? typicalMs(this.port.store, projectId, label, at) : null, reason: null, tellAt: (input.since ?? at) + this.limits.tellMs, out: started !== null && at - started >= input.holdMs, overlapped: false, crowdedPct: null, job, handKey: input.handKey ?? null, commandKey: input.commandKey ?? null };
     if (started !== null) this.markOverlap(entry);
     this.entries.set(entry.ticket, entry);
     if (entry.program) this.save(entry);
@@ -319,7 +322,7 @@ export class BuildLane {
     // 줄을 껐으면 기다리던 것을 모두 보낸다.
     if (!this.on()) for (const entry of this.line()) this.grant(entry);
     else {
-      const { auto, slots } = buildQueueSetting(this.port.store), plan = planLane({ now: this.now(), items: this.items(), size: this.port.meter?.size ?? null, load: this.port.meter ? this.port.meter.read() ?? UNREAD : null, slots: auto ? null : slots, lastStartAt: this.lastStartAt, lastAlone: this.lastAlone }, this.limits.waitMs);
+      const { auto, slots } = buildQueueSetting(this.port.store), plan = planLane({ now: this.now(), items: this.items(), size: this.port.meter?.size ?? null, load: this.port.meter ? this.port.meter.read() ?? UNREAD : null, slots: auto ? null : slots, lastAlone: this.lastAlone }, this.limits.waitMs);
       for (const { id, late, crowdedPct } of plan.start) { const entry = this.entries.get(id); if (entry?.state === "waiting") { entry.crowdedPct = crowdedPct ?? null; this.grant(entry, late); } }
       for (const [id, reason] of plan.why) { const entry = this.entries.get(id); if (entry) entry.reason = reason; }
     }
@@ -328,12 +331,11 @@ export class BuildLane {
   }
   private grant(entry: Entry, late = false): void {
     const waited = this.now() - entry.since;
-    entry.state = entry.job ? "running" : "granted"; entry.grantedAt = this.now(); entry.reason = null;
+    entry.state = entry.job ? "running" : "granted"; entry.grantedAt = this.now();
     if (entry.kind === "alone") this.lastAlone = entry.projectId;
     this.markOverlap(entry);
     // 이어 준 '처음 선 때'는 한 번만 쓴다. 남겨 두면 끝난 뒤 다시 돌린 같은 명령까지 먼저 온 것이 된다.
     this.handed.delete(entry.commandKey ?? "");
-    if (entry.kind !== "mid") this.lastStartAt = this.now();
     if (!entry.job) this.save(entry);
     if (entry.program) try { writeFileSync(this.file(entry.ticket, "go"), "", { mode: 0o600 }); } catch { /* 셸이 상한까지 기다린 뒤 시작한다 */ }
     if (waited >= this.limits.noteMs) this.note(entry.memberId, textRef(late ? "activity.build_waited_out" : "activity.build_waited", { label: entry.label, minutes: String(Math.max(1, Math.round(waited / 60_000))) }));
@@ -408,7 +410,8 @@ export class BuildLane {
   }
   private async look(): Promise<void> {
     this.lookedAt = Date.now();
-    if (this.port.meter && [...this.entries.values()].some(entry => entry.state === "waiting")) await this.port.meter.sample();
+    // 도는 일만 있을 때는 CPU 표본만 뜬다(명령을 돌리지 않는다). 다음 일이 왔을 때 몇 초를 기다리지 않고 바로 정한다.
+    if ([...this.entries.values()].some(entry => entry.state === "waiting")) await this.port.meter?.sample(); else this.port.meter?.glance?.();
     if (this.closed) return;
     const now = this.now(), written = new Map<Entry, number>();
     for (const entry of [...this.entries.values()]) {
@@ -442,6 +445,14 @@ export class BuildLane {
       if (entry.program || entry.holdMs <= RUN_HOLD_MS) { this.entries.delete(entry.ticket); this.forget(entry.ticket); } else entry.out = true;
     }
     this.schedule();
+    this.tell(now);
+  }
+  /** 오래 기다린 일의 까닭을 활동에 남긴다. 턴을 쓰는 깨우기는 하지 않는다. */
+  private tell(now: number): void {
+    for (const entry of this.line()) if (entry.kind !== "mid" && now >= entry.tellAt) {
+      entry.tellAt = now + this.limits.againTellMs;
+      this.note(entry.memberId, textRef(WAITING[entry.reason ?? "ahead"], { label: entry.label, minutes: String(Math.round((now - entry.since) / 60_000)) }));
+    }
   }
   private finished(ticket: string): boolean { try { return readFileSync(this.file(ticket, "pid"), "utf8").trim() === "done"; } catch { return false; } }
   private readPid(ticket: string): { pid: number; at: number } | null {
@@ -471,7 +482,7 @@ export class BuildLane {
         const saved = JSON.parse(readFileSync(join(this.dir, name), "utf8")) as Pick<Entry, "memberId" | "kind" | "label" | "holdMs" | "since" | "grantedAt" | "program">;
         if (typeof saved.memberId !== "string" || typeof saved.label !== "string" || !(saved.holdMs > 0) || !(now - (saved.grantedAt ?? saved.since) < (saved.grantedAt === null ? this.limits.waitMs : saved.holdMs))) continue;
         const projectId = this.port.store.getMember(saved.memberId)?.projectId ?? null;
-        this.entries.set(ticket, { ticket, memberId: saved.memberId, projectId, kind: saved.kind === "mid" ? "mid" : "heavy", typicalMs: projectId ? typicalMs(this.port.store, projectId, saved.label, now) : null, reason: null, out: false, overlapped: false, crowdedPct: null, job: null, handKey: null, commandKey: null, label: saved.label, holdMs: saved.holdMs, since: saved.since, grantedAt: saved.grantedAt, program: saved.program === true, subagent: false,
+        this.entries.set(ticket, { ticket, memberId: saved.memberId, projectId, kind: saved.kind === "mid" ? "mid" : "heavy", typicalMs: projectId ? typicalMs(this.port.store, projectId, saved.label, now) : null, reason: null, tellAt: saved.since + this.limits.tellMs, out: false, overlapped: false, crowdedPct: null, job: null, handKey: null, commandKey: null, label: saved.label, holdMs: saved.holdMs, since: saved.since, grantedAt: saved.grantedAt, program: saved.program === true, subagent: false,
           state: saved.grantedAt === null ? "waiting" : "granted", toolUseId: null, pid: null, started: null, asking: 0, seenAt: now });
       } catch { /* 깨진 줄은 버린다 */ }
     }
@@ -494,8 +505,10 @@ const holds = (entry: Entry): boolean => (entry.state === "granted" || entry.sta
 /** 앱에 보일 까닭. 앞의 일을 기다리는 보통의 경우는 싣지 않는다(옛 앱이 읽던 모양 그대로다). */
 const reasonOf = (entry: Entry) => entry.reason && entry.reason !== "ahead" ? { reason: entry.reason } : {};
 const handKeyOf = (memberId: string, command: string): string => `${memberId} ${Bun.hash(command.trim())}`;
+/** 오래 기다릴 때 활동에 남기는 글. */
+const WAITING = { ahead: "activity.build_waiting_ahead", alone: "activity.build_waiting_alone", memory: "activity.build_waiting_memory", disk: "activity.build_waiting_disk", busy: "activity.build_waiting_busy" } as const satisfies Record<LaneReason, string>;
 /** 재는 법은 있는데 아직 재지 못했다. */
 const UNREAD: MacLoad = { cpuPct: null, pressure: null, freeMemory: null, freeDisk: null, saving: false };
-export interface LaneView { projectId: string | null; memberId: string; kind: LaneKind; label: string; handed: boolean; typicalMs: number | null; forMs: number }
+export interface LaneView { projectId: string | null; memberId: string; kind: LaneKind; label: string; handed: boolean; typicalMs: number | null; reason: LaneReason | null; forMs: number }
 
 export { buildLane, installBuildLane } from "./lane-registry.ts";

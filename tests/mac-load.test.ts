@@ -38,6 +38,17 @@ test("roster 를 부를 때는 CPU 까지 한 번에 얻는다", async () => {
   await one.sample(true);
   expect(one.read()!.cpuPct).toBe(75);
 });
+test("CPU 만 볼 때는 명령을 돌리지 않는다. 그 표본이 있으면 다음 재기에서 바로 값이 나온다", async () => {
+  const { one, world } = meter();
+  one.glance(); expect(world.asked).toEqual([]);
+  expect(one.read()).toBeNull();
+  world.now += 5_000; world.busy += 300; world.total += 400;
+  await one.sample();
+  expect(one.read()).toMatchObject({ cpuPct: 75, pressure: 2 });
+  // 잠깐의 값에 속지 않게 5초보다 짧은 사이로는 다시 셈하지 않는다.
+  world.now += 2_000; world.total += 400; await one.sample();
+  expect(one.read()!.cpuPct).toBe(75);
+});
 test("읽지 못한 것은 모른다고 둔다", async () => {
   const { one } = meter({ vm: null, level: null });
   await one.sample();

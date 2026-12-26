@@ -11,6 +11,8 @@ export interface MacMeter {
   read(): MacLoad | null;
   /** 한 번 잰다. 자주 불러도 정해 둔 사이보다 잦게 재지 않는다. CPU 는 두 번 재야 나온다: whole 이면 0.4초를 더 써서 그 값까지 얻는다. */
   sample(whole?: boolean): Promise<void>;
+  /** CPU 표본만 뜬다. 명령을 돌리지 않아 거의 공짜다(잰 값 12µs). */
+  glance?(): void;
 }
 export interface MacMeterDeps {
   size?: MacSize | null;
@@ -20,7 +22,8 @@ export interface MacMeterDeps {
   now?: () => number;
   pause?: (ms: number) => Promise<void>;
 }
-const CPU_MS = 2_000, QUICK_MS = 400, MEMORY_MS = 5_000, POWER_MS = 60_000, STALE_MS = 15_000;
+/** CPU 는 이만큼의 평균으로 본다. 더 짧으면 컴파일 사이의 잠깐 빈 때에 속는다. */
+const CPU_MS = 5_000, QUICK_MS = 400, MEMORY_MS = 5_000, POWER_MS = 60_000, STALE_MS = 15_000;
 const PRESSURE_LEVEL = { normal: 1, warn: 2, critical: 4 } as const;
 
 export function macSize(): MacSize { return { cores: cpus().length, memoryBytes: totalmem() }; }
@@ -48,12 +51,18 @@ export class OsMacMeter implements MacMeter {
     await (this.deps.pause ?? Bun.sleep)(QUICK_MS);
     await this.once(QUICK_MS / 2);
   }
+  glance(): void { this.load = { ...this.load, cpuPct: this.busy(this.now(), CPU_MS) }; }
+  /** 앞 표본과 지금 사이의 평균. 사이가 짧으면 앞의 값 그대로, 앞 표본이 묵었거나 읽지 못하면 null. */
+  private busy(now: number, cpuMs: number): number | null {
+    const times = (this.deps.cpuTimes ?? osCpuTimes)(), before = this.cpu;
+    if (before && now - before.at < cpuMs) return this.load.cpuPct;
+    this.cpu = times && { at: now, times };
+    return before && times && now - before.at < STALE_MS ? cpuUsagePct(before.times, times) : null;
+  }
   private once(cpuMs: number = CPU_MS): Promise<void> { return this.sampling ??= this.measure(cpuMs).catch(() => undefined).finally(() => { this.sampling = null; }); }
   private async measure(cpuMs: number): Promise<void> {
     const now = this.now(), run = this.deps.run ?? runHostCommand, next = { ...this.load };
-    const times = (this.deps.cpuTimes ?? osCpuTimes)();
-    if (!this.cpu || now - this.cpu.at >= STALE_MS) { next.cpuPct = null; this.cpu = times && { at: now, times }; }
-    else if (times && now - this.cpu.at >= cpuMs) { next.cpuPct = cpuUsagePct(this.cpu.times, times); this.cpu = { at: now, times }; }
+    next.cpuPct = this.busy(now, cpuMs);
     if (now - this.memoryAt >= MEMORY_MS) {
       this.memoryAt = now;
       const [vm, level] = await Promise.all([run(["/usr/bin/vm_stat"]), run(["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"])]);

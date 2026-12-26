@@ -154,6 +154,23 @@ describe("판정 표(W8)", () => {
     expect(verdict(judgeArgv(["ls", "-la"], wt, own))).toBe("ok");
   });
 
+  test("해석: 앞에 붙는 명령의 옵션 값(time -o 파일, caffeinate -t 초 등)을 명령으로 잘못 읽어 git 을 놓치지 않는다", () => {
+    const { project, own, shared, wt } = layout();
+    const push = "git push origin main", heads = ["time -o out.txt", "/usr/bin/time -o out.txt", "time -lo out.txt", "time -l -a -o out.txt", "time -oout.txt", "time -p", "gtime -f %e -o out.txt", "gtime --output out.txt", "gtime --output=out.txt", "time --",
+      "caffeinate -t 60", "caffeinate -dis -w 123", "caffeinate -dit 60", "nice -n 10", "nice -n10", "nice -10", "nice --adjustment 5", "exec -a name", "xcrun --sdk macosx", "xcrun -sdk macosx", "sudo -u me", "sudo -nu me", "sudo --user me", "sudo -n",
+      "nohup time -o out.txt nice -n 5", "A=1 time -o out.txt env B=2"];
+    for (const head of heads) {
+      expect({ head, got: verdict(judgeShell(`${head} ${push}`, wt, own)) }).toEqual({ head, got: "no" });
+      expect({ head, got: verdict(judgeShell(`${head} git push --force origin main`, project, shared)) }).toEqual({ head, got: "no" });
+      expect({ head, got: verdict(judgeShell(`${head} git push origin iamceo/pay`, wt, own)) }).toEqual({ head, got: "ok" });
+    }
+    // 값의 이름이 git 이어도 뒤의 명령을 본다.
+    expect(verdict(judgeShell("time -o git ls push", wt, own))).toBe("ok");
+    // 추천안으로 먼저 하는 동안의 올리기와 배포도 같다.
+    const held = { ...own, provisional: "d_1" };
+    for (const head of ["time -o out.txt", "caffeinate -t 60"]) for (const command of ["git push origin iamceo/pay", "gh release create v1", "npm publish"]) expect({ command, got: verdict(judgeShell(`${head} ${command}`, wt, held)) }).toEqual({ command, got: "no" });
+  });
+
   test("해석: 셸 예약어(then·do·else·elif·if·while·until·!)·timeout·xargs 뒤의 git 도 git 으로 본다", () => {
     const { project, own, shared, wt } = layout();
     const ownCases: [string, "ok" | "no"][] = [

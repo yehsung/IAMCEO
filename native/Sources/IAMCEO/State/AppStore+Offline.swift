@@ -193,7 +193,8 @@ extension AppStore {
             if let message = receivedMessage(id), isTeamRecord(message) { router.showRecord(messageID: id) }
         case .chat(_, let member, _, _):
             router.openChat(member.flatMap { id in members.contains(where: { $0.id == id }) ? id : nil })
-        case .projectHome, .home: router.go(.home)
+        case .projectHome: router.openTodos()
+        case .home: router.go(.home)
         case .unknown: break
         }
     }

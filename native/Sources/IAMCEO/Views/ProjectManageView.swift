@@ -545,8 +545,14 @@ struct ProjectManageView: View {
                     .help(row.1)
             }
             Spacer(minLength: 8)
-            quietLink(String(localized: "\(row.2.title)에서 확인"), trailingChevron: true) {
-                Task { await store.selectProject(id: selection.projectID); router.showInMainWindow(row.2); dismiss() }
+            let todos = row.2 == .home, place = todos ? store.todoPlace(in: selection.projectID) : row.2
+            quietLink(String(localized: "\(place.title)에서 확인"), trailingChevron: true) {
+                Task {
+                    await store.selectProject(id: selection.projectID)
+                    router.showInMainWindow(todos ? router.todoPlace : row.2)
+                    if todos, router.todoPlace == .inbox { router.openTodos() }
+                    dismiss()
+                }
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 11)

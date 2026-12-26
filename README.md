@@ -25,7 +25,7 @@ and give instructions and approvals from your iPhone or Mac.
 - **Only decisions reach you** — staff questions and approvals collect in the Inbox as cards with background, the outcome of each option and a recommendation. When there are several things to decide, answer them on one card and send them together.
 - **It remembers, and looks things up** — ask "How many days did we set for refunds?" and the assistant searches that project's past chats, decisions, reports and files, and shows what the answer is based on. It also remembers your preferred tone and how you like reports.
 - **Not only code** — hand over sorting support questions, research or writing documents the same way, and schedule recurring work just by asking.
-- **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Status and Team on iPhone, Now and Status on the right side on Mac.
+- **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Aing and Team on iPhone, Now and Status on the right side on Mac.
 - **Open results in the app** — documents, tables, images, videos and HTML pages collect in Files.
 - **Keep going away from the desk** — the team keeps working while your Mac is awake, and you instruct and approve from your iPhone.
 - **Your records and setup stay on your Mac** — chats, decisions and files live in SQLite on your Mac, and the official CLIs run with your own sign-ins and settings. → [What is different](#what-is-different)
@@ -55,7 +55,7 @@ Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh 
 5. Tell Aing what you want. Aing passes it to the PM, and the PM splits the work among staff.
    > You: Add the support number to the payment-failure screen<br/>
    > Aing: Got it, I've passed it to the PM.
-6. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are in **Status** on iPhone and **Now** on Mac.
+6. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are below the decisions in **Inbox** on iPhone, and in **Now** on Mac.
 
 **iPhone:** join your Mac and iPhone to [Tailscale](https://tailscale.com), then scan the **Connect iPhone** QR code in the Mac app. Get the iPhone app [on the App Store](https://apps.apple.com/app/id6831782194). If an iPhone that used to connect no longer does, check that Tailscale is running on the Mac; the Mac app tells you when it is off. → [Connecting an iPhone](docs/guide/iphone.en.md)
 
@@ -105,7 +105,7 @@ The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-u
 <td width="25%" align="center"><img src="docs/assets/en/iphone-chat.jpg" alt="Chat with the assistant, Aing, on iPhone" /><br/><b>Aing</b> — hands work over, tells you when it is done</td>
 <td width="25%" align="center"><img src="docs/assets/en/iphone-aing.jpg" alt="The iPhone screen that opens when you tap Aing" /><br/><b>Now</b> — tap Aing at the top to open it</td>
 <td width="25%" align="center"><img src="docs/assets/en/iphone-inbox.jpg" alt="Inbox on iPhone" /><br/><b>Inbox</b> — choose with a recommendation and its reason</td>
-<td width="25%" align="center"><img src="docs/assets/en/iphone-status.jpg" alt="Status screen on iPhone" /><br/><b>Status</b> — your turn, your Mac, AI usage limits</td>
+<td width="25%" align="center"><img src="docs/assets/en/iphone-status.jpg" alt="Status screen on iPhone" /><br/><b>Status</b> — AI usage limits and your Mac</td>
 </tr>
 </table>
 <table>

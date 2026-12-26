@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | IA
    - You can pick folders inside the home folder of the Mac that runs the server. External disks, folders outside your home folder and the home folder itself can't be picked. iCloud Drive is at the top of the list.
    - HQ works in your home folder. If HQ uses Claude Code and you have never opened Claude Code there, it asks whether to trust the home folder the first time you message HQ. If you trust it, the HQ AI can read and change files and run commands there. You answer once. Until you do, your other projects work as usual.
 4. **Tell Aing, your assistant, what you want.** Aing passes it to the PM, the PM hands it to the right staff, and Aing tells you when work is done or stuck → [Working with the assistant](#working-with-the-assistant)
-5. **Decisions collect in Inbox, deliverables in Files, and your own to-dos in Status on iPhone or Now on Mac.** **Team** on iPhone and **Status** on Mac show each staff member as working, idle, at an approval prompt or asleep, and open their real terminal so you can type into it.
+5. **Decisions collect in Inbox, deliverables in Files, and your own to-dos in Inbox on iPhone or Now on Mac.** **Team** on iPhone and **Status** on Mac show each staff member as working, idle, at an approval prompt or asleep, and open their real terminal so you can type into it.
 
 To look around before setting up a Mac, press **Explore the sample** on the iPhone app's first screen. In an example company you can talk to the assistant, answer decisions and open files. Changes stay on this iPhone and reset when you leave the sample, and the sample connects to no server. Things that need a real Mac, such as new projects, adding staff and the terminal, are not available in the sample. The sample company appears in English or Korean, following the app's language.
 
@@ -68,7 +68,7 @@ If you updated from a version without the assistant, see what changes in the [up
 | Chat with the assistant | The first tab, **Aing** | In the middle, always open |
 | Current work | Tap Aing at the top | **Now** on the right |
 | Decisions | Cards in the chat, or **Inbox** | Cards in the chat, or **Inbox** on the right |
-| Your to-dos | **Status** | **Now** on the right |
+| Your to-dos | **Inbox** | **Now** on the right |
 | Staff status and terminals | **Team** | **Status** on the right |
 | AI limits | **Status** | **Status** on the right |
 | Other projects | The menu at the top left | The list on the left |

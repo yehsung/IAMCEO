@@ -377,7 +377,7 @@ struct AppShell: View {
     // MARK: iPhone (iPad is not supported: the iOS app is iPhone-only)
 
     #if os(iOS)
-    /// 0.3.4: 비서 모드 프로젝트는 비서 대화가 메인이다(대표 12-23). 아래 막대는 아잉이(대화)·결재함·팀·자료·현황이고, 왼쪽 위 메뉴에서 프로젝트를
+    /// 0.3.4: 비서 모드 프로젝트는 비서 대화가 메인이다(대표 12-23). 아래 막대는 아잉이(대화)·결재함·팀·자료·상태이고, 왼쪽 위 메뉴에서 프로젝트를
     /// 바꾼다.
     @ViewBuilder private var phone: some View {
         if store.chatFirst { secretaryPhone } else { tabbedPhone }
@@ -414,8 +414,7 @@ struct AppShell: View {
                 }
                 .environment(\.ceTabVisible, router.destination == tab)
                 .tabItem { Label(tab == .home ? SecretaryHomeText.statusTitle : tab.title, systemImage: tab == .home ? "gauge.with.dots.needle.50percent" : tab.icon) }
-                // 현황에는 결재함에 없는 것만 센다(같은 일을 두 탭에서 세지 않는다).
-                .badge(tab == .home ? store.statusBadge : store.navBadge(for: tab))
+                .badge(store.secretaryBadge(for: tab))
                 .tag(tab)
             }
         }
@@ -2071,7 +2070,16 @@ extension AppStore {
         }
     }
 
-    /// 0.3.4: iPhone '현황' 탭의 배지. 결재함이 세는 것은 뺀다.
+    /// 0.5.0 iPhone 비서 틀의 배지: 대표가 답하거나 할 것은 모두 결재함에 있고, 상태에는 없다.
+    func secretaryBadge(for tab: Destination) -> Int {
+        switch tab {
+        case .inbox: navBadge(for: .inbox) + statusBadge
+        case .home: 0
+        default: navBadge(for: tab)
+        }
+    }
+
+    /// 결재함이 세는 결재와 승인 말고 대표를 기다리는 것의 수.
     var statusBadge: Int { isArchive ? 0 : InboxHomePolicy.besidesInboxCount(todos: todos, members: members, notices: deliveryNotices) }
 
     func projectNeedsCount(_ project: ProjectSummary) -> Int {

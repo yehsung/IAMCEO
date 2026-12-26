@@ -100,6 +100,7 @@ final class Router {
             if destination != oldValue { cancelPendingNavigation() }
             if oldValue == .chat, destination != .chat { dropThreadAfterSlide() }
             if destination != .home { hostDetailRequested = false }
+            if destination != .inbox { todosRequested = false }
             if !restoringDestination { heldDestination = nil; destinationChanged?(destination) }
         }
     }
@@ -109,6 +110,8 @@ final class Router {
     var latestChatRequest = 0
     /// 0.3.4: 홈의 '메인 컴퓨터' 자세히 보기를 열어 달라는 표시(한도 위젯을 눌렀다). 홈이 값을 받으면 열고 지운다. 다른 화면으로 가면 없던 일이다.
     var hostDetailRequested = false
+    /// 0.5.0: 결재함의 '할 일'까지 내려가 달라는 표시(할 일 알림을 눌렀다). 결재함이 그 자리를 보인 뒤 지운다. 다른 화면으로 가면 없던 일이다.
+    var todosRequested = false
     var usesPhoneNavigation = !isMac
     @ObservationIgnored var destinationChanged: ((Destination) -> Void)?
     @ObservationIgnored private var restoringDestination = false
@@ -404,7 +407,7 @@ final class Router {
         Binding(get: { self.phonePaths[tab] ?? [] }, set: { self.phonePaths[tab] = $0 })
     }
 
-    /// 0.3.4: iPhone 비서 모드의 탭. 비서 대화가 첫 탭(메인)이고, 홈 자리는 맨 오른쪽의 '현황'(컴퓨터·AI 한도·이 프로젝트)이다.
+    /// 0.3.4: iPhone 비서 모드의 탭. 비서 대화가 첫 탭(메인)이고, 홈 자리는 맨 오른쪽의 '상태'(AI 한도·컴퓨터)이다.
     static let secretaryTabs: [Destination] = [.chat, .inbox, .team, .files, .home]
     /// 0.4.0: 본사에는 팀이 없다.
     static func secretaryTabs(hq: Bool) -> [Destination] { hq ? secretaryTabs.filter { $0 != .team } : secretaryTabs }
@@ -434,6 +437,15 @@ final class Router {
         closeAingStage(then: step)
     }
     func go(_ destination: Destination) { move { self.land(destination) } }
+    /// 대표의 할 일이 있는 화면. iPhone 비서 틀은 결재함, 그 밖에는 홈(세 칸에서는 '지금').
+    var todoPlace: Destination { store?.todosInInbox == true ? .inbox : .home }
+    func openTodos() { move { self.landOnTodos() } }
+    private func landOnTodos() {
+        let place = todoPlace
+        if place == .inbox { phonePaths[.inbox] = []; decisionID = nil; inboxReview.segment = .open }
+        land(place)
+        if place == .inbox { todosRequested = true }
+    }
     func openDecision(_ id: String) {
         move { self.pendingDecisions = false; self.phonePaths[.inbox] = []; self.decisionID = id; self.land(.inbox) }
     }
@@ -691,7 +703,8 @@ final class Router {
     }
     private func previewTab(for target: PushTarget, decisionInChat: Bool, memberInChat: Bool) {
         switch target {
-        case .home, .projectHome: destination = .home
+        case .home: destination = .home
+        case .projectHome: destination = todoPlace
         case .inbox: destination = decisionInChat ? .chat : .inbox
         case .team: destination = memberInChat ? .chat : .team
         case .chat: destination = .chat
@@ -736,7 +749,9 @@ final class Router {
             return
         }
         switch route.target {
-        case .home, .projectHome: land(.home)
+        case .home: land(.home)
+        // 프로젝트까지만 적힌 알림은 '할 일이 생겼습니다' 하나다.
+        case .projectHome: landOnTodos()
         case .inbox(_, let id):
             if route.decisionInChat, !desk {
                 openChat(nil, messageID: route.chatMessageID)

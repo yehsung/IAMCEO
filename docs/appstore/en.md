@@ -43,7 +43,7 @@ WHAT YOU CAN DO
 • Inbox — the team's questions and approvals arrive as cards with background, the outcome of each option and a recommendation. Answer with a tap.
 • Team — see what each staff member is doing, and open their live terminal when you need to step in.
 • Files — open documents, tables, code, images and HTML pages right in the app.
-• Status — your to-dos, your Mac's condition and your AI usage limits on one screen.
+• Status — your AI usage limits and your Mac's condition on one screen.
 • Scheduled tasks — say "sort the support questions every morning at 9" and the work starts at that time. Your Mac has to be awake.
 • Changed files — in a git repository, read the code the team changed, comment on lines and send the comments back.
 • Notifications — get notified on your iPhone when the assistant has something to say or a decision is waiting.

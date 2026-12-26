@@ -11,6 +11,10 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 - **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 자료, 현황, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다. 화면 배치와 기능은 그대로입니다.
   - **예전 기본 테마를 쓰던 Mac은 업데이트하면 한 번 '깔끔'으로 바뀝니다.** 예전 모습은 설정 → 일반 → 테마의 '보라 밤'에서 다시 고를 수 있습니다. 다른 테마를 쓰고 있었다면 바뀌지 않습니다.
+- **iPhone의 '현황' 탭이 '상태'가 됐습니다.** 열면 AI 사용 한도와 메인 컴퓨터가 스크롤 없이 한눈에 보입니다. 많이 찬 한도는 숫자와 막대의 색으로 알립니다.
+  - **내가 할 일은 결재함에 있습니다.** 결재 아래에 할 일이 이어지고, 결재함 배지가 둘을 함께 셉니다. 할 일 알림을 누르면 그 자리가 열립니다. 결정 기록도 결재함 끝에 있습니다.
+  - **'지금 상황'과 '진척'은 아잉이 화면에 있습니다.** 진척은 한 줄로 접혀 있고 누르면 펼쳐집니다.
+- **팀 화면의 비서 아잉이가 PM과 비슷한 크기가 됐습니다.**
 
 ### 0.4.0 — 2026-12-25
 
@@ -408,6 +412,10 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 - **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Files, Status and Settings share the same colors and cards, in dark and light. The layout and features are the same.
   - **If your Mac used the old default theme, it switches to Clean once when you update.** To go back, choose Violet Night under Settings → General → Theme. If you were using another theme, nothing changes.
+- **Status on iPhone opens with your limits and your Mac.** AI usage limits and the main computer now fit on the first screen without scrolling. A limit that is nearly used up is shown by the color of its number and bar.
+  - **Your to-dos are in Inbox.** They follow the decisions, the Inbox badge counts both, and tapping a to-do notification opens them. Decision record is at the end of Inbox.
+  - **Now and Progress are on the Aing screen.** Progress is a single line that opens when you tap it.
+- **The assistant in the office is now about the same size as the PM.**
 
 ### 0.4.0 — 2026-12-25
 

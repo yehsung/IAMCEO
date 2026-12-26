@@ -1,8 +1,8 @@
 import SwiftUI
 
-// 0.3.4(대표 12-23): iPhone 비서 모드의 맨 오른쪽 탭 '현황'. 컴퓨터와 AI 한도처럼 가끔 들여다보는 것을 모은다.
-// 화면의 뼈대·읽기(10초마다)·자세히 보기 시트는 홈(HomeView.statusCards)의 것이고, 여기는 현황에만 있는 카드다.
-// 결재함·팀·자료 탭에 있는 것은 되풀이하지 않는다.
+// iPhone 비서 틀의 맨 오른쪽 탭 '상태'(0.3.4 의 '현황', 0.5.0 에 다시 짬): 맨 위부터 AI 사용 한도, 메인 컴퓨터, 서버 한 줄.
+// 화면의 뼈대·읽기(10초마다)·자세히 보기 시트는 홈(HomeView.statusCards)의 것이고, 여기는 이 탭에만 있는 카드다.
+// 할 일과 결정 기록은 결재함에, 지금 상황·진척·예약은 아잉이 화면에 있어 여기서 되풀이하지 않는다.
 // 0.4.0: Mac 의 오른쪽 '현황' 칸도 같은 값과 셈을 쓴다. 모양만 다르다(StatusMachine).
 
 /// 카드에 그릴 값. 샘플 작업 공간에는 서버가 없어 견본 값을 보인다.
@@ -18,11 +18,7 @@ import SwiftUI
     store.isDemo || panel.showsCard(supported: store.hostStatusSupported, isDemo: false)
 }
 
-/// 많이 찬 한도 하나. 80% 부터다(색이 바뀌는 때와 같다).
 enum StatusLimits {
-    static func alert(_ status: HostStatus?) -> UsageLimitWindow? {
-        status.flatMap { HostStatusText.summaryLimit($0) }.flatMap { HostLevel(pct: $0.usedPct).tone == nil ? nil : $0 }
-    }
     /// 값이 오기 전에는 지난번에 그린 CLI 만큼 빈 줄을 둔다.
     static func rows(_ status: HostStatus?, remembered: [String]?) -> [HostLimitRow] {
         status.map { HostStatusText.limitRows($0) } ?? (remembered ?? []).map { HostLimitRow(cli: $0, windows: []) }
@@ -159,27 +155,13 @@ private struct StatusLimitGauge: View {
 #endif
 
 #if os(iOS)
-/// 한도가 많이 찼을 때만 위에 나오는 한 줄. 전체는 아래 'AI 사용 한도'에 있다.
-struct StatusLimitNotice: View {
+/// 한도와 컴퓨터를 알려 주지 않는 옛 서버. 화면이 빈 채로 있지 않게 까닭을 말한다.
+struct StatusUnsupportedTile: View {
     @Environment(AppStore.self) private var store
-    let panel: HostStatusPanel
     var body: some View {
-        let _ = MinuteClock.shared.minute
-        if showsStatus(panel, store), let window = StatusLimits.alert(statusValue(panel, store)) {
-            let level = HostLevel(pct: window.usedPct), name = HostStatusSummaryView.limitName(window, provider: providerName(window.provider))
-            Plate(padding: 0) {
-                HomeRowButton { panel.openDetail() } content: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.circle").font(CEFont.secondary).foregroundStyle(level.tone?.color ?? CE.ink2).accessibilityHidden(true)
-                        Text("\(name) 한도를 \(HostStatusText.percent(window.usedPct)) 썼습니다").font(CEFont.rowTitle).monospacedDigit().foregroundStyle(CE.ink).lineLimit(2)
-                        Spacer(minLength: 8)
-                        if let reset = HostStatusText.resetText(window, long: false) { Text(reset).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2).fixedSize() }
-                    }
-                }
-                .disabled(panel.status == nil)
-                .padding(.horizontal, CE.borderless ? 16 : 14)
-            }
-            .accessibilityElement(children: .combine)
+        if !store.isDemo, store.hostStatusSupported == false {
+            EmptyTile(icon: "gauge.with.dots.needle.50percent", title: String(localized: "이 서버에서는 AI 사용 한도와 컴퓨터 상태를 볼 수 없습니다"),
+                      detail: String(localized: "서버 Mac의 IAMCEO를 업데이트하면 여기에 보입니다."), framed: false)
         }
     }
 }
@@ -195,12 +177,12 @@ struct StatusComputerCard: View {
             let status = statusValue(panel, store)
             HomeCard(title: String(localized: "메인 컴퓨터"), meta: statusNote(panel, store),
                      links: panel.status == nil ? [] : [HomeLink(title: String(localized: "자세히")) { panel.openDetail() }]) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     let line = status.map(HostStatusText.hostLine) ?? ""
                     Text(verbatim: line.isEmpty ? "—" : line).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1)
                     HostGauges(status: status)
                 }
-                .padding(.top, 2).padding(.bottom, 6)
+                .padding(.bottom, 4)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(status.map { HostStatusText.accessibilitySummary($0) } ?? String(localized: "메인 컴퓨터"))
             }
@@ -208,7 +190,8 @@ struct StatusComputerCard: View {
     }
 }
 
-/// 로그인된 AI 마다 한도 창 하나에 막대 하나.
+/// 로그인된 AI 마다 한도 창 하나에 막대 하나. 두 창(5시간, 주간)은 나란히 놓아, AI 가 셋이어도 아래의 컴퓨터와 함께 첫 화면에 들어온다.
+/// 많이 찬 한도는 제자리에서 숫자와 막대의 색으로 알린다.
 struct StatusLimitsCard: View {
     @Environment(AppStore.self) private var store
     let panel: HostStatusPanel
@@ -218,7 +201,8 @@ struct StatusLimitsCard: View {
         let _ = MinuteClock.shared.minute
         if showsStatus(panel, store) {
             let status = statusValue(panel, store)
-            let rows = status.map { HostStatusText.limitRows($0) } ?? []
+            // 값이 오기 전에도 지난번에 그린 만큼 자리를 두어, 아래의 컴퓨터가 밀려 내려가지 않는다.
+            let rows = StatusLimits.rows(status, remembered: store.rememberedHostStatus())
             let observed = status.flatMap(HostStatusText.limitsObservedAt).map { relativeTime($0) }
             HomeCard(title: String(localized: "AI 사용 한도"), meta: store.isDemo ? nil : observed,
                      links: store.isDemo ? [] : [HomeLink(title: String(localized: "계정·사용량")) { accounts = true }]) {
@@ -227,7 +211,7 @@ struct StatusLimitsCard: View {
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { HomeDivider() }
-                    provider(row, plan: CLIAccountText.plan(status?.accounts.first { $0.cli == row.cli }?.plan))
+                    StatusLimitRow(row: row, plan: CLIAccountText.plan(status?.accounts.first { $0.cli == row.cli }?.plan))
                 }
             }
             .sheet(isPresented: $accounts) {
@@ -235,9 +219,16 @@ struct StatusLimitsCard: View {
             }
         }
     }
+}
 
-    private func provider(_ row: HostLimitRow, plan: String?) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+/// AI 하나의 이름과 한도 창들.
+struct StatusLimitRow: View {
+    let row: HostLimitRow
+    var plan: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(providerName(row.cli)).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                 if let plan { Text(plan).font(CEFont.meta).foregroundStyle(CE.ink2) }
@@ -246,12 +237,65 @@ struct StatusLimitsCard: View {
                     Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1)
                 }
             }
-            ForEach(row.windows) { window in limit(window) }
+            windows(row.windows)
         }
-        .padding(.top, 8).padding(.bottom, 10)
+        .padding(.top, 6).padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutProbe("status.limit.\(row.cli)")
     }
 
+    /// 창이 둘 이상이면 두 단. 큰 글자이거나 이름이 길어 들어가지 않으면 한 줄에 하나.
+    @ViewBuilder private func windows(_ windows: [UsageLimitWindow]) -> some View {
+        if windows.isEmpty {
+            // 값이 오기 전의 자리: 두 단일 때와 높이가 같다.
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: "—").font(CEFont.secondary)
+                HostMeter(value: nil, level: .normal)
+                Text(verbatim: " ").font(CEFont.meta)
+            }
+            .foregroundStyle(CE.ink2).accessibilityHidden(true)
+        } else if windows.count == 1 || typeSize.isAccessibilitySize {
+            wide(windows)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(stride(from: 0, to: windows.count, by: 2)), id: \.self) { at in
+                        HStack(alignment: .top, spacing: 18) {
+                            half(windows[at])
+                            if at + 1 < windows.count { half(windows[at + 1]) } else { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                        }
+                    }
+                }
+                wide(windows)
+            }
+        }
+    }
+
+    private func wide(_ windows: [UsageLimitWindow]) -> some View {
+        VStack(alignment: .leading, spacing: 9) { ForEach(windows) { window in limit(window) } }
+    }
+
+    /// 반쪽 폭: 이름과 사용률, 막대, 그 아래 초기화까지 남은 시간.
+    private func half(_ window: UsageLimitWindow) -> some View {
+        let used = window.used(at: Date()), level = HostLevel(pct: used)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(UsageText.windowLabel(window) ?? window.window).foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
+                Spacer(minLength: 4)
+                Text(UsageText.used(window)).fontWeight(.semibold).foregroundStyle(level.tone?.color ?? CE.ink).fixedSize()
+            }
+            .font(CEFont.secondary)
+            HostMeter(value: used, level: level)
+            // 모르거나 이미 초기화된 창도 줄의 자리는 남긴다.
+            Text(verbatim: HostStatusText.resetText(window, long: true) ?? " ").font(CEFont.meta).foregroundStyle(CE.ink3).lineLimit(1).fixedSize()
+                .accessibilityHidden(HostStatusText.resetText(window, long: true) == nil)
+        }
+        .monospacedDigit()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 한 줄을 다 쓰는 창.
     private func limit(_ window: UsageLimitWindow) -> some View {
         let used = window.used(at: Date()), level = HostLevel(pct: used)
         return VStack(alignment: .leading, spacing: 5) {
@@ -271,7 +315,7 @@ struct StatusLimitsCard: View {
 
 #endif
 
-/// 0.4.0 본사: 팀 탭이 없으니 본사 AI 의 상세(터미널·모델·깨우기)로 가는 줄을 맨 위에 둔다.
+/// 0.4.0 본사: 팀 탭이 없으니 본사 AI 의 상세(터미널·모델·깨우기)로 가는 줄을 둔다. iPhone 은 '상태'의 서버 줄 아래다.
 /// Mac '현황' 칸은 프로젝트에서도 둔다. 비서에게 문제가 있을 때는 팀 목록에 그 줄이 있어 여기서는 뺀다.
 struct StatusHqCard: View {
     @Environment(AppStore.self) private var store
@@ -323,44 +367,37 @@ private struct HqPlate<Content: View>: View {
 }
 
 #if os(iOS)
-/// 이 프로젝트에서 가끔 여는 것: 요청판(지금 일) · 예약 · 팀 소식 · 결정 기록. 본사에는 팀 소식이 없고 결정 기록 대신 상시 규칙이다.
-struct StatusProjectCard: View {
+/// 카드 하나에 줄 하나: 다른 화면으로 가는 길.
+struct PhoneLinkRow: View {
+    let title: String
+    var dot = false
+    let action: () -> Void
+
+    var body: some View {
+        Plate(padding: 0) {
+            HomeRowButton(minHeight: 52, action: action) {
+                HStack(spacing: 8) {
+                    Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
+                    if dot { Circle().fill(CE.danger).frame(width: 7, height: 7).accessibilityLabel("확인할 것 있음") }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, CE.borderless ? 16 : 14)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 팀 소식 칸이 있는 옛 서버에서만 있다. 새 서버에서는 팀 탭의 줄과 배지가 대신한다.
+struct StatusTeamNewsRow: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
-
-    @Environment(\.ceTabVisible) private var tabVisible
-
     var body: some View {
-        // 예약의 '내일'은 자정이 지나면 '오늘'이다.
-        let _ = followRelativeTimes(nil, visible: tabVisible)
-        HomeCard(title: store.currentProjectName) {
-            row(store.serverSchedules || store.isHqFront ? AingStageText.now : RequestBoardText.title, SecretaryHomeText.requestLine(store.requestSummary)) { router.openRequestBoard() }
-            HomeDivider()
-            if store.serverSchedules {
-                row(AingStageText.schedules, ScheduleText.summary(store.projectSchedules)) { router.openSchedules() }
-                HomeDivider()
-            }
-            // 팀 칸을 없앤 화면에서는 팀 탭의 줄과 배지가 대신한다.
-            if !store.isHqFront, !store.roomsHidden {
-                row(SecretaryText.teamNews, nil, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
-                HomeDivider()
-            }
-            row(store.isHqFront ? ProjectRulesText.title : DecisionRecordText.title, nil) { if let id = store.selectedProjectID { router.showProjectRules(id: id) } }
+        if !store.isHqFront, !store.roomsHidden {
+            PhoneLinkRow(title: SecretaryText.teamNews, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
         }
-    }
-
-    private func row(_ title: String, _ detail: String?, dot: Bool = false, action: @escaping () -> Void) -> some View {
-        HomeRowButton(action: action) {
-            HStack(spacing: 8) {
-                Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
-                if dot { Circle().fill(CE.danger).frame(width: 7, height: 7).accessibilityLabel("확인할 것 있음") }
-                Spacer(minLength: 8)
-                if let detail { Text(detail).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1) }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -385,7 +422,7 @@ extension HostStatus {
     static var sample: HostStatus {
         func later(_ hours: Double) -> String { ISO8601DateFormatter().string(from: Date().addingTimeInterval(hours * 3600 + 60)) }
         let gb = 1_073_741_824.0
-        return HostStatus(observedAt: later(0), hostName: "Mac mini", uptimeSec: 273_600, cpu: HostCPU(usagePct: 34, load1: 3.2, load5: 3, load15: 2.8, cores: 12),
+        var status = HostStatus(observedAt: later(0), hostName: "Mac mini", uptimeSec: 273_600, cpu: HostCPU(usagePct: 34, load1: 3.2, load5: 3, load15: 2.8, cores: 12),
                           memory: HostMemory(totalBytes: 32 * gb, usedBytes: 19.4 * gb, pressure: "normal"), disk: HostDisk(totalBytes: 994e9, freeBytes: 412e9, usedPct: 58.6),
                           server: HostServerInfo(version: AppVersion.version, startedAt: later(-52)),
                           limits: [UsageLimitWindow(provider: "claude", window: "five_hour", windowMinutes: 300, usedPct: 42, resetsAt: later(2)),
@@ -393,5 +430,17 @@ extension HostStatus {
                                    UsageLimitWindow(provider: "codex", window: "primary", windowMinutes: 300, usedPct: 12, resetsAt: later(4)),
                                    UsageLimitWindow(provider: "codex", window: "secondary", windowMinutes: 10_080, usedPct: 84, resetsAt: later(28))],
                           accounts: [HostAccount(cli: "claude", loggedIn: true, plan: "max"), HostAccount(cli: "codex", loggedIn: true, plan: "pro")])
+        #if DEBUG
+        // 화면 확인: `--limits one|three` 는 AI 를 하나만 쓰는 사람과 셋을 쓰는 사람.
+        switch LaunchOptions.value(after: "--limits") {
+        case "one": status.limits.removeAll { $0.provider != "claude" }; status.accounts.removeAll { $0.cli != "claude" }
+        case "three":
+            status.limits += [UsageLimitWindow(provider: "gemini", window: "gemini-5h", windowMinutes: nil, usedPct: 91, resetsAt: later(1)),
+                              UsageLimitWindow(provider: "gemini", window: "gemini-weekly", windowMinutes: nil, usedPct: 37, resetsAt: later(110))]
+            status.accounts.append(HostAccount(cli: "gemini", loggedIn: true, plan: "pro"))
+        default: break
+        }
+        #endif
+        return status
     }
 }

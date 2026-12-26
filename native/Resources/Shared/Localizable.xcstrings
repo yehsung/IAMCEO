@@ -33467,16 +33467,6 @@
         }
       }
     },
-    "진행 중 %lld건" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld in progress"
-          }
-        }
-      }
-    },
     "%lld명 가운데 %lld명 일하는 중" : {
       "localizations" : {
         "ko" : {
@@ -36319,17 +36309,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hi, %@. How can I help?"
-          }
-        }
-      }
-    },
-    "놓친 예약 %lld건" : {
-      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld missed"
           }
         }
       }
@@ -39862,17 +39841,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No finished requests yet"
-          }
-        }
-      }
-    },
-    "%@ 한도를 %@ 썼습니다" : {
-      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ limit %@ used"
           }
         }
       }
@@ -57956,6 +57924,61 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다."
+          }
+        }
+      }
+    },
+    "상태로" : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Status"
+          }
+        }
+      }
+    },
+    "이 서버에서는 AI 사용 한도와 컴퓨터 상태를 볼 수 없습니다" : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server can't show AI usage limits or the computer's status"
+          }
+        }
+      }
+    },
+    "서버 Mac의 IAMCEO를 업데이트하면 여기에 보입니다." : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update IAMCEO on the server Mac to see them here."
+          }
+        }
+      }
+    },
+    "승인 창이 확인되지 않았습니다. 상태 화면에서 근거를 볼 수 있습니다." : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the approval prompt. See Status for details."
+          }
+        }
+      }
+    },
+    "새 결재나 할 일이 생기면 여기에 보여요." : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New decisions and to-dos will appear here."
           }
         }
       }

@@ -36,7 +36,8 @@ final class HqFrontTests: XCTestCase {
         XCTAssertEqual(store.secretaryMemberIDs, ["r"])
         XCTAssertTrue(AppStore.isSecretaryMessage(message("m1"), secretaryIDs: store.secretaryMemberIDs, members: store.members))
         XCTAssertFalse(AppStore.isSecretaryMessage(message("m2", kind: "시스템"), secretaryIDs: store.secretaryMemberIDs, members: store.members))
-        XCTAssertEqual(store.teamLink.destination, .home)
+        XCTAssertEqual(store.teamLink.destination, .home); XCTAssertEqual(store.teamLink.title, "상태로")
+        XCTAssertTrue(store.todosInInbox, "본사의 할 일도 결재함에 있다")
     }
 
     /// 본사에는 PM·팀 소식·요청 기록이 없다.

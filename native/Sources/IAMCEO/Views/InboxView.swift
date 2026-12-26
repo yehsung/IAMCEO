@@ -115,6 +115,7 @@ struct InboxView: View {
                 if !router.shows(.inbox) { settleVisit() }
             }
             .onChange(of: router.decisionID) { _, _ in handleLink(proxy) }
+            .onChange(of: router.todosRequested, initial: true) { _, asked in if asked { showTodos(proxy) } }
             .onChange(of: watched) { _, _ in
                 sync()
                 finishItems()
@@ -160,7 +161,7 @@ struct InboxView: View {
             // Web .ibx: 22 between the pill and each section; cards inside a section are 10 apart.
             VStack(alignment: .leading, spacing: isMac ? 22 : 16) {
                 // The segment pill scrolls with the list: nested top bars would overlap the shell's status strips.
-                InboxSegmentBar(segment: Binding(get: { session.segment }, set: { session.segment = $0 }), openCount: list.open.count, doneCount: doneCount, stretch: !wide)
+                InboxSegmentBar(segment: Binding(get: { session.segment }, set: { session.segment = $0 }), openCount: store.todosInInbox ? store.secretaryBadge(for: .inbox) : list.open.count, doneCount: doneCount, stretch: !wide)
                 content(open: list.open, blocks: list.blocks)
             }
             .ceContentColumn()
@@ -175,6 +176,20 @@ struct InboxView: View {
         .sensoryFeedback(.error, trigger: session.cardErrors.count) { old, new in new > old }
     }
 
+    /// 할 일 알림으로 왔다: 결재 아래의 '할 일'이 보이게 내려간다.
+    private func showTodos(_ proxy: ScrollViewProxy) {
+        scrollRestoreID = UUID(); restoringScroll = false
+        session.segment = .open
+        Task { @MainActor in
+            // 카드의 배치가 잡힌 뒤에.
+            try? await Task.sleep(for: .milliseconds(200))
+            guard router.todosRequested else { return }
+            router.todosRequested = false
+            withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { proxy.scrollTo(Self.todosID, anchor: .top) }
+        }
+    }
+    private static let todosID = "inbox-todos"
+
     private func rememberScroll(_ frames: [String: CGRect]) {
         guard !restoringScroll, router.shows(.inbox),
               (router.phonePaths[.inbox] ?? []).isEmpty, scrollViewport > 0 else { return }
@@ -186,7 +201,7 @@ struct InboxView: View {
 
     private func restoreScroll(_ proxy: ScrollViewProxy) {
         let token = UUID(); scrollRestoreID = token
-        guard router.decisionID == nil, let id = session.scrollID, let location = session.scrollLocations[id] else {
+        guard router.decisionID == nil, !router.todosRequested, let id = session.scrollID, let location = session.scrollLocations[id] else {
             restoringScroll = false; return
         }
         restoringScroll = true
@@ -275,7 +290,8 @@ struct InboxView: View {
                 }
             }
             if !blocked.isEmpty { approvalSection(blocked) }
-            if blocks.isEmpty && blocked.isEmpty {
+            let owns = store.todosInInbox
+            if blocks.isEmpty && blocked.isEmpty && !(owns && store.hasOwnerTodos) {
                 emptyCard(title: isMac ? String(localized: "결재할 항목이 없습니다") : String(localized: "기다리는 결재가 없어요"), detail: emptyDetail)
             }
             if blocks.contains(where: { $0.decisions.first?.kind != "usage_limit" }) {
@@ -283,6 +299,18 @@ struct InboxView: View {
                     ForEach(blocks.filter { $0.decisions.first?.kind != "usage_limit" }) { block in blockView(block).id(block.id) }
                 }
             }
+            #if os(iOS)
+            // 0.5.0: 결재 다음이 할 일이고, 끝에 결정 기록(본사는 상시 규칙)으로 가는 한 줄.
+            if owns {
+                VStack(alignment: .leading, spacing: 0) {
+                    HomeView(part: .owner)
+                    if let project = store.selectedProjectID {
+                        PhoneLinkRow(title: store.isHqFront ? ProjectRulesText.title : DecisionRecordText.title) { router.showProjectRules(id: project) }
+                    }
+                }
+                .id(Self.todosID)
+            }
+            #endif
         }
     }
 
@@ -293,7 +321,8 @@ struct InboxView: View {
             if linkMissing { missingLinkNotice }
             if !uncertain.isEmpty {
                 InlineNotice(tone: .neutral, icon: "questionmark.circle", title: String(localized: "상태 확인 불가 \(uncertain.count)명"),
-                             detail: store.isHqFront || desk ? String(localized: "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다.")
+                             detail: desk ? String(localized: "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다.")
+                                 : store.isHqFront ? String(localized: "승인 창이 확인되지 않았습니다. 상태 화면에서 근거를 볼 수 있습니다.")
                                  : String(localized: "승인 창이 확인되지 않았습니다. 팀 화면에서 상태 근거를 볼 수 있습니다."),
                              actionTitle: store.teamLink.title, action: { router.go(store.teamLink.destination) })
             }
@@ -315,6 +344,7 @@ struct InboxView: View {
     }
 
     private var emptyDetail: String {
+        if store.todosInInbox { return String(localized: "새 결재나 할 일이 생기면 여기에 보여요.") }
         if !isMac { return String(localized: "새 결재가 오면 여기에 보여요.") }
         guard store.members.contains(where: { $0.presentedStatus == "working" }) else { return String(localized: "새 결재가 오면 여기에 나타납니다.") }
         return store.projectIsHq == true ? String(localized: "본사 AI가 일하는 중입니다. 대화에서 상황을 볼 수 있습니다.") : String(localized: "팀원들이 일하는 중입니다. 대화나 팀에서 상황을 볼 수 있습니다.")

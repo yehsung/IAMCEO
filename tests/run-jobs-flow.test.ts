@@ -56,6 +56,37 @@ describe("맡기고 턴을 끝내면", () => {
     expect(t.texts().filter(x => x.includes("보고 보완"))).toEqual([]);
   }, SLOW);
 
+  test("대표가 팀장에게 바로 쓴 글은 맡긴 일이 도는 동안 '답 없이 끝남'이 되지 않고, 깨운 턴의 글이 그 답이 된다", async () => {
+    const t = await setup(), said = await t.orch.sendUserMessage(t.project.id, { text: "시험을 돌려 결과를 알려 주세요", targetMemberId: t.dev.id }), reply = () => t.store.getMessage(said.id)?.reply;
+    await until(() => t.texts().some(x => x.includes("시험을 돌려 결과를")), "글을 받음");
+    await t.hand("전체시험", "until [ -e go ]; do sleep 0.05; done");
+    await t.finish(t.dev.id);
+    expect(reply()?.state).toBe("working");
+    // 그사이 들어온 다른 지시의 글은 이 글의 답이 아니고, 답을 기다리는 것도 끝내지 않는다.
+    await t.assign("다른 일"); await t.orch.recordPost(t.store.requireMember(t.dev.id), { kind: "완료", title: "다른 일 끝" }); await t.finish(t.dev.id);
+    expect(reply()?.state).toBe("working");
+    writeFileSync(join(t.work, "go"), "");
+    await until(() => t.texts().some(x => x.includes("맡긴 일이 끝났다: 전체시험")), "깨움");
+    expect(reply()?.state).toBe("working");
+    await Bun.sleep(5); await t.orch.recordPost(t.store.requireMember(t.dev.id), { kind: "완료", title: "시험은 모두 통과했습니다" });
+    expect(reply()?.state).toBe("replied");
+    await t.finish(t.dev.id);
+    expect(reply()?.state).toBe("replied");
+  }, SLOW);
+
+  test("오래 돈다고 깨운 턴에서 일을 끄고 보고해도 처음 요청에 붙는다", async () => {
+    const t = await setup(), r = await t.request("정산 화면을 고쳐 주세요");
+    await t.assign("정산 화면 수정", r.id);
+    await t.hand("전체시험", "sleep 60"); await t.finish(t.dev.id);
+    const row = t.store.db.query<{ id: string }, []>("SELECT id FROM member_runs WHERE job IS NOT NULL").get()!, jobs = t.runs.jobs as unknown as { host: { now(): number }; checkQuiet(row: unknown, at: number): void }, now = jobs.host.now;
+    jobs.host.now = () => now() + 3 * 3_600_000;
+    jobs.checkQuiet(t.store.db.query("SELECT * FROM member_runs WHERE id = ?").get(row.id), 0); jobs.host.now = now;
+    await until(() => t.texts().some(x => x.includes("멈춘 것일 수 있다")), "깨움");
+    await t.call(t.dev, "run", { action: "stop", name: "전체시험" });
+    await t.orch.recordPost(t.store.requireMember(t.dev.id), { kind: "완료", title: "멈춘 시험을 끄고 화면만 고쳤습니다" });
+    expect(board(t, r.id).stage).toBe("reported");
+  }, SLOW);
+
   test("깨운 턴에서도 보고하지 않으면 그때 한 번 묻는다", async () => {
     const t = await setup(); await t.assign("정산 화면 수정");
     await t.hand("전체시험", "sleep 0.2");

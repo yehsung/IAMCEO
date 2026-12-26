@@ -11,7 +11,8 @@ const TABLE = `CREATE TABLE IF NOT EXISTS mac_jobs (
   turn_run_id TEXT, wake_delivery_id TEXT,                         -- 맡긴 실행과, 끝난 것을 알린 글
   queued_at INTEGER NOT NULL, started_at INTEGER, ended_at INTEGER NOT NULL, exit_code INTEGER, overlapped INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS mac_jobs_label ON mac_jobs(project_id, label, ended_at);
-CREATE INDEX IF NOT EXISTS mac_jobs_wake ON mac_jobs(wake_delivery_id) WHERE wake_delivery_id IS NOT NULL;`;
+CREATE INDEX IF NOT EXISTS mac_jobs_wake ON mac_jobs(wake_delivery_id) WHERE wake_delivery_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS mac_jobs_turn ON mac_jobs(turn_run_id) WHERE turn_run_id IS NOT NULL;`;
 const KEEP_MS = 60 * 86_400_000, RECENT_MS = 14 * 86_400_000, RECENT = 5, KNOWN = 2;
 
 export interface MacJobRecord {
@@ -55,8 +56,24 @@ export function typicalMs(store: Pick<Store, "db">, projectId: string, label: st
   return list.length >= KNOWN ? list[list.length >> 1]! : null;
 }
 
-/** 이 글이 맡긴 일의 끝을 알린 것이면, 그 일을 맡긴 실행. */
+/** 이 글이 맡긴 일의 끝이나 오래 도는 것(run-jobs.ts JobNote.quiet)을 알린 것이면, 그 일을 맡긴 실행. */
 export function jobTurnOf(store: Pick<Store, "db">, deliveryId: string): string | null {
   if (!open(store.db)) return null;
-  return store.db.query<{ turn_run_id: string | null }, [string]>("SELECT turn_run_id FROM mac_jobs WHERE wake_delivery_id = ?").get(deliveryId)?.turn_run_id ?? null;
+  return store.db.query<{ turn: string | null }, [string]>("SELECT turn_run_id AS turn FROM mac_jobs WHERE wake_delivery_id = ?").get(deliveryId)?.turn
+    ?? store.db.query<{ turn: string | null }, [string]>("SELECT json_extract(job_json, '$.turn') AS turn FROM member_runs WHERE job_json IS NOT NULL AND json_extract(job_json, '$.quiet') = ?").get(deliveryId)?.turn ?? null;
+}
+/** 알린 글을 새 전달로 다시 넣었다(model-refusal.ts). 이음도 옮긴다. */
+export function moveJobWake(store: Pick<Store, "db">, from: string, to: string): void {
+  if (!open(store.db)) return;
+  store.db.query("UPDATE mac_jobs SET wake_delivery_id = ? WHERE wake_delivery_id = ?").run(to, from);
+  store.db.query("UPDATE member_runs SET job_json = json_set(job_json, '$.quiet', ?) WHERE job_json IS NOT NULL AND json_extract(job_json, '$.quiet') = ?").run(to, from);
+}
+/** at 에 이 실행들이 맡긴 일이 남아 있었는가: 기다리거나 돌거나, 끝났지만 알리는 글이 아직 들어가지 않았다. */
+export function jobAwaited(store: Pick<Store, "db">, memberId: string, runIds: readonly string[], at: string): boolean {
+  if (!open(store.db)) return false;
+  const runs = JSON.stringify(runIds);
+  return !!store.db.query(`SELECT 1 FROM member_runs WHERE member_id = ? AND job_json IS NOT NULL AND (state IN ('starting','running') OR json_extract(job_json, '$.told') IS NULL)
+      AND json_extract(job_json, '$.turn') IN (SELECT value FROM json_each(?)) AND json_extract(job_json, '$.askedAt') <= ? LIMIT 1`).get(memberId, runs, Date.parse(at))
+    || !!store.db.query(`SELECT 1 FROM mac_jobs j JOIN deliveries d ON d.id = j.wake_delivery_id WHERE j.turn_run_id IN (SELECT value FROM json_each(?)) AND j.queued_at <= ?
+      AND (d.status IN ('queued','held','delivering') OR d.status = 'delivered' AND d.delivered_at > ?) LIMIT 1`).get(runs, Date.parse(at), at);
 }

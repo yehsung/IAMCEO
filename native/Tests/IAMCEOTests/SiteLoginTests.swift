@@ -274,6 +274,8 @@ final class SiteLoginTests: XCTestCase {
         let server = FakeSiteLogin(state()), model = await filled(server)
         model.leftApp()
         XCTAssertEqual(model.password, ""); XCTAssertEqual(model.notice, .cleared); XCTAssertEqual(model.loginID, " kim ")
+        // 지운 것만 말한다: 아이디는 남아 있다.
+        XCTAssertEqual(model.line?.text, String(localized: "화면을 벗어나서 보안을 위해 비밀번호를 지웠어요. 다시 입력해 주세요"))
         model.password = "a"; XCTAssertNil(model.notice)
         model.hideDelay = .milliseconds(20)
         // 목록이 카드를 잠깐 떼었다 붙인 때에는 남는다.
@@ -285,6 +287,13 @@ final class SiteLoginTests: XCTestCase {
         model.password = "b"
         await server.set(state(.done)); await model.refresh(server)
         XCTAssertEqual(model.password, ""); XCTAssertEqual(model.loginID, ""); XCTAssertEqual(model.stage, .done)
+    }
+
+    func testLeavingTheCodeCardSaysTheCodeWasErased() async {
+        let server = FakeSiteLogin(state(.code)), model = await filled(server)
+        model.code = "123456"; model.leftApp()
+        XCTAssertEqual(model.stage, .code); XCTAssertEqual(model.code, "")
+        XCTAssertEqual(model.line?.text, String(localized: "화면을 벗어나서 보안을 위해 인증번호를 지웠어요. 다시 입력해 주세요"))
     }
 
     func testAnotherServerForgetsEverything() {

@@ -150,7 +150,7 @@ enum SiteLoginStage: Equatable {
         if !password.isEmpty { password = "" }
         if !code.isEmpty { code = "" }
     }
-    /// 앱이 뒤로 갔다. 적던 비밀번호를 지우고, 돌아왔을 때 왜 비었는지 알린다.
+    /// 앱이 뒤로 갔다. 적던 비밀번호와 인증번호를 지우고(아이디는 남긴다), 돌아왔을 때 왜 비었는지 알린다.
     func leftApp() {
         guard hasSecret else { return }
         clearSecrets(); notice = .cleared
@@ -341,7 +341,7 @@ enum SiteLoginText {
         case .manyPasswords: String(localized: "비밀번호 칸이 여러 개인 화면이에요. 화면을 보며 로그인해 주세요")
         case .insecure where browser == .aside: String(localized: "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 입력할 수 없어요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요")
         case .insecure: String(localized: "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 입력할 수 없어요. 꼭 필요하면 Mac에서 로그인 창을 열어 직접 로그인해 주세요")
-        case .noForm, .unknown, nil: String(localized: "화면에서 로그인 방법을 골라야 하는 사이트예요. 화면을 보며 로그인해 주세요")
+        case .noForm, .unknown, nil: String(localized: "카드에서 바로 로그인할 수 없는 사이트예요. 화면을 보며 로그인해 주세요")
         }
     }
 
@@ -361,7 +361,8 @@ enum SiteLoginText {
         switch notice {
         case .notSent: return .init(tone: .warning, text: String(localized: "연결이 끊겨 입력하지 못했어요. 다시 눌러 주세요"))
         case .moved: return moved
-        case .cleared: return .init(text: String(localized: "화면을 벗어나 입력하던 내용을 지웠어요. 다시 입력해 주세요"))
+        case .cleared where stage == .code: return .init(text: String(localized: "화면을 벗어나서 보안을 위해 인증번호를 지웠어요. 다시 입력해 주세요"))
+        case .cleared: return .init(text: String(localized: "화면을 벗어나서 보안을 위해 비밀번호를 지웠어요. 다시 입력해 주세요"))
         case .reset: return .init(tone: .warning, text: String(localized: "로그인 화면이 중간에 닫혔어요. 다시 로그인해 주세요"))
         case .opened where browser == .aside: return .init(text: String(localized: "Mac의 Aside에 로그인 화면을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요"))
         case .opened: return .init(text: String(localized: "Mac에 'Google Chrome for Testing' 창을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요"))
@@ -379,7 +380,7 @@ enum SiteLoginText {
         case .wrong: return .init(tone: .failure, text: String(localized: "로그인되지 않았어요. 아이디와 비밀번호를 확인해 주세요"), detail: warning)
         case .wrongCode: return .init(tone: .failure, text: String(localized: "인증번호가 맞지 않아요. 새로 받으려면 '화면 보기'를 눌러 주세요"))
         case .moved: return moved
-        case .tooMany: return .init(tone: .warning, text: String(localized: "세 번 시도해도 로그인되지 않아 멈췄어요. 화면을 보며 로그인하거나 비밀번호를 찾아 주세요"))
+        case .tooMany: return .init(tone: .warning, text: String(localized: "세 번 시도해도 로그인되지 않아 멈췄어요. 화면을 보며 로그인하거나 사이트의 '비밀번호 찾기'를 이용해 주세요"))
         case .passwordNext: return .init(text: String(localized: "아이디를 입력했어요. 이제 비밀번호를 입력해 주세요"))
         case .changePassword: return .init(tone: .warning, text: String(localized: "로그인된 것 같지만 사이트에서 비밀번호를 바꾸라고 해요. 화면을 보며 바꿔 주세요"))
         case .blocked: return .init(tone: .warning, text: String(localized: "사이트에서 사람인지 확인하고 있어요. 화면을 보며 계속해 주세요"))
@@ -399,7 +400,7 @@ enum SiteLoginText {
     }
     private static func preparing(_ state: SiteLoginState?) -> SiteLoginLine {
         switch state?.reason {
-        case .noSpace: return .init(tone: .warning, text: String(localized: "Mac의 저장 공간이 부족해 브라우저를 받지 못했어요. 3GB 넘게 비우면 자동으로 다시 받아요."))
+        case .noSpace: return .init(tone: .warning, text: String(localized: "Mac의 저장 공간이 부족해 브라우저를 받지 못했어요. 남은 공간이 3GB 이상이 되면 자동으로 다시 받아요."))
         case .noInternet: return .init(tone: .warning, text: String(localized: "Mac이 인터넷에서 브라우저를 받지 못했어요. 연결되면 자동으로 다시 받아요."))
         case .browserFailed: return .init(tone: .warning, text: String(localized: "이 Mac에서 전용 브라우저를 켜지 못했어요. 잠시 뒤 자동으로 다시 시도해요."))
         case .noAside: return .init(tone: .warning, text: String(localized: "Mac에서 Aside를 찾지 못했어요. Aside를 다시 설치하거나 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요"))

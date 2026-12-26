@@ -8,8 +8,8 @@ enum WebBrowserText {
     static var title: String { String(localized: "웹 일에 쓸 브라우저") }
     static var note: String { String(localized: "모든 프로젝트에 적용돼요. 바꾸면 일하는 팀장은 하던 일을 마친 뒤부터 새 브라우저를 써요.") }
     static var own: String { String(localized: "IAMCEO 브라우저") }
-    static var ownDetail: String { String(localized: "따로 깔 것이 없어요. 평소 쓰는 브라우저와 로그인이 나뉘어 있어요.") }
-    static var asideDetail: String { String(localized: "이미 로그인된 사이트를 그대로 써요. 비밀번호를 저장할지는 Aside 설정을 따라요.") }
+    static var ownDetail: String { String(localized: "따로 설치할 필요가 없어요. 로그인 정보는 평소 쓰는 브라우저와 따로 보관해요.") }
+    static var asideDetail: String { String(localized: "이미 로그인된 사이트를 그대로 써요. 비밀번호가 저장되는지는 Aside 설정에 따라 달라요.") }
     static var asideAbsent: String { String(localized: "Mac에 Aside를 설치하면 고를 수 있어요.") }
     static var asideMissing: String { String(localized: "Mac에서 Aside를 찾지 못했어요. Aside를 다시 설치하거나 IAMCEO 브라우저로 바꿔 주세요.") }
     static var custom: String { String(localized: "직접 정하기") }
@@ -22,11 +22,11 @@ enum WebBrowserText {
     static var switchConfirm: String { String(localized: "IAMCEO 브라우저로 바꿀까요?") }
     static var switchDetail: String { String(localized: "모든 프로젝트에 적용돼요. 처음 쓰면 전용 브라우저(약 200MB)를 받고, Aside에 로그인해 둔 사이트도 다시 로그인해야 해요.") }
     static var logins: String { String(localized: "로그인된 사이트") }
-    static var loginsNote: String { String(localized: "IAMCEO 브라우저에 남은 로그인이에요. 모든 프로젝트가 함께 써요.") }
+    static var loginsNote: String { String(localized: "IAMCEO 브라우저에 저장된 로그인 정보예요. 모든 프로젝트에서 함께 써요.") }
     static var clear: String { String(localized: "모두 지우기") }
-    static var clearConfirm: String { String(localized: "IAMCEO 브라우저의 로그인을 모두 지울까요?") }
-    static var clearDetail: String { String(localized: "다음에 쓸 때 다시 로그인해야 해요. 평소 쓰는 브라우저의 로그인은 그대로예요.") }
-    static var cleared: String { String(localized: "로그인을 모두 지웠어요") }
+    static var clearConfirm: String { String(localized: "IAMCEO 브라우저의 로그인 정보를 모두 지울까요?") }
+    static var clearDetail: String { String(localized: "다음에 쓸 때 다시 로그인해야 해요. 평소 쓰는 브라우저의 로그인 정보는 그대로예요.") }
+    static var cleared: String { String(localized: "로그인 정보를 모두 지웠어요") }
 }
 
 /// 누르면 바로 저장한다(다른 설정의 저장 막대와 따로). 능력 값이 없는 서버면 그리지 않는다.

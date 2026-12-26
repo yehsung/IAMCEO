@@ -98,7 +98,7 @@ git 프로젝트면 팀장마다 `.worktrees/<이름>`에 작업 폴더를 따�
 
 사이트 로그인을 처음 쓸 때 Mac이 구글에서 전용 브라우저(Chrome for Testing, 약 200MB)를 한 번 받습니다. 받지 못하면 카드에 이유가 나오고, 해결되면 저절로 다시 받습니다.
 
-- **저장 공간이 모자란다**: Mac에 3GB 넘게 비워 둡니다.
+- **저장 공간이 모자란다**: Mac의 남은 공간이 3GB 이상이어야 합니다.
 - **인터넷에서 받지 못했다**: Mac의 인터넷 연결을 확인합니다. 회사망이라면 `googlechromelabs.github.io`와 `storage.googleapis.com`에, 팀이 웹 일을 할 때는 `github.com`과 `release-assets.githubusercontent.com`에도 연결할 수 있어야 합니다. 구글 주소가 막혀 있으면 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/)을 다른 곳에서 받아 Mac에 두고, `IAMCEO_BROWSER_PATH` 환경 변수에 그 앱의 실행 파일 경로(`….app/Contents/MacOS/…`)를 적어 서버를 다시 시작합니다. 평소 쓰는 Chrome이나 Edge의 경로는 받지 않습니다.
 - **로그인을 막는 사이트가 있다**: 자동으로 조종하는 브라우저에서 로그인을 막는 사이트가 있습니다. 설정 → 일반 → '웹 일에 쓸 브라우저'에서 Aside나 직접 정한 브라우저로 바꿀 수 있습니다.
 

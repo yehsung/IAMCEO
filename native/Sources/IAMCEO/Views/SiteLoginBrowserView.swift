@@ -291,7 +291,7 @@ struct SiteLoginBrowserView: View {
     private func confirmAddress(_ origin: String) -> some View {
         let host = URLComponents(string: origin)?.host ?? origin
         return VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "처음 로그인하는 사이트예요. \(host) 주소가 맞나요?")).font(CEFont.body.weight(.semibold)).foregroundStyle(CE.ink)
+            Text(String(localized: "IAMCEO에서 처음 로그인하는 사이트예요. \(host) 주소가 맞나요?")).font(CEFont.body.weight(.semibold)).foregroundStyle(CE.ink)
                 .fixedSize(horizontal: false, vertical: true)
             SiteLoginAnswerRow {
                 Button("취소") { viewer.cancelConfirm() }.siteLoginAnswer(filled: false)

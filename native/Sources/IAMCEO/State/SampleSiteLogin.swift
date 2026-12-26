@@ -143,8 +143,8 @@ enum SampleSiteLogin {
             message["id"] = "sa-site-\(kind.rawValue)"; message["at"] = at; message["kind"] = "알림"; message["title"] = ""
             message["decisionId"] = decisionID(kind)
             message["body"] = kind == .new
-                ? en ? "Sign-in is needed for \(host). It's your first time on this site, so check that the address is right."
-                    : "\(host)에 로그인이 필요해요. 처음 쓰는 사이트라 주소가 맞는지 먼저 확인해 주세요."
+                ? en ? "Sign-in is needed for \(host). It's your first sign-in on this site through IAMCEO, so check that the address is right."
+                    : "\(host)에 로그인이 필요해요. IAMCEO에서 처음 로그인하는 사이트라 주소가 맞는지 먼저 확인해 주세요."
                 : en ? "Sign in to \(host) and I'll pick up where we left off." : "\(host)에 로그인하면 하던 일을 이어서 할게요."
             seed.messages.append(message)
         }

@@ -104,7 +104,7 @@ private struct SiteLoginHeader: View {
                     .lineSpacing(CELeading.note).fixedSize(horizontal: false, vertical: true)
             }
             if newSite {
-                Label("처음 로그인하는 사이트예요. 주소가 맞는지 확인해 주세요", systemImage: "exclamationmark.triangle")
+                Label("IAMCEO에서 처음 로그인하는 사이트예요. 주소가 맞는지 확인해 주세요", systemImage: "exclamationmark.triangle")
                     .font(CEFont.note).foregroundStyle(CE.attention).lineSpacing(CELeading.note)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -118,8 +118,8 @@ struct SiteLoginLineView: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             switch line.tone {
-            // 도는 표시에는 글줄이 없어 아래로 처진다. 첫 줄의 가운데에 맞춘다.
-            case .working: ProgressView().controlSize(.small).alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 }.accessibilityHidden(true)
+            // 도는 표시에는 글줄이 없어 아래로 처진다. 같은 글꼴의 보이지 않는 글자 한가운데에 얹어, 글자를 키워도 첫 줄의 가운데에 있게 한다.
+            case .working: Text(verbatim: "가").hidden().frame(minWidth: isMac ? 16 : 20).overlay { ProgressView().controlSize(.small) }.accessibilityHidden(true)
             case .plain: icon("info.circle", CE.ink2)
             case .warning: icon("exclamationmark.triangle", CE.attention)
             case .failure: icon("exclamationmark.circle", CE.danger)
@@ -414,7 +414,7 @@ private struct SiteLoginPanel: View {
     /// 처음 보는 사이트: 넣기 전에 주소를 한 번 더 묻는다.
     private var confirmAddress: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "처음 로그인하는 사이트예요. \(model.domain) 주소가 맞나요?")).font(CEFont.body.weight(.semibold)).foregroundStyle(CE.ink)
+            Text(String(localized: "IAMCEO에서 처음 로그인하는 사이트예요. \(model.domain) 주소가 맞나요?")).font(CEFont.body.weight(.semibold)).foregroundStyle(CE.ink)
                 .fixedSize(horizontal: false, vertical: true)
             SiteLoginButton(title: String(localized: "맞아요, 로그인하기"), filled: true, busy: model.work == .submit) { run { await model.submit($0, confirmed: true) } }
                 .disabled(!model.canSubmit || locked)
@@ -460,8 +460,7 @@ private struct SiteLoginPanel: View {
     /// 같은 길이지만 확인하는 단추가 이미 있는 카드에서 쓴다. 창을 열면 카드가 '로그인했어요'가 있는 모양으로 바뀐다.
     @ViewBuilder private var openOnMac: some View {
         showButton
-        SiteLoginNote(text: model.browser == .aside ? String(localized: "Aside에서 직접 로그인할 수도 있어요.\n비밀번호는 대화나 메모에 적지 마세요.")
-            : String(localized: "Mac에서 직접 로그인할 수도 있어요.\n비밀번호는 대화나 메모에 적지 마세요."))
+        SiteLoginNote(text: String(localized: "비밀번호는 대화나 메모에 적지 마세요."))
     }
     private var showButton: some View {
         SiteLoginButton(title: model.browser == .aside ? String(localized: "Mac의 Aside에서 열기") : String(localized: "Mac에서 로그인 창 열기"), busy: model.work == .show) { run { await model.show($0) } }.disabled(!idle)
@@ -505,7 +504,7 @@ private struct SiteLoginPanel: View {
                 if model.showsOther {
                     if canView, model.stage == .form {
                         viewButton(String(localized: "화면 보며 로그인"), filled: false)
-                        SiteLoginNote(text: String(localized: "간편 인증, 인증서, 소셜, QR 로그인은 여기서 할 수 있어요."))
+                        SiteLoginNote(text: String(localized: "간편 인증, 인증서, 소셜 로그인, QR 코드로 로그인할 때 이용하세요."))
                     }
                     directSteps(prominent: false)
                 }

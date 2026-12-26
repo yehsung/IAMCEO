@@ -17,10 +17,11 @@ describe("카드", () => {
     expect(card.detail).toStartWith("로그인 필요 이유: 공식 주소 자료 받기\n\n");
     expect(card.detail).toContain("비밀번호는 대화나 메모에 적지 마세요");
     const said = t.store.listMessages(t.project.id).filter(m => m.memberId === t.secretary.id && m.decisionId === card.id);
-    expect(said.map(m => m.body)).toEqual([`${HOST}에 로그인이 필요해요. 처음 쓰는 사이트라 주소가 맞는지 먼저 확인해 주세요.`]);
+    expect(said.map(m => m.body)).toEqual([`${HOST}에 로그인이 필요해요. IAMCEO에서 처음 로그인하는 사이트라 주소가 맞는지 먼저 확인해 주세요.`]);
     // 누가 요청했는지는 카드의 글과 비서의 글에 적지 않는다. 0.4.0 앱의 사전이 찾는 값(name)은 그대로 보낸다.
     for (const text of [card.title, card.detail, ...said.map(m => m.body)]) expect(text).not.toContain("자료 정리");
     expect(said[0]!.textParams).toMatchObject({ name: "자료 정리", host: HOST });
+    expect(t.notices.filter(n => n.body.includes(HOST))).toEqual([{ title: "IAMCEO · 사이트 로그인", body: `${HOST} 로그인이 필요해요` }]);
     expect(t.site.live).toBe(0);
     expect(JSON.stringify(await t.ask())).toContain("이미 올라가 있다");
     expect(JSON.stringify(await t.ask({ login_url: `${ORIGIN}/other` }))).toContain("이미 올라가 있다");
@@ -106,6 +107,41 @@ describe("카드", () => {
     expect(rules(t.secretary.id)).toContain("비밀번호는 바꾸는 것이 안전하다고");
     t.site.here = false;
     expect(names(t, t.pm)).not.toContain("site_login");
+  });
+});
+
+describe("'로그인하지 않기' 답이 늦거나 멈춘 때에도 누가 요청했는지 말하지 않는다", () => {
+  /** 답을 하던 일 뒤에 40분째 세워 둔다. */
+  async function waiting(code: "busy" | "input_hold") {
+    const t = await loginFixture(), card = await t.card(), now = Date.now();
+    await t.orch.answerDecision(card.id, { choice: "skip" });
+    const d = t.store.listPending(t.lead.id).find(x => x.kind === "answer" && x.refId === card.id)!;
+    t.store.db.query("UPDATE deliveries SET created_at = ? WHERE id = ?").run(new Date(now - 40 * 60_000).toISOString(), d.id);
+    t.store.recordPumpVerdict(t.lead.id, { code });
+    t.store.db.query("UPDATE member_delivery_verdicts SET since = ? WHERE member_id = ?").run(new Date(now - 10 * 60_000).toISOString(), t.lead.id);
+    t.notices.length = 0;
+    t.orch.notifyDelayedDeliveries(now);
+    return { t, card, d, told: t.store.listMessages(t.project.id, { limit: 500 }).filter(m => m.who === "시스템" && m.textCode?.startsWith("chat.site_login_skip")) };
+  }
+  test("까닭이 있어 30분 넘게 늦으면 이름 없이 알린다. PM 에게 가는 글에는 이름과 번호가 있다", async () => {
+    const { t, d, told } = await waiting("input_hold");
+    expect(told.map(m => [m.kind, m.title, m.body])).toEqual([["막힘", "대표님 메시지 전달 지연", "'로그인하지 않기' 답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 상태를 확인해 주세요."]]);
+    expect(t.notices).toHaveLength(1);
+    for (const text of [t.notices[0]!.title, t.notices[0]!.body]) expect(text).not.toContain("자료 정리");
+    const copy = t.store.listPending(t.pm.id).find(x => x.kind === "system" && x.text.includes(d.id))!;
+    expect(copy.text).toContain("자료 정리");
+  });
+  test("하던 일을 마치는 중이면 이름 없는 알림 하나이고, 전달을 멈추면 카드가 이름 없이 다시 열린다", async () => {
+    const { t, card, d, told } = await waiting("busy");
+    expect(told.map(m => [m.kind, m.title, m.body])).toEqual([["알림", "전달 대기", "'로그인하지 않기' 답은 지금 하는 일이 끝나면 전달됩니다."]]);
+    expect(t.notices).toHaveLength(0);
+    await t.orch.recoverDelivery(d.id, { operationId: crypto.randomUUID(), expectedVersion: t.store.getDeliveryRecovery(d.id)!.version, action: "stop_retry" });
+    expect(t.store.requireDecision(card.id)).toMatchObject({ status: "open", reopenNote: "전달이 중단된 응답입니다. 전달되지 않았을 수 있으니 다시 결정해 주세요" });
+  });
+  test("요청한 팀장이 팀에서 빠지면 카드는 이름 없는 이유로 닫힌다", async () => {
+    const t = await loginFixture(), card = await t.card();
+    await t.orch.closeMember(t.lead.id);
+    expect(t.store.requireDecision(card.id)).toMatchObject({ status: "closed", closeReason: "이 카드로는 로그인할 수 없어 닫았어요" });
   });
 });
 

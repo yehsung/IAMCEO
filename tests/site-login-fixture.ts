@@ -114,7 +114,10 @@ export const codeOf = async (work: () => unknown): Promise<string | null> => { t
 /** 비서 모드 프로젝트에 팀장 하나. 브라우저는 가짜, 저장소·전달·도구·카드는 진짜다. */
 export async function loginFixture(opts: { site?: FakeSite; aside?: FakeSite; now?: () => number; timings?: SiteLoginTimings } = {}) {
   const site = opts.site ?? new FakeSite();
-  const t = await secretaryOn({ siteLogin: { browser: site, ...(opts.aside ? { aside: opts.aside } : {}), now: opts.now, timings: { pollMs: 1, frameMs: 1, ...opts.timings } } });
+  /** 이 Mac 의 알림(제목·본문). */
+  const notices: { title: string; body: string }[] = [];
+  const t = await secretaryOn({ notifier: (title, body) => { notices.push({ title, body }); }, siteLogin: { browser: site, ...(opts.aside ? { aside: opts.aside } : {}), now: opts.now, timings: { pollMs: 1, frameMs: 1, ...opts.timings } } });
+  t.store.patchSettings({ notifyMac: true });
   const lead = await withWorker(t, "자료 정리", "data"), logins = t.orch.siteLogins;
   const ask = (args: Record<string, unknown> = {}, member: Member = lead) => t.call(member, "site_login", { login_url: LOGIN, return_url: DATA, reason: "거래 자료 내려받기", ...args });
   const cards = () => t.store.listOpenDecisions(t.project.id).filter(d => d.siteLogin);
@@ -122,7 +125,7 @@ export async function loginFixture(opts: { site?: FakeSite; aside?: FakeSite; no
   const settle = async (id: string): Promise<SiteLoginState> => { await logins.idle(); return logins.state(id); };
   const submit = async (id: string, value: string, more: Partial<SiteLoginSubmitHead> = {}) => { const s = await logins.state(id); return logins.submit(id, { attempt: s.attempt, origin: s.origin, kind: "password", id: WHO, confirmNew: true, ...more }, bytes(value)); };
   const send = async (id: string, value: string, more: Partial<SiteLoginSubmitHead> = {}) => { await submit(id, value, more); return settle(id); };
-  return { ...t, site, lead, logins, ask, cards, card, settle, submit, send };
+  return { ...t, notices, site, lead, logins, ask, cards, card, settle, submit, send };
 }
 export type LoginFixture = Awaited<ReturnType<typeof loginFixture>>;
 

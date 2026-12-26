@@ -348,6 +348,19 @@ describe("9. 다시 살펴 찾은 것", () => {
     expect(t.book.list(t.project.id).map(s => [s.title, !!s.reminder])).toEqual([["매출 정리", false]]);
     expect(JSON.parse(made.text.split("\n")[0]!).say).toMatch(/^매출 정리는 .*할게요$/);
   });
+  test("'아침 말고 저녁에 알려 줘'는 일을 하고 알려 달라는 말이 아니다", async () => {
+    for (const said of ["아침 말고 저녁 6시에 알려 줘", "9시가 아니고 저녁 6시에 알려 줘", "까먹지 말고 저녁 6시에 알려 줘", "그리고 저녁 6시에 알려 줘", "오전은 바쁠 거라서 저녁 6시에 알려 줘"]) {
+      const t = await promised(), answer = await t.ask(said);
+      const made = await t.use("schedule", { action: "create", title: "견적서 보내기", source_message_ids: [t.m.id, answer.id], user_quote: said, day: "tomorrow", time: "18:00" });
+      expect([said, !!made.isError, t.book.list(t.project.id).map(s => !!s.reminder)]).toEqual([said, false, [true]]);
+      expect(JSON.parse(made.text.split("\n")[0]!).say).toMatch(/알려 드릴게요$/);
+    }
+    // 정말로 일을 하고 알려 달라는 말은 그대로 할 일이다.
+    const t = await world(), m = await t.ask("내일 오전 10시에 식빵 말고 크루아상 주문을 세고 알려 줘. 잘 팔린 것도 골라서 알려 줘");
+    const made = await t.use("schedule", { action: "create", title: "크루아상 주문 세기", source_message_ids: [m.id], user_quote: m.body, day: "tomorrow", time: "10:00" });
+    expect(JSON.parse(made.text.split("\n")[0]!).say).toMatch(/할게요$/);
+    expect(JSON.parse(made.text.split("\n")[0]!).say).not.toMatch(/알려 드릴게요$/);
+  });
   test("방금 글을 다시 말해 달라는 것은 좋다는 답이 아니다", () => {
     for (const text of ["아 다시 말해 줘", "음 다시 얘기해 줘", "좀 다시 말해 줘", "진짜 다시 말해 줘", "제발 다시 말해 줘", "오 한번 더 말해 줘", "나한테 다시 말해 줘"]) expect([text, nods.promiseNod(text)]).toEqual([text, null]);
     for (const text of ["그날 다시 말해 줘", "응 다시 알려 줘", "그럼 그때 다시 말해 줘"]) expect([text, nods.promiseNod(text)]).toEqual([text, "yes"]);

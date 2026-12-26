@@ -243,10 +243,12 @@ function whenFrom(a: ScheduleToolArgs, now: number, zone: string, before?: Sched
 const TELL_ME = /(?:알려|말해|얘기해|이야기해|일러|상기시켜|리마인드\s*해)\s*(?:줘|주|달|줄)|\bremind me\b/i, TELLS_OTHERS = /(?<![나저])(?:에게|한테|께)(?=\s)|(?<=[가-힣])들에게/, TELLS = /알려|말해|얘기해|이야기해/;
 /** '-고'나 '-서'로 끝나지만 한 일이 아니라 물건의 이름인 말('재고 세라고 알려 줘', '견적서 보내라고 알려 줘'). */
 const THING = /(?:재|광|창|냉장|금|차|원|잔|경|신|참|최|권|입|출)고$|(?:에|안내|명세)서$/;
+/** 앞말을 물리거나 까닭을 대는 말이라 일을 하고 나서라는 뜻이 아닌 것('아침 말고 저녁에 알려 줘', '바쁠 거라서 저녁에 알려 줘'). '골라서'는 일이다. */
+const JOINS = /(?:말|아니|그리)고$|(?:거|이|니)라서$|^그래서$/;
 /** 어떤 일을 하고 나서 알려 달라는 말인가('주문을 세고 알려 줘', '정리해서 알려 줘'). '-서'는 앞 글자가 받침 없이 ㅏㅐㅓㅔㅕㅘㅙㅝ 로 끝날 때만 풀이말이다. */
 function afterWork(quote: string): boolean {
   return quote.split(/[.!?\n]/).some(line => [...line.matchAll(/([가-힣]+)\s+/g)].some(({ 0: all, 1: word = "", index }) => {
-    if (THING.test(word) || !TELLS.test(line.slice(index + all.length))) return false;
+    if (THING.test(word) || JOINS.test(word) || !TELLS.test(line.slice(index + all.length))) return false;
     if (/[^라다자냐]고$/.test(word)) return true;
     const before = /[가-힣]서$/.test(word) ? word.charCodeAt(word.length - 2) - 0xac00 : -1;
     return before >= 0 && before % 28 === 0 && [0, 1, 4, 5, 6, 9, 10, 14].includes(Math.floor(before / 28) % 21);

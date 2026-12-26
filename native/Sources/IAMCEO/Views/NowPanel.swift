@@ -135,11 +135,15 @@ private struct NowClearLine: View {
     @Environment(AppStore.self) private var store
     var body: some View {
         if store.stateProject == nil {
-            ForEach(0..<3, id: \.self) { _ in NowRowPlaceholder() }.padding(.top, 12)
+            if CE.macClean {
+                VStack(spacing: 0) { ForEach(0..<3, id: \.self) { _ in NowRowPlaceholder() } }.padding(.top, 6).panelCard().padding(.top, PanelCardMetrics.gap)
+            } else {
+                ForEach(0..<3, id: \.self) { _ in NowRowPlaceholder() }.padding(.top, 12)
+            }
         } else if NowContents(store).isClear {
             Label("지금 하실 일이 없습니다", systemImage: "checkmark")
                 .font(CEFont.body).foregroundStyle(CE.ink2)
-                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).padding(.top, 8)
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).panelInset().padding(.top, 8)
         }
     }
 }
@@ -173,16 +177,27 @@ private struct NowSchedules: View {
 
     private func row(_ schedule: Schedule) -> some View {
         SidePanelRow(chevron: false, help: String(localized: "이 예약을 봅니다"), action: { router.openSchedules(focus: schedule.id) }) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(plainOneLine(schedule.quote)).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
-                    ScheduleTimeText(schedule: schedule)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "clock").font(.ceSystem(size: 13)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+            NowIconRow(icon: "clock") {
+                Text(plainOneLine(schedule.quote)).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
+                ScheduleTimeText(schedule: schedule)
             }
         }
     }
+}
+
+/// 두 줄 글과 그림 하나. Mac 깔끔은 그림이 앞자리에 와서 점이 달린 줄과 글이 같은 자리에서 시작한다. 다른 테마는 줄 끝이다.
+private struct NowIconRow<Lines: View>: View {
+    let icon: String
+    @ViewBuilder let lines: Lines
+    var body: some View {
+        let clean = CE.macClean
+        HStack(alignment: clean ? .firstTextBaseline : .center, spacing: clean ? PanelCardMetrics.leadGap : 10) {
+            if clean { mark.panelLead() }
+            VStack(alignment: .leading, spacing: 3) { lines }.frame(maxWidth: .infinity, alignment: .leading)
+            if !clean { mark }
+        }
+    }
+    private var mark: some View { Image(systemName: icon).font(.ceSystem(size: 13)).foregroundStyle(CE.ink3).accessibilityHidden(true) }
 }
 
 /// 자정이 지나면 '내일'이 '오늘'이 된다. 1분마다 이 글만 다시 그린다.
@@ -206,17 +221,13 @@ private struct NowFiles: View {
             SidePanelSection(String(localized: "새 자료"), actionTitle: String(localized: "모두 보기"), leads: true, action: { router.go(.files) }) {
                 ForEach(files) { file in
                     SidePanelRow(chevron: false, help: file.title, action: { router.openFile(file.id, from: .now) }) {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(file.title).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.tail)
-                                HStack(spacing: 0) {
-                                    if !file.who.isEmpty { Text(verbatim: "\(file.who) · ").lineLimit(1) }
-                                    RelativeTimeText(file.createdAt).fixedSize()
-                                }
-                                .font(CEFont.secondary).foregroundStyle(CE.ink2)
+                        NowIconRow(icon: fileKindIcon(file.kind)) {
+                            Text(file.title).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.tail)
+                            HStack(spacing: 0) {
+                                if !file.who.isEmpty { Text(verbatim: "\(file.who) · ").lineLimit(1) }
+                                RelativeTimeText(file.createdAt).fixedSize()
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: fileKindIcon(file.kind)).font(.ceSystem(size: 13)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                            .font(CEFont.secondary).foregroundStyle(CE.ink2)
                         }
                     }
                 }

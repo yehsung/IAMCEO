@@ -183,11 +183,21 @@ struct DecisionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if isMac, !desk, permission == nil { titleText }
-                if desk, permission == nil, DecisionRisk.irreversible(decision) {
+                let risk = desk && permission == nil ? DecisionRisk.assess(decision) : nil
+                // Mac 깔끔: 배경이 근거 문장 하나뿐이면 같은 말을 두 줄로 적지 않는다(대화 카드, iPhone 과 같다). VoiceOver 는 둘 다 읽는다.
+                let told = CE.macClean && InlineDecisionFold.evidenceIsWhole(decision, evidence: risk?.evidence)
+                if told, let evidence = risk?.evidence {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill").font(.ceSystem(size: 13)).foregroundStyle(CE.attention).accessibilityLabel(InlineDecisionText.irreversible)
+                        Text(verbatim: evidence).font(.ceSystem(size: 14.5)).foregroundStyle(CE.ink).lineSpacing(CELeading.spacing(14.5, 1.55))
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                } else if risk != nil {
                     Label(InlineDecisionText.irreversible, systemImage: "exclamationmark.triangle")
                         .font(CEFont.secondary).foregroundStyle(CE.attention).fixedSize(horizontal: false, vertical: true)
                 }
-                if !decision.shownDetail.isEmpty, permission == nil {
+                if !decision.shownDetail.isEmpty, permission == nil, !told {
                     ClampedDetail(text: decision.shownDetail, expanded: detailExpanded, lineHeight: desk ? 1.55 : nil, onToggle: onToggleDetail)
                         .environment(\.localFileAuthor, decision.memberId)
                 }
@@ -576,7 +586,14 @@ struct DecisionCard: View {
         free || memoWanted || memoFocused || typed || showsAttachmentChips || review.noteRequired(hasAttachments: !answerFiles.isEmpty)
     }
 
-    private var memoOpener: some View {
+    @ViewBuilder private var memoOpener: some View {
+        if desk, CE.macClean {
+            // 대화 카드의 '메모로 답하기'와 같은 조용한 단추.
+            Button("메모 남기기") { fold { memoWanted = true } }.buttonStyle(SecretaryPillStyle()).disabled(busy || stale || store.isArchive)
+        } else { memoLink }
+    }
+
+    private var memoLink: some View {
         Button { fold { memoWanted = true } } label: {
             Label("메모 남기기", systemImage: "pencil")
                 .font(isMac ? .ceSystem(size: 13, weight: .medium) : CEFont.note.weight(.medium)).foregroundStyle(CE.ink2)
@@ -760,9 +777,16 @@ struct OptionTile: View {
                 Text(option.label).font(labelFont).foregroundStyle(isEnabled || picked ? CE.ink : CE.ink2)
                     .lineSpacing(CELeading.spacing(15, 1.4))
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                if recommended { RecommendedBadge() }
-                if wasLastChoice { Tag(String(localized: "직전 답")) }
-                if option.needsNote { Tag(String(localized: "메모 필요")) }
+                if CE.macClean {
+                    // 결재함 칸의 선택지와 같다: 추천은 알약, 나머지는 글.
+                    if recommended { RecommendedPill() }
+                    let notes = [wasLastChoice ? String(localized: "직전 답") : nil, option.needsNote ? String(localized: "메모 필요") : nil].compactMap { $0 }.joined(separator: " · ")
+                    if !notes.isEmpty { Text(notes).font(.ceSystem(size: 12)).foregroundStyle(CE.ink2) }
+                } else {
+                    if recommended { RecommendedBadge() }
+                    if wasLastChoice { Tag(String(localized: "직전 답")) }
+                    if option.needsNote { Tag(String(localized: "메모 필요")) }
+                }
                 Spacer(minLength: 0)
                 if picked {
                     Image(systemName: "checkmark").font(.ceSystem(size: 13, weight: .bold)).foregroundStyle(CE.onSelection)
@@ -784,6 +808,8 @@ struct OptionTile: View {
     private var lit: Bool { hovering && isEnabled }
     private var fill: Color {
         // 깔끔: 카드 위에서는 흰 칸, 카드가 없는 흰 바탕(답 시트)에서는 옅은 회색 칸.
+        if CE.macClean, picked { return CE.pickedFill }
+        if CE.macClean, lit { return insideCard ? CE.optionHover : CE.wash.opacity(CE.style.dark ? 0.14 : 0.09) }
         if CE.borderless { return insideCard ? CE.controlFill : CE.wash.opacity(CE.style.dark ? 0.1 : 0.05) }
         if picked { return CE.violet.opacity(0.5) }
         if recommended && !somethingPicked { return CE.violet.opacity(lit ? 0.32 : 0.2) }

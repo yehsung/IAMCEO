@@ -57,6 +57,22 @@ import XCTest
         XCTAssertTrue(filled(picked: true, recommended: false, some: true, clean: false))
     }
 
+    /// 경고와 배경은 배경이 근거 문장 하나뿐일 때만 한 줄로 합친다. 다른 문장이 있으면 배경을 다 보인다.
+    func testWarningReplacesTheBackgroundOnlyWhenItIsTheWholeText() {
+        var one = decision; one.detail = " 이 일은 되돌릴 수 없습니다.\n"
+        let evidence = DecisionRisk.assess(one)?.evidence
+        XCTAssertNotNil(evidence)
+        XCTAssertTrue(InlineDecisionFold.evidenceIsWhole(one, evidence: evidence))
+        XCTAssertFalse(InlineDecisionFold.evidenceIsWhole(decision, evidence: DecisionRisk.assess(decision)?.evidence), "앞뒤 문장이 사라지면 안 된다")
+        XCTAssertFalse(InlineDecisionFold.evidenceIsWhole(one, evidence: nil))
+    }
+
+    /// 줄마다 제 면을 그리는 목록: 한 줄뿐이면 위아래가 모두 둥글다.
+    func testListPlaces() {
+        XCTAssertEqual(PanelListPlace(0, of: 1), PanelListPlace(first: true, last: true))
+        XCTAssertEqual((0..<3).map { PanelListPlace($0, of: 3) }, [.init(first: true, last: false), .init(first: false, last: false), .init(first: false, last: true)])
+    }
+
     func testNothingClosesByWritingAlone() {
         var review = DecisionReview(decision: decision)
         review.note = "파란 쪽이 좋겠어요"

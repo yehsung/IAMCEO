@@ -129,6 +129,9 @@ enum PanelCardMetrics {
     static func bottom(_ panel: SidePanel?) -> CGFloat { panel == .now ? 6 : 8 }
     /// 묶음과 묶음 사이. 묶음이 스스로 위에 갖는다(빈 묶음의 자리가 벌어지지 않게).
     static let gap: CGFloat = 10
+    /// 카드 속 줄의 앞자리(점·그림)와 거기서 글까지.
+    static let lead: CGFloat = 16
+    static let leadGap: CGFloat = 8
 }
 
 private struct PanelEdgePadding: ViewModifier {
@@ -160,6 +163,49 @@ extension View {
     func panelInset() -> some View { modifier(PanelInsetPadding()) }
     /// Mac 깔끔에서만 카드로 감싼다. 다른 테마에서는 아무것도 바꾸지 않는다.
     @ViewBuilder func panelCard() -> some View { if CE.macClean { modifier(PanelCard()) } else { self } }
+}
+
+extension View {
+    /// 카드 속 줄의 앞자리(Mac 깔끔): 점과 그림이 모두 폭 16 가운데, 제목 첫 줄 높이에 온다. 글까지는 `PanelCardMetrics.leadGap`.
+    func panelLead() -> some View { frame(width: PanelCardMetrics.lead).alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 } }
+}
+
+/// 긴 목록에서 그 줄이 첫 줄인지 끝 줄인지.
+struct PanelListPlace: Equatable {
+    var first: Bool
+    var last: Bool
+    init(first: Bool, last: Bool) { self.first = first; self.last = last }
+    init(_ index: Int, of count: Int) { first = index == 0; last = index == count - 1 }
+}
+
+/// 수백 줄이 될 수 있는 목록의 카드(Mac 깔끔). 긴 카드 하나를 칠하지 않고 줄마다 제 면을 그린다. 첫 줄 위와 끝 줄 아래만 둥글다.
+struct PanelListFace: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let place: PanelListPlace
+    var body: some View {
+        let top = place.first ? CERadius.card : 0, bottom = place.last ? CERadius.card : 0
+        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
+        shape.fill(CE.palette.leadBubble)
+            .overlay { if contrast == .increased { shape.strokeBorder(CE.lineStrong) } }
+            // 줄 높이가 소수로 떨어져도 이음매가 보이지 않게 아래 줄과 1 겹친다.
+            .padding(.bottom, place.last ? 0 : -1)
+            .allowsHitTesting(false)
+    }
+}
+
+/// 카드 여백과 줄의 면을 함께. 자리가 없으면(카드 하나에 든 줄, 다른 테마) 아무것도 바꾸지 않는다.
+struct PanelListRow: ViewModifier {
+    @Environment(\.sidePanel) private var panel
+    let place: PanelListPlace?
+    func body(content: Content) -> some View {
+        if let place {
+            content
+                .padding(.horizontal, PanelCardMetrics.inset(panel))
+                .padding(.top, place.first ? 6 : 0).padding(.bottom, place.last ? 6 : 0)
+                .background { PanelListFace(place: place) }
+                .environment(\.ceInsideGlass, true)
+        } else { content }
+    }
 }
 
 /// 첫 화면의 목록이 칸 위에서 칼로 자른 듯 끊기지 않게 하는 바탕색 한 장(Mac 깔끔).

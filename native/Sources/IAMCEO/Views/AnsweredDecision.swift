@@ -72,6 +72,14 @@ struct AnsweredBody: View {
                     .foregroundStyle(CE.ink2)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("답: \(label)")
+                } else if CE.macClean, panel != nil, decision.choice != nil, let label = answerLabel {
+                    // 접힌 줄의 초록 체크와 같은 표시. 무엇으로 정했는지가 먼저 보인다.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "checkmark").font(.ceSystem(size: 12, weight: .bold)).foregroundStyle(CE.success)
+                        Text(label).font(CEFont.note.weight(.medium)).foregroundStyle(CE.ink).lineSpacing(textLeading).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("답: \(label)")
                 } else if let label = answerLabel {
                     Text("답: \(label)").font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(textLeading)
                         .fixedSize(horizontal: false, vertical: true)

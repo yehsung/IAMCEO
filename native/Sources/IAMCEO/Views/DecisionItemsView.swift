@@ -67,7 +67,7 @@ struct DecisionItemsPanel: View {
                     } else { choices(item, picks) }
                 }
                 .layoutProbe("decision.item.\(item.id)")
-                if item.id != decision.items.last?.id { Divider().overlay(CE.line) }
+                if item.id != decision.items.last?.id { if CE.macClean { Color.clear.frame(height: 4) } else { Divider().overlay(CE.line) } }
             }
             if showsSend { DecisionItemsSendBar(decision: decision, lockReason: lockReason, session: live, onClosing: onClosing) }
         }
@@ -147,8 +147,8 @@ struct DecisionItemsPanel: View {
         } else {
             Button { live.noting.insert(item.id); live.focusNext = item.id } label: { Label("메모 남기기", systemImage: "square.and.pencil") }
                 .ceGhostButton().controlSize(.small)
-                // 폰: 단추 안쪽 여백(16)만큼 당겨 글이 위 줄과 같은 자리에서 시작하게 한다.
-                .padding(.leading, isMac ? 0 : -16)
+                // 폰과 Mac 깔끔: 단추 안쪽 여백(16)만큼 당겨 글이 위 줄과 같은 자리에서 시작하게 한다.
+                .padding(.leading, isMac && !CE.macClean ? 0 : -16)
                 .disabled(store.isArchive)
                 .accessibilityLabel("\(item.title) 메모")
         }
@@ -325,25 +325,30 @@ struct DecisionOptionChip: View {
     let somethingPicked: Bool
     var hint = String(localized: "고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(12), style: .continuous)
+        let clean = CE.macClean
         Button(action: action) {
             HStack(spacing: 6) {
                 if selected { Image(systemName: "checkmark").font(.ceSystem(size: 11, weight: .bold)) }
                 Text(option.label).lineLimit(2).multilineTextAlignment(.leading)
-                if recommended { Text("추천").font(CEFont.caption.weight(.semibold)).foregroundStyle(selected ? CE.onSelection : CE.accent) }
+                if recommended, clean { RecommendedPill() } else if recommended { Text("추천").font(CEFont.caption.weight(.semibold)).foregroundStyle(selected ? CE.onSelection : CE.accent) }
             }
             .font(ChatFont.chip)
-            .foregroundStyle(selected ? CE.onSelection : CE.ink)
+            .foregroundStyle(selected && !clean ? CE.onSelection : CE.ink)
             .padding(.horizontal, 14).padding(.vertical, 6)
             .frame(minHeight: isMac ? 32 : 44)
             .frame(maxWidth: isMac ? nil : .infinity)
-            .background(selected ? CE.violet.opacity(0.5) : recommended && !somethingPicked ? CE.violet.opacity(0.22) : CE.wash.opacity(0.07), in: shape)
-            .overlay { shape.strokeBorder(selected ? CE.accent : recommended ? CE.violet.opacity(0.8) : CE.wash.opacity(0.12), lineWidth: selected ? 2 : 1) }
+            // Mac 깔끔: 추천도 같은 면이고 고른 것만 한 단계 밝다(결재함의 선택지와 같다).
+            .background(clean ? selected ? CE.pickedFill : hovering ? CE.optionHover : CE.controlFill
+                        : selected ? CE.violet.opacity(0.5) : recommended && !somethingPicked ? CE.violet.opacity(0.22) : CE.wash.opacity(0.07), in: shape)
+            .overlay { if !clean { shape.strokeBorder(selected ? CE.accent : recommended ? CE.violet.opacity(0.8) : CE.wash.opacity(0.12), lineWidth: selected ? 2 : 1) } }
             .contentShape(shape)
         }
         .buttonStyle(OptionPressStyle())
+        .onHover { if clean { hovering = $0 } }
         .help(option.desc ?? option.label)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(hint)

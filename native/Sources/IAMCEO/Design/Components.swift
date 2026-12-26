@@ -111,10 +111,12 @@ extension View {
 
 private struct CardPill: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.ceInsideGlass) private var insideCard
     let tint: Double
     func body(content: Content) -> some View {
         if CE.borderless {
-            content.background(CE.chipBg, in: CECapsule())
+            // 어두운 Mac 깔끔: 카드 위에서는 카드와 같은 색이 되어 고를 수 있는 칸이 보이지 않는다.
+            content.background(CE.macClean && CE.style.dark && insideCard ? CE.controlFill : CE.chipBg, in: CECapsule())
         } else if !CE.isStandard {
             // Other themes: the theme's surface with its line (and its soft shadow where the theme casts one).
             content.background { ThemedCardSurface(shape: CECapsule(), floating: true) }
@@ -1618,7 +1620,8 @@ struct RelativeTimeText: View {
 /// Inset hairline between rows inside a glass panel.
 struct RowDivider: View {
     var inset: CGFloat = 14
-    var body: some View { Rectangle().fill(CE.line).frame(height: 1).padding(.leading, inset) }
+    // 밝은 Mac 깔끔: 회색 바탕에 맞춘 선은 흰 카드 위에서 진하다. 카드 속 줄 사이는 옅게.
+    var body: some View { Rectangle().fill(CE.macClean && !CE.style.dark ? CE.wash.opacity(0.08) : CE.line).frame(height: 1).padding(.leading, inset) }
 }
 
 extension View {

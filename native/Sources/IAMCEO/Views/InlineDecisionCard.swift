@@ -761,6 +761,10 @@ enum InlineDecisionFold {
     static func lead(_ decision: Decision, without evidence: String? = nil) -> String {
         DecisionRisk.sentences(decision.shownDetail).filter { $0 != evidence }.prefix(4).joined(separator: " ")
     }
+    /// 배경이 경고의 근거 문장 하나뿐이다. 이때만 경고와 배경을 한 줄로 합친다(다른 문장이 있으면 배경을 줄이지 않는다).
+    static func evidenceIsWhole(_ decision: Decision, evidence: String?) -> Bool {
+        evidence.map { $0 == decision.shownDetail.trimmingCharacters(in: .whitespacesAndNewlines) } ?? false
+    }
 }
 
 /// '제목 · 오른쪽에 열림'. 누르면 결재함 칸에서 그 결재를 펼친다.

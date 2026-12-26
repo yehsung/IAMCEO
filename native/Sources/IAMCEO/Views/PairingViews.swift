@@ -199,8 +199,8 @@ struct MacPairingSheet: View {
         inner()
             .frame(width: Self.qrSide, height: Self.qrSide)
             .padding(14)
-            .background(CE.wash.opacity(0.04), in: RoundedRectangle(cornerRadius: CERadius.r(20), style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: CERadius.r(20), style: .continuous).strokeBorder(CE.line) }
+            .background(CE.macClean ? CE.palette.leadBubble : CE.wash.opacity(0.04), in: RoundedRectangle(cornerRadius: CERadius.r(20), style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: CERadius.r(20), style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
     }
 
     /// Quiet pill under the QR: time left, or that it ran out.
@@ -215,7 +215,7 @@ struct MacPairingSheet: View {
         .foregroundStyle(left > 0 ? CE.ink2 : CE.attention)
         .padding(.horizontal, 10).frame(height: 24)
         .background(CE.wash.opacity(0.06), in: CECapsule())
-        .overlay { CECapsule().strokeBorder(CE.line) }
+        .overlay { CECapsule().strokeBorder(CE.setupRim(CE.line)) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(left > 0 ? "\(left / 60)분 \(left % 60)초 동안 한 번 쓸 수 있습니다" : "QR 시간이 지났습니다")
     }
@@ -236,8 +236,8 @@ struct MacPairingSheet: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CE.wash.opacity(0.03), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.line) }
+        .background(CE.macClean ? CE.palette.leadBubble : CE.wash.opacity(0.03), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
     }
 
     private func make() async {

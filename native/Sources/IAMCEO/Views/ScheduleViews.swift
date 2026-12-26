@@ -640,6 +640,71 @@ private struct ScheduleEditSheet: View {
 // MARK: - Mac '지금' 칸의 목록
 
 #if os(macOS)
+/// 예약 카드의 속(Mac 깔끔). `ScheduleRow` 와 같은 글을 좁은 칸에 맞춰 놓는다: 스위치와 메뉴는 첫 줄 끝에 있고 말은 그 아래로 이어진다.
+private struct ScheduleCardRow<Trailing: View>: View {
+    @Environment(\.ceTabVisible) private var tabVisible
+    let schedule: Schedule
+    let isOn: Bool?
+    let issue: String?
+    let enabled: Bool
+    let open: () -> Void
+    let setOn: (Bool) -> Void
+    @ViewBuilder let menu: Trailing
+
+    var body: some View {
+        let _ = followRelativeTimes(nil, visible: tabVisible)
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 5) {
+                // 스위치와 메뉴가 설 자리를 비운다.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { time; tags }
+                    VStack(alignment: .leading, spacing: 3) { time; HStack(spacing: 8) { tags } }
+                }
+                .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                .padding(.trailing, isOn == nil ? 26 : 70)
+                Text(plainOneLine(schedule.quote)).font(CEFont.body).foregroundStyle(CE.ink2).lineLimit(2)
+                if let problem = issue ?? ScheduleText.problem(schedule) {
+                    Text(problem).font(CEFont.meta).foregroundStyle(CE.attention).padding(.top, 1).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(RowButtonStyle(radius: CERadius.card))
+        .accessibilityHint("시각을 고칩니다")
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 4) {
+                if let isOn {
+                    Toggle(isOn: Binding(get: { isOn }, set: { setOn($0) })) { Text(plainOneLine(schedule.quote)) }
+                        .labelsHidden().toggleStyle(.switch).tint(CE.switchOn).controlSize(.small).disabled(!enabled)
+                }
+                menu
+            }
+            // 점 셋이 카드 속 글의 오른쪽 끝에 맞는다.
+            .frame(height: 28).padding(.top, 7).padding(.trailing, 7)
+        }
+    }
+
+    private var time: some View {
+        Text(ScheduleText.time(schedule)).font(CEFont.rowTitle.monospacedDigit()).lineLimit(1)
+            .foregroundStyle(isOn == nil ? CE.attention : isOn == false ? CE.ink3 : CE.ink)
+    }
+
+    @ViewBuilder private var tags: some View {
+        if let text = ScheduleText.repeats(schedule) { tag("repeat") { Text(text) } }
+        if schedule.reminder { tag("bell") { Text("알려 드리기만 해요") } }
+    }
+
+    private func tag(_ icon: String, @ViewBuilder _ text: () -> Text) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon).font(.ceSystem(size: 10, weight: .semibold)).accessibilityHidden(true)
+            text().font(CEFont.meta).lineLimit(1)
+        }
+        .foregroundStyle(CE.ink2)
+    }
+}
+
 /// 이 프로젝트의 예약. 하는 일은 iPhone 의 예약 화면과 같고, 밀어서 지우기 대신 줄 끝 메뉴와 우클릭이 있다.
 struct SchedulePanelList: View {
     @Environment(AppStore.self) private var store
@@ -690,36 +755,56 @@ struct SchedulePanelList: View {
         .padding(.top, 8)
     }
 
-    private func row(_ schedule: Schedule) -> some View {
+    @ViewBuilder private func row(_ schedule: Schedule) -> some View {
+        Group { if CE.macClean { card(schedule) } else { lined(schedule) } }
+            .contextMenu { commands(schedule).disabled(!online) }
+            .popover(isPresented: Binding(get: { editing?.id == schedule.id }, set: { if !$0 { editing = nil } }), arrowEdge: .leading) {
+                if let editing {
+                    ScheduleEditor(editing, panel: panel, rewrite: { rewrite($0) }, close: { self.editing = nil })
+                        .padding(16).frame(width: 320)
+                        .foregroundStyle(CE.ink).background { CESheetBackground() }
+                }
+            }
+            .id(schedule.id)
+    }
+
+    private func setOn(_ on: Bool, _ schedule: Schedule) {
+        Task { if await panel.setOn(on, id: schedule.id, api: store.api) == .past { editing = ScheduleEditing(schedule: panel.row(schedule.id) ?? schedule, resumes: true) } }
+    }
+
+    private func menu(_ schedule: Schedule) -> some View {
+        Menu { commands(schedule) } label: {
+            Image(systemName: "ellipsis").font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2)
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .disabled(!online)
+        .help("관리")
+        .accessibilityLabel("예약 관리")
+    }
+
+    /// Mac 깔끔: 예약 하나가 카드 하나. 첫 줄에 때와 스위치, 그 아래 하신 말이 카드 폭을 다 쓴다.
+    private func card(_ schedule: Schedule) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.card, style: .continuous)
+        return ScheduleCardRow(schedule: schedule, isOn: panel.isOn(schedule), issue: panel.issues[schedule.id], enabled: online,
+                               open: { editing = ScheduleEditing(schedule: schedule) }, setOn: { setOn($0, schedule) }) { menu(schedule) }
+            .background { if flashID == schedule.id { shape.fill(CE.selectionFill) } }
+            .background { MacCardFill(shape: shape) }
+            .padding(.vertical, 4)
+    }
+
+    private func lined(_ schedule: Schedule) -> some View {
         HStack(spacing: 8) {
             ScheduleRow(schedule: schedule, isOn: panel.isOn(schedule), issue: panel.issues[schedule.id], enabled: online,
                         padding: EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 0),
                         open: { editing = ScheduleEditing(schedule: schedule) },
-                        setOn: { on in
-                            Task { if await panel.setOn(on, id: schedule.id, api: store.api) == .past { editing = ScheduleEditing(schedule: panel.row(schedule.id) ?? schedule, resumes: true) } }
-                        })
-            Menu { commands(schedule) } label: {
-                Image(systemName: "ellipsis").font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2)
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .disabled(!online)
-            .help("관리")
-            .accessibilityLabel("예약 관리")
+                        setOn: { setOn($0, schedule) })
+            menu(schedule)
         }
         .frame(minHeight: 54)
         .background { if flashID == schedule.id { RoundedRectangle(cornerRadius: CERadius.row, style: .continuous).fill(CE.selectionFill) } }
         .padding(.horizontal, -8)
         .overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) }
-        .contextMenu { commands(schedule).disabled(!online) }
-        .popover(isPresented: Binding(get: { editing?.id == schedule.id }, set: { if !$0 { editing = nil } }), arrowEdge: .leading) {
-            if let editing {
-                ScheduleEditor(editing, panel: panel, rewrite: { rewrite($0) }, close: { self.editing = nil })
-                    .padding(16).frame(width: 320)
-                    .foregroundStyle(CE.ink).background { CESheetBackground() }
-            }
-        }
-        .id(schedule.id)
     }
 
     @ViewBuilder private func commands(_ schedule: Schedule) -> some View {
@@ -746,7 +831,7 @@ struct SchedulePanelList: View {
             }
             .padding(.top, 12)
         } else if panel.error == nil, online {
-            ForEach(0..<2, id: \.self) { _ in NowRowPlaceholder(height: 66) }
+            ForEach(0..<2, id: \.self) { _ in NowRowPlaceholder(height: 66).panelCard().padding(.vertical, CE.macClean ? 4 : 0) }
         }
     }
 

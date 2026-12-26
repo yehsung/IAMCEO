@@ -12,12 +12,12 @@ struct StatusPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     StatusHqCard()
                     StatusTeam()
-                    StatusMachine(panel: host).padding(.top, 8)
+                    StatusMachine(panel: host).padding(.top, CE.macClean ? 0 : 8)
                     HomeView(part: .board)
                     StatusRulesRow()
                     StatusServerLine(panel: host).padding(.top, 14)
                 }
-                .panelEdge().padding(.bottom, 24)
+                .panelEdge().padding(.top, CE.macClean ? 4 : 0).padding(.bottom, 24)
             }
             .modifier(StatusRefresh())
             .modifier(HostStatusPolling(panel: host))
@@ -53,7 +53,11 @@ private struct StatusTeam: View {
                     .padding(.top, 12)
             }
         } else {
-            ForEach(0..<4, id: \.self) { _ in NowRowPlaceholder(height: 44) }.padding(.top, 14)
+            if CE.macClean {
+                VStack(spacing: 0) { ForEach(0..<4, id: \.self) { _ in NowRowPlaceholder(height: 44) } }.padding(.top, 8).panelCard().padding(.top, PanelCardMetrics.gap)
+            } else {
+                ForEach(0..<4, id: \.self) { _ in NowRowPlaceholder(height: 44) }.padding(.top, 14)
+            }
         }
     }
 }
@@ -64,10 +68,10 @@ private struct StatusRulesRow: View {
     @Environment(Router.self) private var router
     var body: some View {
         if let id = store.selectedProjectID, store.stateProject != nil {
-            SidePanelRow(minHeight: 44, action: { router.showProjectRules(id: id) }) {
+            SidePanelRow(minHeight: 44, plate: true, action: { router.showProjectRules(id: id) }) {
                 Text(store.isHqFront ? ProjectRulesText.title : DecisionRecordText.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
             }
-            .padding(.top, 14)
+            .padding(.top, CE.macClean ? 6 : 14)
         }
     }
 }

@@ -254,8 +254,8 @@ private struct SiteLoginPanel: View {
                 if let lockReason { SiteLoginNote(text: lockReason) }
             }
         }
-        // Mac 카드는 넓어도 칸은 읽기 좋은 폭까지만.
-        .frame(maxWidth: isMac ? 420 : .infinity, alignment: .leading)
+        // Mac 카드는 넓어도 칸은 읽기 좋은 폭까지만. 깔끔은 카드의 다른 칸(선택지)처럼 카드 폭을 채운다.
+        .frame(maxWidth: isMac && !CE.macClean ? 420 : .infinity, alignment: .leading)
         .animation(nil, value: model.stage)
         .confirmationDialog("이번에는 로그인하지 않고 진행할까요?", isPresented: $askingSkip, titleVisibility: .visible) {
             Button("로그인하지 않기") { skip() }
@@ -497,7 +497,7 @@ private struct SiteLoginManualPanel: View {
             if let lockReason { SiteLoginNote(text: lockReason) }
         }
         .disabled(sent != nil || lockReason != nil || store.isArchive)
-        .frame(maxWidth: isMac ? 420 : .infinity, alignment: .leading)
+        .frame(maxWidth: isMac && !CE.macClean ? 420 : .infinity, alignment: .leading)
     }
     private func answer(_ choice: String) {
         guard sent == nil else { return }

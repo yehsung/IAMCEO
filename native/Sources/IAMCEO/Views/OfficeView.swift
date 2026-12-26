@@ -260,11 +260,15 @@ struct OfficeView: View {
     /// '현황' 칸: 팀 n 과 팀장 추가, 옅은 판 위의 장면, 지금 하는 일.
     private func inPanel(_ list: [Member]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            OfficeHeader(counts: Self.counts(list), showsAdd: !project.isHq, canAdd: canAdd, help: teamAddMemberHelp(store, project),
-                         team: list.count { $0.kind != "secretary" }) { router.showNewMember = true }
-                .padding(.top, 14)
+            // Mac 깔끔은 제목, 상태 수, 사무실이 카드 하나다(`stage` 안에서 함께 그린다).
+            if !CE.macClean { panelHeader(list).padding(.top, 14) }
             stage(list)
         }
+    }
+
+    private func panelHeader(_ list: [Member]) -> some View {
+        OfficeHeader(counts: Self.counts(list), showsAdd: !project.isHq, canAdd: canAdd, help: teamAddMemberHelp(store, project),
+                     team: list.count { $0.kind != "secretary" }) { router.showNewMember = true }
     }
     #endif
 
@@ -409,11 +413,13 @@ struct OfficeView: View {
             #if os(iOS)
             .modifier(OfficePhoneStage())
             #else
-            .modifier(OfficePanelStage(on: panel != nil))
+            .modifier(OfficePanelStage(on: panel != nil) { panelHeader(everyone) } bench: {
+                if !benched.isEmpty { OfficeBench(members: benched, decisions: open) { id in router.showMember(id) } }
+            })
             #endif
 
             #if os(macOS)
-            if !benched.isEmpty {
+            if !benched.isEmpty, panel == nil || !CE.macClean {
                 OfficeBench(members: benched, decisions: open) { id in router.showMember(id) }
             }
             if panel != nil {
@@ -1382,7 +1388,7 @@ private struct OfficeNowList: View {
     var body: some View {
         // 칸에서는 시각을 1분마다만 맞춘다. 상관없는 상태가 와도 목록을 다시 셈하지 않는다.
         let _ = followRelativeTimes(panel == nil ? store : nil, visible: tabVisible)
-        if panel == nil { grouped } else { flat }
+        if panel == nil { grouped } else if !CE.macClean { flat } else if !members.isEmpty { flat.padding(.top, 6).panelCard() }
     }
 
     /// '현황' 칸: 카드 없는 44 줄. 쉬는 사람은 이름만 한 줄에 모으고, 누르면 줄로 편다.
@@ -1411,7 +1417,7 @@ private struct OfficeNowList: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(RowButtonStyle(radius: CERadius.row))
+                .buttonStyle(RowButtonStyle(radius: CE.macClean ? CERadius.control : CERadius.row))
                 .padding(.horizontal, -8)
                 .help(resting.map { store.displayName($0) }.joined(separator: ", "))
                 .accessibilityLabel("쉬는 중 \(resting.count)명")
@@ -1449,11 +1455,12 @@ private struct OfficeNowList: View {
     #endif
 
     private func rows(_ list: [Member]) -> some View {
-        VStack(spacing: 0) {
+        let clean = CE.macClean && panel != nil
+        return VStack(spacing: clean ? 8 : 0) {
             ForEach(Array(list.enumerated()), id: \.element.id) { index, member in
                 if index > 0, panel == nil, isMac || !CE.borderless { Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 10) }
                 row(member)
-                    .overlay(alignment: .bottom) { if panel != nil { Rectangle().fill(CE.line).frame(height: 1) } }
+                    .overlay(alignment: .bottom) { if panel != nil, !clean { Rectangle().fill(CE.line).frame(height: 1) } }
             }
         }
         // Row text lines up with the header text; the hover fill reaches a little past it.
@@ -1524,8 +1531,8 @@ private struct OfficeNowList: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(RowButtonStyle(selected: selected == member.id, radius: CERadius.row))
-        .background { if lit == member.id { RoundedRectangle(cornerRadius: CERadius.row, style: .continuous).fill(CE.wash.opacity(0.05)) } }
+        .buttonStyle(RowButtonStyle(selected: selected == member.id, radius: CE.macClean ? CERadius.control : CERadius.row))
+        .background { if lit == member.id { RoundedRectangle(cornerRadius: CE.macClean ? CERadius.control : CERadius.row, style: .continuous).fill(CE.wash.opacity(0.05)) } }
         .contextMenu { TeamSessionMenu(member: member) }
         .onHover { hover(member.id, $0) }
         .help(info.explanation)
@@ -1626,10 +1633,23 @@ private struct OfficeRecordLines: View {
 
 #if os(macOS)
 /// '현황' 칸에서 장면이 앉는 옅은 면.
-private struct OfficePanelStage: ViewModifier {
+/// Mac 깔끔은 제목과 상태 수, 자리 비운 사람까지 한 카드다. 어느 쪽이든 그림이 쓰는 폭은 480 이다.
+private struct OfficePanelStage<Header: View, Bench: View>: ViewModifier {
     let on: Bool
+    @ViewBuilder let header: Header
+    @ViewBuilder let bench: Bench
     func body(content: Content) -> some View {
-        if on {
+        if on, CE.macClean {
+            VStack(alignment: .leading, spacing: 10) {
+                header.padding(.horizontal, 4)
+                content
+                bench.padding(.horizontal, 2).padding(.bottom, 4)
+            }
+            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 10)
+            .background { MacCardFill(shape: RoundedRectangle(cornerRadius: CERadius.card, style: .continuous)) }
+            .environment(\.ceInsideGlass, true)
+            .padding(.top, PanelCardMetrics.gap)
+        } else if on {
             content.padding(.horizontal, 6).padding(.vertical, 10)
                 .background(CE.borderless ? CE.palette.leadBubble : CE.wash.opacity(0.035), in: RoundedRectangle(cornerRadius: CERadius.card, style: .continuous))
         } else { content }
@@ -1723,9 +1743,10 @@ private struct OfficeHeader: View {
 
     @ViewBuilder private var title: some View {
         if let team {
+            let clean = CE.macClean
             HStack(spacing: 7) {
-                Text("팀").font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2)
-                Text(verbatim: "\(team)").font(.ceSystem(size: 13)).monospacedDigit().foregroundStyle(CE.ink3)
+                Text("팀").font(.ceSystem(size: clean ? 14 : 13, weight: .semibold)).foregroundStyle(clean ? CE.ink : CE.ink2)
+                Text(verbatim: "\(team)").font(.ceSystem(size: clean ? 14 : 13)).monospacedDigit().foregroundStyle(CE.ink3)
             }
             .fixedSize()
             .accessibilityElement(children: .combine)

@@ -106,7 +106,8 @@ private var teamBareLists: Bool { !isMac && CE.borderless }
 
 /// A hairline between rows; none in the iPhone 깔끔 theme.
 struct TeamDivider: View {
-    var body: some View { if !teamBareLists { RowDivider(inset: 0) } }
+    // Mac 깔끔은 자리만 남긴다(카드 속 줄은 간격으로 나눈다).
+    var body: some View { if CE.macClean { Color.clear.frame(height: 1) } else if !teamBareLists { RowDivider(inset: 0) } }
 }
 
 // MARK: - Start panel

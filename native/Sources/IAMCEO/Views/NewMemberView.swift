@@ -197,35 +197,48 @@ struct NewMemberView: View {
             if let failure {
                 InlineNotice(tone: .danger, icon: "exclamationmark.triangle", title: friendlyError(failure))
             } else if let blockReason {
-                InlineNotice(tone: .attention, icon: "info.circle", title: blockReason)
+                // Mac 깔끔: 샘플이라 안 되는 것은 조심할 일이 아니다('새 프로젝트'의 안내와 같은 회색).
+                InlineNotice(tone: CE.macClean && store.isDemo ? .neutral : .attention, icon: "info.circle", title: blockReason)
             }
             field(String(localized: "이름"), text: $name, prompt: String(localized: "개발 담당"), plain: false, id: .name)
             field(String(localized: "역할 · 선택"), text: $role, prompt: String(localized: "결제 화면 구현"), plain: false, id: .role)
             SetupField(String(localized: "팀장이 쓸 AI"), hint: store.missingCLINote(store.offeredCLIs.map(\.rawValue))) {
                 // 칸에는 짧은 이름만 둔다(세 칸이 iPhone 폭에 들어가게). 깔려 있지 않은 CLI 는 칸 아래 줄에 적는다.
-                Picker("AI CLI", selection: Binding(get: { selection.provider }, set: { selection.provider = $0; providerPicked = true })) {
-                    ForEach(store.offeredCLIs, id: \.self) { Text($0.title).tag($0.rawValue) }
+                if CE.macClean {
+                    // '새 프로젝트' 창의 'PM이 쓸 AI'와 같은 칸.
+                    SettingsSegments(options: store.offeredCLIs.map { SettingsSegments.Option(id: $0.rawValue, title: $0.title) },
+                                     selection: selection.provider, label: String(localized: "팀장이 쓸 AI"), fill: true) { selection.provider = $0; providerPicked = true }
+                } else {
+                    Picker("AI CLI", selection: Binding(get: { selection.provider }, set: { selection.provider = $0; providerPicked = true })) {
+                        ForEach(store.offeredCLIs, id: \.self) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    #if os(macOS)
+                    .controlSize(.large)
+                    #endif
+                    .frame(maxWidth: .infinity)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                #if os(macOS)
-                .controlSize(.large)
-                #endif
-                .frame(maxWidth: .infinity)
             }
             SetupField(String(localized: "모델")) {
                 let cli = selection.cli
                 let models = cli.map { store.modelCatalog.list(for: $0).models } ?? []
                 let defaultModel = cli.flatMap { store.bootstrap?.settings.rankConfig("lead", cli: $0)?.model }
-                Picker("모델", selection: $selection.model) {
+                let picker = Picker("모델", selection: $selection.model) {
                     Text(defaultModel.map { "직급 기본값 (\($0))" } ?? "직급 기본값").tag("")
                     ForEach(models) { option in Text(option.label).tag(option.id) }
                 }.labelsHidden()
+                if CE.macClean {
+                    // 다른 칸과 같은 높이와 폭. 고르는 목록은 시스템 메뉴 그대로다.
+                    let base = defaultModel.map { String(localized: "직급 기본값 (\($0))") } ?? String(localized: "직급 기본값")
+                    SetupMenu(models.first { $0.id == selection.model }?.label ?? base, label: String(localized: "모델")) { picker.pickerStyle(.inline) }
+                } else { picker
                 #if os(iOS)
                 // The same field as the ones above (the menu's own label starts 12 in).
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .background { if CE.borderless { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).fill(CE.wash.opacity(0.05)) } }
                 #endif
+                }
             }
             if store.cliMissing(selection.provider) {
                 InlineNotice(tone: .attention, icon: "exclamationmark.triangle", title: String(localized: "\(providerFullName(selection.provider))가 설치돼 있지 않습니다"),

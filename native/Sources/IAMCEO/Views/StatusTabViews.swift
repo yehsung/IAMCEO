@@ -41,10 +41,13 @@ struct StatusMachine: View {
         let _ = MinuteClock.shared.minute
         if showsStatus(panel, store) {
             let status = statusValue(panel, store)
-            HStack(alignment: .top, spacing: 28) {
+            // Mac 깔끔은 두 카드가 나란히 서고 높이가 같다.
+            let clean = CE.macClean
+            HStack(alignment: .top, spacing: clean ? PanelCardMetrics.gap : 28) {
                 computer(status).frame(maxWidth: .infinity)
                 limits(status).frame(maxWidth: .infinity)
             }
+            .fixedSize(horizontal: false, vertical: clean)
             .sheet(isPresented: $accounts) {
                 CESheet(String(localized: "AI 계정과 사용량")) {
                     VStack(alignment: .leading, spacing: 22) { CLIAccountsGroup(); UsageGroup() }
@@ -301,7 +304,11 @@ private struct HqPlate<Content: View>: View {
     let flat: Bool
     @ViewBuilder let content: Content
     var body: some View {
-        if flat { content.overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) } } else { Plate(padding: 0) { content } }
+        if flat, CE.macClean {
+            content.padding(.horizontal, PanelCardMetrics.inset(.status)).padding(.vertical, 4)
+                .background { MacCardFill(shape: RoundedRectangle(cornerRadius: CERadius.card, style: .continuous)) }
+                .padding(.top, PanelCardMetrics.gap)
+        } else if flat { content.overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) } } else { Plate(padding: 0) { content } }
     }
 }
 

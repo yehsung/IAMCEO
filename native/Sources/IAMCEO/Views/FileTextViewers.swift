@@ -431,7 +431,7 @@ struct TableBlock: View {
             }
         }
         .background(CE.isStandard ? Color(hex: 0x1A1533) : CE.surfaceAlt)
-        .overlay(alignment: .bottom) { Rectangle().fill(CE.isStandard ? CE.wash.opacity(0.14) : CE.lineStrong).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(CE.isStandard ? CE.wash.opacity(0.14) : CE.macClean ? CE.line : CE.lineStrong).frame(height: 1) }
     }
 
     /// Header tap cycles ascending → descending → original order. Empty cells always sink.

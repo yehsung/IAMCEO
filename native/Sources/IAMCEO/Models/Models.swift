@@ -75,6 +75,8 @@ struct ProjectSecretary: Codable, Sendable, Equatable {
     var character: String? = nil
     /// 0.4.0: 비서가 아직 대표에게 답할 수 없는 까닭. 문제가 없거나 옛 서버면 nil.
     var setup: SecretarySetup? = nil
+    /// 0.5.0: 한도가 차서 다른 AI 로 답하거나 기다리는 중. cli 는 그동안에도 원래 AI 다. 평소이거나 옛 서버면 nil.
+    var aiSwitch: SecretaryAiSwitch? = nil
 }
 /// 0.4.0: 서버 SecretarySetup. 어느 상태에서든 글은 보낼 수 있다: 서버가 비서 앞에 두었다가 되는 순간 한 번 전한다.
 struct SecretarySetup: Codable, Sendable, Equatable {
@@ -106,7 +108,7 @@ extension SecretarySetup {
 extension ProjectSecretary {
     /// 0.3.1: 모드 판정에 쓰는 칸(enabled·cli·memberId·pmId)만 남긴 값. 요청판 요약·결정 기록 판은 자주 바뀌므로 대화 화면이 보는 값에서는 뺀다
     /// (바뀔 때마다 비서 칸 전체가 다시 계산되지 않게). 요약이 필요한 화면은 state.project.secretary 에서 따로 읽는다.
-    var modeOnly: ProjectSecretary { ProjectSecretary(enabled: enabled, cli: cli, memberId: memberId, pmId: pmId, character: character, setup: setup) }
+    var modeOnly: ProjectSecretary { ProjectSecretary(enabled: enabled, cli: cli, memberId: memberId, pmId: pmId, character: character, setup: setup, aiSwitch: aiSwitch) }
 }
 /// 0.3.0: 저장된 비서 모드 설정(서버 SecretaryModeSetting). 고른 적이 없으면 꺼짐·gemini.
 struct SecretaryModeSetting: Codable, Sendable, Equatable {
@@ -192,6 +194,7 @@ extension ProjectSecretary {
         recordRevision = c.lenient(String.self, forKey: ModelKey("recordRevision"))
         character = c.lenient(String.self, forKey: ModelKey("character"))
         setup = c.lenient(SecretarySetup.self, forKey: ModelKey("setup"))
+        aiSwitch = c.lenient(SecretaryAiSwitch.self, forKey: ModelKey("aiSwitch"))
     }
 }
 /// 0.2.13: AI 팀에 싣는 개인 도구(claude.ai 커넥터·MCP 서버를 띄우는 Claude 플러그인). 기본은 둘 다 끔.
@@ -256,6 +259,8 @@ struct ProjectSummary: Codable, Sendable, Identifiable, Equatable {
     var secretaryCharacter: String? = nil
     /// 0.4.0: 비서처럼 쓰는 본사. 그 밖에는 nil.
     var hqSecretary: HqSecretary? = nil
+    /// 0.5.0: 비서가 지금 다른 AI 로 답하는 프로젝트에만 있다.
+    var secretaryAiSwitch: SecretaryAiSwitchSummary? = nil
 }
 extension ProjectSummary {
     init(from decoder: Decoder) throws {
@@ -280,6 +285,7 @@ extension ProjectSummary {
         secretaryMode = c.lenient(Bool.self, forKey: ModelKey("secretaryMode"))
         secretaryCharacter = c.lenient(String.self, forKey: ModelKey("secretaryCharacter"))
         hqSecretary = c.lenient(HqSecretary.self, forKey: ModelKey("hqSecretary"))
+        secretaryAiSwitch = c.lenient(SecretaryAiSwitchSummary.self, forKey: ModelKey("secretaryAiSwitch"))
     }
 }
 
@@ -753,6 +759,8 @@ struct Message: Codable, Sendable, Identifiable, Equatable {
     var sources: [MessageSource]? = nil
     /// 0.4.0: 예약한 시각에 서버가 넣은 내 글. 그 밖에는 nil.
     var scheduled: MessageScheduled? = nil
+    /// 0.5.0: 비서가 쓰는 AI 가 바뀌었다고 알리는 글. 대표의 글에 대한 답이 아니다. 그 밖에는 nil.
+    var secretaryAi: MessageSecretaryAi? = nil
 }
 extension Message {
     /// 0.3.0: 팀 소식 칸의 글인가.
@@ -798,6 +806,7 @@ extension Message {
         ownerMemory = c.lenient(MessageOwnerMemory.self, forKey: ModelKey("ownerMemory"))
         sources = c.lenientArray(MessageSource.self, forKey: ModelKey("sources")).flatMap { $0.isEmpty ? nil : $0 }
         scheduled = c.lenient(MessageScheduled.self, forKey: ModelKey("scheduled"))
+        secretaryAi = c.lenient(MessageSecretaryAi.self, forKey: ModelKey("secretaryAi"))
     }
 }
 
@@ -912,6 +921,8 @@ struct Settings: Codable, Sendable, Equatable {
     var ownerMemory: Bool? = nil
     /// 0.3.5: 자동 검사 스위치. nil 이면 이 칸을 모르는 옛 서버다(줄을 그리지 않고 저장에도 싣지 않는다).
     var checks: CheckSettings? = nil
+    /// 0.5.0: 비서 AI 자동 전환. nil 이면 이 칸을 모르는 옛 서버다(줄을 그리지 않고 저장에도 싣지 않는다).
+    var secretaryAutoSwitch: SecretaryAutoSwitch? = nil
 }
 extension Settings {
     init(from decoder: Decoder) throws {
@@ -936,6 +947,7 @@ extension Settings {
         ownerAddress = c.lenient(String.self, forKey: ModelKey("ownerAddress")).flatMap { $0.isEmpty ? nil : $0 }
         ownerMemory = c.lenient(Bool.self, forKey: ModelKey("ownerMemory"))
         checks = c.lenient(CheckSettings.self, forKey: ModelKey("checks"))
+        secretaryAutoSwitch = c.lenient(SecretaryAutoSwitch.self, forKey: ModelKey("secretaryAutoSwitch"))
     }
 
     /// Gemini 직급표를 다른 CLI 의 표와 같은 모양으로(RankSettingsCLI.ranksKeyPath). 없으면 빈 표(전부 CLI 기본값)로 읽는다.

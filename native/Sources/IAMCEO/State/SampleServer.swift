@@ -169,6 +169,7 @@ final class SampleServer: @unchecked Sendable {
         }
         if opening == .assistant, let launch = PromoSample.launch { startPromo(launch, now: now) }
         if let arrival = SampleArrival.launch { arriveLocked(arrival, now: now) }
+        if let sample = SampleAiSwitch.launch { showAiSwitchLocked(sample, now: now) }
         #endif
     }
     deinit { SampleServerRegistry.shared.remove(id) }
@@ -242,6 +243,12 @@ final class SampleServer: @unchecked Sendable {
         case ("GET", "projects", 4) where s[3] == "secretary": return secretarySetting(projectID: s[2])
         case ("PUT", "projects", 4) where s[3] == "secretary": return changeSecretary(projectID: s[2], input: input)
         case ("POST", "projects", 5) where s[3] == "conductor" && s[4] == "start": return startRunner(projectID: s[2])
+        case ("POST", "projects", 5) where s[3] == "secretary" && s[4] == "ai-switch": return pressAiSwitch(projectID: s[2], input: input)
+        case ("POST", "decisions", 4) where s[3] == "answer" && s[2] == SampleAiSwitch.decisionID && (input["choice"] as? String ?? "").hasPrefix("model:@"):
+            // 카드의 버튼은 대화의 버튼과 같은 처리를 부른다.
+            let choice = String((input["choice"] as? String ?? "").dropFirst("model:@".count))
+            _ = pressAiSwitch(projectID: SampleSecretaryWorkspace.projectID, input: ["episode": SampleAiSwitch.episode, "action": choice == "wait" ? "wait" : "use", "cli": choice])
+            return Self.json(decisions(of: projects[SampleSecretaryWorkspace.projectID]!).first { $0["id"] as? String == s[2] } ?? [:])
         case ("POST", "secretary-intro", 3) where s[2] == "seen":
             bootstrap.removeValue(forKey: "secretaryIntro"); changed()
             return Self.json(["ok": true])
@@ -761,6 +768,135 @@ final class SampleServer: @unchecked Sendable {
         projects[pid] = project
         if arrival == .starting { later(.seconds(12)) { $0.finishSecretary(projectID: pid) } }
         changed()
+    }
+
+    // MARK: 0.5.0 비서 AI 자동 전환 견본(SampleAiSwitch)
+
+    func showAiSwitch(_ sample: SampleAiSwitch, now: Date = Date()) { lock.withLock { showAiSwitchLocked(sample, now: now) } }
+
+    private func showAiSwitchLocked(_ sample: SampleAiSwitch, now: Date) {
+        let pid = SampleSecretaryWorkspace.projectID, secretary = SampleSecretaryWorkspace.secretaryID
+        if projects[pid] == nil { seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false) }
+        if var value = capabilities as? Object {
+            var flags = value["capabilities"] as? Object ?? [:]
+            flags["secretaryAutoSwitch"] = true; flags["secretaryAlways"] = true; flags["secretaryMode"] = true
+            value["capabilities"] = flags; capabilities = value
+        }
+        var settings = bootstrap["settings"] as? Object ?? [:]
+        settings["secretaryAutoSwitch"] = sample.setting; bootstrap["settings"] = settings
+        if var info = bootstrap["runtime"] as? Object { info["providers"] = sample.providers(info["providers"]); bootstrap["runtime"] = info }
+        if var info = runtime as? Object { info["providers"] = sample.providers(info["providers"]); runtime = info }
+        if let fields = sample.decision(now: now, language: language, memberID: secretary), var project = projects[pid], let base = decisions(of: project).first {
+            var card = base.merging(fields) { $1 }
+            card["status"] = "open"; card["createdAt"] = Self.timestamp(now); card["updatedAt"] = Self.timestamp(now); card["who"] = language == .en ? "Assistant" : "비서"
+            project.state["decisions"] = decisions(of: project) + [card]
+            projects[pid] = project
+        }
+        if let message = sample.message(now: now, language: language) { postAiSwitch(message, id: SampleAiSwitch.messageID, projectID: pid) }
+        setAiSwitch(sample.state(now: now), projectID: pid)
+        // 실제 차례대로: 바뀌었으면 알린 뒤에 답했고, 기다리면 마지막 글에 아직 답하지 못했다.
+        guard sample.state(now: now) != nil, var project = projects[pid],
+              let answer = project.messages.firstIndex(where: { $0["id"] as? String == SampleSecretaryWorkspace.choicesMessageID }) else { return }
+        let last = project.messages.remove(at: answer)
+        if sample.message(now: now, language: language) != nil, [.switched, .quiet, .returning].contains(sample) {
+            project.messages[project.messages.count - 1]["at"] = last["at"]
+            project.messages.append(last)
+        }
+        if sample == .quiet {
+            project.state["members"] = (project.state["members"] as? [Object] ?? []).map { $0.merging(["status": "idle", "now": ""]) { $1 } }
+            project.state["decisions"] = [Object]()
+            if var info = project.state["project"] as? Object, var secretary = info["secretary"] as? Object {
+                secretary["requests"] = ["open": 2, "blocked": 0, "updatedAt": Self.timestamp(now)] as Object
+                info["secretary"] = secretary; project.state["project"] = info
+            }
+        }
+        projects[pid] = project
+    }
+    private func postAiSwitch(_ fields: Object, id: String, projectID: String) {
+        guard var project = projects[projectID],
+              let base = project.messages.last(where: { $0["memberId"] as? String == SampleSecretaryWorkspace.secretaryID }) else { return }
+        var message = base.merging(fields) { $1 }
+        message["id"] = id; message["at"] = Self.timestamp(); message["attachments"] = [Any](); message["memory"] = nil; message["sources"] = nil
+        project.messages.append(message)
+        projects[projectID] = project
+    }
+    /// 상태를 바꾸고 실제 서버처럼 목록의 요약과 비서가 쓰는 AI 를 맞춘다.
+    private func setAiSwitch(_ value: Object?, projectID: String) {
+        guard var project = projects[projectID], var record = project.state["project"] as? Object, var secretary = record["secretary"] as? Object else { return }
+        secretary["aiSwitch"] = value; record["secretary"] = secretary; project.state["project"] = record
+        let state = value?["state"] as? String, to = ["switched", "returning"].contains(state) ? value?["to"] as? String : nil
+        let limited = ["asking", "waiting"].contains(state)
+        project.state["members"] = (project.state["members"] as? [Object] ?? []).map { member in
+            guard member["kind"] as? String == "secretary" else { return member }
+            // 한도에 걸린 비서는 명부에서 오류로 보인다.
+            return member.merging(["cli": to ?? secretary["cli"] ?? "gemini", "status": limited ? "error" : "idle",
+                                   "lastError": limited ? "사용 한도 해제를 기다립니다" : NSNull(), "fenceCode": limited ? "usage_wait" : NSNull(), "blockedReason": limited ? "usage_limit" : NSNull(),
+                                   "statusObservation": ["source": "core", "observedAt": Self.timestamp(), "freshness": "fresh", "ownership": "verified", "consecutiveFailures": 0,
+                                                         "error": limited ? ["code": "usage_limit", "note": "You've reached your usage limit"] as Object : NSNull()] as Object]) { $1 }
+        }
+        projects[projectID] = project
+        bootstrap["projects"] = (bootstrap["projects"] as? [Object] ?? []).map { summary in
+            guard summary["id"] as? String == projectID else { return summary }
+            var next = summary
+            next["secretaryAiSwitch"] = to.map { ["from": value?["from"] ?? "", "to": $0, "resetsAt": value?["resetsAt"] ?? NSNull()] as Object }
+            return next
+        }
+        changed()
+    }
+    private func pressAiSwitch(projectID: String, input: Object) -> Reply {
+        guard let record = projects[projectID]?.state["project"] as? Object, let secretary = record["secretary"] as? Object else { return missing("project_not_found") }
+        let now = Date(), current = secretary["aiSwitch"] as? Object, state = current?["state"] as? String, action = input["action"] as? String ?? ""
+        let changedMeanwhile = Self.json(["error": "비서가 쓰는 AI가 그사이 바뀌었어요. 다시 확인해 주세요.", "code": "secretary_ai_switch_changed"], status: 409)
+        guard let current, input["episode"] as? String == current["episode"] as? String else { return changedMeanwhile }
+        func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
+        let at = UsageLimitInfo.moment(SampleAiSwitch.resetsAt(now)), id = "sample-" + UUID().uuidString.lowercased()
+        switch (action, state) {
+        case ("return", "switched"), ("return", "returning"):
+            goBackFromAiSwitch(projectID: projectID)
+        case ("keep", "switched"), ("keep", "returning"):
+            let to = current["to"] as? String ?? "claude"
+            if var project = projects[projectID], var record = project.state["project"] as? Object, var secretary = record["secretary"] as? Object {
+                secretary["cli"] = to; record["secretary"] = secretary; project.state["project"] = record; projects[projectID] = project
+            }
+            postAiSwitch(SampleAiSwitch.message(t("앞으로도 \(providerName(to))로 답할게요. 프로젝트 설정에서 언제든 바꿀 수 있어요.",
+                                                  "I'll keep answering with \(providerName(to)). You can change this anytime in the project settings."), event: "note", to: to), id: id, projectID: projectID)
+            setAiSwitch(nil, projectID: projectID)
+        case ("use", "asking"):
+            guard let cli = input["cli"] as? String, (current["choices"] as? [String] ?? []).contains(cli) else { return changedMeanwhile }
+            saveAutoSwitch(["on": true, "ais": ["gemini", cli]])
+            closeLimitCard(projectID: projectID)
+            postAiSwitch(SampleAiSwitch.message(SampleAiSwitch.switchedText(cli, at: at, language: language), event: "switched", to: cli), id: id, projectID: projectID)
+            setAiSwitch(SampleAiSwitch.state("switched", to: cli, now: now).merging(["messageId": id]) { $1 }, projectID: projectID)
+        case ("wait", "asking"):
+            if (settings["secretaryAutoSwitch"] as? Object)?["on"] as? Bool == nil { saveAutoSwitch(["on": false, "ais": [String]()]) }
+            closeLimitCard(projectID: projectID)
+            postAiSwitch(SampleAiSwitch.message(t("알겠어요. \(at)에 Gemini 한도가 풀리면 이어서 답할게요. 자동 전환은 설정에서 언제든 바꿀 수 있어요.",
+                                                  "Okay. I'll continue when the Gemini limit resets on \(at). You can change automatic switching anytime in Settings."), event: "note"), id: id, projectID: projectID)
+            setAiSwitch(SampleAiSwitch.state("waiting", now: now).merging(["messageId": id, "why": "off"]) { $1 }, projectID: projectID)
+        default: return changedMeanwhile
+        }
+        return Self.json(["project": projects[projectID]?.state["project"] ?? [:]] as Object)
+    }
+    /// 하던 답을 마치고(2초) 원래 AI 로 돌아간 셈 친다.
+    private func goBackFromAiSwitch(projectID: String) {
+        guard let current = ((projects[projectID]?.state["project"] as? Object)?["secretary"] as? Object)?["aiSwitch"] as? Object else { return }
+        setAiSwitch(current.merging(["state": "returning", "cause": "owner"]) { $1 }, projectID: projectID)
+        later(.seconds(2)) { server in
+            let at = UsageLimitInfo.moment(SampleAiSwitch.resetsAt(Date())), id = "sample-" + UUID().uuidString.lowercased()
+            let text = server.language == .en ? "I'm back on Gemini. I'll continue when the usage limit resets on \(at)." : "Gemini로 돌아왔어요. \(at)에 사용 한도가 풀리면 이어서 답할게요."
+            server.postAiSwitch(SampleAiSwitch.message(text, event: "note"), id: id, projectID: projectID)
+            server.setAiSwitch(SampleAiSwitch.state("waiting", now: Date()).merging(["messageId": id, "why": "declined"]) { $1 }, projectID: projectID)
+        }
+    }
+    private var settings: Object { bootstrap["settings"] as? Object ?? [:] }
+    private func saveAutoSwitch(_ value: Object) {
+        var next = settings
+        next["secretaryAutoSwitch"] = value; bootstrap["settings"] = next; settingsRevision += 1
+    }
+    private func closeLimitCard(projectID: String) {
+        guard var project = projects[projectID] else { return }
+        project.state["decisions"] = decisions(of: project).map { $0["id"] as? String == SampleAiSwitch.decisionID ? $0.merging(["status": "delivered", "updatedAt": Self.timestamp()]) { $1 } : $0 }
+        projects[projectID] = project
     }
     private static func arrivalProviders(_ value: Any?, arrival: SampleArrival) -> Object {
         var providers = value as? Object ?? [:]
@@ -1390,6 +1526,13 @@ final class SampleServer: @unchecked Sendable {
                 settings[key] = ranks
             } else if key == "ownerAddress", value as? String == "" {
                 settings[key] = nil
+            } else if key == "secretaryAutoSwitch" {
+                // 0.5.0: 허락한 AI 는 서버가 채운다. on 이 null 이면 바꾸지 않는다.
+                guard let on = (value as? Object)?["on"] as? Bool else { continue }
+                settings[key] = ["on": on, "ais": on ? ["gemini", "claude"] : [String]()] as Object
+                #if DEBUG
+                if !on { for pid in projects.keys { goBackFromAiSwitch(projectID: pid) } }
+                #endif
             } else { settings[key] = value }
         }
         bootstrap["settings"] = settings

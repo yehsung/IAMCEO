@@ -204,7 +204,8 @@ enum SecretaryQuickReplies {
     static func choices(_ messages: [Message], isSecretary: (Message) -> Bool) -> (messageID: String, choices: [String])? {
         for message in messages.reversed() {
             if message.mine { return nil }
-            guard isSecretary(message) else { continue }
+            // AI 가 바뀌었다는 글은 답이 아니다: 그 앞에서 물은 빠른 답을 가리지 않는다.
+            guard isSecretary(message), message.secretaryAi == nil else { continue }
             let picks = (message.choices ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             guard !picks.isEmpty else { return nil }
             var seen = Set<String>()

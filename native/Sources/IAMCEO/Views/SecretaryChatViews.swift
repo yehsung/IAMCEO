@@ -243,6 +243,8 @@ struct ChatSecretaryRow: View {
                 ChatAttachments(items: message.attachments).padding(.top, 2)
             }
             chips(showsCard: inline != nil)
+            // 0.5.0: 비서가 쓰는 AI 가 바뀌었다는 글의 버튼.
+            if message.secretaryAi != nil { SecretaryAiMessageButtons(messageID: message.id) }
             // 0.3.1(A4): 이 글이 가리키는 결재 카드(새 서버). 결재함에서 답하기 칩 자리를 대신한다.
             if let inline {
                 InlineDecisionCard(decision: inline)
@@ -347,7 +349,8 @@ struct ChatSecretaryRow: View {
     /// 보고 카드의 칩을 그대로(결재함에서 답하기·정정·자료) + 0.3.1 기억 칩.
     @ViewBuilder private func chips(showsCard: Bool) -> some View {
         let corrections = chatReportCorrections(message)
-        let decisionChip = message.decisionId != nil && !showsCard
+        // 0.5.0: AI 를 묻는 글은 버튼이 바로 아래에 있고, 기다린다는 글은 답할 것이 없다. 같은 한도의 카드로 가는 칩을 겹쳐 두지 않는다.
+        let decisionChip = message.decisionId != nil && !showsCard && message.secretaryAi == nil
         let remembered = message.ownerMemory.flatMap(OwnerMemoryText.mark)
         if decisionChip || !corrections.isEmpty || message.memory != nil || remembered != nil {
             TeamWrapLayout(spacing: 8, lineSpacing: 8) {
@@ -597,6 +600,8 @@ struct ChatQuickReplies: View {
         guard !store.isArchive, store.isSecretaryThread(router.chatTarget), (isMac && !store.panelDesk) || store.sendingEcho(to: router.chatTarget) == nil else { return nil }
         let key = DraftStore.key(project: store.selectedProjectID, target: router.chatTarget)
         guard !drafts.hasContent(for: key) else { return nil }
+        // 0.5.0: 어느 AI 로 답할지 묻는 동안은 그 버튼만 둔다(한 번에 하나만 묻는다).
+        if store.secretaryAiSwitch?.state == .asking { return nil }
         let ids = store.secretaryMemberIDs, members = store.members
         // 본사의 글에는 칸(channel)이 없어 모두 이 대화의 글이다.
         let thread = store.messages.filter { MessageScope.owner.includes($0) }

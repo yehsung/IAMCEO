@@ -1049,25 +1049,31 @@ struct UsageLimitInfo: Sendable {
 
     init(_ decision: Decision, members: [Member], timeZone: TimeZone = .current) {
         if let date = parseISODate(decision.usageLimit?.resetsAt) {
-            let formatter = DateFormatter()
-            let onTheHour = Calendar(identifier: .gregorian).dateComponents(in: timeZone, from: date).minute == 0
-            formatter.locale = AppLanguage.current.dateLocale
-            formatter.calendar = Calendar(identifier: .gregorian)
-            formatter.timeZone = timeZone
-            if AppLanguage.current == .en {
-                formatter.setLocalizedDateFormatFromTemplate(onTheHour ? "MMMdj" : "MMMdjmm")
-            } else {
-                formatter.dateFormat = "M월 d일 a h시" + (onTheHour ? "" : " m분")
-            }
-            resumesText = String(localized: "\(formatter.string(from: date))에 자동으로 이어 갑니다")
+            resumesText = String(localized: "\(Self.moment(date, timeZone: timeZone))에 자동으로 이어 갑니다")
         } else { resumesText = nil }
         var seen = Set<String>()
         memberNames = (decision.usageLimit?.memberIds ?? []).filter { seen.insert($0).inserted }.map { id in
             members.first { $0.id == id }.map { $0.name.isEmpty ? id : $0.name } ?? id
         }
         // Say "pick another model" only when the card offers one: an account-wide limit (5-hour, weekly) has no model choices.
-        let offersModel = Self.buttons(decision).contains { $0.choice.hasPrefix(Self.modelChoicePrefix) }
+        // `model:@…` names the assistant's AI (or waiting), not a model of the limited AI.
+        let offersModel = Self.buttons(decision).contains { $0.choice.hasPrefix(Self.modelChoicePrefix) && !$0.choice.hasPrefix(Self.modelChoicePrefix + "@") }
         warning = decision.usageLimit?.stillLimited == true ? (offersModel ? Self.stillLimitedText : Self.stillLimitedWaitText) : nil
+    }
+
+    /// 한도가 풀리는 때: "1월 1일 오전 3시 2분", "Jan 1, 3:02 AM". 정각이면 분을 뺀다.
+    static func moment(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        let onTheHour = Calendar(identifier: .gregorian).dateComponents(in: timeZone, from: date).minute == 0
+        formatter.locale = AppLanguage.current.dateLocale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        if AppLanguage.current == .en {
+            formatter.setLocalizedDateFormatFromTemplate(onTheHour ? "MMMdj" : "MMMdjmm")
+        } else {
+            formatter.dateFormat = "M월 d일 a h시" + (onTheHour ? "" : " m분")
+        }
+        return formatter.string(from: date)
     }
 
     /// The card's buttons in the server's order (models first, then `resume`). Waiting is not a button: the server continues on its own

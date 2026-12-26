@@ -7,7 +7,10 @@ struct MacNotificationEvent: Sendable, Equatable {
     let target: PushTarget
     /// 0.3.4: 비서가 전하는 결재. 먼저 뜬 그 결재 알림 자리에 이 알림이 들어간다(같은 일이 알림 센터에 두 장 쌓이지 않게).
     var decisionID: String? = nil
-    var identifier: String { decisionID.map { "decision:\($0)" } ?? "\(kind):\(sourceID)" }
+    /// 0.5.0: 비서가 쓰는 AI 가 바뀌었다는 글. 한 번의 한도에 알림 자리가 하나라, 돌아왔다는 알림이 바뀌었다는 알림을 대신한다.
+    var ai: MessageSecretaryAi? = nil
+    var quiet: Bool { ai?.alert == .quiet }
+    var identifier: String { ai.map { "secretary_ai:\($0.episode)" } ?? decisionID.map { "decision:\($0)" } ?? "\(kind):\(sourceID)" }
     var title: String {
         switch kind {
         case "decision": String(localized: "새 결재가 있습니다")
@@ -27,9 +30,10 @@ struct MacNotificationEvent: Sendable, Equatable {
     func text(project: String?, owner: String? = nil, preview: String? = nil) -> (title: String, body: String) {
         let title = OwnerName.calling(self.title, owner)
         if let preview { return (project.flatMap { $0.isEmpty ? nil : ProjectNotice.secretaryTitle($0) } ?? title, preview) }
-        guard let project, !project.isEmpty else { return (title, String(localized: "IAMCEO에서 확인해 주세요.")) }
+        let notice = ai.flatMap(SecretaryAiSwitchText.notice)
+        guard let project, !project.isEmpty else { return (title, notice ?? String(localized: "IAMCEO에서 확인해 주세요.")) }
         guard kind == "secretary_reply" else { return (project, title) }
-        return (ProjectNotice.secretaryTitle(project), String(localized: "메시지를 보냈어요"))
+        return (ProjectNotice.secretaryTitle(project), notice ?? String(localized: "메시지를 보냈어요"))
     }
     var projectID: String? {
         switch target {
@@ -54,9 +58,12 @@ struct MacNotificationTracker {
     private var secretaries: Set<String> = []
     /// 본 적 있는 직원(프로젝트:id). 명부에서 빠진 앞 비서의 글은 서버가 붙인 이름으로 안다.
     private var knownMembers: Set<String> = []
+    /// 0.5.0: 비서가 AI 전환 글로 이미 알린 사용 한도 카드(프로젝트:결재) → 그 비서.
+    private var announced: [String: String] = [:]
 
     mutating func seed(_ state: ProjectState) {
         let project = state.project.id
+        for message in state.messages { noteAnnounced(message, project: project) }
         for decision in state.decisions { decisions[key(project, decision.id)] = decision.status }
         for member in state.members { members[key(project, member.id)] = approvalState(member); noteKind(member, project: project) }
         for todo in state.todos { todos.insert(key(project, todo.id)) }
@@ -77,6 +84,7 @@ struct MacNotificationTracker {
             func recent(_ at: String) -> Bool { heardUntil.map { heard in parseISODate(at).map { $0 > heard } ?? false } ?? false }
             var fresh: [MacNotificationEvent] = []
             for member in state.members { noteKind(member, project: project) }
+            for message in state.messages { noteAnnounced(message, project: project) }
             for decision in state.decisions where recent(decision.createdAt) { if let event = note(decision, project: project) { fresh.append(event) } }
             for member in state.members where recent(member.updatedAt) { if let event = note(member, project: project) { fresh.append(event) } }
             for todo in state.todos where recent(todo.createdAt) { if let event = note(todo, project: project) { fresh.append(event) } }
@@ -86,6 +94,7 @@ struct MacNotificationTracker {
         }
         var found: [MacNotificationEvent] = []
         for member in state.members { noteKind(member, project: project) }
+        for message in state.messages { noteAnnounced(message, project: project) }
         for decision in state.decisions { if let event = note(decision, project: project) { found.append(event) } }
         for member in state.members { if let event = note(member, project: project) { found.append(event) } }
         for todo in state.todos { if let event = note(todo, project: project) { found.append(event) } }
@@ -118,6 +127,8 @@ struct MacNotificationTracker {
         let id = key(project, decision.id), previous = decisions[id]
         decisions[id] = decision.status
         guard decision.status == "open", previous != "open" else { return nil }
+        // 비서만 걸린 한도 카드는 비서의 글이 이미 알렸다. 팀원도 걸린 카드면 따로 알린다.
+        if let secretary = announced[id], decision.usageLimit?.memberIds.allSatisfy({ $0 == secretary }) == true { return nil }
         return MacNotificationEvent(kind: "decision", sourceID: decision.id, target: .inbox(projectId: project, decisionId: decision.id))
     }
     private mutating func note(_ member: Member, project: String) -> MacNotificationEvent? {
@@ -134,16 +145,24 @@ struct MacNotificationTracker {
     private mutating func note(_ message: Message, project: String) -> MacNotificationEvent? {
         let id = key(project, message.id)
         guard !reports.contains(id) else { return nil }
-        rememberReport(id); sawMessage(project, at: message.at)
+        rememberReport(id); sawMessage(project, at: message.at); noteAnnounced(message, project: project)
         // 0.3.0 비서 모드: 팀 소식 칸의 글(PM·팀장의 보고)은 알리지 않는다. 대표에게 갈 일은 비서가 대표 대화로 전한다(서버 푸시도 같다).
         guard !message.mine, !message.isTeamChannel else { return nil }
         let target = PushTarget.chat(projectId: project, memberId: message.memberId, messageId: message.id)
+        // 0.5.0: AI 전환 글은 서버가 정한 대로만 알린다.
+        if let ai = message.secretaryAi {
+            guard ai.alert != .silent, SecretaryAiSwitchText.notice(ai) != nil else { return nil }
+            return MacNotificationEvent(kind: "secretary_reply", sourceID: message.id, target: target, ai: ai)
+        }
         if ["완료", "막힘"].contains(message.kind) {
             return MacNotificationEvent(kind: message.kind == "완료" ? "report_complete" : "report_blocked", sourceID: message.id, target: target)
         }
         // 0.3.1(A12): 비서가 대표 대화에 쓴 답(완료·막힘이 아닌 대화 답도). 그 비서 칸을 보고 있으면 띄우지 않는다(isVisible).
         guard message.kind != "시스템", isSecretary(message, project: project) else { return nil }
         return MacNotificationEvent(kind: "secretary_reply", sourceID: message.id, target: target, decisionID: message.decisionId)
+    }
+    private mutating func noteAnnounced(_ message: Message, project: String) {
+        if message.secretaryAi != nil, let decision = message.decisionId, let member = message.memberId { announced[key(project, decision)] = member }
     }
     private mutating func noteKind(_ member: Member, project: String) {
         let id = key(project, member.id)
@@ -235,8 +254,8 @@ import UserNotifications
 
 @MainActor protocol MacNotificationDelivering {
     func requestPermission() async throws -> Bool
-    /// thread: 알림 센터에서 묶이는 이름(프로젝트마다). nil 이면 묶지 않는다.
-    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws
+    /// thread: 알림 센터에서 묶이는 이름(프로젝트마다). nil 이면 묶지 않는다. quiet: 소리와 배너 없이 알림 센터에만 남긴다.
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data, quiet: Bool) async throws
     /// An operating notice with its own fixed text (Tailscale is off). It opens nothing in particular.
     func deliverNotice(identifier: String, title: String, body: String) async throws
     func clear()
@@ -246,12 +265,12 @@ import UserNotifications
     func requestPermission() async throws -> Bool {
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
     }
-    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws {
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data, quiet: Bool) async throws {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         if let thread { content.threadIdentifier = thread }
-        content.sound = .default
+        if quiet { content.interruptionLevel = .passive } else { content.sound = .default }
         // Fixed copy and the project name only, plus the start of the assistant's message when the owner asked for it: no paths, credentials or terminal contents.
         content.userInfo = ["iamceoMac": metadata]
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
@@ -557,7 +576,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         let text = event.text(project: project, owner: owner, preview: preview)
         let thread = project?.isEmpty != false ? nil : event.projectID.map { ProjectNotice.thread(serverID: serverID, projectID: $0) }
         do {
-            try await delivery.deliver(identifier: "\(serverID):\(event.identifier)", title: text.title, body: text.body, thread: thread, metadata: metadata)
+            try await delivery.deliver(identifier: "\(serverID):\(event.identifier)", title: text.title, body: text.body, thread: thread, metadata: metadata, quiet: event.quiet)
         } catch { permissionNotice = friendlyLoadError(error, what: "Mac 알림", verb: "띄우지") }
     }
 
@@ -615,11 +634,12 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
             // The strip in the main window says the same; a banner on top of it would only repeat it.
             return await MainActor.run { self.enabled && !self.mainWindowInFront ? [.banner, .sound] : [] }
         }
+        let quiet = notification.request.content.interruptionLevel == .passive
         guard let data = notification.request.content.userInfo["iamceoMac"] as? Data,
               let envelope = try? JSONDecoder().decode(MacNotificationEnvelope.self, from: data) else { return [] }
         return await MainActor.run {
             guard self.enabled, self.store?.serverID == envelope.serverID else { return [] }
-            return self.isTargetVisible(envelope.target) ? [] : [.banner, .sound]
+            return self.isTargetVisible(envelope.target) ? [] : quiet ? [.list] : [.banner, .sound]
         }
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

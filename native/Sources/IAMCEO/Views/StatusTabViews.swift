@@ -98,7 +98,9 @@ struct StatusMachine: View {
                             ["\(HostStatusText.windowTitle(window)) \(UsageText.used(window))", HostStatusText.limitHint(window) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                         }.joined(separator: "\n"))
                         .accessibilityElement(children: .combine)
+                    SecretaryAiLimitLine(cli: row.cli)
                 }
+                SecretaryAiLimitLine(missingFrom: rows)
             }
             .padding(.vertical, 6)
         }
@@ -228,7 +230,9 @@ struct StatusLimitsCard: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { HomeDivider() }
                     provider(row, plan: CLIAccountText.plan(status?.accounts.first { $0.cli == row.cli }?.plan))
+                    SecretaryAiLimitLine(cli: row.cli)
                 }
+                SecretaryAiLimitLine(missingFrom: rows)
             }
             .sheet(isPresented: $accounts) {
                 AccountsUsageSheet()
@@ -385,7 +389,7 @@ extension HostStatus {
     static var sample: HostStatus {
         func later(_ hours: Double) -> String { ISO8601DateFormatter().string(from: Date().addingTimeInterval(hours * 3600 + 60)) }
         let gb = 1_073_741_824.0
-        return HostStatus(observedAt: later(0), hostName: "Mac mini", uptimeSec: 273_600, cpu: HostCPU(usagePct: 34, load1: 3.2, load5: 3, load15: 2.8, cores: 12),
+        var status = HostStatus(observedAt: later(0), hostName: "Mac mini", uptimeSec: 273_600, cpu: HostCPU(usagePct: 34, load1: 3.2, load5: 3, load15: 2.8, cores: 12),
                           memory: HostMemory(totalBytes: 32 * gb, usedBytes: 19.4 * gb, pressure: "normal"), disk: HostDisk(totalBytes: 994e9, freeBytes: 412e9, usedPct: 58.6),
                           server: HostServerInfo(version: AppVersion.version, startedAt: later(-52)),
                           limits: [UsageLimitWindow(provider: "claude", window: "five_hour", windowMinutes: 300, usedPct: 42, resetsAt: later(2)),
@@ -393,5 +397,9 @@ extension HostStatus {
                                    UsageLimitWindow(provider: "codex", window: "primary", windowMinutes: 300, usedPct: 12, resetsAt: later(4)),
                                    UsageLimitWindow(provider: "codex", window: "secondary", windowMinutes: 10_080, usedPct: 84, resetsAt: later(28))],
                           accounts: [HostAccount(cli: "claude", loggedIn: true, plan: "max"), HostAccount(cli: "codex", loggedIn: true, plan: "pro")])
+        #if DEBUG
+        SampleAiSwitch.launch?.addLimits(to: &status)
+        #endif
+        return status
     }
 }

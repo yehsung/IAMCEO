@@ -273,6 +273,7 @@ struct SettingsView: View {
         switch section {
         case .general: return Self.generalEdited(draft, base)
         case .ai: return RankSettingsEditing.signature(draft) != RankSettingsEditing.signature(base) || pendingEmptyCustom
+            || draft.secretaryAutoSwitch?.on != base.secretaryAutoSwitch?.on
         case .notifications: return draft.notifyMac != base.notifyMac || draft.notifyCliUpdates != base.notifyCliUpdates || macAlerts != baseMacAlerts
         #if os(iOS)
         case .widgets: return false
@@ -305,6 +306,8 @@ struct SettingsView: View {
                 // so the save bar and the section dots can be screenshotted.
                 if store.isDemo, loaded, LaunchOptions.arguments.contains("--settings-dirty"), let lead = Self.rankRows.first(where: { $0.cli == .claude && $0.key == "lead" }) {
                     draft.maxConcurrentTurns += 1
+                    // 비서 AI 자동 전환을 끄려는 때의 안내.
+                    if draft.secretaryAutoSwitch?.on == true { draft.secretaryAutoSwitch?.on = false }
                     customRanks.insert(lead.id)
                     setModel("opus 1m", for: lead)
                 }
@@ -774,6 +777,7 @@ struct SettingsView: View {
             }
             .id(AIGroup.accounts.rawValue)
             .overlay { highlight(.accounts) }
+            SecretaryAutoSwitchGroup(draft: $draft.secretaryAutoSwitch, saved: base.secretaryAutoSwitch, enabled: editable && !saving)
             ranksGroup
             // T(F6): 팀원·프로젝트·날짜별 사용량(Views/UsageView.swift). 옛 서버면 그리지 않는다.
             UsageGroup()
@@ -1434,6 +1438,7 @@ struct SettingsView: View {
             if edited.items != before.items { next.checks?.items = edited.items }
             if edited.text != before.text { next.checks?.text = edited.text }
         }
+        if let edited = mine.secretaryAutoSwitch, edited.on != previous.secretaryAutoSwitch?.on, next.secretaryAutoSwitch != nil { next.secretaryAutoSwitch?.on = edited.on }
         next = RankSettingsEditing.rebase(previous: previous, mine: mine, onto: next)
         base = edit.base; draft = next; store.setSettingsDraft(next)
         saveError = String(localized: "새 설정과 내 변경을 확인한 뒤 저장해 주세요.")
@@ -1566,6 +1571,7 @@ struct SettingsView: View {
         var parts = [settings.permissionMode, "\(settings.maxConcurrentTurns)", "\(settings.compactAtPct)", "\(settings.maxAwakeWorkers)", "\(settings.notifyMac)", "\(Int(settings.boardTidyHours.rounded()))", settings.reportLanguage ?? "",
                      settings.notifyCliUpdates.map { "\($0)" } ?? "", settings.idleSleepHours.map { "\($0)" } ?? "", settings.ownerAddress ?? "",
                      settings.checks.map { "\($0.items.rawValue)/\($0.text.rawValue)" } ?? ""]
+        if let on = settings.secretaryAutoSwitch?.on { parts.append("secretary-ai:\(on)") }
         parts += RankSettingsEditing.signature(settings)
         return parts.joined(separator: "|")
     }

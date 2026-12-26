@@ -433,6 +433,8 @@ struct ChatCompactNotes: View {
     func note(for member: Member, wide: Bool) -> ChatNote? {
         // 0.4.0: 비서가 막혔으면 입력칸 위의 카드가 까닭과 할 일을 말한다(같은 말을 두 번 하지 않는다).
         if member.id == store.secretaryMember?.id, store.secretarySetup?.blocks == true { return nil }
+        // 0.5.0: 비서가 사용 한도에 걸린 까닭과 할 일을 대화의 글이 이미 말했으면 띠를 겹치지 않는다.
+        if member.id == store.secretaryMember?.id, store.secretaryAiSwitch?.explainedInChat == true { return nil }
         let router = router
         let id = member.id
         let detailTitle = member.kind == "worker" ? String(localized: "팀원 보기") : String(localized: "\(store.rankTitle(member)) 보기")

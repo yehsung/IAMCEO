@@ -148,11 +148,13 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         let link = NotificationLink.parse(payload: notification.request.content.userInfo)
         guard let link else { completionHandler([]); return }
         let complete = PresentationReply(completionHandler)
+        // 0.5.0: 서버가 소리 없이 보낸 알림(비서의 AI 가 돌아왔다)은 앱을 켜 둔 동안에도 알림 센터에만 남긴다.
+        let quiet = notification.request.content.interruptionLevel == .passive
         Task { @MainActor in
             switch NotificationInbox.shared.presentation(for: link) {
             case .none: complete.handler([])
             case .list: complete.handler([.list])
-            case .banner: complete.handler([.banner, .list, .sound])
+            case .banner: complete.handler(quiet ? [.list] : [.banner, .list, .sound])
             }
             NotificationInbox.shared.receive(link, tapped: false)
         }

@@ -534,7 +534,7 @@ struct CountBadge: View {
     var body: some View {
         if count > 0 {
             Text("\(count)").font(CEFont.caption.weight(.semibold)).monospacedDigit()
-                .contentTransition(.numericText())
+                .ceRoll(count)
                 .animation(reduceMotion || !isMac ? nil : CEMotion.change, value: count)
                 .foregroundStyle(tone == .neutral ? CE.ink : countTextColor)
                 .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)

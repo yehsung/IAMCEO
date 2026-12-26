@@ -1157,7 +1157,7 @@ private extension InboxView {
             HStack(spacing: 7) {
                 Text("기다리는 결재").font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.ink)
                 Text(verbatim: "\(model.count)").font(.ceSystem(size: 15)).monospacedDigit().foregroundStyle(CE.ink3)
-                    .contentTransition(.numericText())
+                    .ceRoll(model.count)
                     .animation(reduceMotion ? nil : CEMotion.change, value: model.count)
             }
             .accessibilityElement(children: .combine)

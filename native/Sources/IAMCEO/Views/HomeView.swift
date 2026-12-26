@@ -1717,7 +1717,7 @@ struct HomeCard<Accessory: View, Content: View>: View {
                 Text(title).font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
                     .accessibilityAddTraits(.isHeader)
                 if let count, count > 0 {
-                    Text(verbatim: "\(count)").font(.ceSystem(size: 13)).monospacedDigit().foregroundStyle(CE.ink3).contentTransition(.numericText())
+                    Text(verbatim: "\(count)").font(.ceSystem(size: 13)).monospacedDigit().foregroundStyle(CE.ink3).ceRoll(count)
                         .accessibilityLabel("\(count)건")
                 }
                 if let meta, !meta.isEmpty { Text(meta).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1) }

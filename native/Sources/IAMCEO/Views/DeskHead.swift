@@ -126,7 +126,7 @@ private struct DeskStatusLine: View {
                     .transition(reduceMotion ? .opacity : .push(from: .bottom).combined(with: .opacity))
                 if status.others > 0 {
                     Text(verbatim: "+\(status.others)").font(.ceSystem(size: 12.5)).monospacedDigit().foregroundStyle(CE.ink3)
-                        .contentTransition(.numericText()).fixedSize()
+                        .ceRoll(status.others).fixedSize()
                 }
             }
             .frame(height: 17)

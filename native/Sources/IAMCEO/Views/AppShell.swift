@@ -1182,7 +1182,7 @@ private struct RailBadge: View {
     var body: some View {
         if count > 0 {
             Text("\(count)").font(.ceSystem(size: 12, weight: .semibold)).monospacedDigit()
-                .contentTransition(.numericText())
+                .ceRoll(count)
                 .animation(reduceMotion ? nil : CEMotion.change, value: count)
                 .foregroundStyle(danger ? CE.danger : CE.onAccent)
                 .padding(.horizontal, 7).frame(minWidth: 20, minHeight: 20)

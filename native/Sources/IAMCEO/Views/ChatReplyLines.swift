@@ -35,7 +35,7 @@ struct ChatReplyIndicators: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(lines) { status in
                     ChatReplyLine(status: status, secretaryThread: secretaryThread)
-                        .modifier(ChatArrivalEffect(arriving: true, mine: false, done: {}))
+                        .modifier(ChatArrivalEffect())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -119,7 +119,7 @@ private struct ChatReplyLine: View {
                 if calm { ChatTypingDots() } else { StatusDot(tone: line.tone, size: 8) }
                 if Self.showsLabel(line) {
                     Text(line.label).font(CEFont.tech(.footnote)).foregroundStyle(CE.ink2).lineLimit(2)
-                        .contentTransition(.numericText()).transition(.opacity)
+                        .ceRoll(line.phase).transition(.opacity)
                 }
             }
             .padding(.horizontal, 14)

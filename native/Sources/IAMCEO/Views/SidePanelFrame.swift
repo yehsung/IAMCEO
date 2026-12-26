@@ -412,7 +412,7 @@ struct SidePanelSection<Content: View>: View {
                     Text(title).font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2)
                     if let count {
                         Text(verbatim: "\(count)").font(.ceSystem(size: 13)).monospacedDigit().foregroundStyle(CE.ink3)
-                            .contentTransition(.numericText())
+                            .ceRoll(count)
                             .animation(reduceMotion ? nil : CEMotion.change, value: count)
                     }
                 }
@@ -682,7 +682,7 @@ struct PanelSwitcher: View {
                 Text(panel.title).font(.ceSystem(size: 13, weight: selected ? .semibold : .medium))
                 if badge.count > 0 {
                     Text(verbatim: "\(badge.count)").font(.ceSystem(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(CE.attention)
-                        .contentTransition(.numericText())
+                        .ceRoll(badge.count)
                 } else if badge.dot {
                     Circle().fill(badge.danger ? CE.danger : CE.attention).frame(width: 5, height: 5)
                 }

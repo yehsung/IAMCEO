@@ -149,14 +149,14 @@ test("14일 넘게 못 바꿨으면 켜기 전에 바꾸고, 인터넷이 안 �
 
 test("받다 서버가 다시 켜져도, 기다리는 이가 있으면 이어 받고 누구를 깨울지 안다", async () => {
   const t = setup(); t.s.reply = () => ({ send: 50_000, then: "stall" });
-  t.install.prepare(); t.install.wait("m1"); t.install.wait("m1"); t.install.wait("m2");
+  t.install.prepare(); t.install.wait("m1", "r1"); t.install.wait("m1", "r1"); t.install.wait("m2"); t.install.wait("m1", "r2");
   for (const until = Date.now() + 5_000; !existsSync(join(t.dir, "fetch", `${V1}.zip.part`)) && Date.now() < until;) await Bun.sleep(10);
   await Bun.sleep(50); t.install.stop(); await t.install.idle();
   expect(t.s.settled).toEqual([]);
   t.s.reply = null;
   const next = t.make(); next.boot(); await next.idle();
-  expect(next.current()!.version).toBe(V1); expect(next.takeWaiting()).toEqual(["m1", "m2"]); expect(next.waiting).toEqual([]);
-  expect(t.make().waiting).toEqual([]);
+  expect(next.current()!.version).toBe(V1); expect(next.takeWaiting()).toEqual([{ memberId: "m1", turns: ["r1", "r2"] }, { memberId: "m2", turns: [] }]); expect(next.waiting).toEqual([]);
+  const last = t.make(); expect(last.waiting).toEqual([]); last.wait("m1"); expect(last.takeWaiting()).toEqual([{ memberId: "m1", turns: [] }]);
 });
 
 test("IAMCEO_BROWSER_PATH 면 아무 데도 묻지 않고, 대표의 Chrome 이나 앱이 아닌 것은 거절한다", async () => {

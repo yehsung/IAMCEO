@@ -93,7 +93,8 @@ import { deliveryNoteCode, RESTORE_HELD_REASON } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
 import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
-import { jobAwaited, jobTurnOf } from "./mac-jobs.ts";
+import { jobAwaited } from "./mac-jobs.ts";
+import { wokenTurns } from "./turn-chain.ts";
 import { STOP_WAIT, stopCause } from "./member-stops.ts";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
 import { formatSystem, isResumeWork, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
@@ -1996,10 +1997,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         if (!inSkipped(end)) break;
         end = null;
       }
-      const carried = this.rows("SELECT d.id, d.kind, d.text FROM delivery_dispatch_items i JOIN deliveries d ON d.id = i.delivery_id WHERE i.dispatch_id = ?", next.run_id);
+      const carried = this.rows("SELECT d.id, d.kind, d.text, d.ref_type AS refType, d.ref_id AS refId FROM delivery_dispatch_items i JOIN deliveries d ON d.id = i.delivery_id WHERE i.dispatch_id = ?", next.run_id);
       const entry = this.getExecutionJournal(next.run_id);
-      // 0.5.0: 맡긴 일(run 의 job)이 끝나 깨운 글은 그 일을 맡긴 실행을 잇는다.
-      const woken = () => carried.some(d => { const turn = d.kind === "system" ? jobTurnOf(this, d.id) : null; return turn !== null && runs.some(run => run.runId === turn); });
+      // 0.5.0: 맡긴 일(run 의 job)이 끝나거나 기다리던 로그인·브라우저가 돼 깨운 글은 그 일을 맡기거나 부탁한 실행을 잇는다.
+      const woken = () => carried.some(d => wokenTurns(this, { id: d.id, kind: d.kind, refType: d.refType, refId: d.refId }).some(turn => runs.some(run => run.runId === turn)));
       if (!carried.some(d => continuesReplyRun({ id: d.id, kind: d.kind, text: d.text }, own, runs)) && !woken()) {
         // 핫픽스 C: 이은 마지막 실행이 뒤 작업을 남기고 닫혀 그 작업을 기다리는 동안 들어간 무관한 실행(그사이 온 지시·알림)은 창을 닫지 않는다.
         // 그 작업 뒤에 Claude 가 스스로 연 턴에서 쓴 답을 세야 한다. 그 실행이 돈 구간에 쓴 글은 그 실행의 것이라 답으로 세지 않는다.

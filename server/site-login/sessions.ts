@@ -18,6 +18,7 @@ import type { Decision, Member, SiteLoginBy, SiteLoginFields, SiteLoginFrame, Si
 import { formatSystem } from "../delivery-text.ts";
 import { serverCards, type ServerCard, type ServerCardOutcome } from "../server-cards.ts";
 import { ApiError, type Store } from "../store.ts";
+import { executionAt } from "../turn-chain.ts";
 import { cleanReason, hostOf, registrableDomain, safeOrigin, siteUrl } from "./address.ts";
 import { BrowserGone, PageFailed, type BrowserProblem, type BrowserReady, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "./port.ts";
 import { alreadyIn, baselineOf, judge, verdict, type Baseline, type Proof } from "./judge.ts";
@@ -45,8 +46,8 @@ export interface SiteLoginPort {
   allowLocal?: boolean;
   /** 카드를 올렸다(팀 소식 글, 팀장의 '답 기다림', 이 Mac 의 알림). */
   asked(member: Member, decision: Decision): void;
-  /** 팀장에게 시스템 글을 넣고 깨운다. */
-  tell(memberId: string, text: string): void;
+  /** 팀장에게 시스템 글을 넣고 깨운다. turns 는 그 팀장이 이 로그인을 부탁한 실행들. */
+  tell(memberId: string, text: string, turns: readonly string[]): void;
 }
 
 /**
@@ -67,6 +68,8 @@ export const BROWSER_PROBLEM: Readonly<Record<BrowserProblem, string>> = {
 };
 const refuse = (status: number, code: ErrorCode): ApiError => new ApiError(status, ERROR_CODES[code].ko, code);
 const noWay = (status: number, code: ErrorCode): ApiError => new ApiError(status, `${ERROR_CODES[code].ko}.${OTHER_WAY}`, code);
+/** 팀장 하나가 같은 로그인을 부탁한 실행을 이만큼 적는다. */
+const TURNS_MAX = 20;
 const token = (): string => randomBytes(12).toString("base64url");
 const mark = (): string => randomBytes(9).toString("hex");
 const wipe = (bytes: Uint8Array): void => { bytes.fill(0); };
@@ -195,13 +198,13 @@ export class SiteLogins {
     this.raise(member, { loginUrl, returnUrl, reason, origin, domain: registrableDomain(host), newSite: !this.known(origin), fields: { id: false, password: false }, before: { login: { origin, path, form: false, code: false, logout: false, at: false } } });
     return `대표에게 ${host} 에 직접 로그인해 달라는 카드를 올렸다. 이 턴을 여기서 끝낸다. 대표가 로그인했다고 누르면 [시스템] 글로 깨운다. 아이디·비밀번호·인증번호를 ask·post·todo 로 묻지 않는다`;
   }
-  private raise(member: Member, target: Omit<Card["target"], "memberId" | "wrongAt" | "asked" | "browser">): void {
+  private raise(member: Member, target: Omit<Card["target"], "memberId" | "wrongAt" | "asked" | "browser" | "turns">): void {
     const { store } = this.port, project = store.requireProject(member.projectId);
     if (project.archived || this.closed) throw refuse(409, "ask_project_archived");
     // name 은 글에 쓰지 않는다. 0.4.0 앱의 사전(chat.site_login_new)이 찾으므로 값은 계속 보낸다.
     const params = { host: hostOf(target.origin), name: member.name, reason: target.reason };
     const card = store.transaction(() => {
-      const card = serverCards(store).ask({ kind: "site_login", target: { memberId: member.id, ...target, ...this.mine(), wrongAt: [], asked: 0 },
+      const card = serverCards(store).ask({ kind: "site_login", target: { memberId: member.id, ...target, ...this.mine(), wrongAt: [], asked: 0, turns: this.asking(member) },
         decision: { projectId: member.projectId, memberId: member.id, who: member.name, title: "", detail: "",
           options: [{ k: "done", label: "" }, { k: "skip", label: "" }],
           texts: { text: this.words({ ...target, ...this.mine() }), options: { done: { label: textRef("card.site_login.option_done") }, skip: { label: textRef("card.site_login.option_skip") } } } } });
@@ -241,7 +244,7 @@ export class SiteLogins {
       const row = this.row(card.decisionId);
       if (row.told === problem) continue;
       row.told = problem;
-      for (const to of this.askers(card)) this.port.tell(to, formatSystem(`${hostOf(card.target.origin)} 로그인 카드가 기다리는 중이다. ${BROWSER_PROBLEM[problem]}. 대표의 카드에도 그렇게 보이고, 되면 저절로 이어진다. 그동안 로그인 없이 되는 일을 먼저 한다.`));
+      for (const to of this.askers(card)) this.wake(card, to, formatSystem(`${hostOf(card.target.origin)} 로그인 카드가 기다리는 중이다. ${BROWSER_PROBLEM[problem]}. 대표의 카드에도 그렇게 보이고, 되면 저절로 이어진다. 그동안 로그인 없이 되는 일을 먼저 한다.`));
     }
   }
   /** 부탁한 팀장과 함께 기다리는 팀장. */
@@ -249,6 +252,12 @@ export class SiteLogins {
     const { store } = this.port, { memberId, waiting = [] } = this.card(card.decisionId).target;
     return [...new Set([(store.getMember(memberId) ?? store.getConductor(card.projectId))?.id, ...waiting.filter(id => store.getMember(id))])].filter((id): id is string => !!id);
   }
+  /** 이 팀장이 이 로그인을 부탁한 실행들에 지금 실행을 더한다. 기다리는 사이 다른 일의 턴에서 또 부탁할 수 있다. */
+  private asking(member: Member, turns: Card["target"]["turns"] = {}): NonNullable<Card["target"]["turns"]> {
+    const run = executionAt(this.port.store, member.id, new Date().toISOString())?.runId, had = turns[member.id] ?? [];
+    return run && !had.includes(run) ? { ...turns, [member.id]: [...had, run].slice(-TURNS_MAX) } : turns;
+  }
+  private wake(card: Card, to: string, text: string): void { this.port.tell(to, text, this.card(card.decisionId).target.turns?.[to] ?? []); }
   /** 받는 동안 올린 카드의 주소를 처음으로 열어 본다. */
   private look(card: Card): void {
     const id = card.decisionId, row = this.row(id), { loginUrl, returnUrl } = card.target;
@@ -276,7 +285,7 @@ export class SiteLogins {
   private withdraw(card: Card, why: string): void {
     this.port.store.transaction(() => {
       if (!serverCards(this.port.store).withdraw(card.decisionId, textRef("card.site_login_gone"))) return;
-      for (const to of this.askers(card)) this.port.tell(to, formatSystem(`${hostOf(card.target.origin)} 로그인 카드를 거두었다. ${why}.`));
+      for (const to of this.askers(card)) this.wake(card, to, formatSystem(`${hostOf(card.target.origin)} 로그인 카드를 거두었다. ${why}.`));
       serverCards(this.port.store).retarget(card, { waiting: [] }, true);
     });
   }
@@ -284,8 +293,8 @@ export class SiteLogins {
   private same(member: Member, match: (card: Card) => boolean): string | null {
     const found = serverCards(this.port.store).list("site_login", member.projectId).find(card => match(card) && (card.state === "running" || card.state === "asked" && this.port.store.getDecision(card.decisionId)?.status === "open"));
     if (!found) return null;
-    const { memberId, waiting = [], origin } = found.target;
-    if (member.id !== memberId && !waiting.includes(member.id)) serverCards(this.port.store).retarget(found, { waiting: [...waiting, member.id] }, true);
+    const { memberId, waiting = [], origin } = found.target, joins = member.id !== memberId && !waiting.includes(member.id), turns = this.asking(member, found.target.turns);
+    if (joins || turns !== found.target.turns) serverCards(this.port.store).retarget(found, { ...(joins ? { waiting: [...waiting, member.id] } : {}), turns }, true);
     return `${hostOf(origin)} 로그인 카드가 이미 올라가 있다. 이 턴을 여기서 끝내고 기다린다. 로그인이 끝나거나 카드가 닫히면 [시스템] 글로 깨운다`;
   }
   /** 대표가 방금 '로그인하지 않기'를 고른 곳이면 그 답 글. 대표가 이 프로젝트에 새로 말하면 다시 물을 수 있다. */
@@ -595,7 +604,7 @@ export class SiteLogins {
   private done(card: Card, by: SiteLoginBy): void {
     const { origin } = this.card(card.decisionId).target, cards = serverCards(this.port.store);
     for (const { id, wrongAt, unsureAt, codeAt } of this.cardsAt(origin)) if (wrongAt.length || unsureAt?.length || codeAt?.length) cards.retarget(this.card(id), { wrongAt: [], unsureAt: [], codeAt: [] });
-    for (const to of this.askers(card)) this.port.tell(to, formatSystem(`${hostOf(origin)} 로그인이 끝났다.${by === "owner_said" ? " 서버는 확인하지 못했고 대표가 됐다고 했다. 로그인 화면이 다시 나오면 또 부탁하지 말고 무엇이 보이는지 보고한다." : ""} ${this.resume()} 하던 일을 이어서 한다. 로그인 말고 다른 일의 허락은 아니다.`));
+    for (const to of this.askers(card)) this.wake(card, to, formatSystem(`${hostOf(origin)} 로그인이 끝났다.${by === "owner_said" ? " 서버는 확인하지 못했고 대표가 됐다고 했다. 로그인 화면이 다시 나오면 또 부탁하지 말고 무엇이 보이는지 보고한다." : ""} ${this.resume()} 하던 일을 이어서 한다. 로그인 말고 다른 일의 허락은 아니다.`));
   }
 
   /** 카드가 로그인 없이 닫혔다. 카드를 올린 팀장에게는 보통 결재 길로 가고, 함께 기다리던 팀장에게는 여기서 알린다. */
@@ -604,7 +613,7 @@ export class SiteLogins {
     if (!card || !waiting.length || card.state === "done" || card.state === "running" || !this.isOver(card)) return;
     this.port.store.transaction(() => {
       serverCards(this.port.store).retarget(card, { waiting: [] }, true);
-      for (const to of waiting) if (this.port.store.getMember(to)) this.port.tell(to, formatSystem(`기다리던 ${hostOf(card.target.origin)} 로그인 카드가 로그인하지 않고 닫혔다. 로그인 없이 되는 길을 찾고, 없으면 무엇을 못 하는지 보고한다.`));
+      for (const to of waiting) if (this.port.store.getMember(to)) this.wake(card, to, formatSystem(`기다리던 ${hostOf(card.target.origin)} 로그인 카드가 로그인하지 않고 닫혔다. 로그인 없이 되는 길을 찾고, 없으면 무엇을 못 하는지 보고한다.`));
     });
   }
 

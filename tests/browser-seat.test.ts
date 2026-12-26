@@ -10,7 +10,9 @@ import { BROWSER_LIMITS, type OwnBrowserOptions } from "../server/site-browser/b
 import { homeIp } from "../server/site-browser/guard.ts";
 import { peekEnd } from "../server/site-browser/page-facts.ts";
 import { bring, BrowserTeam, type TeamPort } from "../server/site-browser/team.ts";
+import { chainDeliveryIds } from "../server/turn-chain.ts";
 import { FakeChrome } from "./site-browser-fixture.ts";
+import { secretaryOn, withWorker } from "./secretary-fixture.ts";
 import { until } from "./site-login-fixture.ts";
 
 setDefaultTimeout(20_000);
@@ -373,6 +375,19 @@ describe("준비", () => {
     await until(() => told.length === 1, "깨움"); expect([asked, told[0]!.startsWith("a [시스템] 전용 브라우저가 준비됐다")]).toEqual([1, true]);
     // 둘 다 있으면 바로 깨우고, 기다리는 이가 없으면 아무것도 받지 않는다.
     two.browser.install.wait("b"); two.team.settled(null); expect(told).toHaveLength(2); two.team.settled(null); expect([told.length, asked]).toEqual([2, 1]);
+  });
+  test("다 받아 깨운 턴은 브라우저를 부른 턴이 받은 지시에 이어진다", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-seat-"))); cleanup.push(() => rmSync(home, { recursive: true, force: true }));
+    let give = (_: Response) => {}; const sent = new Promise<Response>(done => { give = done; }), browser = new FakeChrome().browser(home);
+    const t = await secretaryOn({ siteLogin: { browser, agent: new AgentInstall({ dir: browser.dir, sha256, platform: () => "mac-arm64", fetch: () => sent }) } }), lead = await withWorker(t, "가격 조사", "price");
+    Reflect.get(t.orch.browserTeam!, "limits").prepareMs = 20;
+    const { delivery } = await t.orch.assign(t.project.id, lead.handle, { text: "가격표를 모은다" }); await until(() => t.runner.isBusy(lead.id), "일하는 중");
+    expect(JSON.stringify(await t.call(lead, "browser", { action: "read" }))).toContain("받는 중이다"); t.runner.end(lead.id);
+    await until(() => t.store.listPendingExecutions().every(run => run.memberId !== lead.id), "턴 끝"); give(new Response(body));
+    // 앞에 끼어든 턴(보고 보완)은 끝낸다.
+    await until(() => { const mine = !!t.runner.textsTo(lead.id).at(-1)?.includes("전용 브라우저가 준비됐다"); if (!mine && t.runner.isBusy(lead.id)) t.runner.end(lead.id); return mine; }, "깨움");
+    const run = t.store.listPendingExecutions().find(one => one.memberId === lead.id)!; expect(run.deliveryIds).not.toContain(delivery.id);
+    expect([...chainDeliveryIds(t.store, lead.id, [run])]).toContain(delivery.id);
   });
 });
 

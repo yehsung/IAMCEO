@@ -1,10 +1,10 @@
 // 대화창에서 사이트 로그인: 카드 올리기부터 팀장을 깨우기까지(server/site-login/sessions.ts, cards/site-login.ts). 브라우저만 가짜다.
-import type { SiteLoginFields, SiteLoginState } from "../shared/types.ts";
+import type { Member, SiteLoginFields, SiteLoginState } from "../shared/types.ts";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { serverCards } from "../server/server-cards.ts";
-import { withWorker } from "./secretary-fixture.ts";
-import { bytes, CODE, codeOf, DATA, FakeSite, HOST, LOGIN, loginFixture, ORIGIN, page, PASSWORD, signIn, until, WHO } from "./site-login-fixture.ts";
+import { ownerSays, withWorker } from "./secretary-fixture.ts";
+import { bytes, CODE, codeOf, DATA, FakeSite, HOST, LOGIN, loginFixture, type LoginFixture, ORIGIN, page, PASSWORD, signIn, until, WHO } from "./site-login-fixture.ts";
 
 setDefaultTimeout(20_000);
 const names = (t: Awaited<ReturnType<typeof loginFixture>>, member = t.lead) => listAgentTools(t.store.requireMember(member.id), t.orch).map(tool => tool.name);
@@ -108,6 +108,87 @@ describe("카드", () => {
     t.site.here = false;
     expect(names(t, t.pm)).not.toContain("site_login");
   });
+});
+
+describe("로그인으로 깬 턴의 보고는 로그인을 부탁한 일의 요청에 붙는다", () => {
+  /** 이 글을 받은 턴이 돌 때까지. 그 앞에 끼어든 다른 턴(보고 보완, 앞 일의 소식)은 끝낸다. */
+  const woken = (t: LoginFixture, to: Member, what: string) => until(() => {
+    if (!t.runner.isBusy(to.id)) return false;
+    if (t.runner.textsTo(to.id).at(-1)?.includes(what)) return true;
+    t.runner.end(to.id);
+    return false;
+  }, `'${what}' 글을 받은 턴`);
+  /** 대표의 요청 하나를 PM 이 이 팀장에게 맡겨 일하는 중이 되게 한다. */
+  const handed = async (t: LoginFixture, to: Member, text: string) => {
+    for (let i = 0; i < 10 && t.runner.isBusy(t.secretary.id); i++) { t.runner.end(t.secretary.id); await Bun.sleep(30); }
+    const said = await ownerSays(t, text), { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
+    t.runner.end(t.secretary.id);
+    await woken(t, t.pm, `#${request.id}`);
+    await t.orch.assign(t.project.id, to.handle, { text, requestId: request.id }, t.store.requireMember(t.pm.id));
+    t.runner.end(t.pm.id);
+    await woken(t, to, text);
+    return request.id;
+  };
+  const finish = (t: LoginFixture, who: Member, title: string) => t.orch.recordPost(t.store.requireMember(who.id), { kind: "완료", title });
+  const report = (t: LoginFixture, id: string) => { const { stage, links } = t.orch.ownerRequest(t.project.id, id); return [stage, ...links.map(link => link.reportedKind)]; };
+
+  test("카드를 올린 팀장과 함께 기다리던 팀장의 완료가 저마다 자기 요청에 붙는다", async () => {
+    const t = await loginFixture(), other = await withWorker(t, "지도 정리", "map");
+    const mine = await handed(t, t.lead, "거래 자료를 받아 정리해 주세요"), card = await t.card();
+    t.runner.end(t.lead.id);
+    const theirs = await handed(t, other, "거래처 지도를 만들어 주세요");
+    await t.ask({}, other);
+    // 기다리기로 한 것은 진행 글로 남기고 턴을 끝낸다.
+    await t.orch.recordPost(other, { kind: "진행", title: "로그인을 기다립니다" });
+    t.runner.end(other.id);
+    expect((await t.send(card.id, PASSWORD)).phase).toBe("done");
+    for (const who of [t.lead, other]) await woken(t, who, `${HOST} 로그인이 끝났다`);
+    expect([report(t, mine), report(t, theirs)]).toEqual([["in_progress", null], ["in_progress", null]]);
+    await finish(t, t.lead, "거래 자료를 정리했습니다");
+    expect([report(t, mine), report(t, theirs)]).toEqual([["reported", "완료"], ["in_progress", null]]);
+    await finish(t, other, "거래처 지도를 만들었습니다");
+    expect(report(t, theirs)).toEqual(["reported", "완료"]);
+  }, 30_000);
+
+  test("기다리는 사이 다른 턴을 돌았어도 부탁한 턴의 요청에 붙고, 카드가 로그인 없이 닫혀도 함께 기다리던 팀장의 보고가 붙는다", async () => {
+    const t = await loginFixture(), other = await withWorker(t, "지도 정리", "map");
+    const mine = await handed(t, t.lead, "거래 자료를 받아 정리해 주세요"), first = await t.card();
+    t.runner.end(t.lead.id);
+    await t.orch.assign(t.project.id, t.lead.handle, { text: "오래된 메모 정리", urgent: true });
+    await woken(t, t.lead, "오래된 메모");
+    await finish(t, t.lead, "메모를 정리했습니다");
+    expect(report(t, mine)).toEqual(["in_progress", null]);
+    t.runner.end(t.lead.id);
+    expect((await t.send(first.id, PASSWORD)).phase).toBe("done");
+    await woken(t, t.lead, `${HOST} 로그인이 끝났다`);
+    await finish(t, t.lead, "거래 자료를 정리했습니다");
+    expect(report(t, mine)).toEqual(["reported", "완료"]);
+    t.runner.end(t.lead.id);
+
+    t.site.signed = false; t.logins.forget();
+    const second = await t.card(), theirs = await handed(t, other, "거래처 지도를 만들어 주세요");
+    await t.ask({}, other);
+    await t.orch.recordPost(other, { kind: "진행", title: "로그인을 기다립니다" });
+    t.runner.end(other.id);
+    await t.orch.answerDecision(second.id, { choice: "skip" });
+    await woken(t, other, "로그인하지 않고 닫혔다");
+    await finish(t, other, "공개된 자료로 지도를 만들었습니다");
+    expect(report(t, theirs)).toEqual(["reported", "완료"]);
+  }, 30_000);
+
+  test("두 요청이 같은 로그인을 기다렸으면 어느 요청의 보고인지 정하지 않고 PM 에게 묻는다", async () => {
+    const t = await loginFixture(), one = await handed(t, t.lead, "거래 자료를 받아 정리해 주세요"), card = await t.card();
+    t.runner.end(t.lead.id);
+    const two = await handed(t, t.lead, "세금 자료도 받아 주세요");
+    for (let i = 0; i < 2; i++) expect(JSON.stringify(await t.ask())).toContain("이미 올라가 있다");
+    await t.orch.recordPost(t.lead, { kind: "진행", title: "로그인을 기다립니다" });
+    t.runner.end(t.lead.id);
+    expect((await t.send(card.id, PASSWORD)).phase).toBe("done");
+    await woken(t, t.lead, `${HOST} 로그인이 끝났다`);
+    await finish(t, t.lead, "자료를 받았습니다");
+    expect([report(t, one), report(t, two)]).toEqual([["in_progress", null], ["in_progress", null]]);
+    await until(() => [...t.runner.textsTo(t.pm.id), ...t.store.listPending(t.pm.id).map(d => d.text)].some(x => x.includes("자료를 받았습니다") && x.includes(one) && x.includes(two)), "PM 에게 두 요청을 적어 넘김");
+  }, 30_000);
 });
 
 describe("'로그인하지 않기' 답이 늦거나 멈춘 때에도 누가 요청했는지 말하지 않는다", () => {

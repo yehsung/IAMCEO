@@ -30,8 +30,10 @@ export interface TeamPort {
   sessionKey(memberId: string): string;
   /** 이 직원의 턴이 이어지는 중인가. 그동안은 끄지 않는다. */
   busy(memberId: string): boolean;
-  /** 준비가 끝났다고 직원을 깨운다. */
-  tell(memberId: string, text: string): void;
+  /** 준비가 끝났다고 직원을 깨운다. turns 는 그 직원이 브라우저를 부른 실행들. */
+  tell(memberId: string, text: string, turns: readonly string[]): void;
+  /** 이 직원의 지금 실행. */
+  turnOf?(memberId: string): string | null;
   /** 이 Mac 의 메모리가 정말 모자란가. */
   tight?(): Promise<boolean>;
   limits?: Partial<Record<keyof typeof TEAM_LIMITS, number>>;
@@ -158,7 +160,7 @@ export class BrowserTeam {
     const now = problem ? { ready: false as const, problem } : this.ready();
     if (!now.ready && !now.problem) return;
     const text = now.ready ? "[시스템] 전용 브라우저가 준비됐다. browser 도구로 하던 웹 일을 이어서 한다." : `[시스템] ${PROBLEM[now.problem!]}. 웹 없이 되는 일을 먼저 하고, 못 하는 것과 까닭을 보고한다.`;
-    for (const memberId of install.takeWaiting()) this.port.tell(memberId, text);
+    for (const { memberId, turns } of install.takeWaiting()) this.port.tell(memberId, text, turns);
   }
   private async prepare(memberId: string): Promise<void> {
     const until = Date.now() + this.limits.prepareMs;
@@ -166,7 +168,7 @@ export class BrowserTeam {
     if (!now.ready && !now.problem) { await Promise.all([this.port.browser.settle(this.limits.prepareMs), this.port.agent.settle(until - Date.now())]); now = this.ready(); }
     if (now.ready) return;
     if (now.problem) throw new Say(`${PROBLEM[now.problem]}. 웹 없이 되는 일을 먼저 하고, 못 하는 것과 까닭을 보고한다`);
-    this.port.browser.install.wait(memberId);
+    this.port.browser.install.wait(memberId, this.port.turnOf?.(memberId));
     throw new Say(getting(this.port.browser.prepare()));
   }
 

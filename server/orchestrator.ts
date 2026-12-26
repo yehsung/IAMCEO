@@ -175,7 +175,7 @@ import { remindForget } from "./forget-follow.ts";
 import { notesOn } from "./project-notes.ts";
 import { mayRecall } from "./recall-may.ts";
 import { maySchedule, promisesOn, talkRoleOf, type ScheduleOfferArgs } from "./schedule-tool.ts";
-import { chainDeliveryIds } from "./turn-chain.ts";
+import { chainDeliveryIds, executionAt, wakeTurnsRef } from "./turn-chain.ts";
 import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
 import { isMemoryNotice } from "./owner-memory-text.ts";
 import { isStorageFull } from "./storage-errors.ts";
@@ -1354,10 +1354,11 @@ export class Orchestrator implements OrchestratorApi {
       sendOwner: (projectId, req, note) => this.ownerFlows.sendGitHub(projectId, req, note),
     });
     this.siteBrowser = deps.siteLogin?.browser instanceof OwnBrowser ? deps.siteLogin.browser : null;
-    const wake = (memberId: string, text: string) => {
+    // turns 는 이 로그인이나 브라우저를 부탁한 실행이다. 깬 턴의 보고가 그 실행이 받은 요청에 붙게 글에 적어 둔다.
+    const wake = (memberId: string, text: string, turns: readonly string[]) => {
       const member = this.store.getMember(memberId);
       if (!member) return;
-      this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true });
+      this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true, refId: wakeTurnsRef(turns) });
       queueMicrotask(() => { if (!this.closed) void this.pump(memberId); });
     };
     const { browser: own = NO_BROWSER, aside = { ...NO_BROWSER, prepare: () => ({ ready: false as const, problem: "no_aside" as const }) }, agent, ...login } = deps.siteLogin ?? {};
@@ -1365,7 +1366,7 @@ export class Orchestrator implements OrchestratorApi {
     this.chosenBrowser = new ChosenBrowser({ own, aside, choice });
     const sizes = new Map<string, { tokens: number; drops: number }>();
     this.browserTeam = this.siteBrowser && agent ? new BrowserTeam({
-      browser: this.siteBrowser, agent, tell: wake,
+      browser: this.siteBrowser, agent, tell: wake, turnOf: memberId => executionAt(this.store, memberId, new Date().toISOString())?.runId ?? null,
       tight: async () => { const text = await runHostCommand(MEMORY_PRESSURE); return text !== null && parsePressure(text) === "critical"; },
       // 대화가 새로 열렸거나 압축되면 앞서 준 화면은 AI 에게 없다.
       // CLI 가 스스로 압축한 것은 서버가 모를 수 있어, 앞서 잰 문맥이 크게 준 것도 압축으로 본다.

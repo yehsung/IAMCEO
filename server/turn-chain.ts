@@ -10,13 +10,24 @@ const SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의/;
 /** chainDeliveryIds 가 앞 실행을 거슬러 올라가는 단계 한도(결재 답 → 그 결재를 연 실행 → … 가 끝없이 이어지지 않게). */
 const TURN_CHAIN_MAX = 6;
 
+/** 서버가 깨우는 글의 refId 에 적는, 그 글이 잇는 앞 실행들(사이트 로그인·전용 브라우저를 기다린 턴). refType 은 비운다. */
+const WAKE_TURNS = "turns:";
+export function wakeTurnsRef(runIds: readonly string[]): string | null { return runIds.length ? WAKE_TURNS + runIds.join(",") : null; }
+/** 이 시스템 글이 깨워 이어 가는 앞 실행들: 기다리던 로그인·브라우저가 됐거나, 맡긴 일이 끝났다. */
+export function wokenTurns(store: Pick<Store, "db">, delivery: { id: string; kind: string; refType?: string | null; refId?: string | null }): string[] {
+  if (delivery.kind !== "system") return [];
+  if (!delivery.refType && delivery.refId?.startsWith(WAKE_TURNS)) return delivery.refId.slice(WAKE_TURNS.length).split(",");
+  const turn = jobTurnOf(store, delivery.id);
+  return turn ? [turn] : [];
+}
+
 /** 이 팀장이 at 에 돌던(또는 그 직전에 시작한) 실행. 결재를 연 실행을 찾을 때 쓴다. */
 export function executionAt(store: Store, memberId: string, at: string): ExecutionJournal | null {
   const row = store.db.query("SELECT run_id FROM execution_journal WHERE member_id = ? AND created_at <= ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(memberId, at) as { run_id: string } | null;
   return row ? store.getExecutionJournal(row.run_id) : null;
 }
 
-/** 이 실행들에 실린 전달과, 보고 보완·결재 답·맡긴 일의 끝으로 그 실행들이 이어 가는 앞 실행의 전달(flows/secretary.ts turnDeliveryIds 의 몸). 실행을 닫은 뒤면 부르는 쪽이 그 턴의 전달을 준다. */
+/** 이 실행들에 실린 전달과, 보고 보완·결재 답·맡긴 일의 끝·기다리던 로그인으로 그 실행들이 이어 가는 앞 실행의 전달(flows/secretary.ts turnDeliveryIds 의 몸). 실행을 닫은 뒤면 부르는 쪽이 그 턴의 전달을 준다. */
 export function chainDeliveryIds(store: Store, memberId: string, runs: readonly Pick<ExecutionJournal, "runId" | "deliveryIds">[]): Set<string> {
   const member = { id: memberId };
   const ids = new Set(runs.flatMap(run => run.deliveryIds));
@@ -28,18 +39,20 @@ export function chainDeliveryIds(store: Store, memberId: string, runs: readonly 
       if (checked.has(id)) continue;
       checked.add(id);
       const delivery = store.getDelivery(id);
-      let run: ExecutionJournal | null = null;
+      let before: (ExecutionJournal | null)[] = [];
       if (delivery?.kind === "system") {
-        // 0.5.0: 맡긴 일이 끝나 깨운 글이면 그 일을 맡긴 실행을 잇는다.
-        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1] ?? jobTurnOf(store, delivery.id);
-        run = source ? store.getExecutionJournal(source) : null;
+        // 0.5.0: 맡긴 일이 끝나거나 기다리던 로그인·브라우저가 돼 깨운 글이면 그 일을 맡기거나 부탁한 실행을 잇는다.
+        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1];
+        before = (source ? [source] : wokenTurns(store, delivery)).map(id => store.getExecutionJournal(id));
       } else if (delivery?.kind === "answer" && (delivery.refType === "decision" || partialAnswerOf(delivery))) {
         const decision = store.getDecision(partialAnswerOf(delivery)?.decisionId ?? delivery.refId ?? "");
-        run = decision?.memberId === member.id ? executionAt(store, member.id, decision.createdAt) : null;
+        before = [decision?.memberId === member.id ? executionAt(store, member.id, decision.createdAt) : null];
       }
-      if (!run || run.memberId !== member.id || seen.has(run.runId)) continue;
-      seen.add(run.runId);
-      for (const earlier of run.deliveryIds) if (!ids.has(earlier)) { ids.add(earlier); grew = true; }
+      for (const run of before) {
+        if (!run || run.memberId !== member.id || seen.has(run.runId)) continue;
+        seen.add(run.runId);
+        for (const earlier of run.deliveryIds) if (!ids.has(earlier)) { ids.add(earlier); grew = true; }
+      }
     }
     if (!grew) break;
   }

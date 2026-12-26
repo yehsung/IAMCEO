@@ -23,7 +23,7 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 export const INSTALL_LIMITS = { freeBytes: 3 * 1024 ** 3, zipBytes: 1024 ** 3, stallMs: 30_000, retryMs: [5_000, 30_000, 120_000], againMs: 60_000, dailyMs: DAY, staleMs: 14 * DAY, pieceMs: 3 * DAY } as const;
 
 /** <home>/browser/state.json. 비밀 값과 주소는 없다. */
-export interface InstallState { version?: string; checkedAt?: number; /** 새 판이 있는 것을 안 때. */ newerSince?: number; /** 이 Mac 에서 켜지지 않은 판. */ bad: string[]; /** 다 받으면 깨울 팀장. */ waiting: string[] }
+export interface InstallState { version?: string; checkedAt?: number; /** 새 판이 있는 것을 안 때. */ newerSince?: number; /** 이 Mac 에서 켜지지 않은 판. */ bad: string[]; /** 다 받으면 깨울 팀장. */ waiting: string[]; /** 깨울 팀장마다 브라우저를 부른 실행. */ turns?: Record<string, string[]> }
 export interface InstallOptions {
   /** <home>/browser. */
   dir: string;
@@ -110,7 +110,8 @@ export class BrowserInstall {
     let got: Partial<InstallState> = {};
     try { got = JSON.parse(readFileSync(join(this.options.dir, "state.json"), "utf8")) as Partial<InstallState>; } catch { /* 처음 */ }
     const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [], time = (value: unknown) => typeof value === "number" ? value : undefined;
-    return { version: typeof got.version === "string" && VERSION.test(got.version) ? got.version : undefined, checkedAt: time(got.checkedAt), newerSince: time(got.newerSince), bad: strings(got.bad), waiting: strings(got.waiting) };
+    return { version: typeof got.version === "string" && VERSION.test(got.version) ? got.version : undefined, checkedAt: time(got.checkedAt), newerSince: time(got.newerSince), bad: strings(got.bad), waiting: strings(got.waiting),
+      turns: Object.fromEntries(Object.entries(got.turns ?? {}).map(([id, runs]) => [id, strings(runs)])) };
   }
   private save(patch: Partial<InstallState>): void {
     this.state = { ...this.state, ...patch };
@@ -125,9 +126,17 @@ export class BrowserInstall {
     return dir;
   }
   /** 다 받으면 깨울 이로 적어 둔다. 서버가 다시 켜져도 남는다. */
-  wait(memberId: string): void { if (!this.state.waiting.includes(memberId)) this.save({ waiting: [...this.state.waiting, memberId].slice(-50) }); }
-  /** 기다리던 이를 꺼낸다(비운다). */
-  takeWaiting(): string[] { const { waiting } = this.state; if (waiting.length) this.save({ waiting: [] }); return waiting; }
+  wait(memberId: string, turn: string | null = null): void {
+    const { waiting, turns = {} } = this.state, had = turns[memberId] ?? [], more = !!turn && !had.includes(turn), known = waiting.includes(memberId);
+    if (known && !more) return;
+    this.save({ waiting: known ? waiting : [...waiting, memberId].slice(-50), ...(more ? { turns: { ...turns, [memberId]: [...had, turn].slice(-20) } } : {}) });
+  }
+  /** 기다리던 이와 그가 브라우저를 부른 실행을 꺼낸다(비운다). */
+  takeWaiting(): { memberId: string; turns: string[] }[] {
+    const { waiting, turns = {} } = this.state;
+    if (waiting.length) this.save({ waiting: [], turns: {} });
+    return waiting.map(memberId => ({ memberId, turns: turns[memberId] ?? [] }));
+  }
   get waiting(): readonly string[] { return this.state.waiting; }
 
   // ---- 지금 쓸 것 ----

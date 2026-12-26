@@ -41,7 +41,30 @@ struct CESlide: GeometryEffect {
     func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: x, y: 0)) }
 }
 
+/// 숫자가 바뀌면 앞 숫자가 위로 밀려나고 새 숫자가 아래에서 올라온다.
+/// Mac 에서는 `.contentTransition(.numericText())` 를 쓰지 않는다: 움직이는 동안 프레임마다 크기와 흐림이 다른 글자 그림을 시스템이 새로 만들어
+/// 두고 앱이 꺼질 때까지 놓지 않는다(한 번 바뀔 때 0.4~1MB, 12-26 잼). 글자를 그대로 두고 자리와 투명도만 옮기면 쌓이지 않는다.
+private struct CERoll<Value: Hashable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        ZStack {
+            content.id(value)
+                .transition(reduceMotion ? .opacity : .push(from: .bottom).combined(with: .opacity))
+        }
+        .clipped()
+        #else
+        content.contentTransition(.numericText())
+        #endif
+    }
+}
+
 extension View {
+    /// 바뀌는 숫자 글자에 붙인다. 움직임의 빠르기는 바깥의 `.animation(_:value:)` 이 정한다.
+    func ceRoll<Value: Hashable>(_ value: Value) -> some View { modifier(CERoll(value: value)) }
+
     func ceSlide(_ x: CGFloat) -> some View { modifier(CESlide(x: x).ignoredByLayout()) }
 
     /// 마우스가 올라오면 바로 켜고, 떠날 때만 스러진다. 여러 줄을 빠르게 지나가도 뒤늦게 켜지는 줄이 없다.

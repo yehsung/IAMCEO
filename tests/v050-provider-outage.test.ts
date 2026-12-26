@@ -143,6 +143,15 @@ describe("이미 풀린 한도(bad-2)", () => {
   });
 });
 
+test("'내일 몇 시'·'몇 분 뒤'로 때를 말한 한도는 이미 풀렸는지 먼저 해 보지 않고 그때를 기다린다", async () => {
+  for (const [raw, minutes] of [["You've reached your weekly quota limit. Resets tomorrow at 3:00 PM (Asia/Seoul).", 23 * 60 + 30], ["Your quota will reset after 20h0m0s.", 20 * 60]] as const) {
+    const f = fixture("2026-11-10T06:30:00Z");
+    f.service.usageFailure(f.member, raw);
+    f.now += 10 * MIN; await f.service.tick(); expect(f.resumes(USAGE_RESUME_TEXT)).toHaveLength(0);
+    f.now += (minutes - 8) * MIN; await f.service.tick(); expect(f.resumes(USAGE_RESUME_TEXT)).toHaveLength(1);
+  }
+});
+
 test("이미 아는 한도의 창을 시각이 지난 뒤 다시 읽어도(서버를 다시 켬) 내일로 미루지 않는다", async () => {
   for (const known of [true, false]) {
     const f = fixture("2026-11-10T05:00:00Z"), raw = "You've hit your weekly limit · resets 3pm (Asia/Seoul)";

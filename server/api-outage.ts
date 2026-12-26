@@ -54,18 +54,22 @@ const FIVE_HOURS_MS = 5 * 3_600_000 + 10 * 60_000;
 const RECENT_RESET_MS = 6 * 3_600_000;
 /** 날짜 없는 한도 시각이 몇 시간 안에 이미 지났는가. 지났으면 하루를 기다리기 전에 먼저 한 번 해 본다. */
 function resetJustPassed(text: string, now: number): boolean {
-  if (/(?:resets|try again at)\s+[A-Za-z]{3}\s+\d/i.test(text)) return false;
+  if (/(?:resets|try again at)\s+(?:[A-Za-z]{3}\s+\d|today|tomorrow)|(?:try again in|resets? (?:after|in))\s+\d/i.test(text)) return false;
   const at = Date.parse(parseUsageReset(text, now) ?? "");
   return at > now && at - 86_400_000 >= now - RECENT_RESET_MS;
 }
 /** Unknown/invalid dates stay visible as raw evidence instead of inventing a reset. */
 export function parseUsageReset(text: string, now = Date.now(), serverZone = Intl.DateTimeFormat().resolvedOptions().timeZone): string | null {
-  const relative = /try again in\s+(?:(\d+)\s*h(?:ours?)?\s*)?(?:(\d+)\s*m(?:in(?:utes?)?)?\s*)?/i.exec(text);
-  if (relative && (relative[1] || relative[2])) {
-    try { return new Date(now + (Number(relative[1] ?? 0) * 60 + Number(relative[2] ?? 0)) * 60_000).toISOString(); } catch { return null; }
+  // 'try again in 2h 30m', 'reset after 9m5s', 'resets in 3 days'
+  const relative = /(?:try again in|\bresets? (?:after|in))\s+(?:(\d+)\s*d(?:ays?)?\s*)?(?:(\d+)\s*h(?:ours?|rs?)?\s*)?(?:(\d+)\s*m(?:in(?:ute)?s?)?\s*)?(?:(\d+)\s*s(?:ec(?:ond)?s?)?)?/i.exec(text);
+  if (relative && relative.slice(1).some(Boolean)) {
+    const [days, hours, minutes, seconds] = relative.slice(1).map(n => Number(n ?? 0)) as [number, number, number, number];
+    try { return new Date(now + (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000).toISOString(); } catch { return null; }
   }
-  const match = /(?:resets|try again at)\s+(?:([A-Za-z]{3})\s+(\d{1,2})\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i.exec(text);
-  if (!match) return null;
+  const found = /(?:resets|try again at)\s+(?:([A-Za-z]{3})\s+(\d{1,2})\s+at\s+|(today|tomorrow)\s+(?:at\s+)?|at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i.exec(text);
+  if (!found) return null;
+  // 'Resets tomorrow at 10:00 PM': 날을 말했으니 지난 시각인지 따져 볼 것이 없다.
+  const day = found[3]?.toLowerCase(), match = [...found.slice(0, 3), ...found.slice(4)] as (string | undefined)[];
   const zone = match[6] ?? serverZone;
   try {
     const p = localParts(now, zone);
@@ -76,6 +80,12 @@ export function parseUsageReset(text: string, now = Date.now(), serverZone = Int
     const parts = [p[0]!, month, match[2] ? Number(match[2]) : p[2]!, hour % 12 + (match[5]!.toLowerCase() === "pm" ? 12 : 0), minute];
     let at = zonedTime(parts, zone);
     if (at === null) return null;
+    if (day) {
+      if (day === "today") return new Date(at).toISOString();
+      const next = new Date(Date.UTC(parts[0]!, parts[1]! - 1, parts[2]! + 1));
+      at = zonedTime([next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), ...parts.slice(3)], zone);
+      return at === null ? null : new Date(at).toISOString();
+    }
     // Weekly reset labels omit the year. Resolve the nearby year across Dec/Jan,
     // while preserving a recently passed reset so a stale menu can be resumed.
     if (match[1] && Math.abs(at - now) > 183 * 86_400_000) {

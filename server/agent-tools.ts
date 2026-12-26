@@ -51,6 +51,9 @@ import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./
  */
 export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요";
 
+/** 결재에 답한 뒤 대표에게 할 말. 본보기가 없으면 '갈색으로 전했어요'처럼 옮긴다. */
+const SAY_TOLD = `대표에게 말하듯 짧게 답하세요(예: "네, 그 색으로 해 달라고 전했어요." '그 색으로 전했어요'는 어색합니다)`;
+
 type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS | typeof WORKTREE_WORKER_TOOLS)[number];
 /** 비서와 본사 AI 가 기능이 켜졌을 때만 더 받는 도구(깃발 이름과 같다). SECRETARY_TOOLS·ROOT_TOOLS 에 넣지 않는다: 기능이 꺼진 서버의 도구 목록이 그대로여야 한다. */
 const TALK_TOOLS = ["schedule", "remember", "first_talk", "recall"] as const;
@@ -1063,12 +1066,12 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       if ("hold" in a && a.hold) return reply(`결재 #${decision.id} 는 대표가 답할 때까지 시작하지 않습니다. 카드는 열려 있습니다. 대표에게 짧게 답하세요`);
       if (decision.items && a.items) {
         const left = openItems(decision.items);
-        return reply(`결재 #${decision.id} 의 항목 ${a.items.length}개에 대표 말로 답했습니다. ${left.length ? `남은 항목: ${left.map((i) => `${i.id}. ${i.title}`).join(", ")}. 카드에 남아 있으니 대표에게 짧게 알리고, 짐작해 채우지 마세요` : "모두 답했습니다. 대표에게 짧게 답하세요"}`);
+        return reply(`결재 #${decision.id} 의 항목 ${a.items.length}개에 대표 말로 답했습니다. ${left.length ? `남은 항목: ${left.map((i) => `${i.id}. ${i.title}`).join(", ")}. 카드에 남아 있으니 대표에게 짧게 알리고, 짐작해 채우지 마세요. ${SAY_TOLD}` : `모두 답했습니다. ${SAY_TOLD}`}`);
       }
       const option = decision.options.find((o) => o.k === decision.choice);
       // 0.3.1(C5): 물은 이가 PM 이면 'PM'.
       const asker = decision.memberId && orch.store.getConductor(decision.projectId)?.id === decision.memberId ? "PM" : decision.who;
-      return reply(`결재 #${decision.id} 에 대표 말로 답했습니다${option ? ` → "${option.label}"` : ""}. 물은 ${asker === "PM" || /(?:담당|팀장?)$/.test(asker) ? asker : `팀장(${asker})`}에게 대표 원문과 함께 전합니다. 대표에게 말하듯 짧게 답하세요(예: "네, 그 색으로 해 달라고 전했어요." '그 색으로 전했어요'는 어색합니다)`);
+      return reply(`결재 #${decision.id} 에 대표 말로 답했습니다${option ? ` → "${option.label}"` : ""}. 물은 ${asker === "PM" || /(?:담당|팀장?)$/.test(asker) ? asker : `팀장(${asker})`}에게 대표 원문과 함께 전합니다. ${SAY_TOLD}`);
     },
   ),
 

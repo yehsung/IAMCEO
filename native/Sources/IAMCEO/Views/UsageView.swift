@@ -237,7 +237,7 @@ struct UsageBoard: View {
             Text(metric == .tokens ? String(localized: "토큰 \(UsageText.value(report.totals, .tokens))") : UsageText.value(report.totals, .cost))
                 .font(isMac ? .ceSystem(size: 28, weight: .semibold) : .title.weight(.semibold)).foregroundStyle(CE.ink)
                 .lineLimit(1).minimumScaleFactor(0.6)
-                .contentTransition(reduceMotion ? .identity : .numericText())
+                .ceRoll(UsageText.value(report.totals, metric))
                 .animation(reduceMotion ? nil : CEMotion.change, value: report.totals)
             Text(summary(report, metric)).font(SetupFont.hint).monospacedDigit().foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
         }

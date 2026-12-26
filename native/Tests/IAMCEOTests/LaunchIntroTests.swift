@@ -174,6 +174,8 @@ final class LaunchIntroMathTests: XCTestCase {
     /// 앱의 첫 프레임은 시스템 시작 화면과 한 픽셀도 다르지 않다. 폭이 홀수 픽셀인 iPhone(393pt, 375pt)에서는 한가운데가 픽셀 사이에 온다.
     func testTheFirstFrameIsTheLaunchScreen() throws {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "UILaunchStoryboardName") as? String, "LaunchScreen")
+        // 그림 묶음(Assets.car)에 넣으면 앱을 업데이트한 사람의 시작 화면에 그림이 나오지 않는다. 시스템이 앞 판의 묶음을 기억하고 있어서다.
+        for name in ["LaunchGlow", "LaunchShadow@3x", "LaunchStars@3x", "LaunchAing@3x", "LaunchWord@3x"] { XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "png"), name) }
         window.isHidden = false
         for size in [(320, 568), (375, 667), (375, 812), (390, 844), (393, 852), (402, 874), (414, 896), (420, 912), (430, 932), (440, 956), (852, 393), (1024, 1366)] {
             let frame = CGRect(x: 0, y: 0, width: size.0, height: size.1)

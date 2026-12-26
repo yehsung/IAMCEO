@@ -152,6 +152,8 @@ final class LaunchIntroView: UIView {
         return LaunchIntroMath.Plan()
     }
     private static let key = "intro"
+    /// 덮개는 처음부터 아주 조금 비친다(눈에는 보이지 않는다). 완전히 가리면 시스템이 아래 화면을 그리지 않다가, 드러나는 순간 처음 그리느라 날아가던 아잉이가 멈칫한다.
+    private static let veil: Double = 0.996
     /// 머리 아잉이의 크기(SecretaryStatusHeader 와 같다).
     private static let faceSize = AingStageMath.seed * 2 * SecretaryOrbAvatar.share
     private static let big = LaunchIntroMath.big
@@ -247,6 +249,9 @@ final class LaunchIntroView: UIView {
         guard window != nil else { link?.invalidate(); link = nil; return }
         guard link == nil else { return }
         if !intro.quiet { stand() }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        cover.opacity = Float(Self.veil)
+        CATransaction.commit()
         ground()
         let link = CADisplayLink(target: LaunchTicker(self), selector: #selector(LaunchTicker.tick(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -280,11 +285,19 @@ final class LaunchIntroView: UIView {
             guard let store else { intro.finish(); return }
             let placed = store.launchPlaced(head: intro.head != nil)
             // 내용이 놓이기 전에 걷으면 그동안 빈 화면이 보인다. 놓인 바로 다음 프레임에 걷는다.
-            if intro.quiet { if placed || now - began >= plan.limit { fade(LaunchIntroMath.quiet) }; return }
+            if intro.quiet { if placed || now - began >= plan.limit { settle { fade(LaunchIntroMath.quiet) } }; return }
             // 놓였으면 바로 물들기 시작한다. 첫 화면의 남은 일은 물드는 동안 덮개 아래에서 끝난다.
             guard LaunchIntroMath.leaves(pressed: now - LaunchClock.pressed, shown: now - began, plan: plan, ready: placed) else { return }
-            fly(at: now)
+            settle { intro.quiet ? fade(LaunchIntroMath.quiet) : fly(at: CACurrentMediaTime()) }
         }
+    }
+    /// 떠나는 움직임을 건다. 이 프레임에 밀린 일(첫 화면을 놓는 일은 0.1초를 넘기도 한다)을 먼저 화면에 올리고 나서 때를 세고, 건 것을 바로 올린다.
+    /// 그러지 않으면 그 일이 끝난 뒤에야 움직임이 올라가, 물들거나 나는 모습을 건너뛴다.
+    private func settle(_ leave: () -> Void) {
+        CATransaction.flush()
+        guard phase == .waiting, window != nil, intro.shown else { return }
+        leave()
+        CATransaction.flush()
     }
 
     // MARK: 움직임
@@ -391,7 +404,7 @@ final class LaunchIntroView: UIView {
             Self.shape(LaunchIntroMath.Pose(stretch: LaunchIntroMath.leaving($0 * whole, from: start, plan: plan)), path: LaunchIntroMath.path(LaunchIntroMath.flown($0 * whole, plan: plan)))
         }), forKey: Self.key)
         cover.opacity = 0
-        cover.add(keyframes("opacity", whole, from: now, samples { LaunchIntroMath.cover(LaunchIntroMath.flown($0 * whole, plan: plan)) }), forKey: Self.key + ".shown")
+        cover.add(keyframes("opacity", whole, from: now, samples { min(Self.veil, LaunchIntroMath.cover(LaunchIntroMath.flown($0 * whole, plan: plan))) }), forKey: Self.key + ".shown")
         CATransaction.commit()
     }
     /// 한가운데에서 머리까지의 길.

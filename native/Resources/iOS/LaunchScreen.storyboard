@@ -8,7 +8,7 @@
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <scenes>
-        <!--아잉이의 한가운데는 안전 영역이 아니라 화면의 한가운데고, 글자는 그림(LaunchWord)이다. 자리와 크기를 바꾸면 State/LaunchIntroMath.swift 와 Views/LaunchIntro.swift 의 seat 들도 함께 바꾼다(LaunchIntroTests 가 견준다).-->
+        <!--아잉이의 한가운데는 안전 영역이 아니라 화면의 한가운데고, 글자는 그림(LaunchWord)이다. 그림은 그림 묶음(Assets.xcassets)이 아니라 Launch 폴더의 낱개 파일로 둔다: 시작 화면을 그리는 시스템 프로그램이 앞 판의 묶음을 기억하고 있어, 앱을 업데이트한 사람에게는 묶음에 새로 넣은 그림이 보이지 않는다. 자리와 크기를 바꾸면 State/LaunchIntroMath.swift 와 Views/LaunchIntro.swift 의 seat 들도 함께 바꾼다(LaunchIntroTests 가 견준다).-->
         <scene sceneID="launch-scene">
             <objects>
                 <viewController id="launch-vc" sceneMemberID="viewController">

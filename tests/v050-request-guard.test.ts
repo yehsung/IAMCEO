@@ -87,6 +87,9 @@ describe("결재에 답한 말", () => {
     expect(blocks("발표 자료 그림 3장 넣기", "발표 자료 쪽수", ["10쪽", "15쪽"])).toBe(false);
     expect(blocks("발표 자료를 12쪽으로 하기", "발표 자료 쪽수", ["10쪽", "15쪽"])).toBe(true);
     expect(blocks("적립을 2%로 하기", "적립금 비율", ["1%", "3%"])).toBe(true);
+    // 이미 답한 결재라도 정한 값이 없는 다른 일이면 막지 않는다. 결재의 이름을 다 적은 것은 그 답을 옮긴 것이다.
+    const after = (line: string) => sameAsDecision(line, "발표 자료 쪽수", ["10쪽", "15쪽"]);
+    expect([after("발표 자료 맞춤법 확인"), after("발표 자료를 10쪽으로 맞추기"), after("발표 자료 쪽수 반영")]).toEqual([false, true, true]);
     expect(blocks("당일 배송 마감을 3시로 바꾸기", "당일 배송 마감 시각", ["오후 2시", "오후 4시"])).toBe(true);
   });
 

@@ -21,12 +21,14 @@ const units = (words: readonly string[]): string[] => words.flatMap(word => /^\d
 
 /**
  * note 의 첫 줄이 이 결재가 정하는 것을 말하는가: 제목의 낱말이 둘이나 절반 넘게 있거나, 하나와 선택지 하나가 통째로 있다.
- * 아직 답하지 않은 결재(open)는 정한 값도 있어야 한다: 선택지의 낱말이나 같은 단위의 숫자. '환불 정책 조사'는 '환불 정책' 결재에 답한 말이 아니다.
+ * 아직 답하지 않은 결재(open)는 정한 값도 있어야 한다: 선택지의 낱말이나 같은 단위의 숫자. 이미 답한 결재는 제목의 낱말이 모두 있어도 된다.
+ * '환불 정책 조사'는 '환불 정책' 결재에 답한 말이 아니다. 선택지 없이 부르면(끝난 요청의 이름과 견줄 때) 이름만 본다.
  */
 export function sameAsDecision(line: string, title: string, options: readonly string[], open = false): boolean {
   const words = wordsOf(line), said = (target: string) => words.some(word => same(word, target)), labels = options.map(wordsOf);
   const targets = wordsOf(title).filter(word => !PLAIN.test(word)), hits = targets.filter(said);
-  if (!hits.length || open && !units(words).some(unit => units(labels.flat()).includes(unit)) && !labels.some(label => label.some(word => !hits.includes(word) && said(word)))) return false;
+  const valued = units(words).some(unit => units(labels.flat()).includes(unit)) || labels.some(label => label.some(word => !hits.includes(word) && said(word)));
+  if (!hits.length || labels.length > 0 && !valued && (open || hits.length < targets.length)) return false;
   return hits.length >= 2 || hits.length * 2 >= targets.length || Array.from(hits[0]!).length > 1 && labels.some(label => label.length > 0 && label.every(said));
 }
 

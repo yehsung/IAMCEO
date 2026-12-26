@@ -162,6 +162,9 @@ struct InboxView: View {
             VStack(alignment: .leading, spacing: isMac ? 22 : 16) {
                 // The segment pill scrolls with the list: nested top bars would overlap the shell's status strips.
                 InboxSegmentBar(segment: Binding(get: { session.segment }, set: { session.segment = $0 }), openCount: store.todosInInbox ? store.secretaryBadge(for: .inbox) : list.open.count, doneCount: doneCount, stretch: !wide)
+                #if os(iOS)
+                if session.segment == .open, store.todosInInbox { InboxTodoJump() }
+                #endif
                 content(open: list.open, blocks: list.blocks)
             }
             .ceContentColumn()
@@ -1441,6 +1444,34 @@ extension InboxReviewState {
         decision.status == "open" || answeredHere.contains(decision.id) || engaged.contains(decision.id) || expandedID == decision.id
     }
 }
+
+#if os(iOS)
+/// 결재와 할 일이 함께 있으면 '결재 2 · 할 일 1'. 할 일은 결재 카드 아래라 첫 화면에 안 보일 수 있어, 누르면 거기로 내려간다.
+private struct InboxTodoJump: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        let decisions = store.navBadge(for: .inbox), mine = store.statusBadge
+        if decisions > 0, mine > 0 {
+            // 오류 난 팀장이나 전하지 못한 글이 섞이면 아래 카드의 제목과 같이 '확인할 것'이다.
+            let todos = store.todos.filter { !$0.done }.count == mine
+            Button { router.todosRequested = true } label: {
+                HStack(spacing: 5) {
+                    Text(verbatim: [SecretaryHomeText.pending(decisions), todos ? String(localized: "할 일 \(mine)") : String(localized: "확인할 것 \(mine)")].joined(separator: " · ")).monospacedDigit()
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).accessibilityHidden(true)
+                }
+                .font(CEFont.secondary.weight(.medium)).foregroundStyle(CE.ink2)
+                .padding(.horizontal, 4)
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, -12)
+            .accessibilityHint(todos ? "할 일로 내려갑니다" : "확인할 것으로 내려갑니다")
+        }
+    }
+}
+#endif
 
 /// Web segment pill: thin glass capsule; the active half is a violet drop with a ring that slides between halves.
 private struct InboxSegmentBar: View {

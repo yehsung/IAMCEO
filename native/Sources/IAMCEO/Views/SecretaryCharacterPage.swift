@@ -155,8 +155,11 @@ private struct PinnedPreview<Preview: View>: ViewModifier {
 struct SecretaryCharacterPush: ViewModifier {
     @Environment(Router.self) private var router
     @Environment(\.ceCovered) private var covered
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var path: [String] = []
     @State private var mounted = false
+    /// 화면을 한 번 넘겼다. 넘기기 전에 닫으면 나갈 화면이 없으므로 길을 바로 걷는다.
+    @State private var entered = false
 
     func body(content: Content) -> some View {
         content
@@ -170,22 +173,26 @@ struct SecretaryCharacterPush: ViewModifier {
                             .toolbar(.hidden, for: .navigationBar)
                             .modifier(ClearNavigation())
                             .navigationDestination(for: String.self) { SecretaryCharacterPage(projectID: $0).onDisappear(perform: left) }
-                            // 빈 길이 놓인 다음에 넘겨야 옆에서 들어온다.
-                            .onAppear { if path.isEmpty, let next = router.secretaryCharacter { path = [next.projectID] } }
+                            // 빈 길이 한 번 그려진 다음에 넘겨야 옆에서 들어온다. 놓이는 순간에 넘기면 시스템이 움직임 없이 바꾼다.
+                            .onAppear { if reduceMotion { enter() } else { CEMotion.afterDrawing { enter() } } }
                     }
                     .transition(.identity)
                 }
             }
             .onChange(of: router.secretaryCharacter, initial: true) { _, next in
-                guard let next else { path = []; return }
+                guard let next else { if entered { path = [] } else { mounted = false }; return }
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                if mounted { path = [next.projectID] } else { mounted = true }
+                if entered { path = [next.projectID] } else { mounted = true }
             }
             .onChange(of: path.isEmpty) { was, empty in if !was, empty { router.secretaryCharacter = nil } }
     }
 
     /// 화면이 다 나갔다. 기억 화면으로 더 들어간 것이면 길은 남아 있다.
-    private func left() { if path.isEmpty { mounted = false } }
+    private func left() { if path.isEmpty { mounted = false; entered = false } }
+    private func enter() {
+        guard mounted, !entered, let next = router.secretaryCharacter else { return }
+        entered = true; path = [next.projectID]
+    }
 }
 
 /// 길의 바탕을 비운다. iOS 17 에는 그런 설정이 없어 바탕을 칠한 뷰를 찾아 비운다.

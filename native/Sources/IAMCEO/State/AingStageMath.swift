@@ -64,6 +64,8 @@ struct AingStageLayout: Equatable {
 enum AingJelly {
     static let beats: [(at: Double, value: Double)] = [(0, 0), (0.16, 0.7), (0.34, -1), (0.52, 0.5), (0.7, -0.14), (0.86, 0)]
     static let length = 0.86
+    /// 닫히다 도로 열릴 때: 하던 출렁임이 잦아드는 때와, 다시 하는 출렁임의 세기.
+    static let settles = 0.14, again = 0.6
     /// 아잉이는 원보다 조금 늦게 출렁인다.
     static let trail = 0.035
     static func wave(_ time: Double) -> Double {

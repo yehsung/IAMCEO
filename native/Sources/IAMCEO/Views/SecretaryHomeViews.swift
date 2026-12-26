@@ -64,10 +64,11 @@ extension SecretaryStatus {
 #if os(iOS)
 /// 머리의 둥근 단추(44). 글자가 있으면 알약으로 늘어난다.
 struct SecretaryRoundButtonStyle: ButtonStyle {
+    var size: CGFloat = 38
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.horizontal, 11)
-            .frame(minWidth: 38, minHeight: 38)
+            .frame(minWidth: size, minHeight: size)
             .liquidGlass(Capsule())
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
@@ -115,6 +116,8 @@ struct SecretaryStatusHeader: View {
                 .padding(.horizontal, 11).padding(.vertical, 4)
                 .frame(maxWidth: 270).fixedSize(horizontal: true, vertical: false)
                 .liquidGlass(Capsule())
+                // 유리 뒤로 지나가는 글이 상태 글과 겹쳐 읽히지 않게 바탕색을 깐다.
+                .background(CE.bg.opacity(0.82), in: Capsule())
             }
             .contentShape(Rectangle())
         }
@@ -203,7 +206,7 @@ struct SecretaryTopFade: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     /// (자리, 바탕색의 진하기). 0 은 화면 맨 위, 1 은 머리 바로 아래.
-    nonisolated static let soft: [(CGFloat, Double)] = [(0, 0.84), (0.3, 0.78), (0.6, 0.6), (0.8, 0.34), (1, 0)]
+    nonisolated static let soft: [(CGFloat, Double)] = [(0, 0.9), (0.3, 0.88), (0.6, 0.82), (0.8, 0.62), (1, 0)]
     nonisolated static let solid: [(CGFloat, Double)] = [(0, 1), (0.76, 1), (0.88, 0.7), (1, 0)]
 
     private var stops: [(CGFloat, Double)] {

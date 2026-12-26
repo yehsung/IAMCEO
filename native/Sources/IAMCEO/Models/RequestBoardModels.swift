@@ -176,6 +176,14 @@ extension OwnerRequest {
     var stepIndex: Int { stage.stepIndex(hasLinks: !links.isEmpty) }
 
     /// 맡은 팀장 이름(겹침 뺌, 차례 그대로). 닫혀 명부에 없는 팀장은 nil(화면이 '닫힌 팀장'으로 그린다).
+    /// 진행판의 그 일이 이 요청인가: 글이 같거나, 같은 팀장이 맡았고 한쪽 글이 다른 쪽을 품는다. 서버는 둘을 잇지 않는다.
+    func covers(_ work: WorkItem) -> Bool {
+        func plain(_ text: String) -> String { String(text.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains)) }
+        let a = plain(work.title), b = plain(summary)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        return a == b || min(a.count, b.count) >= 4 && !work.who.isEmpty && assigneeNames.contains(work.who) && (a.contains(b) || b.contains(a))
+    }
+
     var assigneeNames: [String?] {
         var seen = Set<String>(), out: [String?] = []
         for link in links {

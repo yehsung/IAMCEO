@@ -273,7 +273,7 @@ struct HomeView: View {
     /// 할 일은 결재함에, 지금 상황과 진척은 아잉이 화면에 있다.
     @ViewBuilder private func statusCards(_ project: Project) -> some View {
         gateCard(project)
-        StatusUnsupportedTile()
+        StatusUnsupportedTile(panel: host)
         StatusLimitsCard(panel: host)
         StatusComputerCard(panel: host)
         StatusServerLine(panel: host)
@@ -1221,7 +1221,13 @@ struct HomeView: View {
     }
 
     private var progress: Progress {
-        let done = work(.done), doing = work(.doing), next = work(.next), hold = work(.hold)
+        let done = work(.done), hold = work(.hold)
+        var doing = work(.doing), next = work(.next)
+        // 아잉이 화면에서는 바로 아래에 '진행 중' 요청이 있다. 거기 있는 일을 위에서 '예정'이라고 하지 않는다.
+        if part == .situation, let project = store.selectedProjectID, store.requestBoard.showsList(for: store.api, projectID: project), let open = store.requestBoard.list?.open {
+            doing += next.filter { item in open.contains { $0.covers(item) } }
+            next.removeAll { item in open.contains { $0.covers(item) } }
+        }
         // 0.2.10 창 묶음: 완료 칸은 최근 것만 오므로 수는 서버가 센 전체 수를 쓴다(오늘 끝낸 것은 창에 모두 있다: 24시간 안의 것을 다 싣는다).
         let doneCount = store.doneWorkTotal
         // Doing items are not listed: the 팀 rows already say who works on what. 보류 first, then 예정, five in all,
@@ -1231,7 +1237,8 @@ struct HomeView: View {
             done: doneCount, doing: doing.count, next: next.count, hold: hold.count,
             total: store.work.count - done.count + doneCount,
             today: done.filter { item in parseISODate(item.doneAt).map { Calendar.current.isDateInToday($0) } ?? false }.count,
-            parts: [(WorkSection.doing, doing.count), (WorkSection.next, next.count), (WorkSection.hold, hold.count)].filter { $0.1 > 0 },
+            // 아래 목록이 요청을 세므로, 일을 센 '진행 중'을 함께 적으면 같은 이름에 수가 둘이 된다.
+            parts: [(WorkSection.doing, part == .situation && !isHq ? 0 : doing.count), (WorkSection.next, next.count), (WorkSection.hold, hold.count)].filter { $0.1 > 0 },
             groups: [(WorkSection.hold, hold.count), (WorkSection.next, next.count)].compactMap { section, total in
                 let items = rows.filter { $0.sec == section.rawValue }
                 return items.isEmpty ? nil : Progress.Group(section: section, items: items, rest: total - items.count)
@@ -1281,7 +1288,7 @@ struct HomeView: View {
                     progressSummary(progress).accessibilityHidden(true)
                     progressGroups(progress)
                     if !isHq {
-                        HomeQuietLink(text: String(localized: "일 목록")) { router.go(.team) }
+                        HomeQuietLink(text: String(localized: "전체 작업 보기")) { router.go(.team) }
                     }
                 }
                 .transition(.opacity)
@@ -2277,7 +2284,7 @@ struct TodoCompletionEditor: View {
     private var outcomeNote: String {
         switch review.outcome {
         case .done: String(localized: "\(requester)에게 했다고 알립니다.")
-        case .dropped: String(localized: "\(requester)에게 필요 없어졌다고 알리고 내 차례에서 뺍니다.")
+        case .dropped: String(localized: "\(requester)에게 필요 없어졌다고 알리고 목록에서 뺍니다.")
         case .delegated: String(localized: "하지 않았다고 알리고 \(requester)에게 이 일을 맡깁니다.")
         }
     }

@@ -155,9 +155,15 @@ struct AingStageHost: ViewModifier {
         withAnimation(CEMotion.stageFade.delay(0.2)) { state.list = 1; state.chrome = 1 }
         withAnimation(CEMotion.stageNameLag) { nameLag = 0 }
         withAnimation(CEMotion.stageListLag) { listLag = 0 }
-        // 닫히다가 도로 열리면 줄어들던 출렁임을 그대로 풀어 준다(처음부터 다시 하면 모양이 튄다).
-        guard jelly == AingJellyState() else { return }
-        withAnimation(CEMotion.stageJelly) { jelly.time = AingJelly.length }
+        guard jelly != AingJellyState() else { withAnimation(CEMotion.stageJelly) { jelly.time = AingJelly.length }; return }
+        // 닫히다가 도로 열리면 하던 출렁임이 다 잦아든 다음, 세기를 줄여 처음부터 한 번 더 한다. 닿을 때 눌린다.
+        Task {
+            try? await Task.sleep(for: .seconds(AingJelly.settles))
+            guard mine == turn else { return }
+            // 세기도 때도 0 인 자세(가만히 선 모습)에서 시작하므로 모양이 튀지 않는다.
+            jelly = AingJellyState(time: 0, amount: AingJelly.again)
+            CEMotion.afterDrawing { if mine == turn { withAnimation(CEMotion.stageJelly) { jelly.time = AingJelly.length } } }
+        }
     }
 
     private func close(fading: Bool) {
@@ -338,11 +344,13 @@ private struct AingStageCanvas<Edge: View>: View {
         .accessibilityAction(.escape, close)
     }
 
-    /// 머리의 메뉴 단추와 같은 자리.
+    /// 머리의 메뉴 단추와 같은 자리. 고치는 화면의 시스템 뒤로가기와 크기·화살표를 맞춘다(오갈 때 단추가 커졌다 작아지지 않게).
     private var back: some View {
-        Button(action: close) { Image(systemName: "chevron.left") }
-            .font(.system(size: 17, weight: .medium)).foregroundStyle(CE.ink)
-            .buttonStyle(SecretaryRoundButtonStyle())
+        var size: (disc: CGFloat, mark: CGFloat) = (38, 17)
+        if #available(iOS 26.0, *) { size = (44, 22) }
+        return Button(action: close) { Image(systemName: "chevron.left") }
+            .font(.system(size: size.mark, weight: .medium)).foregroundStyle(Color.primary)
+            .buttonStyle(SecretaryRoundButtonStyle(size: size.disc))
             .accessibilityLabel("뒤로")
             .accessibilitySortPriority(2)
     }

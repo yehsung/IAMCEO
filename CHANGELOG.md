@@ -422,7 +422,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **A simpler first screen (Mac).** Only `Start on this Mac` stands out. The address and access code for connecting to another Mac are under `Other ways to connect`. That part is already open if you were connected to another Mac or if starting did not work.
 - **The iPhone connection screen now shows the current app icon.**
 - **Status on iPhone opens with your limits and your Mac.** AI usage limits and the main computer now fit on the first screen without scrolling. A limit that is nearly used up is shown by the color of its number and bar.
-  - **Tap a limit to see exactly when it resets.** "resets in 2h" changes in place to a time like "Resets Mon, Dec 28 at 12:00 PM". Tap again to go back. Limits on Mac work the same way.
+  - **Tap a limit to see exactly when it resets.** "resets in 2h" changes in place to a time like "resets Mon 12:00 PM". Tap again to go back. Limits on Mac work the same way.
   - **Your to-dos are in Inbox.** They follow the decisions, the Inbox badge counts both, and tapping a to-do notification opens them. Decision record is at the end of Inbox.
   - **Now and Progress are on the Aing screen.** Progress is a single line that opens when you tap it.
 - **Aing feels alive (iPhone).** Aing breathes, blinks, and now and then peeks around or hops. It moves differently when it's working, waiting for your answer, worried or resting. With Reduce Motion on, Aing stays still.

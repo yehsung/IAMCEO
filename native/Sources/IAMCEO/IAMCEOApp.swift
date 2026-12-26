@@ -159,7 +159,7 @@ enum LaunchOptions {
                 }
             }
         }
-        // `--show <aing·progress(진척을 펼친 채)·aing-tour·todos·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--edit-schedule <예약 id>` 를 함께 주면 그 예약의 고치기까지 연다. `--say <글>` 은 그 글을 보낸다(ChatView). `--doze-after <초>` 는 아잉이가 조는 때를 당긴다.
+        // `--show <aing·progress(진척을 펼친 채)·aing-open·aing-back·aing-tour·todos·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--edit-schedule <예약 id>` 를 함께 주면 그 예약의 고치기까지 연다. `--say <글>` 은 그 글을 보낸다(ChatView). `--doze-after <초>` 는 아잉이가 조는 때를 당긴다.
         if demo, initial == .chat, let shown = value(after: "--show") {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(3))
@@ -172,10 +172,17 @@ enum LaunchOptions {
                     router.openAingStage()
                     try? await Task.sleep(for: .milliseconds(900))
                     router.secretaryCharacter = SecretaryCharacterSelection(projectID: value(after: "--project") ?? SampleSecretaryWorkspace.projectID)
+                case "aing-open":
+                    // 한 번 눌러 끝까지 펼치고 닫기를 두 번.
+                    for _ in 0..<2 { router.openAingStage(); try? await Task.sleep(for: .seconds(3)); router.closeAingStage(); try? await Task.sleep(for: .seconds(1.5)) }
+                case "aing-back":
+                    // 여는 중에 닫고 도로 열기.
+                    let steps: [(Int, @MainActor () -> Void)] = [(0, { router.openAingStage() }), (180, { router.closeAingStage() }), (150, { router.openAingStage() }), (3000, { router.closeAingStage() })]
+                    for (wait, step) in steps { try? await Task.sleep(for: .milliseconds(wait)); step() }
                 case "aing-tour":
-                    // 손으로 하듯 이어서: 여는 중에 닫기 → 도로 열기 → 고치는 화면 → 고르기 → 돌아오기 → 닫기.
+                    // 손으로 하듯 이어서: 열기 → 고치는 화면 → 고르기 → 돌아오기 → 닫기.
                     let steps: [(Int, @MainActor () async -> Void)] = [
-                        (0, { router.openAingStage() }), (180, { router.closeAingStage() }), (150, { router.openAingStage() }),
+                        (0, { router.openAingStage() }),
                         (1600, { router.secretaryCharacter = SecretaryCharacterSelection(projectID: SampleSecretaryWorkspace.projectID) }),
                         (1500, { _ = await router.store?.pickSecretaryCharacter(.busan, projectID: SampleSecretaryWorkspace.projectID) }),
                         (1500, { router.secretaryCharacter = nil }), (1500, { router.closeAingStage() })]

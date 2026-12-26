@@ -204,7 +204,7 @@ enum SampleStory {
             work(3, "done", t("자동 답장 시험", "Test auto-replies"), mailName, done: 27),
             work(4, "doing", t("환불 답장 문구 다듬기", "Polish the refund reply copy"), replyName, detail: t("영어 답장이 남았습니다", "English reply left")),
             work(5, "doing", t("자주 묻는 질문 고치기", "Update the help page"), faqName),
-            work(6, "next", t("자동 답장 켜기", "Turn on auto-replies"), mailName, detail: t("켤 때가 정해지면 시작", "Starts once the time is set")),
+            work(6, "doing", t("자동 답장 켜기", "Turn on auto-replies"), mailName, detail: t("켤 때를 기다립니다", "Waiting for a start time")),
             work(7, "next", t("보내기 전 답장 확인", "Check replies before they go out"), checkName),
         ]
         let headline = situation(autoReplyDecided: false, language)

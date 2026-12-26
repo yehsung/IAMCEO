@@ -15,7 +15,8 @@ import SwiftUI
 }
 
 @MainActor private func showsStatus(_ panel: HostStatusPanel, _ store: AppStore) -> Bool {
-    store.isDemo || panel.showsCard(supported: store.hostStatusSupported, isDemo: false)
+    // iPhone '상태' 탭에는 이 둘뿐이라, 서버가 주는지 아직 모르는 동안에도 빈 자리를 그린다(비워 두면 고장으로 보인다).
+    store.isDemo || panel.showsCard(supported: isMac ? store.hostStatusSupported : store.hostStatusSupported ?? true, isDemo: false)
 }
 
 enum StatusLimits {
@@ -163,8 +164,10 @@ private struct StatusLimitGauge: View {
 /// 한도와 컴퓨터를 알려 주지 않는 옛 서버. 화면이 빈 채로 있지 않게 까닭을 말한다.
 struct StatusUnsupportedTile: View {
     @Environment(AppStore.self) private var store
+    let panel: HostStatusPanel
     var body: some View {
-        if !store.isDemo, store.hostStatusSupported == false {
+        // 준다고 알리고도 읽기를 거절한 서버(되돌린 옛 서버)도 같다.
+        if !store.isDemo, store.hostStatusSupported == false || panel.refused {
             EmptyTile(icon: "gauge.with.dots.needle.50percent", title: String(localized: "이 서버에서는 AI 사용 한도와 컴퓨터 상태를 볼 수 없습니다"),
                       detail: String(localized: "서버 Mac의 IAMCEO를 업데이트하면 여기에 보입니다."), framed: false)
         }
@@ -270,8 +273,9 @@ struct StatusLimitRow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(stride(from: 0, to: windows.count, by: 2)), id: \.self) { at in
                         HStack(alignment: .top, spacing: 18) {
-                            half(windows[at])
-                            if at + 1 < windows.count { half(windows[at + 1]) } else { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                            half(windows[at], spill: 12)
+                            // 오른쪽 칸은 막대의 끝을 넘지 않는다(안 들어가면 짧은 꼴을 쓴다).
+                            if at + 1 < windows.count { half(windows[at + 1], spill: 0) } else { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                         }
                     }
                 }
@@ -285,7 +289,7 @@ struct StatusLimitRow: View {
     }
 
     /// 반쪽 폭: 이름과 사용률, 막대, 그 아래 초기화까지 남은 시간.
-    private func half(_ window: UsageLimitWindow) -> some View {
+    private func half(_ window: UsageLimitWindow, spill: CGFloat) -> some View {
         let used = window.used(at: Date()), level = HostLevel(pct: used)
         return LimitResetButton(window: window, exact: $exact) { shown in VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -295,7 +299,7 @@ struct StatusLimitRow: View {
             }
             .font(CEFont.secondary)
             HostMeter(value: used, level: level)
-            LimitResetText(window: window, long: true, exact: shown, spill: 12).font(CEFont.meta).foregroundStyle(CE.ink3)
+            LimitResetText(window: window, long: true, exact: shown, spill: spill).font(CEFont.meta).foregroundStyle(CE.ink3)
         }
         .monospacedDigit()
         .frame(maxWidth: .infinity, alignment: .leading) }

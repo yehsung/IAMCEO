@@ -128,6 +128,8 @@ enum AingMood: String, CaseIterable, Sendable {
     case writing
     /// 팀이 일하는 중. 몇 시간씩 이어지므로 답을 쓸 때보다 느긋하다.
     case working
+    /// 팀이 일하는 중이거나 쉬는데 막힌 일이 있다. 일하는 짓에 걱정하는 짓과 얼굴을 섞는다.
+    case troubled
     /// 내 답을 기다림(결재·승인).
     case waiting
     case worried, sleepy
@@ -167,6 +169,7 @@ enum AingLife {
         case .calm: (3.8, 0.42)
         case .writing: (SecretaryAvatar.period, 1)
         case .working: (2.4, 0.62)
+        case .troubled: (2.7, 0.45)
         case .waiting: (2.6, 0.55)
         case .worried: (3.0, 0.3)
         case .sleepy: (5.2, 0.6)
@@ -186,6 +189,7 @@ enum AingLife {
         case .calm: ([.peek(-1), .bob, .sway, .peek(1), .reach, .bob], 5...11, 11)
         case .writing: ([.hop, .sway, .hop, .peek(1)], 3.5...6.5, 19)
         case .working: ([.hop, .sway, .bob, .peek(1), .peek(-1)], 5...10, 23)
+        case .troubled: ([.shiver, .hop, .sigh, .peek(1), .shiver, .sway], 4...8, 29)
         case .waiting: ([.call(1), .peek(1), .call(1), .sway, .peek(-1)], 3.5...7, 37)
         case .worried: ([.shiver, .sigh, .shiver, .peek(-1)], 4...8, 41)
         case .sleepy: ([.nod(1), .nod(1), .nod(-1)], 2...4.5, 53)
@@ -244,13 +248,22 @@ enum AingLife {
     /// 이보다 짧게 끝난 일에는 기뻐하지 않는다(초): 답 한 줄마다 뛰면 어지럽다.
     static let cheersAfter: Double = 6
 
-    static func mood(_ status: SecretaryStatus, worried: Bool, writing: Bool = false, dozing: Bool = false) -> AingMood {
+    /// `blocked`: 다른 일이 이어지는 동안에도 막힌 요청이 있다.
+    static func mood(_ status: SecretaryStatus, worried: Bool, writing: Bool = false, dozing: Bool = false, blocked: Bool = false) -> AingMood {
         if worried || status.kind == .stuck { return .worried }
         switch status.kind {
-        case .working: return writing ? .writing : .working
+        case .working: return writing ? .writing : blocked ? .troubled : .working
         case .waitsForMe: return .waiting
-        default: return dozing && rests(status) ? .sleepy : .calm
+        default: return blocked ? .troubled : dozing && rests(status) ? .sleepy : .calm
         }
+    }
+    /// 막힌 일이 있을 때 걱정하는 얼굴로 있는 동안과, 한 바퀴의 길이(초). 모든 아잉이가 같은 시계를 보므로 머리와 큰 자리의 얼굴이 어긋나지 않는다.
+    static let frets = 5.0, fretRound = 11.0
+    static func isFretting(at time: Double) -> Bool { AingTrack.phase(time, period: fretRound) < frets }
+    /// 얼굴이 다음에 바뀔 때까지(초).
+    static func untilFretTurns(at time: Double) -> Double {
+        let now = AingTrack.phase(time, period: fretRound)
+        return (now < frets ? frets : fretRound) - now
     }
     /// 정말 쉬는 중인가. 맡은 요청이 남아 있으면 졸지 않는다.
     static func rests(_ status: SecretaryStatus) -> Bool { status.kind == .idle && status.generic }
@@ -483,14 +496,29 @@ struct SecretaryLife: View {
     @State private var dozing = false
     @State private var cue: AingCue?
     @State private var workingSince: Date?
+    /// 막힌 일이 있는 동안 얼굴이 바뀐 횟수(다시 그리게만 한다).
+    @State private var turns = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let _ = turns
         let moves = visible && !router.sheetOverPhone
         SecretaryStatusReader { status in
-            let look = store.secretaryLook, picture = Self.sampleMood == .worried ? .worried : look.mood, said = store.aingSaid
+            let look = store.secretaryLook, said = store.aingSaid
+            let mood = Self.sampleMood ?? AingLife.mood(status, worried: look.mood == .worried, writing: look.lively, dozing: dozing, blocked: (store.requestSummary?.blocked ?? 0) > 0)
+            // 움직이지 않는 아잉이는 얼굴로만 알릴 수 있어 걱정하는 얼굴로 둔다.
+            let frets = mood == .troubled && (reduceMotion || AingLife.isFretting(at: CACurrentMediaTime()))
+            let picture: SecretaryCharacter.Mood = mood == .worried || frets ? .worried : look.mood
             AingLifeAvatar(character: store.shownCharacter, picture: picture, size: size,
-                           mood: Self.sampleMood ?? AingLife.mood(status, worried: picture == .worried, writing: look.lively, dozing: dozing), cue: cue)
+                           mood: mood, cue: cue)
                 .environment(\.ceCovered, covered || !moves)
+                .task(id: mood == .troubled && moves && !reduceMotion) {
+                    guard mood == .troubled, moves, !reduceMotion else { return }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(AingLife.untilFretTurns(at: CACurrentMediaTime()) + 0.02)) } catch { return }
+                        turns &+= 1
+                    }
+                }
                 .task(id: Rest(on: AingLife.rests(status) && moves, touches: touches)) {
                     dozing = false
                     guard AingLife.rests(status), moves else { return }
@@ -516,7 +544,7 @@ struct SecretaryLife: View {
     private struct Rest: Equatable { let on: Bool; let touches: Int }
     private func play(_ act: AingAct) { cue = AingCue(act: act, id: (cue?.id ?? 0) + 1) }
 
-    /// 화면 견본: `--aing <calm·writing·working·waiting·worried·sleepy>` 는 그 형편으로 두고, `--aing-act <touched·happy·talk·pop>` 는 4초마다 그 짓을 한다.
+    /// 화면 견본: `--aing <calm·writing·working·troubled·waiting·worried·sleepy>` 는 그 형편으로 두고, `--aing-act <touched·happy·talk·pop>` 는 4초마다 그 짓을 한다.
     private static var sampleMood: AingMood? {
         #if DEBUG
         LaunchOptions.demo ? LaunchOptions.value(after: "--aing").flatMap(AingMood.init(rawValue:)) : nil

@@ -16,6 +16,23 @@ import XCTest
         XCTAssertEqual(AingLife.mood(status(.idle, generic: true), worried: false, dozing: true), .sleepy)
         XCTAssertEqual(AingLife.mood(status(.idle), worried: false, dozing: true), .calm, "맡은 요청이 남아 있으면 졸지 않는다")
         XCTAssertEqual(AingLife.mood(status(.working), worried: false, dozing: true), .working)
+        // 다른 일이 이어지는 동안에도 막힌 일이 있으면 걱정을 섞는다. 답을 쓰거나 내 답을 기다릴 때는 그 모습이 먼저다.
+        XCTAssertEqual(AingLife.mood(status(.working), worried: false, blocked: true), .troubled)
+        XCTAssertEqual(AingLife.mood(status(.idle), worried: false, dozing: true, blocked: true), .troubled)
+        XCTAssertEqual(AingLife.mood(status(.working), worried: false, writing: true, blocked: true), .writing)
+        XCTAssertEqual(AingLife.mood(status(.waitsForMe), worried: false, blocked: true), .waiting)
+        XCTAssertEqual(AingLife.mood(status(.stuck), worried: false, blocked: true), .worried)
+    }
+
+    /// 걱정하는 얼굴은 같은 시계에서 나온다: 머리와 큰 자리의 얼굴이 같고, 다음에 바뀔 때를 알고 기다린다.
+    func testTheTroubledFaceTurnsOnOneClock() {
+        let round = AingLife.fretRound
+        XCTAssertTrue(AingLife.isFretting(at: round * 3)); XCTAssertTrue(AingLife.isFretting(at: round * 3 + AingLife.frets - 0.1))
+        XCTAssertFalse(AingLife.isFretting(at: round * 3 + AingLife.frets + 0.1)); XCTAssertFalse(AingLife.isFretting(at: round * 4 - 0.1))
+        for start in stride(from: 100.0, to: 140, by: 0.7) {
+            let turn = start + AingLife.untilFretTurns(at: start)
+            XCTAssertGreaterThan(turn, start); XCTAssertNotEqual(AingLife.isFretting(at: turn + 0.02), AingLife.isFretting(at: start), "\(start)")
+        }
     }
 
     func testItCheersOnlyWhenRealWorkEndsWell() {

@@ -168,6 +168,26 @@ final class SampleStoryTests: XCTestCase {
         XCTAssertEqual(store.messages.first { $0.memberId == "m-reply" && $0.title == "지시를 받았습니다" }?.channel, "team")
     }
 
+    /// 아잉이 화면에는 진척과 진행 중인 요청이 위아래로 붙어 있다. 같은 일이 한쪽에서는 예정, 한쪽에서는 진행 중이면 안 된다.
+    func testNothingIsPlannedAndUnderwayAtOnce() throws {
+        for language in [AppLanguage.ko, .en] {
+            let server = SampleServer(language: language, opening: .assistant); defer { server.shutdown() }
+            let state = try read(server, "/api/projects/\(project)/state", as: ProjectState.self), open = try read(server, "/api/projects/\(project)/requests", as: OwnerRequestList.self).open
+            XCTAssertFalse(open.isEmpty)
+            for item in state.work where item.sec == "next" { XCTAssertFalse(open.contains { $0.covers(item) }, item.title) }
+        }
+    }
+
+    func testARequestKnowsItsWorkByTheWordsAndTheAssignee() {
+        func work(_ title: String, _ who: String = "") -> WorkItem { WorkItem(title: title, who: who) }
+        let request = OwnerRequest(summary: "홈페이지 자주 묻는 질문 고치기", links: [OwnerRequestLink(memberId: "a", memberName: "질문 담당")])
+        XCTAssertTrue(request.covers(work("홈페이지 자주 묻는 질문 고치기.")), "빈칸과 부호는 보지 않는다")
+        XCTAssertTrue(request.covers(work("자주 묻는 질문 고치기", "질문 담당")))
+        XCTAssertFalse(request.covers(work("자주 묻는 질문 고치기", "다른 담당")), "맡은 이가 다르면 다른 일일 수 있다")
+        XCTAssertFalse(request.covers(work("질문", "질문 담당")), "짧은 낱말 하나로 잇지 않는다")
+        XCTAssertFalse(request.covers(work("환불 답장", "질문 담당"))); XCTAssertFalse(request.covers(work("")))
+    }
+
     func testAnswersMoveTheTeamAlong() async throws {
         let (store, _) = try await tour()
         defer { store.prepareForReplacement() }

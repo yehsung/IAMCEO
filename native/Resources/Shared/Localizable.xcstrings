@@ -2392,7 +2392,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\nLast tidy-up %@"
+            "value" : "\nLast refreshed %@"
           }
         }
       }
@@ -2492,13 +2492,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " · 마지막 턴 정리 %@"
+            "value" : " · 마지막 현황 정리 %@"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " · last tidy-up %@"
+            "value" : " · last refreshed %@"
           }
         }
       }
@@ -3919,7 +3919,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Asked %@ to tidy the board. Any changes will be posted in the chat"
+            "value" : "Asked %@ to refresh the summary. Any changes will be posted in the chat"
           }
         }
       }
@@ -9324,7 +9324,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last tidy-up %@"
+            "value" : "Last refreshed %@"
           }
         }
       }
@@ -16038,7 +16038,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No summary yet — ask for a board tidy-up and %@ will write one"
+            "value" : "No summary yet — choose Refresh and %@ will write one"
           }
         }
       }
@@ -22532,7 +22532,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Now"
+            "value" : "Where things stand"
           }
         }
       }
@@ -22630,7 +22630,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tidy the board now"
+            "value" : "Refresh the summary now"
           }
         }
       }
@@ -22646,7 +22646,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tidy the board now — %@"
+            "value" : "Refresh the summary now — %@"
           }
         }
       }
@@ -25527,7 +25527,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tidy board"
+            "value" : "Refresh"
           }
         }
       }
@@ -25543,7 +25543,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Board tidy-up interval"
+            "value" : "Summary refresh interval"
           }
         }
       }
@@ -25559,7 +25559,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A tidy-up request is already waiting"
+            "value" : "A refresh is already waiting"
           }
         }
       }
@@ -25575,7 +25575,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Asking for a board tidy-up"
+            "value" : "Asking for a refresh"
           }
         }
       }
@@ -25591,7 +25591,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Asking for a board tidy-up"
+            "value" : "Asking for a refresh"
           }
         }
       }
@@ -25607,7 +25607,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't ask for a board tidy-up."
+            "value" : "Couldn't ask for a refresh."
           }
         }
       }
@@ -27609,17 +27609,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tells %@ it's done."
-          }
-        }
-      }
-    },
-    "%@에게 필요 없어졌다고 알리고 내 차례에서 뺍니다." : {
-      "comment" : "0.2.7 묶음 4: 결재·할 일·자료 고치기와 결재 답 첨부",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tells %@ it's no longer needed and removes it from Your turn."
           }
         }
       }
@@ -33494,9 +33483,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld waiting"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld decision waiting"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld decisions waiting"
+                }
+              }
+            }
           }
         }
       }
@@ -33512,7 +33513,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing waiting"
+            "value" : "No decisions waiting"
           }
         }
       }
@@ -58454,6 +58455,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Switches between time left and the reset time"
+          }
+        }
+      }
+    },
+    "%@에게 필요 없어졌다고 알리고 목록에서 뺍니다." : {
+      "comment" : "0.2.7 묶음 4: 결재·할 일·자료 고치기와 결재 답 첨부",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tells %@ it's no longer needed and removes it from the list."
+          }
+        }
+      }
+    },
+    "전체 작업 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all work"
+          }
+        }
+      }
+    },
+    "확인할 것 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To check %lld"
+          }
+        }
+      }
+    },
+    "할 일로 내려갑니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes down to your to-dos"
+          }
+        }
+      }
+    },
+    "확인할 것으로 내려갑니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes down to what needs your check"
           }
         }
       }

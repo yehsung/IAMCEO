@@ -119,7 +119,7 @@ struct SiteLoginLineView: View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             switch line.tone {
             // 도는 표시에는 글줄이 없어 아래로 처진다. 같은 글꼴의 보이지 않는 글자 한가운데에 얹어, 글자를 키워도 첫 줄의 가운데에 있게 한다.
-            case .working: Text(verbatim: "가").hidden().frame(minWidth: isMac ? 16 : 20).overlay { ProgressView().controlSize(.small) }.accessibilityHidden(true)
+            case .working: Text(verbatim: "가").hidden().frame(minWidth: isMac ? 16 : 14).overlay { ProgressView().controlSize(.small) }.accessibilityHidden(true)
             case .plain: icon("info.circle", CE.ink2)
             case .warning: icon("exclamationmark.triangle", CE.attention)
             case .failure: icon("exclamationmark.circle", CE.danger)

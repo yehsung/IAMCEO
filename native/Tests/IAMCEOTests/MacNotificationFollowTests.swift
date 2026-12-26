@@ -70,7 +70,7 @@ private final class FollowServer: @unchecked Sendable {
     private(set) var identifiers: [String] = []
     private(set) var texts: [String] = []
     func requestPermission() async throws -> Bool { true }
-    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws { identifiers.append(identifier); texts.append(title + "\n" + body) }
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data, quiet: Bool) async throws { identifiers.append(identifier); texts.append(title + "\n" + body) }
     func deliverNotice(identifier: String, title: String, body: String) async throws { identifiers.append(identifier) }
     func clear() {}
 }

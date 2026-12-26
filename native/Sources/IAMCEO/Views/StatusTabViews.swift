@@ -94,7 +94,9 @@ struct StatusMachine: View {
                             ["\(HostStatusText.windowTitle(window)) \(UsageText.used(window))", HostStatusText.limitHint(window) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                         }.joined(separator: "\n"))
                         .accessibilityElement(children: .combine)
+                    SecretaryAiLimitLine(cli: row.cli)
                 }
+                SecretaryAiLimitLine(missingFrom: rows)
             }
             .padding(.vertical, 6)
         }
@@ -215,7 +217,9 @@ struct StatusLimitsCard: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { HomeDivider() }
                     StatusLimitRow(row: row, plan: CLIAccountText.plan(status?.accounts.first { $0.cli == row.cli }?.plan))
+                    SecretaryAiLimitLine(cli: row.cli)
                 }
+                SecretaryAiLimitLine(missingFrom: rows)
             }
             .sheet(isPresented: $accounts) {
                 AccountsUsageSheet()
@@ -443,6 +447,7 @@ extension HostStatus {
             status.accounts.append(HostAccount(cli: "gemini", loggedIn: true, plan: "pro"))
         default: break
         }
+        SampleAiSwitch.launch?.addLimits(to: &status)
         #endif
         return status
     }

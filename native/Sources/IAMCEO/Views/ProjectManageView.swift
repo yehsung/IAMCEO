@@ -395,6 +395,9 @@ struct ProjectManageView: View {
                     } else if let setup = snapshot?.project.secretary?.setup, store.serverSecretaryAlways, setup.blocks, setup.cli == cli {
                         // 비서가 답할 수 없는 까닭. 할 일은 비서 대화의 카드에 있다.
                         secretaryHint(SecretarySetupText.title(setup), CE.attention)
+                    } else if store.serverFeatures.secretaryAutoSwitch, let ai = snapshot?.project.secretary?.aiSwitch, ai.known, ai.from == cli, let to = ai.borrowed {
+                        // 0.5.0: 고른 것은 원래 AI 인데 지금은 다른 AI 가 답한다.
+                        secretaryHint(SecretaryAiSwitchText.settingsHint(from: ai.from, to: to), CE.ink2)
                     } else if let note = secretaryAI?.note(selected: cli) {
                         // 아직 고르지 않은 프로젝트면 왜 이 AI 가 골라져 있는지, 쓸 수 있는 AI 가 없으면 무엇을 할지.
                         secretaryHint(note, secretaryAI?.cli == nil ? CE.attention : CE.ink2)

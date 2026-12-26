@@ -410,6 +410,10 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
         try await send("/api/projects/\(Self.segment(projectID))/secretary", method: "PUT",
                        body: SecretaryModeRequest(cli: cli), timeout: 160)
     }
+    /// 0.5.0: 비서가 쓰는 AI 를 되돌리거나, 계속 쓰거나, 물음에 답한다.
+    func switchSecretaryAI(projectID: String, request: SecretaryAiSwitchRequest) async throws -> SecretaryAiSwitchResult {
+        try await send("/api/projects/\(Self.segment(projectID))/secretary/ai-switch", method: "POST", body: request)
+    }
     /// 0.4.0: 비서 안내 카드를 닫는다. 이 서버에 붙은 모든 기기에서 사라진다.
     func seeSecretaryIntro() async throws { _ = try await raw("/api/secretary-intro/seen", method: "POST") }
     /// 0.3.4: 비서의 모습만 바꾼다(비서 세션은 건드리지 않는다).

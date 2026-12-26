@@ -113,7 +113,10 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var ownerMemory: Bool? = nil
     /// 0.4.0: 자동 검사(0.3.5 서버부터 안다). 달라진 칸만, 이 칸을 주는 서버에만 싣는다.
     var checks: CheckSettingsPatch? = nil
+    /// 0.5.0. on 만 보낸다: 허락한 AI 목록은 서버가 채운다.
+    var secretaryAutoSwitch: SecretaryAutoSwitchPatch? = nil
 }
+struct SecretaryAutoSwitchPatch: Encodable, Sendable, Equatable { let on: Bool }
 
 struct TodoPatchRequest: Encodable, Sendable { let done: Bool }
 

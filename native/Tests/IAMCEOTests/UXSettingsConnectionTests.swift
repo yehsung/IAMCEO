@@ -85,7 +85,7 @@ private final class UXMemoryDefaults: UserDefaults, @unchecked Sendable {
     /// 마지막 알림의 제목·본문·묶음.
     var shown: [String] = []
     func requestPermission() async throws -> Bool { permissions += 1; return permitted }
-    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws {
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data, quiet: Bool) async throws {
         delivered += 1; self.metadata = metadata; shown = [title, body, thread ?? ""]
     }
     func deliverNotice(identifier: String, title: String, body: String) async throws { delivered += 1 }

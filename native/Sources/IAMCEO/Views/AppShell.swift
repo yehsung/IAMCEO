@@ -241,7 +241,7 @@ struct AppShell: View {
         // rename|rules|terminal:<memberID>` opens that popup at launch (screenshots of sheets).
         .task {
             guard store.isDemo, let sheet = LaunchOptions.value(after: "--sheet") else { return }
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: .milliseconds(SampleAiSwitch.launch == nil ? 400 : 2500))
             switch sheet {
             case "archive": router.showArchive = true
             case "pairing": router.showPairing = true

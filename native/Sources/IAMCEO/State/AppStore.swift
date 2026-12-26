@@ -2013,6 +2013,7 @@ final class AppStore: ProjectManagementStore {
             // A server without revisions takes the whole settings object, as the settings screen sends it there.
             var whole = current
             whole.permissionMode = mode; whole.permissionAcknowledged = true
+            whole.secretaryAutoSwitch = nil
             let payload = whole
             let result: Settings? = await mutate("settings") { api in
                 try await api.send("/api/settings", method: "PUT", body: payload)
@@ -2099,6 +2100,7 @@ final class AppStore: ProjectManagementStore {
             // The whole object goes back. "Not chosen yet" is the server's to say, never the app's: only true is sent.
             var whole = settings
             if whole.permissionAcknowledged != true { whole.permissionAcknowledged = nil }
+            whole.secretaryAutoSwitch = nil
             let payload = whole
             let result: Settings? = await mutate("settings") { api in
                 try await api.send("/api/settings", method: "PUT", body: payload)
@@ -2891,6 +2893,7 @@ final class AppStore: ProjectManagementStore {
         if let before = base.checks, let after = draft.checks, before != after {
             patch.checks = CheckSettingsPatch(items: before.items == after.items ? nil : after.items, text: before.text == after.text ? nil : after.text)
         }
+        if let before = base.secretaryAutoSwitch, let on = draft.secretaryAutoSwitch?.on, on != before.on { patch.secretaryAutoSwitch = SecretaryAutoSwitchPatch(on: on) }
         // CLI 마다의 직급표에서 고친 칸만(모델·effort 따로). 고친 것이 없으면 그 표는 싣지 않는다.
         for cli in RankSettingsCLI.allCases {
             let before = base[keyPath: cli.ranksKeyPath], after = draft[keyPath: cli.ranksKeyPath]

@@ -155,6 +155,8 @@ struct CapabilityFlags: Codable, Sendable {
     /// 0.4.0: 모든 프로젝트에 비서가 있는 서버. 비서를 켜고 끄는 일이 없다.
     var secretaryAlways: Bool? = nil
     var worktreesAlways: Bool? = nil
+    /// 0.5.0: 비서 AI 자동 전환.
+    var secretaryAutoSwitch: Bool? = nil
 }
 /// 0.4.0: 이 서버에서 되는 새 기능. 서버가 true 로 실은 것만 켜진다. 처음 값(모두 꺼짐)은 옛 서버와 같다.
 struct ServerFeatures: Sendable, Equatable {
@@ -193,6 +195,8 @@ struct ServerFeatures: Sendable, Equatable {
     var siteLoginView = false
     /// 팀장마다 작업 폴더를 저절로 나눈다. 옛 서버면 설정 창과 팀장 상세의 상태 글이 없다.
     var worktreesAlways = false
+    /// 한도가 찬 비서를 다른 AI 로 바꾸고 되돌린다. 꺼졌으면 스위치와 표시가 모두 없다.
+    var secretaryAutoSwitch = false
 }
 extension ServerFeatures {
     init(_ flags: CapabilityFlags?) {
@@ -203,7 +207,8 @@ extension ServerFeatures {
                   terminalReading: flags?.terminalReading == true,
                   recall: flags?.recall == true, projectMemory: flags?.projectMemory == true,
                   siteLogin: flags?.siteLogin == true, siteLoginView: flags?.siteLoginView == true,
-                  worktreesAlways: flags?.worktreesAlways == true)
+                  worktreesAlways: flags?.worktreesAlways == true,
+                  secretaryAutoSwitch: flags?.secretaryAutoSwitch == true)
     }
 }
 

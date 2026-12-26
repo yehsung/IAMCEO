@@ -16,7 +16,7 @@ struct SecretaryStatus: Equatable {
     /// 비서가 쓸 AI 가 없거나 시작하지 못했으면 그것이 먼저다(0.4.0 `setup`). 그다음은 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
     /// 0.4.0 `hq`: 비서 틀의 본사 AI. 스스로 일도 하므로 팀원으로 세지 않고, 일하는 중이면 적어 둔 '지금 하는 일'을 그 아잉이의 일로 보인다.
     static func resolve(offline: Bool = false, setup: SecretarySetup? = nil, preparing: Bool = false, reply: ChatReplyStatus? = nil, hq: Member? = nil, members: [Member] = [],
-                        decisions: Int = 0, requests: OwnerRequestSummary? = nil) -> SecretaryStatus {
+                        decisions: Int = 0, requests: OwnerRequestSummary? = nil, ai: SecretaryAiSwitch? = nil) -> SecretaryStatus {
         if offline { return SecretaryStatus(kind: .stuck, text: String(localized: "연결 끊김")) }
         if let setup {
             switch setup.state {
@@ -44,12 +44,16 @@ struct SecretaryStatus: Equatable {
             return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "\(lead.name) 일하는 중") : doing, others: busy.count - 1, who: lead.name)
         }
         if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중")) }
+        // 한도에 걸린 비서는 명부에서 오류로 온다. 고장이 아니라 기다리는 중이라고 말한다.
+        if let ai, [.asking, .waiting].contains(ai.state) { return SecretaryStatus(kind: .waitsForMe, text: SecretaryAiSwitchText.waiting) }
         if let halted = hq.flatMap({ Self.stopped($0) }) { return halted }
         if let broken = members.first(where: { $0.status == "error" }) { return SecretaryStatus(kind: .stuck, text: String(localized: "\(broken.name) 오류"), who: broken.name) }
         let open = max(0, requests?.open ?? 0), blocked = min(open, max(0, requests?.blocked ?? 0))
         if blocked > 0 { return SecretaryStatus(kind: .stuck, text: String(localized: "막힌 요청 \(blocked)건")) }
-        if open > 0 { return SecretaryStatus(kind: .idle, text: String(localized: "진행 중인 요청 \(open)건")) }
-        return SecretaryStatus(kind: .idle, text: String(localized: "쉬는 중"), generic: true)
+        // 다른 AI 로 답하는 동안은 쉴 때의 글 뒤에 그 이름을 붙인다.
+        func calm(_ text: String) -> String { ai?.borrowed.map { SecretaryAiSwitchText.status(text, with: $0) } ?? text }
+        if open > 0 { return SecretaryStatus(kind: .idle, text: calm(String(localized: "진행 중인 요청 \(open)건"))) }
+        return SecretaryStatus(kind: .idle, text: calm(String(localized: "쉬는 중")), generic: true)
     }
 
     /// 본사 AI 가 승인·선택 창 앞이나 오류로 멈춘 상태. 멈추지 않았으면 nil. 본사에는 팀 탭이 없어 여기서 말하지 않으면 쉬는 줄 안다.
@@ -93,6 +97,6 @@ extension AppStore {
                 .last { $0.memberID == secretary.id }
         }
         return .resolve(offline: showsOffline, setup: secretarySetup, preparing: secretaryPreparing, reply: reply, hq: isHqFront ? secretaryMember : nil, members: members,
-                        decisions: openDecisions.count, requests: requestSummary)
+                        decisions: openDecisions.count, requests: requestSummary, ai: secretaryAiSwitch)
     }
 }

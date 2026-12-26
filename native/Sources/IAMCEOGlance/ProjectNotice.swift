@@ -101,9 +101,13 @@ struct ProjectNotice: Equatable {
         let secretary = object["kind"] as? String == "secretary_reply", bundle = Self.bundle(matching: body)
         speaker = Self.secretaryTitle(name, bundle: bundle)
         title = secretary ? speaker : name
-        self.body = secretary ? String(localized: "메시지를 보냈어요.", bundle: bundle) : body
+        // 제목이 비서의 이름이므로 '비서 아잉이가'를 되풀이하지 않는다. 다른 글(AI 가 바뀌었다는 알림)은 받은 그대로 보인다.
+        self.body = secretary && Self.plainReply.contains(body) ? String(localized: "메시지를 보냈어요.", bundle: bundle) : body
         thread = Self.thread(serverID: server, projectID: project)
     }
+
+    /// 서버가 비서 글마다 붙이는 고정 문구(server/push/apns.ts 의 secretary_reply).
+    private static let plainReply: Set<String> = ["비서 아잉이가 메시지를 보냈어요.", "Your assistant Aing sent you a message."]
 
     static func secretaryTitle(_ project: String, bundle: Bundle = .main) -> String { String(localized: "\(project) 비서", bundle: bundle) }
     static func thread(serverID: String, projectID: String) -> String { "iamceo:\(serverID.lowercased()):\(projectID)" }

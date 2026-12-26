@@ -179,6 +179,8 @@ extension AppStore {
     /// 0.3.4: 비서 칸 머리의 아잉이 표정과 움직임. 비서가 답을 만드는 동안 숨 쉬고, 멈췄거나 막혔으면 걱정하는 얼굴이다.
     var secretaryLook: (mood: SecretaryCharacter.Mood, lively: Bool) {
         if secretarySetup?.blocks == true { return (.worried, false) }
+        // 0.5.0: 사용 한도에 걸린 비서는 명부에서 오류로 온다. 고장이 아니라 기다리는 중이라, 상태 글과 같이 걱정하는 얼굴을 하지 않는다.
+        if let ai = secretaryAiSwitch, [.asking, .waiting].contains(ai.state) { return (.calm, false) }
         guard let secretary = secretaryMember else { return (.calm, false) }
         return (["error", "blocked"].contains(secretary.status) ? .worried : .calm, secretary.status == "working")
     }
@@ -212,7 +214,8 @@ enum SecretaryQuickReplies {
     static func choices(_ messages: [Message], isSecretary: (Message) -> Bool) -> (messageID: String, choices: [String])? {
         for message in messages.reversed() {
             if message.mine { return nil }
-            guard isSecretary(message) else { continue }
+            // AI 가 바뀌었다는 글은 답이 아니다: 그 앞에서 물은 빠른 답을 가리지 않는다.
+            guard isSecretary(message), message.secretaryAi == nil else { continue }
             let picks = (message.choices ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             guard !picks.isEmpty else { return nil }
             var seen = Set<String>()

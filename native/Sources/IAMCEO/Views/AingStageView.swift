@@ -87,6 +87,8 @@ private struct AingStagePane: View {
                 if headed { AingStageHead() }
                 VStack(alignment: .leading, spacing: 14) {
                     if !store.openDecisions.isEmpty { AingStageDecisions().modifier(SheetSource(id: AingStageDecisions.source, space: space)) }
+                    // 팀이 정리한 지금 상황과, 그 아래 접힌 진척 한 줄.
+                    HomeView(part: .situation)
                     if store.isHqFront { HqNowList() } else { RequestBoardList() }
                 }
                 .padding(.horizontal, 16)
@@ -95,8 +97,11 @@ private struct AingStagePane: View {
             .padding(.bottom, bottom)
         }
         .modifier(SoftScrollEdges())
-        // 본사에는 요청 기록이 없다. 거기서 보이는 것은 직원과 글이라 상태를 다시 읽는다.
-        .refreshable { if store.isHqFront { await store.refresh() } else { await store.refreshRequestBoard() } }
+        // 지금 상황과 진척은 프로젝트 상태에, 요청은 요청 기록에 있다. 본사에는 요청 기록이 없다.
+        .refreshable {
+            await store.refresh()
+            if !store.isHqFront { await store.refreshRequestBoard() }
+        }
     }
 }
 

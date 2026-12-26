@@ -13,7 +13,7 @@ final class SecretaryHomeTests: XCTestCase {
 
     // MARK: 길
 
-    /// 대화가 첫 탭, 홈 자리는 맨 오른쪽 '현황'이다.
+    /// 대화가 첫 탭, 홈 자리는 맨 오른쪽 '상태'다.
     func testTabsKeepTheChatFirstAndStatusLast() {
         XCTAssertEqual(Router.secretaryTabs, [.chat, .inbox, .team, .files, .home])
         XCTAssertLessThanOrEqual(Router.secretaryTabs.count, 5, "여섯부터는 시스템이 '더 보기'로 접는다")
@@ -74,7 +74,65 @@ final class SecretaryHomeTests: XCTestCase {
         XCTAssertEqual(SecretaryStatus.resolve(offline: true, reply: reply("working"), members: idle).kind, .stuck)
     }
 
-    /// 현황 탭의 배지는 결재함이 세는 것을 빼고 센다.
+    // MARK: 할 일의 자리(0.5.0)
+
+    /// iPhone 의 비서 프로젝트. 할 일 하나, 오류 난 팀장 하나, 기다리는 결재 하나.
+    private func phoneStore(secretary: Bool = true) -> AppStore {
+        let store = AppStore(persistCredentials: false)
+        store.allowsPanels = false
+        var summary = ProjectSummary(id: "p", name: "가게"); summary.secretaryMode = secretary ? true : nil
+        var other = ProjectSummary(id: "q", name: "블로그"); other.secretaryMode = nil
+        store.bootstrap = Bootstrap(projects: [summary, other]); store.selectedProjectID = "p"
+        var project = Project(id: "p", name: "가게"); if secretary { project.secretary = ProjectSecretary(enabled: true, character: "aing") }
+        var todo = Todo(id: "t"); todo.done = false
+        var decision = Decision(id: "d"); decision.status = "open"
+        var state = ProjectState(project: project, members: [worker("a", "error")], messages: [])
+        state.todos = [todo]; state.decisions = [decision]
+        store.state = state
+        return store
+    }
+
+    /// 대표가 답하거나 할 것은 모두 결재함이 세고, 상태 탭에는 배지가 없다.
+    func testTheInboxTabCountsEverythingThatWaitsAndStatusCountsNothing() {
+        let store = phoneStore()
+        XCTAssertTrue(store.todosInInbox); XCTAssertTrue(store.hasOwnerTodos)
+        XCTAssertEqual(store.secretaryBadge(for: .inbox), 3); XCTAssertEqual(store.secretaryBadge(for: .inbox), store.navBadge(for: .home), "프로젝트 목록의 수와 같다")
+        XCTAssertEqual(store.secretaryBadge(for: .home), 0)
+        XCTAssertEqual(store.navBadge(for: .inbox), 1, "옛 화면과 Mac 의 결재함은 결재만 센다")
+        store.state?.todos = []; store.state?.members = []
+        XCTAssertFalse(store.hasOwnerTodos); XCTAssertEqual(store.secretaryBadge(for: .inbox), 1)
+        XCTAssertEqual(SecretaryHomeText.statusTitle, "상태")
+    }
+
+    /// 할 일 알림, 끊긴 동안의 알림, 다른 화면의 길이 모두 결재함의 할 일로 간다. 비서 틀이 아니면 예전처럼 홈이다.
+    func testTodosOpenInTheInboxOnlyInTheSecretaryFrame() {
+        for secretary in [true, false] {
+            let store = phoneStore(secretary: secretary), place: Destination = secretary ? .inbox : .home
+            XCTAssertEqual(store.todoPlace(in: "p"), place); XCTAssertEqual(store.todoPlace(in: "q"), .home, "비서가 없는 프로젝트")
+            let opened: [(String, (Router) -> Void)] = [
+                ("길", { $0.openTodos() }),
+                ("알림", { $0.applyNotification(NotificationRoute(target: .projectHome(projectId: "p")), afterProjectChange: false, resetRevision: $0.projectResetRevision) }),
+            ]
+            for (name, open) in opened {
+                let router = Router(destination: .files, usesPhoneNavigation: true); router.store = store
+                router.inboxReview.segment = .done; router.phonePaths[.inbox] = [.member("a")]
+                open(router)
+                XCTAssertEqual(router.destination, place, name); XCTAssertEqual(router.todosRequested, secretary, name)
+                if secretary { XCTAssertEqual(router.inboxReview.segment, .open, name); XCTAssertEqual(router.phonePaths[.inbox], [], name) }
+                router.go(.files)
+                XCTAssertFalse(router.todosRequested, "\(name): 다른 화면으로 가면 없던 일이다")
+            }
+            // 알림을 확인하는 동안에도 갈 화면을 비춘다.
+            let router = Router(destination: .files, usesPhoneNavigation: true); router.store = store
+            router.beginOpeningNotification(.projectHome(projectId: "p"))
+            XCTAssertEqual(router.destination, place)
+            // 프로젝트가 없는 알림(서버, AI 새 버전)과 한도 위젯은 상태로 간다.
+            router.applyNotification(NotificationRoute(target: .home), afterProjectChange: false, resetRevision: router.projectResetRevision)
+            XCTAssertEqual(router.destination, .home); XCTAssertFalse(router.todosRequested)
+        }
+    }
+
+    /// 상태 탭의 배지였던 수는 결재함이 세는 결재를 빼고 센다.
     func testStatusBadgeLeavesOutWhatTheInboxCounts() {
         var todo = Todo(id: "t"); todo.done = false
         var blocked = worker("a", "blocked"); blocked.blockedReason = "permission"
@@ -138,6 +196,25 @@ final class SecretaryHomeTests: XCTestCase {
         XCTAssertEqual(SecretaryDrawerMath.panelOffset(1, width: width), 0)
         XCTAssertEqual(SecretaryDrawerMath.backScale(0), 1); XCTAssertEqual(SecretaryDrawerMath.backShift(0), 0, "닫혀 있으면 화면은 그대로다")
         XCTAssertEqual(SecretaryDrawerMath.backScale(1), 0.92, accuracy: 0.0001)
+    }
+    #endif
+
+    #if os(iOS)
+    /// 상태 탭: 한 AI 의 두 창은 나란히 놓여 낮다. AI 가 셋이어도 컴퓨터까지 한 화면에 든다. 큰 글자에서는 한 줄에 하나씩이고, 값이 오기 전의 자리도 높이가 같다.
+    func testLimitRowsStayShortSoTheComputerFitsOnTheFirstScreen() {
+        func window(_ minutes: Int, _ used: Double) -> UsageLimitWindow {
+            UsageLimitWindow(provider: "claude", window: minutes == 300 ? "five_hour" : "seven_day", windowMinutes: minutes, usedPct: used,
+                             resetsAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(Double(minutes) * 50)), observedAt: ISO8601DateFormatter().string(from: Date()))
+        }
+        func height(_ windows: [UsageLimitWindow], width: CGFloat = 330, size: DynamicTypeSize = .large) -> CGFloat {
+            UIHostingController(rootView: StatusLimitRow(row: HostLimitRow(cli: "claude", windows: windows), plan: "Max").environment(\.dynamicTypeSize, size))
+                .sizeThatFits(in: CGSize(width: width, height: 2_000)).height
+        }
+        let two = height([window(300, 42), window(10_080, 100)])
+        XCTAssertLessThan(two, 92); XCTAssertEqual(height([]), two, accuracy: 1, "값이 오기 전의 자리")
+        XCTAssertLessThanOrEqual(height([window(300, 42)]), two, "창이 하나인 AI")
+        XCTAssertGreaterThan(height([window(300, 42), window(10_080, 100)], size: .accessibility1), two * 1.5, "큰 글자는 한 줄에 하나")
+        XCTAssertLessThan(height([window(300, 42), window(10_080, 100)], width: 290), 92, "가장 좁은 화면(320)")
     }
     #endif
 

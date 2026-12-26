@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - 0.3.4 비서 대화가 메인(iPhone)
 //
 // 대표(12-23): "비서와의 채팅창도 그냥 그게 메인이 되게끔 나머지들은 좀 숨겨놓고 원할때 언제든 접근가능하게". 비서 모드 프로젝트에서는
-// 대화가 첫 탭이고(AppShell.secretaryPhone) 결재함·팀·자료·현황(StatusTabViews)이 아래 막대에 함께 있다. 이 파일은 그 둘레다:
+// 대화가 첫 탭이고(AppShell.secretaryPhone) 결재함·팀·자료·상태(StatusTabViews)이 아래 막대에 함께 있다. 이 파일은 그 둘레다:
 // - SecretaryStatusHeader: 어느 탭에서나 가운데 위에 있는 아잉이와 지금 하는 일.
 // - SecretaryLeadingButton: 왼쪽 위. 다섯 탭에서는 메뉴, 팀 소식·팀장 칸이면 비서 대화로 돌아가기.
 // - SecretaryDrawer / SecretaryMenu: 왼쪽에서 밀려 나오는 프로젝트 목록과 새 프로젝트·보관함·설정.
@@ -17,12 +17,7 @@ enum SecretaryHomeText {
     static var openInbox: String { String(localized: "결재함 전체 보기") }
     static func pending(_ count: Int) -> String { String(localized: "결재 \(count)") }
     static func inboxLine(_ count: Int) -> String { count > 0 ? String(localized: "기다리는 결재 \(count)건") : String(localized: "기다리는 결재 없음") }
-    static var statusTitle: String { String(localized: "현황") }
-    static func requestLine(_ summary: OwnerRequestSummary?) -> String? {
-        let open = max(0, summary?.open ?? 0), blocked = min(open, max(0, summary?.blocked ?? 0))
-        if open == 0 { return nil }
-        return blocked > 0 ? String(localized: "진행 중 \(open - blocked)건 · 막힘 \(blocked)건") : String(localized: "진행 중 \(open)건")
-    }
+    static var statusTitle: String { String(localized: "상태") }
 }
 
 /// 지금 상태를 그린다. 머리와 아잉이 화면이 같은 글을 같은 때에 바꾸도록 붙들어 둔 글 하나를 함께 읽는다.

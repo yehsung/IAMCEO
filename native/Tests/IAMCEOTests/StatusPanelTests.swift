@@ -77,13 +77,6 @@ import XCTest
         XCTAssertEqual(StatusLimits.rows(status, remembered: nil), [row], "한 CLI 는 창이 몇이든 한 줄이고, 더 찬 창이 앞으로 오지 않는다")
     }
 
-    func testOnlyANearlyFullLimitIsAnnounced() {
-        var status = HostStatus.sample
-        XCTAssertEqual(StatusLimits.alert(status)?.usedPct, 84)
-        status.limits = status.limits.filter { $0.usedPct < 80 }
-        XCTAssertNil(StatusLimits.alert(status)); XCTAssertNil(StatusLimits.alert(nil))
-    }
-
     /// 칸(480)에서 이름이 두 줄이 되어도 위아래 띠의 이름표가 닿지 않는다.
     func testNameplatesOfTwoBandsNeverMeet() {
         let twoLines: CGFloat = 34

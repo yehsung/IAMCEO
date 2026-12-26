@@ -49,21 +49,22 @@ enum OfficeSecretaryDesk {
     static let height: CGFloat = 16
     /// PM 책상과 적어도 이만큼 떨어진다.
     static let gap: CGFloat = 7
-    /// 그림이 들어가는 상자: 뿔이나 방울은 접수대 위로 25도트까지 올라간다.
-    static let box = CGRect(x: 0, y: -26, width: 40, height: 42)
+    /// 그림이 들어가는 상자: 뿔이나 방울은 접수대 위로 15도트 남짓 올라간다.
+    static let box = CGRect(x: 0, y: -18, width: 40, height: 34)
     /// 몸의 가운데.
     static let center: CGFloat = 20
-    /// 아잉이 그림(정사각형)의 크기와 윗변. 아래쪽 넷 가운데 하나는 접수대가 가린다. 도트와 화소에 맞는 짝수라 가만히 있을 때 번지지 않는다.
-    static let face: CGFloat = 32
-    static let faceTop: CGFloat = -23
+    /// 아잉이 그림(정사각형)의 크기와 윗변. 몸은 가로 17, 접수대 위로 13도트로 PM 의 도트 아잉이(팔까지 가로 18)와 비슷하다. 아랫부분은 접수대가 가린다.
+    /// 도트와 화소에 맞는 짝수라 가만히 있을 때 번지지 않는다.
+    static let face: CGFloat = 20
+    static let faceTop: CGFloat = -15
     /// 자는 동안 내려앉는 도트 수: 감은 눈 그림이 없어, 엎드린 듯 뜬 눈이 접수대 뒤로 숨고 머리만 남는다. 눈의 높이가 아잉이마다 달라
     /// 따로 정한다(케이크는 장식만큼 눈이 낮아, 덜 내려앉아야 머리가 보인다).
     static func sink(_ character: SecretaryCharacter) -> CGFloat {
         switch character {
-        case .strawberryCake, .chocoCake: 11
-        case .pepero: 12
-        case .gold, .rainbow, .dev, .reindeer: 13
-        case .aing, .ruby, .busan, .seoul, .hwoo, .santa: 15
+        case .strawberryCake, .chocoCake: 7
+        case .pepero, .dev: 8
+        case .aing, .gold, .rainbow, .ruby, .seoul, .hwoo, .reindeer: 9
+        case .busan, .santa: 10
         }
     }
     /// 숨을 다 들이쉬면 이만큼 길어진다(1도트가 안 된다).
@@ -134,8 +135,8 @@ final class OfficeSecretaryLook: Sendable {
 
     /// 앉은 몸이 보이는 자리(뿔이나 방울은 빼고). 접수대 뒤로 내려앉으면 그만큼 낮아진다.
     func bounds(_ pose: OfficeSecretaryPose, at origin: CGPoint) -> CGRect {
-        let face = OfficeSecretaryDesk.face(character, pose), top = face.minY + 3
-        return CGRect(x: face.minX + 2, y: top, width: face.width - 4, height: -top).offsetBy(dx: origin.x, dy: origin.y)
+        let face = OfficeSecretaryDesk.face(character, pose), top = face.minY + 2
+        return CGRect(x: face.minX + 1, y: top, width: face.width - 2, height: -top).offsetBy(dx: origin.x, dy: origin.y)
     }
 
     /// 밤 스킨의 빛: 아잉이 뒤로 번지는 띠의 색과 스탠드의 불빛. PM 쪽으로 넘어가지 않게 접수대 끝에서 자르고, 자면 끈다.
@@ -145,7 +146,7 @@ final class OfficeSecretaryLook: Sendable {
         c.clip(to: Path(CGRect(x: 0, y: 0, width: origin.x + OfficeSecretaryDesk.width, height: origin.y + 30)))
         var strength = 0.16
         if case .talking = pose.sign { strength = 0.24 }
-        OfficeRenderer.glow(&c, center: CGPoint(x: origin.x + OfficeSecretaryDesk.center, y: origin.y - 7), rx: 17, ry: 14,
+        OfficeRenderer.glow(&c, center: CGPoint(x: origin.x + OfficeSecretaryDesk.center, y: origin.y - 5), rx: 13, ry: 11,
                             hex: OfficeSecretaryArt.accent(character).base, alpha: strength)
         // 스탠드는 장면 왼쪽 끝 가까이에 서서, 불빛이 거기서 칼로 자른 듯 끊기지 않게 그만큼 좁힌다.
         OfficeRenderer.glow(&c, center: CGPoint(x: origin.x + 4, y: origin.y - 7), rx: min(10, origin.x + 4), ry: 10, hex: 0xF5C98B, alpha: 0.24)

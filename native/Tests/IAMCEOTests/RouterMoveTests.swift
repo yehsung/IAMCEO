@@ -12,6 +12,7 @@ import XCTest
     private typealias Move = (name: String, run: (Router) -> Void, arrived: (Router) -> Bool)
     private var moves: [Move] {
         [("go", { $0.go(.files) }, { $0.destination == .files }),
+         ("openTodos", { $0.openTodos() }, { $0.destination == .home }),
          ("openDecision", { $0.openDecision("d") }, { $0.destination == .inbox && $0.decisionID == "d" }),
          ("openMember", { $0.openMember("m") }, { $0.phonePaths[.chat] == [.member("m")] }),
          ("openFile", { $0.openFile("f") }, { $0.phonePaths[.chat] == [.file("f")] }),

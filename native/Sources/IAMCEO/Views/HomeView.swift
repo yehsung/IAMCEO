@@ -9,7 +9,9 @@ import UniformTypeIdentifiers
 /// explanations live in tooltips and details. CLI state is never presented as task completion.
 struct HomeView: View {
     /// 0.4.0 세 칸: 오른쪽 칸이 홈의 한 부분만 그린다. 셈과 누름은 홈과 같고 모양만 카드 대신 줄이다.
-    enum Part { case page, turn, todos, board }
+    /// 0.5.0 iPhone 비서 틀: `owner` 는 결재함의 '할 일'(대표가 답하거나 할 것 가운데 결재가 아닌 것), `situation` 은 아잉이 화면의
+    /// '지금 상황'과 그 아래 접힌 '진척' 한 줄이다. 둘 다 카드로 그린다.
+    enum Part { case page, turn, todos, board, owner, situation }
     private let part: Part
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
@@ -41,7 +43,7 @@ struct HomeView: View {
     @State private var contextID = UUID()
     @State private var todoError: String?
     @State private var shift = TapShift()
-    /// 현황의 '업무 모두 보기'.
+    /// Mac 현황 칸의 '업무 모두 보기', 아잉이 화면의 '진척' 펼침.
     @State private var showsWork = false
     /// 0.3.0 '메인 컴퓨터' 카드(HostStatusCard). 프로젝트와 상관없는 서버 Mac 의 값이라 프로젝트를 바꿔도 그대로 둔다.
     @State private var host: HostStatusPanel
@@ -50,6 +52,9 @@ struct HomeView: View {
     init(host: HostStatusPanel? = nil, part: Part = .page) {
         self.part = part
         _host = State(initialValue: host ?? HostStatusPanel())
+        #if DEBUG
+        if part == .situation, LaunchOptions.demo, LaunchOptions.value(after: "--show") == "progress" { _showsWork = State(initialValue: true) }
+        #endif
     }
 
     /// The shared content column (`ceContentColumn`): 880 wide including the gutters, as the web .shell__column.
@@ -93,7 +98,7 @@ struct HomeView: View {
     /// 오른쪽 칸에 놓는 한 부분. 스크롤과 폭은 칸이 쥔다.
     private func flat(_ project: Project) -> some View {
         let _ = MinuteClock.shared.minute
-        let turn = part == .board ? HomeTurn(rows: [], waiting: false, count: 0) : turnRows(attention)
+        let turn = part == .board || part == .situation ? HomeTurn.none : turnRows(attention)
         return served(VStack(alignment: .leading, spacing: 0) {
             switch part {
             case .turn:
@@ -108,6 +113,14 @@ struct HomeView: View {
                 nowCard(project)
                 progressCard
                 recentCard
+            case .owner:
+                // 결재함의 묶음 사이(22)와 같은 자리를 제 아래에 둔다. 그릴 것이 없으면 자리도 없다.
+                VStack(spacing: 10) {
+                    missingReports
+                    if !turn.rows.isEmpty { turnCard(turn) }
+                }
+                .padding(.bottom, turn.rows.isEmpty && (store.deliveryNotices?.reportNotices ?? []).isEmpty ? 0 : 22)
+            case .situation: nowCard(project)
             case .page: EmptyView()
             }
         }.frame(maxWidth: .infinity, alignment: .leading), turn)
@@ -185,7 +198,7 @@ struct HomeView: View {
     }
 
     /// 팀원 상세의 뒤로가 돌아올 칸.
-    private var origin: SidePanel? { part == .page ? nil : part == .board ? .status : .now }
+    private var origin: SidePanel? { part == .board ? .status : part == .turn || part == .todos ? .now : nil }
 
     private func memberName(_ id: String?) -> String? { id.flatMap { id in store.members.first { $0.id == id }?.name } }
     /// Chat target for a member's report: workers get their own thread, the lead lives in the project conversation.
@@ -200,11 +213,11 @@ struct HomeView: View {
     private func content(_ project: Project) -> some View {
         // 경과 시간 표시('3분 전', 'n시간째 기다림')와 오래된 결재 우선 정렬이 늘 맞도록 1분마다, 그리고 상태를 받을 때마다 다시 그린다.
         followRelativeTimes(store, visible: tabVisible)
-        let turn = turnRows(attention)
+        let turn = asStatus ? HomeTurn.none : turnRows(attention)
         let page = ScrollView {
             VStack(alignment: .leading, spacing: CESpace.m) {
                 #if os(iOS)
-                if asStatus { statusCards(project, turn) } else { homeCards(project, turn) }
+                if asStatus { statusCards(project) } else { homeCards(project, turn) }
                 #else
                 homeCards(project, turn)
                 #endif
@@ -229,7 +242,7 @@ struct HomeView: View {
             Button("필요 없음으로 정리", role: .destructive) { dropTodo(todo) }
             Button("취소", role: .cancel) {}
         } message: { todo in
-            Text(asStatus ? (todo.who.isEmpty ? "목록에서 빠집니다." : "\(todo.who)에게 알리고 목록에서 빠집니다. 다시 필요하면 다시 부탁할 것입니다.")
+            Text(part == .owner ? (todo.who.isEmpty ? "목록에서 빠집니다." : "\(todo.who)에게 알리고 목록에서 빠집니다. 다시 필요하면 다시 부탁할 것입니다.")
                  : todo.who.isEmpty ? "홈의 내 차례에서 빠집니다." : "\(todo.who)에게 알리고 홈의 내 차례에서 빠집니다. 다시 필요하면 다시 부탁할 것입니다.")
         }
         .onChange(of: store.selectedProjectID) { _, _ in resetLocalState() }
@@ -237,6 +250,8 @@ struct HomeView: View {
         // Any row that moves inside 내 차례 can put another todo under the pointer.
         .onChange(of: turn.rows.map(\.id)) { _, _ in shift.mark() }
         .onChange(of: turn.waiting) { _, _ in shift.mark() }
+        // 결재함에서는 위의 결재가 늘거나 줄어도 체크할 줄이 손가락 밑에서 바뀐다.
+        .onChange(of: part == .owner ? store.openDecisions.map(\.id) : []) { _, _ in shift.mark() }
     }
 
     @ViewBuilder private func homeCards(_ project: Project, _ turn: HomeTurn) -> some View {
@@ -250,27 +265,22 @@ struct HomeView: View {
         columns(turn)
     }
 
-    /// 0.3.4: iPhone 비서 모드의 '현황' 탭인가. 결재함·팀·자료 탭에 있는 것은 여기서 되풀이하지 않는다.
-    private var asStatus: Bool { !isMac && store.chatFirst }
+    /// iPhone 비서 틀의 '상태' 탭인가. 다른 탭과 아잉이 화면에 있는 것은 여기서 되풀이하지 않는다.
+    private var asStatus: Bool { !isMac && part == .page && store.chatFirst }
 
     #if os(iOS)
-    /// 막힌 것(있을 때만) → 확인할 것 → 많이 찬 한도 한 줄(있을 때만) → 이 프로젝트 → 컴퓨터 → AI 한도.
-    @ViewBuilder private func statusCards(_ project: Project, _ turn: HomeTurn) -> some View {
+    /// 0.5.0: AI 한도와 메인 컴퓨터를 보러 오는 화면이다. 그 둘이 스크롤하지 않고 함께 보인다. 실행 연결이 막혔을 때만 그 까닭이 위에 온다.
+    /// 할 일은 결재함에, 지금 상황과 진척은 아잉이 화면에 있다.
+    @ViewBuilder private func statusCards(_ project: Project) -> some View {
         gateCard(project)
+        StatusUnsupportedTile()
+        StatusLimitsCard(panel: host)
+        StatusComputerCard(panel: host)
+        StatusServerLine(panel: host)
         StatusHqCard()
-        missingReports
-        if turn.waiting { turnCard(turn) }
-        StatusLimitNotice(panel: host)
-        StatusProjectCard()
         PreviewCard()
         GitHubCard()
-        nowCard(project)
-        progressCard
-        StatusComputerCard(panel: host)
-        StatusLimitsCard(panel: host)
-        // 끝난 할 일만 남았으면 맨 아래에 접어 둔다.
-        if !turn.waiting, !turn.rows.isEmpty { turnCard(turn) }
-        StatusServerLine(panel: host)
+        StatusTeamNewsRow()
     }
     #endif
 
@@ -445,6 +455,7 @@ struct HomeView: View {
             }
             // CSS half-leading above the first line.
             .padding(.top, 2)
+            if part == .situation { progressFold }
         }
     }
 
@@ -636,13 +647,13 @@ struct HomeView: View {
     /// `waiting` is false when only finished todos (or a todo error) remain: then 내 차례 is the full-width clear line.
     private func turnRows(_ attention: HomeAttention) -> HomeTurn {
         if part == .todos { return todoRows([], waiting: false, count: 0) }
-        // 현황에서는 결재함에 있는 것(결재·도구 승인)을 뺀다.
-        let people = asStatus ? attention.members.filter { $0.member.status == "error" || $0.delivery != nil } : attention.members
+        // 결재함의 '할 일'에서는 바로 위에 있는 것(결재·도구 승인)을 뺀다.
+        let people = part == .owner ? attention.members.filter { $0.member.status == "error" || $0.delivery != nil } : attention.members
         var rows: [HomeTurnRow] = people.map { .member($0.member, $0.delivery) }
         rows += attention.missingMembers.map(HomeTurnRow.delivery)
         if attention.unassigned > 0 { rows.append(.unassigned(attention.unassigned)) }
         rows += attention.failedMessages.map(HomeTurnRow.failedMessage)
-        let open = asStatus ? [] : openDecisions
+        let open = part == .owner ? [] : openDecisions
         // Old or blocking decisions stay ahead of fresh, unrelated decisions.
         let shown = open.prefix(Self.topDecisions) + open.dropFirst(part == .turn ? open.count : Self.topDecisions).filter { Self.waitedLong($0, waitingSince: InboxHomePolicy.waitingStart($0, members: store.members, notices: store.deliveryNotices)) }
         rows += shown.map(HomeTurnRow.decision)
@@ -654,7 +665,7 @@ struct HomeView: View {
         }
         // Web .hm-count: everything that waits on me — every open decision (also those behind "n건 더"), not the
         // follow-up, error or fold lines.
-        let count = asStatus ? store.statusBadge : InboxHomePolicy.needsCount(decisions: store.decisions, todos: store.todos,
+        let count = part == .owner ? store.statusBadge : InboxHomePolicy.needsCount(decisions: store.decisions, todos: store.todos,
                                                members: store.members, notices: store.deliveryNotices)
         return todoRows(rows, waiting: !rows.isEmpty, count: count)
     }
@@ -681,8 +692,8 @@ struct HomeView: View {
     }
 
     private func turnCard(_ turn: HomeTurn) -> some View {
-        HomeCard(title: part == .todos ? String(localized: "내 할 일") : !asStatus ? String(localized: "내 차례") : turn.waiting ? String(localized: "확인할 것") : String(localized: "할 일"),
-                 count: turn.count, more: part != .page || asStatus || openDecisions.isEmpty ? nil : String(localized: "결재함"), onMore: { router.go(.inbox) }) {
+        HomeCard(title: part == .todos ? String(localized: "내 할 일") : part != .owner ? String(localized: "내 차례") : turn.onlyTodos ? String(localized: "할 일") : String(localized: "확인할 것"),
+                 count: turn.count, more: part != .page || openDecisions.isEmpty ? nil : String(localized: "결재함"), onMore: { router.go(.inbox) }) {
             ForEach(Array(turn.rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 && row.dividerAbove { HomeDivider() }
                 turnRow(row)
@@ -1199,55 +1210,40 @@ struct HomeView: View {
 
     // MARK: - 진척
 
+    /// 진행판의 셈. 카드와 아잉이 화면의 접힌 줄이 함께 쓴다.
+    private struct Progress {
+        struct Group { let section: WorkSection, items: [WorkItem], rest: Int }
+        var done = 0, doing = 0, next = 0, hold = 0, total = 0, today = 0
+        var parts: [(WorkSection, Int)] = []
+        var groups: [Group] = []
+    }
+
+    private var progress: Progress {
+        let done = work(.done), doing = work(.doing), next = work(.next), hold = work(.hold)
+        // 0.2.10 창 묶음: 완료 칸은 최근 것만 오므로 수는 서버가 센 전체 수를 쓴다(오늘 끝낸 것은 창에 모두 있다: 24시간 안의 것을 다 싣는다).
+        let doneCount = store.doneWorkTotal
+        // Doing items are not listed: the 팀 rows already say who works on what. 보류 first, then 예정, five in all,
+        // each group under its own label (web .hm-work__label) with "외 n건" for the rest.
+        let rows = Array((hold + next.prefix(Self.topNextWork)).prefix(Self.topWorkRows))
+        return Progress(
+            done: doneCount, doing: doing.count, next: next.count, hold: hold.count,
+            total: store.work.count - done.count + doneCount,
+            today: done.filter { item in parseISODate(item.doneAt).map { Calendar.current.isDateInToday($0) } ?? false }.count,
+            parts: [(WorkSection.doing, doing.count), (WorkSection.next, next.count), (WorkSection.hold, hold.count)].filter { $0.1 > 0 },
+            groups: [(WorkSection.hold, hold.count), (WorkSection.next, next.count)].compactMap { section, total in
+                let items = rows.filter { $0.sec == section.rawValue }
+                return items.isEmpty ? nil : Progress.Group(section: section, items: items, rest: total - items.count)
+            })
+    }
+
     @ViewBuilder private var progressCard: some View {
         if !store.work.isEmpty {
-            let done = work(.done), doing = work(.doing), next = work(.next), hold = work(.hold)
-            // 0.2.10 창 묶음: 완료 칸은 최근 것만 오므로 수는 서버가 센 전체 수를 쓴다(오늘 끝낸 것은 창에 모두 있다: 24시간 안의 것을 다 싣는다).
-            let doneCount = store.doneWorkTotal
-            let total = store.work.count - done.count + doneCount
-            let today = done.filter { item in parseISODate(item.doneAt).map { Calendar.current.isDateInToday($0) } ?? false }.count
-            let parts = [(WorkSection.doing, doing.count), (WorkSection.next, next.count), (WorkSection.hold, hold.count)].filter { $0.1 > 0 }
-            // Doing items are not listed: the 팀 rows already say who works on what. 보류 first, then 예정, five in all,
-            // each group under its own label (web .hm-work__label) with "외 n건" for the rest.
-            let rows = Array((hold + next.prefix(Self.topNextWork)).prefix(Self.topWorkRows))
-            let groups = [(WorkSection.hold, hold.count), (WorkSection.next, next.count)].compactMap { section, total in
-                let items = rows.filter { $0.sec == section.rawValue }
-                return items.isEmpty ? nil : (section: section, items: items, rest: total - items.count)
-            }
+            let progress = progress
             HomeCard(title: String(localized: "진척"), more: isHq || part == .board ? nil : String(localized: "일 목록"), onMore: isHq || part == .board ? nil : { router.go(.team) }) {
-                VStack(alignment: .leading, spacing: 9) {
-                    HomeProgressBar(segments: [
-                        (doneCount, Self.workColor(.done)), (doing.count, Self.workColor(.doing)),
-                        (next.count, Self.workColor(.next)), (hold.count, Self.workColor(.hold)),
-                    ])
-                    progressLine(done: doneCount, total: total, parts: parts, today: today)
-                }
-                .padding(.top, 2).padding(.bottom, rows.isEmpty ? 6 : 8)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(progressLabel(done: doneCount, total: total, parts: parts, today: today))
-                if !groups.isEmpty {
+                progressSummary(progress)
+                if !progress.groups.isEmpty {
                     HomeDivider()
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(groups, id: \.section) { group in
-                            Text(group.section.title)
-                                .font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
-                                .padding(.top, 6).padding(.bottom, 2)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(group.items) { item in workRow(item) }
-                            if group.rest > 0 {
-                                if isHq {
-                                    Text("외 \(group.rest)건").font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
-                                        .padding(.top, 4).padding(.bottom, 2)
-                                } else {
-                                    HomeQuietLink(text: String(localized: "외 \(group.rest)건")) {
-                                        if part == .board { withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { showsWork = true } } else { router.go(.team) }
-                                    }
-                                        .accessibilityLabel("\(group.section.title) \(group.rest)건 더 보기")
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, 2)
+                    progressGroups(progress)
                 }
                 if part == .board {
                     HomeFoldButton(title: showsWork ? String(localized: "접기") : String(localized: "업무 모두 보기"), open: showsWork) {
@@ -1257,6 +1253,75 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    /// 아잉이 화면: '지금 상황' 아래의 한 줄. 진행 중인 일은 바로 아래 목록에 있으므로 접어 두고, 펼치면 막대와 보류·예정만 보인다.
+    @ViewBuilder private var progressFold: some View {
+        if !store.work.isEmpty {
+            let progress = progress
+            HomeDivider().padding(.top, CE.borderless ? 0 : 4)
+            HomeRowButton(vertical: 6, action: { withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { showsWork.toggle() } }) {
+                HStack(spacing: 10) {
+                    Text("진척").font(CEFont.rowTitle).foregroundStyle(CE.ink)
+                    Spacer(minLength: 8)
+                    if !showsWork {
+                        Text("완료 \(progress.done) / 전체 \(progress.total)").font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1)
+                            .transition(.opacity)
+                    }
+                    HomeChevron(open: showsWork)
+                }
+            }
+            .accessibilityLabel(progressLabel(done: progress.done, total: progress.total, parts: progress.parts, today: progress.today))
+            .accessibilityHint(showsWork ? "접기" : "자세히 보기")
+            if showsWork {
+                VStack(alignment: .leading, spacing: 0) {
+                    // 읽어 주기는 위 줄이 같은 말을 이미 한다.
+                    progressSummary(progress).accessibilityHidden(true)
+                    progressGroups(progress)
+                    if !isHq {
+                        HomeQuietLink(text: String(localized: "일 목록")) { router.go(.team) }
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func progressSummary(_ progress: Progress) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HomeProgressBar(segments: [
+                (progress.done, Self.workColor(.done)), (progress.doing, Self.workColor(.doing)),
+                (progress.next, Self.workColor(.next)), (progress.hold, Self.workColor(.hold)),
+            ])
+            progressLine(done: progress.done, total: progress.total, parts: progress.parts, today: progress.today)
+        }
+        .padding(.top, 2).padding(.bottom, progress.groups.isEmpty ? 6 : 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(progressLabel(done: progress.done, total: progress.total, parts: progress.parts, today: progress.today))
+    }
+
+    private func progressGroups(_ progress: Progress) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(progress.groups, id: \.section) { group in
+                Text(group.section.title)
+                    .font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
+                    .padding(.top, 6).padding(.bottom, 2)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(group.items) { item in workRow(item) }
+                if group.rest > 0 {
+                    if isHq {
+                        Text("외 \(group.rest)건").font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
+                            .padding(.top, 4).padding(.bottom, 2)
+                    } else {
+                        HomeQuietLink(text: String(localized: "외 \(group.rest)건")) {
+                            if part == .board { withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { showsWork = true } } else { router.go(.team) }
+                        }
+                            .accessibilityLabel("\(group.section.title) \(group.rest)건 더 보기")
+                    }
+                }
+            }
+        }
+        .padding(.top, 2)
     }
 
     private static func workColor(_ section: WorkSection) -> Color {
@@ -1514,6 +1579,16 @@ private struct HomeTurn {
     var waiting: Bool
     /// The header count: things that wait on me.
     var count: Int
+    static let none = HomeTurn(rows: [], waiting: false, count: 0)
+    /// 할 일뿐이다(오류 난 사람이나 전하지 못한 메시지가 없다).
+    var onlyTodos: Bool {
+        !rows.contains { row in
+            switch row {
+            case .todo, .todoError, .doneFold, .olderTodos: false
+            default: true
+            }
+        }
+    }
 }
 
 /// One row of 내 차례, in priority order.

@@ -117,7 +117,7 @@ struct MemberDetailView: View {
                         switch ref.type {
                         case "decision": router.openDecision(ref.id)
                         case "file", "attachment": router.openFile(ref.id, from: panel)
-                        default: router.go(.home)
+                        default: router.openTodos()
                         }
                     }, onAction: { item, action, risk in
                         Task { _ = await store.recoverDelivery(item, action: action, acceptDuplicateRisk: risk) }

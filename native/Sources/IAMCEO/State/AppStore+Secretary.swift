@@ -66,11 +66,19 @@ extension AppStore {
     func opensInChat(_ project: ProjectSummary) -> Bool {
         project.secretaryMode == true || showsHqFront && project.hqSecretary != nil
     }
-    /// '팀 화면으로' 단추의 이름과 가는 곳. 본사의 비서 틀에는 팀 탭이 없어, 본사 AI 의 상세로 가는 줄이 있는 현황으로 보낸다.
-    /// Mac 의 세 칸에서는 본사든 아니든 현황 칸이다. iPhone 비서 틀에서는 .home 이 현황이고, 세 칸에서는 .team 이 현황, .home 이 지금이다.
+    /// 0.5.0 iPhone 비서 틀: 대표의 할 일이 결재함 탭에 결재와 함께 있는가. Mac 의 세 칸에서는 '지금' 칸, 옛 화면에서는 홈이다.
+    var todosInInbox: Bool { chatFirst && !panelDesk }
+    /// 목록의 한 프로젝트의 할 일이 있는 화면(고르기 전에 이름을 적을 때).
+    func todoPlace(in projectID: String) -> Destination {
+        !allowsPanels && projects.contains { $0.id == projectID && opensInChat($0) } ? .inbox : .home
+    }
+    /// 결재 말고 대표를 기다리는 것이 있는가(결재함의 '할 일' 묶음에 접힌 것 말고 보일 것이 있다).
+    var hasOwnerTodos: Bool { statusBadge > 0 || deliveryNotices?.reportNotices?.isEmpty == false }
+    /// '팀 화면으로' 단추의 이름과 가는 곳. 본사의 비서 틀에는 팀 탭이 없어, 본사 AI 의 상세로 가는 줄이 있는 상태로 보낸다.
+    /// Mac 의 세 칸에서는 본사든 아니든 현황 칸이다. iPhone 비서 틀에서는 .home 이 상태이고, 세 칸에서는 .team 이 현황, .home 이 지금이다.
     var teamLink: (title: String, destination: Destination) {
         if panelDesk { return (String(localized: "현황으로"), .team) }
-        return isHqFront ? (String(localized: "현황으로"), .home) : (String(localized: "팀 화면으로"), .team)
+        return isHqFront ? (String(localized: "상태로"), .home) : (String(localized: "팀 화면으로"), .team)
     }
     /// 0.3.4: 기다리는 결재(오래된 것부터).
     var openDecisions: [Decision] {

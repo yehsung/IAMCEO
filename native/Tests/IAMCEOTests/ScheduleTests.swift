@@ -91,10 +91,7 @@ final class ScheduleTests: XCTestCase {
         XCTAssertNil(ScheduleText.problem(schedule { $0.state = .paused; $0.waiting = .runnerOff; $0.lastRun = late }), "스스로 멈춘 것에는 적지 않는다")
     }
 
-    func testStatusLineAndTheMarkInTheChat() {
-        XCTAssertNil(ScheduleText.summary(nil)); XCTAssertNil(ScheduleText.summary(ProjectSchedules(revision: 3)))
-        XCTAssertEqual(ScheduleText.summary(ProjectSchedules(active: 2, missed: 1, nextAt: "2026-12-25T00:00:00Z")), "놓친 예약 1건")
-        XCTAssertNotNil(ScheduleText.summary(ProjectSchedules(active: 1, nextAt: "2026-12-25T00:00:00Z"), now: now))
+    func testTheMarkInTheChat() {
         let due = "2026-12-23T09:30:00.000Z", scheduled = MessageScheduled(scheduleId: "a", title: "정리", dueAt: due)
         let clock = ScheduleText.clock(parseISODate(due)!, twelve: false)
         XCTAssertEqual(ScheduleText.mark(scheduled, sentAt: "2026-12-23T09:30:12.000Z", twelve: false), "예약 · \(clock)")

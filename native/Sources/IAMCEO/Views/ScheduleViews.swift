@@ -127,12 +127,6 @@ enum ScheduleText {
         }
     }
 
-    /// 현황의 '예약' 줄 오른쪽. 놓친 것이 먼저다.
-    static func summary(_ value: ProjectSchedules?, now: Date = Date(), twelve: Bool = twelveHour) -> String? {
-        guard let value else { return nil }
-        if value.missed > 0 { return String(localized: "놓친 예약 \(value.missed)건") }
-        return parseISODate(value.nextAt).map { when($0, zone: .autoupdatingCurrent, now: now, twelve: twelve) }
-    }
     /// 예약으로 들어간 글 위의 표시. 글이 들어간 날과 다른 날의 예약이면 날짜도 적는다.
     static func mark(_ scheduled: MessageScheduled, sentAt: String?, twelve: Bool = twelveHour) -> String {
         guard let due = parseISODate(scheduled.dueAt) else { return AingStageText.schedules }

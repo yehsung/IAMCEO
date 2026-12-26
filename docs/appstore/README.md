@@ -33,7 +33,7 @@ The iPhone app's App Store listing, one file per language. The release owner upl
 2. 아잉이를 눌러 연 화면(지금 일) · The screen that opens when you tap Aing
 3. 결재함의 카드 · A decision in the Inbox
 4. 팀 · Team
-5. 현황 · Status
+5. 상태 · Status
 
 - 앱에서 '샘플로 둘러보기'로 열어 찍거나, DEBUG 빌드를 `xcrun simctl launch <기기> com.yehsung.iamceo -AppleLanguages "(en)" --demo --tour --screen <화면> [--open <id>]`로 엽니다(한국어는 `"(ko)"`). 실행 인자의 언어는 저장된 언어 선택을 바꾸지 않습니다. `--tour`는 앱의 '샘플로 둘러보기'와 같은 샘플을 엽니다. Open the sample from the app, or launch a DEBUG build with these arguments; `--tour` opens the same sample as "Explore the sample" in the app.
 - 같은 화면을 저장소 소개에도 씁니다: `docs/assets/`(한국어), `docs/assets/en/`(영어). The repository README uses the same screens.

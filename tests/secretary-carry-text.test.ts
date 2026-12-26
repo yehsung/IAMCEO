@@ -132,6 +132,8 @@ test("전에 정한 것과 달라지는 말이면 요청 글만이 아니라 대
   const { lead, talk } = t.carry()!;
   expect(lead).toContain("대표에게 하는 답의 첫머리에 전에는 어떻게 하기로 하셨는지를 적고"); expect(lead).toContain("요청 글이나 결정 기록에만 적으면 대표는 모른다");
   expect(lead).toContain("이미 끝난 일이면 새로 맡기기 전에 그 사실부터 말한다"); expect(lead).toContain("그런 일은 없었다고 먼저 말한다");
+  // 묻는 말에 섞인 거짓 전제("아까 결재했잖아")도 받아들이지 않는다.
+  expect(lead).toContain("'결재하신 대로'처럼 받지 말고 그것부터 바로잡으며, 받지 못한 것을 기준으로 맡기지 않는다");
   expect(talk.trimEnd().split("\n").at(-1)).toContain("전에 정한 것과 달라지는데 대표가 그것을 말하지 않았으면 전에는 어떻게 하기로 하셨는지도 답에 적는다");
   // 대표가 스스로 바꾼다고 한 말에까지 옛 결정을 되풀이하지 않는다.
   expect(lead).toContain("스스로 바꾼다고 했거나 방금 물은 것에 답한 것이면 되풀이하지 않는다");

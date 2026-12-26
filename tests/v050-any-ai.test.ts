@@ -62,7 +62,7 @@ const delivered = (t: Mac, id: string) => t.waitFor(`전달(${t.store.getMessage
 async function staff(ctx: FakeTurnContext, t: () => Mac): Promise<boolean> {
   const member = ctx.memberId ? t().store.getMember(ctx.memberId) : null;
   if (!member) return true;
-  if (member.kind === "root") { ctx.say("네, 무엇을 만들까요?"); return true; }
+  if (member.kind === "root") { await ctx.tool("post", { kind: "완료", title: "네, 무엇을 만들까요?" }); ctx.say("네."); return true; }
   if (member.kind === "secretary" && ctx.prompt.includes("소개 글을 써 주세요")) {
     const said = t().store.listMessages(member.projectId, { limit: 50 }).find(m => m.mine && m.body.includes("소개 글을 써 주세요"))!;
     await ctx.tool("request", { action: "create", source_message_ids: [said.id], reply: "네, 맡겼어요." });
@@ -81,6 +81,7 @@ async function staff(ctx: FakeTurnContext, t: () => Mac): Promise<boolean> {
 }
 
 async function wholeWay(t: Mac, cli: CliProvider): Promise<void> {
+  await t.waitFor("본사의 답", () => t.store.listMessages(t.hq().id).some(m => m.title === "네, 무엇을 만들까요?" && m.memberId === t.store.getConductor(t.hq().id)!.id));
   const cwd = join(t.home, "새 일");
   mkdirSync(cwd);
   const made = await t.api("POST", "/api/projects", { name: "새 일", cwd, startConductor: true });
@@ -165,6 +166,8 @@ describe("여럿이 있거나 로그인이 남았을 때", () => {
     expect(await made.json()).toMatchObject({ reason: "claude_not_installed" });
     expect(t.store.chiefCli(t.store.listProjects().find(p => p.name === "고른 일")!.id)).toBe("claude");
     await t.idle(lead(t)!.id);
+    // 전달 확인이 끝나기 전에는 재우지 않는다(sleep_delivery_unknown): 실행이 닫힐 때까지 기다린다.
+    await t.waitFor("전달 확인", () => !t.store.listPendingExecutions().some(run => run.memberId === lead(t)!.id) && !t.orch.deliveryRecovery.fenced(lead(t)!.id));
     await t.orch.sleepMember(lead(t)!.id);
     const waiting = await say(t, t.hq().id, "또 왔어요");
     await t.waitFor("보류", () => t.store.getMessage(waiting)?.delivery === "held");

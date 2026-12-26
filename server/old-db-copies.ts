@@ -38,9 +38,9 @@ export function dbCopies(dbPath: string): DbCopy[] {
  * 되돌리기에 아직 쓸 수 있는 사본인가.
  * - 업그레이드 기록이 DB 사본으로 가리키는 파일(이름이 달라도 같은 파일이면 같다)
  * - 끝나지 않은 업그레이드·되돌리기가 있으면 그것이 시작된 뒤에 만든 사본. 그 뒤에 끝까지 간 업그레이드가 있으면 더 쓰지 않는 기록이다.
- * 읽지 못하는 기록은 끝나지 않은 것으로 본다.
+ * 읽지 못하는 기록은 끝나지 않은 것으로 본다. 시계가 미래로 갔을 때 적힌 '끝까지 간 업그레이드'는 그 뒤의 것인지 알 수 없어 근거로 쓰지 않는다.
  */
-function rollbackHold(home: string): (copy: DbCopy) => boolean {
+function rollbackHold(home: string, now: number): (copy: DbCopy) => boolean {
   const root = upgradesRoot(home), files = new Set<string>();
   let since = Infinity, finished = false;
   if (existsSync(root)) {
@@ -51,7 +51,7 @@ function rollbackHold(home: string): (copy: DbCopy) => boolean {
       if (record?.database) try { const stat = lstatSync(realpathSync(record.database)); files.add(`${stat.dev}:${stat.ino}`); } catch { /* 그 사본이 없다. */ }
       const started = Date.parse(id.replace(/^u-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-.*$/, "$1-$2-$3T$4:$5:$6Z"));
       if (!finished && (!record || !["done", "rolled_back", "aborted"].includes(record.phase) || isRollingBack(home, id))) since = Math.min(since, Number.isFinite(started) ? started : 0);
-      if (record?.phase === "done" && !isRollingBack(home, id)) finished = true;
+      if (record?.phase === "done" && started <= now + CLOCK_SKEW && !isRollingBack(home, id)) finished = true;
     }
   }
   return copy => files.has(`${copy.dev}:${copy.ino}`) || copy.at >= since;
@@ -81,7 +81,7 @@ export function sweepDbCopies(place: DbCopyPlace, now = Date.now()): DbCopySweep
     if (due < now) expired.push({ copy, due });
   }
   if (!expired.length) return out;
-  const held = rollbackHold(place.home), sound = new Map<number, boolean>();
+  const held = rollbackHold(place.home, now), sound = new Map<number, boolean>();
   for (const { copy, due } of expired) {
     if (held(copy)) continue;
     const from = Math.min(due, now - PROOF_MAX);

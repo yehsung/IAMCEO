@@ -184,7 +184,7 @@ final class SecretaryHomeTests: XCTestCase {
             var value = ProjectSummary(id: id, name: name); value.secretaryMode = on ? true : nil; value.secretaryCharacter = character
             return value
         }
-        let users = SecretaryCharacterSheet.users([project("a", "가게", on: true, "aing_gold"), project("b", "블로그", on: true, "aing_ruby"),
+        let users = SecretaryCharacterPicking.users([project("a", "가게", on: true, "aing_gold"), project("b", "블로그", on: true, "aing_ruby"),
                                                    project("c", "꺼진 곳", on: false, "aing_santa")], except: "a")
         XCTAssertEqual(users, [.ruby: "블로그"])
     }

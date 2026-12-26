@@ -371,7 +371,14 @@ struct ProjectManageView: View {
                         Spacer(minLength: 0)
                         Button("캐릭터 고르기…") { pickingCharacter = true }.ceSecondaryButton().controlSize(.small)
                     }
+                    #if os(iOS)
+                    .navigationDestination(isPresented: $pickingCharacter) { SecretaryCharacterPage(projectID: selection.projectID) }
+                    #if DEBUG
+                    .task { if LaunchOptions.demo, CommandLine.arguments.contains("--pick-character") { try? await Task.sleep(for: .seconds(1)); pickingCharacter = true } }
+                    #endif
+                    #else
                     .sheet(isPresented: $pickingCharacter) { SecretaryCharacterSheet(projectID: selection.projectID) }
+                    #endif
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("비서가 쓸 AI").font(SetupFont.label).foregroundStyle(CE.ink2)
@@ -747,10 +754,12 @@ private struct ProjectManagementSheets: ViewModifier {
         .sheet(item: Binding(get: { enabled ? router.projectRules : nil }, set: {
             if enabled { router.projectRules = $0 }
         })) { ProjectRulesView(projectID: $0.projectID).id($0.id) }
-        // 0.3.4: 아잉이 고르기.
+        #if os(macOS)
+        // 0.3.4: 아잉이 고르기. iPhone 은 화면으로 넘어간다(SecretaryCharacterPush).
         .sheet(item: Binding(get: { work ? router.secretaryCharacter : nil }, set: {
             if work { router.secretaryCharacter = $0 }
         })) { SecretaryCharacterSheet(projectID: $0.projectID).id($0.id) }
+        #endif
         // 0.4.0: 비서가 대표에 대해 기억하는 것.
         .sheet(isPresented: Binding(get: { work && router.ownerMemory }, set: { if work { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
         // 0.4.0: 비서 답의 원래 기록.

@@ -12,48 +12,48 @@ enum OwnerNameText {
 }
 
 #if os(iOS)
-/// 아잉이 시트의 위쪽: 비서가 나를 부르는 모습과 그 이름. 저장을 눌러야 바뀌고, 저장하지 않고 닫으면 버린다.
+/// 비서가 나를 부르는 말풍선. 이름을 적는 동안 바로 바뀐다.
+struct OwnerGreetingBubble: View {
+    let name: String
+    var body: some View {
+        Text(OwnerNameText.greeting(name)).font(.callout).foregroundStyle(CE.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(ChatBubbleMetrics.messengerFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// 비서가 나를 부르는 이름. 저장을 눌러야 바뀌고, 저장하지 않고 나가면 버린다. 적는 글은 위의 말풍선이 함께 본다.
 struct OwnerNameSection: View {
     @Environment(AppStore.self) private var store
-    let character: SecretaryCharacter
-    @State private var text = ""
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
     @State private var saving = false
     @State private var failure: String?
     @State private var savedCount = 0
 
     var body: some View {
         let stored = store.ownerName ?? "", next = OwnerName.saved(text)
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .bottom, spacing: 8) {
-                SecretaryOrbAvatar(character: character, size: 60)
-                    .id(character).transition(.scale(scale: 0.8).combined(with: .opacity))
-                Text(OwnerNameText.greeting(next ?? stored)).font(.callout).foregroundStyle(CE.ink)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 280, alignment: .leading)
-                    .padding(.horizontal, 13).padding(.vertical, 9)
-                    .background(ChatBubbleMetrics.messengerFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-            .padding(.top, 4)
-            .animation(.spring(duration: 0.32, bounce: 0.3), value: character)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(OwnerNameText.label).font(CEFont.section).foregroundStyle(CE.ink)
-                HStack(spacing: 10) {
-                    TextField(OwnerNameText.label, text: $text, prompt: Text(OwnerNameText.placeholder))
-                        .font(.callout).autocorrectionDisabled().submitLabel(.done)
-                        .onSubmit { save(next) }
-                    if saving { ProgressView().controlSize(.small) }
-                    else if next != stored {
-                        Button("저장") { save(next) }.ceGhostButton().controlSize(.regular)
-                            .disabled(next == nil || !store.canWrite)
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(OwnerNameText.label).font(CEFont.section).foregroundStyle(CE.ink)
+            HStack(spacing: 10) {
+                TextField(OwnerNameText.label, text: $text, prompt: Text(OwnerNameText.placeholder))
+                    .font(.callout).autocorrectionDisabled().submitLabel(.done)
+                    .focused(focused)
+                    .onSubmit { save(next) }
+                if saving { ProgressView().controlSize(.small) }
+                else if next != stored {
+                    Button("저장") { save(next) }.ceGhostButton().controlSize(.regular)
+                        .disabled(next == nil || !store.canWrite)
                 }
-                .padding(.leading, 14).padding(.trailing, 10)
-                .frame(minHeight: 48)
-                .background(CE.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                let problem = next == nil ? OwnerNameText.invalid : failure
-                Text(problem ?? OwnerNameText.note).font(CEFont.note).foregroundStyle(problem == nil ? CE.ink2 : CE.danger)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.leading, 14).padding(.trailing, 10)
+            .frame(minHeight: 48)
+            // 밝은 모양의 controlFill 은 바탕색이라 카드 밖에서는 보이지 않는다.
+            .background(CE.style.dark ? CE.controlFill : CE.plateSolid, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            let problem = next == nil ? OwnerNameText.invalid : failure
+            Text(problem ?? OwnerNameText.note).font(CEFont.note).foregroundStyle(problem == nil ? CE.ink2 : CE.danger)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // 다른 기기에서 바뀌었으면 고치던 것이 없을 때만 따라간다.

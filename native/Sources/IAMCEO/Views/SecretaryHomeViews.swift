@@ -96,18 +96,22 @@ struct SecretaryStatusHeader: View {
     @Environment(Router.self) private var router
     /// 0.4.0: 아잉이 화면이 퍼지기 시작하는 자리를 적어 둔다.
     let anchor: AingStageAnchor
-    @Environment(\.aingStageLifted) private var lifted
+    @Environment(\.ceCovered) private var covered
     @AccessibilityFocusState private var focused: Bool
 
     var body: some View { SecretaryStatusReader { button($0) } }
 
     private func button(_ status: SecretaryStatus) -> some View {
-        let look = store.secretaryLook
-        return Button { router.openAingStage() } label: {
+        Button { router.openAingStage() } label: {
             VStack(spacing: -9) {
-                // 늘 유리 원 안에 있고, 누르면 이 원이 그대로 커진다.
-                SecretaryOrbAvatar(character: store.shownCharacter, mood: look.mood, size: AingStageMath.seed * 2, lively: look.lively)
-                    .opacity(lifted ? 0 : 1).animation(nil, value: lifted)
+                // 늘 유리 원 안에 있고, 누르면 이 원이 그대로 커진다. 다섯 탭에서 움직이는 아잉이는 이 하나다.
+                SecretaryOrb(character: store.shownCharacter, size: AingStageMath.seed * 2)
+                    .overlay {
+                        SecretaryLife(size: AingStageMath.seed * 2 * SecretaryOrbAvatar.share).offset(y: -AingStageMath.seed * 2 * SecretaryOrbAvatar.lift)
+                            // 떠나 있는 동안에는 큰 아잉이만 움직인다.
+                            .environment(\.ceCovered, covered || anchor.lifted)
+                    }
+                    .opacity(anchor.lifted ? 0 : 1).animation(nil, value: anchor.lifted)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.center = CGPoint(x: $0.midX, y: $0.midY) }
                 line(status)
                 .padding(.horizontal, 11).padding(.vertical, 4)
@@ -324,7 +328,7 @@ struct SecretaryDrawer: ViewModifier {
     }
 
     /// 팀장·자료 하나를 연 화면에서는 시스템의 뒤로 밀기가 이 자리를 쓴다.
-    private var canSwipeOpen: Bool { !router.secretaryMenu && !router.secretaryDetailOpen && router.aingStage == nil }
+    private var canSwipeOpen: Bool { !router.secretaryMenu && !router.secretaryDetailOpen && router.aingStage == nil && router.secretaryCharacter == nil }
 
     private var panel: some View {
         ZStack(alignment: .leading) {

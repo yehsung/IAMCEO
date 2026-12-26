@@ -147,14 +147,17 @@ struct LayerMotionSurface: UIViewRepresentable {
 /// 레이어에 올릴 아잉이 그림을 보이는 크기로 한 번만 줄여 둔다(큰 그림을 그대로 올리면 작은 얼굴의 가장자리가 거칠다).
 @MainActor enum LayerFaces {
     private static var made: [String: CGImage] = [:]
+    /// 없는 그림(감은 눈이 없는 캐릭터). 볼 때마다 다시 찾지 않는다.
+    private static var absent: Set<String> = []
     static func image(named name: String, size: CGFloat, scale: CGFloat) -> CGImage? {
         let pixels = Int((size * scale).rounded(.up)); guard pixels > 0 else { return nil }
         let key = "\(name) \(pixels)"
         if let ready = made[key] { return ready }
+        guard !absent.contains(name) else { return nil }
         #if os(macOS)
-        guard let source = NSImage(named: name)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        guard let source = NSImage(named: name)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { absent.insert(name); return nil }
         #else
-        guard let source = UIImage(named: name)?.cgImage else { return nil }
+        guard let source = UIImage(named: name)?.cgImage else { absent.insert(name); return nil }
         #endif
         let space = source.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
         guard let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }

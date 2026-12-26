@@ -26,6 +26,8 @@ enum AingStageMath {
     static func ramp(_ p: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
         b > a ? min(1, max(0, (p - a) / (b - a))) : p >= b ? 1 : 0
     }
+    /// 퍼지는 원 둘레의 빛을 처음에 놓는 크기(반지름). 화면만 한 그림을 만들지 않고 작게 한 번 그려 늘인다.
+    static let rim: CGFloat = 110
     static func trimmed(_ p: CGFloat) -> CGFloat { ramp(p, tail, 1 - tail) }
     static func between(_ a: CGFloat, _ b: CGFloat, _ p: CGFloat) -> CGFloat { a + (b - a) * p }
 }
@@ -45,14 +47,32 @@ struct AingStageLayout: Equatable {
         compact = largeText || size.height < 700
     }
 
-    /// 아잉이를 감싸는 유리 원의 지름, 아잉이의 크기(머리와 같은 비율, SecretaryOrbAvatar.share), 원 아래에 겹치는 이름표의 높이.
-    var disc: CGFloat { compact ? 108 : 128 }
-    var avatar: CGFloat { compact ? 84 : 100 }
-    var plate: CGFloat { 30 }
+    /// 아잉이를 감싸는 유리 원의 지름과 아잉이의 크기(머리와 같은 비율, SecretaryOrbAvatar.share).
+    var disc: CGFloat { compact ? 108 : 136 }
+    var avatar: CGFloat { compact ? 84 : 106 }
     /// 큰 아잉이의 중심. 글자 크기나 스크롤과 상관없이 하나라 퍼짐의 도착 자리가 늘 같다.
-    var center: CGPoint { CGPoint(x: size.width / 2, y: top + 6 + disc / 2) }
-    /// 이름표가 원 밖으로 나온 만큼.
-    var hang: CGFloat { 16 }
-    /// 이름표 바로 아래. 상태 줄은 여기서 12 뒤에 온다.
-    var under: CGFloat { top + 6 + disc + hang }
+    var center: CGPoint { CGPoint(x: size.width / 2, y: top + 2 + disc / 2) }
+    /// 원 바로 아래. 이름은 여기서 시작한다.
+    var under: CGFloat { top + 2 + disc }
+    /// 원의 오른쪽 아래에 살짝 겹치는 수정 단추의 크기와, 원의 중심에서 단추의 중심까지. 단추의 중심은 원의 가장자리(45도)에서 조금 밖이다.
+    var pencil: CGFloat { compact ? 34 : 38 }
+    var pencilOffset: CGFloat { disc / 2 * 0.7071 + 3 }
+}
+
+/// 0.5.0: 퍼지고 난 뒤 젤리처럼 한 번 반쯤 출렁이고 멎는다. 때(초) 하나를 넣으면 늘고 눌린 정도가 나온다(1 가장 길게, -1 가장 납작하게).
+/// 옮겨 가며 늘어나고, 닿으며 눌리고, 한 번 튀어 오르고, 아주 조금 눌렸다가 제자리다.
+enum AingJelly {
+    static let beats: [(at: Double, value: Double)] = [(0, 0), (0.16, 0.7), (0.34, -1), (0.52, 0.5), (0.7, -0.14), (0.86, 0)]
+    static let length = 0.86
+    /// 아잉이는 원보다 조금 늦게 출렁인다.
+    static let trail = 0.035
+    static func wave(_ time: Double) -> Double {
+        guard time > 0, let next = beats.firstIndex(where: { $0.at >= time }), next > 0 else { return 0 }
+        let a = beats[next - 1], b = beats[next], t = (time - a.at) / (b.at - a.at)
+        return a.value + (b.value - a.value) * t * t * (3 - 2 * t)
+    }
+    /// 유리 원은 조금, 아잉이는 더 무르게.
+    static let orb: CGFloat = 0.04, figure: CGFloat = 0.06
+    /// 부피가 그대로인 느낌: 늘어난 만큼 좁아진다.
+    static func squash(_ amount: CGFloat) -> CGSize { CGSize(width: 1 - amount * 0.8, height: 1 + amount) }
 }

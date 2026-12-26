@@ -59,6 +59,7 @@ struct AppShell: View {
                 desk
                 #else
                 phone.environment(\.ceWide, sizeClass == .regular)
+                    .modifier(SecretaryCharacterPush())
                     // 다른 기기에서 비서 모드를 끄면 비서 뼈대가 사라진다. 그 위에 떠 있던 시트의 표시도 지운다(남으면 다른 시트가 열리지 않는다).
                     .onChange(of: store.chatFirst) { _, on in if !on { router.pendingDecisions = false; router.secretaryMenu = false } }
                     .onChange(of: sizeClass, initial: true) { _, size in router.usesPhoneNavigation = size != .regular }
@@ -435,7 +436,7 @@ struct AppShell: View {
         .sheet(isPresented: $router.pendingDecisions) {
             PendingDecisionsSheet().projectManagementSheets()
                 // 아잉이 화면 위에 뜬다. 붙은 자리(덮인 뒤 화면)의 값을 물려받으면 카드의 점과 커서가 멈춘다.
-                .environment(\.ceCovered, false).environment(\.aingStageLifted, false)
+                .environment(\.ceCovered, false)
                 .opens(router.aingStage == nil ? "pending-decisions" : AingStageDecisions.source, from: sheetSpace)
         }
         .background { SecretaryStatusKeeper() }

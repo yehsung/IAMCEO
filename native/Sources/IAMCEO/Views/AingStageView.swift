@@ -1,12 +1,12 @@
 import SwiftUI
 
-// 0.4.0 아잉이 화면의 안쪽(전환은 AingStageHost): 지금 무엇을 하는지, '지금 일'과 '예약'.
+// 0.4.0 아잉이 화면의 안쪽(전환은 AingStageHost): 이름, '지금 일'과 '예약'.
 // 큰 아잉이와 뒤로가기 단추는 전환이 직접 그린다. 여기서는 그 아래만 그린다.
 
 enum AingStageText {
     static var now: String { String(localized: "지금 일") }
     static var schedules: String { String(localized: "예약") }
-    static func team(_ count: Int) -> String { String(localized: "\(count)명이 일하는 중") }
+    static var edit: String { String(localized: "아잉이 수정") }
     static var noSchedules: String { String(localized: "예약한 일이 없어요") }
     static var scheduleHint: String { String(localized: "언제 무엇을 할지 대화에서 말하면 여기에 모여요") }
     /// 머리의 아잉이를 누르면 무엇이 열리는지(읽어 주기).
@@ -16,27 +16,27 @@ enum AingStageText {
 }
 
 #if os(iOS)
-/// `progress` 는 펼친 정도다. 움직이는 동안 매 프레임 바뀌지만 여기서는 투명도에만 쓴다. 안쪽 뷰는 받는 값이 그대로라 다시 셈하지 않는다.
+/// 투명도와 따라오는 만큼만 바뀐다. 안쪽 뷰는 받는 값이 그대로라 다시 셈하지 않는다.
 struct AingStageView: View {
     let layout: AingStageLayout
-    let progress: CGFloat
+    let name: CGFloat, list: CGFloat
+    let nameLag: CGFloat, listLag: CGFloat
     /// 결재 시트가 펼쳐져 나오는 자리를 잇는다.
     let space: Namespace.ID
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // 큰 글자에서는 상태 줄부터 목록까지 함께 넘긴다: 고정된 자리가 화면을 거의 다 차지한다.
+        // 큰 글자에서는 이름부터 목록까지 함께 넘긴다: 고정된 자리가 화면을 거의 다 차지한다.
         let together = typeSize.isAccessibilitySize
-        let head = AingStageMath.ramp(progress, 0.55, 0.9), list = AingStageMath.ramp(progress, 0.7, 1)
         VStack(spacing: 14) {
-            if !together { AingStageHead().opacity(head) }
-            AingStagePane(bottom: layout.bottom + 16, headed: together, space: space).opacity(together ? head : list)
+            if !together { AingStageHead().opacity(name).offset(y: nameLag) }
+            AingStagePane(bottom: layout.bottom + 16, headed: together, space: space).opacity(together ? name : list).offset(y: listLag)
         }
-        .padding(.top, layout.under + 12)
+        .padding(.top, layout.under + 10)
     }
 }
 
-/// 상태 줄, 프로젝트 이름, '지금 일'과 '예약'.
+/// 이름과 '지금 일'·'예약'. 무엇을 하는 중인지는 머리와 목록이 말하므로 여기서 되풀이하지 않는다.
 private struct AingStageHead: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
@@ -46,21 +46,9 @@ private struct AingStageHead: View {
     }
 
     var body: some View {
-        VStack(spacing: 18) {
-            SecretaryStatusReader { status in
-                VStack(spacing: 3) {
-                    HStack(spacing: 7) {
-                        StatusDot(tone: status.tone, pulsing: status.kind == .working)
-                        Text(status.text).font(.callout.weight(.semibold)).foregroundStyle(status.kind == .idle ? CE.ink2 : CE.ink)
-                            .lineLimit(2).multilineTextAlignment(.center)
-                    }
-                    Text([store.currentProjectName, status.others > 0 ? AingStageText.team(status.others + 1) : nil].compactMap { $0 }.joined(separator: " · "))
-                        .font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(1)
-                }
-                .frame(maxWidth: 320)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.updatesFrequently)
-            }
+        VStack(spacing: 16) {
+            Text(SecretaryCharacter.name).font(.title2.weight(.bold)).foregroundStyle(CE.ink)
+                .lineLimit(1).accessibilityAddTraits(.isHeader)
             // 수는 적지 않는다: 바뀔 때마다 시스템 단추가 다시 그려져 손잡이가 떨린다.
             if store.serverSchedules {
                 CESegmentPill(selection: tab, items: [(AingStage.Tab.now, AingStageText.now), (AingStage.Tab.schedules, AingStageText.schedules)])
@@ -71,47 +59,37 @@ private struct AingStageHead: View {
     }
 }
 
-/// 고른 칸의 목록. 처음 여는 동안에는 비워 두었다가 거의 다 펼쳐진 뒤에 만든다: 첫 프레임에 만들면 출발이 늦는다.
+/// 고른 칸의 목록.
 private struct AingStagePane: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     let bottom: CGFloat
-    /// 상태 줄과 구분 단추도 함께 넘긴다(큰 글자).
+    /// 이름과 구분 단추도 함께 넘긴다(큰 글자).
     let headed: Bool
     let space: Namespace.ID
-    @State private var ready = false
 
     var body: some View {
         let tab: AingStage.Tab = store.serverSchedules ? router.aingStage?.tab ?? .now : .now
         ZStack(alignment: .top) {
-            if ready, tab == .schedules {
+            if tab == .schedules {
                 ScheduleListView(bottom: bottom) { if headed { AingStageHead() } }.transition(.opacity)
             } else {
                 now.transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.15), value: tab)
-        // 그 전에 닫기 시작하면 만들지 않는다(오므라드는 도중에 처음 만들면 끊긴다). 도로 펼치면 다시 센다.
-        .task(id: router.aingStagePhase == .open) {
-            guard !ready, router.aingStagePhase == .open else { return }
-            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-            guard router.aingStagePhase == .open else { return }
-            withAnimation(.easeOut(duration: 0.14)) { ready = true }
-        }
+        // 목록은 퍼지기 전에 다 만든다. 도중에 처음 만들면 그 프레임에서 꼭 한 번 멈칫한다(출발이 조금 늦는 편이 낫다).
     }
 
     private var now: some View {
         ScrollView {
             VStack(spacing: 14) {
                 if headed { AingStageHead() }
-                if ready {
-                    VStack(alignment: .leading, spacing: 14) {
-                        if !store.openDecisions.isEmpty { AingStageDecisions().modifier(SheetSource(id: AingStageDecisions.source, space: space)) }
-                        if store.isHqFront { HqNowList() } else { RequestBoardList() }
-                    }
-                    .padding(.horizontal, 16)
-                    .transition(.opacity)
+                VStack(alignment: .leading, spacing: 14) {
+                    if !store.openDecisions.isEmpty { AingStageDecisions().modifier(SheetSource(id: AingStageDecisions.source, space: space)) }
+                    if store.isHqFront { HqNowList() } else { RequestBoardList() }
                 }
+                .padding(.horizontal, 16)
             }
             .frame(maxWidth: .infinity)
             .padding(.bottom, bottom)

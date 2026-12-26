@@ -175,7 +175,7 @@ final class Router {
     var navigationNotice: String?
     var projectManagement: ProjectManagementSelection?
     var projectRules: ProjectRulesSelection?
-    /// 0.3.4: 아잉이 고르기 시트.
+    /// 0.3.4: 아잉이 고르기. Mac 은 시트, iPhone 은 옆으로 넘어가는 화면이다(SecretaryCharacterPush).
     var secretaryCharacter: SecretaryCharacterSelection?
     /// 0.4.0: 비서가 대표에 대해 기억하는 것(비서 글의 표시가 연다).
     var ownerMemory = false
@@ -582,6 +582,12 @@ final class Router {
 
     // MARK: 아잉이 화면(0.4.0)
 
+    /// 첫 화면이 여는 시트가 위에 떠 있다. 가려진 아잉이는 움직이지 않는다.
+    var sheetOverPhone: Bool {
+        pendingDecisions || showSettings || showArchive || showNewProject || showNewMember || showPermissionChoice || terminalMemberID != nil || projectManagement != nil
+            || projectRules != nil || ownerMemory || recordSource != nil || requestItems != nil || decisionSheet != nil || requestBoardSheet
+    }
+
     /// 예약 열기(그 예약의 줄을 보일 수 있다). iPhone 비서 틀은 아잉이 화면, Mac 의 세 칸은 '지금' 칸 안. 옛 화면의 예약은 설정에 있다.
     func openSchedules(focus scheduleID: String? = nil) {
         if panels {
@@ -599,7 +605,7 @@ final class Router {
     func openAingStage(_ tab: AingStage.Tab = .now, requestID: String? = nil, scheduleID: String? = nil) {
         // 팀장·자료 상세를 연 동안에는 머리의 아잉이가 없다.
         let stage = AingStage(tab: tab, requestID: requestID, scheduleID: scheduleID, entry: secretaryDetailOpen ? .fade : .grow)
-        secretaryMenu = false
+        secretaryMenu = false; secretaryCharacter = nil
         #if os(iOS)
         guard PresentedSheets.isEmpty else {
             closeSheets()

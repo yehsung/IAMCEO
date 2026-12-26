@@ -17,6 +17,22 @@ enum CEMotion {
     /// 동작 줄이기일 때 모두 이것 하나(투명도만).
     static let reduced: Animation = .easeOut(duration: 0.15)
 
+    // 0.5.0 아잉이 화면(AingStageHost)과 고치는 화면. 원이 퍼지고, 이름과 목록이 조금 늦게 따라오고, 출렁임이 멎는다.
+    static let stageOpen: Animation = .spring(duration: 0.42, bounce: 0)
+    static let stageClose: Animation = .spring(duration: 0.36, bounce: 0)
+    /// 끌던 손을 놓았을 때.
+    static let stageDrop: Animation = .spring(duration: 0.34, bounce: 0)
+    static let stageFade: Animation = .easeOut(duration: 0.18)
+    static let stageSkinIn: Animation = .easeOut(duration: 0.05)
+    static let stageSkinOut: Animation = .easeIn(duration: 0.1).delay(0.24)
+    static let stageNameLag: Animation = .spring(duration: 0.44, bounce: 0.42).delay(0.17)
+    static let stageListLag: Animation = .spring(duration: 0.48, bounce: 0.38).delay(0.22)
+    static let stageJelly: Animation = .linear(duration: AingJelly.length)
+    /// 눌린 아잉이가 말랑하게 돌아온다.
+    static let squash: Animation = .spring(duration: 0.3, bounce: 0.5)
+    /// 고른 아잉이가 바뀐다.
+    static let pick: Animation = .spring(duration: 0.32, bounce: 0.3)
+
     static func use(_ motion: Animation, reduce: Bool) -> Animation { reduce ? reduced : motion }
 
     /// 지금 바꾼 값이 한 번 그려진 다음에 부른다. 시작 자리를 놓고 바로 이어 움직이면 두 값이 합쳐져 시작 자리가 사라진다.

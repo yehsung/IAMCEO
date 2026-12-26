@@ -243,7 +243,17 @@ struct SecretaryCharacterSelection: Identifiable, Equatable {
     var id: String { projectID }
 }
 
-/// 아잉이 고르기. 누르면 바로 바뀐다. 다른 프로젝트가 쓰는 아잉이에는 그 프로젝트 이름을 적어 겹치지 않게 돕는다.
+/// 아잉이 고르기의 공통 부분.
+enum SecretaryCharacterPicking {
+    /// 아잉이 → 그 아잉이를 쓰는 다른 프로젝트 이름. 겹치지 않게 돕는다.
+    static func users(_ projects: [ProjectSummary], except id: String) -> [SecretaryCharacter: String] {
+        projects.filter { $0.id != id && ($0.secretaryMode == true || $0.hqSecretary != nil) }
+            .reduce(into: [:]) { $0[SecretaryCharacter(server: $1.pickedCharacter), default: $1.name] = $1.name }
+    }
+}
+
+#if os(macOS)
+/// 아잉이 고르기(Mac). 누르면 바로 바뀐다. iPhone 은 SecretaryCharacterPage.
 struct SecretaryCharacterSheet: View {
     @Environment(AppStore.self) private var store
     let projectID: String
@@ -253,35 +263,16 @@ struct SecretaryCharacterSheet: View {
     private var project: ProjectSummary? { store.projects.first { $0.id == projectID } }
     private var current: SecretaryCharacter? { project.flatMap { store.secretaryCharacter(of: $0) } }
 
-    /// 아잉이 → 그 아잉이를 쓰는 다른 프로젝트 이름.
-    static func users(_ projects: [ProjectSummary], except id: String) -> [SecretaryCharacter: String] {
-        projects.filter { $0.id != id && ($0.secretaryMode == true || $0.hqSecretary != nil) }
-            .reduce(into: [:]) { $0[SecretaryCharacter(server: $1.pickedCharacter), default: $1.name] = $1.name }
-    }
-
     var body: some View {
-        let users = Self.users(store.projects, except: projectID)
-        // 0.4.0: 부르는 이름을 받는 서버면 그것도 여기서 고친다. Mac 은 설정에 있다. 옛 서버면 캐릭터만 고른다.
-        let named = !isMac && store.serverOwnerAddress
-        CESheet(named ? SecretaryCharacter.name : String(localized: "캐릭터 고르기"), subtitle: nil) {
+        let users = SecretaryCharacterPicking.users(store.projects, except: projectID)
+        CESheet(String(localized: "캐릭터 고르기"), subtitle: nil) {
             VStack(spacing: 14) {
-                #if os(iOS)
-                if named { OwnerNameSection(character: saving ?? current ?? .aing).padding(.bottom, 8) }
-                // 샘플 서버에는 기억이 없다.
-                if store.serverFeatures.ownerMemory, !store.isDemo { OwnerMemoryLink().padding(.bottom, 8) }
-                #endif
                 if let failure { InlineNotice(tone: .attention, title: failure) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 150), spacing: 8)], spacing: 14) {
                     ForEach(SecretaryCharacter.allCases) { cell($0, user: users[$0]) }
                 }
             }
         }
-        #if os(iOS)
-        .environment(\.systemSheet, true)
-        .sensoryFeedback(.selection, trigger: current)
-        .presentationDetents([.fraction(0.7), .large])
-        .presentationDragIndicator(.visible)
-        #endif
     }
 
     private func cell(_ character: SecretaryCharacter, user: String?) -> some View {
@@ -296,18 +287,11 @@ struct SecretaryCharacterSheet: View {
             }
         } label: {
             VStack(spacing: 7) {
-                if isMac {
-                    // 원의 색이 곧 내 말풍선 색이다.
-                    Circle().fill((character.bubble ?? Color(hex: character.bubbleHex)).opacity(chosen ? 1 : 0.5))
-                        .frame(width: 88, height: 88)
-                        .overlay { SecretaryAvatar(character: character, size: 66).scaleEffect(chosen ? 1.08 : 1) }
-                        .overlay { if chosen { Circle().strokeBorder(CE.ink, lineWidth: 2.5) } }
-                } else {
-                    SecretaryOrb(character: character, size: 88)
-                        .overlay { SecretaryAvatar(character: character, size: 70).offset(y: -2).scaleEffect(chosen ? 1.06 : 1) }
-                        // 고른 것은 원에서 조금 떨어진 얇은 고리로 알린다.
-                        .overlay { if chosen { Circle().strokeBorder(character.glow, lineWidth: 2).padding(-4) } }
-                }
+                // 원의 색이 곧 내 말풍선 색이다.
+                Circle().fill((character.bubble ?? Color(hex: character.bubbleHex)).opacity(chosen ? 1 : 0.5))
+                    .frame(width: 88, height: 88)
+                    .overlay { SecretaryAvatar(character: character, size: 66).scaleEffect(chosen ? 1.08 : 1) }
+                    .overlay { if chosen { Circle().strokeBorder(CE.ink, lineWidth: 2.5) } }
                 VStack(spacing: 1) {
                     Text(character.shortTitle).font(.footnote.weight(chosen ? .semibold : .medium)).foregroundStyle(CE.ink)
                     if let user { Text(user).font(.caption2).foregroundStyle(CE.ink2) }
@@ -318,12 +302,13 @@ struct SecretaryCharacterSheet: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .animation(.spring(duration: 0.32, bounce: 0.3), value: chosen)
+        .animation(CEMotion.pick, value: chosen)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(user.map { String(localized: "\(character.title), \($0)에서 쓰는 중") } ?? character.title)
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
     }
 }
+#endif
 
 // MARK: - 0.3.4 새 말풍선의 움직임
 

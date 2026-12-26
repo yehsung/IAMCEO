@@ -17,6 +17,8 @@ enum LaunchOptions {
     /// `--stage-hold 0.5`: 아잉이 화면이 퍼지는 중간을 멈춰 화면 사진을 찍는다. `--stage-cycle 20`: 열고 닫기를 되풀이하며 잰다(AingStageMeter).
     static let stageHold = value(after: "--stage-hold").flatMap(Double.init).map { CGFloat($0) }
     static let stageCycle = value(after: "--stage-cycle").flatMap(Int.init)
+    /// `--stage-stall 150`: 그때마다 도중에 주 스레드를 그만큼(ms) 붙든다.
+    static let stageStall = value(after: "--stage-stall").flatMap(Double.init)
     /// `--project hq`: 샘플을 그 프로젝트로 연다.
     static let sampleProject = value(after: "--project")
     /// Mac 세 칸: 사람이 왼쪽 목록을 접어 둔 채로 연다.
@@ -157,7 +159,7 @@ enum LaunchOptions {
                 }
             }
         }
-        // `--show <aing·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--edit-schedule <예약 id>` 를 함께 주면 그 예약의 고치기까지 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
+        // `--show <aing·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--edit-schedule <예약 id>` 를 함께 주면 그 예약의 고치기까지 연다. `--say <글>` 은 그 글을 보낸다(ChatView). `--doze-after <초>` 는 아잉이가 조는 때를 당긴다.
         if demo, initial == .chat, let shown = value(after: "--show") {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(3))
@@ -169,6 +171,15 @@ enum LaunchOptions {
                     router.openAingStage()
                     try? await Task.sleep(for: .milliseconds(900))
                     router.secretaryCharacter = SecretaryCharacterSelection(projectID: value(after: "--project") ?? SampleSecretaryWorkspace.projectID)
+                case "aing-tour":
+                    // 손으로 하듯 이어서: 여는 중에 닫기 → 도로 열기 → 고치는 화면 → 고르기 → 돌아오기 → 닫기.
+                    let steps: [(Int, @MainActor () async -> Void)] = [
+                        (0, { router.openAingStage() }), (180, { router.closeAingStage() }), (150, { router.openAingStage() }),
+                        (1600, { router.secretaryCharacter = SecretaryCharacterSelection(projectID: SampleSecretaryWorkspace.projectID) }),
+                        (1500, { _ = await router.store?.pickSecretaryCharacter(.busan, projectID: SampleSecretaryWorkspace.projectID) }),
+                        (1500, { router.secretaryCharacter = nil }), (1500, { router.closeAingStage() })]
+                    for (wait, step) in steps { try? await Task.sleep(for: .milliseconds(wait)); await step() }
+                case "manage": router.projectManagement = ProjectManagementSelection(projectID: SampleSecretaryWorkspace.projectID, mode: .settings)
                 case "menu": router.secretaryMenu = true
                 case "decisions": router.pendingDecisions = true
                 case "requests": router.openRequestBoard()

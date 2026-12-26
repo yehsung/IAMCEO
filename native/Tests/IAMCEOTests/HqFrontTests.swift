@@ -189,7 +189,7 @@ final class HqFrontTests: XCTestCase {
     func testPickerCountsHqToo() {
         var hq = ProjectSummary(id: "hq", name: "본사"); hq.isHq = true; hq.hqSecretary = HqSecretary(character: "aing_gold")
         var shop = ProjectSummary(id: "p", name: "가게"); shop.secretaryMode = true; shop.secretaryCharacter = "aing"
-        XCTAssertEqual(SecretaryCharacterSheet.users([hq, shop], except: "p"), [.gold: "본사"])
-        XCTAssertEqual(SecretaryCharacterSheet.users([hq, shop], except: "hq"), [.aing: "가게"])
+        XCTAssertEqual(SecretaryCharacterPicking.users([hq, shop], except: "p"), [.gold: "본사"])
+        XCTAssertEqual(SecretaryCharacterPicking.users([hq, shop], except: "hq"), [.aing: "가게"])
     }
 }

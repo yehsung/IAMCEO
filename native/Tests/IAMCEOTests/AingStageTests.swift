@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 import XCTest
 @testable import IAMCEO
 
@@ -50,14 +50,55 @@ final class AingStageMathTests: XCTestCase {
 
     func testLayoutKeepsOneArrivalPlace() {
         let tall = AingStageLayout(size: screen, top: 62, bottom: 34)
-        XCTAssertEqual(tall.center, CGPoint(x: 201, y: 132)); XCTAssertEqual(tall.disc, 128); XCTAssertEqual(tall.avatar, 100)
-        XCTAssertEqual(tall.under, 212)
-        for layout in [tall, AingStageLayout(size: CGSize(width: 375, height: 667), top: 20, bottom: 0)] {
-            XCTAssertEqual(layout.avatar / layout.disc, SecretaryOrbAvatar.share, accuracy: 0.004, "머리의 원이 커져 그대로 이 원이 된다")
-        }
+        XCTAssertEqual(tall.center, CGPoint(x: 201, y: 132)); XCTAssertEqual(tall.disc, 136); XCTAssertEqual(tall.avatar, 106)
+        XCTAssertEqual(tall.under, 200)
         let small = AingStageLayout(size: CGSize(width: 375, height: 667), top: 20, bottom: 0)
+        for layout in [tall, small] {
+            XCTAssertEqual(layout.avatar / layout.disc, SecretaryOrbAvatar.share, accuracy: 0.004, "머리의 원이 커져 그대로 이 원이 된다")
+            // 연필은 원에 겹치되 아잉이의 얼굴까지 들어오지 않는다.
+            let far = hypot(layout.pencilOffset, layout.pencilOffset), edge = layout.disc / 2
+            XCTAssertLessThan(far - layout.pencil / 2, edge, "원에 겹친다"); XCTAssertGreaterThan(far + layout.pencil / 2, edge, "원 밖으로 나온다")
+            XCTAssertGreaterThan(far, edge, "겹치는 쪽이 반보다 작다")
+        }
         XCTAssertTrue(small.compact); XCTAssertEqual(small.disc, 108); XCTAssertEqual(small.avatar, 84)
         let large = AingStageLayout(size: screen, top: 62, bottom: 34, largeText: true)
-        XCTAssertEqual(large.disc, 108); XCTAssertEqual(large.center, CGPoint(x: 201, y: 122))
+        XCTAssertEqual(large.disc, 108); XCTAssertEqual(large.center, CGPoint(x: 201, y: 118))
     }
+
+    /// 출렁임은 늘어난 만큼 좁아지고, 한 번 반쯤에서 멎는다. 글자에는 걸지 않는다(이름과 목록은 자리만 따라온다).
+    func testJellyKeepsItsVolumeAndStopsAfterOneAndAHalf() {
+        XCTAssertEqual(AingJelly.wave(0), 0); XCTAssertEqual(AingJelly.wave(AingJelly.length), 0); XCTAssertEqual(AingJelly.wave(9), 0); XCTAssertEqual(AingJelly.wave(-1), 0)
+        let values = (0...860).map { AingJelly.wave(Double($0) / 1000) }
+        XCTAssertLessThan(zip(values, values.dropFirst()).map { abs($1 - $0) }.max() ?? 1, 0.016, "한 순간에 튀는 곳이 없다")
+        // 눌림 → 튀어 오름 → 아주 조금 눌림. 갈수록 작아진다.
+        let peaks = AingJelly.beats.dropFirst(2).map { abs($0.value) }
+        XCTAssertEqual(peaks, peaks.sorted(by: >)); XCTAssertEqual(peaks.filter { $0 > 0.2 }.count, 2)
+        for amount in [AingJelly.orb, -AingJelly.orb, AingJelly.figure, -AingJelly.figure] {
+            let size = AingJelly.squash(amount)
+            XCTAssertEqual(size.width * size.height, 1, accuracy: 0.016, "부피가 거의 그대로다"); XCTAssertEqual(size.height > 1, amount > 0)
+        }
+        XCTAssertEqual(AingJelly.beats.last?.at, AingJelly.length)
+    }
+
+    #if os(iOS)
+    /// 원과 아잉이는 같은 진행값을 같은 식으로 읽는다. 끝에서는 정확히 제자리다.
+    func testHoleAndFlightArriveExactly() {
+        let rect = CGRect(origin: .zero, size: screen)
+        XCTAssertEqual(AingStageHole(progress: 0, start: head).path(in: rect).boundingRect, CGRect(x: 173, y: 56, width: 56, height: 56))
+        XCTAssertEqual(AingStageHole(progress: 0.99, start: head).path(in: rect).boundingRect, rect, "다 펼치면 자르지 않는 것과 같다")
+        let flight = AingStageFlight(progress: 0, small: 0.5, shift: CGSize(width: 10, height: -40)), size = CGSize(width: 100, height: 100)
+        let centre = CGPoint(x: 50, y: 50)
+        XCTAssertEqual(centre.applying(flight.effectValue(size: size)), CGPoint(x: 60, y: 10))
+        var landed = flight; landed.animatableData = 1
+        XCTAssertEqual(CGPoint(x: 0, y: 0).applying(landed.effectValue(size: size)), .zero)
+        // 출렁임은 발끝을 붙인 채이고, 닫을 때는 세기가 줄어 어디서 끼어들어도 이어진다.
+        let pressed = AingJellyEffect(state: AingJellyState(time: 0.34), strength: 0.05).effectValue(size: size)
+        XCTAssertEqual(CGPoint(x: 50, y: 100).applying(pressed).y, 100, accuracy: 0.001); XCTAssertEqual(CGPoint(x: 50, y: 0).applying(pressed).y, 5, accuracy: 0.001)
+        XCTAssertEqual(AingJellyEffect(state: AingJellyState(time: 0.34, amount: 0), strength: 0.05).effectValue(size: size), ProjectionTransform())
+        // 손가락을 따라갈 때 원은 바로, 글과 단추는 거의 다 펼쳤을 때만 보인다.
+        XCTAssertEqual(AingStageState(1), .open); XCTAssertEqual(AingStageState(0), .closed)
+        let half = AingStageState(0.5)
+        XCTAssertEqual(half.skin, 1); XCTAssertEqual(half.name, 0); XCTAssertEqual(half.list, 0); XCTAssertEqual(half.chrome, 0)
+    }
+    #endif
 }

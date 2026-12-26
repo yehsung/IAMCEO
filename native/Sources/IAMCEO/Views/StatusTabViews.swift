@@ -288,7 +288,8 @@ struct StatusHqCard: View {
             HqPlate(flat: panel != nil) {
                 HomeRowButton(minHeight: 52, action: { router.openMember(member.id, from: panel) }) {
                     HStack(spacing: 10) {
-                        SecretaryAvatar(character: store.shownCharacter, mood: look.mood, size: 30, lively: look.lively)
+                        // iPhone 은 머리에 움직이는 아잉이가 늘 있다. 한 화면에서 둘이 따로 움직이지 않게 한다.
+                        SecretaryAvatar(character: store.shownCharacter, mood: look.mood, size: 30, lively: isMac && look.lively)
                         VStack(alignment: .leading, spacing: 2) {
                             if panel != nil { Text(SecretaryCharacter.name).font(CEFont.rowTitle).foregroundStyle(CE.ink) }
                             SecretaryStatusReader { status in

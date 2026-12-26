@@ -294,7 +294,7 @@ struct OwnerMemoryLink: View {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
             }
             .padding(.horizontal, 14).frame(minHeight: 52)
-            .background(CE.controlFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(CE.style.dark ? CE.controlFill : CE.plateSolid, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

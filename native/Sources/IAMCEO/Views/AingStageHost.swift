@@ -5,18 +5,35 @@ import os
 // MARK: - 0.4.0 아잉이 자리에서 퍼지는 전환(iPhone 비서 틀)
 //
 // 머리의 아잉이를 누르면 아래에서 시트가 올라오는 것이 아니라 그 자리에서 화면이 퍼지며 펼쳐진다. 뒤로가기로 나간다.
-// 위에 얹은 화면 한 장을 원으로 잘라 보이고, 아잉이 한 장이 머리에서 큰 자리로 옮겨 간다. 진행값 p 하나에서 모두 나오므로 어긋날 것이 없고,
-// 여는 중에 닫아도 지금 자리에서 거꾸로 간다. 움직이는 동안 바뀌는 것은 배율·자리·투명도뿐이다(높이와 글자는 처음부터 다 놓여 있다).
+// 위에 얹은 화면 한 장을 원으로 잘라 보이고, 아잉이 한 장이 머리에서 큰 자리로 옮겨 간다. 여는 중에 닫아도 지금 자리에서 거꾸로 간다.
+// 0.5.0: 움직이는 동안 할 일을 줄인다. 매 프레임 이 화면의 몸체를 다시 셈하던 것(Animatable 뷰)을 없애고 배율·자리·투명도와 자르는 도형만 바꾼다.
+// 목록은 떠나기 전에 다 만들어 두고, 뒤 화면에 '덮였다'고 알리는 일은 다 멎은 뒤에 한다. 화면보다 큰 그림도 만들지 않는다.
+// 그래도 주 스레드가 오래 붙들리면 함께 멈춘다(재 봄). 퍼지는 동안 무거운 일을 새로 시작하지 않아야 한다.
 
-/// 머리 아잉이의 자리(화면 좌표). 관찰되지 않는 상자라 머리가 움직여도 화면이 다시 계산되지 않는다. 머리가 없으면 nil.
-@MainActor final class AingStageAnchor { var center: CGPoint? }
+/// 머리의 아잉이. 자리는 관찰되지 않아 머리가 움직여도 화면이 다시 계산되지 않는다. 머리가 없으면 nil.
+@MainActor @Observable final class AingStageAnchor {
+    @ObservationIgnored var center: CGPoint?
+    /// 머리의 아잉이가 자리를 떠나 떠 있다. 그동안 머리만 제 아잉이를 감춘다(환경 값으로 두면 대화까지 모두 다시 살핀다).
+    var lifted = false
+}
 
-private struct AingStageLiftedKey: EnvironmentKey { static let defaultValue = false }
-extension EnvironmentValues {
-    /// 머리의 아잉이가 자리를 떠나 떠 있다. 머리는 그동안 제 아잉이를 감춘다.
-    var aingStageLifted: Bool {
-        get { self[AingStageLiftedKey.self] }
-        set { self[AingStageLiftedKey.self] = newValue }
+/// 따로 움직이는 값들. 이름과 목록은 원이 퍼진 다음에 나타나므로 저마다 제 때에 시작한다.
+struct AingStageState: Equatable {
+    /// 0 머리, 1 다 펼침. 원, 어두워지는 뒤, 아잉이의 자리와 크기.
+    var reveal: CGFloat
+    /// 머리에 거의 닿으면 옅어진다: 원이 덮고 있던 상태 글의 윗부분이 끝에 툭 나타나지 않게.
+    var skin: CGFloat
+    /// 이름과 구분 단추 / 목록 / 뒤로가기와 연필.
+    var name: CGFloat, list: CGFloat, chrome: CGFloat
+
+    static let open = AingStageState(1), closed = AingStageState(0)
+    /// 투명도 0 인 뷰는 화면에서 빠졌다가 처음 보일 때 새로 만들어진다. 목록이 그러면 퍼지는 도중에 한 번(30~50ms) 멈칫한다.
+    /// 떠 있는 동안에는 이만큼을 남겨 떠나기 전에 다 만들어지게 한다. 눈에는 보이지 않는다.
+    static func kept(_ opacity: CGFloat) -> CGFloat { max(0.012, opacity) }
+    /// 손가락을 따라가거나 중간에 멈춰 찍을 때: 펼친 정도 하나에서 모두 나온다.
+    init(_ p: CGFloat) {
+        reveal = p; skin = AingStageMath.ramp(p, 0, 0.05)
+        name = AingStageMath.ramp(p, 0.55, 0.9); list = AingStageMath.ramp(p, 0.7, 1); chrome = AingStageMath.ramp(p, 0.75, 1)
     }
 }
 
@@ -25,10 +42,14 @@ struct AingStageHost: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.ceCovered) private var covered
     let anchor: AingStageAnchor
     let space: Namespace.ID
-    /// 0 머리, 1 다 펼침.
-    @State private var progress: CGFloat = 0
+    @State private var state = AingStageState.closed
+    /// 출렁임(AingJelly)과, 이름·목록이 조금 늦게 따라오는 만큼(pt).
+    @State private var jelly = AingJellyState()
+    @State private var nameLag: CGFloat = 0
+    @State private var listLag: CGFloat = 0
     /// 여는 순간부터 다 닫힐 때까지만 그린다.
     @State private var shown = false
     /// 원·이동 없이 투명도만(동작 줄이기, 머리가 없을 때, 위의 시트와 함께 닫힐 때).
@@ -36,14 +57,15 @@ struct AingStageHost: ViewModifier {
     @State private var start: CGPoint?
     /// 다 열렸다. 왼쪽 끝 밀기는 이때만 받는다(움직이는 중에 잡으면 화면이 튄다).
     @State private var settled = false
+    /// 출렁임까지 끝났다. 덮인 뒤 화면을 이때 멈춘다: 여는 순간에 알리면 대화가 모두 다시 셈해져 첫걸음이 늦다.
+    @State private var rested = false
     @State private var dragging = false
     /// 끼어든 앞 움직임의 '끝났다'를 거른다.
     @State private var turn = 0
 
     func body(content: Content) -> some View {
         content
-            .environment(\.ceCovered, shown)
-            .environment(\.aingStageLifted, shown && !fades)
+            .environment(\.ceCovered, covered || rested)
             .allowsHitTesting(!shown)
             .accessibilityHidden(shown)
             .overlay { if shown { stage.transition(.identity) } }
@@ -59,7 +81,12 @@ struct AingStageHost: ViewModifier {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase != .active, dragging { dragging = false; progress = 1 }
+                if phase != .active, dragging { dragging = false; state = .open }
+            }
+            .task(id: settled) {
+                guard settled else { return }
+                do { try await Task.sleep(for: .seconds(AingJelly.length - 0.2)) } catch { return }
+                rested = true
             }
     }
 
@@ -71,7 +98,7 @@ struct AingStageHost: ViewModifier {
                 // 자판이 내려가는 동안에는 아래 여백에 자판 높이가 들어 있다.
                 let layout = AingStageLayout(size: full.size, top: insets.top, bottom: min(insets.bottom, 40), largeText: typeSize.isAccessibilitySize)
                 let head = start.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) }
-                AingStageCanvas(progress: progress, fades: fades, start: head ?? layout.center,
+                AingStageCanvas(state: state, jelly: jelly, nameLag: nameLag, listLag: listLag, fades: fades, settled: settled, start: head ?? layout.center,
                                 layout: layout, space: space, close: { router.closeAingStage() }) {
                     if settled { AingStageEdge(moved: { drag($0, width: full.size.width) }, ended: { drop($0, width: full.size.width) }) }
                 }
@@ -85,20 +112,25 @@ struct AingStageHost: ViewModifier {
                             .accessibilityHidden(true)
                     }
                 }
-                // p = 0 으로 한 번 놓인 다음에 움직인다.
-                .onAppear { expand() }
+                // 다 놓인 화면이 한 번 그려진 다음에 움직인다. 같은 프레임에 시작하면 화면을 만드느라 늦은 만큼 첫걸음이 건너뛴다.
+                .onAppear { let mine = turn; CEMotion.afterDrawing { if mine == turn, router.aingStagePhase == .open { expand() } } }
             }
             .ignoresSafeArea()
         }
     }
 
     private func open() {
+        #if DEBUG
+        AingStageMeter.shared.ask()
+        #endif
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         // 닫히던 중이면 지금 자리에서 되돌아간다.
         guard !shown else { expand(); return }
         start = anchor.center
         fades = reduceMotion || router.aingStage?.entry == .fade || anchor.center == nil
-        progress = 0
+        state = .closed
+        jelly = AingJellyState(); nameLag = fades ? 0 : 14; listLag = fades ? 0 : 22
+        anchor.lifted = !fades
         shown = true
     }
 
@@ -106,10 +138,10 @@ struct AingStageHost: ViewModifier {
         turn &+= 1
         let mine = turn
         #if DEBUG
-        if let hold = LaunchOptions.stageHold { progress = hold; return }
+        if let hold = LaunchOptions.stageHold { state = AingStageState(hold); nameLag = 0; listLag = 0; return }
         AingStageMeter.shared.begin("open")
         #endif
-        withAnimation(fades ? .easeOut(duration: 0.18) : .spring(duration: 0.42, bounce: 0)) { progress = 1 } completion: {
+        withAnimation(fades ? CEMotion.stageFade : CEMotion.stageOpen) { state.reveal = 1 } completion: {
             guard mine == turn else { return }
             #if DEBUG
             AingStageMeter.shared.end()
@@ -117,21 +149,33 @@ struct AingStageHost: ViewModifier {
             settled = true
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
+        guard !fades else { state = .open; return }
+        withAnimation(CEMotion.stageSkinIn) { state.skin = 1 }
+        withAnimation(CEMotion.stageFade.delay(0.15)) { state.name = 1 }
+        withAnimation(CEMotion.stageFade.delay(0.2)) { state.list = 1; state.chrome = 1 }
+        withAnimation(CEMotion.stageNameLag) { nameLag = 0 }
+        withAnimation(CEMotion.stageListLag) { listLag = 0 }
+        // 닫히다가 도로 열리면 줄어들던 출렁임을 그대로 풀어 준다(처음부터 다시 하면 모양이 튄다).
+        guard jelly == AingJellyState() else { return }
+        withAnimation(CEMotion.stageJelly) { jelly.time = AingJelly.length }
     }
 
     private func close(fading: Bool) {
         guard shown else { router.finishAingStage(); return }
+        #if DEBUG
+        AingStageMeter.shared.ask()
+        #endif
         turn &+= 1
         let mine = turn, fade = fading || reduceMotion || anchor.center == nil
         settled = false
         fades = fade
-        if !fade { start = anchor.center }
-        let curve: Animation = fade ? .easeOut(duration: 0.18) : .spring(duration: dragging ? 0.34 : 0.36, bounce: 0)
+        if fade { anchor.lifted = false } else { start = anchor.center; anchor.lifted = true }
+        let curve: Animation = fade ? CEMotion.stageFade : dragging ? CEMotion.stageDrop : CEMotion.stageClose
         dragging = false
         #if DEBUG
         AingStageMeter.shared.begin("close")
         #endif
-        withAnimation(curve) { progress = 0 } completion: {
+        withAnimation(curve) { state.reveal = 0 } completion: {
             guard mine == turn else { return }
             #if DEBUG
             AingStageMeter.shared.end()
@@ -140,13 +184,18 @@ struct AingStageHost: ViewModifier {
             reset()
             router.finishAingStage()
         }
+        guard !fade else { return }
+        withAnimation(CEMotion.fade) { state.chrome = 0; state.list = 0; jelly.amount = 0 }
+        withAnimation(CEMotion.reduced) { state.name = 0 }
+        withAnimation(CEMotion.stageSkinOut) { state.skin = 0 }
     }
 
     private func reset() {
         guard shown else { return }
         turn &+= 1
-        shown = false; settled = false; dragging = false; fades = false
-        progress = 0
+        shown = false; settled = false; rested = false; dragging = false; fades = false
+        state = .closed; jelly = AingJellyState(); nameLag = 0; listLag = 0
+        anchor.lifted = false
     }
 
     private func drag(_ moved: CGFloat, width: CGFloat) {
@@ -155,7 +204,7 @@ struct AingStageHost: ViewModifier {
         // 손을 놓을 때의 스프링이 손가락의 빠르기를 이어받는다.
         var transaction = Transaction()
         transaction.tracksVelocity = true
-        withTransaction(transaction) { progress = AingStageMath.closing(moved: moved, width: width) }
+        withTransaction(transaction) { state = AingStageState(AingStageMath.closing(moved: moved, width: width)) }
     }
 
     /// `projected` 가 nil 이면 시스템이 손짓을 끊은 것이다.
@@ -163,7 +212,7 @@ struct AingStageHost: ViewModifier {
         guard dragging else { return }
         if let projected, AingStageMath.closes(projected: projected, width: width) { router.closeAingStage(); return }
         dragging = false
-        withAnimation(.spring(duration: 0.34, bounce: 0)) { progress = 1 }
+        withAnimation(CEMotion.stageDrop) { state = .open }
     }
 }
 
@@ -198,11 +247,59 @@ private struct AingStageEdge: View {
     }
 }
 
-/// p 하나로 그리는 화면. `Animatable` 이라 움직이는 동안 매 프레임 지금 p 로 이 몸체만 다시 셈한다.
-private struct AingStageCanvas<Edge: View>: View, Animatable {
-    @Environment(AppStore.self) private var store
+/// 퍼지는 원. 다 펼쳐지면 자르지 않는 것과 같다(네모). 도형은 매 프레임 부르므로 가볍게 둔다.
+struct AingStageHole: Shape {
     var progress: CGFloat
+    let start: CGPoint
+    var animatableData: CGFloat { get { progress } set { progress = newValue } }
+    func path(in rect: CGRect) -> Path {
+        let p = AingStageMath.trimmed(progress)
+        guard p < 1 else { return Path(rect) }
+        let radius = AingStageMath.between(AingStageMath.seed, AingStageMath.reach(center: start, in: rect.size), p)
+        return Path(ellipseIn: CGRect(x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2))
+    }
+}
+
+/// 가운데를 기준으로 `small` 배에서 `large` 배로 커지며 `shift` 만큼 떨어진 곳에서 제자리로 온다.
+struct AingStageFlight: GeometryEffect {
+    var progress: CGFloat
+    let small: CGFloat
+    var large: CGFloat = 1
+    var shift: CGSize = .zero
+    var animatableData: CGFloat { get { progress } set { progress = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let p = AingStageMath.trimmed(progress), scale = AingStageMath.between(small, large, p)
+        return ProjectionTransform(CGAffineTransform(translationX: size.width / 2 + shift.width * (1 - p), y: size.height / 2 + shift.height * (1 - p))
+            .scaledBy(x: scale, y: scale).translatedBy(x: -size.width / 2, y: -size.height / 2))
+    }
+}
+
+/// 출렁임의 때(초)와 세기. 닫을 때는 세기만 줄여 어느 때에 끼어들어도 이어진다.
+struct AingJellyState: Equatable { var time: Double = 0; var amount: Double = 1 }
+
+/// 발끝을 붙인 채 눌리고 늘어난다. 원과 아잉이에만 건다(글자에는 걸지 않는다).
+struct AingJellyEffect: GeometryEffect {
+    var state: AingJellyState
+    let strength: CGFloat
+    var trail = 0.0
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(state.time, state.amount) }
+        set { state = AingJellyState(time: newValue.first, amount: newValue.second) }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let squash = AingJelly.squash(AingJelly.wave(state.time - trail) * state.amount * strength)
+        return ProjectionTransform(CGAffineTransform(translationX: size.width / 2, y: size.height).scaledBy(x: squash.width, y: squash.height).translatedBy(x: -size.width / 2, y: -size.height))
+    }
+}
+
+/// 값이 바뀔 때만 셈한다. 그 사이의 프레임은 시스템이 잇는다.
+private struct AingStageCanvas<Edge: View>: View {
+    @Environment(AppStore.self) private var store
+    let state: AingStageState
+    let jelly: AingJellyState
+    let nameLag: CGFloat, listLag: CGFloat
     let fades: Bool
+    let settled: Bool
     /// 머리 아잉이의 중심. 여기서 퍼진다.
     let start: CGPoint
     let layout: AingStageLayout
@@ -210,55 +307,35 @@ private struct AingStageCanvas<Edge: View>: View, Animatable {
     let close: () -> Void
     @ViewBuilder let edge: Edge
 
-    nonisolated var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
     var body: some View {
-        let p = fades ? 1 : AingStageMath.trimmed(progress)
-        let reach = AingStageMath.reach(center: start, in: layout.size)
-        // 머리에 거의 닿으면 옅어진다: 원이 덮고 있던 상태 글의 윗부분이 끝에 툭 나타나지 않게.
-        let near = fades ? 1 : AingStageMath.ramp(p, 0, 0.05)
-        return ZStack(alignment: .topLeading) {
+        let whole: CGFloat = fades ? 1 : state.reveal
+        ZStack(alignment: .topLeading) {
             if !fades {
                 // 원과 뒤가 같은 바탕색이라 뒤를 어둡게 해야 가장자리가 보인다. 가장자리는 선이 아니라 바깥으로 스러지는 캐릭터의 빛이다.
-                Color.black.opacity(0.45 * p)
-                AingStageRim(tint: store.shownCharacter.glow, reach: reach)
-                    .scaleEffect(AingStageMath.scale(p, reach: reach)).position(start)
-                    .opacity(near)
+                Color.black.opacity(0.45 * state.reveal)
+                AingStageRim(tint: store.shownCharacter.glow)
+                    .modifier(AingStageFlight(progress: state.reveal, small: AingStageMath.seed / AingStageMath.rim,
+                                              large: AingStageMath.reach(center: start, in: layout.size) / AingStageMath.rim))
+                    .position(start)
+                    .opacity(state.skin)
             }
             ZStack(alignment: .top) {
                 CE.bg
                 SecretaryGlow(character: store.shownCharacter)
-                    .frame(width: 580, height: 500).position(x: layout.center.x, y: layout.center.y + 34)
-                AingStageView(layout: layout, progress: p, space: space)
+                    .frame(width: 560, height: 440).position(x: layout.center.x, y: layout.center.y + 14)
+                AingStageView(layout: layout, name: fades ? 1 : AingStageState.kept(state.name), list: fades ? 1 : AingStageState.kept(state.list), nameLag: nameLag, listLag: listLag, space: space)
             }
-            .mask { hole(p, reach: reach) }
-            .opacity(near)
+            .clipShape(AingStageHole(progress: whole, start: start))
+            .opacity(fades ? 1 : state.skin)
             edge
-            AingStageHero(layout: layout, start: start, progress: p)
-            // 유리는 움직이는 동안 거의 그리지 않는다: 끝날 무렵에만 만든다.
-            if p > 0.75 {
-                let shown = AingStageMath.ramp(p, 0.75, 1)
-                back.scaleEffect(AingStageMath.between(0.9, 1, shown)).opacity(shown)
-                    .padding(.leading, 16).padding(.top, layout.top).transition(.identity)
-            }
+            AingStageHero(layout: layout, start: start, progress: whole, chrome: fades ? 1 : AingStageState.kept(state.chrome), jelly: jelly, ready: settled)
+            back.opacity(fades ? 1 : AingStageState.kept(state.chrome))
+                .padding(.leading, 16).padding(.top, layout.top)
         }
-        .opacity(fades ? progress : 1)
+        .opacity(fades ? state.reveal : 1)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
-    }
-
-    /// 다 펼쳐지면 자르지 않는다(가만히 있을 때 값이 들지 않게). 도형만 바뀌고 안쪽 화면은 그대로다.
-    @ViewBuilder private func hole(_ p: CGFloat, reach: CGFloat) -> some View {
-        if p >= 1 { Rectangle() } else { circle(reach, scale: AingStageMath.scale(p, reach: reach)) }
-    }
-
-    /// 다 큰 원을 한 번 놓고 배율만 바꾼다.
-    private func circle(_ reach: CGFloat, scale: CGFloat) -> some View {
-        Circle().frame(width: reach * 2, height: reach * 2).scaleEffect(scale).position(start)
     }
 
     /// 머리의 메뉴 단추와 같은 자리.
@@ -271,71 +348,85 @@ private struct AingStageCanvas<Edge: View>: View, Animatable {
     }
 }
 
-/// 머리에서 큰 자리로 옮겨 가는 아잉이. 다 펼쳐지면 캐릭터를 바꾸는 단추다. 처음부터 큰 크기로 놓고 배율과 자리만 바꾼다. 원 밖에 있어 잘리지 않는다.
+/// 머리에서 큰 자리로 옮겨 가는 아잉이. 다 펼쳐지면 원과 연필 어느 쪽을 눌러도 고치는 화면으로 간다. 처음부터 큰 크기로 놓고 배율과 자리만 바꾼다.
 private struct AingStageHero: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     let layout: AingStageLayout
     let start: CGPoint
     let progress: CGFloat
+    let chrome: CGFloat
+    let jelly: AingJellyState
+    let ready: Bool
+    @State private var touches = 0
 
     var body: some View {
-        let small = AingStageMath.seed * 2 / layout.disc, away = 1 - progress
+        let small = AingStageMath.seed * 2 / layout.disc
         // 옛 서버나 연결이 끊긴 동안에는 바꿀 수 없다.
         let changes = store.serverSecretaryCharacters && (store.isDemo || store.connectionStatus == .connected)
-        Button { if let id = store.selectedProjectID { router.secretaryCharacter = SecretaryCharacterSelection(projectID: id) } } label: {
-            ZStack {
+        ZStack {
+            Button(action: edit) {
                 // 머리의 유리 원이 그대로 커진다. 테두리는 줄여 그려도 머리에서와 같은 1pt 로 보이게 굵은 것과 겹쳐 바꾼다.
                 ZStack {
                     SecretaryOrb(character: store.shownCharacter, size: layout.disc, rimmed: false)
-                    SecretaryOrbRim(size: layout.disc, width: 1 / small).opacity(away)
+                    SecretaryOrbRim(size: layout.disc, width: 1 / small).opacity(1 - progress)
                     SecretaryOrbRim(size: layout.disc).opacity(progress)
-                    AingStageFigure(size: layout.avatar).offset(y: -layout.disc * SecretaryOrbAvatar.lift)
+                    SecretaryLife(size: layout.avatar, touches: touches)
+                        .modifier(AingJellyEffect(state: jelly, strength: AingJelly.figure, trail: AingJelly.trail))
+                        .offset(y: -layout.disc * SecretaryOrbAvatar.lift)
                 }
-                .scaleEffect(AingStageMath.between(small, 1, progress))
-                .offset(x: (start.x - layout.center.x) * away, y: (start.y - layout.center.y) * away)
-                AingStagePlate(changes: changes, height: layout.plate)
-                    .offset(y: layout.disc / 2 + layout.hang - layout.plate / 2)
-                    .opacity(AingStageMath.ramp(progress, 0.7, 1))
+                .modifier(AingJellyEffect(state: jelly, strength: AingJelly.orb))
+                .frame(width: layout.disc, height: layout.disc)
+                .contentShape(Circle())
             }
-            .frame(width: layout.disc, height: layout.disc)
-            // 원 아래로 나온 이름표도 눌린다.
-            .contentShape(Rectangle().inset(by: -layout.hang))
+            .buttonStyle(AingSquashStyle())
+            .modifier(AingStageFlight(progress: progress, small: small, shift: CGSize(width: start.x - layout.center.x, height: start.y - layout.center.y)))
+            .accessibilityLabel(AingStageText.edit)
+            .accessibilityHidden(!changes)
+            if changes {
+                // 읽어 주기에는 원 하나로 충분하다(같은 일을 하는 단추 둘을 읽지 않는다).
+                AingPencil(size: layout.pencil, action: edit)
+                    .scaleEffect(0.6 + 0.4 * chrome).opacity(chrome)
+                    .offset(x: layout.pencilOffset, y: layout.pencilOffset)
+                    .accessibilityHidden(true)
+            }
         }
-        .buttonStyle(AingStageHeroStyle())
-        .allowsHitTesting(changes && progress >= 1)
-        .accessibilityLabel("캐릭터 바꾸기")
-        .accessibilityHidden(!changes)
+        .frame(width: layout.disc, height: layout.disc)
+        .allowsHitTesting(changes && ready)
         .accessibilitySortPriority(1)
         .position(layout.center)
     }
-}
 
-/// 원 아래에 겹치는 이름표. 바꿀 수 있을 때만 화살표가 붙는다.
-private struct AingStagePlate: View {
-    let changes: Bool
-    let height: CGFloat
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(SecretaryCharacter.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(CE.ink)
-            if changes { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(CE.ink2) }
-        }
-        .lineLimit(1).fixedSize()
-        .padding(.horizontal, 13)
-        .frame(height: height)
-        .background {
-            Capsule().fill(CE.plateRaisedSolid).shadow(color: .black.opacity(CE.style.dark ? 0.32 : 0.10), radius: 7, y: 3)
-            Capsule().strokeBorder(CE.wash.opacity(0.14), lineWidth: 0.75)
-        }
+    private func edit() {
+        guard let id = store.selectedProjectID else { return }
+        touches += 1
+        router.secretaryCharacter = SecretaryCharacterSelection(projectID: id)
     }
 }
 
-/// 퍼지는 원의 가장자리에서 바깥으로 스러지는 빛. 다 큰 크기로 한 번 놓고 배율만 바꾼다.
+/// 원에 살짝 겹치는 둥근 수정 단추. 눌리는 자리는 44pt 다.
+private struct AingPencil: View {
+    let size: CGFloat
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "pencil").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(CE.ink)
+                .frame(width: size, height: size)
+                .background {
+                    Circle().fill(CE.plateRaisedSolid).shadow(color: .black.opacity(CE.style.dark ? 0.34 : 0.14), radius: 6, y: 2)
+                    Circle().strokeBorder(CE.wash.opacity(0.16), lineWidth: 0.75)
+                }
+                .frame(width: max(44, size), height: max(44, size)).contentShape(Circle())
+        }
+        .buttonStyle(AingPressStyle())
+    }
+}
+
+/// 퍼지는 원의 가장자리에서 바깥으로 스러지는 빛. 작은 크기로 한 번 그려 두고 늘인다: 화면보다 큰 그림을 만들면 여는 순간 메모리와 시간이 든다.
 private struct AingStageRim: View {
     let tint: Color
-    let reach: CGFloat
     var body: some View {
-        let outer = reach * 1.12
+        let outer = AingStageMath.rim * 1.12
         Circle()
             .fill(RadialGradient(stops: [.init(color: tint.opacity(0.34), location: 0), .init(color: tint.opacity(0.34), location: 1 / 1.12),
                                          .init(color: tint.opacity(0.10), location: 0.945), .init(color: tint.opacity(0), location: 1)],
@@ -344,37 +435,48 @@ private struct AingStageRim: View {
     }
 }
 
-private struct AingStageHeroStyle: ButtonStyle {
+/// 누르는 동안 말랑하게 눌리고, 떼면 한 번 출렁이며 돌아온다.
+struct AingSquashStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
+        let squash = AingJelly.squash(configuration.isPressed && !reduceMotion ? -0.06 : 0)
+        return configuration.label
+            .scaleEffect(x: squash.width, y: squash.height, anchor: .bottom)
+            .animation(CEMotion.squash, value: configuration.isPressed)
     }
 }
-
-/// 지금 표정의 아잉이. 크기만 받으므로 움직이는 동안 다시 셈하지 않는다.
-private struct AingStageFigure: View {
-    @Environment(AppStore.self) private var store
-    let size: CGFloat
-    var body: some View {
-        let look = store.secretaryLook
-        SecretaryAvatar(character: store.shownCharacter, mood: look.mood, size: size, lively: look.lively)
+private struct AingPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .animation(CEMotion.press, value: configuration.isPressed)
     }
 }
 
 #if DEBUG
-/// 움직임을 재는 장치(`--stage-cycle`). 한 번 움직일 때마다 프레임 수·가장 긴 간격·끊긴 몫과 쓸 수 있는 메모리를 남기고,
+/// 움직임을 재는 장치(`--stage-cycle`). 한 번 움직일 때마다 프레임 수·가장 긴 간격·끊긴 몫과 주 스레드가 쓴 시간을 남기고,
 /// Instruments 에는 'aing-stage' 구간으로 보인다. 앱의 주 스레드가 늦은 것만 재므로 그리기 쪽의 끊김은 Animation Hitches 로 본다.
 @MainActor private final class AingStageMeter: NSObject {
     static let shared = AingStageMeter()
     private let signposter = OSSignposter(subsystem: "IAMCEO", category: .pointsOfInterest)
     private var interval: OSSignpostIntervalState?
     private var link: CADisplayLink?
-    private var name = "", last: CFTimeInterval = 0, began: CFTimeInterval = 0, longest: CFTimeInterval = 0, late: CFTimeInterval = 0, frames = 0
+    private var name = "", asked: CFTimeInterval = 0, started: CFTimeInterval = 0, last: CFTimeInterval = 0, began: CFTimeInterval = 0, longest: CFTimeInterval = 0, late: CFTimeInterval = 0, first: CFTimeInterval = 0, when: CFTimeInterval = 0, frames = 0
+    /// 주 스레드가 실제로 쓴 시간(초). 다른 앱이 바빠도 거의 흔들리지 않는다: 누른 때부터 떠날 때까지, 떠난 뒤 합계, 한 프레임의 최대.
+    private var askedWork = 0.0, startWork = 0.0, lastWork = 0.0, most = 0.0, trace = ""
+    private static var work: Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+
+    /// 누른 때. 여기서 첫걸음까지가 기다린 시간이다.
+    func ask() { asked = CACurrentMediaTime(); askedWork = Self.work }
 
     func begin(_ name: String) {
         guard LaunchOptions.stageCycle != nil else { return }
         end()
+        started = CACurrentMediaTime(); startWork = Self.work; lastWork = startWork; most = 0; trace = ""
+        if let stall = LaunchOptions.stageStall {
+            // 움직이는 도중에 주 스레드를 일부러 붙든다: 그래도 화면이 이어지는지 녹화로 본다.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { usleep(useconds_t(stall * 1000)) }
+        }
         self.name = name; last = 0; began = 0; longest = 0; late = 0; frames = 0
         interval = signposter.beginInterval("aing-stage")
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
@@ -384,10 +486,13 @@ private struct AingStageFigure: View {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        let work = Self.work
+        most = max(most, work - lastWork); trace += String(format: " %.0f", (work - lastWork) * 1000); lastWork = work
         if last > 0 {
             let gap = link.timestamp - last
-            longest = max(longest, gap); late += max(0, gap - link.duration * 1.5); frames += 1
-        } else { began = link.timestamp }
+            if gap > longest { longest = gap; when = last - began }
+            late += max(0, gap - link.duration * 1.5); frames += 1
+        } else { began = link.timestamp; first = began - started }
         last = link.timestamp
     }
 
@@ -396,8 +501,9 @@ private struct AingStageFigure: View {
         signposter.endInterval("aing-stage", interval)
         self.interval = nil; link?.invalidate(); link = nil
         let time = max(last - began, 0.001)
-        NSLog("[STAGE] %@ frames=%d time=%.3fs longest=%.1fms late=%.2fms/s free=%.1fMB",
-              name, frames, time, longest * 1000, late * 1000 / time, Double(os_proc_available_memory()) / 1_048_576)
+        NSLog("[STAGE] %@ wait=%.1fms first=%.1fms frames=%d time=%.3fs longest=%.1fms@%.0fms late=%.2fms/s prep=%.1fms work=%.1fms most=%.1fms :%@",
+              name, max(0, started - asked) * 1000, first * 1000, frames, time, longest * 1000, when * 1000, late * 1000 / time,
+              max(0, startWork - askedWork) * 1000, (Self.work - startWork) * 1000, most * 1000, trace)
     }
 }
 #endif

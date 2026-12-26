@@ -380,7 +380,9 @@ enum HostStatusText {
     static func resetMoments(_ window: UsageLimitWindow, now: Date = Date()) -> [String] {
         guard let at = parseISODate(window.resetsAt), at > now else { return [] }
         let days = resetDays(at, now: now)
-        return days.map { String(localized: "\($0.inside) 초기화") } + days.map(\.alone)
+        // 영어는 남은 시간("resets in 2h")과 같은 자리에 보이므로 첫 글자도 맞춘다.
+        func inPlace(_ text: String) -> String { text.hasPrefix("Resets ") ? "r" + text.dropFirst() : text }
+        return days.map { inPlace(String(localized: "\($0.inside) 초기화")) } + days.map(\.alone)
     }
 
     /// 읽어 주기에는 처음부터 정확한 시각을 준다.
@@ -398,8 +400,9 @@ enum HostStatusText {
         }
         if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(at, inSameDayAs: next) { return near(String(localized: "내일 \(clock)")) }
         var days = [appFormatted(at, ko: "M월 d일(E) \(format)", en: "EEEMMMdjmm")]
-        // 한 달 안이면 달을 빼도 헷갈리지 않는다.
-        if at.timeIntervalSince(now) < 27 * 86_400 { days.append(appFormatted(at, ko: "d일(E) \(format)", en: "EEEjmm")) }
+        // 한 달 안이면 달을 빼도 헷갈리지 않는다. 영어는 날 없이 요일만 남기므로, 같은 요일이 되기 전인 엿새 안에서만 그렇게 줄인다.
+        let left = at.timeIntervalSince(now)
+        if left < 27 * 86_400 { days.append(appFormatted(at, ko: "d일(E) \(format)", en: left < 6 * 86_400 ? "EEEjmm" : "MMMdjmm")) }
         return days.map { ($0, $0) }
     }
 

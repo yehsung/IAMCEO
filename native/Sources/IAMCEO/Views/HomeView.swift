@@ -473,6 +473,8 @@ struct HomeView: View {
                 tidyButton(project)
             }
             tidyButton(project)
+            // 큰 글자: 글이 잘리느니 그림만 둔다.
+            tidyButton(project, titled: false)
         }
         .confirmationDialog("지금 판 정리", isPresented: $confirmTidy, titleVisibility: .visible) {
             Button("\(leadLabel)에게 맡기기") { Task { await tidy() } }
@@ -488,11 +490,11 @@ struct HomeView: View {
     /// A labelled capsule ("판 정리") on every platform: the circular arrows alone read as "refresh". Mac runs it at
     /// once, with the explanation in the tooltip; iPhone (no tooltip, next to pull-to-refresh) asks once before
     /// it hands the lead a turn.
-    private func tidyButton(_ project: Project) -> some View {
+    private func tidyButton(_ project: Project, titled: Bool = true) -> some View {
         let busy = store.pendingActions.contains("tidy")
         let last = relativeTime(project.tidiedAt)
         let detail = Self.tidyHint + (last.isEmpty ? "" : String(localized: " · 마지막 판 정리 \(last)"))
-        return HomeIconButton(icon: "arrow.triangle.2.circlepath", title: busy ? String(localized: "맡기는 중") : String(localized: "판 정리"), busy: busy) {
+        return HomeIconButton(icon: "arrow.triangle.2.circlepath", title: titled ? (busy ? String(localized: "맡기는 중") : String(localized: "판 정리")) : nil, busy: busy) {
             if isMac { Task { await tidy() } } else { confirmTidy = true }
         }
         .disabled(!store.uiCanWrite || busy)

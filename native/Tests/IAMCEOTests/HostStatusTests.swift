@@ -172,6 +172,8 @@ import UIKit
             XCTAssertTrue(try XCTUnwrap(moments(try at(26, 21, 33), now: now).last).hasPrefix("Tonight 9:33"))
             XCTAssertTrue(try XCTUnwrap(moments(try at(26, 21, 33), now: now).first).hasPrefix("tonight 9:33"), "문장 가운데에서는 소문자(시험에는 번역 표가 없어 뒤는 한국어다)")
             XCTAssertTrue(try XCTUnwrap(moments(try at(29, 12), now: now).first).hasPrefix("Tue"), "요일은 소문자로 바꾸지 않는다")
+            let far = moments(try at(2, 12, month: 12), now: now.addingTimeInterval(-30 * 86_400)).last
+            XCTAssertTrue(try XCTUnwrap(far).hasPrefix("Dec 2"), "엿새 뒤부터는 요일만 적지 않는다: \(far ?? "")")
         }
     }
 

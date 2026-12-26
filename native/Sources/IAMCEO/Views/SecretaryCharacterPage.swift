@@ -113,7 +113,7 @@ struct SecretaryCharacterPage: View {
                     .overlay { if chosen { Circle().strokeBorder(character.glow, lineWidth: 2).padding(-4) } }
                 VStack(spacing: 1) {
                     Text(character.shortTitle).font(.footnote.weight(chosen ? .semibold : .medium)).foregroundStyle(chosen ? CE.ink : CE.ink2)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.75)
                     if let user { Text(user).font(.caption2).foregroundStyle(CE.ink3) }
                 }
                 .lineLimit(1)

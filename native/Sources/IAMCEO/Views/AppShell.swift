@@ -53,7 +53,12 @@ struct AppShell: View {
             AmbientBackground()
             #endif
             if needsConnection {
+                #if os(iOS)
+                // 저장된 접속 코드를 읽는 동안에는 곧 버릴 연결 화면을 만들지 않는다(늦어지면 .slow 가 되어 나온다).
+                if store.credentialRestore != .reading || !LaunchArt.ahead { ConnectionView() }
+                #else
                 ConnectionView()
+                #endif
             } else {
                 #if os(macOS)
                 desk

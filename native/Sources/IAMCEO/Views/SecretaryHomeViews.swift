@@ -106,7 +106,13 @@ struct SecretaryStatusHeader: View {
         return Button { router.openAingStage() } label: {
             VStack(spacing: -9) {
                 // 늘 유리 원 안에 있고, 누르면 이 원이 그대로 커진다.
-                SecretaryOrbAvatar(character: store.shownCharacter, mood: look.mood, size: AingStageMath.seed * 2, lively: look.lively)
+                SecretaryOrb(character: store.shownCharacter, size: AingStageMath.seed * 2)
+                    .overlay {
+                        SecretaryAvatar(character: store.shownCharacter, mood: look.mood, size: AingStageMath.seed * 2 * SecretaryOrbAvatar.share, lively: look.lively)
+                            // 0.5.0: 앱에 들어올 때 아잉이가 여기로 날아온다.
+                            .modifier(LaunchHeadSpot())
+                            .offset(y: -AingStageMath.seed * 2 * SecretaryOrbAvatar.lift)
+                    }
                     .opacity(lifted ? 0 : 1).animation(nil, value: lifted)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.center = CGPoint(x: $0.midX, y: $0.midY) }
                 line(status)

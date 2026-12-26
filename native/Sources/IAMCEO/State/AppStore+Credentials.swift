@@ -31,7 +31,9 @@ extension AppStore {
             credentialRestore = .slow
         }
         Task { [weak self] in
-            let reading = await vault.read(target)
+            // 기기에 남은 마지막 상태는 접속 코드와 나란히, 주 스레드 밖에서 읽어 푼다.
+            let ahead = self?.readLastSeenAhead(for: target)
+            let reading = await vault.read(target), last = await ahead?.value
             slow.cancel()
             guard let self, credentialRestore.isPending else { return }
             credentialRestore = .idle
@@ -40,7 +42,7 @@ extension AppStore {
             case .found(let code):
                 storedCredentials = (target, code)
                 accessCode = code
-                adoptRestoredCredentials()
+                adoptRestoredCredentials(last)
             case .missing: break
             case .refused(let status): credentialRestore = .refused(status)
             }

@@ -28,6 +28,16 @@ struct LastSeenSnapshot: Codable, Sendable {
     var partial: Bool? = nil
 }
 
+/// 기기에 남은 마지막 상태를 읽은 결과. 못 쓰는 파일(다른 판, 다른 서버)은 쓸 때 지운다.
+struct LastSeenReading: Sendable {
+    enum Result: Sendable { case found(LastSeenSnapshot), unusable, missing }
+    let namespace: String
+    /// 읽기 시작한 때의 세대. 그 뒤에 지웠으면 쓰지 않는다.
+    let epoch: Int
+    let result: Result
+    var snapshot: LastSeenSnapshot? { if case .found(let snapshot) = result { snapshot } else { nil } }
+}
+
 /// 화면이 읽는 '지금 보이는 것은 마지막으로 본 상태' 표지.
 struct LastSeenInfo: Equatable, Sendable {
     let namespace: String
@@ -287,7 +297,7 @@ final class OfflineStateStore {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
-    private static func readIfPresent(_ url: URL?) throws -> Data? {
+    nonisolated private static func readIfPresent(_ url: URL?) throws -> Data? {
         guard let url, FileManager.default.fileExists(atPath: url.path) else { return nil }
         return try Data(contentsOf: url)
     }
@@ -297,16 +307,32 @@ final class OfflineStateStore {
     /// 이 서버(`namespace`)의 마지막 상태. 없거나, 다른 서버 것이거나, 읽을 수 없으면(잠긴 기기, 다른 판) nil.
     func readLastSeen(namespace: String) -> LastSeenSnapshot? {
         guard enabled, let url = lastSeenURL else { return nil }
+        return adopt(Self.read(url, namespace: namespace, epoch: epoch))
+    }
+    /// 0.5.0: 앱을 켤 때. 2MB 까지 되는 파일을 주 스레드에서 풀면 첫 화면이 그만큼 멈춘다. 읽고 푸는 일만 밖에서 하고, 쓸지·지울지는 `adopt` 가 정한다.
+    func readLastSeenAhead(namespace: String) async -> LastSeenReading? {
+        guard enabled, let url = lastSeenURL else { return nil }
+        let epoch = epoch
+        return await Task.detached(priority: .userInitiated) { Self.read(url, namespace: namespace, epoch: epoch) }.value
+    }
+    nonisolated private static func read(_ url: URL, namespace: String, epoch: Int) -> LastSeenReading {
         // 잠긴 iPhone 에서는 완전 보호 파일을 읽지 못한다. 그때는 지우지 않고 없는 것으로 본다.
-        guard let data = try? Self.readIfPresent(url) else { return nil }
+        guard let data = try? readIfPresent(url) else { return LastSeenReading(namespace: namespace, epoch: epoch, result: .missing) }
+        // 마지막 상태는 한 서버 것 하나뿐이다. 읽을 수 없거나 다른 서버 것이면 남기지 않는다.
         guard let snapshot = try? JSONDecoder().decode(LastSeenSnapshot.self, from: data),
-              snapshot.version == LastSeenSnapshot.currentVersion else {
-            gate.remove(url, epoch: epoch)
-            return nil
+              snapshot.version == LastSeenSnapshot.currentVersion, snapshot.namespace == namespace else {
+            return LastSeenReading(namespace: namespace, epoch: epoch, result: .unusable)
         }
-        // 마지막 상태는 한 서버 것 하나뿐이다. 다른 서버 것이면 남기지 않는다.
-        guard snapshot.namespace == namespace else { gate.remove(url, epoch: epoch); return nil }
-        return snapshot
+        return LastSeenReading(namespace: namespace, epoch: epoch, result: .found(snapshot))
+    }
+    /// 읽어 둔 것을 쓴다. 읽는 사이에 지웠으면(이 기기에서 나감) 되살리지 않는다.
+    func adopt(_ reading: LastSeenReading) -> LastSeenSnapshot? {
+        guard enabled, let url = lastSeenURL, reading.epoch == epoch else { return nil }
+        switch reading.result {
+        case .found(let snapshot): return snapshot
+        case .unusable: gate.remove(url, epoch: epoch); return nil
+        case .missing: return nil
+        }
     }
 
     /// 크기 상한 안에서 저장한다. 인코딩과 쓰기는 주 스레드 밖에서 한다. 그 사이 지웠으면 쓰지 않는다.

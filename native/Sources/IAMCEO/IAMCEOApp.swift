@@ -207,6 +207,12 @@ enum LaunchOptions {
 enum IAMCEOLauncher {
     @MainActor static func main() {
         AppLanguageLaunch.prepare()
+        #if os(iOS)
+        LaunchArt.warm()
+        #if DEBUG
+        LaunchMeter.mark("main")
+        #endif
+        #endif
         IAMCEOApp.main()
     }
 }
@@ -230,8 +236,8 @@ struct IAMCEOApp: App {
         #endif
         #if DEBUG
         // 화면 견본(F1): `--last-seen-preview` 는 마지막으로 본 상태와 연결되면 보낼 글을 띄운다. 연결·파일을 쓰지 않는다.
-        let store = LaunchOptions.arguments.contains("--last-seen-preview") ? AppStore.lastSeenPreview()
-            : AppStore(demo: LaunchOptions.demo, sampleOpening: LaunchOptions.sampleOpening, persistCredentials: !LaunchOptions.demo)
+        let store = AppStore.launchProbe() ?? (LaunchOptions.arguments.contains("--last-seen-preview") ? AppStore.lastSeenPreview()
+            : AppStore(demo: LaunchOptions.demo, sampleOpening: LaunchOptions.sampleOpening, persistCredentials: !LaunchOptions.demo))
         #else
         let store = AppStore(demo: LaunchOptions.demo, sampleOpening: LaunchOptions.sampleOpening, persistCredentials: !LaunchOptions.demo)
         #endif
@@ -414,6 +420,12 @@ private struct MainWindow: View {
     }
     private var shell: some View {
         AppShell()
+            #if os(iOS)
+            .modifier(LaunchIntroHost())
+            #if DEBUG
+            .modifier(LaunchMeterHooks())
+            #endif
+            #endif
             .environment(store)
             .environment(router)
             .environment(drafts)

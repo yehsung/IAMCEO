@@ -129,7 +129,7 @@ struct ChatBodyText: View {
                 .modifier(LocalFilePresentation())
         }
     }
-    static func isStructured(_ text: String) -> Bool {
+    nonisolated static func isStructured(_ text: String) -> Bool {
         for raw in text.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") || line.hasPrefix("# ") || line.hasPrefix("## ") || line.hasPrefix("### ")

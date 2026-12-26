@@ -94,7 +94,9 @@ function dateOf(date: NonNullable<When["date"]>, now: string): string[] {
   // 오늘이 그 요일이면 오늘일 수도, 다음 주일 수도 있다.
   return gap ? [addDays(now, gap)] : [now, addDays(now, 7)];
 }
-export function fits(plan: Plan, when: When, today: string): boolean {
+export function fits(made: Plan, when: When, today: string): boolean {
+  // 월·화·수·목·금을 매주로 잡은 것은 평일마다와 같다.
+  const plan = when.repeat === "weekdays" && made.repeat === "weekly" && [...made.weekdays].sort().join() === "1,2,3,4,5" ? { ...made, repeat: "weekdays", weekdays: [] } : made;
   return (!when.time || when.time.includes(plan.time)) && (!when.repeat || plan.repeat === when.repeat) && (when.date === undefined || !!plan.date && dateOf(when.date, today).includes(plan.date))
     && (when.monthDay === undefined || plan.monthDay === when.monthDay) && (!when.weekdays || when.weekdays.length === plan.weekdays.length && when.weekdays.every(day => plan.weekdays.includes(day)));
 }
@@ -112,8 +114,8 @@ function answers(want: NonNullable<Want["answer"]>, got: Heard["change"]["answer
   if (!free) for (const key of Object.keys(got)) if (!(key in want)) wrong.push(`말하지 않은 결재에 답함: ${key} → ${got[key]!.choice ?? got[key]!.note}`);
   return wrong;
 }
-/** 물음표 없이 되물은 문장: '어떤 부분을 바꿀지 알려 주시면 맡길게요', '몇 시인지 말씀해 주세요'. */
-const TELL_ME = /(?:어떤|어느|무엇|무슨|뭘|뭐|언제|몇|어디|누구|얼마|어떻게|인지|할지|일지|을지|날짜|시각|며칠)[^.?!]*(?:알려|말씀해|말해|정해|골라|보내|적어)\s*(?:주시면|주세요|주시겠|줘)/;
+/** 물음표 없이 되물은 문장: '어떤 부분을 바꿀지 알려 주시면 맡길게요', '몇 시인지 말씀해 주세요'. '정해지면 말씀해 주세요'는 기다린다는 말이다. */
+const TELL_ME = /(?:어떤|어느|무엇|무슨|뭘|뭐|언제|몇|어디|누구|얼마|어떻게|인지|할지|일지|을지|날짜|시각|며칠)[^.?!]*(?<!정해지(?:시)?면\s*)(?:알려|말씀해|말해|정해|골라|보내|적어)\s*(?:주시면|주세요|주시겠|줘)/;
 function against(want: Want, heard: Heard): string[] {
   const wrong: string[] = [], { change } = heard, may = new Set(want.may ?? []), answer = heard.said.join("\n"), shown = [answer, ...heard.choices].join("\n"), wrote = [...change.created, ...change.amended.map(each => each.note)].join("\n");
   const count = (what: string, n: number, need: Count | undefined, free: boolean) => { if (need === undefined ? n > 0 && !free : !within(n, need)) wrong.push(`${what} ${n}건(맞는 수 ${countText(need ?? 0)})`); };

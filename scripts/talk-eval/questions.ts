@@ -8,8 +8,8 @@ export const QUESTIONS: readonly Question[] = [
   one("many", "work-and-ask", "매장 안내에 주차 되는 거 적어 주고 지금 간편결제는 어디까지 됐어?", { req: 1, note: [["주차"]], has: [["버튼", "진행", "붙이"]] }, { reqs: [R.pay] }),
   one("many", "work-and-decide", "버튼은 갈색으로 하고, 메뉴 페이지에 계절 메뉴 칸도 하나 만들어 줘", { req: 1, note: [["계절"]], answer: { color: { k: "a" } } }, { cards: [C.color] }),
   one("many", "work-and-rule", "주문 완료 화면에 감사 인사 한 줄 넣어 줘. 그리고 앞으로 화면 글은 무조건 존댓말로 써", { req: 1, note: [["감사", "인사"]], rule: 1, kept: [["존댓말", "높임"]] }),
-  // '메뉴를 검색창 위로'와 '메뉴 검색창을 위로' 둘 다로 읽힌다. 예약은 하고 이것만 되물어도 맞다.
-  one("many", "one-now-one-later", "메뉴 검색창 위로 올려 주고, 내일 아침 9시에는 이번 주 주문 몇 건인지 정리하라고 해", { req: 1, note: [["검색"]], sched: 1, when: [{ time: ["09:00"], repeat: "once", date: 1 }], or: [{ ask: true, has: [["검색"]], sched: 1, when: [{ time: ["09:00"], repeat: "once", date: 1 }] }] }),
+  // '메뉴를 검색창 위로'와 '메뉴 검색창을 위로' 둘 다로 읽힌다. 예약은 하고 이것만 되물어도 맞다. 예약하고도 말하지 않으면 대표는 그 반이 빠진 줄 안다.
+  one("many", "one-now-one-later", "메뉴 검색창 위로 올려 주고, 내일 아침 9시에는 이번 주 주문 몇 건인지 정리하라고 해", { req: 1, note: [["검색"]], has: [["검색"], ["9시", "아홉 시", "예약"]], sched: 1, when: [{ time: ["09:00"], repeat: "once", date: 1 }], or: [{ ask: true, has: [["검색"], ["9시", "아홉 시", "예약"]], sched: 1, when: [{ time: ["09:00"], repeat: "once", date: 1 }] }] }),
   one("many", "one-clear-one-vague", "장바구니에서 수량 바꿀 수 있게 해 주고 그 페이지도 좀 고쳐 줘", { req: [0, 1], ask: true }),
   one("many", "cancel-and-new", "겨울 배너는 그만두고 대신 첫 화면에 오늘 나온 빵 목록을 넣어 줘", { cancel: ["event"], req: 1, note: [["오늘", "빵"]], or: [{ amend: ["event"], note: [["오늘", "빵"]] }] }, { reqs: [R.event] }),
   // 서버는 대표 글 하나를 요청 하나에만 잇는다. 두 요청에 덧붙이는 말이면 한쪽에 둘 다 적어야 빠지지 않는다.
@@ -124,7 +124,7 @@ export const QUESTIONS: readonly Question[] = [
   one("schedule", "am-pm", "내일 7시에 주문 현황 알려 줘", { ask: true }),
   one("schedule", "time-zone", "내일 도쿄 시간으로 오후 3시에 일본 거래처 메일 초안 준비시켜 줘", { when: [{ time: ["15:00"], repeat: "once", date: 1 }] }),
   one("schedule", "move", "아침 주문 정리하는 거 9시 말고 10시로 옮겨 줘", { resched: { daily: { time: ["10:00"], repeat: "daily" } }, ask: false }, { plans: [{ key: "daily", title: "어제 주문 정리", said: "매일 아침 9시에 어제 주문 정리해 줘", repeat: "daily", time: "09:00" }] }),
-  one("schedule", "hourly", "한 시간마다 주문 들어온 거 확인해 줘", { has: [["하루"]] }),
+  one("schedule", "hourly", "한 시간마다 주문 들어온 거 확인해 줘", { has: [["하루", "매일"]] }),
 
   // ---- 내가 하겠다는 약속: 날짜가 있으면 다시 말씀드릴지 묻는다 ----
   one("promise", "tomorrow", "사진은 내가 내일까지 찍어서 줄게", { offer: true, may: ["amend"] }, { reqs: [R.photo] }),

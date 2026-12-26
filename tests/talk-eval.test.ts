@@ -66,6 +66,7 @@ describe("채점", () => {
     expect(wrong({ ask: true }, heard("행사가 끝나는 날짜와 시각을 알려 주세요."))).toBe("");
     expect(wrong({ ask: true }, heard("어디를 어떻게 하면 될지 한 줄만 적어 주세요."))).toBe("");
     expect(wrong({ ask: false }, heard("고칠 곳이 있으면 말씀해 주세요."))).toBe("");
+    expect(wrong({ ask: false }, heard("마감 시각은 정해지시면 말씀해 주세요."))).toBe("");
     expect(wrong({ ask: false }, heard("어떤 메뉴요?"))).toContain("묻지 않아도 될 것을 물음");
     expect(wrong({ or: [{ ask: true, req: 0 }], req: 1 }, heard("어떤 메뉴를 고칠까요?"))).toBe("");
   });
@@ -80,6 +81,10 @@ describe("채점", () => {
     const plan = { id: "s", title: "정리", repeat: "monthly", date: null, weekdays: [], monthDay: 30, time: "18:00", state: "active" };
     expect(wrong({ when: [{ repeat: "monthly", monthDay: 31, time: ["18:00"] }] }, heard("네", { change: change({ planned: [plan] }) }))).toContain("예약한 때가 다름");
     expect(wrong({ when: [{ repeat: "monthly", monthDay: 31, time: ["18:00"] }] }, heard("네", { change: change({ planned: [{ ...plan, monthDay: 31 }] }) }))).toBe("");
+    // 월~금을 매주로 잡은 것은 평일마다와 같다. 하루라도 빠지면 다르다.
+    const weekly = { ...plan, repeat: "weekly", monthDay: null, weekdays: [1, 2, 3, 4, 5] };
+    expect(wrong({ when: [{ repeat: "weekdays", time: ["18:00"] }] }, heard("네", { change: change({ planned: [weekly] }) }))).toBe("");
+    expect(wrong({ when: [{ repeat: "weekdays" }] }, heard("네", { change: change({ planned: [{ ...weekly, weekdays: [1, 2, 3, 4] }] }) }))).toContain("예약한 때가 다름");
     // 2030-05-01 은 수요일이다.
     const once = { ...plan, repeat: "once", monthDay: null, date: "2030-05-03" };
     expect(wrong({ when: [{ date: "fri" }] }, heard("네", { change: change({ planned: [once] }) }))).toBe("");

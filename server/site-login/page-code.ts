@@ -110,7 +110,7 @@ export function checkField(name: string, origin: string, onlyPassword: boolean, 
   const el = find(document, name);
   if (!el) return "none";
   if (location.origin !== origin) return "moved";
-  if (location.protocol !== "https:" && !(allowLocal && location.hostname === "127.0.0.1")) return "insecure";
+  if (location.protocol !== "https:" && !(allowLocal && /^127\.0\.0\.1$|\.iamceo\.test$/.test(location.hostname))) return "insecure";
   if (el.form) {
     const go = find(document, `go-${name.slice(name.indexOf("-") + 1)}`), first = Array.from(el.form.elements).find((e: any) => e.type === "submit") as any;
     for (const to of [el.form.getAttribute("action"), go?.form && go.form !== el.form ? go.form.getAttribute("action") : null, (go ?? first)?.getAttribute("formaction")]) if (to) try { const at = new URL(to, location.href); if (!/^(?:https|javascript):$/.test(at.protocol) && at.origin !== location.origin) return "insecure"; } catch { return "insecure"; }
@@ -141,7 +141,7 @@ export function focusOf(mark?: string): { kind: "frame" } | { kind: "field"; ori
 }
 
 /**
- * 사이트가 되묻는 창(confirm)을 대신 받는다: 글을 적어 두고 정해 둔 답(처음은 '취소')을 준다. 그냥 두면 Aside 가 묻지 않고 '확인'으로 답한다.
+ * 사이트가 되묻는 창(confirm)을 대신 받는다: 글을 적어 두고 정해 둔 답(처음은 '취소')을 준다. Aside 에서만 쓴다. 그냥 두면 Aside 가 묻지 않고 '확인'으로 답한다.
  * 맨 바깥 화면에서만 된다: 프레임의 evaluate 는 사이트와 떨어진 세계에서 돌아 confirm 을 바꾸지 못한다(다른 함수들은 화면만 읽으므로 상관없다).
  */
 export function holdDialogs(): void {
@@ -155,6 +155,85 @@ export function takeDialog(next: boolean | null): string | null {
   if (!ask) return null;
   if (next !== null) { ask.next = next; ask.text = null; }
   return ask.text;
+}
+/** 표시를 단 요소(그림자 안까지). 누를 단추를 찾을 때 쓴다. */
+export function markedField(name: string): unknown {
+  const find = (root: any): any => {
+    const here = root.querySelector(`[data-iamceo="${name}"]`);
+    if (here) return here;
+    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot); if (inner) return inner; }
+    return null;
+  };
+  return find(document);
+}
+/** 표시를 단 칸에 초점을 준다. all 이면 있던 글을 골라 새 글로 바뀌게 한다. 초점이 그 칸에 갔으면 지금 든 글자 수, 아니면 -1. */
+export function readyField(name: string, all: boolean): number {
+  const find = (root: any): any => {
+    const here = root.querySelector(`[data-iamceo="${name}"]`);
+    if (here) return here;
+    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot); if (inner) return inner; }
+    return null;
+  };
+  const el = find(document);
+  if (!el) return -1;
+  const now = (): any => { let at = document.activeElement as any; while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement; return at; };
+  if (now() !== el) el.focus();
+  if (all) try { el.select?.(); } catch { /* 고를 수 없는 칸 */ }
+  return now() === el ? (el.value ?? el.textContent ?? "").length : -1;
+}
+/**
+ * 표시를 단 칸(name)에 초점을 주고 바로 글을 넣는다. 칸이 든 문서 안에서 한 번에 돌므로 그사이 다른 사이트의 틀이 초점을 뺏어도 글은 이 칸에만 들어간다.
+ * execCommand 는 input 만 알린다. 브라우저가 칠 때 먼저 알리는 beforeinput·textInput 은 여기서 보낸다(isTrusted 는 거짓이다): 그 사건을 받아 제 손으로 칸을 채우는 화면이 있다.
+ * name 이 null 이면 한 자리씩 나뉜 칸의 둘째 글자부터다: 사이트가 옮긴 칸에 이어 넣는다. 앞 글자를 넣은 문서(doc)와 origin 이 그대로일 때만 넣는다.
+ * put 은 그 칸에 정말 들어갔는가(사이트가 제 손으로 채운다고 한 것은 부른 쪽이 다시 본다).
+ */
+export function typeField(value: string, origin: string, name: string | null, doc: number): { doc: number; put: boolean } | "none" | "moved" | "failed" {
+  const world = globalThis as any, here = performance.timeOrigin;
+  if (location.origin !== origin || name === null && here !== doc) return "moved";
+  const find = (root: any): any => {
+    const at = root.querySelector(`[data-iamceo="${name}"]`);
+    if (at) return at;
+    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot); if (inner) return inner; }
+    return null;
+  };
+  const now = (): any => { let at = document.activeElement as any; while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement; return at; };
+  const frame = (el: any): boolean => /^I?FRAME$/.test(el?.tagName), size = (el: any): number => (el?.value ?? el?.textContent ?? "").length;
+  let el: any;
+  if (name !== null) {
+    el = find(document);
+    if (!el) return "none";
+    if (now() !== el) el.focus();
+    if (!name.startsWith("focus-")) try { el.select?.(); } catch { /* 고를 수 없는 칸 */ }
+    if (now() !== el) return "failed";
+    // 다른 틀이 초점을 가져가면 사이트가 어느 칸으로 옮겨 두었는지 알 수 없게 된다. 이 문서의 칸에 초점이 올 때마다 적어 둔다.
+    if (!world.__iamceoAt) document.addEventListener("focusin", (event: any) => { const to = event.composedPath()[0]; if (to && !frame(to)) world.__iamceoAt = to; }, true);
+    world.__iamceoAt = el;
+  } else {
+    if (frame(now())) world.__iamceoAt?.focus();
+    el = now();
+    if (frame(el)) return "failed";
+  }
+  const before = size(el);
+  const tell = (event: any): boolean => el.dispatchEvent(event), old = document.createEvent("TextEvent") as any;
+  old.initTextEvent("textInput", true, true, window, value);
+  if (!tell(new InputEvent("beforeinput", { inputType: "insertText", data: value, bubbles: true, cancelable: true, composed: true })) || !tell(old)) return { doc: here, put: true };
+  // 그 사건을 받은 사이트가 초점을 옮겼으면 넣지 않는다.
+  if (now() !== el) return "failed";
+  document.execCommand("insertText", false, value);
+  return { doc: here, put: (size(el) > 0 || !!el?.validity?.badInput) && (now() === el || size(el) !== before) };
+}
+/** 표시를 단 칸에 든 글자 수(값은 돌려주지 않는다)와 아직 초점이 있는지. */
+export function filledField(name: string): { length: number; focused: boolean } {
+  let at = document.activeElement as any;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  const find = (root: any): any => {
+    const here = root.querySelector(`[data-iamceo="${name}"]`);
+    if (here) return here;
+    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot); if (inner) return inner; }
+    return null;
+  };
+  const el = find(document);
+  return { length: el ? (el.value ?? el.textContent ?? "").length : 0, focused: !!el && el === at };
 }
 /* eslint-enable */
 

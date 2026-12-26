@@ -1,7 +1,7 @@
 // IAMCEO 공유 계약: 서버·웹·MCP가 함께 쓰는 타입. 바꾸려면 docs/spec.md 와 같이 바꾼다.
 import type { ErrorCode } from "./error-codes.ts";
 import type { ServerTextParam, ServerTextRef, TextLang } from "./server-text.ts";
-import type { BuildWaitReason, DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules, SiteLoginCard } from "./v040.ts";
+import type { BuildWaitReason, DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules, SiteLoginCard, WebBrowserChoice } from "./v040.ts";
 
 /** 0.4.0 의 기능별 타입(shared/v040.ts). 쓰는 쪽은 이 파일에서 읽는다. */
 export * from "./v040.ts";
@@ -1250,6 +1250,8 @@ export interface Settings {
   ownerAddress?: string;
   /** 0.4.0: 비서가 대표에 대해 기억하는가. 끈 서버에만 있다(없으면 켜짐). PUT /api/settings 에 true 를 보내면 칸이 없어진다. */
   ownerMemory?: false;
+  /** 0.5.0: 웹 일에 쓸 브라우저(모든 프로젝트 공통). 고른 서버에만 있다(없으면 IAMCEO 브라우저). own 을 보내면 처음 값으로 돌아간다. */
+  webBrowser?: WebBrowserChoice;
 }
 
 /** 0.3.5: off 0.3.4 와 같다 · watch 적기만 하고 돌려보내지 않는다(앱·비서에게 보이지 않는다) · on 돌려보내고 앱과 비서 소식에 보인다. */

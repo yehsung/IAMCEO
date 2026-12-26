@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { SiteLogins } from "../site-login/sessions.ts";
 import { SITE_LOGIN_LIMITS } from "../site-login/sessions.ts";
 import { ApiError } from "../store.ts";
+import type { WebBrowserInfo } from "../../shared/types.ts";
 import type { Route, RouteKit } from "./kit.ts";
 
 const HEAD_MAX = 4_096;
@@ -71,5 +72,14 @@ export function siteLoginRoutes({ store, route, parseBody, strictQuery, activePr
     }),
     route("POST", `${PATH}/check`, async (req, url, [id]) => { strictQuery(url, []); const { sure } = await parseBody(req, z.strictObject({ sure: z.literal(true).optional() })); return json(await on(id!).check(id!, !!sure), 202); }),
     route("POST", `${PATH}/show`, async (_req, url, [id]) => { strictQuery(url, []); return json(await on(id!).show(id!)); }),
+  ];
+}
+
+/** 0.5.0: 웹 일에 쓸 브라우저의 지금 모습과, IAMCEO 브라우저에 남은 로그인 지우기. 고르는 것은 PUT /api/settings 의 webBrowser 다. */
+export function siteBrowserRoutes({ route, strictQuery }: RouteKit, port: { info(): WebBrowserInfo | undefined; clear(): Promise<WebBrowserInfo | undefined> }): Route[] {
+  const json = (info: WebBrowserInfo | undefined) => { if (!info) throw new ApiError(501, "지원하지 않습니다", "unsupported"); return Response.json(info, { headers: { "cache-control": "no-store" } }); };
+  return [
+    route("GET", "/api/site-browser", (_req, url) => { strictQuery(url, []); return json(port.info()); }),
+    route("DELETE", "/api/site-browser/logins", async (_req, url) => { strictQuery(url, []); return json(await port.clear()); }),
   ];
 }

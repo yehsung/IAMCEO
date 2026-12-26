@@ -244,6 +244,8 @@ export interface AppliedConfig {
   peerInbound?: "refuse";
   /** 0.4.0: 예약 도구와 그 지침을 받는 비서면 "secretary", 켜진 본사의 본사 AI 면 "hq"(예약 도구가 없는 서버면 "hq_only"). remember 도구도 받으면 뒤에 "+memory" 가 붙는다. 능력이 꺼져 있거나 다른 세션이면 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다(떠 있는 세션은 띄울 때 읽은 도구만 안다). */
   talkRole?: string;
+  /** 0.5.0: 이 세션의 도구와 지침이 맞춘, 웹 일에 쓸 브라우저(site-login/chosen.ts choiceKey). site_login 을 받는 PM·팀장에게만 있다. 다르면(이 칸이 없던 판에서 뜬 세션 포함) 쉴 때 같은 대화로 다시 연다. */
+  webBrowser?: string;
   /** 0.4.0: 이 세션의 지침에 든 대표에 대한 기억의 지문(owner-memory-read.ts memoriesHash). 띄운 뒤 applyStarted 가 적고, 설정과 견주지 않는다. */
   ownerMemory?: string;
   /**
@@ -591,7 +593,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** 0.4.0: 고른 서버에만 줄이 있는 설정. 처음 값을 DEFAULT_SETTINGS 에 두지 않아, 고르지 않은 서버의 설정은 앞 판과 글자까지 같다. null 로 고치면 줄을 지운다. */
-const OPTIONAL_SETTING_KEYS = ["ownerAddress", "ownerMemory"] as const satisfies readonly (keyof Settings)[];
+const OPTIONAL_SETTING_KEYS = ["ownerAddress", "ownerMemory", "webBrowser"] as const satisfies readonly (keyof Settings)[];
 const isSettingKey = (key: string): boolean => key in DEFAULT_SETTINGS || (OPTIONAL_SETTING_KEYS as readonly string[]).includes(key);
 
 /** 대표가 새 프로젝트를 만들며 신뢰한다고 답한 폴더(프로젝트 id → 그때의 폴더). settings 표의 별도 키라 스키마를 바꾸지 않는다. */
@@ -3723,6 +3725,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return { input: { ...input, title: rendered.title, detail: rendered.detail, options: renderOptions(input.options ?? [], refs.options, lang) }, stored: storedDecisionTexts(refs, lang) };
   }
 
+  /** 0.5.0: 열려 있는 서버 카드의 본문을 새 글로 바꾼다(고른 브라우저가 바뀜). 다른 칸의 글 코드는 그대로 둔다. */
+  rewriteDecisionText(id: string, ref: ServerTextRef): void {
+    this.transaction(() => {
+      const before = this.requireDecision(id), lang = this.reportLang(), { title, detail } = renderDecisionText(ref, lang, before.title);
+      if (before.status !== "open") return;
+      this.run("UPDATE decisions SET title = ?, detail = ?, text_ref = ? WHERE id = ?", title, detail, storedDecisionTexts({ ...this.decisionTextsIn(id, lang), text: ref }, lang), id);
+      this.touchDecision(id);
+    });
+  }
+
   /** 카드의 text_ref 한 칸(닫힌 이유·다시 연 까닭)을 바꾸고 그 문장을 돌려준다. 다른 칸의 코드는 그대로 둔다. */
   private withDecisionText(id: string, field: "closeReason" | "reopenNote", ref: ServerTextRef): string {
     const lang = this.reportLang();
@@ -5863,6 +5875,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         next.ownerAddress = name;
       }
       if (patch.ownerMemory !== undefined) next.ownerMemory = patch.ownerMemory ? null : false;
+      if (patch.webBrowser?.kind === "own") next.webBrowser = null;
       this.transaction(() => {
         for (const key of [...Object.keys(DEFAULT_SETTINGS), ...OPTIONAL_SETTING_KEYS]) {
           if (next[key] === undefined) continue;

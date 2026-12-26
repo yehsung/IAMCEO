@@ -7593,6 +7593,16 @@
         }
       }
     },
+    "입력하는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entering"
+          }
+        }
+      }
+    },
     "넣는 중입니다. 아직 받은 것은 아닙니다." : {
       "localizations" : {
         "ko" : {
@@ -40529,32 +40539,32 @@
         }
       }
     },
-    "%@에서 쓰는 로그인이에요" : {
+    "이용할 사이트: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is the sign-in for %@"
+            "value" : "Used for: %@"
           }
         }
       }
     },
-    "%@%@ 적은 이유: %@" : {
+    "로그인 필요 이유: %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@%2$@ says it's for: %3$@"
+            "value" : "Why sign-in is needed: %@"
           }
         }
       }
     },
-    "처음 로그인하는 곳이에요. 직접 시킨 일이 맞는지 주소를 확인해 주세요" : {
+    "IAMCEO에서 처음 로그인하는 사이트예요. 주소가 맞는지 확인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is your first sign-in here. Check that the address matches what you asked for"
+            "value" : "This is your first sign-in on this site through IAMCEO. Check that the address is right"
           }
         }
       }
@@ -40579,12 +40589,12 @@
         }
       }
     },
-    "이번에는 로그인하지 않고 진행할까요?" : {
+    "로그인하지 않고 진행할까요?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continue without signing in this time?"
+            "value" : "Continue without signing in?"
           }
         }
       }
@@ -40599,12 +40609,12 @@
         }
       }
     },
-    "팀장이 로그인 없이 할 수 있는 다른 방법을 찾아요." : {
+    "로그인 없이 할 수 있는 다른 방법을 찾아볼게요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The staff member will look for a way that doesn't need signing in."
+            "value" : "Your team will look for a way that doesn't need signing in."
           }
         }
       }
@@ -40619,32 +40629,22 @@
         }
       }
     },
-    "화면 이어서 보기" : {
+    "로그인 계속하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Back to the page"
+            "value" : "Continue Signing In"
           }
         }
       }
     },
-    "다 했어요" : {
+    "로그인 화면 닫기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I'm done"
-          }
-        }
-      }
-    },
-    "화면 닫기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close page"
+            "value" : "Close Sign-In Page"
           }
         }
       }
@@ -40669,12 +40669,12 @@
         }
       }
     },
-    "비밀번호는 비서와 팀장에게 보내지 않아요. 내 Mac의 브라우저에 한 번 넣고 지워요." : {
+    "비밀번호는 저장하지 않고 AI에게도 보내지 않아요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your password isn't sent to your assistant or staff. It's entered once in your Mac's browser, then erased."
+            "value" : "Your password isn't saved or sent to AI."
           }
         }
       }
@@ -40699,22 +40699,22 @@
         }
       }
     },
-    "처음 로그인하는 곳이에요. %@에 넣을까요?" : {
+    "IAMCEO에서 처음 로그인하는 사이트예요. %@ 주소가 맞나요?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is your first sign-in here. Enter it on %@?"
+            "value" : "This is your first sign-in on this site through IAMCEO. Is %@ the right address?"
           }
         }
       }
     },
-    "주소가 맞아요, 로그인" : {
+    "맞아요, 로그인하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Address is right, sign in"
+            "value" : "Yes, Sign In"
           }
         }
       }
@@ -40724,7 +40724,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I checked the page and I'm signed in"
+            "value" : "I've Checked and I'm Signed In"
           }
         }
       }
@@ -40739,22 +40739,365 @@
         }
       }
     },
-    "Mac 앞에 있으면 Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
+    "Mac에서 로그인한 뒤 '로그인했어요'를 눌러 주세요.\n비밀번호는 대화나 메모에 적지 마세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you're at your Mac, sign in yourself in Aside there, then press “I've signed in”. Don't write your password in a note or in chat."
+            "value" : "Sign in on your Mac, then tap “I've Signed In”.\nDon't write your password in chat or in a note."
+          }
+        }
+      }
+    },
+    "Mac에서 로그인 창 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Sign-In Window on Mac"
+          }
+        }
+      }
+    },
+    "비밀번호는 AI에게 보내지 않아요. Aside에 저장되는지는 Aside 설정에 따라 달라요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your password isn't sent to AI. Whether Aside saves it depends on your Aside settings."
+          }
+        }
+      }
+    },
+    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 입력할 수 없어요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This site sends passwords without encryption, so you can't enter one here. If you really need to, sign in yourself in Aside on your Mac"
           }
         }
       }
     },
     "Mac의 Aside에서 열기" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open in Aside on Mac"
+          }
+        }
+      }
+    },
+    "웹 일에 쓸 브라우저" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser for web tasks"
+          }
+        }
+      }
+    },
+    "모든 프로젝트에 적용돼요. 바꾸면 일하는 팀장은 하던 일을 마친 뒤부터 새 브라우저를 써요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to every project. Staff who are working switch to the new browser after they finish what they're doing."
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO browser"
+          }
+        }
+      }
+    },
+    "따로 설치할 필요가 없어요. 로그인 정보는 평소 쓰는 브라우저와 따로 보관해요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to install. Its sign-ins are separate from the browser you normally use."
+          }
+        }
+      }
+    },
+    "이미 로그인된 사이트를 그대로 써요. 비밀번호가 저장되는지는 Aside 설정에 따라 달라요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses the sites you're already signed in to. Whether passwords are saved depends on your Aside settings."
+          }
+        }
+      }
+    },
+    "Mac에 Aside를 설치하면 고를 수 있어요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install Aside on your Mac to choose this."
+          }
+        }
+      }
+    },
+    "Mac에서 Aside를 찾지 못했어요. Aside를 다시 설치하거나 IAMCEO 브라우저로 바꿔 주세요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aside wasn't found on your Mac. Reinstall it or switch to the IAMCEO browser."
+          }
+        }
+      }
+    },
+    "직접 정하기" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose your own"
+          }
+        }
+      }
+    },
+    "로그인은 Mac에서 직접 해야 해요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll need to sign in to sites yourself on your Mac."
+          }
+        }
+      }
+    },
+    "브라우저 이름" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser name"
+          }
+        }
+      }
+    },
+    "예: Claude in Chrome" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Example: Claude in Chrome"
+          }
+        }
+      }
+    },
+    "팀에게 이 이름을 그대로 알려 줘요. 팀이 쓸 수 있게 Mac에 미리 준비해 두세요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your team is told to use this by name. Set it up on your Mac first so they can."
+          }
+        }
+      }
+    },
+    "40자까지 한 줄로 적어 주세요. ` { } [ ] < > 는 쓸 수 없어요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use one line of up to 40 characters, without ` { } [ ] < >"
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저로 바꾸기" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to IAMCEO Browser"
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저로 바꿀까요?" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to the IAMCEO browser?"
+          }
+        }
+      }
+    },
+    "모든 프로젝트에 적용돼요. 처음 쓰면 전용 브라우저(약 200MB)를 받고, Aside에 로그인해 둔 사이트도 다시 로그인해야 해요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This applies to every project. The first time, your Mac downloads a separate browser (about 200 MB). You'll need to sign in again to sites you use in Aside."
+          }
+        }
+      }
+    },
+    "로그인된 사이트" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed-in sites"
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저에 저장된 로그인 정보예요. 모든 프로젝트에서 함께 써요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-ins kept in the IAMCEO browser. Every project shares them."
+          }
+        }
+      }
+    },
+    "IAMCEO 브라우저의 로그인 정보를 모두 지울까요?" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove all sign-ins from the IAMCEO browser?"
+          }
+        }
+      }
+    },
+    "다음에 쓸 때 다시 로그인해야 해요. 평소 쓰는 브라우저의 로그인 정보는 그대로예요." : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll need to sign in again next time. Sign-ins in the browser you normally use aren't affected."
+          }
+        }
+      }
+    },
+    "로그인 정보를 모두 지웠어요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All sign-ins were removed"
+          }
+        }
+      }
+    },
+    "브라우저 설정 다시 확인" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check browser settings again"
+          }
+        }
+      }
+    },
+    "Mac의 저장 공간이 부족해 브라우저를 받지 못했어요. 남은 공간이 3GB 이상이 되면 자동으로 다시 받아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There isn't enough storage on your Mac to download the browser. It will try again once at least 3 GB is free."
+          }
+        }
+      }
+    },
+    "Mac이 인터넷에서 브라우저를 받지 못했어요. 연결되면 자동으로 다시 받아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac couldn't download the browser. It will try again once it's back online."
+          }
+        }
+      }
+    },
+    "이 Mac에서 전용 브라우저를 켜지 못했어요. 잠시 뒤 자동으로 다시 시도해요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The browser IAMCEO uses couldn't start on this Mac. It will try again in a moment."
+          }
+        }
+      }
+    },
+    "전용 브라우저를 업데이트하는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating the browser IAMCEO uses"
+          }
+        }
+      }
+    },
+    "전용 브라우저를 업데이트하는 중이에요 (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating the browser IAMCEO uses (%@)"
+          }
+        }
+      }
+    },
+    "전용 브라우저를 받는 중이에요. 약 200MB이고 처음 한 번만 받아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading the browser IAMCEO uses. It's about 200 MB, one time only."
+          }
+        }
+      }
+    },
+    "전용 브라우저를 받는 중이에요 (%@). 약 200MB이고 처음 한 번만 받아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading the browser IAMCEO uses (%@). It's about 200 MB, one time only."
           }
         }
       }
@@ -40769,42 +41112,32 @@
         }
       }
     },
-    "다른 방법으로 로그인" : {
+    "다른 방법" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Other ways to sign in"
+            "value" : "Other options"
           }
         }
       }
     },
-    "이번엔 안 할래요" : {
+    "간편 인증, 인증서, 소셜 로그인, QR 코드로 로그인할 때 이용하세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not this time"
+            "value" : "Use this for app approval, certificates, social sign-in or QR codes."
           }
         }
       }
     },
-    "간편 인증, 인증서, 소셜 로그인, QR은 Mac의 화면을 여기서 보며 눌러요." : {
+    "지금은 이 Mac에서 사이트에 로그인할 수 없어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For app approval, certificates, social sign-in or QR codes, view your Mac's page here and sign in on it."
-          }
-        }
-      }
-    },
-    "Mac의 Aside에서 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sign in yourself in Aside on your Mac, then press the button below. Don't write your password in a note or in chat."
+            "value" : "You can't sign in to websites on this Mac right now."
           }
         }
       }
@@ -40819,6 +41152,16 @@
         }
       }
     },
+    "사이트가 다른 앱을 열려고 해서 막았어요. 앱이 필요하면 카드의 '다른 방법'에서 로그인 창을 열어 Mac에서 로그인해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The site tried to open another app, so it was blocked. If you need the app, open the sign-in window on your Mac from “Other options” on the card"
+          }
+        }
+      }
+    },
     "Mac 브라우저의 로그인 화면" : {
       "localizations" : {
         "en" : {
@@ -40829,12 +41172,12 @@
         }
       }
     },
-    "그림이라 내용을 읽어 드릴 수 없어요. 카드의 '다른 방법으로 로그인'에서 Mac에서 직접 로그인하는 방법을 쓸 수 있어요." : {
+    "화면이 그림이라 내용을 읽을 수 없어요. 카드의 '다른 방법'에서 로그인 창을 열면 Mac에서 직접 로그인할 수 있어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is a picture, so its contents can't be read aloud. On the card, “Other ways to sign in” has a way to sign in directly on your Mac."
+            "value" : "This is a picture, so its contents can't be read aloud. To sign in directly on your Mac, open the sign-in window from “Other options” on the card."
           }
         }
       }
@@ -40849,7 +41192,7 @@
         }
       }
     },
-    "연결이 끊겼어요. 이어지면 화면을 다시 보여 드릴게요" : {
+    "연결이 끊겼어요. 다시 연결되면 화면을 보여 드릴게요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40889,7 +41232,7 @@
         }
       }
     },
-    "화면에 로그인된 것이 보이나요?" : {
+    "화면에 로그인된 상태로 나오나요?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40899,27 +41242,27 @@
         }
       }
     },
-    "더 해 볼게요" : {
+    "아니요, 계속하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keep trying"
+            "value" : "No, Keep Going"
           }
         }
       }
     },
-    "사이트가 묻고 있어요" : {
+    "사이트 메시지" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The site is asking"
+            "value" : "Message from the site"
           }
         }
       }
     },
-    "비밀번호는 카드에 넣는 쪽이 더 안전해요" : {
+    "비밀번호는 카드에서 입력하는 편이 더 안전해요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40929,12 +41272,72 @@
         }
       }
     },
-    "카드에 넣기" : {
+    "카드에서 입력하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Use the card"
+            "value" : "Use the Card"
+          }
+        }
+      }
+    },
+    "비밀번호 칸을 누른 뒤 입력" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the password field, then type here"
+          }
+        }
+      }
+    },
+    "칸을 누른 뒤 여기에 입력" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap a field, then type here"
+          }
+        }
+      }
+    },
+    "입력 내용 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show what I type"
+          }
+        }
+      }
+    },
+    "입력 내용 가리기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide what I type"
+          }
+        }
+      }
+    },
+    "바꾸면 입력하던 내용이 지워져요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switching erases what you've typed"
+          }
+        }
+      }
+    },
+    "입력" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter"
           }
         }
       }
@@ -40959,66 +41362,6 @@
         }
       }
     },
-    "비밀번호 칸을 누른 뒤 쓰세요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select the password field, then type here"
-          }
-        }
-      }
-    },
-    "칸을 누른 뒤 여기에 쓰세요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select a field, then type here"
-          }
-        }
-      }
-    },
-    "보이게 쓰기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show what I type"
-          }
-        }
-      }
-    },
-    "가리고 쓰기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide what I type"
-          }
-        }
-      }
-    },
-    "바꾸면 적던 글자를 지웁니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switching erases what you've typed"
-          }
-        }
-      }
-    },
-    "넣기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Insert"
-          }
-        }
-      }
-    },
     "한 글자 지우기" : {
       "localizations" : {
         "en" : {
@@ -41039,7 +41382,7 @@
         }
       }
     },
-    "연결되지 않아 하지 못했어요. 다시 눌러 주세요" : {
+    "연결되지 않아 처리하지 못했어요. 다시 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41049,7 +41392,7 @@
         }
       }
     },
-    "넣을 수 없는 글자가 있어요. 다시 적어 주세요" : {
+    "입력할 수 없는 글자가 있어요. 다시 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41059,7 +41402,7 @@
         }
       }
     },
-    "연결이 끊겼어요. 다시 이어지면 결과를 보여 드릴게요" : {
+    "연결이 끊겼어요. 다시 연결되면 결과를 보여 드릴게요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41139,7 +41482,7 @@
         }
       }
     },
-    "이 사이트는 화면의 보안 키패드를 눌러야 해요. 화면을 보며 로그인해 주세요" : {
+    "보안 키패드를 쓰는 사이트예요. 화면을 보며 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41149,12 +41492,12 @@
         }
       }
     },
-    "그림 문자를 확인하는 사이트예요. 화면을 보며 로그인해 주세요" : {
+    "보안 문자를 입력해야 하는 사이트예요. 화면을 보며 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This site shows a captcha. View the page to sign in"
+            "value" : "This site asks for a captcha. View the page to sign in"
           }
         }
       }
@@ -41169,27 +41512,27 @@
         }
       }
     },
-    "간편 인증처럼 화면에서 골라야 하는 사이트예요. 화면을 보며 로그인해 주세요" : {
+    "카드에서 바로 로그인할 수 없는 사이트예요. 화면을 보며 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You need to choose how to sign in on this site's page. View the page to sign in"
+            "value" : "You can't sign in to this site from the card. View the page to sign in"
           }
         }
       }
     },
-    "Mac의 브라우저에 넣는 중이에요" : {
+    "사이트에 입력하는 중이에요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entering it in your Mac's browser"
+            "value" : "Entering it on the site"
           }
         }
       }
     },
-    "연결이 끊겨 넣지 못했어요. 다시 눌러 주세요" : {
+    "연결이 끊겨 입력하지 못했어요. 다시 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41199,12 +41542,22 @@
         }
       }
     },
-    "화면을 벗어나 적던 비밀번호를 지웠어요. 다시 적어 주세요" : {
+    "화면을 벗어나서 보안을 위해 비밀번호를 지웠어요. 다시 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "What you typed was erased when you left. Type it again"
+            "value" : "Your password was cleared for security when you left. Enter it again"
+          }
+        }
+      }
+    },
+    "화면을 벗어나서 보안을 위해 인증번호를 지웠어요. 다시 입력해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your verification code was cleared for security when you left. Enter it again"
           }
         }
       }
@@ -41229,27 +41582,27 @@
         }
       }
     },
-    "인증번호가 맞지 않아요. 새로 받으려면 화면 보기를 눌러 주세요" : {
+    "인증번호가 맞지 않아요. 새로 받으려면 '화면 보기'를 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That code isn't right. To get a new one, press View page"
+            "value" : "That code isn't right. To get a new one, tap “View Page”"
           }
         }
       }
     },
-    "세 번 해도 로그인되지 않아 멈췄어요. 화면을 보며 로그인하거나 비밀번호 찾기를 해 주세요" : {
+    "세 번 시도해도 로그인되지 않아 멈췄어요. 화면을 보며 로그인하거나 사이트의 '비밀번호 찾기'를 이용해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stopped after three tries without signing in. View the page to sign in or reset your password"
+            "value" : "Stopped after three tries without signing in. View the page to sign in, or use the site's password reset"
           }
         }
       }
     },
-    "아이디를 넣었어요. 이제 비밀번호를 넣어 주세요" : {
+    "아이디를 입력했어요. 이제 비밀번호를 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41259,17 +41612,17 @@
         }
       }
     },
-    "로그인은 된 것 같은데, 사이트가 비밀번호를 바꾸라고 해요. 화면에서 이어서 해 주세요" : {
+    "로그인된 것 같지만 사이트에서 비밀번호를 바꾸라고 해요. 화면을 보며 바꿔 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You seem to be signed in, but the site wants you to change your password. Continue on the page"
+            "value" : "You seem to be signed in, but the site wants you to change your password. Change it on the page"
           }
         }
       }
     },
-    "사이트가 사람인지 확인하고 있어요. 화면에서 이어서 해 주세요" : {
+    "사이트에서 사람인지 확인하고 있어요. 화면을 보며 계속해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41289,7 +41642,7 @@
         }
       }
     },
-    "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 해 주세요" : {
+    "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 시도해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41309,7 +41662,7 @@
         }
       }
     },
-    "인증번호가 세 번 맞지 않아 멈췄어요. 화면에서 번호를 새로 받아 이어서 해 주세요" : {
+    "인증번호가 세 번 맞지 않아 멈췄어요. 화면에서 새 인증번호를 받아 계속해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41329,7 +41682,7 @@
         }
       }
     },
-    "로그인 화면이 닫혀 이어서 하지 못했어요. 다시 로그인해 주세요" : {
+    "로그인 화면이 중간에 닫혔어요. 다시 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41339,57 +41692,57 @@
         }
       }
     },
-    "Mac의 Aside에 로그인 화면을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
+    "Mac에 'Google Chrome for Testing' 창을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The sign-in page is open in Aside on your Mac. Sign in within 20 minutes, then press “I've signed in”"
+            "value" : "A “Google Chrome for Testing” window is open on your Mac. Sign in within 20 minutes, then tap “I've Signed In”"
           }
         }
       }
     },
-    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요" : {
+    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 입력할 수 없어요. 꼭 필요하면 Mac에서 로그인 창을 열어 직접 로그인해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This site sends passwords without encryption, so you can't enter one here. If you really need to, sign in yourself in Aside on your Mac"
+            "value" : "This site sends passwords without encryption, so you can't enter one here. If you really need to, open the sign-in window on your Mac and sign in there"
           }
         }
       }
     },
-    "아이디와 비밀번호 다시 넣기" : {
+    "아이디와 비밀번호 다시 입력하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter username and password again"
+            "value" : "Enter Username and Password Again"
           }
         }
       }
     },
-    "주소가 맞아요, 넣기" : {
+    "맞아요, 입력하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Address is right, enter it"
+            "value" : "Yes, Enter It"
           }
         }
       }
     },
-    "로그인 화면을 열어 두었어요" : {
+    "로그인 화면이 열려 있어요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The sign-in page is still open"
+            "value" : "The sign-in page is open"
           }
         }
       }
     },
-    "연결이 끊겼어요. 이어지면 지금 상태를 보여 드릴게요" : {
+    "연결이 끊겼어요. 다시 연결되면 현재 상태를 보여 드릴게요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41399,7 +41752,7 @@
         }
       }
     },
-    "로그인 화면이 바뀌어 넣지 않았어요. 위 주소가 맞는지 보고 다시 눌러 주세요" : {
+    "로그인 화면이 바뀌어 입력하지 않았어요. 위 주소가 맞는지 확인하고 다시 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41409,42 +41762,105 @@
         }
       }
     },
-    "사이트의 '인증 완료'까지 눌러 주세요" : {
+    "인증을 마쳤다면 사이트의 확인 버튼도 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Now press the site's own button to finish verifying"
+            "value" : "If you've finished verifying, tap the site's own button to confirm"
           }
         }
       }
     },
-    "화면에서 넣을 칸을 먼저 눌러 주세요" : {
+    "화면에서 입력할 칸을 먼저 눌러 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Select a field on the page first"
+            "value" : "Tap a field on the page first"
           }
         }
       }
     },
-    "비밀번호 칸이 아니에요. 눈 버튼을 눌러 보이게 바꾼 뒤 적어 주세요" : {
+    "비밀번호 칸이 아니에요. 눈 버튼을 눌러 글자가 보이게 바꾼 뒤 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That isn't a password field. Press the eye button to show what you type, then type it"
+            "value" : "That isn't a password field. Tap the eye button to show what you type, then type it"
           }
         }
       }
     },
-    "들어갔는지 확인하지 못했어요. 화면을 보고 필요하면 다시 넣어 주세요" : {
+    "입력됐는지 확인하지 못했어요. 화면을 보고 필요하면 다시 입력해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't tell whether it was entered. Check the page and enter it again if needed"
+          }
+        }
+      }
+    },
+    "Mac의 Aside에 로그인 화면을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in page is open in Aside on your Mac. Sign in within 20 minutes, then tap “I've Signed In”"
+          }
+        }
+      }
+    },
+    "Mac의 %@에서 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with %@ on your Mac, then tap “I've Signed In”"
+          }
+        }
+      }
+    },
+    "Mac에서 Aside를 찾지 못했어요. Aside를 다시 설치하거나 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aside wasn't found on your Mac. Reinstall it or switch to the IAMCEO browser to continue"
+          }
+        }
+      }
+    },
+    "로그인 화면을 여는 중이에요" : {
+      "comment" : "0.5.0 웹 일에 쓸 브라우저 고르기(설정 → 일반, 로그인 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening the sign-in page"
+          }
+        }
+      }
+    },
+    "이 브라우저는 로그인됐는지 자동으로 확인할 수 없어요.\n비밀번호는 대화나 메모에 적지 마세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO can't check whether you're signed in with this browser.\nDon't write your password in chat or in a note."
+          }
+        }
+      }
+    },
+    "Aside에서 로그인한 뒤 '로그인했어요'를 눌러 주세요.\n비밀번호는 대화나 메모에 적지 마세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Aside on your Mac, then tap “I've Signed In”.\nDon't write your password in chat or in a note."
           }
         }
       }
@@ -43592,6 +44008,36 @@
         }
       }
     },
+    "사이트 로그인" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site sign-in"
+          }
+        }
+      }
+    },
+    "로그인됐어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'm Signed In"
+          }
+        }
+      }
+    },
+    "비밀번호는 대화나 메모에 적지 마세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't write your password in chat or in a note."
+          }
+        }
+      }
+    },
     "AI 회사 서버 장애로 멈춤" : {
       "localizations" : {
         "en" : {
@@ -43906,19 +44352,394 @@
         }
       }
     },
-    "site.login.entering" : {
-      "comment" : "로그인 화면의 칸에 글을 넣는 중. 전달 상태(Delivering)와 가른다. 한국어는 지금 화면에 나오던 글 그대로다.",
+    "%@로 돌아가기" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inserting"
+            "value" : "Go back to %@"
           }
-        },
-        "ko" : {
+        }
+      }
+    },
+    "계속 %@ 쓰기" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "전달 중"
+            "value" : "Keep using %@"
+          }
+        }
+      }
+    },
+    "%@로 답하기" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer with %@"
+          }
+        }
+      }
+    },
+    "풀릴 때까지 기다리기" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait for the reset"
+          }
+        }
+      }
+    },
+    "%@로 돌아갈까요?" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go back to %@?"
+          }
+        }
+      }
+    },
+    "돌아가기" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go Back"
+          }
+        }
+      }
+    },
+    "아직 사용 한도가 풀리지 않았을 수 있어요. 그러면 풀릴 때까지 비서가 답하지 못해요." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The usage limit may not have reset yet. If so, your assistant can't answer until it does."
+          }
+        }
+      }
+    },
+    "사용 한도가 %@에 풀려요. 그때까지 비서가 답하지 못해요." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The usage limit resets on %@. Your assistant can't answer until then."
+          }
+        }
+      }
+    },
+    "비서는 %@로 답하는 중" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your assistant is answering with %@"
+          }
+        }
+      }
+    },
+    "곧 %@로 돌아가요" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Going back to %@ soon"
+          }
+        }
+      }
+    },
+    "%@ · 지금은 %@" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · on %2$@"
+          }
+        }
+      }
+    },
+    "사용 한도가 풀리기를 기다리는 중" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the usage limit to reset"
+          }
+        }
+      }
+    },
+    "%@ 사용 한도가 차서 지금은 %@로 답하고 있어요." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ reached its usage limit, so %2$@ is answering for now."
+          }
+        }
+      }
+    },
+    "비서 AI 자동 전환" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch the assistant's AI automatically"
+          }
+        }
+      }
+    },
+    "전환할 다른 AI가 없습니다. 위에서 다른 AI에 로그인하면 켤 수 있습니다." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's no other AI to switch to. Sign in to another AI above to turn this on."
+          }
+        }
+      }
+    },
+    "프로젝트의 비서가 쓰는 AI의 사용 한도가 차면 다른 AI로 답하고, 한도가 풀리면 돌아옵니다. 그동안 대화와 진행 상황이 그 AI를 만든 회사로 전송되고, 그 AI의 사용 한도를 함께 씁니다." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the AI used by a project's assistant reaches its usage limit, another AI answers until the limit resets. During that time, your chat and project progress are sent to the company that makes that AI, and its usage limit is shared."
+          }
+        }
+      }
+    },
+    "켜지 않으면 한도가 처음 찼을 때 비서가 물어봅니다." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you leave this off, your assistant asks the first time a limit is reached."
+          }
+        }
+      }
+    },
+    "사용하는 AI: %@" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AIs used: %@"
+          }
+        }
+      }
+    },
+    "원래 AI" : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "its original AI"
+          }
+        }
+      }
+    },
+    "저장하면 비서가 바로 %@로 돌아가고, 사용 한도가 풀릴 때까지 답하지 못합니다." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you save, your assistant goes back to %@ right away and can't answer until the limit resets."
+          }
+        }
+      }
+    },
+    "저장하면 비서가 바로 %@로 돌아가고, 사용 한도가 풀리는 %@까지 답하지 못합니다." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you save, your assistant goes back to %1$@ right away and can't answer until the limit resets on %2$@."
+          }
+        }
+      }
+    },
+    "%@ 사용 한도가 차서 비서가 %@로 답하고 있어요." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ reached its usage limit, so your assistant is answering with %2$@."
+          }
+        }
+      }
+    },
+    "비서가 다시 %@로 답하고 있어요." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your assistant is answering with %@ again."
+          }
+        }
+      }
+    },
+    "%@ 사용 한도가 찼어요. 비서가 다른 AI로 답할지 골라 주세요." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ reached its usage limit. Choose whether your assistant should use another AI."
+          }
+        }
+      }
+    },
+    "사용 한도가 차서 지금은 비서가 답하지 못해요." : {
+      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your assistant can't answer for now because of a usage limit."
+          }
+        }
+      }
+    },
+    "상태로" : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to Status"
+          }
+        }
+      }
+    },
+    "이 서버에서는 AI 사용 한도와 컴퓨터 상태를 볼 수 없습니다" : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server can't show AI usage limits or the computer's status"
+          }
+        }
+      }
+    },
+    "서버 Mac의 IAMCEO를 업데이트하면 여기에 보입니다." : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update IAMCEO on the server Mac to see them here."
+          }
+        }
+      }
+    },
+    "승인 창이 확인되지 않았습니다. 상태 화면에서 근거를 볼 수 있습니다." : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the approval prompt. See Status for details."
+          }
+        }
+      }
+    },
+    "새 결재나 할 일이 생기면 여기에 보여요." : {
+      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New decisions and to-dos will appear here."
+          }
+        }
+      }
+    },
+    "남은 시간과 초기화 시각을 바꿔 보여 줍니다" : {
+      "comment" : "0.5.0 AI 사용 한도 줄을 누를 때(읽어 주기의 안내)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switches between time left and the reset time"
+          }
+        }
+      }
+    },
+    "%@에게 필요 없어졌다고 알리고 목록에서 뺍니다." : {
+      "comment" : "0.2.7 묶음 4: 결재·할 일·자료 고치기와 결재 답 첨부",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tells %@ it's no longer needed and removes it from the list."
+          }
+        }
+      }
+    },
+    "전체 작업 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all work"
+          }
+        }
+      }
+    },
+    "확인할 것 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To check %lld"
+          }
+        }
+      }
+    },
+    "할 일로 내려갑니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes down to your to-dos"
+          }
+        }
+      }
+    },
+    "확인할 것으로 내려갑니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes down to what needs your check"
           }
         }
       }
@@ -57132,281 +57953,6 @@
         }
       }
     },
-    "%@로 돌아가기" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go back to %@"
-          }
-        }
-      }
-    },
-    "계속 %@ 쓰기" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep using %@"
-          }
-        }
-      }
-    },
-    "%@로 답하기" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Answer with %@"
-          }
-        }
-      }
-    },
-    "풀릴 때까지 기다리기" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wait for the reset"
-          }
-        }
-      }
-    },
-    "%@로 돌아갈까요?" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go back to %@?"
-          }
-        }
-      }
-    },
-    "돌아가기" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go Back"
-          }
-        }
-      }
-    },
-    "아직 사용 한도가 풀리지 않았을 수 있어요. 그러면 풀릴 때까지 비서가 답하지 못해요." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The usage limit may not have reset yet. If so, your assistant can't answer until it does."
-          }
-        }
-      }
-    },
-    "사용 한도가 %@에 풀려요. 그때까지 비서가 답하지 못해요." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The usage limit resets on %@. Your assistant can't answer until then."
-          }
-        }
-      }
-    },
-    "비서는 %@로 답하는 중" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your assistant is answering with %@"
-          }
-        }
-      }
-    },
-    "곧 %@로 돌아가요" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Going back to %@ soon"
-          }
-        }
-      }
-    },
-    "%@ · 지금은 %@" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · on %2$@"
-          }
-        }
-      }
-    },
-    "사용 한도가 풀리기를 기다리는 중" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waiting for the usage limit to reset"
-          }
-        }
-      }
-    },
-    "%@ 사용 한도가 차서 지금은 %@로 답하고 있어요." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ reached its usage limit, so %2$@ is answering for now."
-          }
-        }
-      }
-    },
-    "비서 AI 자동 전환" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch the assistant's AI automatically"
-          }
-        }
-      }
-    },
-    "전환할 다른 AI가 없습니다. 위에서 다른 AI에 로그인하면 켤 수 있습니다." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "There's no other AI to switch to. Sign in to another AI above to turn this on."
-          }
-        }
-      }
-    },
-    "프로젝트의 비서가 쓰는 AI의 사용 한도가 차면 다른 AI로 답하고, 한도가 풀리면 돌아옵니다. 그동안 대화와 진행 상황이 그 AI를 만든 회사로 전송되고, 그 AI의 사용 한도를 함께 씁니다." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When the AI used by a project's assistant reaches its usage limit, another AI answers until the limit resets. During that time, your chat and project progress are sent to the company that makes that AI, and its usage limit is shared."
-          }
-        }
-      }
-    },
-    "켜지 않으면 한도가 처음 찼을 때 비서가 물어봅니다." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If you leave this off, your assistant asks the first time a limit is reached."
-          }
-        }
-      }
-    },
-    "사용하는 AI: %@" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AIs used: %@"
-          }
-        }
-      }
-    },
-    "원래 AI" : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "its original AI"
-          }
-        }
-      }
-    },
-    "저장하면 비서가 바로 %@로 돌아가고, 사용 한도가 풀릴 때까지 답하지 못합니다." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When you save, your assistant goes back to %@ right away and can't answer until the limit resets."
-          }
-        }
-      }
-    },
-    "저장하면 비서가 바로 %@로 돌아가고, 사용 한도가 풀리는 %@까지 답하지 못합니다." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When you save, your assistant goes back to %1$@ right away and can't answer until the limit resets on %2$@."
-          }
-        }
-      }
-    },
-    "%@ 사용 한도가 차서 비서가 %@로 답하고 있어요." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ reached its usage limit, so your assistant is answering with %2$@."
-          }
-        }
-      }
-    },
-    "비서가 다시 %@로 답하고 있어요." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your assistant is answering with %@ again."
-          }
-        }
-      }
-    },
-    "%@ 사용 한도가 찼어요. 비서가 다른 AI로 답할지 골라 주세요." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ reached its usage limit. Choose whether your assistant should use another AI."
-          }
-        }
-      }
-    },
-    "사용 한도가 차서 지금은 비서가 답하지 못해요." : {
-      "comment" : "0.5.0 비서 AI 자동 전환(전환 글의 버튼, 한도 카드의 한 줄, 상태 글, 설정, 알림)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your assistant can't answer for now because of a usage limit."
-          }
-        }
-      }
-    },
     "server.text.worktree.left_unfinished" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -57985,7 +58531,7 @@
         }
       }
     },
-    "server.text.card.site_login.title" : {
+    "server.text.card.site_login_own.title" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {
@@ -58002,19 +58548,87 @@
         }
       }
     },
-    "server.text.card.site_login" : {
+    "server.text.card.site_login_aside.title" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in the Aside browser on the server Mac, then press the button. Don't write your password in a note or in the chat."
+            "value" : "Sign in to {host}"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} 적은 이유: {reason}\n\n서버 Mac의 Aside 브라우저에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."
+            "value" : "{host} 로그인이 필요해요"
+          }
+        }
+      }
+    },
+    "server.text.card.site_login_custom.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to {host}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{host} 로그인이 필요해요"
+          }
+        }
+      }
+    },
+    "server.text.card.site_login_own" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Why sign-in is needed: {reason}\n\nUpdate the IAMCEO app to the latest version to sign in right from this card. Don't write your password in the chat or in a note."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 필요 이유: {reason}\n\nIAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 로그인할 수 있어요. 비밀번호는 대화나 메모에 적지 마세요."
+          }
+        }
+      }
+    },
+    "server.text.card.site_login_aside" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in Aside on your Mac, then tap “I've signed in”. Don't write your password in the chat or in a note."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 필요 이유: {reason}\n\nMac의 Aside에서 **{host}**에 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호는 대화나 메모에 적지 마세요."
+          }
+        }
+      }
+    },
+    "server.text.card.site_login_custom" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in {browser} on your Mac, then tap “I've signed in”. Don't write your password in the chat or in a note."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 필요 이유: {reason}\n\nMac의 {browser}에서 **{host}**에 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호는 대화나 메모에 적지 마세요."
           }
         }
       }
@@ -58042,13 +58656,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not this time"
+            "value" : "Don't sign in"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이번엔 안 할래요"
+            "value" : "로그인하지 않기"
+          }
+        }
+      }
+    },
+    "server.text.card.site_login_update" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not signed in yet. Update the app to sign in from this card"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 로그인되지 않았어요. 앱을 업데이트하면 이 카드에서 로그인할 수 있어요"
           }
         }
       }
@@ -58059,13 +58690,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not signed in yet"
+            "value" : "Not signed in yet. Sign in with Aside on your Mac, then tap again"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "아직 로그인되지 않았어요"
+            "value" : "아직 로그인되지 않았어요. Mac의 Aside에서 로그인한 뒤 다시 눌러 주세요"
           }
         }
       }
@@ -58076,7 +58707,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't confirm the sign-in. If you're signed in, press the button again"
+            "value" : "Couldn't confirm the sign-in. If you're signed in, tap once more"
           }
         },
         "ko" : {
@@ -58087,19 +58718,138 @@
         }
       }
     },
+    "server.text.card.site_login_no_aside" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aside wasn't found on this Mac. Switch to the IAMCEO browser in Settings to continue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 Aside를 찾지 못했어요. 설정에서 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요"
+          }
+        }
+      }
+    },
+    "server.text.card.site_login_gone" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed because this card can't be used to sign in"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 카드로는 로그인할 수 없어 닫았어요"
+          }
+        }
+      }
+    },
     "server.text.card.site_login_restarted" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The server restarted while checking. Press the button again"
+            "value" : "The server restarted while checking. Tap once more"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "확인하던 중에 서버가 다시 켜졌어요. 한 번 더 눌러 주세요"
+            "value" : "확인하던 중에 서버가 다시 시작됐어요. 한 번 더 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.card.site_login_stopped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You stopped delivering this answer, so it may not have arrived. Please decide again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전달이 중단된 응답입니다. 전달되지 않았을 수 있으니 다시 결정해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.chat.site_login_skip_late" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your “Don't sign in” answer has not been delivered for over 30 minutes. Check the status in Team."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'로그인하지 않기' 답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 상태를 확인해 주세요."
+          }
+        }
+      }
+    },
+    "server.text.chat.site_login_skip_late.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery delayed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표님 메시지 전달 지연"
+          }
+        }
+      }
+    },
+    "server.text.chat.site_login_skip_behind" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your “Don't sign in” answer goes in when the current work ends."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'로그인하지 않기' 답은 지금 하는 일이 끝나면 전달됩니다."
+          }
+        }
+      }
+    },
+    "server.text.chat.site_login_skip_behind.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery waiting"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전달 대기"
           }
         }
       }
@@ -58127,13 +58877,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} is asking you to sign in to {host}. Check the address first to make sure it matches what you asked for."
+            "value" : "Sign-in is needed for {host}. It's your first sign-in on this site through IAMCEO, so check that the address is right."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} {host} 로그인을 부탁했어요. 시키신 일이 맞는지 주소를 먼저 확인해 주세요."
+            "value" : "{host}에 로그인이 필요해요. IAMCEO에서 처음 로그인하는 사이트라 주소가 맞는지 먼저 확인해 주세요."
           }
         }
       }
@@ -58491,123 +59241,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다."
-          }
-        }
-      }
-    },
-    "상태로" : {
-      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go to Status"
-          }
-        }
-      }
-    },
-    "이 서버에서는 AI 사용 한도와 컴퓨터 상태를 볼 수 없습니다" : {
-      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This server can't show AI usage limits or the computer's status"
-          }
-        }
-      }
-    },
-    "서버 Mac의 IAMCEO를 업데이트하면 여기에 보입니다." : {
-      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update IAMCEO on the server Mac to see them here."
-          }
-        }
-      }
-    },
-    "승인 창이 확인되지 않았습니다. 상태 화면에서 근거를 볼 수 있습니다." : {
-      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't confirm the approval prompt. See Status for details."
-          }
-        }
-      }
-    },
-    "새 결재나 할 일이 생기면 여기에 보여요." : {
-      "comment" : "0.5.0 iPhone 상태 탭과 결재함의 할 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New decisions and to-dos will appear here."
-          }
-        }
-      }
-    },
-    "남은 시간과 초기화 시각을 바꿔 보여 줍니다" : {
-      "comment" : "0.5.0 AI 사용 한도 줄을 누를 때(읽어 주기의 안내)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switches between time left and the reset time"
-          }
-        }
-      }
-    },
-    "%@에게 필요 없어졌다고 알리고 목록에서 뺍니다." : {
-      "comment" : "0.2.7 묶음 4: 결재·할 일·자료 고치기와 결재 답 첨부",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tells %@ it's no longer needed and removes it from the list."
-          }
-        }
-      }
-    },
-    "전체 작업 보기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See all work"
-          }
-        }
-      }
-    },
-    "확인할 것 %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To check %lld"
-          }
-        }
-      }
-    },
-    "할 일로 내려갑니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goes down to your to-dos"
-          }
-        }
-      }
-    },
-    "확인할 것으로 내려갑니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goes down to what needs your check"
           }
         }
       }

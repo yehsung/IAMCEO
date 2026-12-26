@@ -57,6 +57,13 @@ describe("일 상태", () => {
     expect(summarizeWork({ projects: [project("p")], decisions: [decision("d2", { memberId: "a" })], members: [member("a", blocked)] }).work.waiting).toBe(2);
   });
 
+  test("사이트 로그인은 요청한 팀장 대신 비서의 이름으로 보인다", () => {
+    const card = decision("d1", { memberId: "a", who: "a", siteLogin: { domain: "example.kr" } as Decision["siteLogin"] });
+    const shown = (members: Member[]) => summarizeWork({ projects: [project("p")], decisions: [card], members }).work.items.find(item => item.id === "d1")!.name;
+    const lead = member("a", { status: "idle" });
+    expect(shown([lead, member("s", { kind: "secretary", name: "아잉이", status: "idle" })])).toBe("아잉이");
+    expect(shown([lead])).toBe("example.kr");
+  });
   test("답할 것에 나온 직원은 막힘·일하는 중에 다시 싣지 않는다(수에는 든다)", () => {
     const { work } = summarizeWork({ projects: [project("p")], decisions: [decision("d1", { memberId: "a" }), decision("d2", { kind: "usage_limit", usageLimit: { cli: "claude", resetsAt: null, memberIds: ["b"], stillLimited: true } })],
       members: [member("a", { status: "working" }), member("b", { status: "blocked", blockedReason: "usage_limit" })] });

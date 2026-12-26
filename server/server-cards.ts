@@ -18,7 +18,7 @@
 import type { Database } from "bun:sqlite";
 import { isErrorCode, type ErrorCode } from "../shared/error-codes.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
-import type { AnswerReq, Decision, DecisionChange, DecisionOption, SiteLoginBy, SiteLoginCard, SiteLoginFields, SiteLoginViewOnly } from "../shared/types.ts";
+import type { AnswerReq, Decision, DecisionChange, DecisionOption, SiteLoginBy, SiteLoginCard, SiteLoginFields, SiteLoginViewOnly, WebBrowserChoice } from "../shared/types.ts";
 import type { Baseline } from "./site-login/judge.ts";
 import type { NewDecision, Store } from "./store.ts";
 import { hostOf } from "./site-login/address.ts";
@@ -37,10 +37,11 @@ export interface ServerCardTargets {
   /**
    * origin 은 서버가 열린 화면에서 읽은 주소, before 는 카드를 만들 때 본 화면(로그인됐는지 견준다), wrongAt 은 틀린 시각들, asked 는 옛 앱의 '로그인했어요'를 확인하지 못한 수.
    * unsureAt 은 비밀번호를 넣었지만 됐는지 아직 모르는 시각들(틀린 것과 함께 센다), codeAt 은 인증번호가 틀린 시각들, waiting 은 같은 로그인을 기다리는 다른 팀장들. 셋은 앱에 싣지 않는다.
+   * pending 은 브라우저를 받는 동안 올려 아직 화면을 열어 보지 않은 카드다: origin 은 팀장이 준 주소이고 before 는 비었다.
    * 비밀번호·인증번호·아이디는 여기에도 result 에도 적지 않는다.
    */
   site_login: { memberId: string; loginUrl: string; returnUrl?: string; origin: string; domain: string; from?: string; reason: string; newSite: boolean; fields: SiteLoginFields; viewOnly?: SiteLoginViewOnly;
-    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[] };
+    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[]; pending?: boolean; /** 0.5.0: 로그인한 뒤에 대표가 로그인을 지우거나 브라우저를 바꿨다. */ forgotten?: boolean; /** 0.5.0: 이 로그인을 하는 브라우저. IAMCEO 브라우저면 칸이 없다. */ browser?: WebBrowserChoice };
 }
 export type ServerCardKind = keyof ServerCardTargets;
 export type ServerCardState = "asked" | "running" | "done" | "failed" | "closed";
@@ -109,7 +110,7 @@ export class ServerCards {
     if (!this.handlers.has(input.kind)) throw new Error(`등록하지 않은 서버 카드입니다: ${input.kind}`);
     const { options, ...decision } = input.decision;
     const rec = input.kind === "merge" && input.recommend && !input.change?.risks.length ? options[0].k : null;
-    // 알림과 소식을 만들기 전에 적어 첫 사건부터 change 가 실린다. 만든 뒤 판을 올리면 방금 만든 결재 알림이 옛 판의 것이 되어 거둬진다.
+    // 알림과 소식을 만들기 전에 적어 첫 사건부터 change 와 siteLogin 이 실린다. 만든 뒤 판을 올리면 방금 만든 결재 알림이 옛 판의 것이 되어 거둬진다.
     return this.store.createDecision({ ...decision, options, rec, prepare: card => {
       decision.prepare?.(card);
       const now = Date.now();
@@ -242,9 +243,9 @@ export class ServerCards {
   siteLoginOf(decisionId: string, who: string, open: boolean): SiteLoginCard | null {
     const card = this.get(decisionId) as ServerCard<"site_login"> | null;
     if (card?.kind !== "site_login") return null;
-    const { origin, domain, from, reason, newSite, fields, viewOnly } = card.target, by = (card.result as { by?: SiteLoginBy } | null)?.by;
+    const { origin, domain, from, reason, newSite, fields, viewOnly, browser } = card.target, by = (card.result as { by?: SiteLoginBy } | null)?.by;
     const state = card.state === "done" ? "done" : card.state === "running" ? "checking" : card.state === "asked" && open ? "asked" : "closed";
-    return { origin, host: hostOf(origin), domain, ...(from ? { from } : {}), reason, by: who, ...(newSite ? { newSite: true as const } : {}), fields, ...(viewOnly ? { viewOnly } : {}), state, ...(state === "done" && by ? { doneBy: by } : {}) };
+    return { origin, host: hostOf(origin), domain, ...(from ? { from } : {}), reason, by: who, ...(newSite ? { newSite: true as const } : {}), fields, ...(viewOnly ? { viewOnly } : {}), state, ...(state === "done" && by ? { doneBy: by } : {}), ...(browser ? { browser } : {}) };
   }
 
   // ---- 다시 켜졌을 때 ----

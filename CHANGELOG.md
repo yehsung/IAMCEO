@@ -22,6 +22,12 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **아잉이를 꾸미는 화면이 따로 생겼습니다.** 큰 아잉이나 연필을 누르면 열립니다. 고르는 대로 큰 아잉이가 바로 바뀌고, 나를 부르는 이름도 여기서 정합니다.
 - **팀 화면의 비서 아잉이가 PM과 비슷한 크기가 됐습니다.**
 - **iPhone 앱을 누르면 빈 화면 대신 회색 아잉이가 바로 보입니다.** 아잉이와 뒤의 은은한 빛이 마지막으로 본 프로젝트의 아잉이 색으로 부드럽게 물든 다음 대화 위 제자리로 날아갑니다. 그동안 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 날아가지 않고 바로 내용이 보입니다.
+- **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac에서 대신 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. Mac에 설치된 인증 앱이 필요한 사이트는 Mac에서 직접 로그인합니다. 비밀번호는 저장하지 않습니다. 처음 쓸 때 전용 브라우저(약 200MB)를 구글에서 한 번 받습니다.
+  - **로그인한 상태는 Mac에 남아 다음에도 쓰입니다.** 모든 프로젝트가 함께 씁니다. 설정 → 일반에서 한 번에 지울 수 있습니다.
+  - **그 브라우저에서 이어서 일합니다.** 팀이 화면을 읽고, 누르고, 칸을 채우고, 파일을 받습니다. 사이트에 파일을 올리는 일은 아직 하지 못합니다. 평소 쓰는 브라우저의 창과 로그인은 건드리지 않습니다.
+  - **다 읽지 못했거나 결과를 확인하지 못했으면 그렇다고 말합니다.** 목록을 불러오다 실패하면 빠진 것이 있을 수 있다고 알리고, 누른 뒤 화면이 멈추면 다시 누르기 전에 됐는지부터 확인합니다.
+  - **앱도 0.5.0으로 업데이트해야 로그인 카드가 보입니다.** 옛 앱에는 업데이트하라는 결재로 보입니다.
+- **웹 일에 쓸 브라우저를 고릅니다.** 설정 → 일반에서 따로 설치할 것이 없는 IAMCEO 브라우저(기본), Mac에 설치된 Aside, 직접 정하기 가운데 고릅니다. 직접 정하면 적어 둔 이름의 브라우저를 팀이 쓰고, 로그인은 Mac에서 직접 합니다.
 
 ### 0.4.0 — 2026-12-25
 
@@ -52,7 +58,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **프로젝트에서 알아 둘 것을 기억해 둡니다.** "인쇄소 담당자는 김 과장이야. 기억해 줘"라고 말하면 적어 두었다가 물을 때 답합니다. 그 프로젝트를 연 채 '대표님에 대한 기억' 화면 아래쪽에서 보고, 고치고, 지울 수 있습니다.
 - **직접 하겠다고 한 일을 챙겨 줍니다.** "견적서는 내가 금요일까지 보낼게"라고 하면 그날 알려 드릴지 묻고, 좋다고 할 때만 알려 줍니다. 제안이 꺼져 있으면 묻지 않습니다. 비서 없이 쓰다 업데이트한 프로젝트는 처음에 꺼져 있습니다.
 - **본사에서도 아잉이와 대화합니다(iPhone, Mac).** 본사 화면도 다른 프로젝트와 같은 형태로 바뀝니다.
-- **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다. 알림 중계를 쓰는 iPhone에는 중계가 업데이트된 뒤부터 보입니다.
+- **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다.
 - **결정 기록의 '빼기'를 '더는 따르지 않기'로 바꿨습니다.** 누르면 비서와 팀이 다음 일부터 그 기록을 따르지 않습니다. 기록은 지난 기록에 남고, 이미 끝난 일과 코드는 그대로입니다. 나중에 `다시 따르기`로 되돌릴 수 있습니다.
 - **비서가 약 1초 빨리 답하기 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다.
 - **한 메시지로 맡긴 일이 빠지거나 멈추던 문제를 고쳤습니다.** 두 번째 일이 PM에게 전달되지 않았는데 '둘 다 맡겼어요'라고 답하던 문제와, Antigravity CLI 화면의 되감기 안내 때문에 메시지가 입력되지 않던 문제입니다.
@@ -69,7 +75,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 - **자료를 보면서 결재에 답합니다.** 답을 기다리는 결재에 붙은 자료를 열면 입력칸에 `결재 답으로 보내기`가 나옵니다. 켜고 보내면 결재함으로 돌아가지 않아도 답이 됩니다. 켜지 않고 보낸 글은 대화이며, 그 글만으로는 결재가 닫히지 않습니다. 비서가 보기에 답 같으면 먼저 확인을 받습니다.
 - **여러 결정을 결재 카드 한 장에서 처리합니다.** 항목마다 고르고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목은 카드에 남습니다. 비서에게 "1번 3번은 추천대로"라고 말해도 됩니다. 비서가 잘못 반영한 항목은 24시간 안에 `다르게 답하기`로 바꿉니다.
-- **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림에서도 지우기·올리기 같은 작업 종류를 알려 줍니다. 알림 중계를 쓰는 iPhone에는 중계가 업데이트된 뒤부터 보입니다.
+- **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림에서도 지우기·올리기 같은 작업 종류를 알려 줍니다.
 - **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 자기 작업 폴더에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 합치기·push·배포를 하지 않도록 막습니다(실수를 막기 위한 안전장치이며 완벽한 차단은 아닙니다).
 - **내용이 긴 승인 카드에서 앱이 멈추던 문제와, iPhone에서 빠른 답변 버튼이 눌리지 않던 문제를 고쳤습니다.**
 - **결재함에서 붙인 첨부가 대화의 결재 카드로 답해도 함께 갑니다.** 팀장이 카드를 고쳐 다시 올리면 쓰던 메모와 첨부를 새 카드로 옮길 수 있습니다.
@@ -430,6 +436,12 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **Aing has its own edit page.** Tap the big Aing or the pencil to open it. The big Aing changes as you pick, and you can set what it calls you here too.
 - **The assistant in the office is now about the same size as the PM.**
 - **A gray Aing is there as soon as you tap the iPhone app.** Instead of an empty screen, you see it and the soft light behind it take on the color of the Aing from the project you last had open. Then it flies to its place above the chat. The chat gets ready in the meantime. Tap the screen to go straight in. When you open the app from a notification or widget, or if Reduce Motion is on, Aing doesn't fly and the content appears right away.
+- **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac signs in for you and the work picks up again. For app approvals or QR codes, view the page and tap through it. If a site needs an authentication app installed on your Mac, sign in on the Mac itself. Your password isn't saved. The first time, your Mac downloads a separate browser (about 200 MB) from Google.
+  - **You stay signed in on your Mac.** Every project shares the sign-ins. Remove them all at once under Settings → General.
+  - **The team keeps working in that browser.** Staff read pages, tap, fill in fields and download files. They can't upload files to a site yet. The windows and sign-ins of the browser you normally use aren't touched.
+  - **Staff tell you when something is incomplete or unconfirmed.** If a list fails to load, they say items may be missing. If a page freezes after a tap, they check whether it went through before tapping again.
+  - **Update the app to 0.5.0 to see the sign-in card.** Older apps show a decision asking you to update.
+- **Choose the browser for web tasks.** Under Settings → General, pick the IAMCEO browser (default, nothing to install), Aside if it's on your Mac, or your own. If you choose your own, the team uses the browser you name and you sign in yourself on your Mac.
 
 ### 0.4.0 — 2026-12-25
 
@@ -460,7 +472,7 @@ Working with the assistant
 - **The assistant keeps notes about the project.** Say "Kim is our contact at the printer. Remember that" and it writes it down and answers when you ask. With that project open, you can view, edit and delete these notes at the bottom of "What I remember about you".
 - **It looks after things you said you'd do.** Say "I'll send the quote by Friday" and it asks whether to remind you that day. It reminds you only if you say yes, and doesn't ask at all if suggestions are off, as they are at first in projects updated from a version without the assistant.
 - **Aing in HQ too (iPhone, Mac).** HQ now has the same layout as your other projects.
-- **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line. On iPhones that use the notification relay, this works once the relay has been updated.
+- **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line.
 - **"Remove" in the decision record is now "Stop following".** The assistant and team stop following that record from their next task. It stays in past records, and finished work and code don't change. You can follow it again later.
 - **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message.
 - **Work given in one message no longer gets lost or stuck.** The assistant could say it had passed both things on when the second never reached the PM, and messages could be held while a rewind hint was left on the Antigravity CLI screen.

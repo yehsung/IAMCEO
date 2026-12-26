@@ -266,7 +266,7 @@ struct InlineDecisionCard: View {
                 .buttonStyle(.plain)
             } else {
                 Group {
-                    if !open { answeredBody } else if let site = decision.siteLogin { SiteLoginCard(decision: decision, card: site, who: who, lockReason: lockReason) } else if let permission { permissionBody(permission) } else if desk { deskBody } else if messenger { phoneBody } else { openBody }
+                    if !open { answeredBody } else if let site = decision.siteLogin { SiteLoginCard(decision: decision, card: site, lockReason: lockReason) } else if let permission { permissionBody(permission) } else if desk { deskBody } else if messenger { phoneBody } else { openBody }
                 }
                     .padding(.horizontal, 14).padding(.vertical, messenger ? 13 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -916,8 +916,7 @@ struct DecisionReanswerControl: View {
     let decision: Decision
 
     var body: some View {
-        let asker = store.askerName(decision)
-        let who = asker.isEmpty ? String(localized: "담당자") : asker
+        let who = store.answerReceiver(decision)
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Button(InlineDecisionText.answerDifferently) { router.decisionSheet = DecisionSheetSelection(decision: decision, mode: .reanswer) }
                 .ceSecondaryButton().controlSize(.small).fixedSize()
@@ -976,7 +975,7 @@ struct DecisionAnswerSheet: View {
 
     var body: some View {
         // 제목은 본문에 크게 나오므로 머리 부제에는 누가 물었는지만 둔다(제목이 두 번 나오지 않게).
-        CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: InlineDecisionText.askedBy(who),
+        CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: decision.siteLogin == nil ? InlineDecisionText.askedBy(who) : store.askerName(decision),
                 icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600, showsFooter: answersItems ? !itemSession.picks(decision, drafts).nothingToSend : answersPlain && showsConfirm) {
             // 승인 카드: 대화 안 카드 그대로 답한다. 대화에서 전체 글을 보러 온 시트는 답하면 닫혀 대화로 돌아가고, 알림에서 연 시트는 답한 카드를 그대로 보인다.
             if !reanswer, PermissionCardInfo(decision) != nil || decision.siteLogin != nil {

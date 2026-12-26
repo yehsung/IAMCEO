@@ -1,6 +1,7 @@
 // 0.3.0 팀장별 작업본 ②(명세 W8·W9·W15·R0~R4): 세션 쪽 — 실행 인자(막기 훅·추가 폴더·Codex shim·도구 시간), desiredConfig worktreeRole·다시 열기,
 // 지침 조각, 동시 상한, 턴 끝 점검(진행 중·HEAD·summary·본판 변경 감지·미뤄 둔 ff)과 꺼짐 회귀 스냅샷.
 // 실행기는 가짜(띄울 때 providerLaunch 로 실제 인자를 만든다), 저장소·펌프·도구는 진짜, git 은 mktemp 임시 저장소에서만 돈다(IAMCEO_WORKTREE_WRITES=1).
+import { TEAM_LIMITS } from "../server/site-browser/team.ts";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -293,6 +294,10 @@ describe("실행 인자(W8)", () => {
     for (const role of ["lead", "lead-merge"] as const) expect(argvOf(role)).toContain("mcp_servers.iamceo.tool_timeout_sec=300");
     expect(argvOf("shared")).not.toContain("mcp_servers.iamceo.tool_timeout_sec=300");
     expect(argvOf()).not.toContain("mcp_servers.iamceo.tool_timeout_sec=300");
+    // 0.5.0: browser 를 받는 세션은 부름 하나의 끝(cutMs)보다 오래 기다린다. 작업본 총괄은 300초 그대로다.
+    const web = (more: Partial<RunnerMember>) => providerLaunch({ ...base, webTools: true, ...more }, { systemPromptFile, mcpConfigFile, resume: false }, { codexBin: "/bin/echo", contextHome: t.home }).argv.filter(arg => arg.includes("tool_timeout_sec"));
+    expect([web({ kind: "worker" }), web({ worktreeLaunch: { role: "lead", guard, addDirs: [] } })]).toEqual([["mcp_servers.iamceo.tool_timeout_sec=180"], ["mcp_servers.iamceo.tool_timeout_sec=300"]]);
+    expect(TEAM_LIMITS.cutMs).toBeLessThan(180_000 - 20_000);
   });
 });
 

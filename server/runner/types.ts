@@ -58,6 +58,8 @@ export interface RunnerMember {
    * (own: 산출물 자리, Codex 는 공용 git 폴더도). lead·lead-merge 인 Codex 총괄은 IAMCEO 도구 시간 상한을 늘린다. 없으면 지금 그대로다.
    */
   worktreeLaunch?: { role: "own" | "shared" | "lead" | "lead-merge"; guard: import("../git-guard.ts").GitGuardConfig; addDirs: string[] };
+  /** 0.5.0: browser·site_login 을 받는 세션. Codex 는 IAMCEO 도구의 시간 상한을 늘려 띄운다(기본 60초로는 browser 한 번이 끊기고, 이미 누른 것의 결과를 잃는다). */
+  webTools?: true;
   /** 0.4.0(S1): 하던 턴에 글을 넣는 PostToolBatch 훅을 싣고 띄운다(interject-hook.ts). 바로 말 전하기를 켠 프로젝트의 Claude 팀장·총괄에만 있다. */
   interject?: true;
   /** 0.4.0(S3): 무거운 빌드를 줄 세우는 훅을 싣고 띄운다(build-hook.ts·gemini-tool-hook.ts). 줄을 켠 서버의 '모두 허용' 세션(Claude·Gemini)에만 있다. */

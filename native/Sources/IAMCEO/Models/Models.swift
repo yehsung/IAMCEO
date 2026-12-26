@@ -923,6 +923,8 @@ struct Settings: Codable, Sendable, Equatable {
     var checks: CheckSettings? = nil
     /// 0.5.0: 비서 AI 자동 전환. nil 이면 이 칸을 모르는 옛 서버다(줄을 그리지 않고 저장에도 싣지 않는다).
     var secretaryAutoSwitch: SecretaryAutoSwitch? = nil
+    /// 0.5.0: 웹 일에 쓸 브라우저. nil 이면 처음 값(IAMCEO 브라우저)이거나 이 칸을 모르는 옛 서버다. 고르면 바로 저장한다(설정의 초안에 싣지 않는다).
+    var webBrowser: WebBrowserChoice? = nil
 }
 extension Settings {
     init(from decoder: Decoder) throws {
@@ -948,6 +950,7 @@ extension Settings {
         ownerMemory = c.lenient(Bool.self, forKey: ModelKey("ownerMemory"))
         checks = c.lenient(CheckSettings.self, forKey: ModelKey("checks"))
         secretaryAutoSwitch = c.lenient(SecretaryAutoSwitch.self, forKey: ModelKey("secretaryAutoSwitch"))
+        webBrowser = c.lenient(WebBrowserChoice.self, forKey: ModelKey("webBrowser"))
     }
 
     /// Gemini 직급표를 다른 CLI 의 표와 같은 모양으로(RankSettingsCLI.ranksKeyPath). 없으면 빈 표(전부 CLI 기본값)로 읽는다.

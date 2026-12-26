@@ -8,6 +8,7 @@ import ImageIO
 /// `--demo --secretary-preview --secretary-first --screen chat --site-login <갈래[,갈래…]|all>`
 /// - 갈래마다 카드 한 장과 비서 글 한 줄을 대화 끝에 넣는다. 칸에 적고 누르면 넣는 중 → 확인하는 중 → 끝으로 넘어간다(`codeflow` 는 인증번호를 거친다).
 /// - `--site-login-browser` 를 더하면 화면 보기를 바로 연다. `--site-login-frame login|form|password|dialog|popup|insecure|elsewhere|ended` 로 그 화면을 고른다.
+/// - `--site-login-others` 는 카드의 '다른 방법'을 펼친 채로 연다.
 /// 주소는 모두 지어낸 것이고, 적은 값은 어디에도 보내거나 남기지 않는다.
 enum SampleSiteLogin {
     typealias Object = [String: Any]
@@ -15,6 +16,9 @@ enum SampleSiteLogin {
     enum Kind: String, CaseIterable, Sendable {
         case ready, new, idonly, password, wrong, wrong2, locked, sending, checking, code, wrongcode, codeflow
         case unsure, stillout, change, blocked, expired, failed, busy, moved, keypad, captcha, noform, view, long
+        case preparing, updating, nospace, nointernet, nobrowser
+        /// 고른 브라우저가 Aside 일 때(칸, Mac 에서 직접), 그 Mac 에 없을 때, 대표가 직접 정한 브라우저일 때.
+        case aside, asideinsecure, noaside, byhand
         case lost, done, skipped, manual
     }
 
@@ -53,6 +57,8 @@ enum SampleSiteLogin {
         if kind == .ready || kind == .long { card["from"] = "map.example.kr" }
         if kind == .new { card["newSite"] = true }
         if let why = viewOnly(kind) { card["viewOnly"] = why; card["fields"] = ["id": false, "password": false] }
+        if let chosen = browser(kind) { card["browser"] = chosen }
+        if kind == .byhand { card["fields"] = ["id": false, "password": false] }
         if kind == .done { card["state"] = "done"; card["doneBy"] = "form" }
         if kind == .skipped { card["state"] = "closed" }
         return card
@@ -62,6 +68,14 @@ enum SampleSiteLogin {
         case .keypad: "keypad"
         case .captcha: "captcha"
         case .noform: "no_form"
+        case .asideinsecure: "insecure"
+        default: nil
+        }
+    }
+    private static func browser(_ kind: Kind) -> Object? {
+        switch kind {
+        case .aside, .asideinsecure, .noaside: ["kind": "aside"]
+        case .byhand: ["kind": "custom", "name": "Claude in Chrome"]
         default: nil
         }
     }
@@ -72,8 +86,16 @@ enum SampleSiteLogin {
                              "fields": ["id": kind != .password, "password": kind != .idonly], "wrong": 0]
         func set(_ phase: String, _ reason: String? = nil) { state["phase"] = phase; if let reason { state["reason"] = reason } }
         if let why = viewOnly(kind) { state["viewOnly"] = why; state["fields"] = ["id": false, "password": false] }
+        if let chosen = browser(kind) { state["browser"] = chosen }
         switch kind {
-        case .ready, .idonly, .keypad, .captcha, .noform, .long, .lost, .codeflow, .manual: break
+        case .ready, .idonly, .keypad, .captcha, .noform, .long, .lost, .codeflow, .manual, .aside, .asideinsecure: break
+        case .byhand: state["fields"] = ["id": false, "password": false]
+        case .preparing: set("preparing"); state["progress"] = ["percent": 42]
+        case .updating: set("preparing"); state["progress"] = ["percent": 80, "updating": true] as Object
+        case .nospace: set("preparing", "no_space")
+        case .nointernet: set("preparing", "no_internet")
+        case .nobrowser: set("preparing", "browser_failed")
+        case .noaside: set("preparing", "no_aside")
         case .new: state["newSite"] = true
         case .password: set("ready", "password_next")
         case .wrong: set("ready", "wrong"); state["wrong"] = 1
@@ -109,7 +131,7 @@ enum SampleSiteLogin {
             decision["id"] = decisionID(kind)
             decision["title"] = en ? "Sign in to \(host)" : "\(host) 로그인이 필요해요"
             decision["detail"] = ""
-            decision["options"] = [["k": "done", "label": en ? "I've signed in" : "로그인했어요"], ["k": "skip", "label": en ? "Not this time" : "이번엔 안 할래요"]]
+            decision["options"] = [["k": "done", "label": en ? "I've signed in" : "로그인했어요"], ["k": "skip", "label": en ? "Don't sign in" : "로그인하지 않기"]]
             decision["rec"] = NSNull(); decision["createdAt"] = at; decision["updatedAt"] = at
             decision["siteLogin"] = card(kind, language: language)
             if kind == .done || kind == .skipped {
@@ -121,8 +143,8 @@ enum SampleSiteLogin {
             message["id"] = "sa-site-\(kind.rawValue)"; message["at"] = at; message["kind"] = "알림"; message["title"] = ""
             message["decisionId"] = decisionID(kind)
             message["body"] = kind == .new
-                ? en ? "Map data is asking you to sign in to \(host). Check the address first to make sure it matches what you asked for."
-                    : "지도 자료 팀장이 \(host) 로그인을 부탁했어요. 시키신 일이 맞는지 주소를 먼저 확인해 주세요."
+                ? en ? "Sign-in is needed for \(host). It's your first sign-in on this site through IAMCEO, so check that the address is right."
+                    : "\(host)에 로그인이 필요해요. IAMCEO에서 처음 로그인하는 사이트라 주소가 맞는지 먼저 확인해 주세요."
                 : en ? "Sign in to \(host) and I'll pick up where we left off." : "\(host)에 로그인하면 하던 일을 이어서 할게요."
             seed.messages.append(message)
         }
@@ -161,7 +183,8 @@ enum SampleSiteLogin {
             return (state(202), false)
         case ("POST", "check"):
             renew()
-            if input["sure"] as? Bool == true { move(step("done")); return (state(202), true) }
+            // 직접 정한 브라우저는 서버가 확인할 수 없어 누름을 그대로 믿는다.
+            if input["sure"] as? Bool == true || row.kind == .byhand { move(step("done")); return (state(202), true) }
             move(step("checking")); row.next = [step("checking"), step("unsure", "unclear")]
             return (state(202), false)
         case ("POST", "show"): renew(); move(step("ready")); return (state(), false)

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { APPROVAL_BODIES, buildAPNsPayload, PUSH_BODIES, type APNsNotification } from "../server/push/apns.ts";
 import { relayPushBody } from "../server/push/relay.ts";
-import { stripExplain, withoutExplain } from "../server/explain-compat.ts";
+import { appKnows, SITE_LOGIN_APP_VERSION, stripExplain, stripNew, withoutExplain } from "../server/explain-compat.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
 import { TOOL_PERMISSION_OPTIONS, toolPermissionCardTexts } from "../server/tool-permission.ts";
 import { parsePushRequest } from "../relay/functions/src/push-request.ts";
@@ -14,6 +14,7 @@ import type { Decision, Member, ToolPermissionInfo } from "../shared/types.ts";
 import type { Store } from "../server/store.ts";
 import { coreSetup } from "./fixtures/core-harness.ts";
 import { secretaryOn, withWorker } from "./secretary-fixture.ts";
+import { loginApi, loginFixture, until } from "./site-login-fixture.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
@@ -80,6 +81,39 @@ describe("새 칸은 아는 앱에만", () => {
   test("글 속에 같은 말이 적혀 있어도 건드리지 않는다", () => {
     const text = JSON.stringify({ body: '{"explainText":1}', toolPermission: null, explainText: 3 });
     expect(stripExplain(text)).toBe(text);
+  });
+});
+
+describe("0.5.0: 사이트 로그인 카드도 아는 앱에만", () => {
+  // 0.4.0 앱은 이 칸과 능력 값을 이미 읽지만 화면이 지금 서버와 맞지 않는다.
+  test("0.5.0 과 개발 실행은 그대로, 0.4.0·옛 앱·머리글 없는 도구에는 보통 결재로 간다", async () => {
+    const t = await loginFixture(), api = await loginApi(t); cleanups.push(() => api.stop());
+    const card = await t.card(), at = (path: string, headers: Record<string, string>) => api.call("GET", path, undefined, headers).then(r => r.json() as Promise<any>);
+    const project = t.project.id, paths = [`/api/sync?projectId=${project}`, `/api/sync?projectId=${project}&lite=1`, `/api/projects/${project}/state`, `/api/projects/${project}/decisions?status=open`, `/api/decisions/${card.id}`];
+    const of = (v: any) => (Array.isArray(v) ? v : v.state?.decisions ?? v.decisions ?? [v]).find((d: Decision) => d.id === card.id);
+    const { siteLogin, ...plain } = JSON.parse(JSON.stringify(card)); expect(siteLogin.host).toBe(card.siteLogin!.host);
+    for (const path of paths) for (let round = 0; round < 2; round++) for (const [headers, knows] of [[app("0.5.0"), true], [app("0.5.1", "macos"), true], [app("dev"), true], [app("0.4.0"), false], [app("0.4.0", "macos"), false], [app("0.3.5"), false], [{}, false]] as const) {
+      const got = of(await at(path, headers)); expect([path, headers, got]).toEqual([path, headers, knows ? { ...plain, siteLogin } : plain]);
+    }
+    expect(plain).toMatchObject({ options: [{ k: "done", label: "로그인했어요" }, { k: "skip", label: "로그인하지 않기" }] });
+    // 0.4.0 앱의 사전에 있는 이름을 쓰면 그 앱이 옛 안내(Aside 에서 로그인)를 그린다.
+    expect(JSON.stringify(plain)).not.toContain('"card.site_login"');
+    const able = async (headers: Record<string, string>) => { const { capabilities: c } = await at("/api/capabilities", headers); return [c.siteLogin, c.siteLoginView, c.webBrowserChoice]; };
+    expect(await able(app("0.5.0"))).toEqual([true, true, true]); expect(await able(app("dev"))).toEqual([true, true, true]); expect(await able(app("0.4.0"))).toEqual([false, false, false]); expect(await able({})).toEqual([false, false, false]);
+  });
+  test("실시간도 같다. 능력 값의 siteLogin 과 글 속의 같은 말은 건드리지 않는다", async () => {
+    const t = await loginFixture(), api = await loginApi(t); cleanups.push(() => api.stop());
+    const listen = async (query: string, headers: Record<string, string>) => {
+      const got: any[] = [], ws = new WebSocket(`${api.base.replace("http", "ws")}/ws${query}`, { headers: { Authorization: "Bearer code", ...headers } } as never);
+      ws.onmessage = event => { got.push(JSON.parse(String(event.data))); }; cleanups.push(() => ws.close());
+      await new Promise<void>((resolve, reject) => { ws.onopen = () => resolve(); ws.onerror = () => reject(new Error("연결 실패")); });
+      return got;
+    };
+    const all = await Promise.all([listen("?v=2&lite=1&window=1", app("0.5.0")), listen("?v=2", app("dev")), listen("?v=2&lite=1&window=1", app("0.4.0")), listen("?v=2", app("0.3.5")), listen("", {})]), card = await t.card();
+    const seen = (got: any[]) => got.filter(e => e.type === "decision" && e.decision.id === card.id); await until(() => all.every((got, i) => i < 2 ? seen(got).some(e => e.decision.siteLogin) : seen(got).length), "사건");
+    const [knows, , ...old] = all; for (const got of old) { await until(() => seen(got).length === seen(knows!).length, "같은 수"); expect(seen(got).some(e => "siteLogin" in e.decision && e.decision.siteLogin)).toBe(false); expect(seen(got).at(-1).decision.title).toBe(card.title); }
+    const text = JSON.stringify({ body: '{"siteLogin":{"a":1}}', siteLogin: true }); expect(stripNew(text, { explain: false, login: false })).toBe(text);
+    expect(SITE_LOGIN_APP_VERSION).toBe("0.5.0"); expect(appKnows(new Headers(app("0.4.0")))).toEqual({ explain: true, login: false }); expect(appKnows(new Headers(app("dev")))).toEqual({ explain: false, login: true });
   });
 });
 

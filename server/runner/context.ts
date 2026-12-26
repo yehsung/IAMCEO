@@ -50,6 +50,14 @@ export function contextWindowFor(tokens: number, hints: WindowHints): number {
   return KNOWN_CONTEXT_WINDOWS.find((window) => window >= tokens) ?? Math.ceil(tokens * 2);
 }
 
+/** 띄우기 전에 아는 그 모델의 창. 이름에 1m 이 붙었거나 표(실측값과 설정)에 있을 때만이다. 기본값으로 어림하지 않는다. */
+export function knownWindow(model: string | null | undefined, windows?: Readonly<Record<string, number>>): number | null {
+  if (!model) return null;
+  if (/\[1m\]/i.test(model)) return 1_000_000;
+  const table = { ...DEFAULT_CONTEXT_WINDOWS, ...windows };
+  return Object.hasOwn(table, model) && validWindow(table[model]) ? table[model] : null;
+}
+
 export function pctOfWindow(tokens: number, window: number): number {
   return Math.max(0, Math.min(100, Math.round(tokens / window * 100)));
 }

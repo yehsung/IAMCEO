@@ -45467,6 +45467,57 @@
         }
       }
     },
+    "server.text.chat.secretary_switched" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'll answer with {to} from now on. I've picked up our conversation and the work in progress."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이제 {to:으로} 답할게요. 나눈 이야기와 맡긴 일은 이어받았어요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_switched_quota" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'll keep answering with {to} until the {from} limit resets. I've picked up our conversation and the work in progress."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{from} 한도가 풀릴 때까지 {to:으로} 이어서 답할게요. 나눈 이야기와 맡긴 일은 이어받았어요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_switched_quota_until" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The {from} limit is used up, so I'll keep answering with {to} until {at}. I've picked up our conversation and the work in progress."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{from} 한도가 차서 {at}까지 {to:으로} 이어서 답할게요. 나눈 이야기와 맡긴 일은 이어받았어요."
+          }
+        }
+      }
+    },
     "server.text.chat.secretary_turn_failed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -47367,6 +47418,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "비서 턴 오류: {error}"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_switch_returned" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant is answering with {to} again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서가 다시 {to:으로} 답합니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_switch_reverted" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{to} didn't start, so the assistant went back to {from}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{to:이} 뜨지 않아 비서를 {from:으로} 되돌렸습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_cut_resumed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant's turn was cut off before it finished, so the same conversation was picked up again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 턴이 답을 마치기 전에 끊겨, 하던 말을 이어서 넣었습니다"
           }
         }
       }

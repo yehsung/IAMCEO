@@ -446,7 +446,7 @@ describe("S6 비서 자신의 사건은 대표 쪽으로", () => {
     await until(() => t.runner.textsTo(t.pm.id).some(x => x.includes("빌드 도구가 없습니다")) || t.store.listPending(t.pm.id).some(d => d.kind === "report" && d.text.includes("빌드 도구가 없습니다")), "PM 에게 보고");
   });
 
-  test("끊긴 실행 알림: 비서면 PM 을 깨우지 않고 대표 대화에, 팀장이면 PM 을 깨우고 팀 소식에 남는다", async () => {
+  test("끊긴 실행 알림: 비서면 PM 을 깨우지 않고 활동에만 적고, 팀장이면 PM 을 깨우고 팀 소식에 남는다", async () => {
     const t = await secretaryOn();
     const w = (await t.orch.addMember(t.project.id, { name: "자료 정리", handle: "docs" })).member;
     const notice = (t.orch as unknown as { noticeInterrupted(member: Member, run: { runId: string; deliveryIds: string[] }, why: string): void }).noticeInterrupted.bind(t.orch);
@@ -455,7 +455,9 @@ describe("S6 비서 자신의 사건은 대표 쪽으로", () => {
     t.store.transaction(() => notice(t.store.requireMember(t.secretary.id), { runId: "run_sec", deliveryIds: ["dl_a"] }, "시험으로 끊음"));
     expect(pmSystem()).toHaveLength(0);
     const items = () => t.store.listMessagePage(t.project.id, { limit: 500 }).items;
-    expect(items().find(m => m.body.includes("run_sec"))!.channel).toBeUndefined();
+    // 0.5.0: 실행 번호는 대표가 읽을 말이 아니다. 끊긴 말은 서버가 다시 묻는다(secretary-cut.test.ts).
+    expect(items().some(m => m.body.includes("run_sec"))).toBe(false);
+    expect(JSON.stringify(t.store.listActivity(t.secretary.id))).toContain("run_sec");
     t.store.transaction(() => notice(t.store.requireMember(w.id), { runId: "run_worker", deliveryIds: ["dl_b"] }, "시험으로 끊음"));
     expect(pmSystem().some(d => d.wake && d.text.includes("run_worker"))).toBe(true);
     expect(items().find(m => m.body.includes("run_worker"))!.channel).toBe("team");

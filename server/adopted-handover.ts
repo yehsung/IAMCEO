@@ -2,11 +2,12 @@
 // 최근 대화가 몇 줄로 잘려도 비서가 지난 일을 모르지 않게 한다. 열린 결재와 팀은 같은 봉투의 판 요약에 있다.
 import type { Member } from "../shared/types.ts";
 import { bracketed, clockTime, dayText } from "./delivery-text.ts";
-import type { HandoverRow } from "./long-handover.ts";
 import { recallable } from "./recall-cuts.ts";
 import type { SecretaryAdoption } from "./secretary-carry.ts";
 import { clipLine } from "./secretary-book.ts";
 import type { Store } from "./store.ts";
+
+export interface HandoverRow { id: string; at: string; mine: number; member_id: string | null; who: string; kind: string; title: string; body: string; recall_cuts_json?: string | null }
 
 /** 한 묶음에 싣는 줄. 대화처럼 줄이지 않으므로 아주 긴 목록만 여기서 자른다. */
 const MAX = 40;

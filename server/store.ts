@@ -1816,6 +1816,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     while (map.size > limit) map.delete(map.keys().next().value!);
   }
 
+  /** 대표 글 하나의 답 상태(앱에 보이는 것과 같다). 대표 글이 아니거나 아직 누구에게도 가지 않았으면 null. */
+  replyOf(messageId: string): MessageReply | null {
+    const message = this.getMessage(messageId);
+    return message?.mine ? this.messageReply(message) : null;
+  }
+
   private messageReply(message: Message): MessageReply | null {
     const settled = this.replySettledCache.get(message.id);
     if (settled) return settled;
@@ -2795,7 +2801,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
   /** 0.3.1(C6): 이 직원이 그 CLI 로 마지막에 쓰던(세션을 돌리며 보관한) 세션 id. 없으면 null. 같은 CLI 로 돌아올 때 이어 연다. */
   previousSessionFor(memberId: string, cli: CliProvider): string | null {
-    return (this.row("SELECT session_id FROM member_session_history WHERE member_id = ? AND cli = ? AND session_id IS NOT NULL ORDER BY archived_at DESC, rowid DESC LIMIT 1", memberId, cli)?.session_id as string | undefined) ?? null;
+    // 0.5.0: '새 세션'으로 일부러 버린 대화와 그 앞의 것은 되살리지 않는다.
+    return (this.row(`SELECT session_id FROM member_session_history WHERE member_id = ? AND cli = ? AND session_id IS NOT NULL AND reason != 'fresh_session'
+      AND rowid > COALESCE((SELECT MAX(rowid) FROM member_session_history WHERE member_id = ? AND cli = ? AND reason = 'fresh_session'), 0) ORDER BY archived_at DESC, rowid DESC LIMIT 1`, memberId, cli, memberId, cli)?.session_id as string | undefined) ?? null;
   }
   /**
    * 0.2.7 묶음 1(점검 D1-3·D5-2): 30분 넘게 나가지 않은, 대표에게서 온 깨우는 전달(대표 글·결재 답·할 일 완료, 대표 원문을 실은 총괄 지시) 가운데

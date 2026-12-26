@@ -1,6 +1,7 @@
 // AI 계정이 바뀌었거나 CLI 를 새 판으로 올린 뒤, 떠 있는 총괄·팀장을 같은 대화로 다시 열기. orchestrator.ts 에서 옮겨 왔다(동작은 그대로다).
 // 계정 세대와 업데이트 세대, 로그인·한도로 멈춘 팀장을 지금 다시 여는 줄(accountReopening)을 여기서 갖는다.
 // 세션을 끝내고 띄우는 일(switchProvider)과 전달 펌프는 Orchestrator 가 맡는다. 여기서는 AccountReopenPort 로만 묻고 부른다.
+import type { CutOutcome } from "./secretary-cut.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { CLI_PROVIDERS, type Backend, type CliAccountCli, type CliProvider, type Decision, type Member, type PatchMemberReq } from "../shared/types.ts";
 import { LOGIN_RESUME_TEXT, type ApiRecovery } from "./api-outage.ts";
@@ -49,6 +50,8 @@ export interface AccountReopenPort {
   /** 이 팀장의 일을 알릴 총괄. 알리지 않을 팀장(비서)이면 null. */
   teamLead(member: Member): Member | null;
   noticeInterrupted(member: Member, run: ExecutionJournal, why: string | ServerTextRef): void;
+  /** 0.5.0: 끊긴 비서 턴을 잇는다. 비서가 아니거나 이을 턴이 아니면 false. endless 는 한도처럼 때가 되면 풀리는 까닭이다. */
+  resumeSecretary(member: Member, run: ExecutionJournal, endless?: boolean): CutOutcome | false;
   systemMessage(projectId: string, body: string | ServerTextRef, about?: Member | null): void;
   notifyInbox(title: string | ServerTextRef, body: string | ServerTextRef): void;
   /** 사용 한도로 보류 중이면 멈출 때 하던 실행. 보류 중이 아니면 null. */
@@ -361,6 +364,7 @@ export class AccountReopener {
     if (!run || run.memberId !== member.id || run.interruptionNotifiedAt) return;
     let wakeConductor: string | null = null;
     this.store.claimExecutionNotice(run.runId, "interruption", () => {
+      if (this.port.resumeSecretary(member, run)) return;
       // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
       const lead = this.port.teamLead(member);
       if (!continued) {

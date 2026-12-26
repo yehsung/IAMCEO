@@ -364,14 +364,18 @@ describe("T15·T22 board 대기 수와 인계 글", () => {
     if (pm.status !== "working") expect(pm).toMatchObject({ last: "판 정리 중" });
   }, SLOW);
 
-  test("인계 글: 비서 CLI 바꾸기에 빈 칸('현재 상황: .')·겹친 마침표가 없다. 모드를 끄면 총괄 인계 글에 '이제 대표 글에는 post 로 직접 답합니다'", async () => {
+  test("비서 CLI 를 바꾸면 인계 글 대신 다음 봉투에 프로젝트 상황이 실리고 빈 칸('현재 상황: .')·겹친 마침표가 없다. 모드를 끄면 총괄 인계 글에 '이제 대표 글에는 post 로 직접 답합니다'", async () => {
     const t = await secretaryOn({ secretaryAlways: false });
     t.orch.setProjectNow(t.project.id, "출시 준비 중입니다.");
     await t.orch.setSecretaryMode(t.project.id, { enabled: true, cli: "codex" });
-    const handoff = t.store.listPending(t.secretary.id).find(d => d.kind === "system" && d.text.includes("CLI 설정 변경"))!.text;
-    expect(handoff).not.toContain(": .");
-    expect(handoff).not.toContain("..");
-    expect(handoff).toContain("프로젝트 상황: 출시 준비 중입니다. board 도구로");
+    // 0.5.0: 비서에게는 설정 인계 글을 주지 않는다. 프로젝트 상황은 다음 봉투의 판 요약에 실린다(앞 대화가 없어 이어받기는 없다).
+    expect(t.store.listPending(t.secretary.id).some(d => d.text.includes("CLI 설정 변경"))).toBe(false);
+    await t.orch.sendUserMessage(t.project.id, { text: "지금 어디까지 됐어?" });
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("지금 어디까지 됐어?")), "비서가 받음");
+    const envelope = t.runner.textsTo(t.secretary.id).find(x => x.includes("지금 어디까지 됐어?"))!;
+    expect(envelope).toContain("지금 상황: 출시 준비 중입니다.\n");
+    expect(envelope).not.toContain(": .");
+    t.runner.end(t.secretary.id);
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });
     await until(() => t.store.listPending(t.pm.id).some(d => d.kind === "system" && d.text.includes("비서 모드가 꺼져")), "총괄 인계 글");
     const lead = t.store.listPending(t.pm.id).find(d => d.text.includes("비서 모드가 꺼져"))!.text;

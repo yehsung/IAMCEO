@@ -8,8 +8,7 @@ import { macBoardNote } from "./mac-facts.ts";
 import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, OwnerRequestStage, WorktreeRecord } from "../shared/types.ts";
 import { bracketed, clockTime, dayText, REQUEST_AMEND_CANCEL_HEAD, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "./delivery-text.ts";
 import { hasRecallCuts } from "./db-v34.ts";
-import { longHandover, type HandoverRow } from "./long-handover.ts";
-import { adoptedHandoverLines } from "./adopted-handover.ts";
+import { adoptedHandoverLines, type HandoverRow } from "./adopted-handover.ts";
 import { v040On } from "./project-flow.ts";
 import { adoptionOf } from "./secretary-carry.ts";
 import { projectRules } from "./project-rules.ts";
@@ -293,8 +292,9 @@ function requestLine(r: OwnerRequest, now: number, amended: boolean = false, sta
  * C3(ux-design L1): 비서 봉투 맨 앞에 서버가 붙이는 '판 요약'. 열린 결재(제목·물은 이·선택지·추천·메모)·열린 요청(요약·단계·담당·경과·막힌 까닭)·
  * 최근 24시간 끝난 요청 5개(결과 한 줄)·팀 한 줄씩(이름·상태·지금 일)·프로젝트 지금 상황. 상한(max 글자)을 넘으면 뒤를 자르고 board 로 미룬다.
  * key 는 경과 시간·시각을 뺀 열쇠다(앞 봉투와 같으면 '앞과 같음'만 싣는다, Orchestrator).
+ * 0.5.0: carried 는 이어받기와 함께 싣는 판 요약이다(server/secretary-carry-text.ts). 프로젝트 지금 상황은 줄이지 않고 따로 실으므로 여기서 뺀다. 열쇠는 같다.
  */
-export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projectId">, now = Date.now(), max: number = SECRETARY_CHAT.boardDigestMax): { text: string; key: string; same: string } {
+export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projectId">, now = Date.now(), max: number = SECRETARY_CHAT.boardDigestMax, carried = false): { text: string; key: string; same: string } {
   const projectId = secretary.projectId;
   const project = store.requireProject(projectId);
   // 검토 뒤(talk-12): 날짜·요일도 싣는다('12-21(월) 14:00 기준'). 시각만 있으면 '금요일에는 배포하지 않는다' 같은 기록과 부딪히는지 가릴 수 없었다.
@@ -362,7 +362,9 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
   const out: string[] = [head];
   let size = head.length;
   let cut = 0, lostRequests = false;
+  const elsewhere = carried && project.now?.trim() ? lines.at(-1) : null;
   for (const line of lines) {
+    if (line === elsewhere) continue;
     if (cut || size + 1 + line.text.length > max - 48) { cut++; if (line.key === `r${requests.length}`) lostRequests = true; continue; }
     out.push(line.text);
     size += 1 + line.text.length;
@@ -695,9 +697,9 @@ const cutColumn = (store: Pick<Store, "db">): string => hasRecallCuts(store.db) 
 /**
  * C6(T14): 비서가 새 세션으로 뜨거나(모드 켬·CLI 바꿈·세션 잃음) 모드를 다시 켰을 때 첫 봉투 앞에 붙이는 '이어받기'. 대표 칸 최근 20개(시각·누가·한 줄),
  * 비서가 없던 동안의 대표↔총괄 대화(최근 10개), 결정 기록 머리. 열린 요청·결재는 같은 봉투의 판 요약에 있다. 실을 것이 없으면 null.
- * exclude: 이 봉투에 함께 실린 대표 글(겹쳐 싣지 않는다). 0.4.0: 비서 없이 쓰던 프로젝트의 첫 이어받기에는 할 일·진행판·끝나지 않은 글도 싣는다(adopted-handover.ts, 줄이지 않는다). 0.4.0: 찾기를 켠 판은 long-handover.ts 의 모양이고, compacted 는 압축 뒤에 다시 싣는 것인가다.
+ * exclude: 이 봉투에 함께 실린 대표 글(겹쳐 싣지 않는다). 0.4.0: 비서 없이 쓰던 프로젝트의 첫 이어받기에는 할 일·진행판·끝나지 않은 글도 싣는다(adopted-handover.ts, 줄이지 않는다). 0.5.0: 찾기를 켠 판은 secretary-carry-text.ts 가 만든다. 이것은 찾기를 끈 판의 글이다.
  */
-export function handoverText(store: Store, secretary: Pick<Member, "id" | "projectId">, exclude: ReadonlySet<string> = new Set(), max: number = SECRETARY_CHAT.handoverMax, compacted = false): string | null {
+export function handoverText(store: Store, secretary: Pick<Member, "id" | "projectId">, exclude: ReadonlySet<string> = new Set(), max: number = SECRETARY_CHAT.handoverMax): string | null {
   const projectId = secretary.projectId;
   const conductor = store.getConductor(projectId);
   // 0.4.0: 비서 없이 쓰던 프로젝트. 그때는 팀장 글과 시스템 글도 모두 대표 칸에 있었다: 전환 앞의 글은 대표·총괄·비서의 말만 고른다.
@@ -719,10 +721,9 @@ export function handoverText(store: Store, secretary: Pick<Member, "id" | "proje
   const said = (r: ChatRow) => { const text = r.title?.trim() || r.body || r.kind; return !r.mine && !r.member_id ? stripInternalIds(text).text || text : text; };
   const line = (r: ChatRow) => `- ${clockTime(r.at)} ${label(r)}: ${bracketed(clipLine(said(r), 120))}`;
   const rules = projectRules(store).list(projectId);
-  const first = moved && !compacted ? adoptedHandoverLines(store, secretary, moved) : [];
+  const first = moved ? adoptedHandoverLines(store, secretary, moved) : [];
   if (!recent.length && !away.length && !rules.length && !first.length) return null;
   const rulesLine = rules.length ? [`결정 기록 ${rules.length}개(지침 맨 앞 '대표 결정 기록'). 최근: ${rules.slice(-3).map(r => bracketed(clipLine(r.text, 60))).join(", ")}`] : [];
-  if (v040On(store.db, "recall")) return longHandover(store, projectId, { head: HANDOVER_HEAD, compacted, recent, away, exclude, tail: [...first, ...rulesLine, "열린 요청·결재는 판 요약에 있다."], label, said });
   const out = [`${HANDOVER_HEAD} 새로 이어받은 세션이라 서버가 앞 대화를 옮겨 붙였다(대표 말 아님). 이어받았다고 말하지 않는다. 여기 없는 지난 일은 추측하지 않는다.`];
   if (recent.length) out.push("대표 칸 최근 대화(오래된 것부터):", ...recent.map(line));
   if (away.length) out.push("비서가 없던 동안 대표↔총괄 대화(최근 10개):", ...away.map(line));

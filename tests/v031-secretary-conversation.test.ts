@@ -1101,9 +1101,8 @@ describe("C6 이어받기", () => {
     const back = t.store.requireMember(t.secretary.id);
     expect(back.sessionId).toBe(first.sessionId);
     expect(t.runner.starts.at(-1)).toMatchObject({ memberId: t.secretary.id, cli: "gemini", resume: true });
-    // 인계 글이 이어 열었다고 적는다.
-    expect(t.store.listPending(t.secretary.id).some(d => d.text.includes("이 CLI 로 전에 쓰던 세션을 이어 열었습니다")) ||
-      textsTo(t, t.secretary.id).some(x => x.includes("이 CLI 로 전에 쓰던 세션을 이어 열었습니다"))).toBe(true);
+    // 이어 열었다고 활동에 적는다(0.5.0: 비서는 인계 글 대신 이어받기를 받는다. tests/secretary-carry-flow.test.ts).
+    expect(t.store.listActivity(t.secretary.id).some(a => a.text.includes("이 CLI 로 전에 쓰던 세션을 이어 열었습니다"))).toBe(true);
   }, SLOW);
 });
 

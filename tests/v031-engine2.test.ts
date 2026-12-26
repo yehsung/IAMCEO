@@ -432,20 +432,16 @@ describe("문제 14: 준비 턴과 끊긴 뒤 이어가기·새 세션", () => {
 });
 
 describe("문제 18: 모델 바꾸기 알림", () => {
-  test("비서 앞에 쌓인 설정 바꾸기 인계 글은 마지막 하나만 남는다(낡은 모델 이름이 실리지 않게)", async () => {
+  test("비서에게는 설정 바꾸기 인계 글을 쌓지 않는다(낡은 모델 이름이 실리지 않고, 활동에만 남는다)", async () => {
     const t = await started();
     geminiCache(t);
     await t.orch.setSecretaryMode(t.project.id, { enabled: true });
     const secretary = t.store.getSecretary(t.project.id)!;
     await until(() => !t.runner.isBusy(secretary.id) && t.store.listPending(secretary.id).every(d => !d.wake), "비서 쉼");
     await t.orch.patchMemberConfig(secretary.id, { modelOverride: "gemini-4-carbon", effortOverride: "low" });
-    const firstNotice = t.store.listPending(secretary.id).filter(d => d.text.includes("모델 변경"));
-    expect(firstNotice).toHaveLength(1);
     await t.orch.patchMemberConfig(secretary.id, { modelOverride: "gemini-4-neon", effortOverride: "medium" });
-    const notices = t.store.listPending(secretary.id).filter(d => d.kind === "system" && !d.wake && /^\[시스템\] (?:모델|effort|CLI 설정|설정) 변경/.test(d.text));
-    expect(notices).toHaveLength(1);
-    expect(notices[0]!.text).toContain("Gemini Neon");
-    expect(t.store.getDelivery(firstNotice[0]!.id)?.status).toBe("failed");
+    expect(t.store.listDeliveries(t.project.id).filter(d => d.memberId === secretary.id && d.kind === "system" && /(?:모델|effort|CLI 설정|설정) 변경/.test(d.text))).toEqual([]);
+    expect(JSON.stringify(t.store.listActivity(secretary.id))).toContain("Gemini Neon");
   }, SLOW);
 
   test("팀장(모드 밖 직원)의 인계 글은 그대로 쌓인다", async () => {

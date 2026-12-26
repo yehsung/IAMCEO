@@ -190,9 +190,11 @@ const STORAGE_ERROR = /\bENOSPC\b|\bEDQUOT\b|no space left on device|disk quota 
 /** 턴이 이 Mac 의 저장 공간이 없어 끝났는가. */
 export const storageError = (text: string): boolean => STORAGE_ERROR.test(text);
 
+/** 0.5.0: 끊긴 비서 턴을 잇는 글의 머리(server/secretary-cut.ts). 뒤에 요청 번호와 답이 섞여 글이 매번 다르므로 머리로 알아본다. */
+export const CUT_RESUME_HEAD = "[시스템] 끊긴 말 이어받기:";
 /** 끊긴 턴을 잇는 서버 글인가(사용 한도·인터넷·로그인·모델 바꿈·재시작). 이어가기 글을 더하면 여기에도 더한다. */
 export function isResumeText(text: string): boolean {
-  return [API_RESUME_TEXT, PROVIDER_RESUME_TEXT, USAGE_RESUME_TEXT, USAGE_ACCOUNT_RESUME_TEXT, LOGIN_RESUME_TEXT, STORAGE_RESUME_TEXT, RESTART_RESUME_TEXT].includes(text) || MODEL_RESUME.test(text);
+  return [API_RESUME_TEXT, PROVIDER_RESUME_TEXT, USAGE_RESUME_TEXT, USAGE_ACCOUNT_RESUME_TEXT, LOGIN_RESUME_TEXT, STORAGE_RESUME_TEXT, RESTART_RESUME_TEXT].includes(text) || text.startsWith(CUT_RESUME_HEAD) || MODEL_RESUME.test(text);
 }
 const MODEL_RESUME = /^\[시스템\] 사용 한도로 하던 일이 중간에 멈췄습니다\. 모델을 .+ 바꿔 같은 대화를 이어 엽니다\. /;
 
@@ -209,7 +211,7 @@ const step = (table: number[], index: number) => table[Math.min(Math.max(index, 
 /**
  * 한도 카드 글에 넣는 CLI 이름(Claude·Codex·Gemini). 예전에는 claude 가 아니면 모두 'Codex' 였다: 타입 밖의 값(저장된 옛 상태)만 그대로 'Codex' 다.
  */
-function usageCliName(cli: CliProvider): string {
+export function usageCliName(cli: CliProvider): string {
   switch (cli) {
     case "claude": return CLI_INFO.claude.short;
     case "codex": return CLI_INFO.codex.short;
@@ -280,6 +282,11 @@ export interface ApiRecoveryOptions {
    * 모델 목록과 팀장의 설정은 총괄이 안다(ModelCatalogReader·desiredConfig).
    */
   choices?: (cli: CliProvider, limited: { memberId: string; raw: string }[], blocked: string[]) => (DecisionOption & { model?: string })[];
+  /**
+   * 0.5.0: 한도가 풀린 비서의 끊긴 턴을 잇고, 카드가 지켜볼 전달(없으면 null)을 돌려준다. undefined 면 이 팀장은 이어가기 글(USAGE_RESUME_TEXT)로 잇는다.
+   * previousId: 앞서 넣은 전달(아직 줄에 있으면 그것을 쓴다).
+   */
+  resumeCut?: (member: Member, previousId: string | null) => string | null | undefined;
   /** 이 팀장이 이 글로 한도에 걸렸을 때 막힌 모델 값들(쓰던 모델, 글에 이름이 나온 모델). 카드가 blockedModels 로 기억한다. */
   limitedModels?: (member: Member, raw: string) => string[];
   /**
@@ -670,7 +677,8 @@ export class ApiRecovery {
   prioritize(memberId: string, deliveries: Delivery[]): Delivery[] {
     const ids = [this.state.continuations?.[memberId], this.state.outage?.affected.find(a => a.memberId === memberId)?.resumeId, ...this.state.limits.flatMap(g => g.members.filter(m => m.memberId === memberId).map(m => m.resumeId))];
     const first = deliveries.find(d => ids.includes(d.id));
-    return first ? [first] : deliveries;
+    // 0.5.0: 끊긴 비서 턴은 대표 글을 다시 넣어 잇는다. 그 글과 붙는 안내가 갈라지지 않게 기다리던 것과 한 봉투로 보낸다.
+    return first?.kind === "system" && !first.text.startsWith(CUT_RESUME_HEAD) ? [first] : deliveries;
   }
   /**
    * 사용 한도로 멈춘 팀장을 보류하고 카드에 올린다. hint.resetsAt: 화면·글 밖에서 안 초기화 시각(Gemini 상태줄의 한도 묶음). 메뉴의 시각 다음, 글 속 시각보다 먼저 쓴다.
@@ -914,7 +922,10 @@ export class ApiRecovery {
           if (!group.members.includes(limited)) continue;
           this.transaction(() => {
             this.options.store.clearUsageRetry(member.id);
-            limited.resumeId = this.enqueueResume(member, limited.resumeId, USAGE_RESUME_TEXT);
+            const cut = this.options.resumeCut?.(member, limited.resumeId);
+            limited.resumeId = cut === undefined ? this.enqueueResume(member, limited.resumeId, USAGE_RESUME_TEXT) : cut;
+            // 이을 것도 기다리는 것도 없으면 지켜볼 턴이 없다.
+            if (!limited.resumeId) group.members = group.members.filter(m => m !== limited);
             limited.awaitingResult = true;
             delete limited.checkSoon;
             limited.dismissStarted = false;

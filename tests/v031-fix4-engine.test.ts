@@ -169,7 +169,7 @@ describe("N9: 다시 묶기 동안의 '읽는 중'", () => {
 });
 
 describe("N11: 준비 턴 봉투와 설정 인계 글", () => {
-  test("모델을 바꾼 뒤 준비 턴 봉투에는 인계 글을 싣지 않고, 다음 대표 글 봉투에 싣는다", async () => {
+  test("모델을 바꿔도 비서에게 인계 글을 주지 않는다. 준비 턴이 두고 간 안내 글은 정체 알림 없이 다음 대표 글 봉투에 실린다", async () => {
     const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, prepTurn: true } } });
     mkdirSync(join(t.home, "cache"), { recursive: true });
     writeFileSync(join(t.home, "cache", "gemini-models.json"), JSON.stringify({ v: 1, models: [
@@ -181,10 +181,11 @@ describe("N11: 준비 턴 봉투와 설정 인계 글", () => {
     t.runner.end(t.secretary.id);
     await until(() => !t.runner.isBusy(t.secretary.id), "준비 턴 끝");
     await t.orch.patchMemberConfig(t.secretary.id, { modelOverride: "gemini-4-carbon", effortOverride: "low" });
+    t.store.enqueue({ projectId: t.project.id, memberId: t.secretary.id, kind: "system", wake: false, text: "[시스템] 참고할 안내 글" });
     await until(() => preps().length === 2, "다시 띄운 뒤 준비 턴");
     const prep = preps()[1]!;
-    expect(prep).not.toMatch(/모델 변경|effort 변경|board 도구로/);
-    expect(t.store.listPending(t.secretary.id).some(d => !d.wake && d.kind === "system" && d.text.includes("모델 변경"))).toBe(true);
+    expect(prep).not.toMatch(/모델 변경|effort 변경|board 도구로|참고할 안내 글/);
+    expect(t.store.listPending(t.secretary.id).map(d => d.text)).toEqual(["[시스템] 참고할 안내 글"]);
     // 실제 CLI 처럼 턴이 시작했다는 관측을 준다(실행 기록에 시작 시각이 남는다).
     const turn = () => t.store.listPendingExecutions().find(run => run.memberId === t.secretary.id);
     await until(() => !!turn()?.inputReceivedAt, "준비 턴 글이 들어감");
@@ -192,14 +193,14 @@ describe("N11: 준비 턴 봉투와 설정 인계 글", () => {
     t.runner.end(t.secretary.id);
     await until(() => !t.runner.isBusy(t.secretary.id), "준비 턴 끝");
     // 일부러 남긴 글이다: 대표가 한동안 말하지 않아도 '전달 확인 필요'가 아니라 '다음 턴에 함께'다.
-    const kept = t.store.listPending(t.secretary.id).find(d => !d.wake && d.kind === "system" && d.text.includes("모델 변경"))!;
+    const kept = t.store.listPending(t.secretary.id).find(d => !d.wake && d.text.includes("참고할 안내 글"))!;
     await until(() => t.store.deliveryWait(kept).waitReason !== "receipt_check", "준비 턴의 수신 확인 끝");
     expect(t.store.deliveryWait(kept).waitReason).toBe("next_turn");
     for (const minutes of [2, 5, 60]) t.store.detectDeliveryStalls(Date.now() + minutes * 60_000);
     expect(t.store.listMessages(t.project.id).some(m => m.id === `msg_delivery_stalled_${kept.id}`)).toBe(false);
     const said = await t.orch.sendUserMessage(t.project.id, { text: "안녕하세요" });
     await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${said.id}`)), "대표 글 봉투");
-    expect(textsTo(t, t.secretary.id).find(x => x.includes(`#${said.id}`))).toContain("모델 변경");
+    expect(textsTo(t, t.secretary.id).find(x => x.includes(`#${said.id}`))).toContain("참고할 안내 글");
   }, SLOW);
 });
 

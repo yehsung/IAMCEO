@@ -76,7 +76,7 @@ export function guardLines(text: string, secretary = false): string {
 }
 
 /** 직원·총괄이 쓴 여러 줄 글은 목록으로 막는 대신 줄마다 인용 표시를 붙인다. 어떤 모양을 지어내도 접두어 없는 입력으로 보이지 않는다. */
-function quoteBlock(text: string): string {
+export function quoteBlock(text: string): string {
   return cleanText(text)
     .split("\n")
     .map((line) => (line.trim() ? `> ${line}` : ">"))

@@ -2,6 +2,7 @@ import type { ActivityKind, ApprovalOption, ApprovalPrompt, Backend, BlockedReas
 import type { ContextReading } from "./context.ts";
 import type { ServerTextRef } from "../../shared/server-text.ts";
 import type { InterruptReason } from "../service-contracts.ts";
+import type { EnvelopeTrace } from "./conversation-log.ts";
 
 // 실행기 계약. 운영이 등록하는 실행기는 core 하나다(server/runner/core.ts 의 CoreRunner).
 // 옛 herdr·headless 실행기는 지웠다. 그 실행기만 내던 이벤트(context·subagents·background)와 전용 옵션도 함께 없앴다.
@@ -266,6 +267,8 @@ export interface Runner {
   /** 미지원 hook은 unknown이다. 성공으로 대체하거나 자동 본문 재전송하지 않는다. */
   inspectDelivery?(m: RunnerMember, query: DeliveryProbe): Promise<DeliveryInspection>;
   repairDelivery?(m: RunnerMember, request: DeliveryRepair): Promise<SendResult>;
+  /** 0.5.0: 이 봉투(묶음 표식)가 지금 대화의 기록에 남아 있는가, 그 뒤에 압축이 있었는가. 읽기만 한다. 없으면 모르는 것으로 본다. */
+  traceEnvelope?(m: RunnerMember, bundleMarker: string): EnvelopeTrace;
   /**
    * 엔진이 그 터미널을 끝났다고 알리거나, 모른다고 확정해 답했는가. 살아 있거나 답이 없으면 false 다(답이 없는 것은 사라졌다는 근거가 아니다).
    * 읽기만 한다.

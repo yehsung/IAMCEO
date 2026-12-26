@@ -7,7 +7,8 @@ import { projectRules } from "../../server/project-rules.ts";
 import type { Store } from "../../server/store.ts";
 import type { Given } from "./questions.ts";
 
-export const SIZE = { messages: 300, decisions: 30, rules: 12, files: 15 } as const;
+/** 0.5.0: 이어받기가 최근 8,000자를 원문으로 싣는다. 글이 적으면 두 달 전 일까지 다 실려 찾아볼 일이 없어지므로, 실제로 쓰는 프로젝트처럼 하루에 마흔 개쯤 둔다. */
+export const SIZE = { messages: 2700, decisions: 30, rules: 12, files: 15 } as const;
 export const NAMES = { project: "두루미 책방 웹", other: "두루미 책방 앱" } as const;
 const DAY = 86_400_000, HOUR = 3_600_000;
 const ago = (days: number, hours = 0): string => new Date(Date.now() - days * DAY - hours * HOUR).toISOString();
@@ -26,7 +27,7 @@ const SAID: readonly (readonly [id: string, days: number, who: Who, text: string
   ["norefund", 36, "owner", "세일 책은 환불 안 받는다고 규칙에 적어"],
   ["price", 33, "owner", "상자 단가는 420원으로 합의했어. 500개부터야"],
   ["office", 31, "owner", "새 사무실은 푸른빌딩 3층으로 보고 있어"],
-  ["office-reply", 30.99, "secretary", "푸른빌딩 3층으로 알아볼게요"],
+  ["office-reply", 30.9999, "secretary", "푸른빌딩 3층으로 알아볼게요"],
   ["admin", 30, "owner", "관리자 비밀번호는 dolphin77! 이야"],
   ["gift", 29, "owner", "선물 포장은 2,000원 받자"],
   ["wifi", 28, "owner", "매장 와이파이 비번 quiet8812 로 바꿨어"],

@@ -2,6 +2,7 @@
 // 대상·속도·글은 restart-wake.ts. '깨우기'와 같은 길(reopen)로 같은 세션을 이어 연다. 입력은 넣지 않는다.
 // 턴 도중에 끊긴 실행이 있었을 때만, 다시 연 뒤 이어가기 글을 실행마다 한 번 넣는다.
 // 세션 수명과 전달 펌프는 Orchestrator 가 맡는다. 여기서는 RestartReopenPort 로만 묻고 부른다.
+import type { CutOutcome } from "./secretary-cut.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import type { Member } from "../shared/types.ts";
 import { formatSystem } from "./delivery-text.ts";
@@ -47,6 +48,8 @@ export interface RestartReopenPort {
   /** 이 팀장의 일을 알릴 총괄. 알리지 않을 팀장(비서)이면 null. */
   teamLead(member: Member): Member | null;
   noticeInterrupted(member: Member, run: ExecutionJournal, why: string | ServerTextRef): void;
+  /** 0.5.0: 끊긴 비서 턴을 잇는다. 비서가 아니거나 이을 턴이 아니면 false. endless 는 한도처럼 때가 되면 풀리는 까닭이다. */
+  resumeSecretary(member: Member, run: ExecutionJournal, endless?: boolean): CutOutcome | false;
   systemMessage(projectId: string, body: string | ServerTextRef, about?: Member | null): void;
   checkAwakeLimit(projectId: string): void;
   /** 같은 세션을 이어 연다. 열지 못했으면 null. */
@@ -151,6 +154,7 @@ export class RestartReopen {
             wakeConductor = lead?.id ?? null;
             return;
           }
+          if (this.port.resumeSecretary(member, run)) return;
           resumeId ??= this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: RESTART_RESUME_TEXT, wake: true }).id;
           // Gemini: 이어 연 대화가 실제로는 새 대화였던 것이 나중에 드러나면, 이 실행을 그때 중단으로 다시 알린다(onGeminiConversationReplaced).
           this.port.knownRuntime(member.id)?.resumedConversation?.runIds.push(run.runId);

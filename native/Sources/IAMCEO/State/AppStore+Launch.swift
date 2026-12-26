@@ -78,6 +78,8 @@ enum LaunchText {
     /// 글꼴과 글 해석기를 처음 부르는 값을 미리 치른다(한글 글꼴은 처음 쓸 때 한 번 찾는다).
     static func fonts() {
         _ = try? AttributedString(markdown: "**가** `a`")
+        // 탭 막대의 숫자가 처음 쓰는 변환. 부르는 데 드는 묶음 읽기를 여기서 치른다.
+        _ = NSAttributedString(AttributedString("0"))
         for weight in [UIFont.Weight.regular, .medium, .semibold] {
             _ = NSAttributedString(string: "아잉이 가나다 Aa 0:00", attributes: [.font: UIFont.systemFont(ofSize: 16, weight: weight)])
                 .boundingRect(with: CGSize(width: 300, height: 100), options: .usesLineFragmentOrigin, context: nil)

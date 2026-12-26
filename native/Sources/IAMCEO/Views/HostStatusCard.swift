@@ -166,13 +166,13 @@ struct HostStatusCardView: View {
                         Spacer(minLength: 0)
                     } else if wraps {
                         ChipFlow(spacing: 14, lineSpacing: 4) {
-                            ForEach(row.windows) { window in windowItem(window, long: long) }
+                            ForEach(row.windows) { window in windowItem(window, long: long, last: window.id == row.windows.last?.id) }
                             age(row)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: 16) {
-                            ForEach(row.windows) { window in windowItem(window, long: long).fixedSize() }
+                            ForEach(row.windows) { window in windowItem(window, long: long, last: window.id == row.windows.last?.id).fixedSize() }
                             age(row)
                         }
                         Spacer(minLength: 0)
@@ -186,30 +186,45 @@ struct HostStatusCardView: View {
     @ViewBuilder private func age(_ row: HostLimitRow) -> some View {
         if let age = HostStatusText.limitAge(row.windows, now: now) {
             Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
+                // 마지막 창의 정확한 시각이 이 자리까지 온다.
+                .opacity(row.windows.last.map { exact.contains($0.id) } == true ? 0 : 1)
         }
     }
 
     /// "5시간 23% · 2시간 뒤", "주간 초기화됨". 사용률은 80% 이상 주의, 95% 이상 경고 색. 누르면 남은 시간이 정확한 시각으로 바뀐다.
-    private func windowItem(_ window: UsageLimitWindow, long: Bool) -> some View {
-        let level = HostLevel(pct: window.used(at: now)), moments = HostStatusText.resetMoments(window, now: now)
-        return LimitResetButton(window: window, exact: $exact, now: now) { shown in HStack(alignment: .firstTextBaseline, spacing: 5) {
+    /// 자리는 늘 남은 시간이 정하고 정확한 시각은 그 위에 겹친다: 옆의 창과 줄 수가 그대로다. 좁으면 사용률을 잠시 접는다.
+    private func windowItem(_ window: UsageLimitWindow, long: Bool, last: Bool) -> some View {
+        LimitResetButton(window: window, exact: $exact, now: now) { shown in
+            windowText(window, reset: HostStatusText.resetText(window, long: long, now: now)).opacity(shown ? 0 : 1)
+                .overlay(alignment: .leading) {
+                    if shown {
+                        let moments = HostStatusText.resetMoments(window, now: now)
+                        ViewThatFits(in: .horizontal) {
+                            ForEach(long ? moments : [moments.last ?? ""], id: \.self) { windowText(window, reset: $0).fixedSize() }
+                            windowText(window, reset: moments.last, used: false).fixedSize()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, last ? -70 : -12)
+                    }
+                }
+        }
+        .help(HostStatusText.limitHint(window, now: now) ?? "")
+    }
+
+    private func windowText(_ window: UsageLimitWindow, reset: String?, used: Bool = true) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(UsageText.windowLabel(window) ?? window.window)
                 .font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(1)
-            Text(UsageText.used(window, now: now))
-                .font(CEFont.secondary.weight(.semibold)).monospacedDigit().foregroundStyle(level.tone?.color ?? CE.ink)
-                .lineLimit(1).fixedSize().layoutPriority(1)
-            if let reset = HostStatusText.resetText(window, long: long, now: now) {
-                // 두 글의 자리를 늘 함께 두어, 바뀌어도 옆의 창이 움직이지 않는다.
-                let moment = (long ? moments.first : moments.last) ?? reset
-                ZStack(alignment: .leading) {
-                    Text(verbatim: "· \(reset)").opacity(shown ? 0 : 1)
-                    Text(verbatim: "· \(moment)").opacity(shown ? 1 : 0)
-                }
-                .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2)
-                .lineLimit(1).fixedSize().layoutPriority(1)
+            if used {
+                Text(UsageText.used(window, now: now))
+                    .font(CEFont.secondary.weight(.semibold)).monospacedDigit().foregroundStyle(HostLevel(pct: window.used(at: now)).tone?.color ?? CE.ink)
+                    .lineLimit(1).fixedSize().layoutPriority(1)
             }
-        } }
-        .help(HostStatusText.limitHint(window, now: now) ?? "")
+            if let reset {
+                Text(verbatim: "· \(reset)")
+                    .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2)
+                    .lineLimit(1).fixedSize().layoutPriority(1)
+            }
+        }
     }
 }
 

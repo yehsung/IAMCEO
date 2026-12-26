@@ -346,15 +346,23 @@ struct SecretaryCharacterSheet: View {
 }
 
 /// 말하는 쪽 아래 모서리에서 살짝 커지며 떠오른다. 그리는 모양만 바꾸고 자리·높이는 처음부터 다 잡는다(목록 배치와 맨 아래 따라가기를 건드리지 않는다).
+/// 끝났을 때 할 일을 클로저로 받지 않는다: 부르는 화면을 통째로 붙잡아, 행마다 그때의 글 목록 사본이 대화를 떠날 때까지 남았다(12-26).
 struct ChatArrivalEffect: ViewModifier {
     let mine: Bool
-    let done: () -> Void
+    private let id: String
+    /// 새 글 목록. 답 줄처럼 늘 떠오르는 것은 없다(nil).
+    private let arrivals: ChatArrivals?
     @State private var shown: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(arriving: Bool, mine: Bool, done: @escaping () -> Void) {
-        self.mine = mine; self.done = done
-        _shown = State(initialValue: !arriving)
+    init(id: String, mine: Bool, in arrivals: ChatArrivals) {
+        self.id = id; self.mine = mine; self.arrivals = arrivals
+        _shown = State(initialValue: !arrivals.contains(id))
+    }
+    /// 처음 보일 때 늘 떠오른다.
+    init() {
+        id = ""; mine = false; arrivals = nil
+        _shown = State(initialValue: false)
     }
 
     func body(content: Content) -> some View {
@@ -367,7 +375,7 @@ struct ChatArrivalEffect: ViewModifier {
             .onAppear {
                 guard !shown else { return }
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.22)) { shown = true }
-                done()
+                arrivals?.finish(id)
             }
     }
 }

@@ -35,7 +35,7 @@ struct ChatReplyIndicators: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(lines) { status in
                     ChatReplyLine(status: status, secretaryThread: secretaryThread)
-                        .modifier(ChatArrivalEffect(arriving: true, mine: false, done: {}))
+                        .modifier(ChatArrivalEffect())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

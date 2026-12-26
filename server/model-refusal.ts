@@ -9,8 +9,9 @@
 import type { Database } from "bun:sqlite";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
-import { CLI_PROVIDERS, type CliProvider, type Delivery, type Member } from "../shared/types.ts";
+import { CLI_PROVIDERS, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, memberConfig, type CliProvider, type Delivery, type Member } from "../shared/types.ts";
 import { codexAccountModels, codexConfigModel } from "./codex-model.ts";
+import { refusedModelName } from "./model-refused.ts";
 import type { ModelCatalogReader, ModelOption } from "./models.ts";
 import { secretaryDefaultModel } from "./secretary-ai.ts";
 import { saveSetting, settingObject } from "./secretary-carry.ts";
@@ -38,8 +39,13 @@ interface Sub extends Run {
 interface State {
   subs: Record<string, Sub>;
   refused: Partial<Record<CliProvider, Record<string, { at: number; epoch: string }>>>;
-  /** 거절된 글을 한 번 다시 넣은 팀원(그 뒤 잘 끝난 턴이 없다). */
-  retried: Record<string, number>;
+  /**
+   * 거절된 글을 다시 넣은 팀원(그 뒤 잘 끝난 턴이 없다). swapped: 쓸 수 있는 모델로 바꿔 한 번 했다.
+   * signs: 띄운 뒤에 형편(모델·계정·CLI 판)이 바뀌어 그대로 다시 해 본, 거절당한 형편. 같은 형편으로는 한 번만이다.
+   */
+  retried: Record<string, { swapped: boolean; signs: string[] }>;
+  /** 적용 기록과 같아 보여도 다음 전달 전에 다시 열어야 하는 팀원. 서버를 다시 켜도 남는다. */
+  relaunch: Record<string, true>;
   held: Record<string, { sign: string; at: number }>;
   told: string[];
 }
@@ -48,7 +54,7 @@ type Chosen = "member" | "rank" | null;
 
 function readState(store: StateDb): State {
   const saved = settingObject(store as Store, KEY) as Partial<State>;
-  return { subs: saved.subs ?? {}, refused: saved.refused ?? {}, retried: saved.retried ?? {}, held: saved.held ?? {}, told: Array.isArray(saved.told) ? saved.told : [] };
+  return { subs: saved.subs ?? {}, refused: saved.refused ?? {}, retried: saved.retried ?? {}, relaunch: saved.relaunch ?? {}, held: saved.held ?? {}, told: Array.isArray(saved.told) ? saved.told : [] };
 }
 
 export interface ModelRefusalPort {
@@ -68,21 +74,23 @@ export interface ModelRefusalPort {
   pump(memberId: string): void;
 }
 
-/** 거절된 턴에서 아는 것. worked 는 CLI 기록에서 읽은 '일을 시작했는가'(모르면 null). */
-export interface RefusedTurn { deliveries: readonly Delivery[]; startedAt: string | null; posted: boolean; tooled: boolean; worked: boolean | null }
+/**
+ * 거절된 턴에서 아는 것. known: 서버가 넣은 글의 턴이다(아니면 터미널에 직접 친 글이거나, 서버를 다시 켜며 또 본 지난 거절이다).
+ * tooled 는 이 서버가 지켜본 턴에서만 안다(모르면 null). worked 는 CLI 기록에서 읽은 '일을 시작했는가'(모르면 null).
+ */
+export interface RefusedTurn { errorText: string; known: boolean; deliveries: readonly Delivery[]; startedAt: string | null; posted: boolean; tooled: boolean | null; worked: boolean | null }
+interface Refusal { chosen: Chosen; next: Sub | null; used: string | null; /** 거절당한 형편. */ sign: string; /** 거절당한 것이 지금 정해진 모델·계정이 아니다(띄운 뒤에 바뀌었다). */ outdated: boolean }
 
 export class ModelRefusals {
   private readonly store: Store;
   private state: State | null = null;
-  /** 설정이 같아 보여도 다음 전달 전에 다시 열어야 하는 팀원(메모리). */
-  private readonly relaunching = new Set<string>();
 
   constructor(private readonly port: ModelRefusalPort) { this.store = port.store; }
 
   private get data(): State { return this.state ??= readState(this.store); }
   private save(): void {
     const s = this.data;
-    for (const rows of [s.subs, s.retried, s.held]) for (const id of Object.keys(rows)) if (!this.store.getMember(id)) delete rows[id];
+    for (const rows of [s.subs, s.retried, s.relaunch, s.held]) for (const id of Object.keys(rows)) if (!this.store.getMember(id)) delete rows[id];
     for (const cli of CLI_PROVIDERS) for (const name of Object.keys(s.refused[cli] ?? {})) if (!this.fresh(cli, s.refused[cli]![name]!)) delete s.refused[cli]![name];
     s.told = s.told.slice(-TOLD_MAX);
     saveSetting(this.store, KEY, s);
@@ -114,7 +122,7 @@ export class ModelRefusals {
 
   /** CLI 를 띄우기 바로 앞. 사람이 고르지 않은 모델을 지금 계정이 못 쓰는 것이 확실하면 대신 쓸 모델을 정한다. 띄울 값이 달라졌으면 true. */
   prepare(member: Member, cwd: string): boolean {
-    this.relaunching.delete(member.id);
+    this.relaunched(member.id);
     const base = this.port.base(member), old = this.data.subs[member.id];
     const next = this.chosen(member, base) ? null : this.replacement(member, base, cwd, old);
     if (next === old || !next && !old) return false;
@@ -138,15 +146,15 @@ export class ModelRefusals {
   }
 
   /** 대신 쓰지 않으면 돌게 될 모델의 이름. CLI 의 기본이라 모르면 null. */
-  private wantedModel(member: Pick<Member, "cli">, base: Run): string | null {
-    return base.model ?? (member.cli === "codex" ? codexConfigModel(this.port.models.codexHome).model : null);
+  private wantedModel(member: Pick<Member, "cli" | "cwd">, base: Run): string | null {
+    return base.model ?? (member.cli === "codex" ? codexConfigModel(this.port.models.codexHome, member.cwd).model : null);
   }
 
   /** 쓸 수 있는 것 가운데 첫 모델: 비서는 비서 기본, 그 밖은 CLI 가 권하는 차례. Codex 는 계정의 목록이 있을 때만 고른다. */
-  private pick(member: Pick<Member, "kind" | "cli">, base: Run, refused: ReadonlySet<string>, listed: ReadonlySet<string> | null = null): Run | null {
+  private pick(member: Pick<Member, "kind" | "cli" | "cwd">, base: Run, refused: ReadonlySet<string>, listed: ReadonlySet<string> | null = null): Run | null {
     const { cli } = member, list = this.port.models.read()[cli], wanted = this.wantedModel(member, base);
     const usable = cli === "codex" && list.source !== "cli" ? [] : list.models.filter(m => m.value !== wanted && !refused.has(m.value) && !(listed && !listed.has(m.value)));
-    const effort = base.effort ?? (cli === "codex" ? codexConfigModel(this.port.models.codexHome).effort : null);
+    const effort = base.effort ?? (cli === "codex" ? codexConfigModel(this.port.models.codexHome, member.cwd).effort : null);
     const run = (model: ModelOption, fallback: string | null = null): Run => ({ model: model.value,
       effort: effort === null ? fallback : model.efforts.includes(effort) ? base.effort : fallback ?? model.defaultEffort ?? (model.efforts.includes("medium") ? "medium" : model.efforts[0] ?? null) });
     if (member.kind === "secretary") {
@@ -171,40 +179,57 @@ export class ModelRefusals {
     this.port.systemMessage(member.projectId, !use ? textRef("chat.model_replaced_cli", { model: model ?? "" }) : model ? textRef(JSON.parse(sub.base)[1] === null ? "chat.model_replaced" : "chat.model_replaced_own", { model, use }) : textRef("chat.model_replaced_default", { use }), member);
   }
 
-  /** 거절당한 모델을 기억하고, 사람이 고르지 않았으면 다음에 쓸 모델을 정한다. 아침 브리핑처럼 글을 다시 넣지 않는 턴은 이것만 부른다. */
-  learn(member: Member): { chosen: Chosen; next: Sub | null; used: string | null } {
+  /**
+   * 거절당한 모델을 기억하고, 사람이 고르지 않았으면 다음에 쓸 모델을 정한다. 아침 브리핑처럼 글을 다시 넣지 않는 턴은 이것만 부른다.
+   * 띄운 뒤에 계정이나 CLI 의 판, 정해진 모델이 바뀌었으면 거절은 앞 형편의 것이다: 새 계정에 적지 않고, 다른 모델로 바꾸지도 않는다.
+   */
+  learn(member: Member, errorText: string): Refusal {
     const { cli } = member, base = this.port.base(member), chosen = this.chosen(member, base), applied = this.store.getAppliedConfig(member.id);
-    const used = (applied ? applied.model : base.model) ?? this.wantedModel(member, { ...base, model: null });
-    (this.data.refused[cli] ??= {})[used ?? ""] = { at: Date.now(), epoch: this.port.epoch(cli) };
-    const pick = chosen ? null : this.pick(member, base, this.refusedNames(cli));
-    const next: Sub | null = pick && { ...pick, base: this.baseSign(member, base), wanted: this.wantedModel(member, base), epoch: this.port.epoch(cli), why: "refused" };
-    if (next) { this.data.subs[member.id] = next; this.relaunching.add(member.id); }
+    const wanted = this.wantedModel(member, base), epoch = this.port.epoch(cli), ran = applied ? `${applied.account ?? 0}.${applied.cliUpdate ?? 0}` : epoch;
+    // CLI 의 기본으로 떴으면 띄운 뒤에 설정 파일이 바뀌었을 수 있다. Codex 는 거절한 글에 모델 이름을 적는다.
+    const used = applied?.model ?? (cli === "codex" ? refusedModelName(errorText) : null) ?? this.wantedModel(member, applied ? { model: null, effort: null } : base);
+    const now = this.apply(member, base).model, sign = JSON.stringify([used, ran]);
+    const other = now === null && used !== null && wanted !== null && used.toLowerCase() !== wanted.toLowerCase(), tried = !!this.data.retried[member.id]?.signs.includes(sign);
+    const outdated = !tried && (ran !== epoch || !!applied && (applied.model ?? null) !== now || other);
+    // 다시 열었는데도 같은 모델이 거절됐으면 설정 파일에 적힌 이름(wanted)으로는 뜨지 않는다(Codex 가 읽지 않는 프로젝트 설정 등). 그 설정도 못 쓰는 것으로 본다.
+    if (ran === epoch) for (const name of other && tried ? [used, wanted] : [used]) (this.data.refused[cli] ??= {})[name ?? ""] = { at: Date.now(), epoch };
+    const pick = chosen || outdated ? null : this.pick(member, base, this.refusedNames(cli));
+    const next: Sub | null = pick && { ...pick, base: this.baseSign(member, base), wanted, epoch, why: "refused" };
+    if (next) this.data.subs[member.id] = next;
+    if (next || outdated) this.data.relaunch[member.id] = true;
     this.save();
-    return { chosen, next, used };
+    return { chosen, next, used, sign, outdated };
   }
 
   /** 모델 거절로 끝난 턴. 처리했으면 true, 이미 답한 비서의 턴이면 false(답하지 않은 글만 다시 넣는 비서의 길로 간다). */
   async refused(member: Member, turn: RefusedTurn): Promise<boolean> {
-    const again = !!this.data.retried[member.id], applied = this.store.getAppliedConfig(member.id);
-    // 턴이 도는 사이 모델을 바꿔 두었다. 거절된 것은 앞의 모델이니 새 모델로 다시 해 본다.
-    const outdated = !!applied && (applied.model ?? null) !== this.apply(member, this.port.base(member)).model;
-    const { chosen, next, used } = this.learn(member);
+    const { chosen, next, used, sign, outdated } = this.learn(member, turn.errorText);
+    if (!turn.known && (next || outdated)) {
+      this.port.settle(member);
+      if (next) this.announce(member, next);
+      return true;
+    }
     const said = turn.posted || !!turn.startedAt && !!this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? LIMIT 1").get(member.projectId, member.id, turn.startedAt);
-    // 비서는 IAMCEO 도구로만 일하므로 기록을 못 읽어도 시작했는지 안다. 그 밖은 모르면 시작한 것으로 보고 되풀이하지 않는다.
-    const started = said || turn.tooled || (turn.worked ?? member.kind !== "secretary");
+    // 비서는 IAMCEO 도구로만 일하므로 턴을 지켜봤으면 기록을 못 읽어도 시작했는지 안다. 그 밖은 모르면 시작한 것으로 보고 되풀이하지 않는다.
+    const started = said || !!turn.tooled || (turn.worked ?? !(member.kind === "secretary" && turn.tooled === false));
     if (started && member.kind === "secretary") { if (next) this.announce(member, next); return false; }
-    if (started && next) {
-      const text = textRef("chat.model_refused_midway", { name: member.name, use: next.model ? this.label(member.cli, next.model) : textRef("word.default_model") });
+    if (started && (next || outdated)) {
+      const use = next ? next.model : this.port.base(member).model ?? this.wantedModel(member, this.port.base(member));
+      const text = textRef("chat.model_refused_midway", { name: member.name, use: use ? this.label(member.cli, use) : textRef("word.default_model") });
       this.port.settle(member);
       this.port.systemMessage(member.projectId, text, member);
       this.port.noteMemberAlert(member, text);
       if (member.kind === "worker") await this.port.reportStuck(member, text);
       return true;
     }
-    const waiting = started ? [] : this.copies(member, turn.deliveries);
-    if ((next || outdated) && !again) {
-      this.data.retried[member.id] = Date.now();
+    const before = this.data.retried[member.id] ?? { swapped: false, signs: [] };
+    const again = outdated || !!next && !before.swapped;
+    const waiting = started ? [] : this.copies(member, turn.deliveries, () => {
+      if (!again) return;
+      this.data.retried[member.id] = outdated ? { ...before, signs: [...before.signs, sign] } : { ...before, swapped: true };
       this.save();
+    });
+    if (again) {
       this.port.settle(member);
       if (next) this.announce(member, next);
       return true;
@@ -213,15 +238,15 @@ export class ModelRefusals {
     return true;
   }
 
-  /** 거절된 턴에 실렸던 글을 새 전달로 다시 넣는다. 모델이 읽지 못한 글이라 두 번 하는 일이 없다. */
-  private copies(member: Member, deliveries: readonly Delivery[]): Delivery[] {
+  /** 거절된 턴에 실렸던 글을 새 전달로 다시 넣는다(다시 했다는 기록 note 와 한 번에 적는다). 모델이 읽지 못한 글이라 두 번 하는 일이 없다. */
+  private copies(member: Member, deliveries: readonly Delivery[], note: () => void): Delivery[] {
     const again = deliveries.filter(d => !isPrepTurn(d) && !(d.kind === "system" && isConfigHandoff(d.text)) && (member.kind !== "secretary" || d.wake));
-    return this.store.transaction(() => again.map(d => {
+    return this.store.transaction(() => { note(); return again.map(d => {
       const copy = this.store.enqueue({ projectId: d.projectId, memberId: member.id, kind: d.kind, wake: d.wake, urgent: d.urgent, text: d.text, refType: d.refType ?? null, refId: d.refId ?? null });
       for (const name of LINKED_TABLES) try { this.store.db.query(`UPDATE OR IGNORE ${name} SET delivery_id = ? WHERE delivery_id = ?`).run(copy.id, d.id); } catch { /* 그 표가 없는 DB */ }
       if (d.refType === "message" && d.refId) this.store.setMessageDelivery(d.refId, "queued");
       return copy;
-    }));
+    }); });
   }
 
   private async stop(member: Member, chosen: Chosen, used: string | null, waiting: readonly Delivery[]): Promise<void> {
@@ -257,11 +282,17 @@ export class ModelRefusals {
     const member = this.store.getMember(memberId);
     if (!member || !this.data.held[memberId]) return;
     delete this.data.held[memberId]; delete this.data.retried[memberId]; delete this.data.subs[memberId]; delete this.data.refused[member.cli];
+    this.data.relaunch[memberId] = true;
     this.save();
-    this.relaunching.add(memberId);
     if (member.lastError === MODEL_REFUSED_NOTE) this.port.settle(member);
   }
-  relaunch(memberId: string): boolean { return this.relaunching.has(memberId); }
+  relaunch(memberId: string): boolean { return !!this.data.relaunch[memberId]; }
+  /** 다시 열었거나, 다시 열지 못해 지금 세션으로 이어 가기로 했다. */
+  relaunched(memberId: string): void {
+    if (!this.data.relaunch[memberId]) return;
+    delete this.data.relaunch[memberId];
+    this.save();
+  }
 
   /** 턴이 잘 끝났다. 다음 거절은 다시 처음부터 센다. */
   succeeded(memberId: string): void {
@@ -276,15 +307,24 @@ export class ModelRefusals {
   }
 }
 
-/** 점검표: CLI 마다 모델을 바꿔 쓰는 중이거나 모델 때문에 멈춘 팀원. 없으면 그 칸이 없다. */
+/** 점검표: CLI 마다 모델을 바꿔 쓰는 중이거나 모델 때문에 멈춘 팀원. 없으면 그 칸이 없다. 보관한 프로젝트와, 그 뒤로 모델을 다시 정한 팀원은 세지 않는다. */
 export type ModelRefusalFacts = Partial<Record<CliProvider, { model: string | null; use: string | null; held: number }>>;
 export function modelRefusalFacts(store: StateDb): ModelRefusalFacts {
-  const state = readState(store), out: ModelRefusalFacts = {};
-  const cliOf = (id: string) => store.db.query<{ cli: CliProvider }, [string]>("SELECT cli FROM members WHERE id = ?").get(id)?.cli;
-  for (const [id, sub] of Object.entries(state.subs)) { const cli = cliOf(id); if (cli && JSON.parse(sub.base)[0] === cli) out[cli] ??= { model: sub.wanted, use: sub.model, held: 0 }; }
+  const state = readState(store), out: ModelRefusalFacts = {}, now = new Map(configuredModels(store).map(row => [row.id, row]));
+  /** 적어 둔 형편([cli, 정해진 모델, …])이 지금도 그대로인 팀원의 CLI. */
+  const same = (id: string, noted: string): CliProvider | null => { const row = now.get(id), [cli, model] = JSON.parse(noted) as [CliProvider, string | null]; return row && row.cli === cli && row.model === model ? cli : null; };
+  for (const [id, sub] of Object.entries(state.subs)) { const cli = same(id, sub.base); if (cli) out[cli] ??= { model: sub.wanted, use: sub.model, held: 0 }; }
   for (const [id, held] of Object.entries(state.held)) {
-    const cli = cliOf(id), [heldCli, , model] = JSON.parse(held.sign) as [CliProvider, string | null, string | null];
-    if (cli && cli === heldCli) { const row = out[cli] ??= { model, use: null, held: 0 }; row.held += 1; }
+    const cli = same(id, held.sign);
+    if (cli) { const row = out[cli] ??= { model: (JSON.parse(held.sign) as (string | null)[])[2] ?? null, use: null, held: 0 }; row.held += 1; }
   }
   return out;
+}
+
+/** 보관하지 않은 프로젝트의 팀원마다 정해진 모델(팀원 지정, 없으면 직급표). null 은 CLI 의 설정·기본이다. 명령줄은 서버 없이 DB 만 읽는다. */
+export function configuredModels(store: StateDb): { id: string; cli: CliProvider; model: string | null }[] {
+  const ranks = <T extends object>(key: string, defaults: T): T => ({ ...defaults, ...settingObject(store as Store, key) });
+  const tables = [ranks("ranks", DEFAULT_RANKS), ranks("codexRanks", DEFAULT_CODEX_RANKS), ranks("geminiRanks", DEFAULT_GEMINI_RANKS)] as const;
+  return store.db.query<Pick<Member, "id" | "kind" | "cli" | "modelOverride">, []>("SELECT m.id, m.kind, m.cli, m.model_override AS modelOverride FROM members m JOIN projects p ON p.id = m.project_id WHERE p.archived = 0").all()
+    .map(member => ({ id: member.id, cli: member.cli, model: memberConfig({ ...member, effortOverride: null }, ...tables).model }));
 }

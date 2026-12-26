@@ -16,7 +16,7 @@ import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config }
 import type { WorktreeDoctorFacts } from "./flows/worktree.ts";
 import { secretaryDoctorFacts, type SecretaryDoctorFacts } from "./secretary-report.ts";
 import type { DevtoolsFacts } from "./devtools.ts";
-import { modelRefusalFacts, type ModelRefusalFacts } from "./model-refusal.ts";
+import { configuredModels, modelRefusalFacts, type ModelRefusalFacts } from "./model-refusal.ts";
 import { ModelCatalogReader } from "./models.ts";
 import { roleCustomizations, type RoleCustomization } from "./roles.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
@@ -113,7 +113,7 @@ export interface DoctorFacts {
   devtools?: DevtoolsFacts | null;
   /** 0.3.0(W13): 팀장별 작업본(server/flows/worktree.ts doctorFacts). 작업본을 쓰는 프로젝트가 없으면 없다(항목도 없다). */
   worktrees?: WorktreeDoctorFacts | null;
-  /** 0.5.0: Codex 설정에 적힌 모델이 지금 계정의 목록에 없다(codex-model.ts). use 는 IAMCEO 가 대신 쓰는 모델. */
+  /** 0.5.0: Codex 설정에 적힌 모델로 띄울 팀원이 있는데 그 모델이 지금 계정의 목록에 없다(codex-model.ts). use 는 IAMCEO 가 대신 쓰는 모델. */
   codexModel?: { model: string; use: string | null } | null;
   /** 0.5.0: 모델을 바꿔 쓰는 중이거나 모델 때문에 멈춘 세션(model-refusal.ts). 없으면 비거나 없다. */
   modelRefusals?: ModelRefusalFacts | null;
@@ -299,7 +299,9 @@ function modelIssue(f: DoctorFacts, lang: DoctorLang, line: DoctorCheck, cli: Cl
 /** 모델 사실 둘(codexModel·modelRefusals). 서버와 명령줄이 같이 쓴다. 읽지 못하면 비운다. */
 function modelFacts(db: Database | null, homes: { claudeHome?: string; codexHome?: string }, cliVersions: CliVersionInfo[] | null, now: Date, env?: NodeJS.ProcessEnv): Pick<DoctorFacts, "codexModel" | "modelRefusals"> {
   try {
-    const models = new ModelCatalogReader(homes, env), wanted = codexConfigModel(models.codexHome).model;
+    const models = new ModelCatalogReader(homes, env),
+      // 설정 파일의 모델로 띄울 Codex 팀원이 없으면(Codex 를 쓰지 않거나 모델을 모두 골라 두었으면) 그 파일에 무엇이 적혀 있든 알릴 일이 아니다.
+      wanted = db && configuredModels({ db }).some(member => member.cli === "codex" && member.model === null) ? codexConfigModel(models.codexHome).model : null;
     const listed = wanted ? codexAccountModels({ home: models.codexHome, version: cliVersions?.find(info => info.provider === "codex")?.version ?? null, env, now: now.getTime() }) : null;
     return { codexModel: wanted && listed && !listed.has(wanted) ? { model: wanted, use: models.read().codex.models.find(m => listed.has(m.value))?.value ?? null } : null,
       modelRefusals: db ? modelRefusalFacts({ db }) : null };

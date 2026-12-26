@@ -15,26 +15,28 @@ const table = (value: unknown): Table | null => value && typeof value === "objec
 const word = (value: unknown): string | null => typeof value === "string" && value.trim() ? value.trim() : null;
 const toml = (path: string): Table | null => { try { return table(Bun.TOML.parse(readFileSync(path, "utf8"))); } catch { return null; } };
 
-/** 설정 파일이 정한 모델과 생각 깊이. 프로필을 고른 설정이면 그 묶음의 값이 먼저다. 없거나 못 읽으면 null. */
-export function codexConfigModel(home: string): { model: string | null; effort: string | null } {
-  const top = toml(join(home, "config.toml"));
+/**
+ * 설정 파일이 정한 모델과 생각 깊이. 프로필을 고른 설정이면 그 묶음의 값이 먼저다. 없거나 못 읽으면 null.
+ * cwd 를 주면 그 폴더의 프로젝트 설정(.codex/config.toml)이 사용자 설정을 덮는다(Codex 와 같다. 가까운 폴더가 먼저).
+ */
+export function codexConfigModel(home: string, cwd: string | null = null): { model: string | null; effort: string | null } {
+  let top = toml(join(home, "config.toml"));
+  for (const own of cwd ? projectConfigs(cwd, home).reverse() : []) top = { ...top, ...own, profiles: { ...table(top?.profiles), ...table(own.profiles) } };
   const chosen = table(table(top?.profiles)?.[word(top?.profile) ?? ""]);
   return { model: word(chosen?.model) ?? word(top?.model), effort: word(chosen?.model_reasoning_effort) ?? word(top?.model_reasoning_effort) };
 }
 
 /**
- * 이 폴더에서 띄우면 프로젝트의 .codex/config.toml 이 모델을 정하는가. git 뿌리부터 그 폴더까지 보고, git 이 아니면 그 폴더만 본다.
+ * 이 폴더에서 띄우면 읽히는 프로젝트의 .codex/config.toml 들(가까운 폴더부터). git 뿌리부터 그 폴더까지 보고, git 이 아니면 그 폴더만 본다.
  * 위로 끝까지 올라가면 본사처럼 홈 아래에 있는 폴더에서 사용자의 ~/.codex/config.toml 을 프로젝트 설정으로 잘못 본다.
  */
-function projectPicksModel(cwd: string, home: string): boolean {
+function projectConfigs(cwd: string, home: string): Table[] {
   const dirs: string[] = [];
   let root = false;
   for (let dir = cwd, last = ""; dir !== last && !root; last = dir, dir = dirname(dir)) { dirs.push(dir); root = existsSync(join(dir, ".git")); }
-  return (root ? dirs : [cwd]).map(dir => join(dir, ".codex")).filter(dir => real(dir) !== real(home)).some(dir => {
-    const own = toml(join(dir, "config.toml"));
-    return !!own && ["model", "model_provider", "profile"].some(key => own[key] !== undefined);
-  });
+  return (root ? dirs : [cwd]).map(dir => join(dir, ".codex")).filter(dir => real(dir) !== real(home)).map(dir => toml(join(dir, "config.toml"))).filter((own): own is Table => own !== null);
 }
+const picksModel = (own: Table): boolean => ["model", "model_provider", "profile"].some(key => own[key] !== undefined);
 const real = (path: string): string => { try { return realpathSync(path); } catch { return resolve(path); } };
 
 const release = (version: unknown): string | null => typeof version === "string" ? /\d+\.\d+\.\d+/.exec(version)?.[0] ?? null : null;
@@ -59,7 +61,7 @@ export function codexAccountModels(query: CodexListQuery): Set<string> | null {
     if (env.CODEX_API_KEY?.trim() || codexOtherSignIn(home, env) || config && ["openai_base_url", "model_catalog_json", "oss_provider"].some(key => config[key] !== undefined)) return null;
     const profile = table(table(config?.profiles)?.[word(config?.profile) ?? ""]);
     if (profile?.model_provider !== undefined && profile.model_provider !== "openai") return null;
-    if (cwd && projectPicksModel(cwd, home)) return null;
+    if (cwd && projectConfigs(cwd, home).some(picksModel)) return null;
     const names = cache.models.map(model => word(table(model)?.slug)).filter((slug): slug is string => slug !== null);
     return names.length ? new Set(names) : null;
   } catch { return null; }

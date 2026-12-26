@@ -81,15 +81,16 @@ async function mac(cli: CliProvider, act: Act = ctx => ctx.say("네."), more: Co
         supported_reasoning_levels: (("efforts" in one ? one.efforts : undefined) ?? ["low", "medium", "high"]).map(effort => ({ effort, description: "" })) }; }) })),
   }) as unknown as Mac & { config_: string };
   self = wrap(t);
-  Object.assign(self, { restart: async () => {
+  const restart = async (): Promise<Mac> => {
     await self!.stopServer();
     const next = await coreSetup({ ...more, home: t.home, core: t.core, projectId: t.project.id, live: false, secretaryAlways: true, agentTools: { listAgentTools, handleAgentTool }, timings: { tickMs: 100, healthMs: 40, retryMs: 30, ...more.timings } });
     cleanups.push(() => next.close());
     wire(next);
-    Object.assign(self!, wrap(next));
+    Object.assign(self!, wrap(next), { restart });
     await next.orch.initializeRuntime(); await next.orch.recover();
     return self!;
-  } });
+  };
+  Object.assign(self, { restart });
   await t.orch.initializeRuntime();
   await t.orch.recover();
   return self;
@@ -344,6 +345,105 @@ describe("사람이 고른 모델은 몰래 바꾸지 않는다", () => {
   });
 });
 
+/** 글 하나를 잡아 두었다가 놓는다(턴이 도는 사이에 다른 일이 생기게). */
+const gate = () => { let open = false; return { open: () => { open = true; }, act: (async (ctx, t, model) => { while (!open && ctx.prompt.includes("기다려 주세요")) await ctx.sleep(10); await post(ctx, t, model); }) as Act }; };
+const running = (t: Mac) => t.waitFor("도는 턴", () => t.turns(root(t).id).some(turn => turn.outcome === "running" && turn.prompt.includes("기다려 주세요")) && t.store.requireMember(root(t).id).status === "working");
+const systemLines = (t: Mac) => t.store.listMessages(t.hq().id, { limit: 200 }).filter(m => m.who === "시스템").map(m => m.body);
+
+describe("도중에 서버나 계정, 설정이 바뀐다", () => {
+  test("서버가 꺼진 사이에 거절로 끝난 글도 사라지지 않고 쓸 수 있는 모델로 한 번 이어 답한다", async () => {
+    const held = gate(), t = await mac("codex", held.act);
+    t.codexConfig(`model = "${OLD}"\n`); t.cache([LUNA], { version: "0.170.0" }); t.allowed = new Set([LUNA]);
+    const said = await say(t, t.hq().id, "기다려 주세요");
+    await running(t);
+    await t.stopServer();
+    held.open();
+    await t.waitFor("거절", () => t.turns().at(-1)?.outcome === "error");
+    await (t as unknown as { restart(): Promise<Mac> }).restart();
+    await answered(t, `답 ${LUNA}`);
+    await t.waitFor("답 상태", () => reply(t, said)?.state === "replied");
+    expect(turnsWith(t, root(t).id, "기다려 주세요")).toHaveLength(2);
+    expect(systemLines(t)).toHaveLength(1);
+  });
+
+  test("다시 하려는 바로 그때 서버가 꺼졌다 켜져도 글이 사라지거나 두 번 들어가지 않는다", async () => {
+    // 둘째 턴이 서버가 꺼진 사이에 돌 수 있다. 그때 도구가 서버에 닿지 않는 것은 여기서 볼 일이 아니다.
+    const t = await mac("codex", async (ctx, m, model) => { try { await post(ctx, m, model); } catch { /* 닿지 않음 */ } });
+    t.codexConfig(`model = "${OLD}"\n`); t.cache([LUNA], { version: "0.170.0" }); t.allowed = new Set([LUNA]);
+    const said = await say(t, t.hq().id, "안녕하세요");
+    while (!t.store.db.query("SELECT 1 FROM settings WHERE key = 'model_refusals' AND value LIKE '%\"swapped\":true%'").get()) await Bun.sleep(1);
+    await (t as unknown as { restart(): Promise<Mac> }).restart();
+    await t.waitFor("둘째 턴", () => turnsWith(t, root(t).id, "안녕하세요").some(turn => turn.outcome === "done"));
+    await Bun.sleep(400);
+    expect(turnsWith(t, root(t).id, "안녕하세요").map(turn => turn.outcome)).toEqual(["error", "done"]);
+    expect(t.store.getMessage(said)).toMatchObject({ delivery: "delivered" });
+    expect(t.store.listPending(root(t).id)).toEqual([]);
+  });
+
+  test("멈춰 둔 뒤 서버를 여러 번 다시 켜도 같은 알림을 되풀이하지 않는다", async () => {
+    const t = await mac("codex", post);
+    t.cache([OLD, LUNA]); t.allowed = new Set([LUNA]);
+    expect((await t.api("PUT", "/api/settings", { codexRanks: { manager: { model: OLD } } })).status).toBe(200);
+    const said = await say(t, t.hq().id, "안녕하세요");
+    await t.waitFor("보관", () => t.store.getMessage(said)?.deliveryCode === "held_model_refused" as never);
+    const before = systemLines(t);
+    for (let i = 0; i < 2; i++) { await (t as unknown as { restart(): Promise<Mac> }).restart(); await Bun.sleep(400); }
+    expect(systemLines(t)).toEqual(before);
+    expect(root(t)).toMatchObject({ status: "error", lastErrorCode: "last_error_model_refused" });
+    expect(turnsWith(t, root(t).id, "안녕하세요")).toHaveLength(1);
+    expect(t.store.getMessage(said)).toMatchObject({ delivery: "held", deliveryCode: "held_model_refused" });
+  });
+
+  test("턴이 도는 사이 다른 계정으로 로그인했으면 새 계정에서 고른 모델 그대로 다시 한다. 앞 계정의 거절을 새 계정에 씌우지 않는다", async () => {
+    const held = gate(), t = await mac("codex", held.act);
+    t.cache([OLD, LUNA]); t.allowed = new Set([LUNA]);
+    expect((await t.api("PUT", "/api/settings", { codexRanks: { manager: { model: OLD } } })).status).toBe(200);
+    const said = await say(t, t.hq().id, "기다려 주세요");
+    await running(t);
+    await t.orch.cliLoggedIn("codex", "acct-new", "acct-old");
+    held.open();
+    await t.waitFor("앞 계정의 거절", () => turnsWith(t, root(t).id, "기다려 주세요")[0]?.outcome === "error");
+    t.allowed = new Set([OLD, LUNA]);
+    await answered(t, `답 ${OLD}`);
+    await t.waitFor("답 상태", () => reply(t, said)?.state === "replied");
+    expect(systemLines(t)).toEqual([]);
+  });
+
+  test("턴이 도는 사이 CLI 설정의 모델을 고쳤으면 고친 모델로 다시 한다. 고친 모델을 못 쓰는 모델로 적지 않는다", async () => {
+    const held = gate(), t = await mac("codex", async (ctx, m, model) => { await held.act(ctx, m, model); });
+    t.codexConfig(`model = "${OLD}"\n`); t.cache([LUNA, LITE], { version: "0.170.0" }); t.allowed = new Set([LUNA, LITE]);
+    await say(t, t.hq().id, "기다려 주세요");
+    await running(t);
+    t.codexConfig(`model = "${LITE}"\n`);
+    held.open();
+    await answered(t, `답 ${LITE}`);
+    expect(t.runs(root(t).id).map(run => flag(run, "--model"))).toEqual([null, null]);
+    expect(systemLines(t)).toEqual([]);
+  });
+
+  // reads: Codex 가 그 폴더의 설정을 읽는가(믿지 않는 폴더면 읽지 않고 사용자 설정으로 뜬다).
+  test.each([[true], [false]])("프로젝트의 .codex 설정에 적힌 모델이 있어도 답이 오고, 다른 프로젝트의 모델은 그대로다(Codex 가 그 설정을 읽음: %p)", async reads => {
+    const GONE = "gpt-gone", USER = reads ? OLD : "gpt-user-gone";
+    const t = await mac("codex", async (ctx, m, model) => {
+      if (reads && !flag(ctx.turn.run, "--model") && ctx.turn.run.cwd.endsWith("새 일")) throw new Error(codexRefusal(GONE));
+      if (m.allowed.has(model)) ctx.say(`${model} 예요.`);
+    });
+    t.codexConfig(`model = "${USER}"\n`); t.cache([OLD, LUNA], { version: "0.170.0" }); t.allowed = new Set([OLD, LUNA]);
+    const project = await newProject(t), pm = t.store.getConductor(project.id)!;
+    mkdirSync(join(project.cwd!, ".codex"), { recursive: true });
+    writeFileSync(join(project.cwd!, ".codex", "config.toml"), `model = "${GONE}"\n`);
+    t.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "system", wake: true, text: "[시스템] 이 일을 해 주세요" });
+    void t.orch.pump(pm.id);
+    await t.waitFor("PM 의 턴", () => turnsWith(t, pm.id, "이 일을 해 주세요").some(turn => turn.outcome === "done"));
+    expect(turnsWith(t, pm.id, "이 일을 해 주세요").at(-1)!.run.argv).toContain("--model");
+    expect(turnsWith(t, pm.id, "이 일을 해 주세요").length).toBeLessThanOrEqual(3);
+    if (!reads) return;
+    await say(t, t.hq().id, "안녕하세요");
+    await t.waitFor("본사의 턴", () => t.turns(root(t).id).some(turn => turn.outcome === "done"));
+    expect(t.runs(root(t).id).map(run => flag(run, "--model"))).toEqual([null]);
+  });
+});
+
 describe("그 밖의 길", () => {
   test("비서도 두 번 거절되면 글을 보관한다. CLI 설정 파일을 고치면 저절로 이어 답한다", async () => {
     const t = await mac("codex", (ctx, m, model) => { if (m.allowed.has(model)) ctx.say(`${model} 예요.`); });
@@ -377,7 +477,11 @@ describe("판정", () => {
       'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}', "Claude Opus is not available with the Claude Pro plan.",
       "The 'x' model requires a newer version of Codex. Please upgrade"]) expect([text, modelRefused(text)]).toEqual([text, true]);
     for (const text of ["This model does not support image input", "The model is not available right now, try again later", "Model unavailable (attempt 3/9), retrying", "MODEL_CAPACITY_EXHAUSTED",
-      "plan model not specified; you must specify a valid model", "agent executor error: Output retries exhausted after 4 attempts", "", null]) expect([text, modelRefused(text)]).toEqual([text, false]);
+      "plan model not specified; you must specify a valid model", "agent executor error: Output retries exhausted after 4 attempts", "", null,
+      "Unsupported value: 'xhigh' is not supported with the 'gpt-5.6-luna' model. Supported values are: 'low', 'medium', and 'high'.", '"thinking.type.enabled" is not supported for this model. Use "thinking.type.adaptive"',
+      "Encrypted content is not supported with this model", "Model metadata for `gpt-x` not found. Defaulting to fallback metadata", "Model provider `corp` not found",
+      "Assistant message prefill is not supported for this model", "fast mode is not available for this model",
+      "Stop hook failed: the model wrote a file but /w/build.sh was not found"]) expect([text, modelRefused(text)]).toEqual([text, false]);
   });
 
   test("접힌 Codex 오류도 한 줄로 읽는다", () => {
@@ -451,7 +555,10 @@ describe("점검표", () => {
     const auth = join(t.config_, "auth.json"), before = new Date(Date.now() - 3_600_000);
     writeFileSync(auth, JSON.stringify({ tokens: { id_token: "가짜" } })); utimesSync(auth, before, before);
     expect((await line(t, "codex", "ko")).state).toBe("ok");
-    // 아직 아무도 띄우지 않았어도 목록만으로 안다.
+    // 거절당하기 전에도, 그 설정으로 띄울 팀원이 있으면 목록만으로 안다.
+    await say(t, t.hq().id, "안녕하세요");
+    await answered(t, `답 ${OLD}`);
+    await t.idle(root(t).id);
     t.cache([LUNA]); t.allowed = new Set([LUNA]);
     for (const [lang, words] of [["ko", "쓸 수 없습니다"], ["en", "isn't available to this account"]] as const) {
       const check = await line(t, "codex", lang);
@@ -459,6 +566,15 @@ describe("점검표", () => {
       expect(check.detail).toContain(OLD); expect(check.detail).toContain(LUNA); expect(check.problem).toContain(words); expect(check.fix).toContain("config.toml");
       expect(/[가-힣]/.test(`${check.detail}${check.fix}${check.problem}`)).toBe(lang === "ko");
     }
+    // 설정 파일은 그대로여도 안내대로 모델을 고르면, 또는 Codex 를 쓰는 팀원이 없으면(Claude·Gemini 만 쓰는 사람) 알릴 일이 아니다.
+    const all = (model: string | null) => t.api("PUT", "/api/settings", { codexRanks: { manager: { model }, lead: { model } } });
+    expect((await all(LUNA)).status).toBe(200);
+    expect((await line(t, "codex", "ko")).state).toBe("ok");
+    expect((await all(null)).status).toBe(200);
+    expect((await line(t, "codex", "ko")).state).toBe("warn");
+    t.store.db.query("UPDATE members SET cli = 'claude'").run();
+    expect((await line(t, "codex", "ko")).state).toBe("ok");
+    t.store.db.query("UPDATE members SET cli = 'codex'").run();
     // 사람이 고른 모델 때문에 멈췄다.
     expect((await t.api("PUT", "/api/settings", { codexRanks: { manager: { model: LUNA } } })).status).toBe(200);
     t.codexConfig(""); t.allowed = new Set();

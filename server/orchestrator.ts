@@ -6865,6 +6865,7 @@ export class Orchestrator implements OrchestratorApi {
         this.retryLater(member.id, rt, this.timings.retryMs);
         return false;
       }
+      this.refusals.relaunched(member.id);
       rt.configGaveUp = JSON.stringify(want);
       // switchProvider 가 같은 실패를 이미 적었으면 다시 세지 않는다. 두 번 세면 첫 재시도가 60초가 아니라 5분 뒤가 된다.
       const noted = this.store.deferredMemberConfig(member.id);
@@ -7793,8 +7794,8 @@ export class Orchestrator implements OrchestratorApi {
           this.savingTurnEnd(e, () => this.endExecution(member, e.isError ? "error" : "success", e.errorText ?? e.reason ?? null, e.exitCode ?? null, e.turn, false, held));
           if (held.size && !memberHandled) return;
         }
-        if (e.isError && !pending.length && member.status === "error" && member.lastError === (e.errorText ?? "오류")) return;
-        await this.onTurnEnd(member, e);
+        if (e.isError && !pending.length && member.status === "error" && (member.lastError === (e.errorText ?? "오류") || member.lastError === MODEL_REFUSED_NOTE && modelRefused(e.errorText))) return;
+        await this.onTurnEnd(member, e, pending);
         {
           // 0.2.14: 계정 바뀜으로 다시 열려다 일하는 중이라 미룬 팀장의 턴이 끝났다(한도에 다시 걸려 끝났으면 쉬는 중 보고가 오지 않는다). 지금 다시 연다.
           const wanted = this.runtime(member.id).accountReopenWanted;
@@ -8156,7 +8157,7 @@ export class Orchestrator implements OrchestratorApi {
     if (status !== "blocked") void this.pump(member.id);
   }
 
-  private async onTurnEnd(member: Member, e: Extract<RunnerEvent, { type: "turn_end" }>): Promise<void> {
+  private async onTurnEnd(member: Member, e: Extract<RunnerEvent, { type: "turn_end" }>, runs: readonly ExecutionJournal[] = []): Promise<void> {
     const rt = this.runtime(member.id);
     const turn = rt.turn;
     if (turn?.kind === "control") return;
@@ -8212,7 +8213,7 @@ export class Orchestrator implements OrchestratorApi {
       this.openers.turnEnded(member, turn.deliveries, turn.secretary?.restarting);
       this.settle(member);
     } else if (e.isError) {
-      await this.onTurnError(member, e.errorText ?? "오류", errorKey, turn, posted, e.worked ?? null);
+      await this.onTurnError(member, e.errorText ?? "오류", errorKey, turn, posted, e.worked ?? null, runs);
     } else {
       // 핫픽스 C: 뒤 작업이 끝나 core 가 쉬는 중을 알린 턴 끝(그 사이 Claude 가 스스로 연 턴의 끝)에서, 그 작업을 남기고 닫았던 업무의 결과 보고를 확인한다.
       if (e.reason !== CLAUDE_BACKGROUND_REASON) this.requestDeferredReports(member);
@@ -8252,7 +8253,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.5.0: 로그인 오류를 대화에 적은 때(프로젝트와 CLI 마다). */
   private readonly loginErrorAt = new Map<string, number>();
 
-  private async onTurnError(member: Member, errorText: string, errorKey?: string, turn: Turn | null = null, posted = false, worked: boolean | null = null): Promise<void> {
+  private async onTurnError(member: Member, errorText: string, errorKey?: string, turn: Turn | null = null, posted = false, worked: boolean | null = null, runs: readonly ExecutionJournal[] = []): Promise<void> {
     let kind = this.turnErrorKind(member, errorText);
     // Gemini: 429·rate limit·RESOURCE_EXHAUSTED 만 말하는 글인데 상태줄 기록의 한도 묶음(그 팀장 모델의 갈래, 모르면 전부)이 하나도 바닥나지 않았으면
     // 잠깐의 용량 제한이다(agy 가 이미 4분까지 기다렸다): 한도 보류가 아니라 장애로 다룬다(탐침으로 돌아오면 이어 간다).
@@ -8271,13 +8272,15 @@ export class Orchestrator implements OrchestratorApi {
     // 0.4.0: 아침 브리핑은 대표가 묻지 않은 말이라 다시 넣지도, 멈췄다고 알리지도 않는다.
     const refused = kind === "error" && modelRefused(errorText);
     if (kind !== "auth" && this.openers.turnFailed(member, turn?.deliveries)) {
-      if (refused) this.refusals.learn(member);
+      if (refused) this.refusals.learn(member, errorText);
       this.store.appendActivity(member.id, "error", textRef("activity.secretary_turn_error", { error: lastErrorParam(errorText) }));
       this.settle(member, true);
       return;
     }
     // 0.5.0: 지금 계정이 못 쓰는 모델이다. 같은 글을 쓸 수 있는 모델로 한 번 다시 하거나, 보관하고 무엇을 바꾸면 되는지 알린다.
-    if (refused && await this.refusals.refused(member, { deliveries: turn?.deliveries ?? [], startedAt: turn?.startedAt ?? null, posted, tooled: !!turn?.tooled, worked })) return;
+    // 서버가 다시 떠서 턴을 기억하지 못하면 방금 닫은 실행 기록에서 실렸던 글을 찾는다(그러지 않으면 그 글이 말없이 사라진다).
+    if (refused && await this.refusals.refused(member, { errorText, known: !!turn || runs.length > 0, startedAt: turn?.startedAt ?? runs[0]?.createdAt ?? null, posted, tooled: turn ? !!turn.tooled : null, worked,
+      deliveries: turn?.deliveries ?? runs.flatMap(run => run.deliveryIds).flatMap(id => this.store.getDelivery(id) ?? []) })) return;
     if (kind !== "auth" && this.secretaryTurns.onSecretaryTurnError(member, errorText, turn, posted)) return;
     // 0.5.0: 디스크가 가득 차거나 로그인이 풀려 끝난 턴은 영어 오류 대신 할 일을 적는다. 원문은 활동에 남긴다. 디스크는 자리가 돌아오면 continueAfterStorage 가 잇는다.
     const full = storageError(errorText), login = kind === "auth" && !/api.?key/i.test(errorText);

@@ -918,7 +918,9 @@ export class CoreRunner implements FullRunner {
     else if (status === "gone" && providerFor(track.member) === "gemini" && !track.sessionId && terminal.reason !== "not_found") this.geminiCleared.set(track.member.id, terminal.address);
     // Pump input has its own mandatory composer read. Diagnostic screen reads must
     // not consume that attempt's deadline or hide its pre-write timeout boundary.
-    const screen = terminal.state === "live" && (!this.operation.getStore() || status === "blocked") ? await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 }).then(r => r.text, () => null) : null;
+    // 0.5.0: Codex 는 오류의 까닭을 화면에만 적는다. 읽지 않으면 거절된 모델·한도를 '까닭 모를 오류'로 본다(넣자마자 거절된 턴은 넣기 작업 안에서 보인다).
+    const unexplained = reported === "error" && !terminal.status?.msg && providerFor(track.member) === "codex" && (initial || (terminal.turn ?? 0) > track.endedTurn);
+    const screen = terminal.state === "live" && (!this.operation.getStore() || status === "blocked" || unexplained) ? await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 }).then(r => r.text, () => null) : null;
     this.workSegment?.("observe");
     this.validateTrack(track);
     // 0.2.7: 서브에이전트 수. 붙는 순간의 첫 관측에서는 내지 않는다(아직 pane 사건 전이라 총괄이 이 터미널을 모른다). 다음 관측이 낸다.
@@ -953,7 +955,9 @@ export class CoreRunner implements FullRunner {
     if (initial && state === "error" && !track.compact) {
       // Antigravity CLI 의 보고 글은 base64 일 수 있다(1.5.14 원시 보고). 풀어서 쓴다. 붙기 전의 훅 기록은 보지 않는다(이 터미널의 턴인지 모른다).
       track.lastError = usage?.raw ?? (providerFor(track.member) === "gemini" ? geminiTurnErrorText({ oscMsg: terminal.status?.msg }) : codexError(terminal.status?.msg) || "CLI reported an error");
-      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: true, errorText: track.lastError });
+      const errorText = track.lastError, worked = !usage && modelRefused(errorText) ? { worked: await this.turnWorked(track, screen, 0) } : {};
+      this.validateTrack(track);
+      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: true, errorText, ...worked });
     }
     // A compact OSC turn belongs exclusively to its control operation.
     if (track.compact && !["failed", "succeeded"].includes(track.compact.phase)) { await this.checkCompact(track); track.endedTurn = Math.max(track.endedTurn, terminal.turn ?? 0); }
@@ -1095,7 +1099,7 @@ export class CoreRunner implements FullRunner {
     return result.state === "done" ? result.text : "";
   }
   /** 0.5.0: 모델 거절로 끝난 이 턴이 그 전에 일을 시작했는가(turn-worked.ts). 기록이 화면보다 늦을 수 있어 잠깐 기다리고, 끝내 모르면 null. */
-  private async turnWorked(track: Track, screen: string | null): Promise<boolean | null> {
+  private async turnWorked(track: Track, screen: string | null, waitMs = this.deps.secretaryFinalWaitMs ?? SECRETARY_FINAL_WAIT_MS): Promise<boolean | null> {
     const provider = providerFor(track.member), markers = this.turnMarkers(track);
     const read = (): boolean | null => {
       if (!track.sessionId || !markers.length) return null;
@@ -1104,7 +1108,7 @@ export class CoreRunner implements FullRunner {
       return path ? readTurnWorked(provider, path, markers) : null;
     };
     let worked = read();
-    for (let waited = 0; worked === null && waited < (this.deps.secretaryFinalWaitMs ?? SECRETARY_FINAL_WAIT_MS) && !this.closed && this.tracks.get(track.member.id) === track; waited += 50) {
+    for (let waited = 0; worked === null && waited < waitMs && !this.closed && this.tracks.get(track.member.id) === track; waited += 50) {
       await Bun.sleep(50);
       worked = read();
     }

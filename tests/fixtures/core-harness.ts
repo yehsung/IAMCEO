@@ -377,7 +377,7 @@ export async function startFakeCore(options: FakeCoreOptions) {
     // 받은 글이 세션 기록에 남는다. CoreRunner 의 수신 확인(전달 표지 찾기)이 이 줄을 읽는다.
     record(holder, { type: "user", message: { role: "user", content: prompt } });
     // agy 는 넣은 글을 지난 입력 상자(60칸 가로줄 + `> 글`, 이어진 줄은 두 칸 들여)로 남긴다(1.5.14 실측).
-    holder.history += gemini ? `${holder.history ? "\n" : ""}${GEMINI_BOX}\n> ${prompt.split("\n").join("\n  ")}\n` : `${holder.history ? "\n" : ""}❯ ${prompt}\n`;
+    holder.history += gemini ? `${holder.history ? "\n" : ""}${GEMINI_BOX}\n> ${prompt.split("\n").join("\n  ")}\n` : `${holder.history ? "\n" : ""}${holder.run.cli === "codex" && options.codexHome ? "›" : "❯"} ${prompt}\n`;
     // 아래 두 명령은 Claude 의 것이다. agy 는 그런 명령을 모른다: 보통 글로 받는다(서버가 잘못 넣으면 시험에서 드러난다).
     if (!gemini && prompt.startsWith("/compact")) {
       record(holder, { type: "system", subtype: "compact_boundary", content: "Conversation compacted", compactMetadata: { trigger: "manual", preTokens: 150_000 } });
@@ -461,8 +461,10 @@ export async function startFakeCore(options: FakeCoreOptions) {
           holder.terminal.state = "finished"; holder.terminal.reason = "exited"; holder.terminal.exit_code = 3; holder.terminal.status = null;
           return;
         }
-        holder.history += `${error.message}\n`;
-        finish(holder, turn, "error", { state: "error", msg: error.message });
+        // 실제 Codex(0.180)는 오류로 끝났다고만 알리고 까닭은 화면의 '■ …' 줄에만 적는다.
+        const onScreen = holder.run.cli === "codex" && !!options.codexHome;
+        holder.history += `${onScreen ? "\n■ " : ""}${error.message}\n`;
+        finish(holder, turn, "error", { state: "error", ...(onScreen ? {} : { msg: error.message }) });
       });
   }
   function apply(call: FakeCoreCall): FakeCoreReply {

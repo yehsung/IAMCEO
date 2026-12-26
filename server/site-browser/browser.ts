@@ -168,6 +168,7 @@ export class OwnBrowser implements SiteBrowser {
       Object.assign(live, this.open(launchCommand(now.bin, launchArgs({ profile: this.profile, mode, version: now.version, lang, allowLocal })), {
         event: event => this.event(live, event),
         network: (name, requestId, sessionId) => live.sessions.get(sessionId)?.network(name, requestId, sessionId),
+        refused: (requestId, status, sessionId) => live.sessions.get(sessionId)?.refused(requestId, status),
         openNetwork: (name, sessionId) => passedNetwork(name) && live.linked.has(sessionId) || (name === "responseReceived" || name === "loadingFailed") && !!live.sessions.get(sessionId)?.team,
         paused: sessionId => !!live.sessions.get(sessionId)?.dialog,
         stuck: (sessionId, method) => this.stuck(live, sessionId, method),
@@ -390,7 +391,7 @@ export class OwnBrowser implements SiteBrowser {
     if (method === "Network.loadingFailed") {
       const id = String(params.requestId);
       // 화면이 넘어가며 그만둔 것과 규칙(CORS, 막힌 주소)으로 늘 거절되는 것은 실패가 아니다.
-      if (params.canceled) tab?.canceled(String(params.type), id); else if (!params.blockedReason && !params.corsErrorStatus) tab?.answered(String(params.type), 0, id);
+      if (params.canceled) tab?.canceled(String(params.type), id, Number(params.timestamp) || 0); else if (params.corsErrorStatus) tab?.walled(String(params.type), id); else if (!params.blockedReason) tab?.answered(String(params.type), 0, id);
       tab?.network("loadingFailed", id, sessionId);
       return;
     }

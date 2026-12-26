@@ -92,4 +92,10 @@ export async function scrollOnce(top: boolean, whole: boolean): Promise<{ end: b
   }
   return { end: spots.every((el) => left(el) <= 2), height: spots.reduce((n, el) => n + el.scrollHeight, 0) };
 }
+/** 맨 아래에서 화면 하나 반만큼 되돌아간다. 이미 맨 아래에 있으면 내려도 화면은 모르므로, 다시 내리기 전에 부른다. */
+export async function scrollBack(): Promise<void> {
+  const win = window as any, doc = document as any, root = doc.scrollingElement || doc.documentElement;
+  for (const el of [root, ...doc.querySelectorAll("*")]) if (el === root || el !== doc.body && el.clientHeight > 100 && el.scrollTop > 0 && /auto|scroll/.test(win.getComputedStyle(el).overflowY)) el.scrollBy({ top: (el === root ? win.innerHeight : el.clientHeight) * -1.5, behavior: "instant" });
+  await Promise.race([new Promise((done) => win.requestAnimationFrame(() => setTimeout(done, 0))), new Promise((done) => setTimeout(done, 120))]);
+}
 /* eslint-enable */

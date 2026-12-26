@@ -139,6 +139,13 @@ export function browserSite(): Site {
     if (path === "/late-links") return page("늦은 화면으로", `<h1>고르기</h1><p>글</p><p>글</p><a href="/late-api?ms=6000">늦은 표로</a><a href="/late-script">늦은 스크립트로</a>`);
     if (path === "/late-script") return page("늦은 스크립트", `<h1>늦은 스크립트가 있는 화면</h1><p>처음부터 있는 글 93번이다. 이 글은 바뀌지 않는다.</p><p id=o></p><script async src="/slow?ms=22000&js=1"></script>`);
     if (path === "/sections") return page("구역 셋", `<h1>지점별 매출</h1><section id=a><h2>가</h2></section><section id=b><h2>나</h2></section><section id=c><h2>다</h2></section><script>for(const [k,el] of [['a',a],['b',b],['c',c]])fetch('/section?k='+k+'&code=${Number(url.searchParams.get("code") ?? 500)}').then(r=>r.ok?r.text():'').then(t=>{if(t)el.append(t)})</script>`);
+    // of 의 화면을 스크립트와 자료가 모두 다른 사이트(CDN)인 모양으로 바꿔 준다. own 이면 제 사이트의 스크립트도 하나 있어, 그 CDN 이 화면을 만드는 곳인지 가릴 수 없다.
+    if (path === "/cdn" || path === "/cdn-js") {
+      const of = url.searchParams.get("of") ?? "/", there = `http://login.iamceo.test:${far.port}`, html = await (await site(new Request(new URL(of, url)))).text(), code = /<script>([\s\S]*)<\/script>/;
+      if (path === "/cdn-js") return new Response((code.exec(html)?.[1] ?? "").replaceAll("fetch('/", `fetch('${there}/`), { headers: { "content-type": "text/javascript; charset=utf-8" } });
+      return new Response(html.replace(code, () => `${url.searchParams.has("own") ? '<script src="/own.js"></script>' : ""}<script src="${there}/cdn-js?of=${encodeURIComponent(of)}"></script>`), { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    if (path === "/own.js") return new Response("", { headers: { "content-type": "text/javascript" } });
     if (path === "/section") { const k = url.searchParams.get("k"); return k === "b" ? new Response("없음", { status: Number(url.searchParams.get("code")) || 500 }) : new Response(`${k === "a" ? "가" : "다"} 지점 ${k === "a" ? 31 : 33}만 원`); }
     const sixty = (kind: string) => `<h1>${kind}</h1><ul>${Array.from({ length: 60 }, (_, i) => `<li>항목 ${i + 1}번</li>`).join("")}</ul>`;
     if (path === "/stream") return page("실시간", `${sixty("실시간")}<p id=o></p><script>${{ sse: "new EventSource('/stream-api')", fetch: "fetch('/stream-api').then(async r=>{const d=r.body.getReader();for(;;)if((await d.read()).done)break})", poll: "(async()=>{for(;;)await fetch('/slow?ms=25000').catch(()=>{})})()" }[url.searchParams.get("k") ?? "sse"] ?? ""}</script>`);
@@ -152,6 +159,11 @@ export function browserSite(): Site {
     if (path === "/jump") return page("넘기는 화면", `<h1>넘기는 중</h1><script>location.replace('/like')</script>`);
     return new Response("없음", { status: 404 });
   };
-  const near = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 120, fetch: site }), far = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 120, fetch: site });
+  const near = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 120, fetch: site }), far = Bun.serve({ port: 0, hostname: "127.0.0.1", idleTimeout: 120, fetch: async (req, server) => {
+    const got = await site(req, server);
+    // 502 는 앞단 서버가 준 것처럼 허락하는 머리글이 없다.
+    if (got.status !== 502 && /^\/(?:feed-api|section|slow)$/.test(new URL(req.url).pathname)) got.headers.set("access-control-allow-origin", "*");
+    return got;
+  } });
   return { base: `http://127.0.0.1:${near.port}`, far: `http://login.iamceo.test:${far.port}`, posted, hits, signed: () => !!sid, out: () => { sid = ""; }, get puts() { return state.puts; }, stop: () => { void near.stop(true); void far.stop(true); } };
 }

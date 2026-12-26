@@ -20,6 +20,8 @@ export interface CdpHooks {
   event(event: CdpEvent): void;
   /** 풀지 않은 Network 사건. */
   network?(name: string, requestId: string, sessionId: string): void;
+  /** 서버가 준 답이 4xx·5xx 다. 규칙(CORS)에 막혀 화면이 알지 못하는 답에도 온다. */
+  refused?(requestId: string, status: number, sessionId: string): void;
   /** 이 Network 사건은 풀어 event 로 준다(보낸 몸이 실리지 않는 것만 고른다). */
   openNetwork?(name: string, sessionId: string): boolean;
   /** 탭이 되묻는 창을 띄워 멈춰 있는가. 그동안은 늦은 것으로 치지 않는다(PIPE_LIMITS.pausedMs 까지. 넘으면 그 명령만 놓고 탭은 둔다). */
@@ -41,6 +43,12 @@ const FIRST = 64 * 1024, KEEP = 4 * 1024 * 1024;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const HEAD = encoder.encode('{"method":"Network.');
 const latin = (bytes: Uint8Array): string => String.fromCharCode(...bytes);
+/** 사건 글 속의 4xx·5xx 번호. 없으면 0. 머리글 속의 따옴표는 \" 로 적혀 있어 섞이지 않는다. */
+function errorStatus(bytes: Uint8Array): number {
+  const all = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
+  for (const mark of ['"statusCode":4', '"statusCode":5']) { const at = all.indexOf(mark); if (at >= 0) return Number(latin(bytes.subarray(at + 13, at + 16))); }
+  return 0;
+}
 
 interface Wait { method: string; sessionId?: string; raw?: boolean; resolve(value: any): void; reject(error: CdpError): void; cancel(): void }
 
@@ -178,6 +186,8 @@ export class CdpPipe {
     if (bytes.length > HEAD.length && HEAD.every((b, i) => bytes[i] === b)) {
       const front = latin(bytes.subarray(0, 160)), name = /^\{"method":"Network\.(\w+)"/.exec(front)?.[1] ?? "", sessionId = /"sessionId":"([^"\\]+)"\}$/.exec(latin(bytes.subarray(-80)))?.[1];
       if (!sessionId) return;
+      // 답의 머리글에는 쿠키가 있다. 풀지 않고 오류 답의 번호만 찾는다.
+      if (name === "responseReceivedExtraInfo") { const status = errorStatus(bytes), requestId = /"params":\{"requestId":"([^"\\]+)"/.exec(front)?.[1]; if (status && requestId) this.hooks.refused?.(requestId, status, sessionId); return; }
       if (!this.hooks.openNetwork?.(name, sessionId)) {
         const requestId = /"params":\{"requestId":"([^"\\]+)"/.exec(front)?.[1];
         if (requestId) this.hooks.network?.(name, requestId, sessionId);

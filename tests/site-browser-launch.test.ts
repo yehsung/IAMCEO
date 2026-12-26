@@ -90,6 +90,12 @@ test("관: 조각나고 붙어 온 답을 맞추고, Network 사건은 풀지 �
   expect(Buffer.from((t.cdp as unknown as { held: Uint8Array }).held).every(b => b === 0)).toBe(true);
 });
 
+test("관: 답의 머리글은 풀지 않고 오류 답의 번호만 알린다", async () => {
+  const got: unknown[][] = [], t = pipe({ refused: (...x) => { got.push(x); }, openNetwork: () => true }), say = (requestId: string, statusCode: number, headers: object) => t.io.say({ method: "Network.responseReceivedExtraInfo", params: { requestId, blockedCookies: [], headers, statusCode, headersText: 'x: {"statusCode":599}' }, sessionId: "S1" });
+  say("R.1", 502, {}); say("R.2", 200, { "set-cookie": 'sid=비밀-7731; a={"statusCode":500}' }); say("R.3", 404, { "x-한글": '"statusCode":503' });
+  await Bun.sleep(10); expect(got).toEqual([["R.1", 502, "S1"], ["R.3", 404, "S1"]]); expect([t.events, t.network]).toEqual([[], []]);
+});
+
 test("관: 답 하나가 너무 크면 그 답만 버리고, 뒤에 온 것과 다른 탭은 그대로 돈다", async () => {
   const io = new FakePipe(() => {}), events: string[] = []; let gone = 0;
   const cdp = new CdpPipe(io, { event: e => { events.push(e.method); }, gone: () => { gone++; } }, undefined, 1_000), big = cdp.send("Accessibility.getFullAXTree", {}, "S1").catch(e => (e as CdpError).why), next = cdp.send("B.two", {}, "S2");

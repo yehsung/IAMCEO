@@ -28,13 +28,24 @@ const LIGHT = /^(?:Image|Media|Font|Ping|Manifest|Prefetch|TextTrack)$/, FETCH =
 const STREAM = /event-stream|ndjson|jsonl|stream\+json|x-mixed-replace|grpc/i;
 /** 오류와 방문 기록을 보내는 정해진 주소(Sentry, Google 애널리틱스). 광고 차단을 피하려고 제 사이트의 주소로 돌려 보내는 곳이 많아 사이트만으로는 가리지 못한다(다나와에서 봄). */
 const LOGGING = /\/api\/\d+\/(?:envelope|store)\/?$|\/[gj]\/collect$/;
+/** 다른 사이트가 붙이는 광고, 방문 기록, 쿠키 동의, 봇 확인. 받지 못하거나 늦어도 화면의 글은 그대로다. 공개 사이트 쉰다섯 곳을 열어 본 것 가운데 널리 쓰이는 것만 적었다. 여기에 없는 것은 모르는 것으로 친다(far). */
+const OTHERS = /^(?:doubleclick\.net|google(?:syndication|adservices|tagmanager|tagservices|-analytics)\.com|adtrafficquality\.google|(?:amazon-adsystem|adnxs|rubiconproject|pubmatic|openx|casalemedia|criteo|taboola|outbrain|smartadserver|3lift|sharethrough|adsrvr|adsafeprotected|doubleverify|moatads|btloader|ad-delivery|intentiq|id5-sync|rlcdn|liadm|crwdcntrl|bouncex|widerplanet|admaru|mediacategory|creativecdn|scorecardresearch|quantserve|quantcount|chartbeat|parsely|permutive|amplitude|mixpanel|segment|hotjar|clarity|optimizely|sentry|nr-data|newrelic|datadoghq|browser-intake-datadoghq|braze|appboy|appsflyersdk|airbridge|cloudflareinsights|cookielaw|onetrust|awswaf|hightouch-events|onkakao)\.(?:com|net|org|io|ms|co\.kr))$/;
+/** 누구나 가져다 쓰는 글꼴과 라이브러리. 화면의 모양을 주어도 그 화면을 만든 곳은 아니다. */
+const PUBLIC = /^(?:googleapis|gstatic|fontawesome|jsdelivr|cloudflare|unpkg|bootstrapcdn|typekit|jquery)\.(?:com|net)$/;
+/** HTML 이 스크립트를 이만큼 직접 넣은 사이트는 그 화면을 만드는 곳이다(공개 사이트에서 제 것은 6개부터, 남의 것은 4개까지였다). */
+const MANY = 5;
+/** 문서의 HTML 이 직접 넣은 것: 다른 사이트에서 온 모양(css)과 스크립트의 수, 제 사이트의 스크립트 수. */
+interface Built { css: Set<string>; js: Map<string, number>; own: number }
 /** 이 시간 넘게 그대로인 요청은 기다릴 것으로 치지 않는다(서버가 붙들고 있는 요청). 쉴 때 얼려도 되는지는 더 오래 본다: 느린 주문의 결과를 놓치지 않는다. */
 const HANGING_MS = 10_000, HOLD_MS = 60_000;
+/** 답을 이만큼 기다리다 화면이 그만둔 요청은 마음이 바뀐 것이 아니라 서버가 늦은 것이다(velog 는 글 목록을 5초까지만 기다리고 빈 채로 둔다). */
+const GAVE_UP_MS = 3_000;
 /** 앞 화면의 스크립트가 답하는지 묻는 시간, 멈춘 스크립트를 끝낸 뒤 다시 묻는 시간. */
 const ALIVE_MS = 2_000, REVIVE_MS = 3_000;
-/** 받지 못한 자료의 갈래. again 은 다시 하면 될 수 있는 것(5xx, 끊김, 너무 잦음), never 는 사이트가 주지 않은 것(404 같은 답). */
-export interface Losses { again: number; never: number; /** 무엇인지 견줄 이름. 화면이나 기록에 내지 않는다. */ keys: string[] }
-interface About { type: string; frame: string; loader: string; /** 물음표 앞까지의 주소. */ path: string; key: string; /** 화면과 같은 사이트의 것이거나 그 사이트의 스크립트가 부른 것. */ near: boolean; /** 프레임의 문서와 같은 사이트의 것. */ own: boolean; /** 오는 중이라고 AI 에게 말했다. */ told: boolean }
+/** 받지 못한 자료의 갈래. again 은 다시 하면 될 수 있는 것(5xx, 끊김, 너무 잦음), never 는 사이트가 주지 않은 것(404 같은 답), far 는 화면의 글이 될 것인지 알 수 없는 다른 주소의 것. */
+export interface Losses { again: number; never: number; far: number; /** 무엇인지 견줄 이름. 화면이나 기록에 내지 않는다. */ keys: string[] }
+interface Lost { at: number; why: "again" | "never" | "cut"; far: boolean }
+interface About { type: string; /** 보낸 때(브라우저의 시계, 초). */ at: number; frame: string; loader: string; /** 물음표 앞까지의 주소. */ path: string; key: string; /** 화면과 같은 사이트의 것이거나, 그 사이트의 스크립트가 부른 것이거나, 그 화면을 만드는 다른 사이트(CDN)의 스크립트가 제 사이트에서 부른 것. */ near: boolean; /** 어느 쪽인지 모르는 것. */ far: boolean; /** 이 요청이 허락을 물으려고 먼저 보낸 것(preflight)이면 본 요청의 번호. */ asks: string; /** 프레임의 문서와 같은 사이트의 것. */ own: boolean; /** 답이 오기 시작했다. */ came: boolean; /** 오는 중이라고 AI 에게 말했다. */ told: boolean }
 const siteOf = (url: unknown): string => { const host = hostOf(String(url ?? "")); return host && registrableDomain(host); };
 /** load 가 오지 않는 화면에서, 글이 이만큼 그대로면 그만 기다린다. 남은 것이 그림뿐일 때, 화면이 스스로 부른 자료일 때(load 도 이것은 기다리지 않는다), 스크립트나 프레임일 때. */
 const DRAWN = { light: 1_000, fetch: 2_000, heavy: 8_000 } as const;
@@ -84,10 +95,14 @@ export class Tab {
   marks = 0;
   /** 지금 문서로 넘어간 순간의 눈금. 화면이 뜨면서 받지 못한 것도 이 뒤에 있다. */
   start = 0;
-  /** 이 화면이 스스로 부른 자료(fetch·XHR) 가운데 받지 못한 것: 주소 → 눈금. 같은 요청을 다시 해서 받으면 지운다. cut 은 취소로 끝난 것이다: 화면이 스스로 그만둔 것이 대부분이지만, 브라우저의 네트워크 프로세스가 죽어도 취소라고 온다(OwnBrowser.network 로 가린다). */
-  private readonly lostData = new Map<string, { at: number; why: "again" | "never" | "cut" }>();
+  /** 이 화면이 스스로 부른 자료(fetch·XHR) 가운데 받지 못한 것: 주소 → 눈금. 같은 요청을 다시 해서 받으면 지운다. cut 은 바로 취소된 것이다: 화면이 스스로 그만둔 것이 대부분이지만, 브라우저의 네트워크 프로세스가 죽어도 취소라고 온다(OwnBrowser.network 로 가린다). */
+  private readonly lostData = new Map<string, Lost>();
   /** 앞 화면들에서 받지 못한 것(문서마다). 뒤로 가면 앞 화면이 빠진 채 그대로 돌아온다. */
-  private readonly keptLosses = new Map<string, [string, { at: number; why: "again" | "never" | "cut" }][]>();
+  private readonly keptLosses = new Map<string, [string, Lost][]>();
+  /** 문서(loaderId)마다 HTML 이 직접 넣은 것. 뒤로 가면 앞 문서가 그대로 돌아오므로 조금 남겨 둔다. */
+  private readonly built = new Map<string, Built>();
+  /** 서버가 실제로 준 오류 답. 규칙(CORS)에 막히면 화면과 responseReceived 는 이것을 알지 못한다. */
+  private readonly refusals = new Map<string, number>();
   /** 큰 다른 출처 프레임(작은 것은 대개 광고다). 읽을 때 넓이를 보고 정한다(team.ts). */
   big: ReadonlySet<string> = new Set();
   /** 맨 바깥 화면이 막힌 주소로 가려 해 보내지 않았다. */
@@ -171,6 +186,10 @@ export class Tab {
     }
     return out;
   }
+  /** 화면의 글이 될지 알 수 없는 다른 주소의 자료 가운데 아직 오는 중인 것의 수. */
+  get unsure(): number { return [...this.going.keys()].filter(id => { const one = this.about.get(id); return !!one?.far && FETCH.test(one.type) && this.shown(one) && !this.streams.has(id); }).length; }
+  /** 맨 바깥 화면이나 큰 프레임의 것인가. */
+  private shown(one: About): boolean { return one.frame === this.targetId || this.big.has(one.frame); }
   /** 오는 중이라고 AI 에게 말했다. last 면 오래 오지 않는다고 말한 것이라, 이 화면에서 같은 주소는 다시 말하지 않는다. */
   told(ids: readonly string[], last = false): void { for (const id of ids) { const one = this.about.get(id); if (one) { one.told = true; if (last) this.given.add(one.path); } } }
   /** 다른 화면으로 넘어가는 중인가(문서를 기다리거나 아직 다 뜨지 않음). */
@@ -235,7 +254,7 @@ export class Tab {
   }
   wake(): void { for (const work of [...this.watchers]) work(); }
   end(): void { if (!this.closed) { this.closed = true; this.dialog = null; this.wake(); } }
-  private over(id: string): void { this.going.delete(id); this.about.delete(id); this.streams.delete(id); }
+  private over(id: string): void { this.going.delete(id); this.about.delete(id); this.streams.delete(id); this.refusals.delete(id); }
   /** 이 프레임이 보내던 요청을 잊는다. 끝났다는 소식이 오지 않는다. keep 은 새로 넘어간 문서다. */
   private left(frame: string, session?: string, keep?: string): void { for (const [id, one] of this.about) if (one.frame === frame && one.loader !== keep && (!session || this.going.get(id)?.session === session)) this.over(id); }
   network(name: string, requestId: string, sessionId = this.sessionId): void {
@@ -252,28 +271,47 @@ export class Tab {
     // 부른 스크립트는 맨 안쪽 것만 본다. 바깥까지 보면 화면이 부른 광고와 기록 도구의 요청이 모두 이 사이트의 것이 된다.
     const by = (params.initiator?.stack?.callFrames as { url?: string }[] | undefined)?.find(one => one.url)?.url ?? params.initiator?.url;
     // 문서 요청의 프레임이 맨 바깥 화면이면 화면이 넘어가는 것이다(moving 이 본다).
-    const none = type === "Document" && frame === this.targetId || LOGGING.test(url.split("?")[0]!);
-    this.about.set(id, { type, frame, loader: String(params.loaderId ?? ""), path: url.split("?")[0]!, key: `${params.request?.method ?? "GET"} ${url} ${params.request?.postData === undefined ? "" : Bun.hash(String(params.request.postData))}`, near: !none && !!here && (site === here || siteOf(by) === here && siteOf(params.documentURL) === here), own: !none && !!site && site === siteOf(params.documentURL), told: false });
+    const from = siteOf(params.documentURL), loader = String(params.loaderId ?? ""), other = site !== here && OTHERS.test(site), none = type === "Document" && frame === this.targetId || other || LOGGING.test(url.split("?")[0]!);
+    if (frame === this.targetId && params.initiator?.type === "parser" && (type === "Script" || type === "Stylesheet") && !other) this.build(loader, type, site, from);
+    const caller = siteOf(by), near = !none && !!here && (site === here || from === here && (caller === here || !!site && site === caller && this.builds(loader, site)));
+    this.about.set(id, { type, at: Number(params.timestamp) || 0, frame, loader, path: url.split("?")[0]!, key: `${params.request?.method ?? "GET"} ${url} ${params.request?.postData === undefined ? "" : Bun.hash(String(params.request.postData))}`, near, far: !none && !near && !OTHERS.test(caller), own: !none && !!site && site === from, asks: params.initiator?.type === "preflight" ? String(params.initiator.requestId ?? "") : "", came: false, told: false });
   }
+  private build(loader: string, type: string, site: string, from: string): void {
+    let one = this.built.get(loader);
+    if (!one) { this.built.set(loader, one = { css: new Set(), js: new Map(), own: 0 }); if (this.built.size > 10) this.built.delete(this.built.keys().next().value!); }
+    if (site === from) { if (type === "Script") one.own++; } else if (site && !PUBLIC.test(site)) { if (type === "Stylesheet") one.css.add(site); else one.js.set(site, (one.js.get(site) ?? 0) + 1); }
+  }
+  /** 이 다른 사이트가 이 문서를 만드는 곳인가: 모양을 주거나, 스크립트를 여럿 주거나, 제 사이트의 스크립트도 모양을 주는 곳도 없는 화면에 스크립트를 준다. 광고와 기록 도구는 스크립트 하나로 들어온다. */
+  private builds(loader: string, site: string): boolean { const one = this.built.get(loader); return !!one && (one.css.has(site) || (one.js.get(site) ?? 0) >= MANY || !one.own && !one.css.size && one.js.has(site)); }
   /** 받은 답(받지 못했으면 status 0). 목록을 더 불러오다 실패한 것을 끝으로 잘못 알지 않게 센다. 알게 되기 전에 끝난 요청일 수 있으므로 network() 보다 먼저 부른다. */
   answered(type: string, status: number, requestId: string, mime = ""): void {
     if (STREAM.test(mime)) this.streams.add(requestId);
     const about = this.about.get(requestId);
+    if (about) about.came = true;
     // 스크립트가 받아 온 영상과 그림은 글이 되지 않는다. 보다가 그만두면 끊긴 것으로 온다(유튜브에서 봄).
-    if (about && /^(?:video|audio|image|font)\/|yt-ump/i.test(mime)) about.near = about.own = false;
+    if (about && /^(?:video|audio|image|font)\/|yt-ump/i.test(mime)) about.near = about.own = about.far = false;
     const key = about?.key ?? requestId, ok = status >= 100 && status < 400;
     if (ok) this.lostData.delete(key); else this.missedData(type, key, about, status < 100 || status >= 500 || status === 408 || status === 425 || status === 429 ? "again" : "never");
   }
-  canceled(type: string, requestId: string): void { const about = this.about.get(requestId); this.missedData(type, about?.key ?? requestId, about, "cut"); }
+  /** at 은 브라우저의 시계(초). 바쁜 Mac 에서는 소식이 몰려 와 우리 시계로 재면 짧아진다. */
+  canceled(type: string, requestId: string, at = 0): void {
+    const about = this.about.get(requestId), waited = about && !about.came && !this.endless(requestId) ? (at - about.at) * 1_000 : 0;
+    this.missedData(type, about?.key ?? requestId, about, waited >= GAVE_UP_MS && waited < HANGING_MS ? "again" : "cut");
+  }
+  /** 서버가 오류를 줬다. 화면은 아직 모를 수 있다. */
+  refused(requestId: string, status: number): void { const id = this.about.get(requestId)?.asks || requestId; if (this.going.has(id)) this.refusals.set(id, status); }
+  /** 규칙(CORS)에 막혀 화면이 받지 못했다. 늘 거절되는 요청은 실패가 아니지만, 앞단 서버가 준 502 에 허락하는 머리글이 빠져서 막힌 것은 받지 못한 자료다. */
+  walled(type: string, requestId: string): void { const status = this.refusals.get(requestId); if (status) this.answered(type, status, requestId); }
   private missedData(type: string, key: string, about: About | undefined, why: "again" | "never" | "cut"): void {
-    // 광고와 방문 기록이 실패한 것은 화면의 글과 관계없다. 무엇인지 모르면 센다.
-    if (type !== "XHR" && type !== "Fetch" || about && !about.near && !(about.own && this.big.has(about.frame))) return;
-    this.lostData.set(key, { at: ++this.marks, why });
+    // 광고와 방문 기록이 실패한 것은 화면의 글과 관계없다. 갈래를 아직 모르면 센다. 다른 주소의 것은 따로 센다: 글이 빠졌는지 알 수 없다.
+    if (type !== "XHR" && type !== "Fetch") return;
+    const sure = !about || about.near || about.own && this.big.has(about.frame);
+    if (sure || about.far && this.shown(about)) this.lostData.set(key, { at: ++this.marks, why, far: !sure });
   }
   /** since 뒤에 받지 못하고 아직도 받지 못한 자료. cut 이면 취소된 것도 센다. */
   losses(since: number, cut: boolean): Losses {
-    const found = [...this.lostData].filter(([, one]) => one.at > since && (cut || one.why !== "cut"));
-    return { again: found.filter(([, one]) => one.why !== "never").length, never: found.filter(([, one]) => one.why === "never").length, keys: found.map(([key]) => key) };
+    const all = [...this.lostData].filter(([, one]) => one.at > since && (cut || one.why !== "cut")), found = all.filter(([, one]) => !one.far);
+    return { far: all.length - found.length, again: found.filter(([, one]) => one.why !== "never").length, never: found.filter(([, one]) => one.why === "never").length, keys: found.map(([key]) => key) };
   }
   event({ method, params, sessionId }: CdpEvent): void {
     switch (method) {
@@ -289,7 +327,7 @@ export class Tab {
         // 앞 화면이 보내던 요청은 끝났다는 소식이 오지 않기도 한다.
         if (params.frame.id === this.targetId) {
           if (this.lostData.size) { this.keptLosses.set(this.doc, [...this.lostData]); if (this.keptLosses.size > 10) this.keptLosses.delete(this.keptLosses.keys().next().value!); }
-          this.going.clear(); this.about.clear(); this.streams.clear(); this.hanging.clear(); this.given.clear(); this.lostData.clear(); this.lostFrames.clear(); this.sockets.clear(); this.big = new Set();
+          this.going.clear(); this.about.clear(); this.streams.clear(); this.hanging.clear(); this.given.clear(); this.refusals.clear(); this.lostData.clear(); this.lostFrames.clear(); this.sockets.clear(); this.big = new Set();
           this.page++; this.start = this.marks; this.doc = String(params.frame.loaderId ?? "");
           if (params.type === "BackForwardCacheRestore") { this.start = 0; for (const [key, one] of this.keptLosses.get(this.doc) ?? []) this.lostData.set(key, one); }
           this.asked = null; this.at = `${params.frame.url ?? ""}${params.frame.urlFragment ?? ""}`;

@@ -1290,6 +1290,11 @@ const STOPPED_INPUT_SCHEMA = `CREATE TABLE IF NOT EXISTS stopped_inputs (
      state_json TEXT NOT NULL,
      updated_at TEXT NOT NULL
    )`;
+/** 0.5.0: 비서 AI 자동 전환의 기록(secretary-auto-store.ts). 비서가 다른 AI 를 빌린 채 옛 서버로 되돌려도, 옛 서버는 이 표를 모른 채 명부에 적힌 AI 로 이어 간다. */
+const AI_SWITCH_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS secretary_ai_switches (project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS secretary_ai_episodes (id TEXT PRIMARY KEY, state_json TEXT NOT NULL)`,
+];
 /** 열은 실패하면 서버가 뜨지 않는다(글을 쓰고 읽을 때 늘 본다). 색인·표는 만들지 못해도 뜨고 다음 시작 때 다시 한다. */
 export function ensureSecretarySchema(db: Database): string[] {
   db.transaction(() => {
@@ -1299,7 +1304,7 @@ export function ensureSecretarySchema(db: Database): string[] {
     }
   })();
   const failed: string[] = [], why = new Set<string>();
-  for (const sql of [...SECRETARY_SCHEMA, STOPPED_INPUT_SCHEMA]) {
+  for (const sql of [...SECRETARY_SCHEMA, STOPPED_INPUT_SCHEMA, ...AI_SWITCH_SCHEMA]) {
     try { db.exec(sql); }
     catch (error) { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); why.add(dbErrorCode(error)); }
   }

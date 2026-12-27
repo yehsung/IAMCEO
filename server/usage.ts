@@ -702,7 +702,7 @@ export function readUsageLimits(db: Database, now = Date.now(), { keepReset = fa
 /** 초기화됐거나 초기화 시각을 모르는 한도는 이만큼 못 보면 보이지 않는다: 쓰지 않게 된 도구나 더는 오지 않는 창이 '초기화됨'으로 남지 않게. */
 const LIMIT_SEEN_MS = 3 * 86_400_000;
 /** 창의 길이(분). Gemini 는 길이를 알려 주지 않아 묶음 ID 의 끝으로 안다(gemini-quota.ts). 모르면 null. */
-function limitMinutes({ provider, window, windowMinutes }: UsageLimitWindow): number | null {
+export function limitMinutes({ provider, window, windowMinutes }: UsageLimitWindow): number | null {
   if (windowMinutes !== null || provider !== "gemini") return windowMinutes;
   return /-5h$/i.test(window) ? 300 : /-weekly$/i.test(window) ? 10_080 : null;
 }

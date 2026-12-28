@@ -46631,6 +46631,74 @@
         }
       }
     },
+    "server.text.chat.secretary_ai_unopened_at" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{from} reached its usage limit, and I can't answer with {to} right now either. I'll try again in a little while, and I'll continue when the {from} limit resets on {at}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{from} 사용 한도가 찼는데 지금은 {to:으로}도 답할 수 없어요. 조금 뒤에 다시 시도하고, {at}에 {from} 한도가 풀리면 이어서 답할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_ai_unopened" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{from} reached its usage limit, and I can't answer with {to} right now either. I'll try again in a little while, and I'll continue when the {from} limit resets."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{from} 사용 한도가 찼는데 지금은 {to:으로}도 답할 수 없어요. 조금 뒤에 다시 시도하고, {from} 한도가 풀리면 이어서 답할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_ai_relapsed_at" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The {from} usage limit hasn't reset yet, so I'm answering with {to} again. I'll go back to {from} when it resets on {at}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{from} 사용 한도가 아직 풀리지 않아서 다시 {to:으로} 답할게요. {at}에 한도가 풀리면 {from:으로} 돌아가요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_ai_relapsed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The {from} usage limit hasn't reset yet, so I'm answering with {to} again. I'll go back to {from} when it resets."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{from} 사용 한도가 아직 풀리지 않아서 다시 {to:으로} 답할게요. 한도가 풀리면 {from:으로} 돌아가요."
+          }
+        }
+      }
+    },
     "server.text.chat.secretary_ai_drained_at" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

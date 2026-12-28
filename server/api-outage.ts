@@ -725,7 +725,7 @@ export class ApiRecovery {
   /**
    * 사용 한도로 멈춘 팀장을 보류하고 카드에 올린다. hint.resetsAt: 화면·글 밖에서 안 초기화 시각(Gemini 상태줄의 한도 묶음). 메뉴의 시각 다음, 글 속 시각보다 먼저 쓴다.
    */
-  usageFailure(member: Member, raw: string, menu: UsageMenu | null = null, errorKey?: string, hint: { resetsAt?: string | null } = {}): void {
+  usageFailure(member: Member, raw: string, menu: UsageMenu | null = null, errorKey?: string, hint: { resetsAt?: string | null; /** 이미 아는 한도를 다시 거는 것이다. 때를 모르면 모르는 대로 두고 글을 다시 읽지 않는다. */ known?: boolean } = {}): void {
     const store = this.options.store;
     const fresh = !this.usageLimited(member.id);
     const hinted = hint.resetsAt && Number.isFinite(Date.parse(hint.resetsAt)) ? new Date(Date.parse(hint.resetsAt)).toISOString() : null;
@@ -734,7 +734,7 @@ export class ApiRecovery {
       const group = this.groups().find(g => g.cli === member.cli && g.members.some(m => m.memberId === member.id)) ?? (this.options.quiet?.(member) ? this.quietGroup(member.cli) : this.cardGroup(member));
       let limited = group.members.find(m => m.memberId === member.id);
       if (!menu && errorKey && limited?.errorKey === errorKey) return;
-      if (!limited) { limited = { memberId: member.id, fingerprint: menu?.fingerprint ?? null, raw, resetsAt: menu?.resetsAt ?? hinted ?? parseUsageReset(raw, this.now()), resumeId: null, awaitingResult: false, autoAttempted: null, failure: null, limitedAt: new Date(this.now()).toISOString() }; group.members.push(limited);
+      if (!limited) { limited = { memberId: member.id, fingerprint: menu?.fingerprint ?? null, raw, resetsAt: menu?.resetsAt ?? hinted ?? (hint.known ? null : parseUsageReset(raw, this.now())), resumeId: null, awaitingResult: false, autoAttempted: null, failure: null, limitedAt: new Date(this.now()).toISOString() }; group.members.push(limited);
         if (limited.resetsAt && !hinted && resetJustPassed(raw, this.now())) limited.checkSoon = true; }
       else {
         const before = limited.resetsAt;
@@ -754,6 +754,8 @@ export class ApiRecovery {
         // Relative reset text is parsed once per occurrence, never moved forward by polling.
         // A failed continuation is a new occurrence, so its text is read again.
         if (!known) limited.resetsAt = menu?.resetsAt ?? hinted ?? (again ? parseUsageReset(raw, this.now()) ?? limited.resetsAt : limited.resetsAt ?? parseUsageReset(raw, this.now()));
+        // 0.5.0: 비서가 적힌 때가 지난 뒤 이어 봤는데 또 같은 글로 막혔다. 그 시각은 풀리는 때가 아니다. 내일로 미루지 않고 때를 모르는 한도로 기다린다.
+        if (again && member.kind === "secretary" && !menu && !hinted && limited.resetsAt && (Date.parse(limited.resetsAt) <= this.now() || resetJustPassed(raw, this.now()) && !/week/i.test(raw))) { limited.resetsAt = null; delete limited.checkSoon; }
         // 처음 알게 된 시각이 방금 지난 때면(서버가 꺼진 사이 풀렸을 수 있다) 내일을 기다리기 전에 곧 한 번 해 본다.
         if (passed && !before) limited.checkSoon = true;
         // 새 초기화 시각이 나왔으면 그 시각에 맞춰 처음부터 다시 센다.
@@ -796,8 +798,8 @@ export class ApiRecovery {
   /** 한도의 때를 재는 시계. */
   clock(): number { return this.now(); }
   /** 이 팀장이 기다리는 한도. 없으면 null. */
-  limitOf(memberId: string): { cli: CliProvider; raw: string; resetsAt: string | null; decisionId: string | null } | null {
-    for (const g of this.groups()) for (const m of g.members) if (m.memberId === memberId) return { cli: g.cli, raw: m.raw, resetsAt: m.resetsAt, decisionId: g.decisionId || null };
+  limitOf(memberId: string): { cli: CliProvider; raw: string; resetsAt: string | null; decisionId: string | null; checkSoon?: true } | null {
+    for (const g of this.groups()) for (const m of g.members) if (m.memberId === memberId) return { cli: g.cli, raw: m.raw, resetsAt: m.resetsAt, decisionId: g.decisionId || null, ...(m.checkSoon ? { checkSoon: true as const } : {}) };
     return null;
   }
   /** 카드 없이 기다리던 비서를 한도 카드에 올린다(없으면 카드를 만든다). 이미 카드에 있으면 선택지만 다시 쓴다. 그 카드의 id 를 준다. */

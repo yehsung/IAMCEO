@@ -7,7 +7,7 @@ export const NOT_AI_NOTICE = "secretary_ai_json IS NULL";
 
 const COMPANY: Record<CliProvider, string> = { claude: "Anthropic", codex: "OpenAI", gemini: "Google" };
 
-export type AiNotice = "switched" | "returned" | "extended" | "went_back" | "kept" | "ask" | "waited" | "soon" | "all_limited" | "unavailable" | "drained";
+export type AiNotice = "switched" | "returned" | "extended" | "went_back" | "kept" | "ask" | "waited" | "soon" | "all_limited" | "unavailable" | "unopened" | "drained" | "relapsed";
 /** 앞은 풀리는 때를 알 때, 뒤는 모를 때. */
 const CODES = {
   switched: ["chat.secretary_ai_switched_at", "chat.secretary_ai_switched"],
@@ -21,12 +21,14 @@ const CODES = {
   soon: ["chat.secretary_ai_soon", "chat.secretary_ai_soon"],
   all_limited: ["chat.secretary_ai_all_limited_at", "chat.secretary_ai_all_limited"],
   unavailable: ["chat.secretary_ai_unavailable_at", "chat.secretary_ai_unavailable"],
+  unopened: ["chat.secretary_ai_unopened_at", "chat.secretary_ai_unopened"],
   drained: ["chat.secretary_ai_drained_at", "chat.secretary_ai_drained"],
+  relapsed: ["chat.secretary_ai_relapsed_at", "chat.secretary_ai_relapsed"],
 } as const;
 
 /** 알림이 가를 때 쓰는 이름. note 는 어느 기기에도 알리지 않는 글이다. */
 export const NOTICE_EVENT: Record<AiNotice, MessageSecretaryAi["event"]> = {
-  switched: "switched", returned: "returned", ask: "ask", all_limited: "stuck", unavailable: "stuck", drained: "stuck",
+  switched: "switched", returned: "returned", ask: "ask", all_limited: "stuck", unavailable: "stuck", unopened: "stuck", drained: "stuck", relapsed: "switched",
   extended: "note", went_back: "note", kept: "note", waited: "note", soon: "note",
 };
 

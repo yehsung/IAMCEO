@@ -18,10 +18,12 @@ import { BROWSER_LIMITS, type OwnBrowser } from "./browser.ts";
 import { appScheme, teamUrl } from "./guard.ts";
 import { pageFacts, pageRest, pageSize, pageWords, peekEnd, scrollBack, scrollOnce, type FrameFacts } from "./page-facts.ts";
 import { guardText, PAGE_MAX, pageDiff, pageFind, pagePart, pageText, siteText, type PageLine, type PageText } from "./page-text.ts";
+import { again, appends, around, dialogReply, joined, joinPage, labels, leapt, slide, turnAt, turnOf, UPLOAD, uploadable, type Known, type Turn } from "./moves.ts";
+import { pageAccepts, pageBeside, pageGrabs, pageSpot, type Spot } from "./page-moves.ts";
 import { CdpError } from "./pipe.ts";
 import type { Losses, Tab, TabDownload } from "./tab.ts";
 
-export const TEAM_LIMITS = { together: 6, tabs: 12, daemons: 12, /** 턴이 이어지는 직원의 탭은 이만큼 쓰지 않았을 때만 자리를 내준다. */ staleMs: 60_000, /** 새 화면의 자료가 아직 오는 중이면 더 기다리는 시간, 오는 중이라고 말한 뒤에 다시 읽을 때 기다리는 시간. */ comingMs: 2_000, againMs: 5_000, queueMs: 20_000, callMs: 40_000, prepareMs: 20_000, freezeMs: 15_000, daemonMs: 3 * 60_000, tabMs: 7 * 60_000, downloadMs: 30_000, steps: 20, scrolls: 20, scrollMs: 20_000, readMs: 25_000, /** 부름 하나를 이 안에 끝내려 한다(차례·준비·동작·내려받기·읽기가 나눠 쓴다). */ wholeMs: 115_000, /** 넘을 수 없는 끝. Codex 가 도구를 기다리는 시간(providers.ts 의 180초)보다 짧아야 한다. */ cutMs: 150_000, asks: 20, acceptMs: 60_000 } as const;
+export const TEAM_LIMITS = { together: 6, tabs: 12, daemons: 12, /** 턴이 이어지는 직원의 탭은 이만큼 쓰지 않았을 때만 자리를 내준다. */ staleMs: 60_000, /** 새 화면의 자료가 아직 오는 중이면 더 기다리는 시간, 오는 중이라고 말한 뒤에 다시 읽을 때 기다리는 시간. */ comingMs: 2_000, againMs: 5_000, queueMs: 20_000, callMs: 40_000, prepareMs: 20_000, freezeMs: 15_000, daemonMs: 3 * 60_000, tabMs: 7 * 60_000, downloadMs: 30_000, steps: 20, scrolls: 20, scrollMs: 20_000, readMs: 25_000, /** 부름 하나를 이 안에 끝내려 한다(차례·준비·동작·내려받기·읽기가 나눠 쓴다). */ wholeMs: 115_000, /** 넘을 수 없는 끝. Codex 가 도구를 기다리는 시간(providers.ts 의 180초)보다 짧아야 한다. */ cutMs: 150_000, asks: 20, acceptMs: 60_000, /** 한 부름에 넘기는 쪽과 그 시간. */ pages: 60, pagesMs: 80_000, chooserMs: 3_000 } as const;
 
 export interface TeamPort {
   browser: OwnBrowser;
@@ -62,11 +64,11 @@ const WORDS_MAX = 4_000_000, HEAVY = "화면이 너무 커서 글만 읽었다. 
 /** 이보다 작은 화면의 구조가 오지 않으면 화면이 큰 것이 아니라 데몬이 멈춘 것이다. */
 const SMALL = 5_000, NO_TREE = "화면의 구조를 받지 못해 글만 읽었다. 번호가 없어 누를 수 없고, 칸의 값·체크·그림의 뜻도 빠져 있다. 조금 뒤 read 로 다시 읽는다";
 /** 누르거나 보낸 뒤에 결과를 보지 못했을 때. 화면이 없으면 다시 열어서, 있으면 그대로 읽어서 확인한다. */
-const MAYBE = "누르거나 보낸 것은 이미 됐을 수 있다. 다시 하기 전에 open 으로 열어 확인한다", UNSURE = "누르지 못했다고 나왔지만 이미 됐을 수 있다. 다시 하기 전에 read 로 확인한다", UNSURE_TYPE = "쓰지 못했다고 나왔지만 이미 됐을 수 있다. 다시 하기 전에 read 로 확인한다";
+const MISSED = "누르지 못했다. read 로 확인한다", MAYBE = "누르거나 보낸 것은 이미 됐을 수 있다. 다시 하기 전에 open 으로 열어 확인한다", UNSURE = "누르지 못했다고 나왔지만 이미 됐을 수 있다. 다시 하기 전에 read 로 확인한다", UNSURE_TYPE = "쓰지 못했다고 나왔지만 이미 됐을 수 있다. 다시 하기 전에 read 로 확인한다";
 const BARRED = "이 Mac 이나 집 안을 가리키는 주소라 열지 않았다", SLOW = "사이트가 아직 다 뜨지 않았다. 지금까지 나온 것을 읽었다. 빠진 것이 있으면 read 로 다시 읽는다";
 const COMING = "아직 자료를 불러오는 중이라 빠진 것이 있을 수 있다. read 로 다시 읽는다", ASKED = "사이트가 아직 답을 기다리는 중이다. 다시 누르지 말고 read 로 확인한다";
 const NO_TAB = "열어 둔 화면이 없다. open 으로 연다", GONE_REF = "그 번호의 것이 없어졌다. read 로 다시 읽는다", SECRET = "비밀번호·인증번호·카드 칸에는 쓰지 않는다. 로그인이면 site_login 을 부른다";
-const NO_FILE = "이 도구로는 파일을 올릴 수 없다. 대표에게 부탁할 일로 보고한다", appSaid = (scheme: string): string => `다른 앱을 여는 주소(${scheme}:)라 열지 않았다. 앱이 꼭 필요하면 대표에게 부탁할 일로 보고한다`;
+const NO_FILE = "파일을 고르는 단추라 창을 띄우지 않았다. 올릴 파일이 있으면 upload 에 이 번호와 files 를 적는다", appSaid = (scheme: string): string => `다른 앱을 여는 주소(${scheme}:)라 열지 않았다. 앱이 꼭 필요하면 대표에게 부탁할 일로 보고한다`;
 
 /** AI 에게 마지막으로 준 화면. tail 은 그때 함께 한 말: 그대로면 되풀이하지 않는다. */
 interface Given { words?: string; target: string; url: string; title: string; tail: string; key: string; at: number; lines: PageLine[] }
@@ -82,8 +84,10 @@ interface Seat {
   /** 탭마다 agent-browser 가 마지막에 준 구조. 바뀐 곳만 온 답을 여기에 붙인다. */
   trees: Map<string, { revision: number; lines: string[] }>;
   /** 마지막에 읽은 구조의 번호 → 역할·주소·비밀 칸인가. */
-  refs: Map<string, { role: string; url: string; secret: boolean }>;
+  refs: Map<string, { role: string; url: string; secret: boolean } & Known>;
   given: Given | null;
+  /** 보이는 줄만 두는 목록을 끝까지 모을 때 본 번호들. 그 줄이 지금 화면에 없어도 찾아가 누를 수 있다. */
+  kept: { target: string; page: number; lines: PageLine[]; refs: Map<string, Known> } | null;
   /** 내리면 더 불러오거나 바뀌는 화면인가(열 때 맨 아래를 한 번 본다). */
   more: { url: string; /** 어느 탭의 몇 번째 문서인가. */ target: string; page: number; is: boolean; /** 이 화면으로 넘어온 때. 그 뒤로 받지 못한 것이 있으면 빠진 것이 있다. */ since: Mark } | null;
   /** 받지 못한 것이 있다고 말한 화면과 그 자료의 주소. 다시 열어도 같으면 또 열라고 하지 않는다. */
@@ -105,6 +109,8 @@ interface View { tab: Tab; url: string; title: string; page: PageText; facts: Fr
 class Call {
   readonly notes: string[] = [];
   accept = false;
+  /** 되묻는 창마다 차례로 할 답. 적어 둔 것이 있으면 그 밖의 물음은 확인하지 않는다. */
+  answers: string[] | null = null;
   asks = 0;
   /** 끝났거나 멈췄다. */
   over = false;
@@ -192,7 +198,7 @@ export class BrowserTeam {
   }
   private seat(member: TeamMember): Seat {
     let seat = this.seats.get(member.id);
-    if (!seat) this.seats.set(member.id, seat = { memberId: member.id, cwd: member.cwd, daemon: null, link: null, target: "", trees: new Map(), refs: new Map(), given: null, more: null, short: null, heavy: "", said: "", call: null, late: 0, tail: Promise.resolve(), running: false, idleAt: Date.now(), usedAt: Date.now(), freeze: null });
+    if (!seat) this.seats.set(member.id, seat = { memberId: member.id, cwd: member.cwd, daemon: null, link: null, target: "", trees: new Map(), refs: new Map(), given: null, kept: null, more: null, short: null, heavy: "", said: "", call: null, late: 0, tail: Promise.resolve(), running: false, idleAt: Date.now(), usedAt: Date.now(), freeze: null });
     seat.cwd = member.cwd;
     this.timer ??= setInterval(() => this.tidy(), 15_000);
     this.timer.unref?.();
@@ -256,8 +262,11 @@ export class BrowserTeam {
     for (const [i, step] of steps.entries()) {
       try {
         if (Date.now() > until) throw new Say("시간이 다 됐다");
-        call.accept = !!step.accept; seat.late = 0;
+        call.accept = !!step.accept; call.answers = step.answers ? [...step.answers] : null; seat.late = 0;
+        const asks = call.asks;
         opened = await this.step(seat, step, call, until);
+        if (call.asks > asks || call.answers) await this.answered(seat, call, until);
+        if (call.answers?.length) notes.push(`되묻는 창이 적어 둔 답보다 적었다. 쓰지 않은 답 ${call.answers.length}개`);
       } catch (error) {
         if (!(error instanceof Say) || error instanceof Lost) { if (i) call.notes.push(`앞의 ${i}개는 했고 ${i + 1}번째(${step.action})를 하다 멈췄다`); throw error; }
         if (steps.length === 1) throw error;
@@ -265,7 +274,8 @@ export class BrowserTeam {
         break;
       }
     }
-    if (call.accept) seat.late = Date.now() + this.limits.acceptMs;
+    this.alerts(seat, call);
+    if (call.accept && !call.answers) seat.late = Date.now() + this.limits.acceptMs;
     if (args.action === "shot") { const said = await this.shot(seat); return [...notes, said].join("\n"); }
     if (failed) notes.unshift(failed); else if (args.steps) notes.unshift(`${steps.length}개를 모두 했다`);
     const tab = this.tab(seat);
@@ -273,8 +283,18 @@ export class BrowserTeam {
     await this.files(seat, tab, call, steps.length > 0);
     // 파일을 주는 주소였다. 앞 화면을 저장하거나 거기서 찾아 주면 그 파일의 것으로 안다.
     if (!opened && steps.at(-1)?.action === "open" && !failed && (args.save || args.find !== undefined || args.all)) return [...notes, ...(args.find === undefined ? [] : ["파일 안은 찾지 않았다. 파일을 열어 본다"])].join("\n");
+    if (args.next !== undefined) return this.pages(seat, call, args, opened);
     if (args.all) return this.everything(seat, call, args, opened);
     return this.show(seat, args, call, steps.length > 0, opened);
+  }
+  /** 창 하나에 답하면 다음 창이 뜬다. 누른 일이 다 끝나야 답을 돌려주는 물음을 걸어 두고, 그동안 pump 가 창마다 답한다. 여기서 기다리지 않으면 다음 동작이 남은 창에 엉뚱한 답을 한다. */
+  private async answered(seat: Seat, call: Call, until: number): Promise<void> {
+    const tab = this.tab(seat);
+    if (!tab || tab.closed) return;
+    let over = false;
+    void tab.send("Runtime.evaluate", { expression: "0" }).catch(() => undefined).then(() => { over = true; tab.wake(); });
+    while (!over && !tab.closed && !call.over && Date.now() < until) await tab.changed(250);
+    await tab.quiet(1_500, STILL);
   }
   /** 부름이 이어지는 내내 되묻는 창에 답한다. 그러지 않으면 화면이 멈춰 어떤 읽기도 끝나지 않는다. */
   private async pump(seat: Seat, call: Call): Promise<void> {
@@ -306,16 +326,17 @@ export class BrowserTeam {
     if (step.action === "open") return this.open(seat, step.url!, call, until);
     const tab = await this.awake(seat);
     if (step.action === "back") { await this.back(seat, tab, until, call); return false; }
-    const ref = /^\[?@?e?(\d+)\]?$/.exec(step.n?.trim() ?? "")?.[1], id = `e${ref}`, at = seat.refs.get(id);
+    if (step.action === "drag" && /^\[?g\d+\]?$/.test(step.n?.trim() ?? "")) { this.begin(tab, call); await this.drag(seat, tab, call, step, step.n!.trim()); return this.after(seat, tab, call, until); }
+    const ref = /^\[?@?e?(\d+)\]?$/.exec(step.n?.trim() ?? "")?.[1];
     if (!ref) throw new Say("n 에는 화면에 보인 번호를 적는다(예: e12)");
+    const id = seat.refs.has(`e${ref}`) ? `e${ref}` : await this.seek(seat, tab, call, `e${ref}`) ?? `e${ref}`, at = seat.refs.get(id);
     if (!at) throw new Say(seat.refs.size ? GONE_REF : seat.given?.words ? seat.given.words : "먼저 read 로 화면을 읽고 번호를 쓴다");
     const selector = `@${id}`;
-    const before = call.sent;
+    const shown = [...seat.refs.values()], before = call.sent, files = step.action === "upload" ? this.uploads(seat, step.files ?? []) : null;
     let reply: AgentReply, pressed = false;
-    tab.denied = false; tab.chooser = false; tab.lost = ""; tab.tried = "";
-    call.before = { tab, page: tab.page, marks: tab.marks, ids: tab.pending() }; call.net = this.port.browser.network();
-    if (call.first?.tab !== tab || call.first.page !== tab.page) call.first = call.before;
-    if (step.action === "click") {
+    this.begin(tab, call);
+    if (step.action === "drag") { await this.drag(seat, tab, call, step, selector); return this.after(seat, tab, call, until); }
+    if (step.action === "click" || files) {
       const scheme = appScheme(at.url);
       if (scheme) throw new Say(`다른 앱을 여는 링크(${scheme}:)라 누르지 않았다: ${siteText(at.url).slice(0, 200)}`);
       reply = await this.ask(seat, call, { action: "click", selector });
@@ -325,6 +346,14 @@ export class BrowserTeam {
       reply = await this.ask(seat, call, { action: "fill", selector, value: step.text ?? "" }, true);
       if (reply.success && step.enter) { pressed = true; reply = await this.ask(seat, call, { action: "press", key: "Enter" }); }
     }
+    // 보이게 내리는 동안 목록을 다시 그려 번호가 바뀐 것: 역할과 둘레의 글까지 같은 것이 하나뿐이면 그것을 누른다. 누르기 전에 그만둔 것이 확실할 때만 한다.
+    for (let i = 0; i < 2 && !reply.success && !tab.closed && at.around && (step.action === "click" || files) && [GONE_REF, MISSED].includes(this.why(seat, step, reply) ?? ""); i++) {
+      call.sent = before; await tab.quiet(600, STILL); await this.look(seat, call);
+      const same = again(seat.refs, at, shown);
+      if (!same || this.tab(seat) !== tab) break;
+      this.begin(tab, call);
+      reply = await this.ask(seat, call, { action: "click", selector: `@${same}` });
+    }
     if (!reply.success) {
       // 그사이 화면이 죽거나 닫혔다. 데몬은 '없다'고만 답하지만 이미 눌렸을 수 있다.
       if (tab.closed) throw new Lost();
@@ -332,14 +361,86 @@ export class BrowserTeam {
       if (why) call.sent = before;
       throw new Say(why ?? (step.action === "type" && !pressed ? UNSURE_TYPE : UNSURE));
     }
-    if (tab.chooser) throw new Say(NO_FILE);
+    if (files) await this.upload(tab, call, files); else if (tab.chooser) throw new Say(NO_FILE);
+    return this.after(seat, tab, call, until);
+  }
+  /** 모을 때 보았지만 지금은 화면에 없는 줄을 맨 위부터 내려가며 찾는다. 역할과 둘레의 글이 같은 것이 하나일 때만 그 번호를 준다. */
+  private async seek(seat: Seat, tab: Tab, call: Call, id: string): Promise<string | null> {
+    const want = seat.kept?.refs.get(id);
+    if (!want || seat.kept!.target !== tab.targetId || seat.kept!.page !== tab.page) return null;
+    const here = () => again(seat.refs, want, seat.kept!.refs.values());
+    const move = async (top: boolean) => { const [frame] = await tab.frames(); const got = frame ? await tab.run(frame, scrollOnce, top, false) : { end: true }; await tab.quiet(600, 60); await this.look(seat, call); return got.end; };
+    let found = here();
+    if (!found) await move(true);
+    for (const stop = call.within(this.limits.scrollMs); !(found = found ?? here()) && Date.now() < stop;) if (await move(false)) { found = here(); break; }
+    return found;
+  }
+  /** 동작 바로 앞의 모습을 적어 둔다. */
+  private begin(tab: Tab, call: Call): void {
+    tab.denied = false; tab.chooser = null; tab.lost = ""; tab.tried = "";
+    call.before = { tab, page: tab.page, marks: tab.marks, ids: tab.pending() }; call.net = this.port.browser.network();
+    if (call.first?.tab !== tab || call.first.page !== tab.page) call.first = call.before;
+  }
+  /** 동작 뒤에 화면이 넘어가면 다 뜰 때까지 본다. */
+  private async after(seat: Seat, tab: Tab, call: Call, until: number): Promise<false> {
     let now = this.tab(seat);
     // 파일을 주는 새 창은 빈 채로 남는다. 닫고 앞 화면을 본다.
     if (now && now !== tab && now.openerId && now.downloads.size && !/^https?:/.test(await now.url().catch(() => ""))) { await this.port.browser.dropTab(now); now = this.tab(seat); }
     // 넘어가는 화면이면 다 뜬 뒤에 읽는다.
-    if (now !== tab || now?.moving || now.busy) { if (now) await this.arrive(now, call, Math.min(15_000, until - Date.now()), now === tab ? call.before.page : 0); if (now?.denied || now?.lost) await this.refuse(seat, now, until); return false; }
+    if (now !== tab || now?.moving || now.busy) { if (now) await this.arrive(now, call, Math.min(15_000, until - Date.now()), now === tab ? call.before!.page : 0); if (now?.denied || now?.lost) await this.refuse(seat, now, until); return false; }
     if (now.denied || now.lost) await this.refuse(seat, now, until);
     return false;
+  }
+  /** 끌어다 놓거나, 손잡이면 값을 맞춘다. from 은 g 번호나 데몬의 번호(@e12). */
+  private async drag(seat: Seat, tab: Tab, call: Call, step: BrowserStep, from: string): Promise<void> {
+    const [frame] = await tab.frames(), to = step.to!.trim();
+    if (!frame) throw new Lost();
+    const spot = async (which: string, scroll: boolean): Promise<Spot | null> => {
+      if (which.startsWith("@")) {
+        if (scroll) await this.ask(seat, call, { action: "scrollintoview", selector: which });
+        const box = (await this.ask(seat, call, { action: "boundingbox", selector: which })).data as { x: number; y: number; width: number; height: number } | undefined, view = await tab.viewport();
+        return box && typeof box.x === "number" ? { x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width, height: box.height, wide: view.width, tall: view.height } : null;
+      }
+      const got = await tab.run(frame, pageSpot, which, scroll);
+      if (typeof got === "number") throw new Say(`"${siteText(which)}" 가 든 곳이 ${got}군데라 놓지 않았다. 그곳에만 있는 글이나 번호를 적는다`);
+      return got;
+    };
+    const sent = call.sent, seen = (at: Spot) => at.x >= 0 && at.y >= 0 && at.x <= at.wide && at.y <= at.tall, start = await spot(from, true);
+    call.sent = sent;
+    if (!start || !seen(start)) throw new Say(GONE_REF);
+    if (from.startsWith("@") && seat.refs.get(from.slice(1))?.role === "slider") {
+      call.sent = true;
+      const why = await slide(tab, frame, start, to);
+      if (why) throw new Say(siteText(why));
+      return;
+    }
+    const target = /^\[?(e\d+)\]?$/.exec(to)?.[1], where = target ? `@${target}` : to;
+    if (target && !seat.refs.has(target)) throw new Say(GONE_REF);
+    // 놓을 곳이 없는 것을 먼저 안다: 잡았다가 도로 놓는 것도 화면에는 동작이다.
+    if (!await spot(where, false)) throw new Say(`놓을 곳을 찾지 못했다: "${siteText(to)}". 번호나 그곳에 보이는 글을 적는다`);
+    call.sent = true;
+    const done = await tab.drag(start, async () => { let at = await spot(where, false); if (at && !seen(at)) at = await spot(where, true); return at && seen(at) ? at : null; },
+      start => tab.run(frame, pageAccepts, start).catch(() => null), at => tab.run(frame, pageBeside, target ? "" : where, at.x, at.y).catch(() => []));
+    if (done === "gone") { call.sent = sent; throw new Say("잡은 뒤에 놓을 곳이 없어져 도로 놓았다. read 로 확인한다"); }
+    if (done === "refused") { call.sent = sent; throw new Say(`"${siteText(to)}" 자리는 끌어온 것을 받지 않아 도로 놓았다. 옮기지 않았다. 놓을 칸 안에 보이는 다른 글이나 번호(칸에 이미 있는 것의 g 번호도 된다)를 to 에 적는다`); }
+    await tab.quiet(1_500, STILL);
+    // 마우스로 만든 끌기는 받았는지 알 길이 없다. 제자리로 돌아왔으면 그렇게 말한다.
+    if (done === "mouse") { const now = await spot(from, false).catch(() => null); if (now && Math.hypot(now.x - start.x, now.y - start.y) < 4) call.notes.push("끈 것이 제자리로 돌아왔다. 놓이지 않았을 수 있다"); }
+  }
+  private uploads(seat: Seat, raw: readonly string[]): { path: string; bytes: number }[] {
+    const got = raw.map(one => uploadable(seat.cwd, one)), bad = got.filter(one => typeof one === "string");
+    if (bad.length) throw new Say(bad.join(". "));
+    const files = got as { path: string; bytes: number }[];
+    if (files.reduce((n, one) => n + one.bytes, 0) > UPLOAD.bytes) throw new Say(`한 번에 ${UPLOAD.bytes / 1024 / 1024}MB 까지만 올린다`);
+    return files;
+  }
+  private async upload(tab: Tab, call: Call, files: readonly { path: string; bytes: number }[]): Promise<void> {
+    for (const until = Date.now() + this.limits.chooserMs; !tab.chooser && !tab.closed && Date.now() < until;) await tab.changed(until - Date.now());
+    if (!tab.chooser) throw new Say("눌렀지만 파일을 고르는 창이 열리지 않았다. 파일 선택 단추의 번호인지 read 로 확인한다");
+    if (!tab.chooser.many && files.length > 1) throw new Say("파일을 하나만 받는 칸이다. 하나씩 올린다");
+    await tab.choose(files.map(one => one.path));
+    call.notes.push(`파일을 골라 넣었다: ${files.map(one => `${basename(one.path)} (${size(one.bytes)})`).join(", ")}. 올리는 단추가 따로 있으면 눌러야 보내진다`);
+    await tab.quiet(1_500, STILL);
   }
   /** 넘어가는 화면이면 다 뜨거나 글이 다 나올 때까지 기다린다. was 는 넘어가기 앞의 문서다. */
   private async arrive(tab: Tab, call: Call, ms: number, was: number): Promise<void> {
@@ -373,9 +474,9 @@ export class BrowserTeam {
     // agent-browser 는 쓰기 전에 거절한 까닭에만 이름을 붙인다(forms.rs 의 FORM_ERROR_CODES). 이름이 없으면 쓰다가 난 오류다.
     if (step.action === "type" && !/^(?:not_editable|read_only|disabled|malformed_value): /.test(said)) return null;
     if (/disabled/i.test(said)) return "지금은 누르거나 쓸 수 없게 되어 있다";
-    if (step.action === "type") return `글을 쓰는 칸이 아니거나 쓰지 못했다. ${seat.refs.get(`e${/\d+/.exec(step.n ?? "")?.[0]}`)?.role === "button" ? `파일을 고르는 단추면 ${NO_FILE}` : "read 로 확인한다"}`;
+    if (step.action === "type") return `글을 쓰는 칸이 아니거나 쓰지 못했다. ${seat.refs.get(`e${/\d+/.exec(step.n ?? "")?.[0]}`)?.role === "button" ? "파일을 고르는 단추면 upload 에 이 번호와 files 를 적는다" : "read 로 확인한다"}`;
     // 누를 자리를 정하기 전에 그만둔 것들.
-    return /cannot be clicked safely|not visible|outside the viewport|kept moving/i.test(said) ? "누르지 못했다. read 로 확인한다" : null;
+    return /cannot be clicked safely|not visible|outside the viewport|kept moving/i.test(said) ? MISSED : null;
   }
   /** 새 화면이 떴으면 true, 파일이라 화면이 그대로면 false. */
   private async open(seat: Seat, raw: string, call: Call, until: number): Promise<boolean> {
@@ -497,12 +598,14 @@ export class BrowserTeam {
   /** 사이트가 띄운 되묻는 창에 답하고 물은 글을 알린다. */
   private async dialogs(seat: Seat, call: Call): Promise<void> {
     for (const tab of this.tabs(seat)) if (tab.dialog) {
-      const said = siteText(tab.dialog.text), accept = call.accept || Date.now() < seat.late, note = accept ? `사이트가 "${said}" 라고 되물어 확인을 눌렀다` : `사이트가 "${said}" 라고 되물어 취소했다. 대표가 시킨 일이 맞으면 accept: true 로 다시 누른다(늦게 되물어도 확인한다)`;
+      const { ok, text, note } = dialogReply(tab.dialog.kind, siteText(tab.dialog.text), call.answers?.shift(), !call.answers && (call.accept || Date.now() < seat.late));
       if (++call.asks > this.limits.asks) { call.stop("사이트가 되묻는 창을 끝없이 띄워 화면을 닫았다"); await this.close(seat, true); return; }
       if (!call.notes.includes(note)) call.notes.push(note);
-      await tab.answer(accept);
+      await tab.answer(ok, text);
     }
   }
+  /** 알림창은 바로 닫힌다. 거기에만 적힌 까닭(접수되지 않았다)이 있어 그 말을 전한다. */
+  private alerts(seat: Seat, call: Call): void { for (const tab of new Set([...this.tabs(seat), ...(call.tab ? [call.tab] : [])])) for (const text of tab.alerts.splice(0)) if (text.trim()) call.notes.push(`사이트가 알림창으로 "${siteText(text)}" 라고 알렸다`); }
   /** agent-browser 의 snapshot 답을 구조 글로. 맞출 수 없으면 null. */
   private tree(seat: Seat, target: string, data: any): string[] | null {
     const got = data?.snapshot, was = seat.trees.get(target);
@@ -548,6 +651,9 @@ export class BrowserTeam {
       const text = lines.join("\n"), page = pageText(text, { urls }), seen = await facts.catch(() => null) ?? [], known = seen.filter((f): f is FrameFacts => !!f && (f === seen[0] || f.area >= 10_000));
       heard(tab, seen);
       seat.refs = refsOf(lines);
+      for (const [n, side] of around(page.lines)) { const one = seat.refs.get(n); if (one) one.around = side; }
+      const grabs = await tab.unlessAsked(async () => { const [frame] = await tab.frames(); return frame ? tab.run(frame, pageGrabs) : []; }).catch(() => null);
+      if (Array.isArray(grabs) && grabs.length) page.lines.push({ text: "(끌 수 있는 것. drag 의 n 에 이 번호를, to 에 놓을 곳의 번호나 글을 적는다)" }, ...grabs.map(text => { const at = text.indexOf("] ") + 2; return { text: text.slice(0, at) + siteText(text.slice(at)) }; }));
       const more = missed(page.lines, known.flatMap(f => f.veiled));
       if (more.length) page.lines.push({ text: "(화면에 보이지만 구조에 없던 글)" }, ...more.map(text => ({ text })));
       return { tab, url: await tab.url(), title: known[0]?.title ?? "", page, facts: known, unread: Math.max(page.emptyFrames, tab.missing), more: !!seat.more?.is };
@@ -634,7 +740,10 @@ export class BrowserTeam {
     const waiting = () => { if (acted && same && !notes.includes(ASKED) && [...tab.pending()].some(id => !call.before!.ids.has(id))) notes.push(ASKED); if (view.coming && view.tab === tab && !said) { said = true; this.coming(tab, call); } };
     if (args.save || args.find !== undefined || opened || !same) waiting();
     if (args.save) return prefix() + this.save(seat, view, view.page.lines);
-    if (args.find !== undefined) { const got = this.found(view, args.find); if (got.hits || kept && !acted) return prefix() + got.text; notes.push(`"${siteText(args.find)}" 가 든 글이 없어 ${kept && !opened ? "바뀐 것을" : "화면을"} 준다`); }
+    if (args.find !== undefined) { const got = this.found(view, args.find);
+      // 보이는 줄만 두는 목록에서는 모아 둔 것에 있을 수 있다. 지금 화면에 없다고만 하면 AI 가 한 화면씩 내려가며 찾는다.
+      if (!got.hits && !acted && seat.kept?.target === tab.targetId && seat.kept.page === tab.page) { const old = this.found({ ...view, page: { ...view.page, lines: seat.kept.lines } }, args.find); if (old.hits) return `${prefix()}지금 보이는 줄에는 없고 앞서 끝까지 모은 목록에 있다. 이 번호를 누르면 그 줄을 찾아가 누른다\n${old.text}`; }
+      if (got.hits || kept && !acted) return prefix() + got.text; notes.push(`"${siteText(args.find)}" 가 든 글이 없어 ${kept && !opened ? "바뀐 것을" : "화면을"} 준다`); }
     if (opened || args.from !== undefined || !kept || kept.url.split("#")[0] !== view.url.split("#")[0] || this.port.off?.delta) { this.give(seat, view); return prefix() + this.part(view, view.page.lines, args.from ?? 0); }
     let diff = pageDiff(kept.lines, view.page.lines);
     // 요청 없이 조금 뒤에 바뀌는 화면과, 다른 프로세스가 그리는 프레임이 있다. 바뀐 것이 없으면 0.3초까지 더 본다.
@@ -683,6 +792,93 @@ export class BrowserTeam {
   }
 
   // ---- 끝까지 모으기 ----
+  /** 눌러야 넘어가는 화면('다음', '더 보기')을 끝까지 누르며 모은다. 한 쪽씩 AI 에게 돌려주면 쪽마다 한 번씩 더 생각하고, 앞서 준 글도 매번 다시 읽는다. */
+  private async pages(seat: Seat, call: Call, args: BrowserToolArgs, opened: boolean): Promise<string> {
+    const { notes } = call, until = call.within(this.limits.pagesMs);
+    let tab = this.tab(seat)!;
+    await this.enter(seat, tab, call); await this.wait(tab, call, opened);
+    let view: View & { coming: boolean } = await this.gather(seat, call, args.save);
+    const asked = args.next!.trim(), id = /^\[?@?(e\d+)\]?$/.exec(asked)?.[1], all = labels(view.page.lines), name = id ? all.find(one => one.n === id)?.name : asked;
+    if (!name) throw new Say(GONE_REF);
+    const turn: Turn | null = turnOf(name);
+    if (!turn) throw new Say(`"${siteText(name).slice(0, 60)}" 은 쪽을 넘기는 단추로 보이지 않아 되풀이해 누르지 않았다. '다음'이나 '더 보기' 같은 단추의 번호나 이름을 적는다`);
+    // 단추가 글보다 늦게 나오거나, 불러오는 동안 사라졌다 돌아오는 화면이 있다. 없다고 하기 전에 조금 더 본다. 그래도 없으면 끝까지 내려 본다(안쪽 목록의 맨 아래에만 있는 단추).
+    // '더 보기'는 눌러 붙은 줄을 다 내려야 또 나오는 화면이 많다. 처음부터 끝까지 내려 본다.
+    let deep = appends(turn.name), height = 0, grew = 0;
+    const scroll = async (top: boolean) => { const [frame] = await tab.frames(); return frame ? tab.run(frame, scrollOnce, top, true) : { end: true, height: 0 }; };
+    const down = async () => {
+      for (let i = 0, was = -1; i < 20 && Date.now() < Math.min(until, call.until); i++) {
+        const got = await scroll(false);
+        await tab.quiet(2_000, STILL); height = got.height;
+        // 늦게 붙는 줄이 있다. 끝이라고 하기 전에 한 번 더 본다.
+        if (got.end && got.height === was) { await Bun.sleep(400); const more = await scroll(false); height = more.height; if (more.end && more.height === was) break; }
+        was = got.height;
+      }
+      view = await this.gather(seat, call, args.save);
+    };
+    const find = async (ms: number): Promise<string | null> => {
+      if (deep) { await down(); ms = 600; }
+      for (const stop = Math.min(Date.now() + ms, call.until); ;) {
+        const n = turnAt(view.page.lines, turn);
+        if (n || Date.now() > stop) return n;
+        await tab.changed(200); view = await this.gather(seat, call, args.save);
+      }
+    };
+    if (!await find(1_500)) { const again = !deep; deep = true; if (!again || !await find(1_500)) throw new Say(`그 이름의 누를 것이 없다: "${siteText(name).slice(0, 60)}"`); }
+    const text = (one: View) => one.page.lines.map(plain).join("\n"), parts = [[...view.page.lines]], seen = new Set([text(view)]), late: number[] = view.coming ? [1] : [];
+    let why = "", count = 1, slips = 0;
+    for (;;) {
+      const had = view, n = await find(1_500);
+      if (text(view) !== text(had)) { joinPage(parts, had.page.lines, view.page.lines, turn); seen.add(text(view)); }
+      if (!n) break;
+      if (count >= this.limits.pages) { why = `${count}번째 화면에서 멈췄다(한 번에 모으는 한도)`; break; }
+      if (Date.now() > until) { why = `${count}번째 화면에서 시간이 다 되어 멈췄다`; break; }
+      call.accept = false; call.answers = null;
+      const tall = height;
+      try { await this.step(seat, { action: "click", n }, call, Math.max(until, Date.now() + 5_000)); } catch (error) { if (!(error instanceof Say) || error instanceof Lost) throw error;
+        // 누르기 전에 다시 그려진 것이면 단추를 다시 찾아 누른다.
+        if ([MISSED, GONE_REF].includes(error.message) && slips++ < 3) { await tab.quiet(1_000, STILL); view = await this.gather(seat, call, args.save); continue; }
+        why = `${count}번째 화면에서 멈췄다: ${error.message}`; break; }
+      slips = 0;
+      const now = this.tab(seat);
+      if (!now) throw new Lost();
+      tab = now;
+      const was = view, before = text(was);
+      for (const stop = Math.min(Date.now() + this.limits.againMs, call.until); ;) {
+        await tab.quiet(1_500, STILL); await this.enter(seat, tab, call); await this.wait(tab, call, true);
+        view = await this.gather(seat, call, args.save);
+        if (text(view) !== before || Date.now() > stop) break;
+        await Bun.sleep(100);
+      }
+      if (leapt(was.page.lines, view.page.lines, turn)) { why = `이 단추는 여러 쪽을 한 번에 건너뛴다. 사이의 쪽을 읽지 않았다. 첫 쪽부터 다시 열고 next 에 쪽 번호("2")를 적는다`; break; }
+      if (deep) { const { height: now } = await scroll(false); if (now > tall) grew++; }
+      const said = text(view);
+      if (seen.has(said)) { why = said === before ? `${count}번째 화면에서 눌러도 바뀌지 않아 멈췄다` : `${count}번째 다음에 앞서 본 화면이 다시 나와 멈췄다`; if (said === before && turn.page === null) why += "(끝일 수 있다)"; break; }
+      seen.add(said); count++;
+      if (turn.page !== null) turn.page++;
+      if (view.coming) late.push(count);
+      joinPage(parts, was.page.lines, view.page.lines, turn);
+    }
+    this.alerts(seat, call);
+    // 안쪽 목록에 이어 붙는 화면은 보이는 줄만 남길 수 있다. 다 누른 뒤 맨 위부터 한 번에 모은다.
+    if (deep && count > 1 && grew === count - 1) {
+      notes.push(`"${siteText(name).slice(0, 40)}" 을 ${count - 1}번 눌렀다${why ? `. ${why}. 더 남아 있을 수 있다` : ""}`);
+      await scroll(true); await tab.quiet(1_000, STILL);
+      return this.everything(seat, call, args, false);
+    }
+    const lines = joined(parts), pages = `${count}번째 화면까지`;
+    // 넘기는 동안 난 말(요청이 오가는 중)은 다음 화면이 뜨면서 끝난 일이다.
+    for (const old of [ASKED, COMING, SLOW]) for (let i; (i = notes.indexOf(old)) >= 0;) notes.splice(i, 1);
+    notes.push(why ? `${why}. 더 남아 있을 수 있다. 지금 그 화면에 있으니 read 에 all 과 next 를 다시 적으면 이어서 모은다` : `"${siteText(name).slice(0, 40)}" 을 더 누를 수 없을 때까지 ${pages} 모았다`);
+    if (late.length) notes.push(`${late.slice(0, 20).join(", ")}번째 화면은 자료가 다 오기 전에 읽었다. 빠진 것이 있을 수 있다`);
+    const lost = await this.missed(tab, seat.more!.since);
+    if (lost.again + lost.never) notes.push("화면이 자료를 불러오다 실패한 것이 있다. 빠진 것이 있을 수 있다");
+    const prefix = `${notes.join("\n")}\n`, whole = { ...view, page: { ...view.page, lines } }, total = lines.reduce((n, l) => n + l.text.length + 1, 0);
+    if (args.save) return prefix + this.save(seat, whole, lines);
+    if (args.find !== undefined) return prefix + this.found(whole, args.find).text;
+    this.give(seat, whole);
+    return `${total > PAGE_MAX ? `${prefix}많은 자료다. 모두 필요하면 save: true 로 파일에 받아 읽는 것이 가볍다\n` : prefix}${this.part(whole, lines, args.from ?? 0, true)}`;
+  }
   private async everything(seat: Seat, call: Call, args: BrowserToolArgs, opened: boolean): Promise<string> {
     const { notes } = call, until = call.within(this.limits.scrollMs), tab = this.tab(seat)!, scroll = async (top: boolean, whole: boolean) => { const [frame] = await tab.frames(); return frame ? tab.run(frame, scrollOnce, top, whole) : { end: true, height: 0 }; };
     await this.enter(seat, tab, call);
@@ -718,16 +914,19 @@ export class BrowserTeam {
     if (gone > Math.max(3, first.page.lines.length * 0.1)) {
       await scroll(true, false);
       lines = (await this.look(seat, call, args.save)).page.lines;
+      const roles = new Map<string, string>(), keep = () => { for (const [n, { role }] of seat.refs) roles.set(n, role); };
+      keep();
       let window = lines;
       const stop = call.within(this.limits.scrollMs);
       for (let i = 0; ; i++) {
         const { end } = await scroll(false, false);
         await tab.quiet(1_000, 60);
         const next = (await this.look(seat, call, args.save)).page.lines;
-        lines = [...lines, ...fresh(window, next)]; window = next;
+        lines = [...lines, ...fresh(window, next)]; window = next; keep();
         if (end) { why = ""; break; }
         if (i >= 200 || Date.now() > stop) { why = `앞의 줄을 지우는 화면이라 한 화면씩 읽다가 ${i + 1}번째에서 시간이 지나 멈췄다. 더 남아 있다`; break; }
       }
+      seat.kept = { target: tab.targetId, page: tab.page, lines, refs: new Map([...around(lines)].filter(([n]) => roles.has(n)).map(([n, side]) => [n, { role: roles.get(n)!, around: side }])) };
     } else lines = view.page.lines;
     view = { ...view, page: { ...view.page, lines } };
     // 더 불러오는 요청이 실패해도 화면은 끝에 닿은 것처럼 보인다.
@@ -738,6 +937,9 @@ export class BrowserTeam {
     const quit = lost.quit + tab.cuts(grown);
     if (!why && !(lost.again + lost.never)) notes.push(quit ? `끝까지 내렸다. 화면이 기다리다 그만둔 자료가 ${quit}개 있어 빠진 것이 있을 수 있다. 찾는 글이 여기에 없으면 open 으로 다시 열어 모으고, 그래도 없으면 확인하지 못했다고 보고한다` : lost.far ? `끝까지 내렸다. 다른 주소의 자료 ${lost.far}개는 받지 못했다. 광고나 기록일 수도 있지만, 찾는 글이 여기에 없으면 확인하지 못했다고 보고한다` : left || notes.includes(SLOW) ? "끝까지 내렸다" : "끝까지 내려 모두 불러왔다");
     if (view.coming && view.tab === tab) this.coming(tab, call);
+    // 끝까지 내려도 눌러야 더 나오는 목록이다. 모두 불러왔다고 하지 않는다.
+    const more = labels(lines).filter(one => !one.off && turnOf(one.name)?.page === null && appends(one.name));
+    if (more.length === 1) { const at = notes.indexOf("끝까지 내려 모두 불러왔다"), said = `끝까지 내렸지만 "${siteText(more[0]!.name).slice(0, 60)}" 단추가 남아 있다. 그 목록이 모두 필요하면 all: true 와 next 에 그 이름을 적어 읽는다`; if (at >= 0) notes[at] = said; else notes.push(said); }
     const total = lines.reduce((n, l) => n + l.text.length + 1, 0), prefix = `${notes.join("\n")}\n`;
     if (args.save) return prefix + this.save(seat, view, lines);
     if (args.find !== undefined) return prefix + this.found(view, args.find).text;
@@ -838,7 +1040,7 @@ export class BrowserTeam {
   private async close(seat: Seat, keep = false): Promise<void> {
     if (seat.freeze) { clearTimeout(seat.freeze); seat.freeze = null; }
     this.frozen.delete(seat.memberId);
-    seat.given = null; seat.refs.clear();
+    seat.given = null; seat.kept = null; seat.refs.clear();
     await Promise.all([this.detach(seat), this.port.browser.closeTeam(seat.memberId, keep)]);
   }
   /** 브라우저를 다른 것으로 바꿨거나, 로그인을 지우거나, 서버가 꺼진다: 팀의 탭과 데몬을 모두 닫는다. said 는 까닭이고 next 는 이어서 할 일이다. 하던 부름과, 화면이 있던 직원의 다음 부름에 한 번 말한다. */
@@ -871,7 +1073,7 @@ const within = async (work: Promise<unknown>, ms: number): Promise<boolean> => {
   try { return await Promise.race([work.then(() => true), new Promise<boolean>(done => { timer = setTimeout(() => done(false), Math.max(0, ms)); })]); } finally { clearTimeout(timer); }
 };
 /** 번호를 뺀 글. 화면이 다시 그려지면 번호가 바뀐다. */
-const plain = (line: PageLine): string => line.text.replace(/\[e\d+\] /g, "");
+const plain = (line: PageLine): string => line.text.replace(/\[[eg]\d+\] /g, "");
 /** 한 화면 내린 뒤에 새로 나온 줄. 앞 화면의 끝과 겹치는 곳을 찾아 그 뒤만 준다. */
 export function fresh(before: readonly PageLine[], after: readonly PageLine[]): PageLine[] {
   const a = before.map(plain), b = after.map(plain);

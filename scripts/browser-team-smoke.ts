@@ -140,7 +140,7 @@ try {
     { await Promise.all(["q1", "q2", "q3", "q4"].map(id => open(id, "/ask-load"))); const five = await open("q5", "/like"); check(`동작: 되묻는 화면 넷이 자리를 막지 않는다(${five.ms}ms)`, five.text.includes("글 하나"), five.text); for (const id of ["q1", "q2", "q3", "q4", "q5"]) await use(id, { action: "close" }); }
     { const d = await open("a", "/invoice.pdf"), t = await open("a", "/pdf"), a = await use("a", { action: "click", n: at(t.text, "바로 영수증") }), b = await use("a", { action: "click", n: at(t.text, "새 창 영수증") }), pdf = (text: string) => { const path = /내려받음: (.+?\.pdf) \(/.exec(text)?.[1]; return !!path && readFileSync(join(work, "a", path)).includes("Invoice 12345"); }; check("동작: PDF 는 바로 열든 링크든 새 창이든 파일로 받는다", pdf(d.text) && pdf(a.text) && pdf(b.text) && b.text.includes("바뀐 것이 없다"), [d.text, a.text, b.text]); const f = await use("a", { action: "click", n: at(t.text, "단추 열기") }); check("동작: 화면에 박힌 PDF 도 단추로 받는다", pdf(f.text), [t.text, f.text]); }
     { const before = site.puts, t = await open("a", "/order"), c = await use("a", { action: "click", n: at(t.text, "단추 주문") }); check(`동작: 답을 기다리는 중이면 다시 누르지 말라고 한다(${c.ms}ms)`, c.text.includes("다시 누르지 말고") && c.ms < 4_000, c.text); await Bun.sleep(4_000); const r = await use("a", { action: "read" }); check("동작: 다음 read 에 결과가 온다", r.text.includes("주문했어요") && site.puts === before + 1, r.text); }
-    { const t = await open("a", "/upload"), one = await use("a", { action: "click", n: at(t.text, "첨부") }), two = await use("a", { action: "click", n: at(t.text, "파일 고르기") }), three = await use("a", { action: "type", n: at(t.text, "첨부"), text: "/tmp/x" }); check("동작: 파일 올리기는 할 수 없다고 말한다", [one, two, three].every(x => x.isError && x.text.includes("파일을 올릴 수 없다")), [t.text, one.text, two.text, three.text]); }
+    { const t = await open("a", "/upload"), one = await use("a", { action: "click", n: at(t.text, "첨부") }), two = await use("a", { action: "click", n: at(t.text, "파일 고르기") }), three = await use("a", { action: "type", n: at(t.text, "첨부"), text: "/tmp/x" }); check("동작: 파일을 고르는 단추를 누르거나 거기에 쓰면 upload 를 알려 준다", [one, two, three].every(x => x.isError && x.text.includes("upload 에 이 번호와 files")), [t.text, one.text, two.text, three.text]); }
     { await open("a", "/drops"); await Bun.sleep(3_000); const r = await use("a", { action: "read" }), folder = join(home, "browser/incoming"); check("동작: 쏟아지는 파일은 스무 개까지만 받고 그렇다고 말한다", (r.text.match(/내려받음/g) ?? []).length <= 20 && /파일 \d+개는 한 번에 받는 한도/.test(r.text), r.text.slice(0, 600)); await use("a", { action: "close" }); await Bun.sleep(300); check("동작: 탭을 닫으면 받던 것도 지운다", !readdirSync(folder).length, readdirSync(folder)); }
     { const t = await open("a", "/chain"), one = await use("a", { action: "click", n: at(t.text, "창 열기") }); await use("a", { action: "click", n: at(one.text, "또 열기") }); await Bun.sleep(800); const r = await use("a", { action: "read", from: 0 }); check("동작: 가운데 창이 닫혀도 남은 창을 본다", r.text.includes("끝 창 89번"), r.text); await use("a", { action: "close" }); check("동작: 닫으면 그 창까지 닫힌다", browser.teamTab("a") === null && !browser.teamTabs().some(x => x.memberId === "a"), browser.teamTabs().length); }
     { await open("a", "/like"); const c = await use("a", { action: "click", n: "e9999" }); check("동작: 없는 번호", c.isError && c.text.includes("read"), c.text); }
@@ -199,6 +199,53 @@ try {
     const ids = Array.from({ length: 8 }, (_, i) => `p${i}`), bad: string[] = []; for (const id of ids) busy.add(id);
     await Promise.all(ids.map(async (id, i) => { await Bun.sleep(i * 130); for (let k = 0; k < 4; k++) { const t = await open(id, "/like"); if (t.isError) { bad.push(t.text); continue; } await Bun.sleep(300); const c = await use(id, { action: "click", n: at(t.text, "단추 좋아요") }); if (!c.text.includes("+ 좋아요 1")) bad.push(c.text.slice(0, 120)); } }));
     check("여덟: 여덟 명이 서로 어긋나게 열고 눌러도 화면과 번호가 그대로다(32번)", !bad.length, [bad.length, bad.slice(0, 3)]); for (const id of ids) { busy.delete(id); await use(id, { action: "close" }); }
+  }
+  if (wants("옮기기")) {
+    const t = await open("d", "/drag"), g = (text: string, name: string) => new RegExp(`\\[(g\\d+)\\] ${name}`).exec(text)?.[1] ?? "없음";
+    check("옮기기: 끌 수 있는 것에 번호가 붙는다", ["귤 상자", "책 묶음", "쪽지 하나"].every(name => g(t.text, name) !== "없음"), t.text);
+    const one = await use("d", { action: "drag", n: g(t.text, "귤 상자"), to: "둘째 차" }); check(`옮기기: 화면 밖의 자리에 놓는다(${one.ms}ms)`, one.text.includes("귤 상자 → 둘째 차"), one.text);
+    const two = await use("d", { action: "drag", n: g(t.text, "책 묶음"), to: "첫째 차" }); check(`옮기기: 하나 더(${two.ms}ms)`, two.text.includes("책 묶음 → 첫째 차"), two.text);
+    const three = await use("d", { action: "drag", n: g(t.text, "쪽지 하나"), to: "보관함" }); check(`옮기기: 마우스로 만든 끌기(${three.ms}ms)`, three.text.includes("쪽지를 보관함에 넣음"), three.text);
+    const whole = await use("d", { action: "read", from: 0 }), knob = await use("d", { action: "drag", n: at(whole.text, "출발 시각\""), to: "07:15" }); check(`옮기기: 손잡이를 값에 맞춘다(${knob.ms}ms)`, knob.text.includes("07:15") && !knob.isError, knob.text);
+    const range = await use("d", { action: "drag", n: at(whole.text, "예산\""), to: "370" }); check(`옮기기: 막대 칸도 맞춘다(${range.ms}ms)`, range.text.includes("370만원") && !range.isError, [range.text, whole.text]);
+    const none = await use("d", { action: "drag", n: g(t.text, "귤 상자"), to: "셋째 차" }), many = await use("d", { action: "drag", n: g(t.text, "귤 상자"), to: "차" }); check("옮기기: 없는 곳과 여럿인 곳은 까닭을 말하고 옮기지 않는다", none.isError && none.text.includes("찾지 못했다") && many.isError && many.text.includes("군데"), [none.text, many.text]);
+  }
+  if (wants("칸 제목")) {
+    const t = await open("l", "/lanes"), g = (name: string) => new RegExp(`\\[(g\\d+)\\] ${name}`).exec(t.text)?.[1] ?? "없음";
+    const one = await use("l", { action: "drag", n: g("복사지"), to: "2호" }); check(`칸 제목: 제목에 놓으면 그 아래 칸에 놓인다(${one.ms}ms)`, one.text.includes("복사지 → 2호"), one.text);
+    const two = await use("l", { action: "drag", n: g("의자"), to: g("복사지") }); check("칸 제목: 이미 있는 것 위에 놓아도 그 칸에 놓인다", two.text.includes("의자 → 2호"), two.text);
+    const no = await use("l", { action: "drag", n: g("의자"), to: "받지 않는 글" }); check("칸 제목: 받지 않는 곳이면 했다고 하지 않는다", no.isError && no.text.includes("옮기지 않았다"), no.text);
+  }
+  if (wants("안쪽 목록")) {
+    const nums = (text: string) => [...text.matchAll(/줄 (\d+)번/g)].map(m => Number(m[1])), all = Array.from({ length: 100 }, (_, i) => i + 1).join();
+    const plain = await use("i", { action: "open", url: `${base}/deep`, all: true }); check("안쪽 목록: 눌러야 더 나오면 모두 불러왔다고 하지 않는다", plain.text.includes('"줄 더 보기" 단추가 남아 있다') && !plain.text.includes("모두 불러왔다"), plain.text);
+    const got = await use("i", { action: "open", url: `${base}/deep`, all: true, next: "줄 더 보기" }); check(`안쪽 목록: 맨 아래의 더 보기를 끝까지 누르고 백 줄을 모은다(${got.ms}ms)`, nums(got.text).join() === all, got.text);
+    const t = await open("i", "/deep"), rows = t.text.split("\n"), row = rows.findIndex(l => l.includes("줄 10번")), hit = await use("i", { action: "click", n: /\[(e\d+)\]/.exec(rows[row + 1] ?? "")?.[1] ?? "없음" }); check("안쪽 목록: 내리면 다시 그리는 줄의 단추도 바로 그 줄을 누른다", hit.text.includes("고름 10"), [t.text, hit.text]);
+    await use("i", { action: "open", url: `${base}/deep` }); const whole = await use("i", { action: "read", all: true, next: "줄 더 보기" }), rows2 = whole.text.split("\n"), num = (i: number) => /\[(e\d+)\]/.exec(rows2[rows2.findIndex(l => l.includes(`줄 ${i}번`)) + 1] ?? "")?.[1] ?? "없음";
+    const [n87, n4] = [num(87), num(4)], a87 = await use("i", { action: "click", n: n87 }), a4 = await use("i", { action: "click", n: n4 }); check(`안쪽 목록: 모은 뒤에는 지금 보이지 않는 줄도 찾아가 누른다(${a87.ms}ms, ${a4.ms}ms)`, a87.text.includes("고름 87") && a4.text.includes("고름 4"), [n87, n4, a87.text, a4.text]);
+    await use("i", { action: "read", all: true }); const old = await use("i", { action: "read", find: "줄 50번" }), top = /줄 (\d+)번\n\[(e\d+)\]/.exec((await use("i", { action: "read", from: 0 })).text), edge = await use("i", { action: "click", n: top?.[2] ?? "없음" }), hit93 = await use("i", { action: "click", n: /줄 50번\n\[(e\d+)\]/.exec(old.text)?.[1] ?? "없음" }); check("안쪽 목록: 모은 뒤의 글 찾기는 보이지 않는 줄도 찾고 그 번호를 누를 수 있다", old.text.includes("앞서 끝까지 모은 목록") && hit93.text.includes("고름 50"), [old.text, hit93.text]); check("안쪽 목록: 보이는 줄의 맨 위 것도 바로 그 줄을 누른다", !!top && edge.text.includes(`고름 ${top[1]}`), [top?.[1], edge.text]);
+    const block = await use("i", { action: "open", url: `${base}/blocks`, all: true, next: "다음 ▶" }), ids = [...block.text.matchAll(/^(\d+) \| 글/gm)].map(m => Number(m[1])); check(`안쪽 목록: '다음'이 다섯 쪽씩 뛰어도 한 쪽씩 모은다(${block.ms}ms)`, ids.join() === Array.from({ length: 36 }, (_, i) => i + 1).join(), block.text);
+  }
+  if (wants("물음")) {
+    const t = await open("q", "/asks"), n = at(t.text, "단추 해지"), first = await use("q", { action: "click", n }); check("물음: 답을 적지 않으면 취소하고 차례로 답하는 법을 말한다", first.text.includes("취소했다") && first.text.includes("answers"), first.text);
+    const kept = await use("q", { action: "click", n, answers: ["확인", "확인"] }); check("물음: 알림창의 말을 전한다", kept.text.includes('알림창으로 "구독을 유지합니다."'), kept.text);
+    const short = await use("q", { action: "click", n, answers: ["확인", "취소"] }); check("물음: 적어 두지 않은 물음은 확인하지 않는다", !short.text.includes("해지함") && short.text.includes("해지 사유를 적어"), short.text);
+    const done = await use("q", { action: "click", n, answers: ["확인", "취소", "사용하지 않음"] }); check("물음: 창마다 다르게 답하고 글을 적는다", done.text.includes("해지함: 사용하지 않음"), done.text);
+  }
+  if (wants("올리기")) {
+    const { cwd } = who("u"); await Bun.write(join(cwd, "표.csv"), "가,1"); await Bun.write(join(cwd, "둘.txt"), "둘"); await Bun.write(join(cwd, ".env"), "비밀"); await Bun.write(join(work, "밖.txt"), "밖");
+    const t = await open("u", "/send-file"), n = at(t.text, "파일 고르기"), hidden = at(t.text, "단추 숨은 칸으로");
+    for (const bad of [".env", "../밖.txt", "없음.txt"]) { const got = await use("u", { action: "upload", n, files: [bad] }); check(`올리기: ${bad} 는 올리지 않는다`, got.isError, got.text); }
+    const put = await use("u", { action: "upload", n, files: ["표.csv"] }), sent = await use("u", { action: "click", n: at(t.text, "단추 보내기") }); check(`올리기: 고르고 보내면 내용이 간다(${put.ms}ms)`, !put.isError && sent.text.includes("표.csv 가,1"), [put.text, sent.text]);
+    const again = await open("u", "/send-file"), both = await use("u", { action: "upload", n: at(again.text, "단추 숨은 칸으로") || hidden, files: ["표.csv", "둘.txt"] }); check("올리기: 숨은 칸을 여는 단추로 둘을 함께 올린다", both.text.includes("표.csv+둘.txt"), both.text);
+  }
+  if (wants("쪽 넘기기")) {
+    const all = await use("p", { action: "open", url: `${base}/pager`, all: true, next: "다음" }), rows = (text: string) => [...text.matchAll(/^(\d+) \| 공고 이름/gm)].map(m => Number(m[1]));
+    check(`쪽 넘기기: 네 쪽을 한 번에 모으고 줄이 빠지거나 겹치지 않는다(${all.ms}ms)`, rows(all.text).join() === Array.from({ length: 35 }, (_, i) => i + 1).join() && all.text.includes("4번째 화면까지"), all.text);
+    const t = await open("p", "/pager"), num = await use("p", { action: "read", all: true, next: at(t.text, "] 2").length ? "2" : "2" }); check("쪽 넘기기: 숫자만 있는 쪽도 차례로 넘긴다", rows(num.text).length === 35, num.text);
+    const more = await use("p", { action: "open", url: `${base}/more`, all: true, next: "후기 더 보기" }), got = [...more.text.matchAll(/후기 (\d+)번/g)].map(m => Number(m[1])); check(`쪽 넘기기: 더 보기를 끝까지 누른다(${more.ms}ms)`, got.join() === Array.from({ length: 90 }, (_, i) => i + 1).join(), more.text);
+    const saved = await use("p", { action: "open", url: `${base}/pager`, all: true, next: "다음", save: true }); check("쪽 넘기기: 파일로도 받는다", saved.text.includes("저장함:"), saved.text);
+    const no = await use("p", { action: "read", all: true, next: "보내기" }); check("쪽 넘기기: 넘기는 단추가 아니면 누르지 않는다", no.isError, no.text);
   }
   if (wants("앱 주소")) {
     const own = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-team-home-"))), since = new Date(), other = new OwnBrowser({ home: own, explicit, allowLocal: true, install: { created: () => {} }, spawn: boxed }), hands = new BrowserTeam({ browser: other, agent: new AgentInstall({ dir: other.dir, explicit: agentPath }), sessionKey: () => "1", busy: () => true, tell: () => {} });

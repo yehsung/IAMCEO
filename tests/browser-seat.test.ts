@@ -171,7 +171,7 @@ describe("멈추는 화면", () => {
     await t.team.run(t.who("a"), { action: "click", n: "e2", accept: true }); t.chrome.ask("지울까요?");
     expect((await t.team.run(t.who("a"), { action: "read" })).text).toContain('"지울까요?" 라고 되물어 확인을 눌렀다');
     await t.team.run(t.who("a"), { action: "click", n: "e2" }); t.chrome.ask("지울까요?");
-    expect((await t.team.run(t.who("a"), { action: "read" })).text).toContain("accept: true 로 다시"); expect(answers(t)).toEqual([true, false]);
+    expect((await t.team.run(t.who("a"), { action: "read" })).text).toContain("answers 에 창마다 할 답을"); expect(answers(t)).toEqual([true, false]);
   });
   test("창이 떠 있어 agent-browser 가 시작하지 않은 명령은 답한 뒤에 다시 한다. 못 한 동작에도 물은 글을 함께 말한다", async () => {
     const t = setup(); await t.open(); let no = 4; t.agent.commands.length = 0;
@@ -212,9 +212,9 @@ describe("말없이 빠지지 않는다", () => {
     t.agent.did = c => { if (c.action === "click") going("new"); };
     expect((await t.team.run(t.who("a"), { action: "click", n: "e2" })).text).toContain("다시 누르지 말고 read 로 확인한다");
   });
-  test("파일을 고르는 창은 할 수 없다고 말한다", async () => {
+  test("파일을 고르는 단추를 누르면 창을 띄우지 않고 upload 를 알려 준다", async () => {
     const t = setup(); await t.open(); const { sessionId } = [...t.chrome.tabs.values()].at(-1)!; t.agent.did = async c => { if (c.action === "click") { t.chrome.event("Page.fileChooserOpened", { mode: "selectSingle" }, sessionId); await Bun.sleep(20); } };
-    expect(await t.team.run(t.who("a"), { action: "click", n: "e2" })).toEqual({ text: "이 도구로는 파일을 올릴 수 없다. 대표에게 부탁할 일로 보고한다", isError: true });
+    expect(await t.team.run(t.who("a"), { action: "click", n: "e2" })).toEqual({ text: "파일을 고르는 단추라 창을 띄우지 않았다. 올릴 파일이 있으면 upload 에 이 번호와 files 를 적는다", isError: true });
     expect(t.chrome.sent("Page.setInterceptFileChooserDialog")).toHaveLength(1);
   });
   test("다른 앱을 열려다 막히면 어떤 스킴인지 말한다: 화면이 그대로일 때와 오류 화면이 됐을 때", async () => {

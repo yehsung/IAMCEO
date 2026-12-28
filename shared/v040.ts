@@ -251,12 +251,12 @@ export const SITE_LOGIN_TOOLS = ["site_login", "browser"] as const;
 export type SiteLoginToolArgs = { login_url: string; return_url?: string; reason: string };
 
 // ---- AI 팀의 browser 도구 (0.5.0) ----
-export const BROWSER_ACTIONS = ["open", "read", "click", "type", "select", "back", "shot", "close"] as const;
+export const BROWSER_ACTIONS = ["open", "read", "click", "type", "select", "drag", "upload", "back", "shot", "close"] as const;
 export type BrowserAction = (typeof BROWSER_ACTIONS)[number];
 /** 한 번에 이어서 할 동작 하나. */
-export type BrowserStep = { action: "open" | "click" | "type" | "select" | "back"; url?: string; n?: string; text?: string; enter?: boolean; accept?: boolean };
+export type BrowserStep = { action: "open" | "click" | "type" | "select" | "drag" | "upload" | "back"; url?: string; n?: string; text?: string; enter?: boolean; accept?: boolean; /** 되묻는 창마다 차례로 할 답: "확인", "취소", 또는 적을 글. */ answers?: string[]; /** drag: 놓을 곳의 번호나 글, 손잡이면 맞출 값. */ to?: string; /** upload: 작업 폴더 안의 파일. */ files?: string[] };
 /** action 하나 또는 steps(차례로 하고, 하나가 안 되면 거기서 멈춘다). n 은 읽은 화면의 번호(e12). */
-export type BrowserToolArgs = { action?: BrowserAction; url?: string; n?: string; text?: string; enter?: boolean; accept?: boolean; from?: number; find?: string; all?: boolean; save?: boolean; steps?: BrowserStep[] };
+export type BrowserToolArgs = { action?: BrowserAction; url?: string; n?: string; text?: string; enter?: boolean; accept?: boolean; answers?: string[]; to?: string; files?: string[]; from?: number; find?: string; all?: boolean; /** all 과 함께: 눌러야 넘어가는 단추의 번호나 이름. */ next?: string; save?: boolean; steps?: BrowserStep[] };
 
 /** 화면에 있는 칸. id 만 있으면 아이디를 먼저 묻는 사이트다. */
 export interface SiteLoginFields { id: boolean; password: boolean }

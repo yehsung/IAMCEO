@@ -19,6 +19,7 @@ enum SampleWorkspaceData {
    "revisions": true,
    "secretaryMode": true,
    "secretaryCharacters": true,
+   "secretaryAutoSwitch": true,
    "glance": true,
    "glancePush": false,
    "requestItems": true,
@@ -288,6 +289,10 @@ enum SampleWorkspaceData {
    "checks": {
     "items": "watch",
     "text": "watch"
+   },
+   "secretaryAutoSwitch": {
+    "on": null,
+    "ais": []
    }
   },
   "projects": [
@@ -5230,6 +5235,7 @@ enum SampleWorkspaceData {
    "revisions": true,
    "secretaryMode": true,
    "secretaryCharacters": true,
+   "secretaryAutoSwitch": true,
    "glance": true,
    "glancePush": false,
    "requestItems": true,
@@ -5499,6 +5505,10 @@ enum SampleWorkspaceData {
    "checks": {
     "items": "watch",
     "text": "watch"
+   },
+   "secretaryAutoSwitch": {
+    "on": null,
+    "ais": []
    }
   },
   "projects": [

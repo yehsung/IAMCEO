@@ -44,6 +44,8 @@ export interface DeliveryRecoveryOptions {
    * 0.4.0(S1): 훅으로 준 봉투를 그 팀장의 기록에서 받은 것으로 확인했다(같은 거래 안). 도는 턴과 그 실행 기록에 붙이는 것은 호출하는 쪽이 한다.
    */
   hookReceived?: (dispatch: DeliveryDispatch, deliveries: Delivery[]) => void;
+  /** 0.5.0: 받았는지 모르던(보류·확인 중) 전달을 받은 것으로 확인했다(같은 거래 안). 그 글을 넣은 턴이 그사이 끊겼으면 잇는 것은 호출하는 쪽이 한다. */
+  lateReceived?: (delivery: Delivery) => void;
   /** 0.4.0(S1): 훅으로 준 뒤 이만큼 지나면 그 훅은 끝났다(HOOK_CLOSE_MS). 시험만 바꾼다. */
   hookCloseMs?: number;
   now?: () => number;
@@ -297,7 +299,8 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
       this.store.setMessageDelivery(d.refId, status, message);
     }
   }
-  private received(d: Delivery, duplicate: boolean, evidence: DeliveryEvidence[]): void {
+  private received(d: Delivery, duplicate: boolean, evidence: DeliveryEvidence[]): void { this.store.transaction(() => this.markReceived(d, duplicate, evidence)); }
+  private markReceived(d: Delivery, duplicate: boolean, evidence: DeliveryEvidence[]): void {
     const r = this.record(d.id);
     if (r.phase === "stopped") return;
     const dispatch = this.latest(d);
@@ -313,6 +316,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
     this.store.updateDeliveryRecovery(d.id, r.version, { phase: duplicate ? "needs_owner" : "resolved", reason: duplicate ? "duplicate_draft" : null,
       evidence, nextCheckAt: duplicate ? this.iso(this.now() + 60_000) : null, lastCheckedAt: this.iso() });
     this.store.patchDeliveryRetry(d.id, { nextAttemptAt: null, retryReason: null });
+    if (!["delivered", "delivering"].includes(d.status)) this.options.lateReceived?.(this.store.requireDelivery(d.id));
   }
 
   /** Late failures can settle physical writes, but cannot regress delivered/stopped decisions. */

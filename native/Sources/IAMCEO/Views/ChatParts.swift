@@ -130,8 +130,12 @@ struct ChatBodyText: View {
         }
     }
     nonisolated static func isStructured(_ text: String) -> Bool {
+        var previous = ""
         for raw in text.components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
+            // 표만 있는 글도 표로 그린다. 세지 않으면 `|` 글자가 그대로 보인다.
+            if MarkdownBlock.startsTable(previous, line) { return true }
+            previous = line
             if line.hasPrefix("```") || line.hasPrefix("# ") || line.hasPrefix("## ") || line.hasPrefix("### ")
                 || line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("• ") { return true }
             if let dot = line.firstIndex(of: "."), !line[..<dot].isEmpty, line[..<dot].allSatisfy(\.isNumber),

@@ -187,3 +187,14 @@ test("답하는 중에 계정 기록만 풀린 것으로 보이면, 그 턴이 �
   const w = await switched({ busy: true }); w.ready.claude = "login_needed"; await w.tick(); await w.answers(); await w.is("waiting/unavailable");
   expect(w.store.replyOf(w.m.id)?.state).toBe("replied"); expect(w.store.listPending(w.S).filter(d => d.wake)).toEqual([]); expect(w.envelope(w.m.id)).toHaveLength(2);
 });
+
+test("대표가 돌아가라고 했거나 스위치를 껐으면, 뒤 작업이 남아도 2분 뒤에는 돌아가고 그 AI 에 새 말을 넣지 않는다", async () => {
+  for (const cause of ["owner", "off"] as const) {
+    const w = await switched(), orch = w.orch as unknown as { claudeLingering(m: { id: string }): boolean }, was = orch.claudeLingering.bind(orch);
+    orch.claudeLingering = m => m.id === w.S && w.me().cli === "claude" || was(m);
+    if (cause === "owner") await w.press("return"); else await w.switchOn({ on: false });
+    await w.is(`returning/${cause}`); const m = await say(w, "이것도요"); await settle(w, 60); await w.pass(MINUTE); expect(w.shape()).toBe(`returning/${cause}`);
+    await w.pass(2 * MINUTE); await w.is(cause === "owner" ? "waiting/declined" : "waiting/off"); expect(w.me().cli).toBe("gemini"); expect(w.envelope(m.id)).toHaveLength(0);
+    w.left("gemini", FREE); await w.pass(5 * DAY); await until(() => w.envelope(m.id).length === 1, "원래 AI 가 받음"); expect(w.me().cli).toBe("gemini");
+  }
+});

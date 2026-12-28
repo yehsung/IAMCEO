@@ -221,6 +221,8 @@ try {
     const plain = await use("i", { action: "open", url: `${base}/deep`, all: true }); check("안쪽 목록: 눌러야 더 나오면 모두 불러왔다고 하지 않는다", plain.text.includes('"줄 더 보기" 단추가 남아 있다') && !plain.text.includes("모두 불러왔다"), plain.text);
     const got = await use("i", { action: "open", url: `${base}/deep`, all: true, next: "줄 더 보기" }); check(`안쪽 목록: 맨 아래의 더 보기를 끝까지 누르고 백 줄을 모은다(${got.ms}ms)`, nums(got.text).join() === all, got.text);
     const t = await open("i", "/deep"), rows = t.text.split("\n"), row = rows.findIndex(l => l.includes("줄 10번")), hit = await use("i", { action: "click", n: /\[(e\d+)\]/.exec(rows[row + 1] ?? "")?.[1] ?? "없음" }); check("안쪽 목록: 내리면 다시 그리는 줄의 단추도 바로 그 줄을 누른다", hit.text.includes("고름 10"), [t.text, hit.text]);
+    await use("i", { action: "open", url: `${base}/deep` }); const whole = await use("i", { action: "read", all: true, next: "줄 더 보기" }), rows2 = whole.text.split("\n"), num = (i: number) => /\[(e\d+)\]/.exec(rows2[rows2.findIndex(l => l.includes(`줄 ${i}번`)) + 1] ?? "")?.[1] ?? "없음";
+    const [n87, n4] = [num(87), num(4)], a87 = await use("i", { action: "click", n: n87 }), a4 = await use("i", { action: "click", n: n4 }); check(`안쪽 목록: 모은 뒤에는 지금 보이지 않는 줄도 찾아가 누른다(${a87.ms}ms, ${a4.ms}ms)`, a87.text.includes("고름 87") && a4.text.includes("고름 4"), [n87, n4, a87.text, a4.text]);
     const block = await use("i", { action: "open", url: `${base}/blocks`, all: true, next: "다음 ▶" }), ids = [...block.text.matchAll(/^(\d+) \| 글/gm)].map(m => Number(m[1])); check(`안쪽 목록: '다음'이 다섯 쪽씩 뛰어도 한 쪽씩 모은다(${block.ms}ms)`, ids.join() === Array.from({ length: 36 }, (_, i) => i + 1).join(), block.text);
   }
   if (wants("물음")) {

@@ -241,24 +241,25 @@ enum SampleSiteLogin {
             if let fill { context.setFillColor(fill); context.fill(rect) }
             if let line { context.setStrokeColor(line); context.stroke(rect, width: thick) }
         }
-        func text(_ value: String, _ top: CGFloat, x: CGFloat = 36, size points: CGFloat = 15, color: CGColor) {
+        /// `middle`: 글 가운데가 놓일 자리. 칸의 높이가 달라져도 글이 칸 가운데에 있다.
+        func text(_ value: String, middle: CGFloat, x: CGFloat = 36, size points: CGFloat = 15, color: CGColor) {
             let font = CTFontCreateUIFontForLanguage(.system, points, "ko" as CFString) ?? CTFontCreateWithName("Helvetica" as CFString, points, nil)
             let words = NSAttributedString(string: value, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font,
                                                                        NSAttributedString.Key(kCTForegroundColorAttributeName as String): color])
-            context.textPosition = CGPoint(x: x, y: size.height * (1 - top) - points)
+            context.textPosition = CGPoint(x: x, y: size.height * (1 - middle) - points * 0.36)
             CTLineDraw(CTLineCreateWithAttributedString(words), context)
         }
-        text(row.english ? "Open Data Library" : "공개 자료실", 0.05, x: 24, size: 22, color: gray(0.1))
-        text(row.english ? "Sign in to download files" : "로그인하면 자료를 내려받을 수 있습니다", 0.12, x: 24, size: 13, color: gray(0.4))
+        text(row.english ? "Open Data Library" : "공개 자료실", middle: 0.085, x: 24, size: 22, color: gray(0.1))
+        text(row.english ? "Sign in to download files" : "로그인하면 자료를 내려받을 수 있습니다", middle: 0.17, x: 24, size: 13, color: gray(0.4))
         for (index, label) in (row.english ? ["Username", "Password"] : ["아이디", "비밀번호"]).enumerated() {
             let top = 0.25 + CGFloat(index) * 0.095, on = row.frame == (index == 0 ? "id" : "password")
             box(top, 0.075, fill: gray(1), line: on ? blue : gray(0.75), thick: on ? 2 : 1)
-            text(label, top + 0.022, color: gray(0.55))
+            text(label, middle: top + 0.0375, color: gray(0.55))
         }
-        box(0.45, 0.075, fill: blue, line: nil); text(row.english ? "Sign in" : "로그인", 0.472, color: gray(1))
+        box(0.45, 0.075, fill: blue, line: nil); text(row.english ? "Sign in" : "로그인", middle: 0.4875, color: gray(1))
         for (index, label) in (row.english ? ["Approve in an app", "Mobile ID", "Certificate"] : ["간편 인증", "모바일 신분증", "인증서 로그인"]).enumerated() {
             let top = 0.58 + CGFloat(index) * 0.09
-            box(top, 0.07, fill: gray(0.95), line: gray(0.85)); text(label, top + 0.02, color: gray(0.2))
+            box(top, 0.07, fill: gray(0.95), line: gray(0.85)); text(label, middle: top + 0.035, color: gray(0.2))
         }
         guard let image = context.makeImage() else { return Data() }
         let data = NSMutableData()

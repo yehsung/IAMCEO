@@ -173,7 +173,7 @@ describe("꺼짐", () => {
 
   test("화면이 없는 프로그램이 0 으로 끝난 것은 죽은 것이 아니다", async () => {
     const f = await fixture();
-    const { run } = await f.runs.start(f.worker, { name: "watch", command: "sleep 1.6", screen: false });
+    const { run } = await f.runs.start(f.worker, { name: "watch", command: "sleep 4", screen: false });
     expect(run).toMatchObject({ state: "running", port: null });
     await until(async () => (await f.runs.get(run.id)).state === "stopped", "끝남");
     expect(await f.runs.get(run.id)).toMatchObject({ exitCode: 0 });

@@ -302,8 +302,8 @@ const line = (name: string, result: string) => `Test Case '-[IAMCEOTests.${name}
 function iosFixture(devices: string) {
   const dir = temp("iamceo-ios-check-");
   const repo = join(dir, "repo"), bin = join(dir, "bin"), scratch = join(dir, "tmp");
-  for (const path of ["scripts", "native/Sources", "native/Configuration", "native/Resources", "native/Tests", "shared"]) mkdirSync(join(repo, path), { recursive: true });
-  for (const path of ["native/Sources/a.swift", "native/Tests/b.swift", "native/project.yml", "shared/artifact-kit.ts"]) writeFileSync(join(repo, path), "");
+  for (const path of ["scripts", "native/Sources", "native/Configuration", "native/Resources", "native/Tests", "shared", "tests/fixtures"]) mkdirSync(join(repo, path), { recursive: true });
+  for (const path of ["native/Sources/a.swift", "native/Tests/b.swift", "native/project.yml", "shared/artifact-kit.ts", "tests/fixtures/recall.json"]) writeFileSync(join(repo, path), "");
   mkdirSync(bin); mkdirSync(scratch);
   copyFileSync(join(root, "scripts/check.sh"), join(repo, "scripts/check.sh"));
   writeFileSync(join(dir, "devices.json"), devices);
@@ -373,6 +373,7 @@ test("check.sh ios: 소스 복사본과 빌드 폴더를 .tmp/check 에 두고 �
   expect(statSync(copy("a.swift")).ino).toBe(untouched);
   expect(readdirSync(join(kept, "source/native/Sources")).sort()).toEqual(["a.swift", "new.swift"]);
   expect(existsSync(join(kept, "source/shared/artifact-kit.ts"))).toBe(true);
+  expect(existsSync(join(kept, "source/tests/fixtures/recall.json"))).toBe(true);
   const clean = build({ IAMCEO_CHECK_CLEAN: "1" });
   expect(clean).not.toContain(kept);
   expect(clean).toContain(f.scratch);

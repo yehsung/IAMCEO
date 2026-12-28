@@ -2629,7 +2629,8 @@ export class Orchestrator implements OrchestratorApi {
     if (this.store.requireMember(memberId).kind === "secretary") await this.awaitSecretaryLaunch(memberId);
     if (this.configWrites.has(memberId)) throw new ApiError(409, "팀원 설정을 적용하는 중입니다", "member_config_busy");
     if (this.store.memberRevisions(memberId).configRevision !== precondition.expectedRevision) throw new ApiError(409, "팀원 설정이 변경되었습니다", "REVISION_CONFLICT");
-    if (await this.aiAuto.picked(this.store.requireMember(memberId), patch)) return { member: this.store.requireMember(memberId), ...this.store.memberRevisions(memberId) };
+    // 비서가 아니면 기다리지 않는다: 기다리는 틈에 뒤에 온 바꾸기가 잠금을 먼저 잡아 앞의 것이 거절됐다.
+    if (this.store.requireMember(memberId).kind === "secretary" && await this.aiAuto.picked(this.store.requireMember(memberId), patch)) return { member: this.store.requireMember(memberId), ...this.store.memberRevisions(memberId) };
     if (this.configWrites.has(memberId)) throw new ApiError(409, "팀원 설정을 적용하는 중입니다", "member_config_busy");
     this.configWrites.add(memberId);
     try {
@@ -3706,7 +3707,7 @@ export class Orchestrator implements OrchestratorApi {
     // 준비 턴이 저절로 끝날 때까지 붙잡히고, 15초를 넘으면 cli_switch_busy 였다(비서 모드의 CLI 바꾸기는 설정까지 되돌렸다).
     if (this.store.requireMember(memberId).kind === "secretary") await this.awaitSecretaryLaunch(memberId);
     // 0.5.0: 다른 AI 를 빌려 쓰는 비서면 원래 AI 를 고르는 것은 돌아가기, 지금 AI 를 고르는 것은 계속 쓰기다.
-    if (patch.cli && await this.aiAuto.picked(this.store.requireMember(memberId), patch)) return this.store.requireMember(memberId);
+    if (patch.cli && this.store.requireMember(memberId).kind === "secretary" && await this.aiAuto.picked(this.store.requireMember(memberId), patch)) return this.store.requireMember(memberId);
     if (this.configWrites.has(memberId)) throw new ApiError(409, "팀원 설정을 적용하는 중입니다", "member_config_busy");
     this.configWrites.add(memberId);
     let ok = false;

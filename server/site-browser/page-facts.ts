@@ -89,14 +89,14 @@ export async function peekEnd(before?: { height: number; text: string; top: numb
   return out;
 }
 /** 한 번 내린다: 바깥 화면과 안쪽의 가장 큰 곳을 화면 하나만큼. 더 내릴 수 없으면 end. top 이면 맨 위로 돌아간다. */
-export async function scrollOnce(top: boolean, whole: boolean): Promise<{ end: boolean; height: number }> {
+export async function scrollOnce(top: boolean, whole: boolean): Promise<{ end: boolean; height: number; at: number[] }> {
   const win = window as any, doc = document as any, root = doc.scrollingElement || doc.documentElement, wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
   const inner = [...doc.querySelectorAll("*")].filter((el: any) => el !== root && el !== doc.body && el.clientHeight > 100 && el.scrollHeight > el.clientHeight + 20 && /auto|scroll/.test(win.getComputedStyle(el).overflowY)).sort((a: any, b: any) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth)[0] as any;
   const spots = [root, inner].filter(Boolean), left = (el: any) => el.scrollHeight - (el === root ? win.innerHeight : el.clientHeight) - el.scrollTop;
   const drawn = (ms: number) => Promise.race([new Promise((done) => win.requestAnimationFrame(() => setTimeout(done, 0))), wait(ms)]);
   // 바로 읽을 자리다. 바쁜 Mac 에서는 80ms 안에 다시 그리지 못하기도 한다.
   const settle = () => Promise.all([wait(80), drawn(500)]);
-  if (top) { for (const el of spots) el.scrollTo({ top: 0, behavior: "instant" }); await settle(); return { end: false, height: 0 }; }
+  if (top) { for (const el of spots) el.scrollTo({ top: 0, behavior: "instant" }); await settle(); return { end: false, height: 0, at: spots.map(() => 0) }; }
   // whole 이면 끝까지 쭉 내린다. 화면마다 한 프레임을 그려야 보일 때 불러오는 것들이 움직인다.
   for (let i = 0; i < (whole ? 60 : 1); i++) {
     const go = spots.filter((el) => left(el) > 2);
@@ -104,7 +104,17 @@ export async function scrollOnce(top: boolean, whole: boolean): Promise<{ end: b
     for (const el of go) el.scrollBy({ top: (el === root ? win.innerHeight : el.clientHeight) * 0.85, behavior: "instant" });
     await (whole ? drawn(120) : settle());
   }
-  return { end: spots.every((el) => left(el) <= 2), height: spots.reduce((n, el) => n + el.scrollHeight, 0) };
+  return { end: spots.every((el) => left(el) <= 2), height: spots.reduce((n, el) => n + el.scrollHeight, 0), at: spots.map((el) => el.scrollTop) };
+}
+/** scrollOnce 가 적어 둔 자리(at)로 바로 간다. 내리는 곳의 수가 그때와 다르면 가지 않고 false. */
+export async function scrollSpot(at: number[]): Promise<boolean> {
+  const win = window as any, doc = document as any, root = doc.scrollingElement || doc.documentElement, wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const inner = [...doc.querySelectorAll("*")].filter((el: any) => el !== root && el !== doc.body && el.clientHeight > 100 && el.scrollHeight > el.clientHeight + 20 && /auto|scroll/.test(win.getComputedStyle(el).overflowY)).sort((a: any, b: any) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth)[0] as any;
+  const spots = [root, inner].filter(Boolean);
+  if (spots.length !== at.length) return false;
+  spots.forEach((el, i) => el.scrollTo({ top: at[i], behavior: "instant" }));
+  await Promise.all([wait(80), Promise.race([new Promise((done) => win.requestAnimationFrame(() => setTimeout(done, 0))), wait(500)])]);
+  return true;
 }
 /** 맨 아래에서 화면 하나 반만큼 되돌아간다. 이미 맨 아래에 있으면 내려도 화면은 모르므로, 다시 내리기 전에 부른다. */
 export async function scrollBack(): Promise<void> {

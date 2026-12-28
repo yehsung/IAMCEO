@@ -18,7 +18,7 @@ import { launchArgs, launchCommand, launchEnv, scrubProfile, writePreferences } 
 import { LoginTab } from "./login-tab.ts";
 import { CdpPipe, type CdpEvent, type CdpHooks, type PipeIO } from "./pipe.ts";
 import { sweepBrowsers } from "./sweep.ts";
-import { Tab, type TabDownload, type TabOwner } from "./tab.ts";
+import { bodySize, Tab, type TabDownload, type TabOwner } from "./tab.ts";
 
 export const BROWSER_LIMITS = { restMs: 3 * 60_000, keepMs: 60_000, windowKeepMs: 5_000, cookieMs: 30 * 86_400_000, crashes: 3, crashMs: 10 * 60_000, download: 200 * 1024 * 1024, downloads: 20, downloadAll: 1024 * 1024 * 1024, popups: 3, startMs: 40_000, closeMs: 10_000, aliveMs: 3_000 } as const;
 
@@ -169,7 +169,7 @@ export class OwnBrowser implements SiteBrowser {
         event: event => this.event(live, event),
         network: (name, requestId, sessionId) => live.sessions.get(sessionId)?.network(name, requestId, sessionId),
         refused: (requestId, status, sessionId) => live.sessions.get(sessionId)?.refused(requestId, status),
-        openNetwork: (name, sessionId) => passedNetwork(name) && live.linked.has(sessionId) || (name === "responseReceived" || name === "loadingFailed") && !!live.sessions.get(sessionId)?.team,
+        openNetwork: (name, sessionId) => passedNetwork(name) && live.linked.has(sessionId) || (name === "responseReceived" || name === "dataReceived" || name === "loadingFailed") && !!live.sessions.get(sessionId)?.team,
         paused: sessionId => !!live.sessions.get(sessionId)?.dialog,
         stuck: (sessionId, method) => this.stuck(live, sessionId, method),
         gone: () => this.gone(live),
@@ -385,9 +385,10 @@ export class OwnBrowser implements SiteBrowser {
     }
     const tab = sessionId ? live.sessions.get(sessionId) : undefined;
     if (method === "Network.responseReceived") {
-      if (tab && params.type === "Document" && this.options.peer?.(String(params.response?.remoteIPAddress ?? "")) === false) { console.warn("[browser] 이 Mac 이나 집 안을 가리키는 주소라 탭을 닫습니다"); tab.barred = true; void this.closeTab(live, tab); } else tab?.answered(String(params.type), Number(params.response?.status), String(params.requestId), String(params.response?.mimeType ?? ""));
+      if (tab && params.type === "Document" && this.options.peer?.(String(params.response?.remoteIPAddress ?? "")) === false) { console.warn("[browser] 이 Mac 이나 집 안을 가리키는 주소라 탭을 닫습니다"); tab.barred = true; void this.closeTab(live, tab); } else tab?.answered(String(params.type), Number(params.response?.status), String(params.requestId), String(params.response?.mimeType ?? ""), bodySize(params.response?.headers));
       return;
     }
+    if (method === "Network.dataReceived") { tab?.received(String(params.requestId), Number(params.encodedDataLength) || 0); return; }
     if (method === "Network.loadingFailed") {
       const id = String(params.requestId);
       // 화면이 넘어가며 그만둔 것과 규칙(CORS, 막힌 주소)으로 늘 거절되는 것은 실패가 아니다.

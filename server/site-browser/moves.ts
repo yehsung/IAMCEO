@@ -159,9 +159,51 @@ export function joinPage(parts: PageLine[][], window: readonly PageLine[], next:
   while (top < window.length && top < next.length && bare(window[top]!) === bare(next[top]!)) top++;
   while (end < window.length - top && end < next.length - top && bare(window[window.length - 1 - end]!) === bare(next[next.length - 1 - end]!) && !next[next.length - 1 - end]!.text.includes(" | ")) end++;
   for (let i = top - 1; i >= 0; i--) if (/^(?:표 \(|#{1,6} )/.test(next[i]!.text)) { top = i; break; }
+  // 카드가 이어지는 목록에서는 앞 쪽과 이 쪽의 첫 카드가 같은 별점으로, 끝 카드가 같은 단추로 이어질 수 있다. 몸에 되풀이되는 줄은 머리글이나 꼬리글이 아니다.
+  const body = new Set([...window.slice(top, window.length - end), ...next.slice(top, next.length - end)].map(steady));
+  while (top > 0 && body.has(steady(next[top - 1]!))) top--;
+  while (end > 0 && body.has(steady(next[next.length - end]!))) end--;
   parts.push(next.slice(top, next.length - end));
   return false;
 }
+/** 한 화면씩 내리며 읽은 것을 잇는다. all 은 지금까지 모은 것이고 window(바로 앞 화면)로 끝난다. next 로 끝나는 새 묶음을 준다.
+ * 같은 글이 되풀이되는 목록(별점, '담당 지정')에서는 앞뒤 화면의 처음과 끝이 우연히 같다. 그래서 같은 줄을 먼저 떼지 않고, 두 화면에서 가장 길게 이어 겹치는 곳을 찾는다. 겹친 것이 분명하지 않으면 두 번 준다: 줄이 빠지면 센 수가 틀린다. */
+export function stitch(all: readonly PageLine[], window: readonly PageLine[], next: readonly PageLine[]): PageLine[] {
+  const ids = new Map<string, number>(), id = (line: PageLine) => { const text = bare(line); let n = ids.get(text); if (n === undefined) ids.set(text, n = ids.size); return n; }, a = window.map(id), b = next.map(id);
+  let head = 0, foot = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  if (head === a.length && head === b.length) return [...all];
+  while (foot < a.length && foot < b.length && a[a.length - 1 - foot] === b[b.length - 1 - foot]) foot++;
+  // 앞 화면의 줄이 모두 그대로 있고 사이에 줄이 붙었다('더 보기'를 누른 뒤).
+  if (head + foot >= a.length) return [...all.slice(0, all.length - a.length + head), ...next.slice(head)];
+  // 되풀이되는 줄 한둘만 같은 것은 겹친 것이 아니다.
+  const many = new Set<number>(), once = new Set<number>(); for (const one of a) if (once.has(one)) many.add(one); else once.add(one);
+  // 겹친 곳의 앞(이 화면의 머리글)과 뒤(앞 화면의 꼬리글)에는 바뀌는 줄이 조금 있을 수 있다('불러오는 중').
+  let best = { from: 0, to: 0, n: 0 };
+  const along = (down: number) => { for (let j = 0, n = 0; j + down <= a.length; j++) {
+    if (j < b.length && j + down < a.length && a[j + down] === b[j]) { n++; continue; }
+    const from = j + down - n, to = j - n, loose = Math.max(0, to - head) + Math.max(0, a.length - (from + n) - foot);
+    if (n > best.n && loose <= LOOSE && (!loose || n >= LOOSE * 2) && (n > LOOSE || a.slice(from, from + n).some(one => !many.has(one)))) best = { from, to, n };
+    n = 0;
+  } };
+  for (let down = 1; down < a.length; down++) along(down);
+  // 내리지 않았는데 아래에 줄이 붙은 화면('더 보기'를 누른 뒤).
+  if (!best.n) along(0);
+  const { from, to, n } = best;
+  if (!n) return [...all, ...next];
+  const tail = a.length - (from + n), rest = next.slice(to + n), kept = Math.max(0, tail - foot), end = all.length - tail;
+  // 머리글과 꼬리글이 함께 바뀌어 모은 것의 끝이 앞 화면과 어긋났으면 자르지 않고 붙인다.
+  if (window.slice(a.length - tail).some((line, i) => bare(line) !== bare(all[end + i]!))) return [...all, ...next.slice(Math.min(head, to), to), ...rest];
+  // 꼬리글은 새 화면의 것으로 바꾸고, 새 화면에 없는 줄은 둔다.
+  return [...all.slice(0, end + kept), ...next.slice(Math.min(head, to), to), ...rest];
+}
+/** 방금 누른 단추의 줄을 뺀다. 카드마다 같은 이름의 단추가 있을 수 있으므로 맨 아래 것만, 그 줄에 다른 글이 없을 때만 뺀다. */
+export function pressed(lines: readonly PageLine[], turn: Turn): PageLine[] {
+  const at = lines.findLastIndex(line => turnAt([line], turn) !== null);
+  return at >= 0 && /^\[e\d+\] [^[]*$/.test(lines[at]!.text) ? lines.filter((_, i) => i !== at) : [...lines];
+}
+/** 겹친 곳의 앞뒤에서 달라도 되는 줄 수. */
+const LOOSE = 3;
 /** 번호 하나의 둘레: 앞의 네 줄과 그 줄(near), 그 줄과 뒤의 네 줄(next). 내리면 다시 그려져 번호가 바뀌는 목록에서 같은 것을 다시 찾는 데 쓴다. 보이는 줄의 맨 위에 있던 것은 앞이, 맨 아래에 있던 것은 뒤가 달라지므로 둘 다 둔다. */
 export interface Around { near: string; next: string }
 export function around(lines: readonly PageLine[]): Map<string, Around> {

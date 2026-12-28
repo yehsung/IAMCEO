@@ -42,12 +42,16 @@ const HANGING_MS = 10_000, HOLD_MS = 60_000;
 const GAVE_UP_MS = 3_000;
 /** 이보다 빨리 취소한 것은 마음이 바뀐 것이다. 이만큼은 기다렸고 화면이 늘지도 않았으면 1~2초만 기다리는 화면일 수 있다. */
 const CHANGED_MS = 900;
+/** 몸을 다 받은 뒤 화면이 그것을 읽어 끝났다는 소식이 오기까지 기다리는 시간. */
+const READ_MS = 300;
+/** 답의 머리글이 말한 몸의 크기. 없으면 null. */
+export const bodySize = (headers: unknown): number | null => { const got = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "content-length"), n = Number(got?.[1]); return got && Number.isInteger(n) && n > 0 ? n : null; };
 /** 앞 화면의 스크립트가 답하는지 묻는 시간, 멈춘 스크립트를 끝낸 뒤 다시 묻는 시간. */
 const ALIVE_MS = 2_000, REVIVE_MS = 3_000;
 /** 받지 못한 자료의 갈래. again 은 다시 하면 될 수 있는 것(5xx, 끊김, 너무 잦음), never 는 사이트가 주지 않은 것(404 같은 답), quit 은 화면이 10초 넘게 붙들고 있다 그만둔 것(늦은 자료인지 소식 기다리기인지 알 수 없다), far 는 화면의 글이 될 것인지 알 수 없는 다른 주소의 것. */
 export interface Losses { again: number; never: number; quit: number; far: number; /** 무엇인지 견줄 이름. 화면이나 기록에 내지 않는다. */ keys: string[] }
 interface Lost { at: number; why: "again" | "never" | "quit" | "cut"; far: boolean; path: string; /** 그만둘 때까지 기다린 시간. */ waited: number }
-interface About { type: string; /** 보낸 때(브라우저의 시계, 초). */ at: number; frame: string; loader: string; /** 물음표 앞까지의 주소. */ path: string; key: string; /** 화면과 같은 사이트의 것이거나, 그 사이트의 스크립트가 부른 것이거나, 그 화면을 만드는 다른 사이트(CDN)의 스크립트가 제 사이트에서 부른 것. */ near: boolean; /** 어느 쪽인지 모르는 것. */ far: boolean; /** 이 요청이 허락을 물으려고 먼저 보낸 것(preflight)이면 본 요청의 번호. */ asks: string; /** 프레임의 문서와 같은 사이트의 것. */ own: boolean; /** 답이 오기 시작했다. */ came: boolean; /** 오는 중이라고 AI 에게 말했다. */ told: boolean }
+interface About { type: string; /** 보낸 때(브라우저의 시계, 초). */ at: number; frame: string; loader: string; /** 물음표 앞까지의 주소. */ path: string; key: string; /** 화면과 같은 사이트의 것이거나, 그 사이트의 스크립트가 부른 것이거나, 그 화면을 만드는 다른 사이트(CDN)의 스크립트가 제 사이트에서 부른 것. */ near: boolean; /** 어느 쪽인지 모르는 것. */ far: boolean; /** 이 요청이 허락을 물으려고 먼저 보낸 것(preflight)이면 본 요청의 번호. */ asks: string; /** 프레임의 문서와 같은 사이트의 것. */ own: boolean; /** 답이 오기 시작했다. */ came: boolean; /** 서버가 말한 몸의 크기에서 받은 만큼을 뺀 것. 크기를 말하지 않았으면 null. */ left: number | null; /** 오는 중이라고 AI 에게 말했다. */ told: boolean }
 const siteOf = (url: unknown): string => { const host = hostOf(String(url ?? "")); return host && registrableDomain(host); };
 /** load 가 오지 않는 화면에서, 글이 이만큼 그대로면 그만 기다린다. 남은 것이 그림뿐일 때, 화면이 스스로 부른 자료일 때(load 도 이것은 기다리지 않는다), 스크립트나 프레임일 때. */
 const DRAWN = { light: 1_000, fetch: 2_000, heavy: 8_000 } as const;
@@ -282,7 +286,7 @@ export class Tab {
     const from = siteOf(params.documentURL), loader = String(params.loaderId ?? ""), other = site !== here && OTHERS.test(site), none = type === "Document" && frame === this.targetId || other || LOGGING.test(url.split("?")[0]!);
     if (frame === this.targetId && params.initiator?.type === "parser" && (type === "Script" || type === "Stylesheet") && !other) this.build(loader, type, site, from);
     const caller = siteOf(by), near = !none && !!here && (site === here || from === here && (caller === here || !!site && site === caller && this.builds(loader, site)));
-    this.about.set(id, { type, at: Number(params.timestamp) || 0, frame, loader, path: url.split("?")[0]!, key: `${params.request?.method ?? "GET"} ${url} ${params.request?.postData === undefined ? "" : Bun.hash(String(params.request.postData))}`, near, far: !none && !near && !OTHERS.test(caller), own: !none && !!site && site === from, asks: params.initiator?.type === "preflight" ? String(params.initiator.requestId ?? "") : "", came: false, told: false });
+    this.about.set(id, { type, at: Number(params.timestamp) || 0, frame, loader, path: url.split("?")[0]!, key: `${params.request?.method ?? "GET"} ${url} ${params.request?.postData === undefined ? "" : Bun.hash(String(params.request.postData))}`, near, far: !none && !near && !OTHERS.test(caller), own: !none && !!site && site === from, asks: params.initiator?.type === "preflight" ? String(params.initiator.requestId ?? "") : "", came: false, left: null, told: false });
   }
   private build(loader: string, type: string, site: string, from: string): void {
     let one = this.built.get(loader);
@@ -292,14 +296,20 @@ export class Tab {
   /** 이 다른 사이트가 이 문서를 만드는 곳인가: 모양을 주거나, 스크립트를 여럿 주거나, 제 사이트의 스크립트도 모양을 주는 곳도 없는 화면에 스크립트를 준다. 광고와 기록 도구는 스크립트 하나로 들어온다. */
   private builds(loader: string, site: string): boolean { const one = this.built.get(loader); return !!one && (one.css.has(site) || (one.js.get(site) ?? 0) >= MANY || !one.own && !one.css.size && one.js.has(site)); }
   /** 받은 답(받지 못했으면 status 0). 목록을 더 불러오다 실패한 것을 끝으로 잘못 알지 않게 센다. 알게 되기 전에 끝난 요청일 수 있으므로 network() 보다 먼저 부른다. */
-  answered(type: string, status: number, requestId: string, mime = ""): void {
+  answered(type: string, status: number, requestId: string, mime = "", size: number | null = null): void {
     if (STREAM.test(mime)) this.streams.add(requestId);
     const about = this.about.get(requestId);
-    if (about) about.came = true;
+    if (about) { about.came = true; about.left = size; }
     // 스크립트가 받아 온 영상과 그림은 글이 되지 않는다. 보다가 그만두면 끊긴 것으로 온다(유튜브에서 봄).
     if (about && /^(?:video|audio|image|font)\/|yt-ump/i.test(mime)) about.near = about.own = about.far = false;
     const key = about?.key ?? requestId, ok = status >= 100 && status < 400;
     if (ok) this.lostData.delete(key); else this.missedData(type, key, about, status < 100 || status >= 500 || status === 408 || status === 425 || status === 429 ? "again" : "never");
+  }
+  /** 몸이 조금 왔다. 화면이 답의 몸을 읽지 않으면(저장만 하고 결과를 보지 않는 화면) 다 받고도 끝났다는 소식이 십여 초 뒤에나 온다. 말한 크기만큼 다 왔으면 끝난 것으로 본다. */
+  received(requestId: string, bytes: number): void {
+    const about = this.about.get(requestId);
+    if (!about?.left || this.streams.has(requestId) || (about.left = Math.max(0, about.left - bytes))) return;
+    setTimeout(() => { if (this.about.get(requestId) === about) this.over(requestId); }, READ_MS);
   }
   /** at 은 브라우저의 시계(초). 바쁜 Mac 에서는 소식이 몰려 와 우리 시계로 재면 짧아진다. 답의 머리만 오고 몸이 늦어 그만둔 것도 받지 못한 것이다(velog 의 5초는 몸까지 다 받는 시간이다). 화면이 멈춰 있으면 5초만 기다리려던 것도 10초 뒤에 그만둔다. */
   canceled(type: string, requestId: string, at = 0): void {

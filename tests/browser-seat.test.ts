@@ -430,6 +430,13 @@ describe("늦게 오는 자료", () => {
     expect(await read()).not.toContain("오지 않는다"); done(t, "poll"); ask(t, "poll2", { url: "https://www.example.com/poll?n=2" }); await Bun.sleep(20);
     expect(await read()).not.toMatch(/오지 않는다|불러오는 중/);
   });
+  test("화면이 읽지 않은 답은 몸을 다 받았으면 끝난 것으로 보고, 덜 왔거나 크기를 모르면 더 기다린다", async () => {
+    const t = setup({ limits: { comingMs: 50, againMs: 50 } }), at = (one: typeof t) => [...one.chrome.tabs.values()].at(-1)!.sessionId; await t.open(); const tab = t.browser.teamTab("a")!, ids = () => tab.coming().map(one => one.id), came = (requestId: string, bytes: number, headers: object) => { t.chrome.event("Network.responseReceived", { requestId, type: "Fetch", response: { status: 200, headers } }, at(t)); t.chrome.event("Network.dataReceived", { requestId, dataLength: bytes, encodedDataLength: bytes }, at(t)); };
+    for (const id of ["whole", "part", "unknown"]) ask(t, id, { url: `https://www.example.com/${id}` }); await until(() => ids().length === 3, "셋 다 오는 중");
+    came("whole", 11, { "Content-Length": "11" }); came("part", 4, { "content-length": "11" }); came("unknown", 11, {});
+    await until(() => ids().length === 2, "다 받은 것은 끝남"); await Bun.sleep(400); expect(ids()).toEqual(["part", "unknown"]);
+    t.chrome.event("Network.dataReceived", { requestId: "part", dataLength: 7, encodedDataLength: 7 }, at(t)); await until(() => ids().length === 1, "나머지도 옴"); expect(ids()).toEqual(["unknown"]);
+  });
   test("오지 않는 광고 스크립트는 10초가 지나면 말하지 않는다. 이 사이트의 스크립트는 말한다", async () => {
     const t = setup({ limits: { comingMs: 50, againMs: 50 } }); await t.open(); const tab = t.browser.teamTab("a")!, ids = () => tab.coming().map(one => one.id);
     ask(t, "ad", { type: "Script", url: "https://ads.example.net/sync.js" }); ask(t, "own", { type: "Script" }); await until(() => ids().length === 2, "둘 다 오는 중");

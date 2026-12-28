@@ -443,7 +443,7 @@ struct PanelHead<Trailing: View>: View {
                 Text(title).font(.ceSystem(size: 14, weight: .semibold)).foregroundStyle(CE.ink).lineLimit(1)
                 if let count {
                     Text(verbatim: "\(count)").font(.ceSystem(size: 14)).monospacedDigit().foregroundStyle(CE.ink3)
-                        .contentTransition(.numericText())
+                        .ceRoll(count)
                         .animation(reduceMotion ? nil : CEMotion.change, value: count)
                 }
             }

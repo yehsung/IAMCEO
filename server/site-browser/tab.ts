@@ -570,8 +570,8 @@ export class Tab {
   async mouse(type: "mousePressed" | "mouseMoved" | "mouseReleased", { x, y }: { x: number; y: number }, held = true): Promise<void> {
     await this.input([this.host.send("Input.dispatchMouseEvent", { type, x, y, ...(held ? { button: "left", ...(type === "mouseReleased" ? {} : { buttons: 1 }), ...(type === "mouseMoved" ? {} : { clickCount: 1 }) } : {}) }, this.sessionId, { soft: true })]);
   }
-  /** 끌어다 놓는다. 놓을 자리(place)는 잡은 뒤에 묻는다: 잡아야 나타나거나, 내려야 보이는 곳이 있다. 자리가 없으면 도로 놓고 false. */
-  async drag(from: { x: number; y: number }, place: () => Promise<{ x: number; y: number } | null>): Promise<boolean> {
+  /** 끌어다 놓는다. 놓을 자리(place)는 잡은 뒤에 묻는다: 잡아야 나타나거나, 내려야 보이는 곳이 있다. 화면이 그 자리에서 받지 않으면(takes 가 false) 둘레(beside)를 차례로 본다. 놓지 못하면 도로 놓는다. */
+  async drag(from: { x: number; y: number }, place: () => Promise<{ x: number; y: number } | null>, takes: (start: boolean) => Promise<boolean | null>, beside: (at: { x: number; y: number }) => Promise<{ x: number; y: number }[]>): Promise<"html" | "mouse" | "gone" | "refused"> {
     const drop = (type: string, at: { x: number; y: number }, data: unknown) => this.input([this.host.send("Input.dispatchDragEvent", { type, ...at, data, modifiers: 0 }, this.sessionId, { soft: true })]);
     this.dragged = null;
     // HTML 끌어다 놓기는 운영체제가 맡아 마우스 신호가 끊긴다. 가로채서 우리가 이어 준다.
@@ -580,12 +580,20 @@ export class Tab {
       await this.mouse("mouseMoved", from, false); await this.mouse("mousePressed", from);
       for (const d of [2, 6, 12]) { await this.mouse("mouseMoved", { x: from.x + d, y: from.y + d }); await Bun.sleep(16); }
       for (const until = Date.now() + 200; !this.dragged && Date.now() < until;) await this.changed(until - Date.now());
-      const spot = await place(), to = spot && { x: spot.x, y: spot.y }, data = this.dragged;
+      const spot = await place(), data = this.dragged;
+      let to = spot && { x: spot.x, y: spot.y }, refused = false;
       if (data) {
-        if (to) { await drop("dragEnter", to, data); await drop("dragOver", to, data); await drop("drop", to, data); } else await drop("dragCancel", from, data);
+        const over = async (at: { x: number; y: number }, first: boolean) => {
+          await takes(true); if (first) await drop("dragEnter", at, data); await drop("dragOver", at, data);
+          if (await takes(false) !== false) return true;
+          // 들어온 것을 보고 나서야 받기 시작하는 화면이 있다.
+          await Bun.sleep(40); await takes(true); await drop("dragOver", at, data); return await takes(false) !== false;
+        };
+        if (to && !await over(to, true)) { refused = true; for (const at of await beside(to)) if (await over(at, false)) { to = at; refused = false; break; } }
+        if (to && !refused) await drop("drop", to, data); else await drop("dragCancel", from, data);
       } else for (let i = 1; i <= 12; i++) { const at = to ?? from; await this.mouse("mouseMoved", { x: from.x + (at.x - from.x) * i / 12, y: from.y + (at.y - from.y) * i / 12 }); await Bun.sleep(16); }
-      await this.mouse("mouseReleased", to ?? from);
-      return !!to;
+      await this.mouse("mouseReleased", refused ? from : to ?? from);
+      return !to ? "gone" : refused ? "refused" : data ? "html" : "mouse";
     } finally { this.dragged = null; await this.host.send("Input.setInterceptDrags", { enabled: false }, this.sessionId, { soft: true }).catch(() => undefined); }
   }
   /** 고르는 창을 열려던 칸에 파일을 넣는다. */

@@ -85,7 +85,45 @@ export function labels(lines: readonly PageLine[]): { n: string; name: string; o
 /** 세는 숫자가 바뀌어도 같은 단추로 보는 이름: "더 보기 (20/180)". */
 const key = (name: string): string => name.replace(/[\d\s,./()·:~-]+|건|개/g, "").toLowerCase();
 const TURNS = /다음|더(?:보기|불러|읽|가져)|계속보기|next|more|older|^[›»>→▶❯]+$/i, ACTS = /결제|구매|주문|신청|제출|저장|삭제|단계|등록|보내|동의|submit|step|pay|buy|order|delete/i;
-export interface Turn { name: string; page: number | null }
+export interface Turn { name: string; page: number | null; /** 쪽 번호가 늘어선 줄을 따라 한 쪽씩 넘기는 중. */ follow?: boolean }
+/** 이어 붙이는 단추(더 보기)인가. 아니면 쪽을 바꾸는 단추다. */
+export const appends = (name: string): boolean => /더|more|불러|계속/i.test(key(name));
+
+export interface Pager { now: number | null; links: Map<number, string>; next: string | null; nextName: string }
+const SIGNS = /^[‹›«»<>◀▶◁▷←→❮❯…·•|/.~-]+$/, NAV = /^(?:이전|다음|처음|처음으로|마지막|마지막으로|맨|앞|뒤|끝|첫|쪽|페이지|목록|블록|prev|previous|next|first|last|page)$/i, FORTH = /^(?:다음|next|[›>▶▷→❯]+)$/i;
+/** 쪽 번호가 늘어선 줄("[e1] ◀ 이전 [e2] 6 · 7 · [e3] 8 [e4] 다음 ▶"). 누를 수 없는 숫자 하나가 지금 쪽이다. 여럿이면 맨 아래 것. */
+export function pagerOf(lines: readonly PageLine[]): Pager | null {
+  let best: Pager | null = null, group: { links: Map<number, string>; bare: number[]; on: number | null; next: string | null; nextName: string } | null = null;
+  const close = () => { if (group?.links.size) best = { now: group.on ?? (group.bare.length === 1 ? group.bare[0]! : null), links: group.links, next: group.next, nextName: group.nextName }; group = null; };
+  for (const { text } of lines) {
+    const row = { links: new Map<number, string>(), bare: [] as number[], on: null as number | null, next: null as string | null, nextName: "" };
+    let ok = !text.includes(" | ") && text.length < 400, link: string | null = null, used = true, last: number | null = null, any = false;
+    if (ok) for (const [token] of text.replace(/^- /, "").matchAll(/\[e\d+\]|\([^)]*\)|\d+(?:[,.:]\d+)*|[^\s\d[\]()]+/g)) {
+      any = true;
+      if (token.startsWith("[")) { link = token.slice(1, -1); used = false; continue; }
+      if (token.startsWith("(")) {
+        if (token === "(고름)" && last !== null) { row.on = last; row.links.delete(last); }
+        else if (token === "(못 누름)") { if (row.next === link) row.next = null; if (last !== null && row.links.get(last) === link) row.links.delete(last); }
+        else ok = false;
+      } else if (/^\d/.test(token)) {
+        if (!/^\d{1,5}$/.test(token)) { ok = false; break; }
+        last = Number(token);
+        if (link && !used) row.links.set(last, link); else row.bare.push(last);
+        used = true;
+      } else if (token === "단추" || token === "탭") continue;
+      else if (SIGNS.test(token) || NAV.test(token)) { if (link && FORTH.test(token) && !row.next && !(used && last !== null && row.links.get(last) === link)) { row.next = link; row.nextName = token; } if (link && !(SIGNS.test(token) && used)) used = true; }
+      else ok = false;
+      if (!ok) break;
+    }
+    if (!ok || !any) { close(); continue; }
+    group ??= { links: new Map(), bare: [], on: null, next: null, nextName: "" };
+    for (const [n, ref] of row.links) group.links.set(n, ref);
+    group.bare.push(...row.bare); group.on ??= row.on;
+    if (row.next) { group.next = row.next; group.nextName = row.nextName; }
+  }
+  close();
+  return best;
+}
 /** 되풀이해 눌러도 되는 단추인가. 숫자면 다음 숫자를 차례로 누른다. */
 export function turnOf(name: string): Turn | null {
   const text = name.trim();
@@ -93,10 +131,20 @@ export function turnOf(name: string): Turn | null {
   const k = key(text);
   return k && k.length <= 16 && TURNS.test(k) && !ACTS.test(k) ? { name: k, page: null } : null;
 }
-/** 이 화면에서 누를 번호. 없으면 끝이다. 위아래에 둘 있으면 아래 것. */
+/** 이 화면에서 누를 번호. 없으면 끝이다. 위아래에 둘 있으면 아래 것. '다음'이 다섯 쪽이나 열 쪽씩 건너뛰는 화면이 많아, 쪽 번호가 늘어선 줄이 있으면 바로 다음 숫자를 먼저 누른다. */
 export function turnAt(lines: readonly PageLine[], turn: Turn): string | null {
-  const found = labels(lines).filter(one => !one.off && (turn.page === null ? key(one.name) === turn.name : one.name === String(turn.page)));
-  return found.at(-1)?.n ?? null;
+  const all = labels(lines).filter(one => !one.off), named = () => all.filter(one => key(one.name) === turn.name).at(-1)?.n ?? null;
+  if (turn.page === null && appends(turn.name)) return named();
+  const pager = pagerOf(lines);
+  if (pager?.now != null && (turn.follow || turn.page !== null || pager.next !== null && (key(pager.nextName) === turn.name || pager.next === named()))) { turn.follow = true; return pager.links.get(pager.now + 1) ?? pager.next; }
+  if (turn.page === null) return named();
+  return all.filter(one => one.name.replace(/[\s·|]+$/, "") === String(turn.page)).at(-1)?.n ?? pager?.next ?? null;
+}
+/** '다음' 한 번에 보이던 쪽 번호를 모두 건너뛰었는가. 지금 쪽을 알 수 없는 화면에서 빠진 쪽을 모두 모았다고 말하지 않게 한다. */
+export function leapt(before: readonly PageLine[], after: readonly PageLine[], turn: Turn): boolean {
+  if (turn.page !== null || turn.follow || appends(turn.name)) return false;
+  const was = [...pagerOf(before)?.links.keys() ?? []], now = [...pagerOf(after)?.links.keys() ?? []];
+  return was.length >= 3 && now.length > 0 && Math.min(...now) > Math.max(...was);
 }
 const bare = (line: PageLine): string => line.text.replace(/\[[eg]\d+\] /g, ""), steady = (line: PageLine): string => bare(line).replace(/^표 \(\d+줄\)/, "표").replace(/\d+/g, "#");
 /** 앞 화면에 있고 뒤 화면에 없는 줄. 같은 줄이 여럿이면 수까지 본다. */
@@ -113,6 +161,12 @@ export function joinPage(parts: PageLine[][], window: readonly PageLine[], next:
   for (let i = top - 1; i >= 0; i--) if (/^(?:표 \(|#{1,6} )/.test(next[i]!.text)) { top = i; break; }
   parts.push(next.slice(top, next.length - end));
   return false;
+}
+/** 번호마다 그 둘레의 글: 앞의 네 줄과 그 줄, 그리고 몇째인지. 내리면 다시 그려져 번호가 바뀌는 목록에서 같은 것을 다시 찾는 데 쓴다. */
+export function around(lines: readonly PageLine[]): Map<string, string> {
+  const texts = lines.map(bare), out = new Map<string, string>();
+  lines.forEach((line, i) => { for (const [k, one] of labels([line]).entries()) out.set(one.n, [...texts.slice(Math.max(0, i - 4), i + 1), k, one.name].join("\n")); });
+  return out;
 }
 /** 모은 것 하나로. 지난 쪽의 번호는 이제 누를 수 없으므로 뺀다. */
 export const joined = (parts: readonly PageLine[][]): PageLine[] => parts.flatMap((part, i) => [...(parts.length > 1 ? [{ text: `(${i + 1}번째 화면)` }] : []), ...(i < parts.length - 1 ? part.map(line => ({ ...line, text: bare(line) })) : part)]);

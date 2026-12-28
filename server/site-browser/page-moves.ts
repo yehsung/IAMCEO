@@ -41,6 +41,34 @@ export function pageSpot(which: string, scroll: boolean): Spot | number | null {
   const box = el.getBoundingClientRect();
   return { x: box.left + box.width / 2, y: box.top + box.height / 2, width: box.width, height: box.height, wide: win.innerWidth, tall: win.innerHeight };
 }
+/** 끄는 것을 화면이 받는지 듣는다. 사이트가 dragover 를 막아야(preventDefault) 놓을 수 있다. 마지막 것이 받아졌으면 true, 아니면 false, 이 문서에 오지 않았으면 null. */
+export function pageAccepts(start: boolean): boolean | null {
+  const win = window as any, world = globalThis as any;
+  if (!world.__iamceoOver) { world.__iamceoOver = { event: null }; win.addEventListener("dragover", (event: any) => { world.__iamceoOver.event = event; }, true); }
+  const last = world.__iamceoOver.event;
+  if (start) world.__iamceoOver.event = null;
+  return last ? !!last.defaultPrevented : null;
+}
+/** 글이 놓는 칸이 아니라 그 칸의 제목일 때, 제목 뒤에 딸린 칸들의 자리. 가까운 것부터. 같은 꼴로 늘어선 것(옆 칸)까지는 가지 않는다. */
+export function pageBeside(which: string, x: number, y: number): { x: number; y: number }[] {
+  const win = window as any, doc = document as any, world = globalThis as any, out: { x: number; y: number }[] = [], g = /^\[?g(\d+)\]?$/.exec(which.trim());
+  let one: any = g ? world.__iamceoGrabs?.at.get(Number(g[1])) : doc.elementFromPoint(x, y);
+  const kind = (el: any) => `${el.localName}.${el.className}`;
+  for (let up = 0; one && one !== doc.body && up < 5; up++, one = one.parentElement) {
+    const near = [...(one.parentElement?.children ?? [])].filter((el: any) => el !== one);
+    if (near.length && near.filter((el: any) => kind(el) === kind(one) && Math.abs(el.clientWidth - one.clientWidth) < 4 && el.clientHeight > 40).length) break;
+    const at = [...one.parentElement?.children ?? []].indexOf(one), all = [...one.parentElement?.children ?? []];
+    for (const el of all.slice(at + 1)) {
+      // 놓는 칸이 여럿 든 묶음이면 어느 칸인지 알 수 없다. 끌 수 있는 카드가 여럿인 것은 칸 하나다.
+      const inside = [...el.children].filter((one: any) => one.getAttribute("draggable") !== "true" && one.clientHeight > 40), kinds = inside.map(kind);
+      if (new Set(kinds).size < kinds.length) continue;
+      const box = el.getBoundingClientRect(), left = Math.max(0, box.left), right = Math.min(win.innerWidth, box.right), top = Math.max(0, box.top), bottom = Math.min(win.innerHeight, box.bottom);
+      if (right - left > 20 && bottom - top > 20) out.push({ x: (left + right) / 2, y: (top + bottom) / 2 });
+      if (out.length >= 6) return out;
+    }
+  }
+  return out;
+}
 /** 이 자리의 손잡이. 손잡이가 아니면 null. 자리를 주지 않으면 앞서 잡은 것의 지금 모습. */
 export function pageSlider(x?: number, y?: number): Slider | null {
   const win = window as any, doc = document as any, world = globalThis as any, of = 'input[type="range"], [role="slider"]';

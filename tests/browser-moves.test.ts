@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserSchema } from "../server/agent-tools.ts";
-import { dialogReply, joined, joinPage, labels, turnAt, turnOf, uploadable } from "../server/site-browser/moves.ts";
+import { around, dialogReply, joined, joinPage, labels, leapt, pagerOf, turnAt, turnOf, uploadable } from "../server/site-browser/moves.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-moves-"))), cwd = join(root, "일");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -38,6 +38,20 @@ describe("쪽 넘기기", () => {
   test("줄에서 누를 것의 이름을 읽고, 누를 수 없으면 끝이다", () => {
     expect(labels(lines("[e1] 이전 [e2] 1 (고름) [e3] 단추 다음 (못 누름) | [e4] 끝"))).toEqual([{ n: "e1", name: "이전", off: false }, { n: "e2", name: "1", off: false }, { n: "e3", name: "다음", off: true }, { n: "e4", name: "끝", off: false }]);
     const next = turnOf("다음")!; expect(turnAt(lines("[e3] 단추 다음 (못 누름)"), next)).toBeNull(); expect(turnAt(lines("[e3] 다음", "글", "[e9] 다음"), next)).toBe("e9");
+  });
+  test("쪽 번호가 늘어선 줄을 읽어 바로 다음 쪽을 먼저 누른다", () => {
+    const seq = (text: string) => { const turn = turnOf("다음 ▶")!; return turnAt(lines(text), turn); };
+    expect(seq("1 · [e2] 2 · [e3] 3 · [e4] 4 · [e5] 5 [e6] 다음 ▶")).toBe("e2"); expect(seq("[e1] 1 · [e4] 4 · 5 [e6] 다음 ▶")).toBe("e6"); expect(seq("[e1] ◀ 이전 6 · [e7] 7 [e9] 다음 ▶")).toBe("e7");
+    const turn = turnOf("다음 ▶")!; turnAt(lines("1 [e2] 2 [e3] 다음 ▶"), turn); expect(turnAt(lines("[e1] ◀ 이전 11 · [e2] 12"), turn)).toBe("e2"); expect(turnAt(lines("[e1] ◀ 이전 [e2] 11 · 12"), turn)).toBeNull();
+    expect(turnAt(lines("[e1] 1", "[e2] 2 (고름)", "[e3] 3", "[e4] 단추 다음"), turnOf("다음")!)).toBe("e3"); expect(turnAt(lines("[e1] 4 · 5 [e2] 단추 다음 (못 누름)"), turnOf("다음")!)).toBeNull();
+    const number = turnOf("2")!; expect(turnAt(lines("1 [e2] 2 [e3] 다음"), number)).toBe("e2"); expect(turnAt(lines("[e2] 4 · 5 [e3] 다음"), number)).toBe("e3");
+    expect(pagerOf(lines("연필 | 12", "[e1] 3학년 2반", "2026.12.28"))).toBeNull();
+  });
+  test("지금 쪽을 알 수 없는데 번호를 모두 건너뛰면 안다", () => {
+    const a = lines("[e1] 1 [e2] 2 [e3] 3 [e4] 다음"), b = lines("[e5] 이전 [e6] 4 [e7] 5 [e8] 6 [e9] 다음"); expect(leapt(a, b, turnOf("다음")!)).toBe(true); expect(leapt(a, a, turnOf("다음")!)).toBe(false);
+  });
+  test("둘레의 글이 같은 것만 같은 것으로 본다", () => {
+    const near = around(lines("줄 1번", "[e1] 고르기", "줄 2번", "[e2] 고르기")), again = around(lines("줄 1번", "[e8] 고르기", "줄 2번", "[e9] 고르기")); expect(near.get("e2")).toBe(again.get("e9")!); expect(near.get("e1")).not.toBe(near.get("e2")!);
   });
   const page = (n: number, rows: string[]) => lines("[e1] 홈", "### 공고", "표 (4줄)", "번호 | 값", ...rows, `[e${n}] 다음`, "바닥 글"), next = turnOf("다음")!;
   test("쪽이 바뀌면 그 쪽의 줄만 잇고, 앞 쪽과 우연히 같은 줄도 버리지 않는다", () => {

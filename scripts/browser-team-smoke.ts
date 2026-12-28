@@ -210,6 +210,19 @@ try {
     const range = await use("d", { action: "drag", n: at(whole.text, "예산\""), to: "370" }); check(`옮기기: 막대 칸도 맞춘다(${range.ms}ms)`, range.text.includes("370만원") && !range.isError, [range.text, whole.text]);
     const none = await use("d", { action: "drag", n: g(t.text, "귤 상자"), to: "셋째 차" }), many = await use("d", { action: "drag", n: g(t.text, "귤 상자"), to: "차" }); check("옮기기: 없는 곳과 여럿인 곳은 까닭을 말하고 옮기지 않는다", none.isError && none.text.includes("찾지 못했다") && many.isError && many.text.includes("군데"), [none.text, many.text]);
   }
+  if (wants("칸 제목")) {
+    const t = await open("l", "/lanes"), g = (name: string) => new RegExp(`\\[(g\\d+)\\] ${name}`).exec(t.text)?.[1] ?? "없음";
+    const one = await use("l", { action: "drag", n: g("복사지"), to: "2호" }); check(`칸 제목: 제목에 놓으면 그 아래 칸에 놓인다(${one.ms}ms)`, one.text.includes("복사지 → 2호"), one.text);
+    const two = await use("l", { action: "drag", n: g("의자"), to: g("복사지") }); check("칸 제목: 이미 있는 것 위에 놓아도 그 칸에 놓인다", two.text.includes("의자 → 2호"), two.text);
+    const no = await use("l", { action: "drag", n: g("의자"), to: "받지 않는 글" }); check("칸 제목: 받지 않는 곳이면 했다고 하지 않는다", no.isError && no.text.includes("옮기지 않았다"), no.text);
+  }
+  if (wants("안쪽 목록")) {
+    const nums = (text: string) => [...text.matchAll(/줄 (\d+)번/g)].map(m => Number(m[1])), all = Array.from({ length: 100 }, (_, i) => i + 1).join();
+    const plain = await use("i", { action: "open", url: `${base}/deep`, all: true }); check("안쪽 목록: 눌러야 더 나오면 모두 불러왔다고 하지 않는다", plain.text.includes('"줄 더 보기" 단추가 남아 있다') && !plain.text.includes("모두 불러왔다"), plain.text);
+    const got = await use("i", { action: "open", url: `${base}/deep`, all: true, next: "줄 더 보기" }); check(`안쪽 목록: 맨 아래의 더 보기를 끝까지 누르고 백 줄을 모은다(${got.ms}ms)`, nums(got.text).join() === all, got.text);
+    const t = await open("i", "/deep"), rows = t.text.split("\n"), row = rows.findIndex(l => l.includes("줄 10번")), hit = await use("i", { action: "click", n: /\[(e\d+)\]/.exec(rows[row + 1] ?? "")?.[1] ?? "없음" }); check("안쪽 목록: 내리면 다시 그리는 줄의 단추도 바로 그 줄을 누른다", hit.text.includes("고름 10"), [t.text, hit.text]);
+    const block = await use("i", { action: "open", url: `${base}/blocks`, all: true, next: "다음 ▶" }), ids = [...block.text.matchAll(/^(\d+) \| 글/gm)].map(m => Number(m[1])); check(`안쪽 목록: '다음'이 다섯 쪽씩 뛰어도 한 쪽씩 모은다(${block.ms}ms)`, ids.join() === Array.from({ length: 36 }, (_, i) => i + 1).join(), block.text);
+  }
   if (wants("물음")) {
     const t = await open("q", "/asks"), n = at(t.text, "단추 해지"), first = await use("q", { action: "click", n }); check("물음: 답을 적지 않으면 취소하고 차례로 답하는 법을 말한다", first.text.includes("취소했다") && first.text.includes("answers"), first.text);
     const kept = await use("q", { action: "click", n, answers: ["확인", "확인"] }); check("물음: 알림창의 말을 전한다", kept.text.includes('알림창으로 "구독을 유지합니다."'), kept.text);

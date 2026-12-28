@@ -23,6 +23,9 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **'지금 상황'과 '진척'은 아잉이 화면에 있습니다.** 진척은 한 줄로 접혀 있고 누르면 펼쳐집니다.
 - **아잉이가 살아 움직입니다(iPhone).** 숨 쉬고, 눈을 깜박이고, 가끔 기웃거리거나 통통 뜁니다. 일하는 중, 내 답을 기다리는 중, 걱정될 때, 쉴 때의 움직임이 저마다 다릅니다. '동작 줄이기'를 켜면 움직이지 않습니다.
   - **크게 연 아잉이 화면을 다듬었습니다.** 더 부드럽게 펼쳐지고 끝에서 살짝 출렁입니다. 이름이 또렷하게 보이고, 하는 일을 되풀이하던 글은 뺐습니다.
+  - **'지금 일'에서 막힌 일, 진행 중인 일, 끝난 일을 그림으로 바로 구분합니다.** 줄마다 지금 무엇을 하는지와 걸린 시간이 보이고, 아직 보지 않은 결과는 맨 위 '새 결과'에 모입니다.
+  - **팀이 일하는 동안 아잉이가 노트북을 폅니다.**
+- **대화 위쪽을 지나는 글이 시계나 아잉이와 겹쳐 읽히지 않습니다(iPhone).** 위로 갈수록 흐려지며 사라집니다. 대화 사이의 시각은 '오늘 오후 3:48'처럼 날짜와 함께 보입니다.
   - **아잉이를 꾸미는 화면이 따로 생겼습니다.** 큰 아잉이나 연필을 누르면 열립니다. 고르는 대로 큰 아잉이가 바로 바뀌고, 나를 부르는 이름도 여기서 정합니다.
 - **iPhone 앱을 누르면 빈 화면 대신 회색 아잉이가 바로 보입니다.** 아잉이와 뒤의 은은한 빛이 마지막으로 본 프로젝트의 아잉이 색으로 부드럽게 물든 다음 대화 위 제자리로 날아갑니다. 그동안 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 날아가지 않고 바로 내용이 보입니다.
 - **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac에서 대신 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. Mac에 설치된 인증 앱이 필요한 사이트는 Mac에서 직접 로그인합니다. 비밀번호는 저장하지 않습니다. 처음 쓸 때 전용 브라우저(약 200MB)를 구글에서 한 번 받습니다.
@@ -495,11 +498,14 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **Now and Progress are on the Aing screen.** Progress is a single line that opens when you tap it.
 - **Aing feels alive (iPhone).** Aing breathes, blinks, and now and then peeks around or hops. It moves differently when it's working, waiting for your answer, worried or resting. With Reduce Motion on, Aing stays still.
   - **A better Aing screen.** It opens more smoothly and settles with a small wobble. The name is easier to read, and the text that repeated what Aing is doing is gone.
+  - **Now shows at a glance what is blocked, in progress or finished.** Each row has a status icon, what is happening and how long it has taken. Results you haven't seen yet are at the top under New results.
+  - **Aing opens a laptop while the team is working.**
+- **Chat text no longer runs into the clock or Aing at the top of the screen (iPhone).** It blurs and fades as it scrolls up. Times between messages now include the day, like "Today 3:48 PM".
   - **Aing has its own edit page.** Tap the big Aing or the pencil to open it. The big Aing changes as you pick, and you can set what it calls you here too.
 - **A gray Aing is there as soon as you tap the iPhone app.** Instead of an empty screen, you see it and the soft light behind it take on the color of the Aing from the project you last had open. Then it flies to its place above the chat. The chat gets ready in the meantime. Tap the screen to go straight in. When you open the app from a notification or widget, or if Reduce Motion is on, Aing doesn't fly and the content appears right away.
 - **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac signs in for you and the work picks up again. For app approvals or QR codes, view the page and tap through it. If a site needs an authentication app installed on your Mac, sign in on the Mac itself. Your password isn't saved. The first time, your Mac downloads a separate browser (about 200 MB) from Google.
   - **You stay signed in on your Mac.** Every project shares the sign-ins. Remove them all at once under Settings → General.
-  - **The team keeps working in that browser.** Staff read pages, tap, fill in fields and download files. They can't upload files to a site yet. The windows and sign-ins of the browser you normally use aren't touched.
+  - **The team keeps working in that browser.** Staff read pages, tap, fill in fields, drag and drop, collect lists that run over several pages, and download or upload files. They only upload files from the work folder, and never files that look like they contain passwords or keys. The windows and sign-ins of the browser you normally use aren't touched.
   - **Staff tell you when something is incomplete or unconfirmed.** If a list fails to load, they say items may be missing. If a page freezes after a tap, they check whether it went through before tapping again.
   - **Update the app to 0.5.0 to see the sign-in card.** Older apps show a decision asking you to update.
 - **Choose the browser for web tasks.** Under Settings → General, pick the IAMCEO browser (default, nothing to install), Aside if it's on your Mac, or your own. If you choose your own, the team uses the browser you name and you sign in yourself on your Mac.

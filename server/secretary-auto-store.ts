@@ -31,9 +31,27 @@ export interface AiSwitchRecord {
   /** 어디로 갈지 정해야 한다. judgedAt 은 마지막으로 정한 때(ms). */
   judge?: boolean;
   judgedAt?: number;
-  /** 비서가 바빠서 옮기지 못한 횟수와, 다시 판정할 때(ms). */
+  /** 이때(ms) 다시 판정한다: 5분 안에 온 대표의 말, 빌릴 AI 의 한도가 풀리는 때, 못 연 AI 를 다시 열어 볼 때. */
+  judgeAt?: number;
+  /** 원래 AI 를 이어 봤는데 또 막힌 횟수와 마지막 때(ms). 남았다는 사용량 읽기를 한동안 믿지 않는다. */
+  doubt?: { n: number; at: number };
+  /** 이번 판정에서 뜨지 않은 AI 와, 잇달아 빌리지 못한 횟수. */
+  failed?: CliProvider[];
+  fails?: number;
+  /** 뜨지 않은 AI 를 이때(ms)까지는 다시 고르지 않는다. */
+  failedUntil?: number;
+  /** 빌렸다가 그 AI 도 한도로 막혔다. 남았다는 기록과 상관없이 이때(ms)까지는 다시 빌리지 않는다. */
+  spent?: { cli: CliProvider; until: number };
+  /** 비서가 바빠서 옮기지 못한 횟수와, 다시 해 볼 때(ms). busyAt 은 처음 못 옮긴 때다. */
   busy?: number;
   retryAt?: number;
+  busyAt?: number;
+  /** 오래 돌아가지 못해, 기다리는 말은 빌린 AI 가 먼저 답한다. */
+  yield?: boolean;
+  /** 돌려놓으려고 세션을 끝내는 중이다. 재우며 붙잡힌 글은 다시 줄에 세워야 한다. */
+  resting?: boolean;
+  /** 돌아갔다가 한 번도 답하지 못하고 또 막힌 횟수. */
+  relapses?: number;
   /** 원래 AI 를 다시 볼 때(ms)와, 읽지 못한 횟수. */
   checkAt?: number;
   tries?: number;
@@ -55,8 +73,8 @@ export interface AiSwitchRecord {
   told?: AiNotice[];
   /** 이 비서가 빌린 적이 있는 AI. 대표가 고른 AI 로 보지 않는다. */
   lent?: CliProvider[];
-  /** 마지막으로 돌아온 때와 까닭. */
-  back?: { at: number; cause: NonNullable<SecretaryAiSwitch["cause"]> };
+  /** 마지막으로 돌아온 때와 까닭. proved: 그 뒤 원래 AI 가 한 번이라도 답했다. */
+  back?: { at: number; cause: NonNullable<SecretaryAiSwitch["cause"]>; proved?: boolean };
   /** 마지막으로 받은 누르기. 같은 것이 또 오면 그대로 답한다. */
   press?: SecretaryAiSwitchReq;
 }
@@ -69,6 +87,10 @@ export function lentAis(store: Pick<Store, "db">, projectId: string): { now: Cli
 export type EpisodeAlert = "switched" | "returned" | "ask" | "stuck";
 /** 한 AI 의 한 번의 한도. 여러 비서가 함께 걸려도 하나다. */
 export interface Episode { id: string; cli: CliProvider; startedAt: number; closedAt: number | null; alerts: EpisodeAlert[]; askedAt?: number }
+
+/** 아직 그 한도를 기다리는 기록인가. 풀리는 때를 모르면 걸린 지 하루까지, 돌아갈 때를 정해 두었으면 그때까지다. */
+const current = (rec: AiSwitchRecord, now: number, within: number): boolean =>
+  now <= Math.max(rec.resetsAt ? Date.parse(rec.resetsAt) + within : Date.parse(rec.limitedAt) + 24 * 3_600_000, (rec.checkAt ?? 0) + within);
 
 /** 끝난 한도는 이만큼 지나면 지운다. 묻는 간격(7일)보다 길다. */
 const KEEP_MS = 30 * 24 * 3_600_000;
@@ -105,7 +127,8 @@ export class AiSwitchBook {
     if (!last) return null;
     if (last.closedAt !== null) return now - last.closedAt <= within ? last : null;
     // 아무도 쓰지 않는데 닫히지 않은 것은 프로젝트가 지워지거나 비서의 AI 가 바뀌어 남은 것이다.
-    return this.all().some(([, rec]) => rec.state !== "idle" && rec.episode === last.id) || now - last.startedAt <= within ? last : null;
+    // 실행을 끈 프로젝트에 풀리는 때가 지난 채 남은 기록도 세지 않는다. 세면 몇 주 뒤의 새 한도가 옛 한도로 보여 알림이 가지 않는다.
+    return this.all().some(([, rec]) => rec.state !== "idle" && rec.episode === last.id && current(rec, now, within)) || now - last.startedAt <= within ? last : null;
   }
   newEpisode(cli: CliProvider, now: number): Episode {
     const made: Episode = { id: newId("lim_"), cli, startedAt: now, closedAt: null, alerts: [] };

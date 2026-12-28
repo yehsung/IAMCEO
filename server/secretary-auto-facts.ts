@@ -25,6 +25,8 @@ export interface Quota {
   full: { window: LimitWindow; resetsAt: string | null } | null;
   /** 마지막으로 본 때(ms). 본 적이 없으면 null. */
   seenAt: number | null;
+  /** 모자란 창이 모두 풀리는 때(ms). 모자라지 않거나 때를 모르면 null. */
+  opensAt: number | null;
 }
 
 const kindOf = (w: UsageLimitWindow): LimitWindow => {
@@ -48,11 +50,13 @@ export function quotaOf(limits: readonly UsageLimitWindow[], cli: CliProvider, m
   const fresh = seen.length > 0 && now - Math.max(...seen) <= TRUST_MS;
   const week = live.filter(w => kindOf(w) === "weekly").sort((a, b) => left(a) - left(b))[0];
   const full = live.filter(w => left(w) <= 0).sort((a, b) => (Date.parse(b.resetsAt ?? "") || 0) - (Date.parse(a.resetsAt ?? "") || 0))[0];
+  const short = live.filter(w => left(w) < ENOUGH).map(w => Date.parse(w.resetsAt ?? ""));
   return {
     left: least !== null && least < ENOUGH ? least : fresh ? least ?? 100 : null,
     weekly: week ? { left: left(week), resetsAt: week.resetsAt } : null,
     full: full ? { window: kindOf(full), resetsAt: full.resetsAt } : null,
     seenAt: seen.length ? Math.max(...seen) : null,
+    opensAt: short.length && short.every(Number.isFinite) ? Math.max(...short) : null,
   };
 }
 
@@ -73,11 +77,11 @@ export function limitWindow(limit: { raw: string; resetsAt: string | null }, own
 /** 며칠 가는 한도인가. 그러면 소식도 빌린 AI 가 전한다. 때를 모르면 짧은 것으로 본다. */
 export const lasting = (window: LimitWindow, resetsAt: string | null, now: number): boolean => window === "weekly" || window === "other" && !!resetsAt && Date.parse(resetsAt) - now > 6 * HOUR;
 
-export interface AiFact { cli: CliProvider; ready: AiReadiness; left: number | null }
+export interface AiFact { cli: CliProvider; ready: AiReadiness; left: number | null; /** 모자란 양이 다시 차는 때(ms). */ opensAt?: number | null }
 export type Verdict = { go: CliProvider } | { ask: CliProvider[] } | { wait: NonNullable<SecretaryAiSwitch["why"]>; to?: CliProvider };
 
-/** 한도에 걸린 비서가 어디로 갈지(명세 5절 가). owner: 대표의 말이 기다린다. others: 원래 AI 를 뺀 나머지. */
-export function decide(facts: { auto: SecretaryAutoSwitch; others: readonly AiFact[]; window: LimitWindow; resetsAt: string | null; owner: boolean; now: number }): Verdict {
+/** 한도에 걸린 비서가 어디로 갈지(명세 5절 가). owner: 대표의 말이 기다린다. others: 원래 AI 를 뺀 나머지. passed: 적힌 때가 이미 지나 곧 한 번 이어 본다. */
+export function decide(facts: { auto: SecretaryAutoSwitch; others: readonly AiFact[]; window: LimitWindow; resetsAt: string | null; owner: boolean; now: number; passed?: boolean }): Verdict {
   const { auto, window, resetsAt, owner, now } = facts;
   const others = SWITCH_ORDER.flatMap(cli => facts.others.filter(f => f.cli === cli));
   if (auto.on === false) return { wait: "off" };
@@ -85,7 +89,7 @@ export function decide(facts: { auto: SecretaryAutoSwitch; others: readonly AiFa
   const usable = allowed.filter(f => f.ready === "ready" || f.ready === "unknown");
   const open = others.filter(f => f.ready === "ready" && !allowed.includes(f)), offer = open.filter(f => f.left === null || f.left >= ENOUGH).map(f => f.cli);
   if (!allowed.length && !open.length) return { wait: "no_other" };
-  if (resetsAt && Date.parse(resetsAt) - now <= SOON_MS) return { wait: "soon" };
+  if (facts.passed || resetsAt && Date.parse(resetsAt) - now <= SOON_MS) return { wait: "soon" };
   const known = usable.find(f => f.left !== null && f.left >= ENOUGH), unsure = usable.find(f => f.left === null);
   const go = known ?? (owner ? unsure : undefined);
   if (go) return owner || lasting(window, resetsAt, now) ? { go: go.cli } : { wait: "five_hour" };

@@ -107,7 +107,7 @@ describe("가. 켬", () => {
     test(`허락한 AI 가 뜨지 않음 · ${who}`, async () => {
       const w = await autoWorld({ auto: ON, left: { gemini: WEEK } }); w.dead("claude");
       await w[hit](); await w.is("waiting/unavailable");
-      expect(w.me().cli).toBe("gemini"); expect(w.codes()).toEqual(["unavailable_at"]); expect(w.orch.apiRecovery.usageLimited(w.S)).toBe(true); expect(w.pushes()).toEqual(["stuck"]);
+      expect(w.me().cli).toBe("gemini"); expect(w.codes()).toEqual(["unopened_at"]); expect(w.orch.apiRecovery.usageLimited(w.S)).toBe(true); expect(w.pushes()).toEqual(["stuck"]);
     });
     test(`허락 밖의 AI 만 됨 · ${who}: 그 AI 만 묻는다`, async () => {
       const w = await autoWorld({ auto: ON, left: { gemini: WEEK }, ready: { claude: "login_needed", codex: "ready" } });

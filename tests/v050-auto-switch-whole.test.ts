@@ -73,7 +73,7 @@ describe("바꾸는 도중", () => {
     release(); await w.is("switched");
   });
   test("서버가 꺼졌다 켜졌는데 빌린 AI 가 뜨지 않으면 원래 AI 로 기다린다", async () => {
-    const { w, release } = await opening("claude", x => x.ownerHits()), next = await again(w, { alive: false, dead: "claude" }); await next.is("waiting/unavailable"); expect(next.me().cli).toBe("gemini"); expect(next.orch.apiRecovery.usageLimited(w.S)).toBe(true); expect(next.codes()).toEqual(["unavailable_at"]);
+    const { w, release } = await opening("claude", x => x.ownerHits()), next = await again(w, { alive: false, dead: "claude" }); await next.is("waiting/unavailable"); expect(next.me().cli).toBe("gemini"); expect(next.orch.apiRecovery.usageLimited(w.S)).toBe(true); expect(next.codes()).toEqual(["unopened_at"]);
     release(); await w.is("switched");
   });
   test("서버가 꺼짐, 아직 원래 AI 면 처음부터 판정한다", async () => {

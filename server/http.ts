@@ -2219,7 +2219,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       // 0.2.12: 터미널 등 IAMCEO 밖에서 바꾼 계정도 떠 있는 팀장에게 적용한다. 한도·로그인 오류로 멈춘 팀장이 있으면 1분, 아니면 30분마다 다시 읽는다
       // (앱의 계정 화면이 열려 있을 때와 같은 빈도다. `claude auth status` 를 자주 띄우지 않는다).
       onAccountSeen: (cli, identity, relogin) => ctx.orch.cliAccountSeen?.(cli, identity, relogin),
-      onUsable: () => ctx.orch.secretaryAiFound?.(),
+      onUsable: cli => ctx.orch.secretaryAiFound?.(cli),
       accountPoll: { fastMs: 60_000, slowMs: 30 * 60_000, urgent: cli => ctx.orch.accountUrgent?.(cli) ?? false } });
     ctx.cliLogins = ownLogins;
     const logins = ownLogins;

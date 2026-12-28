@@ -1124,7 +1124,7 @@ export class Orchestrator implements OrchestratorApi {
       carries: member => this.secretaryCarries(member),
       patch: (memberId, patch, settled) => this.patchMemberConfig(memberId, patch, undefined, settled),
       reopen: member => this.reopen(member),
-      holdUsage: (member, raw, resetsAt) => this.apiRecovery.usageFailure(member, raw, null, undefined, { resetsAt }),
+      holdUsage: (member, raw, resetsAt) => this.apiRecovery.usageFailure(member, raw, null, undefined, { resetsAt, known: true }),
       systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
       landed: (member, ask) => this.aiAuto.landed(member, ask),
       gaveUp: member => this.aiAuto.rested(member.projectId),
@@ -1149,6 +1149,8 @@ export class Orchestrator implements OrchestratorApi {
       borrowedConfig: (projectId, cli) => this.secretaryOverrides({ ...this.store.getSecretaryMode(projectId), model: null, effort: null }, cli) as Pick<Member, "modelOverride" | "effortOverride">,
       idle: member => this.secretaryIdle(member),
       rest: memberId => this.restSecretary(memberId),
+      unhold: member => { for (const d of this.store.listPending(member.id)) if (d.status === "held" && d.holdReason === "asleep") this.requeue(d); },
+      refused: member => this.refusals.holds(member),
       seat: (member, cli, config) => { this.seatSecretary(member, cli, config); },
       saveCut: member => { this.resumeLimitedSecretary(member, null); },
       owes: member => this.owesOwner(member),
@@ -4716,7 +4718,7 @@ export class Orchestrator implements OrchestratorApi {
           // 잠든(또는 아직 띄우지 않은) 비서의 CLI 가 다르면 깨우기 전에 바꿔 둔다: 다른 CLI 의 대화는 이어 열 수 없어 새 세션으로 뜬다(깨웠다가 다시 바꾸지 않는다).
           // 0.5.0: 다른 AI 를 빌려 쓰는 비서에 저장된 원래 AI 가 그대로 실려 온 것(설정 저장, 다시 시도)은 고른 것이 아니다. 지금 쓰는 AI 를 고르면 계속 쓰기다.
           if (req.cli) this.aiAuto.chosen(projectId, req.cli);
-          const lent = this.aiAuto.borrowed(projectId)?.from === mode.cli;
+          const lent = this.aiAuto.away(projectId) === mode.cli;
           const sleeping = this.store.getSecretary(projectId);
           if (sleeping && sleeping.origin === "runner" && sleeping.cli !== mode.cli && !lent && (sleeping.status === "asleep" || (!sleeping.sessionId && !sleeping.paneId))) {
             // 0.3.1(C6): 그 CLI 로 전에 쓰던 세션이 있으면 깨울 때 이어 연다(세션 기록이 있을 때만, switchProvider 와 같다).
@@ -4777,7 +4779,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.4.0: 서버가 뜰 때 전환 앞의 DB 사본을 만들지 못한 까닭(점검표). */
   get secretaryBackupError(): string | undefined { return this.adoption.startup?.backupError; }
   /** 0.4.0: 로그인된 AI 를 확인했다(cli-login.ts). AI 가 없어 멈춘 비서를 다시 본다. */
-  secretaryAiFound(): void { this.leadAi.recheck(); this.secretaryGate.recheck(); this.aiAuto.found(); }
+  secretaryAiFound(cli?: CliProvider): void { this.leadAi.recheck(); this.secretaryGate.recheck(); this.aiAuto.found(cli); }
   /** 비서 AI 를 대표가 고른 적이 있는가. */
   private secretaryAiSettled(projectId: string): boolean { return this.secretaryGate.on ? this.store.secretaryAiChosen(projectId) : this.store.secretaryModeSaved(projectId); }
   /** 문지기를 켠 서버에서 저절로 골라도 되는 AI. 꺼진 서버면 undefined(예전 차례). */
@@ -8362,20 +8364,27 @@ export class Orchestrator implements OrchestratorApi {
     console.warn(`${member.name}: 띄운 뒤 준비를 알리지 않아 같은 대화로 한 번 다시 엽니다`);
     // 펌프 안에서 불릴 수 있다(markBlocked). 펌프가 끝난 뒤에 한다.
     setTimeout(() => void (async () => {
+      // 그사이 서버가 꺼졌으면 DB 도 닫혔다. 이 일은 아무도 기다리지 않으므로 읽기 전에 스스로 확인한다.
+      if (this.closed) return;
       try {
         const now = this.store.getMember(member.id);
         if (!now || now.status !== "blocked" || now.blockedCode !== "start_not_ready") return;
         // 빈 입력칸 앞에서 보고만 없는 Claude 만 다시 연다. 큰 세션을 불러오는 중이면 다시 열수록 늦어지고 로그인 창이면 다시 열어도 같은 창이다: 예전처럼 알린다.
         // 로그인 기록이 없다는 것만으로 거르지 않는다: 기록은 파일로만 보므로 다른 길로 인증하는 사람에게도 '없음'으로 나올 수 있다.
         const runner = this.runners.get(this.backendOf(now));
-        if (!(runner instanceof CoreRunner) || !(await runner.startQuietComposer(this.runnerMember(now, this.store.requireProject(now.projectId))))) {
+        const quiet = runner instanceof CoreRunner && await runner.startQuietComposer(this.runnerMember(now, this.store.requireProject(now.projectId)));
+        if (this.closed) return;
+        if (!quiet) {
           this.scheduleBlockedNotice(member.id, "start_not_ready");
           return;
         }
         await this.sleepMember(member.id, { force: true });
+        if (this.closed) return;
         await this.resumeMember(member.id);
+        if (this.closed) return;
         this.store.appendActivity(member.id, "system", textRef("activity.start_retry"));
       } catch (e) {
+        if (this.closed) return;
         console.warn(`${member.name}: 다시 열지 못했습니다(시작 지연):`, (e as Error).message);
         const now = this.store.getMember(member.id);
         if (now?.status === "blocked") this.scheduleBlockedNotice(member.id, now.blockedCode ?? "blocked");
@@ -8590,7 +8599,7 @@ export class Orchestrator implements OrchestratorApi {
       // 핫픽스 C: 뒤 작업이 끝나 core 가 쉬는 중을 알린 턴 끝(그 사이 Claude 가 스스로 연 턴의 끝)에서, 그 작업을 남기고 닫았던 업무의 결과 보고를 확인한다.
       if (e.reason !== CLAUDE_BACKGROUND_REASON) this.requestDeferredReports(member);
       // 상태 보고가 사라져 끝난 것으로 읽은 턴은 성공의 증거가 아니다(주로 API 오류 뒤다). 장애·한도 보류를 풀지 않는다.
-      if (!e.inferred) { this.apiRecovery.completed(member.id); this.refusals.succeeded(member.id); }
+      if (!e.inferred) { this.apiRecovery.completed(member.id); this.refusals.succeeded(member.id); if (member.kind === "secretary") this.aiAuto.proved(member); }
       // 턴을 잘 마쳤으니 입력을 받을 수 있다. '아직 못 받음'으로 미뤄 둔 재시도 간격을 지금 푼다(한도·인증 간격은 그대로).
       void this.recheckMemberDelivery(member.id, false, true);
       this.settle(member, true);

@@ -113,7 +113,7 @@ export interface OrchestratorApi {
   /** 0.5.0: 설치된 CLI 의 판을 묻는 길. 서버를 꾸릴 때 넣는다(http.ts). */
   cliVersion?: ((cli: import("../shared/types.ts").CliProvider) => string | null) | null;
   /** 0.4.0: 로그인된 AI 를 확인했다. AI 가 없어 멈춘 비서를 다시 본다(Orchestrator.secretaryAiFound). */
-  secretaryAiFound?(): void;
+  secretaryAiFound?(cli?: import("../shared/types.ts").CliProvider): void;
   /** 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가. 없으면 secretary-adopt.ts 의 SECRETARY_ALWAYS 다. */
   readonly secretaryAlways?: boolean;
   /** 0.4.0: 서버가 뜰 때 전환 앞의 DB 사본을 만들지 못한 까닭(점검표). */

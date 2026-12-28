@@ -52,10 +52,11 @@ describe("비서가 쉬게 되면 돌아온다", () => {
 });
 
 describe("돌아갔는데 또 막힘", () => {
-  test("reset: 같은 한도로 보고 말없이 전환 중으로. 다음 확인은 30분 뒤", async () => {
+  test("reset: 같은 한도로 보고 전환 중으로. 다시 옮겼다고 말하되 알리지 않는다. 다음 확인은 30분 뒤", async () => {
     const w = await switched(); w.left("gemini", {}); await w.pass(5 * DAY); await w.is("none"); const episode = w.rec()!.episode;
     w.left("gemini", { week: 0, weekIn: MINUTE }); await w.ownerHits("다시 해 볼까"); await w.is("switched");
-    expect(w.view()!.episode).toBe(episode); expect(w.codes()).toEqual(["switched_at", "returned"]); expect(w.pushes()).toEqual(["switched", "returned"]); expect(w.me().cli).toBe("claude"); expect(w.allCards()).toEqual([]);
+    expect(w.view()!.episode).toBe(episode); expect(w.codes()).toEqual(["switched_at", "returned", "relapsed_at"]); expect(w.notes().at(-1)).toMatchObject({ event: "switched", alert: "none" }); expect(w.view()!.messageId).toBe(w.store.listMessages(w.project.id).filter(m => m.secretaryAi).at(-1)!.id);
+    expect(w.pushes()).toEqual(["switched", "returned"]); expect(w.me().cli).toBe("claude"); expect(w.allCards()).toEqual([]);
     await w.answers(); w.left("gemini", {}); await w.pass(25 * MINUTE); expect(w.shape()).toBe("switched"); await w.pass(6 * MINUTE); await w.is("none"); expect(w.pushes()).toEqual(["switched", "returned"]);
   });
   test("owner·off: 그대로 원래 AI 에서 기다린다. 이미 풀린 줄 알고 돌아간 것도 같다", async () => {
@@ -83,7 +84,7 @@ describe("5시간이 풀렸는데 주간이 10% 아래", () => {
     await w.pass(HOUR); expect(w.codes()).toEqual(["switched_at", "extended_at"]);
   });
   test("돌아오는 중: reset 이면 원래 AI 가 또 막힐 때 전환 중으로, owner·off 면 그대로 돌아가 기다린다", async () => {
-    const w = await returning("reset", { left: { gemini: FIVE } }); w.left("gemini", { five: 0, week: 5 }); await w.answers(); await w.is("none"); await w.ownerHits("또?"); await w.is("switched"); expect(w.codes()).toEqual(["switched_at", "returned"]);
+    const w = await returning("reset", { left: { gemini: FIVE } }); w.left("gemini", { five: 0, week: 5 }); await w.answers(); await w.is("none"); await w.ownerHits("또?"); await w.is("switched"); expect(w.codes()).toEqual(["switched_at", "returned", "relapsed_at"]);
     for (const [cause, want] of [["owner", "waiting/declined"], ["off", "waiting/off"]] as const) { const o = await returning(cause, { left: { gemini: FIVE } }); o.left("gemini", low); await o.answers(); await o.is(want); held(o); }
   });
   test("묻는 중과 기다림: 풀리는 때만 고친다", async () => {

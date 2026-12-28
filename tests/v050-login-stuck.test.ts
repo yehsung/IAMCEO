@@ -11,8 +11,8 @@ const FAST = { tickMs: 100, healthMs: 40, retryMs: 30, inputBusyRetryMs: 30, wri
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close().catch(() => {}); });
 
-async function stuck(login: "yes" | "no" | "unknown" = "no"): Promise<{ t: CoreEnv; lead: Member; messageId: string }> {
-  const t = await coreSetup({ timings: FAST, runnerDeps: { startNotReadyMs: 60, loginState: () => login }, fake: { startState: null } });
+async function stuck(login: "yes" | "no" | "unknown" = "no", timings: { sameAccountRetryMs?: number[] } = {}): Promise<{ t: CoreEnv; lead: Member; messageId: string }> {
+  const t = await coreSetup({ timings: { ...FAST, ...timings }, runnerDeps: { startNotReadyMs: 60, loginState: () => login }, fake: { startState: null } });
   cleanups.push(() => t.close());
   const lead = await t.orch.createMember(t.project.id, { name: "결제 연동" });
   t.core.setScreen(lead.id, "Select login method:\n ❯ 1. Claude account with subscription\n");
@@ -52,6 +52,28 @@ describe("로그인하지 않아 시작하지 못한 총괄·팀장", () => {
     const before = t.runs(lead.id).length;
     expect(await t.orch.cliAccountSeen("claude", "a", true)).toMatchObject({ reopenedNow: 1 });
     await ready(t, lead.id, before);
+  }, 30_000);
+
+  test("계정이 그대로여도 멈춘 채면 긴 간격으로 다시 열어 보고, 정한 횟수에서 그만둔다", async () => {
+    const { t, lead } = await stuck("no", { sameAccountRetryMs: [300, 300] });
+    const before = t.runs(lead.id).length;
+    expect(await t.orch.cliAccountSeen("claude", "a")).toBeNull(); // 기준을 적는다
+    expect(await t.orch.cliAccountSeen("claude", "a")).toBeNull(); // 간격을 재기 시작한다
+    expect(await t.orch.cliAccountSeen("claude", "a")).toBeNull(); // 아직 때가 아니다
+    for (let time = 1; time <= 2; time++) {
+      await t.waitFor(`${time}번째 멈춤`, () => t.member(lead.id).blockedCode === "start_not_ready");
+      await Bun.sleep(320);
+      expect(await t.orch.cliAccountSeen("claude", "a")).toMatchObject({ changed: false, reopenedNow: 1 });
+      await t.orch.accountReopening;
+      expect(t.runs(lead.id)).toHaveLength(before + time);
+      t.core.setScreen(lead.id, "Select login method:\n ❯ 1. Claude account with subscription\n");
+    }
+    await t.waitFor("또 멈춤", () => t.member(lead.id).blockedCode === "start_not_ready");
+    await Bun.sleep(320);
+    expect(await t.orch.cliAccountSeen("claude", "a")).toBeNull();
+    expect(t.runs(lead.id)).toHaveLength(before + 2);
+    // 새로 로그인하면 바로 다시 연다.
+    expect(await t.orch.cliAccountSeen("claude", "a", true)).toMatchObject({ reopenedNow: 1 });
   }, 30_000);
 
   test("로그인과 상관없이 늦게 뜨는 팀장은 로그인으로 다시 열지 않는다", async () => {

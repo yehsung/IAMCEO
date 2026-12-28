@@ -24,6 +24,8 @@ type CliAccountEpochs = Record<CliAccountCli, CliAccountEpoch>;
 export type AccountReopen = "usage" | "login";
 /** 그 자리에서 다시 열기를 해 보는 횟수(간격 timings.accountReopenRetryMs, 기본 30초). */
 const ACCOUNT_REOPEN_TRIES = 6;
+/** 0.5.0: 계정은 그대로인데 로그인 오류로 멈춘 팀장을 다시 열어 보는 간격. 구독이 끊겼다 이어진 때처럼 계정 지문만 보고는 풀린 것을 알 수 없다. 세 번이면 그만둔다. */
+const SAME_ACCOUNT_RETRY_MS = [30 * 60_000, 60 * 60_000, 120 * 60_000];
 /** 0.2.12: 한도 카드의 이어가기가 IAMCEO 밖에서 바뀐 계정을 찾았을 때, 같은 대화를 새 계정으로 다시 여는 것을 앱의 답이 기다리는 가장 긴 시간. */
 const ACCOUNT_RESUME_WAIT_MS = 6_000;
 /** 0.2.12: 한도 카드의 이어가기가 지금 계정을 새로 읽기를 기다리는 가장 긴 시간. 둘을 더해도 앱의 답 제한(20초) 안이다. */
@@ -32,7 +34,7 @@ const ACCOUNT_REFRESH_WAIT_MS = 8_000;
 /** 계정 다시 열기가 Orchestrator 에서 받는 것. */
 export interface AccountReopenPort {
   readonly store: Store;
-  timings(): { accountReopenRetryMs?: number; accountResumeWaitMs?: number; accountRefreshWaitMs?: number };
+  timings(): { accountReopenRetryMs?: number; accountResumeWaitMs?: number; accountRefreshWaitMs?: number; sameAccountRetryMs?: number[] };
   /** 서버를 닫는 중이다. */
   closed(): boolean;
   /** 재시작 복구(recover)가 도는 중이다. */
@@ -79,6 +81,8 @@ export class AccountReopener {
   accountRefresh: ((cli: CliAccountCli, waitMs?: number) => Promise<void>) | null = null;
   /** 0.2.12: cliAccountSeen 을 차례로 처리한다(두 읽기가 함께 끝나도 세대를 두 번 올리지 않는다). */
   private accountSeenChain: Promise<unknown> = Promise.resolve();
+  /** 0.5.0: 같은 계정인데 로그인 오류로 멈춘 팀장마다, 간격을 재기 시작한 때와 다시 열어 본 횟수. 서버를 다시 켜면 처음부터 센다. */
+  private readonly sameAccountRetries = new Map<string, { at: number; tries: number }>();
   /** 0.2.11: CLI 별 업데이트 세대(api_recovery_state 의 cli_update_epochs). 처음 쓸 때 읽는다. */
   private updateEpochs: Partial<Record<CliProvider, number>> | null = null;
   private epochs(): CliAccountEpochs {
@@ -168,7 +172,7 @@ export class AccountReopener {
    *   끝나 쉬는 중이 되면 펌프가 새 세대로 다시 연다. 그 수를 setupBlocked 로 알린다.
    * 다시 여는 일은 기다리지 않는다(accountReopening). 답은 그 수만 센다.
    */
-  async cliLoggedIn(cli: CliAccountCli, after: string | null, before: string | null, opts: { reopenUsage?: boolean } = {}): Promise<{ changed: boolean | null; reopenedNow: number; atNextTurn: number; setupBlocked?: number }> {
+  async cliLoggedIn(cli: CliAccountCli, after: string | null, before: string | null, opts: { reopenUsage?: boolean; only?: ReadonlySet<string> } = {}): Promise<{ changed: boolean | null; reopenedNow: number; atNextTurn: number; setupBlocked?: number }> {
     const state = this.epochs()[cli];
     // 기준은 마지막으로 적용한 계정(팀장들이 그 세대로 맞춰진 계정)이 먼저다. 로그인 직전 계정만 보면, 앞 로그인의 적용이 빠졌을 때(B 로 바꿨는데
     // 세대를 못 올렸다) B 로 다시 로그인해도 B↔B 로 같다고 보아 팀장들이 영영 옛 계정 A 에 남는다(리뷰 지적). 처음이면 로그인 직전 계정.
@@ -178,13 +182,15 @@ export class AccountReopener {
     if (bump) state.epoch += 1;
     if (after) state.identity = after;
     this.saveAccountEpochs();
-    const live = this.store.listAllMembers().filter(m => m.cli === cli && m.origin === "runner" && this.port.backendOf(m) === "core" && !this.store.requireProject(m.projectId).archived);
+    const live = this.accountMembers(cli);
+    // 새로 로그인했거나 계정이 바뀌었으면 같은 계정으로 다시 열어 본 횟수를 처음부터 센다.
+    if (!opts.only) for (const m of live) this.sameAccountRetries.delete(m.id);
     const setupBlocked = new Set(live.filter(m => cli === "gemini" && m.status !== "asleep" && m.blockedCode === "gemini_setup").map(m => m.id));
     const now: Array<{ member: Member; why: AccountReopen }> = [];
     for (const m of live) {
       // 잠든 팀장은 깨우지 않는다(재우기는 대표·총괄의 뜻이다). 한도 카드에 남아 깨울 때 새 계정으로 뜬다.
       if (m.status === "asleep" || setupBlocked.has(m.id)) continue;
-      if (this.loginStopped(m)) now.push({ member: m, why: "login" });
+      if (this.loginStopped(m)) { if (!opts.only || opts.only.has(m.id)) now.push({ member: m, why: "login" }); }
       // reopenUsage(0.2.12): 대표가 한도 카드에서 '계정을 바꿨다'고 눌렀는데 앞 계정을 몰라 바뀐 것인지 알 수 없다. 같은 대화로 다시 열어 지금 계정을 읽게 한다.
       else if ((bump || opts.reopenUsage) && this.port.apiRecovery().usageLimited(m.id) && m.sessionId) now.push({ member: m, why: "usage" });
     }
@@ -214,6 +220,28 @@ export class AccountReopener {
     return { changed, reopenedNow: now.length, atNextTurn, ...(cli === "gemini" ? { setupBlocked: setupBlocked.size } : {}) };
   }
 
+  /** 계정을 적용할 대상: 이 서버가 띄운 core 세션 가운데 보관하지 않은 프로젝트의 그 CLI 총괄·팀장. */
+  private accountMembers(cli: CliAccountCli): Member[] {
+    return this.store.listAllMembers().filter(m => m.cli === cli && m.origin === "runner" && this.port.backendOf(m) === "core" && !this.store.requireProject(m.projectId).archived);
+  }
+
+  /** 0.5.0: 계정은 그대로인데 로그인 오류로 멈춰 있고, 다시 열어 볼 때가 된 팀장. 부르면 그 횟수를 센다. */
+  private sameAccountDue(cli: CliAccountCli): Set<string> {
+    const now = Date.now(), waits = this.port.timings().sameAccountRetryMs ?? SAME_ACCOUNT_RETRY_MS, due = new Set<string>();
+    for (const m of this.accountMembers(cli)) {
+      const seen = this.sameAccountRetries.get(m.id);
+      if (m.status === "asleep" || !this.loginStopped(m)) {
+        // 막 다시 연 세션은 첫 턴이 끝나야 또 막혔는지 안다. 곧바로 지우면 막힐 때마다 처음부터 세어 끝없이 다시 연다.
+        if (seen && now - seen.at >= (waits[0] ?? 0)) this.sameAccountRetries.delete(m.id);
+      } else if (!seen) this.sameAccountRetries.set(m.id, { at: now, tries: 0 });
+      else if (seen.tries < waits.length && now - seen.at >= waits[seen.tries]!) {
+        this.sameAccountRetries.set(m.id, { at: now, tries: seen.tries + 1 });
+        due.add(m.id);
+      }
+    }
+    return due;
+  }
+
   private saveAccountEpochs(): void {
     // Gemini 로그인이 한 번도 없었으면(세대 0, 지문 없음) 저장하는 값이 0.2.8·0.2.9 와 글자까지 같다(gemini 칸을 쓰지 않는다).
     const { gemini, ...legacy } = this.epochs();
@@ -224,7 +252,7 @@ export class AccountReopener {
    * 0.2.12: 서버가 그 CLI 의 계정을 다시 읽어 지문을 얻었다(CliLogins: 주기 읽기·앱의 새로 읽기·한도 카드 이어가기). 앱의 로그인을 거치지 않고
    * IAMCEO 밖(터미널의 `claude auth login`·`/login`, `codex login`)에서 계정을 바꿨으면 떠 있는 Claude·Codex 는 메모리의 옛 계정을 계속 쓴다:
    * 마지막으로 적용한 계정과 다르면 앱에서 로그인한 것과 같이 적용한다(cliLoggedIn: 세대를 올리고, 한도로 멈춘 팀장은 지금, 나머지는 쉬는 때에 같은 대화로 다시 연다).
-   * 기준이 없으면(앱으로 로그인한 적이 없다) 기준으로만 적어 둔다(팀장이 어느 계정으로 떴는지 모른다). 같으면 아무것도 하지 않는다. Gemini 는 지문이 없다.
+   * 기준이 없으면(앱으로 로그인한 적이 없다) 기준으로만 적어 둔다(팀장이 어느 계정으로 떴는지 모른다). 같으면 로그인 오류로 멈춘 팀장만 긴 간격으로 세 번까지 다시 열어 본다(0.5.0, sameAccountDue). Gemini 는 지문이 없다.
    * 답: 적용했으면 그 결과, 아니면 null.
    */
   cliAccountSeen(cli: CliAccountCli, identity: string, relogin = false): Promise<Awaited<ReturnType<AccountReopener["cliLoggedIn"]>> | null> {
@@ -233,7 +261,11 @@ export class AccountReopener {
       if (cli === "gemini" || !identity || this.port.closed() || this.port.recovering()) return null;
       const state = this.epochs()[cli];
       // 같은 계정으로 다시 로그인했다(로그인 안 됨 → 됨): 로그인 오류로 멈춘 팀장만 다시 연다(앱 로그인과 같다. 세대는 그대로).
-      if (state.identity === identity) return relogin ? this.cliLoggedIn(cli, identity, identity) : null;
+      if (state.identity === identity) {
+        if (relogin) return this.cliLoggedIn(cli, identity, identity);
+        const due = this.sameAccountDue(cli);
+        return due.size ? this.cliLoggedIn(cli, identity, identity, { only: due }) : null;
+      }
       // 0.5.0: 앱으로 로그인한 적이 없어 기준이 없어도, 방금 로그인했으면(안 됨 → 됨) 로그인하지 않아 멈춘 총괄·팀장을 다시 연다. 처음 쓰는 사람이 늘 이 길이다.
       if (state.identity === null) {
         if (relogin) return this.cliLoggedIn(cli, identity, identity);

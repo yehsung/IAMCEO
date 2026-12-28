@@ -243,6 +243,8 @@ export interface OrchestratorTimings extends RestartWakePacing {
   configRetryMs: number;
   /** 0.2.8: 로그인 뒤 멈춘 팀장을 그 자리에서 다시 열지 못했을 때 다시 해 보는 간격. 없으면 30초. */
   accountReopenRetryMs?: number;
+  /** 0.5.0: 계정은 그대로인데 로그인 오류로 멈춘 팀장을 다시 열어 보는 간격들(그 수만큼만 해 본다). 기본 30분·1시간·2시간. */
+  sameAccountRetryMs?: number[];
   /** 0.2.14: 저장 공간·엔진 고장 감시 간격(기본 1분). 0 이면 감시하지 않는다(시험). */
   systemWatchMs?: number;
   /** 디스크가 가득 차 적지 못한 턴 끝을 다시 처리하기까지. 없으면 5초. */

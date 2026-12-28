@@ -42514,13 +42514,13 @@
         }
       }
     },
-    "끄면 비서·PM·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다." : {
+    "끄면 PM·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다." : {
       "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turning these off shortens the tool list the assistant, PM and staff read on every call, which saves tokens. After you save, idle Claude sessions reopen first, in the same conversation."
+            "value" : "Turning these off shortens the tool list the PM and staff read on every call, which saves tokens. After you save, idle Claude sessions reopen first, in the same conversation."
           }
         }
       }

@@ -317,7 +317,7 @@ struct ProjectManageView: View {
     private var memberToolsField: some View {
         SetupField(String(localized: "AI 팀에 싣는 개인 도구"),
                    hint: store.serverSecretaryAlways || secretary?.enabled ?? (project?.secretaryMode != nil)
-                       ? String(localized: "끄면 비서·PM·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")
+                       ? String(localized: "끄면 PM·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")
                        : String(localized: "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")) {
             VStack(alignment: .leading, spacing: 10) {
                 toolToggle(String(localized: "claude.ai 커넥터"), detail: String(localized: "Gmail·캘린더·Drive·Higgsfield 등"), on: \.connectors)

@@ -151,6 +151,8 @@ export class SecretaryAiAuto {
   waits(projectId: string): boolean { const rec = this.book.get(projectId); return active(rec) && !borrowing(rec); }
   /** 지금은 비서에게 글을 넣지 않는가: 곧 AI 가 바뀐다. */
   holdsTurn(projectId: string): boolean { return between(this.book.get(projectId)); }
+  /** 돌아가면 새 말이 한도가 풀릴 때까지 기다리는가(한도가 풀려서 돌아가는 때는 아니다). 이때는 하던 답을 끊고 새 말과 다시 묶지 않는다. */
+  leaving(projectId: string): boolean { const rec = this.book.get(projectId); return borrowing(rec) && (rec.state === "returning" && rec.cause !== "reset" || !!rec.drain); }
 
   /** 이 비서가 빌린 적이 있는 AI. 대표가 고른 AI 와 가른다(secretary-setup.ts). */
   private lend(rec: AiSwitchRecord, to: CliProvider): CliProvider[] { return [...new Set([...(rec.lent ?? []), to])]; }
@@ -561,7 +563,7 @@ export class SecretaryAiAuto {
       if (!req.cli || !rec.choices?.includes(req.cli)) throw changed();
       const to = req.cli, { ais } = this.port.auto();
       store.transaction(() => {
-        this.port.setAuto({ on: true, ais: SWITCH_ORDER.filter(cli => ais.includes(cli) || cli === rec.from || cli === to) });
+        this.port.setAuto({ on: true, ais: SWITCH_ORDER.filter(cli => ais.includes(cli) || cli === to) });
         for (const [id, one] of this.asking()) if (one.choices?.includes(to)) this.answered(id, one, { press, to });
       });
       return;

@@ -111,7 +111,7 @@ describe("HTTP 와 옛 것과의 맞물림", () => {
     for (const body of [{ episode, action: "use" }, { episode, action: "wait", cli: "claude" }, { episode, action: "stay" }, { action: "wait" }]) expect((await api("POST", path, body)).status).toBe(400);
     const first = await api("POST", path, { episode, action: "use", cli: "claude" }), body = await first.json() as { project: { secretary: { cli: string; aiSwitch?: unknown } } };
     expect(first.status).toBe(200); expect(body.project.secretary.cli).toBe("gemini"); expect((await api("POST", path, { episode, action: "use", cli: "claude" })).status).toBe(200);
-    const late = await api("POST", path, { episode, action: "wait" }); expect(late.status).toBe(409); expect(await late.json()).toMatchObject({ code: "secretary_ai_switch_changed" }); expect(settings(w)).toEqual(ON);
+    const late = await api("POST", path, { episode, action: "wait" }); expect(late.status).toBe(409); expect(await late.json()).toMatchObject({ code: "secretary_ai_switch_changed" }); expect(settings(w)).toEqual({ on: true, ais: ["claude"] });
     await w.is("switched"); const { projects } = await (await api("GET", "/api/bootstrap")).json() as { projects: { id: string; secretaryAiSwitch?: unknown }[] };
     expect(projects.find(p => p.id === w.project.id)!.secretaryAiSwitch).toEqual({ from: "gemini", to: "claude", resetsAt: w.view()!.resetsAt });
   });

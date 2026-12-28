@@ -1103,6 +1103,7 @@ export class Orchestrator implements OrchestratorApi {
       knownRuntime: memberId => this.runtimes.get(memberId),
       runnerFor: member => this.runners.get(this.backendOf(member)),
       interjects: runner => this.interjects(runner),
+      leavingAi: projectId => this.aiAuto.leaving(projectId),
       secretaryOwnerUnanswered: (member, turn) => this.secretaryOwnerUnanswered(member, turn),
       secretaryNewsUntold: (member, turn) => this.secretaryNewsUntold(member, turn),
       turnStopBlocker: member => this.turnStopBlocker(member),

@@ -135,6 +135,8 @@ export interface SecretaryTurnsPort {
   knownRuntime(memberId: string): SecretarySession | undefined;
   /** 이 비서의 세션을 다루는 실행기. 없으면 undefined. */
   runnerFor(member: Member): Runner | undefined;
+  /** 0.5.0: 비서가 하던 답을 마치면 빌린 AI 에서 한도가 찬 원래 AI 로 돌아가는가. */
+  leavingAi(projectId: string): boolean;
   /** 도는 턴에 글을 끼워 넣는 실행기인가. */
   interjects(runner: Runner | undefined): boolean;
   /** 이 턴에 실린 대표 글에 아직 답하지 않았다. */
@@ -553,7 +555,8 @@ export class SecretaryTurns {
       return;
     }
     // 검토 뒤(engine-6): 도구가 도는 중이면(post 가 글을 이미 만들었을 수 있다) 멈추지 않는다. 도구가 끝나면 trackSecretaryTool 이 다시 본다.
-    const kind = !state.acted && state.acting === 0 && state.toolsInFlight === 0 && !state.restarting ? this.restartKind(turn, pending) : null;
+    // 0.5.0: 빌린 AI 가 하던 답은 마치게 둔다. 멈추고 새 말과 묶으면 앞 물음까지 한도가 풀릴 때까지 답을 받지 못한다.
+    const kind = !this.port.leavingAi(member.projectId) && !state.acted && state.acting === 0 && state.toolsInFlight === 0 && !state.restarting ? this.restartKind(turn, pending) : null;
     if (kind) {
       state.restarting = true;
       void this.restartSecretaryTurn(member, turn, kind).catch(e => console.warn(`${member.name}: 비서 턴을 다시 묶지 못했습니다:`, (e as Error).message));

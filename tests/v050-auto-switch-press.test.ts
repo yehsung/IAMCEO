@@ -65,7 +65,7 @@ describe("물음에 답한다", () => {
   test("Claude 로 답하기: 켜지고, 앞서 허락한 AI 는 남고, 바로 바뀐다", async () => {
     const w = await asking();
     await w.press("use", "claude"); await w.is("switched");
-    expect(settings(w)).toEqual(ON); expect(w.pushes()).toEqual(["ask"]); expect(w.cards()).toEqual([]); expect(w.notes().at(-1)).toMatchObject({ code: "switched_at", alert: "none" });
+    expect(settings(w)).toEqual({ on: true, ais: ["claude"] }); expect(w.pushes()).toEqual(["ask"]); expect(w.cards()).toEqual([]); expect(w.notes().at(-1)).toMatchObject({ code: "switched_at", alert: "none" });
     const wider = await asking({ auto: { on: true, ais: ["gemini", "codex"] }, ready: { codex: "login_needed" } });
     await wider.press("use", "claude"); await wider.is("switched"); expect(settings(wider)).toEqual({ on: true, ais: ["gemini", "claude", "codex"] });
   });
@@ -86,9 +86,9 @@ describe("물음에 답한다", () => {
   });
   test("카드의 답은 대화의 버튼과 같은 일을 한다. 같은 답이 또 와도 된다", async () => {
     const w = await asking(), card = w.cards()[0]!;
-    expect((await w.orch.answerDecision(card.id, { choice: "model:@claude" })).status).toBe("closed"); await w.is("switched"); expect(settings(w)).toEqual(ON);
+    expect((await w.orch.answerDecision(card.id, { choice: "model:@claude" })).status).toBe("closed"); await w.is("switched"); expect(settings(w)).toEqual({ on: true, ais: ["claude"] });
     expect((await w.orch.answerDecision(card.id, { choice: "model:@claude" })).id).toBe(card.id);
-    expect(await w.orch.answerDecision(card.id, { choice: "model:@wait" }).then(() => 200, e => e.status)).toBe(409); expect(settings(w)).toEqual(ON);
+    expect(await w.orch.answerDecision(card.id, { choice: "model:@wait" }).then(() => 200, e => e.status)).toBe(409); expect(settings(w)).toEqual({ on: true, ais: ["claude"] });
     const b = await asking(); await b.orch.answerDecision(b.cards()[0]!.id, { choice: "model:@wait" }); await b.is("waiting/off"); expect(settings(b)).toEqual({ on: false, ais: [] });
   });
   test("카드의 이어가기: 풀렸으면 평소, 아니면 그대로", async () => {
@@ -110,6 +110,14 @@ describe("돌아가기와 계속 쓰기", () => {
     await w.press("return"); await w.is("waiting/declined"); waitsAtHome(w); expect(first.cli).toBe("gemini"); expect(w.runner.starts.at(-1)).toMatchObject({ cli: "gemini", resume: true });
     expect(w.codes()).toEqual(["switched_at", "went_back_at"]); expect(w.allCards()).toEqual([]); expect(settings(w)).toEqual(ON);
     await w.orch.sendUserMessage(w.project.id, { text: "아직이야?" }); await w.calm(); await w.pass(6 * 60_000); expect(w.shape()).toBe("waiting/declined"); expect(w.me().cli).toBe("gemini");
+  });
+  test("돌아가기를 누른 뒤 새 말이 와도 하던 답은 끊지 않는다. 새 말만 원래 AI 에서 기다린다", async () => {
+    for (const cause of ["owner", "off"] as const) {
+      const w = await returning(cause), next = await w.orch.sendUserMessage(w.project.id, { text: "이것도 봐 줘" });
+      await w.calm(); expect(w.shape()).toBe(`returning/${cause}`); expect(w.runner.isBusy(w.S)).toBe(true); expect(w.envelope(w.m.id).length).toBe(2); expect(w.envelope(next.id).length).toBe(0);
+      await w.answers(); await w.is(cause === "owner" ? "waiting/declined" : "waiting/off");
+      expect(w.store.getMessage(w.m.id)!.delivery).toBe("delivered"); expect(w.envelope(w.m.id).length).toBe(2);
+    }
   });
   test("돌아오는 중 돌아가기: 그대로(200)", async () => { const w = await returning("reset"); await w.press("return"); expect(w.shape()).toBe("returning/reset"); });
   test("이미 풀렸는데 돌아가기를 누르면 평소다", async () => {

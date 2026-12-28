@@ -8,9 +8,14 @@ import type { CliProvider, SecretaryAiState, SecretaryAiSwitch, SecretaryAutoSwi
 import type { AgyUsage } from "../server/gemini-quota.ts";
 import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
+import { Bus } from "../server/bus.ts";
+import { openDb } from "../server/db.ts";
+import { Orchestrator } from "../server/orchestrator.ts";
+import { Store } from "../server/store.ts";
 import type { SecretaryAiAuto } from "../server/secretary-auto-switch.ts";
+import { CoreError } from "../server/runner/core-client.ts";
 import { carryWorld } from "./carry-world.ts";
-import { until } from "./secretary-fixture.ts";
+import { FakeRunner, until } from "./secretary-fixture.ts";
 
 export const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** 남은 양(%)과 풀릴 때까지. */
@@ -90,6 +95,13 @@ export async function autoWorld(opts: { cli?: CliProvider; auto?: SecretaryAutoS
     tick: async () => { await auto.tick(); await calm(); },
     /** 비서가 한 줄 답하고 턴을 끝낸다. */
     async answers(text = "네, 봤어요") { await until(() => runner.isBusy(S), "일하는 중"); const done = await w.act("post", { kind: "진행", title: text }); if (done.isError) throw new Error(done.text); await w.finish(); await calm(); },
+    /** 다른 프로젝트의 비서도 한 줄 답하고 턴을 끝낸다. */
+    async replies(memberId: string) {
+      await until(() => runner.isBusy(memberId), "일하는 중");
+      const done = await (orch as never as { handleAgentOperation: Function }).handleAgentOperation(store.requireMember(memberId), "post", { kind: "진행", title: "네, 봤어요" }, { operationId: randomUUID().replaceAll("-", "") }) as { isError?: boolean; text: string };
+      if (done.isError) throw new Error(done.text);
+      runner.end(memberId); await until(() => !runner.isBusy(memberId), "턴 끝"); await calm();
+    },
     notes: (projectId = w.project.id) => store.listMessages(projectId).filter(m => m.secretaryAi).map(m => ({ code: m.textCode?.replace("chat.secretary_ai_", ""), event: m.secretaryAi!.event, alert: m.secretaryAi!.alert, decisionId: m.decisionId ?? null })),
     codes: (projectId?: string) => world.notes(projectId).map(n => n.code),
     /** 전환을 알린 푸시의 열쇠에서 episode 를 뺀 것. */
@@ -117,3 +129,66 @@ export type AutoWorld = Awaited<ReturnType<typeof autoWorld>>;
 export const ON: SecretaryAutoSwitch = { on: true, ais: ["gemini", "claude"] };
 export const WEEK: Left = { week: 0, five: 60 };
 export const FIVE: Left = { five: 0, week: 60 };
+
+type Opts = NonNullable<Parameters<typeof autoWorld>[0]>;
+/** 묻는 중. */
+export async function asking(opts: Opts = {}) { const w = await autoWorld({ left: { gemini: WEEK }, ...opts }); const m = await w.ownerHits(); await w.is("asking"); return { ...w, m }; }
+/** 전환 중. 기본은 대표에게 답을 마치고 쉬는 때다. busy 면 답하는 중. */
+export async function switched(opts: Opts & { busy?: boolean } = {}) {
+  const { busy, ...rest } = opts, w = await autoWorld({ auto: ON, left: { gemini: WEEK }, ...rest }), m = await w.ownerHits();
+  await w.is("switched"); await until(() => w.envelope(m.id).length === 2 && w.runner.isBusy(w.S), "새 AI 가 받음");
+  if (!busy) await w.answers();
+  return { ...w, m };
+}
+/** 돌아오는 중: 비서가 답하는 중이라 아직 못 돌아갔다. */
+export async function returning(cause: "reset" | "owner" | "off", opts: Opts = {}) {
+  const w = await switched({ ...opts, busy: true });
+  if (cause === "reset") { w.left("gemini", {}); await w.pass(5 * DAY); }
+  else if (cause === "owner") await w.press("return");
+  else await w.switchOn({ on: false });
+  await w.is(`returning/${cause}`);
+  return w;
+}
+/** 기다림. */
+export async function waiting(why: NonNullable<SecretaryAiSwitch["why"]>, opts: Opts = {}): Promise<AutoWorld> {
+  const make = (more: Opts) => autoWorld({ auto: ON, left: { gemini: WEEK }, ...more, ...opts });
+  if (why === "declined") { const w = await switched(opts); await w.press("return"); await w.is("waiting/declined"); return w; }
+  if (why === "drained") { const w = await switched(opts); w.left("claude", { week: 5 }); await w.tick(); await w.is("waiting/drained"); return w; }
+  const w = await make(why === "soon" ? { left: { gemini: { five: 0, fiveIn: 15 * MINUTE } } } : why === "five_hour" ? { left: { gemini: FIVE } } : why === "all_limited" ? { left: { gemini: WEEK, claude: { week: 15 } } }
+    : why === "unavailable" ? { ready: { claude: "login_needed" } } : why === "off" ? { auto: { on: false, ais: [] } } : { ready: { claude: "not_installed" }, auto: { on: true, ais: ["gemini"] } });
+  if (why === "five_hour") await w.newsHits(); else await w.ownerHits();
+  await w.is(`waiting/${why}`);
+  return w;
+}
+
+/**
+ * 지금 이 순간 서버가 꺼졌다가 다시 떴다: DB 를 그대로 베껴 새 서버로 연다. 터미널은 살아 있다(alive 가 false 면 모두 사라졌다).
+ * 알림 표도 함께 베껴지므로, 같은 일을 또 알리면 드러난다.
+ */
+export async function crash(w: AutoWorld, opts: { alive?: boolean; dead?: CliProvider; /** 자동 전환 표가 없다. */ drop?: boolean } = {}) {
+  const path = join(mkdtempSync(join(tmpdir(), "iamceo-auto-db-")), "copy.db");
+  w.store.db.query("VACUUM INTO ?").run(path);
+  const db = openDb(path); if (opts.drop) { db.run("DROP TABLE secretary_ai_switches"); db.run("DROP TABLE secretary_ai_episodes"); }
+  const push = new PushStore(db, { providers: () => [{ environment: "sandbox" as const, bundleId: DEFAULT_PUSH_BUNDLE_ID, state: "ready" as const, lastError: null }] });
+  const store = new Store(db, new Bus(), new PushEventRecorder(push)); store.decisionGatherMs = 0;
+  const runner = new FakeRunner(); runner.store = store; for (const id of opts.alive === false ? [] : w.runner.busy) runner.busy.add(id);
+  if (opts.dead) { const start = runner.start.bind(runner); runner.start = async (m, o) => { if (m.cli === opts.dead) throw new CoreError("invalid", "뜨지 않음"); return start(m, o); }; }
+  Object.assign(runner, { usageLimitSnapshot: async () => ({ menu: null, state: "error" }), traceEnvelope: (_m: unknown, marker: string) => ({ kept: runner.sent.some(x => x.text.includes(marker)) || w.runner.sent.some(x => x.text.includes(marker)), compacted: false }) });
+  if (opts.alive === false) for (const m of store.listAllMembers()) store.patchMember(m.id, { paneId: null, status: "offline" });
+  const orch = new Orchestrator({ config: w.config, store, runners: new Map([["core", runner]]) as never, secretaryAlways: true, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, secretaryChat: { gatherMs: 0, prepTurn: false } } });
+  orch.secretaryAiState = async one => w.ready[one]; orch.secretaryAiKnown = one => w.ready[one];
+  const inner = orch as unknown as { aiAuto: SecretaryAiAuto; geminiQuota: unknown }; inner.geminiQuota = (w.orch as unknown as { geminiQuota: unknown }).geminiQuota;
+  (orch.apiRecovery as unknown as { now: () => number }).now = w.now;
+  const auto = inner.aiAuto, projectId = w.project.id;
+  const calm = async () => { for (let i = 0; i < 4; i++) { await auto.idle(); await Bun.sleep(10); } };
+  const shape = (id = projectId) => { const v = store.requireProject(id).secretary?.aiSwitch; return !v ? "none" : v.state === "waiting" ? `waiting/${v.why}` : v.state === "returning" ? `returning/${v.cause}` : v.state; };
+  // 끝을 모르는 세션 띄우기·끝내기는 실행 엔진이 확인해 준다: 여기서는 그 터미널이 없다고 답한 것으로 한다.
+  for (const journal of store.listPendingLifecycleJournals()) (orch as unknown as { finishLifecycle(j: unknown, how: string, why: string): void }).finishLifecycle(journal, "refused", "터미널 없음");
+  await orch.recover(); await calm();
+  return { orch, store, runner, auto, push, calm, shape, me: () => store.requireMember(w.S), rec: () => auto.book.get(projectId),
+    is: async (want: string, id?: string) => { try { await until(() => shape(id) === want, want, 6_000); } catch { throw new Error(`${want} 이어야 하는데 ${shape(id)}: ${JSON.stringify(auto.book.get(id ?? projectId))}`); } await calm(); if (shape(id) !== want) throw new Error(`${want} 이었다가 ${shape(id)}`); },
+    codes: (id = projectId) => store.listMessages(id).filter(m => m.secretaryAi).map(m => m.textCode?.replace("chat.secretary_ai_", "")),
+    pushes: () => push.listEvents().filter(e => e.sourceKey.startsWith("secretary-ai:")).map(e => e.sourceKey.split(":")[2]!),
+    tick: async () => { (orch.apiRecovery as unknown as { lastUsageCheck: number }).lastUsageCheck = 0; await orch.apiRecovery.tick(); await auto.tick(); await calm(); },
+    stop: async () => { await orch.shutdown(); db.close(); } };
+}

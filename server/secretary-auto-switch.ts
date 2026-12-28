@@ -147,6 +147,8 @@ export class SecretaryAiAuto {
   }
   /** 빌린 AI 가 대표의 말만 받는가(짧은 한도이거나 빌린 AI 도 얼마 안 남았다). 소식은 서버가 알린다. */
   ownerOnly(projectId: string): boolean { return ownerFirst(this.book.get(projectId)); }
+  /** 이 프로젝트의 비서가 한도를 기다리는가(묻는 중도). */
+  waits(projectId: string): boolean { const rec = this.book.get(projectId); return active(rec) && !borrowing(rec); }
   /** 지금은 비서에게 글을 넣지 않는가: 곧 AI 가 바뀐다. */
   holdsTurn(projectId: string): boolean { return between(this.book.get(projectId)); }
 
@@ -223,9 +225,10 @@ export class SecretaryAiAuto {
   /** 한 걸음. 이어서 볼 것이 있으면 true. */
   private async step(rec: AiSwitchRecord, member: Member, project: Project): Promise<boolean> {
     const { projectId } = member;
+    // 옮기거나 돌아가다 만 기록이 있으면 비서의 AI 가 아직 제자리가 아니다. 그것을 마치는 쪽(secretary-switch.ts settle)이 부른다.
+    if (this.port.opening(member.id)) return false;
     if (rec.moving) {
-      // 바꾸는 도중 서버가 꺼졌거나 바빠서 못 바꿨다. 바꾸다 만 기록이 있으면 그것을 마치는 쪽이 부른다.
-      if (this.port.opening(member.id)) return false;
+      // 바꾸기를 시작하기 전에 서버가 꺼졌다.
       this.save(projectId, rec, { moving: undefined, judge: true });
       return true;
     }
@@ -316,7 +319,9 @@ export class SecretaryAiAuto {
     const member = this.port.store.getMember(memberId), rec = member?.kind === "secretary" ? this.book.get(member.projectId) : null;
     if (!member || !active(rec) || borrowing(rec) || rec.moving || this.port.moving(memberId)) return;
     if (this.port.recovery()?.limitOf(memberId)) return;
-    this.end(member.projectId, rec, member.cli === rec.from && !this.port.changing(memberId));
+    // 대표가 모델을 바꿔 다시 해 보는 것이면 아직 풀린 것이 아니다. 또 막히면 이 한도만 기다리기로 한 것도 그대로다.
+    const picking = this.port.changing(memberId), kept = picking && stays(rec.why) ? { at: this.now(), cause: rec.why === "off" ? "off" as const : "owner" as const } : undefined;
+    this.end(member.projectId, rec, member.cli === rec.from && !picking, kept);
   }
   /** 평소로. opened: 원래 AI 의 한도가 풀린 것을 확인했다. */
   private end(projectId: string, rec: AiSwitchRecord, opened = false, back?: AiSwitchRecord["back"]): void {
@@ -547,7 +552,7 @@ export class SecretaryAiAuto {
     if (req.action === "return" || req.action === "keep") {
       if (!borrowing(rec)) throw changed();
       if (req.action === "return") this.returnNow(projectId, press);
-      else if (this.port.moving(member.id)) throw changed();
+      else if (this.port.moving(member.id) || this.port.opening(member.id)) throw changed();
       else this.keep(projectId, rec, member, press);
       return;
     }
@@ -650,7 +655,7 @@ export class SecretaryAiAuto {
   /** 프로젝트 설정이 이 AI 를 실어 왔다. 원래 AI 는 저장된 값이 돌아온 것이라 고른 것이 아니다. */
   chosen(projectId: string, cli: CliProvider): void {
     const rec = this.book.get(projectId), member = this.port.store.getSecretary(projectId);
-    if (borrowing(rec) && member && cli === rec.to && !this.port.moving(member.id)) this.keep(projectId, rec, member);
+    if (borrowing(rec) && member && cli === rec.to && !this.port.moving(member.id) && !this.port.opening(member.id)) this.keep(projectId, rec, member);
   }
   /** 대표가 비서의 AI 를 또 다른 것으로 바꿨다(이미 바뀌었다). */
   replaced(member: Member): void {

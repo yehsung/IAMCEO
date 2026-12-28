@@ -3848,7 +3848,9 @@ export class Orchestrator implements OrchestratorApi {
     if (busy && programs(busy) !== null) throw new ApiError(409, `${josa(busy.name, "이")} 턴은 끝냈지만 Codex가 띄운 백그라운드 프로그램이 아직 돌고 있어 보관할 수 없습니다. 터미널에서 /stop 으로 닫은 뒤 보관하세요`, "archive_member_working", "archive_background_program");
     if (busy && this.claudeLingering(busy)) throw new ApiError(409, `${josa(busy.name, "이")} 턴은 끝냈지만 Claude가 띄운 뒤 작업이 아직 돌고 있어 보관할 수 없습니다. 그 작업이 끝난 뒤 보관하세요`, "archive_member_working", "archive_background_task");
     if (busy) throw new ApiError(409, `${josa(busy.name, "이")} 일하는 중이라 보관할 수 없습니다`, "archive_member_working");
-    const open = this.store.listDecisions(project.id).filter((d) => d.status === "open").length;
+    // 0.5.0: 이 프로젝트의 비서만 걸린 사용 한도 카드는 보관하면 함께 거둔다(secretary-auto-switch.ts archived).
+    const limited = (d: Decision) => d.kind === "usage_limit" && this.aiAuto.waits(project.id) && !!d.usageLimit?.memberIds.length && d.usageLimit.memberIds.every(id => members.some(m => m.id === id && m.kind === "secretary"));
+    const open = this.store.listDecisions(project.id).filter((d) => d.status === "open" && !limited(d)).length;
     if (open > 0) throw new ApiError(409, `열린 결재 ${open}건에 답한 뒤 보관하세요`, "archive_open_decisions");
     const todos = this.store.listTodos(project.id).filter((t) => !t.done).length;
     if (todos > 0) throw new ApiError(409, `안 한 할 일 ${todos}건을 처리한 뒤 보관하세요`, "archive_open_todos");
@@ -8619,7 +8621,7 @@ export class Orchestrator implements OrchestratorApi {
     if (kind === "usage_limit" && member.cli === "gemini") { this.usageSwitch.geminiUsageFailure(member, errorText, errorKey, status); return; }
     if (kind === "usage_limit") { this.apiRecovery.usageFailure(member, errorText, null, errorKey); return; }
     // 0.5.0: 잠시 빌린 AI 의 로그인이 풀렸다. 로그인하라고 하지 않고 원래 AI 로 돌아가 기다린다.
-    if (kind === "auth" && member.kind === "secretary" && this.aiAuto.lost(member)) {
+    if (member.kind === "secretary" && (kind === "auth" || kind === "error" && /not logged in|\/login\b/i.test(errorText)) && this.aiAuto.lost(member)) {
       this.store.appendActivity(member.id, "error", textRef("activity.secretary_turn_error", { error: lastErrorParam(errorText) }));
       this.settle(member, true);
       return;

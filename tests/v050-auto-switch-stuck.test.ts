@@ -198,3 +198,9 @@ test("대표가 돌아가라고 했거나 스위치를 껐으면, 뒤 작업이 
     w.left("gemini", FREE); await w.pass(5 * DAY); await until(() => w.envelope(m.id).length === 1, "원래 AI 가 받음"); expect(w.me().cli).toBe("gemini");
   }
 });
+
+test("다른 AI 가 뜨지 않아 기다리는 동안 요금제를 올리면, 대표가 말할 때 원래 AI 가 바로 답한다", async () => {
+  const w = await autoWorld({ auto: ON, left: { gemini: WEEK } }); w.dead("claude"); await w.ownerHits(); await w.is("waiting/unavailable");
+  w.left("gemini", FREE); await w.pass(4 * MINUTE + 30_000); const m = await say(w, "이제 되나요?"); await w.calm(); await w.pass(31_000);
+  await until(() => w.envelope(m.id).length === 1, "원래 AI 가 받음"); expect(w.me().cli).toBe("gemini"); await w.answers(); await w.is("none");
+});

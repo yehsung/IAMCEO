@@ -408,7 +408,7 @@ export class SecretaryAiAuto {
 
   /** 어디로 갈지 정한다(명세 5절 가). */
   private async judge(rec: AiSwitchRecord, member: Member): Promise<boolean> {
-    const { projectId } = member, recovery = this.port.recovery()!, retry = !!rec.judgedAt && !rec.failed?.length;
+    const { projectId } = member, recovery = this.port.recovery()!, retry = !!rec.judgedAt && !(rec.failed?.length && this.now() - rec.judgedAt < MINUTE);
     const [{ quota, fresh }, read] = await Promise.all([this.original(rec), stays(rec.why) ? [] : Promise.all(SWITCH_ORDER.filter(cli => cli !== rec.from).map(cli => this.factOf(projectId, cli)))]);
     if (!this.same(projectId, rec)) return true;
     const limit = recovery.limitOf(member.id);

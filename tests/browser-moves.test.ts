@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserSchema } from "../server/agent-tools.ts";
-import { again as same, around, dialogReply, joined, joinPage, labels, leapt, pagerOf, turnAt, turnOf, uploadable } from "../server/site-browser/moves.ts";
+import { again as same, around, dialogReply, joined, joinPage, labels, leapt, pagerOf, pressed, stitch, turnAt, turnOf, uploadable } from "../server/site-browser/moves.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-moves-"))), cwd = join(root, "일");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -65,6 +65,17 @@ describe("쪽 넘기기", () => {
   test("쪽마다 카드가 이어지면 첫 카드의 별점과 끝 카드의 단추가 앞 쪽과 같아도 버리지 않는다", () => {
     const card = (star: number, id: string) => [`(별점 ${star}점)`, id, "[e3] 담당 지정"], see = (...cards: string[][]) => lines("[e1] 홈", "후기", ...cards.flat(), "[e9] 다음", "바닥 글"), a = see(card(5, "V1"), card(1, "V2")), b = see(card(5, "V3"), card(2, "V4")), parts = [[...a]];
     joinPage(parts, a, b, next); const out = joined(parts).map(l => l.text.replace(/^\[e\d+\] /, "")); expect(out.filter(t => t.startsWith("(별점"))).toEqual(["(별점 5점)", "(별점 1점)", "(별점 5점)", "(별점 2점)"]); expect(out.filter(t => t === "담당 지정")).toHaveLength(4); expect(out.filter(t => t === "홈")).toHaveLength(1);
+  });
+  test("누른 단추의 줄만 뺀다: 카드마다 있는 같은 이름의 단추와 그 줄의 글은 둔다", () => {
+    const more = turnOf("더 보기")!; expect(pressed(lines("후기 1", "[e1] 더 보기", "후기 2", "[e2] 더 보기", "바닥"), more).map(l => l.text)).toEqual(["후기 1", "[e1] 더 보기", "후기 2", "바닥"]);
+    expect(pressed(lines("후기 1 [e1] 더 보기", "바닥"), more)).toHaveLength(2); expect(pressed(lines("후기 1", "바닥"), more)).toHaveLength(2);
+  });
+  test("머리글과 꼬리글이 화면마다 바뀌어도 모은 줄을 자르지 않는다", () => {
+    for (let seed = 1; seed <= 80; seed++) {
+      let s = seed * 104_729; const pick = (n: number) => (s = (s * 1_103_515_245 + 12_345) & 0x7fffffff) % n, n = 20 + pick(80), see = (at: number) => lines("상점", ...(pick(2) ? [`${pick(9)}명이 보는 중`] : []), ...Array.from({ length: Math.min(9, n - at) }, (_, i) => [`물건 ${at + i}`, "담기"]).flat(), ...(pick(2) ? [`남은 시간 ${pick(60)}초`, "불러오는 중"] : []), "바닥 글");
+      let window = see(0), got = window; for (let at = 0; at + 9 < n;) { at = Math.min(n - 9, at + 1 + pick(8)); const next = see(at); got = stitch(got, window, next); window = next; }
+      const text = got.map(l => l.text); expect([...new Set(text.filter(t => t.startsWith("물건")))]).toEqual(Array.from({ length: n }, (_, i) => `물건 ${i}`)); expect(text.filter(t => t === "담기").length).toBeGreaterThanOrEqual(n);
+    }
   });
   test("이어 붙는 화면은 한 번만 준다: 센 수가 바뀌거나 마지막에 단추가 사라져도", () => {
     const more = turnOf("더 보기 (2/5)")!, a = lines("글 1", "글 2", "[e1] 단추 더 보기 (2/5)"), b = lines("글 1", "글 2", "글 3", "글 4", "[e2] 단추 더 보기 (4/5)"), c = lines("글 1", "글 2", "글 3", "글 4", "글 5", "글 6"), parts = [[...a]];

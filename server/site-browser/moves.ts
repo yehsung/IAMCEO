@@ -192,8 +192,15 @@ export function stitch(all: readonly PageLine[], window: readonly PageLine[], ne
   const { from, to, n } = best;
   if (!n) return [...all, ...next];
   const tail = a.length - (from + n), rest = next.slice(to + n), kept = Math.max(0, tail - foot), end = all.length - tail;
+  // 머리글과 꼬리글이 함께 바뀌어 모은 것의 끝이 앞 화면과 어긋났으면 자르지 않고 붙인다.
+  if (window.slice(a.length - tail).some((line, i) => bare(line) !== bare(all[end + i]!))) return [...all, ...next.slice(Math.min(head, to), to), ...rest];
   // 꼬리글은 새 화면의 것으로 바꾸고, 새 화면에 없는 줄은 둔다.
   return [...all.slice(0, end + kept), ...next.slice(Math.min(head, to), to), ...rest];
+}
+/** 방금 누른 단추의 줄을 뺀다. 카드마다 같은 이름의 단추가 있을 수 있으므로 맨 아래 것만, 그 줄에 다른 글이 없을 때만 뺀다. */
+export function pressed(lines: readonly PageLine[], turn: Turn): PageLine[] {
+  const at = lines.findLastIndex(line => turnAt([line], turn) !== null);
+  return at >= 0 && /^\[e\d+\] [^[]*$/.test(lines[at]!.text) ? lines.filter((_, i) => i !== at) : [...lines];
 }
 /** 겹친 곳의 앞뒤에서 달라도 되는 줄 수. */
 const LOOSE = 3;

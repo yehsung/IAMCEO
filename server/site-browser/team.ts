@@ -18,7 +18,7 @@ import { BROWSER_LIMITS, type OwnBrowser } from "./browser.ts";
 import { appScheme, teamUrl } from "./guard.ts";
 import { pageFacts, pageRest, pageSize, pageWords, peekEnd, scrollBack, scrollOnce, scrollSpot, type FrameFacts } from "./page-facts.ts";
 import { guardText, PAGE_MAX, pageDiff, pageFind, pagePart, pageText, siteText, type PageLine, type PageText } from "./page-text.ts";
-import { again, appends, around, dialogReply, joined, joinPage, labels, leapt, slide, stitch, turnAt, turnOf, UPLOAD, uploadable, type Known, type Turn } from "./moves.ts";
+import { again, appends, around, dialogReply, joined, joinPage, labels, leapt, pressed as unpressed, slide, stitch, turnAt, turnOf, UPLOAD, uploadable, type Known, type Turn } from "./moves.ts";
 import { pageAccepts, pageBeside, pageGrabs, pageSpot, type Spot } from "./page-moves.ts";
 import { CdpError } from "./pipe.ts";
 import type { Losses, Tab, TabDownload } from "./tab.ts";
@@ -979,8 +979,8 @@ export class BrowserTeam {
       if (text(view) === before) { why = `${pressed + 1}번째 눌러도 바뀌지 않아 멈췄다(끝일 수 있다)`; break; }
       pressed++;
       // 누른 단추는 이제 없다. 모은 것에 남겨 두면 아직 더 있다고 말하게 된다.
-      const button = (line: PageLine) => turnAt([line], turn) !== null;
-      kept.lines = kept.lines.filter(line => !button(line)); kept.window = kept.window.filter(line => !button(line));
+      const less = unpressed(kept.window, turn);
+      if (less.length < kept.window.length) { kept.lines = unpressed(kept.lines, turn); kept.window = less; }
     }
     this.alerts(seat, call);
     for (const old of [ASKED, COMING, SLOW]) for (let i; (i = notes.indexOf(old)) >= 0;) notes.splice(i, 1);

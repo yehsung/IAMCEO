@@ -270,6 +270,8 @@ EOF_PICKED
   mkdir -p "$native_dir/source/native"
   rsync -a --delete native/Sources native/Configuration native/Resources native/Tests native/project.yml "$native_dir/source/native/"
   rsync -a --delete shared "$native_dir/source/"
+  # 서버와 함께 읽는 사례. 없으면 그 시험이 건너뛰어지거나 떨어진다.
+  mkdir -p "$native_dir/source/tests" && rsync -a --delete tests/fixtures "$native_dir/source/tests/"
   xcodegen generate --spec "$native_dir/source/native/project.yml" --project "$native_dir/source/native" --quiet
   local run=(xcodebuild -project "$project" -scheme IAMCEO-iOS-Tests -configuration Debug
     -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO)

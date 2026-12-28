@@ -36,7 +36,7 @@ struct SecretaryStatus: Equatable {
             let doing = hq.status == "working" ? plainOneLine(hq.now) : ""
             return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "일하는 중") : doing, generic: doing.isEmpty)
         }
-        let busy = members.filter { $0.kind != "secretary" && $0.id != hq?.id && ($0.presentedStatus == "working" || $0.subagentsAtWorkLine != nil) }
+        let busy = members.filter { $0.id != hq?.id && isBusy($0) }
             .sorted { ($0.nowAt ?? "", $0.id) > ($1.nowAt ?? "", $1.id) }
         if let lead = busy.first {
             // 턴이 끝나고 서브에이전트만 일하면 적어 둔 글은 지난 일이다.
@@ -55,6 +55,9 @@ struct SecretaryStatus: Equatable {
         if open > 0 { return SecretaryStatus(kind: .idle, text: calm(String(localized: "진행 중인 요청 \(open)건"))) }
         return SecretaryStatus(kind: .idle, text: calm(String(localized: "쉬는 중")), generic: true)
     }
+
+    /// 일하는 팀원인가. 비서는 세지 않는다.
+    static func isBusy(_ member: Member) -> Bool { member.kind != "secretary" && (member.presentedStatus == "working" || member.subagentsAtWorkLine != nil) }
 
     /// 본사 AI 가 승인·선택 창 앞이나 오류로 멈춘 상태. 멈추지 않았으면 nil. 본사에는 팀 탭이 없어 여기서 말하지 않으면 쉬는 줄 안다.
     static func stopped(_ hq: Member) -> SecretaryStatus? {
@@ -87,6 +90,12 @@ struct SecretaryStatusHold: Equatable {
 
 extension AppStore {
     var liveSecretaryStatus: SecretaryStatusHold { SecretaryStatusHold(projectID: selectedProjectID, status: secretaryStatus) }
+
+    /// 팀이 일하는 중인가. 본사에서는 그 AI 가 스스로 일한다. 비서가 답을 쓰는 것은 세지 않는다.
+    var teamWorks: Bool {
+        guard !showsOffline else { return false }
+        return isHqFront ? secretaryMember?.presentedStatus == "working" : members.contains(where: SecretaryStatus.isBusy)
+    }
 
     var secretaryStatus: SecretaryStatus {
         var reply: ChatReplyStatus?

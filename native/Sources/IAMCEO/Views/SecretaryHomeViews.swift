@@ -199,23 +199,63 @@ struct PendingDecisionsButton: View {
     }
 }
 
-/// 머리 뒤에 까는 바탕색. 맨 위에서도 다 덮지 않아, 지나간 글이 화면 끝까지 옅게 남는다. 투명도를 줄이거나 대비를 높인 기기에서는
-/// 글이 겹쳐 보이지 않게 다 덮는다.
+/// 시스템의 흐림을 정한 만큼만 건다. 재질을 그대로 쓰면 어두운 바탕 위에 회색 띠가 생긴다.
+struct EdgeBlur: UIViewRepresentable {
+    let dark: Bool
+    func makeUIView(context: Context) -> EdgeBlurView { EdgeBlurView() }
+    func updateUIView(_ view: EdgeBlurView, context: Context) { view.dark = dark }
+}
+final class EdgeBlurView: UIVisualEffectView {
+    /// 시스템 흐림에 대한 비율. 더 세면 글이 번지는 대신 사라지고 회색이 돈다.
+    static let strength: CGFloat = 0.35
+    private(set) var animator: UIViewPropertyAnimator?
+    var dark: Bool? { didSet { if dark != oldValue, window != nil { again() } } }
+    init() {
+        super.init(effect: nil)
+        isUserInteractionEnabled = false
+        // 앱이 뒤로 가면 시스템이 멈춰 둔 움직임을 끝까지 보내 버린다. 돌아올 때 다시 건다.
+        NotificationCenter.default.addObserver(self, selector: #selector(again), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @objc private func again() {
+        clear()
+        guard let dark else { return }
+        let next = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in self?.effect = UIBlurEffect(style: dark ? .dark : .light) }
+        next.pausesOnCompletion = true
+        next.fractionComplete = Self.strength
+        animator = next
+    }
+    private func clear() { animator?.stopAnimation(true); animator = nil; effect = nil }
+    /// 창을 떠나면 걷는다(끝나지 않은 움직임을 쥔 채로 없어지면 안 된다). 다시 걸 때는 한 박자 쉰다: 창에 오르는 동안에는 움직임이 꺼져 있어
+    /// 정한 만큼에서 멈추지 않고 끝까지 흐려진다.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return clear() }
+        DispatchQueue.main.async { [weak self] in if self?.window != nil { self?.again() } }
+    }
+}
+
+/// 머리 뒤의 흐림. 지나가는 글이 상태 줄에 닿기 전에 번지기 시작해 위로 갈수록 바탕색에 묻힌다. 흐림 한 장을 가려 쓰므로 줄마다
+/// 따로 흐리지 않는다. 투명도를 줄이거나 대비를 높인 기기에서는 흐리는 대신 바탕색으로 다 덮는다.
 struct SecretaryTopFade: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     /// (자리, 바탕색의 진하기). 0 은 화면 맨 위, 1 은 머리 바로 아래.
-    nonisolated static let soft: [(CGFloat, Double)] = [(0, 0.9), (0.3, 0.88), (0.6, 0.82), (0.8, 0.62), (1, 0)]
+    nonisolated static let soft: [(CGFloat, Double)] = [(0, 0.9), (0.3, 0.76), (0.6, 0.55), (0.8, 0.4), (1, 0)]
+    /// (자리, 흐림의 진하기). 상태 줄 아래 끝까지는 다 흐리다.
+    nonisolated static let blur: [(CGFloat, Double)] = [(0, 1), (0.8, 1), (0.9, 0.6), (1, 0)]
     nonisolated static let solid: [(CGFloat, Double)] = [(0, 1), (0.76, 1), (0.88, 0.7), (1, 0)]
 
-    private var stops: [(CGFloat, Double)] {
-        if reduceTransparency || contrast == .increased { return Self.solid }
-        return Self.soft
-    }
-
     var body: some View {
-        LinearGradient(stops: stops.map { .init(color: CE.bg.opacity($0.1), location: $0.0) }, startPoint: .top, endPoint: .bottom)
+        let covers = reduceTransparency || contrast == .increased
+        ZStack {
+            if !covers { EdgeBlur(dark: CE.style.dark).mask { Self.gradient(Self.blur, .black) } }
+            Self.gradient(covers ? Self.solid : Self.soft, CE.bg)
+        }
+    }
+    private static func gradient(_ stops: [(CGFloat, Double)], _ color: Color) -> LinearGradient {
+        LinearGradient(stops: stops.map { .init(color: color.opacity($0.1), location: $0.0) }, startPoint: .top, endPoint: .bottom)
     }
 }
 

@@ -1122,6 +1122,16 @@
         }
       }
     },
+    "새 결과" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New results"
+          }
+        }
+      }
+    },
     "새 파일" : {
       "localizations" : {
         "en" : {

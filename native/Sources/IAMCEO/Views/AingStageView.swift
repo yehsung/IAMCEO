@@ -113,8 +113,9 @@ struct AingStageDecisions: View {
 
     var body: some View {
         Button { router.pendingDecisions = true } label: {
-            HStack(spacing: 9) {
-                Circle().fill(CE.attention).frame(width: 7, height: 7).accessibilityHidden(true)
+            HStack(spacing: 12) {
+                // 글이 아래 줄들과 같은 자리에서 시작한다.
+                Circle().fill(CE.attention).frame(width: 7, height: 7).frame(width: 19).accessibilityHidden(true)
                 Text(SecretaryHomeText.inboxLine(store.openDecisions.count)).font(CEFont.rowTitle).monospacedDigit().foregroundStyle(CE.ink)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)

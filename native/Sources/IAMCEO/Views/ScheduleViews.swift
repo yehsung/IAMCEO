@@ -156,8 +156,11 @@ struct ScheduleRow: View {
         // 자정이 지나면 '내일'이 '오늘'이 된다. 1분마다 줄이 스스로 맞춘다.
         let _ = followRelativeTimes(nil, visible: tabVisible)
         let problem = issue ?? ScheduleText.problem(schedule)
+        let marked = !isMac && !typeSize.isAccessibilitySize
         HStack(alignment: .center, spacing: 0) {
             Button(action: open) {
+                HStack(alignment: .top, spacing: 12) {
+                if marked { StatusMark(kind: .scheduled) }
                 VStack(alignment: .leading, spacing: 4) {
                     let head = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
                     head {
@@ -183,6 +186,7 @@ struct ScheduleRow: View {
                         Text(problem).font(CEFont.meta).foregroundStyle(CE.attention).padding(.top, 2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                }
                 }
                 .multilineTextAlignment(.leading)
                 .padding(.leading, padding.leading).padding(.top, padding.top).padding(.bottom, padding.bottom)

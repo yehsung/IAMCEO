@@ -1190,6 +1190,9 @@ enum MarkdownBlock: Equatable {
         return MarkdownListItem(marker: marker, text: String(rest), level: level, task: task)
     }
 
+    /// 두 줄이 표의 머리와 그 아래 구분 줄인가(위 `parse` 가 표로 읽는 조건과 같다).
+    static func startsTable(_ line: String, _ next: String) -> Bool { line.contains("|") && separator(next) != nil }
+
     /// The alignment row of a pipe table ("|---|:-:|--:|"), or nil when the line is not one.
     private static func separator(_ raw: String) -> [MarkdownTable.Align]? {
         let line = raw.trimmingCharacters(in: .whitespaces)

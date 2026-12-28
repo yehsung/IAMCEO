@@ -46,6 +46,14 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertFalse(AppStore.isSecretaryMessage(message("h", at: 0, member: "w2", who: "비서"), secretaryIDs: ids, members: named))
     }
 
+    /// 표만 있는 글도 표로 그린다. 세지 않으면 `|` 글자가 그대로 보였다.
+    func testATableAloneIsDrawnAsATable() {
+        XCTAssertTrue(ChatBodyText.isStructured("| 이름 | 값 |\n|---|---:|\n| 가 | 1 |"))
+        XCTAssertTrue(ChatBodyText.isStructured("정리했어요.\n이름 | 값\n--- | ---\n가 | 1"))
+        XCTAssertFalse(ChatBodyText.isStructured("A | B 중에 골라 주세요"))
+        XCTAssertFalse(ChatBodyText.isStructured("위 | 아래\n그다음 줄"))
+        XCTAssertFalse(ChatBodyText.isStructured("첫 줄\n---\n둘째 줄"))
+    }
     func testBubblePartsAndKindMarks() {
         // 제목과 본문이 다 있으면 말풍선 둘, 같으면 하나, 자동 보고 머리는 뗀다.
         XCTAssertEqual(ChatSecretaryRow.parts(secretary("a", at: 0, kind: "완료", title: "끝났어요", body: "README 에 한 줄 넣었어요.")),

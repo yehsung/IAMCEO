@@ -106,7 +106,9 @@ final class SecretaryChatTests: XCTestCase {
         func labels(_ clock: Bool) -> [String] {
             chatThreadRows(messages, bubbles: ["s1", "s2", "s3"], clock: clock).compactMap { if case .day(_, let label, _) = $0 { label } else { nil } }
         }
-        let first = clockTime(messages[0].at), third = clockTime(messages[2].at)
+        // iPhone 은 어느 줄에나 날을 함께 적는다('오늘 오후 3:48').
+        func moment(_ index: Int) -> String { isMac ? clockTime(messages[index].at) : parseISODate(messages[index].at).map { ScheduleText.clock($0) } ?? "" }
+        let first = moment(0), third = moment(2)
         XCTAssertEqual(labels(true).count, labels(false).count + 1)
         XCTAssertTrue(labels(true)[0].hasSuffix(" " + first), labels(true)[0])
         XCTAssertTrue(labels(true).contains { $0 == third || $0.hasSuffix(" " + third) })

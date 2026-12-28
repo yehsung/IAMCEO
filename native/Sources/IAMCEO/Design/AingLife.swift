@@ -298,6 +298,8 @@ final class AingLifeView: UIView {
     /// 바깥부터: 한 번 하는 짓 → 가끔 하는 짓 → 숨. 셋 다 발끝이 기준점이다.
     let actor = CALayer(), player = CALayer(), breather = CALayer()
     let face = CALayer(), eyes = CALayer()
+    /// 앞에 놓는 노트북. 숨과 가끔 하는 짓에는 따라 움직이지 않고, 아잉이가 그 뒤에서 움직인다.
+    let laptop = CALayer()
     private(set) var mood = AingMood.calm
     private(set) var moving = false
     private var size: CGFloat = 0
@@ -313,10 +315,10 @@ final class AingLifeView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false; clipsToBounds = false
-        layer.addSublayer(actor); actor.addSublayer(player); player.addSublayer(breather); breather.addSublayer(face); breather.addSublayer(eyes)
+        layer.addSublayer(actor); actor.addSublayer(player); player.addSublayer(breather); breather.addSublayer(face); breather.addSublayer(eyes); actor.addSublayer(laptop)
         for part in [actor, player, breather] { part.anchorPoint = CGPoint(x: 0.5, y: 1) }
-        for part in [face, eyes] { part.contentsGravity = .resizeAspect; part.minificationFilter = .trilinear }
-        eyes.opacity = 0
+        for part in [face, eyes, laptop] { part.contentsGravity = .resizeAspect; part.minificationFilter = .trilinear }
+        eyes.opacity = 0; laptop.opacity = 0
         // 앱이 뒤로 가면 멈추고, 돌아오면 그때의 자세부터 잇는다.
         NotificationCenter.default.addObserver(self, selector: #selector(sleepNow), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(wake), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -334,11 +336,27 @@ final class AingLifeView: UIView {
             size = now
             let bounds = CGRect(x: 0, y: 0, width: now, height: now)
             for part in [actor, player, breather] { part.bounds = bounds; part.position = CGPoint(x: now / 2, y: now) }
-            for part in [face, eyes] { part.frame = bounds }
+            for part in [face, eyes, laptop] { part.frame = bounds }
             breather.transform = AingLife.standing.transform(size: now)
         }
         CATransaction.commit()
         if resized || blinks { run(again: true) }
+    }
+
+    /// 노트북을 꺼내거나 치운다(nil). 보고 있을 때만 아래에서 올라오고, 새로 나타난 아잉이는 처음부터 들고 있다.
+    func work(on image: CGImage?) {
+        let shows = image != nil, turns = shows != (laptop.opacity > 0)
+        guard turns || (shows && laptop.contents as! CGImage? !== image) else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if let image { laptop.contents = image }
+        laptop.opacity = shows ? 1 : 0
+        CATransaction.commit()
+        guard turns, runs else { return }
+        let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = shows ? 0 : 1; fade.toValue = shows ? 1 : 0; fade.duration = shows ? 0.18 : 0.22
+        let rise = CASpringAnimation(perceptualDuration: 0.4, bounce: shows ? 0.25 : 0)
+        rise.keyPath = "transform.translation.y"
+        rise.fromValue = shows ? size * 0.16 : 0; rise.toValue = shows ? 0 : size * 0.16; rise.duration = shows ? rise.settlingDuration : 0.22
+        laptop.add(fade, forKey: "fade"); laptop.add(rise, forKey: "rise")
     }
 
     /// 형편과, 움직여도 되는지(보이는 화면인지).
@@ -446,13 +464,14 @@ extension EnvironmentValues {
 }
 
 private struct AingLifeSurface: UIViewRepresentable {
-    let face: CGImage, eyes: CGImage?
+    let face: CGImage, eyes: CGImage?, laptop: CGImage?
     let size: CGFloat
     let mood: AingMood, moving: Bool, softly: Bool
     let cue: AingCue?
     func makeUIView(context: Context) -> AingLifeView { AingLifeView() }
     func updateUIView(_ view: AingLifeView, context: Context) {
         view.dress(face: face, eyes: eyes, size: size)
+        view.work(on: laptop)
         view.live(mood, moving: moving, softly: softly)
         view.follow(cue)
     }
@@ -464,6 +483,8 @@ struct AingLifeAvatar: View {
     var picture: SecretaryCharacter.Mood = .calm
     let size: CGFloat
     var mood: AingMood = .calm
+    /// 앞에 노트북을 둔다.
+    var works = false
     var cue: AingCue? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ceMoves) private var moves
@@ -471,12 +492,14 @@ struct AingLifeAvatar: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
+        let laptop = works ? AingLaptop.image(size: size, scale: displayScale) : nil
         Group {
             if !reduceMotion, let face = LayerFaces.image(named: character.image(picture), size: size, scale: displayScale) {
                 AingLifeSurface(face: face, eyes: LayerFaces.image(named: character.closedEyes(picture), size: size, scale: displayScale),
-                                size: size, mood: mood, moving: moves, softly: softly, cue: cue)
+                                laptop: laptop, size: size, mood: mood, moving: moves, softly: softly, cue: cue)
             } else {
                 SecretaryAvatar(character: character, mood: picture, size: size)
+                    .overlay { if let laptop { Image(decorative: laptop, scale: displayScale).resizable().transition(.opacity) } }
             }
         }
         .frame(width: size, height: size)
@@ -496,6 +519,8 @@ struct SecretaryLife: View {
     @State private var dozing = false
     @State private var cue: AingCue?
     @State private var workingSince: Date?
+    /// 팀이 막 손을 놓았다. 다음 일을 잡는 사이에 노트북이 들락거리지 않게 잠깐 그대로 둔다.
+    @State private var lingers = false
     /// 막힌 일이 있는 동안 얼굴이 바뀐 횟수(다시 그리게만 한다).
     @State private var turns = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -509,9 +534,17 @@ struct SecretaryLife: View {
             // 움직이지 않는 아잉이는 얼굴로만 알릴 수 있어 걱정하는 얼굴로 둔다.
             let frets = mood == .troubled && (reduceMotion || AingLife.isFretting(at: CACurrentMediaTime()))
             let picture: SecretaryCharacter.Mood = mood == .worried || frets ? .worried : look.mood
+            let works = Self.sampleMood.map { [.working, .troubled].contains($0) } ?? (status.kind == .working && store.teamWorks)
             AingLifeAvatar(character: store.shownCharacter, picture: picture, size: size,
-                           mood: mood, cue: cue)
+                           mood: mood, works: works || (lingers && status.kind != .stuck), cue: cue)
                 .environment(\.ceCovered, covered || !moves)
+                .task(id: Desk(projectID: store.selectedProjectID, works: works)) {
+                    guard !works else { lingers = true; return }
+                    guard lingers else { return }
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    lingers = false
+                }
+                .onChange(of: store.selectedProjectID) { _, _ in lingers = false }
                 .task(id: mood == .troubled && moves && !reduceMotion) {
                     guard mood == .troubled, moves, !reduceMotion else { return }
                     while !Task.isCancelled {
@@ -542,6 +575,7 @@ struct SecretaryLife: View {
     }
 
     private struct Rest: Equatable { let on: Bool; let touches: Int }
+    private struct Desk: Equatable { let projectID: String?; let works: Bool }
     private func play(_ act: AingAct) { cue = AingCue(act: act, id: (cue?.id ?? 0) + 1) }
 
     /// 화면 견본: `--aing <calm·writing·working·troubled·waiting·worried·sleepy>` 는 그 형편으로 두고, `--aing-act <touched·happy·talk·pop>` 는 4초마다 그 짓을 한다.

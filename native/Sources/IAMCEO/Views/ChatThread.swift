@@ -1374,13 +1374,18 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
 /// 6 between two of my bubbles sent less than two minutes apart; 20 above a day separator (10 for the first).
 /// 0.3.1(A1) 비서 칸: `bubbles`(비서 글)는 받은 말풍선이다. 같은 사람의 잇단 말풍선(2분 안, 같은 날)은 한 묶음으로 4 간격,
 /// 묶음 사이·말하는 쪽이 바뀌는 곳은 12(메신저 묶기). 시각은 묶음의 마지막 말풍선에만 단다(groupEnd).
-/// 0.3.4 `clock`(iPhone 비서 칸): 글마다 시각을 다는 대신, 날이 바뀌거나 30분 넘게 떨어진 곳에 가운데 시각 한 줄('오늘 14:20'·'15:05').
+/// 0.3.4 `clock`(iPhone 비서 칸): 글마다 시각을 다는 대신, 날이 바뀌거나 30분 넘게 떨어진 곳에 가운데 시각 한 줄(Mac '오늘 14:20'·'15:05', iPhone '오늘 오후 2:20').
 /// `unread`: 이 글 앞에 '여기부터 새 글' 줄을 둔다(ChatReadMark).
 /// 0.4.0 `look`: Mac 의 세 칸 화면은 같은 사람 2·바뀌는 곳 12. `cards`: 카드 앞뒤는 2분 안이라도 틈을 더 둔다.
 @MainActor func chatThreadRows(_ messages: [Message], bubbles: Set<String> = [], clock: Bool = false, look: ChatLook = ChatLook(),
                                cards: ChatCardSpacing = ChatCardSpacing(), unread: String? = nil) -> [ChatThreadRow] {
     // Mac 의 메신저 모양.
     let tight = isMac && clock
+    let twelve = clock && !isMac && ScheduleText.twelveHour
+    func moment(_ date: Date, _ at: String, day: Bool) -> String {
+        if !isMac { return ChatDates.moment(date, twelve: twelve) }
+        return day ? "\(ChatDates.dayLabel(date)) \(clockTime(at))" : clockTime(at)
+    }
     var rows: [ChatThreadRow] = []
     rows.reserveCapacity(messages.count + 4)
     var lastDay: String?
@@ -1402,13 +1407,13 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
             if day != lastDay {
                 let id = used.contains(day) ? "\(day)#\(rows.count)" : day
                 used.insert(day)
-                rows.append(.day(id: id, label: clock ? "\(ChatDates.dayLabel(date)) \(clockTime(message.at))" : ChatDates.dayLabel(date), gap: rows.isEmpty ? 10 : 20))
+                rows.append(.day(id: id, label: clock ? moment(date, message.at, day: true) : ChatDates.dayLabel(date), gap: rows.isEmpty ? 10 : 20))
                 lastDay = day
                 afterDay = true
             }
         }
         if clock, !afterDay, let before = previous?.date, let date, date.timeIntervalSince(before) >= ChatBubbleMetrics.clockGap {
-            rows.append(.day(id: "time:\(chatMessageRowID(message.id))", label: clockTime(message.at), gap: 18))
+            rows.append(.day(id: "time:\(chatMessageRowID(message.id))", label: moment(date, message.at, day: false), gap: 18))
             afterDay = true
         }
         if let unread, message.id == unread {
@@ -1443,7 +1448,19 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
     return rows
 }
 
-@MainActor private enum ChatDates {
+@MainActor enum ChatDates {
+    /// iPhone 비서 칸의 시각 줄: '오늘 오후 3:48'·'어제 오전 9:05'·'12월 24일 오후 3:48'. 12·24시간은 기기 설정을 따른다.
+    static func moment(_ date: Date, now: Date = Date(), twelve: Bool = ScheduleText.twelveHour, zone: TimeZone = .autoupdatingCurrent) -> String {
+        let hour = ScheduleText.clock(date, zone: zone, twelve: twelve), calendar = Calendar.schedule(zone)
+        switch calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0 {
+        case 0: return String(localized: "오늘 \(hour)")
+        case 1: return String(localized: "어제 \(hour)")
+        default:
+            let old = calendar.component(.year, from: date) != calendar.component(.year, from: now)
+            let format = AppLanguage.current == .ko ? (old ? "yyyy년 M월 d일" : "M월 d일") : (old ? "MMM d, yyyy" : "MMM d")
+            return "\(ISODateCache.shared.zoned(date, format: format, language: .current, zone: zone)) \(hour)"
+        }
+    }
     // 대화 본문은 스크롤 프레임마다 다시 계산된다. 글마다 한 번만 파싱하도록 공용 캐시를 쓴다.
     static func parse(_ value: String) -> Date? { parseISODate(value) }
     static func dayLabel(_ date: Date, now: Date = Date()) -> String {

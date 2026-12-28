@@ -1,7 +1,5 @@
 // 0.5.0 비서 AI 자동 전환, 명세 5절의 서버 재시작 줄과 8절의 기준: 여러 비서, 서버가 도중에 꺼짐, 두 기기, 알림, 옛 서버와 옛 앱.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { relayPushBody } from "../server/push/relay.ts";
-import { buildAPNsPayload } from "../server/push/apns.ts";
 import { readSecretaryAiTrace, allowedSecretaryAis } from "../server/secretary-setup.ts";
 import { asking, autoWorld, crash, DAY, FIVE, MINUTE, ON, returning, switched, waiting, WEEK, type AutoWorld } from "./auto-switch-world.ts";
 import { httpApi, until } from "./secretary-fixture.ts";
@@ -122,14 +120,14 @@ describe("HTTP 와 옛 것과의 맞물림", () => {
     const note = w.events.findIndex(e => e.type === "message" && !!(e as { message?: { secretaryAi?: unknown } }).message?.secretaryAi), card = w.events.findIndex(e => e.type === "decision"); expect(note).toBeGreaterThanOrEqual(0); expect(card).toBeGreaterThan(note);
     w.events.length = 0; await w.press("use", "claude"); await w.is("switched"); for (const type of ["project", "projects", "settings"]) expect(w.events.some(e => e.type === type)).toBe(true);
   });
-  test("푸시와 중계의 본문에 프로젝트 이름, 글, 시각이 없다", async () => {
+  test("전환을 알리는 푸시의 기록에 프로젝트 이름과 글이 없다(보내는 본문은 v050-auto-switch-notice 가 본다)", async () => {
     const w = await switched(); w.left("gemini", {}); await w.pass(5 * DAY); await w.is("none");
-    const rows = w.push.listEvents().filter(e => e.sourceKey.startsWith("secretary-ai:")); expect(rows).toHaveLength(2); expect(typeof relayPushBody).toBe("function"); expect(typeof buildAPNsPayload).toBe("function");
+    const rows = w.push.listEvents().filter(e => e.sourceKey.startsWith("secretary-ai:")); expect(rows).toHaveLength(2);
     for (const row of rows) { const text = JSON.stringify(row); expect(text).not.toContain(w.project.name); expect(text).not.toContain("전단지"); expect(text).not.toContain("답할게요"); }
   });
   test("빌린 AI 는 이 프로젝트에서 쓰던 AI 로 치지 않는다. 계속 쓰기를 누르면 친다", async () => {
     const w = await switched(), trace = () => readSecretaryAiTrace(w.store, w.project.id); expect(trace().opened).toBe("claude"); expect(allowedSecretaryAis(trace())).toEqual(["claude"]);
-    w.store.archiveAndRotateSession; w.left("gemini", {}); await w.pass(5 * DAY); await w.is("none"); expect(trace().opened).toBe("gemini"); expect(w.rec()!.lent).toEqual(["claude"]);
+    w.left("gemini", {}); await w.pass(5 * DAY); await w.is("none"); expect(trace().opened).toBe("gemini"); expect(w.rec()!.lent).toEqual(["claude"]);
     const k = await switched(); await k.press("keep"); await k.is("none"); expect(k.rec()!.lent).toEqual([]);
   });
   test("전환 중에 비서 설정과 전체 설정을 저장해도 돌아가지 않고, on:null 은 다른 설정을 막지 않는다", async () => {
@@ -140,7 +138,7 @@ describe("HTTP 와 옛 것과의 맞물림", () => {
     const w = await switched(), version = () => (w.store.db.query("PRAGMA user_version").get() as { user_version: number }).user_version, before = version();
     w.store.db.run("DROP TABLE secretary_ai_switches"); w.store.db.run("DROP TABLE secretary_ai_episodes");
     const next = await again(w, { drop: true }); expect(next.shape()).toBe("none"); expect(next.me().cli).toBe("claude"); expect((next.store.db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(before);
-    const old = await autoWorld({ auto: ON, left: { gemini: WEEK } }); old.store.db.run("DROP TABLE secretary_ai_switches"); await old.ownerHits(); await until(() => old.cards().length === 1, "카드"); expect(old.me().cli).toBe("gemini"); expect(old.shape()).toBe("none");
+    const old = await autoWorld({ auto: ON, left: { gemini: WEEK } }); old.store.db.run("DROP TABLE secretary_ai_switches"); (old.auto.book as unknown as { found: boolean }).found = false; await old.ownerHits(); await until(() => old.cards().length === 1, "카드"); expect(old.me().cli).toBe("gemini"); expect(old.shape()).toBe("none");
   });
   test("옛 서버에서 대표가 AI 를 바꾼 뒤 다시 올리면 그 AI 가 맞다", async () => {
     const w = await switched(); w.store.archiveAndRotateSession(w.S, "gemini", "provider_switch");

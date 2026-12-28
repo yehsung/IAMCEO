@@ -172,6 +172,7 @@ import { v040On } from "./project-flow.ts";
 import { settleCutRun, type CutOutcome } from "./secretary-cut.ts";
 import { SecretarySwitch, type SecretarySwitchAsk, type SwitchResult } from "./secretary-switch.ts";
 import { autoSwitchOf, autoSwitchPatch } from "./secretary-auto-setting.ts";
+import { codexServers } from "./codex-model.ts";
 import { handoverTo } from "./secretary-handover.ts";
 import { agyWindows } from "./secretary-auto-facts.ts";
 import { heldNews, SecretaryAiAuto } from "./secretary-auto-switch.ts";
@@ -9057,6 +9058,7 @@ export class Orchestrator implements OrchestratorApi {
       origin: member.origin,
       sessionGeneration: this.store.getMember(member.id) ? this.store.memberRevisions(member.id).sessionGeneration : undefined,
       ...this.claudeLaunch(member),
+      ...(member.kind === "secretary" && member.cli === "codex" && this.providerHomes ? { codexOffServers: codexServers(this.providerHomes.codexHome) } : {}),
       ...this.folderTrustPaths(member, project),
     };
   }

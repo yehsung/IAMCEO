@@ -200,11 +200,13 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
     const sessionId = member.sessionId || crypto.randomUUID();
     args.push(opts.resume && member.sessionId ? "--resume" : "--session-id", sessionId,
       "--append-system-prompt-file", opts.systemPromptFile, "--mcp-config", opts.mcpConfigFile,
-      "--permission-mode", member.permissionMode, "--allowedTools", "mcp__iamceo", ...(member.kind === "secretary" ? ["--disallowedTools", SECRETARY_OFF_TOOLS] : []), "-n", member.name);
+      "--permission-mode", member.permissionMode, "--allowedTools", "mcp__iamceo", ...(member.kind === "secretary" ? ["--strict-mcp-config", "--disallowedTools", SECRETARY_OFF_TOOLS] : []), "-n", member.name);
     if (member.model) args.push("--model", member.model);
     if (member.effort) args.push("--effort", member.effort);
     // 0.3.0(W8): 작업본 팀장의 산출물 자리(작업본 밖이라 묻기 창·샌드박스에 막히지 않게 '추가 폴더'로 넘긴다).
     for (const dir of member.worktreeLaunch?.addDirs ?? []) args.push("--add-dir", dir);
+    // 0.5.0: 비서는 IAMCEO 도구만 싣는다. 사용자 설정과 프로젝트의 .mcp.json 에 적힌 MCP 서버도 뺀다(--strict-mcp-config): 도구 설명을 모두 싣고 떠서,
+    // 다른 AI 로 바뀐 비서가 첫 답부터 느려지거나 프로젝트의 서버를 허락하는 창에서 멈출 수 있다.
     // 0.2.13: 대표의 개인 도구 중 MCP 서버를 띄우는 플러그인은 끄고 띄운다(--settings 는 사용자 설정보다 앞선다). 이름이 이상한 것은 넘기지 않는다.
     const offPlugins = (member.claudeTools?.disablePlugins ?? []).filter((id) => /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/.test(id));
     const withPlugins = (settings: Record<string, unknown>) => offPlugins.length
@@ -272,6 +274,7 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
   if (member.worktreeLaunch && (member.worktreeLaunch.role === "lead" || member.worktreeLaunch.role === "lead-merge")) args.push("-c", "mcp_servers.iamceo.tool_timeout_sec=300");
   // 0.5.0: browser 부름 하나는 150초 안에 끝난다(site-browser/team.ts cutMs). 그보다 길어야 한다.
   else if (member.webTools) args.push("-c", "mcp_servers.iamceo.tool_timeout_sec=180");
+  for (const name of member.codexOffServers ?? []) args.push("-c", `mcp_servers.${name}.enabled=false`);
   const bridgeEnvironment = Object.entries(bridge.env || {});
   for (const [key, value] of bridgeEnvironment) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== "string") throw new CoreError("config", `Invalid MCP environment value: ${key}`);

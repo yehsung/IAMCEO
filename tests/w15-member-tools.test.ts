@@ -11,6 +11,7 @@ import { loadConfig } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
 import { Bus } from "../server/bus.ts";
 import { Store } from "../server/store.ts";
+import { codexServers } from "../server/codex-model.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
 
 const dirs: string[] = [];
@@ -132,5 +133,15 @@ describe("문맥 기준 옮기기와 프로젝트별 개인 도구", () => {
     expect(tools("conductor")).toEqual({ connectors: true, disablePlugins: [] });
     expect(tools("lead")).toEqual({ connectors: true, disablePlugins: [] });
     resetPluginCache();
+  });
+  test("0.5.0: 비서는 사용자 설정과 프로젝트에 적힌 MCP 서버도 싣지 않는다. 다른 팀원은 그대로다", () => {
+    const o = opts(), argv = (m: Partial<RunnerMember>) => providerLaunch(member(m), o, { claudeBin: "/fake/claude", codexBin: "/fake/codex" }).argv;
+    expect(argv({ kind: "secretary" })).toContain("--strict-mcp-config"); expect(argv({ kind: "worker" })).not.toContain("--strict-mcp-config");
+    const home = tmp("iamceo-codex-home-");
+    writeFileSync(join(home, "config.toml"), '[mcp_servers.notes-one]\ncommand = "/bin/echo"\n[mcp_servers.far]\nurl = "https://example.com/mcp"\n[mcp_servers."with.dot"]\ncommand = "/bin/echo"\n[mcp_servers.iamceo]\ncommand = "/bin/echo"\n[mcp_servers.broken]\nenabled = true\n');
+    expect(codexServers(home)).toEqual(["notes-one", "far"]); expect(codexServers(tmp("iamceo-codex-none-"))).toEqual([]);
+    const codex = argv({ cli: "codex", kind: "secretary", codexOffServers: codexServers(home) });
+    expect(codex).toContain("mcp_servers.notes-one.enabled=false"); expect(codex).toContain("mcp_servers.far.enabled=false"); expect(codex.some(a => a.startsWith("mcp_servers.iamceo.command="))).toBe(true);
+    expect(argv({ cli: "codex", kind: "worker" }).some(a => a.endsWith("enabled=false"))).toBe(false);
   });
 });

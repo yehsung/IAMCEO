@@ -38,7 +38,9 @@ export async function autoWorld(opts: { cli?: CliProvider; auto?: SecretaryAutoS
 
   // ---- 한도 ----
   const agy: { usage: AgyUsage | null; last: AgyUsage | null; reads: number; broken: boolean } = { usage: null, last: null, reads: 0, broken: false };
-  (orch as unknown as { geminiQuota: unknown }).geminiQuota = {
+  // 운영처럼 한도에 걸린 순간에도 읽는다(usage-switch.ts geminiUsageFailure).
+  const usage = orch as unknown as { geminiQuota: unknown; usageSwitch: { geminiQuota: unknown } };
+  usage.usageSwitch.geminiQuota = usage.geminiQuota = {
     read: async () => { agy.reads++; await slow; if (agy.broken || !agy.usage) return null; return agy.last = { ...agy.usage, at: iso(0) }; },
     latest: () => agy.last, stop: () => {},
   };

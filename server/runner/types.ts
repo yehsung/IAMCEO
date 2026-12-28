@@ -50,6 +50,8 @@ export interface RunnerMember {
    * disablePlugins 의 플러그인은 끄고 띄운다(--settings 의 enabledPlugins). 없으면 사용자 설정 그대로다.
    */
   claudeTools?: { connectors: boolean; disablePlugins: string[] };
+  /** 0.5.0(Codex 비서만): 사용자 설정에 적힌 MCP 서버 가운데 끄고 띄울 것(codex-model.ts codexServers). */
+  codexOffServers?: string[];
   /** 0.2.13(Claude 만): 이 크기(토큰)에서 CLI 가 스스로 압축한다(CLAUDE_CODE_AUTO_COMPACT_WINDOW). 없으면 CLI 기본. */
   compactWindow?: number;
   /**

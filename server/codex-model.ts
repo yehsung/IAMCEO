@@ -27,6 +27,15 @@ export function codexConfigModel(home: string, cwd: string | null = null): { mod
 }
 
 /**
+ * 사용자 설정에 적힌 MCP 서버의 이름. 비서는 IAMCEO 도구만 싣고 뜨므로 이것들을 끈다(`-c mcp_servers.<이름>.enabled=false`, 0.180.0 실측).
+ * 설정에 없는 이름을 끄면 Codex 가 'invalid transport' 로 뜨지 않고, 점이나 따옴표가 든 이름은 -c 로 가리킬 수 없다. 그런 것은 넣지 않는다.
+ */
+export function codexServers(home: string): string[] {
+  const servers = table(toml(join(home, "config.toml"))?.mcp_servers);
+  return Object.entries(servers ?? {}).filter(([name, one]) => /^[A-Za-z0-9_-]{1,64}$/.test(name) && name !== "iamceo" && (word(table(one)?.command) || word(table(one)?.url))).map(([name]) => name);
+}
+
+/**
  * 이 폴더에서 띄우면 읽히는 프로젝트의 .codex/config.toml 들(가까운 폴더부터). git 뿌리부터 그 폴더까지 보고, git 이 아니면 그 폴더만 본다.
  * 위로 끝까지 올라가면 본사처럼 홈 아래에 있는 폴더에서 사용자의 ~/.codex/config.toml 을 프로젝트 설정으로 잘못 본다.
  */

@@ -33,8 +33,10 @@ const OWNER_REJUDGE_MS = 5 * MINUTE;
 const ASK_EVERY_MS = 7 * 24 * HOUR;
 /** 판정할 때 읽기를 기다리는 끝. 넘으면 모르는 것으로 본다. */
 const READ_MS = 25_000;
-/** 비서가 막 끝낸 일을 정리하는 중이라 못 바꿨을 때. */
-const RETRY_MS = 1_000;
+/** 비서가 막 끝낸 일을 정리하는 중이라 못 바꿨을 때. 되풀이되면 간격을 늘린다. */
+const RETRY_MS = 1_000, BUSY_MAX_MS = MINUTE;
+/** 방금 읽은 한도는 이만큼 다시 읽지 않는다. */
+const READ_AGAIN_MS = MINUTE;
 
 type Config = Pick<Member, "modelOverride" | "effortOverride">;
 export interface AutoSwitchPort {
@@ -60,6 +62,8 @@ export interface AutoSwitchPort {
   opening(memberId: string): boolean;
   /** 지금 다른 AI 로 옮기는 중인가. */
   moving(memberId: string): boolean;
+  /** 대표가 이 비서의 AI 나 모델을 바꾸는 중인가. */
+  changing(memberId: string): boolean;
   /** 그 AI 의 비서 기본 모델과 생각 깊이. */
   borrowedConfig(projectId: string, cli: CliProvider): Config;
   /** 턴이 돌지 않는가. */
@@ -81,9 +85,14 @@ export interface AutoSwitchPort {
   pump(memberId: string): void;
 }
 
-const active = (rec: AiSwitchRecord | null): rec is AiSwitchRecord => !!rec && rec.state !== "idle";
+type ActiveRecord = AiSwitchRecord & { state: SecretaryAiSwitch["state"] };
+const active = (rec: AiSwitchRecord | null): rec is ActiveRecord => !!rec && rec.state !== "idle";
 const borrowing = (rec: AiSwitchRecord | null): rec is AiSwitchRecord & { to: CliProvider } => !!rec && (rec.state === "switched" || rec.state === "returning") && !!rec.to;
 const down = (state: AiReadiness | undefined): boolean => state === "not_installed" || state === "login_needed";
+/** 며칠 가는 한도가 아니거나 빌린 AI 도 얼마 안 남아, 빌린 AI 가 대표의 말만 받는가. */
+const ownerFirst = (rec: AiSwitchRecord | null): boolean => borrowing(rec) && (!!rec.low || !!rec.drain || !lasting(rec.window, rec.resetsAt, Date.parse(rec.since)));
+/** 곧 AI 가 바뀌어 비서에게 아무 글도 넣지 않는가. */
+const between = (rec: AiSwitchRecord | null): boolean => active(rec) && (rec.state === "returning" || !!rec.drain || !!rec.moving);
 /** 원래 AI 만 다시 보고, 다른 AI 로는 옮기지 않는 기다림. */
 const stays = (why: AiSwitchRecord["why"]): boolean => why === "declined" || why === "drained" || why === "off";
 const changed = (): ApiError => new ApiError(409, ERROR_CODES.secretary_ai_switch_changed.ko, "secretary_ai_switch_changed");
@@ -97,7 +106,11 @@ export class SecretaryAiAuto {
   readonly book: AiSwitchBook;
   private readonly running = new Map<string, Promise<void>>();
   private readonly more = new Set<string>();
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly timers = new Map<string, { timer: ReturnType<typeof setTimeout>; at: number }>();
+  /** 원래 AI 의 한도를 마지막으로 새로 읽은 때. 비서 여럿이 함께 걸려도 한 번만 읽는다. */
+  private readonly readAt = new Map<CliProvider, number>();
+  /** 원래 AI 로 돌아가며 한도 기다림을 다시 거는 중인 프로젝트. 새로 걸린 것으로 치지 않는다. */
+  private readonly arriving = new Set<string>();
   /** 마지막으로 화면에 알린 모양. */
   private readonly shown = new Map<string, string>();
   constructor(private readonly port: AutoSwitchPort) { this.book = new AiSwitchBook(port.store); }
@@ -133,20 +146,19 @@ export class SecretaryAiAuto {
     return borrowing(rec) ? { from: rec.from, to: rec.to } : null;
   }
   /** 빌린 AI 가 대표의 말만 받는가(짧은 한도이거나 빌린 AI 도 얼마 안 남았다). 소식은 서버가 알린다. */
-  ownerOnly(projectId: string): boolean {
-    const rec = this.book.get(projectId);
-    return borrowing(rec) && (!!rec.low || !!rec.drain || !lasting(rec.window, rec.resetsAt, Date.parse(rec.since)));
-  }
+  ownerOnly(projectId: string): boolean { return ownerFirst(this.book.get(projectId)); }
   /** 지금은 비서에게 글을 넣지 않는가: 곧 AI 가 바뀐다. */
-  holdsTurn(projectId: string): boolean { const rec = this.book.get(projectId); return active(rec) && (rec.state === "returning" || !!rec.drain); }
-  /** 자동 전환이 옮기는 중이라 비서 설정을 고쳐 적지 않을 때인가. */
-  ownsMove(member: Pick<Member, "id" | "projectId">): boolean { const rec = this.book.get(member.projectId); return this.port.moving(member.id) && active(rec) && (!!rec.moving || borrowing(rec)); }
+  holdsTurn(projectId: string): boolean { return between(this.book.get(projectId)); }
 
+  /** 이 비서가 빌린 적이 있는 AI. 대표가 고른 AI 와 가른다(secretary-setup.ts). */
+  private lend(rec: AiSwitchRecord, to: CliProvider): CliProvider[] { return [...new Set([...(rec.lent ?? []), to])]; }
   private save(projectId: string, rec: AiSwitchRecord, change: Partial<AiSwitchRecord>): AiSwitchRecord {
     const next = { ...rec, ...change, rev: rec.rev + 1 };
     if (change.state && change.state !== rec.state) next.since = this.iso();
     this.book.put(projectId, next);
     this.show(projectId);
+    // 붙잡아 두던 글이 있으면 이제 들어간다.
+    if (between(rec) && !between(next) || ownerFirst(rec) && !ownerFirst(next)) this.port.store.afterCommit(() => { const member = this.port.store.getSecretary(projectId); if (member && !this.port.closed()) this.port.pump(member.id); });
     return next;
   }
   /** 모양이 바뀌었으면 커밋 뒤 화면에 알린다. */
@@ -166,9 +178,9 @@ export class SecretaryAiAuto {
   }
   /** 비서의 이름으로 한 줄. 같은 한도에서 같은 일은 한 번만 알린다. */
   private say(rec: AiSwitchRecord, member: Member, notice: AiNotice, opts: { hush?: boolean; decisionId?: string | null } = {}): Message {
-    const event = NOTICE_EVENT[notice], episode = this.episode(rec.from, rec.episode), first = !episode.alerts.includes(event);
-    if (event !== "note" && first) this.book.saveEpisode({ ...episode, alerts: [...episode.alerts, event], ...(event === "ask" ? { askedAt: this.now() } : {}) });
-    const alert = event === "note" || opts.hush || !first ? "none" : event === "returned" ? "quiet" : "ring";
+    const event = NOTICE_EVENT[notice], episode = this.episode(rec.from, rec.episode), first = event !== "note" && !episode.alerts.includes(event);
+    if (event !== "note" && !episode.alerts.includes(event)) this.book.saveEpisode({ ...episode, alerts: [...episode.alerts, event], ...(event === "ask" ? { askedAt: this.now() } : {}) });
+    const alert = opts.hush || !first ? "none" : event === "returned" ? "quiet" : "ring";
     const text: ServerTextRef = aiNoticeText(notice, { from: rec.from, to: rec.to, resetsAt: rec.resetsAt, ...(rec.choices ? { choices: rec.choices } : {}) });
     return this.port.store.createMessage({ projectId: member.projectId, memberId: member.id, who: member.name, kind: "알림", text, secretaryAi: { event, episode: rec.episode, from: rec.from, to: rec.to, alert }, ...(opts.decisionId ? { decisionId: opts.decisionId } : {}) });
   }
@@ -188,8 +200,16 @@ export class SecretaryAiAuto {
     return work;
   }
   private later(projectId: string, ms: number): void {
-    const timer = setTimeout(() => { this.timers.delete(timer); if (!this.port.closed()) void this.kick(projectId); }, ms);
-    this.timers.add(timer);
+    const at = Date.now() + ms, set = this.timers.get(projectId);
+    if (set && set.at <= at) return;
+    if (set) clearTimeout(set.timer);
+    this.timers.set(projectId, { at, timer: setTimeout(() => { this.timers.delete(projectId); if (!this.port.closed()) void this.kick(projectId); }, ms) });
+  }
+  /** 쉬는 때에만 할 일이다. 턴이 돌면 그 끝(rested)이 다시 부르고, 띄우거나 닫는 잠깐이면 곧 다시 본다. */
+  private ready(member: Member): boolean {
+    if (this.port.idle(member)) return true;
+    if (member.status !== "working") this.later(member.projectId, RETRY_MS);
+    return false;
   }
   private async steps(projectId: string): Promise<void> {
     for (let i = 0; i < 8 && !this.port.closed(); i++) {
@@ -212,19 +232,25 @@ export class SecretaryAiAuto {
     if (!borrowing(rec)) {
       if (member.cli !== rec.from) { this.end(projectId, rec); return false; }
       const recovery = this.port.recovery();
-      if (!recovery?.usageLimited(member.id)) return false;
+      if (!recovery?.usageLimited(member.id)) {
+        // 옮기는 도중 서버가 꺼져 기다림만 풀렸다. 기다리던 글이 들어가 보면 풀렸는지 안다.
+        if (recovery && !recovery.limitOf(member.id)) this.end(projectId, rec);
+        return false;
+      }
       if (down(this.port.known(rec.from)) && down(await within(this.port.readiness(rec.from, true), "unknown"))) return this.same(projectId, rec) ? this.signedOut(rec, member) : true;
       if (member.status === "asleep" && this.resetPassed(rec, recovery.limitOf(member.id)?.resetsAt ?? null)) { this.wake(member); return false; }
       if (!project.runnerEnabled || !rec.judge) return false;
+      const wait = (rec.retryAt ?? 0) - this.now();
+      if (wait > 0) { this.later(projectId, wait); return false; }
       return this.judge(rec, member);
     }
     if (member.cli !== rec.to) { this.end(projectId, rec); return false; }
-    if (rec.state === "returning") return this.port.idle(member) ? this.goBack(rec, member, project) : false;
+    if (rec.state === "returning") return this.ready(member) ? this.goBack(rec, member, project) : false;
     if (!rec.drain) {
       const spent = this.spentBorrowed(rec, member);
       if (spent) { this.save(projectId, rec, { drain: spent }); return true; }
     }
-    if (rec.drain) return this.port.idle(member) ? this.goBack(rec, member, project) : false;
+    if (rec.drain) return this.ready(member) ? this.goBack(rec, member, project) : false;
     return this.now() >= this.checkAt(rec) ? this.checkReset(rec, member) : false;
   }
 
@@ -263,6 +289,7 @@ export class SecretaryAiAuto {
     const { store } = this.port, { projectId } = member;
     if (!this.port.manages(member) || !this.book.ready()) return this.port.tellNews(projectId);
     const recovery = this.port.recovery(), limit = recovery?.limitOf(member.id), rec = this.book.get(projectId);
+    if (this.arriving.delete(projectId)) return this.port.tellNews(projectId);
     if (!limit) return;
     if (active(rec)) {
       // 이어 봤는데 또 걸렸다. 처음부터 다시 본다. 이 한도만 기다리기로 했으면 그대로 기다린다.
@@ -274,7 +301,7 @@ export class SecretaryAiAuto {
     const next = store.transaction(() => {
       const episode = this.episode(member.cli, again ? rec!.episode : undefined), own = quotaOf(this.port.limits(), member.cli, member.modelOverride, this.now());
       const base: AiSwitchRecord = { rev: (rec?.rev ?? 0) + 1, episode: episode.id, from: member.cli, to: null, state: "waiting", since: this.iso(), messageId: null, ...limitWindow(limit, own, this.now()), raw: limit.raw, limitedAt: this.iso(), origin: config,
-        ...(rec?.press ? { press: rec.press } : {}), ...(rec?.episode === episode.id && rec.told ? { told: rec.told } : {}) };
+        ...(rec?.press ? { press: rec.press } : {}), ...(rec?.lent ? { lent: rec.lent } : {}), ...(rec?.episode === episode.id && rec.told ? { told: rec.told } : {}) };
       const start: AiSwitchRecord = again === "reset" ? { ...base, judge: true, again: rec!.to ?? undefined, messageId: rec!.messageId }
         : again ? { ...base, why: again === "owner" ? "declined" : "off" }
         : limit.decisionId ? { ...base, why: on === false ? "off" : "no_other" } : { ...base, judge: true };
@@ -289,19 +316,21 @@ export class SecretaryAiAuto {
     const member = this.port.store.getMember(memberId), rec = member?.kind === "secretary" ? this.book.get(member.projectId) : null;
     if (!member || !active(rec) || borrowing(rec) || rec.moving || this.port.moving(memberId)) return;
     if (this.port.recovery()?.limitOf(memberId)) return;
-    this.end(member.projectId, rec, member.cli === rec.from);
+    this.end(member.projectId, rec, member.cli === rec.from && !this.port.changing(memberId));
   }
   /** 평소로. opened: 원래 AI 의 한도가 풀린 것을 확인했다. */
   private end(projectId: string, rec: AiSwitchRecord, opened = false, back?: AiSwitchRecord["back"]): void {
     this.port.store.transaction(() => {
       if (opened) this.book.closeEpisode(rec.episode, this.now());
-      this.save(projectId, rec, { state: "idle", why: undefined, cause: undefined, choices: undefined, judge: undefined, moving: undefined, drain: undefined, low: undefined, hush: undefined, again: undefined, checkAt: undefined, tries: undefined, back });
+      this.save(projectId, rec, { state: "idle", why: undefined, cause: undefined, choices: undefined, judge: undefined, moving: undefined, drain: undefined, low: undefined, hush: undefined, again: undefined, checkAt: undefined, tries: undefined, busy: undefined, retryAt: undefined, back });
     });
   }
 
   /** 원래 AI 의 지금 한도. fresh 면 방금 읽은 값이다. */
   private async original(rec: AiSwitchRecord): Promise<{ quota: Quota; fresh: boolean }> {
-    const read = await within(this.port.readLimits(rec.from, true), null);
+    const now = this.now(), fresh = now - (this.readAt.get(rec.from) ?? -Infinity) >= READ_AGAIN_MS;
+    if (fresh) this.readAt.set(rec.from, now);
+    const read = await within(this.port.readLimits(rec.from, fresh), null);
     return { quota: quotaOf(read ?? this.port.limits(), rec.from, rec.origin.modelOverride, this.now()), fresh: !!read?.length };
   }
   private async factOf(projectId: string, cli: CliProvider): Promise<AiFact> {
@@ -339,37 +368,27 @@ export class SecretaryAiAuto {
   /** 다른 AI 로 옮긴다. 열린 뒤의 일은 landed 가 새 세션에 글이 들어가기 전에 한다. */
   private async borrow(rec: AiSwitchRecord, member: Member, to: CliProvider): Promise<void> {
     const { projectId } = member;
-    this.save(projectId, rec, { to, moving: { to }, choices: undefined, why: undefined, origin: { modelOverride: member.modelOverride, effortOverride: member.effortOverride } });
+    this.save(projectId, rec, { to, moving: { to }, lent: this.lend(rec, to), choices: undefined, why: undefined, origin: { modelOverride: member.modelOverride, effortOverride: member.effortOverride } });
     const result = await this.port.move(member.id, { cli: to, ...this.port.borrowedConfig(projectId, to), reason: "quota", until: rec.resetsAt, limit: rec.raw }).catch((error: unknown): SwitchResult => { console.warn(`${member.name}: 비서 AI 를 빌리지 못했습니다:`, (error as Error).message); return "reverted"; });
     const now = this.book.get(projectId), secretary = this.port.store.getMember(member.id);
     if (!now?.moving || !secretary || this.port.closed() || result === "switched") return;
     if (result === "busy") {
-      // 열리는지 아직 모르면 기록을 두고 기다린다. 그 밖에는 처음부터 다시 판정한다.
-      if (!this.port.opening(member.id)) { this.save(projectId, now, { moving: undefined, judge: undefined, to: null }); this.later(projectId, RETRY_MS); this.rejudgeSoon(projectId); }
+      // 열리는지 아직 모르면 기록을 두고 기다린다. 그 밖에는 잠시 뒤 처음부터 다시 판정한다.
+      if (this.port.opening(member.id)) return;
+      const busy = (now.busy ?? 0) + 1, pause = Math.min(RETRY_MS * 2 ** (busy - 1), BUSY_MAX_MS);
+      this.save(projectId, now, { moving: undefined, to: null, judge: true, busy, retryAt: this.now() + pause });
       return;
     }
     if (result === "stuck") { this.wait({ ...now, moving: undefined, to: null }, secretary, undefined); this.port.noteStuckScreen(member.id); return; }
     this.wait({ ...now, moving: undefined }, secretary, "unavailable", { to });
   }
-  private readonly soon = new Set<string>();
-  private rejudgeSoon(projectId: string): void {
-    if (this.soon.has(projectId)) return;
-    this.soon.add(projectId);
-    const timer = setTimeout(() => {
-      this.timers.delete(timer); this.soon.delete(projectId);
-      const rec = this.port.closed() ? null : this.book.get(projectId);
-      if (active(rec) && !borrowing(rec) && !rec.moving && !rec.why && rec.state !== "asking") { this.save(projectId, rec, { judge: true }); void this.kick(projectId); }
-    }, RETRY_MS / 2);
-    this.timers.add(timer);
-  }
-
   /** 비서의 AI 가 바뀌어 새 세션이 떴다. secretary-switch.ts 가 그 거래 안에서, 기다리던 글이 들어가기 전에 부른다. 이 전환의 글과 상태를 맡았으면 true. */
   landed(member: Member, ask: SecretarySwitchAsk): boolean {
     const rec = this.book.get(member.projectId), { projectId } = member;
     if (!active(rec) || ask.reason === "owner") return false;
     if (ask.reason === "return") { if (!borrowing(rec) || member.cli !== rec.from) return false; this.arrive(rec, member); return true; }
     if (!rec.moving || member.cli !== rec.moving.to) return false;
-    const auto = this.port.auto(), to = member.cli, base = { to, moving: undefined, why: undefined, drain: undefined, low: undefined, tries: undefined, picked: undefined };
+    const auto = this.port.auto(), to = member.cli, base = { to, moving: undefined, why: undefined, drain: undefined, low: undefined, tries: undefined, picked: undefined, busy: undefined, retryAt: undefined };
     if (auto.on !== true || !auto.ais.includes(to)) this.save(projectId, rec, { ...base, state: "returning", cause: "off", hush: true, silent: true });
     else {
       const next = this.save(projectId, rec, { ...base, state: "switched", hush: undefined, again: undefined, checkAt: rec.again ? this.now() + RELAPSE_MS : undefined });
@@ -492,6 +511,7 @@ export class SecretaryAiAuto {
     }
     // 아직 풀리지 않았다: 원래 AI 로 기다린다. 기다리던 글이 새 세션에 들어가기 전에 붙잡는다.
     const why = rec.drain ?? (cause === "owner" ? "declined" : "off"), next = this.save(projectId, rec, { ...settled, state: "waiting", why, cause: undefined, drain: undefined, hush: undefined, judge: undefined, judgedAt: this.now() });
+    this.arriving.add(projectId);
     this.port.recovery()!.usageFailure(member, rec.raw, null, undefined, { resetsAt: rec.resetsAt });
     // 자는 비서는 자는 채로 기다린다.
     if (member.status === "asleep") store.patchMember(member.id, { status: "asleep", blockedReason: null, lastError: null, statusObservation: null });
@@ -602,7 +622,7 @@ export class SecretaryAiAuto {
     this.port.store.transaction(() => {
       this.port.store.setSecretaryMode(projectId, { cli: rec.to, model: rec.picked?.model ?? null, effort: rec.picked?.effort ?? null });
       this.say(rec, member, "kept");
-      this.end(projectId, { ...rec, ...(press ? { press } : {}) });
+      this.end(projectId, { ...rec, ...(press ? { press } : {}), lent: rec.lent?.filter(cli => cli !== rec.to) });
       this.port.store.afterCommit(() => this.port.pump(member.id));
     });
   }
@@ -634,8 +654,10 @@ export class SecretaryAiAuto {
   }
   /** 대표가 비서의 AI 를 또 다른 것으로 바꿨다(이미 바뀌었다). */
   replaced(member: Member): void {
-    const rec = this.book.get(member.projectId);
-    if (active(rec) && member.cli !== rec.from && !(borrowing(rec) && member.cli === rec.to) && !this.port.moving(member.id)) this.end(member.projectId, rec);
+    let rec = this.book.get(member.projectId);
+    if (!rec || this.port.moving(member.id)) return;
+    if (!borrowing(rec) && rec.lent?.includes(member.cli)) rec = this.save(member.projectId, rec, { lent: rec.lent.filter(cli => cli !== member.cli) });
+    if (active(rec) && member.cli !== rec.from && !(borrowing(rec) && member.cli === rec.to)) this.end(member.projectId, rec);
   }
   /** 빌린 동안 대표가 고른 모델과 생각 깊이. 원래 AI 의 설정은 덮지 않는다. 빌리는 중이 아니면 false. */
   pickedModel(member: Member, picked: { model?: string | null; effort?: string | null }): boolean {
@@ -656,7 +678,11 @@ export class SecretaryAiAuto {
         if (borrowing(rec)) {
           const allowed = auto.on === true && auto.ais.includes(rec.to);
           if (!allowed && rec.state === "switched") this.returnNow(projectId, rec.press, "off");
-          else if (allowed && rec.state === "returning" && rec.cause === "off" && !this.port.moving(member.id)) this.save(projectId, rec, { state: "switched", cause: undefined, silent: undefined });
+          else if (allowed && rec.state === "returning" && rec.cause === "off" && !this.port.moving(member.id)) {
+            const next = this.save(projectId, rec, { state: "switched", cause: undefined, hush: undefined, silent: undefined });
+            // 여는 사이에 껐다가 다시 켰다: 아직 바뀌었다고 말하지 않았다.
+            if (rec.silent) this.save(projectId, next, { messageId: this.say(next, member, "switched", { hush: true }).id });
+          }
           continue;
         }
         // 여는 중이면 다 연 뒤 landed 가 지금 스위치를 본다.
@@ -737,7 +763,7 @@ export class SecretaryAiAuto {
   }
   /** 돌던 일이 끝날 때까지. */
   async idle(): Promise<void> { while (this.running.size) await Promise.allSettled([...this.running.values()]); }
-  stop(): void { for (const timer of this.timers) clearTimeout(timer); this.timers.clear(); }
+  stop(): void { for (const { timer } of this.timers.values()) clearTimeout(timer); this.timers.clear(); }
 }
 
 /** 빌린 AI 에 넣지 않고 미뤄 둘 소식인가. */

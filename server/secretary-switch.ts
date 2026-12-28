@@ -23,19 +23,29 @@ export interface SecretarySwitchAsk {
   /** 되돌릴 때 다시 걸 한도의 글. 없으면 한도 기다림을 걸지 않는다. */
   limit?: string | null;
 }
-/** switched 바꿈 · busy 일하는 중이라 바꾸지 않음(조건을 처음부터 다시 보고 다시 부른다) · reverted 새 AI 가 뜨지 않아 되돌림. */
-export type SwitchResult = "switched" | "busy" | "reverted";
+/**
+ * switched 바꿈 · busy 일하는 중이라 바꾸지 않음(조건을 처음부터 다시 보고 다시 부른다) · reverted 그 AI 를 쓸 수 없거나 새 AI 가 뜨지 않아 되돌림
+ * · stuck 터미널의 한도 창을 닫지 못해 바꾸지 않음(대표가 닫아 주어야 한다).
+ */
+export type SwitchResult = "switched" | "busy" | "reverted" | "stuck";
+/** 일하는 중이라서가 아니라 그 AI 를 쓸 수 없어 거절한 까닭. */
+const NOT_READY = new Set(["secretary_ai_not_ready", "held_secretary_ai", "held_ai_missing"]);
+const MENU_STUCK = new Set(["usage_menu_close_failed", "usage_menu_unreadable"]);
 
 interface Opening { from: Pick<Member, "cli" | "modelOverride" | "effortOverride">; ask: SecretarySwitchAsk; at: string }
 
 export interface SecretarySwitchPort {
   readonly store: Store;
   carries(member: Member): boolean;
-  /** settled 는 바꾸기가 끝난 뒤(실패해도), 기다리던 전달이 나가기 전에 부른다. */
-  patch(memberId: string, patch: PatchMemberReq, settled?: () => void): Promise<Member>;
+  /** settled 는 바꾸기가 끝난 뒤(실패해도), 기다리던 전달이 나가기 전에 부른다. ok 는 바꾸었는가. */
+  patch(memberId: string, patch: PatchMemberReq, settled?: (ok: boolean) => void): Promise<Member>;
   reopen(member: Member): Promise<Member | null>;
   holdUsage(member: Member, raw: string, resetsAt: string | null): void;
   systemMessage(projectId: string, body: ServerTextRef, about: Member): void;
+  /** 새 AI 의 세션이 떴다. 기다리던 글이 들어가기 전이고, '여는 중'을 지우는 거래 안이다. 알리는 일을 맡았으면 true(여기서는 알리지 않는다). */
+  landed?(member: Member, ask: SecretarySwitchAsk): boolean;
+  /** 서버가 켜진 뒤나 틱에서 끝맺지 못한 바꾸기를 되돌렸다. */
+  gaveUp?(member: Member): void;
 }
 
 export class SecretarySwitch {
@@ -44,6 +54,9 @@ export class SecretarySwitch {
 
   /** 지금 이 코드가 옮기는 중인 비서인가(대표가 바꾼 것과 구별한다). */
   owns(memberId: string): boolean { return this.moving.has(memberId); }
+
+  /** 끝맺지 못한 바꾸기가 있는가(settle 이 마친다). */
+  unfinished(memberId: string): boolean { return !!this.opening(memberId); }
 
   private opening(memberId: string): Opening | null { return (settingObject(this.port.store, KEY)[memberId] as Opening | undefined) ?? null; }
   private note(memberId: string, opening: Opening | null): void {
@@ -61,12 +74,15 @@ export class SecretarySwitch {
       const { cli, modelOverride, effortOverride } = member;
       this.note(memberId, { from: { cli, modelOverride, effortOverride }, ask, at: new Date().toISOString() });
       try {
-        await this.port.patch(memberId, { cli: ask.cli, ...(ask.modelOverride !== undefined ? { modelOverride: ask.modelOverride } : {}), ...(ask.effortOverride !== undefined ? { effortOverride: ask.effortOverride } : {}) });
+        await this.port.patch(memberId, { cli: ask.cli, ...(ask.modelOverride !== undefined ? { modelOverride: ask.modelOverride } : {}), ...(ask.effortOverride !== undefined ? { effortOverride: ask.effortOverride } : {}) },
+          ok => { if (ok) this.opened(memberId); });
       } catch (error) {
         if (this.port.store.getMember(memberId)?.cli === cli) {
           // 아무것도 바꾸지 않았다. 일하는 중이면 다음에, 그 밖(로그인하지 않음 등)이면 쓸 수 없는 AI 다.
           this.note(memberId, null);
-          if (error instanceof ApiError && error.status === 409) return "busy";
+          const code = error instanceof ApiError && error.status === 409 ? error.code ?? "" : null;
+          if (code !== null && MENU_STUCK.has(code)) return "stuck";
+          if (code !== null && !NOT_READY.has(code)) return "busy";
           console.warn(`${member.name}: 비서 AI 를 바꾸지 못했습니다:`, (error as Error).message);
           return "reverted";
         }
@@ -75,7 +91,6 @@ export class SecretarySwitch {
         // 새 AI 가 떴는지 아직 모르면 지금은 되돌릴 수 없다. 기록이 남아 있어 다음 틱이 확인해 마친다.
         return this.opening(memberId) ? "busy" : "reverted";
       }
-      this.opened(memberId);
       return "switched";
     } finally { this.moving.delete(memberId); }
   }
@@ -91,13 +106,15 @@ export class SecretarySwitch {
         const up = !!member.paneId && !["error", "offline"].includes(member.status) || !!await this.port.reopen(member).catch(() => null);
         if (up) this.opened(memberId); else await this.revert(memberId);
       } finally { this.moving.delete(memberId); }
+      const now = this.port.store.getMember(memberId);
+      if (now && !this.opening(memberId) && now.cli === opening.from.cli) this.port.gaveUp?.(now);
     }
   }
 
   private opened(memberId: string): void {
     const { store } = this.port, opening = this.opening(memberId);
     if (!opening) return;
-    store.transaction(() => { this.note(memberId, null); this.announce(store.requireMember(memberId), opening.from.cli, opening.ask); });
+    store.transaction(() => { this.note(memberId, null); const member = store.requireMember(memberId); if (!this.port.landed?.(member, opening.ask)) this.announce(member, opening.from.cli, opening.ask); });
   }
   private async revert(memberId: string): Promise<void> {
     const opening = this.opening(memberId);

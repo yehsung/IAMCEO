@@ -63,6 +63,8 @@ export interface SecretaryGatePort {
   follows?(projectId: string): boolean;
   /** 0.5.0: 비서가 사용 한도로 멈췄거나, 대표의 말만 받는 동안인가. 팀의 완료·막힘을 서버가 바로 알린다. */
   limited?(projectId: string): boolean;
+  /** 0.5.0: 사용 한도 때문에 잠시 빌린 AI 를 쓸 수 없게 됐다. 원래 AI 로 돌려놓는 일을 맡았으면 true(로그인하라고 알리지 않는다). */
+  lost?(secretary: Member): boolean;
   now?(): number;
 }
 
@@ -179,6 +181,7 @@ export class SecretaryGate {
   private async pass(member: Member): Promise<Member> {
     const trace = readSecretaryAiTrace(this.port.store, member.projectId), states = await this.states(trace, true), decision = decideSecretaryStart(trace, states);
     if ("needs" in decision) {
+      if (this.port.lost?.(member)) throw new SecretaryNeedsAi();
       const none = this.none(member.projectId, states);
       this.trouble(member.projectId, t => ({ blocked: decision.needs, none, failures: 0, error: null, tries: t.tries + 1 }));
       throw new SecretaryNeedsAi(none);
@@ -246,6 +249,8 @@ export class SecretaryGate {
     this.probedAt = now;
     for (const { id, runnerEnabled } of this.port.store.secretaryProjects()) if (runnerEnabled && !this.troubles.has(id)) void this.check(id);
   }
+  /** 이 비서가 쓸 AI 를 지금 살핀다. 안 되면 무엇을 할지 바로 보인다. */
+  look(projectId: string): void { if (this.on && !this.port.closed()) void this.check(projectId, false); }
   /** 대표가 다시 해 보라고 했다. 간격을 기다리지 않는다. 막히거나 실패한 비서였으면 true. */
   retryNow(projectId: string): boolean {
     const trouble = this.troubles.get(projectId);
@@ -263,6 +268,7 @@ export class SecretaryGate {
     try {
       const trace = readSecretaryAiTrace(store, projectId), states = await this.states(trace, false), decision = decideSecretaryStart(trace, states);
       if (this.port.closed() || this.starting.get(projectId)) return;
+      if ("needs" in decision && this.port.lost?.(secretary)) return;
       if ("needs" in decision) this.trouble(projectId, t => ({ blocked: decision.needs, none: this.none(projectId, states), failures: 0, error: null, tries: t.tries + (counted ? 1 : 0) }));
       else if (this.troubles.get(projectId)?.blocked) { this.clear(projectId); this.port.pump(secretary.id); }
     } catch (e) { console.warn(`${projectId}: 비서가 쓸 AI 를 확인하지 못했습니다:`, (e as Error).message); }

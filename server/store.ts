@@ -48,6 +48,7 @@ import type {
   Project,
   ProjectConnection,
   ProjectSecretary,
+  SecretaryAiSwitch,
   SecretarySetup,
   ProjectState,
   ProjectStateWindow,
@@ -2390,8 +2391,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const pm = this.row("SELECT id FROM members WHERE project_id = ? AND kind IN ('root','conductor') ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
     const requests = secretaryBook(this).summary(projectId);
     const recordRevision = this.recordRevision(projectId);
-    const setup = this.secretaryVoice?.setup(projectId);
-    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId), ...(setup ? { setup } : {}) };
+    const setup = this.secretaryVoice?.setup(projectId), aiSwitch = this.secretaryAiSwitch?.view(projectId);
+    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId), ...(setup ? { setup } : {}), ...(aiSwitch ? { aiSwitch } : {}) };
   }
 
   /**
@@ -2405,6 +2406,18 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const changed = [row.added, row.removed].filter((at): at is string => typeof at === "string").sort().at(-1) ?? "";
       return `${row.live ?? 0}|${changed}`;
     } catch { return null; }
+  }
+
+  /** 0.5.0: 비서 AI 자동 전환(secretary-auto-switch.ts)이 넣는다. 없으면 칸을 싣지 않는다. */
+  secretaryAiSwitch: { view(projectId: string): SecretaryAiSwitch | undefined; summary(projectId: string): ProjectSummary["secretaryAiSwitch"] } | null = null;
+  private borrowedField(projectId: string): Pick<ProjectSummary, "secretaryAiSwitch"> {
+    const secretaryAiSwitch = this.secretaryAiSwitch?.summary(projectId);
+    return secretaryAiSwitch ? { secretaryAiSwitch } : {};
+  }
+  /** 0.5.0: 비서가 쓰는 AI 의 상태가 바뀌었다. 커밋 뒤 project 와 projects 사건을 낸다. */
+  secretaryAiChanged(projectId: string): void {
+    this.noteSecretaryChanged(projectId);
+    this.emitProjects();
   }
 
   /** 이번 바깥 거래에서 project 사건을 이미 줄 세운 프로젝트(noteSecretaryChanged). 거래가 실패하면 그 틀과 함께 버려진다. */
@@ -3343,7 +3356,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       blockedCount: r.blocked_count,
       errorCount: r.error_count,
       memberCount: r.member_count,
-      ...(modes[r.id]?.enabled === true && !r.is_hq ? { secretaryMode: true as const, secretaryCharacter: this.secretaryCharacter(r.id, characters) } : {}),
+      ...(modes[r.id]?.enabled === true && !r.is_hq ? { secretaryMode: true as const, secretaryCharacter: this.secretaryCharacter(r.id, characters), ...this.borrowedField(r.id) } : {}),
       ...(r.is_hq && hqSecretaryOn(this) ? { hqSecretary: hqSecretaryField(this, { id: r.id, isHq: true })! } : {}),
     }));
   }

@@ -73,6 +73,8 @@ import type {
   PatchMemberReq,
   SecretaryModeReq,
   SecretaryAiPick,
+  SecretaryAiSwitchReq,
+  UsageLimitWindow,
   SecretaryAiState,
   SecretaryModeResult,
   SecretaryModeSetting,
@@ -169,8 +171,11 @@ import { openers, type Openers } from "./openers.ts";
 import { v040On } from "./project-flow.ts";
 import { settleCutRun, type CutOutcome } from "./secretary-cut.ts";
 import { SecretarySwitch, type SecretarySwitchAsk, type SwitchResult } from "./secretary-switch.ts";
-import { autoSwitchPatch } from "./secretary-auto-setting.ts";
+import { autoSwitchOf, autoSwitchPatch } from "./secretary-auto-setting.ts";
 import { handoverTo } from "./secretary-handover.ts";
+import { agyWindows } from "./secretary-auto-facts.ts";
+import { heldNews, SecretaryAiAuto } from "./secretary-auto-switch.ts";
+import { readUsageLimits } from "./usage.ts";
 import { countEmptyPromise } from "./empty-promises.ts";
 import { remindForget } from "./forget-follow.ts";
 import { notesOn } from "./project-notes.ts";
@@ -194,7 +199,7 @@ import { detailParam, exitActivity, exitDetail, lastErrorParam } from "./text-re
 import { isTidyNote, tidyNote, tidyNotices } from "./stale-notices.ts";
 import { partialAnswerOf } from "./decision-items.ts";
 import { bracketed, quotedInline, isResumeWork, RESUME_WORK, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatProjectNow, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
-import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
+import { ANSWER_PREFIX, NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 export { formatAnswer, formatInstruction, formatReport, formatSystem, formatTidy, formatTodoDone, formatTodoUndone, formatUserMessage, guardLines, normalizeSpace, quoteNeedsContext, TIDY_HEAD } from "./delivery-text.ts";
 export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
 
@@ -1119,7 +1124,38 @@ export class Orchestrator implements OrchestratorApi {
       reopen: member => this.reopen(member),
       holdUsage: (member, raw, resetsAt) => this.apiRecovery.usageFailure(member, raw, null, undefined, { resetsAt }),
       systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
+      landed: (member, ask) => this.aiAuto.landed(member, ask),
+      gaveUp: member => this.aiAuto.rested(member.projectId),
     });
+    this.aiAuto = new SecretaryAiAuto({
+      store: this.store,
+      closed: () => this.closed,
+      manages: member => member.kind === "secretary" && member.origin === "runner" && this.secretaryCarries(member),
+      recovery: () => this.apiRecovery,
+      auto: () => autoSwitchOf(this.store.getSettings()),
+      setAuto: secretaryAutoSwitch => { this.store.patchSettings({ secretaryAutoSwitch }); },
+      canRead: () => !!this.secretaryAiState,
+      readiness: async (cli, fresh) => await this.secretaryAiState?.(cli, fresh).catch(() => "unknown" as const) ?? "unknown",
+      known: cli => this.secretaryAiKnown?.(cli),
+      limits: () => this.aiLimits(),
+      // Claude 와 Codex 의 남은 양은 그 세션이 일할 때 남긴 기록뿐이다.
+      readLimits: async (cli, fresh) => { const usage = cli === "gemini" ? await this.geminiQuota?.read(fresh) : null; return usage ? agyWindows(usage) : null; },
+      move: (memberId, ask) => this.secretarySwitch.to(memberId, ask),
+      opening: memberId => this.secretarySwitch.unfinished(memberId),
+      moving: memberId => this.secretarySwitch.owns(memberId),
+      changing: memberId => this.configWrites.has(memberId) || this.secretaryModeWrites.has(this.store.getMember(memberId)?.projectId ?? ""),
+      borrowedConfig: (projectId, cli) => this.secretaryOverrides({ ...this.store.getSecretaryMode(projectId), model: null, effort: null }, cli) as Pick<Member, "modelOverride" | "effortOverride">,
+      idle: member => this.secretaryIdle(member),
+      rest: memberId => this.restSecretary(memberId),
+      seat: (member, cli, config) => { this.seatSecretary(member, cli, config); },
+      saveCut: member => { this.resumeLimitedSecretary(member, null); },
+      owes: member => this.owesOwner(member),
+      tellNews: projectId => this.secretaryGate.limitedNow(projectId),
+      lookAgain: projectId => this.secretaryGate.look(projectId),
+      noteStuckScreen: memberId => this.apiRecovery.noteFailure(memberId, this.store.renderText(textRef("card.usage_limit.press_esc"))),
+      pump: memberId => { void this.pump(memberId); },
+    });
+    this.store.secretaryAiSwitch = { view: projectId => this.aiAuto.view(projectId), summary: projectId => this.aiAuto.summary(projectId) };
     this.refusals = new ModelRefusals({
       store: this.store,
       models: this.models,
@@ -1155,7 +1191,8 @@ export class Orchestrator implements OrchestratorApi {
       dropGeminiRun: memberId => this.removeGeminiRunDir(memberId),
       pump: memberId => { void this.pump(memberId); },
       follows: projectId => this.leadAi.withSecretary(projectId),
-      limited: projectId => this.secretaryLimited(projectId),
+      limited: projectId => this.secretaryLimited(projectId) || this.aiAuto.ownerOnly(projectId),
+      lost: secretary => this.aiAuto.lost(secretary),
     }, deps.secretaryAlways ?? SECRETARY_ALWAYS);
     if (this.secretaryGate.on) this.store.secretaryVoice = { setup: id => this.secretaryGate.setupOf(id), silent: id => this.secretaryGate.mute(id), repeats: message => this.secretaryGate.repeats(message) };
     this.idleSleeper = new IdleSleeper({
@@ -1450,7 +1487,10 @@ export class Orchestrator implements OrchestratorApi {
       },
       choices: (cli, limited, blocked) => this.usageSwitch.usageModelChoices(cli, limited, blocked),
       limitedModels: (member, raw) => this.usageSwitch.usageBlockedModels(member, raw),
-      held: member => { if (member.kind === "secretary") this.secretaryGate.limitedNow(member.projectId); },
+      held: member => { if (member.kind === "secretary") this.aiAuto.held(member); },
+      freed: memberId => this.aiAuto.freed(memberId),
+      quiet: member => this.aiAuto.quiet(member),
+      answers: memberIds => this.aiAuto.answers(memberIds),
       resumeCut: (member, previousId) => this.resumeLimitedSecretary(member, previousId),
       modelScoped: (cli, limited) => cli === "gemini" ? this.usageSwitch.geminiLimitScoped(limited.memberId) : modelScopedLimit(limited.raw),
     });
@@ -2202,6 +2242,54 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   private readonly secretarySwitch: SecretarySwitch;
+  /** 0.5.0: 비서 AI 자동 전환(secretary-auto-switch.ts). 언제 바꾸고 돌아올지 정한다. */
+  private readonly aiAuto: SecretaryAiAuto;
+  /** 비서 AI 자동 전환의 버튼(POST /api/projects/:id/secretary/ai-switch). */
+  async pressSecretaryAiSwitch(projectId: string, req: SecretaryAiSwitchReq): Promise<Project> {
+    this.requireActive(this.store.requireProject(projectId));
+    this.aiAuto.press(projectId, req);
+    return this.store.requireProject(projectId);
+  }
+  /** 모아 둔 한도 기록에, 더 나중에 읽은 Antigravity 의 `/usage` 를 얹는다. */
+  private aiLimits(): UsageLimitWindow[] {
+    const kept = readUsageLimits(this.store.db, this.apiRecovery?.clock() ?? Date.now(), { keepReset: true }), usage = this.geminiQuota?.latest() ?? null;
+    if (!usage) return kept;
+    const newer = agyWindows(usage).filter(one => !kept.some(old => old.provider === "gemini" && old.window === one.window && Date.parse(old.observedAt) > Date.parse(one.observedAt)));
+    return [...kept.filter(old => old.provider !== "gemini" || !newer.some(one => one.window === old.window)), ...newer];
+  }
+  /** 이 비서의 세션을 지금 끝내고 다른 AI 로 열어도 되는가. 한도로 멈춘 것은 쉬는 것이다. */
+  private secretaryIdle(member: Member): boolean {
+    const rt = this.runtime(member.id);
+    return !rt.turn && !rt.starting && !rt.reopening && !rt.closing && !this.configWrites.has(member.id) && !this.pendingLifecycle(member.id) && !this.isBusy(member) && member.status !== "working"
+      && (member.status !== "blocked" || this.apiRecovery.usageLimited(member.id) || member.blockedReason === "setup") && !this.store.inputState(member.id).lease && !this.deliveryRecovery.fenced(member.id);
+  }
+  /** 비서의 세션을 끝내고 재운다. 재우며 붙잡힌 글은 다시 줄에 세운다: 원래 AI 로 돌려놓은 뒤 들어간다. */
+  private async restSecretary(memberId: string): Promise<void> {
+    const slept = new Set(this.store.listPending(memberId).filter(d => d.status === "held" && d.holdReason === "asleep").map(d => d.id));
+    await this.sleepMember(memberId, { force: true });
+    for (const d of this.store.listPending(memberId)) if (d.status === "held" && d.holdReason === "asleep" && !slept.has(d.id)) this.requeue(d);
+  }
+  /** 세션을 열지 않고 명부의 AI 만 바꾼다. 그 AI 로 전에 쓰던 대화가 있으면 다음에 깨울 때 이어 연다(switchProvider 와 같다). 앞 AI 의 한도 기다림은 풀린다. */
+  private seatSecretary(member: Member, cli: CliProvider, overrides: Pick<Member, "modelOverride" | "effortOverride"> | { modelOverride: string | null; effortOverride: string | null }): void {
+    if (member.cli === "gemini" && cli !== "gemini") this.removeGeminiRunDir(member.id);
+    const previous = this.store.previousSessionFor(member.id, cli), runner = this.runners.get(this.store.effectiveBackend());
+    this.store.transaction(() => {
+      const back = !!previous && runner?.sessionExists?.(this.runnerMember({ ...member, ...overrides, cli, sessionId: previous, paneId: null } as Member, this.store.requireProject(member.projectId))) === true;
+      const carryTalk = back && this.secretaryCarries(member) ? handoverTo(this.store, member, { returning: previous! }) : null;
+      this.store.archiveAndRotateSession(member.id, cli, "provider_switch");
+      this.store.patchMember(member.id, { ...overrides, ...(back ? { sessionId: previous } : {}) } as Partial<Member>);
+      carryTalk?.();
+      if (back) noteReturnedMemory(this.store, member.id);
+      if (this.apiRecovery.limitOf(member.id)) this.apiRecovery.releaseMember(member.id);
+    });
+  }
+  /** 끊긴 턴에 실렸는데 아직 답하지 못한 대표의 말이 있는가. */
+  private owesOwner(member: Member): boolean {
+    const run = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
+    if (!run || run.result === "success" || run.interruptionNotifiedAt) return false;
+    return run.deliveryIds.flatMap(id => this.store.getDelivery(id) ?? []).some(d => isOwnerChat(d)
+      && !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND reply_to = ? AND ${NOT_AI_NOTICE} LIMIT 1`).get(member.projectId, member.id, d.refId!));
+  }
   /** 0.5.0: 한도를 보는 코드가 부르는 단 하나의 문. 비서의 AI 를 바꾸거나 되돌린다(secretary-switch.ts). */
   switchSecretaryAi(memberId: string, ask: SecretarySwitchAsk): Promise<SwitchResult> { return this.secretarySwitch.to(memberId, ask); }
   /** 0.5.0: 이 비서의 대화를 새 이어받기로 잇는가(찾기를 켠 판. 끈 판은 예전 그대로다). */
@@ -2521,6 +2609,8 @@ export class Orchestrator implements OrchestratorApi {
     if (this.store.requireMember(memberId).kind === "secretary") await this.awaitSecretaryLaunch(memberId);
     if (this.configWrites.has(memberId)) throw new ApiError(409, "팀원 설정을 적용하는 중입니다", "member_config_busy");
     if (this.store.memberRevisions(memberId).configRevision !== precondition.expectedRevision) throw new ApiError(409, "팀원 설정이 변경되었습니다", "REVISION_CONFLICT");
+    if (await this.aiAuto.picked(this.store.requireMember(memberId), patch)) return { member: this.store.requireMember(memberId), ...this.store.memberRevisions(memberId) };
+    if (this.configWrites.has(memberId)) throw new ApiError(409, "팀원 설정을 적용하는 중입니다", "member_config_busy");
     this.configWrites.add(memberId);
     try {
       const member = await this.patchMemberConfigOnce(memberId, patch);
@@ -2609,11 +2699,17 @@ export class Orchestrator implements OrchestratorApi {
     this.startTick();
     // 재시작으로 꺼진 팀장을 천천히 다시 연다. 기다리지 않는다: 아래의 전달·깨우기는 이 줄과 따로 간다.
     this.recoverStep("재시작으로 꺼진 팀장 다시 열기", () => { this.restartReopen.adoptRestartNotes(); this.restartReopen.kickRestartWakes(); });
-    void this.secretarySwitch.settle().catch(e => console.warn("비서 AI 바꾸기를 끝맺지 못했습니다:", (e as Error).message));
+    void this.settleSecretaryAi();
     const checking = this.settleInFlight();
     const ids = new Set(this.store.listUndelivered().map((d) => d.memberId));
     await Promise.all([checking, ...[...ids].map(id => this.pump(id))]);
     await this.ownerFlows.retryOrphans();
+  }
+
+  /** 0.5.0: 끝맺지 못한 비서 AI 바꾸기를 마친 뒤, 자동 전환의 다음 일을 본다(풀렸으면 돌아가기, 멈춘 판정 다시 하기). */
+  private async settleSecretaryAi(): Promise<void> {
+    await this.secretarySwitch.settle().catch(e => console.warn("비서 AI 바꾸기를 끝맺지 못했습니다:", (e as Error).message));
+    await this.aiAuto.tick().catch(e => console.warn("비서 AI 자동 전환을 보지 못했습니다:", (e as Error).message));
   }
 
   /** 읽을 수 없는 행 하나가 서버 시작 전체를 막지 않게 한다. 그 항목은 건너뛰고 기록만 남긴다(다음 틱·점검이 다시 본다). */
@@ -2987,7 +3083,7 @@ export class Orchestrator implements OrchestratorApi {
       this.reconcileCoreCompact(member);
       if (this.store.getContextState(member.id)?.compaction?.phase === "queued") void this.pump(member.id);
     });
-    this.tickStep("secretary_switch", () => void this.secretarySwitch.settle().catch(e => console.warn("비서 AI 바꾸기를 끝맺지 못했습니다:", (e as Error).message)));
+    this.tickStep("secretary_switch", () => void this.settleSecretaryAi());
     this.tickStep("in_flight", () => void this.settleInFlight().catch(e => console.warn("전달 확인 실패:", e)));
     this.tickStep("manual_members", () => this.boardHygiene.checkManualMembers());
     // 입력칸을 못 찾았거나(선택 창 등) 소켓이 끊겨 못 맞춘 새 설정을 다시 시도한다.
@@ -3082,7 +3178,7 @@ export class Orchestrator implements OrchestratorApi {
     this.github.watch.stop();
     // 로그인과 브라우저를 끄는 데 9초를 넘기지 않는다: 작업본 기다리기와 함께 돌려 감독자의 15초 안에 끝낸다.
     const browser = briefly(Promise.all([this.siteLogins.close(), this.browserTeam?.stop()]).then(() => this.siteBrowser?.close()), 9_000, () => undefined).catch(e => console.warn("브라우저 끄기 실패:", (e as Error).message));
-    await Promise.all([browser, this.drainPumps(), this.drainWorktreeWork(), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
+    await Promise.all([browser, this.drainPumps(), this.drainWorktreeWork(), briefly(this.aiAuto.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
     await Promise.all([...this.eventQueues.values()]);
@@ -3102,6 +3198,7 @@ export class Orchestrator implements OrchestratorApi {
     this.screenPrompts.dispose();
     this.toolPermissions.dispose();
     this.secretaryTurns.stop();
+    this.aiAuto.stop();
     for (const rt of this.runtimes.values()) {
       if (rt.turn?.secretary?.tailTimer) clearTimeout(rt.turn.secretary.tailTimer);
       if (rt.compactTimer) clearTimeout(rt.compactTimer);
@@ -3536,7 +3633,7 @@ export class Orchestrator implements OrchestratorApi {
     if (this.archiving.size) throw new ApiError(409, "프로젝트 보관을 처리하는 중입니다", "archive_busy");
     // 실행기는 core 하나다. 설정의 backend 값은 출시된 앱이 읽는 칸이라 "core" 로 고정해 둔다.
     if (patch.backend && patch.backend !== "core") throw new ApiError(400, "실행기는 herdr-core 하나입니다", "backend_fixed");
-    const chosen = this.store.getSettings().webBrowser;
+    const chosen = this.store.getSettings().webBrowser, autoBefore = autoSwitchOf(this.store.getSettings());
     if (patch.webBrowser) patch = { ...patch, webBrowser: await this.checkedBrowser(patch.webBrowser, chosen) };
     const settings = this.store.transaction(() => {
       const { ownerAddress: called, ownerMemory: remembered } = this.store.getSettings();
@@ -3550,6 +3647,7 @@ export class Orchestrator implements OrchestratorApi {
       void this.browserTeam?.clear(...WEB_BROWSER_CHANGED).catch(() => undefined);
       this.siteLogins.rechoose();
     }
+    this.aiAuto.settingsChanged(autoBefore);
     await this.refreshConnection();
     // 쉬고 있는 세션은 곧바로 새 설정으로 맞춘다. 응답을 터미널 여는 시간만큼 붙잡지 않는다.
     for (const member of this.store.listAllMembers()) if (this.configPending(member)) void this.pump(member.id);
@@ -3581,16 +3679,19 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /** 직원별 모델·effort. null 이면 직급 기본으로 돌아간다. outcome: 실제로 한 일(총괄의 team_model 답에 쓴다). settled: 바꾸기가 끝난 뒤(실패해도), 기다리던 전달이 나가기 전에 할 일. */
-  async patchMemberConfig(memberId: string, patch: PatchMemberReq, outcome?: ConfigOutcome, settled?: () => void): Promise<Member> {
+  async patchMemberConfig(memberId: string, patch: PatchMemberReq, outcome?: ConfigOutcome, settled?: (ok: boolean) => void): Promise<Member> {
     this.requireActive(this.store.requireProject(this.store.requireMember(memberId).projectId));
     // 재실측 문제 18: 막 띄운 비서 CLI 면 준비를 알릴 때까지(준비 턴이면 멈추고 끝날 때까지) 잠깐 기다린다(모델을 잇달아 바꾸거나 '새 세션' 직후에 바꾸면 끝내기가 거절됐다).
     // 검토 뒤(srv-3): 설정 잠금(configWrites)을 잡기 전에 기다린다. 잡은 채 기다리면 turnStopBlocker 가 session_busy 로 준비 턴 멈춤을 거절해
     // 준비 턴이 저절로 끝날 때까지 붙잡히고, 15초를 넘으면 cli_switch_busy 였다(비서 모드의 CLI 바꾸기는 설정까지 되돌렸다).
     if (this.store.requireMember(memberId).kind === "secretary") await this.awaitSecretaryLaunch(memberId);
+    // 0.5.0: 다른 AI 를 빌려 쓰는 비서면 원래 AI 를 고르는 것은 돌아가기, 지금 AI 를 고르는 것은 계속 쓰기다.
+    if (patch.cli && await this.aiAuto.picked(this.store.requireMember(memberId), patch)) return this.store.requireMember(memberId);
     if (this.configWrites.has(memberId)) throw new ApiError(409, "팀원 설정을 적용하는 중입니다", "member_config_busy");
     this.configWrites.add(memberId);
-    try { return await this.patchMemberConfigOnce(memberId, patch, outcome); }
-    finally { try { settled?.(); } finally { this.releaseConfigWrite(memberId); } }
+    let ok = false;
+    try { const member = await this.patchMemberConfigOnce(memberId, patch, outcome); ok = true; return settled ? (settled(true), this.store.requireMember(memberId)) : member; }
+    finally { try { if (!ok) settled?.(false); } finally { this.releaseConfigWrite(memberId); } }
   }
 
   private releaseConfigWrite(memberId: string): void {
@@ -3605,13 +3706,19 @@ export class Orchestrator implements OrchestratorApi {
     // 재실측 문제 2(앱의 '비서 기본값'): Gemini 비서의 모델을 기본으로 되돌리면(null) 지금 세션도 비서 기본(neon · low)으로 연다. 예전에는 직급 기본
     // (agy 기본 carbon medium)으로 열렸다가 다음에 새로 띄울 때만 neon 이 됐다. 설정에는 null(기본)로 남긴다(rememberSecretaryModel).
     // 0.4.0: Claude·Codex 비서도 같다.
-    const applied = before.kind === "secretary" ? this.secretaryDefaultPatch(before, patch) : patch;
+    // 0.5.0: 자동 전환이 모델까지 정해 옮기는 것이면 그 값 그대로다(원래 AI 로 돌아갈 때 쓰던 모델이 바뀌지 않게).
+    const auto = this.secretarySwitch.owns(memberId);
+    const applied = before.kind === "secretary" && !(auto && patch.modelOverride !== undefined) ? this.secretaryDefaultPatch(before, patch) : patch;
     let updated: Member;
     try { updated = await this.usageSwitch.applyMemberConfig(memberId, applied, outcome); }
     catch (e) { if (this.store.getMember(memberId)?.cli === beforeCli) unchoose?.(); throw e; }
-    finally { if (patch.cli) this.rememberSecretaryCli(memberId, patch.cli); }
+    finally {
+      if (patch.cli && !auto) this.rememberSecretaryCli(memberId, patch.cli);
+      const now = this.store.getMember(memberId);
+      if (now?.kind === "secretary" && now.cli !== beforeCli && !auto) this.aiAuto.replaced(now);
+    }
     if (!patch.cli || patch.cli === beforeCli) this.rememberSecretaryModel(updated, patch);
-    else if (this.secretaryCarries(updated) && !this.secretarySwitch.owns(memberId)) this.secretarySwitch.announce(updated, beforeCli, { reason: "owner" });
+    else if (this.secretaryCarries(updated) && !auto) this.secretarySwitch.announce(updated, beforeCli, { reason: "owner" });
     return updated;
   }
 
@@ -3623,7 +3730,8 @@ export class Orchestrator implements OrchestratorApi {
   private rememberSecretaryCli(memberId: string, asked: CliProvider): void {
     try {
       const member = this.store.getMember(memberId);
-      if (member?.kind === "secretary" && member.cli === asked) this.store.setSecretaryMode(member.projectId, { cli: asked });
+      // 0.5.0: 잠시 빌린 AI 는 대표가 고른 AI 가 아니다.
+      if (member?.kind === "secretary" && member.cli === asked && this.aiAuto.borrowed(member.projectId)?.to !== asked) this.store.setSecretaryMode(member.projectId, { cli: asked });
     } catch (e) { console.warn(`${memberId}: 비서 AI 설정을 남기지 못했습니다:`, (e as Error).message); }
   }
 
@@ -3650,8 +3758,10 @@ export class Orchestrator implements OrchestratorApi {
     if (member.kind !== "secretary" || (patch.modelOverride === undefined && patch.effortOverride === undefined)) return;
     try {
       // 기본으로 되돌린 값(null)은 null 로 남긴다(지금 세션에 넣은 비서 기본 이름을 굳히지 않는다: secretaryDefaultPatch).
-      this.store.setSecretaryMode(member.projectId, { ...(patch.modelOverride !== undefined ? { model: patch.modelOverride === null ? null : member.modelOverride ?? null } : {}),
-        ...(patch.effortOverride !== undefined ? { effort: patch.effortOverride === null ? null : member.effortOverride ?? null } : {}) });
+      const picked = { ...(patch.modelOverride !== undefined ? { model: patch.modelOverride === null ? null : member.modelOverride ?? null } : {}),
+        ...(patch.effortOverride !== undefined ? { effort: patch.effortOverride === null ? null : member.effortOverride ?? null } : {}) };
+      // 0.5.0: 다른 AI 를 빌려 쓰는 동안 고른 모델은 그동안만 쓴다.
+      if (!this.aiAuto.pickedModel(member, picked)) this.store.setSecretaryMode(member.projectId, picked);
     } catch (e) { console.warn(`${member.name}: 비서 모델 설정을 남기지 못했습니다:`, (e as Error).message); }
   }
 
@@ -3748,8 +3858,10 @@ export class Orchestrator implements OrchestratorApi {
     try {
       if (patch.archived === true) {
         // 사전 hook에서 전원 종료했다. commit 뒤 새 입력은 없다.
+        this.aiAuto.archived(project.id);
         for (const d of this.store.listUndelivered(project.id)) if (d.status === "queued" && d.attempts === 0) this.hold(d, "archived");
       }
+      if (patch.runnerEnabled === false) this.aiAuto.rested(project.id);
       if (patch.runnerEnabled === true) {
         this.store.setRunnerByAdopt(project.id, false);
         if (patch.archived !== false) await this.enableProject(project.id);
@@ -3795,6 +3907,7 @@ export class Orchestrator implements OrchestratorApi {
   private async enableProject(projectId: string): Promise<void> {
     this.requireActive(this.store.requireProject(projectId));
     await this.ownerFlows.adoptOrphans(projectId);
+    this.aiAuto.enabled(projectId);
     await Promise.all(this.store.listMembers(projectId).map((m) => this.pump(m.id)));
   }
 
@@ -3865,6 +3978,8 @@ export class Orchestrator implements OrchestratorApi {
         if (running.choice === choice) return running.task;
         throw new ApiError(409, "다른 선택을 처리하는 중입니다. 잠시 뒤 카드를 다시 확인해 주세요", "usage_choice_busy");
       }
+      // 0.5.0: '비서는 …로 답하기'와 '풀릴 때까지 기다리기'. 대화의 버튼과 같은 일이고 비서에게만 걸린다.
+      if (choice.startsWith(ANSWER_PREFIX)) return this.aiAuto.answerCard(card, choice);
       const model = choice.startsWith(USAGE_MODEL_PREFIX) ? choice.slice(USAGE_MODEL_PREFIX.length) : null;
       // 그 CLI 의 모델 목록에 없는 값(다른 CLI 의 모델 포함)은 거절한다.
       if (model !== null && !this.models.read()[card.usageLimit?.cli ?? "claude"].models.some(option => option.value === model)) throw new ApiError(400, "이 CLI의 모델 목록에 없는 모델입니다", "model_unknown");
@@ -4578,24 +4693,23 @@ export class Orchestrator implements OrchestratorApi {
       if (mode.enabled) {
         try {
           // 잠든(또는 아직 띄우지 않은) 비서의 CLI 가 다르면 깨우기 전에 바꿔 둔다: 다른 CLI 의 대화는 이어 열 수 없어 새 세션으로 뜬다(깨웠다가 다시 바꾸지 않는다).
+          // 0.5.0: 다른 AI 를 빌려 쓰는 비서에 저장된 원래 AI 가 그대로 실려 온 것(설정 저장, 다시 시도)은 고른 것이 아니다. 지금 쓰는 AI 를 고르면 계속 쓰기다.
+          if (req.cli) this.aiAuto.chosen(projectId, req.cli);
+          const lent = this.aiAuto.borrowed(projectId)?.from === mode.cli;
           const sleeping = this.store.getSecretary(projectId);
-          if (sleeping && sleeping.origin === "runner" && sleeping.cli !== mode.cli && (sleeping.status === "asleep" || (!sleeping.sessionId && !sleeping.paneId))) {
-            if (sleeping.cli === "gemini") this.removeGeminiRunDir(sleeping.id);
+          if (sleeping && sleeping.origin === "runner" && sleeping.cli !== mode.cli && !lent && (sleeping.status === "asleep" || (!sleeping.sessionId && !sleeping.paneId))) {
             // 0.3.1(C6): 그 CLI 로 전에 쓰던 세션이 있으면 깨울 때 이어 연다(세션 기록이 있을 때만, switchProvider 와 같다).
-            const previous = this.store.previousSessionFor(sleeping.id, mode.cli);
-            this.store.archiveAndRotateSession(sleeping.id, mode.cli, "provider_switch");
-            const rotated = this.store.requireMember(sleeping.id);
-            const overrides = this.secretaryOverrides(mode, mode.cli);
-            const runner = this.runners.get(this.store.effectiveBackend());
-            const back = !!previous && runner?.sessionExists?.(this.runnerMember({ ...rotated, ...overrides, sessionId: previous }, this.store.requireProject(projectId))) === true;
-            this.store.patchMember(sleeping.id, { ...overrides, ...(back ? { sessionId: previous } : {}) });
-            if (back) noteReturnedMemory(this.store, sleeping.id);
+            this.store.transaction(() => {
+              if (this.apiRecovery.limitOf(sleeping.id)) this.resumeLimitedSecretary(sleeping, null);
+              this.seatSecretary(sleeping, mode.cli, this.secretaryOverrides(mode, mode.cli));
+              this.aiAuto.replaced(this.store.requireMember(sleeping.id));
+            });
           }
           // 실행이 꺼진 프로젝트는 비서를 명부에만 올린다(총괄을 시작하면 함께 뜬다, startConductor). 대표 글은 그때까지 보류된다.
           const secretary = await this.ensureSecretary(projectId, true);
           // 깨어 있는 비서의 CLI 를 바꾼다(앱의 팀장 CLI 바꾸기와 같은 길: 일하는 중이면 409 cli_switch_busy). projects.chief_cli 는 그대로다.
           // 0.3.1(C8): 저장된 비서 모델·effort 가 그 CLI 의 것이면 함께 넘기고, 아니면 CLI 기본으로 둔다(다른 CLI 의 모델 이름으로 띄우지 않게).
-          if (secretary.cli !== mode.cli) await this.patchMemberConfig(secretary.id, { cli: mode.cli, ...this.secretaryOverrides(mode, mode.cli) });
+          if (secretary.cli !== mode.cli && !lent) await this.patchMemberConfig(secretary.id, { cli: mode.cli, ...this.secretaryOverrides(mode, mode.cli) });
           // 0.3.1(C6): 다시 켰다(같은 세션으로 깨웠어도): 꺼진 동안의 대표↔총괄 대화를 다음 봉투의 이어받기로 싣는다.
           if (!before.enabled) { this.secretaryTurns.resetSecretaryHandover(secretary.id); this.openers.skipPassed(projectId); }
           // 0.4.0: AI 가 없거나 뜨지 못해 멈춰 있던 비서다. 대표가 눌렀으니 간격을 기다리지 않고 지금 연다(방금 비서로 옮긴 프로젝트도 자리만 두지 않는다). 또 막히면 그 상태(setup)로 답한다.
@@ -4613,6 +4727,7 @@ export class Orchestrator implements OrchestratorApi {
         }
       } else if (before.enabled) {
         await this.retireSecretary(projectId);
+        this.aiAuto.archived(projectId);
       }
       // 이미 깨어 있는 팀장은 지침의 '비서 모드' 절이 바뀐 것을 다시 열릴 때까지 모른다: 다음 봉투에 깨우지 않는 안내 한 번을 싣는다(project-rules.ts).
       if (before.enabled !== mode.enabled) noteSecretaryModeChange(this.store, projectId, mode.enabled);
@@ -4641,7 +4756,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.4.0: 서버가 뜰 때 전환 앞의 DB 사본을 만들지 못한 까닭(점검표). */
   get secretaryBackupError(): string | undefined { return this.adoption.startup?.backupError; }
   /** 0.4.0: 로그인된 AI 를 확인했다(cli-login.ts). AI 가 없어 멈춘 비서를 다시 본다. */
-  secretaryAiFound(): void { this.leadAi.recheck(); this.secretaryGate.recheck(); }
+  secretaryAiFound(): void { this.leadAi.recheck(); this.secretaryGate.recheck(); this.aiAuto.found(); }
   /** 비서 AI 를 대표가 고른 적이 있는가. */
   private secretaryAiSettled(projectId: string): boolean { return this.secretaryGate.on ? this.store.secretaryAiChosen(projectId) : this.store.secretaryModeSaved(projectId); }
   /** 문지기를 켠 서버에서 저절로 골라도 되는 AI. 꺼진 서버면 undefined(예전 차례). */
@@ -6302,7 +6417,10 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   private sendablePending(memberId: string): Delivery[] {
-    const pending = this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId));
+    let pending = this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId));
+    // 0.5.0: 잠시 빌린 AI 는 대표의 말만 받는다. 소식은 서버가 알렸고, 원래 AI 로 돌아가면 전한다.
+    const member = pending.some(heldNews) ? this.store.getMember(memberId) : null;
+    if (member?.kind === "secretary" && this.aiAuto.ownerOnly(member.projectId)) pending = pending.filter(d => !heldNews(d));
     // 재시작으로 끊긴 일의 이어가기 글은 기다리던 다른 전달보다 먼저, 혼자 나간다(끊긴 일을 정리한 뒤 새 일).
     const wake = this.store.getRestartWake(memberId);
     if (!wake?.resumeId) return pending;
@@ -6336,7 +6454,12 @@ export class Orchestrator implements OrchestratorApi {
     let outageHold = this.apiRecovery.holdReason(memberId);
     // 이어가기를 포기해 멈춰 둔 직원에게 대표가 새로 말을 걸었다. 장애가 끝난 뒤라면 그 말은 보낸다.
     if (outageHold === "api_outage" && this.apiRecovery.releaseForOwnerInput(memberId, this.store.listPending(memberId))) outageHold = this.apiRecovery.holdReason(memberId);
-    if (outageHold) { for (const d of this.store.listPending(memberId)) if (!heldAsleep(member, d)) this.hold(d, outageHold); return this.judged(memberId, outageHold); }
+    if (outageHold) {
+      const waiting = this.store.listPending(memberId), spoke = outageHold === "usage_limit" && member.kind === "secretary" && waiting.some(d => d.status === "queued" && isOwnerChat(d));
+      for (const d of waiting) if (!heldAsleep(member, d)) this.hold(d, outageHold);
+      if (spoke) this.aiAuto.ownerSpoke(member);
+      return this.judged(memberId, outageHold);
+    }
     // 0.5.0: 쓸 수 없는 모델이라 멈췄다. 모델·계정이 바뀔 때까지 글을 보관한다(또 거절당하러 보내지 않는다).
     if (this.refusals.holds(member)) {
       if (member.lastError !== MODEL_REFUSED_NOTE && !["asleep", "offline"].includes(member.status)) this.store.patchMember(memberId, { lastError: MODEL_REFUSED_NOTE });
@@ -6405,6 +6528,11 @@ export class Orchestrator implements OrchestratorApi {
     if (!project.runnerEnabled) {
       for (const d of pending) if (!heldAsleep(member, d)) this.hold(d, "runner_disabled");
       return this.judged(memberId, "runner_off");
+    }
+    // 0.5.0: 비서가 곧 다른 AI 로 바뀐다. 하던 턴만 마치고, 새 글은 바뀐 뒤에 넣는다.
+    if (member.kind === "secretary" && this.aiAuto.holdsTurn(project.id) && !this.isBusy(member)) {
+      for (const d of pending) if (d.status === "held" && !heldAsleep(member, d)) this.requeue(d);
+      return this.judged(memberId, "session_busy");
     }
     // 세션이 없거나 잠들었으면 새로 연다: 전역 실행 방식을 따른다. 살아 있는 세션은 시작한 실행기로 계속 다룬다.
     const opening = member.status === "asleep" || member.status === "offline" || (!member.sessionId && !member.paneId);
@@ -8374,6 +8502,7 @@ export class Orchestrator implements OrchestratorApi {
         this.store.patchMember(member.id, { status: "offline", ...(this.backendOf(member) === "core" ? {} : { paneId: null }), ...this.subagentsDown(member.id) });
         rt.turn = null;
         this.releaseSlots();
+        if (member.kind === "secretary") this.aiAuto.rested(member.projectId);
         return;
     }
     if (status !== "blocked") void this.pump(member.id);
@@ -8462,6 +8591,7 @@ export class Orchestrator implements OrchestratorApi {
     if (member.kind === "conductor") this.adoption.settle(member.projectId, member.id);
     await this.pump(member.id);
     this.releaseSlots();
+    if (member.kind === "secretary") this.aiAuto.rested(member.projectId);
   }
 
   /**
@@ -8488,6 +8618,12 @@ export class Orchestrator implements OrchestratorApi {
     this.apiRecovery.finishNetwork(member.id);
     if (kind === "usage_limit" && member.cli === "gemini") { this.usageSwitch.geminiUsageFailure(member, errorText, errorKey, status); return; }
     if (kind === "usage_limit") { this.apiRecovery.usageFailure(member, errorText, null, errorKey); return; }
+    // 0.5.0: 잠시 빌린 AI 의 로그인이 풀렸다. 로그인하라고 하지 않고 원래 AI 로 돌아가 기다린다.
+    if (kind === "auth" && member.kind === "secretary" && this.aiAuto.lost(member)) {
+      this.store.appendActivity(member.id, "error", textRef("activity.secretary_turn_error", { error: lastErrorParam(errorText) }));
+      this.settle(member, true);
+      return;
+    }
     // 0.3.1(T11): 비서(모드 켜짐) 턴 오류는 대표 칸에 CLI 원문을 남기지 않는다(답했으면 활동에만, 답 전이면 한 번 다시 넣고 그래도 안 되면 한 줄 안내).
     // 검토 뒤(engine-3): 로그인(인증) 오류는 다시 넣어도 또 실패하고 '다시 보내 주세요' 안내가 로그인해야 한다는 것을 가린다. 0.3.0 처럼 오류 글(로그인 단서)을
     // 대표 칸에 남기고 오류 상태로 둔다(Gemini 는 앱의 로그인 표시가 없어 이 글이 유일한 단서다).

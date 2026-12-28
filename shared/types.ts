@@ -261,6 +261,8 @@ export interface ProjectSecretary {
   character?: SecretaryCharacter;
   /** 0.4.0: 비서가 아직 대표에게 답할 수 없는 까닭. 문제가 없으면 싣지 않는다. */
   setup?: SecretarySetup;
+  /** 0.5.0: 비서가 사용 한도에 걸려 있거나 다른 AI 를 빌려 쓰는 동안만 싣는다. 그동안에도 위의 cli 는 원래 AI 다(실제로 도는 AI 는 Member.cli). */
+  aiSwitch?: SecretaryAiSwitch;
 }
 /** 0.4.0: Project.secretary.setup. 어느 상태에서든 글은 보낼 수 있다: 비서 앞에 보류했다가 되는 순간 한 번 전한다. */
 export interface SecretarySetup {
@@ -451,6 +453,8 @@ export interface ProjectSummary extends Pick<Project, "id" | "name" | "isHq" | "
   secretaryMode?: true;
   /** 0.3.4: 비서 모드가 켜진 프로젝트만. 프로젝트 목록에서 비서의 모습으로 구분해 보인다. */
   secretaryCharacter?: SecretaryCharacter;
+  /** 0.5.0: 비서가 다른 AI 를 빌려 쓰는(switched·returning) 프로젝트만. 스위치를 끌 때의 안내에 쓴다. */
+  secretaryAiSwitch?: Pick<SecretaryAiSwitch, "from" | "resetsAt"> & { to: CliProvider };
   /** 0.4.0: 본사 비서가 켜진 본사만. */
   hqSecretary?: HqSecretary;
 }

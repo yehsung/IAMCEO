@@ -31,6 +31,9 @@ export interface AiSwitchRecord {
   /** 어디로 갈지 정해야 한다. judgedAt 은 마지막으로 정한 때(ms). */
   judge?: boolean;
   judgedAt?: number;
+  /** 비서가 바빠서 옮기지 못한 횟수와, 다시 판정할 때(ms). */
+  busy?: number;
+  retryAt?: number;
   /** 원래 AI 를 다시 볼 때(ms)와, 읽지 못한 횟수. */
   checkAt?: number;
   tries?: number;
@@ -50,10 +53,18 @@ export interface AiSwitchRecord {
   signedOut?: boolean;
   /** 이번 한도에서 이 비서가 이미 한 말. */
   told?: AiNotice[];
+  /** 이 비서가 빌린 적이 있는 AI. 대표가 고른 AI 로 보지 않는다. */
+  lent?: CliProvider[];
   /** 마지막으로 돌아온 때와 까닭. */
   back?: { at: number; cause: NonNullable<SecretaryAiSwitch["cause"]> };
   /** 마지막으로 받은 누르기. 같은 것이 또 오면 그대로 답한다. */
   press?: SecretaryAiSwitchReq;
+}
+/** 비서가 지금 빌려 쓰는(여는 중인 것도) AI 와, 빌린 적이 있는 AI. */
+export function lentAis(store: Pick<Store, "db">, projectId: string): { now: CliProvider | null; all: CliProvider[] } {
+  if (!store.db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'secretary_ai_switches'").get()) return { now: null, all: [] };
+  const rec = parse<AiSwitchRecord>(store.db.query<{ state_json: string }, [string]>("SELECT state_json FROM secretary_ai_switches WHERE project_id = ?").get(projectId)?.state_json);
+  return { now: rec?.moving?.to ?? (rec?.state === "switched" || rec?.state === "returning" ? rec.to : null), all: rec?.lent ?? [] };
 }
 export type EpisodeAlert = "switched" | "returned" | "ask" | "stuck";
 /** 한 AI 의 한 번의 한도. 여러 비서가 함께 걸려도 하나다. */

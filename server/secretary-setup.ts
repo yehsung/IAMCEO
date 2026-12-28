@@ -5,6 +5,7 @@
 //
 // 이 파일은 AI CLI 를 부르지 않는다. 설치·로그인 상태는 부르는 쪽이 읽어 넘긴다(모르면 unknown).
 import type { CliProvider, Member, SecretarySetup } from "../shared/types.ts";
+import { lentAis } from "./secretary-auto-store.ts";
 import { saveSetting, settingObject } from "./secretary-carry.ts";
 import type { Store } from "./store.ts";
 
@@ -33,11 +34,14 @@ export interface SecretaryAiTrace {
 
 export function readSecretaryAiTrace(store: Pick<Store, "db" | "getSecretary" | "chiefCli" | "previousSessionFor">, projectId: string): SecretaryAiTrace {
   const saved = settingObject(store, "secretaryMode")[projectId] as { enabled?: unknown; cli?: unknown } | undefined;
-  const used = new Set(store.db.query<{ cli: string }, [string]>(`SELECT cli FROM members WHERE project_id = ?1 AND session_id IS NOT NULL
-    UNION SELECT h.cli FROM member_session_history h JOIN members m ON m.id = h.member_id WHERE m.project_id = ?1 AND h.session_id IS NOT NULL`).all(projectId).map(r => r.cli));
-  const secretary = store.getSecretary(projectId);
-  const opened = secretary && (secretary.sessionId || store.previousSessionFor(secretary.id, secretary.cli)) ? secretary.cli : null;
-  const last = secretary && !opened ? store.db.query<{ cli: string }, [string]>("SELECT cli FROM member_session_history WHERE member_id = ? AND session_id IS NOT NULL ORDER BY archived_at DESC, rowid DESC LIMIT 1").get(secretary.id)?.cli : null;
+  const secretary = store.getSecretary(projectId), lent = lentAis(store, projectId);
+  // 0.5.0: 비서가 사용 한도 때문에 잠시 빌린 AI 는 이 프로젝트에서 쓰던 AI 가 아니다. 팀원이 쓴 것이면 쓰던 것이다.
+  const used = new Set(store.db.query<{ cli: string }, [string, string, string]>(`SELECT cli FROM members WHERE project_id = ?1 AND session_id IS NOT NULL AND NOT (id = ?2 AND cli IN (SELECT value FROM json_each(?3)))
+    UNION SELECT h.cli FROM member_session_history h JOIN members m ON m.id = h.member_id WHERE m.project_id = ?1 AND h.session_id IS NOT NULL AND NOT (m.id = ?2 AND h.cli IN (SELECT value FROM json_each(?3)))`)
+    .all(projectId, secretary?.id ?? "", JSON.stringify(lent.all)).map(r => r.cli));
+  // 빌려 쓰는 동안에는 그 AI 로 이어 연다(첫 말을 나누기 전이라 세션 번호를 아직 몰라도).
+  const opened = secretary && (lent.now === secretary.cli || secretary.sessionId || store.previousSessionFor(secretary.id, secretary.cli)) ? secretary.cli : null;
+  const last = secretary && !opened ? store.db.query<{ cli: string }, [string, string]>("SELECT cli FROM member_session_history WHERE member_id = ? AND session_id IS NOT NULL AND cli NOT IN (SELECT value FROM json_each(?)) ORDER BY archived_at DESC, rowid DESC LIMIT 1").get(secretary.id, JSON.stringify(lent.all))?.cli : null;
   return {
     opened,
     talked: opened ?? (isCli(last) ? last : null),

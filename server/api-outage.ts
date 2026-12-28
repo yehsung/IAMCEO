@@ -793,6 +793,8 @@ export class ApiRecovery {
     return group;
   }
   // ---- 0.5.0: 비서 AI 자동 전환(secretary-auto-switch.ts)이 부르는 것 ----
+  /** 한도의 때를 재는 시계. */
+  clock(): number { return this.now(); }
   /** 이 팀장이 기다리는 한도. 없으면 null. */
   limitOf(memberId: string): { cli: CliProvider; raw: string; resetsAt: string | null; decisionId: string | null } | null {
     for (const g of this.groups()) for (const m of g.members) if (m.memberId === memberId) return { cli: g.cli, raw: m.raw, resetsAt: m.resetsAt, decisionId: g.decisionId || null };

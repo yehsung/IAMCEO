@@ -86,7 +86,8 @@ struct WebBrowserGroup: View {
 
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsChoiceTiles(options: options, selection: selection, label: WebBrowserText.title) { pick($0) }
+            // 설명이 길어 한 줄에 하나씩 둔다. Mac 에서 셋을 나란히 두면 'IAMCEO 브라우저'가 '추천' 옆에서 잘린다.
+            SettingsChoiceTiles(options: options, selection: selection, label: WebBrowserText.title, stacked: true) { pick($0) }
                 .padding(.vertical, 12)
             if asideMissing {
                 RowDivider(inset: 0)

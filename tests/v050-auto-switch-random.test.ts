@@ -28,7 +28,7 @@ for (let seed = FROM; seed < FROM + SEEDS; seed++) test(`아무 순서 ${seed}`,
   const hook = (runner: Live["runner"]) => {
     const send = runner.send.bind(runner), start = runner.start.bind(runner);
     runner.send = async (m, body) => { if (m.id === S) calls++; const done = await send(m, body); if (m.id === S && wall[me().cli]) { const cli = me().cli; setTimeout(() => { if (live.runner === runner && busy() && me().cli === cli) runner.fail(S, FULL[cli]()); }, 5); } return done; };
-    runner.start = async (m, o) => { if (m.id === S) { calls++; if (dead[m.cli]) throw new CoreError("invalid", "뜨지 않음"); } return start(m, o); };
+    runner.start = async (m, o) => { if (m.id === S) { calls++; if (m.cli && dead[m.cli]) throw new CoreError("invalid", "뜨지 않음"); } return start(m, o); };
   };
   hook(w.runner);
   const calm = async () => { for (let i = 0; i < 4; i++) { await live.auto.idle(); await Bun.sleep(8); } };

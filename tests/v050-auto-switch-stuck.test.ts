@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CliProvider } from "../shared/types.ts";
 import { CoreError } from "../server/runner/core-client.ts";
-import { asking, autoWorld, crash, DAY, FIVE, HOUR, MINUTE, ON, returning, switched, waiting, WEEK, type AutoWorld } from "./auto-switch-world.ts";
+import { asking, autoWorld, crash, DAY, HOUR, MINUTE, ON, switched, waiting, WEEK, type AutoWorld } from "./auto-switch-world.ts";
 import { until } from "./secretary-fixture.ts";
 
 setDefaultTimeout(60_000);
@@ -165,10 +165,9 @@ test("준비 상태를 모르는 채로 있어도 틱마다 계정을 다시 읽
 test("다시 켠 서버도 5분을 채우면 대표의 말을 본다", async () => {
   const w = await waiting("all_limited"); await w.pass(MINUTE); await say(w, "하나만 물을게요"); await w.calm(); w.left("claude", FREE); await w.pass(4 * MINUTE + 30_000 - 1); const r = await crash(w); await w.pass(MINUTE); await r.tick(); await r.is("switched"); await r.stop();
 });
-void FIVE; void returning;
 
 test("서버가 꺼진 뒤에는, 다시 열려고 미뤄 둔 일이 닫힌 DB 를 읽지 않는다", async () => {
-  const w = await autoWorld(), next = await crash(w); next.store.patchMember(w.S, { status: "blocked", blockedReason: "start_not_ready", sessionId: "s-1" });
+  const w = await autoWorld(), next = await crash(w); next.store.patchMember(w.S, { status: "blocked", blockedReason: "status_unknown", sessionId: "s-1" });
   const errors: unknown[] = [], warn = console.warn, seen = (error: unknown) => { errors.push(error); }; process.on("unhandledRejection", seen); console.warn = (...a: unknown[]) => { if (String(a[0]).includes("다시 열지 못했습니다")) errors.push(a); };
   try {
     // 다시 연 서버가 준비되자마자 꺼진다: 미뤄 둔 일은 DB 가 닫힌 뒤에 돈다.

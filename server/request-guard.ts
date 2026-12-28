@@ -5,6 +5,7 @@ import type { Decision, Message, OwnerRequest } from "../shared/types.ts";
 import { bracketed } from "./delivery-text.ts";
 import { spokenNow } from "./schedule-consent.ts";
 import { reportedUnmerged } from "./secretary-conversation.ts";
+import { serverCards } from "./server-cards.ts";
 import type { Store } from "./store.ts";
 import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
@@ -33,11 +34,11 @@ export function sameAsDecision(line: string, title: string, options: readonly st
   return hits.length >= 2 || hits.length * 2 >= targets.length || Array.from(hits[0]!).length > 1 && labels.some(label => label.length > 0 && label.every(said));
 }
 
-/** 이 요청과 같은 일로 보이는 결재: 이 글로 비서가 방금 답했거나, 이 글보다 먼저 올라와 열려 있는 것. */
+/** 이 요청과 같은 일로 보이는 결재: 이 글로 비서가 방금 답했거나, 이 글보다 먼저 올라와 열려 있는 것. 대표만 답하는 카드(사이트 로그인, 올리기 등)는 비서가 답할 수 없으니 견주지 않는다. */
 function decisionLike(store: Store, projectId: string, sources: readonly Message[], line: string): { decision: Decision; answered: boolean } | null {
   const last = Math.max(...sources.map(m => Date.parse(m.at)));
   const answered = sources.flatMap(m => store.decisionsAnsweredFrom(projectId, m.id));
-  const open = store.listOpenDecisions(projectId).filter(d => d.kind !== "usage_limit" && d.kind !== "tool_permission" && Date.parse(d.createdAt) <= last && !answered.some(a => a.id === d.id));
+  const open = store.listOpenDecisions(projectId).filter(d => d.kind !== "usage_limit" && d.kind !== "tool_permission" && !serverCards(store).ownerOnly(d.id) && Date.parse(d.createdAt) <= last && !answered.some(a => a.id === d.id));
   for (const decision of [...answered, ...open]) {
     const parts = [decision, ...(decision.items ?? [])];
     if (parts.some(part => sameAsDecision(line, part.title, part.options.map(option => option.label), !answered.includes(decision)))) return { decision, answered: answered.includes(decision) };

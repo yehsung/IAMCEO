@@ -115,6 +115,8 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var checks: CheckSettingsPatch? = nil
     /// 0.5.0. on 만 보낸다: 허락한 AI 목록은 서버가 채운다.
     var secretaryAutoSwitch: SecretaryAutoSwitchPatch? = nil
+    /// 0.5.0. 능력 값 webBrowserChoice 가 있는 서버에만 보낸다.
+    var webBrowser: WebBrowserChoice? = nil
 }
 struct SecretaryAutoSwitchPatch: Encodable, Sendable, Equatable { let on: Bool }
 

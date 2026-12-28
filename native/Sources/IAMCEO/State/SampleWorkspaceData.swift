@@ -43,7 +43,8 @@ enum SampleWorkspaceData {
    "recall": true,
    "projectMemory": true,
    "siteLogin": false,
-   "siteLoginView": false
+   "siteLoginView": false,
+   "webBrowserChoice": false
   }
  },
  "models": {
@@ -5253,7 +5254,8 @@ enum SampleWorkspaceData {
    "recall": true,
    "projectMemory": true,
    "siteLogin": false,
-   "siteLoginView": false
+   "siteLoginView": false,
+   "webBrowserChoice": false
   }
  },
  "models": {

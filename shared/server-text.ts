@@ -979,15 +979,30 @@ export const SERVER_TEXTS = {
   "chat.schedule_missed_many": { ko: "예약 {count}건을 제때 하지 못했어요. 지금 할 것이 있으면 말해 주세요.", en: "{count} scheduled tasks didn't run on time. Tell me if any should run now." },
   "chat.schedule_skipped": { ko: "지난번 '{title}' 일이 아직 안 끝나서 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "The last '{title}' isn't finished, so I skipped this one. Next is {next}." },
   // ---- 0.4.0 대화창에서 사이트 로그인(server/site-login/sessions.ts). 카드의 글은 로그인 칸을 그리지 못하는 옛 앱이 읽는다 ----
-  "card.site_login.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
-  "card.site_login": { ko: "{name:이} 적은 이유: {reason}\n\n서버 Mac의 Aside 브라우저에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in the Aside browser on the server Mac, then press the button. Don't write your password in a note or in the chat." },
+  "card.site_login_own.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
+  "card.site_login_aside.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
+  "card.site_login_custom.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
+  // 0.4.0 앱의 사전에는 card.site_login 이 'Aside 에서 로그인' 이라는 다른 글로 들어 있다. 이름을 새로 지어, 모르는 앱은 서버가 적은 글을 그대로 보인다.
+  "card.site_login_own": { ko: "로그인 필요 이유: {reason}\n\nIAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 로그인할 수 있어요. 비밀번호는 대화나 메모에 적지 마세요.", en: "Why sign-in is needed: {reason}\n\nUpdate the IAMCEO app to the latest version to sign in right from this card. Don't write your password in the chat or in a note." },
+  // 0.5.0: 고른 브라우저가 Aside 일 때, 직접 정한 것일 때. 옛 앱에서도 Mac 에서 로그인한 뒤 누르면 된다.
+  "card.site_login_aside": { ko: "로그인 필요 이유: {reason}\n\nMac의 Aside에서 **{host}**에 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호는 대화나 메모에 적지 마세요.", en: "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in Aside on your Mac, then press “I've signed in”. Don't write your password in the chat or in a note." },
+  "card.site_login_custom": { ko: "로그인 필요 이유: {reason}\n\nMac의 {browser}에서 **{host}**에 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호는 대화나 메모에 적지 마세요.", en: "Why sign-in is needed: {reason}\n\nSign in to **{host}** yourself in {browser} on your Mac, then press “I've signed in”. Don't write your password in the chat or in a note." },
   "card.site_login.option_done": { ko: "로그인했어요", en: "I've signed in" },
-  "card.site_login.option_skip": { ko: "이번엔 안 할래요", en: "Not this time" },
-  "card.site_login_not_yet": { ko: "아직 로그인되지 않았어요", en: "Not signed in yet" },
+  "card.site_login.option_skip": { ko: "로그인하지 않기", en: "Don't sign in" },
+  "card.site_login_update": { ko: "아직 로그인되지 않았어요. 앱을 업데이트하면 이 카드에서 로그인할 수 있어요", en: "Not signed in yet. Update the app to sign in from this card" },
+  "card.site_login_not_yet": { ko: "아직 로그인되지 않았어요. Mac의 Aside에서 로그인한 뒤 다시 눌러 주세요", en: "Not signed in yet. Sign in with Aside on your Mac, then press the button again" },
   "card.site_login_unsure": { ko: "로그인됐는지 확인하지 못했어요. 로그인된 것이 맞으면 한 번 더 눌러 주세요", en: "Couldn't confirm the sign-in. If you're signed in, press the button again" },
-  "card.site_login_restarted": { ko: "확인하던 중에 서버가 다시 켜졌어요. 한 번 더 눌러 주세요", en: "The server restarted while checking. Press the button again" },
+  "card.site_login_no_aside": { ko: "이 Mac에서 Aside를 찾지 못했어요. 설정에서 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요", en: "Aside wasn't found on this Mac. Switch to the IAMCEO browser in Settings to continue" },
+  "card.site_login_gone": { ko: "이 카드로는 로그인할 수 없어 닫았어요", en: "Closed because this card can't be used to sign in" },
+  "card.site_login_restarted": { ko: "확인하던 중에 서버가 다시 시작됐어요. 한 번 더 눌러 주세요", en: "The server restarted while checking. Press the button again" },
+  // 로그인 카드의 답을 말하는 글에는 누가 요청했는지 적지 않는다(보통 결재는 card.reopen_stopped, chat.owner_answer_late_plain, chat.owner_delivery_behind).
+  "card.site_login_stopped": { ko: "전달이 중단된 응답입니다. 전달되지 않았을 수 있으니 다시 결정해 주세요", en: "You stopped delivering this answer, so it may not have arrived. Please decide again" },
+  "chat.site_login_skip_late": { ko: "'로그인하지 않기' 답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 상태를 확인해 주세요.", en: "Your “Don't sign in” answer has not been delivered for over 30 minutes. Check the status in Team." },
+  "chat.site_login_skip_late.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
+  "chat.site_login_skip_behind": { ko: "'로그인하지 않기' 답은 지금 하는 일이 끝나면 전달됩니다.", en: "Your “Don't sign in” answer goes in when the current work ends." },
+  "chat.site_login_skip_behind.title": { ko: "전달 대기", en: "Delivery waiting" },
   "chat.site_login": { ko: "{host}에 로그인하면 하던 일을 이어서 할게요.", en: "Sign in to {host} and I'll pick up where we left off." },
-  "chat.site_login_new": { ko: "{name:이} {host} 로그인을 부탁했어요. 시키신 일이 맞는지 주소를 먼저 확인해 주세요.", en: "{name} is asking you to sign in to {host}. Check the address first to make sure it matches what you asked for." },
+  "chat.site_login_new": { ko: "{host}에 로그인이 필요해요. IAMCEO에서 처음 로그인하는 사이트라 주소가 맞는지 먼저 확인해 주세요.", en: "Sign-in is needed for {host}. It's your first sign-in on this site through IAMCEO, so check that the address is right." },
   // ---- 0.4.0(S12, A-8) 입력칸에 남은 글(server/cards/draft-clear.ts). 비서 모드를 켠 프로젝트에만 있다 ----
   "card.draft_clear.title": { ko: "{name}에게 지시가 못 들어가고 있어요", en: "Instructions can't reach {name}" },
   "card.draft_clear": { ko: "터미널 입력창에 쓰던 글이 남아 있어요: \"{text}\"\n\n지우면 기다리던 지시가 이어서 들어가요. 지운 글은 팀장 활동에 남겨 둘게요.", en: "There is unsent text in the terminal's input box: \"{text}\"\n\nIf you clear it, the waiting instructions will go in. The cleared text is kept in the staff member's activity." },
@@ -1031,6 +1046,7 @@ export const SERVER_TEXTS = {
   "notice.screen_unclear": { ko: "답을 보냈지만 받아들여졌는지 확인하지 못했습니다. 터미널을 확인해 주세요", en: "Your answer was sent, but couldn't be confirmed. Check the terminal" },
   "notice.tool_permission.title": { ko: "{name} 도구 승인", en: "{name} tool approval" },
   "notice.decision.title": { ko: "{name}의 결재", en: "Decision from {name}" },
+  "notice.site_login.title": { ko: "사이트 로그인", en: "Site sign-in" },
   "notice.request.title": { ko: "{name}의 부탁", en: "Request from {name}" },
 } as const satisfies Record<string, ServerTextTemplate>;
 

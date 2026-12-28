@@ -105,6 +105,7 @@ func loadErrorNoun(_ what: String) -> String {
     case "프로젝트 상태": return "project status"
     case "페이지": return "page"
     case "빌드 순서": return "build order"
+    case "브라우저 설정": return "browser settings"
     case "변경": return "changes"
     case "프로그램": return "programs"
     case "실행 기록": return "output"

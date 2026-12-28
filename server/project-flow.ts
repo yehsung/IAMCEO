@@ -159,7 +159,7 @@ export function mergeCardsOn(store: Pick<Store, "secretaryModeOn" | "worktreeMod
 }
 
 /** 지침에 넘길 켜진 기능(roles.ts RoleVars.FLOW). 하나도 없으면 빈 객체라 지침이 그대로다. */
-export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">, boolean>> & { macFlow?: boolean; siteLogin?: boolean; siteLoginTalk?: boolean } } {
+export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">, boolean>> & Partial<Record<"macFlow" | "siteLogin" | "siteLoginOwn" | "siteLoginAside" | "siteLoginCustom" | "siteLoginTalk", boolean>>; WEB_BROWSER?: string } {
   const on = (["interject", "provisional", "programs", "github"] as const).filter(key => flowOn(store, projectId, key, ready));
   // 0.5.0: PM 이 roster 첫 줄(이 Mac 의 크기와 여유)에 맞춰 나누는 법. 줄이 꺼져 있어도 준다.
   return on.length ? { FLOW: { ...Object.fromEntries(on.map(key => [key, true])), ...(on.includes("programs") && ready.buildQueue ? { macFlow: true } : {}) } } : {};

@@ -12,6 +12,20 @@ other components) are in [vendor/herdr-core/LICENSE](vendor/herdr-core/LICENSE) 
 [vendor/herdr-core/THIRD-PARTY-NOTICES](vendor/herdr-core/THIRD-PARTY-NOTICES). The
 macOS app copies them unchanged into its runtime resources.
 
+## agent-browser 0.45.1
+
+The team's web tool operates the IAMCEO browser with [agent-browser](https://github.com/vercel-labs/agent-browser)
+by Vercel, licensed under the Apache License 2.0
+([license text](https://github.com/vercel-labs/agent-browser/blob/v0.45.1/LICENSE)). It is not
+bundled with IAMCEO: the server downloads the unmodified release binary from GitHub the first
+time it is needed.
+
+## Chrome for Testing
+
+The IAMCEO browser is [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/).
+It is not bundled with IAMCEO: the server downloads it unmodified from Google the first time it is
+needed, and Google's terms apply to it.
+
 ## SwiftTerm 1.18.0
 
 The native terminal renderer uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm/releases/tag/v1.18.0), licensed under MIT.

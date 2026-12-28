@@ -270,6 +270,8 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
   args.push("-c", `mcp_servers.iamceo.default_tools_approval_mode=${toml("approve")}`);
   // 0.3.0(W4·W8): 작업본을 켠 프로젝트의 Codex 총괄·PM 은 team_add·team_merge(작업본 만들기·반영)가 IAMCEO 도구 기본 상한(60초)을 넘을 수 있다.
   if (member.worktreeLaunch && (member.worktreeLaunch.role === "lead" || member.worktreeLaunch.role === "lead-merge")) args.push("-c", "mcp_servers.iamceo.tool_timeout_sec=300");
+  // 0.5.0: browser 부름 하나는 150초 안에 끝난다(site-browser/team.ts cutMs). 그보다 길어야 한다.
+  else if (member.webTools) args.push("-c", "mcp_servers.iamceo.tool_timeout_sec=180");
   const bridgeEnvironment = Object.entries(bridge.env || {});
   for (const [key, value] of bridgeEnvironment) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== "string") throw new CoreError("config", `Invalid MCP environment value: ${key}`);

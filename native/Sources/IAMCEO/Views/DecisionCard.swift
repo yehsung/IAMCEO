@@ -97,7 +97,7 @@ struct DecisionCard: View {
             Plate(padding: 0) {
                 VStack(alignment: .leading, spacing: 12) {
                     if isMac { header } else { phoneHeader }
-                    SiteLoginCard(decision: current, card: site, who: whoName, lockReason: locked ? lockHint ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요.") : nil)
+                    SiteLoginCard(decision: current, card: site, lockReason: locked ? lockHint ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요.") : nil)
                 }
                 .padding(.vertical, 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
             }
@@ -270,8 +270,11 @@ struct DecisionCard: View {
         return HomeView.waitedLabel(decision, waitingSince: InboxHomePolicy.waitingStart(decision, members: store.members, notices: store.deliveryNotices))
     }
 
+    /// 물은 이의 지금 상태. 사이트 로그인은 누가 요청했는지 보이지 않으므로 상태도 보이지 않는다.
+    private var askerState: MemberStatusInfo? { decision.siteLogin == nil ? asker.map { MemberStatusInfo($0) } : nil }
+
     private var headerAccessibilityLabel: String {
-        [decisionKindLabel(decision), whoName, asker.map { MemberStatusInfo($0).label }, relativeTime(decision.createdAt)].compactMap { $0 }.joined(separator: ", ")
+        [decisionKindLabel(decision), whoName, askerState?.label, relativeTime(decision.createdAt)].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// iPhone: 'PM · 24분 전' 한 줄. 오래 기다린 카드만 시각 대신 '3시간째 기다림'을 색으로 보인다.
@@ -291,7 +294,7 @@ struct DecisionCard: View {
 
     /// Quiet "who · time" line (Mac). The dot is the asker's CLI state (waiting, working, asleep…).
     private var header: some View {
-        let state = asker.map { MemberStatusInfo($0) }
+        let state = askerState
         // Web .ibx-top: who 13 / 600 ink-1, time 12.5 ink-2 at the far end.
         return HStack(alignment: .center, spacing: 8) {
             if decision.kind == "usage_limit" { Tag(String(localized: "사용 한도"), tone: .attention) }

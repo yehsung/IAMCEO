@@ -1,14 +1,18 @@
 // 0.4.0: 대화창에서 사이트 로그인 — 주소 검사(순수 함수). 카드에 보이는 주소와 비밀번호를 넣어도 되는 주소를 여기서만 정한다.
 //
 // - https 만 받는다. IP 주소, 이 Mac 이나 집 안의 이름(localhost·*.local·*.ts.net), 계정이 든 주소는 받지 않는다.
-// - allowLocal(127.0.0.1)은 시험이 조립할 때 주는 값이다. 환경 변수나 요청으로는 열 수 없다.
+// - allowLocal(127.0.0.1 과 그리로 가는 *.iamceo.test)은 시험이 조립할 때 주는 값이다. 환경 변수나 요청으로는 열 수 없다.
 import { stripControls } from "../text.ts";
 
 export interface AddressOptions { allowLocal?: boolean }
 export const ADDRESS_MAX = 2_000;
+export const isLocalTest = (host: string): boolean => host === "127.0.0.1" || host.endsWith(".iamceo.test");
 
 const PRIVATE_NAME = /(?:^|\.)(?:localhost|local|localdomain|internal|intranet|lan|home|corp|test|invalid|example|onion|ts\.net|home\.arpa)$/;
 const isIp = (host: string): boolean => host.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(host);
+
+/** IP 주소이거나 이 Mac·집 안의 이름인가. 점이 없는 이름도 그렇게 본다. */
+export const isPrivateHost = (hostname: string): boolean => { const host = hostname.replace(/\.$/, ""); return !host.includes(".") || isIp(host) || PRIVATE_NAME.test(host); };
 
 /** 받을 수 있는 주소면 그 URL, 아니면 null. */
 export function siteUrl(raw: string, options: AddressOptions = {}): URL | null {
@@ -17,9 +21,9 @@ export function siteUrl(raw: string, options: AddressOptions = {}): URL | null {
   let url: URL;
   try { url = new URL(text); } catch { return null; }
   if (url.username || url.password) return null;
-  if (options.allowLocal && url.hostname === "127.0.0.1" && (url.protocol === "http:" || url.protocol === "https:")) return url;
+  if (options.allowLocal && isLocalTest(url.hostname) && (url.protocol === "http:" || url.protocol === "https:")) return url;
   const host = url.hostname.replace(/\.$/, "");
-  if (url.protocol !== "https:" || !host.includes(".") || isIp(host) || PRIVATE_NAME.test(host) || host !== url.hostname) return null;
+  if (url.protocol !== "https:" || isPrivateHost(host) || host !== url.hostname) return null;
   return url;
 }
 

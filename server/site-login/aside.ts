@@ -1,4 +1,4 @@
-// 0.4.0: 대화창에서 사이트 로그인 — 대표의 Mac 에 있는 Aside 브라우저를 부르는 곳은 여기뿐이다.
+// 0.5.0: 대화창에서 사이트 로그인 — 대표가 설정에서 Aside 를 고른 Mac 에서 Aside 브라우저를 부르는 곳은 여기뿐이다. 처음 값은 IAMCEO 브라우저(server/site-browser/)이고, 이것은 같은 포트(port.ts)의 두 번째 구현이다.
 //
 // 둘로 나눈다
 // - 쥔 세션(`aside mcp`): 탭을 열고, 주소와 칸의 종류를 읽고, 아이디를 넣고, 그림을 받고, 누른다. 비밀번호와 인증번호는 받지 않는다.
@@ -15,62 +15,7 @@ import { programEnv } from "../runner/env.ts";
 import { systemProcesses, type ProcessTable } from "../process-tree.ts";
 import type { SiteLoginInput } from "../../shared/types.ts";
 import { checkField, clearSecrets, focusOf, holdDialogs, lookFrame, mergeLooks, takeDialog, type FrameLook, type PageLook } from "./page-code.ts";
-
-/** 브라우저가 답하지 않거나 세션이 끝났다. 글에는 화면의 내용이 없다. */
-export class BrowserGone extends Error { constructor(what: string) { super(`브라우저가 답하지 않았습니다: ${what}`); } }
-
-/** 화면을 열지 못했다(인터넷이 끊김, 사이트가 답하지 않음). 세션은 살아 있다. 브라우저의 오류 화면을 사이트의 화면으로 읽으면 안 된다. */
-export class PageFailed extends BrowserGone { constructor() { super("화면을 열지 못함"); } }
-
-export type PutResult = "sent" | "none" | "moved" | "insecure" | "not_password" | "many" | "failed";
-export interface PutInput {
-  /** pw·code 는 칸을 찾아 넣고 로그인 단추까지 누른다. focus 는 초점이 있는 칸에 쓰기만 한다. */
-  field: "pw" | "code" | "focus";
-  mark: string;
-  origin: string;
-  onlyPassword?: boolean;
-  /** 한 자리씩 나뉜 칸이면 이어서 친다. */
-  boxes?: boolean;
-}
-export interface ViewShot {
-  image: string; origin: string; path: string;
-  focus: { origin: string; password: boolean } | null;
-  look: PageLook | null; popup: boolean; dialog: string | null;
-}
-
-/** busy 는 아직 끝나지 않은 요청이 있는가, requests 는 이 탭이 지금까지 보낸 요청 수(주소도 몸도 읽지 않는다). */
-export interface Seen { look: PageLook; busy: boolean; requests: number }
-
-/** 탭을 쥔 세션 하나. close 하면 그 세션이 연 탭이 모두 닫힌다. */
-export interface SiteTab {
-  /** 새 탭에 열고 그 탭을 지금 탭으로 삼는다. */
-  open(url: string): Promise<PageLook>;
-  /** 새 탭에 열어 보고 닫는다. 지금 탭은 그대로다. */
-  peek(url: string): Promise<PageLook>;
-  /** 지금 탭. 넘어가는 중이면 null. */
-  look(mark?: string): Promise<Seen | null>;
-  /** 표시된 아이디 칸에 넣는다. press 면 '다음'까지 누른다. */
-  fillId(input: { mark: string; origin: string; id: string; press: boolean }): Promise<PutResult>;
-  /** 비밀 값을 넣는다. 부른 쪽이 secret 을 지운다. */
-  put(input: PutInput, secret: Uint8Array): Promise<PutResult>;
-  /** 남은 비밀 칸을 비운다. */
-  clear(): Promise<void>;
-  size(width: number, height: number): Promise<void>;
-  shot(): Promise<ViewShot>;
-  /** 초점이 있는 칸에 표시를 단다. */
-  markFocus(mark: string): Promise<{ origin: string; password: boolean } | null>;
-  input(input: SiteLoginInput): Promise<void>;
-  /** 그 탭을 Aside 의 맨 앞에 보인다(대표가 눌렀을 때만). */
-  show(): Promise<void>;
-  close(): Promise<void>;
-}
-export interface SiteBrowser {
-  /** 이 Mac 에 있는가. 띄우지 않고 본다. */
-  available(): boolean;
-  session(): Promise<SiteTab>;
-  /** 다른 일이 브라우저를 쓰고 있으면 그 일의 폴더(모르면 빈 글), 아니면 null. */
-  busy(): Promise<{ folder: string } | null>;
-}
+import { BrowserGone, PageFailed, type BrowserReady, type PutInput, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "./port.ts";
 
 const MARK = "IAMCEO:";
 const OUTPUT_MAX = 24 * 1024 * 1024;
@@ -307,27 +252,32 @@ class AsideTab implements SiteTab {
   }
 }
 
-/** 브라우저가 없는 서버(시험, 끈 서버). */
-export const NO_BROWSER: SiteBrowser = { available: () => false, session: () => Promise.reject(new BrowserGone("Aside 가 없음")), busy: () => Promise.resolve(null) };
-
 export interface AsideOptions { bin?: string | null; env?: Record<string, string | undefined>; table?: ProcessTable; allowLocal?: boolean }
 
 export class AsideBrowser implements SiteBrowser {
-  private readonly bin: string | null;
+  private found: string | null;
+  private lookedAt = Date.now();
   private readonly env: Record<string, string>;
   private readonly table: ProcessTable;
   /** 이 서버가 띄운 것. 스스로를 '다른 작업'으로 보지 않는다. */
   private readonly own = new Set<number>();
   constructor(private readonly options: AsideOptions = {}) {
-    this.bin = options.bin === undefined ? findAside() : options.bin;
+    this.found = options.bin === undefined ? findAside() : options.bin;
     this.env = programEnv(options.env);
     this.table = options.table ?? systemProcesses;
   }
+  /** 서버를 켠 뒤에 깔거나 지우는 일이 있다. 파일이 있는지만 5초에 한 번 다시 본다. */
+  private get bin(): string | null {
+    if (this.options.bin === undefined && Date.now() - this.lookedAt > 5_000) { this.lookedAt = Date.now(); this.found = findAside(); }
+    return this.found;
+  }
   available(): boolean { return !!this.bin; }
+  prepare(): BrowserReady { return this.available() ? { ready: true } : { ready: false, problem: "no_aside" }; }
   private readonly track = (pid: number, on: boolean): void => { if (on) this.own.add(pid); else this.own.delete(pid); };
   async session(): Promise<SiteTab> {
-    if (!this.bin) throw new BrowserGone("Aside 가 없음");
-    const tab = new AsideTab(this.bin, this.env, !!this.options.allowLocal, this.track);
+    const { bin } = this;
+    if (!bin) throw new BrowserGone("Aside 가 없음");
+    const tab = new AsideTab(bin, this.env, !!this.options.allowLocal, this.track);
     try { return await tab.start(); } catch (error) { await tab.close(); throw error; }
   }
 

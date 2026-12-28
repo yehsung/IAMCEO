@@ -29,6 +29,8 @@ import os
     @ObservationIgnored private var landed: CFTimeInterval?
     /// 물들거나 날지 않는다. 내용이 놓이는 대로 옅어진다.
     @ObservationIgnored private(set) var quiet: Bool
+    /// 링크가 앱을 켰다면 그 링크가 여는 화면. 거기로 옮긴 뒤에 걷는다.
+    @ObservationIgnored private(set) var goal: GlanceDestination?
     /// 이번에 물들 아잉이: 지난번에 마지막으로 보던 것.
     @ObservationIgnored let picked: SecretaryCharacter
     /// 머리 아잉이의 중심, 화면 좌표. 머리가 없으면 nil.
@@ -64,9 +66,10 @@ import os
         defaults.set(character.rawValue, forKey: Self.characterKey)
     }
     /// 알림·위젯·링크로 들어왔다. 바로 그 내용이 보이게 걷는다.
-    func cut() {
+    func cut(to goal: GlanceDestination? = nil) {
         guard shown else { return }
         quiet = true
+        if let goal { self.goal = goal }
         if let stage { stage.cut() } else if hidesHead { quietly { hidesHead = false } }
     }
     /// 덮개가 옅어지는 동안 머리의 아잉이는 제자리에 있다.
@@ -90,7 +93,9 @@ import os
 extension NotificationAppDelegate {
     /// 창을 만들기 전에, 무엇이 앱을 켰는지 안다. 링크나 알림이면 물들이지 않는다(화면이 뜬 뒤에야 오는 onOpenURL 을 기다리면 그만큼 늦다).
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        if options.notificationResponse != nil || !options.urlContexts.isEmpty || !options.userActivities.isEmpty { LaunchIntro.shared.cut() }
+        if options.notificationResponse != nil || !options.urlContexts.isEmpty || !options.userActivities.isEmpty {
+            LaunchIntro.shared.cut(to: options.urlContexts.lazy.compactMap { GlanceDestination(url: $0.url) }.first)
+        }
         return UISceneConfiguration(name: session.configuration.name, sessionRole: session.role)
     }
 }
@@ -132,6 +137,11 @@ extension AppStore {
     func launchPlaced(head: Bool) -> Bool {
         guard bootstrap != nil else { return !isDemo && credentialRestore != .reading }
         return chatFirst ? head : true
+    }
+    /// 위젯·링크로 켰을 때, 그 화면으로 옮겼는가. 옮기기 전에 걷으면 지난 화면이 먼저 보였다가 넘어간다.
+    func launchArrived(_ goal: GlanceDestination?) -> Bool {
+        guard let goal = goal ?? pendingGlance, !isDemo, bootstrap != nil else { return true }
+        return routers.contains { $0.value.map { $0.destination == goal.screen(panels: $0.panels) } ?? false }
     }
 }
 
@@ -285,7 +295,7 @@ final class LaunchIntroView: UIView {
             guard let store else { intro.finish(); return }
             let placed = store.launchPlaced(head: intro.head != nil)
             // 내용이 놓이기 전에 걷으면 그동안 빈 화면이 보인다. 놓인 바로 다음 프레임에 걷는다.
-            if intro.quiet { if placed || now - began >= plan.limit { settle { fade(LaunchIntroMath.quiet) } }; return }
+            if intro.quiet { if placed && store.launchArrived(intro.goal) || now - began >= plan.limit { settle { fade(LaunchIntroMath.quiet) } }; return }
             // 놓였으면 바로 물들기 시작한다. 첫 화면의 남은 일은 물드는 동안 덮개 아래에서 끝난다.
             guard LaunchIntroMath.leaves(pressed: now - LaunchClock.pressed, shown: now - began, plan: plan, ready: placed) else { return }
             settle { intro.quiet ? fade(LaunchIntroMath.quiet) : fly(at: CACurrentMediaTime()) }
@@ -466,11 +476,11 @@ final class LaunchIntroView: UIView {
             change.timingFunction = CAMediaTimingFunction(name: .easeOut); change.isRemovedOnCompletion = false; change.fillMode = .both
             layer.add(change, forKey: key)
         }
-        let start = (position: place.position, size: place.transform, body: body.transform, shade: shade.opacity)
+        let start = (position: place.position, size: place.transform, body: body.transform, shade: shade.opacity, word: (word.presentation() ?? word).opacity)
         gone = true
         leaps = now
         let waiting = phase == .waiting
-        leave(.flying, at: now, for: duration, opens: duration * 0.5)
+        leave(.flying, at: now, for: duration, opens: LaunchIntroMath.quickOpens(duration, waits: start.word > Self.unseen))
         CATransaction.begin(); CATransaction.setDisableActions(true)
         finishWhenDone()
         if waiting { dress(store) }
@@ -478,28 +488,40 @@ final class LaunchIntroView: UIView {
         tint(at: now, for: duration)
         ease(look, "transform", Self.key, from: NSValue(caTransform3D: waiting ? look.transform : (look.presentation() ?? look).transform), to: NSValue(caTransform3D: CATransform3DIdentity))
         look.transform = CATransform3DIdentity
-        holder.position = to; holder.transform = Self.small; cover.opacity = 0
+        holder.position = to; holder.transform = Self.small
         ease(holder, "position", Self.key, from: NSValue(cgPoint: start.position), to: NSValue(cgPoint: to))
         ease(holder, "transform", Self.key + ".size", from: NSValue(caTransform3D: start.size), to: NSValue(caTransform3D: Self.small))
         ease(face, "transform", Self.key, from: NSValue(caTransform3D: start.body), to: Self.shape(LaunchIntroMath.Pose(), path: 1))
-        ease(cover, "opacity", Self.key + ".shown", from: start.shade, to: 0)
+        uncover(duration, word: start.word, shade: start.shade)
         CATransaction.commit()
     }
+
+    /// 이보다 옅으면 글자가 없는 것으로 본다.
+    private static let unseen: Float = 0.01
+    /// 바로 걷기: 글자를 먼저 없애고 덮개를 걷는다. 둘을 한 번에 걸어, 걸리는 때가 늦어져도 순서가 바뀌지 않는다.
+    private func uncover(_ duration: Double, word left: Float, shade: Float) {
+        let waits = left > Self.unseen
+        word.opacity = 0; cover.opacity = 0
+        word.add(keyframes("opacity", duration, samples { Double(left) * LaunchIntroMath.wordLeft($0 * duration) }), forKey: Self.key + ".shown")
+        cover.add(keyframes("opacity", duration, samples { Double(shade) * LaunchIntroMath.coverLeft($0 * duration, of: duration, waits: waits) }), forKey: Self.key + ".shown")
+    }
+    /// 지금 화면에 보이는 덮개와 글자의 진하기(시험).
+    var covering: (cover: Float, word: Float) { ((cover.presentation() ?? cover).opacity, (word.presentation() ?? word).opacity) }
 
     /// 날아갈 자리가 없거나 서둘러 들어갈 때: 제자리에서 옅어진다. 물들고 나서(`delay`) 걷힐 때만 살짝 커진다.
     private func fade(_ duration: Double, after delay: Double = 0) {
         guard phase != .fading else { return }
-        let now = CACurrentMediaTime()
-        leave(.fading, at: now, for: delay + duration, opens: delay + duration * 0.5)
+        let now = CACurrentMediaTime(), shown = covering
+        leave(.fading, at: now, for: delay + duration, opens: delay > 0 ? delay + duration * 0.5 : LaunchIntroMath.quickOpens(duration, waits: shown.word > Self.unseen))
         intro.showHead()
         #if DEBUG
         LaunchMeter.mark("intro-fade")
         #endif
         CATransaction.begin(); CATransaction.setDisableActions(true)
         finishWhenDone()
-        var parts: [(CALayer, Double)] = [(holder, 0.7), (cover, 1.0)]
-        // 글자는 물드는 동안 먼저 사라지고 있다. 물들지 않고 걷을 때만 아잉이와 함께 옅어진다.
-        if delay == 0 { parts.append((word, 0.7)) }
+        var parts: [(CALayer, Double)] = [(holder, 0.7)]
+        // 물들고 걷을 때는 글자가 물드는 동안 먼저 사라지고 있다.
+        if delay > 0 { parts.append((cover, 1)) } else { uncover(duration, word: shown.word, shade: shown.cover) }
         for (part, quick) in parts {
             let change = CABasicAnimation(keyPath: "opacity")
             change.fromValue = part.presentation()?.opacity ?? part.opacity; change.toValue = 0; change.duration = duration * quick

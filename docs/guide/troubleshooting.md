@@ -103,6 +103,16 @@ git 프로젝트면 팀장마다 `.worktrees/<이름>`에 작업 폴더를 따�
 
 작업 폴더를 만드는 일 자체에 문제가 있으면 `IAMCEO_WORKTREES=0` 환경 변수를 주고 서버를 다시 시작해 잠시 멈출 수 있습니다. 이미 있는 작업 폴더와 거기서 일하던 팀장은 그대로입니다.
 
+### 사이트 로그인 카드에서 브라우저를 받지 못했다고 한다
+
+사이트 로그인을 처음 쓸 때 Mac이 구글에서 전용 브라우저(Chrome for Testing, 약 200MB)를 한 번 받습니다. 받지 못하면 카드에 이유가 나오고, 해결되면 저절로 다시 받습니다.
+
+- **저장 공간이 모자란다**: Mac의 남은 공간이 3GB 이상이어야 합니다.
+- **인터넷에서 받지 못했다**: Mac의 인터넷 연결을 확인합니다. 회사망이라면 `googlechromelabs.github.io`와 `storage.googleapis.com`에, 팀이 웹 일을 할 때는 `github.com`과 `release-assets.githubusercontent.com`에도 연결할 수 있어야 합니다. 구글 주소가 막혀 있으면 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/)을 다른 곳에서 받아 Mac에 두고, `IAMCEO_BROWSER_PATH` 환경 변수에 그 앱의 실행 파일 경로(`….app/Contents/MacOS/…`)를 적어 서버를 다시 시작합니다. 평소 쓰는 Chrome이나 Edge의 경로는 받지 않습니다.
+- **로그인을 막는 사이트가 있다**: 자동으로 조종하는 브라우저에서 로그인을 막는 사이트가 있습니다. 설정 → 일반 → '웹 일에 쓸 브라우저'에서 Aside나 직접 정한 브라우저로 바꿀 수 있습니다.
+
+'웹 일에 쓸 브라우저'에 Chrome이나 Edge가 없는 것은, 요즘 Chrome이 평소 쓰는 프로필을 다른 프로그램이 조종하지 못하게 막기 때문입니다. Claude in Chrome 같은 확장으로 쓰고 있다면 '직접 정하기'에 그 이름을 적습니다.
+
 ### 앱과 서버의 버전이 맞지 않는다
 
 앱과 서버가 실제로 맞지 않을 때만 앱에 안내가 뜹니다. 두 가지를 구분해 보여 줍니다.

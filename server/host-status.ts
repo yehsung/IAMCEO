@@ -19,7 +19,7 @@ export const CPU_SAMPLE_STALE_MS = 60_000;
 export const CPU_COLD_WINDOW_MS = 500;
 
 const VM_STAT = ["/usr/bin/vm_stat"];
-const PRESSURE = ["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"];
+export const MEMORY_PRESSURE = ["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"];
 const SWAP = ["/usr/sbin/sysctl", "-n", "vm.swapusage"];
 const BATTERY = ["/usr/bin/pmset", "-g", "batt"];
 
@@ -212,7 +212,7 @@ export class HostStatusReader {
     const [usagePct, vmStat, pressure, swap, battery] = await Promise.all([
       this.cpuUsage(),
       deps.run(VM_STAT),
-      deps.run(PRESSURE),
+      deps.run(MEMORY_PRESSURE),
       deps.run(SWAP),
       deps.run(BATTERY),
     ]);

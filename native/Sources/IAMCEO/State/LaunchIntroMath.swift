@@ -54,6 +54,20 @@ enum LaunchIntroMath {
     /// 아래쪽 글자의 진하기. 물드는 끝에 사라져, 드러나는 화면의 입력칸·탭 막대와 겹치지 않는다.
     static func word(_ t: Double, plan: Plan) -> Double { 1 - smooth((t - plan.tint * 0.45) / (plan.tint * 0.5)) }
 
+    // MARK: 바로 걷기
+
+    /// 물들지 않고 바로 걷을 때(누르기, 알림·링크, 동작 줄이기) 글자가 먼저 사라지는 시간(초). 덮개는 그 뒤에 걷혀, 글자가 드러나는 탭 막대와 겹치지 않는다.
+    static let wordOut = 0.03
+    /// 바로 걷기 시작한 지 `t` 초 뒤, 글자의 남은 몫.
+    static func wordLeft(_ t: Double) -> Double { min(1, max(0, 1 - t / wordOut)) }
+    /// 바로 걷기 시작한 지 `t` 초 뒤, 덮개의 남은 몫. 글자가 이미 없으면 기다리지 않는다(`waits`). 전체 길이는 어느 쪽이든 `duration` 이다.
+    static func coverLeft(_ t: Double, of duration: Double, waits: Bool) -> Double {
+        let lag = waits ? wordOut : 0, u = min(1, max(0, (t - lag) / (duration - lag)))
+        return (1 - u) * (1 - u)
+    }
+    /// 바로 걷을 때 누름을 아래 화면에 넘기는 때: 누를 것이 보이기 시작한 뒤다.
+    static func quickOpens(_ duration: Double, waits: Bool) -> Double { let lag = waits ? wordOut : 0; return lag + (duration - lag) * 0.4 }
+
     /// 뒤의 빛이 물드는 색(0~255). 몸에서 가장 눈에 띄는 색을 빛처럼 밝힌 것이다.
     struct Tone: Equatable {
         let red, green, blue: Double

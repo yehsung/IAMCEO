@@ -1,9 +1,10 @@
-// 사이트 로그인 시험이 함께 쓰는 가짜 사이트와 가짜 브라우저. 진짜 Aside 는 부르지 않는다(진짜로 돌려 보는 것은 scripts/site-login-smoke.ts).
+// 사이트 로그인 시험이 함께 쓰는 가짜 사이트와 가짜 브라우저. 진짜 브라우저는 띄우지 않는다(진짜로 돌려 보는 것은 scripts/site-login-smoke.ts).
 import { createHash } from "node:crypto";
 import type { Member, SiteLoginInput, SiteLoginState, SiteLoginSubmitHead } from "../shared/types.ts";
 import { startServer } from "../server/http.ts";
 import { ApiError } from "../server/store.ts";
-import { PageFailed, type PutInput, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "../server/site-login/aside.ts";
+import { PageFailed, type BrowserProblem, type BrowserReady, type PutInput, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "../server/site-login/port.ts";
+import type { SiteLoginTimings } from "../server/site-login/sessions.ts";
 import type { PageLook } from "../server/site-login/page-code.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
@@ -29,7 +30,14 @@ export class FakeSite implements SiteBrowser {
   after: (() => PageLook) | null = null;
   login = (): PageLook => this.signed ? page(DATA, { logout: true }) : signIn();
   data = (): PageLook => this.signed ? page(DATA, { logout: true }) : signIn();
-  work: { folder: string } | null = null;
+  /** 브라우저의 준비. 받는 중이면 done(problem) 으로 끝난 것을 알린다. */
+  ready: BrowserReady = { ready: true };
+  private heard: ((problem: BrowserProblem | null) => void)[] = [];
+  /** 로그인 상태를 남기라고 한 번 수, 그때 살아 있던 탭 수. */
+  kept: number[] = [];
+  windowed = false;
+  /** 사이트가 되묻는 창을 띄워 멈춰 있다. */
+  asking = false;
   puts: { input: PutInput; digest: string }[] = [];
   /** 넣는 호출에 건네진 바이트. 끝난 뒤 0 인지 본다. */
   handed: Uint8Array[] = [];
@@ -48,8 +56,15 @@ export class FakeSite implements SiteBrowser {
   opening: Promise<void> | null = null;
   /** Mac 의 인터넷이 끊겼다. */
   offline = false;
+  /** 다른 작업이 쓰는 중(Aside). */
+  busyAt: { folder: string } | null = null;
+  async busy() { return this.busyAt; }
   available() { return this.here; }
-  async busy() { return this.work; }
+  prepare() { this.prepared++; return this.ready; }
+  prepared = 0;
+  onSettled(heard: (problem: BrowserProblem | null) => void) { this.heard.push(heard); }
+  done(problem: BrowserProblem | null = null) { this.ready = problem ? { ready: false, problem } : { ready: true }; for (const heard of this.heard) heard(problem); }
+  async keep() { this.kept.push(this.live); }
   visit(url: string): PageLook { if (this.offline) throw new PageFailed(); this.opened.push(url); return url === DATA ? this.data() : this.login(); }
   async session(): Promise<SiteTab> { await this.opening; this.live++; return new FakeTab(this); }
 }
@@ -85,6 +100,7 @@ class FakeTab implements SiteTab {
     return "sent";
   }
   async clear() {}
+  asking() { return this.site.asking; }
   async size() {}
   async shot(): Promise<ViewShot> { return { image: "anBlZw==", origin: this.now!.origin, path: this.now!.path, focus: this.site.focus, look: this.now, popup: false, dialog: null, ...this.site.view }; }
   async markFocus() { return this.site.focus; }
@@ -96,9 +112,12 @@ class FakeTab implements SiteTab {
 export const codeOf = async (work: () => unknown): Promise<string | null> => { try { await work(); return null; } catch (e) { return (e as ApiError).code ?? `던짐: ${(e as Error).message}`; } };
 
 /** 비서 모드 프로젝트에 팀장 하나. 브라우저는 가짜, 저장소·전달·도구·카드는 진짜다. */
-export async function loginFixture(opts: { site?: FakeSite; now?: () => number } = {}) {
+export async function loginFixture(opts: { site?: FakeSite; aside?: FakeSite; now?: () => number; timings?: SiteLoginTimings } = {}) {
   const site = opts.site ?? new FakeSite();
-  const t = await secretaryOn({ siteLogin: { browser: site, now: opts.now, timings: { pollMs: 1, frameMs: 1 } } });
+  /** 이 Mac 의 알림(제목·본문). */
+  const notices: { title: string; body: string }[] = [];
+  const t = await secretaryOn({ notifier: (title, body) => { notices.push({ title, body }); }, siteLogin: { browser: site, ...(opts.aside ? { aside: opts.aside } : {}), now: opts.now, timings: { pollMs: 1, frameMs: 1, ...opts.timings } } });
+  t.store.patchSettings({ notifyMac: true });
   const lead = await withWorker(t, "자료 정리", "data"), logins = t.orch.siteLogins;
   const ask = (args: Record<string, unknown> = {}, member: Member = lead) => t.call(member, "site_login", { login_url: LOGIN, return_url: DATA, reason: "거래 자료 내려받기", ...args });
   const cards = () => t.store.listOpenDecisions(t.project.id).filter(d => d.siteLogin);
@@ -106,7 +125,7 @@ export async function loginFixture(opts: { site?: FakeSite; now?: () => number }
   const settle = async (id: string): Promise<SiteLoginState> => { await logins.idle(); return logins.state(id); };
   const submit = async (id: string, value: string, more: Partial<SiteLoginSubmitHead> = {}) => { const s = await logins.state(id); return logins.submit(id, { attempt: s.attempt, origin: s.origin, kind: "password", id: WHO, confirmNew: true, ...more }, bytes(value)); };
   const send = async (id: string, value: string, more: Partial<SiteLoginSubmitHead> = {}) => { await submit(id, value, more); return settle(id); };
-  return { ...t, site, lead, logins, ask, cards, card, settle, submit, send };
+  return { ...t, notices, site, lead, logins, ask, cards, card, settle, submit, send };
 }
 export type LoginFixture = Awaited<ReturnType<typeof loginFixture>>;
 
@@ -115,6 +134,7 @@ export async function loginApi(t: LoginFixture) {
   const server = await startServer({ config: t.config, store: t.store, bus: t.bus, orch: t.orch, detectHosts: () => [] });
   const base = `http://127.0.0.1:${server.port}`, auth = { Authorization: "Bearer code" };
   return {
+    base,
     stop: () => server.stop(),
     call: (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => fetch(base + path, { method, headers: { ...auth, ...headers, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }),
     raw: (path: string, head: unknown, secret: string, headers: Record<string, string> = {}) => fetch(base + path, { method: "POST", headers: { ...auth, "content-type": "application/octet-stream", ...headers }, body: bytes(`${typeof head === "string" ? head : JSON.stringify(head)}\n${secret}`) }),

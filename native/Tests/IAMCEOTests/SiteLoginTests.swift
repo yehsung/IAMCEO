@@ -6,7 +6,7 @@ import XCTest
 /// 0.4.0 대화창에서 사이트 로그인: 모양 읽기, 비밀 값의 몸, 비우는 때, 다시 보내지 않기, 화면 보기, 견본 서버.
 @MainActor
 final class SiteLoginTests: XCTestCase {
-    private let card = DecisionSiteLogin(origin: "https://go.example.kr", host: "go.example.kr", domain: "example.kr", reason: "자료 받기", by: "지도 자료",
+    private let card = DecisionSiteLogin(origin: "https://go.example.kr", host: "go.example.kr", domain: "example.kr", reason: "자료 받기",
                                          fields: .init(id: true, password: true), state: .asked)
     private func state(_ phase: SiteLoginState.Phase = .ready, _ reason: SiteLoginState.Reason? = nil, attempt: String = "a1",
                        host: String = "go.example.kr", change: (inout SiteLoginState) -> Void = { _ in }) -> SiteLoginState {
@@ -121,6 +121,69 @@ final class SiteLoginTests: XCTestCase {
         XCTAssertEqual(count, 1, "비어도 저절로 넣지 않는다")
     }
 
+    /// Mac 이 전용 브라우저를 받는 동안: 칸을 그리지 않고, 모습을 저절로 다시 묻고, 다 받으면 칸이 나온다.
+    func testPreparingShowsProgressWithoutFields() async throws {
+        let json = #"{"id":"d","phase":"preparing","attempt":"a1","origin":"https://go.example.kr","host":"go.example.kr","domain":"example.kr","fields":{"id":true,"password":true},"wrong":0,"progress":{"percent":42}}"#
+        let server = FakeSiteLogin(try JSONDecoder().decode(SiteLoginState.self, from: Data(json.utf8))), model = await filled(server)
+        XCTAssertEqual(model.stage, .preparing); XCTAssertFalse(model.canSubmit); XCTAssertEqual(model.pollSeconds, 2)
+        XCTAssertEqual(model.line?.tone, .working); XCTAssertTrue(model.line?.text.contains("42%") == true)
+        await model.submit(server)
+        let sent = await server.submits
+        XCTAssertTrue(sent.isEmpty)
+        await server.set(state(.preparing, .noSpace)); await model.refresh(server)
+        XCTAssertEqual(model.line?.tone, .warning); XCTAssertTrue(model.line?.text.contains("3GB") == true); XCTAssertEqual(model.pollSeconds, 10)
+        await server.set(state(attempt: "a2")); await model.refresh(server)
+        XCTAssertEqual(model.stage, .form); XCTAssertNil(model.pollSeconds)
+    }
+
+    /// Aside 를 골랐는데 그 Mac 에 없다: 칸을 그리지 않고, 저절로 바꾸지 않는다.
+    func testMissingAsideOffersTheSwitch() async {
+        let server = FakeSiteLogin(state(.preparing, .noAside) { $0.browser = .aside }), model = await filled(server)
+        XCTAssertEqual(model.stage, .preparing); XCTAssertTrue(model.asideMissing); XCTAssertFalse(model.canSubmit); XCTAssertEqual(model.pollSeconds, 10)
+        XCTAssertEqual(model.line?.tone, .warning); XCTAssertTrue(model.line?.text.contains("Aside") == true)
+        model.report("바꾸지 못함")
+        XCTAssertEqual(model.line?.detail, "바꾸지 못함", "누른 것이 안 된 까닭도 보인다")
+        await server.set(state(attempt: "a2")); await model.refresh(server)
+        XCTAssertEqual(model.browser, .own); XCTAssertEqual(model.stage, .form); XCTAssertFalse(model.asideMissing)
+    }
+
+    /// 다 받은 뒤 화면을 여는 동안과, 받을 것이 없는 Aside 에서는 받는 중이라고 말하지 않는다.
+    func testOpeningThePageIsNotADownload() async {
+        for next in [state(.preparing) { $0.progress = .init(percent: 100) }, state(.preparing) { $0.browser = .aside; $0.progress = .init(percent: 40) }] {
+            let model = SiteLoginModel(id: "d", card: card)
+            await model.refresh(FakeSiteLogin(next))
+            XCTAssertEqual(model.line?.text, "로그인 화면을 여는 중이에요"); XCTAssertEqual(model.stage, .preparing)
+        }
+    }
+
+    /// 직접 정한 브라우저: 서버가 넣을 수 없으므로 상태를 읽기 전에도 칸을 보이지 않고, 누르면 그대로 끝난다.
+    func testChosenBrowserIsSignedInByHand() async {
+        var mine = card
+        mine.browser = .custom("내 브라우저")
+        let server = FakeSiteLogin(state { $0.browser = .custom("내 브라우저") }), model = SiteLoginModel(id: "d", card: mine)
+        model.loginID = "kim"; model.password = "pw"
+        XCTAssertEqual(model.stage, .byHand); XCTAssertFalse(model.canSubmit)
+        XCTAssertEqual(model.line?.text, "Mac의 내 브라우저에서 로그인한 뒤 '로그인했어요'를 눌러 주세요")
+        await model.refresh(server)
+        XCTAssertEqual(model.stage, .byHand); XCTAssertNil(model.pollSeconds)
+        await server.set(state(.done)); await model.check(server)
+        let checks = await server.checks, sent = await server.submits
+        XCTAssertEqual(checks, [false]); XCTAssertTrue(sent.isEmpty); XCTAssertEqual(model.stage, .done)
+    }
+
+    /// 카드의 글은 고른 브라우저에 맞는 말만 한다.
+    func testWordsFollowTheChosenBrowser() async {
+        XCTAssertFalse(SiteLoginText.promise(.own).contains("Aside")); XCTAssertTrue(SiteLoginText.promise(.own).contains("저장하지 않고"))
+        XCTAssertFalse(SiteLoginText.promise(.aside).contains("저장하지 않"), "Aside 가 저장하지 않는다고 말하지 않는다")
+        XCTAssertTrue(SiteLoginText.viewOnly(.insecure, .aside).contains("Aside")); XCTAssertFalse(SiteLoginText.viewOnly(.insecure).contains("Aside"))
+        let server = FakeSiteLogin(state { $0.browser = .aside }), model = SiteLoginModel(id: "d", card: card)
+        await model.show(server)
+        XCTAssertEqual(model.stage, .form); XCTAssertTrue(model.line?.text.contains("Aside") == true)
+        let own = FakeSiteLogin(state()), other = SiteLoginModel(id: "d", card: card)
+        await other.show(own)
+        XCTAssertTrue(other.line?.text.contains("Google Chrome for Testing") == true)
+    }
+
     func testAnotherAddressErasesAndIsNotSent() async {
         let server = FakeSiteLogin(state()), model = await filled(server)
         await server.answer(.failure(APIError(status: 409, message: "", code: "site_login_moved")))
@@ -211,6 +274,8 @@ final class SiteLoginTests: XCTestCase {
         let server = FakeSiteLogin(state()), model = await filled(server)
         model.leftApp()
         XCTAssertEqual(model.password, ""); XCTAssertEqual(model.notice, .cleared); XCTAssertEqual(model.loginID, " kim ")
+        // 지운 것만 말한다: 아이디는 남아 있다.
+        XCTAssertEqual(model.line?.text, String(localized: "화면을 벗어나서 보안을 위해 비밀번호를 지웠어요. 다시 입력해 주세요"))
         model.password = "a"; XCTAssertNil(model.notice)
         model.hideDelay = .milliseconds(20)
         // 목록이 카드를 잠깐 떼었다 붙인 때에는 남는다.
@@ -222,6 +287,13 @@ final class SiteLoginTests: XCTestCase {
         model.password = "b"
         await server.set(state(.done)); await model.refresh(server)
         XCTAssertEqual(model.password, ""); XCTAssertEqual(model.loginID, ""); XCTAssertEqual(model.stage, .done)
+    }
+
+    func testLeavingTheCodeCardSaysTheCodeWasErased() async {
+        let server = FakeSiteLogin(state(.code)), model = await filled(server)
+        model.code = "123456"; model.leftApp()
+        XCTAssertEqual(model.stage, .code); XCTAssertEqual(model.code, "")
+        XCTAssertEqual(model.line?.text, String(localized: "화면을 벗어나서 보안을 위해 인증번호를 지웠어요. 다시 입력해 주세요"))
     }
 
     func testAnotherServerForgetsEverything() {
@@ -371,8 +443,10 @@ final class SiteLoginTests: XCTestCase {
             let model = SiteLoginModel(id: id, card: card)
             await model.refresh(api)
             let wanted: SiteLoginStage = switch kind {
-            case .ready, .new, .idonly, .password, .wrong, .wrong2, .expired, .failed, .busy, .moved, .long, .lost, .codeflow, .manual: .form
-            case .locked, .keypad, .captcha, .noform: .page
+            case .ready, .new, .idonly, .password, .wrong, .wrong2, .expired, .failed, .busy, .moved, .long, .lost, .codeflow, .manual, .aside: .form
+            case .locked, .keypad, .captcha, .noform, .asideinsecure: .page
+            case .preparing, .updating, .nospace, .nointernet, .nobrowser, .noaside: .preparing
+            case .byhand: .byHand
             case .sending, .checking: .working
             case .code, .wrongcode: .code
             case .unsure, .stillout, .change, .blocked: .unsure

@@ -87,7 +87,7 @@ export const untilUrgent = (t: { orch: Orchestrator }, cond: () => boolean, labe
  *   서버의 옛 프로젝트다: 전환은 시험이 부른다.
  * - secretaryOn: 운영의 새 프로젝트. 만들 때부터 비서와 일한다(born). secretaryAlways: false 를 넘기면 0.3.x 처럼 비서를 켠 프로젝트다.
  */
-export function setup(opts: { /** 만들 때부터 비서와 일하는 프로젝트의 비서 AI. */ born?: CliProvider; timings?: Partial<OrchestratorTimings>; runnerEnabled?: boolean; settingRows?: Record<string, unknown>; siteLogin?: OrchestratorDeps["siteLogin"]; secretaryAlways?: boolean } = {}) {
+export function setup(opts: { /** 만들 때부터 비서와 일하는 프로젝트의 비서 AI. */ born?: CliProvider; timings?: Partial<OrchestratorTimings>; runnerEnabled?: boolean; settingRows?: Record<string, unknown>; siteLogin?: OrchestratorDeps["siteLogin"]; notifier?: OrchestratorDeps["notifier"]; secretaryAlways?: boolean } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-sec2-")));
   const work = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-sec2-work-")));
   const env = { IAMCEO_HOME: home, IAMCEO_PORT: "0" };
@@ -106,7 +106,7 @@ export function setup(opts: { /** 만들 때부터 비서와 일하는 프로젝
   // 0.3.1(C2): 비서가 받는 대표 글 모으기(0.6초)는 이 틀에서 끈다(모으기 시험은 secretaryChat 을 넘겨 켠다). 나머지 비서 대화 동작은 기본값이다.
   // 재실측 문제 14: 준비 턴(prepTurn, 운영 기본 켬)도 이 틀에서는 끈다(띄울 때마다 보이지 않는 턴이 하나 더 돈다). 준비 턴 시험은 prepTurn: true 를 넘긴다.
   // 시험이 넘긴 secretaryChat 은 이 기본 위에 얹는다.
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), siteLogin: opts.siteLogin, secretaryAlways: opts.secretaryAlways ?? false, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings, secretaryChat: { gatherMs: 0, prepTurn: false, ...opts.timings?.secretaryChat } } });
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), siteLogin: opts.siteLogin, notifier: opts.notifier, secretaryAlways: opts.secretaryAlways ?? false, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings, secretaryChat: { gatherMs: 0, prepTurn: false, ...opts.timings?.secretaryChat } } });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시범 웹", cwd: work, runnerEnabled: opts.runnerEnabled ?? true });
   if (opts.born) orch.adoption.created(project.id, opts.born);

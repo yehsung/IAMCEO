@@ -103,6 +103,16 @@ In a git project each staff member gets a work folder at `.worktrees/<name>`. Wh
 
 If making the folders is itself the problem, restart the server with the environment variable `IAMCEO_WORKTREES=0` to stop making new folders for now. Existing folders, and the staff working in them, stay as they are.
 
+### The website sign-in card says the browser could not be downloaded
+
+The first time you use website sign-in, your Mac downloads a separate browser (Chrome for Testing, about 200 MB) from Google. If that fails, the card shows why, and the download starts again by itself once the problem is solved.
+
+- **Not enough storage**: keep at least 3 GB free on the Mac.
+- **Could not download**: check the Mac's internet connection. On a company network, it must be able to reach `googlechromelabs.github.io` and `storage.googleapis.com`, and for the team's web work also `github.com` and `release-assets.githubusercontent.com`. If the Google addresses are blocked, download [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) elsewhere, put it on the Mac, set the `IAMCEO_BROWSER_PATH` environment variable to the app's executable (`….app/Contents/MacOS/…`), and restart the server. The path of the Chrome or Edge you normally use is not accepted.
+- **A site refuses the sign-in**: some sites block sign-in from automated browsers. Under Settings → General → "Browser for web tasks", you can switch to Aside or a browser you name yourself.
+
+Chrome and Edge are not listed under "Browser for web tasks" because recent versions of Chrome don't let other programs control your everyday profile. If you use an extension such as Claude in Chrome, enter its name under "Choose your own".
+
 ### The app and the server do not match
 
 The app shows a notice only when the two really do not match, and it tells the two cases apart:

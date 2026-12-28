@@ -55,6 +55,9 @@ import checksPm from "./roles/parts/checks-pm.md" with { type: "text" };
 import checksWorker from "./roles/parts/checks-worker.md" with { type: "text" };
 import flowGithub from "./roles/parts/github.md" with { type: "text" };
 import flowSiteLogin from "./roles/parts/site-login.md" with { type: "text" };
+import flowSiteLoginOwn from "./roles/parts/site-login-own.md" with { type: "text" };
+import flowSiteLoginAside from "./roles/parts/site-login-aside.md" with { type: "text" };
+import flowSiteLoginCustom from "./roles/parts/site-login-custom.md" with { type: "text" };
 import flowSiteLoginTalk from "./roles/parts/site-login-secretary.md" with { type: "text" };
 import flowInterject from "./roles/parts/interject.md" with { type: "text" };
 import flowPrograms from "./roles/parts/programs.md" with { type: "text" };
@@ -100,6 +103,8 @@ export interface RoleVars {
   CHECKS?: boolean;
   /** 0.4.0: 이 프로젝트에서 듣는 새 기능(project-flow.ts flowRoles). 켜진 것의 조각(FLOW_PARTS)만 붙는다. 없으면 지침은 글자 하나 바뀌지 않는다. */
   FLOW?: Partial<Record<FlowPart, boolean>>;
+  /** 0.5.0: 대표가 적은 브라우저 이름(siteLoginCustom 조각에만 들어간다. 규칙은 site-login/chosen.ts browserName). */
+  WEB_BROWSER?: string;
   /** 0.4.0(S1): 이 세션의 중간 전달 코드(interject.ts). 훅을 들고 뜬 Claude 세션에만 있다. 없으면 FLOW.interject 가 켜져 있어도 그 조각을 붙이지 않는다. */
   INTERJECT_CODE?: string;
   /** 0.4.0: 대표를 부르는 이름(owner-address.ts). 이름을 바꾼 서버의, 대표에게 직접 말하는 세션에만 있다. 없으면 지침은 글자 하나 바뀌지 않는다. */
@@ -318,7 +323,7 @@ export function worktreeRulesText(kind: RoleKey, vars: Pick<RoleVars, "WORKTREE"
  * 0.4.0 새 기능의 조각과 받는 역할. 기능 갈래는 자기 md 에 글을 쓰기만 하면 된다: 비어 있는 조각은 붙이지 않는다.
  * 비서 지침은 늘리지 않는다. 어느 템플릿에도 넣지 않으므로 기본 규칙의 지문(roleBaseHash)은 그대로다.
  */
-export type FlowPart = "interject" | "provisional" | "programs" | "macFlow" | "github" | "siteLogin" | "siteLoginTalk";
+export type FlowPart = "interject" | "provisional" | "programs" | "macFlow" | "github" | "siteLogin" | "siteLoginOwn" | "siteLoginAside" | "siteLoginCustom" | "siteLoginTalk";
 const FLOW_PARTS: Readonly<Record<FlowPart, { text: string; kinds: readonly RoleKey[] }>> = {
   interject: { text: flowInterject, kinds: ["conductor", "pm", "worker"] },
   provisional: { text: flowProvisional, kinds: ["conductor", "pm", "worker"] },
@@ -326,6 +331,10 @@ const FLOW_PARTS: Readonly<Record<FlowPart, { text: string; kinds: readonly Role
   macFlow: { text: flowMac, kinds: ["conductor", "pm"] },
   github: { text: flowGithub, kinds: ["conductor", "pm"] },
   siteLogin: { text: flowSiteLogin, kinds: ["pm", "worker"] },
+  // 0.5.0: 웹 일에 쓸 브라우저(Settings.webBrowser)에 맞는 것 하나만 켜진다.
+  siteLoginOwn: { text: flowSiteLoginOwn, kinds: ["pm", "worker"] },
+  siteLoginAside: { text: flowSiteLoginAside, kinds: ["pm", "worker"] },
+  siteLoginCustom: { text: flowSiteLoginCustom, kinds: ["pm", "worker"] },
   siteLoginTalk: { text: flowSiteLoginTalk, kinds: ["secretary"] },
 };
 /** 켜진 기능의 조각 글(적힌 순서). */
@@ -628,7 +637,7 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   // 0.3.5: 자동 검사 조각. 작업본 조각 뒤, 보고 언어 줄 앞.
   if (vars.CHECKS && (kind === "worker" || kind === "pm")) rendered = `${rendered.trimEnd()}\n\n${ROLE_PARTS[kind === "pm" ? "checks-pm" : "checks-worker"]!.trimEnd()}\n`;
   // 0.4.0: 켜진 새 기능의 조각. 자동 검사 조각 뒤, 보고 언어 줄 앞.
-  const flow = flowPartsText(kind, vars.FLOW?.interject && !vars.INTERJECT_CODE ? { ...vars.FLOW, interject: false } : vars.FLOW).replaceAll("{{INTERJECT_CODE}}", vars.INTERJECT_CODE ?? "");
+  const flow = flowPartsText(kind, vars.FLOW?.interject && !vars.INTERJECT_CODE ? { ...vars.FLOW, interject: false } : vars.FLOW).replaceAll("{{INTERJECT_CODE}}", vars.INTERJECT_CODE ?? "").replaceAll("{{WEB_BROWSER}}", () => vars.WEB_BROWSER ?? "");
   if (flow) rendered = `${rendered.trimEnd()}\n\n${flow}\n`;
   // 0.4.0: 본사 비서의 말하는 법. 예약 도구가 없는 서버면 예약 줄을 뺀다.
   if (vars.HQ_SECRETARY && kind === "root") rendered = `${rendered.trimEnd()}\n\n${hqSecretary.trimEnd().split("\n").filter((line) => vars.SCHEDULE || !line.includes("`schedule`")).join("\n")}\n`;

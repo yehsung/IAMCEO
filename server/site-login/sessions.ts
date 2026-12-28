@@ -1,5 +1,5 @@
-// 0.4.0: 대화창에서 사이트 로그인. 팀장이 로그인 화면에서 막히면 대표에게 카드로 묻고, 대표가 넣은 값을 이 Mac 의 Aside 에 한 번 넣고, 됐는지 확인해 팀장을 깨운다.
-// 브라우저는 aside.ts, 됐는지 정하는 규칙은 judge.ts, 주소는 address.ts, 카드의 답은 cards/site-login.ts. 설계는 docs/spec.md 의 '사이트 로그인'.
+// 0.5.0: 대화창에서 사이트 로그인. 팀장이 로그인 화면에서 막히면 대표에게 카드로 묻고, 대표가 넣은 값을 고른 브라우저(처음 값은 IAMCEO 브라우저)에 한 번 넣고, 됐는지 확인해 팀장을 깨운다.
+// 브라우저는 server/site-browser/ 와 aside.ts(모양은 port.ts, 고르기는 chosen.ts), 됐는지 정하는 규칙은 judge.ts, 주소는 address.ts, 카드의 답은 cards/site-login.ts. 설계는 docs/spec.md 의 '사이트 로그인'.
 //
 // 지키는 것
 // - 비밀 값(비밀번호·인증번호·화면 보기에서 넣는 글)은 바이트로만 받아 put 에 넘기고 바로 0 으로 덮는다. 글자로 바꾸지 않고, 상태·기록·DB·오류에 싣지 않는다.
@@ -9,53 +9,67 @@
 // - 상태는 메모리에만 둔다. 서버가 다시 켜지면 카드는 처음부터이고, 틀린 시각과 결과를 모르는 시각만 카드에 남아 24시간 동안 이어 센다.
 // - 비밀번호를 넣기 바로 앞에 그 시각을 먼저 적고, 넣지 않은 것이 분명하거나 맞았을 때만 지운다. 결과를 듣지 못한 것도 틀린 것과 함께 센다.
 // - 살아 있는 로그인은 하나다. 카드가 닫히거나 시간이 지나면 탭을 닫는다.
+// - 대표가 이름을 적은 브라우저(custom)는 서버가 모른다. 카드에 칸이 없고, 아무 값도 받지 않으며, 대표의 누름을 그대로 믿는다(owner_said).
+// - 브라우저를 처음 받는 동안에도 카드는 바로 올린다(target.pending, 단계 preparing). 그때의 주소는 팀장이 준 것이라 칸을 그리지 않고 값도 받지 않는다(카드의 fields 도 비워 싣는다: preparing 을 모르는 0.4.0 앱이 칸을 그리지 않게). 다 받으면 열어 보고 실제 주소로 바꾼다.
 import { createHash, randomBytes } from "node:crypto";
 import { ERROR_CODES, type ErrorCode } from "../../shared/error-codes.ts";
 import { textRef } from "../../shared/server-text.ts";
-import type { Decision, Member, SiteLoginBy, SiteLoginFields, SiteLoginFrame, SiteLoginInput, SiteLoginPhase, SiteLoginReason, SiteLoginState, SiteLoginSubmitHead, SiteLoginTextHead, SiteLoginToolArgs, SiteLoginViewStart } from "../../shared/types.ts";
+import type { Decision, Member, SiteLoginBy, SiteLoginFields, SiteLoginFrame, SiteLoginInput, SiteLoginPhase, SiteLoginReason, SiteLoginState, SiteLoginSubmitHead, SiteLoginTextHead, SiteLoginToolArgs, SiteLoginViewStart, WebBrowserChoice } from "../../shared/types.ts";
 import { formatSystem } from "../delivery-text.ts";
 import { serverCards, type ServerCard, type ServerCardOutcome } from "../server-cards.ts";
 import { ApiError, type Store } from "../store.ts";
+import { executionAt } from "../turn-chain.ts";
 import { cleanReason, hostOf, registrableDomain, safeOrigin, siteUrl } from "./address.ts";
-import { BrowserGone, PageFailed, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "./aside.ts";
+import { BrowserGone, PageFailed, type BrowserProblem, type BrowserReady, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "./port.ts";
 import { alreadyIn, baselineOf, judge, verdict, type Baseline, type Proof } from "./judge.ts";
 import { viewOnlyOf, type PageLook } from "./page-code.ts";
 
-export const SITE_LOGIN_LIMITS = { codeMs: 5 * 60_000, viewMs: 10 * 60_000, totalMs: 20 * 60_000, watchMs: 14_000, pollMs: 500, frameMs: 1_000, againMs: 10 * 60_000, wrongMs: 24 * 3_600_000, warn: 2, stop: 3, codeStop: 3, skipMs: 12 * 3_600_000, secretMax: 4_096, idMax: 254 } as const;
-export type SiteLoginTimings = { -readonly [K in "watchMs" | "pollMs" | "frameMs" | "codeMs" | "viewMs" | "totalMs"]?: number };
+export const SITE_LOGIN_LIMITS = { codeMs: 5 * 60_000, viewMs: 10 * 60_000, totalMs: 20 * 60_000, watchMs: 14_000, pollMs: 500, frameMs: 1_000, againMs: 10 * 60_000, retryMs: 10 * 60_000, wrongMs: 24 * 3_600_000, warn: 2, stop: 3, codeStop: 3, skipMs: 12 * 3_600_000, awayMs: 15_000, secretMax: 4_096, idMax: 254 } as const;
+export type SiteLoginTimings = { -readonly [K in "watchMs" | "pollMs" | "frameMs" | "codeMs" | "viewMs" | "totalMs" | "retryMs"]?: number };
 
 /** 기능이 실제로 되는가. 화면 보며 로그인(view)만 따로 끌 수 있다. */
 const READY = { card: true, view: true } as const;
-/** 0.4.0 에는 꺼서 낸다: Aside 가 있어야만 되기 때문이다. 0.5.0 에서 IAMCEO 브라우저와 함께 켠다. 개발할 때만 IAMCEO_SITE_LOGIN=1. */
-export const siteLoginOff = (env: Record<string, string | undefined> = process.env): boolean => env.IAMCEO_SITE_LOGIN !== "1";
+/** 0.4.0 에는 꺼져 나갔고 0.5.0 부터 켠다. 비상 스위치: IAMCEO_SITE_LOGIN=0. */
+export const siteLoginOff = (env: Record<string, string | undefined> = process.env): boolean => env.IAMCEO_SITE_LOGIN === "0";
 
 type Card = ServerCard<"site_login">;
 export interface SiteLoginPort {
   store: Store;
   browser: SiteBrowser;
+  /** 웹 일에 쓰는 브라우저. 없으면 IAMCEO 브라우저. */
+  choice?(): WebBrowserChoice;
+  /** 다른 작업이 Aside 를 쓰는 폴더가 어느 프로젝트의 것인지(이름). */
+  projectAt?(folder: string): string | null;
   now?: () => number;
   timings?: SiteLoginTimings;
   /** 시험에서만: 127.0.0.1 의 가짜 화면을 받는다. */
   allowLocal?: boolean;
   /** 카드를 올렸다(팀 소식 글, 팀장의 '답 기다림', 이 Mac 의 알림). */
   asked(member: Member, decision: Decision): void;
-  /** 팀장에게 시스템 글을 넣고 깨운다. */
-  tell(memberId: string, text: string): void;
-  /** 그 폴더에서 일하는 프로젝트의 이름. 모르면 null. */
-  projectAt?(folder: string): string | null;
+  /** 팀장에게 시스템 글을 넣고 깨운다. turns 는 그 팀장이 이 로그인을 부탁한 실행들. */
+  tell(memberId: string, text: string, turns: readonly string[]): void;
 }
 
 /**
  * 카드 하나의 지금(메모리). origin·fields·newSite 는 이어지는 단계(인증번호, 아이디 다음의 비밀번호)의 것이다. trusted 는 대표가 주소를 확인한 곳, put 은 넣은 비밀번호의 결과를 아직 모른다는 표시다.
  */
-interface Row { phase: SiteLoginPhase; reason?: SiteLoginReason; attempt: string; origin?: string; fields?: SiteLoginFields; newSite?: boolean; busy?: { project?: string }; busyAt: number; trusted: Set<string>; put?: boolean }
+interface Row { phase: SiteLoginPhase; reason?: SiteLoginReason; attempt: string; origin?: string; fields?: SiteLoginFields; newSite?: boolean; trusted: Set<string>; put?: boolean; /** 받는 동안의 카드: 지금 처음 열어 보는 중, 팀장에게 알린 까닭. */ looking?: boolean; told?: BrowserProblem; /** Aside 를 다른 작업이 쓰는 중. */ busy?: { project?: string }; busyAt?: number }
 /** 살아 있는 브라우저 세션. held 는 대표가 그 화면을 직접 만진 적이 있다는 것이다: 아직 로그인되지 않았어도 닫지 않는다. */
-interface Live { id: string; held?: boolean; tab: SiteTab; until: number; hardUntil: number; by: SiteLoginBy; key?: string; viewer?: string; seq: number; shown?: string; frame?: SiteLoginFrame; shooting?: Promise<ViewShot> }
+interface Live { id: string; held?: boolean; /** 대표가 넣은 값이 이 화면에 들어갔다. */ typed?: boolean; /** 화면 보기에서 마지막으로 그림이나 누르기를 부탁한 때. */ seenAt?: number; tab: SiteTab; until: number; hardUntil: number; by: SiteLoginBy; key?: string; viewer?: string; seq: number; shown?: string; frame?: SiteLoginFrame; shooting?: Promise<ViewShot> }
 
 /** 카드를 올릴 수 없는 때 팀장에게 줄 다른 길. */
-const OTHER_WAY = " 이 도구로는 부탁할 수 없으니, 대표가 Mac 의 Aside 에서 직접 로그인하도록 todo 로 올린다(비밀번호는 묻지 않는다)";
+const OTHER_WAY = " 이 주소는 카드로 로그인할 수 없다. 로그인 없이 되는 길을 찾고, 없으면 무엇을 못 하는지 보고한다. 비밀번호는 묻지 않는다";
+/** 브라우저를 준비하지 못한 까닭(팀장에게). */
+export const BROWSER_PROBLEM: Readonly<Record<BrowserProblem, string>> = {
+  no_space: "Mac 의 빈 공간이 모자라 전용 브라우저를 받지 못했다(3GB 넘게 비워야 한다)",
+  no_internet: "이 Mac 에서 쓸 전용 브라우저를 받지 못했다(인터넷이 끊겼거나 회사망이 막음)",
+  browser_failed: "이 Mac 에서 전용 브라우저를 켜지 못했다",
+  no_aside: "대표가 고른 Aside 를 이 Mac 에서 찾지 못했다(대표가 카드나 설정에서 IAMCEO 브라우저로 바꿀 수 있다)",
+};
 const refuse = (status: number, code: ErrorCode): ApiError => new ApiError(status, ERROR_CODES[code].ko, code);
 const noWay = (status: number, code: ErrorCode): ApiError => new ApiError(status, `${ERROR_CODES[code].ko}.${OTHER_WAY}`, code);
+/** 팀장 하나가 같은 로그인을 부탁한 실행을 이만큼 적는다. */
+const TURNS_MAX = 20;
 const token = (): string => randomBytes(12).toString("base64url");
 const mark = (): string => randomBytes(9).toString("hex");
 const wipe = (bytes: Uint8Array): void => { bytes.fill(0); };
@@ -80,18 +94,65 @@ export class SiteLogins {
   private opening: string | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
+  private again: ReturnType<typeof setTimeout> | undefined;
   /** 그림의 번호. 세션이 바뀌어도 이어 센다: 앱이 앞 화면의 번호를 싣고 물어도 새 그림이 간다. */
   private shots = 0;
   private readonly now: () => number;
   private readonly limits: Required<SiteLoginTimings>;
   constructor(private readonly port: SiteLoginPort) {
     this.now = port.now ?? Date.now;
-    const { watchMs, pollMs, frameMs, codeMs, viewMs, totalMs } = SITE_LOGIN_LIMITS;
-    this.limits = { watchMs, pollMs, frameMs, codeMs, viewMs, totalMs, ...port.timings };
+    const { watchMs, pollMs, frameMs, codeMs, viewMs, totalMs, retryMs } = SITE_LOGIN_LIMITS;
+    this.limits = { watchMs, pollMs, frameMs, codeMs, viewMs, totalMs, retryMs, ...port.timings };
+    port.browser.onSettled?.(problem => this.settled(problem));
   }
   /** 도구·지침·능력 값이 모두 이것을 본다. */
   available(): boolean { return READY.card && !this.closed && this.port.browser.available(); }
-  capability(): { siteLogin: boolean; siteLoginView: boolean } { const siteLogin = this.available(); return { siteLogin, siteLoginView: siteLogin && READY.view }; }
+  capability(): { siteLogin: boolean; siteLoginView: boolean; webBrowserChoice: boolean } { const siteLogin = this.available(); return { siteLogin, siteLoginView: siteLogin && READY.view, webBrowserChoice: siteLogin && !!this.port.choice }; }
+
+  // ---- 고른 브라우저 ----
+  private choice(): WebBrowserChoice { return this.port.choice?.() ?? { kind: "own" }; }
+  /** 카드의 대상에 적는 칸. */
+  private mine(): Pick<Card["target"], "browser"> { const choice = this.choice(); return { browser: choice.kind === "own" ? undefined : choice }; }
+  /** 로그인한 뒤 팀장이 무엇으로 이어서 하는가. */
+  private resume(): string { const choice = this.choice(); return choice.kind === "own" ? "browser 도구로 원래 주소를 열어" : `${choice.kind === "aside" ? "Aside" : choice.name} 에서 새 탭으로 원래 주소를 다시 열어`; }
+  private words(card: Pick<Card["target"], "origin" | "reason" | "browser">) {
+    const params = { host: hostOf(card.origin), reason: card.reason };
+    return card.browser?.kind === "aside" ? textRef("card.site_login_aside", params) : card.browser?.kind === "custom" ? textRef("card.site_login_custom", { ...params, browser: card.browser.name }) : textRef("card.site_login_own", params);
+  }
+  /** 로그인하는 중이거나(값을 넣거나 확인하거나 화면을 보는 중) 대표가 로그인 창을 쓰는 중인가. 그동안은 브라우저를 바꾸거나 로그인 상태를 지우지 않는다. */
+  get active(): boolean { return !!this.live || !!this.opening || !!this.port.browser.windowed || [...this.rows.values()].some(row => row.phase === "sending" || row.phase === "checking"); }
+  /** 대표가 열어 보기만 하고 둔 로그인(아무 값도 넣지 않았고, 화면을 보고 있지도, Mac 의 창이 떠 있지도 않다)을 닫는다. 그대로 두면 최대 20분 동안 브라우저를 바꾸지 못하는데 까닭이 보이지 않는다. */
+  async letGo(): Promise<void> {
+    const { live } = this;
+    if (!live || live.typed || this.opening || this.port.browser.windowed || live.key && this.now() - (live.seenAt ?? 0) < SITE_LOGIN_LIMITS.awayMs) return;
+    await this.stop(live.id);
+  }
+  /** 로그인을 모두 지웠거나 브라우저를 바꿨다. 조금 전의 로그인은 없는 것이 되었으니, 같은 곳의 카드를 다시 올릴 수 있게 한다. 서버를 다시 켜도 남게 카드에 적는다. */
+  forget(): void {
+    this.skipped.clear();
+    const { store } = this.port, since = this.now() - SITE_LOGIN_LIMITS.againMs;
+    for (const { id } of store.db.query<{ id: string }, [number]>("SELECT decision_id AS id FROM server_cards WHERE kind = 'site_login' AND state = 'done' AND updated_at > ?").all(since)) serverCards(store).retarget(serverCards(store).get(id) as Card, { forgotten: true }, true);
+  }
+  /** 고른 브라우저가 바뀌었다. 열려 있는 카드를 새 방식으로 다시 그린다: 서버가 다루는 브라우저면 화면을 다시 열어 보고(그동안 preparing), 아니면 칸을 거둔다. */
+  rechoose(): void {
+    if (this.closed) return;
+    this.forget();
+    const { store } = this.port, cards = store.db.query<{ id: string }, []>("SELECT decision_id AS id FROM server_cards WHERE kind = 'site_login' AND state = 'asked'").all().map(row => serverCards(store).get(row.id) as Card).filter(card => !this.isOver(card));
+    for (const card of cards) {
+      const by = this.choice().kind, before = this.rows.get(card.decisionId);
+      const patch: Partial<Card["target"]> = by === "custom" ? { ...this.mine(), fields: { id: false, password: false }, viewOnly: undefined, pending: undefined } : { ...this.mine(), fields: { id: false, password: false }, viewOnly: undefined, pending: true };
+      this.rows.set(card.decisionId, { phase: "ready", attempt: token(), trusted: before?.trusted ?? new Set() });
+      store.transaction(() => { serverCards(store).retarget(card, patch, true); store.rewriteDecisionText(card.decisionId, this.words({ ...card.target, ...patch })); });
+    }
+    this.boot();
+  }
+  private async checkBusy(row: Row): Promise<boolean> {
+    const found = await this.port.browser.busy?.().catch(() => null) ?? null, project = found?.folder ? this.port.projectAt?.(found.folder) ?? null : null;
+    row.busy = found ? project ? { project } : {} : undefined;
+    row.busyAt = this.now();
+    return !!found;
+  }
+  private byHand(card: Card): boolean { return card.target.browser?.kind === "custom"; }
 
   // ---- 팀장의 부탁(도구 site_login) ----
   async ask(member: Member, args: SiteLoginToolArgs): Promise<string> {
@@ -103,51 +164,142 @@ export class SiteLogins {
     if (!reason) throw new ApiError(400, "reason 에는 주소 말고 대표가 읽을 까닭을 한 줄로 적으세요", "site_login_bad_address");
     const before = this.same(member, card => card.target.loginUrl === loginUrl);
     if (before) return before;
+    if (browser.windowed) throw new ApiError(409, "대표가 Mac 에서 로그인 창을 쓰는 중이다. 다른 일을 먼저 하고 조금 뒤에 다시 부른다", "site_login_other");
+    if (this.choice().kind === "custom") return this.hand(member, { loginUrl, returnUrl, reason });
+    const ready = this.ready();
+    if (!ready.ready) return this.early(member, { loginUrl, returnUrl, reason }, ready);
     const { look, proof, bounced } = await this.first(loginUrl, returnUrl).catch(error => { throw error instanceof ApiError && error.code === "site_login_no_answer" ? noWay(503, error.code) : error; });
     if (!safeOrigin(look.origin, options) || !safeOrigin(look.top.origin, options)) throw noWay(400, "site_login_bad_address");
     const origin = look.origin, host = hostOf(origin), domain = registrableDomain(host);
     const again = this.same(member, card => card.target.origin === origin) ?? this.declined(member.projectId, origin);
     if (again) return again;
     const recent = serverCards(store).list("site_login", member.projectId).find(card => card.target.origin === origin && card.state === "done" && (card.result as { by?: SiteLoginBy } | null)?.by !== "owner_said");
-    if (recent && this.now() - recent.updatedAt < SITE_LOGIN_LIMITS.againMs) {
-      return `${host} 은 조금 전에 로그인했다. 새 탭으로 이어지지 않는 사이트일 수 있다. 원래 주소를 새 탭에서 한 번 더 열어 보고, 그래도 로그인 화면이면 무엇이 막혔는지 todo 로 올린다. 같은 로그인을 또 부탁하지 않는다`;
+    if (recent && !recent.target.forgotten && this.now() - recent.updatedAt < SITE_LOGIN_LIMITS.againMs) {
+      return `${host} 은 조금 전에 로그인했다. 화면을 닫으면 풀리는 사이트일 수 있다. ${this.resume()} 보고, 그래도 로그인 화면이면 무엇이 막혔는지 보고한다. 같은 로그인을 또 부탁하지 않는다`;
     }
     const skip = `${member.id} ${origin}`, said = this.skipped.get(skip);
     if (alreadyIn(proof) && !(said && this.now() - said < SITE_LOGIN_LIMITS.againMs)) {
       this.skipped.set(skip, this.now());
-      return `${host} 은 이미 로그인되어 있는 것으로 보인다. 카드를 올리지 않았다. 새 탭에서 원래 주소를 다시 열어 이어서 한다. 그래도 로그인 화면이면 이 도구를 한 번 더 부른다`;
+      return `${host} 은 이미 로그인되어 있는 것으로 보인다. 카드를 올리지 않았다. ${this.resume()} 이어서 한다. 그래도 로그인 화면이면 이 도구를 한 번 더 부른다`;
     }
     this.skipped.delete(skip);
-    const project = store.requireProject(member.projectId);
+    this.raise(member, { loginUrl, returnUrl, reason, ...this.opened(look, proof, bounced) });
+    return `대표에게 ${host} 로그인 카드를 올렸다. 이 턴을 여기서 끝낸다. 로그인이 끝나면 [시스템] 글로 깨운다. 아이디·비밀번호·인증번호를 ask·post·todo 로 묻지 않는다`;
+  }
+  /** 열린 화면에서 읽은 것(카드의 대상). */
+  private opened(look: PageLook, proof: Proof, bounced?: string): Pick<Card["target"], "origin" | "domain" | "from" | "newSite" | "fields" | "viewOnly" | "before"> {
+    const { origin } = look, host = hostOf(origin), domain = registrableDomain(host);
+    return { origin, domain, from: bounced && bounced !== host && registrableDomain(bounced) === domain ? bounced : undefined, newSite: !this.known(origin), fields: { id: look.id, password: look.passwords > 0 }, viewOnly: viewOnlyOf(look), before: proof };
+  }
+  /** 서버가 모르는 브라우저다. 화면을 열어 보지 않고 카드를 올린다. 주소는 팀장이 준 것이고 카드에 칸이 없다. */
+  private hand(member: Member, { loginUrl, returnUrl, reason }: { loginUrl: string; returnUrl?: string; reason: string }): string {
+    const { origin, pathname: path } = new URL(loginUrl), host = hostOf(origin), again = this.same(member, card => card.target.origin === origin) ?? this.declined(member.projectId, origin);
+    if (again) return again;
+    this.raise(member, { loginUrl, returnUrl, reason, origin, domain: registrableDomain(host), newSite: !this.known(origin), fields: { id: false, password: false }, before: { login: { origin, path, form: false, code: false, logout: false, at: false } } });
+    return `대표에게 ${host} 에 직접 로그인해 달라는 카드를 올렸다. 이 턴을 여기서 끝낸다. 대표가 로그인했다고 누르면 [시스템] 글로 깨운다. 아이디·비밀번호·인증번호를 ask·post·todo 로 묻지 않는다`;
+  }
+  private raise(member: Member, target: Omit<Card["target"], "memberId" | "wrongAt" | "asked" | "browser" | "turns">): void {
+    const { store } = this.port, project = store.requireProject(member.projectId);
     if (project.archived || this.closed) throw refuse(409, "ask_project_archived");
-    const viewOnly = viewOnlyOf(look), newSite = !this.known(origin);
-    const params = { host, name: member.name, reason };
+    // name 은 글에 쓰지 않는다. 0.4.0 앱의 사전(chat.site_login_new)이 찾으므로 값은 계속 보낸다.
+    const params = { host: hostOf(target.origin), name: member.name, reason: target.reason };
     const card = store.transaction(() => {
-      const card = serverCards(store).ask({ kind: "site_login",
-        target: { memberId: member.id, loginUrl, ...(returnUrl ? { returnUrl } : {}), origin, domain, ...(bounced && bounced !== host && registrableDomain(bounced) === domain ? { from: bounced } : {}), reason, newSite,
-          fields: { id: look.id, password: look.passwords > 0 }, ...(viewOnly ? { viewOnly } : {}), before: proof, wrongAt: [], asked: 0 },
+      const card = serverCards(store).ask({ kind: "site_login", target: { memberId: member.id, ...target, ...this.mine(), wrongAt: [], asked: 0, turns: this.asking(member) },
         decision: { projectId: member.projectId, memberId: member.id, who: member.name, title: "", detail: "",
           options: [{ k: "done", label: "" }, { k: "skip", label: "" }],
-          texts: { text: textRef("card.site_login", params), options: { done: { label: textRef("card.site_login.option_done") }, skip: { label: textRef("card.site_login.option_skip") } } } } });
+          texts: { text: this.words({ ...target, ...this.mine() }), options: { done: { label: textRef("card.site_login.option_done") }, skip: { label: textRef("card.site_login.option_skip") } } } } });
       // 비서가 이 소식을 받아 말할 때까지 기다리지 않는다. 비서 글이 결재를 이으면 소식은 '전한 것'으로 빠지고 결재 알림도 이 글의 알림이 대신한다. 그래서 결재 뒤에 만든다.
       const secretary = store.secretaryModeOn(member.projectId) ? store.getSecretary(member.projectId) : null;
-      if (secretary) store.createMessage({ projectId: member.projectId, memberId: secretary.id, who: secretary.name, kind: "알림", text: textRef(newSite ? "chat.site_login_new" : "chat.site_login", params), decisionId: card.id });
+      if (secretary) store.createMessage({ projectId: member.projectId, memberId: secretary.id, who: secretary.name, kind: "알림", text: textRef(target.newSite ? "chat.site_login_new" : "chat.site_login", params), decisionId: card.id });
       return card;
     });
     this.port.asked(member, card);
-    return `대표에게 ${host} 로그인 카드를 올렸다. 이 턴을 여기서 끝낸다. 로그인이 끝나면 [시스템] 글로 깨운다. 그동안 브라우저를 쓰지 않고, 아이디·비밀번호·인증번호를 ask·post·todo 로 묻지 않는다`;
+  }
+
+  // ---- 브라우저를 받는 동안 ----
+  private ready(): BrowserReady { return this.port.browser.prepare?.() ?? { ready: true }; }
+  /** 아직 열어 볼 수 없다. 카드를 먼저 올리고(받는 모습이 카드에 보인다), 다 받으면 열어 본다. */
+  private early(member: Member, { loginUrl, returnUrl, reason }: { loginUrl: string; returnUrl?: string; reason: string }, ready: Exclude<BrowserReady, { ready: true }>): string {
+    const { origin, pathname: path } = new URL(loginUrl), host = hostOf(origin), again = this.same(member, card => card.target.origin === origin) ?? this.declined(member.projectId, origin);
+    if (again) return again;
+    this.raise(member, { loginUrl, returnUrl, reason, origin, domain: registrableDomain(host), newSite: !this.known(origin), fields: { id: false, password: false }, before: { login: { origin, path, form: false, code: false, logout: false, at: false } }, pending: true });
+    return `대표에게 ${host} 로그인 카드를 올렸다. ${ready.problem === "no_aside" ? `지금은 ${BROWSER_PROBLEM.no_aside}. 카드에도 그렇게 보이고, 바꾸면 저절로 이어진다. 그동안 로그인 없이 되는 일을 먼저 한다` : ready.problem ? `지금은 ${BROWSER_PROBLEM[ready.problem]}. 카드에도 그렇게 보이고, 되면 저절로 이어진다. 그동안 로그인 없이 되는 일을 먼저 한다` : "이 Mac 에서 쓸 전용 브라우저를 처음 한 번 받는 중이라 조금 걸린다. 이 턴을 여기서 끝낸다"}. 로그인이 끝나면 [시스템] 글로 깨운다. 아이디·비밀번호·인증번호를 ask·post·todo 로 묻지 않는다`;
+  }
+  /** 아직 열어 보지 않은 카드들. */
+  private pending(): Card[] {
+    return this.port.store.db.query<{ id: string }, []>("SELECT decision_id AS id FROM server_cards WHERE kind = 'site_login' AND state = 'asked' AND json_extract(target_json, '$.pending') = 1").all()
+      .map(row => serverCards(this.port.store).get(row.id) as Card).filter(card => !this.isOver(card));
+  }
+  /** 서버가 떴다: 받는 동안의 카드가 있으면 이어 받는다. */
+  boot(): void { if (this.available() && this.pending().length && this.ready().ready) this.settled(null); }
+  /** 받는 일이 끝났다. 됐으면 카드의 주소를 열어 보고, 아니면 기다리는 팀장에게 까닭을 한 번 알린다(카드에는 까닭이 보이고 저절로 다시 받는다). */
+  private settled(problem: BrowserProblem | null): void {
+    if (this.closed) return;
+    const cards = this.pending();
+    clearTimeout(this.again);
+    // 받지 못했으면 카드를 보는 이가 없어도 다시 해 본다.
+    if (problem && cards.length) { this.again = setTimeout(() => this.boot(), this.limits.retryMs); this.again.unref?.(); }
+    for (const card of cards) {
+      if (!problem) { this.look(card); continue; }
+      const row = this.row(card.decisionId);
+      if (row.told === problem) continue;
+      row.told = problem;
+      for (const to of this.askers(card)) this.wake(card, to, formatSystem(`${hostOf(card.target.origin)} 로그인 카드가 기다리는 중이다. ${BROWSER_PROBLEM[problem]}. 대표의 카드에도 그렇게 보이고, 되면 저절로 이어진다. 그동안 로그인 없이 되는 일을 먼저 한다.`));
+    }
+  }
+  /** 부탁한 팀장과 함께 기다리는 팀장. */
+  private askers(card: Card): string[] {
+    const { store } = this.port, { memberId, waiting = [] } = this.card(card.decisionId).target;
+    return [...new Set([(store.getMember(memberId) ?? store.getConductor(card.projectId))?.id, ...waiting.filter(id => store.getMember(id))])].filter((id): id is string => !!id);
+  }
+  /** 이 팀장이 이 로그인을 부탁한 실행들에 지금 실행을 더한다. 기다리는 사이 다른 일의 턴에서 또 부탁할 수 있다. */
+  private asking(member: Member, turns: Card["target"]["turns"] = {}): NonNullable<Card["target"]["turns"]> {
+    const run = executionAt(this.port.store, member.id, new Date().toISOString())?.runId, had = turns[member.id] ?? [];
+    return run && !had.includes(run) ? { ...turns, [member.id]: [...had, run].slice(-TURNS_MAX) } : turns;
+  }
+  private wake(card: Card, to: string, text: string): void { this.port.tell(to, text, this.card(card.decisionId).target.turns?.[to] ?? []); }
+  /** 받는 동안 올린 카드의 주소를 처음으로 열어 본다. */
+  private look(card: Card): void {
+    const id = card.decisionId, row = this.row(id), { loginUrl, returnUrl } = card.target;
+    if (row.looking) return;
+    row.looking = true;
+    const task = (async () => {
+      let found: Awaited<ReturnType<SiteLogins["first"]>>;
+      try { found = await this.first(loginUrl, returnUrl); } catch {
+        // 브라우저가 다시 꺼졌거나 새로 받는 중이면 기다린다. 화면이 열리지 않는 것이면 거둔다.
+        if (!this.closed && this.ready().ready) this.withdraw(card, `${ERROR_CODES.site_login_no_answer.ko}.${OTHER_WAY}`);
+        return;
+      }
+      if (this.closed || this.isOver(this.card(id))) return;
+      const { look, proof, bounced } = found, options = { allowLocal: this.port.allowLocal }, { origin } = look;
+      if (!safeOrigin(origin, options) || !safeOrigin(look.top.origin, options)) return this.withdraw(card, `${ERROR_CODES.site_login_bad_address.ko}.${OTHER_WAY}`);
+      const declined = this.declined(card.projectId, origin, id);
+      if (declined) return this.withdraw(card, declined);
+      if (alreadyIn(proof)) return this.withdraw(card, `${hostOf(origin)} 은 이미 로그인되어 있는 것으로 보인다. ${this.resume()} 이어서 한다. 그래도 로그인 화면이면 site_login 을 한 번 더 부른다`);
+      this.retarget(card, { ...this.opened(look, proof, bounced), pending: undefined });
+      this.set(id, "ready");
+    })().catch(error => { this.gone(error); }).finally(() => { row.looking = false; });
+    this.tasks.add(task);
+    void task.finally(() => this.tasks.delete(task));
+  }
+  private withdraw(card: Card, why: string): void {
+    this.port.store.transaction(() => {
+      if (!serverCards(this.port.store).withdraw(card.decisionId, textRef("card.site_login_gone"))) return;
+      for (const to of this.askers(card)) this.wake(card, to, formatSystem(`${hostOf(card.target.origin)} 로그인 카드를 거두었다. ${why}.`));
+      serverCards(this.port.store).retarget(card, { waiting: [] }, true);
+    });
   }
   /** 이미 묻고 있는 카드가 있으면 그 답 글. 다른 팀장이 부르면 함께 깨울 이로 적어 둔다. */
   private same(member: Member, match: (card: Card) => boolean): string | null {
     const found = serverCards(this.port.store).list("site_login", member.projectId).find(card => match(card) && (card.state === "running" || card.state === "asked" && this.port.store.getDecision(card.decisionId)?.status === "open"));
     if (!found) return null;
-    const { memberId, waiting = [], origin } = found.target;
-    if (member.id !== memberId && !waiting.includes(member.id)) serverCards(this.port.store).retarget(found, { waiting: [...waiting, member.id] }, true);
+    const { memberId, waiting = [], origin } = found.target, joins = member.id !== memberId && !waiting.includes(member.id), turns = this.asking(member, found.target.turns);
+    if (joins || turns !== found.target.turns) serverCards(this.port.store).retarget(found, { ...(joins ? { waiting: [...waiting, member.id] } : {}), turns }, true);
     return `${hostOf(origin)} 로그인 카드가 이미 올라가 있다. 이 턴을 여기서 끝내고 기다린다. 로그인이 끝나거나 카드가 닫히면 [시스템] 글로 깨운다`;
   }
-  /** 대표가 방금 '이번엔 안 할래요'라고 한 곳이면 그 답 글. 대표가 이 프로젝트에 새로 말하면 다시 물을 수 있다. */
-  private declined(projectId: string, origin: string): string | null {
-    const { store } = this.port, last = serverCards(store).list("site_login", projectId).find(card => card.target.origin === origin), decision = last && store.getDecision(last.decisionId);
+  /** 대표가 방금 '로그인하지 않기'를 고른 곳이면 그 답 글. 대표가 이 프로젝트에 새로 말하면 다시 물을 수 있다. */
+  private declined(projectId: string, origin: string, but?: string): string | null {
+    const { store } = this.port, last = serverCards(store).list("site_login", projectId).find(card => card.target.origin === origin && card.decisionId !== but), decision = last && store.getDecision(last.decisionId);
     if (!decision?.answeredAt || decision.choice !== "skip" || this.now() - Date.parse(decision.answeredAt) > SITE_LOGIN_LIMITS.skipMs) return null;
     if (store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND at > ? LIMIT 1").get(projectId, decision.answeredAt)) return null;
     return `대표가 ${hostOf(origin)} 로그인을 이번에는 하지 않겠다고 했다. 대표가 새로 말하기 전에는 카드를 올리지 않는다. 로그인 없이 되는 길을 찾고, 없으면 무엇을 못 하는지 보고한다`;
@@ -157,7 +309,8 @@ export class SiteLogins {
     let tab: SiteTab | null = null;
     try {
       tab = await this.port.browser.session();
-      const look = await tab.open(loginUrl), back = returnUrl ? await tab.peek(returnUrl) : null;
+      // 둘을 함께 연다: 팀장의 도구가 1분쯤에서 끊는다.
+      const [look, back] = await Promise.all([tab.open(loginUrl), returnUrl ? tab.peek(returnUrl) : null]);
       return { look, proof: { login: baselineOf(look, loginUrl), ...(back ? { back: baselineOf(back, returnUrl!) } : {}) }, ...(back && back.origin === look.origin && (back.passwords || back.id) ? { bounced: hostOf(new URL(returnUrl!).origin) } : {}) };
     } catch (error) { throw this.gone(error); } finally { await tab?.close().catch(() => undefined); }
   }
@@ -188,13 +341,31 @@ export class SiteLogins {
     if (!this.available()) throw refuse(503, "site_login_no_browser");
     return card;
   }
+  /** 값을 받거나 화면을 열어도 되는 카드. 비밀번호를 받아 든 채 내려받기를 기다리지 않는다. */
+  private usable(id: string): Card {
+    const card = this.open(id);
+    if (this.byHand(card)) throw refuse(409, "site_login_by_hand");
+    if (this.preparing(card)) throw refuse(409, "site_login_stale");
+    return card;
+  }
+  /** 아직 열어 보지 않았거나, 브라우저가 없어졌거나 바꾸는 중이다. */
+  private preparing(card: Card): Exclude<BrowserReady, { ready: true }> | null {
+    const { phase } = this.row(card.decisionId);
+    if (this.byHand(card)) return null;
+    if (!card.target.pending && (this.live || phase !== "ready" && phase !== "ended" && phase !== "unsure")) return null;
+    const ready = this.ready();
+    if (!ready.ready) return ready;
+    if (!card.target.pending) return null;
+    this.look(card);
+    return { ready: false, percent: 100 };
+  }
   private isOver(card: Card): boolean { return card.state !== "asked" || this.port.store.getDecision(card.decisionId)?.status !== "open"; }
   private row(id: string): Row {
     let row = this.rows.get(id);
     if (!row) {
       // 넣던 중에 서버가 꺼졌다: 됐는지 모르므로 빈 칸부터 보이지 않고 확인하게 한다.
       const card = serverCards(this.port.store).get(id) as Card | null, unsure = !!card && this.recent(card.target.unsureAt).length > 0;
-      this.rows.set(id, row = { phase: unsure ? "unsure" : "ready", ...(unsure ? { reason: "unclear" as const } : {}), attempt: token(), busyAt: 0, trusted: new Set() });
+      this.rows.set(id, row = { phase: unsure ? "unsure" : "ready", ...(unsure ? { reason: "unclear" as const } : {}), attempt: token(), trusted: new Set() });
     }
     return row;
   }
@@ -232,25 +403,21 @@ export class SiteLogins {
   }
 
   async state(id: string, viewer?: string): Promise<SiteLoginState> {
-    const card = this.card(id), row = this.row(id);
-    // 막혔다고 답한 뒤에는 비었는지 다시 본다. 비어도 저절로 넣지 않는다.
-    if (row.busy && this.now() - row.busyAt > 4_000) { row.busyAt = this.now(); await this.checkBusy(row); }
-    return this.view_(card, viewer);
+    const card = this.card(id), row = this.rows.get(id);
+    if (row?.busy && !this.isOver(card) && this.now() - (row.busyAt ?? 0) > 4_000) { row.busyAt = this.now(); await this.checkBusy(row); }
+    return this.view_(this.card(id), viewer);
   }
   private view_(card: Card, viewer?: string): SiteLoginState {
-    const id = card.decisionId, row = this.row(id), { target } = card, over = this.isOver(card), live = this.live?.id === id ? this.live : null;
+    const id = card.decisionId, row = this.row(id), { target } = card, over = this.isOver(card), wait = over || !this.available() ? null : this.preparing(card), live = this.live?.id === id ? this.live : null;
     const origin = row.origin ?? target.origin, host = hostOf(origin), { wrong, tries } = this.counts(target.origin), newSite = row.origin ? row.newSite : target.newSite;
     const phase: SiteLoginPhase = !over ? row.phase : card.state === "done" ? "done" : card.state === "running" ? "checking" : "closed";
+    const browser = target.browser ? { browser: target.browser } : {};
+    if (wait) return { id, ...browser, phase: "preparing", ...(wait.problem ? { reason: wait.problem } : {}), attempt: row.attempt, origin, host, domain: registrableDomain(host), ...(newSite ? { newSite: true as const } : {}), fields: { id: false, password: false }, wrong,
+      progress: { ...(wait.percent === undefined ? {} : { percent: wait.percent }), ...(wait.updating ? { updating: true as const } : {}) } };
     const locked = (phase === "ready" || phase === "ended") && tries >= SITE_LOGIN_LIMITS.stop;
-    return { id, phase: locked ? "ended" : phase, ...(over ? {} : locked ? { reason: "too_many" as const } : row.reason ? { reason: row.reason } : {}), attempt: row.attempt, origin, host, domain: registrableDomain(host),
+    return { id, ...browser, ...(row.busy && !over ? { busy: row.busy } : {}), phase: locked ? "ended" : phase, ...(over ? {} : locked ? { reason: "too_many" as const } : row.reason ? { reason: row.reason } : {}), attempt: row.attempt, origin, host, domain: registrableDomain(host),
       ...(newSite ? { newSite: true as const } : {}), fields: row.fields ?? target.fields, ...(target.viewOnly ? { viewOnly: target.viewOnly } : {}), wrong, ...(tries >= SITE_LOGIN_LIMITS.warn ? { lockWarning: true as const } : {}),
-      ...(row.busy && !over ? { busy: row.busy } : {}), ...(live && !over ? { expiresAt: new Date(Math.min(live.until, live.hardUntil)).toISOString() } : {}), ...(live?.key && !over ? { viewing: viewer === undefined || live.viewer === viewer } : {}) };
-  }
-  private async checkBusy(row: Row): Promise<boolean> {
-    const found = await this.port.browser.busy().catch(() => null), project = found?.folder ? this.port.projectAt?.(found.folder) ?? null : null;
-    row.busy = found ? project ? { project } : {} : undefined;
-    row.busyAt = this.now();
-    return !!found;
+      ...(live && !over ? { expiresAt: new Date(Math.min(live.until, live.hardUntil)).toISOString() } : {}), ...(live?.key && !over ? { viewing: viewer === undefined || live.viewer === viewer } : {}) };
   }
 
   // ---- 카드의 칸으로 넣기 ----
@@ -258,7 +425,7 @@ export class SiteLogins {
   async submit(id: string, head: SiteLoginSubmitHead, secret: Uint8Array): Promise<SiteLoginState> {
     let handed = false;
     try {
-      const card = this.open(id), row = this.row(id), { target } = card, was = { ...row }, code = head.kind === "code";
+      const card = this.usable(id), row = this.row(id), { target } = card, code = head.kind === "code", was = { ...row };
       if (head.attempt !== row.attempt || row.phase === "sending" || row.phase === "checking" || code !== (row.phase === "code")) throw refuse(409, "site_login_stale");
       if (head.origin !== (row.origin ?? target.origin)) throw refuse(409, "site_login_moved");
       const fields = row.fields ?? target.fields, next = row.reason === "password_next" && !!row.fields;
@@ -273,7 +440,7 @@ export class SiteLogins {
       this.free(id);
       // 기다리기 전에 맡는다: 두 기기가 함께 눌러도 한 번만 넣는다.
       row.attempt = token(); row.phase = "sending"; row.reason = undefined; row.busy = undefined;
-      if (await this.checkBusy(row)) {
+      if (this.port.browser.busy && await this.checkBusy(row)) {
         Object.assign(row, { attempt: was.attempt, phase: was.phase, reason: was.reason });
         throw refuse(409, "site_login_busy");
       }
@@ -293,6 +460,7 @@ export class SiteLogins {
     if ((code || next) && !this.live) return this.set(id, "ended", "expired");
     if (!code && !next) { await this.end(); await this.begin(id, target.loginUrl); }
     const live = this.live!, tag = mark(), first = await live.tab.look(tag);
+    live.typed = true;
     if (!first) return this.fail(id);
     const { look } = first;
     if (code && !look.code) return this.judged(card, head.kind, "verify");
@@ -306,7 +474,7 @@ export class SiteLogins {
     }
     live.by = "form";
     let put: PutResult = "sent";
-    // 여는 동안 다른 기기에서 '이번엔 안 할래요'를 눌렀으면 넣지 않는다.
+    // 여는 동안 다른 기기에서 '로그인하지 않기'를 눌렀으면 넣지 않는다.
     this.open(id);
     if (!code && look.id && head.id) put = await live.tab.fillId({ mark: tag, origin: head.origin, id: head.id.trim(), press: head.kind === "id" });
     if (put === "sent" && head.kind !== "id") {
@@ -362,6 +530,8 @@ export class SiteLogins {
     for (;;) {
       await Bun.sleep(this.limits.pollMs);
       if (this.live?.tab !== tab) throw new BrowserGone("닫힘");
+      // 사이트가 되물으며 멈춰 있다('다른 곳의 접속을 끊을까요?'). 대표가 화면을 보며 답하게 탭을 둔다.
+      if (tab.asking?.()) { this.live!.until = this.now() + this.limits.viewMs; return this.set(card.decisionId, "unsure", "unclear"); }
       const elapsed = this.now() - started, seen = await tab.look().catch(error => { if (this.live?.tab === tab && elapsed < this.limits.watchMs) return null; throw error; });
       const found = judge(sent, before, seen, elapsed);
       if (found !== "wait") return this.judged(card, sent, found, seen?.look);
@@ -425,16 +595,16 @@ export class SiteLogins {
   }
   private async finish(card: Card, by: SiteLoginBy): Promise<void> {
     await this.end();
+    await this.port.browser.keep?.().catch(() => undefined);
     // 카드를 닫는 것과 팀장에게 줄 글을 함께 적는다. 사이에 서버가 꺼지면 팀장이 영영 깨지 않는다.
     const done = this.port.store.transaction(() => { const done = serverCards(this.port.store).complete(card.decisionId, { by }); if (done) this.done(card, by); return done; });
     if (done) { this.row(card.decisionId).put = false; this.set(card.decisionId, "done"); }
   }
   /** 된 뒤의 일: 틀린 수를 지우고 팀장과 함께 기다리던 이를 깨운다. */
   private done(card: Card, by: SiteLoginBy): void {
-    const { store } = this.port, { origin, memberId, waiting = [] } = this.card(card.decisionId).target, cards = serverCards(store);
+    const { origin } = this.card(card.decisionId).target, cards = serverCards(this.port.store);
     for (const { id, wrongAt, unsureAt, codeAt } of this.cardsAt(origin)) if (wrongAt.length || unsureAt?.length || codeAt?.length) cards.retarget(this.card(id), { wrongAt: [], unsureAt: [], codeAt: [] });
-    const all = new Set([(store.getMember(memberId) ?? store.getConductor(card.projectId))?.id, ...waiting.filter(id => store.getMember(id))]);
-    for (const to of all) if (to) this.port.tell(to, formatSystem(`${hostOf(origin)} 로그인이 끝났다.${by === "owner_said" ? " 서버는 확인하지 못했고 대표가 됐다고 했다. 로그인 화면이 다시 나오면 또 부탁하지 말고 무엇이 보이는지 보고한다." : ""} 새 탭에서 원래 주소를 다시 열어 하던 일을 이어서 한다. 로그인 말고 다른 일의 허락은 아니다.`));
+    for (const to of this.askers(card)) this.wake(card, to, formatSystem(`${hostOf(origin)} 로그인이 끝났다.${by === "owner_said" ? " 서버는 확인하지 못했고 대표가 됐다고 했다. 로그인 화면이 다시 나오면 또 부탁하지 말고 무엇이 보이는지 보고한다." : ""} ${this.resume()} 하던 일을 이어서 한다. 로그인 말고 다른 일의 허락은 아니다.`));
   }
 
   /** 카드가 로그인 없이 닫혔다. 카드를 올린 팀장에게는 보통 결재 길로 가고, 함께 기다리던 팀장에게는 여기서 알린다. */
@@ -443,13 +613,15 @@ export class SiteLogins {
     if (!card || !waiting.length || card.state === "done" || card.state === "running" || !this.isOver(card)) return;
     this.port.store.transaction(() => {
       serverCards(this.port.store).retarget(card, { waiting: [] }, true);
-      for (const to of waiting) if (this.port.store.getMember(to)) this.port.tell(to, formatSystem(`기다리던 ${hostOf(card.target.origin)} 로그인 카드가 로그인하지 않고 닫혔다. 로그인 없이 되는 길을 찾고, 없으면 무엇을 못 하는지 보고한다.`));
+      for (const to of waiting) if (this.port.store.getMember(to)) this.wake(card, to, formatSystem(`기다리던 ${hostOf(card.target.origin)} 로그인 카드가 로그인하지 않고 닫혔다. 로그인 없이 되는 길을 찾고, 없으면 무엇을 못 하는지 보고한다.`));
     });
   }
 
-  // ---- 다 했어요 · Mac 에서 직접 ----
+  // ---- 로그인했어요 · Mac 에서 직접 ----
   async check(id: string, sure: boolean): Promise<SiteLoginState> {
-    const card = this.open(id), row = this.row(id);
+    const hand = this.open(id);
+    if (this.byHand(hand)) { await this.finish(hand, "owner_said"); return this.view_(this.card(id)); }
+    const card = this.usable(id), row = this.row(id);
     if (row.phase === "sending" || row.phase === "checking") return this.view_(card);
     if (sure) {
       if (row.phase !== "unsure") throw refuse(409, "site_login_stale");
@@ -467,19 +639,21 @@ export class SiteLogins {
   }
   /** 옛 앱의 '로그인했어요'(cards/site-login.ts). 던지지 않는다: 확인하지 못하면 카드를 다시 연다. */
   async answered(card: Card): Promise<ServerCardOutcome<"site_login">> {
-    const { target } = card;
+    const { target } = card, aside = target.browser?.kind === "aside";
     let found: ReturnType<typeof verdict> = "unclear", tab: SiteTab | null = null;
+    if (this.byHand(card)) { this.rows.delete(card.decisionId); this.done(card, "owner_said"); return { state: "done", result: { by: "owner_said" } }; }
     if (this.live?.id === card.decisionId) await this.end();
     try { tab = await this.port.browser.session(); await tab.open(target.loginUrl); found = await this.verify(card, tab); } catch (error) { this.gone(error); } finally { await tab?.close().catch(() => undefined); }
-    // 이어서 할 화면이 아직 로그인 화면으로 가면 분명히 되지 않은 것이다. 그 밖에는 두 번째 누름을 대표의 말로 받는다: 끝없이 되묻지 않는다.
-    const sure = found === "out" && !!target.returnUrl;
-    const by: SiteLoginBy | null = found === "in" ? "mac" : target.asked > 0 && !sure ? "owner_said" : null;
     this.rows.delete(card.decisionId);
-    if (by) { this.done(card, by); return { state: "done", result: { by } }; }
-    return { state: "changed", reason: textRef(sure ? "card.site_login_not_yet" : "card.site_login_unsure"), target: { ...this.card(card.decisionId).target, asked: target.asked + 1 } };
+    if (found === "in") { await this.port.browser.keep?.().catch(() => undefined); this.done(card, "mac"); return { state: "done", result: { by: "mac" } }; }
+    // Aside 는 대표가 평소 쓰는 브라우저라 카드 밖에서 로그인했을 수 있다. 확인하지 못하면 한 번 더 묻고, 다시 누르면 대표의 말로 받는다.
+    if (aside && found === "unclear" && target.asked > 0 && this.port.browser.prepare?.().ready !== false) { this.done(card, "owner_said"); return { state: "done", result: { by: "owner_said" } }; }
+    if (aside) return { state: "changed", reason: textRef(this.port.browser.prepare?.().ready === false ? "card.site_login_no_aside" : found === "out" ? "card.site_login_not_yet" : "card.site_login_unsure"), target: { ...this.card(card.decisionId).target, asked: target.asked + 1 } };
+    // 옛 앱에는 값을 넣는 칸도 창을 여는 단추도 없다. 확인되지 않았으면 로그인했을 리가 없으므로 대표의 말로 받지 않는다.
+    return { state: "changed", reason: textRef("card.site_login_update"), target: { ...this.card(card.decisionId).target, asked: target.asked + 1 } };
   }
   async show(id: string): Promise<SiteLoginState> {
-    const card = this.open(id), row = this.row(id);
+    const card = this.usable(id), row = this.row(id);
     if (row.phase === "sending" || row.phase === "checking") throw refuse(409, "site_login_stale");
     await this.guard(id, async () => {
       if (this.live?.id !== id) await this.reopen(card);
@@ -496,13 +670,13 @@ export class SiteLogins {
 
   // ---- 화면 보며 로그인 ----
   async view(id: string, size: { width: number; height: number }, viewer: string): Promise<SiteLoginViewStart> {
-    const card = this.open(id), row = this.row(id);
+    const card = this.usable(id), row = this.row(id);
     if (row.phase === "sending" || row.phase === "checking") throw refuse(409, "site_login_stale");
     await this.guard(id, async () => {
       if (this.live?.id !== id) await this.reopen(card);
       const live = this.live!;
       await live.tab.size(size.width, size.height);
-      Object.assign(live, { key: token(), viewer, by: "view", held: true, until: this.now() + this.limits.viewMs, shown: undefined, frame: undefined });
+      Object.assign(live, { key: token(), viewer, by: "view", held: true, seenAt: this.now(), until: this.now() + this.limits.viewMs, shown: undefined, frame: undefined });
       row.attempt = token();
       this.set(id, "view");
     });
@@ -513,6 +687,7 @@ export class SiteLogins {
     const live = this.live;
     if (live?.id !== id) throw refuse(409, "site_login_gone");
     if (!live.key || live.key !== key || live.viewer !== viewer) throw refuse(403, "site_login_not_viewing");
+    live.seenAt = this.now();
     return live;
   }
   /** 바뀐 그림이 없으면 null. */
@@ -523,12 +698,12 @@ export class SiteLogins {
       if (live.frame && (live.seq > after || after > live.seq)) return live.frame;
       const shot = await this.guard(id, () => live.shooting ??= live.tab.shot().finally(() => { live.shooting = undefined; }));
       this.watching(id, key, viewer);
-      const { image, look, popup, dialog, focus, origin } = shot, host = hostOf(origin);
-      const shown = createHash("sha1").update(image).update(JSON.stringify([origin, focus, popup, dialog])).digest("base64");
+      const { image, look, popup, dialog, focus, origin, app } = shot, host = hostOf(origin);
+      const shown = createHash("sha1").update(image).update(JSON.stringify([origin, focus, popup, dialog, app])).digest("base64");
       if (shown !== live.shown) {
         live.shown = shown;
         const form = !!look && !popup && look.passwords === 1 && look.id && !viewOnlyOf(look) && !card_(this.card(id)).viewOnly;
-        live.frame = { seq: live.seq = ++this.shots, image, origin, host, domain: registrableDomain(host), secure: safeOrigin(origin, { allowLocal: this.port.allowLocal }), ...(focus ? { focus } : {}), ...(form ? { form: true as const } : {}), ...(popup ? { popup: true as const } : {}), ...(dialog ? { dialog: { text: dialog } } : {}) };
+        live.frame = { seq: live.seq = ++this.shots, image, origin, host, domain: registrableDomain(host), secure: safeOrigin(origin, { allowLocal: this.port.allowLocal }), ...(focus ? { focus } : {}), ...(form ? { form: true as const } : {}), ...(popup ? { popup: true as const } : {}), ...(dialog ? { dialog: { text: dialog } } : {}), ...(app ? { app: true as const } : {}) };
       }
       if (live.frame && (live.seq > after || after > live.seq)) return live.frame;
       if (Date.now() >= until) return null;
@@ -545,7 +720,7 @@ export class SiteLogins {
     try {
       const live = this.watching(id, key, viewer), row = this.row(id);
       if (!plain(secret)) throw new ApiError(400, "요청 형식이 잘못되었습니다", "invalid_body");
-      if (await this.checkBusy(row)) throw refuse(409, "site_login_busy");
+      if (this.port.browser.busy && await this.checkBusy(this.row(id))) throw refuse(409, "site_login_busy");
       const tag = mark(), focus = await this.guard(id, () => live.tab.markFocus(tag));
       if (!focus || head.hidden && !focus.password) throw refuse(409, "site_login_focus");
       if (focus.origin !== head.origin) throw refuse(409, "site_login_moved");
@@ -555,6 +730,7 @@ export class SiteLogins {
       if (this.strange(this.card(id), focus.origin)) throw refuse(409, "site_login_confirm_new");
       this.watching(id, key, viewer);
       live.until = this.now() + this.limits.viewMs;
+      live.typed = true;
       const put = await this.guard(id, () => live.tab.put({ field: "focus", mark: tag, origin: focus.origin, ...(head.hidden ? { onlyPassword: true } : {}) }, secret));
       if (put !== "sent") throw refuse(409, put === "moved" ? "site_login_moved" : put === "insecure" ? "site_login_insecure" : "site_login_focus");
     } finally { wipe(secret); }
@@ -620,6 +796,7 @@ export class SiteLogins {
   /** 뒤에서 도는 일이 끝날 때까지(시험과 종료). */
   async idle(): Promise<void> { while (this.tasks.size) await Promise.all(this.tasks); }
   async close(): Promise<void> {
+    clearTimeout(this.again);
     this.closed = true;
     await this.end();
     await Promise.race([this.idle(), Bun.sleep(3_000)]);

@@ -40,6 +40,8 @@ export interface AiSwitchRecord {
   fails?: number;
   /** 뜨지 않은 AI 를 이때(ms)까지는 다시 고르지 않는다. */
   failedUntil?: number;
+  /** 빌렸다가 그 AI 도 한도로 막혔다. 남았다는 기록과 상관없이 이때(ms)까지는 다시 빌리지 않는다. */
+  spent?: { cli: CliProvider; until: number };
   /** 비서가 바빠서 옮기지 못한 횟수와, 다시 해 볼 때(ms). busyAt 은 처음 못 옮긴 때다. */
   busy?: number;
   retryAt?: number;

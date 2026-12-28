@@ -168,11 +168,23 @@ test("다시 켠 서버도 5분을 채우면 대표의 말을 본다", async () 
 void FIVE; void returning;
 
 test("서버가 꺼진 뒤에는, 다시 열려고 미뤄 둔 일이 닫힌 DB 를 읽지 않는다", async () => {
-  const w = await autoWorld(), next = await crash(w); next.store.patchMember(w.S, { status: "blocked", blockedCode: "start_not_ready", sessionId: "s-1" });
+  const w = await autoWorld(), next = await crash(w); next.store.patchMember(w.S, { status: "blocked", blockedReason: "start_not_ready", sessionId: "s-1" });
   const errors: unknown[] = [], warn = console.warn, seen = (error: unknown) => { errors.push(error); }; process.on("unhandledRejection", seen); console.warn = (...a: unknown[]) => { if (String(a[0]).includes("다시 열지 못했습니다")) errors.push(a); };
   try {
     // 다시 연 서버가 준비되자마자 꺼진다: 미뤄 둔 일은 DB 가 닫힌 뒤에 돈다.
     const inner = next.orch as unknown as { retryStartNotReady(m: unknown): boolean; closed: boolean }; expect(inner.retryStartNotReady(next.store.requireMember(w.S))).toBe(true);
     inner.closed = true; next.store.db.close(); await Bun.sleep(30); expect(errors).toEqual([]);
   } finally { process.off("unhandledRejection", seen); console.warn = warn; await next.orch.shutdown().catch(() => {}); }
+});
+
+test("두 AI 가 모두 막혔는데 읽기만 넉넉하면, 번갈아 부르지 않고 기다린다", async () => {
+  const w = await autoWorld({ auto: ON }), home = wall(w, "gemini"), away = wall(w, "claude"), m = await say(w, "전단지 봐 줘");
+  await settle(w, 800); await w.is("waiting/all_limited"); expect(home.hits()).toBeLessThanOrEqual(2); expect(away.hits()).toBe(1); expect(w.me().cli).toBe("gemini");
+  const n = home.hits() + away.hits(); for (let i = 0; i < 12; i++) { await w.pass(HOUR); await settle(w, 40); } expect(home.hits() + away.hits() - n).toBeLessThanOrEqual(12);
+  home.open(); away.open(); await w.pass(DAY); await until(() => w.runner.isBusy(w.S), "이음"); await w.answers(); expect(w.store.replyOf(m.id)?.state).toBe("replied");
+});
+
+test("답하는 중에 계정 기록만 풀린 것으로 보이면, 그 턴이 마친 답을 다시 시키지 않는다", async () => {
+  const w = await switched({ busy: true }); w.ready.claude = "login_needed"; await w.tick(); await w.answers(); await w.is("waiting/unavailable");
+  expect(w.store.replyOf(w.m.id)?.state).toBe("replied"); expect(w.store.listPending(w.S).filter(d => d.wake)).toEqual([]); expect(w.envelope(w.m.id)).toHaveLength(2);
 });

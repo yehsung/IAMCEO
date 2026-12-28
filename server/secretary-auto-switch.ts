@@ -298,7 +298,12 @@ export class SecretaryAiAuto {
     if (member.cli !== rec.to) { this.end(projectId, rec); return false; }
     if (rec.state !== "returning" && !rec.drain) {
       const spent = this.spentBorrowed(rec, member);
-      if (spent) { this.save(projectId, rec, { drain: spent }); return true; }
+      if (spent) {
+        const own = this.port.recovery()?.limitOf(member.id);
+        // 남은 양의 기록이 틀릴 수 있다. 직접 막혀 본 AI 는 풀릴 때까지 다시 빌리지 않는다: 두 AI 가 모두 막혔는데 기록만 넉넉하면 끝없이 오간다.
+        this.save(projectId, rec, { drain: spent, ...(own ? { spent: { cli: rec.to, until: Date.parse((own.checkSoon ? null : this.ahead(own.resetsAt)) ?? this.iso(this.now() + Math.max(UNKNOWN_RESET_MS, relapsePause(rec.relapses ?? 1)))) } } : {}) });
+        return true;
+      }
       // 모델이 거절돼 답하지 못한다. 로그인은 되어 있으므로 간격을 늘려 가며 나중에 다시 열어 본다.
       if (this.port.refused(member)) { const fails = (rec.fails ?? 0) + 1; this.save(projectId, rec, { drain: "unavailable", fails, failed: [rec.to], failedUntil: this.now() + relapsePause(fails) }); return true; }
     }
@@ -361,7 +366,7 @@ export class SecretaryAiAuto {
       const episode = this.episode(member.cli, again ? rec!.episode : undefined), own = quotaOf(this.port.limits(), member.cli, member.modelOverride, this.now());
       const base: AiSwitchRecord = { rev: (rec?.rev ?? 0) + 1, episode: episode.id, from: member.cli, to: null, state: "waiting", since: this.iso(), messageId: null, ...this.windowOf(limit, own), raw: limit.raw, limitedAt: this.iso(), origin: config,
         ...(rec?.press ? { press: rec.press } : {}), ...(rec?.lent ? { lent: rec.lent } : {}), ...(rec?.episode === episode.id && rec.told ? { told: rec.told } : {}) };
-      const start: AiSwitchRecord = again === "reset" ? { ...base, judge: true, again: rec!.to ?? undefined, messageId: rec!.messageId, relapses: rec!.back!.proved ? 1 : (rec!.relapses ?? 0) + 1, doubt: { n: 1, at: this.now() } }
+      const start: AiSwitchRecord = again === "reset" ? { ...base, judge: true, again: rec!.to ?? undefined, messageId: rec!.messageId, relapses: rec!.back!.proved ? 1 : (rec!.relapses ?? 0) + 1, spent: rec!.spent, doubt: { n: 1, at: this.now() } }
         : again ? { ...base, why: again === "owner" ? "declined" : "off" }
         : limit.decisionId ? { ...base, why: on === false ? "off" : "no_other" } : { ...base, judge: true };
       this.book.put(projectId, start);
@@ -419,7 +424,7 @@ export class SecretaryAiAuto {
     const current = Object.assign(rec, this.save(projectId, rec, { ...at, judge: undefined, judgeAt: undefined, judgedAt: this.now(), failed: failed.length ? failed : undefined }));
     if (stays(rec.why)) return false;
     // 방금 뜨지 않은 AI 는 한동안 고르지 않는다.
-    const others = read.map((f): AiFact => failed.includes(f.cli) ? { ...f, ready: "login_needed" } : f);
+    const others = read.map((f): AiFact => failed.includes(f.cli) ? { ...f, ready: "login_needed" } : rec.spent?.cli === f.cli && this.now() < rec.spent.until ? { ...f, left: 0, opensAt: rec.spent.until } : f);
     // 적힌 때가 지났고 그 뒤로 이어 본 적이 없다: 곧 한 번 이어 본다(api-outage.ts autoDue). 이어 봤는데도 막혔으면 때를 모르는 한도다.
     const tried = !!rec.again || !!rec.doubt && (!limit.resetsAt || limit.checkSoon || Date.parse(limit.resetsAt) <= rec.doubt.at), passed = !tried && !at.resetsAt && this.stale(limit);
     const auto = this.port.auto(), again = rec.again && auto.on && auto.ais.includes(rec.again) && others.some(f => f.cli === rec.again && !down(f.ready) && (f.left === null || f.left >= SPENT)) ? rec.again : null;
@@ -430,7 +435,7 @@ export class SecretaryAiAuto {
     if ("ask" in verdict) this.ask(current, member, verdict.ask);
     else {
       const { wait: why, to } = verdict, real = read.find(f => f.cli === to);
-      this.wait(current, member, why, { to, renew: !!rec.again, unopened: !!to && failed.includes(to) && !down(real?.ready), judgeAt: this.lookAgainAt(why, read, failed, current.failedUntil) });
+      this.wait(current, member, why, { to, renew: !!rec.again, unopened: !!to && failed.includes(to) && !down(real?.ready), judgeAt: this.lookAgainAt(why, others, failed, current.failedUntil) });
     }
     return false;
   }
@@ -558,7 +563,9 @@ export class SecretaryAiAuto {
     if (!this.port.idle(current)) return false;
     // 돌아갈 AI 에 로그인되어 있지 않으면 계속 빌린다. 대표가 돌아가라고 했으면 돌아가고, 무엇을 할지는 setup 카드가 말한다.
     if (reset && down(ready)) { this.save(projectId, rec, { state: "switched", cause: undefined, checkAt: this.now() + RELAPSE_MS, ...FRESH }); return false; }
-    const open = reset || !!quota && !quota.full && !(quota.weekly && quota.weekly.left < SPENT) && (fresh || this.resetPassed(rec, rec.resetsAt));
+    // 돌아갔다가 막힌 적이 있으면 남았다는 읽기만으로 풀렸다고 하지 않는다.
+    const believed = !rec.relapses || this.now() >= Date.parse(rec.limitedAt) + relapsePause(rec.relapses);
+    const open = reset || !!quota && believed && !quota.full && !(quota.weekly && quota.weekly.left < SPENT) && (fresh || this.resetPassed(rec, rec.resetsAt));
     const next = this.save(projectId, rec, { open, signedOut: down(ready) || undefined });
     if (current.status !== "asleep" && project.runnerEnabled && !down(ready) && rec.drain !== "unavailable") {
       const result = await this.port.move(member.id, { cli: rec.from, ...rec.origin, reason: "return" }).catch((): SwitchResult => "reverted");
@@ -821,11 +828,14 @@ export class SecretaryAiAuto {
   }
   /** 비서의 턴이 끝났거나 쉬게 됐다. */
   rested(projectId: string): void { if (active(this.book.get(projectId))) void this.kick(projectId); }
-  /** 빌린 AI 의 로그인이 풀려 턴이 끝났거나 세션을 못 연다. 맡았으면 true. */
-  lost(member: Member): boolean {
+  /**
+   * 빌린 AI 의 로그인이 풀려 턴이 끝났거나 세션을 못 연다. 맡았으면 true. running: 계정 기록으로만 알았고 턴은 아직 돈다.
+   * 그때는 말을 다시 줄에 세우지 않는다: 그 턴이 답을 마칠 수 있어 같은 말에 두 번 답하게 된다. 끊기면 돌려놓을 때(seatBack) 잇는다.
+   */
+  lost(member: Member, running = false): boolean {
     const rec = this.book.get(member.projectId);
     if (!borrowing(rec) || member.cli !== rec.to) return false;
-    if (rec.state === "switched" && !rec.drain) this.port.store.transaction(() => { this.port.saveCut(member); this.save(member.projectId, rec, { drain: "unavailable" }); });
+    if (rec.state === "switched" && !rec.drain) this.port.store.transaction(() => { if (!running) this.port.saveCut(member); this.save(member.projectId, rec, { drain: "unavailable" }); });
     setImmediate(() => { if (!this.port.closed()) void this.kick(member.projectId); });
     return true;
   }
@@ -857,7 +867,7 @@ export class SecretaryAiAuto {
     for (const [projectId, rec] of this.book.all()) {
       const member = active(rec) ? this.port.store.getSecretary(projectId) : null;
       if (!member) continue;
-      if (borrowing(rec) && !rec.drain && rec.state === "switched" && await this.gone(rec.to)) this.lost(member);
+      if (borrowing(rec) && !rec.drain && rec.state === "switched" && await this.gone(rec.to)) { const now = this.port.store.requireMember(member.id); this.lost(now, !this.port.idle(now)); }
       else if (!borrowing(rec) && !rec.moving) this.watch(projectId, rec, member);
       work.push(this.kick(projectId));
     }

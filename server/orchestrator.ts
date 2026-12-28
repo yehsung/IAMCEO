@@ -610,8 +610,8 @@ const HELD_RETRY_FACTOR = 5;
 /** Domain references also include orphan answers and todo correction notices. */
 class OrchestratorDeliveryRecovery extends DeliveryRecovery {
   constructor(private readonly sourceStore: Store, runner: (member: Member) => RecoveryRunner | null, writerDone?: (dispatch: DeliveryDispatch) => boolean, admit?: (memberId: string) => boolean, writing?: (dispatch: DeliveryDispatch) => boolean,
-    hookReceived?: (dispatch: DeliveryDispatch, deliveries: Delivery[]) => void) {
-    super({ store: sourceStore, runner, writerDone, admit, writing, hookReceived, legacyMessageText: message => {
+    hookReceived?: (dispatch: DeliveryDispatch, deliveries: Delivery[]) => void, lateReceived?: (delivery: Delivery) => void) {
+    super({ store: sourceStore, runner, writerDone, admit, writing, hookReceived, lateReceived, legacyMessageText: message => {
       const file = message.contextFileId ? sourceStore.getFile(message.contextFileId) : null;
       const context = file && file.projectId === message.projectId
         ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})` : "";
@@ -723,7 +723,7 @@ export function createOrchestrator(config: Config, store: Store, overrides: Asse
   const runners = new Map<Backend, Runner>();
   let orchestrator: Orchestrator | null = null;
   const deliveryRecovery = new OrchestratorDeliveryRecovery(store, member => orchestrator?.recoveryRunner(member) ?? null, dispatch => orchestrator?.writerDone(dispatch) ?? false, memberId => orchestrator?.repairAdmitted(memberId) ?? false, dispatch => orchestrator?.writing(dispatch) ?? false,
-    (dispatch, deliveries) => orchestrator?.interject.received(dispatch, deliveries));
+    (dispatch, deliveries) => orchestrator?.interject.received(dispatch, deliveries), delivery => orchestrator?.resumeLateReceived(delivery));
   // toolPermission(K, E2): 이 서버가 띄우는 Claude 팀장에게 도구 승인 훅을 넣는다(묻지 않기 팀장 제외, providers.ts).
   // Gemini 팀장이 띄우는 Antigravity CLI(agy)와 그 자료 폴더도 넘긴다. geminiHome 은 설정에 적었을 때만 있다(없으면 실행기가 기본 자리를 쓴다).
   const runnerOptions = { contextHome: config.home, coreBin: config.coreBin, socketPath: config.coreSocket, session: "iamceo", stateDir: join(config.home, "core-state"), configDir: join(config.home, "core-config"), claudeBin: config.claudeBin, codexBin: config.codexBin, geminiBin: config.geminiBin, geminiHome: config.geminiHome, toolPermission: true, ...overrides.runner };
@@ -940,7 +940,7 @@ export class Orchestrator implements OrchestratorApi {
       judge: id => { if (!this.closed && !this.recovering && !this.runtimes.get(id)?.pumping) void this.pump(id); },
     });
     this.deliveryRecovery = deps.deliveryRecovery ?? new OrchestratorDeliveryRecovery(this.store, member => this.recoveryRunner(member), dispatch => this.writerDone(dispatch), memberId => this.repairAdmitted(memberId), dispatch => this.writing(dispatch),
-      (dispatch, deliveries) => this.interject.received(dispatch, deliveries));
+      (dispatch, deliveries) => this.interject.received(dispatch, deliveries), delivery => this.resumeLateReceived(delivery));
     this.timings = { ...DEFAULT_TIMINGS, ...deps.timings };
     this.interject = new Interjector({
       store: this.store,
@@ -2164,6 +2164,22 @@ export class Orchestrator implements OrchestratorApi {
     if (outcome.kind === "stopped") this.systemMessage(member.projectId, textRef("chat.secretary_turn_failed"), member);
     else if (outcome.kind !== "none") this.store.appendActivity(member.id, "system", textRef("activity.secretary_cut_resumed"));
     return outcome;
+  }
+
+  /**
+   * 0.5.0: 비서의 턴이 끊길 때는 받았는지 몰라 잇지 않은 글이, 뒤늦게 받은 것으로 확인됐다(터미널이 죽은 뒤 대화 기록을 마저 읽었다). 이제 답할 턴이 없으니 여기서 잇는다.
+   * 한 봉투는 모두 정해진 뒤에 한 번만 잇는다. 이미 다시 넣은 글이 있으면(그 뒤의 전달이 있다) 하지 않는다. 대표가 일부러 멈춘 턴은 그대로 둔다.
+   */
+  resumeLateReceived(delivery: Delivery): void {
+    const member = this.store.getMember(delivery.memberId);
+    if (!delivery.wake || !member || !this.secretaryCarries(member)) return;
+    const found = this.store.db.query<{ id: string }, [string, string]>("SELECT run_id AS id FROM execution_journal WHERE member_id = ? AND EXISTS (SELECT 1 FROM json_each(delivery_ids_json) WHERE value = ?) ORDER BY rowid DESC LIMIT 1").get(member.id, delivery.id);
+    const run = found && this.store.getExecutionJournal(found.id);
+    if (!run || run.phase !== "interrupted" || [...DELIBERATE_STOPS].some(code => run.reason === mustRender({ code } as ServerTextRef, "ko"))) return;
+    const carried = run.deliveryIds.flatMap(id => this.store.getDelivery(id) ?? []);
+    if (carried.some(d => ["held", "delivering"].includes(d.status))) return;
+    if (carried.some(d => d.wake && d.refId && this.store.db.query("SELECT 1 FROM deliveries WHERE member_id = ? AND kind = ? AND ref_id = ? AND rowid > (SELECT rowid FROM deliveries WHERE id = ?)").get(member.id, d.kind, d.refId, d.id))) return;
+    if (this.resumeSecretary(member, run)) this.store.afterCommit(() => setImmediate(() => { if (!this.closed && !this.recovering) void this.pump(member.id); }));
   }
 
   /** 0.5.0: 한도가 풀려 같은 대화를 이어 간다. 카드가 지켜볼 깨우는 전달을 돌려준다. null 이면 이을 것이 없다. undefined 면 비서가 아니라 예전 이어가기 글을 넣는다. */

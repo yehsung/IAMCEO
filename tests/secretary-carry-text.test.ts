@@ -63,6 +63,18 @@ describe("앞 대화", () => {
     expect(lead).toContain("대표 말은 잊기로 했다. 꺼내지 않는다");
   });
 
+  test("긴 글의 줄인 자리에 열쇠가 걸쳐도 새지 않고, 그 뒤의 대화가 함께 가려지지도 않는다", async () => {
+    const t = await world();
+    const line = "Qk3/x9Lm+Tz7/Pa2vB8/nR4cW6/yH1dF5/jK0sG3/eU7tM9/", key = `-----BEGIN PRIVATE KEY-----\n${Array.from({ length: 26 }, (_, i) => `${line}${i % 10}`).join("\n")}\n-----END PRIVATE KEY-----`;
+    // 앞의 것은 끝머리가, 뒤의 것은 앞머리가 줄인 자리에 들어간다.
+    t.owner(`${"가".repeat(1_300)}\n${key}\n${"나".repeat(700)}`, 5);
+    t.owner(`${"다".repeat(1_500)}\n${key}\n${"라".repeat(300)}`, 4);
+    t.owner("글씨는 조금 크게", 3); t.said("크게 바꿀게요", 2.9);
+    const all = Object.values(t.carry()!).join("\n");
+    expect(all).not.toContain(line.slice(0, 12));
+    for (const kept of ["글씨는 조금 크게", "크게 바꿀게요", "(앞 대화 끝."]) expect(all).toContain(kept);
+  });
+
   test("줄에 있는 새 말은 빼고, 답을 받지 못한 말에만 표시한다. 한 봉투에 실린 말은 함께 답한 것으로 본다", async () => {
     const t = await world();
     const first = await t.orch.sendUserMessage(t.project.id, { text: "배너 색은?" });

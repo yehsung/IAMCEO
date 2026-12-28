@@ -4,7 +4,8 @@ import { SECRET_MARK } from "../server/site-browser/bridge.ts";
 import { homeIp, outside } from "../server/site-browser/guard.ts";
 import { guardText, PAGE_MAX, pageDiff, pageFind, pagePart, pageText, siteText, type PageLine } from "../server/site-browser/page-text.ts";
 import { secretFields, secretKind } from "../server/site-browser/secret.ts";
-import { fileName, fresh, missed, refsOf } from "../server/site-browser/team.ts";
+import { fileName, missed, refsOf } from "../server/site-browser/team.ts";
+import { stitch } from "../server/site-browser/moves.ts";
 
 const text = (tree: string, urls = false) => pageText(tree, { urls }).lines.map(l => l.text);
 const lines = (...all: string[]): PageLine[] => all.map(t => ({ text: t }));
@@ -97,8 +98,23 @@ describe("바뀐 것만과 찾기", () => {
   test("한 화면씩 내리며 읽은 것을 겹치지 않게 잇는다", () => {
     const all = Array.from({ length: 50 }, (_, i) => `물건 ${i}`), see = (at: number) => lines("머리", ...all.slice(at, at + 12), "꼬리");
     let got = see(0), window = got;
-    for (let at = 9; at <= 38; at += at + 9 <= 38 ? 9 : Math.max(1, 38 - at)) { const next = see(at); got = [...got, ...fresh(window, next)]; window = next; }
-    expect(got.map(l => l.text).filter(t => t.startsWith("물건"))).toEqual(all);
+    for (let at = 9; at <= 38; at += at + 9 <= 38 ? 9 : Math.max(1, 38 - at)) { const next = see(at); got = stitch(got, window, next); window = next; }
+    expect(got.map(l => l.text)).toEqual(["머리", ...all, "꼬리"]);
+  });
+  test("같은 별점과 같은 단추가 되풀이되는 목록도 한 줄도 빠지거나 겹치지 않는다", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      let s = seed * 7_919; const pick = (n: number) => (s = (s * 1_103_515_245 + 12_345) & 0x7fffffff) % n, n = 30 + pick(120), foot = (b: number) => [...(b === n ? ["마지막 후기입니다."] : pick(2) ? ["불러오는 중…"] : []), "회사 정보"];
+      const rows = Array.from({ length: n }, (_, i) => [`(별점 ${1 + pick(5)}점)`, "★★★★★", `V${1_000 + i}`, ["빨라요", "튼튼해요"][pick(2)]!, pick(2) ? "답글" : "[e1] 답글 쓰기", "[e2] 담당 지정"]), see = (top: number) => { const a = Math.max(0, Math.floor(top / 92) - 3), b = Math.min(n, a + 14); return lines("상점", "후기 관리", ...rows.slice(a, b).flat(), ...foot(b)); };
+      let window = see(0), got = window;
+      for (let top = 0, end = n * 92 - 560; top < end;) { top = Math.min(end, top + 476); const next = see(top); got = stitch(got, window, next); window = next; }
+      expect(got.map(l => l.text.replace(/^\[e\d+\] /, "")).filter(t => !["상점", "후기 관리", "회사 정보", "불러오는 중…", "마지막 후기입니다."].includes(t))).toEqual(rows.flat().map(t => t.replace(/^\[e\d+\] /, "")));
+    }
+  });
+  test("겹친 곳이 없으면 버리지 않고 모두 두고, 그 자리에 붙은 줄은 뒤에 잇는다", () => {
+    const a = lines("머리", "가 1", "담당", "가 2", "담당", "꼬리"), b = lines("머리", "가 7", "담당", "가 8", "담당", "꼬리"), text = stitch(a, a, b).map(l => l.text);
+    for (const one of ["가 1", "가 2", "가 7", "가 8"]) expect(text).toContain(one); expect(text.filter(t => t === "담당").length).toBeGreaterThanOrEqual(4);
+    expect(stitch(a, a, a)).toEqual(a);
+    expect(stitch(a, a, lines("머리", "가 1", "담당", "가 2", "담당", "가 3", "담당", "꼬리")).map(l => l.text)).toEqual(["머리", "가 1", "담당", "가 2", "담당", "가 3", "담당", "꼬리"]);
   });
 });
 

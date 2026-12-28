@@ -16,7 +16,7 @@ import { ownBrowsers } from "../server/site-browser/sweep.ts";
 import { BrowserTeam } from "../server/site-browser/team.ts";
 import { SiteLogins } from "../server/site-login/sessions.ts";
 import { Store } from "../server/store.ts";
-import { ACCOUNT, browserSite, FACTS, FEED, HIDDEN, PAGES, ROWS, WINDOWED } from "./browser-site.ts";
+import { ACCOUNT, browserSite, CARDS, FACTS, FEED, HIDDEN, PAGES, ROWS, WINDOWED } from "./browser-site.ts";
 
 /** 데몬의 소켓 폴더(agent.ts). */
 const runOf = (dir: string) => join(tmpdir(), `iamceo-ab-${new Bun.CryptoHasher("sha256").update(dir).digest("hex").slice(0, 12)}`);
@@ -225,6 +225,13 @@ try {
     const [n87, n4] = [num(87), num(4)], a87 = await use("i", { action: "click", n: n87 }), a4 = await use("i", { action: "click", n: n4 }); check(`안쪽 목록: 모은 뒤에는 지금 보이지 않는 줄도 찾아가 누른다(${a87.ms}ms, ${a4.ms}ms)`, a87.text.includes("고름 87") && a4.text.includes("고름 4"), [n87, n4, a87.text, a4.text]);
     await use("i", { action: "read", all: true }); const old = await use("i", { action: "read", find: "줄 50번" }), top = /줄 (\d+)번\n\[(e\d+)\]/.exec((await use("i", { action: "read", from: 0 })).text), edge = await use("i", { action: "click", n: top?.[2] ?? "없음" }), hit93 = await use("i", { action: "click", n: /줄 50번\n\[(e\d+)\]/.exec(old.text)?.[1] ?? "없음" }); check("안쪽 목록: 모은 뒤의 글 찾기는 보이지 않는 줄도 찾고 그 번호를 누를 수 있다", old.text.includes("앞서 끝까지 모은 목록") && hit93.text.includes("고름 50"), [old.text, hit93.text]); check("안쪽 목록: 보이는 줄의 맨 위 것도 바로 그 줄을 누른다", !!top && edge.text.includes(`고름 ${top[1]}`), [top?.[1], edge.text]);
     const block = await use("i", { action: "open", url: `${base}/blocks`, all: true, next: "다음 ▶" }), ids = [...block.text.matchAll(/^(\d+) \| 글/gm)].map(m => Number(m[1])); check(`안쪽 목록: '다음'이 다섯 쪽씩 뛰어도 한 쪽씩 모은다(${block.ms}ms)`, ids.join() === Array.from({ length: 36 }, (_, i) => i + 1).join(), block.text);
+  }
+  if (wants("되풀이")) {
+    const cards = (text: string) => [...text.matchAll(/별점 (\d)점\n(V\d+)\n(.+)\n\[(e\d+)\] 단추 담당 지정/g)], want = CARDS.map(c => `${c.star} ${c.id} ${c.text}`).join("\n"), file = (text: string) => readFileSync(join(work, "c", /저장함: (.+?) \(/.exec(text)![1]!), "utf8"), same = (text: string) => cards(text).map(m => `${m[1]} ${m[2]} ${m[3]}`).join("\n") === want;
+    const part = await use("c", { action: "open", url: `${base}/cards`, all: true, save: true }), rest = await use("c", { action: "read", all: true, next: "후기 더 보기", save: true }), body = file(rest.text);
+    check(`되풀이: 별점과 단추가 같은 ${CARDS.length}장을 한 줄도 빠뜨리지 않고 차례로 모은다(${part.ms}ms, 이어서 ${rest.ms}ms)`, same(body) && rest.text.includes("모두 불러왔다"), [cards(body).length, rest.text.slice(0, 400)]);
+    const whole = await use("c", { action: "open", url: `${base}/cards`, all: true, next: "후기 더 보기", save: true }), all = file(whole.text), n = (i: number) => cards(all)[i]![4]!; check(`되풀이: 처음부터 한 번에 모아도 같다(${whole.ms}ms)`, same(all), [cards(all).length, whole.text.slice(0, 400)]);
+    for (const i of [200, 4, 120]) { const hit = await use("c", { action: "click", n: n(i) }); check(`되풀이: 멀리 있는 줄로 바로 가서 누르고, 읽지 않은 답을 기다리지 않는다(${hit.ms}ms)`, hit.text.includes(`지정함 ${CARDS[i]!.id}`) && hit.ms < 2_000 && !hit.text.includes("기다리는 중"), hit.text.slice(0, 500)); }
   }
   if (wants("물음")) {
     const t = await open("q", "/asks"), n = at(t.text, "단추 해지"), first = await use("q", { action: "click", n }); check("물음: 답을 적지 않으면 취소하고 차례로 답하는 법을 말한다", first.text.includes("취소했다") && first.text.includes("answers"), first.text);

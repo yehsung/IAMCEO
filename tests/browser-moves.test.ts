@@ -62,6 +62,10 @@ describe("쪽 넘기기", () => {
     const a = page(5, ["1 | 가", "2 | 나", "3 | 끝"]), b = page(6, ["1 | 가", "5 | 라", "3 | 끝"]), parts = [[...a]]; expect(joinPage(parts, a, b, next)).toBe(false);
     const out = joined(parts).map(l => l.text); expect(out.filter(t => /^\d/.test(t))).toEqual(["1 | 가", "2 | 나", "3 | 끝", "1 | 가", "5 | 라", "3 | 끝"]); expect(out.filter(t => t.includes("홈"))).toHaveLength(1);
   });
+  test("쪽마다 카드가 이어지면 첫 카드의 별점과 끝 카드의 단추가 앞 쪽과 같아도 버리지 않는다", () => {
+    const card = (star: number, id: string) => [`(별점 ${star}점)`, id, "[e3] 담당 지정"], see = (...cards: string[][]) => lines("[e1] 홈", "후기", ...cards.flat(), "[e9] 다음", "바닥 글"), a = see(card(5, "V1"), card(1, "V2")), b = see(card(5, "V3"), card(2, "V4")), parts = [[...a]];
+    joinPage(parts, a, b, next); const out = joined(parts).map(l => l.text.replace(/^\[e\d+\] /, "")); expect(out.filter(t => t.startsWith("(별점"))).toEqual(["(별점 5점)", "(별점 1점)", "(별점 5점)", "(별점 2점)"]); expect(out.filter(t => t === "담당 지정")).toHaveLength(4); expect(out.filter(t => t === "홈")).toHaveLength(1);
+  });
   test("이어 붙는 화면은 한 번만 준다: 센 수가 바뀌거나 마지막에 단추가 사라져도", () => {
     const more = turnOf("더 보기 (2/5)")!, a = lines("글 1", "글 2", "[e1] 단추 더 보기 (2/5)"), b = lines("글 1", "글 2", "글 3", "글 4", "[e2] 단추 더 보기 (4/5)"), c = lines("글 1", "글 2", "글 3", "글 4", "글 5", "글 6"), parts = [[...a]];
     expect([joinPage(parts, a, b, more), joinPage(parts, b, c, more)]).toEqual([true, true]); expect(joined(parts)).toEqual(c);

@@ -157,12 +157,12 @@ struct DeskTop: View {
                 .frame(maxWidth: 880 - (roomy ? 80 : 40))
                 .padding(.horizontal, roomy ? 40 : 20)
                 .frame(maxWidth: .infinity)
-                .background { if CE.macClean, store.showsSecretaryIntro, store.isSecretaryThread(router.chatTarget) { introFloor } }
         }
+        .background { if CE.macClean { GeometryReader { geo in if geo.size.height > 1 { floor } } } }
     }
 
-    /// 안내 카드 뒤의 바탕(Mac 깔끔). 대화가 카드 둘레에 잘린 채 비치지 않고, 카드 아래 28 에서 스러진다.
-    private var introFloor: some View {
+    /// 띠·막힘 줄·안내 카드 뒤의 바탕(Mac 깔끔). 대화가 그 둘레에 잘린 채 비치지 않고, 아래 28 에서 스러진다.
+    private var floor: some View {
         VStack(spacing: 0) {
             CE.bg
             LinearGradient(colors: [CE.bg, CE.bg.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 28)
@@ -205,6 +205,8 @@ private struct DeskGateLine: View {
     var body: some View {
         if let note {
             ChatNoteStrip(note: note, lines: 1)
+                // 줄의 색은 옅게 비친다. 밑으로 지나가는 대화가 글과 겹치지 않게 불투명한 바탕을 깐다.
+                .background(CE.bg, in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
                 .frame(maxWidth: 880 - (roomy ? 80 : 40))
                 .padding(.horizontal, roomy ? 40 : 20).padding(.vertical, 6)
                 .frame(maxWidth: .infinity)

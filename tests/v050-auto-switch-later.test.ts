@@ -82,9 +82,9 @@ describe("5시간이 풀렸는데 주간이 10% 아래", () => {
     expect(w.view()!.window).toBe("weekly"); expect(w.view()!.messageId).not.toBe(first); expect(w.notes().at(-1)).toMatchObject({ code: "extended_at", event: "note", alert: "none" }); expect(w.pushes()).toEqual(["switched"]);
     await w.pass(HOUR); expect(w.codes()).toEqual(["switched_at", "extended_at"]);
   });
-  test("돌아오는 중: reset 이면 원래 AI 가 또 막힐 때 전환 중으로, owner 면 그대로", async () => {
+  test("돌아오는 중: reset 이면 원래 AI 가 또 막힐 때 전환 중으로, owner·off 면 그대로 돌아가 기다린다", async () => {
     const w = await returning("reset", { left: { gemini: FIVE } }); w.left("gemini", { five: 0, week: 5 }); await w.answers(); await w.is("none"); await w.ownerHits("또?"); await w.is("switched"); expect(w.codes()).toEqual(["switched_at", "returned"]);
-    const o = await returning("owner", { left: { gemini: FIVE } }); o.left("gemini", low); await o.answers(); await o.is("waiting/declined"); held(o);
+    for (const [cause, want] of [["owner", "waiting/declined"], ["off", "waiting/off"]] as const) { const o = await returning(cause, { left: { gemini: FIVE } }); o.left("gemini", low); await o.answers(); await o.is(want); held(o); }
   });
   test("묻는 중과 기다림: 풀리는 때만 고친다", async () => {
     for (const make of [() => asking({ left: { gemini: FIVE } }), () => waiting("all_limited", { left: { gemini: FIVE, claude: { week: 5 } } }), () => waiting("five_hour")]) {

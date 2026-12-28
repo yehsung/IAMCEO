@@ -11,8 +11,12 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 - **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 자료, 현황, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다. 화면 배치와 기능은 그대로입니다.
   - **예전 기본 테마를 쓰던 Mac은 업데이트하면 한 번 '깔끔'으로 바뀝니다.** 예전 모습은 설정 → 일반 → 테마의 '보라 밤'에서 다시 고를 수 있습니다. 다른 테마를 쓰고 있었다면 바뀌지 않습니다.
-- **처음 여는 화면이 간단해졌습니다(Mac).** `이 Mac에서 시작` 하나만 크게 보이고, 다른 Mac에 연결하는 주소와 접속 코드 칸은 `다른 방법으로 연결`을 누르면 펴집니다. 다른 Mac에 연결해 쓰던 경우나 시작이 되지 않은 경우에는 처음부터 펴져 있습니다.
-- **iPhone 연결 화면의 앱 그림을 지금 아이콘으로 바꿨습니다.**
+- **비서가 쓰는 AI의 사용 한도가 차면 다른 AI가 이어서 답합니다.** 한도가 풀리면 원래 AI로 돌아옵니다. 처음 한도가 찼을 때 그렇게 할지 한 번 묻고, 동의하면 다음부터는 묻지 않고 바꿉니다. 설정 → AI 모델의 '비서 AI 자동 전환'에서 켜고 끕니다. 앱과 Mac 서버가 모두 0.5.0이어야 합니다.
+  - **지금 어느 AI로 답하는지 보입니다.** 바뀔 때 비서가 대화에서 알리고, AI 사용 한도와 비서 이름 아래에도 표시합니다. 비서가 알린 글의 버튼으로 바로 돌아가거나 그 AI를 계속 쓸 수 있습니다.
+  - **알림은 바뀔 때 한 번 옵니다.** 돌아올 때는 소리 없이 알림 센터에만 남습니다.
+  - **그동안 대화와 진행 상황이 그 AI를 만든 회사로 전송되고, 그 AI의 사용 한도를 함께 씁니다.** 동의한 AI로만 바꾸며, Gemini, Claude, Codex 순서로 쓸 수 있는 것을 고릅니다. 프로젝트의 비서만 바뀝니다. 본사와 PM, 팀장은 지금처럼 한도가 풀리기를 기다립니다.
+  - **바꾸지 않아 비서가 멈춰 있어도 일이 끝나거나 막히면 바로 알립니다.** 한도가 풀린 뒤 같은 소식을 다시 전하지 않습니다.
+- **AI가 하나만 있어도 처음부터 끝까지 쓸 수 있습니다.** Claude, Codex, Gemini 가운데 하나만 설치하고 로그인하면 됩니다. 본사와 PM은 이 Mac에서 쓸 수 있는 AI로 시작합니다. 하나도 없으면 무엇을 설치할지 알려 주고, 보낸 글은 보관했다가 로그인하면 전합니다.
 - **iPhone의 '현황' 탭이 '상태'가 됐습니다.** 열면 AI 사용 한도와 메인 컴퓨터가 스크롤 없이 한눈에 보입니다. 많이 찬 한도는 숫자와 막대의 색으로 알립니다.
   - **한도를 누르면 언제 초기화되는지 정확히 보입니다.** '2시간 뒤 초기화'가 그 자리에서 '12월 28일(월) 낮 12:00 초기화'로 바뀌고, 다시 누르면 돌아옵니다. Mac의 한도도 같습니다.
   - **내가 할 일은 결재함에 있습니다.** 결재 아래에 할 일이 이어지고, 결재함 배지가 둘을 함께 셉니다. 둘 다 있으면 맨 위에 '결재 2 · 할 일 1'이 보이고, 누르면 할 일로 내려갑니다. 할 일 알림을 누르면 그 자리가 열립니다. 결정 기록도 결재함 끝에 있습니다.
@@ -20,7 +24,6 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **아잉이가 살아 움직입니다(iPhone).** 숨 쉬고, 눈을 깜박이고, 가끔 기웃거리거나 통통 뜁니다. 일하는 중, 내 답을 기다리는 중, 걱정될 때, 쉴 때의 움직임이 저마다 다릅니다. '동작 줄이기'를 켜면 움직이지 않습니다.
   - **크게 연 아잉이 화면을 다듬었습니다.** 더 부드럽게 펼쳐지고 끝에서 살짝 출렁입니다. 이름이 또렷하게 보이고, 하는 일을 되풀이하던 글은 뺐습니다.
   - **아잉이를 꾸미는 화면이 따로 생겼습니다.** 큰 아잉이나 연필을 누르면 열립니다. 고르는 대로 큰 아잉이가 바로 바뀌고, 나를 부르는 이름도 여기서 정합니다.
-- **팀 화면의 비서 아잉이가 PM과 비슷한 크기가 됐습니다.**
 - **iPhone 앱을 누르면 빈 화면 대신 회색 아잉이가 바로 보입니다.** 아잉이와 뒤의 은은한 빛이 마지막으로 본 프로젝트의 아잉이 색으로 부드럽게 물든 다음 대화 위 제자리로 날아갑니다. 그동안 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 날아가지 않고 바로 내용이 보입니다.
 - **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac에서 대신 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. Mac에 설치된 인증 앱이 필요한 사이트는 Mac에서 직접 로그인합니다. 비밀번호는 저장하지 않습니다. 처음 쓸 때 전용 브라우저(약 200MB)를 구글에서 한 번 받습니다.
   - **로그인한 상태는 Mac에 남아 다음에도 쓰입니다.** 모든 프로젝트가 함께 씁니다. 설정 → 일반에서 한 번에 지울 수 있습니다.
@@ -28,6 +31,60 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **다 읽지 못했거나 결과를 확인하지 못했으면 그렇다고 말합니다.** 목록을 불러오다 실패하면 빠진 것이 있을 수 있다고 알리고, 누른 뒤 화면이 멈추면 다시 누르기 전에 됐는지부터 확인합니다.
   - **앱도 0.5.0으로 업데이트해야 로그인 카드가 보입니다.** 옛 앱에는 업데이트하라는 결재로 보입니다.
 - **웹 일에 쓸 브라우저를 고릅니다.** 설정 → 일반에서 따로 설치할 것이 없는 IAMCEO 브라우저(기본), Mac에 설치된 Aside, 직접 정하기 가운데 고릅니다. 직접 정하면 적어 둔 이름의 브라우저를 팀이 쓰고, 로그인은 Mac에서 직접 합니다.
+
+비서와 일하기
+
+- **비서의 AI를 바꿔도 하던 이야기가 이어집니다.** 최근 대화와 전에 정한 것, 끝난 일을 새 AI에 함께 전달합니다. 답하다 끊긴 메시지는 다시 묻고, 이미 한 일은 되풀이하지 않습니다.
+- **비서가 분명한 부탁은 되묻지 않고 맡깁니다.** 무엇을 바꿀지 빠졌거나 두 가지로 읽힐 때만 묻습니다. "7시에 알려 줘"처럼 오전인지 오후인지 알 수 없는 예약도 한 번 묻습니다.
+- **전에 정한 것과 다른 말을 하면 비서가 알려 줍니다.** 스스로 바꾼다고 한 말에는 되풀이하지 않습니다.
+- **한 메시지로 진행 중인 여러 일을 한꺼번에 고칩니다.**
+- **비서가 답한 뒤에 한 예약, 기억, 결재 답도 짧게 알려 줍니다.** 영어로 물으면 영어로 답합니다.
+- **결재에 답한 말을 새 일로 또 맡기거나, 끝난 일을 묻지 않고 되돌리던 문제를 고쳤습니다.** 아직 정하지 못했다고 한 말로 결재를 닫지도 않습니다.
+- **비서의 같은 답이 두 번 보이거나, Claude 비서의 답이 대화에 나오지 않을 때가 있던 문제를 고쳤습니다.**
+- **서버를 다시 켠 뒤 Gemini 비서에 '전달 확인 필요'가 잘못 뜨던 문제를 고쳤습니다.**
+- **다 끝난 요청이 '하는 중'에 머물던 문제를 고쳤습니다.** 요청을 취소하면 백그라운드에서 돌던 그 일의 작업도 멈추라고 전합니다.
+- **팀 화면의 비서 아잉이가 PM과 비슷한 크기가 됐습니다.**
+
+팀
+
+- **PM이 Mac의 여유를 보고 일을 나눕니다.** 지금 쓸 수 있는 CPU와 메모리, 도는 빌드를 보고 몇 개를 함께 돌릴지 정합니다.
+- **오래 걸리는 빌드를 IAMCEO에 맡길 수 있습니다.** 팀장이 맡기면 차례가 됐을 때 돌리고, 끝나면 팀장을 깨워 결과를 전합니다. 기다리는 동안 AI 사용량이 들지 않습니다. 10분 넘게 기다리면 이유를 알려 줍니다.
+- **무거운 빌드를 몇 개까지 돌릴지 '자동'으로 둘 수 있습니다.** 설정 → 일반의 '무거운 빌드를 차례로 돌리기'에서 고르면 CPU와 메모리가 남는 만큼 함께 돌립니다. 메모리가 12GB보다 적은 Mac에서는 처음부터 켜져 있고, 그 밖의 Mac에서는 직접 켭니다.
+- **지금 계정에서 쓸 수 없는 모델 때문에 답이 없던 문제를 고쳤습니다.** 모델을 고른 적이 없으면 쓸 수 있는 모델로 바꿔 시작하고 알려 줍니다. 직접 고른 모델은 바꾸지 않고 무엇으로 바꾸면 되는지 알려 주며, 보낸 글은 보관했다가 이어서 전합니다.
+- **로그인, 사용 한도, AI 회사 장애, 저장 공간 때문에 멈춘 팀장이 풀리는 대로 이어서 일합니다.** 무엇 때문에 멈췄는지 구분해 알려 주고, 여럿이 같은 이유로 멈춰도 한 번만 알립니다. 그 사이 팀장이 잠들었거나 서버를 다시 켰어도 하던 일을 빠뜨리지 않습니다.
+- **AI 지침이나 훅이 바뀐 일은 합치기 전에 묻습니다.** 합치면 모든 팀장이 따르기 때문입니다. 빌드·실행 설정이 바뀌면 묻지 않고 알려 줍니다.
+- **프로젝트 폴더를 바꾸면 비서와 PM, 팀장도 새 폴더에서 일합니다.**
+- **승인 카드의 설명이 더 정확해졌습니다.** 실제로 실행되는 것과 파일이 놓이는 자리를 먼저 말합니다. 접힌 줄이 있으면 한 번 눌러 바로 허용되지 않습니다.
+
+Mac
+
+- **처음 여는 화면이 간단해졌습니다.** `이 Mac에서 시작` 하나만 크게 보이고, 다른 Mac에 연결하는 주소와 접속 코드 칸은 `다른 방법으로 연결`을 누르면 펴집니다. 다른 Mac에 연결해 쓰던 경우나 시작이 되지 않은 경우에는 처음부터 펴져 있습니다.
+- **시작하지 못하면 무엇을 하면 되는지부터 쉬운 말로 알려 줍니다.** 기술 정보는 '자세히'에 있습니다.
+- **오래 켜 둔 앱의 메모리가 계속 늘던 문제를 고쳤습니다.** 결재 수처럼 숫자가 바뀔 때마다 메모리가 쌓였습니다.
+- **주 창을 닫은 뒤에도 메뉴와 알림으로 다시 열립니다.**
+
+iPhone
+
+- **잘려 있던 안내를 누르면 끝까지 볼 수 있습니다.** 글자를 크게 쓰면 처음부터 펼쳐 보입니다. 큰 글자에서 버튼 글이 잘리지 않습니다.
+- **빠지던 알림을 보냅니다.** 합치기와 올리기 결재의 알림이 나가지 않을 때가 있었습니다. Mac의 인터넷이 잠깐 끊겼던 알림도 다시 이어지면 보냅니다. Tailscale이 꺼졌거나 AI 도구의 새 버전이 나왔다는 알림을 눌러도 앱이 열립니다.
+- **연결을 끊은 iPhone에는 알림을 보내지 않습니다.** 0.5.0 전에 알림을 켠 iPhone은 설정의 알림에서 그 기기의 알림 등록도 해지합니다.
+- **내 Mac의 QR인지 확인하고 연결합니다.** 카메라 권한이 꺼져 있으면 설정으로 안내합니다.
+- **연결 화면의 앱 그림을 지금 아이콘으로 바꿨습니다.**
+
+보안
+
+- **앱과 `iamceo` 명령이 내 서버인지 확인한 뒤에만 접속 코드를 보냅니다.** 이 Mac을 함께 쓰는 다른 사용자가 같은 포트를 열어 두어도 코드를 받지 못합니다.
+- **대화 밖으로 나가는 글에서 비밀번호와 접속 코드를 더 잘 가립니다.** 이름 없이 적힌 코드도 가리고, 진단 파일에서는 메일 주소도 가립니다.
+- **팀이 쓴 글이 내 말이나 서버의 안내처럼 보이지 않게 했습니다.**
+- **서버에 함께 들어가는 Bun을 보안 수정이 담긴 1.4.5로 올렸습니다.**
+
+저장 공간과 업데이트
+
+- **업데이트 직전의 대화 사본을 30일 뒤에 지웁니다.** 지운 프로젝트의 대화가 오래된 사본에 남아 있지 않게 됩니다. 정상인 매일 백업이 있을 때만 지우고, `iamceo upgrade`가 남긴 최근 두 번의 사본은 그대로 둡니다.
+- **업데이트나 되돌리기가 도중에 끊겨도 원래대로 돌아가거나 이어서 마칩니다.** 같은 명령을 다시 실행하면 끊긴 곳부터 합니다. 디스크가 가득 차 실패해도 서버를 다시 켭니다.
+- **백업을 되살린 뒤 글이 나가지 않던 문제를 고쳤습니다.** 백업할 때 보내지 않은 글은 다시 보낼지 직접 고릅니다. 새 Mac에서는 본사와 팀장이 새 폴더에서 열립니다.
+- **GitHub 릴리스에 명령줄 실행 파일(`iamceo-darwin-arm64`, `iamceo-darwin-x64`)을 따로 올리지 않습니다.** `iamceo` 명령은 앱 안에 있습니다. 지난 릴리스의 파일은 그대로입니다.
+- **관리자 계정이 아니어도 설치할 수 있습니다.** 응용 프로그램 폴더에 쓸 수 없으면 내 홈의 응용 프로그램 폴더에 설치하는 명령을 알려 줍니다.
 
 ### 0.4.0 — 2026-12-25
 
@@ -425,16 +482,19 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 - **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Files, Status and Settings share the same colors and cards, in dark and light. The layout and features are the same.
   - **If your Mac used the old default theme, it switches to Clean once when you update.** To go back, choose Violet Night under Settings → General → Theme. If you were using another theme, nothing changes.
-- **A simpler first screen (Mac).** Only `Start on this Mac` stands out. The address and access code for connecting to another Mac are under `Other ways to connect`. That part is already open if you were connected to another Mac or if starting did not work.
-- **The iPhone connection screen now shows the current app icon.**
+- **When your assistant's AI reaches its usage limit, another AI keeps answering.** It goes back to the original AI when the limit resets. The first time a limit is reached, your assistant asks. If you agree, it switches without asking from then on. Turn it on or off with "Switch the assistant's AI automatically" under Settings → AI models. Both the app and the Mac server must be 0.5.0.
+  - **You can see which AI is answering.** Your assistant tells you in the chat when it switches, and it also shows with your AI usage limits and under the assistant's name. Buttons on that message let you go back right away or keep using the new AI.
+  - **You get one notification when it switches.** Going back is silent and only stays in Notification Center.
+  - **While it's switched, your chat and project progress are sent to the company that makes that AI, and its usage limit is shared.** Only AIs you agreed to are used, in the order Gemini, Claude, Codex. Only project assistants switch. HQ, the PM and staff wait for the reset as before.
+  - **If you don't switch and your assistant is paused, you're still notified right away when work finishes or gets stuck.** Your assistant doesn't repeat the same news after the limit resets.
+- **One AI is enough for everything.** Install and sign in to any one of Claude, Codex or Gemini. HQ and the PM start with an AI you can use on this Mac. If there is none, the app tells you what to install, keeps what you write and passes it on once you sign in.
 - **Status on iPhone opens with your limits and your Mac.** AI usage limits and the main computer now fit on the first screen without scrolling. A limit that is nearly used up is shown by the color of its number and bar.
   - **Tap a limit to see exactly when it resets.** "resets in 2h" changes in place to a time like "resets Mon 12:00 PM". Tap again to go back. Limits on Mac work the same way.
-  - **Your to-dos are in Inbox.** They follow the decisions, the Inbox badge counts both, and tapping a to-do notification opens them. When you have both, a line at the top such as 'Decisions 2 · To-dos 1' takes you down to the to-dos. Decision record is at the end of Inbox.
+  - **Your to-dos are in Inbox.** They follow the decisions, the Inbox badge counts both, and tapping a to-do notification opens them. If you have both, a line at the top shows how many of each, and tapping it takes you to the to-dos. Decision record is at the end of Inbox.
   - **Now and Progress are on the Aing screen.** Progress is a single line that opens when you tap it.
 - **Aing feels alive (iPhone).** Aing breathes, blinks, and now and then peeks around or hops. It moves differently when it's working, waiting for your answer, worried or resting. With Reduce Motion on, Aing stays still.
   - **A better Aing screen.** It opens more smoothly and settles with a small wobble. The name is easier to read, and the text that repeated what Aing is doing is gone.
   - **Aing has its own edit page.** Tap the big Aing or the pencil to open it. The big Aing changes as you pick, and you can set what it calls you here too.
-- **The assistant in the office is now about the same size as the PM.**
 - **A gray Aing is there as soon as you tap the iPhone app.** Instead of an empty screen, you see it and the soft light behind it take on the color of the Aing from the project you last had open. Then it flies to its place above the chat. The chat gets ready in the meantime. Tap the screen to go straight in. When you open the app from a notification or widget, or if Reduce Motion is on, Aing doesn't fly and the content appears right away.
 - **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac signs in for you and the work picks up again. For app approvals or QR codes, view the page and tap through it. If a site needs an authentication app installed on your Mac, sign in on the Mac itself. Your password isn't saved. The first time, your Mac downloads a separate browser (about 200 MB) from Google.
   - **You stay signed in on your Mac.** Every project shares the sign-ins. Remove them all at once under Settings → General.
@@ -442,6 +502,60 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **Staff tell you when something is incomplete or unconfirmed.** If a list fails to load, they say items may be missing. If a page freezes after a tap, they check whether it went through before tapping again.
   - **Update the app to 0.5.0 to see the sign-in card.** Older apps show a decision asking you to update.
 - **Choose the browser for web tasks.** Under Settings → General, pick the IAMCEO browser (default, nothing to install), Aside if it's on your Mac, or your own. If you choose your own, the team uses the browser you name and you sign in yourself on your Mac.
+
+Working with the assistant
+
+- **Your conversation continues when the assistant's AI changes.** Recent chat, earlier decisions and finished work are passed to the new AI. A message that was cut off is asked again, and work already done isn't repeated.
+- **The assistant no longer asks back when your request is clear.** It asks only if something is missing or could mean two things. It also asks once if a time could be morning or evening, as in "remind me at 7".
+- **If you say something that differs from an earlier decision, the assistant points it out.** It doesn't repeat this when you say you are changing it.
+- **Change several ongoing requests with one message.**
+- **The assistant also tells you about reminders, notes and decision answers it handled after replying.** If you write in English, it answers in English.
+- **Fixed decision answers being passed on again as new work, and finished work being undone without asking.** Saying you haven't decided yet no longer closes a decision.
+- **Fixed the assistant's answer sometimes appearing twice, and answers from a Claude assistant sometimes not appearing in the chat.**
+- **Fixed a wrong "Delivery needs checking" notice for a Gemini assistant after the server restarts.**
+- **Fixed finished requests staying "in progress".** When you cancel a request, work still running in the background for it is told to stop too.
+- **The assistant in the office is now about the same size as the PM.**
+
+Team
+
+- **The PM looks at how busy your Mac is before splitting up work.** It decides how many things to run together from the CPU, memory and builds in use right now.
+- **Long builds can be handed to IAMCEO.** It runs each one when its turn comes, then wakes the staff member with the result. Waiting uses no AI. If a build waits more than 10 minutes, you can see why.
+- **Let IAMCEO decide how many heavy builds run at once.** Choose Automatic under "Take turns with heavy builds" in Settings → General, and builds run together as far as CPU and memory allow. It's on from the start on Macs with less than 12 GB of memory; on other Macs you turn it on yourself.
+- **Fixed getting no answer when a model isn't available on your account.** If you never chose a model, IAMCEO starts with one you can use and tells you. A model you chose isn't changed. You're told what to switch to, and your message is kept and passed on afterward.
+- **Staff who stopped because of a sign-in, a usage limit, an AI provider outage or low storage continue as soon as it clears.** You're told which one it was, and only once even if several stopped for the same reason. Nothing is lost if they went to sleep or the server restarted in between.
+- **You are asked before work that changes AI instructions or hooks is merged,** because every staff member follows them after that. If build or run settings change, you're told but not asked.
+- **When you change the project folder, the assistant, PM and staff move to the new folder too.**
+- **Approval cards are more accurate.** They say first what actually runs and where files end up. If some lines are folded, one tap no longer allows it.
+
+Mac
+
+- **A simpler first screen.** Only `Start on this Mac` stands out. The address and access code for connecting to another Mac are under `Other ways to connect`. That part is already open if you were connected to another Mac or if starting did not work.
+- **If starting fails, you first see what to do, in plain words.** Technical information is under Details.
+- **Fixed memory that kept growing while the app stayed open.** It added up each time a number, such as the decision count, changed.
+- **Menus and notifications open the main window again after you close it.**
+
+iPhone
+
+- **Tap a shortened notice to read all of it.** With larger text sizes it is open from the start, and button labels are no longer cut off.
+- **Notifications that went missing are now sent.** Some decisions about merging or pushing never sent one. If your Mac loses its internet connection for a while, notifications go out when it's back. Tapping a notification about Tailscale being off or a new AI tool version now opens the app.
+- **An iPhone you disconnected no longer gets notifications.** If it turned on notifications before 0.5.0, also remove its registration under Notifications in Settings.
+- **You confirm that the QR code is from your own Mac before connecting.** If camera access is off, the app takes you to Settings.
+- **The connection screen now shows the current app icon.**
+
+Security
+
+- **The app and the `iamceo` command send your access code only after checking that it's your server.** Another user of the same Mac can't get the code by opening the same port.
+- **Passwords and access codes are hidden more reliably in text that leaves the chat.** Codes without a label are hidden too, and so are email addresses in diagnostic files.
+- **Text written by the team can no longer look like your words or a notice from the server.**
+- **Bun, which is built into the server, is now 1.4.5 with security fixes.**
+
+Storage and updates
+
+- **Copies of your chats made just before an update are deleted after 30 days,** so chats of a deleted project don't stay in old copies. They are deleted only when a good daily backup exists. Copies from your last two `iamceo upgrade` runs are kept.
+- **If an update or rollback is interrupted, it goes back to how it was or continues.** Run the same command again to pick up where it stopped. If it fails because the disk is full, the server is started again.
+- **Fixed messages not going out after restoring a backup.** You choose whether to resend messages that hadn't been sent when the backup was made. On a new Mac, HQ and staff open in the new folders.
+- **GitHub releases no longer include separate command-line files (`iamceo-darwin-arm64`, `iamceo-darwin-x64`).** The `iamceo` command is inside the app. Files in past releases stay.
+- **You can install without an administrator account.** If the Applications folder can't be written to, you're shown the command that installs into the Applications folder in your home folder.
 
 ### 0.4.0 — 2026-12-25
 

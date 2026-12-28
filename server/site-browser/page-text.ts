@@ -42,7 +42,7 @@ const node = (role: string): PageNode => ({ role, name: "", value: "", ref: "", 
 
 // ---- 글로 옮기기 ----
 /** 서버만 쓰는 표지: 우리의 울타리와, 대표·시스템·다른 직원의 글임을 알리는 머리(delivery-text.ts). 빈칸과 보이지 않는 글자를 뺀 글에서 본다. */
-const MARKS = /^(?:웹화면|시스템|대표|代表|총괄|보고|비서|소식|서버|e\d+\])/, BLANK = /[\s\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f]+/gu;
+const MARKS = /^(?:웹화면|시스템|대표|代表|총괄|보고|비서|소식|서버|[eg]\d+\])/, BLANK = /[\s\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f]+/gu;
 /** 그 표지처럼 보이는 여는 괄호를 바꾼다. 토막을 다 이은 줄에도 한 번 더 부른다: 사이트가 표지를 여러 요소로 나누면 토막마다 보아서는 모른다. 우리가 붙인 번호([e12])는 붙여 쓰므로 남는다. */
 export const guardText = (text: string, ours = false): string => /[[［【〔]/.test(text) ? text.replace(/[[［【〔]/g, (open, at: number) => { const rest = text.slice(at + 1, at + 80); return ours && open === "[" && /^e\d+\] /.test(rest) ? open : MARKS.test(rest.replace(BLANK, "").normalize("NFKC")) ? "(" : open; }) : text;
 /** 사이트의 글 한 토막. 우리의 표지와 번호처럼 보이는 대괄호를 바꾸고 빈칸을 줄인다. */

@@ -11,9 +11,9 @@ const TREES = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/browser-tr
 const guide = (name: string) => readFileSync(join(import.meta.dir, "../server/roles/parts", name), "utf8").trim();
 
 describe("웹 일을 하지 않아도 늘 실리는 것", () => {
-  test("설명 700자, 도구 전체 2,300자, 지침 두 줄 안쪽이고, steps 안의 칸은 바깥과 같다", () => {
+  test("설명 700자, 도구 전체 2,650자(끌기·올리기·창마다 답하기·쪽 넘기기를 더하며 2,300에서 올림), 지침 두 줄 안쪽이고, steps 안의 칸은 바깥과 같다", () => {
     const { $schema: _, ...schema } = z.toJSONSchema(BrowserSchema) as { properties: Record<string, any> } & Record<string, unknown>;
-    expect(BROWSER_DESCRIPTION.length).toBeLessThan(700); expect(BROWSER_DESCRIPTION.length + JSON.stringify(schema).length).toBeLessThan(2_300);
+    expect(BROWSER_DESCRIPTION.length).toBeLessThan(700); expect(BROWSER_DESCRIPTION.length + JSON.stringify(schema).length).toBeLessThan(2_650);
     expect(guide("site-login-own.md").split("\n").length).toBeLessThanOrEqual(2);
     const bare = ({ description: _said, ...rest }: any) => rest, step = schema.properties.steps.items.properties as Record<string, unknown>;
     for (const name of Object.keys(step).filter(key => key !== "action")) expect([name, step[name]]).toEqual([name, bare(schema.properties[name])]);

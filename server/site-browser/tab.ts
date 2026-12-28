@@ -55,6 +55,8 @@ const WORLD = "iamceo", SCALE = 2, KEYS = {
   enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" },
   tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
   backspace: { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 },
+  left: { key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 },
+  right: { key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 },
 } as const;
 export type TabKey = keyof typeof KEYS;
 /** 화면 안에서 돌 함수를 글로 만든다. */
@@ -113,8 +115,12 @@ export class Tab {
   lost = "";
   /** 이 화면이나 안의 프레임이 다른 앱을 열려다 막힌 스킴. */
   tried = "";
-  /** 파일을 고르는 창을 열려 했다. */
-  chooser = false;
+  /** 파일을 고르는 창을 열려 했다: 그 칸. 창은 뜨지 않는다. */
+  chooser: { sessionId: string; node: number; many: boolean } | null = null;
+  /** 사이트가 알림창으로 한 말. 바로 닫히므로 적어 두었다가 알린다. */
+  readonly alerts: string[] = [];
+  /** 끌기 시작한 것(HTML 끌어다 놓기). */
+  private dragged: unknown = null;
   /** 한도를 넘어 받지 않은 내려받기의 수. */
   skipped = 0;
   readonly downloads = new Map<string, TabDownload>();
@@ -347,12 +353,14 @@ export class Tab {
       case "Page.frameStoppedLoading": if (params.frameId === this.targetId) { this.turning = false; this.asked = null; this.wake(); } return;
       case "Page.javascriptDialogOpening": {
         const kind = params.type as string;
+        if (kind === "alert" && this.team && this.alerts.length < 20) this.alerts.push(String(params.message ?? "").slice(0, 300));
         if (kind !== "confirm" && kind !== "prompt") { void this.host.send("Page.handleJavaScriptDialog", { accept: true }, sessionId, { soft: true }).catch(() => undefined); return; }
         this.dialog = { text: String(params.message ?? "").slice(0, 300), kind };
         this.dialogSession = sessionId ?? this.sessionId;
         return this.wake();
       }
-      case "Page.fileChooserOpened": this.chooser = true; return this.wake();
+      case "Page.fileChooserOpened": this.chooser = { sessionId: sessionId ?? this.sessionId, node: Number(params.backendNodeId ?? 0), many: params.mode === "selectMultiple" }; return this.wake();
+      case "Input.dragIntercepted": this.dragged = params.data; return this.wake();
       case "Page.javascriptDialogClosed": this.dialog = null; return this.wake();
       case "Fetch.requestPaused":
         if (params.frameId === this.targetId) this.asked = String(params.networkId ?? "");
@@ -558,6 +566,34 @@ export class Tab {
     const mouse = (type: string, more: Record<string, unknown> = {}) => this.host.send("Input.dispatchMouseEvent", { type, x, y, ...more }, sessionId, { soft: true });
     await this.input([mouse("mouseMoved"), mouse("mousePressed", { button: "left", buttons: 1, clickCount: 1 }), mouse("mouseReleased", { button: "left", clickCount: 1 })]);
   }
+  /** 왼쪽 단추를 누른 채 움직이거나 놓는다. */
+  async mouse(type: "mousePressed" | "mouseMoved" | "mouseReleased", { x, y }: { x: number; y: number }, held = true): Promise<void> {
+    await this.input([this.host.send("Input.dispatchMouseEvent", { type, x, y, ...(held ? { button: "left", ...(type === "mouseReleased" ? {} : { buttons: 1 }), ...(type === "mouseMoved" ? {} : { clickCount: 1 }) } : {}) }, this.sessionId, { soft: true })]);
+  }
+  /** 끌어다 놓는다. 놓을 자리(place)는 잡은 뒤에 묻는다: 잡아야 나타나거나, 내려야 보이는 곳이 있다. 자리가 없으면 도로 놓고 false. */
+  async drag(from: { x: number; y: number }, place: () => Promise<{ x: number; y: number } | null>): Promise<boolean> {
+    const drop = (type: string, at: { x: number; y: number }, data: unknown) => this.input([this.host.send("Input.dispatchDragEvent", { type, ...at, data, modifiers: 0 }, this.sessionId, { soft: true })]);
+    this.dragged = null;
+    // HTML 끌어다 놓기는 운영체제가 맡아 마우스 신호가 끊긴다. 가로채서 우리가 이어 준다.
+    await this.send("Input.setInterceptDrags", { enabled: true });
+    try {
+      await this.mouse("mouseMoved", from, false); await this.mouse("mousePressed", from);
+      for (const d of [2, 6, 12]) { await this.mouse("mouseMoved", { x: from.x + d, y: from.y + d }); await Bun.sleep(16); }
+      for (const until = Date.now() + 200; !this.dragged && Date.now() < until;) await this.changed(until - Date.now());
+      const spot = await place(), to = spot && { x: spot.x, y: spot.y }, data = this.dragged;
+      if (data) {
+        if (to) { await drop("dragEnter", to, data); await drop("dragOver", to, data); await drop("drop", to, data); } else await drop("dragCancel", from, data);
+      } else for (let i = 1; i <= 12; i++) { const at = to ?? from; await this.mouse("mouseMoved", { x: from.x + (at.x - from.x) * i / 12, y: from.y + (at.y - from.y) * i / 12 }); await Bun.sleep(16); }
+      await this.mouse("mouseReleased", to ?? from);
+      return !!to;
+    } finally { this.dragged = null; await this.host.send("Input.setInterceptDrags", { enabled: false }, this.sessionId, { soft: true }).catch(() => undefined); }
+  }
+  /** 고르는 창을 열려던 칸에 파일을 넣는다. */
+  async choose(files: readonly string[]): Promise<void> {
+    const at = this.chooser!;
+    this.chooser = null;
+    await this.host.send("DOM.setFileInputFiles", { files, backendNodeId: at.node }, at.sessionId);
+  }
   async wheel(x: number, y: number, deltaY: number): Promise<void> { await this.input([this.host.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY }, this.sessionId, { soft: true })]); }
   async key(name: TabKey, sessionId = this.sessionId): Promise<void> {
     const key = KEYS[name], send = (type: string, more: Record<string, unknown>) => this.host.send("Input.dispatchKeyEvent", { type, ...more }, sessionId, { soft: true });
@@ -596,11 +632,12 @@ export class Tab {
       return (await this.send("Page.captureScreenshot", { format: "jpeg", quality, optimizeForSpeed: true, ...clip })).data as string;
     });
   }
-  async answer(ok: boolean): Promise<void> {
+  /** text 는 글을 적는 창에 적을 글. */
+  async answer(ok: boolean, text?: string): Promise<void> {
     if (!this.dialog) return;
     const at = this.dialogSession;
     this.dialog = null;
-    await this.host.send("Page.handleJavaScriptDialog", { accept: ok }, at, { soft: true }).catch(() => undefined);
+    await this.host.send("Page.handleJavaScriptDialog", { accept: ok, ...(text === undefined ? {} : { promptText: text }) }, at, { soft: true }).catch(() => undefined);
   }
   /** 쉬는 탭을 얼린다. 얼리지 않으면 광고와 움직이는 그림이 CPU 를 계속 쓴다. 초점 흉내가 켜져 있으면 얼지 않는다(재 봄). */
   async freeze(on: boolean): Promise<void> {

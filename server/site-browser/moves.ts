@@ -162,11 +162,25 @@ export function joinPage(parts: PageLine[][], window: readonly PageLine[], next:
   parts.push(next.slice(top, next.length - end));
   return false;
 }
-/** 번호마다 그 둘레의 글: 앞의 네 줄과 그 줄, 그리고 몇째인지. 내리면 다시 그려져 번호가 바뀌는 목록에서 같은 것을 다시 찾는 데 쓴다. */
-export function around(lines: readonly PageLine[]): Map<string, string> {
-  const texts = lines.map(bare), out = new Map<string, string>();
-  lines.forEach((line, i) => { for (const [k, one] of labels([line]).entries()) out.set(one.n, [...texts.slice(Math.max(0, i - 4), i + 1), k, one.name].join("\n")); });
+/** 번호 하나의 둘레: 앞의 네 줄과 그 줄(near), 그 줄과 뒤의 네 줄(next). 내리면 다시 그려져 번호가 바뀌는 목록에서 같은 것을 다시 찾는 데 쓴다. 보이는 줄의 맨 위에 있던 것은 앞이, 맨 아래에 있던 것은 뒤가 달라지므로 둘 다 둔다. */
+export interface Around { near: string; next: string }
+export function around(lines: readonly PageLine[]): Map<string, Around> {
+  const texts = lines.map(bare), out = new Map<string, Around>();
+  lines.forEach((line, i) => { for (const [k, one] of labels([line]).entries()) { const self = `${k}\n${one.name}`; out.set(one.n, { near: [...texts.slice(Math.max(0, i - 4), i + 1), self].join("\n"), next: [...texts.slice(i, i + 5), self].join("\n") }); } });
   return out;
+}
+export interface Known { role: string; around?: Around }
+/** 지금 화면(refs)에서 want 와 같은 것. 앞이나 뒤의 글이 같은 것이 하나뿐일 때만 준다. 앞서 본 것(old)에서도 하나뿐이었어야 한다. */
+export function again(refs: ReadonlyMap<string, Known>, want: Known, old: Iterable<Known>): string | null {
+  if (!want.around) return null;
+  const before = [...old];
+  for (const key of ["near", "next"] as const) {
+    const same = (one: Known) => one.role === want.role && one.around?.[key] === want.around![key];
+    if (before.filter(same).length > 1) continue;
+    const found = [...refs].filter(([, one]) => same(one));
+    if (found.length === 1) return found[0]![0];
+  }
+  return null;
 }
 /** 모은 것 하나로. 지난 쪽의 번호는 이제 누를 수 없으므로 뺀다. */
 export const joined = (parts: readonly PageLine[][]): PageLine[] => parts.flatMap((part, i) => [...(parts.length > 1 ? [{ text: `(${i + 1}번째 화면)` }] : []), ...(i < parts.length - 1 ? part.map(line => ({ ...line, text: bare(line) })) : part)]);

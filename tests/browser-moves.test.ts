@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserSchema } from "../server/agent-tools.ts";
-import { around, dialogReply, joined, joinPage, labels, leapt, pagerOf, turnAt, turnOf, uploadable } from "../server/site-browser/moves.ts";
+import { again as same, around, dialogReply, joined, joinPage, labels, leapt, pagerOf, turnAt, turnOf, uploadable } from "../server/site-browser/moves.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-moves-"))), cwd = join(root, "일");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -51,7 +51,11 @@ describe("쪽 넘기기", () => {
     const a = lines("[e1] 1 [e2] 2 [e3] 3 [e4] 다음"), b = lines("[e5] 이전 [e6] 4 [e7] 5 [e8] 6 [e9] 다음"); expect(leapt(a, b, turnOf("다음")!)).toBe(true); expect(leapt(a, a, turnOf("다음")!)).toBe(false);
   });
   test("둘레의 글이 같은 것만 같은 것으로 본다", () => {
-    const near = around(lines("줄 1번", "[e1] 고르기", "줄 2번", "[e2] 고르기")), again = around(lines("줄 1번", "[e8] 고르기", "줄 2번", "[e9] 고르기")); expect(near.get("e2")).toBe(again.get("e9")!); expect(near.get("e1")).not.toBe(near.get("e2")!);
+    const near = around(lines("줄 1번", "[e1] 고르기", "줄 2번", "[e2] 고르기")), again = around(lines("줄 1번", "[e8] 고르기", "줄 2번", "[e9] 고르기")); expect(near.get("e2")).toEqual(again.get("e9")!); expect(near.get("e1")).not.toEqual(near.get("e2")!);
+    const refs = (...texts: string[]) => new Map([...around(lines(...texts))].map(([n, side]) => [n, { role: "button", around: side }])), old = refs("머리", "줄 3번", "[e1] 고르기", "줄 4번", "[e2] 고르기", "줄 5번", "[e3] 고르기"), find = (now: ReturnType<typeof refs>, n: string) => same(now, old.get(n)!, old.values());
+    const moved = refs("머리", "줄 1번", "[e4] 고르기", "줄 2번", "[e5] 고르기", "줄 3번", "[e6] 고르기", "줄 4번", "[e7] 고르기", "줄 5번", "[e8] 고르기"); expect([find(moved, "e1"), find(moved, "e3")]).toEqual(["e6", "e8"]);
+    expect(find(refs("머리", "줄 8번", "[e4] 고르기", "줄 9번", "[e5] 고르기"), "e2")).toBeNull();
+    const twins = refs("같은 줄", "[e1] 고르기", "같은 줄", "[e2] 고르기", "같은 줄", "[e3] 고르기", "같은 줄", "[e4] 고르기", "같은 줄", "[e5] 고르기", "같은 줄", "[e6] 고르기"); expect(same(twins, twins.get("e3")!, twins.values())).toBeNull();
   });
   const page = (n: number, rows: string[]) => lines("[e1] 홈", "### 공고", "표 (4줄)", "번호 | 값", ...rows, `[e${n}] 다음`, "바닥 글"), next = turnOf("다음")!;
   test("쪽이 바뀌면 그 쪽의 줄만 잇고, 앞 쪽과 우연히 같은 줄도 버리지 않는다", () => {

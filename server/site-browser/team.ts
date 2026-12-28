@@ -18,7 +18,7 @@ import { BROWSER_LIMITS, type OwnBrowser } from "./browser.ts";
 import { appScheme, teamUrl } from "./guard.ts";
 import { pageFacts, pageRest, pageSize, pageWords, peekEnd, scrollBack, scrollOnce, type FrameFacts } from "./page-facts.ts";
 import { guardText, PAGE_MAX, pageDiff, pageFind, pagePart, pageText, siteText, type PageLine, type PageText } from "./page-text.ts";
-import { appends, around, dialogReply, joined, joinPage, labels, leapt, slide, turnAt, turnOf, UPLOAD, uploadable, type Turn } from "./moves.ts";
+import { again, appends, around, dialogReply, joined, joinPage, labels, leapt, slide, turnAt, turnOf, UPLOAD, uploadable, type Known, type Turn } from "./moves.ts";
 import { pageAccepts, pageBeside, pageGrabs, pageSpot, type Spot } from "./page-moves.ts";
 import { CdpError } from "./pipe.ts";
 import type { Losses, Tab, TabDownload } from "./tab.ts";
@@ -84,10 +84,10 @@ interface Seat {
   /** 탭마다 agent-browser 가 마지막에 준 구조. 바뀐 곳만 온 답을 여기에 붙인다. */
   trees: Map<string, { revision: number; lines: string[] }>;
   /** 마지막에 읽은 구조의 번호 → 역할·주소·비밀 칸인가. */
-  refs: Map<string, { role: string; url: string; secret: boolean; /** 둘레의 글. */ near?: string }>;
+  refs: Map<string, { role: string; url: string; secret: boolean } & Known>;
   given: Given | null;
   /** 보이는 줄만 두는 목록을 끝까지 모을 때 본 번호들. 그 줄이 지금 화면에 없어도 찾아가 누를 수 있다. */
-  kept: { target: string; page: number; refs: Map<string, { role: string; near: string }> } | null;
+  kept: { target: string; page: number; lines: PageLine[]; refs: Map<string, Known> } | null;
   /** 내리면 더 불러오거나 바뀌는 화면인가(열 때 맨 아래를 한 번 본다). */
   more: { url: string; /** 어느 탭의 몇 번째 문서인가. */ target: string; page: number; is: boolean; /** 이 화면으로 넘어온 때. 그 뒤로 받지 못한 것이 있으면 빠진 것이 있다. */ since: Mark } | null;
   /** 받지 못한 것이 있다고 말한 화면과 그 자료의 주소. 다시 열어도 같으면 또 열라고 하지 않는다. */
@@ -332,7 +332,7 @@ export class BrowserTeam {
     const id = seat.refs.has(`e${ref}`) ? `e${ref}` : await this.seek(seat, tab, call, `e${ref}`) ?? `e${ref}`, at = seat.refs.get(id);
     if (!at) throw new Say(seat.refs.size ? GONE_REF : seat.given?.words ? seat.given.words : "먼저 read 로 화면을 읽고 번호를 쓴다");
     const selector = `@${id}`;
-    const before = call.sent, files = step.action === "upload" ? this.uploads(seat, step.files ?? []) : null;
+    const shown = [...seat.refs.values()], before = call.sent, files = step.action === "upload" ? this.uploads(seat, step.files ?? []) : null;
     let reply: AgentReply, pressed = false;
     this.begin(tab, call);
     if (step.action === "drag") { await this.drag(seat, tab, call, step, selector); return this.after(seat, tab, call, until); }
@@ -347,13 +347,12 @@ export class BrowserTeam {
       if (reply.success && step.enter) { pressed = true; reply = await this.ask(seat, call, { action: "press", key: "Enter" }); }
     }
     // 보이게 내리는 동안 목록을 다시 그려 번호가 바뀐 것: 역할과 둘레의 글까지 같은 것이 하나뿐이면 그것을 누른다. 누르기 전에 그만둔 것이 확실할 때만 한다.
-    for (let i = 0; i < 2 && !reply.success && !tab.closed && at.near && (step.action === "click" || files) && [GONE_REF, MISSED].includes(this.why(seat, step, reply) ?? ""); i++) {
-      if ([...seat.refs.values()].filter(one => one.near === at.near && one.role === at.role).length > 1) break;
+    for (let i = 0; i < 2 && !reply.success && !tab.closed && at.around && (step.action === "click" || files) && [GONE_REF, MISSED].includes(this.why(seat, step, reply) ?? ""); i++) {
       call.sent = before; await tab.quiet(600, STILL); await this.look(seat, call);
-      const same = [...seat.refs].filter(([, one]) => one.near === at.near && one.role === at.role);
-      if (same.length !== 1 || this.tab(seat) !== tab) break;
+      const same = again(seat.refs, at, shown);
+      if (!same || this.tab(seat) !== tab) break;
       this.begin(tab, call);
-      reply = await this.ask(seat, call, { action: "click", selector: `@${same[0]![0]}` });
+      reply = await this.ask(seat, call, { action: "click", selector: `@${same}` });
     }
     if (!reply.success) {
       // 그사이 화면이 죽거나 닫혔다. 데몬은 '없다'고만 답하지만 이미 눌렸을 수 있다.
@@ -369,7 +368,7 @@ export class BrowserTeam {
   private async seek(seat: Seat, tab: Tab, call: Call, id: string): Promise<string | null> {
     const want = seat.kept?.refs.get(id);
     if (!want || seat.kept!.target !== tab.targetId || seat.kept!.page !== tab.page) return null;
-    const here = () => { const same = [...seat.refs].filter(([, one]) => one.near === want.near && one.role === want.role); return same.length === 1 ? same[0]![0] : null; };
+    const here = () => again(seat.refs, want, seat.kept!.refs.values());
     const move = async (top: boolean) => { const [frame] = await tab.frames(); const got = frame ? await tab.run(frame, scrollOnce, top, false) : { end: true }; await tab.quiet(600, 60); await this.look(seat, call); return got.end; };
     let found = here();
     if (!found) await move(true);
@@ -652,7 +651,7 @@ export class BrowserTeam {
       const text = lines.join("\n"), page = pageText(text, { urls }), seen = await facts.catch(() => null) ?? [], known = seen.filter((f): f is FrameFacts => !!f && (f === seen[0] || f.area >= 10_000));
       heard(tab, seen);
       seat.refs = refsOf(lines);
-      for (const [n, near] of around(page.lines)) { const one = seat.refs.get(n); if (one) one.near = near; }
+      for (const [n, side] of around(page.lines)) { const one = seat.refs.get(n); if (one) one.around = side; }
       const grabs = await tab.unlessAsked(async () => { const [frame] = await tab.frames(); return frame ? tab.run(frame, pageGrabs) : []; }).catch(() => null);
       if (Array.isArray(grabs) && grabs.length) page.lines.push({ text: "(끌 수 있는 것. drag 의 n 에 이 번호를, to 에 놓을 곳의 번호나 글을 적는다)" }, ...grabs.map(text => { const at = text.indexOf("] ") + 2; return { text: text.slice(0, at) + siteText(text.slice(at)) }; }));
       const more = missed(page.lines, known.flatMap(f => f.veiled));
@@ -741,7 +740,10 @@ export class BrowserTeam {
     const waiting = () => { if (acted && same && !notes.includes(ASKED) && [...tab.pending()].some(id => !call.before!.ids.has(id))) notes.push(ASKED); if (view.coming && view.tab === tab && !said) { said = true; this.coming(tab, call); } };
     if (args.save || args.find !== undefined || opened || !same) waiting();
     if (args.save) return prefix() + this.save(seat, view, view.page.lines);
-    if (args.find !== undefined) { const got = this.found(view, args.find); if (got.hits || kept && !acted) return prefix() + got.text; notes.push(`"${siteText(args.find)}" 가 든 글이 없어 ${kept && !opened ? "바뀐 것을" : "화면을"} 준다`); }
+    if (args.find !== undefined) { const got = this.found(view, args.find);
+      // 보이는 줄만 두는 목록에서는 모아 둔 것에 있을 수 있다. 지금 화면에 없다고만 하면 AI 가 한 화면씩 내려가며 찾는다.
+      if (!got.hits && !acted && seat.kept?.target === tab.targetId && seat.kept.page === tab.page) { const old = this.found({ ...view, page: { ...view.page, lines: seat.kept.lines } }, args.find); if (old.hits) return `${prefix()}지금 보이는 줄에는 없고 앞서 끝까지 모은 목록에 있다. 이 번호를 누르면 그 줄을 찾아가 누른다\n${old.text}`; }
+      if (got.hits || kept && !acted) return prefix() + got.text; notes.push(`"${siteText(args.find)}" 가 든 글이 없어 ${kept && !opened ? "바뀐 것을" : "화면을"} 준다`); }
     if (opened || args.from !== undefined || !kept || kept.url.split("#")[0] !== view.url.split("#")[0] || this.port.off?.delta) { this.give(seat, view); return prefix() + this.part(view, view.page.lines, args.from ?? 0); }
     let diff = pageDiff(kept.lines, view.page.lines);
     // 요청 없이 조금 뒤에 바뀌는 화면과, 다른 프로세스가 그리는 프레임이 있다. 바뀐 것이 없으면 0.3초까지 더 본다.
@@ -924,10 +926,7 @@ export class BrowserTeam {
         if (end) { why = ""; break; }
         if (i >= 200 || Date.now() > stop) { why = `앞의 줄을 지우는 화면이라 한 화면씩 읽다가 ${i + 1}번째에서 시간이 지나 멈췄다. 더 남아 있다`; break; }
       }
-      // 둘레의 글까지 같은 줄이 둘이면 어느 것인지 알 수 없다. 찾아가지 않는다.
-      const near = around(lines), times = new Map<string, number>();
-      for (const one of near.values()) times.set(one, (times.get(one) ?? 0) + 1);
-      seat.kept = { target: tab.targetId, page: tab.page, refs: new Map([...near].filter(([n, one]) => times.get(one) === 1 && roles.has(n)).map(([n, one]) => [n, { role: roles.get(n)!, near: one }])) };
+      seat.kept = { target: tab.targetId, page: tab.page, lines, refs: new Map([...around(lines)].filter(([n]) => roles.has(n)).map(([n, side]) => [n, { role: roles.get(n)!, around: side }])) };
     } else lines = view.page.lines;
     view = { ...view, page: { ...view.page, lines } };
     // 더 불러오는 요청이 실패해도 화면은 끝에 닿은 것처럼 보인다.

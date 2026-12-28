@@ -62,6 +62,7 @@ Mac
 - **시작하지 못하면 무엇을 하면 되는지부터 쉬운 말로 알려 줍니다.** 기술 정보는 '자세히'에 있습니다.
 - **오래 켜 둔 앱의 메모리가 계속 늘던 문제를 고쳤습니다.** 결재 수처럼 숫자가 바뀔 때마다 메모리가 쌓였습니다.
 - **주 창을 닫은 뒤에도 메뉴와 알림으로 다시 열립니다.**
+- **대화 위의 '사용 한도 도달' 줄에 지나가는 대화 글이 겹쳐 보이던 문제를 고쳤습니다.**
 
 iPhone
 
@@ -533,6 +534,7 @@ Mac
 - **If starting fails, you first see what to do, in plain words.** Technical information is under Details.
 - **Fixed memory that kept growing while the app stayed open.** It added up each time a number, such as the decision count, changed.
 - **Menus and notifications open the main window again after you close it.**
+- **Chat text no longer shows through the "Usage limit reached" line above the chat.**
 
 iPhone
 

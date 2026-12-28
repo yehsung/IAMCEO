@@ -492,6 +492,8 @@ export function relayPushBody(notification: APNsNotification): Record<string, un
     lang: notification.lang === "en" ? "en" : "ko",
     // 0.4.0: 도구 승인의 갈래(고정 문구를 고르는 값). 옛 중계는 모르는 칸이라 버리고 예전 문구로 보낸다.
     ...(notification.kind === "decision" && notification.approval ? { approval: notification.approval } : {}),
+    // 0.5.0: 비서의 AI 가 바뀌었다는 글의 고정 문구를 고르는 값. 옛 중계는 버리고 예전 문구로 보낸다.
+    ...(notification.kind === "secretary_reply" && notification.secretaryAi ? { secretaryAi: notification.secretaryAi } : {}),
   };
 }
 

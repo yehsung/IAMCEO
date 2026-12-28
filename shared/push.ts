@@ -1,5 +1,5 @@
 // APNs 전용 계약. Settings/Bootstrap/WsEvent 및 v1 응답을 확장하지 않는다.
-import type { CliProvider } from "./types.ts";
+import { CLI_INFO, type CliProvider } from "./types.ts";
 export const PUSH_KINDS = ["decision", "approval_wait", "error", "report_complete", "todo_created", "report_blocked"] as const;
 /** 자유 답변 ask도 decision 사건 하나이며 질문 메시지는 별도 사건을 만들지 않는다. */
 export type PushKind = (typeof PUSH_KINDS)[number];
@@ -21,6 +21,19 @@ export function pushPreferenceOf(kind: PushEventKind): PushKind | null {
  */
 export const PUSH_APPROVALS = ["delete", "run", "push", "publish", "send", "system", "install", "git", "edit", "get", "read"] as const;
 export type PushApproval = (typeof PUSH_APPROVALS)[number];
+/**
+ * 0.5.0: 비서의 AI 가 바뀐 것을 알리는 글(secretary_reply)이 무엇에 대한 것인지. 알림에는 AI 이름이 든 고정 문구만 싣는다(프로젝트 이름, 글, 풀리는 때는 싣지 않는다).
+ * switched 다른 AI 로 답하기 시작, returned 원래 AI 로 돌아옴, ask 바꿀지 물음, stuck 풀릴 때까지 답하지 못함.
+ */
+export const PUSH_SECRETARY_AI_EVENTS = ["switched", "returned", "ask", "stuck"] as const;
+export interface PushSecretaryAi { event: (typeof PUSH_SECRETARY_AI_EVENTS)[number]; from: CliProvider; to: CliProvider | null }
+/** 아는 값만 골라 다시 만든다. 하나라도 모르면 null 이고, 부르는 쪽은 예전 문구로 보낸다. */
+export function pushSecretaryAi(value: unknown): PushSecretaryAi | null {
+  const { event, from, to = null } = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const cli = (name: unknown): name is CliProvider => typeof name === "string" && Object.hasOwn(CLI_INFO, name);
+  if (!(PUSH_SECRETARY_AI_EVENTS as readonly unknown[]).includes(event) || !cli(from) || to !== null && !cli(to) || event === "switched" && !to) return null;
+  return { event: event as PushSecretaryAi["event"], from, to: to as CliProvider | null };
+}
 export type PushPreferences = Record<PushKind, boolean>;
 /** 종류 기본값과 전체 opt-in은 별개다. 새 기기의 enabled는 false다. */
 export const DEFAULT_PUSH_PREFERENCES: Readonly<PushPreferences> = Object.freeze({
@@ -127,7 +140,7 @@ export interface PushTestRequest { requestId: string }
 export interface PushTestResult { notificationId: string; state: "queued" }
 export interface PushPayload {
   /** mutable-content(0.3.4): 프로젝트가 있는 알림에만. iPhone 앱의 알림 확장이 기기에 남겨 둔 이름으로 제목을 바꾼다. */
-  aps: { alert: { title: "IAMCEO"; body: string }; sound: "default"; "thread-id": string; "mutable-content"?: 1 };
+  aps: { alert: { title: "IAMCEO"; body: string }; /** 없으면(0.5.0 돌아왔다는 알림) 소리 없이 알림 센터에만 남긴다. */ sound?: "default"; "interruption-level"?: "passive"; "thread-id": string; "mutable-content"?: 1 };
   iamceo: { v: 1; serverId: string; eventId: string; kind: PushEventKind; target: PushEventTarget };
 }
 export type PushDeliveryState = "queued" | "sending" | "retry" | "accepted" | "cancelled" | "invalid" | "expired" | "failed" | "unknown";

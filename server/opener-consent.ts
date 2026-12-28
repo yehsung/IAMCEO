@@ -3,6 +3,7 @@
 import type { Database } from "bun:sqlite";
 import { bracketed, normalizeSpace } from "./delivery-text.ts";
 import { nodOf, nodToOffer, type Nod } from "./owner-nods.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 export type OfferSignal = "stuck" | "quiet" | "unmerged" | "repeat";
 /** promise 와 promise_done 은 대표의 약속을 다시 알려 드릴지, 했는지 물은 것이다(promises.ts). 답의 한계는 제안과 같다. */
@@ -131,7 +132,7 @@ export function briefingOf(db: Database, deliveries: readonly { id: string; wake
 /** 이 대표 글 바로 앞의 비서 글(대표 대화만). */
 export function lastSaidBefore(db: Database, messageId: string): { id: string; at: string } | null {
   return db.query<{ id: string; at: string }, [string]>(`SELECT s.id, s.at FROM messages o JOIN members m ON m.project_id = o.project_id AND m.kind = 'secretary' JOIN messages s ON s.member_id = m.id AND s.project_id = o.project_id
-    WHERE o.id = ? AND s.mine = 0 AND s.channel IS NULL AND (s.at < o.at OR s.at = o.at AND s.rowid < o.rowid) ORDER BY s.at DESC, s.rowid DESC LIMIT 1`).get(messageId);
+    WHERE o.id = ? AND s.mine = 0 AND s.channel IS NULL AND s.${NOT_AI_NOTICE} AND (s.at < o.at OR s.at = o.at AND s.rowid < o.rowid) ORDER BY s.at DESC, s.rowid DESC LIMIT 1`).get(messageId);
 }
 /** 이 대표 글 바로 앞의 비서 글이 브리핑이면 그 브리핑. */
 export function briefingBefore(db: Database, messageId: string): Briefing | null {

@@ -43,10 +43,12 @@ import type {
   MessageKind,
   MessageMemory,
   MessageOwnerMemory,
+  MessageSecretaryAi,
   MessageSource,
   Project,
   ProjectConnection,
   ProjectSecretary,
+  SecretaryAiSwitch,
   SecretarySetup,
   ProjectState,
   ProjectStateWindow,
@@ -137,6 +139,8 @@ import { activityTextFields, decisionTextFields, lastErrorCodeField, messageText
 // 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
 // 0.3.5 자동 검사의 장부(server/checks/book.ts). 같은 까닭으로 그 파일도 이 파일의 값을 가져오지 않는다(타입만).
 import { checksBook, decisionTextCheck, normalizeChecks } from "./checks/book.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
+import { normalizeAutoSwitch, NOT_CHOSEN } from "./secretary-auto-setting.ts";
 import { DIGEST_DECISION_AWAY_MS, noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
 import { reminderTodoId } from "./stale-notices.ts";
 import { ownerName, pmLabelRef, stripInternalIds } from "./secretary.ts";
@@ -342,6 +346,8 @@ export interface NewMessage {
   memory?: MessageMemory | null;
   /** 0.3.1(C4): 비서 글이 다룬 요청 id(Message.requestId). 비서 글에만 준다. */
   requestId?: string | null;
+  /** 0.5.0: 비서의 AI 가 바뀐 것을 알리는 글(Message.secretaryAi). 비서 글에만 준다. */
+  secretaryAi?: MessageSecretaryAi | null;
 }
 
 export interface NewFile {
@@ -591,6 +597,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyCliUpdates: true,
   // 0.3.5: 자동 검사 스위치(settings 표의 키 하나, 옛 판은 무시한다). 처음에는 막지 않고 적기만 한다.
   checks: DEFAULT_CHECKS,
+  // 0.5.0: 비서 AI 자동 전환. 늘 내려 보내 앱이 '이 서버는 안다'고 알게 한다(settings 표의 키 하나, 옛 판은 무시한다). 처음은 고른 적 없음이다.
+  secretaryAutoSwitch: NOT_CHOSEN,
 };
 
 /** 0.4.0: 고른 서버에만 줄이 있는 설정. 처음 값을 DEFAULT_SETTINGS 에 두지 않아, 고르지 않은 서버의 설정은 앞 판과 글자까지 같다. null 로 고치면 줄을 지운다. */
@@ -1075,12 +1083,15 @@ function toMessage(r: Row): Message {
   };
 }
 
-function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory" | "sources"> {
+function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory" | "sources" | "secretaryAi"> {
   const choices = choicesOf(r.choices_json);
   const memory = memoryOf(r.memory_json);
-  const ownerMemory = ownerMemoryOf(r.owner_memory_json), sources = sourcesOf(r.recall_sources_json);
+  const ownerMemory = ownerMemoryOf(r.owner_memory_json), sources = sourcesOf(r.recall_sources_json), secretaryAi = secretaryAiOf(r.secretary_ai_json);
   return { ...(typeof r.reply_to === "string" && r.reply_to ? { replyTo: r.reply_to } : {}), ...(choices ? { choices } : {}), ...(memory ? { memory } : {}),
-    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}), ...(sources ? { sources } : {}) };
+    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}), ...(sources ? { sources } : {}), ...(secretaryAi ? { secretaryAi } : {}) };
+}
+function secretaryAiOf(value: unknown): MessageSecretaryAi | null {
+  try { const made = typeof value === "string" && value ? JSON.parse(value) as MessageSecretaryAi : null; return made?.event && made.episode && made.from ? made : null; } catch { return null; }
 }
 
 /** 0.2.10: 끝난 할 일·업무의 쪽 위치. (정렬 열쇠, id)를 base64url JSON 으로 싼다. 앱은 받은 그대로 돌려줄 뿐 풀지 않는다. */
@@ -1948,7 +1959,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    */
   private firstReply(projectId: string, memberId: string, start: string, end: string | null, skipped: ReplySpan[] = []): { id: string; at: string } | null {
     const row = this.row(`SELECT m.id, m.at FROM messages m WHERE m.project_id = ? AND m.member_id = ? AND m.mine = 0 AND m.at >= ?
-        AND (? IS NULL OR m.at < ?) AND m.kind <> '시스템' AND m.who <> '시스템'
+        AND (? IS NULL OR m.at < ?) AND m.kind <> '시스템' AND m.who <> '시스템'${this.hasAiNotices() ? ` AND m.${NOT_AI_NOTICE}` : ""}
         AND NOT EXISTS (SELECT 1 FROM json_each(?) s WHERE m.at >= json_extract(s.value, '$[0]') AND (json_extract(s.value, '$[1]') IS NULL OR m.at <= json_extract(s.value, '$[1]')))
       ORDER BY m.at, m.id LIMIT 1`, projectId, memberId, start, end, end, JSON.stringify(skipped.map(span => [span.from, span.to])));
     return row ? { id: row.id, at: row.at } : null;
@@ -2391,8 +2402,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const pm = this.row("SELECT id FROM members WHERE project_id = ? AND kind IN ('root','conductor') ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
     const requests = secretaryBook(this).summary(projectId);
     const recordRevision = this.recordRevision(projectId);
-    const setup = this.secretaryVoice?.setup(projectId);
-    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId), ...(setup ? { setup } : {}) };
+    const setup = this.secretaryVoice?.setup(projectId), aiSwitch = this.secretaryAiSwitch?.view(projectId);
+    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId), ...(setup ? { setup } : {}), ...(aiSwitch ? { aiSwitch } : {}) };
   }
 
   /**
@@ -2406,6 +2417,18 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const changed = [row.added, row.removed].filter((at): at is string => typeof at === "string").sort().at(-1) ?? "";
       return `${row.live ?? 0}|${changed}`;
     } catch { return null; }
+  }
+
+  /** 0.5.0: 비서 AI 자동 전환(secretary-auto-switch.ts)이 넣는다. 없으면 칸을 싣지 않는다. */
+  secretaryAiSwitch: { view(projectId: string): SecretaryAiSwitch | undefined; summary(projectId: string): ProjectSummary["secretaryAiSwitch"] } | null = null;
+  private borrowedField(projectId: string): Pick<ProjectSummary, "secretaryAiSwitch"> {
+    const secretaryAiSwitch = this.secretaryAiSwitch?.summary(projectId);
+    return secretaryAiSwitch ? { secretaryAiSwitch } : {};
+  }
+  /** 0.5.0: 비서가 쓰는 AI 의 상태가 바뀌었다. 커밋 뒤 project 와 projects 사건을 낸다. */
+  secretaryAiChanged(projectId: string): void {
+    this.noteSecretaryChanged(projectId);
+    this.emitProjects();
   }
 
   /** 이번 바깥 거래에서 project 사건을 이미 줄 세운 프로젝트(noteSecretaryChanged). 거래가 실패하면 그 틀과 함께 버려진다. */
@@ -2808,6 +2831,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       return true;
     });
   }
+  /** 0.5.0: 아직 넣지 않은 전달이 더는 깨우지 않게 한다(quietAlertedNews). */
+  quietDelivery(id: string): void { this.run("UPDATE deliveries SET wake = 0 WHERE id = ? AND status IN ('queued','held') AND attempts = 0", id); }
   /** 0.3.1(C4): 대표가 since(ISO) 뒤에 대표 대화(비서 칸, channel 없음)에 쓴 마지막 글의 시각. 없으면 null. */
   lastOwnerChatAt(projectId: string, since: string): string | null {
     const channel = this.hasMessageChannel() ? " AND channel IS NULL" : "";
@@ -2871,23 +2896,26 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         return value;
       })[mode]();
     } catch (error) {
-      this.commitFrames.pop();
+      for (const effect of this.commitFrames.pop()!) this.firstEffects.delete(effect);
       this.lastMessageMs = messageMs;
       throw error;
     }
     this.commitFrames.pop();
     const parent = this.commitFrames.at(-1);
     if (parent) parent.push(...frame);
-    else for (const effect of frame) {
+    else for (const effect of this.firstEffects.size ? [...frame.filter(f => this.firstEffects.has(f)), ...frame.filter(f => !this.firstEffects.has(f))] : frame) {
       // commit은 이미 성공했다. 알림 실패를 쓰기 실패로 오인해 재실행하지 않는다.
+      this.firstEffects.delete(effect);
       try { effect(); } catch (error) { console.error("Store afterCommit 오류:", error); }
     }
     return result;
   }
 
-  afterCommit(effect: () => void): void {
+  /** 0.5.0: 같은 쓰기의 다른 사건보다 먼저 낼 것. */
+  private readonly firstEffects = new Set<() => void>();
+  afterCommit(effect: () => void, first = false): void {
     const frame = this.commitFrames.at(-1);
-    if (frame) frame.push(effect);
+    if (frame) { frame.push(effect); if (first) this.firstEffects.add(effect); }
     else {
       if (this.db.inTransaction) throw new Error("Use Store.transaction for commit effects");
       effect();
@@ -2923,11 +2951,19 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   recordUnheard(projectId: string, since: string): void {
     if (!this.recorder || !this.hasMessageChannel() || this.requireProject(projectId).archived) return;
     this.transaction(() => {
+      const book = secretaryBook(this);
       for (const r of this.rows("SELECT * FROM messages WHERE project_id = ? AND channel = 'team' AND mine = 0 AND kind IN ('완료','막힘') AND at > ? ORDER BY at, rowid", projectId, since)) {
         const message = this.messageFrom(r, false);
         if (message.memberId && this.getMember(message.memberId)?.projectId === projectId) this.recorder!.message(message, { secretarySilent: true });
+        if (this.recorder!.alerted?.({ message: message.id })) book.markAlerted(projectId, "message", message.id);
       }
+      // 결재 알림은 비서의 말과 상관없이 나간다. 비서가 전하기 전이면 그 소식도 알림이 대신했다.
+      for (const r of this.rows("SELECT id FROM decisions WHERE project_id = ? AND status = 'open' AND created_at > ?", projectId, since)) if (this.recorder!.alerted?.({ decision: r.id })) book.markAlerted(projectId, "decision", r.id);
     });
+  }
+  /** 비서가 말하지 못하는 동안이고, 이 글이나 결재는 방금 알림으로 나갔는가. */
+  alertedNow(projectId: string, what: { message?: string; decision?: string }): boolean {
+    return !!this.silentNow(projectId).secretarySilent && !!this.recorder?.alerted?.(what);
   }
 
   /** 결재 카드가 바뀐 자리: 푸시 기록(recorder)과 0.3.0 비서 소식(모드 프로젝트에서 카드가 열림)을 같은 트랜잭션에서 남긴다. */
@@ -3331,7 +3367,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       blockedCount: r.blocked_count,
       errorCount: r.error_count,
       memberCount: r.member_count,
-      ...(modes[r.id]?.enabled === true && !r.is_hq ? { secretaryMode: true as const, secretaryCharacter: this.secretaryCharacter(r.id, characters) } : {}),
+      ...(modes[r.id]?.enabled === true && !r.is_hq ? { secretaryMode: true as const, secretaryCharacter: this.secretaryCharacter(r.id, characters), ...this.borrowedField(r.id) } : {}),
       ...(r.is_hq && hqSecretaryOn(this) ? { hqSecretary: hqSecretaryField(this, { id: r.id, isHq: true })! } : {}),
     }));
   }
@@ -4837,6 +4873,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           input.replyTo || null, input.choices?.length ? JSON.stringify(input.choices) : null, input.memory ? JSON.stringify(input.memory) : null, id);
       }
       if (input.requestId) this.run("UPDATE messages SET request_id = ? WHERE id = ?", input.requestId, id);
+      if (input.secretaryAi) this.run("UPDATE messages SET secretary_ai_json = ? WHERE id = ?", JSON.stringify(input.secretaryAi), id);
       const message = this.messageFrom(this.row("SELECT * FROM messages WHERE id = ?", id)!, false);
       // 보관 중 늦은 manual 보고도 저장한다. 푸시는 활성 프로젝트의 실제 작성자만 대상이다.
       if (this.recorder && !this.requireProject(message.projectId).archived && (!message.memberId || this.getMember(message.memberId)?.projectId === message.projectId)) {
@@ -4852,7 +4889,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         if (!input.mine) this.flushReplies();
         const current = this.getMessage(id);
         if (current) this.bus.emit({ type: "message", message: current });
-      });
+        // 0.5.0: 카드를 함께 알리는 글은 그 카드보다 먼저 보낸다. Mac 앱이 글로 이미 알린 카드를 또 알리지 않게.
+      }, !!input.secretaryAi?.event && !!input.decisionId);
       // Z: 팀장이 대화에 쓴 글은 그 팀장이 받은 대표 글의 답일 수 있다.
       if (!input.mine && input.memberId) this.noteReply(input.memberId);
       return message;
@@ -4967,6 +5005,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   private messageChannelColumn?: boolean;
   /** messages.channel 열이 있는가(openDb 가 늘 더한다. 이주만 돌린 시험 DB 에는 없다). */
+  private aiNoticeColumn: boolean | null = null;
+  /** 0.5.0: 이주만 돈 시험 DB 에는 열이 없다. */
+  private hasAiNotices(): boolean {
+    return this.aiNoticeColumn ??= this.rows("PRAGMA table_info(messages)").some((c) => c.name === "secretary_ai_json");
+  }
   private hasMessageChannel(): boolean {
     return this.messageChannelColumn ??= this.rows("PRAGMA table_info(messages)").some((c) => c.name === "channel");
   }
@@ -5862,6 +5905,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     settings.geminiRanks = Object.fromEntries((Object.keys(DEFAULT_GEMINI_RANKS) as Rank[]).map((rank) => [rank, { ...DEFAULT_GEMINI_RANKS[rank], ...settings.geminiRanks?.[rank] }])) as Settings["geminiRanks"];
     settings.contextWindows = { ...DEFAULT_CONTEXT_WINDOWS, ...settings.contextWindows };
     settings.checks = normalizeChecks(settings.checks);
+    settings.secretaryAutoSwitch = normalizeAutoSwitch(settings.secretaryAutoSwitch);
     return settings;
   }
 
@@ -5881,6 +5925,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         next.geminiRanks = Object.fromEntries((Object.keys(DEFAULT_GEMINI_RANKS) as Rank[]).map((rank) => [rank, { ...before.geminiRanks[rank], ...patch.geminiRanks![rank] }]));
       }
       if (patch.checks) next.checks = normalizeChecks({ ...before.checks, ...patch.checks });
+      if (patch.secretaryAutoSwitch?.on === null) delete next.secretaryAutoSwitch;
+      else if (patch.secretaryAutoSwitch) next.secretaryAutoSwitch = normalizeAutoSwitch(patch.secretaryAutoSwitch);
       if (patch.ownerAddress !== undefined) {
         const name = parseOwnerAddress(patch.ownerAddress);
         if (name === undefined) throw new ApiError(400, ERROR_CODES.owner_address_invalid.ko, "owner_address_invalid");

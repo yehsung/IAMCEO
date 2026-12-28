@@ -180,6 +180,8 @@ export interface DomainRecorder {
   decisionTouched?(before: Decision, after: Decision): void;
   /** context.repeated(0.4.0): 비서가 말하지 못하던 동안 이미 알린 소식을 비서가 이제 전하는 글이다. 다시 알리지 않는다. */
   message(message: Message, context?: { secretarySilent?: boolean; repeated?: boolean }): void;
+  /** 이 글이나 결재의 알림이 받을 기기에 나갔거나 곧 나가는가. 기기가 없거나 그 종류를 껐으면 거짓이다. */
+  alerted?(what: { message?: string; decision?: string }): boolean;
   /** context.loginError(0.5.0): 로그인이 풀려 난 오류. 한 계정으로 여럿이 함께 멈추므로 CLI 마다 잠깐 동안 한 번만 알린다. */
   /** context.restartOwned: 재시작으로 꺼져 서버가 스스로 다시 여는 중인 팀장(그 오류는 묶음으로 알린다, D2-4·D4-2). */
   member(before: Member, after: Member, context?: { restartOwned?: boolean; loginError?: boolean }): void;

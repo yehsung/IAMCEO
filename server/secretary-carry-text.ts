@@ -55,7 +55,7 @@ export interface CarryOptions {
 }
 export interface Carry { lead: string; talk: string; /** 다음 봉투의 '앞과 같음'을 견주는 판 요약 열쇠. */ digestKey: string }
 
-interface MessageRow { id: string; at: string; mine: number; member_id: string | null; who: string; title: string; body: string; target_name: string | null; target_member_id: string | null; reply_to: string | null; choices_json: string | null; attachments: string | null; recall_cuts_json?: string | null }
+interface MessageRow { id: string; at: string; mine: number; member_id: string | null; who: string; title: string; body: string; target_name: string | null; target_member_id: string | null; reply_to: string | null; choices_json: string | null; attachments: string | null; recall_cuts_json?: string | null; secretary_ai_json?: string | null }
 type AnswerRow = DecisionRow & { retired_at?: string | null; items_json?: string | null; tool_permission_json?: string | null; answered_by?: string | null };
 /** 앞 대화의 한 줄이 될 것. 글은 실을 때 만든다(가리기와 지난 말 표시는 줄마다 DB 를 본다). */
 interface Entry { id: string; at: string; answer?: true; words: boolean; render: () => { line: string; words: string | null } | null }
@@ -172,7 +172,7 @@ export function carryText(store: Store, secretary: Pick<Member, "id" | "projectI
   // 비서 없이 쓰던 프로젝트는 팀장 글과 시스템 글도 대표 칸에 있었다: 전환 앞의 글은 대표·총괄·비서의 말만 고른다.
   const rows = store.db.query<MessageRow, string[]>(`SELECT * FROM messages WHERE project_id = ? AND channel IS NULL AND (mine = 1 OR member_id IS NOT NULL AND who <> '시스템' AND kind <> '시스템')${moved ? " AND (at >= ? OR mine = 1 OR member_id IN (?, ?, ?))" : ""} ORDER BY at DESC, rowid DESC LIMIT ${ROWS_MAX}`)
     .all(projectId, ...moved ? [moved.at, conductor?.id ?? "", moved.leadId ?? "", secretary.id] : []).reverse();
-  const lastAi = rows.findLastIndex(row => row.mine !== 1);
+  const lastAi = rows.findLastIndex(row => row.mine !== 1 && !row.secretary_ai_json);
   const old = new Date(now - CARRY.wordsDays * DAY_MS).toISOString();
   const entries = [...rows.flatMap((row, i) => exclude.has(row.id) ? [] : [messageEntry(store, secretary, row, i < lastAi, now)]), ...answerEntries(store, projectId, old).filter(entry => !exclude.has(entry.id))]
     .sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);

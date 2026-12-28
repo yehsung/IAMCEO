@@ -19,6 +19,7 @@ import type { RememberArgs } from "./remember-tool.ts";
 import { hasSecret } from "./said-secrets.ts";
 import { turnStartAt } from "./secretary-conversation.ts";
 import { ApiError, type Store } from "./store.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 export const MEMORY_LIMIT = 12, MEMORY_TEXT_MAX = 50;
 const QUOTE_MAX = 300;
@@ -185,6 +186,6 @@ export function markOwnerMemory(store: Store, member: Pick<Member, "id" | "kind"
 export function noteTurnOwnerMemory(store: Store, member: Member): void {
   const since = turnStartAt(store, member.id), change = since ? turnChange(store, member.projectId, since) : null;
   if (!since || !change) return;
-  const row = store.db.query<{ id: string }, [string, string, string]>(`SELECT id FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND kind <> '시스템' AND channel IS NULL ORDER BY at DESC, id DESC LIMIT 1`).get(member.projectId, member.id, since);
+  const row = store.db.query<{ id: string }, [string, string, string]>(`SELECT id FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND kind <> '시스템' AND channel IS NULL AND ${NOT_AI_NOTICE} ORDER BY at DESC, id DESC LIMIT 1`).get(member.projectId, member.id, since);
   if (row) store.setMessageOwnerMemory([row.id], change);
 }

@@ -5,6 +5,7 @@ import { API_OUTAGE_NOTE, PROVIDER_OUTAGE_NOTE, USAGE_WAIT_NOTE } from "./hold-c
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { GEMINI_PROBE_URL, geminiServerError } from "./gemini-errors.ts";
 import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
+import { ANSWER_PREFIX } from "./secretary-ai-text.ts";
 
 function usageLimitTitle(text: string): boolean {
   return /(?:you['’]ve hit your (?:weekly limit|5-hour limit|Opus limit|Sonnet limit|Fable limit|usage credit limit|monthly spend limit|team['’]s shared budget|channel['’]s monthly spend limit)\b|you['’]ve reached your .+?\blimit\b|you['’]re out of usage credits\b|your org is out of usage\b)/i.test(text);
@@ -54,18 +55,22 @@ const FIVE_HOURS_MS = 5 * 3_600_000 + 10 * 60_000;
 const RECENT_RESET_MS = 6 * 3_600_000;
 /** 날짜 없는 한도 시각이 몇 시간 안에 이미 지났는가. 지났으면 하루를 기다리기 전에 먼저 한 번 해 본다. */
 function resetJustPassed(text: string, now: number): boolean {
-  if (/(?:resets|try again at)\s+[A-Za-z]{3}\s+\d/i.test(text)) return false;
+  if (/(?:resets|try again at)\s+(?:[A-Za-z]{3}\s+\d|today|tomorrow)|(?:try again in|resets? (?:after|in))\s+\d/i.test(text)) return false;
   const at = Date.parse(parseUsageReset(text, now) ?? "");
   return at > now && at - 86_400_000 >= now - RECENT_RESET_MS;
 }
 /** Unknown/invalid dates stay visible as raw evidence instead of inventing a reset. */
 export function parseUsageReset(text: string, now = Date.now(), serverZone = Intl.DateTimeFormat().resolvedOptions().timeZone): string | null {
-  const relative = /try again in\s+(?:(\d+)\s*h(?:ours?)?\s*)?(?:(\d+)\s*m(?:in(?:utes?)?)?\s*)?/i.exec(text);
-  if (relative && (relative[1] || relative[2])) {
-    try { return new Date(now + (Number(relative[1] ?? 0) * 60 + Number(relative[2] ?? 0)) * 60_000).toISOString(); } catch { return null; }
+  // 'try again in 2h 30m', 'reset after 9m5s', 'resets in 3 days'
+  const relative = /(?:try again in|\bresets? (?:after|in))\s+(?:(\d+)\s*d(?:ays?)?\s*)?(?:(\d+)\s*h(?:ours?|rs?)?\s*)?(?:(\d+)\s*m(?:in(?:ute)?s?)?\s*)?(?:(\d+)\s*s(?:ec(?:ond)?s?)?)?/i.exec(text);
+  if (relative && relative.slice(1).some(Boolean)) {
+    const [days, hours, minutes, seconds] = relative.slice(1).map(n => Number(n ?? 0)) as [number, number, number, number];
+    try { return new Date(now + (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000).toISOString(); } catch { return null; }
   }
-  const match = /(?:resets|try again at)\s+(?:([A-Za-z]{3})\s+(\d{1,2})\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i.exec(text);
-  if (!match) return null;
+  const found = /(?:resets|try again at)\s+(?:([A-Za-z]{3})\s+(\d{1,2})\s+at\s+|(today|tomorrow)\s+(?:at\s+)?|at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?/i.exec(text);
+  if (!found) return null;
+  // 'Resets tomorrow at 10:00 PM': 날을 말했으니 지난 시각인지 따져 볼 것이 없다.
+  const day = found[3]?.toLowerCase(), match = [...found.slice(0, 3), ...found.slice(4)] as (string | undefined)[];
   const zone = match[6] ?? serverZone;
   try {
     const p = localParts(now, zone);
@@ -76,6 +81,12 @@ export function parseUsageReset(text: string, now = Date.now(), serverZone = Int
     const parts = [p[0]!, month, match[2] ? Number(match[2]) : p[2]!, hour % 12 + (match[5]!.toLowerCase() === "pm" ? 12 : 0), minute];
     let at = zonedTime(parts, zone);
     if (at === null) return null;
+    if (day) {
+      if (day === "today") return new Date(at).toISOString();
+      const next = new Date(Date.UTC(parts[0]!, parts[1]! - 1, parts[2]! + 1));
+      at = zonedTime([next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), ...parts.slice(3)], zone);
+      return at === null ? null : new Date(at).toISOString();
+    }
     // Weekly reset labels omit the year. Resolve the nearby year across Dec/Jan,
     // while preserving a recently passed reset so a stale menu can be resumed.
     if (match[1] && Math.abs(at - now) > 183 * 86_400_000) {
@@ -243,7 +254,9 @@ interface Affected { memberId: string; ended: boolean; attempts: number; resumeI
 interface Outage { id: string; since: string; active: boolean; lastProbeAt: string | null; successes: number; revision?: number; noticeIds?: Record<string, string>; affected: Affected[]; notifiedProjects?: string[]; recoveredProjects?: string[]; recoveryNotified?: boolean }
 interface Limited { memberId: string; fingerprint: string | null; raw: string; resetsAt: string | null; resumeId: string | null; awaitingResult: boolean; autoAttempted: string | null; failure: string | null; dismissStarted?: boolean; errorKey?: string;
   /** 자동 이어가기 일정. 한 번 실패했다고 멈추지 않도록 다음 시도 시각과 횟수를 둔다. */
-  limitedAt?: string; checkSoon?: boolean; autoAttempts?: number; autoNextAt?: string | null; relimits?: number }
+  limitedAt?: string; checkSoon?: boolean;
+  /** 때를 기다리지 않고 다음 점검에 바로 이어 본다(retryNow). */
+  due?: boolean; autoAttempts?: number; autoNextAt?: string | null; relimits?: number }
 interface LimitGroup { cli: CliProvider; decisionId: string; stillLimited: boolean; members: Limited[]; rawEvidence?: string[];
   /** 대표가 카드에서 고른 마지막 모델 선택지(`model:<값>`). 같은 답이 다시 오면 한 번만 한다. */
   answered?: string;
@@ -263,7 +276,12 @@ interface RecoveryState { providers?: ProviderOutage[];
   /** 0.5.0: 저장 공간이 없어 턴이 끊긴 팀장과 그때(ISO). 서버를 다시 켜거나 쉬는 중 보고로 오류 표시가 지워져도 자리가 돌아오면 잇는다(storageWaiting). */
   storageStopped?: Record<string, string>;
   /** 0.5.0: 자리가 돌아왔을 때 잠들어 있던 팀장. 깨어날 때 이어가기 글을 먼저 넣는다(resumeWoken). */
-  storageSlept?: string[]; outage: Outage | null; limits: LimitGroup[]; resumeOrder?: string[]; continuations?: Record<string, string> }
+  storageSlept?: string[]; outage: Outage | null; limits: LimitGroup[];
+  /**
+   * 0.5.0: 카드 없이 한도가 풀리기를 기다리는 비서(한 묶음에 하나, decisionId 는 빈 글자). 비서 AI 자동 전환이 카드를 낼지 정하기 전이거나, 대표가 할 일이 없을 때다.
+   * limits 와 따로 둔다: 옛 서버는 limits 의 묶음에 카드가 꼭 있다고 여긴다. 이 칸은 모르고 지나간다.
+   */
+  quietLimits?: LimitGroup[]; resumeOrder?: string[]; continuations?: Record<string, string> }
 export interface ApiRecoveryOptions {
   store: Store;
   probe?: (url: string, signal: AbortSignal) => Promise<unknown>;
@@ -287,6 +305,14 @@ export interface ApiRecoveryOptions {
    * previousId: 앞서 넣은 전달(아직 줄에 있으면 그것을 쓴다).
    */
   resumeCut?: (member: Member, previousId: string | null) => string | null | undefined;
+  /** 0.5.0: 이 팀장이 새로 한도에 걸려 보류됐다(이미 보류 중이면 부르지 않는다). 커밋 뒤에 부른다. */
+  held?: (member: Member) => void;
+  /** 0.5.0: 이 팀장이 한도의 기다림에서 빠졌다(풀려서 답했거나, AI·모델을 바꿨거나, 이을 것이 없다). 커밋 뒤에 부른다. */
+  freed?: (memberId: string) => void;
+  /** 0.5.0: 이 팀장의 한도는 아직 카드로 알리지 않는가(비서 AI 자동 전환이 어디로 갈지 정한 뒤에 promote 를 부른다). */
+  quiet?: (member: Member) => boolean;
+  /** 0.5.0: 이 카드에 비서가 다른 AI 로 답하게 하는 선택지를 낼 것인가. 맨 앞에 둔다. */
+  answers?: (memberIds: string[]) => { k: string; label: ServerTextRef }[];
   /** 이 팀장이 이 글로 한도에 걸렸을 때 막힌 모델 값들(쓰던 모델, 글에 이름이 나온 모델). 카드가 blockedModels 로 기억한다. */
   limitedModels?: (member: Member, raw: string) => string[];
   /**
@@ -301,8 +327,11 @@ export class ApiRecovery {
   private state: RecoveryState;
   private readonly now: () => number;
   private running: Promise<void> | null = null;
-  private readonly resuming = new Set<CliProvider>();
-  private readonly resumeTasks = new Set<Promise<Decision>>();
+  /** 이어가는 중인 묶음(groupKey). */
+  private readonly resuming = new Set<string>();
+  /** 마지막으로 저장한 상태에서 한도를 기다리던 팀장. 저장할 때 견주어 빠진 팀장을 알린다(options.freed). */
+  private limitedIds = new Set<string>();
+  private readonly resumeTasks = new Set<Promise<unknown>>();
   /**
    * 재우기·모델 변경 전에 한도 메뉴를 Esc 로 닫고 있는 팀장. 메모리에만 둔다: 저장되는 dismissStarted('대표가 누른 이어가기가 진행 중')와
    * 섞이면, 틱이 그 카드 전체를 수동 이어가기로 돌려 다른 팀장에게까지 Esc·이어가기 글을 넣었다(서버가 그 사이 죽으면 다시 뜬 뒤 첫 틱이 그랬다).
@@ -323,7 +352,8 @@ export class ApiRecovery {
     // 이전 판이 남긴 상태에는 일정 기준 시각이 없다. 지금부터 센다.
     const at = new Date(this.now()).toISOString();
     for (const a of this.state.outage?.affected ?? []) if (a.exhausted) a.exhaustedAt ??= at;
-    for (const g of this.state.limits) for (const m of g.members) m.limitedAt ??= at;
+    for (const g of this.groups()) for (const m of g.members) m.limitedAt ??= at;
+    this.limitedIds = this.limitedNow();
     // 0.2.7(D4-12): 지난 판들이 남긴 찌꺼기(지운 팀장, 끝난 이어가기 글, 닫힌 빈 한도 카드)를 뜰 때 한 번 지운다.
     // 카드 글은 여기서 다시 쓰지 않는다(총괄이 다 만들어지기 전이다). 팀장이 빠진 카드는 start() 가 곧바로 다시 쓴다(staleCards).
     try { if (this.prune(false)) this.save(); } catch (error) { console.warn("API 복구 상태 정리 실패:", (error as Error).message); }
@@ -366,8 +396,13 @@ export class ApiRecovery {
       return group.members.length > 0 || (store.getDecision(group.decisionId)?.status ?? "closed") !== "closed";
     });
     if (limits.length !== this.state.limits.length) { this.state.limits = limits; changed = true; }
+    const quiet = this.state.quietLimits?.filter(group => group.members.some(m => exists(m.memberId)));
+    if (quiet && quiet.length !== this.state.quietLimits!.length) { this.state.quietLimits = quiet; changed = true; }
     return changed;
   }
+  /** 한도를 기다리는 모든 묶음. 카드가 있는 것이 먼저다. */
+  private groups(): LimitGroup[] { return [...this.state.limits, ...(this.state.quietLimits ?? [])]; }
+  private limitedNow(): Set<string> { return new Set(this.groups().flatMap(g => g.members.map(m => m.memberId))); }
   /** 팀장을 명부에서 지운 뒤 부른다(Orchestrator.forgetMember). 그 팀장의 장애·한도·이어가기 찌꺼기를 지운다(D4-12). */
   forget(): void {
     this.transaction(() => { if (this.prune()) this.save(); });
@@ -386,6 +421,13 @@ export class ApiRecovery {
   }
   private save(): void {
     this.options.store.transaction(() => {
+      if (this.state.quietLimits) {
+        this.state.quietLimits = this.state.quietLimits.filter(g => g.members.length > 0);
+        if (!this.state.quietLimits.length) delete this.state.quietLimits;
+      }
+      const now = this.limitedNow(), freed = [...this.limitedIds].filter(id => !now.has(id));
+      this.limitedIds = now;
+      if (freed.length) this.options.store.afterCommit(() => { for (const id of freed) if (!this.closed && !this.limitedIds.has(id)) this.options.freed?.(id); });
       this.options.store.saveApiRecovery("api_recovery", this.state);
       this.options.store.saveApiRecovery("outage_public", this.outage());
     });
@@ -546,7 +588,7 @@ export class ApiRecovery {
   holdReason(memberId: string): "api_outage" | "usage_limit" | null {
     if (this.providerHeld(memberId)) return "api_outage";
     if (this.state.outage?.affected.some(a => a.memberId === memberId && (this.state.outage!.active && !a.carried || a.exhausted))) return "api_outage";
-    return this.state.limits.some(g => g.members.some(m => m.memberId === memberId && !m.awaitingResult)) ? "usage_limit" : null;
+    return this.usageLimited(memberId) ? "usage_limit" : null;
   }
   private holdPending(memberId: string, reason: string): void {
     const member = this.options.store.getMember(memberId);
@@ -558,7 +600,7 @@ export class ApiRecovery {
   }
   /** 이 직원이 사용 한도로 보류 중인가(한도가 풀려 이어가기를 넣고 결과를 기다리는 중이면 아니다). */
   usageLimited(memberId: string): boolean {
-    return this.state.limits.some(g => g.members.some(m => m.memberId === memberId && !m.awaitingResult));
+    return this.groups().some(g => g.members.some(m => m.memberId === memberId && !m.awaitingResult));
   }
   /**
    * 사용 한도로 멈춘 직원의 모델을 바꿔 같은 대화를 이어 열 때(팀장 설정·총괄의 team_model). 그 직원의 한도 보류만 푼다.
@@ -568,7 +610,7 @@ export class ApiRecovery {
   releaseMember(memberId: string): void {
     const store = this.options.store;
     this.transaction(() => {
-      for (const group of this.state.limits) {
+      for (const group of this.groups()) {
         if (!group.members.some(m => m.memberId === memberId)) continue;
         group.members = group.members.filter(m => m.memberId !== memberId);
         this.updateCard(group);
@@ -610,7 +652,7 @@ export class ApiRecovery {
     try {
       const result = await this.options.dismiss(member, snapshot.menu.fingerprint);
       if (result.ok) {
-        const limited = this.state.limits.flatMap(g => g.members).filter(m => m.memberId === member.id);
+        const limited = this.groups().flatMap(g => g.members).filter(m => m.memberId === member.id);
         for (const m of limited) m.fingerprint = null;
         if (limited.length) this.save();
       }
@@ -675,7 +717,7 @@ export class ApiRecovery {
   }
   /** Send a continuation alone before any previously queued input. */
   prioritize(memberId: string, deliveries: Delivery[]): Delivery[] {
-    const ids = [this.state.continuations?.[memberId], this.state.outage?.affected.find(a => a.memberId === memberId)?.resumeId, ...this.state.limits.flatMap(g => g.members.filter(m => m.memberId === memberId).map(m => m.resumeId))];
+    const ids = [this.state.continuations?.[memberId], this.state.outage?.affected.find(a => a.memberId === memberId)?.resumeId, ...this.groups().flatMap(g => g.members.filter(m => m.memberId === memberId).map(m => m.resumeId))];
     const first = deliveries.find(d => ids.includes(d.id));
     // 0.5.0: 끊긴 비서 턴은 대표 글을 다시 넣어 잇는다. 그 글과 붙는 안내가 갈라지지 않게 기다리던 것과 한 봉투로 보낸다.
     return first?.kind === "system" && !first.text.startsWith(CUT_RESUME_HEAD) ? [first] : deliveries;
@@ -685,17 +727,11 @@ export class ApiRecovery {
    */
   usageFailure(member: Member, raw: string, menu: UsageMenu | null = null, errorKey?: string, hint: { resetsAt?: string | null } = {}): void {
     const store = this.options.store;
+    const fresh = !this.usageLimited(member.id);
     const hinted = hint.resetsAt && Number.isFinite(Date.parse(hint.resetsAt)) ? new Date(Date.parse(hint.resetsAt)).toISOString() : null;
     this.transaction(() => {
       this.state.limits = this.state.limits.filter(g => g.members.length > 0);
-      let group = this.state.limits.find(g => g.cli === member.cli);
-      if (!group) {
-        // Y: 첫 카드는 곧바로 아래 updateCard 가 코드와 함께 다시 그린다. 선택지 이름만 코드로 둔다.
-        const card = store.createDecision({ projectId: member.projectId, who: "시스템", title: store.renderText(textRef("card.usage_limit.title_initial")), options: [USAGE_RESUME_OPTION],
-          texts: { options: { [USAGE_RESUME_OPTION.k]: { label: textRef("card.usage_limit.option_resume") } } } });
-        group = { cli: member.cli, decisionId: card.id, stillLimited: false, members: [] };
-        this.state.limits.push(group);
-      }
+      const group = this.groups().find(g => g.cli === member.cli && g.members.some(m => m.memberId === member.id)) ?? (this.options.quiet?.(member) ? this.quietGroup(member.cli) : this.cardGroup(member));
       let limited = group.members.find(m => m.memberId === member.id);
       if (!menu && errorKey && limited?.errorKey === errorKey) return;
       if (!limited) { limited = { memberId: member.id, fingerprint: menu?.fingerprint ?? null, raw, resetsAt: menu?.resetsAt ?? hinted ?? parseUsageReset(raw, this.now()), resumeId: null, awaitingResult: false, autoAttempted: null, failure: null, limitedAt: new Date(this.now()).toISOString() }; group.members.push(limited);
@@ -731,13 +767,81 @@ export class ApiRecovery {
       // 이 팀장이 걸린 모델을 카드가 기억한다. 그 팀장이 모델을 바꿔 카드에서 빠져도 다시 선택지로 내지 않는다.
       const blocked = this.options.limitedModels?.(member, raw) ?? [];
       if (blocked.length) group.blockedModels = [...new Set([...(group.blockedModels ?? []), ...blocked.map(m => m.toLowerCase())])];
-      store.appendActivity(member.id, "error", raw, `usage:${group.decisionId}:${member.id}:${createHash("sha256").update(raw).digest("hex")}`);
+      store.appendActivity(member.id, "error", raw, `usage:${group.decisionId || limited.limitedAt}:${member.id}:${createHash("sha256").update(raw).digest("hex")}`);
       store.patchMember(member.id, { status: menu ? "blocked" : "error", lastError: USAGE_WAIT_NOTE, fenceCode: "usage_wait", blockedReason: "usage_limit", statusObservation: { source: member.backend ?? "core", observedAt: new Date(this.now()).toISOString(), freshness: "fresh", ownership: member.statusObservation?.ownership ?? "verified", consecutiveFailures: 0, error: { code: "usage_limit", note: raw } } });
       this.holdPending(member.id, "usage_limit");
       this.updateCard(group);
       this.save();
+      if (fresh) store.afterCommit(() => this.options.held?.(member));
       if (this.started) this.start();
     });
+  }
+  /** 그 AI 의 한도 카드 묶음. 없으면 이 팀장의 프로젝트에 카드를 만든다. */
+  private cardGroup(member: Member): LimitGroup {
+    const store = this.options.store, existing = this.state.limits.find(g => g.cli === member.cli);
+    if (existing) return existing;
+    // Y: 첫 카드는 곧바로 updateCard 가 코드와 함께 다시 그린다. 선택지 이름만 코드로 둔다.
+    const card = store.createDecision({ projectId: member.projectId, who: "시스템", title: store.renderText(textRef("card.usage_limit.title_initial")), options: [USAGE_RESUME_OPTION],
+      texts: { options: { [USAGE_RESUME_OPTION.k]: { label: textRef("card.usage_limit.option_resume") } } } });
+    const group: LimitGroup = { cli: member.cli, decisionId: card.id, stillLimited: false, members: [] };
+    this.state.limits.push(group);
+    return group;
+  }
+  private quietGroup(cli: CliProvider): LimitGroup {
+    const group: LimitGroup = { cli, decisionId: "", stillLimited: false, members: [] };
+    (this.state.quietLimits ??= []).push(group);
+    return group;
+  }
+  // ---- 0.5.0: 비서 AI 자동 전환(secretary-auto-switch.ts)이 부르는 것 ----
+  /** 한도의 때를 재는 시계. */
+  clock(): number { return this.now(); }
+  /** 이 팀장이 기다리는 한도. 없으면 null. */
+  limitOf(memberId: string): { cli: CliProvider; raw: string; resetsAt: string | null; decisionId: string | null } | null {
+    for (const g of this.groups()) for (const m of g.members) if (m.memberId === memberId) return { cli: g.cli, raw: m.raw, resetsAt: m.resetsAt, decisionId: g.decisionId || null };
+    return null;
+  }
+  /** 카드 없이 기다리던 비서를 한도 카드에 올린다(없으면 카드를 만든다). 이미 카드에 있으면 선택지만 다시 쓴다. 그 카드의 id 를 준다. */
+  promote(memberId: string): string | null {
+    const member = this.options.store.getMember(memberId);
+    if (!member) return null;
+    return this.transaction(() => {
+      this.state.limits = this.state.limits.filter(g => g.members.length > 0);
+      const from = this.groups().find(g => g.members.some(m => m.memberId === memberId));
+      if (!from) return null;
+      if (from.decisionId) { this.updateCard(from); this.save(); return from.decisionId; }
+      const to = this.cardGroup(member);
+      to.members.push(...from.members);
+      from.members = [];
+      if (from.blockedModels) to.blockedModels = [...new Set([...(to.blockedModels ?? []), ...from.blockedModels])];
+      if (from.rawEvidence) to.rawEvidence = [...new Set([...(to.rawEvidence ?? []), ...from.rawEvidence])];
+      this.updateCard(to);
+      this.save();
+      return to.decisionId;
+    });
+  }
+  /** 비서를 카드에서 내린다. 비서만 걸린 카드는 닫힌다. 팀원도 걸린 카드면 그대로 두고 선택지만 다시 쓴다. 기다림은 이어진다. */
+  demote(memberId: string): void {
+    this.transaction(() => {
+      const from = this.state.limits.find(g => g.members.some(m => m.memberId === memberId));
+      if (!from) return;
+      if (!from.members.some(m => !m.awaitingResult && this.options.store.getMember(m.memberId)?.kind !== "secretary")) {
+        const to = this.quietGroup(from.cli);
+        to.members = from.members.filter(m => m.memberId === memberId);
+        from.members = from.members.filter(m => m.memberId !== memberId);
+        if (from.blockedModels) to.blockedModels = [...from.blockedModels];
+      }
+      this.updateCard(from);
+      this.save();
+    });
+  }
+  /** 원래 AI 를 다시 쓸 수 있다고 확인했다. 때를 기다리지 않고 바로 이어 본다. */
+  retryNow(memberId: string): void {
+    this.transaction(() => {
+      for (const g of this.groups()) for (const m of g.members) if (m.memberId === memberId && !m.awaitingResult) { m.due = true; m.autoNextAt = null; }
+      this.save();
+    });
+    this.lastUsageCheck = 0;
+    void this.tick().catch(error => console.warn("한도가 풀린 비서를 잇지 못했습니다:", (error as Error).message));
   }
   /**
    * 한도로 멈춘 팀장의 초기화 시각을 뒤늦게 알았다(Gemini: /usage 의 그 팀장 모델 묶음). 앞으로의 시각이고 지금 아는 것과 다를 때만 바꾸고,
@@ -749,7 +853,7 @@ export class ApiRecovery {
     if (!at || Date.parse(at) <= this.now()) return false;
     return this.transaction(() => {
       let changed = false;
-      for (const group of this.state.limits) {
+      for (const group of this.groups()) {
         const mine = group.members.filter(m => m.memberId === memberId && !m.awaitingResult && m.resetsAt !== at);
         if (!mine.length) continue;
         for (const limited of mine) { limited.resetsAt = at; limited.autoAttempts = 0; limited.autoNextAt = null; limited.relimits = 0; }
@@ -767,13 +871,14 @@ export class ApiRecovery {
     });
   }
   private updateCard(group: LimitGroup): void {
+    if (!group.decisionId) return;
     const waiting = group.members.filter(m => !m.awaitingResult || !m.resumeId || this.options.store.getDelivery(m.resumeId)?.status !== "delivered");
     const times = waiting.map(m => m.resetsAt).filter((t): t is string => !!t).sort();
     const resetsAt = times.at(-1) ?? null;
     const card = this.options.store.requireDecision(group.decisionId);
     // 선택지: 한도에 걸리지 않은 모델마다 하나(먼저), 그다음 이어가기. 팀장이 빠지거나 모델 목록이 바뀌면 다시 계산한다(틱마다 이 함수가 돈다).
     // 모델에 한정된 한도가 하나도 없으면(5시간·주간·Codex 등 계정 전체의 한도) 모델을 바꿔도 곧바로 다시 걸리므로 모델 선택지를 내지 않는다.
-    const models: (DecisionOption & { model?: string })[] = !waiting.length ? card.options.filter(o => o.k.startsWith(USAGE_MODEL_PREFIX))
+    const models: (DecisionOption & { model?: string })[] = !waiting.length ? card.options.filter(o => o.k.startsWith(USAGE_MODEL_PREFIX) && !o.k.startsWith(ANSWER_PREFIX))
       : waiting.some(m => this.options.modelScoped ? this.options.modelScoped(group.cli, { memberId: m.memberId, raw: m.raw }) : modelScopedLimit(m.raw)) ? this.options.choices?.(group.cli, waiting.map(m => ({ memberId: m.memberId, raw: m.raw })), group.blockedModels ?? []) ?? [] : [];
     const first = this.cardLead(group, waiting, resetsAt, models.length > 0);
     const names = waiting.map(m => `${this.options.store.getMember(m.memberId)?.name ?? m.memberId}${m.failure ? ` — ${m.failure}` : ""}`).join("\n");
@@ -787,8 +892,10 @@ export class ApiRecovery {
       return;
     }
     // Y: 제목·본문·선택지 이름을 코드로 넘겨 보고 언어로 그린다(보고 언어 한국어면 예전 글과 글자까지 같다).
-    const options = [...models.map(({ model: _model, ...option }) => option), USAGE_RESUME_OPTION];
+    const answers = this.options.answers?.(waiting.map(m => m.memberId)) ?? [];
+    const options = [...answers.map(({ k, label }) => ({ k, label: this.options.store.renderText(label) })), ...models.map(({ model: _model, ...option }) => option), USAGE_RESUME_OPTION];
     const optionTexts: Record<string, { label: ServerTextRef }> = { [USAGE_RESUME_OPTION.k]: { label: textRef("card.usage_limit.option_resume") } };
+    for (const { k, label } of answers) optionTexts[k] = { label };
     for (const option of models) if (option.model) optionTexts[option.k] = { label: textRef("card.usage_limit.option_model", { model: option.model }) };
     const text = textRef(raw ? "card.usage_limit" : "card.usage_limit.short", { lead: first, names, ...(raw ? { raw } : {}), cli: usageCliName(group.cli), count: String(waiting.length) });
     this.options.store.updateUsageDecision(card.id, usage, card.title, card.detail, open, options, { text, options: optionTexts });
@@ -822,7 +929,7 @@ export class ApiRecovery {
   /** 카드에서 고른 모델로 바꾸지 못한 팀장: 카드에 남기고 이름 옆에 까닭을 적는다. */
   noteFailure(memberId: string, note: string): void {
     this.transaction(() => {
-      for (const group of this.state.limits) {
+      for (const group of this.groups()) {
         const limited = group.members.filter(m => m.memberId === memberId);
         if (!limited.length) continue;
         for (const m of limited) m.failure = note;
@@ -853,23 +960,33 @@ export class ApiRecovery {
   /** 초기화 시각 +1분(모르면 처음 걸린 지 한 시간) 뒤이고, 앞선 시도가 정한 다음 시각도 지났는가. */
   private autoDue(limited: Limited): boolean {
     const now = this.now();
+    if (limited.due) return true;
     if (limited.checkSoon && now >= Date.parse(limited.limitedAt ?? "") + 60_000 && (!limited.autoNextAt || now >= Date.parse(limited.autoNextAt))) return true;
     const base = limited.resetsAt ? Date.parse(limited.resetsAt) + 60_000 : Date.parse(limited.limitedAt ?? "") + step(USAGE_PROBE_MS, 0);
     return now >= base && (!limited.autoNextAt || now >= Date.parse(limited.autoNextAt));
   }
 
   resumeUsage(decisionId: string, automatic = false): Promise<Decision> {
-    const task = this.resumeUsageOnce(decisionId, automatic);
+    return this.track((async () => {
+      if (this.closed) throw new ApiError(503, "서버가 종료 중입니다", "server_shutting_down");
+      const group = this.state.limits.find(g => g.decisionId === decisionId);
+      if (!group) throw new ApiError(404, "사용 한도 알림을 찾을 수 없습니다", "usage_notice_not_found");
+      await this.resumeGroup(group, automatic);
+      // 계정을 바꿨거나 한도를 늘렸다는 뜻이라, 같은 AI 를 카드 없이 기다리던 비서도 함께 이어 본다.
+      if (!automatic) for (const quiet of [...(this.state.quietLimits ?? [])]) if (quiet.cli === group.cli) await this.resumeGroup(quiet, false);
+      return this.options.store.requireDecision(decisionId);
+    })());
+  }
+  private track<T>(task: Promise<T>): Promise<T> {
     this.resumeTasks.add(task);
     void task.then(() => this.resumeTasks.delete(task), () => this.resumeTasks.delete(task));
     return task;
   }
-  private async resumeUsageOnce(decisionId: string, automatic: boolean): Promise<Decision> {
-    if (this.closed) throw new ApiError(503, "서버가 종료 중입니다", "server_shutting_down");
-    const group = this.state.limits.find(g => g.decisionId === decisionId);
-    if (!group) throw new ApiError(404, "사용 한도 알림을 찾을 수 없습니다", "usage_notice_not_found");
-    if (this.resuming.has(group.cli)) return this.options.store.requireDecision(decisionId);
-    this.resuming.add(group.cli);
+  private groupKey(group: LimitGroup): string { return group.decisionId || `quiet:${group.members[0]?.memberId ?? ""}`; }
+  private async resumeGroup(group: LimitGroup, automatic: boolean): Promise<void> {
+    const key = this.groupKey(group);
+    if (this.resuming.has(key)) return;
+    this.resuming.add(key);
     if (!automatic) group.manualResume = true;
     try {
       for (const limited of [...group.members]) {
@@ -928,6 +1045,7 @@ export class ApiRecovery {
             if (!limited.resumeId) group.members = group.members.filter(m => m !== limited);
             limited.awaitingResult = true;
             delete limited.checkSoon;
+            delete limited.due;
             limited.dismissStarted = false;
             limited.failure = null;
             this.options.store.patchMember(member.id, { ...(gone ? {} : { status: "idle" as const }), blockedReason: null, lastError: null, statusObservation: member.statusObservation ? { ...member.statusObservation, error: null } : null });
@@ -940,8 +1058,7 @@ export class ApiRecovery {
       if (!this.closed) delete group.manualResume;
       this.updateCard(group);
       this.save();
-      return this.options.store.requireDecision(decisionId);
-    } finally { this.resuming.delete(group.cli); if (!this.closed) delete group.manualResume; }
+    } finally { this.resuming.delete(key); if (!this.closed) delete group.manualResume; }
   }
   /**
    * 0.2.14: Claude 훅이 이 팀장의 턴을 성공으로 끝냈다고 남겼다(at: 훅 기록 시각). 그 턴이 한도에 걸린 뒤의 것이면 한도가 풀렸다는 증거다:
@@ -950,7 +1067,7 @@ export class ApiRecovery {
    */
   turnSucceeded(memberId: string, at: number): boolean {
     const after = (limited: Limited) => { const since = Date.parse(limited.limitedAt ?? ""); return Number.isFinite(since) && at > since; };
-    if (!this.state.limits.some(g => g.members.some(m => m.memberId === memberId && after(m)))) return false;
+    if (!this.groups().some(g => g.members.some(m => m.memberId === memberId && after(m)))) return false;
     this.transaction(() => this.completed(memberId));
     return true;
   }
@@ -963,10 +1080,10 @@ export class ApiRecovery {
     this.providerSucceeded(memberId);
     if (this.state.storageStopped?.[memberId]) { delete this.state.storageStopped[memberId]; this.save(); }
     const a = this.state.outage?.affected.find(a => a.memberId === memberId);
-    if (!a && !this.preservesOrder(memberId) && !this.state.limits.some(g => g.members.some(m => m.memberId === memberId))) return;
+    if (!a && !this.preservesOrder(memberId) && !this.groups().some(g => g.members.some(m => m.memberId === memberId))) return;
     if (a) { a.awaitingResult = false; a.ended = false; a.exhausted = false; a.exhaustedAt = null; a.attempts = 0; a.slowRetries = 0; a.exhaustNotified = false; a.succeeded = true; delete a.slept; }
     if (!this.options.store.listPending(memberId).length) this.state.resumeOrder = this.state.resumeOrder?.filter(id => id !== memberId);
-    for (const g of this.state.limits) {
+    for (const g of this.groups()) {
       const mine = g.members.filter(m => m.memberId === memberId);
       if (!mine.length) continue;
       g.members = g.members.filter(m => m.memberId !== memberId);
@@ -1054,7 +1171,7 @@ export class ApiRecovery {
   start(): void {
     this.started = true;
     if (this.staleCards.size && !this.closed) this.rewriteStaleCards();
-    if (this.timer || this.closed || !this.state.providers?.length && !this.state.outage?.active && !this.state.limits.some(g => g.members.length)) return;
+    if (this.timer || this.closed || !this.state.providers?.length && !this.state.outage?.active && !this.groups().some(g => g.members.length)) return;
     const interval = this.options.intervalMs ?? Number(process.env.IAMCEO_API_PROBE_INTERVAL_MS ?? 30_000);
     this.timer = setInterval(() => { void this.tick().catch(error => console.warn("API recovery tick failed", error)); }, Math.min(Number.isFinite(interval) && interval > 0 ? interval : 30_000, 5000));
     this.timer.unref?.();
@@ -1113,8 +1230,8 @@ export class ApiRecovery {
     this.retryStalled();
     if (this.now() - this.lastUsageCheck < 5000) return;
     this.lastUsageCheck = this.now();
-    for (const group of [...this.state.limits]) {
-      if (this.resuming.has(group.cli)) continue;
+    for (const group of this.groups()) {
+      if (this.resuming.has(this.groupKey(group))) continue;
       for (const limited of [...group.members]) {
         const member = this.options.store.getMember(limited.memberId);
         if (!member) { group.members = group.members.filter(m => m !== limited); continue; }
@@ -1133,7 +1250,7 @@ export class ApiRecovery {
       this.save();
       // 한 팀장의 메뉴를 재우기·모델 변경이 닫는 중이면 이번 틱에는 이 카드를 이어 가지 않는다. 수동인지 자동인지는 저장된 dismissStarted 로만 정한다.
       if (group.members.some(m => this.menuClosing.has(m.memberId))) continue;
-      await this.resumeUsage(group.decisionId, !group.manualResume);
+      await this.track(this.resumeGroup(group, !group.manualResume));
     }
   }
   /** 이어가기를 포기한 직원: 장애가 끝난 채로 충분히 지났으면 이어가기를 한 번 더 넣는다. 또 실패하면 간격을 벌린다. */

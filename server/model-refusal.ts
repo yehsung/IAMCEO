@@ -19,6 +19,7 @@ import { saveSetting, settingObject } from "./secretary-carry.ts";
 import { isPrepTurn } from "./secretary-turns.ts";
 import type { Store } from "./store.ts";
 import { isConfigHandoff } from "./usage-switch.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 const KEY = "model_refusals";
 /** 거절당한 모델을 다시 써 보지 않는 시간. 계정이나 CLI 의 판이 바뀌면 바로 잊는다. */
@@ -210,7 +211,7 @@ export class ModelRefusals {
       if (next) this.announce(member, next);
       return true;
     }
-    const said = turn.posted || !!turn.startedAt && !!this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? LIMIT 1").get(member.projectId, member.id, turn.startedAt);
+    const said = turn.posted || !!turn.startedAt && !!this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND ${NOT_AI_NOTICE} AND at >= ? LIMIT 1`).get(member.projectId, member.id, turn.startedAt);
     // 비서는 IAMCEO 도구로만 일하므로 턴을 지켜봤으면 기록을 못 읽어도 시작했는지 안다. 그 밖은 모르면 시작한 것으로 보고 되풀이하지 않는다.
     const started = said || !!turn.tooled || (turn.worked ?? !(member.kind === "secretary" && turn.tooled === false));
     if (started && member.kind === "secretary") { if (next) this.announce(member, next); return false; }

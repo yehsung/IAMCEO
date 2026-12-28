@@ -14,11 +14,12 @@ import { adoptionOf } from "./secretary-carry.ts";
 import { projectRules } from "./project-rules.ts";
 import { recallable } from "./recall-cuts.ts";
 import { repoFactsLine } from "./repo-facts.ts";
-import { clipLine, clipReport, itemsLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
+import { clipLine, clipReport, itemsLine, secretaryBook, toTell, type DigestItem } from "./secretary-book.ts";
 import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
 import { loginStopped } from "./member-stops.ts";
 import type { Store } from "./store.ts";
 import { workSince } from "./worktrees.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 /**
  * 0.3.1 비서 대화의 설정 상수. §6 실측(M4·M6)으로 고르는 갈래는 여기서 끈다(Orchestrator 의 시간 설정 secretary* 로 시험이 덮는다).
@@ -512,7 +513,7 @@ function itemRequest(item: DigestItem): string | null {
 export function newsLinks(store: Store, secretary: Pick<Member, "id" | "projectId">, deliveries: readonly Delivery[], already: { decisionId?: string | null }, since: string | null): { decisionId?: string; requestId?: string } {
   const news = deliveries.filter(d => d.kind === "news");
   if (!news.length) return {};
-  const items = news.flatMap(d => newsItems(store, d.id)).filter(item => item.wake);
+  const items = news.flatMap(d => newsItems(store, d.id)).filter(toTell);
   // 0.3.4: 열린 결재만 센다. 1분 모으는 사이 고쳐 올려 닫힌 앞 카드가 함께 있으면 둘로 세어 새 카드를 잇지 못했다.
   const decisions = [...new Set(items.map(item => itemDecision(store, item)).filter((id): id is string => !!id && store.getDecision(id)?.status === "open"))];
   const requests = [...new Set(items.map(itemRequest).filter((id): id is string => !!id))];
@@ -530,7 +531,7 @@ export function newsLinks(store: Store, secretary: Pick<Member, "id" | "projectI
  */
 export function newsAnswerKind(store: Store, deliveries: readonly Delivery[]): "완료" | "막힘" | "알림" | "답변" {
   // 검토 뒤(srv-4): 다시 연 요청의 '끝' 항목은 끝 소식으로 치지 않는다(덧붙인 일은 아직 하는 중이다).
-  const items = deliveries.filter(d => d.kind === "news").flatMap(d => newsItems(store, d.id)).filter(item => item.wake && !staleDone(store, item));
+  const items = deliveries.filter(d => d.kind === "news").flatMap(d => newsItems(store, d.id)).filter(item => toTell(item) && !staleDone(store, item));
   const notifyKind = (item: DigestItem) => item.kind === "owner_notify" && item.refType === "message" && item.refId ? store.getMessage(item.refId)?.kind ?? null : null;
   if (items.some(item => item.kind === "request_blocked" || notifyKind(item) === "막힘")) return "막힘";
   if (items.some(item => item.kind === "request_done" || notifyKind(item) === "완료")) return "완료";
@@ -543,9 +544,9 @@ export function newsAnswerKind(store: Store, deliveries: readonly Delivery[]): "
  * 검토 뒤(engine-9·flows-6·engine-7): 대표 말에 대한 답으로 칠 비서 글. 턴 끝 답·request.reply 글(제목 없음)은 늘 답이다. post 는 결재 카드(decision_id, 서버가 이은 것 포함)와
  * 소식 글(kind 완료·막힘·알림)이 아닐 때만 답이다(요청 카드가 소식 말풍선 아래 붙거나, 결재 카드 post 만으로 대표 질문이 '답함'이 되지 않게).
  */
-export const SECRETARY_ANSWER_SQL = "(title = '' OR (decision_id IS NULL AND kind NOT IN ('완료','막힘','알림')))";
-export function isSecretaryAnswer(message: Pick<Message, "title" | "decisionId" | "kind">): boolean {
-  return !message.title || (!message.decisionId && !["완료", "막힘", "알림"].includes(message.kind));
+export const SECRETARY_ANSWER_SQL = `(${NOT_AI_NOTICE} AND (title = '' OR (decision_id IS NULL AND kind NOT IN ('완료','막힘','알림'))))`;
+export function isSecretaryAnswer(message: Pick<Message, "title" | "decisionId" | "kind" | "secretaryAi">): boolean {
+  return !message.secretaryAi && (!message.title || (!message.decisionId && !["완료", "막힘", "알림"].includes(message.kind)));
 }
 
 /** 이 직원의 지금 턴이 시작한 때(끝나지 않은 실행 가운데 가장 이른 것). 턴이 없으면 null. */
@@ -626,14 +627,15 @@ export function newsUntold(store: Store, secretary: Pick<Member, "id" | "project
   if (!news.length) return false;
   const withRequest = hasMessageRequestColumn(store);
   try {
-    const items = news.flatMap(d => newsItems(store, d.id)).filter(item => item.wake && !staleDone(store, item));
+    const every = news.flatMap(d => newsItems(store, d.id)), items = every.filter(item => toTell(item) && !staleDone(store, item));
+    if (!items.length && every.some(item => item.alertedAt)) return false;
     if (!items.length) {
-      return !store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL
+      return !store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL AND ${NOT_AI_NOTICE}
         AND (decision_id IS NOT NULL${withRequest ? " OR request_id IS NOT NULL" : ""} OR (title != '' AND kind IN ('완료','막힘','알림'))) LIMIT 1`).get(secretary.projectId, secretary.id, since);
     }
     const pending = items.filter(item => !itemHandled(store, secretary, item)).length;
     if (!pending) return false;
-    const row = store.db.query(`SELECT COUNT(*) AS n FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL
+    const row = store.db.query(`SELECT COUNT(*) AS n FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL AND ${NOT_AI_NOTICE}
       AND decision_id IS NULL${withRequest ? " AND request_id IS NULL" : ""} AND title != '' AND kind IN ('완료','막힘','알림')`).get(secretary.projectId, secretary.id, since) as { n: number } | null;
     return (row?.n ?? 0) < pending;
   } catch { return false; }
@@ -800,7 +802,7 @@ export function noteTurnMemory(store: Store, secretary: Pick<Member, "id" | "pro
   let row: { id: string } | null = null;
   try {
     row = store.db.query<{ id: string }, [string, string, string]>(`SELECT id FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ?
-      AND kind <> '시스템' AND who <> '시스템' AND channel IS NULL ORDER BY at DESC, id DESC LIMIT 1`).get(secretary.projectId, secretary.id, since!);
+      AND kind <> '시스템' AND who <> '시스템' AND channel IS NULL AND ${NOT_AI_NOTICE} ORDER BY at DESC, id DESC LIMIT 1`).get(secretary.projectId, secretary.id, since!);
   } catch { return; }
   if (row) store.setMessageMemory(row.id, memory);
 }

@@ -68,7 +68,11 @@ export interface DigestItemInput {
   /** 0.3.5: 이 줄의 길이 한도(기본 600). 끝에 남은 항목 수를 붙인 소식이 그 앞에서 잘리지 않게 한다. */
   max?: number;
 }
-export interface DigestItem extends Required<Omit<DigestItemInput, "urgent" | "awayMs" | "max">> { seq: number; createdAt: string }
+export interface DigestItem extends Required<Omit<DigestItemInput, "urgent" | "awayMs" | "max">> { seq: number; createdAt: string;
+  /** 0.5.0: 비서가 말하지 못하는 동안 서버가 이미 알림으로 보낸 때. 이 항목으로는 비서를 깨우지 않는다. */
+  alertedAt: string | null }
+/** 비서가 대표에게 전해야 할 항목인가. 이미 알림으로 간 것은 참고로만 싣는다. */
+export const toTell = (item: Pick<DigestItem, "wake" | "alertedAt">): boolean => item.wake && !item.alertedAt;
 export interface DigestWindow {
   id: string;
   projectId: string;
@@ -93,7 +97,7 @@ function toWindow(r: Row): DigestWindow {
 }
 
 function toItem(r: Row): DigestItem {
-  return { seq: r.seq, kind: r.kind, wake: !!r.wake, refType: r.ref_type ?? null, refId: r.ref_id ?? null, requestId: r.request_id ?? null, text: r.text, createdAt: r.created_at };
+  return { seq: r.seq, kind: r.kind, wake: !!r.wake, refType: r.ref_type ?? null, refId: r.ref_id ?? null, requestId: r.request_id ?? null, text: r.text, createdAt: r.created_at, alertedAt: r.alerted_at ?? null };
 }
 
 /** 한 줄로 줄이고 max 글자에서 자른다(잘렸으면 '…'). */
@@ -530,6 +534,13 @@ export class SecretaryBook {
       windowId, seq, item.kind, item.wake ? 1 : 0, item.refType ?? null, item.refId ?? null, item.requestId ?? null, item.text, at);
   }
 
+  /** 이 글·결재의 소식을 서버가 이미 알림으로 보냈다. */
+  markAlerted(projectId: string, refType: "message" | "decision", refId: string, at = nowIso()): void {
+    if (!this.available()) return;
+    // 열을 만들지 못한 DB 에서는 예전처럼 비서가 전한다.
+    try { this.run("UPDATE owner_digest_items SET alerted_at = ? WHERE ref_type = ? AND ref_id = ? AND alerted_at IS NULL AND digest_id IN (SELECT id FROM owner_digests WHERE project_id = ?)", at, refType, refId, projectId); } catch { /* 위와 같다 */ }
+  }
+
   setClosesAt(windowId: string, at: string): void {
     this.run("UPDATE owner_digests SET closes_at = ? WHERE id = ? AND state = 'open'", at, windowId);
   }
@@ -663,6 +674,8 @@ export function noteDigest(store: Store, projectId: string, item: DigestItemInpu
     const at = new Date(now).toISOString();
     const window = book.ensureWindow(projectId, store.getSecretary(projectId)?.id ?? null, at);
     book.addItem(window.id, { ...item, text: clipLine(item.text, item.max ?? 600) }, at);
+    // 비서가 말하지 못하는 동안이라 방금 알림으로 나간 일이다(부르는 쪽이 글·결재를 먼저 쓴다).
+    if ((item.refType === "message" || item.refType === "decision") && item.refId && store.alertedNow?.(projectId, { [item.refType]: item.refId })) book.markAlerted(projectId, item.refType, item.refId, at);
     if (!item.wake) return;
     const current = window.closesAt ? Date.parse(window.closesAt) : null;
     const due = item.kind === "owner_quiet" ? quietDue({ requestId: item.requestId ?? null, createdAt: at }) : digestDue(store, projectId, !!item.urgent, now, item.awayMs);

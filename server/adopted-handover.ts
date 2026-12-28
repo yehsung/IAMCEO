@@ -6,6 +6,7 @@ import { recallable } from "./recall-cuts.ts";
 import type { SecretaryAdoption } from "./secretary-carry.ts";
 import { clipLine } from "./secretary-book.ts";
 import type { Store } from "./store.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 export interface HandoverRow { id: string; at: string; mine: number; member_id: string | null; who: string; kind: string; title: string; body: string; recall_cuts_json?: string | null }
 
@@ -18,7 +19,7 @@ const list = (head: string, items: readonly string[]): string[] =>
 /** 전환 뒤 이 비서가 아직 한 번도 말하지 않았을 때만. 서버가 대신 쓴 첫 인사는 세지 않는다. */
 export function adoptedHandoverLines(store: Store, secretary: Pick<Member, "id" | "projectId">, adoption: SecretaryAdoption): string[] {
   const { projectId } = secretary;
-  if (store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND at >= ? AND id <> ? LIMIT 1").get(projectId, secretary.id, adoption.at, adoption.greetingId ?? "")) return [];
+  if (store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND at >= ? AND id <> ? AND ${NOT_AI_NOTICE} LIMIT 1`).get(projectId, secretary.id, adoption.at, adoption.greetingId ?? "")) return [];
   const work = store.listWork(projectId);
   const left = adoption.settledAt ? [] : adoption.carried.flatMap(id => {
     const row = store.db.query<HandoverRow, [string]>("SELECT * FROM messages WHERE id = ?").get(id), said = row && recallable(row);

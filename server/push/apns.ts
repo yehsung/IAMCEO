@@ -2,10 +2,10 @@ import { sign } from "node:crypto";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { connect, constants } from "node:http2";
 import type { ClientHttp2Session, ClientHttp2Stream, IncomingHttpHeaders, OutgoingHttpHeaders } from "node:http2";
-import type { PushApproval, PushEnvironment, PushEventKind, PushProviderStatus } from "../../shared/push.ts";
+import type { PushApproval, PushEnvironment, PushEventKind, PushProviderStatus, PushSecretaryAi } from "../../shared/push.ts";
 import type { PushEventTarget, PushKind, PushPayload } from "./contracts.ts";
 import type { APNsConfig, APNsCredential } from "./config.ts";
-import type { TextLang } from "../../shared/server-text.ts";
+import { particleRoKo, type TextLang } from "../../shared/server-text.ts";
 import { CLI_INFO, type CliProvider } from "../../shared/types.ts";
 
 export const APNS_ORIGINS = Object.freeze({ sandbox: "https://api.sandbox.push.apple.com:443", production: "https://api.push.apple.com:443" });
@@ -26,6 +26,8 @@ export interface APNsNotification {
   lang?: TextLang;
   /** 0.4.0: 결재(decision)가 도구 승인이면 그 일의 갈래. 없으면 예전 문구("새 결재가 도착했습니다."). */
   approval?: PushApproval;
+  /** 0.5.0: 비서 글(secretary_reply)이 비서의 AI 가 바뀐 것을 알리는 글이면 그 내용. 없으면 예전 문구("비서 아잉이가 메시지를 보냈어요."). */
+  secretaryAi?: PushSecretaryAi;
 }
 export type APNsTransportResult =
   | { type: "response"; status: number; headers: IncomingHttpHeaders; body: string }
@@ -111,6 +113,13 @@ export const APPROVAL_BODIES: Record<TextLang, Record<PushApproval, string>> = {
     install: "Approval needed: install packages.", git: "Approval needed: change a Git repository.", edit: "Approval needed: create or edit files.",
     get: "Approval needed: fetch something from the internet.", read: "Approval needed: read something." },
 };
+/** 0.5.0: 비서의 AI 가 바뀌었다는 알림의 문구. AI 이름만 넣는다. */
+export const SECRETARY_AI_BODIES: Record<TextLang, Record<PushSecretaryAi["event"], (from: string, to: string) => string>> = {
+  ko: { switched: (from, to) => `${from} 사용 한도가 차서 비서가 ${to}${particleRoKo(to)} 답하고 있어요.`, returned: from => `비서가 다시 ${from}${particleRoKo(from)} 답하고 있어요.`,
+    ask: from => `${from} 사용 한도가 찼어요. 비서가 다른 AI로 답할지 골라 주세요.`, stuck: () => "사용 한도가 차서 지금은 비서가 답하지 못해요." },
+  en: { switched: (from, to) => `${from} reached its usage limit, so your assistant is answering with ${to}.`, returned: from => `Your assistant is answering with ${from} again.`,
+    ask: from => `${from} reached its usage limit. Choose whether your assistant should use another AI.`, stuck: () => "Your assistant can't answer for now because of a usage limit." },
+};
 export const PUSH_BODIES: Record<TextLang, Record<PushEventKind | "report_more", string>> = {
   ko: { decision: "새 결재가 도착했습니다.", approval_wait: "진행을 위해 직접 확인이 필요합니다.", error: "실행 문제를 확인해 주세요.",
     report_complete: "완료 보고가 도착했습니다.", todo_created: "대표 할 일이 생겼습니다.", report_blocked: "막힘 보고를 확인해 주세요.",
@@ -179,12 +188,16 @@ export function buildAPNsPayload(notification: APNsNotification): PushPayload {
   }
   const lang = notification.lang === "en" ? "en" : "ko";
   const bodies = PUSH_BODIES[lang];
-  const body = notification.kind === "report_complete" && notification.reportSummary ? bodies.report_more
+  const ai = notification.kind === "secretary_reply" ? notification.secretaryAi : undefined;
+  const body = ai ? SECRETARY_AI_BODIES[lang][ai.event](CLI_INFO[ai.from].short, ai.to ? CLI_INFO[ai.to].short : "")
+    : notification.kind === "report_complete" && notification.reportSummary ? bodies.report_more
     : notification.kind === "cli_update" && "cli" in target && CLI_UPDATE_SHOWN.test(target.version) ? CLI_UPDATE_BODIES[lang](CLI_UPDATE_NAMES[target.cli], target.version)
     : notification.kind === "decision" && notification.approval && Object.hasOwn(APPROVAL_BODIES[lang], notification.approval) ? APPROVAL_BODIES[lang][notification.approval] : bodies[notification.kind];
   // 0.3.4: 프로젝트가 있는 알림은 iPhone 앱의 알림 확장이 기기에 남겨 둔 프로젝트 이름으로 제목을 바꿔 보인다. 이름은 싣지 않는다.
   // 중계는 Mac 의 페이로드를 받지 않고 이 함수로 스스로 만든다: 옛 중계는 이 칸 없이 보내고(제목은 IAMCEO 그대로) 다시 배포하면 싣는다.
-  return { aps: { alert: { title: "IAMCEO", body }, sound: "default", "thread-id": `iamceo:${notification.serverId}`, ...("projectId" in target ? { "mutable-content": 1 as const } : {}) },
+  return { aps: { alert: { title: "IAMCEO", body },
+    // 0.5.0: 돌아왔다는 알림은 할 일이 없고 새벽에 올 수 있다. 소리와 화면 켜짐 없이 알림 센터에만 남긴다.
+    ...(ai?.event === "returned" ? { "interruption-level": "passive" as const } : { sound: "default" as const }), "thread-id": `iamceo:${notification.serverId}`, ...("projectId" in target ? { "mutable-content": 1 as const } : {}) },
     iamceo: { v: 1, serverId: notification.serverId, eventId: notification.eventId, kind: notification.kind, target } };
 }
 

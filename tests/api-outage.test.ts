@@ -91,6 +91,15 @@ describe("순수 오류·화면·시각 분류", () => {
     expect(parseUsageReset("resets 3:30pm", now, "UTC")).toBe("2026-11-10T15:30:00.000Z");
     expect(parseUsageReset("try again in 2h 30m", now)).toBe("2026-11-10T08:30:00.000Z");
     expect(parseUsageReset("try again at 3:00 PM", now, "UTC")).toBe("2026-11-10T15:00:00.000Z");
+    // Antigravity 가 쓰는 두 모양: 남은 시간과 '내일 몇 시'
+    expect(parseUsageReset("You have exhausted your capacity on this model. Your quota will reset after 9m5s.", now)).toBe("2026-11-10T06:09:05.000Z");
+    expect(parseUsageReset("Your quota will reset after 3h12m0s.", now)).toBe("2026-11-10T09:12:00.000Z");
+    expect(parseUsageReset("Resets in 2 days 3 hours", now)).toBe("2026-11-12T09:00:00.000Z");
+    expect(parseUsageReset("Resets tomorrow at 10:00 PM.", now, "Asia/Seoul")).toBe("2026-11-11T13:00:00.000Z");
+    expect(parseUsageReset("Resets tomorrow at 1:00 AM (Asia/Seoul)", now)).toBe("2026-11-10T16:00:00.000Z");
+    expect(parseUsageReset("Resets tomorrow at 9am", Date.parse("2026-12-31T06:00:00Z"), "UTC")).toBe("2027-01-01T09:00:00.000Z");
+    expect(parseUsageReset("Resets today at 10:00 PM", now, "Asia/Seoul")).toBe("2026-11-10T13:00:00.000Z");
+    expect(parseUsageReset("Resets at 10:00 PM", now, "Asia/Seoul")).toBe("2026-11-10T13:00:00.000Z");
     expect(parseUsageReset("resets Feb 30 at 10am (Asia/Seoul)", now)).toBeNull();
     expect(parseUsageReset("resets 13pm (Asia/Seoul)", now)).toBeNull();
     expect(parseUsageReset("resets 3pm (Bogus/Zone)", now)).toBeNull();

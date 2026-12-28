@@ -1192,6 +1192,8 @@ export const SECRETARY_COLUMNS: readonly (readonly [table: string, column: strin
   ["messages", "memory_json", "TEXT"],
   // 0.3.1(C4): 비서 글이 다룬 요청 id(Message.requestId). request.reply 글과 요청 끝·막힘 소식을 전한 글에만 값이 있다.
   ["messages", "request_id", "TEXT"],
+  // 0.5.0: 비서의 AI 가 바뀐 것을 알리는 비서 글(MessageSecretaryAi JSON). 대표 글에 대한 답이 아니므로 '답함'·'소식을 전함' 판정은 이 글을 뺀다(secretary-ai-text.ts NOT_AI_NOTICE).
+  ["messages", "secretary_ai_json", "TEXT"],
   // 0.3.1(R4): 비서가 대표 말로 답한 결재를 대표가 다시 답한 기록. previous_answer_json 은 앞 답(DecisionPreviousAnswer 모양에 내부 칸을 더한 JSON),
   // reanswered_at 은 다시 답한 때. 다시 열면(reopenDecision) 둘 다 지운다.
   ["decisions", "previous_answer_json", "TEXT"],
@@ -1288,6 +1290,11 @@ const STOPPED_INPUT_SCHEMA = `CREATE TABLE IF NOT EXISTS stopped_inputs (
      state_json TEXT NOT NULL,
      updated_at TEXT NOT NULL
    )`;
+/** 0.5.0: 비서 AI 자동 전환의 기록(secretary-auto-store.ts). 비서가 다른 AI 를 빌린 채 옛 서버로 되돌려도, 옛 서버는 이 표를 모른 채 명부에 적힌 AI 로 이어 간다. */
+const AI_SWITCH_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS secretary_ai_switches (project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS secretary_ai_episodes (id TEXT PRIMARY KEY, state_json TEXT NOT NULL)`,
+];
 /** 열은 실패하면 서버가 뜨지 않는다(글을 쓰고 읽을 때 늘 본다). 색인·표는 만들지 못해도 뜨고 다음 시작 때 다시 한다. */
 export function ensureSecretarySchema(db: Database): string[] {
   db.transaction(() => {
@@ -1297,7 +1304,7 @@ export function ensureSecretarySchema(db: Database): string[] {
     }
   })();
   const failed: string[] = [], why = new Set<string>();
-  for (const sql of [...SECRETARY_SCHEMA, STOPPED_INPUT_SCHEMA]) {
+  for (const sql of [...SECRETARY_SCHEMA, STOPPED_INPUT_SCHEMA, ...AI_SWITCH_SCHEMA]) {
     try { db.exec(sql); }
     catch (error) { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); why.add(dbErrorCode(error)); }
   }
@@ -1309,6 +1316,11 @@ export function ensureSecretarySchema(db: Database): string[] {
       for (const [column, type] of OWNER_REQUEST_COLUMNS) if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE owner_requests ADD COLUMN ${column} ${type}`);
     })();
   } catch (error) { failed.push("owner_requests 0.3.1 열"); why.add(dbErrorCode(error)); }
+  // 0.5.0: 비서가 한도로 멈춘 동안 서버가 알림으로 먼저 보낸 소식 항목의 때. NULL 이면 비서가 전할 소식이다. 옛 판은 이 열을 모른 채 예전처럼 비서가 전한다.
+  try {
+    const columns = db.query<{ name: string }, []>("PRAGMA table_info(owner_digest_items)").all();
+    if (columns.length && !columns.some(c => c.name === "alerted_at")) db.exec("ALTER TABLE owner_digest_items ADD COLUMN alerted_at TEXT");
+  } catch (error) { failed.push("owner_digest_items.alerted_at"); why.add(dbErrorCode(error)); }
   if (failed.length) console.warn(`[db] 비서 모드 색인·표를 만들지 못했습니다${retryNote(why)}: ${failed.join(", ")}`);
   return failed;
 }

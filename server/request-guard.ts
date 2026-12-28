@@ -7,6 +7,7 @@ import { spokenNow } from "./schedule-consent.ts";
 import { reportedUnmerged } from "./secretary-conversation.ts";
 import { serverCards } from "./server-cards.ts";
 import type { Store } from "./store.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 // ---- 결재와 같은 일인가 ----
 const wordsOf = (text: string): string[] => [...new Set(text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}%]+/u).filter(Boolean))];
@@ -90,7 +91,7 @@ const KEEPS = /그대로\s*(?:두|둬|둘|놔)|놔\s*(?:두|둬|둘)|냅\s*(?:�
 function askedToUndo(store: Store, message: Message): boolean {
   const spoken = spokenNow(store.db), said = store.db.query<{ at: string; body: string | null }, [string]>(`SELECT at, body FROM messages WHERE project_id = ? AND channel IS NULL AND mine = 1${spoken} ORDER BY at DESC, rowid DESC LIMIT 20`).all(message.projectId);
   const from = said.filter(m => m.at < message.at)[2]?.at ?? "", last = said[0]?.at ?? message.at, secretary = store.getSecretary(message.projectId)?.id ?? "";
-  return store.db.query<{ at: string; title: string | null; body: string | null; choices: string | null }, [string, string, string, string]>("SELECT at, title, body, choices_json AS choices FROM messages WHERE project_id = ? AND member_id = ? AND channel IS NULL AND mine = 0 AND at > ? AND at < ?")
+  return store.db.query<{ at: string; title: string | null; body: string | null; choices: string | null }, [string, string, string, string]>(`SELECT at, title, body, choices_json AS choices FROM messages WHERE project_id = ? AND member_id = ? AND channel IS NULL AND mine = 0 AND ${NOT_AI_NOTICE} AND at > ? AND at < ?`)
     .all(message.projectId, secretary, from, last)
     .some(row => ASKS_UNDO.test(`${row.title ?? ""} ${row.body ?? ""} ${row.choices ?? ""}`) && !said.some(m => m.at > row.at && KEEPS.test(m.body ?? "")));
 }

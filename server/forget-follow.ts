@@ -9,6 +9,7 @@ import { cutsOf } from "./recall-cuts.ts";
 import { mayRecall } from "./recall-may.ts";
 import { isOwnerChat, turnDeliveries } from "./secretary-conversation.ts";
 import type { Store } from "./store.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 /**
  * 대화에서 한 말을 잊으라는 부탁. '지워 줘'는 화면이나 파일을 두고 한 말일 수 있어 넣지 않는다. '잊어버렸네', '잊지 마', '잊으시면 안 돼요'도 아니다.
@@ -41,7 +42,7 @@ export function remindForget(store: Store, member: Member, deliveries: readonly 
   if (!since || !mayRecall(store, member)) return;
   const asked = open(store, deliveries).at(-1);
   if (!asked || turnChange(store, member.projectId, since) || didOtherwise(store, member.projectId, since)) return;
-  const said = store.db.query<{ text: string }, [string, string, string]>("SELECT title || ' ' || body AS text FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ?").all(member.projectId, member.id, since);
+  const said = store.db.query<{ text: string }, [string, string, string]>(`SELECT title || ' ' || body AS text FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND ${NOT_AI_NOTICE} AND at >= ?`).all(member.projectId, member.id, since);
   if (!said.some(({ text }) => promisesToForget(text))) return;
   store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", wake: true, text: formatSystem(`대표에게 잊겠다고 말했지만 아직 가려지지 않았습니다(대표 글 #${asked.id}). recall 로 그 얘기를 찾아 remember 의 forget 에 records, source_message_id ${asked.id}, user_quote 를 주세요. 이미 답했으니 대표에게 다시 말하지 않고 '네'로 끝냅니다. 어느 말인지 알 수 없을 때만 대표에게 묻습니다.`) });
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Decision, Member, Message } from "../../shared/types.ts";
+import type { Decision, Member, Message, MessageSecretaryAi } from "../../shared/types.ts";
 import type { DomainRecorder } from "../service-contracts.ts";
 import { PUSH_APPROVAL_CARD_DELAY_MS, PUSH_SECRETARY_DECISION_DELAY_MS } from "../../shared/push.ts";
 import { PushStore } from "./store.ts";
@@ -64,9 +64,30 @@ export class PushEventRecorder implements DomainRecorder {
       this.push.cancelInvalidPending();
     });
   }
+  alerted(what: { message?: string; decision?: string }): boolean {
+    const { db } = this.push, sent = "EXISTS (SELECT 1 FROM push_deliveries d WHERE d.event_id = e.id AND d.state <> 'cancelled')";
+    if (what.decision) return !!db.query(`SELECT 1 FROM push_events e WHERE e.kind = 'decision' AND substr(e.source_key, 1, ?1) = ?2 AND ${sent} LIMIT 1`).get(`ask:${what.decision}:`.length, `ask:${what.decision}:`);
+    if (!what.message) return false;
+    return !!db.query(`SELECT 1 FROM push_events e WHERE e.source_key = ? AND ${sent}`).get(`report-blocked:${what.message}`)
+      || !!db.query("SELECT 1 FROM push_report_group_reports r JOIN push_report_group_recipients p ON p.group_id = r.group_id WHERE r.message_id = ? AND p.cancelled_at IS NULL LIMIT 1").get(what.message);
+  }
   decisionTouched(before: Decision, after: Decision): void {
     this.requireDomainTransaction();
     this.push.moveSource(`ask:${before.id}:${before.updatedAt}`, `ask:${after.id}:${after.updatedAt}`);
+  }
+  /** 0.5.0: 비서의 AI 가 바뀐 것을 알리는 글. 한 번의 한도에 같은 일은 한 번만 알린다(비서가 여럿이어도, 서버가 다시 떠도). 보통 비서 글의 알림은 만들지 않는다. */
+  private secretaryAi(message: Message, { event, episode, alert }: MessageSecretaryAi): void {
+    // 카드의 알림은 이 글이 대신한다. PM·팀장도 함께 멈춘 카드는 따로 알려야 하므로 그대로 둔다.
+    if (message.decisionId && this.onlyMember(message.decisionId, message.memberId!)) this.push.cancelDecision(message.decisionId);
+    if (alert === "none") return;
+    this.push.recordEvent({ sourceKey: `secretary-ai:${episode}:${event}`, kind: "secretary_reply", projectId: message.projectId, memberId: message.memberId,
+      target: { screen: "chat", projectId: message.projectId, memberId: message.memberId, messageId: message.id }, occurredAt: this.push.timestamp() });
+  }
+  private onlyMember(decisionId: string, memberId: string): boolean {
+    try {
+      const row = this.push.db.query<{ usage_limit_json: string | null }, [string]>("SELECT usage_limit_json FROM decisions WHERE id=?").get(decisionId);
+      return (JSON.parse(row?.usage_limit_json ?? "{}") as { memberIds?: string[] }).memberIds?.every(id => id === memberId) ?? false;
+    } catch { return false; }
   }
   message(message: Message, context: { secretarySilent?: boolean; repeated?: boolean } = {}): void {
     if (message.mine || !message.memberId || context.repeated) return;
@@ -75,6 +96,7 @@ export class PushEventRecorder implements DomainRecorder {
     // 0.3.4: 비서가 대표 대화에 쓴 글은 사람이 보낸 메시지처럼 글마다 한 번 알린다(완료 글도 2분씩 묶지 않는다).
     if (message.channel !== "team" && message.who !== "시스템" && message.kind !== "시스템" && this.isSecretary(message.memberId)) {
       this.requireDomainTransaction();
+      if (message.secretaryAi) { this.secretaryAi(message, message.secretaryAi); return; }
       if (message.decisionId) this.push.cancelDecision(message.decisionId);
       // 결재를 전하는 글은 종류 설정(완료·막힘)에 막히지 않는 비서 글로 보낸다: 거둔 결재 알림을 이 알림이 대신한다.
       const kind = message.decisionId ? "secretary_reply" : message.kind === "완료" ? "report_complete" : message.kind === "막힘" ? "report_blocked" : "secretary_reply";

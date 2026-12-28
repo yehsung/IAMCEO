@@ -3,7 +3,7 @@
 // 그래서 문구(종류별 고정 문구)와 출시 앱이 읽는 iamceo:{v,serverId,eventId,kind,target} 모양이 바이트까지 같다.
 // 0.2.6: 본문의 선택 칸 lang("ko"|"en", 없거나 다른 값이면 "ko")으로 문구의 언어를 고른다. 옛 Mac(칸 없음)은 예전처럼 한국어다.
 // 요청에 문구·제목·소리 같은 필드가 있어도 쓰지 않는다(허용 목록으로 다시 만든다). 모르는 필드는 버린다.
-import { PUSH_APPROVALS, PUSH_KINDS } from "../../../shared/push.ts";
+import { PUSH_APPROVALS, PUSH_KINDS, pushSecretaryAi } from "../../../shared/push.ts";
 import type { PushApproval, PushEventKind, PushEventTarget } from "../../../shared/push.ts";
 import { APNS_TTL_MS, buildAPNsPayload, serializeAPNsPayload } from "../../../server/push/apns.ts";
 
@@ -51,16 +51,17 @@ function target(value: unknown): PushEventTarget | null {
 
 /**
  * 본문(프로토콜 1, Mac 의 relayPushBody 와 같은 이름):
- * { token, kind, id, eventId, serverId, target, expiresAt?, summary?, environment?, lang?, approval? }
+ * { token, kind, id, eventId, serverId, target, expiresAt?, summary?, environment?, lang?, approval?, secretaryAi? }
  * environment 는 없거나 "production" 이어야 한다(중계는 production 만 보낸다).
  * lang 은 "en" 이면 영어 문구, 그 밖(없음·"ko"·모르는 값)은 한국어 문구. 거절하지 않는다: 나중의 Mac 이 다른 언어를 보내도 알림은 간다.
  * approval(0.4.0)은 도구 승인의 갈래다. 아는 값일 때만 그 고정 문구를 쓰고, 그 밖은 예전 문구로 보낸다(거절하지 않는다).
+ * secretaryAi(0.5.0)는 비서의 AI 가 바뀌었다는 글의 내용(event, from, to)이다. 아는 값일 때만 그 고정 문구를 쓰고, 그 밖은 예전 문구로 보낸다.
  */
 export function parsePushRequest(raw: string, now: number): PushRequestResult {
   let body: unknown;
   try { body = JSON.parse(raw); } catch { return { ok: false, reason: "invalid_request" }; }
   if (!object(body)) return { ok: false, reason: "invalid_request" };
-  const { token, kind, id, eventId, serverId, expiresAt, summary, environment, lang, approval } = body;
+  const { token, kind, id, eventId, serverId, expiresAt, summary, environment, lang, approval } = body, secretaryAi = kind === "secretary_reply" ? pushSecretaryAi(body.secretaryAi) : null;
   if (typeof token !== "string" || !TOKEN.test(token) || typeof kind !== "string" || !KINDS.includes(kind) ||
       typeof id !== "string" || !UUID.test(id) || typeof eventId !== "string" || !UUID.test(eventId) ||
       typeof serverId !== "string" || !UUID.test(serverId) ||
@@ -85,6 +86,7 @@ export function parsePushRequest(raw: string, now: number): PushRequestResult {
       environment: "production", deviceToken: token, deliveryId: id, eventId, serverId, kind: relayKind, target: hint,
       occurredAt: new Date(now).toISOString(), expiresAt: new Date(expiry).toISOString(), reportSummary: summary === true, lang: lang === "en" ? "en" : "ko",
       ...(typeof approval === "string" && (PUSH_APPROVALS as readonly string[]).includes(approval) ? { approval: approval as PushApproval } : {}),
+      ...(secretaryAi ? { secretaryAi } : {}),
     }));
   } catch { return { ok: false, reason: "invalid_request" }; }
   return { ok: true, value: { token: token.toLowerCase(), id: id.toLowerCase(), eventId: eventId.toLowerCase(), kind: relayKind, expiresAt: expiry, payload } };

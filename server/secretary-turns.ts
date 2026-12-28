@@ -23,6 +23,7 @@ import type { InterruptReason } from "./service-contracts.ts";
 import type { ExecutionJournal, Store } from "./store.ts";
 import { lastErrorParam } from "./text-refs.ts";
 import { cleanText } from "./text.ts";
+import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
 /** 0.3.1 비서 대화의 설정 상수를 시험이 덮는 칸(server/secretary-conversation.ts SECRETARY_CHAT). */
 export type SecretaryChatTimings = { -readonly [K in keyof typeof SECRETARY_CHAT]?: (typeof SECRETARY_CHAT)[K] extends boolean ? boolean : number };
@@ -134,6 +135,8 @@ export interface SecretaryTurnsPort {
   knownRuntime(memberId: string): SecretarySession | undefined;
   /** 이 비서의 세션을 다루는 실행기. 없으면 undefined. */
   runnerFor(member: Member): Runner | undefined;
+  /** 0.5.0: 비서가 하던 답을 마치면 빌린 AI 에서 한도가 찬 원래 AI 로 돌아가는가. */
+  leavingAi(projectId: string): boolean;
   /** 도는 턴에 글을 끼워 넣는 실행기인가. */
   interjects(runner: Runner | undefined): boolean;
   /** 이 턴에 실린 대표 글에 아직 답하지 않았다. */
@@ -427,7 +430,7 @@ export class SecretaryTurns {
   tellLateDeeds(member: Member, turn: SecretaryTurn, ended = false): string | null {
     const state = turn.secretary;
     if (!state?.deeds?.length || state.prep || !turn.startedAt || !ended && (state.answeredAt === null || this.port.secretaryOwnerUnanswered(member, turn))) return null;
-    if (ended && !this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ? LIMIT 1").get(member.projectId, member.id, turn.startedAt)) return null;
+    if (ended && !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND ${NOT_AI_NOTICE} AND at >= ? LIMIT 1`).get(member.projectId, member.id, turn.startedAt)) return null;
     const due = state.deeds.filter(({ deed, late }) => late || deed.schedule).map(({ deed }) => deed);
     state.deeds = [];
     return due.length ? tellDeeds(this.store, member, due, turn.startedAt, turn.deliveries) : null;
@@ -552,7 +555,8 @@ export class SecretaryTurns {
       return;
     }
     // 검토 뒤(engine-6): 도구가 도는 중이면(post 가 글을 이미 만들었을 수 있다) 멈추지 않는다. 도구가 끝나면 trackSecretaryTool 이 다시 본다.
-    const kind = !state.acted && state.acting === 0 && state.toolsInFlight === 0 && !state.restarting ? this.restartKind(turn, pending) : null;
+    // 0.5.0: 빌린 AI 가 하던 답은 마치게 둔다. 멈추고 새 말과 묶으면 앞 물음까지 한도가 풀릴 때까지 답을 받지 못한다.
+    const kind = !this.port.leavingAi(member.projectId) && !state.acted && state.acting === 0 && state.toolsInFlight === 0 && !state.restarting ? this.restartKind(turn, pending) : null;
     if (kind) {
       state.restarting = true;
       void this.restartSecretaryTurn(member, turn, kind).catch(e => console.warn(`${member.name}: 비서 턴을 다시 묶지 못했습니다:`, (e as Error).message));
@@ -836,7 +840,7 @@ export class SecretaryTurns {
     if (!this.secretaryChatOn(member)) return false;
     this.store.appendActivity(member.id, "error", textRef("activity.secretary_turn_error", { error: lastErrorParam(errorText) }));
     const since = turn?.startedAt ?? null;
-    const answered = posted || (!!since && !!this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? LIMIT 1").get(member.projectId, member.id, since));
+    const answered = posted || (!!since && !!this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND ${NOT_AI_NOTICE} AND at >= ? LIMIT 1`).get(member.projectId, member.id, since));
     // 0.5.0: 글을 남겼어도 답하지 않은 대표 글이나 전하지 않은 소식이 있으면 그것만 다시 넣는다(결재 소식만 전하고 멈추면 대표의 질문이 답 없이 사라졌다).
     const ownerLeft = answered && this.port.secretaryOwnerUnanswered(member, turn), newsLeft = answered && this.port.secretaryNewsUntold(member, turn);
     if (answered && !ownerLeft && !newsLeft || turn?.secretary?.prep) {

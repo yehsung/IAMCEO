@@ -2228,6 +2228,17 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     } catch { return {}; }
   }
 
+  /** 본사인지는 프로젝트를 만들 때 정해지고 바뀌지 않는다. 한 번 읽은 값을 기억해, 주기 점검이 같은 조회를 스무 번 넘게 되풀이하지 않게 한다. */
+  private readonly hqByProject = new Map<string, boolean>();
+  private projectIsHq(projectId: string): boolean {
+    const seen = this.hqByProject.get(projectId);
+    if (seen !== undefined) return seen;
+    const row = this.row("SELECT is_hq FROM projects WHERE id = ?", projectId);
+    if (!row) return false;
+    this.hqByProject.set(projectId, !!row.is_hq);
+    return !!row.is_hq;
+  }
+
   // ---- 0.3.0 비서 모드 ----
   /**
    * 이 프로젝트의 비서 모드. 고른 적이 없으면 { enabled: false, cli: "gemini" }. 본사(HQ)는 늘 꺼짐이다(켤 수 없다).
@@ -2236,7 +2247,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   getSecretaryMode(projectId: string): SecretaryModeSetting {
     const saved = this.secretaryModeMap()[projectId];
     const cli: CliProvider = saved?.cli === "claude" || saved?.cli === "codex" || saved?.cli === "gemini" ? saved.cli : "gemini";
-    const hq = this.row("SELECT is_hq FROM projects WHERE id = ?", projectId)?.is_hq;
+    const hq = this.projectIsHq(projectId);
     return { enabled: saved?.enabled === true && !hq, cli,
       ...(typeof saved?.model === "string" && saved.model ? { model: saved.model } : {}),
       ...(typeof saved?.effort === "string" && saved.effort ? { effort: saved.effort } : {}) };
@@ -2459,7 +2470,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   /** 팀장마다 작업본을 나누는가: 이 서버가 저장소에 쓸 수 있고 저장소가 자격이 된다. 본사는 늘 거짓이다. */
   worktreeModeOn(projectId: string): boolean {
-    if (!this.getWorktreeAuto(projectId)?.ok || this.row("SELECT is_hq FROM projects WHERE id = ?", projectId)?.is_hq) return false;
+    if (!this.getWorktreeAuto(projectId)?.ok || this.projectIsHq(projectId)) return false;
     try { return this.worktreeWritable(projectId); } catch { return false; }
   }
 

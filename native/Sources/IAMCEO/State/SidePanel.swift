@@ -47,6 +47,8 @@ enum NowRoute: Equatable, Sendable {
     case schedules(focus: String?)
     /// 끝난 요청.
     case finished
+    /// 0.5.0: 요청 하나의 과정.
+    case steps(requestID: String)
 }
 
 /// 오른쪽 칸이 대화 옆에 놓이는 꼴. 화면은 폭 숫자가 아니라 이 값만 본다.

@@ -5,7 +5,7 @@ import SwiftUI
 // 비서가 PM 에게 넘긴 요청 하나에 카드 하나. 비서가 '맡겼어요'라고 답한 말풍선(OwnerRequest.replyMessageId) 바로 아래에 붙고,
 // 그 글이 없으면 요청을 만든 대표 글 아래에 붙는다(RequestCardPlacement). 단계가 바뀌면 새 글을 쓰지 않고 그 자리에서 고친다
 // (요청판 목록이 바뀌면 같은 카드가 다시 그려진다). 끝이면 결과 한 줄 + '결과 보기', 막힘이면 까닭(대표가 할 일) + '결과 보기'.
-// 누르면 Mac 은 오른쪽 요청판 칸(좁으면 시트), iPhone 은 요청판 시트에서 그 요청을 펼친다.
+// 0.5.0: 누르면 그 일의 과정이 열린다(RequestStepsView). iPhone 은 시트, Mac 은 오른쪽 '지금' 칸의 한 겹. 옛 서버에서는 요청판에서 그 요청을 펼친다.
 // 비서 모드의 비서 칸에서, 새 서버(capabilities.secretaryChat)일 때만 그린다. 옛 서버는 카드 없이 지금 그대로다.
 
 struct RequestProgressCard: View {
@@ -18,7 +18,7 @@ struct RequestProgressCard: View {
     @ScaledMetric(relativeTo: .caption) private var logHeight: CGFloat = 58
 
     var body: some View {
-        // 0.3.4: iPhone 은 끝난 일을 한 줄로 접는다(결과는 비서 글로 따로 온다). 누르면 요청판에서 그 요청을 본다.
+        // 0.3.4: iPhone 은 끝난 일을 한 줄로 접는다(결과는 비서 글로 따로 온다). 누르면 그 일의 과정을 본다.
         // 0.4.0: Mac 의 세 칸 화면도 같다. 열린 요청은 두 줄(제목, 지금 상태)과 진행 수뿐이다. 자세한 것은 '지금' 칸이 보인다.
         if look.messenger, request.stage == .done || request.stage == .dropped { folded }
         else if look.messenger, isMac { deskCard }
@@ -32,12 +32,12 @@ struct RequestProgressCard: View {
         let blocked = request.stage == .blocked
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
-                Button { router.openRequestBoard(focus: request.id) } label: { deskLines.contentShape(Rectangle()) }
+                Button { open() } label: { deskLines.contentShape(Rectangle()) }
                     .buttonStyle(.plain)
-                    .help(RequestCardText.openHelp)
+                    .help(openHelp)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
-                    .accessibilityHint(RequestCardText.openHelp)
+                    .accessibilityHint(openHelp)
                     .accessibilityAddTraits(.isButton)
                 if let counts = request.shownItemCounts {
                     Button { openItems() } label: {
@@ -121,17 +121,20 @@ struct RequestProgressCard: View {
         .layoutProbe("request.card.\(request.id)")
     }
 
+    /// 이 일의 과정을 연다. 과정을 모르는 서버에서는 요청판이 열린다(Router.openRequestSteps).
+    private func open() { router.openRequestSteps(projectID: request.projectId, requestID: request.id) }
+    private var openHelp: String { store.serverFeatures.requestSteps ? RequestStepsText.help : RequestCardText.openHelp }
     private func openItems() { router.openRequestItems(projectID: request.projectId, requestID: request.id) }
 
     private var foldedLine: some View {
-        Button { router.openRequestBoard(focus: request.id) } label: {
+        Button { open() } label: {
             ChatFoldedCardLabel(icon: request.stage == .done ? "checkmark.circle.fill" : "xmark.circle", tint: request.stage == .done ? CE.success : CE.ink3,
                                 state: RequestBoardText.stage(request.stage), title: request.summary)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(RequestBoardText.accessibility(request.itemsLine == nil ? request : request.withoutItems, now: Date()))
-        .accessibilityHint(RequestCardText.openHelp)
+        .accessibilityHint(openHelp)
         .accessibilityAddTraits(.isButton)
     }
 
@@ -174,8 +177,9 @@ struct RequestProgressCard: View {
         let blocked = request.stage == .blocked
         let steps = RequestLiveSteps.steps(request, members: store.members)
         return Button {
-            if blocked, let result = request.resultMessageID { store.openRequestJump(.result(result), router: router) }
-            else { router.openRequestBoard(focus: request.id) }
+            // 과정에서는 막힌 까닭과 할 일이 맨 위에 있다. 옛 서버에서는 결과 글로 바로 간다.
+            if blocked, !store.serverFeatures.requestSteps, let result = request.resultMessageID { store.openRequestJump(.result(result), router: router) }
+            else { open() }
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -199,7 +203,7 @@ struct RequestProgressCard: View {
         .animation(.spring(duration: 0.45, bounce: 0.12), value: steps)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([RequestBoardText.accessibility(request.withoutItems, now: Date())] + steps.suffix(1).map(\.text)).joined(separator: ". "))
-        .accessibilityHint(RequestCardText.openHelp)
+        .accessibilityHint(openHelp)
         .accessibilityAddTraits(.isButton)
     }
 
@@ -232,12 +236,12 @@ struct RequestProgressCard: View {
     private var card: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
-            Button { router.openRequestBoard(focus: request.id) } label: { summary.contentShape(Rectangle()) }
+            Button { open() } label: { summary.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .help(RequestCardText.openHelp)
+                .help(openHelp)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
-                .accessibilityHint(RequestCardText.openHelp)
+                .accessibilityHint(openHelp)
             if let result = request.resultMessageID, request.stage == .done || request.stage == .blocked {
                 Button { store.openRequestJump(.result(result), router: router) } label: {
                     HStack(spacing: 4) {
@@ -272,7 +276,7 @@ struct RequestProgressCard: View {
                 Text(RequestCardText.statusLine(request, now: timeline.date)).font(CEFont.meta).foregroundStyle(CE.ink2).monospacedDigit()
                     .lineLimit(1)
             }
-            // 0.3.5: 겹쳐도 한 줄만(다른 곳 → 못 한 것 → 남은 것). 카드를 누르면 요청판에서 이 요청을 펼쳐 목록을 보인다.
+            // 0.3.5: 겹쳐도 한 줄만(다른 곳 → 못 한 것 → 남은 것). 목록은 카드를 누르면 여는 과정의 '맡긴 내용 보기'에 있다.
             if let line = request.itemsLine {
                 RequestItemsLineLabel(line: line).font(CEFont.meta).lineSpacing(CELeading.meta).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)

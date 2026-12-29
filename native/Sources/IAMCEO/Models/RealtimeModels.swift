@@ -124,6 +124,8 @@ struct CapabilityFlags: Codable, Sendable {
     var noticePreview: Bool? = nil
     /// 0.3.5: 요청 항목(GET /api/projects/:id/requests/:requestId/items, OwnerRequest.itemCounts, Decision.textCheck)을 주는 서버. 옛 서버는 없다(그 줄과 목록을 그리지 않는다).
     var requestItems: Bool? = nil
+    /// 0.5.0: 요청 하나의 과정(RequestStepsView).
+    var requestSteps: Bool? = nil
     /// 0.3.5: 상태 동기화에서 바뀐 칸만 주는 서버(SyncParts). 옛 서버는 없다(예전처럼 전체를 받는다).
     var syncParts: Bool? = nil
     /// 0.4.0: 터미널의 지난 내용 보기 연결(TerminalReader)을 아는 서버. 옛 서버는 없다(그 연결임을 알리지 않고 보통 조작 연결로 연다).
@@ -201,6 +203,8 @@ struct ServerFeatures: Sendable, Equatable {
     var worktreesAlways = false
     /// 한도가 찬 비서를 다른 AI 로 바꾸고 되돌린다. 꺼졌으면 스위치와 표시가 모두 없다.
     var secretaryAutoSwitch = false
+    /// 요청 하나의 과정. 꺼졌으면 진행 카드가 요청판을 연다.
+    var requestSteps = false
 }
 extension ServerFeatures {
     init(_ flags: CapabilityFlags?) {
@@ -212,7 +216,8 @@ extension ServerFeatures {
                   recall: flags?.recall == true, projectMemory: flags?.projectMemory == true,
                   siteLogin: flags?.siteLogin == true, siteLoginView: flags?.siteLoginView == true, webBrowserChoice: flags?.webBrowserChoice == true,
                   worktreesAlways: flags?.worktreesAlways == true,
-                  secretaryAutoSwitch: flags?.secretaryAutoSwitch == true)
+                  secretaryAutoSwitch: flags?.secretaryAutoSwitch == true,
+                  requestSteps: flags?.requestSteps == true)
     }
 }
 

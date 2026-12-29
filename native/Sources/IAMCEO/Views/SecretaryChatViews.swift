@@ -236,11 +236,12 @@ struct ChatSecretaryRow: View {
         let parts = Self.parts(message, card: inline)
         VStack(alignment: .leading, spacing: look.groupGap) {
             ForEach(Array(parts.enumerated()), id: \.offset) { index, text in
-                bubble(text, marked: index == 0, joinsAbove: index > 0 || joinsAbove, joinsBelow: index < parts.count - 1 || !groupEnd)
+                bubble(text, marked: index == 0, leads: index == 0, joinsAbove: index > 0 || joinsAbove, joinsBelow: index < parts.count - 1 || !groupEnd)
+                    .modifier(ChatUnfoldFollower(order: index))
                     .layoutProbe("secretary.bubble.\(index)")
             }
             if !message.attachments.isEmpty {
-                ChatAttachments(items: message.attachments).padding(.top, 2)
+                ChatAttachments(items: message.attachments).padding(.top, 2).modifier(ChatUnfoldFollower(order: parts.count))
             }
             chips(showsCard: inline != nil)
             // 0.5.0: 비서가 쓰는 AI 가 바뀌었다는 글의 버튼.
@@ -251,9 +252,10 @@ struct ChatSecretaryRow: View {
                     // 말풍선 없이 카드만 남은 글은 카드에 강조를 그린다.
                     .overlay { if highlighted, parts.isEmpty { RoundedRectangle(cornerRadius: ChatBubbleMetrics.radius, style: .continuous).strokeBorder(CE.accent, lineWidth: 2).allowsHitTesting(false) } }
                     .padding(.top, parts.isEmpty ? 0 : cardGap)
+                    .modifier(ChatUnfoldFollower(order: parts.count))
             }
             // 0.3.1(A3): 맡긴 일의 진행 카드(그 자리에서 고쳐진다).
-            ForEach(requestCards) { RequestProgressCard(request: $0).padding(.top, cardGap) }
+            ForEach(requestCards) { RequestProgressCard(request: $0).padding(.top, cardGap).modifier(ChatUnfoldFollower(order: parts.count)) }
             // 0.3.4: iPhone 은 글마다 시각을 달지 않는다(30분 넘게 떨어진 곳에 가운데 시각 한 줄, chatThreadRows).
             if groupEnd, !look.messenger { footer }
         }
@@ -284,7 +286,7 @@ struct ChatSecretaryRow: View {
         return Self.showsInlineDecision(decision, newServer: store.serverSecretaryChat, archive: store.isArchive) ? decision : nil
     }
 
-    @ViewBuilder private func bubble(_ text: String, marked: Bool, joinsAbove: Bool, joinsBelow: Bool) -> some View {
+    @ViewBuilder private func bubble(_ text: String, marked: Bool, leads: Bool, joinsAbove: Bool, joinsBelow: Bool) -> some View {
         let content = HStack(alignment: .firstTextBaseline, spacing: 6) {
             if marked, let mark = Self.mark(message.kind) { markView(mark) }
             SecretaryBubbleText(text: text, author: message.memberId)
@@ -303,7 +305,9 @@ struct ChatSecretaryRow: View {
         } else {
             ChatBubbleWidth(fraction: ChatBubbleMetrics.phoneFraction, cap: look.maxWidth) {
                 content
+                    .modifier(ChatBubbleUnfold(part: .text, active: leads))
                     .modifier(ChatReceivedSurface(joinsAbove: joinsAbove, joinsBelow: joinsBelow))
+                    .modifier(ChatBubbleUnfold(part: .plate, active: leads))
                     .overlay { highlightRing }
                     .chatMessageMenu(message)
                     .messengerMenu(message, text: text, shape: ChatReceivedBubbleShape.joined(above: joinsAbove, below: joinsBelow, look: look), active: look.messenger)

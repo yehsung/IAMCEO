@@ -26,8 +26,12 @@ enum AingStageMath {
     static func ramp(_ p: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
         b > a ? min(1, max(0, (p - a) / (b - a))) : p >= b ? 1 : 0
     }
-    /// 퍼지는 원 둘레의 빛을 처음에 놓는 크기(반지름). 화면만 한 그림을 만들지 않고 작게 한 번 그려 늘인다.
-    static let rim: CGFloat = 110
+    /// 커지는 카드: 머리의 원을 감싼 네모(p = 0)에서 화면 전체(p = 1)까지. p 는 이미 다듬은 값(trimmed)이다.
+    static func card(_ p: CGFloat, start: CGPoint, in size: CGSize) -> CGRect {
+        CGRect(x: between(start.x - seed, 0, p), y: between(start.y - seed, 0, p), width: between(seed * 2, size.width, p), height: between(seed * 2, size.height, p))
+    }
+    /// 카드의 모서리. 원(반지름 seed)에서 시작해 조금 커졌다가, 다 펼칠 때 화면의 모서리에 맡기고 없어진다.
+    static func corner(_ p: CGFloat) -> CGFloat { between(seed, 44, ramp(p, 0, 0.5)) * (1 - ramp(p, 0.88, 1)) }
     static func trimmed(_ p: CGFloat) -> CGFloat { ramp(p, tail, 1 - tail) }
     static func between(_ a: CGFloat, _ b: CGFloat, _ p: CGFloat) -> CGFloat { a + (b - a) * p }
 }

@@ -176,13 +176,15 @@ final class SecretaryChatTests: XCTestCase {
         let store = AppStore(demo: true)
         defer { store.prepareForReplacement() }
         let text = "환불 답장 초안을 다듬었어요\n절반은 배송 지연이에요\n내일 아침에 다시 알려 드릴게요"
-        func height<V: View>(_ view: V) -> CGFloat {
-            NSHostingView(rootView: view.environment(store).environment(Router()).frame(width: 500)).fittingSize.height
+        // 비서 칸의 두 말풍선은 같은 글이다: 세 칸 화면(1.5)과 옛 화면(1.65) 모두.
+        for look in [ChatLook(), ChatLook(desk: true)] {
+            func height<V: View>(_ view: V) -> CGFloat {
+                NSHostingView(rootView: view.environment(store).environment(Router()).environment(\.chatLook, look).frame(width: 500)).fittingSize.height
+            }
+            let secretary = height(SecretaryBubbleText(text: text))
+            XCTAssertEqual(secretary, height(ChatBodyText(text: text, messenger: true)), accuracy: 0.5)
+            XCTAssertGreaterThan(secretary, height(Text(text).font(.system(size: ChatBubbleMetrics.textSize)).fixedSize(horizontal: false, vertical: true)) + 2 * 4, "줄 사이 둘에 4pt 넘게 더한다")
         }
-        let secretary = height(SecretaryBubbleText(text: text))
-        let mine = height(ChatBodyText(text: text))
-        XCTAssertEqual(secretary, mine, accuracy: 0.5)
-        XCTAssertGreaterThan(secretary, 3 * 15 * 1.5, "세 줄에 1.45 보다 넉넉한 줄 간격")
     }
 
     /// 글로 가기('답 보기'·'결과 보기')의 강조는 비서 말풍선 모양에 그린다. 칸 전체 폭으로 그려 묶음 끝 시각을 덮지 않는다(검토 app-ui-10).
@@ -224,12 +226,12 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertNotNil(frames["request.card.rq_ack"])
     }
 
-    /// 빠른 답·첫 만남 알약은 높이를 묶지 않는다: 글자가 커지면(iPhone Dynamic Type) 알약도 커진다. Mac 은 28 그대로(검토 app-ui-11).
+    /// 빠른 답·첫 만남 알약은 높이를 묶지 않는다: 글자가 커지면(iPhone Dynamic Type) 알약도 커진다. Mac 은 32(검토 app-ui-11).
     func testPillsGrowWithTheirText() {
         func height<V: View>(_ label: V) -> CGFloat {
             NSHostingView(rootView: Button {} label: { label }.buttonStyle(SecretaryPillStyle())).fittingSize.height
         }
-        XCTAssertEqual(height(Text("결제 화면")), 28, accuracy: 0.5, "Mac 기본 28")
+        XCTAssertEqual(height(Text("결제 화면")), 32, accuracy: 0.5, "Mac 기본 32")
         XCTAssertGreaterThanOrEqual(height(Text("결제 화면").font(.system(size: 40))), 40, "큰 글자는 알약 밖으로 넘치지 않는다")
     }
     #endif
@@ -716,7 +718,7 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertTrue(pills)
         for index in 0..<3 {
             let pill = try XCTUnwrap(probes.value["secretary.pill.\(index)"])
-            XCTAssertEqual(pill.height, isMac ? 28 : 44, accuracy: 0.5, "알약 높이(iPhone 은 시스템 단추 44)")
+            XCTAssertEqual(pill.height, isMac ? 32 : 44, accuracy: 0.5, "알약 높이(iPhone 은 시스템 단추 44)")
         }
         XCTAssertNotNil(probes.value["secretary.bubble.surface"], "받은 말풍선")
         // 0.4.0: Mac 의 머리 줄은 세 칸 화면의 머리(DeskHead)로 옮겼다. 그리는 곳이 달라져 여기서는 그 줄의 재료만 본다.

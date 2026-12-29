@@ -195,7 +195,7 @@ import XCTest
                 }
             }
         }
-        XCTAssertEqual(MacComposerTextView.measuredSize(text: texts[5], proposedWidth: 480).height, 154, "일곱 줄에서 멈춘다")
+        XCTAssertEqual(MacComposerTextView.measuredSize(text: texts[5], proposedWidth: 480).height, 168, "일곱 줄에서 멈춘다")
     }
 
     private struct Host: View {

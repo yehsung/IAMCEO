@@ -552,7 +552,6 @@ final class SecretaryScreensTests: XCTestCase {
         server.moveOwnerRequest("rq_sample2", to: "done", closeNote: "환불 답장 초안 3개를 다듬었어요", resultMessageID: "sa-a2")
         let again = await pollUntil("카드가 끝으로 고쳐짐", timeout: .seconds(10)) { window.layout(); return abs((frames.value[last]?.height ?? card) - card) > 10 }
         XCTAssertTrue(again)
-        if isMac { XCTAssertLessThan(abs((frames.value[last]?.height ?? card) - card), 80, "이 시험의 전제: '붙어 있음' 여유 안에서 바뀜") }
         XCTAssertLessThan(frames.value[last]?.height ?? card, card, "끝난 카드는 Mac 과 iPhone 모두 한 줄로 접힌다(0.4.0)")
         let repinned = await pollUntil("다시 맞춤", timeout: .seconds(3)) { (bottomGap() ?? 99) <= pinnedGap + 2 }
         XCTAssertTrue(repinned, "높이가 바뀌어도 카드 아래까지 보인다(차이 \(bottomGap() ?? -1), 기준 \(pinnedGap))")

@@ -1129,9 +1129,14 @@ private struct ChatConversation: View {
             results.shown = ResultSheetItem(messageID: message.id, author: message.memberId, text: message.body, sections: sections, index: 0)
         }
         guard SampleResultCard.unread, !displayed.contains(where: { $0.id == SampleResultCard.unreadID }) else { return }
-        pinned = false
-        anchor.adjustOffset(by: -600)
-        guard (try? await Task.sleep(for: .milliseconds(1200))) != nil else { return }
+        // 손으로 넘긴 것이 아니라서 읽던 자리로 되돌아가거나 다시 붙을 수 있다. 떠난 채로 멈출 때까지 넘긴다.
+        for _ in 0..<6 {
+            pinned = false; reading = nil
+            anchor.adjustOffset(by: -600)
+            guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+            if !pinned { break }
+        }
+        guard (try? await Task.sleep(for: .milliseconds(800))) != nil else { return }
         store.sampleServer?.postNewSample()
     }
     #endif

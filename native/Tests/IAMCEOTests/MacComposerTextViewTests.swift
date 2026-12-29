@@ -11,14 +11,14 @@ final class MacComposerTextViewTests: XCTestCase {
     }
 
     private func expectedHeight(lines: Int) -> CGFloat {
-        let lineHeight = NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: 15))
-        return min(154, max(22, ceil(CGFloat(lines) * lineHeight + CGFloat(lines - 1) * 4)))
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: 16))
+        return min(168, max(24, ceil(CGFloat(lines) * lineHeight + CGFloat(lines - 1) * 4)))
     }
 
     func testEmptyAndSingleLineUseMinimumHeight() {
-        XCTAssertEqual(measure(""), CGSize(width: 300, height: 22))
-        XCTAssertEqual(measure("Saved draft"), CGSize(width: 300, height: 22))
-        XCTAssertEqual(measure("한 줄 초안").height, 22)
+        XCTAssertEqual(measure(""), CGSize(width: 300, height: 24))
+        XCTAssertEqual(measure("Saved draft"), CGSize(width: 300, height: 24))
+        XCTAssertEqual(measure("한 줄 초안").height, 24)
     }
 
     func testMultipleLinesUseSystemFontAndParagraphSpacing() {
@@ -27,7 +27,7 @@ final class MacComposerTextViewTests: XCTestCase {
     }
 
     func testLongLineWrapsAtProposedWidthWithoutFragmentPadding() {
-        let font = NSFont.systemFont(ofSize: 15)
+        let font = NSFont.systemFont(ofSize: 16)
         let glyphWidth = ("M" as NSString).size(withAttributes: [.font: font]).width
         let text = String(repeating: "M", count: 12)
         // Six glyphs fit with zero padding; a default five-point inset would wrap sooner.
@@ -43,8 +43,8 @@ final class MacComposerTextViewTests: XCTestCase {
     }
 
     func testHeightIsCappedForManyLinesAndNarrowWrapping() {
-        XCTAssertEqual(measure(String(repeating: "line\n", count: 30)).height, 154)
-        XCTAssertEqual(measure(String(repeating: "M", count: 100), width: 1).height, 154)
+        XCTAssertEqual(measure(String(repeating: "line\n", count: 30)).height, 168)
+        XCTAssertEqual(measure(String(repeating: "M", count: 100), width: 1).height, 168)
     }
 
     func testWidthNormalizationMatchesPreviousBehavior() {

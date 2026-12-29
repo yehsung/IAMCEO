@@ -132,15 +132,16 @@ extension AppStore {
               id.utf8.elementsEqual(pm.utf8) else { return message.who }
         return rankName("conductor", pm: true)
     }
-    /// A13: 결재 카드의 물은 이. 비서 모드에서 PM 이 물은 결재는 'PM'. 사이트 로그인은 누가 요청했는지 보이지 않고 그 자리에 무엇인지를 적는다.
+    /// A13: 결재 카드의 물은 이. 비서 모드에서 PM 이 물은 결재는 'PM'. 사이트 로그인과 GitHub 연결은 누가 요청했는지 보이지 않고 그 자리에 무엇인지를 적는다.
     func askerName(_ decision: Decision) -> String {
         if decision.siteLogin != nil { return String(localized: "사이트 로그인") }
+        if decision.githubConnect != nil { return String(localized: "GitHub 연결") }
         guard projectSecretary != nil, let id = decision.memberId, let pm = secretaryPMID, id.utf8.elementsEqual(pm.utf8) else { return decision.who }
         return rankName("conductor", pm: true)
     }
     /// 답을 받는 이를 말하는 글('…의 CLI가 받았습니다')에 쓰는 이름.
     func answerReceiver(_ decision: Decision) -> String {
-        let name = decision.siteLogin == nil ? askerName(decision) : ""
+        let name = decision.isSignIn ? "" : askerName(decision)
         return name.isEmpty ? String(localized: "담당자") : name
     }
     /// 대화 맨 아래 답 줄의 받는 이 이름(chatReplyName). 비서 모드의 PM 은 'PM'('PM이 답을 쓰는 중…').

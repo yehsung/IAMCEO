@@ -558,6 +558,7 @@ struct InboxView: View {
                     if closing { session.answeredHere.insert(id); closingItems.insert(id) } else { session.answeredHere.remove(id); closingItems.remove(id) }
                 },
                 onConfirmShown: { places.confirmShownAt = ConfirmHold.now },
+                onSignIn: { session.engaged.insert(id) },
                 onCollapse: desk ? { expand(nil) } : nil
             )
             .id(id)

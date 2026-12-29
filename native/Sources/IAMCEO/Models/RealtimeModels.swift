@@ -154,6 +154,8 @@ struct CapabilityFlags: Codable, Sendable {
     var siteLoginView: Bool? = nil
     /// 0.5.0: 웹 일에 쓸 브라우저를 고를 수 있는 서버(Settings.webBrowser, /api/site-browser).
     var webBrowserChoice: Bool? = nil
+    /// 0.5.0: 앱에서 GitHub 계정을 연결할 수 있는 서버(Decision.githubConnect, /api/github/login).
+    var githubConnect: Bool? = nil
     /// 0.4.0: 모든 프로젝트에 비서가 있는 서버. 비서를 켜고 끄는 일이 없다.
     var secretaryAlways: Bool? = nil
     var worktreesAlways: Bool? = nil
@@ -197,6 +199,8 @@ struct ServerFeatures: Sendable, Equatable {
     var siteLoginView = false
     /// 웹 일에 쓸 브라우저 고르기.
     var webBrowserChoice = false
+    /// 앱에서 GitHub 계정 연결. 꺼졌으면 터미널에서 로그인하라는 예전 안내 그대로다.
+    var githubConnect = false
     /// 팀장마다 작업 폴더를 저절로 나눈다. 옛 서버면 설정 창과 팀장 상세의 상태 글이 없다.
     var worktreesAlways = false
     /// 한도가 찬 비서를 다른 AI 로 바꾸고 되돌린다. 꺼졌으면 스위치와 표시가 모두 없다.
@@ -211,6 +215,7 @@ extension ServerFeatures {
                   terminalReading: flags?.terminalReading == true,
                   recall: flags?.recall == true, projectMemory: flags?.projectMemory == true,
                   siteLogin: flags?.siteLogin == true, siteLoginView: flags?.siteLoginView == true, webBrowserChoice: flags?.webBrowserChoice == true,
+                  githubConnect: flags?.githubConnect == true,
                   worktreesAlways: flags?.worktreesAlways == true,
                   secretaryAutoSwitch: flags?.secretaryAutoSwitch == true)
     }

@@ -14,34 +14,107 @@ struct SiteLoginCard: View {
     let lockReason: String?
 
     var body: some View {
-        if store.serverFeatures.siteLogin {
+        if decision.status != "open" {
+            SiteLoginFinishedCard(decision: decision, card: card)
+        } else if store.serverFeatures.siteLogin {
             SiteLoginPanel(decision: decision, card: card, model: store.siteLogins.model(decision.id, card: card), lockReason: lockReason)
         } else {
             SiteLoginManualPanel(decision: decision, card: card, lockReason: lockReason)
         }
     }
 
-    static func succeeded(_ decision: Decision, _ card: DecisionSiteLogin) -> Bool {
+    nonisolated static func succeeded(_ decision: Decision, _ card: DecisionSiteLogin) -> Bool {
         card.state == .done || card.state == .checking || card.state != .closed && decision.choice == "done"
     }
 }
 
-/// 끝난 로그인 카드 한 줄(대화). 답은 바꿀 수 없으므로 펼칠 것이 없다.
-struct SiteLoginFinishedRow: View {
+/// 끝난 로그인 카드. 주소와 로그인한 이유는 그대로 두고 단추 자리만 '✓ 로그인됨'으로 바뀐다. 지난 대화를 다시 열어도 같다.
+private struct SiteLoginFinishedCard: View {
     let decision: Decision
     let card: DecisionSiteLogin
     var body: some View {
-        let done = SiteLoginCard.succeeded(decision, card)
+        VStack(alignment: .leading, spacing: 11) {
+            SiteLoginHeader(title: String(localized: "\(card.domain) 로그인"), card: card, host: card.host, domain: card.domain, newSite: false)
+            if card.state == .checking { SignInWaitingButton(title: SiteLoginText.checking) } else { SignInDoneBadge(text: SiteLoginText.signedIn) }
+        }
+        .frame(maxWidth: isMac && !CE.macClean ? 420 : .infinity, alignment: .leading)
+        .layoutProbe("site-login.finished.\(decision.id)")
+    }
+}
+
+// MARK: 로그인 카드가 함께 쓰는 것(사이트 로그인, GitHub 연결)
+
+/// 로그인 카드의 속. 바탕과 여백은 부르는 쪽 것이다.
+struct SignInCard: View {
+    let decision: Decision
+    var lockReason: String? = nil
+    var body: some View {
+        Group {
+            if let site = decision.siteLogin { SiteLoginCard(decision: decision, card: site, lockReason: lockReason) }
+            else if let connect = decision.githubConnect { GitHubConnectCard(decision: decision, card: connect, lockReason: lockReason) }
+        }
+        .onChange(of: decision.siteLogin?.state == .done || decision.githubConnect?.state == .done) { _, done in
+            if done { outboxAnnounce(decision.siteLogin.map { SiteLoginText.done($0.host) } ?? GitHubConnectText.connected) }
+        }
+    }
+}
+
+/// 하지 않기로 했거나 서버가 거둔 카드의 한 줄(대화). 답은 바꿀 수 없으므로 펼칠 것이 없다.
+struct SignInSkippedRow: View {
+    let decision: Decision
+    var body: some View {
         Label {
-            Text(done ? card.state == .checking ? SiteLoginText.checking : SiteLoginText.done(card.host) : SiteLoginText.skipped)
+            Text(decision.siteLogin != nil ? SiteLoginText.skipped : GitHubConnectText.skipped)
                 .foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: done ? "checkmark.circle.fill" : "xmark.circle").foregroundStyle(done ? CE.success : CE.ink3)
+            Image(systemName: "xmark.circle").foregroundStyle(CE.ink3)
         }
         .font(CEFont.meta.weight(.semibold))
         .padding(.leading, 6).padding(.vertical, 8)
         .accessibilityElement(children: .combine)
-        .layoutProbe("site-login.finished.\(decision.id)")
+        .layoutProbe("sign-in.skipped.\(decision.id)")
+    }
+}
+
+/// 단추가 있던 자리의 '✓ 로그인됨'. 보통 단추와 같은 모양이라 높이와 폭이 그대로고, 누를 수는 없다.
+struct SignInDoneBadge: View {
+    let text: String
+    var body: some View {
+        Button {} label: {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark").fontWeight(.bold).foregroundStyle(CE.success)
+                Text(text)
+            }
+            .frame(maxWidth: isMac ? CGFloat.infinity : nil)
+        }
+        .siteLoginButton(filled: false)
+        .focusable(false)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityAddTraits(.isStaticText)
+        .layoutProbe("sign-in.done")
+    }
+}
+/// 단추 자리에서 기다린다: 도는 표시와 무엇을 기다리는지.
+struct SignInWaitingButton: View {
+    let title: String
+    var filled = false
+    var body: some View {
+        Button {} label: {
+            HStack(spacing: 7) {
+                ProgressView().controlSize(.small)
+                Text(title)
+            }
+            .frame(maxWidth: isMac ? CGFloat.infinity : nil)
+        }
+        .siteLoginButton(filled: filled)
+        .focusable(false)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(.isStaticText)
+        .layoutProbe("sign-in.waiting")
     }
 }
 
@@ -142,7 +215,7 @@ struct SiteLoginLineView: View {
 
 // MARK: 단추
 
-private extension View {
+extension View {
     /// 카드 폭을 다 쓰는 큰 단추. iPhone 은 결재 카드의 단추, Mac 은 보통 단추.
     @ViewBuilder func siteLoginButton(filled: Bool) -> some View {
         #if os(macOS)
@@ -152,7 +225,7 @@ private extension View {
         #endif
     }
 }
-private struct SiteLoginButton: View {
+struct SiteLoginButton: View {
     let title: String
     var filled = false
     var busy = false
@@ -165,7 +238,7 @@ private struct SiteLoginButton: View {
         .siteLoginButton(filled: filled)
     }
 }
-private struct SiteLoginNote: View {
+struct SiteLoginNote: View {
     let text: String
     var body: some View {
         Text(text).font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta).fixedSize(horizontal: false, vertical: true)
@@ -243,8 +316,14 @@ private struct SiteLoginPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            if model.stage == .done || model.stage == .closed {
-                finished
+            if model.stage == .done {
+                // 서버가 카드를 끝냈다고 알리기 전에도 끝난 카드(SiteLoginFinishedCard)와 같은 모습이다.
+                SiteLoginHeader(title: title, card: card, host: model.host, domain: model.domain, newSite: false)
+                SignInDoneBadge(text: SiteLoginText.signedIn)
+            } else if model.stage == .closed {
+                Label(SiteLoginText.skipped, systemImage: "xmark.circle")
+                    .font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 SiteLoginHeader(title: title, card: card, host: model.host, domain: model.domain, newSite: model.newSite && !model.confirming && model.stage != .working && model.stage != .preparing)
                 if let line = model.line { SiteLoginLineView(line: line) }
@@ -510,12 +589,6 @@ private struct SiteLoginPanel: View {
                 }
             } else { skipButton }
         }
-    }
-
-    private var finished: some View {
-        Label(model.stage == .done ? SiteLoginText.done(model.host) : SiteLoginText.skipped, systemImage: model.stage == .done ? "checkmark.circle.fill" : "xmark.circle")
-            .font(CEFont.secondary.weight(.semibold)).foregroundStyle(model.stage == .done ? CE.success : CE.ink2)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

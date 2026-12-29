@@ -82,6 +82,9 @@ final class SampleServer: @unchecked Sendable {
     private var arrivalRetryFails = false
     /// 견본에 넣을 갈래. 시험은 seedSecretaryProject 전에 바꾼다.
     var siteLoginKinds = SampleSiteLogin.kinds(LaunchOptions.value(after: "--site-login"))
+    /// 0.5.0: GitHub 연결 카드의 견본(`--github-connect`)과 가짜 로그인. nil 이면 이 기능을 모르는 서버다. 시험은 seedSecretaryProject 전에 바꾼다.
+    var githubConnectKind = SampleGitHubConnect.launch
+    private var githubLogin = SampleGitHubConnect.Row()
     /// 0.5.0 웹 일에 쓸 브라우저의 견본(`--web-browser own|aside|missing|custom`): 그 Mac 에 Aside 가 있는가, 지울 로그인이 있는가. nil 이면 이 기능을 모르는 서버다.
     private var webBrowser: (aside: Bool, logins: Bool)?
     #endif
@@ -240,6 +243,7 @@ final class SampleServer: @unchecked Sendable {
         guard s.count >= 3, s[0] == "api" else { return missing() }
         let versioned = request.value(forHTTPHeaderField: "X-IAMCEO-Contract") == "2"
         #if DEBUG
+        if path == "/api/github/login", githubConnectKind != nil { return gitHubLogin(method: method) }
         if s[1] == "site-logins" {
             return siteLogin(id: s[2], method: method, action: s.count > 3 ? s[3] : nil, query: query, input: input, request: request, body: body)
         }
@@ -674,6 +678,10 @@ final class SampleServer: @unchecked Sendable {
         #if DEBUG
         SampleSiteLogin.add(siteLoginKinds, to: &seed, now: now, language: language)
         for kind in siteLoginKinds { siteLogins[SampleSiteLogin.decisionID(kind)] = SampleSiteLogin.row(kind, language: language) }
+        if let kind = githubConnectKind {
+            SampleGitHubConnect.add(kind, to: &seed, now: now, language: language)
+            githubLogin = SampleGitHubConnect.row(kind, language: language)
+        }
         #endif
         let pid = SampleSecretaryWorkspace.projectID
         if opening == .assistant, projects[pid] == nil { SampleStory.addUsage(to: &usage, summary: seed.summary, members: seed.state["members"] as? [Object] ?? [], now: now) }
@@ -708,6 +716,7 @@ final class SampleServer: @unchecked Sendable {
             if records { for name in ["ownerMemory", "recall", "projectMemory"] { flags[name] = true } }
             #if DEBUG
             if !siteLoginKinds.isEmpty, !siteLoginKinds.contains(.manual) { flags["siteLogin"] = true; flags["siteLoginView"] = true }
+            if githubConnectKind != nil { flags["githubConnect"] = true }
             #endif
             value["capabilities"] = flags
             capabilities = value
@@ -1018,6 +1027,26 @@ final class SampleServer: @unchecked Sendable {
         case .refuse(let code, let status): return fail(code, status: status)
         case .lost: return Reply(status: 0)
         }
+    }
+
+    // MARK: 0.5.0 GitHub 연결 견본
+
+    private func gitHubLogin(method: String) -> Reply {
+        let (login, connected) = SampleGitHubConnect.answer(&githubLogin, method: method)
+        if connected, let (pid, index) = decisionIndex(SampleGitHubConnect.decisionID), var project = projects[pid],
+           var list = project.state["decisions"] as? [Object], list[index]["status"] as? String == "open" {
+            let now = Self.timestamp()
+            list[index]["githubConnect"] = ["state": "done", "account": SampleGitHubConnect.account]
+            list[index]["status"] = "delivered"; list[index]["choice"] = "done"
+            list[index]["answeredAt"] = now; list[index]["deliveredAt"] = now; list[index]["updatedAt"] = now
+            project.state["decisions"] = list
+            if let note = project.messages.last(where: { $0["memberId"] as? String == SampleSecretaryWorkspace.secretaryID }) {
+                project.messages.append(SampleGitHubConnect.connected(note, at: now, language: language))
+            }
+            projects[pid] = project
+            changed()
+        }
+        return Self.json(login)
     }
     #endif
 

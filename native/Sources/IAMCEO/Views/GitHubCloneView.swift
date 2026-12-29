@@ -107,6 +107,12 @@ struct GitHubCloneView: View {
                     .background(CE.sheetFill(CE.wash.opacity(CE.borderless ? 0.04 : 0.025)), in: shape)
                     .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
                 }
+            } else if store.offersGitHubConnect {
+                VStack(alignment: .leading, spacing: 8) {
+                    GitHubConnectBox(place: "clone", showsTitle: true) { await reloadRepositories() }
+                    Text("연결하면 여기에 내 저장소가 보여요. 아래에 주소를 직접 입력해도 돼요.").font(SetupFont.hint).foregroundStyle(CE.ink2)
+                        .lineSpacing(SetupFont.hintLeading).fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 InlineNotice(tone: .accent, icon: "info.circle", title: String(localized: "내 저장소 목록을 볼 수 없습니다"),
                              detail: String(localized: "서버 컴퓨터에서 GitHub CLI(gh)로 로그인하면 여기에 목록이 보입니다. 아래에 주소를 직접 넣어 가져올 수 있습니다."))
@@ -190,6 +196,11 @@ struct GitHubCloneView: View {
         .buttonStyle(RepoRowStyle(selected: selected))
         .accessibilityLabel("\(repository.nameWithOwner)\(repository.visibility == "PRIVATE" ? String(localized: ", 비공개") : "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    /// GitHub 에 연결했다. 목록만 다시 읽고 고른 위치와 적은 주소는 그대로 둔다.
+    private func reloadRepositories() async {
+        do { let next = try await store.githubRepositories(); if next.available { repositories = next } }
+        catch { self.error = friendlyLoadError(error, what: "저장소", verb: "읽지") }
     }
     private func load() async {
         loading = true; error = nil

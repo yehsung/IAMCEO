@@ -327,6 +327,7 @@ enum SiteLoginText {
     static var unclear: String { String(localized: "로그인됐는지 확인하지 못했어요") }
     static var stillOut: String { String(localized: "아직 로그인되지 않은 것 같아요") }
     static func done(_ host: String) -> String { String(localized: "\(host)에 로그인했어요. 하던 일을 이어서 할게요") }
+    static var signedIn: String { String(localized: "로그인됨") }
     static var skipped: String { String(localized: "로그인하지 않음") }
     /// 비밀번호 칸 아래의 약속. 고른 브라우저에 맞는 말만 한다: Aside 가 저장하는지는 IAMCEO 가 정하지 못한다.
     static func promise(_ browser: WebBrowserChoice) -> String {

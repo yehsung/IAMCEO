@@ -172,6 +172,8 @@ final class AppStore: ProjectManagementStore {
     let github = GitHubModel()
     /// 0.4.0: 사이트 로그인 카드마다의 지금. 넣은 값은 메모리에만 있다.
     let siteLogins = SiteLoginDesk()
+    /// 0.5.0: GitHub 계정 연결의 지금.
+    let githubConnect = GitHubConnectModel()
     /// 0.3.0: 서버가 비서를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서' 칸을 이것으로 보인다.
     var serverSecretaryMode = false
     /// 0.4.0: 모든 프로젝트에 비서가 있는 서버인가(capabilities.secretaryAlways). 비서의 상태, 안내 카드, 비서 설정의 새 모양을 이것으로 가른다.
@@ -740,7 +742,7 @@ final class AppStore: ProjectManagementStore {
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
-        if !sameServer { serverSecretaryAlways = false; secretaryIntroClosed = false; serverCapabilitiesAnswered = false; serverHostStatus = nil; programs.reset(); github.reset(); siteLogins.reset(); recallMemory = false }
+        if !sameServer { serverSecretaryAlways = false; secretaryIntroClosed = false; serverCapabilitiesAnswered = false; serverHostStatus = nil; programs.reset(); github.reset(); siteLogins.reset(); githubConnect.reset(); recallMemory = false }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; capabilityRecheck = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0

@@ -59868,6 +59868,212 @@
           }
         }
       }
+    },
+    "로그인됨" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed in"
+          }
+        }
+      }
+    },
+    "연결하면 여기에 내 저장소가 보여요. 아래에 주소를 직접 입력해도 돼요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once it's connected, your repositories appear here. You can also enter an address below."
+          }
+        }
+      }
+    },
+    "GitHub 계정을 연결해 주세요. 로그인은 GitHub 화면에서 하고, 비밀번호는 IAMCEO에 보이지 않아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your GitHub account. You sign in on GitHub's own page, and IAMCEO never sees your password."
+          }
+        }
+      }
+    },
+    "GitHub 화면에 이 코드를 붙여 넣고 허용해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste this code on the GitHub page and authorize it."
+          }
+        }
+      }
+    },
+    "코드 복사하고 GitHub 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy code and open GitHub"
+          }
+        }
+      }
+    },
+    "GitHub 다시 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open GitHub again"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 못했어요. 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't connect to GitHub. Connect again"
+          }
+        }
+      }
+    },
+    "코드를 쓸 수 있는 시간이 지났어요. 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code has expired. Connect again"
+          }
+        }
+      }
+    },
+    "서버에 연결되지 않아요. 다시 이어지면 결과를 보여 드릴게요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't reach the server. The result will appear once it's back"
+          }
+        }
+      }
+    },
+    "GitHub 주소가 달라서 열지 않았어요. 그만두고 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub address didn't match, so it wasn't opened. Cancel and connect again"
+          }
+        }
+      }
+    },
+    "지금은 이 서버에서 GitHub에 연결할 수 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can't connect GitHub on this server right now."
+          }
+        }
+      }
+    },
+    "연결하지 않기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't connect"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 않음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub not connected"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 않고 진행할까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue without connecting GitHub?"
+          }
+        }
+      }
+    },
+    "GitHub가 필요한 일은 빼고 진행할게요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'll carry on without the parts that need GitHub."
+          }
+        }
+      }
+    },
+    "GitHub에서 코드를 받는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting a code from GitHub"
+          }
+        }
+      }
+    },
+    "연결됐는지 확인하는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the connection"
+          }
+        }
+      }
+    },
+    "일회용 코드" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-time code"
+          }
+        }
+      }
+    },
+    "연결한 계정 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected account %@"
+          }
+        }
+      }
+    },
+    "GitHub 계정 연결" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 연결"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect GitHub"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

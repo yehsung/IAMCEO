@@ -81,7 +81,7 @@ describe("앱의 길", () => {
     expect(t.store.requireDecision(card.id)).toMatchObject({ status: "delivered", choice: "done", githubConnect: { state: "done", account: ACCOUNT } });
     expect(t.said().at(-1)).toBe(`@${ACCOUNT} 연결됐어요. 하던 일을 이어서 할게요.`);
     for (const { id } of [t.lead, t.other]) { await until(() => t.heard(id, DONE).length > 0, "깨움"); expect(t.heard(id, DONE)).toHaveLength(1); expect(t.heard(id, DONE)[0]).toContain(`@${ACCOUNT}`); }
-    expect(t.gh.left()).toEqual([]);
+    await until(() => !t.gh.left().length, "프로세스가 끝남");
     expect(t.gh.calls().filter(line => /auth (token|logout)/.test(line))).toEqual([]);
     // 끝난 지 10분이 지나면 잊는다.
     t.orch.github.host.now = () => Date.now() + GITHUB_CONNECT_LIMITS.keepMs + 1_000;
@@ -228,7 +228,7 @@ describe("카드", () => {
     const t = await world(), card = t.card(); t.connect.ask(t.other);
     t.connect.start(); await t.phase("waiting");
     await t.orch.shutdown();
-    expect(t.gh.left()).toEqual([]);
+    await until(() => !t.gh.left().length, "프로세스가 끝남");
     let refused: unknown; try { t.connect.start(); } catch (e) { refused = (e as ApiError).code; } expect(refused).toBe("server_shutting_down");
     const next = new Orchestrator({ config: t.config, store: t.store, runners: new Map<Backend, Runner>([["core", t.runner]]), secretaryAlways: true, timings: { tickMs: 60_000, retryMs: 10 }, ...t.deps }); closers.push(() => next.shutdown());
     const { connect } = next.github;

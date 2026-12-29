@@ -61,7 +61,10 @@ describe("S8 도구 목록", () => {
       const pmTool = (await tools(t.pm)).find(x => x.name === name)!, offTool = offTools.find(x => x.name === name)!;
       expect(pmTool.description).toBe(offTool.description);
       const { request_id: _, ...rest } = (pmTool.inputSchema as { properties: Record<string, unknown> }).properties;
-      expect(rest).toEqual((offTool.inputSchema as { properties: Record<string, unknown> }).properties);
+      const off = (offTool.inputSchema as { properties: Record<string, unknown> }).properties;
+      // 0.5.0: PM 은 팀장 이름을 이번 일이 아니라 담당 분야로 짓는다. 이름 칸의 설명만 다르다.
+      if (name === "team_add") expect(rest.name).toEqual({ ...(off.name as object), description: expect.stringContaining("앞으로 계속 맡을 담당 분야") });
+      expect({ ...rest, name: off.name }).toEqual({ ...off, name: off.name });
     }
   });
 

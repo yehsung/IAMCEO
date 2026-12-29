@@ -34,6 +34,8 @@ const WORK_TEXT_MAX = 140;
 const READ_BUDGET_MS = 2_500;
 /** 끝난 실행의 기록을 더 읽지 않는 때(끝난 뒤 늦게 덧붙는 줄을 기다린다). */
 const SETTLE_MS = 10_000;
+/** 초까지만 있는 시각과 받았다는 확인이 늦은 만큼. 이 안의 단계는 '시작' 앞에 두지 않는다. */
+const START_LAG_MS = 3_000;
 /** 기억해 두는 실행 수. 지금 보고 있는 요청의 것은 이보다 많아도 버리지 않는다. */
 const KEPT_RUNS = 600;
 /** Claude 가 뒤로 돌린 일을 남기고 닫은 턴(orchestrator.ts CLAUDE_BACKGROUND_REASON 과 같은 값). 그 일이 끝나면 스스로 이어서 한다. */
@@ -317,7 +319,7 @@ export class RequestSteps {
     if (covered(span, entry)) return;
     const { run } = span, member = this.store.getMember(run.memberId), session = this.sessionOf(run), to = endOf(span);
     const log = member && session ? this.logOf(member, session) : null;
-    const cursor = log ? await readSteps(log, span.from, to, entry.cursor) : null;
+    const cursor = log ? await readSteps(log, span.from, to, entry.cursor, this.store.getDispatch(run.runId)?.bundleMarker ?? null) : null;
     if (cursor) entry.cursor = cursor;
     // 세션 번호를 아직 모르면 다 읽은 것이 아니다. 알게 되면 읽는다.
     entry.done = session && to !== null && now - to > SETTLE_MS ? to : null;
@@ -353,7 +355,7 @@ export class RequestSteps {
       const cursor = this.reads.get(span.run.runId)?.cursor;
       if (!cursor) continue;
       const last = span.reach;
-      const rows = cursor.steps.filter(step => step.at <= last).map((raw, n) => ({ run: span.run.runId, raw, n }));
+      const rows = stepsOf(span, cursor).map((raw, n) => ({ run: span.run.runId, raw, n }));
       const cuts = marks.filter(mark => mark.memberId === span.run.memberId && ms(mark.at) > span.from && ms(mark.at) <= last).map(mark => ms(mark.at));
       const live = last === Infinity && (span.to === null || this.going(span, now));
       let from = span.from;
@@ -395,7 +397,7 @@ export class RequestSteps {
       if (!member || (run.phase === "ended" || run.phase === "interrupted") && !again || out.some(one => one.memberId === member.id)) continue;
       const own = pure && span?.reach === Infinity && (span.to === null || again);
       const said = own && member.nowAt && member.nowAt >= run.createdAt ? shown(member.now) : "";
-      const steps = own ? this.reads.get(run.runId)?.cursor?.steps ?? [] : [], last = steps.at(-1);
+      const cursor = own ? this.reads.get(run.runId)?.cursor : null, steps = cursor ? stepsOf(span!, cursor) : [], last = steps.at(-1);
       out.push({ memberId: member.id, memberName: member.name, ...(member.id === request.pmId ? { pm: true as const } : {}), since: run.startedAt ?? run.createdAt,
         ...(said ? { text: said } : {}), ...(last ? { last: rowOf({ run: run.runId, raw: last, n: steps.length - 1 }) } : {}) });
     }
@@ -409,6 +411,19 @@ function works(store: Store, d: Delivery): boolean {
   return d.kind !== "system" || !!supplementSource(d.text) || wokenTurns(store, d).length > 0 || isResumeText(d.text);
 }
 const endOf = (span: Span): number | null => span.tail ? span.tail.to : span.to;
+/**
+ * 이 구간에 한 일. 시각이 초까지만 있는 기록(Gemini)은 끝난 초에 다른 봉투가 들어왔으면 그 앞까지만 센다. 봉투 뒤에 있어 분명히 시작한 뒤의 일인데
+ * 적힌 초가 시작보다 앞서면 시작한 때로 본다(받았다는 확인은 1초쯤 늦게 온다).
+ */
+function stepsOf({ run, from, reach }: Span, { steps, seconds }: StepCursor): RawStep[] {
+  const inside = steps.filter(step => step.at <= reach);
+  if (!seconds) return inside;
+  const other = seconds.others.find(one => one.at <= reach && one.at + 1_000 > reach), started = ms(run.startedAt);
+  return inside.slice(0, other?.steps).map(step => {
+    const at = Math.max(step.at, from, started - step.at < START_LAG_MS ? started : 0);
+    return at > step.at ? { ...step, at: Math.min(at, reach) } : step;
+  });
+}
 /** 이 구간을 끝까지 읽어 두었는가. */
 function covered(span: Span, read: Read): boolean {
   const to = endOf(span);

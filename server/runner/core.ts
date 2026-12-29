@@ -2686,12 +2686,12 @@ export class CoreRunner implements FullRunner {
   }
   /**
    * 입력칸을 비우는 ctrl+c 를 눌러도 되는가: 대표가 터미널을 쥐지 않았고, 쉬는 중이고, 뒤 작업이 없다(일하는 턴에 누르면 그 턴이 끊긴다).
-   * core 가 error 로 알린 끝난 턴도 쉬는 중이다(12-29 라이브: 인터넷이 끊겨 오류로 끝난 PM 에게 '지우고 이어서'가 두 번 모두 듣지 않았다).
+   * byOwner(대표가 고른 '지우고 이어서')는 core 가 error 로 알린 끝난 턴에서도 된다(12-29 라이브: 인터넷이 끊겨 오류로 끝난 PM 에게 두 번 모두 듣지 않았다). 서버가 스스로 지울 때는 하지 않는다.
    * core 에게는 working 인데 Claude 의 근거로만 끝난 턴(claudeQuiet)은 넣지 않는다.
    */
-  private canClearInput(track: Track, terminal: CoreTerminal): boolean {
+  private canClearInput(track: Track, terminal: CoreTerminal, byOwner = false): boolean {
     return !this.manualLease(track.member.id) && this.methods.has("terminal.keys") && !this.claudeLingers(track, terminal)
-      && (["idle", "done"].includes(this.stateOf(track, terminal) ?? "") || terminal.status?.state === "error");
+      && (["idle", "done"].includes(this.stateOf(track, terminal) ?? "") || byOwner && terminal.status?.state === "error");
   }
   /** 0.4.0(S12, A-8): Claude 입력칸에 남은 글을 읽는다. 키를 누르지 않는다. 비었으면 "empty", 지금 읽을 수 없으면(직접 조작 중·승인 창·연결 끊김) null. */
   async unsentDraft(member: RunnerMember): Promise<UnsentDraft | "empty" | null> {
@@ -2720,13 +2720,13 @@ export class CoreRunner implements FullRunner {
       if (this.configuring.has(member.id) || track.pending || track.uncertain || track.completing || track.compact && !["failed", "succeeded"].includes(track.compact.phase)) return "busy";
       const terminal = await this.refresh(track);
       if (terminal.state !== "live" || terminal.address !== expected.terminalId) return "changed";
-      if (!this.canClearInput(track, terminal)) return "busy";
+      if (!this.canClearInput(track, terminal, true)) return "busy";
       const { epoch } = track, draft = await this.readUnsent(terminal);
       if (!draft) return "busy";
       if (draft === "empty" || draft.hash !== expected.hash) return "changed";
       if (!draftKeepable(draft.text)) return "busy";
       this.validateTrack(track);
-      if (track.terminal !== terminal || track.epoch !== epoch || !this.canClearInput(track, terminal)) return "busy";
+      if (track.terminal !== terminal || track.epoch !== epoch || !this.canClearInput(track, terminal, true)) return "busy";
       this.bump(track);
       try { await this.call("terminal.keys", { terminal: terminal.address, keys: ["ctrl+c"] }, this.sendTimeoutMs); }
       catch (error) { return error instanceof CoreError && !error.uncertain ? "busy" : "unknown"; }

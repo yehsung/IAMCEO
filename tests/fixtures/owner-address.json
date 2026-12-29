@@ -218,6 +218,19 @@
       }
     },
     {
+      "code": "chat.github_connect_skip_late.title",
+      "params": {},
+      "initial": "대표님 메시지 전달 지연",
+      "named": {
+        "대장": "대장 메시지 전달 지연",
+        "민수": "민수 메시지 전달 지연",
+        "대장님": "대장님 메시지 전달 지연",
+        "Alex": "Alex 메시지 전달 지연",
+        "김 대표": "김 대표 메시지 전달 지연",
+        "O'Neil": "O'Neil 메시지 전달 지연"
+      }
+    },
+    {
       "code": "chat.owner_answer_late",
       "params": {
         "name": "결제 담당",

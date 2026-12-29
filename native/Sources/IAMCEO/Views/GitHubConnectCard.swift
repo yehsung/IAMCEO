@@ -166,12 +166,15 @@ private struct GitHubConnectFace: View {
     var onCancel: () -> Void = {}
     var onSkip: (() -> Void)? = nil
 
+    /// 마크는 옆의 이름과 함께 커진다.
+    @ScaledMetric(relativeTo: .callout) private var markSize: CGFloat = 17
+
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             VStack(alignment: .leading, spacing: 5) {
                 if showsTitle {
                     HStack(spacing: 7) {
-                        Image(systemName: "arrow.triangle.branch").font(.ceSystem(size: 14, weight: .semibold)).foregroundStyle(CE.accent).accessibilityHidden(true)
+                        GitHubMark().fill(CE.ink).frame(width: markSize, height: markSize).accessibilityHidden(true)
                         Text(verbatim: "GitHub").font(isMac ? CEFont.rowTitle : .callout.weight(.semibold)).foregroundStyle(CE.ink)
                             .accessibilityAddTraits(.isHeader)
                     }

@@ -46,7 +46,8 @@ enum SampleWorkspaceData {
    "projectMemory": true,
    "siteLogin": false,
    "siteLoginView": false,
-   "webBrowserChoice": false
+   "webBrowserChoice": false,
+   "githubConnect": false
   }
  },
  "models": {
@@ -5264,7 +5265,8 @@ enum SampleWorkspaceData {
    "projectMemory": true,
    "siteLogin": false,
    "siteLoginView": false,
-   "webBrowserChoice": false
+   "webBrowserChoice": false,
+   "githubConnect": false
   }
  },
  "models": {

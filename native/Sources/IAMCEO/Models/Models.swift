@@ -558,6 +558,8 @@ struct Decision: Codable, Sendable, Identifiable, Equatable {
     var retiredAt: String? = nil
     /// 0.4.0: 대화창에서 하는 사이트 로그인. 옛 서버와 보통 결재는 nil.
     var siteLogin: DecisionSiteLogin? = nil
+    /// 0.5.0: GitHub 연결 카드. 옛 서버와 보통 결재는 nil.
+    var githubConnect: DecisionGitHubConnect? = nil
 }
 extension Decision {
     init(from decoder: Decoder) throws {
@@ -615,6 +617,7 @@ extension Decision {
         provisional = c.lenient(DecisionProvisional.self, forKey: ModelKey("provisional"))
         retiredAt = c.lenient(String.self, forKey: ModelKey("retiredAt"))
         siteLogin = c.lenient(DecisionSiteLogin.self, forKey: ModelKey("siteLogin"))
+        githubConnect = c.lenient(DecisionGitHubConnect.self, forKey: ModelKey("githubConnect"))
         localizeServerText()
     }
 }

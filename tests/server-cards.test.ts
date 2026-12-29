@@ -7,9 +7,9 @@ import type { AnswerReq, Decision } from "../shared/types.ts";
 import { httpApi, ownerSays, secretaryOn, started } from "./secretary-fixture.ts";
 
 const KINDS = ["merge", "push", "pr", "run_start", "draft_clear"] as const;
-/** site_login 은 답 말고 다른 길로도 끝난다. 그 규칙은 tests/site-login-card.test.ts 가 본다. */
-type ServerCardKind = Exclude<AnyCardKind, "site_login">;
-const TARGETS: Omit<ServerCardTargets, "site_login"> = {
+/** 로그인 카드는 답 말고 다른 길로도 끝난다. 그 규칙은 tests/site-login-flow.test.ts·github-connect.test.ts 가 본다. */
+type ServerCardKind = Exclude<AnyCardKind, "site_login" | "github_connect">;
+const TARGETS: Omit<ServerCardTargets, "site_login" | "github_connect"> = {
   merge: { worktreeId: "wt_1", base: "main", target: "a".repeat(40), requestIds: ["r_1"] },
   push: { repo: "someone/example", branch: "main", sha: "a".repeat(40), remoteSha: null },
   pr: { repo: "someone/example", branch: "work", sha: "a".repeat(40), worktreeId: "wt_1", title: "제목", issue: null },

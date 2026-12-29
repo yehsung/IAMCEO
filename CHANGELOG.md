@@ -10,9 +10,11 @@ Only changes that matter to users, by version. The full history is in `git log`.
 ### 0.5.0 — 준비 중
 
 - **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 팀, 자료, 상태, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다.
-  - **오른쪽 칸이 지금·결재함·팀·자료·상태 다섯으로 나뉩니다.** '현황'에 섞여 있던 팀과 컴퓨터 상태가 iPhone처럼 따로 있습니다. 상태를 열면 AI 사용 한도가 맨 위에 보입니다.
+  - **오른쪽 칸이 아잉이·결재함·팀·자료·상태 다섯으로 나뉩니다.** '현황'에 섞여 있던 팀과 컴퓨터 상태가 iPhone처럼 따로 있습니다. 상태를 열면 AI 사용 한도가 맨 위에 보입니다.
   - **칸을 바꿔도 대화가 옆으로 밀리지 않습니다.** 다섯 칸의 폭이 같고, 칸을 고르는 버튼이 그 칸 바로 위에 있습니다.
-  - **기다리는 결재가 하나면 결재함에서 바로 펼쳐집니다.**
+  - **'지금' 칸 대신 iPhone과 같은 아잉이 화면이 있습니다.** 큰 아잉이 아래에 '지금 일'과 '예약'이 있습니다. 내가 할 일은 결재함, 미리 보기와 GitHub은 상태에서 봅니다.
+  - **자료를 열면 오른쪽이 넓어지고, 닫으면 돌아옵니다.**
+  - **기다리는 결재가 하나면 결재함에서 바로 펼쳐집니다.** 결재함에 펼친 결재는 대화에서 한 줄로 줄어 두 번 보이지 않습니다.
   - **단축키가 바뀌었습니다.** ⌘1~5로 칸을 고르고 ⌘6으로 입력칸에 갑니다.
   - **예전 기본 테마를 쓰던 Mac은 업데이트하면 한 번 '깔끔'으로 바뀝니다.** 예전 모습은 설정 → 일반 → 테마의 '보라 밤'에서 다시 고를 수 있습니다. 다른 테마를 쓰고 있었다면 바뀌지 않습니다.
 - **비서가 쓰는 AI의 사용 한도가 차면 다른 AI가 이어서 답합니다.** 한도가 풀리면 원래 AI로 돌아옵니다. 처음 한도가 찼을 때 그렇게 할지 한 번 묻고, 동의하면 다음부터는 묻지 않고 바꿉니다. 설정 → AI 모델의 '비서 AI 자동 전환'에서 켜고 끕니다. 앱과 Mac 서버가 모두 0.5.0이어야 합니다.
@@ -32,11 +34,17 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **대화 위쪽을 지나는 글이 시계나 아잉이와 겹쳐 읽히지 않습니다(iPhone).** 위로 갈수록 흐려지며 사라집니다. 대화 사이의 시각은 '오늘 오후 3:48'처럼 날짜와 함께 보입니다.
   - **아잉이를 꾸미는 화면이 따로 생겼습니다.** 큰 아잉이나 연필을 누르면 열립니다. 고르는 대로 큰 아잉이가 바로 바뀌고, 나를 부르는 이름도 여기서 정합니다.
 - **iPhone 앱을 누르면 빈 화면 대신 회색 아잉이가 바로 보입니다.** 아잉이와 뒤의 은은한 빛이 마지막으로 본 프로젝트의 아잉이 색으로 부드럽게 물든 다음 대화 위 제자리로 날아갑니다. 그동안 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 날아가지 않고 바로 내용이 보입니다.
+- **대화의 진행 카드를 누르면 그 일이 어떻게 되어 가는지 보입니다(iPhone, Mac).** 누가 지금 무엇을 하는지, 걸린 시간, 맡긴 때부터 끝날 때까지의 단계를 차례로 봅니다. 파일을 읽거나 명령을 실행한 자세한 단계는 접혀 있고 누르면 펼쳐집니다.
+  - **막힌 일은 이유와 할 일이, 끝난 일은 결과가 맨 위에 있습니다.** 내가 한 말과 시킨 일의 목록은 '맡긴 내용 보기'에 있습니다.
+  - **한 팀장이 여러 일을 함께 하고 있어 어느 일인지 가릴 수 없는 단계는 보이지 않습니다.** 앱과 Mac 서버가 모두 0.5.0이어야 합니다.
+- **비서의 긴 결과는 항목으로 나뉘어 보입니다(iPhone, Mac).** 제목이 둘 이상인 글은 요약과 항목 이름만 보이고, 누르면 그 항목이 열립니다. '이 항목으로 대화'를 누르면 그 항목에 답장할 수 있습니다. '전체 보기'에 원문이 그대로 있습니다.
+- **위쪽 대화를 읽는 동안 비서의 새 글이 오면 첫 줄이 보입니다.** 누르면 그 글로 갑니다.
 - **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac에서 대신 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. Mac에 설치된 인증 앱이 필요한 사이트는 Mac에서 직접 로그인합니다. 비밀번호는 저장하지 않습니다. 처음 쓸 때 전용 브라우저(약 200MB)를 구글에서 한 번 받습니다.
   - **로그인한 상태는 Mac에 남아 다음에도 쓰입니다.** 모든 프로젝트가 함께 씁니다. 설정 → 일반에서 한 번에 지울 수 있습니다.
   - **그 브라우저에서 이어서 일합니다.** 팀이 화면을 읽고, 누르고, 칸을 채우고, 끌어다 놓고, 여러 쪽의 목록을 한 번에 모으고, 파일을 받거나 올립니다. 올리는 파일은 작업 폴더 안의 것만이고, 비밀번호나 열쇠가 든 것으로 보이는 파일은 올리지 않습니다. 평소 쓰는 브라우저의 창과 로그인은 건드리지 않습니다.
   - **다 읽지 못했거나 결과를 확인하지 못했으면 그렇다고 말합니다.** 목록을 불러오다 실패하면 빠진 것이 있을 수 있다고 알리고, 누른 뒤 화면이 멈추면 다시 누르기 전에 됐는지부터 확인합니다.
   - **앱도 0.5.0으로 업데이트해야 로그인 카드가 보입니다.** 옛 앱에는 업데이트하라는 결재로 보입니다.
+- **GitHub 연결이 필요하면 대화창에서 바로 연결합니다.** 카드의 버튼을 누르면 나오는 코드를 GitHub 화면에 넣고 허용하면 됩니다. 연결되면 카드에 계정 이름이 보이고, 멈췄던 일이 이어집니다. 터미널에서 `gh auth login`을 실행하지 않아도 됩니다. 비밀번호는 GitHub 화면에만 입력하고, IAMCEO는 토큰을 읽거나 저장하지 않습니다. Mac에 GitHub CLI(`gh`)가 설치되어 있어야 하고, 앱도 0.5.0이어야 합니다.
 - **웹 일에 쓸 브라우저를 고릅니다.** 설정 → 일반에서 따로 설치할 것이 없는 IAMCEO 브라우저(기본), Mac에 설치된 Aside, 직접 정하기 가운데 고릅니다. 직접 정하면 적어 둔 이름의 브라우저를 팀이 쓰고, 로그인은 Mac에서 직접 합니다.
 
 비서와 일하기
@@ -490,8 +498,11 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 ### 0.5.0 — In progress
 
 - **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Team, Files, Status and Settings share the same colors and cards, in dark and light.
-  - **The right side now has five panels: Now, Inbox, Team, Files and Status.** Your team and your Mac used to share one panel; they are now separate, as on iPhone. Status opens with your AI usage limits at the top.
+  - **The right side now has five panels: your assistant, Inbox, Team, Files and Status.** Your team and your Mac used to share one panel; they are now separate, as on iPhone. Status opens with your AI usage limits at the top.
   - **Your chat no longer shifts when you switch panels.** All five are the same width, and the buttons sit right above them.
+  - **The Now panel is replaced by the same assistant screen as on iPhone.** Current work and scheduled requests sit below the large character. Your to-dos are in Inbox, and previews and GitHub are in Status.
+  - **Opening a file widens the right side; closing it brings the width back.**
+  - **A decision opened in Inbox shrinks to one line in the chat,** so you never see the same card twice.
   - **If only one decision is waiting, the Inbox opens it for you.**
   - **Keyboard shortcuts changed.** Press ⌘1–5 for the panels and ⌘6 for the message box.
   - **If your Mac used the old default theme, it switches to Clean once when you update.** To go back, choose Violet Night under Settings → General → Theme. If you were using another theme, nothing changes.
@@ -512,11 +523,17 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **Chat text no longer runs into the clock or Aing at the top of the screen (iPhone).** It blurs and fades as it scrolls up. Times between messages now include the day, like "Today 3:48 PM".
   - **Aing has its own edit page.** Tap the big Aing or the pencil to open it. The big Aing changes as you pick, and you can set what it calls you here too.
 - **A gray Aing is there as soon as you tap the iPhone app.** Instead of an empty screen, you see it and the soft light behind it take on the color of the Aing from the project you last had open. Then it flies to its place above the chat. The chat gets ready in the meantime. Tap the screen to go straight in. When you open the app from a notification or widget, or if Reduce Motion is on, Aing doesn't fly and the content appears right away.
+- **Tap a progress card in chat to see how the work is going (iPhone, Mac).** See who is doing what right now, how long it has taken, and each step from handoff to finish. Detailed steps, such as reading files or running commands, are folded; tap to open them.
+  - **Blocked work starts with the reason and what you can do. Finished work starts with the result.** Your original message and the list of things you asked for are under Your request.
+  - **When a lead is handling several requests at once and a step can't be tied to one of them, it isn't shown.** Requires 0.5.0 on both the app and the Mac server.
+- **Long results from your assistant are split into items (iPhone, Mac).** A message with two or more headings shows its summary and the item names; tap one to open it. Tap **Talk about this item** to reply to it. **Show all** has the original text.
+- **When your assistant writes while you're reading further up, you see the first line of the message.** Tap it to go there.
 - **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac signs in for you and the work picks up again. For app approvals or QR codes, view the page and tap through it. If a site needs an authentication app installed on your Mac, sign in on the Mac itself. Your password isn't saved. The first time, your Mac downloads a separate browser (about 200 MB) from Google.
   - **You stay signed in on your Mac.** Every project shares the sign-ins. Remove them all at once under Settings → General.
   - **The team keeps working in that browser.** Staff read pages, tap, fill in fields, drag and drop, collect lists that run over several pages, and download or upload files. They only upload files from the work folder, and never files that look like they contain passwords or keys. The windows and sign-ins of the browser you normally use aren't touched.
   - **Staff tell you when something is incomplete or unconfirmed.** If a list fails to load, they say items may be missing. If a page freezes after a tap, they check whether it went through before tapping again.
   - **Update the app to 0.5.0 to see the sign-in card.** Older apps show a decision asking you to update.
+- **Connect GitHub right from chat.** Press the button on the card, enter the code it shows on GitHub, and allow access. The card then shows your account name and the work picks up again. You no longer need to run `gh auth login` in Terminal. You enter your password only on GitHub, and IAMCEO doesn't read or store the token. Your Mac needs the GitHub CLI (`gh`), and the app must be 0.5.0 too.
 - **Choose the browser for web tasks.** Under Settings → General, pick the IAMCEO browser (default, nothing to install), Aside if it's on your Mac, or your own. If you choose your own, the team uses the browser you name and you sign in yourself on your Mac.
 
 Working with the assistant

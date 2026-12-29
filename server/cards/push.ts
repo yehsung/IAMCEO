@@ -2,7 +2,7 @@
 //
 // - 카드는 커밋 하나(target.sha)의 허락이다. 그 뒤에 커밋이 늘었어도 카드의 커밋만 올린다. 브랜치가 되감겨 그 커밋이 빠졌으면 올리지 않는다.
 // - GitHub 의 끝이나 저장소의 공개 여부가 카드와 달라졌으면 올리지 않고 카드를 다시 연다.
-// - 결과는 GitHub 에서 다시 읽어 정한다. GitHub 에 닿지 못했으면 카드를 다시 연다: 다시 눌러도 이미 올라간 것은 또 올리지 않는다.
+// - 결과는 GitHub 에서 다시 읽어 정한다. GitHub 에 닿지 못했으면 카드를 다시 연다: 다시 눌러도 이미 올라간 것은 또 올리지 않는다. 로그인이 풀린 것이면 GitHub 연결 카드도 함께 올린다.
 import { ERROR_CODES, type ErrorCode } from "../../shared/error-codes.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { formatSystem } from "../delivery-text.ts";
@@ -31,12 +31,12 @@ export async function uploadCard<K extends "push" | "pr">(link: GitHubLink, card
     if (repo !== target.repo) return ends.fail("github_repo_changed");
     if (!await link.stillThere(project, localBranch, target.sha)) return ends.moved(textRef("card.github_moved"));
     const open = await link.isPublic(repo);
-    if (open === null) return ends.again(textRef("card.github_offline"));
+    if (open === null) return ends.again(await link.lost(card.projectId, repo));
     if (open && target.public === false) return ends.moved(textRef("card.github_now_public"));
     sent = await link.upload(project, { repo, branch: target.branch, sha: target.sha, remoteSha: target.remoteSha });
   } catch (error) { if (error instanceof ApiError) return ends.fail(error.code, error.message); throw error; }
   if (sent.state === "done") return null;
-  if (sent.state === "offline") return ends.again(textRef("card.github_offline"));
+  if (sent.state === "offline") return ends.again(await link.lost(card.projectId, target.repo));
   return sent.state === "moved" ? ends.moved(textRef("card.github_moved")) : ends.fail("github_push_failed", `${ERROR_CODES.github_push_failed.ko} (${sent.line})`);
 }
 

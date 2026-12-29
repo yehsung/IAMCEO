@@ -25,6 +25,7 @@ import { geminiInjectDir, geminiMcpServerName } from "./gemini-inject.ts";
 import { validWindow } from "./context.ts";
 import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, CLAUDE_SUBSCRIPTION_ERROR, claudeHookTurn, claudeTailBaseline, readClaudeTurn, type ClaudeHookTurnState, type ClaudeTurnCursor, type ClaudeTurnError } from "./claude-turn.ts";
 import { defaultClaudeHome, findSessionFile } from "./session-files.ts";
+import type { SessionLog } from "./session-steps.ts";
 import { claudeSubagentWrittenAt, readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type CodexSubagentState, type SubagentReading } from "./subagents.ts";
 import { CoreError, coreRpc, coreSocketPath, type CoreHello, type CoreTerminal } from "./core-client.ts";
 import { CLI_NOT_INSTALLED, GEMINI_LAUNCH_LABEL, providerFor, providerLaunch, isProviderArgv, type CoreProvider, type ProviderBins } from "./providers.ts";
@@ -1558,6 +1559,11 @@ export class CoreRunner implements FullRunner {
     const state = track ? this.codexWatch.get(track)?.state : null;
     return track && state && !this.turnBusy(track) ? state : null;
   }
+  /** 이 팀장의 Claude 프로세스 번호. Claude 가 아니거나 모르면 null. */
+  claudePid(memberId: string): number | null {
+    const track = this.tracks.get(memberId);
+    return track && providerFor(track.member) === "claude" ? track.terminal.pid ?? null : null;
+  }
   /**
    * 11-16: 턴은 끝났고 Claude 가 띄운 뒤 작업 때문에만 core 가 working 인 팀장(claudeQuiet background)인가. 다른 까닭(입력 중·결과 모름·압축·
    * 정말 일하는 중)으로 바쁘면 false. 이 팀장은 입력을 받지만(isBusy false), 잠재우기·보관·CLI 바꾸기·설정 적용·압축은 그 작업을 죽이므로 하지 않는다.
@@ -2198,6 +2204,11 @@ export class CoreRunner implements FullRunner {
     if (!member.sessionId) return { kept: false, compacted: false };
     return cli === "gemini" ? traceEnvelope(cli, geminiTranscriptRoot(home), geminiTranscriptPath(home, member.sessionId), bundleMarker)
       : traceEnvelope(cli, join(home, cli === "claude" ? "projects" : "sessions"), this.sessionLogPath(member, member.sessionId), bundleMarker);
+  }
+  sessionLog(member: RunnerMember, sessionId: string): SessionLog | null {
+    const cli = providerFor(member), home = this.providerHome(member);
+    const path = cli === "gemini" ? geminiTranscriptPath(home, sessionId) : this.sessionLogPath(member, sessionId);
+    return path ? { cli, root: cli === "gemini" ? geminiTranscriptRoot(home) : join(home, cli === "claude" ? "projects" : "sessions"), path } : null;
   }
   private readonly goneEvidence = new Map<string, DeliveryEvidenceCursor>();
   /**

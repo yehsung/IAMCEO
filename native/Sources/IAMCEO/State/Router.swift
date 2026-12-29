@@ -190,6 +190,8 @@ final class Router {
     var requestBoardFocusID: String?
     /// 0.3.5: 요청 항목 시트(iPhone). 요청 카드의 '4가지 중 3 끝'과 결재 카드의 '보기'가 연다.
     var requestItems: RequestItemsSelection?
+    /// 0.5.0: 요청 하나의 과정 시트(iPhone, 세 칸이 아닌 Mac 화면).
+    var requestSteps: RequestItemsSelection?
     /// 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기·다르게 답하기, 결재함의 다르게 답하기).
     var decisionSheet: DecisionSheetSelection?
     /// 0.3.4: 기다리는 결재를 모아 답하는 시트(iPhone 비서 대화 오른쪽 위 '결재 N').
@@ -560,8 +562,8 @@ final class Router {
     /// 여기서 내릴 수 없으므로 대표가 닫을 때까지 기다렸다가 띄운다. 연결 확인 창이 기다리고 있으면 그 창이 먼저다.
     func presentRecord(_ selection: RecordSourceSelection) {
         recordWait?.cancel(); recordWait = nil
-        if !requestBoardSheet, !pendingDecisions, coveredBySheet() {
-            projectRules = nil; projectManagement = nil; secretaryCharacter = nil; ownerMemory = false; requestItems = nil; decisionSheet = nil
+        if !requestBoardSheet, !pendingDecisions, requestSteps == nil, coveredBySheet() {
+            projectRules = nil; projectManagement = nil; secretaryCharacter = nil; ownerMemory = false; requestItems = nil; requestSteps = nil; decisionSheet = nil
             terminalMemberID = nil; showSettings = false; secretaryMenu = false; recordSource = nil
             recordWait = Task { [weak self] in
                 while let self, self.coveredBySheet() || self.store?.pairingRequest != nil {
@@ -591,15 +593,24 @@ final class Router {
         if usesPhoneNavigation { requestItems = RequestItemsSelection(projectID: projectID, requestID: requestID) }
         else { openRequestBoard(focus: requestID) }
     }
+    /// 0.5.0: 요청 하나의 과정 열기(대화의 진행 카드). iPhone 은 시트, Mac 의 세 칸은 비서 칸의 한 겹. 과정을 모르는 서버에서는 요청판을 연다.
+    func openRequestSteps(projectID: String, requestID: String) {
+        guard store?.serverFeatures.requestSteps == true else { openRequestBoard(focus: requestID); return }
+        guard panels else { requestSteps = RequestItemsSelection(projectID: projectID, requestID: requestID); return }
+        cancelOpening()
+        arrive(.aing, from: nil)
+        nowRoute = .steps(requestID: requestID)
+        land(.home)
+    }
     /// 0.3.5: 항목 목록에서 글·자료·결재로 갈 때 그 목록이 든 시트를 닫는다(시트가 가리면 옮겨 간 화면이 보이지 않는다).
-    func leaveRequestItems() { requestItems = nil; requestBoardSheet = false; pendingDecisions = false }
+    func leaveRequestItems() { requestItems = nil; requestSteps = nil; requestBoardSheet = false; pendingDecisions = false }
 
     // MARK: 아잉이 화면(0.4.0)
 
     /// 첫 화면이 여는 시트가 위에 떠 있다. 가려진 아잉이는 움직이지 않는다.
     var sheetOverPhone: Bool {
         pendingDecisions || showSettings || showArchive || showNewProject || showNewMember || showPermissionChoice || terminalMemberID != nil || projectManagement != nil
-            || projectRules != nil || ownerMemory || recordSource != nil || requestItems != nil || decisionSheet != nil || requestBoardSheet
+            || projectRules != nil || ownerMemory || recordSource != nil || requestItems != nil || requestSteps != nil || decisionSheet != nil || requestBoardSheet
     }
 
     /// 예약 열기(그 예약의 줄을 보일 수 있다). iPhone 비서 틀은 아잉이 화면, Mac 의 세 칸은 비서 칸의 '예약'. 옛 화면의 예약은 설정에 있다.
@@ -648,11 +659,11 @@ final class Router {
         if how == .now { afterAingStage = nil; endAingStage(returned: false); return }
         if let then { afterAingStage = (navigationRevision, then) }
         // 시트가 내려가는 뒤에서 오므라들면 보이지 않으므로 흐려진다. 터미널은 스스로 닫힌다.
-        var covered = terminalMemberID != nil || pendingDecisions || requestItems != nil || decisionSheet != nil || secretaryCharacter != nil || ownerMemory || recordSource != nil || projectRules != nil
+        var covered = terminalMemberID != nil || pendingDecisions || requestItems != nil || requestSteps != nil || decisionSheet != nil || secretaryCharacter != nil || ownerMemory || recordSource != nil || projectRules != nil
         #if os(iOS)
         covered = covered || !PresentedSheets.isEmpty
         #endif
-        pendingDecisions = false; requestItems = nil; decisionSheet = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil; projectRules = nil
+        pendingDecisions = false; requestItems = nil; requestSteps = nil; decisionSheet = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil; projectRules = nil
         guard aingStageAttached else { finishAingStage(); return }
         guard aingStageExit == nil else { return }
         aingStageExit = covered ? .fading : .shrinking
@@ -750,7 +761,7 @@ final class Router {
         } else { decisionID = nil; memberID = nil; fileID = nil }
         chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
         showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil
-        requestBoardSheet = false; requestItems = nil; decisionSheet = nil; pendingDecisions = false; secretaryMenu = false
+        requestBoardSheet = false; requestItems = nil; requestSteps = nil; decisionSheet = nil; pendingDecisions = false; secretaryMenu = false
         if let screen = route.screen {
             if screen == .chat { openChat(nil) } else { phonePaths[screen] = []; go(screen) }
             navigationNotice = route.notice
@@ -795,7 +806,7 @@ final class Router {
     @discardableResult func closeSheets() -> Bool {
         let wasChoosingPermission = showPermissionChoice
         closeAingStage(.now)
-        terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
+        terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil; requestBoardSheet = false; requestItems = nil; requestSteps = nil; decisionSheet = nil
         pendingDecisions = false; secretaryMenu = false
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
         showArchive = false
@@ -845,7 +856,7 @@ final class Router {
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; directTarget = nil; terminalMemberID = nil
         phonePaths = [:]
         chatMessageID = nil; showNewMember = false; navigationNotice = nil
-        requestBoardFocusID = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil; recordSource = nil
+        requestBoardFocusID = nil; requestBoardSheet = false; requestItems = nil; requestSteps = nil; decisionSheet = nil; recordSource = nil
         pendingDecisions = false; secretaryMenu = false
         nowRoute = nil; panelOrigins = [:]; leavingPanel = nil
         // 칸은 그 프로젝트에서 마지막으로 둔 대로. 열던 알림이 있으면 아래 apply 가 그 칸으로 옮긴다.

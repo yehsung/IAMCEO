@@ -774,7 +774,7 @@ final class SecretaryChatTests: XCTestCase {
 #if os(macOS)
 /// 실제 창에 띄워 layoutProbe 자리를 모은다(PreReleaseCheckTests 의 방식).
 @MainActor
-private enum SecretaryProbe {
+enum SecretaryProbe {
     final class Box { var value: [String: CGRect] = [:] }
     static func frames<V: View>(_ view: V, size: CGSize, waitFor ids: [String]) async throws -> [String: CGRect] {
         let box = Box()

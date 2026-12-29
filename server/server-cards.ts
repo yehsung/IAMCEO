@@ -1,4 +1,4 @@
-// 0.4.0: 대표가 누르면 서버가 실행하는 카드(반영·올리기·PR·프로그램 켜기·입력칸 지우기·사이트 로그인). 명세는 0.4.0 의 1-6.
+// 0.4.0: 대표가 누르면 서버가 실행하는 카드(반영·올리기·PR·프로그램 켜기·입력칸 지우기·사이트 로그인·GitHub 연결). 명세는 0.4.0 의 1-6.
 // 새 Decision.kind 는 없다. 보통 결재에 server_cards 줄이 붙은 것이라 옛 앱에서도 그대로 답할 수 있다.
 //
 // 뒤 갈래가 카드 하나를 채우는 법
@@ -11,14 +11,14 @@
 // 4. recover 는 실행하던 중에 서버가 꺼졌을 때 결과로 확인한다(다시 실행하지 않는다). draft_clear 는 부르지 않고 failed 로 적는다.
 // 5. 서버가 스스로 결재에 답하거나 먼저 진행하는 기능(S2 등)은 has(decisionId) 인 카드를 뺀다.
 //
-// 6. site_login 은 답이 아니라 다른 길(routes/site-logins.ts)로 끝날 수 있다: 서버가 확인한 뒤 complete 를 부른다. 이 카드의 답에는 메모를 받지 않는다(refusesNote).
+// 6. site_login·github_connect 는 답이 아니라 다른 길(routes/site-logins.ts, github-connect.ts)로 끝날 수 있다: 서버가 확인한 뒤 complete 를 부른다. 이 카드들의 답에는 메모를 받지 않는다(refusesNote).
 //
 // 상태: asked(물음) → running(실행 중) → done·failed. 메모로 답한 카드는 asked 그대로 둔다: 전달하지 못해 다시 열리면 누를 수 있어야 한다. closed 는 서버가 거둔 카드다.
 // store.ts 가 이 파일을 부르므로 Store 는 타입으로만 쓴다. orchestrator.ts 는 부르지 않는다.
 import type { Database } from "bun:sqlite";
 import { isErrorCode, type ErrorCode } from "../shared/error-codes.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
-import type { AnswerReq, Decision, DecisionChange, DecisionOption, SiteLoginBy, SiteLoginCard, SiteLoginFields, SiteLoginViewOnly, WebBrowserChoice } from "../shared/types.ts";
+import type { AnswerReq, Decision, DecisionChange, DecisionOption, GithubConnectCard, SiteLoginBy, SiteLoginCard, SiteLoginFields, SiteLoginViewOnly, WebBrowserChoice } from "../shared/types.ts";
 import type { Baseline } from "./site-login/judge.ts";
 import type { NewDecision, Store } from "./store.ts";
 import { hostOf } from "./site-login/address.ts";
@@ -42,6 +42,8 @@ export interface ServerCardTargets {
    */
   site_login: { memberId: string; loginUrl: string; returnUrl?: string; origin: string; domain: string; from?: string; reason: string; newSite: boolean; fields: SiteLoginFields; viewOnly?: SiteLoginViewOnly;
     before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[]; turns?: Record<string, string[]>; pending?: boolean; /** 0.5.0: 로그인한 뒤에 대표가 로그인을 지우거나 브라우저를 바꿨다. */ forgotten?: boolean; /** 0.5.0: 이 로그인을 하는 브라우저. IAMCEO 브라우저면 칸이 없다. */ browser?: WebBrowserChoice };
+  /** 0.5.0: waiting·turns 는 site_login 과 같다. 기기 코드와 토큰은 여기에도 result 에도 적지 않는다(result 는 계정 이름뿐). */
+  github_connect: { memberId: string; waiting?: string[]; turns?: Record<string, string[]> };
 }
 export type ServerCardKind = keyof ServerCardTargets;
 export type ServerCardState = "asked" | "running" | "done" | "failed" | "closed";
@@ -87,9 +89,11 @@ export interface NewServerCard<K extends ServerCardKind> {
 }
 
 /** 대표만 답하는 카드. 비서가 대신 답하면 403 owner_only_card. merge 는 지금 길로 PM 에게 간다. */
-const OWNER_ONLY: ReadonlySet<ServerCardKind> = new Set(["push", "pr", "run_start", "draft_clear", "site_login"]);
+const OWNER_ONLY: ReadonlySet<ServerCardKind> = new Set(["push", "pr", "run_start", "draft_clear", "site_login", "github_connect"]);
 /** 대상이 달라지면 카드를 다시 여는 것. */
-const REOPENS: ReadonlySet<ServerCardKind> = new Set(["merge", "push", "pr", "site_login"]);
+const REOPENS: ReadonlySet<ServerCardKind> = new Set(["merge", "push", "pr", "site_login", "github_connect"]);
+/** 대표가 다른 화면에서 로그인하는 카드. 다시 열려도 묻는 것이 같고, 답에 메모를 받지 않는다. */
+const SIGN_INS: ReadonlySet<ServerCardKind> = new Set(["site_login", "github_connect"]);
 /** Decision.change 를 싣는 것. */
 const CHANGES: ReadonlySet<ServerCardKind> = new Set(["merge", "push", "pr"]);
 
@@ -172,8 +176,8 @@ export class ServerCards {
       return decision;
     }
     // 대상이 달라져 다시 연 카드는 지금 판을 보고 누른 답만 받는다. 판을 싣지 않은 답은 앞 대상을 보고 누른 것일 수 있다(두 기기가 함께 누름): decision_changed.
-    // site_login 은 다시 열려도 묻는 것이 같다(로그인됐는지). 판을 모르는 옛 앱이 막히지 않게 그대로 받는다.
-    if (card.errorCode === "server_card_changed" && card.kind !== "site_login" && !req.expectedVersion) req = { ...req, expectedVersion: "none" };
+    // 로그인 카드는 다시 열려도 묻는 것이 같다(로그인됐는지). 판을 모르는 옛 앱이 막히지 않게 그대로 받는다.
+    if (card.errorCode === "server_card_changed" && !SIGN_INS.has(card.kind) && !req.expectedVersion) req = { ...req, expectedVersion: "none" };
     const go = this.choice(decisionId, req) === this.store.requireDecision(decisionId).options[0]?.k;
     const { decision, changed } = this.store.transaction(() => {
       const answered = this.store.answerDecision(decisionId, req);
@@ -214,10 +218,12 @@ export class ServerCards {
 
   /** 메모나 첨부가 붙은 답을 받지 않는 카드인가: 비밀번호를 적기 쉬운 자리다. 답을 저장하기 전에 본다. */
   refusesNote(decisionId: string, req: Pick<AnswerReq, "note" | "fileIds" | "items">): boolean {
-    return (!!req.note?.trim() || !!req.fileIds?.length || !!req.items) && this.get(decisionId)?.kind === "site_login";
+    if (!req.note?.trim() && !req.fileIds?.length && !req.items) return false;
+    const card = this.get(decisionId);
+    return !!card && SIGN_INS.has(card.kind);
   }
 
-  /** 서버가 할 일을 이미 끝내고 결과까지 확인한 카드를 닫는다(site_login). 첫 선택지로 답한 것과 같다. 이미 답했거나 닫힌 카드면 아무것도 하지 않는다. */
+  /** 서버가 할 일을 이미 끝내고 결과까지 확인한 카드를 닫는다(site_login·github_connect). 첫 선택지로 답한 것과 같다. 이미 답했거나 닫힌 카드면 아무것도 하지 않는다. */
   complete(decisionId: string, result: unknown): boolean {
     return this.store.transaction(() => {
       const card = this.get(decisionId), decision = this.store.getDecision(decisionId);
@@ -246,6 +252,22 @@ export class ServerCards {
     const { origin, domain, from, reason, newSite, fields, viewOnly, browser } = card.target, by = (card.result as { by?: SiteLoginBy } | null)?.by;
     const state = card.state === "done" ? "done" : card.state === "running" ? "checking" : card.state === "asked" && open ? "asked" : "closed";
     return { origin, host: hostOf(origin), domain, ...(from ? { from } : {}), reason, by: who, ...(newSite ? { newSite: true as const } : {}), fields, ...(viewOnly ? { viewOnly } : {}), state, ...(state === "done" && by ? { doneBy: by } : {}), ...(browser ? { browser } : {}) };
+  }
+
+  /** Decision.githubConnect. */
+  githubConnectOf(decisionId: string, open: boolean): GithubConnectCard | null {
+    const card = this.get(decisionId);
+    if (card?.kind !== "github_connect") return null;
+    // running 은 옛 앱의 '연결했어요'를 확인하는 짧은 동안이다. 아직 연결된 것이 아니다.
+    const state = card.state === "done" ? "done" : card.state === "running" || card.state === "asked" && open ? "open" : "closed";
+    return { state, account: state === "done" ? (card.result as { account?: string } | null)?.account ?? null : null };
+  }
+
+  /** 대표가 이 카드에서 '하지 않기'를 고른 지 withinMs 안이고 그 뒤 이 프로젝트에 새로 말하지 않았는가. 그러면 같은 것을 다시 묻지 않는다. */
+  declinedLately(decisionId: string, withinMs: number, now: number): boolean {
+    const decision = this.store.getDecision(decisionId);
+    if (!decision?.answeredAt || decision.choice !== "skip" || now - Date.parse(decision.answeredAt) > withinMs) return false;
+    return !this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND at > ? LIMIT 1").get(decision.projectId, decision.answeredAt);
   }
 
   // ---- 다시 켜졌을 때 ----
@@ -330,7 +352,7 @@ export class ServerCards {
       }
       if (outcome.state === "changed") this.write(decisionId, card.kind === "draft_clear" ? "closed" : "failed", "server_card_changed");
       else this.write(decisionId, outcome.state, outcome.state === "failed" ? outcome.errorCode ?? null : null, outcome.result);
-      if (card.change) this.store.touchDecision(decisionId);
+      if (card.change || SIGN_INS.has(card.kind)) this.store.touchDecision(decisionId);
     });
   }
 }

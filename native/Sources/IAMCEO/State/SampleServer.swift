@@ -82,6 +82,9 @@ final class SampleServer: @unchecked Sendable {
     private var arrivalRetryFails = false
     /// 견본에 넣을 갈래. 시험은 seedSecretaryProject 전에 바꾼다.
     var siteLoginKinds = SampleSiteLogin.kinds(LaunchOptions.value(after: "--site-login"))
+    /// 0.5.0: GitHub 연결 카드의 견본(`--github-connect`)과 가짜 로그인. nil 이면 이 기능을 모르는 서버다. 시험은 seedSecretaryProject 전에 바꾼다.
+    var githubConnectKind = SampleGitHubConnect.launch
+    private var githubLogin = SampleGitHubConnect.Row()
     /// 0.5.0 웹 일에 쓸 브라우저의 견본(`--web-browser own|aside|missing|custom`): 그 Mac 에 Aside 가 있는가, 지울 로그인이 있는가. nil 이면 이 기능을 모르는 서버다.
     private var webBrowser: (aside: Bool, logins: Bool)?
     #endif
@@ -175,6 +178,11 @@ final class SampleServer: @unchecked Sendable {
         if opening == .assistant, let launch = PromoSample.launch { startPromo(launch, now: now) }
         if let arrival = SampleArrival.launch { arriveLocked(arrival, now: now) }
         if let sample = SampleAiSwitch.launch { showAiSwitchLocked(sample, now: now) }
+        if SampleResultCard.shows { postResultCardLocked(now: now) }
+        // 둘러보기에는 막힌 요청이 없다. 화면 견본(`--request-steps blocked`)에서만 하나를 막힌 것으로 바꾼다.
+        if opening == .assistant, let launch = SampleRequestSteps.launch, launch == .blocked {
+            moveOwnerRequest(launch.requestID, to: "blocked", closeNote: language == .en ? "No app password for the mailbox · please add one" : "메일 계정 앱 비밀번호가 없음 · 대표님이 앱 비밀번호를 넣어 주세요", now: now)
+        }
         #endif
     }
     deinit { SampleServerRegistry.shared.remove(id) }
@@ -240,6 +248,7 @@ final class SampleServer: @unchecked Sendable {
         guard s.count >= 3, s[0] == "api" else { return missing() }
         let versioned = request.value(forHTTPHeaderField: "X-IAMCEO-Contract") == "2"
         #if DEBUG
+        if path == "/api/github/login", githubConnectKind != nil { return gitHubLogin(method: method) }
         if s[1] == "site-logins" {
             return siteLogin(id: s[2], method: method, action: s.count > 3 ? s[3] : nil, query: query, input: input, request: request, body: body)
         }
@@ -383,6 +392,15 @@ final class SampleServer: @unchecked Sendable {
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             guard let items = requestItems[s[4]] else { return missing("request_not_found") }
             return Self.json(items)
+        case ("GET", "projects", 6) where s[3] == "requests" && s[5] == "steps", ("GET", "projects", 7) where s[3] == "requests" && s[5] == "steps":
+            // 0.5.0: 요청 하나의 과정과, 묶음 하나의 잔 단계.
+            guard let project = projects[s[2]] else { return missing("project_not_found") }
+            let board = ownerRequests[s[2]] ?? [:]
+            guard let request = Self.find(s[4], in: (board["open"] as? [Object] ?? []) + (board["closed"] as? [Object] ?? [])) else { return missing("request_not_found") }
+            let sample = SampleRequestSteps.build(request, messages: project.messages, members: project.state["members"] as? [Object] ?? [], language: language)
+            guard s.count == 7 else { return Self.json(sample.result) }
+            guard let rows = sample.work[s[6]] else { return missing("request_step_not_found") }
+            return Self.json(["steps": Array(rows.dropFirst(query["from"].flatMap(Int.init) ?? 0)), "next": NSNull()] as Object)
         case ("POST", "projects", 4) where s[3] == "tidy":
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             // 판 정리는 총괄에게 맡기는 일이다. 샘플에서는 맡겼다는 답만 한다(진행판은 그대로).
@@ -674,6 +692,10 @@ final class SampleServer: @unchecked Sendable {
         #if DEBUG
         SampleSiteLogin.add(siteLoginKinds, to: &seed, now: now, language: language)
         for kind in siteLoginKinds { siteLogins[SampleSiteLogin.decisionID(kind)] = SampleSiteLogin.row(kind, language: language) }
+        if let kind = githubConnectKind {
+            SampleGitHubConnect.add(kind, to: &seed, now: now, language: language)
+            githubLogin = SampleGitHubConnect.row(kind, language: language)
+        }
         #endif
         let pid = SampleSecretaryWorkspace.projectID
         if opening == .assistant, projects[pid] == nil { SampleStory.addUsage(to: &usage, summary: seed.summary, members: seed.state["members"] as? [Object] ?? [], now: now) }
@@ -708,6 +730,7 @@ final class SampleServer: @unchecked Sendable {
             if records { for name in ["ownerMemory", "recall", "projectMemory"] { flags[name] = true } }
             #if DEBUG
             if !siteLoginKinds.isEmpty, !siteLoginKinds.contains(.manual) { flags["siteLogin"] = true; flags["siteLoginView"] = true }
+            if githubConnectKind != nil { flags["githubConnect"] = true }
             #endif
             value["capabilities"] = flags
             capabilities = value
@@ -831,6 +854,18 @@ final class SampleServer: @unchecked Sendable {
         message["id"] = id; message["at"] = Self.timestamp(); message["attachments"] = [Any](); message["memory"] = nil; message["sources"] = nil
         project.messages.append(message)
         projects[projectID] = project
+    }
+    /// 0.5.0: 항목으로 나뉜 비서 글(SampleResultCard).
+    private func postResultCardLocked(now: Date) {
+        if projects[SampleSecretaryWorkspace.projectID] == nil { seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false) }
+        postAiSwitch(SampleResultCard.message(language: language), id: SampleResultCard.messageID, projectID: SampleSecretaryWorkspace.projectID)
+    }
+    /// 0.5.0: 위를 읽는 중에 온 비서의 새 글.
+    func postNewSample() {
+        lock.withLock {
+            postAiSwitch(SampleResultCard.newMessage(language: language), id: SampleResultCard.unreadID, projectID: SampleSecretaryWorkspace.projectID)
+            changed()
+        }
     }
     /// 상태를 바꾸고 실제 서버처럼 목록의 요약과 비서가 쓰는 AI 를 맞춘다.
     private func setAiSwitch(_ value: Object?, projectID: String) {
@@ -1018,6 +1053,26 @@ final class SampleServer: @unchecked Sendable {
         case .refuse(let code, let status): return fail(code, status: status)
         case .lost: return Reply(status: 0)
         }
+    }
+
+    // MARK: 0.5.0 GitHub 연결 견본
+
+    private func gitHubLogin(method: String) -> Reply {
+        let (login, connected) = SampleGitHubConnect.answer(&githubLogin, method: method)
+        if connected, let (pid, index) = decisionIndex(SampleGitHubConnect.decisionID), var project = projects[pid],
+           var list = project.state["decisions"] as? [Object], list[index]["status"] as? String == "open" {
+            let now = Self.timestamp()
+            list[index]["githubConnect"] = ["state": "done", "account": SampleGitHubConnect.account]
+            list[index]["status"] = "delivered"; list[index]["choice"] = "done"
+            list[index]["answeredAt"] = now; list[index]["deliveredAt"] = now; list[index]["updatedAt"] = now
+            project.state["decisions"] = list
+            if let note = project.messages.last(where: { $0["memberId"] as? String == SampleSecretaryWorkspace.secretaryID }) {
+                project.messages.append(SampleGitHubConnect.connected(note, at: now, language: language))
+            }
+            projects[pid] = project
+            changed()
+        }
+        return Self.json(login)
     }
     #endif
 

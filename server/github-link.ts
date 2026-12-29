@@ -1,4 +1,5 @@
 // 0.4.0(S7): 프로젝트를 GitHub 저장소와 잇는다. 올리기·PR 은 대표가 누른 카드(cards/push.ts·cards/pr.ts)로만 한다. 명세는 0.4.0 의 2-7.
+// 로그인되어 있지 않으면 대표에게 연결 카드를 올린다(github-connect.ts).
 //
 // - 로그인은 gh 의 것을 그대로 쓴다. `gh auth token` 을 부르지 않고 토큰을 읽거나 적지 않는다.
 // - 올리는 주소는 서버가 만든다. git 설정(url.*.insteadOf·pushInsteadOf)이 다른 곳으로 바꾸면 멈춘다.
@@ -17,6 +18,7 @@ import { pushCardHandler } from "./cards/push.ts";
 import { bracketed } from "./delivery-text.ts";
 import { awaitDoneTurnEnd, BUSY_MARKERS, changedPaths, clip, countOf, ignoredOnDisk, inspectMerge, linkedRequests, RISK_NAMES, type MergeCtx } from "./flows/worktree-merge.ts";
 import { captureGh, ghExecutable, type GhResult } from "./gh-run.ts";
+import { GithubConnect, type GithubConnectTimings, tokenVariable } from "./github-connect.ts";
 import type { GitHubNote } from "./github-context.ts";
 import { GitHubWatch, type TargetRow } from "./github-watch.ts";
 import { flowOn, FlowRefused, projectFlows, savedFlow, V040_READY } from "./project-flow.ts";
@@ -91,6 +93,11 @@ export interface GitHubHost {
   /** 시스템 글 하나. */
   tell(memberId: string, text: string, wake: boolean): void;
   asked(lead: Member, decision: Decision): void;
+  /** 0.5.0: GitHub 연결 카드를 올렸다. inTurn 이 거짓이면 직원의 턴이 아니라 대표가 누른 일이 막힌 것이다. */
+  askedConnect(member: Member, decision: Decision, inTurn: boolean): void;
+  /** 0.5.0: 기다리던 직원을 깨운다. turns 는 그 직원이 부탁한 실행들. */
+  wake(memberId: string, text: string, turns: readonly string[]): void;
+  loginTimings?: GithubConnectTimings;
   requireInProject(projectId: string, ref: string): Member;
   sendOwner(projectId: string, req: { id: string; text: string; targetMemberId: string | null; note?: string }, note: GitHubNote): Promise<Message>;
   now?: () => number;
@@ -105,11 +112,15 @@ export type MadePr = { number: number } | { refused: string } | "unknown";
 type Synced = { base: boolean; worktree: boolean; note?: string };
 export interface GitHubToolArgs { action: "push" | "pr" | "status"; member?: string; title?: string; summary?: string; issue?: number }
 const refuse = (code: ErrorCode, text: string = ERROR_CODES[code].ko, status = 409) => new ApiError(status, text, code);
+/** 이 Mac 의 gh 가 로그인되어 있지 않아 못 한 것. 직원의 도구와 카드에서는 대표에게 연결 카드를 올린다. */
+class SignedOut extends ApiError {}
 const encodeRef = (branch: string) => branch.split("/").map(encodeURIComponent).join("/");
 export const pullUrl = (repo: string, number: number) => `https://github.com/${repo}/pull/${number}`;
 
 export class GitHubLink {
   readonly watch: GitHubWatch;
+  /** 0.5.0: 이 Mac 의 GitHub 로그인과 연결 카드. */
+  readonly connect: GithubConnect;
   private readonly store: Store;
   /** 그만 지켜보는 PR 을 마지막으로 다시 읽은 때. */
   private readonly reread = new Map<string, number>();
@@ -118,6 +129,10 @@ export class GitHubLink {
   constructor(readonly host: GitHubHost) {
     this.store = host.store;
     this.watch = new GitHubWatch(this);
+    this.connect = new GithubConnect({ store: host.store, env: host.env, gh: () => this.gh(), writable: () => host.writable(), asked: host.askedConnect, tell: host.wake,
+      account: async () => { const { ok, status, body } = await this.api(["user"]); return { login: ok && typeof body?.login === "string" ? body.login : null, out: status === 401 }; },
+      now: () => this.now(), ...(host.loginTimings ? { timings: host.loginTimings } : {}) });
+    this.connect.onConnected(() => this.health.clear());
     const flows = projectFlows(this.store), cards = serverCards(this.store);
     flows.checkGitHub = project => this.check(project);
     flows.onChange((projectId, before, after) => {
@@ -125,6 +140,7 @@ export class GitHubLink {
       if (after.github) { this.watch.resume(projectId); return; }
       this.watch.pause(projectId);
       for (const kind of ["push", "pr"] as const) for (const card of cards.list(kind, projectId)) cards.withdraw(card.decisionId, textRef("card.github_off"));
+      this.connect.withdraw(projectId);
     });
     // 기능이 안 되는 서버에는 카드도 없다.
     if (!V040_READY.github) return;
@@ -186,13 +202,27 @@ export class GitHubLink {
     const value = (async (): Promise<Health> => {
       if (!this.gh() || !this.tool("git")) return { problem: "not_installed", public: null, name: null };
       const { ok, status, body } = await this.api([`repos/${repo}`]);
+      if (ok) this.connect.noticed();
       if (ok && typeof body?.full_name === "string") return { problem: body.permissions?.push === true && !body.archived ? null : "no_permission", public: body.private === false, name: body.full_name };
       return { problem: status === 401 ? "signed_out" : status === 403 || status === 404 || status === 451 ? "no_permission" : "offline", public: null, name: null };
     })();
     this.health.set(key, { at: this.now(), value });
     return value;
   }
-  private problem(health: Health): ApiError | null { return health.problem ? refuse("github_not_ready", this.say(textRef(PROBLEMS[health.problem]))) : null; }
+  private problem(health: Health): ApiError | null {
+    if (health.problem === "signed_out") return new SignedOut(409, this.signedOut(), "github_not_ready");
+    return health.problem ? refuse("github_not_ready", this.say(textRef(PROBLEMS[health.problem]))) : null;
+  }
+  /** 환경 값의 토큰이 맞지 않는 것이면 앱에서 연결해도 풀리지 않는다. 그 까닭까지 말한다. */
+  private signedOut(): string {
+    const name = tokenVariable(this.host.env);
+    return name ? `${this.say(textRef("github.signed_out_env"))} ${this.say(textRef("github.login_env", { name }))}` : this.say(textRef("github.signed_out"));
+  }
+  /** 대표가 누른 카드가 GitHub 에 닿지 못했다. 로그인이 풀린 것이면 연결 카드도 올린다. 카드에 적을 까닭을 준다. */
+  async lost(projectId: string, repo: string): Promise<ServerTextRef> {
+    const lead = this.store.getConductor(projectId), out = (await this.look(repo, true)).problem === "signed_out";
+    return textRef(out && lead && this.connect.ask(lead, false) !== null ? "card.github_signed_out" : "card.github_offline");
+  }
 
   /** 설정을 켤 때의 검사(project-flow.ts). 저장소 이름을 준다. */
   private async check(project: Project): Promise<string> {
@@ -206,7 +236,8 @@ export class GitHubLink {
     try { ({ repo } = await this.origin(project)); } catch (error) { throw new FlowRefused("github_not_ready", (error as Error).message); }
     if (!repo) throw no(textRef("github.no_origin"));
     const health = await this.look(repo, true);
-    if (health.problem) throw no(textRef(PROBLEMS[health.problem]));
+    const problem = this.problem(health);
+    if (problem) throw new FlowRefused("github_not_ready", problem.message);
     if (!sameRepo(health.name, repo)) throw no(textRef("github.renamed", { repo: health.name! }));
     return health.name!;
   }
@@ -298,7 +329,14 @@ export class GitHubLink {
   // ---- 도구 ----
   /** github 도구(총괄·PM). */
   async run(lead: Member, input: GitHubToolArgs): Promise<string> {
-    if (input.action === "status") return this.statusText(lead.projectId);
+    try { return await this.act(lead, input); } catch (error) {
+      const asked = error instanceof SignedOut ? this.connect.ask(lead) : null;
+      if (asked === null) throw error;
+      return asked;
+    }
+  }
+  private async act(lead: Member, input: GitHubToolArgs): Promise<string> {
+    if (input.action === "status") return this.statusText(lead);
     if (this.store.requireProject(lead.projectId).archived) throw refuse("ask_project_archived");
     const clean = (text: string | undefined) => stripControls(text ?? "").trim();
     const args = { ...input, title: clean(input.title).replace(/\s+/g, " "), summary: clean(input.summary) };
@@ -493,10 +531,13 @@ export class GitHubLink {
       if (pull !== "offline" && pull.state !== "open") this.watch.ended(projectId, repo, pull);
     }));
   }
-  private async statusText(projectId: string): Promise<string> {
+  private async statusText(lead: Member): Promise<string> {
+    const { projectId } = lead;
     const { repo, public: open, problem, targets } = await this.status(projectId);
     if (!repo) throw refuse("github_not_ready", this.say(textRef("github.off")));
-    const head = `${repo} (${open === null ? "?" : open ? "public" : "private"})${problem ? ` · ${this.say(textRef(PROBLEMS[problem]))}` : ""}`;
+    const asked = problem === "signed_out" ? this.connect.ask(lead) : null;
+    if (asked !== null) return `${repo} · ${asked}`;
+    const head = `${repo} (${open === null ? "?" : open ? "public" : "private"})${problem ? ` · ${problem === "signed_out" ? this.signedOut() : this.say(textRef(PROBLEMS[problem]))}` : ""}`;
     // 검사 이름과 PR 제목은 GitHub 에서 온 글이라 한 줄로 묶어 싣는다.
     return [head, ...targets.map(t => `- ${t.kind === "pr" ? `PR #${t.number}` : t.branch}: ${t.noChecks ? "no checks" : t.state}${t.failed.length ? ` (${t.failed.map(f => bracketed(f.name)).join(", ")})` : ""}${t.threads ? `, threads ${t.threads}` : ""}${t.url ? ` ${t.url}` : ""}`),
       ...(targets.length ? [] : [this.say(textRef("github.no_targets"))])].join("\n");
@@ -551,7 +592,11 @@ export class GitHubLink {
   /** PR 이 GitHub 에서 합쳐진 뒤 프로젝트 폴더와 그 작업본을 맞춘다. 앞으로만 옮기고, 커밋 안 한 것이 있으면 하지 않는다. */
   async syncBase(projectId: string, targetId: string): Promise<Synced> {
     let row = this.watch.require(projectId, targetId);
-    const { project, repo } = await this.ready(projectId), early = () => refuse("github_sync_blocked", this.say(textRef("github.sync_not_merged")));
+    const { project, repo } = await this.ready(projectId).catch(error => {
+      const lead = error instanceof SignedOut ? this.store.getConductor(projectId) : null;
+      if (lead) this.connect.ask(lead, false);
+      throw error;
+    }), early = () => refuse("github_sync_blocked", this.say(textRef("github.sync_not_merged")));
     if (row.kind !== "pr" || !row.number) throw early();
     if (row.state !== "merged" && row.repo === repo) {
       // 지켜보기가 아직 보지 못했을 수 있다.

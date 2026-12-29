@@ -1149,7 +1149,7 @@ enum MarkdownBlock: Equatable {
         return result
     }
 
-    private static func heading(_ line: String) -> MarkdownBlock? {
+    static func heading(_ line: String) -> MarkdownBlock? {
         let hashes = line.prefix { $0 == "#" }.count
         guard (1...6).contains(hashes), line.dropFirst(hashes).hasPrefix(" ") else { return nil }
         var title = line.dropFirst(hashes + 1).trimmingCharacters(in: .whitespaces)
@@ -1158,13 +1158,13 @@ enum MarkdownBlock: Equatable {
         return .heading(hashes, title.trimmingCharacters(in: .whitespaces))
     }
 
-    private static func isRule(_ line: String) -> Bool {
+    static func isRule(_ line: String) -> Bool {
         let compact = line.replacingOccurrences(of: " ", with: "")
         guard compact.count >= 3, let first = compact.first, "-*_".contains(first) else { return false }
         return compact.allSatisfy { $0 == first }
     }
 
-    private static func listItem(_ raw: String) -> MarkdownListItem? {
+    static func listItem(_ raw: String) -> MarkdownListItem? {
         let indent = raw.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 2 : 1) }
         let line = raw.trimmingCharacters(in: .whitespaces)
         let level = min(indent / 2, 4)

@@ -11,6 +11,7 @@ struct GitHubCloneView: View {
     @State private var parent = ""
     @State private var showLocationPicker = false
     @State private var loading = true
+    @State private var reloading = false
     @State private var cloning = false
     @State private var error: String?
     @State private var jobID: String?
@@ -107,6 +108,18 @@ struct GitHubCloneView: View {
                     .background(CE.sheetFill(CE.wash.opacity(CE.borderless ? 0.04 : 0.025)), in: shape)
                     .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
                 }
+            } else if repositories?.problem == .signedOut, store.offersGitHubConnect {
+                VStack(alignment: .leading, spacing: 8) {
+                    GitHubConnectBox(place: "clone", showsTitle: true) { await reloadRepositories() }
+                    Text("연결하면 여기에 내 저장소가 보여요. 아래에 주소를 직접 입력해도 돼요.").font(SetupFont.hint).foregroundStyle(CE.ink2)
+                        .lineSpacing(SetupFont.hintLeading).fixedSize(horizontal: false, vertical: true)
+                }
+            } else if let problem = repositories?.problem, problem != .signedOut {
+                // 연결로 풀리지 않는 까닭: gh 가 없거나 목록만 읽지 못했다.
+                InlineNotice(tone: .accent, icon: "info.circle", title: String(localized: "내 저장소 목록을 볼 수 없습니다"),
+                             detail: problem == .notInstalled ? String(localized: "메인 컴퓨터에 GitHub CLI(gh)가 없어요. 설치한 뒤 다시 확인해 주세요.")
+                                 : String(localized: "잠시 뒤 다시 확인해 주세요. 아래에 주소를 직접 입력해도 돼요."),
+                             actionTitle: String(localized: "다시 확인"), action: { Task { await reloadRepositories() } }, actionDisabled: reloading)
             } else {
                 InlineNotice(tone: .accent, icon: "info.circle", title: String(localized: "내 저장소 목록을 볼 수 없습니다"),
                              detail: String(localized: "서버 컴퓨터에서 GitHub CLI(gh)로 로그인하면 여기에 목록이 보입니다. 아래에 주소를 직접 넣어 가져올 수 있습니다."))
@@ -191,12 +204,24 @@ struct GitHubCloneView: View {
         .accessibilityLabel("\(repository.nameWithOwner)\(repository.visibility == "PRIVATE" ? String(localized: ", 비공개") : "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+    /// GitHub 에 연결했거나 '다시 확인'을 눌렀다. 목록만 다시 읽고 고른 위치와 적은 주소는 그대로 둔다. 읽지 못하면 그 까닭과 다시 읽는 단추가 남는다.
+    private func reloadRepositories() async {
+        guard !reloading else { return }
+        reloading = true; error = nil
+        defer { reloading = false }
+        do {
+            let next = try await store.githubRepositories()
+            repositories = next
+            // 연결했는데도 로그인이 없다고 한다: '연결됨'에 머물지 않고 다시 연결할 수 있게 한다.
+            if next.problem == .signedOut { store.githubConnect.forget("clone") }
+        } catch { repositories = GitHubRepositories(available: false, problem: .failed); self.error = friendlyLoadError(error, what: "저장소", verb: "읽지") }
+    }
     private func load() async {
         loading = true; error = nil
         defer { loading = false }
         do { repositories = try await store.githubRepositories() }
         catch let issue as APIError where issue.status == 404 { repositories = GitHubRepositories(available: false) }
-        catch { repositories = GitHubRepositories(available: false); self.error = friendlyLoadError(error, what: "저장소", verb: "읽지") }
+        catch { repositories = GitHubRepositories(available: false, problem: .failed); self.error = friendlyLoadError(error, what: "저장소", verb: "읽지") }
         do {
             switch try await store.preferredFolder(forClone: true) {
             case .listing(let location): parent = location.path

@@ -17,7 +17,8 @@ export function githubRepo(input: string): string {
   return `${match[1]}/${name}`;
 }
 interface Repo { nameWithOwner: string; description: string | null; visibility: string; updatedAt: string; url: string }
-type Listing = { available: boolean; reason?: string; repos: Repo[] };
+/** problem(0.5.0)은 목록이 없는 까닭이다. 앱이 signed_out 일 때만 계정 연결을 권한다. */
+type Listing = { available: boolean; problem?: "not_installed" | "signed_out" | "failed"; reason?: string; repos: Repo[] };
 type Job = { status: "running" | "done" | "failed"; path?: string; error?: string };
 type Stage = { path: string; identity: Stats; parent: string; local: boolean };
 const LIMIT = 2 * 1024 ** 3, MIN_FREE = 5 * 1024 ** 3;
@@ -158,24 +159,29 @@ export class GitHub {
   }
   private async load(): Promise<Listing> {
     const gh = this.executable("gh");
-    if (!gh) return { available: false, reason: "GitHub CLI(gh)가 설치되지 않았습니다", repos: [] };
+    if (!gh) return { available: false, problem: "not_installed", reason: "GitHub CLI(gh)가 설치되지 않았습니다", repos: [] };
     try {
       await this.run([gh, "auth", "status"]);
-    } catch { return { available: false, reason: "GitHub CLI(gh)로 로그인해 주세요", repos: [] }; }
+    } catch { return { available: false, problem: "signed_out", reason: "GitHub CLI(gh)로 로그인해 주세요", repos: [] }; }
     try {
       const raw: unknown = JSON.parse(await this.run([gh, "repo", "list", "--limit", "100", "--json", "nameWithOwner,description,visibility,updatedAt,url"], true));
       if (!Array.isArray(raw)) throw new Error("invalid list");
       const repos = raw.filter((r): r is Repo => r && typeof r.nameWithOwner === "string" && typeof r.updatedAt === "string" && typeof r.visibility === "string" && typeof r.url === "string" && (r.description === null || typeof r.description === "string"));
       repos.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return { available: true, repos };
-    } catch { return { available: false, reason: "저장소 목록을 불러올 수 없습니다", repos: [] }; }
+    } catch { return { available: false, problem: "failed", reason: "저장소 목록을 불러올 수 없습니다", repos: [] }; }
   }
+  /** GitHub 에 연결됐다. 앞에 읽어 둔 '로그인해 주세요'와, 그때 시작해 아직 읽는 중인 답을 버린다. */
+  forget(): void { this.cache = undefined; this.listing = undefined; }
   async repos(query = ""): Promise<Listing> {
-    if (!this.cache || Date.now() >= this.cache.until) {
-      this.listing ??= this.load().then(value => { this.cache = { until: Date.now() + 60_000, value }; return value; }).finally(() => { this.listing = undefined; });
-      await this.listing;
+    let value = this.cache && Date.now() < this.cache.until ? this.cache.value : null;
+    if (!value) {
+      if (!this.listing) {
+        const reading: Promise<Listing> = this.listing = this.load().then(value => { if (this.listing === reading) this.cache = { until: Date.now() + 60_000, value }; return value; })
+          .finally(() => { if (this.listing === reading) this.listing = undefined; });
+      }
+      value = await this.listing;
     }
-    const value = this.cache!.value;
     return { ...value, repos: value.repos.filter(r => r.nameWithOwner.toLocaleLowerCase().includes(query.toLocaleLowerCase())) };
   }
   async clone(input: { repo: string; parent: string; name?: string }): Promise<{ jobId: string }> {

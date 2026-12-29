@@ -7,6 +7,8 @@ import type { ExecutionJournal, Store } from "./store.ts";
 
 /** 보고 보완 글이 잇는 앞 실행(Store.hasReportMessage 와 같은 표지). */
 const SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의/;
+/** 보고 보완 글이면 그 글이 잇는 실행의 번호. */
+export const supplementSource = (text: string): string | null => SUPPLEMENT_SOURCE.exec(text)?.[1] ?? null;
 /** chainDeliveryIds 가 앞 실행을 거슬러 올라가는 단계 한도(결재 답 → 그 결재를 연 실행 → … 가 끝없이 이어지지 않게). */
 const TURN_CHAIN_MAX = 6;
 
@@ -27,6 +29,14 @@ export function executionAt(store: Store, memberId: string, at: string): Executi
   return row ? store.getExecutionJournal(row.run_id) : null;
 }
 
+/** 한 사람이 같은 로그인을 부탁한 실행을 이만큼 적는다. */
+const ASKED_TURNS_MAX = 20;
+/** 로그인 카드의 turns 에 이 사람의 지금 실행을 더한다. 더할 것이 없으면 받은 것 그대로다. */
+export function askedTurns(store: Store, memberId: string, turns: Record<string, string[]>): Record<string, string[]> {
+  const run = executionAt(store, memberId, new Date().toISOString())?.runId, had = turns[memberId] ?? [];
+  return run && !had.includes(run) ? { ...turns, [memberId]: [...had, run].slice(-ASKED_TURNS_MAX) } : turns;
+}
+
 /** 이 실행들에 실린 전달과, 보고 보완·결재 답·맡긴 일의 끝·기다리던 로그인으로 그 실행들이 이어 가는 앞 실행의 전달(flows/secretary.ts turnDeliveryIds 의 몸). 실행을 닫은 뒤면 부르는 쪽이 그 턴의 전달을 준다. */
 export function chainDeliveryIds(store: Store, memberId: string, runs: readonly Pick<ExecutionJournal, "runId" | "deliveryIds">[]): Set<string> {
   const member = { id: memberId };
@@ -42,7 +52,7 @@ export function chainDeliveryIds(store: Store, memberId: string, runs: readonly 
       let before: (ExecutionJournal | null)[] = [];
       if (delivery?.kind === "system") {
         // 0.5.0: 맡긴 일이 끝나거나 기다리던 로그인·브라우저가 돼 깨운 글이면 그 일을 맡기거나 부탁한 실행을 잇는다.
-        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1];
+        const source = supplementSource(delivery.text);
         before = (source ? [source] : wokenTurns(store, delivery)).map(id => store.getExecutionJournal(id));
       } else if (delivery?.kind === "answer" && (delivery.refType === "decision" || partialAnswerOf(delivery))) {
         const decision = store.getDecision(partialAnswerOf(delivery)?.decisionId ?? delivery.refId ?? "");

@@ -33,14 +33,21 @@ struct NowPanel: View {
     @State private var height: CGFloat = 800
 
     private var tab: Binding<AingStage.Tab> {
-        Binding(get: { router.nowRoute == nil ? .now : .schedules }, set: { router.nowRoute = $0 == .now ? nil : .schedules(focus: nil) })
+        Binding(get: { if case .schedules = router.nowRoute { .schedules } else { .now } }, set: { router.nowRoute = $0 == .now ? nil : .schedules(focus: nil) })
     }
 
     var body: some View {
+        SidePanelStack(open: Self.stepsRequest(router.nowRoute), ceiling: false) { stage } detail: { RequestStepsLayer(requestID: $0) }
+    }
+
+    /// 과정을 연 요청. 다른 요청이면 다른 한 겹이다.
+    static func stepsRequest(_ route: NowRoute?) -> String? { if case .steps(let id) = route { id } else { nil } }
+
+    private var stage: some View {
         let layout = AingStageLayout(size: CGSize(width: SidePanel.seat, height: height), top: 6, bottom: 0)
         let shown: AingStage.Tab = store.serverSchedules ? tab.wrappedValue : .now
         // 구분 단추와 목록 사이의 14 는 목록 안에 있다. 위 끝이 스러지는 자리(PanelCeiling)가 첫 카드에 걸리지 않게.
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             AingStageHead(tab: tab).padding(.top, layout.under + 8)
             ZStack(alignment: .top) {
                 if shown == .schedules { SchedulePanelList().contentMargins(.top, 10, for: .scrollContent).transition(.opacity) } else { now.transition(.opacity) }
@@ -82,6 +89,23 @@ struct SchedulesLoading: ViewModifier {
     @Environment(AppStore.self) private var store
     func body(content: Content) -> some View {
         content.task(id: "\(store.scheduleReloadKey ?? "-")|\(store.connectionStatus == .connected)") { await store.syncSchedules() }
+    }
+}
+
+/// 0.5.0: 대화의 진행 카드를 누르면 여는 요청 하나의 과정.
+private struct RequestStepsLayer: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let requestID: String
+    var body: some View {
+        VStack(spacing: 0) {
+            SidePanelBar(back: SidePanel.aing.title, title: store.requestBoard.request(requestID)?.summary ?? RequestStepsText.title, onBack: { router.leavePanelDetail() }) { EmptyView() }
+            ScrollView {
+                if let project = store.selectedProjectID {
+                    RequestStepsView(projectID: project, requestID: requestID).panelEdge().padding(.top, 8).padding(.bottom, 24)
+                }
+            }
+        }
     }
 }
 #endif

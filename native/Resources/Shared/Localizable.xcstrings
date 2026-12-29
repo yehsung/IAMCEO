@@ -44736,6 +44736,644 @@
         }
       }
     },
+    "로그인됨" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed in"
+          }
+        }
+      }
+    },
+    "연결하면 여기에 내 저장소가 보여요. 아래에 주소를 직접 입력해도 돼요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once it's connected, your repositories appear here. You can also enter an address below."
+          }
+        }
+      }
+    },
+    "설정은 아직 저장되지 않았어요. ‘저장’을 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your settings haven't been saved yet. Press Save again."
+          }
+        }
+      }
+    },
+    "잠시 뒤 다시 확인해 주세요. 아래에 주소를 직접 입력해도 돼요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check again in a moment. You can also enter an address below."
+          }
+        }
+      }
+    },
+    "GitHub 계정을 연결해 주세요. 로그인은 GitHub 화면에서 하고, 비밀번호는 IAMCEO에 보이지 않아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your GitHub account. You sign in on GitHub's own page, and IAMCEO never sees your password."
+          }
+        }
+      }
+    },
+    "GitHub 화면에 이 코드를 붙여 넣고 허용해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste this code on the GitHub page and authorize it."
+          }
+        }
+      }
+    },
+    "코드 복사하고 GitHub 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy code and open GitHub"
+          }
+        }
+      }
+    },
+    "GitHub 다시 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open GitHub again"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 못했어요. 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't connect to GitHub. Connect again"
+          }
+        }
+      }
+    },
+    "코드를 쓸 수 있는 시간이 지났어요. 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code has expired. Connect again"
+          }
+        }
+      }
+    },
+    "서버에 연결되지 않아요. 다시 이어지면 결과를 보여 드릴게요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't reach the server. The result will appear once it's back"
+          }
+        }
+      }
+    },
+    "GitHub 주소가 달라서 열지 않았어요. 그만두고 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub address didn't match, so it wasn't opened. Cancel and connect again"
+          }
+        }
+      }
+    },
+    "지금은 이 서버에서 GitHub에 연결할 수 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can't connect GitHub on this server right now."
+          }
+        }
+      }
+    },
+    "연결하지 않기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't connect"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 않음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub not connected"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 않고 진행할까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue without connecting GitHub?"
+          }
+        }
+      }
+    },
+    "GitHub가 필요한 일은 빼고 진행할게요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'll carry on without the parts that need GitHub."
+          }
+        }
+      }
+    },
+    "GitHub에서 코드를 받는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting a code from GitHub"
+          }
+        }
+      }
+    },
+    "연결됐는지 확인하는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the connection"
+          }
+        }
+      }
+    },
+    "일회용 코드" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-time code"
+          }
+        }
+      }
+    },
+    "연결한 계정 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected account %@"
+          }
+        }
+      }
+    },
+    "GitHub 계정 연결" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 연결"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect GitHub"
+          }
+        }
+      }
+    },
+    "이 항목으로 대화" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk about this item"
+          }
+        }
+      }
+    },
+    "답장할 항목: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replying to: %@"
+          }
+        }
+      }
+    },
+    "답장 표시 빼기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the reply mark"
+          }
+        }
+      }
+    },
+    "새 글: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New message: %@"
+          }
+        }
+      }
+    },
+    "누르면 그 글로 가요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes to that message"
+          }
+        }
+      }
+    },
+    "과정 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steps"
+          }
+        }
+      }
+    },
+    "이 일의 과정 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the steps for this work"
+          }
+        }
+      }
+    },
+    "맡긴 내용 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your request"
+          }
+        }
+      }
+    },
+    "과정을 불러오는 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading steps"
+          }
+        }
+      }
+    },
+    "과정을 불러오지 못했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load the steps"
+          }
+        }
+      }
+    },
+    "작업 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working"
+          }
+        }
+      }
+    },
+    "말씀하신 조건을 더했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added what you asked for"
+          }
+        }
+      }
+    },
+    "%@ 팀장에게 다시 맡겼어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned to %@ again"
+          }
+        }
+      }
+    },
+    "PM이 시작했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM started"
+          }
+        }
+      }
+    },
+    "%@ 팀장이 시작했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ started"
+          }
+        }
+      }
+    },
+    "팀장에게 맡겼어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned to a staff member"
+          }
+        }
+      }
+    },
+    "팀장에게 다시 맡겼어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned to a staff member again"
+          }
+        }
+      }
+    },
+    "팀장이 시작했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A staff member started"
+          }
+        }
+      }
+    },
+    "팀장이 마쳤어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A staff member is done"
+          }
+        }
+      }
+    },
+    "막힌 일이 풀렸어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer blocked"
+          }
+        }
+      }
+    },
+    "PM이 마쳤어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM is done"
+          }
+        }
+      }
+    },
+    "%@ · %lld번" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld times"
+          }
+        }
+      }
+    },
+    "파일을 읽었어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read files"
+          }
+        }
+      }
+    },
+    "파일을 고쳤어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited files"
+          }
+        }
+      }
+    },
+    "명령을 실행했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ran a command"
+          }
+        }
+      }
+    },
+    "내용을 찾았어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searched the files"
+          }
+        }
+      }
+    },
+    "웹을 살펴봤어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looked on the web"
+          }
+        }
+      }
+    },
+    "일을 나눠 맡겼어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split up the work"
+          }
+        }
+      }
+    },
+    "여쭤볼 것을 올렸어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posted a question for you"
+          }
+        }
+      }
+    },
+    "자료를 올렸어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added a file"
+          }
+        }
+      }
+    },
+    "도구를 썼어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used a tool"
+          }
+        }
+      }
+    },
+    "%lld단계" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld steps"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld단계"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "앞 단계 %lld개 더 보기" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Show %lld earlier step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Show %lld earlier steps"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "앞 단계 %lld개 더 보기"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "세부 %lld단계" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld detailed step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld detailed steps"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "세부 %lld단계"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -54885,6 +55523,23 @@
         }
       }
     },
+    "server.text.card.github_signed_out" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was pushed yet because GitHub isn't connected. Connect it, then press the button again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 연결이 필요해 아직 올리지 않았어요. 연결한 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
     "server.text.card.github_restarted" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -54942,13 +55597,166 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You're not signed in to GitHub. Run gh auth login in Terminal on this Mac"
+            "value" : "You're not signed in to GitHub. Connect GitHub in the app. If you don't see a connect button, update the app to the latest version"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub에 로그인하지 않았습니다. 이 Mac의 터미널에서 gh auth login을 실행해 주세요"
+            "value" : "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요. 연결 버튼이 없으면 앱을 최신 버전으로 업데이트해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.signed_out_env" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're not signed in to GitHub."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 로그인하지 않았습니다."
+          }
+        }
+      }
+    },
+    "server.text.github.login_no_gh" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub CLI (gh) isn't installed on this Mac. Install it, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에 GitHub CLI(gh)가 없어요. 설치한 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_old" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub CLI (gh) on this Mac is out of date. Update it, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub CLI(gh)가 오래된 버전이에요. 업데이트한 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_env" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub token in this Mac's {name} environment variable isn't valid. Fix or remove it, then restart the server"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 환경 변수 {name}에 든 GitHub 토큰이 맞지 않아요. 값을 고치거나 지운 뒤 서버를 다시 시작해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_offline" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't reach GitHub. Check the Mac's internet connection, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 연결하지 못했어요. Mac의 인터넷 연결을 확인한 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_expired" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code has expired. Try again to get a new one"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드를 쓸 수 있는 시간이 지났어요. 다시 눌러 새 코드를 받아 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_denied" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection wasn't allowed on GitHub. Try again if you want to connect"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에서 연결을 허용하지 않았어요. 연결하려면 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't connect to GitHub. Please try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 연결하지 못했어요. 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_unverified" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the connection. Try again to check it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결됐는지 확인하지 못했어요. 다시 누르면 이어서 확인해요"
           }
         }
       }
@@ -59374,6 +60182,193 @@
       }
     },
     "server.text.chat.site_login_skip_behind.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery waiting"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전달 대기"
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect GitHub"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 연결이 필요해요"
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your GitHub account. You sign in on GitHub, and IAMCEO never sees your password.\n\nUpdate the IAMCEO app to the latest version to connect right from this card."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 계정을 연결해 주세요. 로그인은 GitHub 화면에서 하고, 비밀번호는 IAMCEO에 보이지 않아요.\n\nIAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 연결할 수 있어요."
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect.option_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I've connected it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결했어요"
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect.option_skip" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't connect"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결하지 않기"
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect_update" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected yet. Update the app to connect from this card"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 연결되지 않았어요. 앱을 업데이트하면 이 카드에서 연결할 수 있어요"
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect GitHub and I'll pick up where we left off."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub를 연결하면 하던 일을 이어서 할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connected" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected as @{account}. I'll pick up where we left off."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@{account} 연결됐어요. 하던 일을 이어서 할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect_skip_late" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your “Don't connect” answer has not been delivered for over 30 minutes. Check the status in Team."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'연결하지 않기' 답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 상태를 확인해 주세요."
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect_skip_late.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery delayed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표님 메시지 전달 지연"
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect_skip_behind" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your “Don't connect” answer goes in when the current work ends."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'연결하지 않기' 답은 지금 하는 일이 끝나면 전달됩니다."
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect_skip_behind.title" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {

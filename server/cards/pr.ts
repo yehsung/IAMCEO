@@ -20,7 +20,7 @@ export function prCardHandler(link: GitHubLink): ServerCardHandler<"pr"> {
   /** 이미 있는 PR 에 올린 뒤: 커밋이 PR 에 들어갔는지 보고 끝맺는다. 열린 PR 의 끝은 올리고 1~2초 뒤에 바뀌므로 견주지 않는다. */
   const joined = async (card: Card, number: number, ends: ReturnType<typeof cardEnds<"pr">>): Promise<ServerCardOutcome<"pr">> => {
     const { repo, sha } = card.target, pull = await link.pull(repo, number);
-    if (pull === "offline") return ends.again(textRef("card.github_offline"));
+    if (pull === "offline") return ends.again(await link.lost(card.projectId, card.target.repo));
     if (pull.state === "open") return finish(card, number, ends);
     return ended(card, pull, ends, pull.head === sha ? "" : link.say(textRef("github.pr_left_out", { number: String(number) })));
   };
@@ -37,14 +37,14 @@ export function prCardHandler(link: GitHubLink): ServerCardHandler<"pr"> {
       if (!wt || wt.projectId !== card.projectId || !["active", "kept"].includes(wt.state)) return ends.fail("worktree_not_found");
       if (target.number) {
         const pull = await link.pull(target.repo, target.number);
-        if (pull === "offline") return ends.again(textRef("card.github_offline"));
+        if (pull === "offline") return ends.again(await link.lost(card.projectId, card.target.repo));
         if (pull.state !== "open") return ended(card, pull, ends);
       }
       const stopped = await uploadCard(link, card, wt.branch, ends);
       if (stopped) return stopped;
       if (target.number) return joined(card, target.number, ends);
       const made = await link.createPr(target);
-      if (made === "unknown") return ends.again(textRef("card.github_offline"));
+      if (made === "unknown") return ends.again(await link.lost(card.projectId, card.target.repo));
       return "number" in made ? finish(card, made.number, ends) : ends.fail("github_pr_failed", `${ERROR_CODES.github_pr_failed.ko}${made.refused && ` (GitHub: ${made.refused})`}`);
     },
     async recover(card) {

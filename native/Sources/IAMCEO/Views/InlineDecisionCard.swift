@@ -235,8 +235,8 @@ struct InlineDecisionCard: View {
     private var who: String { let name = store.askerName(decision); return name.isEmpty ? String(localized: "담당자") : name }
     private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
     private var permission: PermissionCardInfo? { PermissionCardInfo(decision) }
-    /// 대화 안 승인 카드는 키가 커서, 단계가 바뀌거나 답한 뒤 접힐 때 높이를 움직이면 목록이 프레임마다 다시 배치한다. 한 번에 바꾼다.
-    private var steady: Bool { decision.isToolPermission && !wide }
+    /// 로그인 카드는 단추 자리만 바뀐다. 대화 안 승인 카드는 키가 커서, 단계가 바뀌거나 답한 뒤 접힐 때 높이를 움직이면 목록이 프레임마다 다시 배치한다. 한 번에 바꾼다.
+    private var steady: Bool { decision.isToolPermission && !wide || decision.isSignIn }
     private var finished: Bool { decision.status != "open" && !busy && error == nil }
     private var memo: String { drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     private func noteMissing(_ option: DecisionOption) -> Bool { option.needsNote && memo.isEmpty && answerFiles.ids.isEmpty }
@@ -255,9 +255,9 @@ struct InlineDecisionCard: View {
         Group {
             if folded {
                 InlineDecisionFoldedLine(title: decision.title, opened: router.shownDecisionID == decision.id) { router.openDecision(decision.id) }
-            } else if let site = decision.siteLogin, !open {
-                SiteLoginFinishedRow(decision: decision, card: site)
-            } else if foldable, !unfolded {
+            } else if decision.isSignIn, !open, !decision.signedIn {
+                SignInSkippedRow(decision: decision)
+            } else if foldable, !unfolded, !decision.signedIn {
                 // 0.3.4: 답했거나 닫힌 카드는 한 줄로 접는다. 누르면 펼쳐 '다르게 답하기'와 결재함 길을 보인다.
                 Button { unfolded = true } label: {
                     ChatFoldedCardLabel(icon: decision.status == "closed" ? "xmark.circle" : "checkmark.circle.fill",
@@ -266,7 +266,7 @@ struct InlineDecisionCard: View {
                 .buttonStyle(.plain)
             } else {
                 Group {
-                    if !open { answeredBody } else if let site = decision.siteLogin { SiteLoginCard(decision: decision, card: site, lockReason: lockReason) } else if let permission { permissionBody(permission) } else if desk { deskBody } else if messenger { phoneBody } else { openBody }
+                    if decision.isSignIn { SignInCard(decision: decision, lockReason: lockReason) } else if !open { answeredBody } else if let permission { permissionBody(permission) } else if desk { deskBody } else if messenger { phoneBody } else { openBody }
                 }
                     .padding(.horizontal, 14).padding(.vertical, messenger ? 13 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,6 +282,7 @@ struct InlineDecisionCard: View {
                     .onGeometryChange(for: Bool.self) { $0.size.height > 204 } action: { tall = $0 }
             }
         }
+        .modifier(SignInAnnouncer(decision: folded ? nil : decision))
         // 칸이 열리고 닫힐 때는 폭과 같은 순간에 움직임 없이 바뀐다.
         .transaction(value: folded) { $0.animation = nil }
         .modifier(InlineDecisionWidth(full: wide))
@@ -975,10 +976,10 @@ struct DecisionAnswerSheet: View {
 
     var body: some View {
         // 제목은 본문에 크게 나오므로 머리 부제에는 누가 물었는지만 둔다(제목이 두 번 나오지 않게).
-        CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: decision.siteLogin == nil ? InlineDecisionText.askedBy(who) : store.askerName(decision),
+        CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: decision.isSignIn ? store.askerName(decision) : InlineDecisionText.askedBy(who),
                 icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600, showsFooter: answersItems ? !itemSession.picks(decision, drafts).nothingToSend : answersPlain && showsConfirm) {
             // 승인 카드: 대화 안 카드 그대로 답한다. 대화에서 전체 글을 보러 온 시트는 답하면 닫혀 대화로 돌아가고, 알림에서 연 시트는 답한 카드를 그대로 보인다.
-            if !reanswer, PermissionCardInfo(decision) != nil || decision.siteLogin != nil {
+            if !reanswer, PermissionCardInfo(decision) != nil || decision.isSignIn {
                 InlineDecisionCard(decision: decision, wide: true, showsAll: selection.showsAll, choice: selection.choice,
                                    onFinished: selection.showsAll ? { dismiss() } : nil)
             } else { form }

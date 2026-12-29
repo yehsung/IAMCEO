@@ -30,100 +30,105 @@ struct AnsweredBody: View {
         let _ = followRelativeTimes(store, visible: tabVisible && panel == nil)
         VStack(alignment: .leading, spacing: 4) {
             if isMac { deskTop } else { phoneTop }
-            Text(decision.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
-                .lineSpacing(CELeading.spacing(14.5, 1.4))
-                .fixedSize(horizontal: false, vertical: true)
-            if closed {
-                // iPhone: '닫힘'은 윗줄에 이미 있어 까닭만 적는다.
-                let reason: String = isMac ? String(localized: "닫힘") + (decision.closeReason.map { " · \($0)" } ?? "") : decision.closeReason ?? ""
-                if !reason.isEmpty {
-                    Text(reason).font(isMac ? CEFont.note : CEFont.body).foregroundStyle(isMac ? CE.ink : CE.ink2).lineSpacing(textLeading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                let meta = [closeKindName(decision.closeKind), decision.closedBy.map { String(localized: "닫은 이: \($0)") }].compactMap { $0 }
-                if !meta.isEmpty {
-                    Text(meta.joined(separator: " · ")).font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let quote = decision.closeQuote, !quote.isEmpty {
-                    Text("근거로 든 대표 말: '\(quote)'").font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                // 0.3.5 목록 결재: 닫히기 전에 답한 항목.
-                if decision.answeredItemCount > 0 { DecisionItemsAnswered(items: decision.items) }
-                // 0.2.7: 팀장이 고쳐 다시 올린 새 카드.
-                if let next = decision.replacedBy {
-                    Button { if let onOpenReplacement { onOpenReplacement(next) } else { router.openDecision(next) } } label: {
-                        Text("새 카드 보기").font(smallFont.weight(.semibold)).foregroundStyle(CE.accent)
-                            .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).fixedSize()
-                }
-            } else {
-                if decision.hasItems {
-                    DecisionItemsAnswered(items: decision.items)
-                    // '원래 기록' 한 장은 보기만 한다. 다시 답하는 시트는 그 위에 뜨지 못한다.
-                    if decision.hasReanswerableItem, trail == nil { DecisionItemsChangeButton(decision: decision) }
-                } else if !isMac, decision.choice != nil, let label = answerLabel {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "checkmark").font(CEFont.note.weight(.semibold))
-                        Text(label).font(CEFont.body).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .foregroundStyle(CE.ink2)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("답: \(label)")
-                } else if CE.macClean, panel != nil, decision.choice != nil, let label = answerLabel {
-                    // 접힌 줄의 초록 체크와 같은 표시. 무엇으로 정했는지가 먼저 보인다.
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "checkmark").font(.ceSystem(size: 12, weight: .bold)).foregroundStyle(CE.success)
-                        Text(label).font(CEFont.note.weight(.medium)).foregroundStyle(CE.ink).lineSpacing(textLeading).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("답: \(label)")
-                } else if let label = answerLabel {
-                    Text("답: \(label)").font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(textLeading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let note = decision.note, !note.isEmpty {
-                    Text("메모: \(note)").font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(textLeading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                // 0.3.0 비서 모드: 비서가 대표님의 대화 글을 근거로 대신 답한 카드. 옆의 다른 꼬리표(사용 한도·도구 승인)와 같은 부품이다.
-                if decision.answeredBySecretary {
-                    origin(store.calling(String(localized: "비서가 대표님 말로 답함")), icon: "text.bubble")
-                        .padding(.top, 2)
-                        .help(store.calling(InlineDecisionText.byOwnerWordsHelp))
-                    // 0.3.1(R4): 비서가 근거로 든 대표님 말(0.3.0 서버도 싣는다). 닫힌 카드의 '근거로 든 대표 말'과 같은 모양.
-                    if let quote = decision.answerQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty {
-                        Text(InlineDecisionText.ownerQuote(quote, owner: store.ownerName)).font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                } else if let previous = decision.previousAnswer {
-                    // 0.3.1(R4): 대표가 '다르게 답하기'로 바꾼 카드. 앞 답(비서가 전한 답)을 옅게 남긴다.
-                    origin(store.calling(InlineDecisionText.changedByOwner), icon: "arrow.triangle.2.circlepath")
-                        .padding(.top, 2)
-                    let label = previous.choice.map { key in decision.options.first { $0.k == key }?.label ?? key } ?? previous.note.map(plainOneLine) ?? InlineDecisionText.memoOnly
-                    Text(InlineDecisionText.previous(label, at: previous.answeredAt)).font(smallFont).foregroundStyle(CE.ink3).lineSpacing(metaLeading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                // 0.4.0: 서버가 실행한 반영·올리기의 결과와 그 변경.
-                DecisionChangeLink(decision: decision).textSelection(.disabled)
-                // 0.2.7: 답에 붙인 첨부. 대화의 첨부와 같은 부품(그림은 미리보기, 파일은 칩)이라 눌러 연다.
-                // 대화처럼 글 선택 밖에 둔다: 이 카드 본문은 글 선택이 켜져 있어, 칩의 이름 글자가 누름 대신 선택을 받지 않게.
-                if !decision.answerAttachments.isEmpty {
-                    ChatAttachments(items: decision.answerAttachments).padding(.top, 2).textSelection(.disabled)
-                }
-                if decision.status == "answered", let asker, ["blocked", "error", "asleep", "offline"].contains(asker.status) {
-                    let info = MemberStatusInfo(asker.status)
-                    let askerName = decision.siteLogin == nil ? store.displayName(asker) : store.answerReceiver(decision)
-                    Label("\(askerName)\(particleIGa(askerName)) '\(info.label)' 상태라 아직 받지 못했습니다", systemImage: info.icon)
-                        .font(CEFont.note).foregroundStyle(CE.attention).lineSpacing(CELeading.note)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            // 끝난 로그인 카드는 카드 그대로 남는다(단추 자리에 '✓ 로그인됨').
+            if decision.signedIn { SignInCard(decision: decision).padding(.top, 8) } else { words }
             DecisionRetiredLine(decision: decision)
         }
         .textSelection(.enabled)
+    }
+
+    @ViewBuilder private var words: some View {
+        Text(decision.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
+            .lineSpacing(CELeading.spacing(14.5, 1.4))
+            .fixedSize(horizontal: false, vertical: true)
+        if closed {
+            // iPhone: '닫힘'은 윗줄에 이미 있어 까닭만 적는다.
+            let reason: String = isMac ? String(localized: "닫힘") + (decision.closeReason.map { " · \($0)" } ?? "") : decision.closeReason ?? ""
+            if !reason.isEmpty {
+                Text(reason).font(isMac ? CEFont.note : CEFont.body).foregroundStyle(isMac ? CE.ink : CE.ink2).lineSpacing(textLeading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            let meta = [closeKindName(decision.closeKind), decision.closedBy.map { String(localized: "닫은 이: \($0)") }].compactMap { $0 }
+            if !meta.isEmpty {
+                Text(meta.joined(separator: " · ")).font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let quote = decision.closeQuote, !quote.isEmpty {
+                Text("근거로 든 대표 말: '\(quote)'").font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // 0.3.5 목록 결재: 닫히기 전에 답한 항목.
+            if decision.answeredItemCount > 0 { DecisionItemsAnswered(items: decision.items) }
+            // 0.2.7: 팀장이 고쳐 다시 올린 새 카드.
+            if let next = decision.replacedBy {
+                Button { if let onOpenReplacement { onOpenReplacement(next) } else { router.openDecision(next) } } label: {
+                    Text("새 카드 보기").font(smallFont.weight(.semibold)).foregroundStyle(CE.accent)
+                        .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).fixedSize()
+            }
+        } else {
+            if decision.hasItems {
+                DecisionItemsAnswered(items: decision.items)
+                // '원래 기록' 한 장은 보기만 한다. 다시 답하는 시트는 그 위에 뜨지 못한다.
+                if decision.hasReanswerableItem, trail == nil { DecisionItemsChangeButton(decision: decision) }
+            } else if !isMac, decision.choice != nil, let label = answerLabel {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "checkmark").font(CEFont.note.weight(.semibold))
+                    Text(label).font(CEFont.body).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(CE.ink2)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("답: \(label)")
+            } else if CE.macClean, panel != nil, decision.choice != nil, let label = answerLabel {
+                // 접힌 줄의 초록 체크와 같은 표시. 무엇으로 정했는지가 먼저 보인다.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "checkmark").font(.ceSystem(size: 12, weight: .bold)).foregroundStyle(CE.success)
+                    Text(label).font(CEFont.note.weight(.medium)).foregroundStyle(CE.ink).lineSpacing(textLeading).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("답: \(label)")
+            } else if let label = answerLabel {
+                Text("답: \(label)").font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(textLeading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let note = decision.note, !note.isEmpty {
+                Text("메모: \(note)").font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(textLeading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // 0.3.0 비서 모드: 비서가 대표님의 대화 글을 근거로 대신 답한 카드. 옆의 다른 꼬리표(사용 한도·도구 승인)와 같은 부품이다.
+            if decision.answeredBySecretary {
+                origin(store.calling(String(localized: "비서가 대표님 말로 답함")), icon: "text.bubble")
+                    .padding(.top, 2)
+                    .help(store.calling(InlineDecisionText.byOwnerWordsHelp))
+                // 0.3.1(R4): 비서가 근거로 든 대표님 말(0.3.0 서버도 싣는다). 닫힌 카드의 '근거로 든 대표 말'과 같은 모양.
+                if let quote = decision.answerQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty {
+                    Text(InlineDecisionText.ownerQuote(quote, owner: store.ownerName)).font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if let previous = decision.previousAnswer {
+                // 0.3.1(R4): 대표가 '다르게 답하기'로 바꾼 카드. 앞 답(비서가 전한 답)을 옅게 남긴다.
+                origin(store.calling(InlineDecisionText.changedByOwner), icon: "arrow.triangle.2.circlepath")
+                    .padding(.top, 2)
+                let label = previous.choice.map { key in decision.options.first { $0.k == key }?.label ?? key } ?? previous.note.map(plainOneLine) ?? InlineDecisionText.memoOnly
+                Text(InlineDecisionText.previous(label, at: previous.answeredAt)).font(smallFont).foregroundStyle(CE.ink3).lineSpacing(metaLeading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // 0.4.0: 서버가 실행한 반영·올리기의 결과와 그 변경.
+            DecisionChangeLink(decision: decision).textSelection(.disabled)
+            // 0.2.7: 답에 붙인 첨부. 대화의 첨부와 같은 부품(그림은 미리보기, 파일은 칩)이라 눌러 연다.
+            // 대화처럼 글 선택 밖에 둔다: 이 카드 본문은 글 선택이 켜져 있어, 칩의 이름 글자가 누름 대신 선택을 받지 않게.
+            if !decision.answerAttachments.isEmpty {
+                ChatAttachments(items: decision.answerAttachments).padding(.top, 2).textSelection(.disabled)
+            }
+            if decision.status == "answered", let asker, ["blocked", "error", "asleep", "offline"].contains(asker.status) {
+                let info = MemberStatusInfo(asker.status)
+                let askerName = decision.isSignIn ? store.answerReceiver(decision) : store.displayName(asker)
+                Label("\(askerName)\(particleIGa(askerName)) '\(info.label)' 상태라 아직 받지 못했습니다", systemImage: info.icon)
+                    .font(CEFont.note).foregroundStyle(CE.attention).lineSpacing(CELeading.note)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var deskTop: some View {

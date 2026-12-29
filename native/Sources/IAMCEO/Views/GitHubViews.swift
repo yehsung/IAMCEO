@@ -79,6 +79,7 @@ struct GitHubMemberLinks: View {
 
 /// 프로젝트 설정의 'GitHub' 줄. 고른 프로젝트의 설정에서만 있다.
 struct GitHubField: View {
+    private static let place = "settings.github"
     @Environment(AppStore.self) private var store
     let projectID: String
     @State private var listing = false
@@ -86,7 +87,8 @@ struct GitHubField: View {
     var body: some View {
         if store.usesGitHub, store.selectedProjectID == projectID {
             let status = store.github.current(in: projectID)
-            SetupField("GitHub", hint: status?.problem.map(GitHubText.problem), hintTone: CE.danger) {
+            let connects = store.connectsGitHub(status, place: Self.place)
+            SetupField("GitHub", hint: connects && status?.problem == .signedOut ? nil : status?.problem.map(GitHubText.problem), hintTone: CE.danger) {
                 VStack(alignment: .leading, spacing: 8) {
                     if let repo = status?.repo ?? store.stateProject?.flow?.githubRepo {
                         Text(verbatim: repo).font(SetupFont.value).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.middle)
@@ -95,6 +97,7 @@ struct GitHubField: View {
                         Button("올린 것 보기") { listing = true }.ceSecondaryButton()
                         Button("이슈 가져오기") { importing = true }.ceSecondaryButton()
                     }
+                    if connects { GitHubConnectBox(place: Self.place) { await store.loadGitHub() } }
                 }
             }
             .task { await store.loadGitHub() }
@@ -107,17 +110,20 @@ struct GitHubField: View {
 // MARK: - 올린 것
 
 struct GitHubView: View {
+    private static let place = "github"
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var reading: GitHubTarget?
 
     var body: some View {
         let model = store.github, status = model.current(in: store.selectedProjectID)
+        let connects = store.connectsGitHub(status, place: Self.place)
         CESheet("GitHub", subtitle: subtitle(status), icon: "arrow.triangle.branch", width: 560) {
             VStack(alignment: .leading, spacing: 12) {
                 if let failure = model.failure { InlineNotice(title: failure) }
                 if let note = model.note { InlineNotice(tone: .success, icon: "checkmark.circle", title: note) }
-                if let problem = status?.problem { InlineNotice(title: GitHubText.problem(problem)) }
+                if connects { GitHubConnectBox(place: Self.place) { await store.loadGitHub() } }
+                if let problem = status?.problem, !(connects && problem == .signedOut) { InlineNotice(title: GitHubText.problem(problem)) }
                 if let status {
                     if status.targets.isEmpty {
                         EmptyTile(icon: "arrow.triangle.branch", title: String(localized: "아직 올린 것이 없어요"), detail: String(localized: "팀이 올리려고 하면 먼저 결재로 물어봐요."), framed: false)

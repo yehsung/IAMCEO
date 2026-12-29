@@ -697,6 +697,8 @@ describe("영어 문장의 쓸모", () => {
       "server/checkpoints.ts",
       // 0.4.0 GitHub(S7).
       "server/github-link.ts", "server/github-watch.ts", "server/cards/push.ts", "server/cards/pr.ts",
+      // 0.5.0 GitHub 계정 연결.
+      "server/github-connect.ts", "server/cards/github-connect.ts",
       // 0.4.0 대화창에서 사이트 로그인.
       "server/site-login/sessions.ts", "server/cards/site-login.ts",
       // 0.4.0 비서의 제안(S13).

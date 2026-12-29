@@ -1,7 +1,7 @@
 // IAMCEO 공유 계약: 서버·웹·MCP가 함께 쓰는 타입. 바꾸려면 docs/spec.md 와 같이 바꾼다.
 import type { ErrorCode } from "./error-codes.ts";
 import type { ServerTextParam, ServerTextRef, TextLang } from "./server-text.ts";
-import type { BuildWaitReason, DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules, SiteLoginCard, WebBrowserChoice } from "./v040.ts";
+import type { BuildWaitReason, DecisionChange, DecisionProvisional, GithubConnectCard, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules, SiteLoginCard, WebBrowserChoice } from "./v040.ts";
 
 /** 0.4.0 의 기능별 타입(shared/v040.ts). 쓰는 쪽은 이 파일에서 읽는다. */
 export * from "./v040.ts";
@@ -423,6 +423,45 @@ export interface RequestItemsResult {
   texts: RequestTextCheck[];
 }
 
+/**
+ * 과정의 큰 마디. handed 비서가 PM 에게 맡김 · amended 조건을 더 전함 · assigned PM 이 팀장에게 맡김 · started 그 팀장이 시작함 · news 팀장의 중간 소식 ·
+ * blocked 막힘 · unblocked 풀림 · reported 팀장의 완료 보고 · done 끝 · dropped 취소 · work 그 사이에 한 일의 묶음(잔 단계는 따로 읽는다).
+ * 앱은 모르는 갈래를 지나친다.
+ */
+export type RequestStepKind = "handed" | "amended" | "assigned" | "started" | "news" | "blocked" | "unblocked" | "reported" | "done" | "dropped" | "work";
+export interface RequestStep {
+  id: string;
+  kind: RequestStepKind;
+  at: string;
+  /** 그 마디의 직원. 닫혀 이름을 모르면 memberName 이 없다. */
+  memberId?: string;
+  memberName?: string;
+  /** 그 직원이 PM 이다(저장된 이름 대신 'PM'으로 보인다). */
+  pm?: true;
+  /** assigned: 앞서 맡긴 팀장에게 이어서 맡겼다. */
+  again?: true;
+  /** 소식·막힌 까닭·끝낸 말(한 줄, 비밀은 가렸다). */
+  text?: string;
+  /** 그 글(원문을 여는 자리). */
+  messageId?: string;
+  /** work 만: 보이는 잔 단계의 수, 마지막으로 일한 때(지금 하는 중이면 null). */
+  count?: number;
+  until?: string | null;
+}
+/** 잔 단계의 갈래. read 파일 읽음 · edit 파일 고침 · run 명령 실행 · search 찾기 · web 웹에서 찾기 · delegate 일을 나눠 맡김 · ask 결재 올림 · file 자료 올림 · other 그 밖의 도구. */
+export type RequestWorkKind = "read" | "edit" | "run" | "search" | "web" | "delegate" | "ask" | "file" | "other";
+/** 잔 단계 하나. text 는 직원이 붙인 설명 그대로(비밀은 가렸다)이고, 없으면 앱이 갈래의 말을 보인다. count 는 설명 없이 잇따라 한 같은 갈래를 묶은 수(2 이상일 때만). */
+export interface RequestWorkStep { id: string; at: string; kind: RequestWorkKind; text?: string; count?: number }
+/** 지금 이 일을 하는 직원. text·last 는 이 일의 것이 분명할 때만 있다(다른 일과 함께 하는 턴이면 이름만). */
+export interface RequestDoing { memberId: string; memberName: string; pm?: true; since: string; text?: string; last?: RequestWorkStep }
+/**
+ * 요청 하나의 과정(GET /api/projects/:id/requests/:rid/steps?before=). steps 는 오래된 것부터 최근 것까지 한 쪽(60개), earlier 는 그 앞에 남은 수다.
+ * total 은 마디와 잔 단계를 더한 수(work 묶음 자신은 세지 않는다)이고, 아직 다 세지 못했으면 null 이다(앱이 곧 다시 읽는다).
+ */
+export interface RequestStepsResult { steps: RequestStep[]; earlier: number; total: number | null; doing: RequestDoing[] }
+/** 묶음 하나의 잔 단계(GET …/steps/:step?from=). next 는 이어 읽을 자리, 끝이면 null. */
+export interface RequestWorkResult { steps: RequestWorkStep[]; next: number | null }
+
 /** 0.2.13: 팀장에게 싣는 대표의 개인 도구. 둘 다 기본 끔. 프로젝트 폴더의 .mcp.json 이나 그 폴더의 MCP 서버는 늘 그대로 싣는다. */
 export interface MemberTools {
   /** claude.ai 에서 연결한 커넥터(Gmail·캘린더·Drive·Notion·Higgsfield 등). */
@@ -790,6 +829,8 @@ export interface Decision {
   change?: DecisionChange;
   /** 0.4.0: 사이트 로그인 카드. 능력 값 siteLogin 을 모르는 앱은 이 칸을 버리고 선택지 둘의 보통 결재로 보인다. */
   siteLogin?: SiteLoginCard;
+  /** 0.5.0: GitHub 연결 카드. 이 칸을 모르는 앱에는 싣지 않고, 선택지 둘의 보통 결재로 보인다. */
+  githubConnect?: GithubConnectCard;
   /** 0.4.0: 답을 기다리는 동안 추천안으로 먼저 진행하는 상태(S2). 있을 때만 싣는다. */
   provisional?: DecisionProvisional;
   /** 0.4.0: 대표가 앱에서 이 답을 더는 따르지 않기로 한 때(POST /api/decisions/:id/retire). 답과 기록, 이미 끝난 일은 그대로다. 있을 때만 싣는다. */
@@ -2166,7 +2207,7 @@ export interface HostAccount {
 export interface HostLink {
   /** 기본 경로가 Wi-Fi 인가 유선인가. VPN 이거나 경로가 없으면 unknown. */
   kind: "wifi" | "wired" | "unknown";
-  /** 공유기까지의 손실(0~100, 소수 한 자리). Wi-Fi 가 아니거나, 공유기가 ping 에 답하지 않아 잴 수 없으면 null. */
+  /** Wi-Fi 의 손실(0~100, 소수 한 자리). Wi-Fi 가 아니거나 잴 수 없으면 null. */
   loss: number | null;
   /** good 정상, bad 공유기까지 손실이 크다, offline 인터넷이 안 된다, upstream 공유기까지는 멀쩡한데 인터넷만 안 된다. 연달아 확인된 뒤에 바뀐다. */
   state: "good" | "bad" | "offline" | "upstream";

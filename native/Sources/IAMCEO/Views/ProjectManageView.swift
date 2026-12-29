@@ -85,6 +85,11 @@ struct ProjectManageView: View {
     @State private var loading = false
     @State private var working = false
     @State private var error: String?
+    /// 0.5.0: 메인 컴퓨터가 GitHub 에 로그인되어 있지 않아 'GitHub 연결'을 켜지 못했다.
+    @State private var needsGitHub = false
+    /// 로그인이 없어 일하는 방식을 저장하지 못한 까닭. 다른 까닭(error)과 따로 두어, 연결하면 이것만 지운다.
+    @State private var gitHubError: String?
+    @State private var gitHubConnected = false
     @State private var succeeded = false
     @State private var namespace = ""
     @State private var showFolderPicker = false
@@ -203,6 +208,11 @@ struct ProjectManageView: View {
                     } else {
                         InlineNotice(tone: .danger, title: error)
                     }
+                }
+                if let gitHubError { InlineNotice(tone: .danger, title: gitHubError) }
+                if needsGitHub, store.offersGitHubConnect {
+                    GitHubConnectBox(place: "settings.flow", showsTitle: true) { gitHubError = nil; gitHubConnected = true }
+                    if gitHubConnected { InlineNotice(icon: "square.and.arrow.down", title: String(localized: "설정은 아직 저장되지 않았어요. ‘저장’을 다시 눌러 주세요.")) }
                 }
                 if checking {
                     InlineNotice(title: String(localized: "변경 결과를 확인 중입니다"), detail: String(localized: "같은 요청은 다시 보내지 않습니다."), actionTitle: String(localized: "결과 확인"), action: {
@@ -455,6 +465,8 @@ struct ProjectManageView: View {
             self.flowBase = saved; self.flow = saved
             return nil
         } catch let failure as APIError where failure.status != 0 {
+            // 켜지 못한 까닭이 로그인이면 바로 연결할 수 있게 한다. 저장소 권한이나 origin 이 까닭이면 목록은 보이므로 여기 걸리지 않는다.
+            if failure.code == "github_not_ready", store.offersGitHubConnect, let list = try? await api.githubRepositories() { needsGitHub = list.problem == .signedOut }
             return friendlyError(failure.message, code: failure.code)
         } catch { return "" }
     }
@@ -664,7 +676,7 @@ struct ProjectManageView: View {
         case .archive: request = PatchProjectRequest(archived: true)
         case .restore: request = PatchProjectRequest(archived: false)
         }
-        working = true; error = nil
+        working = true; error = nil; needsGitHub = false; gitHubError = nil; gitHubConnected = false
         defer { working = false }
         if await store.patchProject(id: selection.projectID, request: request) {
             guard namespace == store.writeNamespace else { return }
@@ -685,10 +697,11 @@ struct ProjectManageView: View {
             }
             if selection.mode == .settings, let failure = await saveFlow() {
                 guard namespace == store.writeNamespace else { return }
-                missed.append([String(localized: "이름·폴더는 저장했지만 일하는 방식은 바꾸지 못했습니다."), failure]
-                    .filter { !$0.isEmpty }.joined(separator: " "))
+                let text = [String(localized: "이름·폴더는 저장했지만 일하는 방식은 바꾸지 못했습니다."), failure].filter { !$0.isEmpty }.joined(separator: " ")
+                if needsGitHub { gitHubError = text } else { missed.append(text) }
             }
-            if !missed.isEmpty { error = missed.joined(separator: "\n"); return }
+            if !missed.isEmpty { error = missed.joined(separator: "\n") }
+            if error != nil || gitHubError != nil { return }
             if selection.mode == .archive {
                 if selected { router.resetForProjectChange(); router.go(.home) }
                 dismiss()
@@ -772,9 +785,9 @@ private struct ProjectManagementSheets: ViewModifier {
         // 0.4.0: 비서가 대표에 대해 기억하는 것.
         .sheet(isPresented: Binding(get: { work && router.ownerMemory }, set: { if work { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
         // 0.4.0: 비서 답의 원래 기록.
-        // 요청판 시트가 떠 있으면 그 시트가 스스로 띄운다(RequestBoardSheet). 두 곳이 함께 띄우면 요청판이 내려간다.
-        .sheet(item: Binding(get: { work && !router.requestBoardSheet ? router.recordSource : nil }, set: {
-            if work, !router.requestBoardSheet { router.recordSource = $0 }
+        // 요청판·과정 시트가 떠 있으면 그 시트가 스스로 띄운다(RequestBoardSheet, RequestStepsSheet). 두 곳이 함께 띄우면 요청판이 내려간다.
+        .sheet(item: Binding(get: { work && !router.requestBoardSheet && router.requestSteps == nil ? router.recordSource : nil }, set: {
+            if work, !router.requestBoardSheet, router.requestSteps == nil { router.recordSource = $0 }
         })) { RecordSourceSheet(selection: $0).id($0.id) }
         // 0.3.1(A8): 요청판 시트(iPhone·좁은 Mac 창).
         .sheet(isPresented: Binding(get: { work && router.requestBoardSheet }, set: {
@@ -784,6 +797,10 @@ private struct ProjectManagementSheets: ViewModifier {
         .sheet(item: Binding(get: { work ? router.requestItems : nil }, set: {
             if work { router.requestItems = $0 }
         })) { RequestItemsSheet(selection: $0).id($0.id) }
+        // 0.5.0: 요청 하나의 과정 시트.
+        .sheet(item: Binding(get: { work ? router.requestSteps : nil }, set: {
+            if work { router.requestSteps = $0 }
+        })) { RequestStepsSheet(selection: $0).id($0.id) }
         // 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기, 비서가 답한 결재의 다르게 답하기).
         .sheet(item: Binding(get: { work ? router.decisionSheet : nil }, set: {
             if work { router.decisionSheet = $0 }

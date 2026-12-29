@@ -50,6 +50,8 @@ enum SidePanel: String, CaseIterable, Identifiable, Sendable {
 /// 비서 칸에서 고른 쪽. 없으면 '지금 일'이다.
 enum NowRoute: Equatable, Sendable {
     case schedules(focus: String?)
+    /// 0.5.0: 요청 하나의 과정(대화의 진행 카드). 칸을 덮는 한 겹이다.
+    case steps(requestID: String)
 }
 
 /// 오른쪽 칸이 대화 옆에 놓이는 꼴. 화면은 폭 숫자가 아니라 이 값만 본다.

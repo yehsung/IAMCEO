@@ -177,6 +177,10 @@ enum LaunchOptions {
                 }
             }
         }
+        // `--request-steps <working|open|blocked|done>`: 3초 뒤 그 견본 요청의 과정을 연다(SampleRequestSteps).
+        if let launch = SampleRequestSteps.launch {
+            Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.openRequestSteps(projectID: SampleSecretaryWorkspace.projectID, requestID: launch.requestID) }
+        }
         // `--show <aing·progress(진척을 펼친 채)·aing-open·aing-back·aing-tour·todos·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--edit-schedule <예약 id>` 를 함께 주면 그 예약의 고치기까지 연다. `--say <글>` 은 그 글을 보낸다(ChatView). `--doze-after <초>` 는 아잉이가 조는 때를 당긴다.
         if demo, initial == .chat, let shown = value(after: "--show") {
             Task { @MainActor [weak router] in

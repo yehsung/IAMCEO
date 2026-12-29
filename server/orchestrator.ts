@@ -103,6 +103,7 @@ import type { AgentOperationContext, ManualInboxBatch, ManualInboxAckRequest, Ma
 import { coreContextMeasurement, observeCompactBoundary, type CompactBoundaryBaseline } from "./runner/core-context.ts";
 import { readJsonlRange, parseCodexSessionMeta, jsonObject } from "./runner/delivery-evidence.ts";
 import { defaultClaudeHome, findSessionFile, isMissingSessionError } from "./runner/session-files.ts";
+import type { SessionLog } from "./runner/session-steps.ts";
 import { CLI_NOT_INSTALLED, providerLaunch } from "./runner/providers.ts";
 import { CoreRunner, codexBackgroundTerminals, ensureCoreServer, eofLogBaseline, type CoreCompactState, type CoreRunnerDeps, type CoreRunnerOptions } from "./runner/core.ts";
 import { approvalSummary } from "./runner/core-approval.ts";
@@ -151,9 +152,11 @@ import { geminiInjectDir } from "./runner/gemini-inject.ts";
 import { ProvisionalFlows, type ProvisionalAction } from "./flows/provisional.ts";
 import { provisionalBook } from "./provisional-book.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
+import { cliCommands, systemProcesses, type ProcessTable } from "./process-tree.ts";
 import { asksToCommit, buildQueueOn, flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { talksAsSecretary, turnOnHqSecretary } from "./hq-secretary.ts";
 import { Checkpoints, turnLabel } from "./checkpoints.ts";
+import type { GithubConnectTimings } from "./github-connect.ts";
 import { GitHubLink } from "./github-link.ts";
 import { siteLoginCardHandler } from "./cards/site-login.ts";
 import { OwnBrowser, type OwnBrowserOptions } from "./site-browser/browser.ts";
@@ -241,6 +244,8 @@ export interface OrchestratorTimings extends RestartWakePacing {
   quickExitRetryMs: number;
   /** 새 설정으로 다시 여는 데 실패한 꺼진 직원을 다시 열어 보기까지. 두 번째 실패부터는 5배. */
   configRetryMs: number;
+  /** 0.5.0: 세션이 돌리는 명령이 있어 다시 열기를 미룬 뒤 다시 보기까지. */
+  commandsHoldMs: number;
   /** 0.2.8: 로그인 뒤 멈춘 팀장을 그 자리에서 다시 열지 못했을 때 다시 해 보는 간격. 없으면 30초. */
   accountReopenRetryMs?: number;
   /** 0.5.0: 계정은 그대로인데 로그인 오류로 멈춘 팀장을 다시 열어 보는 간격들(그 수만큼만 해 본다). 기본 30분·1시간·2시간. */
@@ -300,6 +305,7 @@ const DEFAULT_TIMINGS: OrchestratorTimings = {
   quickExitMs: 60_000,
   quickExitRetryMs: 10 * 60_000,
   configRetryMs: 60_000,
+  commandsHoldMs: 60_000,
   writeSettleMs: 30_000,
   engineUnresponsiveMs: 60_000,
   blockedNoticeMs: 5000,
@@ -360,12 +366,16 @@ export interface OrchestratorDeps {
   loginState?: ((provider: CliProvider) => LoginState) | null;
   /** 0.3.0: 저장 공간 읽기(작업본 15GiB 하한). 없으면 doctor.probeDisk. 시험은 넉넉한 값을 넘긴다. */
   disk?: (path: string) => DiskFacts | null;
+  /** 0.5.0: 다시 열기 전에 세션이 돌리는 명령을 보는 곳. 운영 조립(createOrchestrator)만 넣는다. 없으면 보지 않는다. */
+  processes?: Pick<ProcessTable, "list">;
   /** 0.5.0: 이 Mac 의 크기와 여유(mac-load.ts). 시험이 정해 준다. */
   macMeter?: MacMeter;
   /** 0.3.0: 작업본 쓰기 허용 판정에 쓰는 환경(IAMCEO_WORKTREE_WRITES). 없으면 process.env. */
   worktreeEnv?: NodeJS.ProcessEnv;
   /** 0.4.0(S7): gh 와, GitHub 와 이야기하는 git 의 환경(기본 worktreeEnv). 시험이 가짜 gh 를 PATH 에 둔다. */
   githubEnv?: NodeJS.ProcessEnv;
+  /** 0.5.0: GitHub 연결의 시간(시험만). */
+  githubLogin?: GithubConnectTimings;
   /**
    * 0.4.0: 사이트 로그인이 부르는 브라우저. 넣지 않으면 기능이 꺼져 있다: 운영 조립(createOrchestrator)만 진짜(site-browser/browser.ts)를 넘기고, 시험은 가짜를 넘긴다.
    */
@@ -516,6 +526,8 @@ interface Runtime {
   holdUntil: number;
   /** 새 설정으로 다시 열기를 포기한 설정. 설정이 또 바뀌면 다시 시도한다. */
   configGaveUp: string | null;
+  /** 0.5.0: 세션이 돌리는 명령이 있어 이 시각까지 다시 열기를 미룬다(전달은 받는다). */
+  commandsHeldUntil?: number;
   /**
    * 0.2.14: 계정이 바뀌어 지금 다시 열려던 팀장(한도·로그인 오류로 멈춤)이 일하는 중(뒤 작업 포함)이라 그 자리의 재시도로 열지 못했다.
    * 쉬는 중이 되면(onStatus idle) 한 번 더 연다(reopenForAccount 가 아직 그 까닭이 남았는지 다시 본다). 메모리에만 있다.
@@ -725,7 +737,7 @@ export interface AssemblyOverrides {
   runner?: Partial<CoreRunnerOptions>;
   /** CoreRunner 의 간격·제한 시간. 저장소 포트(recoveryStore·compactStore·repair·quiescence)는 덮어쓸 수 없다. */
   runnerDeps?: Omit<CoreRunnerDeps, "recoveryStore" | "compactStore" | "repair" | "quiescence">;
-  orchestrator?: Pick<OrchestratorDeps, "agentTools" | "timings" | "notifier" | "providerHomes" | "apiRecovery" | "serverUrl" | "geminiModels" | "loginState" | "secretaryAlways">;
+  orchestrator?: Pick<OrchestratorDeps, "agentTools" | "timings" | "notifier" | "providerHomes" | "apiRecovery" | "serverUrl" | "geminiModels" | "loginState" | "secretaryAlways" | "processes">;
 }
 
 /**
@@ -758,7 +770,7 @@ export function createOrchestrator(config: Config, store: Store, overrides: Asse
     // still be running; see Orchestrator.dispatchQuiescence for when it is over.
     quiescence: (memberId, dispatch) => orchestrator?.dispatchQuiescence(memberId, dispatch) ?? { originalWrite: dispatch.transportState === "rejected" ? "rejected" : dispatch.transportState === "accepted" ? "settled" : "unresolved", externalInput: null },
   }));
-  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), loginState, siteLogin: siteBrowser(config, store), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
+  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), processes: systemProcesses, loginState, siteLogin: siteBrowser(config, store), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
   return orchestrator;
 }
 
@@ -952,6 +964,7 @@ export class Orchestrator implements OrchestratorApi {
   constructor(deps: OrchestratorDeps) {
     // config.home 으로 Gemini 모델 캐시의 자리(<home>/cache/gemini-models.json)가 정해진다.
     this.models = new ModelCatalogReader(deps.config);
+    this.processes = deps.processes;
     this.geminiModels = deps.geminiModels ?? null;
     this.geminiQuota = deps.geminiQuota ?? null;
     this.store = deps.store;
@@ -1378,6 +1391,13 @@ export class Orchestrator implements OrchestratorApi {
       },
       closed: () => this.closed,
     });
+    // turns 는 이 로그인(사이트·GitHub)이나 브라우저를 부탁한 실행이다. 깬 턴의 보고가 그 실행이 받은 요청에 붙게 글에 적어 둔다.
+    const wake = (memberId: string, text: string, turns: readonly string[]) => {
+      const member = this.store.getMember(memberId);
+      if (!member) return;
+      this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true, refId: wakeTurnsRef(turns) });
+      queueMicrotask(() => { if (!this.closed) void this.pump(memberId); });
+    };
     // 0.4.0(S7): GitHub 에 올리기·검사 결과·이슈. 켠 프로젝트만. 올리는 일은 대표가 누른 카드로만 한다.
     this.github = new GitHubLink({
       store: this.store, env: deps.githubEnv ?? worktreeEnv, merge: () => this.worktrees.mergeCtx(),
@@ -1396,17 +1416,11 @@ export class Orchestrator implements OrchestratorApi {
         if (wake) queueMicrotask(() => void this.pump(memberId));
       },
       asked: (lead, decision) => this.askedCard(lead, decision),
+      askedConnect: (member, decision, inTurn) => this.askedCard(member, decision, inTurn), wake, ...(deps.githubLogin ? { loginTimings: deps.githubLogin } : {}),
       requireInProject: (projectId, ref) => this.requireInProject(projectId, ref),
       sendOwner: (projectId, req, note) => this.ownerFlows.sendGitHub(projectId, req, note),
     });
     this.siteBrowser = deps.siteLogin?.browser instanceof OwnBrowser ? deps.siteLogin.browser : null;
-    // turns 는 이 로그인이나 브라우저를 부탁한 실행이다. 깬 턴의 보고가 그 실행이 받은 요청에 붙게 글에 적어 둔다.
-    const wake = (memberId: string, text: string, turns: readonly string[]) => {
-      const member = this.store.getMember(memberId);
-      if (!member) return;
-      this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true, refId: wakeTurnsRef(turns) });
-      queueMicrotask(() => { if (!this.closed) void this.pump(memberId); });
-    };
     const { browser: own = NO_BROWSER, aside = { ...NO_BROWSER, prepare: () => ({ ready: false as const, problem: "no_aside" as const }) }, agent, ...login } = deps.siteLogin ?? {};
     const choice = () => this.store.getSettings().webBrowser ?? { kind: "own" as const };
     this.chosenBrowser = new ChosenBrowser({ own, aside, choice });
@@ -1437,6 +1451,7 @@ export class Orchestrator implements OrchestratorApi {
     });
     serverCards(this.store).register(siteLoginCardHandler(this.siteLogins));
     this.store.onDecision(decision => { if (decision.siteLogin?.state === "closed") queueMicrotask(() => { try { this.siteLogins.dropped(decision.id); } catch (e) { console.warn("[site-login] 기다리던 팀장에게 알리지 못했습니다:", (e as Error).message); } }); });
+    this.store.onDecision(decision => { if (decision.githubConnect?.state === "closed") queueMicrotask(() => { try { this.github.connect.dropped(decision.id); } catch (e) { console.warn("[github-login] 기다리던 직원에게 알리지 못했습니다:", (e as Error).message); } }); });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
       store: this.store,
@@ -2680,6 +2695,8 @@ export class Orchestrator implements OrchestratorApi {
       // 0.4.0(S6): 되돌리다 죽은 것을 앞 상태로 돌려놓는다.
       await this.checkpoints.recover().catch(e => console.warn("되돌리기 기동 점검 실패:", (e as Error).message));
       this.github.watch.schedule();
+      // 0.5.0: 연결을 확인하던 중에 서버가 꺼졌으면 카드가 열린 채 남는다. 이미 연결됐으면 끝낸다. 열린 카드가 없으면 아무것도 묻지 않는다.
+      this.github.connect.noticed();
       // 0.4.0: 앞 서버가 남긴 브라우저를 치우고, 받다 만 것(브라우저와 agent-browser)을 기다리는 이가 있으면 이어 받는다. 이미 다 있으면 바로 깨운다. 기다리지 않는다.
       void this.siteBrowser?.boot().then(() => { this.siteLogins.boot(); this.browserTeam?.settled(null); }).catch(e => console.warn("브라우저 기동 점검 실패:", (e as Error).message));
       // 봉투는 쓰기 직전에야 write_started 가 된다. 이전 프로세스가 prepared 로 남긴 것은 쓴 적이 없으니 거절로 닫아 다시 보내게 한다.
@@ -3208,7 +3225,9 @@ export class Orchestrator implements OrchestratorApi {
     this.github.watch.stop();
     // 로그인과 브라우저를 끄는 데 9초를 넘기지 않는다: 작업본 기다리기와 함께 돌려 감독자의 15초 안에 끝낸다.
     const browser = briefly(Promise.all([this.siteLogins.close(), this.browserTeam?.stop()]).then(() => this.siteBrowser?.close()), 9_000, () => undefined).catch(e => console.warn("브라우저 끄기 실패:", (e as Error).message));
-    await Promise.all([browser, this.drainPumps(), this.drainWorktreeWork(), briefly(this.aiAuto.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
+    // GitHub 의 답이 늦어도 브라우저 닫기가 기다리지 않게 따로 끝낸다.
+    const connect = briefly(this.github.connect.close(), 9_000, () => undefined).catch(e => console.warn("GitHub 로그인 끄기 실패:", (e as Error).message));
+    await Promise.all([browser, connect, this.drainPumps(), this.drainWorktreeWork(), briefly(this.aiAuto.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
     await Promise.all([...this.eventQueues.values()]);
@@ -4672,14 +4691,17 @@ export class Orchestrator implements OrchestratorApi {
     return this.worktrees.merge(lead, input);
   }
   /** 총괄이 도구로 서버 카드를 올렸다. ask 도구로 물은 것과 같이 대화와 그 턴에 적고 대표에게 알린다. */
-  private askedCard(lead: Member, decision: Decision): void {
+  private askedCard(lead: Member, decision: Decision, inTurn = true): void {
     const rt = this.runtime(lead.id);
     this.store.createMessage({ projectId: lead.projectId, memberId: lead.id, who: lead.name, kind: "질문", title: decision.title, body: decision.detail, decisionId: decision.id });
-    this.store.patchMember(lead.id, { status: "waiting" });
-    rt.posted = true;
-    if (rt.turn) (rt.turn.askedDecisionIds ??= new Set()).add(decision.id);
-    // 사이트 로그인은 누가 요청했는지 알리지 않는다.
-    this.notifyInbox(decision.siteLogin ? textRef("notice.site_login.title") : textRef("notice.decision.title", { name: lead.name }), decision.title);
+    // 대표가 누른 일이 막혀 올린 카드(inTurn 거짓)는 직원의 지금 일과 상관없다.
+    if (inTurn) {
+      this.store.patchMember(lead.id, { status: "waiting" });
+      rt.posted = true;
+      if (rt.turn) (rt.turn.askedDecisionIds ??= new Set()).add(decision.id);
+    }
+    // 로그인 카드는 누가 요청했는지 알리지 않는다.
+    this.notifyInbox(decision.githubConnect ? textRef("notice.github_connect.title") : decision.siteLogin ? textRef("notice.site_login.title") : textRef("notice.decision.title", { name: lead.name }), decision.title);
   }
   /** 0.4.0(S5) team_merge(ask: true): 반영하지 않고 대표에게 반영 카드를 올린다. */
   askMerge(lead: Member, input: MergeAskInput): Promise<string> {
@@ -5895,7 +5917,8 @@ export class Orchestrator implements OrchestratorApi {
         else if (d.kind === "instruction") dropped.push(normalizeSpace(d.text.replace(/^\[총괄\][^\n]*\n/, "")).slice(0, 120));
       }
       for (const d of this.store.listOpenDecisionsByMember(memberId)) {
-        this.store.closeDecision(d.id, { kind: null, reason: this.store.getDecision(d.id)?.siteLogin ? textRef("card.site_login_gone") : textRef("card.closed_member_removed", { name: member.name }), by: "시스템" });
+        const card = this.store.getDecision(d.id);
+        this.store.closeDecision(d.id, { kind: null, reason: card?.siteLogin || card?.githubConnect ? textRef("card.site_login_gone") : textRef("card.closed_member_removed", { name: member.name }), by: "시스템" });
         this.memberFlows.wakeAsk(d.id);
       }
       this.restartReopen.settleRestartWake(memberId, "dropped");
@@ -6144,6 +6167,12 @@ export class Orchestrator implements OrchestratorApi {
     return this.store.getDelivery(delivery.id) ?? delivery;
   }
 
+  /** 0.5.0: 그 직원의 세션 하나의 대화 기록 파일(server/request-steps.ts). 읽기만 하므로 잠들었거나 도는 중이어도 된다. */
+  sessionLog(memberId: string, sessionId: string): SessionLog | null {
+    const member = this.store.getMember(memberId), project = member && this.store.getProject(member.projectId);
+    return project ? this.runners.get(this.backendOf(member))?.sessionLog?.(this.runnerMember(member, project), sessionId) ?? null : null;
+  }
+
   /** 직원마다 한 번에 하나만 돈다. 도는 중에 다시 불리면 끝나고 한 번 더 돈다. */
   pump(memberId: string): Promise<void> {
     if (this.closed) return Promise.resolve();
@@ -6287,8 +6316,10 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.1(C5): 비서 모드 프로젝트는 지시가 PM 의 것이고('PM 지시'), 대표가 보는 글에 전달 번호를 싣지 않는다. 꺼진 프로젝트는 예전 글 그대로다.
     const live = this.store.secretaryModeOn(d.projectId);
     const what = textRef(d.kind === "answer" ? "word.owner_answer" : d.kind === "user_message" ? "word.owner_message" : d.kind === "todo_done" ? "word.owner_todo_done" : d.kind === "request" ? "word.owner_request" : live ? "word.owner_pm_instruction" : "word.owner_instruction");
-    // 사이트 로그인 카드의 답('로그인하지 않기')이면 대표가 보는 글에 누가 요청했는지 적지 않는다. PM 사본은 그대로다.
-    const login = d.kind === "answer" && d.refType === "decision" && !!d.refId && !!this.store.getDecision(d.refId)?.siteLogin;
+    // 로그인 카드의 답('로그인하지 않기'·'연결하지 않기')이면 대표가 보는 글에 누가 요청했는지 적지 않는다. PM 사본은 그대로다.
+    const answered = d.kind === "answer" && d.refType === "decision" && d.refId ? this.store.getDecision(d.refId) : null,
+      login = answered?.siteLogin ? { behind: textRef("chat.site_login_skip_behind"), late: textRef("chat.site_login_skip_late") }
+        : answered?.githubConnect ? { behind: textRef("chat.github_connect_skip_behind"), late: textRef("chat.github_connect_skip_late") } : null;
     // 0.2.7 배포 전 확인(real-cli P2): 턴은 끝났고 Codex 가 띄운 백그라운드 프로그램 때문에만 기다린다(핫픽스 B). 그 프로그램은 스스로 끝나지 않을 수 있고
     // (개발 서버) IAMCEO 는 끄지 않으므로 '하던 일을 마치는 중'(알림)이 아니라 막힘·푸시로, 대표가 할 일(/ps 로 보고 /stop 으로 닫기)을 알린다. 그 상태 하나에 한 번(아래).
     const programs = this.lingering(member);
@@ -6326,7 +6357,7 @@ export class Orchestrator implements OrchestratorApi {
       // 0.2.7 배포 전 확인(문제 3): 오늘 일이면 시각만('오후 3시 23분부터'), 대표 글에는 내부 번호를 싣지 않는다(총괄 사본에만).
       const ref = textRef("chat.owner_delivery_behind", { name: member.name, since: sinceParam(since, now), what });
       this.store.transaction(() => {
-        this.store.createMessage({ id: noticeId, projectId: d.projectId, memberId: member.id, who: "시스템", kind: "알림", text: login ? textRef("chat.site_login_skip_behind") : ref });
+        this.store.createMessage({ id: noticeId, projectId: d.projectId, memberId: member.id, who: "시스템", kind: "알림", text: login?.behind ?? ref });
         // 총괄에게 주는 글은 AI 에게 주는 글이라 한국어 그대로다(Y: 바꾸지 않는다).
         if (relay) this.store.enqueue({ projectId: d.projectId, memberId: relay.id, kind: "system", text: formatSystem(`${mustRender(ref, "ko")} (전달 ${d.id}) 막힌 것이 아니라 차례를 기다리는 것입니다. 대표가 할 일은 없습니다.`), wake: false });
       });
@@ -6342,7 +6373,7 @@ export class Orchestrator implements OrchestratorApi {
     const late = live ? lateReason(verdict, silent) : null;
     const ref = late ? textRef("chat.owner_late_why", { name: member.name, what, why: textRef(late.why), todo: textRef(late.todo) })
       : textRef(code, (d.kind === "answer" || d.kind === "user_message") && !live ? { name: member.name, id: d.id } : { name: member.name });
-    const told = login ? textRef("chat.site_login_skip_late") : ref;
+    const told = login?.late ?? ref;
     this.store.transaction(() => {
       if (!this.store.markDelayNotified(d.id, now)) return;
       // Existing report_blocked path persists one APNs event with the domain message.
@@ -6637,7 +6668,7 @@ export class Orchestrator implements OrchestratorApi {
     // 뒤 작업만 남은 Claude(핫픽스 C)는 전달은 받지만, 다시 열거나(설정 적용) 압축하면 그 작업이 죽거나 끝을 확인할 수 없다. 그 작업이 끝난 뒤로 미룬다.
     // 0.2.11: 백그라운드 터미널이 남은 Codex 0.172(쉬는 중)도 다시 열면 그 프로그램이 죽는다. 설정 적용(새 판 적용 포함)만 미룬다(압축은 프로세스를 끝내지 않는다).
     const lingering = this.claudeLingering(member);
-    const reopenHeld = lingering || this.codexIdleLingering(member) !== null;
+    const reopenHeld = lingering || this.codexIdleLingering(member) !== null || (rt.commandsHeldUntil ?? 0) > Date.now();
     // 쉬는 동안 바뀐 설정을 먼저 맞춘다. 일을 넣고 나면 턴이 끝날 때까지 못 맞춘다.
     // 0.3.2 점검: 할 일이 없는 세션은 한 번에 CONFIG_REOPEN_LIMIT 개까지만 다시 연다. 직급 기본 모델 하나를 바꿨을 때 쉬는 팀장 수십 명이
     // 한꺼번에 닫혔다 열려 Mac 이 멎을 만큼 무거웠다. 깨우는 글이 기다리면 줄을 서지 않는다. 앞 세션이 끝나면 다음을 민다.
@@ -7207,8 +7238,28 @@ export class Orchestrator implements OrchestratorApi {
     return !!seen && seen.state === null && (seen.turn ?? 0) === 0;
   }
 
+  /**
+   * 0.5.0(12-29): 이 세션이 돌리는 명령이 있는가. 다시 열면 그 명령이 죽는다. claudeLingering 은 화면을 본 뒤에만 알아, 서버가 막 떠서
+   * 새 판의 설정을 맞출 때는 비어 있었다(쉬는 세션 열이 다시 열리며 감시 명령이 죽었다). 목록을 읽지 못하면 예전처럼 연다.
+   */
+  private async commandsRunning(cli: number): Promise<boolean> {
+    const list = await this.processes!.list();
+    return !!list && cliCommands(list, cli).length > 0;
+  }
+  private claudePid(member: Member): number | null {
+    const runner = this.runners.get(this.backendOf(member));
+    return runner instanceof CoreRunner ? runner.claudePid(member.id) : null;
+  }
+
   /** 쉬는 세션을 새 설정으로 다시 연다(같은 대화를 이어 띄운다). 이번 전달을 그대로 이어가도 되면 true. */
   private async syncConfig(member: Member, rt: Runtime): Promise<boolean> {
+    const cli = this.processes ? this.claudePid(member) : null;
+    // 볼 것이 없으면 기다리지 않는다(펌프가 한 박자 늦어지면 잠재우기와 순서가 바뀐다).
+    if (cli && await this.commandsRunning(cli)) {
+      rt.commandsHeldUntil = Date.now() + this.timings.commandsHoldMs;
+      setTimeout(() => { if (!this.closed) void this.pump(member.id); }, this.timings.commandsHoldMs + 10).unref?.();
+      return true;
+    }
     const want = this.desiredConfig(member);
     // Gemini(Antigravity CLI)는 첫 글을 받을 때 대화를 만든다: 그 전에는 대화 id 가 없는 것이 정상이고 잃을 대화도 없다. 미뤄 두면 첫 지시가
     // 옛 설정으로 돌고, id 를 안 뒤에도 재우고 깨우기 전까지 적용되지 않는다. 아래의 같은 길로 지금 다시 띄운다(이어 열 대화가 없어 새 세션이다).
@@ -7915,6 +7966,7 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /** 새 설정으로 다시 여는 중인 세션과 차례를 기다리는 세션(할 일이 없는 것만 기다린다). */
+  private readonly processes: OrchestratorDeps["processes"];
   private readonly configReopening = new Set<string>();
   private readonly configQueue = new Set<string>();
 

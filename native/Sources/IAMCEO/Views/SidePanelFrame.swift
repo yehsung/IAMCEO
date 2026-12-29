@@ -275,6 +275,7 @@ struct SidePanelStack<Root: View, Detail: View>: View {
     @Environment(\.panelWide) private var wide
     @Environment(Router.self) private var router: Router?
     private let open: String?
+    private let ceiling: Bool
     private let root: () -> Root
     private let detail: (String) -> Detail
     /// 그려 둔 상세. 나가는 동안에도 남는다.
@@ -284,8 +285,9 @@ struct SidePanelStack<Root: View, Detail: View>: View {
     @State private var moving = false
     @State private var turn = 0
 
-    init(open: String?, @ViewBuilder root: @escaping () -> Root, @ViewBuilder detail: @escaping (String) -> Detail) {
-        self.open = open; self.root = root; self.detail = detail
+    /// `ceiling`: 목록이 칸 위 끝에서 스러지게 한다. 머리가 고정인 칸은 스스로 한다.
+    init(open: String?, ceiling: Bool = true, @ViewBuilder root: @escaping () -> Root, @ViewBuilder detail: @escaping (String) -> Detail) {
+        self.open = open; self.ceiling = ceiling; self.root = root; self.detail = detail
         _held = State(initialValue: open)
         _depth = State(initialValue: open == nil ? 0 : 1)
     }
@@ -299,7 +301,7 @@ struct SidePanelStack<Root: View, Detail: View>: View {
             root()
                 .frame(maxWidth: wide == nil ? .infinity : list, maxHeight: .infinity)
                 .environment(\.ceTabVisible, tabVisible && rootDrawn)
-                .overlay(alignment: .top) { PanelCeiling() }
+                .overlay(alignment: .top) { if ceiling { PanelCeiling() } }
                 .ceSlide(reduceMotion ? 0 : -0.3 * width * depth)
                 .opacity(rootDrawn ? reduceMotion ? Double(1 - depth) : 1 : 0)
                 .allowsHitTesting(!inside)

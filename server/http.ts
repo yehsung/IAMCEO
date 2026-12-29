@@ -89,6 +89,8 @@ import { siteBrowserRoutes, siteLoginRoutes } from "./routes/site-logins.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
 import { projectNoteRoutes } from "./routes/project-notes.ts";
+import { requestStepRoutes } from "./routes/request-steps.ts";
+import { RequestSteps } from "./request-steps.ts";
 import { ownerMemoryRoutes } from "./routes/owner-memories.ts";
 import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
@@ -892,6 +894,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
   const models = new ModelCatalogReader(config);
   const folders = new Folders(ctx.folderHome);
   const github = new GitHub(folders, { ...process.env }, 600_000, { stateHome: config.home, freeBytes: ctx.githubFreeBytes });
+  orch.github?.connect?.onConnected(() => github.forget());
   const legacyProjectPatches = new Set<string>();
   let syncGeneration = "";
   const syncCache = new Map<string, string>();
@@ -1146,6 +1149,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         glancePush: glance.pusher?.available() ?? false,
         // 0.3.5: 요청의 항목 목록(GET /api/projects/:id/requests/:requestId/items)과 요청·결재의 새 칸. 항목 표를 만들지 못한 서버는 false.
         requestItems: checksBook(store).available(),
+        // 0.5.0: 요청 하나의 과정(GET /api/projects/:id/requests/:requestId/steps). 요청 표가 없는 서버는 false.
+        requestSteps: secretaryBook(store).available(),
         // 0.3.5: 상태 동기화에서 바뀐 칸만 받기(머리글 X-IAMCEO-Sync-Parts, sync-parts.ts).
         syncParts: true,
         // 0.4.0: 터미널의 지난 내용 보기 연결(…/terminal/stream?mode=control&size=core&purpose=read). 옛 서버는 모르는 조회 이름을 400 으로 거절한다.
@@ -1158,6 +1163,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         // 0.4.0: 대화창에서 사이트 로그인. 끄지 않았을 때(IAMCEO_SITE_LOGIN=0). 브라우저를 아직 받지 않았어도 켠다.
         // 0.5.0 이 아닌 앱에는 끈 것으로 답한다: 그 앱의 로그인 화면은 지금 서버와 맞지 않는다(explain-compat.ts).
         ...(appKnows(req.headers).login ? orch.siteLogins?.capability?.() : undefined) ?? { siteLogin: false, siteLoginView: false, webBrowserChoice: false },
+        // 0.5.0: 앱에서 GitHub 계정 연결. 카드와 같은 판의 앱부터 켠다.
+        githubConnect: appKnows(req.headers).login && !!orch.github,
       } };
       return Response.json(body);
     }),
@@ -1596,6 +1603,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     ...scheduleRoutes(kit),
     ...ownerMemoryRoutes(kit),
     ...projectNoteRoutes(kit),
+    ...requestStepRoutes(kit, new RequestSteps(store, (member, sessionId) => orch.sessionLog?.(member.id, sessionId) ?? null)),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome),
         turnTrees: (id, cwd) => orch.checkpoints?.trees(id, cwd) ?? null }),
@@ -2365,6 +2373,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     // 접속 코드가 아니라 그 기기의 좁은 열쇠로만 여는 길이라 접속 코드 검사 앞에 둔다.
     if (noticePreview && path.startsWith("/api/push/preview/")) return noticePreview.read(req, url);
     if (path.startsWith("/api/")) {
+      // 0.5.0: 기기 코드는 대표의 앱에만 준다. 직원의 토큰은 다른 경로에서도 통하지 않지만(401), 여기서는 까닭을 말한다.
+      if (path === "/api/github/login" && store.getMemberByToken(bearer(req) ?? "")) return fail(403, ERROR_CODES.owner_only_card.ko, "owner_only_card");
       const auth = authorize(req, server);
       if (!auth.ok) return refuseAuth(auth);
       seenApps.note(readAppClient(req.headers));

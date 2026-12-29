@@ -23,6 +23,7 @@ enum SampleWorkspaceData {
    "glance": true,
    "glancePush": false,
    "requestItems": true,
+   "requestSteps": true,
    "syncParts": true,
    "noticePreview": true,
    "interject": true,
@@ -45,7 +46,8 @@ enum SampleWorkspaceData {
    "projectMemory": true,
    "siteLogin": false,
    "siteLoginView": false,
-   "webBrowserChoice": false
+   "webBrowserChoice": false,
+   "githubConnect": false
   }
  },
  "models": {
@@ -5240,6 +5242,7 @@ enum SampleWorkspaceData {
    "glance": true,
    "glancePush": false,
    "requestItems": true,
+   "requestSteps": true,
    "syncParts": true,
    "noticePreview": true,
    "interject": true,
@@ -5262,7 +5265,8 @@ enum SampleWorkspaceData {
    "projectMemory": true,
    "siteLogin": false,
    "siteLoginView": false,
-   "webBrowserChoice": false
+   "webBrowserChoice": false,
+   "githubConnect": false
   }
  },
  "models": {

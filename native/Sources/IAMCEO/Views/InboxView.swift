@@ -459,7 +459,7 @@ struct InboxView: View {
         if let group = block.group {
             groupView(group, cards: block.decisions)
         } else if let decision = block.decisions.first {
-            cardView(decision)
+            cardView(decision).modifier(SignInAnnouncer(decision: latest(decision.id)))
         }
     }
 
@@ -511,7 +511,7 @@ struct InboxView: View {
                 .animation(isMac ? CEMotion.fold : .easeOut(duration: 0.18), value: armed)
             }
         } content: {
-            ForEach(cards) { decision in cardView(decision) }
+            ForEach(cards) { decision in cardView(decision).modifier(SignInAnnouncer(decision: latest(decision.id))) }
         }
     }
 
@@ -557,6 +557,7 @@ struct InboxView: View {
                     if closing { session.answeredHere.insert(id); closingItems.insert(id) } else { session.answeredHere.remove(id); closingItems.remove(id) }
                 },
                 onConfirmShown: { places.confirmShownAt = ConfirmHold.now },
+                onSignIn: { session.engaged.insert(id) },
                 onCollapse: desk ? { expand(nil) } : nil
             )
             .id(id)
@@ -1190,6 +1191,7 @@ private extension InboxView {
                     .transition(.opacity.animation(CEMotion.fade))
             }
         }
+        .modifier(SignInAnnouncer(decision: expanded ? current : nil))
         .modifier(InboxPanelSeat(id: id, places: places))
     }
 

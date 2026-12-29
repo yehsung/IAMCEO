@@ -73,6 +73,8 @@ export interface ServerCapabilities {
      * 없거나 false 면(옛 서버, 항목 표를 만들지 못한 서버) 새 앱은 그 줄과 목록을 그리지 않는다.
      */
     requestItems?: boolean;
+    /** 0.5.0: 요청 하나의 과정(`GET /api/projects/:id/requests/:requestId/steps`)을 안다. 없으면(옛 서버) 새 앱은 카드를 눌렀을 때 예전처럼 요청판을 연다. */
+    requestSteps?: boolean;
     /**
      * 0.3.5: `GET /api/sync` 에 머리글 `X-IAMCEO-Sync-Parts`(가진 칸의 지문)를 보내면 같은 칸을 빼고 답한다(SyncSnapshot.parts).
      * 없으면(옛 서버) 새 앱은 머리글을 보내지 않고 예전처럼 전체를 받는다.
@@ -93,7 +95,8 @@ export interface ServerCapabilities {
      * recall 비서가 지난 기록 찾기(Message.sources, GET …/rules/:rule·…/requests/:rid) · projectMemory 이 프로젝트에서 알아 둘 것(/api/projects/:id/notes) ·
      * siteLogin 대화창에서 사이트 로그인(Decision.siteLogin, /api/site-logins/:id. macOS 에서 IAMCEO_SITE_LOGIN=0 으로 끄지 않았을 때. 브라우저를 아직 받지 않았어도 true) ·
      * siteLoginView 그 가운데 화면 보며 로그인(…/view·frame·input·text) ·
-     * webBrowserChoice(0.5.0) 웹 일에 쓸 브라우저 고르기(Settings.webBrowser, GET /api/site-browser, DELETE /api/site-browser/logins).
+     * webBrowserChoice(0.5.0) 웹 일에 쓸 브라우저 고르기(Settings.webBrowser, GET /api/site-browser, DELETE /api/site-browser/logins) ·
+     * githubConnect(0.5.0) GitHub 계정 연결(Decision.githubConnect, /api/github/login).
      */
     interject?: boolean;
     provisionalDecisions?: boolean;
@@ -124,6 +127,7 @@ export interface ServerCapabilities {
     siteLogin?: boolean;
     siteLoginView?: boolean;
     webBrowserChoice?: boolean;
+    githubConnect?: boolean;
   };
 }
 

@@ -449,8 +449,8 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
     const later = (decision.items ? sent.slice(sent.findIndex(other => other.id === d.id) + 1) : sent).filter(other => other.kind === "answer" && other.id !== d.id && ["queued", "held", "delivering", "delivered"].includes(other.status));
     if (later.length) return;
     const asker = this.store.getMember(d.memberId);
-    // 사이트 로그인 카드에는 누가 요청했는지 적지 않는다.
-    const why = decision.siteLogin ? textRef("card.site_login_stopped") : textRef("card.reopen_stopped", { name: asker?.name ?? decision.who });
+    // 로그인 카드에는 누가 요청했는지 적지 않는다.
+    const why = decision.siteLogin || decision.githubConnect ? textRef("card.site_login_stopped") : textRef("card.reopen_stopped", { name: asker?.name ?? decision.who });
     this.store.reopenDecision(decision.id, why);
     this.store.withdrawUndeliveredItems(decision.id, why);
     this.noteStopped(d, decision, "결재는");

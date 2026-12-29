@@ -38,6 +38,8 @@ struct DecisionCard: View {
     var onItemsClosing: (Bool) -> Void = { _ in }
     /// 확인 단추가 화면에 놓였다(이미 고른 카드를 펼친 때도). 결재함 칸이 Return 을 언제부터 받을지 안다.
     var onConfirmShown: () -> Void = {}
+    /// 로그인 카드(사이트, GitHub)에서 로그인을 시작했다.
+    var onSignIn: () -> Void = {}
     /// 결재함 칸: 윗줄을 누르면 다시 한 줄로 접는다.
     var onCollapse: (() -> Void)? = nil
     @FocusState private var memoFocused: Bool
@@ -91,18 +93,25 @@ struct DecisionCard: View {
     }
 
     var body: some View {
-        // 0.4.0 사이트 로그인: 대화 속 카드와 같은 속. 숫자·엔터로 답하는 단축키와 메모 칸이 없어야 해서 갈라 그린다.
+        // 0.4.0 사이트 로그인, 0.5.0 GitHub 연결: 대화 속 카드와 같은 속. 숫자·엔터로 답하는 단축키와 메모 칸이 없어야 해서 갈라 그린다.
         let current = latest ?? decision
-        if current.status == "open", let site = current.siteLogin {
+        if current.status == "open", current.isSignIn {
             Plate(padding: 0) {
                 VStack(alignment: .leading, spacing: 12) {
                     if isMac { header } else { phoneHeader }
-                    SiteLoginCard(decision: current, card: site, lockReason: locked ? lockHint ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요.") : nil)
+                    SignInCard(decision: current, lockReason: locked ? lockHint ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요.") : nil)
                 }
                 .padding(.vertical, 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
             }
             .overlay { FlashRing(on: flash) }
+            .onChange(of: signingIn(current)) { _, now in if now { onSignIn() } }
         } else { decisionBody }
+    }
+
+    /// 여기서 로그인을 시작했다. 끝난 뒤에도 카드가 그 자리에 남게 결재함에 알린다.
+    private func signingIn(_ decision: Decision) -> Bool {
+        if let site = decision.siteLogin { return store.siteLogins.model(decision.id, card: site).work != nil }
+        return store.githubConnect.stage(decision.id) != .ready
     }
 
     private var decisionBody: some View {
@@ -271,7 +280,7 @@ struct DecisionCard: View {
     }
 
     /// 물은 이의 지금 상태. 사이트 로그인은 누가 요청했는지 보이지 않으므로 상태도 보이지 않는다.
-    private var askerState: MemberStatusInfo? { decision.siteLogin == nil ? asker.map { MemberStatusInfo($0) } : nil }
+    private var askerState: MemberStatusInfo? { decision.isSignIn ? nil : asker.map { MemberStatusInfo($0) } }
 
     private var headerAccessibilityLabel: String {
         [decisionKindLabel(decision), whoName, askerState?.label, relativeTime(decision.createdAt)].compactMap { $0 }.joined(separator: ", ")

@@ -72,7 +72,6 @@ struct InboxView: View {
     // 결재함 칸.
     @State private var places = InboxPanelPlaces()
     @State private var keysLive = false
-    @State private var showsDone = false
     /// 남은 항목을 모두 보낸 목록 결재.
     @State private var closingItems: Set<String> = []
     /// 이번 방문에 아직 아무것도 펼치지 않았다.
@@ -808,7 +807,7 @@ struct InboxView: View {
         reopening = []; reopenErrors = [:]; reopenedNotice = nil
         linkMissing = false; resolvingLink = nil; copiedMember = nil; revealRequest = nil; flashID = nil
         scrollRestoreID = UUID(); restoringScroll = false
-        showsDone = false; fresh = true; leaving = false; bringRequest = nil; closingItems = []
+        fresh = true; leaving = false; bringRequest = nil; closingItems = []
         session.inFlight = []; session.batchBusy = []; session.memoRevisions = [:]; session.segment = .open
         openFirst()
     }
@@ -1063,15 +1062,16 @@ struct InboxView: View {
         }
     }
 
-    /// 칸에는 구분 단추가 없다. 기다리는 결재는 그 자리에서 펼치고, 끝난 결재는 '결재한 항목'을 펼쳐 보인다.
+    /// 기다리는 결재는 그 자리에서 펼치고, 끝난 결재는 '끝남'으로 넘겨 펼친다.
     private func showInPanel(_ decision: Decision) {
         let id = decision.id
         fresh = false
         if session.opensInPlace(decision) {
+            session.segment = .open
             // 이미 펼친 결재면 자리를 옮기지 않는다.
             if session.expandedID != id { expand(id) }
         } else {
-            fold { showsDone = true; session.expandedDone = [id] }
+            session.segment = .done; fold { session.expandedDone = [id] }
             bringRequest = RevealRequest(target: id)
         }
         Task { @MainActor in
@@ -1111,13 +1111,22 @@ struct InboxView: View {
 // MARK: - 결재함 칸
 
 private extension InboxView {
+    /// iPhone 의 결재함처럼 위에 '기다림'과 '끝남'이 있고 그 아래가 목록이다.
     func panelScroll(_ model: InboxPanelModel) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) { panelContent(model) }
-                .panelEdge().padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        let waiting = store.secretaryBadge(for: .inbox)
+        return VStack(spacing: 0) {
+            CESegmentPill(selection: Binding(get: { session.segment }, set: { session.segment = $0 }),
+                          items: [(.open, waiting > 0 ? String(localized: "기다림 \(waiting)") : String(localized: "기다림")), (.done, String(localized: "끝남"))])
+                .panelEdge().padding(.top, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) { panelContent(model) }
+                    .panelEdge().padding(.top, 14).padding(.bottom, 24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // 두 목록은 저마다 맨 위에서 시작한다.
+            .id(session.segment)
+            .overlay(alignment: .top) { PanelCeiling() }
         }
-        .overlay(alignment: .top) { PanelCeiling() }
         .modifier(InboxPanelScrollWatch(places: places))
         .modifier(InboxPanelKeys(live: $keysLive, inMemo: { router.inlineFieldFocused }) { press($0) })
         // 막힌 뒤에 답이 생겼으면 마우스로 고른 것이다.
@@ -1129,48 +1138,39 @@ private extension InboxView {
             EmptyTile(icon: store.isLoading ? nil : "tray", loading: store.isLoading,
                       title: store.isLoading ? String(localized: "결재를 불러오는 중입니다") : String(localized: "열린 프로젝트가 없습니다"), framed: false)
                 .padding(.top, 48)
+        } else if session.segment == .done {
+            panelDone(model)
         } else {
             let uncertain = uncertainMembers, open = list.open
-            if hasOpenNotices(open, uncertain: uncertain) { openNotices(open, uncertain: uncertain).padding(.top, 12) }
+            if hasOpenNotices(open, uncertain: uncertain) { openNotices(open, uncertain: uncertain).padding(.bottom, 14) }
             if model.rows.isEmpty, !store.hasOwnerTodos {
-                EmptyTile(icon: "checkmark.circle", title: String(localized: "기다리는 결재가 없어요"), detail: String(localized: "새 결재나 할 일이 생기면 여기에 보여요."), framed: false)
+                EmptyTile(title: String(localized: "기다리는 결재가 없어요"), detail: String(localized: "새 결재나 할 일이 생기면 여기에 보여요."), framed: false)
                     .frame(maxWidth: .infinity).padding(.top, 56).padding(.bottom, 40)
                     .transition(.opacity.animation(CEMotion.fade))
             } else if !model.rows.isEmpty {
-                panelHead(model)
                 ForEach(model.singles) { panelRow($0, apart: false) }
                 ForEach(model.groups) { panelGroup($0) }
                 // 되돌리기 어려운 것과 승인 창은 한 번에 답할 수 없다. iPhone 처럼 따로 이름 붙이지 않고 같은 묶음의 끝에 둔다.
                 if !model.groups.isEmpty, !model.apart.isEmpty || !model.approvals.isEmpty { Color.clear.frame(height: 10) }
                 ForEach(model.apart) { panelRow($0, apart: true) }
                 ForEach(model.approvals) { panelApproval($0) }
+                panelKeys
             }
             // iPhone 과 같은 차례: 결재 다음이 할 일이다.
             HomeView(part: .owner).id(Self.todosID)
-            panelDone(model)
             #if os(macOS)
             DeskRulesRow().padding(.top, 4)
             #endif
         }
     }
 
-    func panelHead(_ model: InboxPanelModel) -> some View {
+    /// 키로 답할 수 있을 때만 보이는 안내. 자리는 늘 있어 목록이 밀리지 않는다.
+    var panelKeys: some View {
         let live = keysLive && !router.inlineFieldFocused
-        return HStack(spacing: 7) {
-            HStack(spacing: 7) {
-                Text("기다리는 결재").font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.ink)
-                Text(verbatim: "\(model.count)").font(.ceSystem(size: 15)).monospacedDigit().foregroundStyle(CE.ink3)
-                    .ceRoll(model.count)
-                    .animation(reduceMotion ? nil : CEMotion.change, value: model.count)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            InboxKeyHint(options: keyCard?.options.count, blocked: session.keyGate.blocked)
-                .opacity(live ? 1 : 0).animation(CEMotion.fade, value: live)
-        }
-        .panelInset()
-        .frame(height: 46)
+        return InboxKeyHint(options: keyCard?.options.count, blocked: session.keyGate.blocked)
+            .opacity(live ? 1 : 0).animation(CEMotion.fade, value: live)
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .trailing)
+            .panelInset()
     }
 
     /// 결재 하나: 펼쳤으면 카드, 아니면 한 줄.
@@ -1193,7 +1193,7 @@ private extension InboxView {
         .modifier(InboxPanelSeat(id: id, places: places))
     }
 
-    /// 펼친 줄(답한 결재, 결재한 항목, 승인 창). 맨 아래 '접기'로 다시 한 줄이 된다.
+    /// 펼친 줄(답한 결재, 끝난 결재, 승인 창). 맨 아래 '접기'로 다시 한 줄이 된다.
     func panelOpened<Inside: View>(id: String, name: String?, @ViewBuilder _ inside: () -> Inside) -> some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.card, style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
@@ -1279,29 +1279,25 @@ private extension InboxView {
         .modifier(InboxPanelSeat(id: id, places: places))
     }
 
-    /// 맨 아래 '결재한 항목 n'. 펼친 만큼만 그린다.
+    /// '끝남': 답한 결재.
     @ViewBuilder func panelDone(_ model: InboxPanelModel) -> some View {
-        let count = max(0, doneCount - (list.done.count - model.done.count))
-        if count > 0 {
-            InboxPanelDoneHead(count: count, expanded: showsDone) { fold { showsDone.toggle() } }
-                .panelInset().padding(.top, 6)
-            if showsDone {
-                if let notice = reopenedNotice {
-                    InlineNotice(tone: .accent, icon: "arrow.uturn.backward.circle", title: String(localized: "다시 열었습니다"), detail: "'\(notice.title)'",
-                                 actionTitle: String(localized: "결재할 항목 보기"), action: { reopenedNotice = nil; router.decisionID = notice.id })
-                        .padding(.bottom, 8)
-                }
-                LazyVStack(alignment: .leading, spacing: 0) { ForEach(model.done) { panelDoneRow($0) } }
-                    .transition(.opacity.animation(CEMotion.fade))
-                if store.doneDecisionCount > list.done.count, store.api != nil, !olderExhausted {
-                    Button(loadingOlder ? "불러오는 중" : "더 불러오기") { Task { await loadOlder() } }
-                        .ceGhostButton().controlSize(.small)
-                        .disabled(loadingOlder || store.connectionStatus != .connected)
-                        .frame(maxWidth: .infinity).padding(.top, 8)
-                }
-                if let olderError { ErrorLine(text: olderError) }
-            }
+        if let notice = reopenedNotice {
+            InlineNotice(tone: .accent, icon: "arrow.uturn.backward.circle", title: String(localized: "다시 열었습니다"), detail: "'\(notice.title)'",
+                         actionTitle: String(localized: "결재할 항목 보기"), action: { reopenedNotice = nil; router.decisionID = notice.id })
+                .padding(.bottom, 8)
         }
+        if model.done.isEmpty, reopenedNotice == nil {
+            EmptyTile(title: String(localized: "끝난 결재가 없어요"), detail: String(localized: "답한 결재가 여기에 모여요."), framed: false)
+                .frame(maxWidth: .infinity).padding(.top, 56).padding(.bottom, 40)
+        }
+        LazyVStack(alignment: .leading, spacing: 0) { ForEach(model.done) { panelDoneRow($0) } }
+        if store.doneDecisionCount > list.done.count, store.api != nil, !olderExhausted {
+            Button(loadingOlder ? "불러오는 중" : "더 불러오기") { Task { await loadOlder() } }
+                .ceGhostButton().controlSize(.small)
+                .disabled(loadingOlder || store.connectionStatus != .connected)
+                .frame(maxWidth: .infinity).padding(.top, 8)
+        }
+        if let olderError { ErrorLine(text: olderError) }
     }
 
     func panelDoneRow(_ decision: Decision) -> some View {
@@ -1388,6 +1384,7 @@ private extension InboxView {
     }
 
     func press(_ key: ApprovalKey) -> Bool {
+        guard session.segment == .open else { return false }
         switch key {
         case .next, .previous:
             guard let id = InboxPanelRules.step(from: session.expandedID, by: key == .next ? 1 : -1, rows: list.panel?.rows ?? []) else { return false }
@@ -1442,7 +1439,7 @@ extension InboxReviewState {
         dropPick(id)
         return true
     }
-    /// 링크로 온 결재를 기다리는 목록에서 펼칠 것인가. 끝난 결재는 '결재한 항목'에서 보인다.
+    /// 링크로 온 결재를 기다리는 목록에서 펼칠 것인가. 끝난 결재는 '끝남'에서 보인다.
     func opensInPlace(_ decision: Decision) -> Bool {
         decision.status == "open" || answeredHere.contains(decision.id) || engaged.contains(decision.id) || expandedID == decision.id
     }

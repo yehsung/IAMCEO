@@ -123,7 +123,7 @@ struct AingStageDecisions: View {
     @Environment(Router.self) private var router
 
     var body: some View {
-        Button { if isMac { router.go(.inbox) } else { router.pendingDecisions = true } } label: {
+        Button { if isMac { router.inboxReview.segment = .open; router.go(.inbox) } else { router.pendingDecisions = true } } label: {
             HStack(spacing: 12) {
                 // 글이 아래 줄들과 같은 자리에서 시작한다.
                 Circle().fill(CE.attention).frame(width: 7, height: 7).frame(width: 19).accessibilityHidden(true)

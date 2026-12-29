@@ -293,8 +293,8 @@ struct SecretaryCharacterSheet: View {
                     .overlay { SecretaryAvatar(character: character, size: 66).scaleEffect(chosen ? 1.08 : 1) }
                     .overlay { if chosen { Circle().strokeBorder(CE.ink, lineWidth: 2.5) } }
                 VStack(spacing: 1) {
-                    Text(character.shortTitle).font(.footnote.weight(chosen ? .semibold : .medium)).foregroundStyle(CE.ink)
-                    if let user { Text(user).font(.caption2).foregroundStyle(CE.ink2) }
+                    Text(character.shortTitle).font((isMac ? .ceSystem(size: 13.5) : Font.footnote).weight(chosen ? .semibold : .medium)).foregroundStyle(CE.ink)
+                    if let user { Text(user).font(isMac ? .ceSystem(size: 12) : .caption2).foregroundStyle(CE.ink2) }
                 }
                 .lineLimit(1)
             }

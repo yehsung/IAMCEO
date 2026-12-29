@@ -67,7 +67,7 @@ struct PreviewCard: View {
                             Text(run.name).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
                             Spacer(minLength: 8)
                             Text(run.memberName).font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(1)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                            Image(systemName: "chevron.right").font(isMac ? .ceSystem(size: 11, weight: .semibold) : .caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
                         }
                     }
                     .accessibilityElement(children: .combine)

@@ -39903,17 +39903,6 @@
         }
       }
     },
-    "결재한 항목 %lld" : {
-      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld answered"
-          }
-        }
-      }
-    },
     "추천대로 모두 결정" : {
       "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
@@ -39976,17 +39965,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Next decision"
-          }
-        }
-      }
-    },
-    "펼쳐짐" : {
-      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Expanded"
           }
         }
       }

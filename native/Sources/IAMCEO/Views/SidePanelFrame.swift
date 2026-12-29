@@ -316,6 +316,7 @@ struct SidePanelStack<Root: View, Detail: View>: View {
                     .accessibilityHidden(!inside)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         .onChange(of: SidePanelAim(open: open, jumps: router?.panelJumps ?? 0)) { old, next in
             if old.jumps != next.jumps { jump(to: next.open) } else { change(from: old.open, to: next.open) }
         }

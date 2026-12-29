@@ -39,10 +39,11 @@ struct NowPanel: View {
     var body: some View {
         let layout = AingStageLayout(size: CGSize(width: SidePanel.seat, height: height), top: 6, bottom: 0)
         let shown: AingStage.Tab = store.serverSchedules ? tab.wrappedValue : .now
-        VStack(spacing: 14) {
+        // 구분 단추와 목록 사이의 14 는 목록 안에 있다. 위 끝이 스러지는 자리(PanelCeiling)가 첫 카드에 걸리지 않게.
+        VStack(spacing: 0) {
             AingStageHead(tab: tab).padding(.top, layout.under + 8)
             ZStack(alignment: .top) {
-                if shown == .schedules { SchedulePanelList().transition(.opacity) } else { now.transition(.opacity) }
+                if shown == .schedules { SchedulePanelList().contentMargins(.top, 10, for: .scrollContent).transition(.opacity) } else { now.transition(.opacity) }
             }
             .overlay(alignment: .top) { PanelCeiling() }
             .animation(reduceMotion ? nil : CEMotion.fade, value: shown)
@@ -62,9 +63,12 @@ struct NowPanel: View {
             Group {
                 if store.stateProject == nil {
                     VStack(spacing: 0) { ForEach(0..<3, id: \.self) { _ in NowRowPlaceholder() } }.padding(.top, 6).panelCard()
-                } else { AingStageNow { AingStageDecisions() } }
+                } else {
+                    // Mac 의 스크롤 뷰는 안쪽의 가장 작은 높이로도 배치해 본다. 줄이 눌려 글이 겹치지 않게 제 높이를 지킨다.
+                    AingStageNow { AingStageDecisions() }.fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .panelEdge().padding(.top, 2).padding(.bottom, 24)
+            .panelEdge().padding(.top, 14).padding(.bottom, 24)
         }
         .refreshable {
             await store.refresh()

@@ -93,6 +93,27 @@ enum LaunchOptions {
                 NSLog("[MOTION] done panel=%@ open=%d", router.panel.rawValue, router.panelOpen ? 1 : 0)
             }
         }
+        // `--panel-read <자료 id>`: 8초 뒤 그 자료를 열고 닫고, 넓어지는 도중에 다른 칸으로 갔다 온다. 끝에는 자료가 열려 있다.
+        if let file = value(after: "--panel-read") {
+            Task { @MainActor [weak router] in
+                try? await Task.sleep(for: .seconds(8))
+                guard let router, router.store != nil, router.panels else { return }
+                for turn in 0..<8 {
+                    for pause in turn % 2 == 0 ? [450, 450, 450, 450] : [90, 120, 60, 150] {
+                        switch (router.panel, router.panelReading) {
+                        case (.files, false): router.openFile(file)
+                        case (.files, true) where pause > 100: router.leavePanelDetail()
+                        case (.files, true): router.showPanel(.inbox)
+                        default: router.showPanel(.files)
+                        }
+                        try? await Task.sleep(for: .milliseconds(pause))
+                    }
+                }
+                router.openFile(file)
+                try? await Task.sleep(for: .seconds(1))
+                NSLog("[MOTION] read done panel=%@ reading=%d", router.panel.rawValue, router.panelReading ? 1 : 0)
+            }
+        }
         if let count = chatScrollCycle {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(8))

@@ -225,7 +225,7 @@ import XCTest
     func testAnsweredLinkOpensItsFoldAndKeepsTheOpenList() {
         let session = InboxReviewState()
         session.expandedID = "d1"
-        XCTAssertFalse(session.opensInPlace(card("old", status: "answered")), "끝난 결재는 '결재한 항목'에서 펼친다")
+        XCTAssertFalse(session.opensInPlace(card("old", status: "answered")), "끝난 결재는 '끝남'에서 펼친다")
         XCTAssertTrue(session.opensInPlace(card("d2")))
         session.answeredHere = ["d3"]
         XCTAssertTrue(session.opensInPlace(card("d3", status: "answered")), "방금 답한 결재는 아직 제자리에 있다")

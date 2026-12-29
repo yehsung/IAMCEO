@@ -101,7 +101,7 @@ final class InboxListCache {
 
 // MARK: - 칸의 묶음
 
-/// 칸에 놓이는 차례: 하나씩인 결재, 이름 있는 묶음, 먼저 하고 있는 것, 열어서 확인할 것, 결재한 항목.
+/// 칸에 놓이는 차례: 하나씩인 결재, 이름 있는 묶음, 먼저 하고 있는 것, 열어서 확인할 것. 끝난 결재는 '끝남'에 따로 있다.
 struct InboxPanelModel {
     struct Row: Equatable {
         let id: String
@@ -508,25 +508,5 @@ struct InboxPanelDecisionRow: View {
         line = line + Text(verbatim: tail).foregroundStyle(CE.ink2)
         if open, let waited { line = line + Text(verbatim: tail.isEmpty ? waited : " · \(waited)").foregroundStyle(CE.attention) }
         return line
-    }
-}
-
-/// '결재한 항목 14 ›'. 누르면 그 아래로 펼친다.
-struct InboxPanelDoneHead: View {
-    let count: Int
-    let expanded: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text("결재한 항목 \(count)").font(.ceSystem(size: 13, weight: .medium)).monospacedDigit()
-                Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).rotationEffect(.degrees(expanded ? 90 : 0))
-            }
-            .foregroundStyle(CE.ink2)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(expanded ? String(localized: "펼쳐짐") : String(localized: "접힘"))
     }
 }

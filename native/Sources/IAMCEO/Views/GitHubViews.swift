@@ -43,7 +43,7 @@ struct GitHubCard: View {
                                 if let title = target.title, !title.isEmpty { Text(verbatim: title).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1) }
                             }
                             Spacer(minLength: 8)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                            Image(systemName: "chevron.right").font(isMac ? .ceSystem(size: 11, weight: .semibold) : .caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
                         }
                     }
                     .accessibilityElement(children: .combine)

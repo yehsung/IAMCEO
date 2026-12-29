@@ -280,7 +280,7 @@ struct StatusHqCard: View {
                             }
                         }
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                        Image(systemName: "chevron.right").font(isMac ? .ceSystem(size: 11, weight: .semibold) : .caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
                     }
                 }
                 .padding(.horizontal, panel != nil ? 0 : CE.borderless ? 16 : 14)
@@ -319,7 +319,7 @@ struct PhoneLinkRow: View {
                     Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                     if dot { Circle().fill(CE.danger).frame(width: 7, height: 7).accessibilityLabel("확인할 것 있음") }
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                    Image(systemName: "chevron.right").font(isMac ? .ceSystem(size: 11, weight: .semibold) : .caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, CE.borderless ? 16 : 14)

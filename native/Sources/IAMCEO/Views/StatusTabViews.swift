@@ -64,7 +64,10 @@ struct StatusMachine: View {
         return HomeCard(title: String(localized: "메인 컴퓨터"), links: opens ? [HomeLink(title: String(localized: "자세히")) { panel.openDetail() }] : []) {
             HomeRowButton(vertical: 6) { panel.openDetail() } content: {
                 VStack(alignment: .leading, spacing: 14) {
-                    line(statusNote(panel, store) ?? status.map(HostStatusText.hostLine))
+                    VStack(alignment: .leading, spacing: 4) {
+                        line(statusNote(panel, store) ?? status.map(HostStatusText.hostLine))
+                        HostLinkNote(status: status)
+                    }
                     HostGauges(status: status)
                 }
             }
@@ -112,6 +115,7 @@ struct StatusComputerCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     let line = status.map(HostStatusText.hostLine) ?? ""
                     Text(verbatim: line.isEmpty ? "—" : line).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1)
+                    HostLinkNote(status: status)
                     HostGauges(status: status)
                 }
                 .padding(.bottom, 4)
@@ -352,6 +356,18 @@ struct StatusServerLine: View {
     }
 }
 
+/// 서버 Mac 의 인터넷이 나쁠 때만 보이는 한 줄.
+struct HostLinkNote: View {
+    let status: HostStatus?
+    var body: some View {
+        if let note = status.flatMap(HostStatusText.linkNote) {
+            Label(note, systemImage: "wifi.exclamationmark").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.attention)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutProbe("host.link")
+        }
+    }
+}
+
 extension HostStatus {
     /// 샘플 작업 공간의 견본 값.
     static var sample: HostStatus {
@@ -375,6 +391,8 @@ extension HostStatus {
             status.accounts.append(HostAccount(cli: "gemini", loggedIn: true, plan: "pro"))
         default: break
         }
+        // `--link bad|offline|upstream`: 서버 Mac 의 인터넷이 나쁠 때.
+        if let state = LaunchOptions.value(after: "--link") { status.link = HostLink(state: state) }
         SampleAiSwitch.launch?.addLimits(to: &status)
         #endif
         return status

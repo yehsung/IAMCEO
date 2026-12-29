@@ -106,6 +106,14 @@ describe("껐다 켤 때", () => {
     const f = mac(); arrange(f); await f.ticks(8);
     expect(f.calls).toHaveLength(0); expect(existsSync(f.marker)).toBe(false); expect(f.guard.link()!.state).toBe(state);
   });
+  test("멀쩡하던 Wi-Fi 가 갑자기 완전히 끊겨도 되살린다. 사람이 껐으면 두고, 뽑힌 유선은 Wi-Fi 로 치지 않는다", async () => {
+    const f = mac(); await f.ticks(2); f.net.dev = null; f.net.online = false;
+    f.cycle = () => { rmSync(f.marker, { force: true }); Object.assign(f.net, { dev: "en9", online: true }); };
+    await f.ticks(2); expect(f.calls).toHaveLength(0); await f.ticks(2);
+    expect(f.calls).toHaveLength(1); expect(f.guard.link()).toMatchObject({ state: "good", lastReconnectWorked: true });
+    const off = mac(); await off.ticks(2); Object.assign(off.net, { dev: null, online: false, power: "Off" }); await off.ticks(8); expect(off.calls).toHaveLength(0);
+    const wired = mac(); wired.net.dev = "en8"; await wired.ticks(2); Object.assign(wired.net, { dev: null, online: false }); await wired.ticks(8); expect(wired.calls).toHaveLength(0);
+  });
   test("답하지 않는 공유기의 100%는 손실로 싣지 않는다", async () => {
     const f = mac(); f.net.loss = 100; await f.ticks(1); expect(f.guard.link()).toMatchObject({ state: "good", loss: null });
   });

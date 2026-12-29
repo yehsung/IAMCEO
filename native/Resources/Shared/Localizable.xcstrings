@@ -59798,6 +59798,76 @@
           }
         }
       }
+    },
+    "Wi-Fi 연결이 불안정합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi is unstable"
+          }
+        }
+      }
+    },
+    "인터넷 연결이 불안정합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The internet connection is unstable"
+          }
+        }
+      }
+    },
+    "인터넷에 연결되지 않습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No internet connection"
+          }
+        }
+      }
+    },
+    "Wi-Fi는 정상이지만 인터넷이 되지 않습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi is fine, but there's no internet"
+          }
+        }
+      }
+    },
+    "자동으로 다시 연결합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reconnecting automatically"
+          }
+        }
+      }
+    },
+    "Wi-Fi 자동 재연결" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect Wi-Fi automatically"
+          }
+        }
+      }
+    },
+    "서버 Mac의 Wi-Fi가 불안정하면 껐다 켜서 다시 연결합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If Wi-Fi on the server Mac is unstable, turn it off and on to reconnect"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

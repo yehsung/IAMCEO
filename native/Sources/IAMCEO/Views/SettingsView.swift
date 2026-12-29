@@ -1220,6 +1220,7 @@ struct SettingsView: View {
                             SettingsRow(String(localized: "서버 버전")) { Text(version).font(SetupFont.code).foregroundStyle(CE.ink).textSelection(.enabled) }
                         }
                         serverUpgradeRow
+                        WifiReconnectRow()
                     } else if let date = store.lastDataCheckAt {
                         // F1: 연결 전 마지막 상태를 보는 중이면 그 상태를 서버가 확인해 준 때.
                         RowDivider(inset: 0)

@@ -14,6 +14,29 @@ import UIKit
 /// 카드는 따로 묻지 않는다. 주는 서버면 값이 오기 전에도 같은 높이의 자리를 그려, 첫 값이 와도 결재 카드가 움직이지 않는다(실제 홈 창으로 잰다).
 /// iPhone 은 카드 대신 한 줄 요약이다.
 @MainActor final class HostStatusTests: XCTestCase {
+    /// 0.5.0: 서버 Mac 의 인터넷 연결.
+    func testLinkNoteShowsOnlyTrouble() throws {
+        func note(_ link: String?) throws -> String? {
+            let json = #"{"observedAt":"2026-12-29T00:00:00Z","hostName":"Mac""# + (link.map { ",\"link\":\($0)" } ?? "") + "}"
+            return HostStatusText.linkNote(try JSONDecoder().decode(HostStatus.self, from: Data(json.utf8)))
+        }
+        XCTAssertNil(try note(nil), "지켜보지 않는 서버"); XCTAssertNil(try note(#"{"state":"good","kind":"wifi","autoReconnect":true}"#))
+        XCTAssertNil(try note(#"{"state":"later","kind":"wifi"}"#)); XCTAssertNil(try note("7"), "틀린 칸 하나로 상태 전체를 버리지 않는다")
+        let auto = " · " + String(localized: "자동으로 다시 연결합니다")
+        XCTAssertEqual(try note(#"{"state":"bad","kind":"wifi","loss":45,"autoReconnect":true}"#), String(localized: "Wi-Fi 연결이 불안정합니다") + auto)
+        XCTAssertEqual(try note(#"{"state":"bad","kind":"wifi","autoReconnect":false}"#), String(localized: "Wi-Fi 연결이 불안정합니다"))
+        XCTAssertEqual(try note(#"{"state":"offline","kind":"wired","autoReconnect":true}"#), String(localized: "인터넷에 연결되지 않습니다"), "유선은 다시 연결하지 않는다")
+        XCTAssertEqual(try note(#"{"state":"upstream","kind":"wifi","autoReconnect":true}"#), String(localized: "Wi-Fi는 정상이지만 인터넷이 되지 않습니다"))
+    }
+
+    func testWifiReconnectIsSavedAlone() throws {
+        XCTAssertNil(try JSONDecoder().decode(Settings.self, from: Data("{}".utf8)).wifiReconnect, "옛 서버에는 스위치가 없다")
+        var base = try JSONDecoder().decode(Settings.self, from: Data(#"{"wifiReconnect":true}"#.utf8)); XCTAssertEqual(base.wifiReconnect, true)
+        let old = base; base.wifiReconnect = false
+        XCTAssertNil(AppStore.settingsPatch(base: old, draft: base).wifiReconnect, "설정의 초안에는 싣지 않는다")
+        XCTAssertEqual(String(decoding: try JSONEncoder().encode(SettingsPatchRequest(wifiReconnect: false)), as: UTF8.self), #"{"wifiReconnect":false}"#)
+    }
+
     /// 서버 tests/host-status.test.ts 와 같은 모양(이 Mac mini 에서 잰 값에 가깝게, 글은 가짜).
     nonisolated static let json = #"""
     {"observedAt":"2026-12-20T09:52:31.000Z","hostName":"Mac-mini","uptimeSec":273600,

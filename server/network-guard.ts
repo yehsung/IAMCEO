@@ -259,8 +259,9 @@ export class NetworkGuard {
     const online = Promise.all(INTERNET_HOSTS.map(host => commands.connect(host, 443, 5_000))).then(all => all.some(Boolean));
     const ping = wifi && route?.gateway ? (await commands.read(pingArgs(route.gateway), 20_000)).out : "";
     const reading: Reading = { at: this.now(), kind: wifi === undefined ? "unknown" : wifi ? "wifi" : "wired", dev: route?.dev ?? null, loss: parseLoss(ping), latencyMs: parseLatency(ping), online: await online };
-    // 나쁘던 Wi-Fi 가 아예 끊겼거나, 껐다 켰는데 IP 를 받지 못했다. 경로가 없다고 모르는 연결로 치면 다시 해 보지 못한다.
-    const lost = !this.last ? this.state.failures > 0 ? this.state.dev : null : this.last.kind === "wifi" && this.run.group === "trouble" ? this.last.dev : null;
+    // 쓰던 Wi-Fi 가 아예 끊겼거나, 껐다 켰는데 IP 를 받지 못했다. 경로가 없다고 모르는 연결로 치면 다시 해 보지 못한다.
+    // 사람이 꺼 둔 것과는 전원으로 가린다(reconnect).
+    const lost = !this.last ? this.state.failures > 0 ? this.state.dev : null : this.last.kind === "wifi" ? this.last.dev : null;
     if (!route && !reading.online && lost) { reading.kind = "wifi"; reading.dev = lost; }
     // 답하지 않는 공유기의 100% 는 손실이 아니다.
     if (reading.loss === 100 && reading.online) reading.loss = null;

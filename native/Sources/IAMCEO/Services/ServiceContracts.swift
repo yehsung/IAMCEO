@@ -117,6 +117,8 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var secretaryAutoSwitch: SecretaryAutoSwitchPatch? = nil
     /// 0.5.0. 능력 값 webBrowserChoice 가 있는 서버에만 보낸다.
     var webBrowser: WebBrowserChoice? = nil
+    /// 0.5.0. 이 칸을 주는 서버에만 보낸다.
+    var wifiReconnect: Bool? = nil
 }
 struct SecretaryAutoSwitchPatch: Encodable, Sendable, Equatable { let on: Bool }
 

@@ -61,6 +61,9 @@ export const SERVER_TEXTS = {
   "chat.delivery_failed": { ko: "{name}에게 전달하지 못했습니다: {detail}", en: "Couldn't deliver to {name}: {detail}" },
   "chat.delivery_stalled": { ko: "{name}에게 전달이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.", en: "Delivery to {name} is not moving. Press 'Check again' in the delivery details. The original input won't be sent twice." },
   "chat.delivery_stalled.title": { ko: "전달 확인 필요", en: "Delivery needs checking" },
+  // 0.5.0: 한 팀장에게 갈 전달이 여럿 멈췄다. 전달마다 알리지 않고 하나로 묶는다.
+  "chat.delivery_stalled_many": { ko: "{name}에게 보낸 전달 {count}건이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.", en: "{count} deliveries to {name} are not moving. Press 'Check again' in the delivery details. The original input won't be sent twice." },
+  "chat.delivery_stalled_many.title": { ko: "전달 확인 필요", en: "Delivery needs checking" },
   // 0.2.7 묶음 1(점검 D1-3·D5-2): 대표의 일이 30분 넘게 기다리는 까닭이 '받는 팀장이 하던 일을 마치는 중'이면 막힘이 아니라 이 알림(푸시 없음)이다.
   // 0.2.7 배포 전 확인(문제 3): 대표 화면에 내부 번호(#dl_…)를 싣지 않는다(총괄 사본에는 서버가 따로 붙인다). {since} 는 오늘이면 시각만(sinceParam).
   "chat.owner_delivery_behind": { ko: "{name:이} {since}부터 하던 일을 마치는 중입니다. 그 일이 끝나면 {what:이} 전달됩니다.", en: "{name} has been finishing earlier work since {since}. When it ends, {what} goes in." },
@@ -216,6 +219,9 @@ export const SERVER_TEXTS = {
   "chat.api_resume_failed": { ko: "인터넷 연결 복구 후 {name}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
   "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.", en: "The internet connection is unstable, so some members stopped ({count}). They continue automatically when it is back." },
   "chat.api_recovered": { ko: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.", en: "The internet connection is back, and the members that stopped are working again ({count})." },
+  // 0.5.0(network-guard.ts): Wi-Fi 를 껐다 켜서 되살렸다. {from} 은 나빠진 때, {to} 는 다시 연결한 때.
+  "chat.wifi_reconnected": { ko: "Wi-Fi 연결이 {from}부터 불안정해서 {to}에 Wi-Fi를 껐다 켜 다시 연결했습니다. 멈췄던 일은 이어서 합니다.", en: "Wi-Fi had been unstable since {from}, so it was turned off and on again at {to}. Work that stopped is continuing." },
+  "chat.wifi_reconnect_failed": { ko: "Wi-Fi 연결이 {from}부터 불안정한데 Wi-Fi를 껐다 켜지 못했습니다. Mac에서 직접 껐다 켜 주세요. ({error})", en: "Wi-Fi has been unstable since {from}, but it couldn't be turned off and on. Do it on the Mac yourself. ({error})" },
   // 0.5.0: AI 회사 서버의 장애(529·5xx). 인터넷 끊김과 나눈다.
   "chat.provider_outage": { ko: "지금 {cli} 서버에 장애가 있거나 사용자가 몰려 팀원이 멈췄습니다. 이 Mac의 인터넷 문제는 아닙니다. 1분 뒤부터 간격을 늘려 가며 될 때까지 자동으로 다시 시도합니다.", en: "{cli}'s servers are down or overloaded right now, so members stopped. This isn't a problem with this Mac's internet. IAMCEO tries again after 1 minute, then at longer intervals until it works." },
   "chat.provider_recovered": { ko: "{cli} 서버가 다시 응답해 팀원들이 이어서 일합니다.", en: "{cli}'s servers are responding again, and the members that stopped are working again." },

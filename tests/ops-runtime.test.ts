@@ -65,6 +65,37 @@ describe("operations runtime", () => {
     using owner = acquireHomeOwner(settings.home);
   });
 
+  test("인터넷 연결 감시: 넣은 서버만 지켜보고, 껐다 켜다 만 Wi-Fi 를 뜨자마자 켜며, 상태와 설정이 API 로 오간다", async () => {
+    const settings = config(), detached: string[][] = [];
+    const network = { detach: (argv: string[]) => { detached.push(argv); }, connect: async () => true,
+      read: async (argv: string[]) => ({ code: 0, out: argv[0] === "/sbin/route" ? "gateway: 192.0.2.1\n  interface: en9\n" : argv[0] === "/sbin/ping" ? "20 packets transmitted, 19 packets received, 5.0% packet loss\n" : "Hardware Port: Wi-Fi\nDevice: en9\n" }) };
+    writeFileSync(join(settings.home, "wifi-reconnect"), "en9");
+    const runtime = await startOpsRuntime(settings, { client: client(), createOrchestrator: (c, store) => {
+      const orch = fakeOrchestrator(c, store);
+      // 세션을 되살리기 전에 켠다.
+      orch.initializeRuntime = async () => { expect(detached.map(argv => argv.at(-3))).toEqual(["on"]); };
+      return orch;
+    }, network });
+    stops.push(runtime.stop);
+    const call = async (path: string, init: RequestInit = {}) => (await fetch(`http://127.0.0.1:${runtime.server.port}${path}`, { ...init, headers: { Authorization: `Bearer ${settings.accessCode}`, "Content-Type": "application/json" } })).json() as Promise<any>;
+    expect((await call("/api/host")).link).toBeUndefined();
+    for (const end = Date.now() + 15_000; !(await call("/api/host")).link && Date.now() < end;) await Bun.sleep(200);
+    expect((await call("/api/host")).link).toEqual({ kind: "wifi", loss: 5, state: "good", since: expect.any(String), lastReconnectAt: null, lastReconnectWorked: null, autoReconnect: true });
+    expect(await call("/api/settings", { method: "PUT", body: JSON.stringify({ wifiReconnect: false }) })).toMatchObject({ wifiReconnect: false });
+    await Bun.sleep(3_100);
+    expect((await call("/api/host")).link.autoReconnect).toBe(false);
+    // 옛 앱은 이 칸 없이 보낸다. 고른 값은 그대로다.
+    expect(await call("/api/settings", { method: "PUT", body: JSON.stringify({ notifyMac: false }) })).toMatchObject({ wifiReconnect: false });
+    expect(await call("/api/settings", { method: "PUT", body: JSON.stringify({ wifiReconnect: "no" }) })).toMatchObject({ code: expect.any(String) });
+  });
+
+  test("명령을 넣지 않은 서버(시험 서버)는 연결을 재지도 Wi-Fi 를 건드리지도 않는다", async () => {
+    const settings = config(); writeFileSync(join(settings.home, "wifi-reconnect"), "en9");
+    const runtime = await startOpsRuntime(settings, { client: client(), createOrchestrator: fakeOrchestrator }); stops.push(runtime.stop);
+    const host = await (await fetch(`http://127.0.0.1:${runtime.server.port}/api/host`, { headers: { Authorization: `Bearer ${settings.accessCode}` } })).json() as Record<string, unknown>;
+    expect("link" in host).toBe(false); expect(readFileSync(join(settings.home, "wifi-reconnect"), "utf8")).toBe("en9");
+  });
+
   test("runtime attributes slow onTick work to its timer", async () => {
     const warnings = spyOn(console, "warn").mockImplementation(() => {});
     let orch!: Orchestrator;

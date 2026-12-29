@@ -4,7 +4,7 @@
 // 같은 값을 3초 동안 다시 쓰고(겹친 요청은 한 번 읽은 것을 나눈다), CPU 표본은 요청이 올 때만 뜬다. 상시 타이머를 두지 않는다.
 // 서버는 숫자만 준다. 사람이 읽는 글(단위·경고 문장)은 앱이 만든다.
 import { cpus, homedir, hostname, loadavg, totalmem, uptime } from "node:os";
-import type { CliAccount, HostAccount, HostBattery, HostDisk, HostMemory, HostMemoryPressure, HostServerInfo, HostStatus, UsageLimitWindow } from "../shared/types.ts";
+import type { CliAccount, HostAccount, HostBattery, HostDisk, HostLink, HostMemory, HostMemoryPressure, HostServerInfo, HostStatus, UsageLimitWindow } from "../shared/types.ts";
 import { CLI_PROVIDERS } from "../shared/types.ts";
 import type { DiskFacts } from "./doctor.ts";
 import { probeDisk } from "./doctor.ts";
@@ -47,6 +47,8 @@ export interface HostStatusDeps {
   limitWindows: () => UsageLimitWindow[];
   /** 서버가 이미 읽어 둔 계정(새로 읽지 않는다). */
   accounts: () => CliAccount[];
+  /** 0.5.0: 인터넷 연결(network-guard.ts 가 이미 재 둔 값). 지켜보지 않는 서버에는 없다. */
+  link?: () => HostLink | null;
 }
 
 // ---- 명령 출력 해석(고정 예시로 시험한다) ----
@@ -225,6 +227,7 @@ export class HostStatusReader {
       swapUsedBytes: swap === null ? null : parseSwapUsed(swap),
     };
     const [load1 = 0, load5 = 0, load15 = 0] = safe(() => deps.loadavg(), []);
+    const link = safe(() => deps.link?.() ?? null, null);
     return {
       observedAt: new Date(deps.now()).toISOString(),
       hostName: safe(() => deps.hostName(), "").replace(/\.local\.?$/i, ""),
@@ -237,6 +240,7 @@ export class HostStatusReader {
       limits: safe(() => deps.limits(), []),
       limitWindows: safe(() => deps.limitWindows(), []),
       accounts: hostAccounts(safe(() => deps.accounts(), [])),
+      ...(link ? { link } : {}),
     };
   }
 

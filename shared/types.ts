@@ -1258,6 +1258,8 @@ export interface Settings {
   ownerMemory?: false;
   /** 0.5.0: 비서 AI 자동 전환. 이 칸을 아는 서버는 늘 싣는다(없으면 옛 서버). */
   secretaryAutoSwitch?: SecretaryAutoSwitch;
+  /** 0.5.0: Wi-Fi 연결이 나쁠 때 서버가 Wi-Fi 를 껐다 켠다(server/network-guard.ts). 기본 켬. 이 칸을 아는 서버는 늘 싣는다(없으면 옛 서버). */
+  wifiReconnect?: boolean;
   /** 0.5.0: 웹 일에 쓸 브라우저(모든 프로젝트 공통). 고른 서버에만 있다(없으면 IAMCEO 브라우저). own 을 보내면 처음 값으로 돌아간다. */
   webBrowser?: WebBrowserChoice;
 }
@@ -2160,7 +2162,26 @@ export interface HostAccount {
   /** 요금제 이름(CLI 가 준 값 그대로, 예: max, pro). 모르면 null. */
   plan: string | null;
 }
+/** 0.5.0: 서버 Mac 의 인터넷 연결(server/network-guard.ts, 60초마다 잰다). */
+export interface HostLink {
+  /** 기본 경로가 Wi-Fi 인가 유선인가. VPN 이거나 경로가 없으면 unknown. */
+  kind: "wifi" | "wired" | "unknown";
+  /** 공유기까지의 손실(0~100, 소수 한 자리). Wi-Fi 가 아니거나, 공유기가 ping 에 답하지 않아 잴 수 없으면 null. */
+  loss: number | null;
+  /** good 정상, bad 공유기까지 손실이 크다, offline 인터넷이 안 된다, upstream 공유기까지는 멀쩡한데 인터넷만 안 된다. 연달아 확인된 뒤에 바뀐다. */
+  state: "good" | "bad" | "offline" | "upstream";
+  /** 그 상태가 시작된 때(ISO). 나쁜 상태가 bad 와 offline 을 오가면 처음 나빠진 때다. */
+  since: string;
+  /** 서버가 마지막으로 Wi-Fi 를 껐다 켠 때(ISO). 없으면 null. */
+  lastReconnectAt: string | null;
+  /** 그때 나아졌는가. 한 적이 없거나 아직 모르면 null. */
+  lastReconnectWorked: boolean | null;
+  /** 지금 나빠지면 서버가 껐다 켜는가(설정 wifiReconnect 가 켜져 있고, 이 서버가 할 수 있을 때만 true). */
+  autoReconnect: boolean;
+}
 export interface HostStatus {
+  /** 0.5.0: 인터넷 연결. 지켜보지 않는 서버(옛 서버 포함)와, 켜진 직후 아직 판정하기 전에는 없다. */
+  link?: HostLink;
   /** 이 값들을 읽은 시각(ISO). 서버는 3초 동안 같은 값을 준다. */
   observedAt: string;
   /** 서버 Mac 의 이름(os.hostname 에서 끝의 .local 을 뺀 것). */

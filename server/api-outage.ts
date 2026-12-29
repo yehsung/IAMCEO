@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { CLI_INFO, type ApiOutageState, type CliProvider, type Decision, type DecisionOption, type Delivery, type Member } from "../shared/types.ts";
 import { ApiError, type Store } from "./store.ts";
 import { API_OUTAGE_NOTE, PROVIDER_OUTAGE_NOTE, USAGE_WAIT_NOTE } from "./hold-codes.ts";
-import { textRef, type ServerTextRef } from "../shared/server-text.ts";
+import { sinceParam, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { GEMINI_PROBE_URL, geminiServerError } from "./gemini-errors.ts";
 import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
 import { ANSWER_PREFIX } from "./secretary-ai-text.ts";
@@ -217,6 +217,14 @@ const PROVIDER_RETRY_MS = [60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 15 * 60_
 const USAGE_RETRY_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
 /** 초기화 시각을 모르거나, 이어갔는데 다시 한도에 걸렸을 때 다시 이어 보는 간격. */
 const USAGE_PROBE_MS = [60 * 60_000, 120 * 60_000, 240 * 60_000, 360 * 60_000];
+/** 0.5.0: 같은 프로젝트의 '불안정·돌아옴' 글이 이 안에 되풀이되면 새로 쓰지 않고 앞 글을 고친다. */
+const NOTICE_REPEAT_MS = 30 * 60_000;
+const LINK_NOTICES = ["chat.api_outage", "chat.api_recovered"];
+/**
+ * 0.5.0: Wi-Fi 가 나쁘다고 재어져도 탐침이 이만큼(약 10분) 한 번도 놓치지 않고 이어 성공하면 닫는다. ping 만 자주 버리는 공유기에서는
+ * 손실이 늘 크게 재어져, 없으면 팀이 영영 멈춘다. 정말 나쁜 연결에서는 이만큼 이어 성공하지 못한다.
+ */
+const STEADY_PROBES = 20;
 const step = (table: number[], index: number) => table[Math.min(Math.max(index, 0), table.length - 1)]!;
 
 /**
@@ -271,6 +279,10 @@ interface LimitGroup { cli: CliProvider; decisionId: string; stillLimited: boole
 interface Stalled { memberId: string; errorKey?: string; failedAt: string; retryAt: string; attempts: number; resumeId: string | null; awaitingResult: boolean }
 interface ProviderOutage { cli: CliProvider; since: string; members: Stalled[]; notifiedProjects: string[] }
 interface RecoveryState { providers?: ProviderOutage[];
+  /** 0.5.0: 프로젝트마다 마지막 '불안정·돌아옴' 글. repeat: 되풀이돼 고쳐 쓰는 글이라 돌아왔을 때도 그 글을 고친다. */
+  linkNotices?: Record<string, { id: string; at: string; repeat: boolean }>;
+  /** 0.5.0: 서버가 Wi-Fi 를 껐다 켜 되살렸다. 열려 있는 장애를 닫을 때 '돌아왔다' 대신 알린다. */
+  reconnected?: { from: string; to: string };
   /** 0.5.0: AI 회사 장애로 턴이 끊긴 뒤 잠든 팀장. 깨어날 때 이어가기 글을 먼저 넣는다(resumeWoken). 인터넷 장애의 slept 와 같다. */
   providerSlept?: string[];
   /** 0.5.0: 저장 공간이 없어 턴이 끊긴 팀장과 그때(ISO). 서버를 다시 켜거나 쉬는 중 보고로 오류 표시가 지워져도 자리가 돌아오면 잇는다(storageWaiting). */
@@ -341,6 +353,8 @@ export class ApiRecovery {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastUsageCheck = 0;
   private closed = false;
+  /** 0.5.0: 지금 Wi-Fi 가 나쁜가(network-guard.ts). 드문드문 통하는 동안에는 탐침이 두 번 성공해도 장애를 닫지 않는다. */
+  linkBad: () => boolean = () => false;
   /**
    * 0.2.7(D4-12): 뜰 때의 정리(prune(false))로 팀장이 빠졌지만 아직 다시 쓰지 않은 한도 카드. start()(총괄이 다 만들어진 뒤)가 곧바로 다시 쓴다.
    * 남은 팀장이 없으면 카드가 닫히고 묶음도 지운다. 남은 팀장이 0명이면 5초 확인 타이머가 켜지지 않아 카드가 영원히 열린 채 남았다(검토).
@@ -550,13 +564,57 @@ export class ApiRecovery {
       if (this.started) this.start();
       const stopped = () => o.affected.filter(a => !a.carried && store.getMember(a.memberId)?.projectId === member.projectId).length;
       if (notifyProject) {
-        const messageId = this.options.notify(member.projectId, textRef("chat.api_outage", { count: String(stopped()) }), alertOwner);
-        if (typeof messageId === "string") { (o.noticeIds ??= {})[member.projectId] = messageId; this.save(); }
+        const messageId = this.linkNotice(member.projectId, textRef("chat.api_outage", { count: String(stopped()) }), alertOwner);
+        if (messageId) { (o.noticeIds ??= {})[member.projectId] = messageId; this.save(); }
       } else if (newFailure && o.noticeIds?.[member.projectId]) {
         // 첫 팀장이 멈춘 순간의 수로 굳지 않게, 뒤이어 멈춘 팀장이 있으면 같은 글의 수를 고친다.
         store.retextSystemMessage(o.noticeIds[member.projectId]!, textRef("chat.api_outage", { count: String(stopped()) }));
       }
     });
+  }
+  /** 0.5.0: '불안정·돌아옴' 글을 남긴다. 30분 안에 되풀이됐으면 앞 글을 고치고 대표에게 다시 알리지 않는다. 첫 장애의 '돌아옴'은 새 글이다. */
+  private linkNotice(projectId: string, text: ServerTextRef, alertOwner: boolean): string | null {
+    const last = this.state.linkNotices?.[projectId], at = new Date(this.now()).toISOString();
+    const repeat = !!last && this.now() - Date.parse(last.at) < NOTICE_REPEAT_MS && (last.repeat || text.code === "chat.api_outage");
+    let id = repeat && this.options.store.retextSystemMessage(last.id, text, LINK_NOTICES) ? last.id : null;
+    const edited = id !== null;
+    if (!id) {
+      const made = this.options.notify(projectId, text, alertOwner);
+      if (typeof made !== "string") return null;
+      id = made;
+    }
+    (this.state.linkNotices ??= {})[projectId] = { id, at, repeat: edited };
+    return id;
+  }
+  /**
+   * 0.5.0: Wi-Fi 가 다시 좋아졌다고 확인됐다. 열린 장애는 다음 탐침을 기다리지 않고 지금 한 번 확인해 닫는다.
+   * reconnected: 서버가 껐다 켜서 되살렸을 때 나빠진 때와 다시 연결한 때. 영향받은 프로젝트에 한 번씩, 대표에게는 한 번만 알린다.
+   */
+  async linkRecovered(reconnected: { from: string; to: string } | null): Promise<void> {
+    await this.running?.catch(() => {});
+    if (this.closed) return;
+    const o = this.state.outage;
+    if (reconnected && !o?.active) {
+      // 장애는 벌써 닫혔다. 나쁜 동안(재기 시작한 때보다 조금 앞서 멈춘 것까지) 알림을 받은 프로젝트에만 적는다.
+      const since = Date.parse(reconnected.from) - 5 * 60_000;
+      this.transaction(() => {
+        const told = Object.entries(this.state.linkNotices ?? {}).filter(([id, notice]) => Date.parse(notice.at) >= since && this.options.store.getProject(id)).map(([id]) => id);
+        told.forEach((projectId, i) => this.tellReconnected(projectId, reconnected, i === 0));
+        this.save();
+      });
+    }
+    if (!o?.active) return;
+    if (reconnected) this.state.reconnected = reconnected;
+    o.successes = Math.max(o.successes, 1);
+    o.lastProbeAt = null;
+    this.save();
+    this.start();
+    await this.tick();
+  }
+  private tellReconnected(projectId: string, { from, to }: { from: string; to: string }, alertOwner: boolean): void {
+    this.options.notify(projectId, textRef("chat.wifi_reconnected", { from: sinceParam(from, this.now()), to: sinceParam(to, this.now()) }), alertOwner);
+    // 이 글은 남긴다. 다음에 또 끊기면 이 글이나 그 앞 글을 고치지 않고 새로 쓴다.
+    delete this.state.linkNotices?.[projectId];
   }
   /**
    * 0.2.10: 이 장애에 걸린 CLI 들. 영향받은 팀장 가운데 아직 있고 보관되지 않은 프로젝트의 팀장의 CLI 다(보관한 프로젝트는 돌지 않는다).
@@ -1134,15 +1192,21 @@ export class ApiRecovery {
       this.resumeOne(a, member);
     }
     o.recoveredProjects ??= [];
+    // 껐다 켜 되살린 소식은, 이어 가다 다시 끊긴 같은 장애라 '돌아왔다'를 이미 알린 프로젝트에도 적는다.
+    const reconnected = this.state.reconnected;
+    delete this.state.reconnected;
     const notifications = [...new Set([...(o.notifiedProjects ?? []), ...o.affected.map(a => this.options.store.getMember(a.memberId)?.projectId).filter((id): id is string => !!id)])]
-      .filter(id => !o.recoveredProjects!.includes(id))
+      .filter(id => reconnected || !o.recoveredProjects!.includes(id))
       .map(projectId => ({ projectId, count: o.affected.filter(a => !a.carried && !a.slept && this.options.store.getMember(a.memberId)?.projectId === projectId).length, alertOwner: false }))
       // 그 프로젝트의 영향받은 팀원이 모두 지워졌으면 '팀원 0명이 이어서 일합니다'를 쓰지 않는다(D4-12).
       .filter(n => n.count > 0);
-    if (notifications.length && !o.recoveryNotified) { notifications[0]!.alertOwner = true; o.recoveryNotified = true; }
+    if (notifications.length && (reconnected || !o.recoveryNotified)) { notifications[0]!.alertOwner = true; o.recoveryNotified = true; }
     o.recoveredProjects.push(...notifications.map(n => n.projectId));
+    for (const n of notifications) {
+      if (reconnected) this.tellReconnected(n.projectId, reconnected, n.alertOwner);
+      else this.linkNotice(n.projectId, textRef("chat.api_recovered", { count: String(n.count) }), n.alertOwner);
+    }
     this.save();
-    for (const n of notifications) this.options.notify(n.projectId, textRef("chat.api_recovered", { count: String(n.count) }), n.alertOwner);
   }
   private resumeOne(a: Affected, member: Member): void {
     a.resumeId = this.enqueueResume(member);
@@ -1223,7 +1287,7 @@ export class ApiRecovery {
       // 탐침을 기다리는 사이 영향받은 팀장이 모두 턴을 성공해 이미 닫았다(completed). 다시 닫지 않는다.
       if (this.closed || o !== this.state.outage || revision !== o.revision || !o.active) return;
       o.successes = results.length > 0 && results.every(Boolean) ? o.successes + 1 : 0;
-      if (o.successes >= 2) {
+      if (o.successes >= (this.linkBad() ? STEADY_PROBES : 2)) {
         this.transaction(() => this.closeOutage(o));
         for (const a of o.affected) this.options.pump(a.memberId);
       } else this.save();

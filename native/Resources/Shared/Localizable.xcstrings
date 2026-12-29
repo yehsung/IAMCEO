@@ -45111,6 +45111,40 @@
         }
       }
     },
+    "server.text.chat.delivery_stalled_many" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count} deliveries to {name} are not moving. Press 'Check again' in the delivery details. The original input won't be sent twice."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}에게 보낸 전달 {count}건이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다."
+          }
+        }
+      }
+    },
+    "server.text.chat.delivery_stalled_many.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery needs checking"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전달 확인 필요"
+          }
+        }
+      }
+    },
     "server.text.chat.owner_delivery_behind" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -47215,6 +47249,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다."
+          }
+        }
+      }
+    },
+    "server.text.chat.wifi_reconnected" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi had been unstable since {from}, so it was turned off and on again at {to}. Work that stopped is continuing."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi 연결이 {from}부터 불안정해서 {to}에 Wi-Fi를 껐다 켜 다시 연결했습니다. 멈췄던 일은 이어서 합니다."
+          }
+        }
+      }
+    },
+    "server.text.chat.wifi_reconnect_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi has been unstable since {from}, but it couldn't be turned off and on. Do it on the Mac yourself. ({error})"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi 연결이 {from}부터 불안정한데 Wi-Fi를 껐다 켜지 못했습니다. Mac에서 직접 껐다 켜 주세요. ({error})"
           }
         }
       }

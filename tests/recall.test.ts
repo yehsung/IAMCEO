@@ -8,7 +8,7 @@ import { RECALL_READ, searchRecords } from "../server/recall-search.ts";
 import { confirmQuote } from "../server/secretary-asked.ts";
 import { listAgentTools } from "../server/agent-tools.ts";
 import type { MessageSource } from "../shared/types.ts";
-import { ownerSays, secretaryOn, until, withWorker } from "./secretary-fixture.ts";
+import { ownerSays, secretaryOn, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
 
 setDefaultTimeout(30_000);
@@ -445,6 +445,50 @@ describe("자세히 보기(open)", () => {
     expect(out).not.toContain("잊은 앞 글");
     expect(out).toContain("뒤 글 하나");
     expect(out.length).toBeLessThanOrEqual(3_000);
+  });
+  test("긴 보고는 줄바꿈까지 끝까지 준다. 아주 긴 글은 나눠서 이어 읽고, 이은 글이 원래 글과 같다", async () => {
+    const t = await world(), part = (name: string) => `### ${name}\n\n#### 좋은 점\n- ${`${name} 제목이 또렷하다. `.repeat(40).trim()}\n\n#### 고칠 점\n- ${`${name} 글자가 옅다. `.repeat(40).trim()}`;
+    const body = ["대문", "책 목록", "모양", "영업시간"].map(part).join("\n\n");
+    t.by(t.pm.id, t.pm.name, "완료", "누리집 네 쪽을 다 봤습니다", body, 7, { channel: "team" }); t.by(t.pay.id, "결제 연동", "알림", "뒤에 온 소식", "", 6, { channel: "team" });
+    const out = await t.recall({ open: keyIn(await t.words("누리집"), "누리집") });
+    expect(body.length).toBeGreaterThan(3_000);
+    expect(out).toContain(`글:\n누리집 네 쪽을 다 봤습니다\n${body}\n`);
+    expect(out).toContain("뒤에 온 소식");
+    expect(out).not.toContain("이어 본다");
+    const long = Array.from({ length: 900 }, (_, i) => `${i + 1}번째 줄은 창고 물건 이야기`).join("\n"), m = t.by(t.pm.id, t.pm.name, "완료", "창고 목록", long, 5, { channel: "team" });
+    let open: string | undefined = `#${m.id}`, read = "";
+    for (let i = 0; open && i < 9; i++) {
+      const page: string = await t.recall({ open }), [, text, next] = page.match(/\n글(?:\([^)]*\))?:\n([\s\S]*?)(?:\n\(뒤가 더 있다\. 이어 본다: `open`에 "([^"]+)"[^\n]*\))?(?:\n앞 글:[\s\S]*|\n뒤 글:[\s\S]*)?$/)!;
+      expect(page.length).toBeLessThan(12_000);
+      read += (read ? "\n" : "") + text; open = next;
+    }
+    expect(read).toBe(`창고 목록\n${long}`);
+    expect(await t.recall({ open: `${m.id}~99` })).toContain("뒤가 없습니다");
+  });
+  test("소식에서 앞만 실은 보고에는 전체를 여는 법이 붙고, 그대로 부르면 끝까지 나온다. 다 실은 보고와 찾기가 꺼진 때에는 붙지 않는다", async () => {
+    const t = await world(), body = `### 대문\n${"- 사진이 어둡다\n".repeat(60)}### 끝\n- 마지막 줄`, news = () => t.runner.textsTo(t.secretary.id).filter(x => x.includes("[소식]")).at(-1) ?? "";
+    // 요청 이름과 제목까지 길어도 여는 법이 잘리지 않는다.
+    const asked = await t.turn(`누리집을 꼼꼼히 봐 줘. ${"쪽마다 자세히 ".repeat(20)}`), { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [asked.id] }), title = `긴 검토 ${"누리집 쪽마다 ".repeat(30)}`.trim();
+    await t.ended(); await t.call(t.pm, "owner_notify", { kind: "완료", title, body, request_id: request.id });
+    await untilUrgent(t, () => news().includes("긴 검토"), "긴 소식");
+    const open = /`recall` \{"open":"(msg_[^"]+)"\}/.exec(news())![1]!;
+    expect(news()).toContain(`#${open}`);
+    expect(await t.recall({ open })).toContain(`글:\n${title}\n${body}`);
+    t.runner.end(t.secretary.id); await t.call(t.pm, "owner_notify", { kind: "완료", title: "짧은 검토", body: "사진을 밝게 바꿨습니다" });
+    await untilUrgent(t, () => news().includes("짧은 검토"), "짧은 소식");
+    expect(news()).not.toContain('{"open"');
+    ready.recall = false;
+    t.runner.end(t.secretary.id); await t.call(t.pm, "owner_notify", { kind: "완료", title: "셋째 검토", body });
+    await untilUrgent(t, () => news().includes("셋째 검토"), "셋째 소식");
+    expect(news()).not.toContain("recall");
+  });
+  test("소식에 붙은 보고 번호로도 연다. 다른 프로젝트의 글, 대표 글, 없는 번호는 열지 않는다", async () => {
+    const t = await world(), report = t.by(t.pm.id, t.pm.name, "완료", "간판 시안 정리", "첫째 줄\n둘째 줄", 3, { channel: "team" }), said = t.owner("간판은 파랑", 2);
+    expect(await t.recall({ open: `#${report.id}` })).toContain("글:\n간판 시안 정리\n첫째 줄\n둘째 줄");
+    for (const open of [said.id, "msg_none"]) expect(await t.recall({ open })).toContain("기록이 없습니다");
+    const other = t.store.createProject({ name: "다른 가게", cwd: `${t.work}/other` } as never);
+    t.store.db.query("UPDATE messages SET project_id = ? WHERE id = ?").run(other.id, report.id);
+    expect(await t.recall({ open: report.id })).toContain("기록이 없습니다");
   });
   test("결정은 바뀌기 전후와 대표 글을, 결재는 물은 내용을, 요청은 결과를 함께 보인다", async () => {
     const t = await world(), old = t.rule("계좌이체도 받는다", "계좌이체도 받는 것으로 하자", 30);

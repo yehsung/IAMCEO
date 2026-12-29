@@ -15,6 +15,7 @@ import { restoreRequestDecisions, retireRequestDecisions } from "../project-rule
 import { secretRequestLine, withoutAskedSecret } from "../owner-asks.ts";
 import { requireFreshWords } from "../owner-fresh.ts";
 import { attachSources, takeKeys } from "../recall.ts";
+import { mayRecall } from "../recall-may.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
@@ -39,6 +40,8 @@ export const DECISION_ANSWER_SOURCE_MS = 12 * 3_600_000;
 export const DECISION_ANSWER_NOTE_MAX = 2000;
 /** 0.3.5: 남은 항목 수를 덧붙인 소식 한 줄의 한도(보통은 noteDigest 의 600). */
 const DIGEST_COUNTS_MAX = 1500;
+/** 소식 한 줄에 싣는 보고 본문의 길이. */
+const DIGEST_BODY_MAX = 300;
 /** 비서 메모(request 의 note)의 길이 한도. 넘으면 자른다. */
 const REQUEST_NOTE_MAX = 4000;
 /** 팀장 답 글에 싣는 대표 원문 사본의 길이 한도. */
@@ -764,16 +767,19 @@ export class SecretaryFlows {
       // 배정 확인은 이 글을 PM 의 게시로 친다(대표 대신 비서에게 알렸으니 확인 글을 따로 남기지 않아도 된다).
       this.store.noteDelegationPost(pm.id, `${title}\n${body}`);
       // 0.3.1(T19): 값은 「」로 감싼다(역슬래시 따옴표를 비서가 옮기지 않게).
-      const said = `${bracketed(clipLine(title, 120))}${body ? ` / ${bracketed(clipLine(body, 300))}` : ""}`;
+      const said = `${bracketed(clipLine(title, 120))}${body ? ` / ${bracketed(clipLine(body, DIGEST_BODY_MAX))}` : ""}`;
       // 0.3.1(C5): 비서가 읽는 소식에서도 PM 은 'PM' 이다(저장된 이름 'X 총괄' 을 대표에게 옮기지 않게).
       // 취소한(dropped) 요청의 정리 알림은 단계를 바꾸지 않고 아래 owner_notify 로 남긴다(T07: '멈췄어요'를 바로 전하게 급함).
       settleByNotice(this.store, check, message.id);
       // 0.3.5: 이어진 요청마다 남은 수(checks 가 on 일 때만, 아니면 빈 글). 덧붙이면 그만큼 소식 한 줄의 한도를 늘린다.
       const counts = partial ? "" : countsLine(this.store, pm, request);
-      const room = counts ? { max: DIGEST_COUNTS_MAX } : {};
+      // 0.5.0: 소식은 보고의 앞만 싣는다. 잘렸으면 전체를 여는 법을 붙인다(대표가 길게 달라고 한 보고를 앞부분만 전하고 되묻지 않게).
+      const secretary = this.store.getSecretary(project.id), length = Array.from(normalizeSpace(body)).length;
+      const whole = length > DIGEST_BODY_MAX && secretary && mayRecall(this.store, secretary) ? ` (보고 ${length.toLocaleString("en-US")}자의 앞부분이다. 대표가 자세히 달라고 한 것이면 \`recall\` {"open":"${message.id}"} 로 전체를 읽고 빠뜨리지 않고 전한다)` : "";
+      const room = counts || whole ? { max: DIGEST_COUNTS_MAX } : {};
       if (request && partial) {
         noteDigest(this.store, project.id, { kind: "owner_notify", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id, max: DIGEST_COUNTS_MAX,
-          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} 일부 끝 — ${partialText(this.store, request, partial)} — ${PM_LABEL}: ${said} #${message.id}` });
+          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} 일부 끝 — ${partialText(this.store, request, partial)} — ${PM_LABEL}: ${said} #${message.id}${whole}` });
       } else if (request && request.stage !== "dropped" && (input.kind === "완료" || input.kind === "막힘")) {
         book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
         // 0.3.1(R2): 요청판 '결과 보기'가 이 글로 간다.
@@ -792,7 +798,7 @@ export class SecretaryFlows {
         noteDigest(this.store, project.id, {
           // 요청의 끝(완료)도 막힘처럼 바로 전한다(12-20 실측: 묶음 창 120초로 2분 25초 늦음). 대표가 맡긴 일의 결과다.
           kind: input.kind === "완료" ? "request_done" : "request_blocked", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id,
-          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} ${input.kind === "완료" ? "끝" : "막힘"} — ${PM_LABEL}: ${said} #${message.id}${counts}`, ...room,
+          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} ${input.kind === "완료" ? "끝" : "막힘"} — ${PM_LABEL}: ${said} #${message.id}${whole}${counts}`, ...room,
         });
       } else {
         const cancelled = request?.stage === "dropped";
@@ -804,7 +810,7 @@ export class SecretaryFlows {
         // 0.3.1(C4·T08): 완료(요청이 없어도)·막힘·결재·결재 답의 결과(decision_id 를 단 알림)·취소 정리는 급함(3초 모아 바로). 그 밖의 알림만 창을 기다린다.
         noteDigest(this.store, project.id, {
           kind: quiet ? "owner_quiet" : "owner_notify", wake: true, urgent: input.kind !== "알림" || !!input.urgent || cancelled || !!decisionId, refType: "message", refId: message.id, requestId: request?.id ?? null,
-          text: `${PM_LABEL} 알림(${input.kind}): ${said}${decisionId ? ` (결재 #${decisionId})` : ""}${request ? ` (요청 #${request.id}${cancelled ? ", 취소한 요청의 정리" : ""})` : ""} #${message.id}${cancelled ? "" : counts}`, ...room,
+          text: `${PM_LABEL} 알림(${input.kind}): ${said}${decisionId ? ` (결재 #${decisionId})` : ""}${request ? ` (요청 #${request.id}${cancelled ? ", 취소한 요청의 정리" : ""})` : ""} #${message.id}${whole}${cancelled ? "" : counts}`, ...room,
         });
       }
       return message;

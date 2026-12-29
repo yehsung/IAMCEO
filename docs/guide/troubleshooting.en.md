@@ -23,7 +23,7 @@ IAMCEO checks its own setup and shows, for each item, its state and a one-line f
 | Start at login | Whether the server is registered as a login item | Press **Start on this Mac** in the app again. |
 | Backup | When the last daily backup was made | Keep the Mac and server on; a backup is made once a day. If it keeps failing, check free space. |
 | Disk space | Free space on the disk that holds the data folder | Free up space in System Settings → General → Storage. Staff who stopped because the disk was full carry on by themselves once more than 3GB is free. If they run out of space again, they try again an hour later or once more than 25GB is free. If you message them before that, they also start working again. |
-| Developer tools | git and GitHub CLI (`gh`) versions and sign-in. Shown only when git or `gh` is installed | If `gh` is signed out, run `gh auth login` in Terminal. |
+| Developer tools | git and GitHub CLI (`gh`) versions and sign-in. Shown only when git or `gh` is installed | If `gh` is signed out, connect GitHub in the app's settings, or run `gh auth login` in Terminal. |
 | Commit checks | Projects whose commit checks (git hooks) are off. Shown only when there are any (0.4.0 and later) | Press **Turn back on**. |
 | Tools that only work in Terminal | Tools (such as Java) that work in Terminal but staff may not find. Shown only when there are any (0.4.0 and later) | You can leave them as they are. When you give staff work that needs one, press **Choose tools for staff** (or **Let staff use Java** when there is only one) and restart the server. The tools already in use don't change. |
 

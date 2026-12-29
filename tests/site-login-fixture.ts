@@ -130,7 +130,7 @@ export async function loginFixture(opts: { site?: FakeSite; aside?: FakeSite; no
 export type LoginFixture = Awaited<ReturnType<typeof loginFixture>>;
 
 /** HTTP 로 부른다. 비밀 몸은 raw 로. */
-export async function loginApi(t: LoginFixture) {
+export async function loginApi(t: Pick<LoginFixture, "config" | "store" | "bus" | "orch">) {
   const server = await startServer({ config: t.config, store: t.store, bus: t.bus, orch: t.orch, detectHosts: () => [] });
   const base = `http://127.0.0.1:${server.port}`, auth = { Authorization: "Bearer code" };
   return {

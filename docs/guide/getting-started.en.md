@@ -89,7 +89,7 @@ Project settings also has these options. Some rows may be missing, depending on 
 | **Start with the recommendation** | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own work folder do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
 | **Save restore points** | In a git repository, lets you restore files a staff member changed to how they were before an earlier instruction. Restore points are kept for 14 days and leave out files over 5 MB and commit history | On |
 | **Keep programs running** | The team keeps programs such as a dev server running. They stop after 24 hours without use | On |
-| **GitHub** | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` sign-in on this Mac | Off |
+| **GitHub** | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` sign-in on this Mac. If you aren't signed in, a card in the chat lets you connect your GitHub account | Off |
 
 **Commit without asking** in Project settings decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. When it's off, they also always ask before merging finished work into your project. Pushing and deploying are always asked about.
 

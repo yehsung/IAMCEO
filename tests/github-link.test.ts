@@ -56,6 +56,7 @@ if (args[0] !== "api") no(500, "unexpected");
 if (s.offline) cutOff();
 if (s.limited) no(403, "API rate limit exceeded for user ID 1.");
 if (s.signedOut) { process.stderr.write("To get started with GitHub CLI, please run:  gh auth login"); process.exit(4); }
+if (args[1] === "user") out({ login: "acme-dev" });
 const git = (...a) => { const r = Bun.spawnSync(["${REAL_GIT}", "-C", ${JSON.stringify(remote)}, ...a]); return r.exitCode === 0 ? r.stdout.toString().trim() : null; };
 const field = name => args.find((a, i) => args[i - 1] === "-f" && a.startsWith(name + "="))?.slice(name.length + 1);
 // 열린 PR 의 merge_commit_sha 는 GitHub 이 시험으로 만든 커밋이다.
@@ -105,9 +106,9 @@ no(404, "Not Found");
     tip: (branch: string) => git(remote, "rev-parse", "--verify", "-q", `refs/heads/${branch}`).out || null };
 }
 
-async function world(opts: { pushed?: boolean; files?: Record<string, string>; on?: boolean } = {}) {
+async function world(opts: { pushed?: boolean; files?: Record<string, string>; on?: boolean; /** 거짓이면 환경 값의 토큰 없이 gh 의 로그인을 쓴다. */ token?: boolean } = {}) {
   const gh = fakeGitHub();
-  const t = await mergeWorld(closers, { ...(opts.files ? { files: opts.files } : {}), githubEnv: home => ({ PATH: `${gh.bin}:${GIT_PATH}`, HOME: home, IAMCEO_TEST: "1", IAMCEO_SECRET: "x", HC_SOCKET: "x", GH_TOKEN: TOKEN }) });
+  const t = await mergeWorld(closers, { ...(opts.files ? { files: opts.files } : {}), githubEnv: home => ({ PATH: `${gh.bin}:${GIT_PATH}`, HOME: home, IAMCEO_TEST: "1", IAMCEO_SECRET: "x", HC_SOCKET: "x", ...(opts.token === false ? {} : { GH_TOKEN: TOKEN }) }) });
   t.orch.github.host.verifyWaitMs = 5;
   let ahead = 0;
   t.orch.github.host.now = () => Date.now() + ahead;
@@ -753,4 +754,42 @@ test("맞추기: GitHub 에서 PR 에 커밋이 더해졌거나, 팀장이 더 �
   theirs("cherry-pick", three); ok(other, "commit", "-q", "--amend", "-m", "고친 셋"); ok(other, "cherry-pick", four); merged(216, push("main"));
   await t.rest(kit.member);
   expect([(await sync(216)).worktree, await files(kit.wt.id)]).toEqual([true, undefined]);
+});
+
+test("0.5.0: 로그인되어 있지 않으면 도구가 대표에게 연결 카드를 올리고, 연결되면 총괄을 깨운다", async () => {
+  const t = await world({ token: false }), { connect } = t.orch.github, sync = () => t.open().filter(d => d.githubConnect);
+  t.gh.set({ signedOut: true });
+  for (const args of [{ action: "push", summary: "올립니다" }, { action: "status" }, { action: "pr", member: "pay", title: "제목", summary: "설명" }]) { const r = await t.tool(args); expect([r.isError, r.text]).toEqual([undefined, expect.stringContaining("이 턴을 여기서 끝낸다")]); }
+  expect(sync()).toHaveLength(1); expect(t.open()).toHaveLength(1);
+  // 앱이 보는 상태와 앱이 부른 조회는 카드를 더 올리지 않고 까닭을 준다.
+  t.orch.github.host.now = () => Date.now() + 120_000;
+  expect((await t.status()).problem).toBe("signed_out");
+  const issues = await t.http("GET", "github/issues"); expect([issues.status, (await issues.json() as { error: string }).error]).toEqual([409, "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요"]);
+  t.gh.set({ signedOut: false }); connect.start();
+  await until(() => connect.state()?.phase === "succeeded", "연결");
+  expect(t.open()).toEqual([]);
+  // 앞에 읽어 둔 '로그인하지 않음'은 버린다.
+  expect((await t.status()).problem).toBeNull();
+  await until(() => t.notes(t.pm()).some(n => n.text.includes("GitHub 연결이 끝났다(@acme-dev)")), "총괄을 깨움");
+});
+test("0.5.0: 대표가 누른 카드와 맞추기도 로그인이 풀렸으면 연결 카드를 올린다. 올리기 카드는 다시 열려 연결한 뒤 누를 수 있다", async () => {
+  const t = await world({ token: false, pushed: false }), card = await t.push(), connects = () => t.open().filter(d => d.githubConnect);
+  t.gh.set({ signedOut: true });
+  const again = await t.press(card);
+  expect([again.status, JSON.stringify(again).includes("GitHub 연결이 필요해 아직 올리지 않았어요"), connects().length, pushes(t.gh.calls()).length]).toEqual(["open", true, 1, 0]);
+  // 다른 길(터미널)로 로그인해도 다음에 GitHub 를 볼 때 알아차린다.
+  t.gh.set({ signedOut: false }); await t.press(again);
+  expect(t.store.requireDecision(card.id).status).toBe("delivered"); expect(pushes(t.gh.calls())).toHaveLength(1);
+  await until(() => !connects().length, "연결 카드가 닫힘");
+  const pr = await t.http("PUT", "flow", { github: true }); expect(pr.status).toBe(200);
+});
+test("0.5.0: GitHub 를 끄면 연결 카드를 거두고 총괄에게 알린다. 환경 값의 토큰이 맞지 않으면 카드 대신 까닭을 말한다", async () => {
+  const t = await world({ token: false }); t.gh.set({ signedOut: true });
+  await t.tool({ action: "push", summary: "올립니다" }); const card = t.card();
+  await projectFlows(t.store).set(t.project.id, { github: false });
+  expect(t.store.requireDecision(card.id)).toMatchObject({ status: "closed", githubConnect: { state: "closed", account: null } });
+  await until(() => t.notes(t.pm()).some(n => n.text.includes("연결 카드를 거두었다")), "총괄에게 알림");
+  const other = await world(); other.gh.set({ signedOut: true });
+  const r = await other.tool({ action: "push", summary: "올립니다" });
+  expect([r.isError, r.text]).toEqual([true, expect.stringContaining("GH_TOKEN")]); expect(r.text).not.toContain(TOKEN); expect(other.open()).toEqual([]);
 });

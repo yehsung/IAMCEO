@@ -93,7 +93,8 @@ export interface ServerCapabilities {
      * recall 비서가 지난 기록 찾기(Message.sources, GET …/rules/:rule·…/requests/:rid) · projectMemory 이 프로젝트에서 알아 둘 것(/api/projects/:id/notes) ·
      * siteLogin 대화창에서 사이트 로그인(Decision.siteLogin, /api/site-logins/:id. macOS 에서 IAMCEO_SITE_LOGIN=0 으로 끄지 않았을 때. 브라우저를 아직 받지 않았어도 true) ·
      * siteLoginView 그 가운데 화면 보며 로그인(…/view·frame·input·text) ·
-     * webBrowserChoice(0.5.0) 웹 일에 쓸 브라우저 고르기(Settings.webBrowser, GET /api/site-browser, DELETE /api/site-browser/logins).
+     * webBrowserChoice(0.5.0) 웹 일에 쓸 브라우저 고르기(Settings.webBrowser, GET /api/site-browser, DELETE /api/site-browser/logins) ·
+     * githubConnect(0.5.0) GitHub 계정 연결(Decision.githubConnect, /api/github/login).
      */
     interject?: boolean;
     provisionalDecisions?: boolean;
@@ -124,6 +125,7 @@ export interface ServerCapabilities {
     siteLogin?: boolean;
     siteLoginView?: boolean;
     webBrowserChoice?: boolean;
+    githubConnect?: boolean;
   };
 }
 

@@ -166,6 +166,29 @@ export interface GitHubIssue { number: number; title: string; url: string; autho
 export interface GitHubThread { id: string; path: string | null; line: number | null; comments: { author: string; text: string }[]; url: string | null; sent?: true; outdated?: true }
 /** POST /api/projects/:id/github/targets/:t/sync-base. worktree 는 그 팀장의 작업본도 맞췄는가(일하는 중이거나 더 고친 것이 있으면 false). note 는 작업본을 맞추지 못한 까닭 한 줄이다. */
 export interface GitHubSyncResult { base: boolean; worktree: boolean; note?: string; status: GitHubStatus }
+// ---- GitHub 계정 연결 (0.5.0) ----
+/** 기기 코드를 넣는 곳. 서버와 앱 모두 이 주소가 아니면 열지 않는다. */
+export const GITHUB_DEVICE_URL = "https://github.com/login/device";
+/**
+ * starting 코드를 받는 중(이미 연결돼 있는지도 여기서 본다), waiting 대표가 GitHub 화면에서 코드를 넣고 허용하기를 기다림, verifying 계정을 확인하는 중,
+ * succeeded 연결됨, failed 안 됨(error), cancelled 그만둠, expired 15분이 지남.
+ */
+export type GithubLoginPhase = "starting" | "waiting" | "verifying" | "succeeded" | "failed" | "cancelled" | "expired";
+/** /api/github/login 의 POST(시작)·GET(지금)·DELETE(그만두기)가 주는 것. GET·DELETE 는 시작한 적이 없거나 끝난 지 10분이 지났으면 null 이다. code 는 waiting 일 때만 있고 앱의 답 말고는 어디에도 싣지 않는다. */
+export interface GithubLogin {
+  id: string;
+  phase: GithubLoginPhase;
+  code: string | null;
+  url: typeof GITHUB_DEVICE_URL | null;
+  /** waiting 일 때만. */
+  expiresAt: string | null;
+  /** succeeded 일 때 계정 이름(@ 없이). */
+  account: string | null;
+  /** failed·expired 일 때 대표에게 보일 한 문장(보고 언어). */
+  error: string | null;
+}
+/** Decision.githubConnect. closed 는 연결하지 않기로 했거나 서버가 거둔 카드. account 는 done 일 때만 있다. */
+export interface GithubConnectCard { state: "open" | "done" | "closed"; account: string | null }
 /** GitHub 를 켠 프로젝트의 총괄·PM 만 받는 도구(server/agent-tools.ts 의 깃발 github). */
 export const GITHUB_TOOLS = ["github"] as const;
 

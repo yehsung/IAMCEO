@@ -44754,6 +44754,282 @@
         }
       }
     },
+    "Wi-Fi 연결이 불안정합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi is unstable"
+          }
+        }
+      }
+    },
+    "인터넷 연결이 불안정합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The internet connection is unstable"
+          }
+        }
+      }
+    },
+    "인터넷에 연결되지 않습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No internet connection"
+          }
+        }
+      }
+    },
+    "Wi-Fi는 정상이지만 인터넷이 되지 않습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi is fine, but there's no internet"
+          }
+        }
+      }
+    },
+    "자동으로 다시 연결합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reconnecting automatically"
+          }
+        }
+      }
+    },
+    "Wi-Fi 자동 재연결" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect Wi-Fi automatically"
+          }
+        }
+      }
+    },
+    "서버 Mac의 Wi-Fi가 불안정하면 껐다 켜서 다시 연결합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If Wi-Fi on the server Mac is unstable, turn it off and on to reconnect"
+          }
+        }
+      }
+    },
+    "로그인됨" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed in"
+          }
+        }
+      }
+    },
+    "연결하면 여기에 내 저장소가 보여요. 아래에 주소를 직접 입력해도 돼요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once it's connected, your repositories appear here. You can also enter an address below."
+          }
+        }
+      }
+    },
+    "GitHub 계정을 연결해 주세요. 로그인은 GitHub 화면에서 하고, 비밀번호는 IAMCEO에 보이지 않아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your GitHub account. You sign in on GitHub's own page, and IAMCEO never sees your password."
+          }
+        }
+      }
+    },
+    "GitHub 화면에 이 코드를 붙여 넣고 허용해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste this code on the GitHub page and authorize it."
+          }
+        }
+      }
+    },
+    "코드 복사하고 GitHub 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy code and open GitHub"
+          }
+        }
+      }
+    },
+    "GitHub 다시 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open GitHub again"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 못했어요. 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't connect to GitHub. Connect again"
+          }
+        }
+      }
+    },
+    "코드를 쓸 수 있는 시간이 지났어요. 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code has expired. Connect again"
+          }
+        }
+      }
+    },
+    "서버에 연결되지 않아요. 다시 이어지면 결과를 보여 드릴게요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't reach the server. The result will appear once it's back"
+          }
+        }
+      }
+    },
+    "GitHub 주소가 달라서 열지 않았어요. 그만두고 다시 연결해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub address didn't match, so it wasn't opened. Cancel and connect again"
+          }
+        }
+      }
+    },
+    "지금은 이 서버에서 GitHub에 연결할 수 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can't connect GitHub on this server right now."
+          }
+        }
+      }
+    },
+    "연결하지 않기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't connect"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 않음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub not connected"
+          }
+        }
+      }
+    },
+    "GitHub에 연결하지 않고 진행할까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue without connecting GitHub?"
+          }
+        }
+      }
+    },
+    "GitHub가 필요한 일은 빼고 진행할게요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'll carry on without the parts that need GitHub."
+          }
+        }
+      }
+    },
+    "GitHub에서 코드를 받는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting a code from GitHub"
+          }
+        }
+      }
+    },
+    "연결됐는지 확인하는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the connection"
+          }
+        }
+      }
+    },
+    "일회용 코드" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-time code"
+          }
+        }
+      }
+    },
+    "연결한 계정 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected account %@"
+          }
+        }
+      }
+    },
+    "GitHub 계정 연결" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 연결"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect GitHub"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -54903,6 +55179,23 @@
         }
       }
     },
+    "server.text.card.github_signed_out" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was pushed yet because GitHub isn't connected. Connect it, then press the button again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 연결이 필요해 아직 올리지 않았어요. 연결한 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
     "server.text.card.github_restarted" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -54960,13 +55253,166 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You're not signed in to GitHub. Run gh auth login in Terminal on this Mac"
+            "value" : "You're not signed in to GitHub. Connect GitHub in the app"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub에 로그인하지 않았습니다. 이 Mac의 터미널에서 gh auth login을 실행해 주세요"
+            "value" : "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.signed_out_env" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're not signed in to GitHub."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 로그인하지 않았습니다."
+          }
+        }
+      }
+    },
+    "server.text.github.login_no_gh" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub CLI (gh) isn't installed on this Mac. Install it, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에 GitHub CLI(gh)가 없어요. 설치한 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_old" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub CLI (gh) on this Mac is out of date. Update it, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub CLI(gh)가 오래된 버전이에요. 업데이트한 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_env" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub token in this Mac's {name} environment variable isn't valid. Fix or remove it, then restart the server"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac의 환경 변수 {name}에 든 GitHub 토큰이 맞지 않아요. 값을 고치거나 지운 뒤 서버를 다시 시작해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_offline" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't reach GitHub. Check the Mac's internet connection, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 연결하지 못했어요. Mac의 인터넷 연결을 확인한 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_expired" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code has expired. Try again to get a new one"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드를 쓸 수 있는 시간이 지났어요. 다시 눌러 새 코드를 받아 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_denied" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection wasn't allowed on GitHub. Try again if you want to connect"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에서 연결을 허용하지 않았어요. 연결하려면 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't connect to GitHub. Please try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 연결하지 못했어요. 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.login_unverified" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the connection. Try again to check it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결됐는지 확인하지 못했어요. 다시 누르면 이어서 확인해요"
           }
         }
       }
@@ -59408,6 +59854,193 @@
         }
       }
     },
+    "server.text.card.github_connect.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect GitHub"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 연결이 필요해요"
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect your GitHub account. You sign in on GitHub, and IAMCEO never sees your password.\n\nUpdate the IAMCEO app to the latest version to connect right from this card."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 계정을 연결해 주세요. 로그인은 GitHub 화면에서 하고, 비밀번호는 IAMCEO에 보이지 않아요.\n\nIAMCEO 앱을 최신 버전으로 업데이트하면 이 카드에서 바로 연결할 수 있어요."
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect.option_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I've connected it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결했어요"
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect.option_skip" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't connect"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결하지 않기"
+          }
+        }
+      }
+    },
+    "server.text.card.github_connect_update" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected yet. Update the app to connect from this card"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 연결되지 않았어요. 앱을 업데이트하면 이 카드에서 연결할 수 있어요"
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect GitHub and I'll pick up where we left off."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub를 연결하면 하던 일을 이어서 할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connected" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected as @{account}. I'll pick up where we left off."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@{account} 연결됐어요. 하던 일을 이어서 할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect_skip_late" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your “Don't connect” answer has not been delivered for over 30 minutes. Check the status in Team."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'연결하지 않기' 답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 상태를 확인해 주세요."
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect_skip_late.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery delayed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표님 메시지 전달 지연"
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect_skip_behind" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your “Don't connect” answer goes in when the current work ends."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'연결하지 않기' 답은 지금 하는 일이 끝나면 전달됩니다."
+          }
+        }
+      }
+    },
+    "server.text.chat.github_connect_skip_behind.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery waiting"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전달 대기"
+          }
+        }
+      }
+    },
     "server.text.chat.site_login" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -59795,282 +60428,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다."
-          }
-        }
-      }
-    },
-    "Wi-Fi 연결이 불안정합니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fi is unstable"
-          }
-        }
-      }
-    },
-    "인터넷 연결이 불안정합니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The internet connection is unstable"
-          }
-        }
-      }
-    },
-    "인터넷에 연결되지 않습니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No internet connection"
-          }
-        }
-      }
-    },
-    "Wi-Fi는 정상이지만 인터넷이 되지 않습니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fi is fine, but there's no internet"
-          }
-        }
-      }
-    },
-    "자동으로 다시 연결합니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "reconnecting automatically"
-          }
-        }
-      }
-    },
-    "Wi-Fi 자동 재연결" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reconnect Wi-Fi automatically"
-          }
-        }
-      }
-    },
-    "서버 Mac의 Wi-Fi가 불안정하면 껐다 켜서 다시 연결합니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If Wi-Fi on the server Mac is unstable, turn it off and on to reconnect"
-          }
-        }
-      }
-    },
-    "로그인됨" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Signed in"
-          }
-        }
-      }
-    },
-    "연결하면 여기에 내 저장소가 보여요. 아래에 주소를 직접 입력해도 돼요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Once it's connected, your repositories appear here. You can also enter an address below."
-          }
-        }
-      }
-    },
-    "GitHub 계정을 연결해 주세요. 로그인은 GitHub 화면에서 하고, 비밀번호는 IAMCEO에 보이지 않아요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect your GitHub account. You sign in on GitHub's own page, and IAMCEO never sees your password."
-          }
-        }
-      }
-    },
-    "GitHub 화면에 이 코드를 붙여 넣고 허용해 주세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paste this code on the GitHub page and authorize it."
-          }
-        }
-      }
-    },
-    "코드 복사하고 GitHub 열기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy code and open GitHub"
-          }
-        }
-      }
-    },
-    "GitHub 다시 열기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open GitHub again"
-          }
-        }
-      }
-    },
-    "GitHub에 연결하지 못했어요. 다시 연결해 주세요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't connect to GitHub. Connect again"
-          }
-        }
-      }
-    },
-    "코드를 쓸 수 있는 시간이 지났어요. 다시 연결해 주세요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The code has expired. Connect again"
-          }
-        }
-      }
-    },
-    "서버에 연결되지 않아요. 다시 이어지면 결과를 보여 드릴게요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can't reach the server. The result will appear once it's back"
-          }
-        }
-      }
-    },
-    "GitHub 주소가 달라서 열지 않았어요. 그만두고 다시 연결해 주세요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The GitHub address didn't match, so it wasn't opened. Cancel and connect again"
-          }
-        }
-      }
-    },
-    "지금은 이 서버에서 GitHub에 연결할 수 없어요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can't connect GitHub on this server right now."
-          }
-        }
-      }
-    },
-    "연결하지 않기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Don't connect"
-          }
-        }
-      }
-    },
-    "GitHub에 연결하지 않음" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub not connected"
-          }
-        }
-      }
-    },
-    "GitHub에 연결하지 않고 진행할까요?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Continue without connecting GitHub?"
-          }
-        }
-      }
-    },
-    "GitHub가 필요한 일은 빼고 진행할게요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I'll carry on without the parts that need GitHub."
-          }
-        }
-      }
-    },
-    "GitHub에서 코드를 받는 중이에요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Getting a code from GitHub"
-          }
-        }
-      }
-    },
-    "연결됐는지 확인하는 중이에요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checking the connection"
-          }
-        }
-      }
-    },
-    "일회용 코드" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One-time code"
-          }
-        }
-      }
-    },
-    "연결한 계정 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connected account %@"
-          }
-        }
-      }
-    },
-    "GitHub 계정 연결" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub 연결"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect GitHub"
           }
         }
       }

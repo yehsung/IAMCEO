@@ -170,6 +170,8 @@ export class GitHub {
       return { available: true, repos };
     } catch { return { available: false, reason: "저장소 목록을 불러올 수 없습니다", repos: [] }; }
   }
+  /** GitHub 에 연결됐다. 앞에 읽어 둔 '로그인해 주세요'를 버린다. */
+  forget(): void { if (this.cache) this.cache.until = 0; }
   async repos(query = ""): Promise<Listing> {
     if (!this.cache || Date.now() >= this.cache.until) {
       this.listing ??= this.load().then(value => { this.cache = { until: Date.now() + 60_000, value }; return value; }).finally(() => { this.listing = undefined; });

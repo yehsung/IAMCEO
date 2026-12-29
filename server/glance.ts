@@ -88,7 +88,7 @@ export function summarizeWork({ projects, members, decisions }: GlanceWorkSource
     for (const id of [decision.memberId, ...(decision.usageLimit?.memberIds ?? [])]) if (id) shown.add(id);
     // 도구 승인 카드의 제목에는 명령·경로가 들어 있다. 하는 일의 종류만 싣는다.
     const doing = decision.kind === "tool_permission" ? decision.toolPermission?.action ?? "" : decision.title;
-    const who = decision.siteLogin ? secretaries.get(decision.projectId) ?? decision.siteLogin.domain : (decision.memberId && names.get(decision.memberId)) || decision.who;
+    const who = decision.siteLogin ? secretaries.get(decision.projectId) ?? decision.siteLogin.domain : decision.githubConnect ? secretaries.get(decision.projectId) ?? "GitHub" : (decision.memberId && names.get(decision.memberId)) || decision.who;
     return item(decision.id, who, decision.projectId, doing, "waiting", decision.createdAt);
   });
   const blocked: GlanceItem[] = [], working: GlanceItem[] = [];

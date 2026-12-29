@@ -1,3 +1,4 @@
+// 0.5.0: 이 Mac 의 GitHub 로그인(/api/github/login)도 여기다. 대표의 앱만 부른다: 직원 토큰은 http.ts 가 403 으로 막는다.
 // 0.4.0(S7): GitHub 연결의 상태·이슈·리뷰 의견·맞추기. 올리기와 PR 은 여기 없다: 대표가 결재 카드를 눌러야만 한다. 명세는 0.4.0 의 1-5·2-7.
 import { z } from "zod";
 import type { GitHubSyncResult, Message } from "../../shared/types.ts";
@@ -24,6 +25,10 @@ export function githubRoutes({ store, route, parseBody, strictQuery, activeProje
     return existing.delivery === "failed" && existing.mine ? resend(projectId, existing) : existing;
   });
   return [
+    // 0.5.0: 답에는 기기 코드가 들어 있다(waiting 일 때만). 저장하지 않는다.
+    route("POST", "/api/github/login", async (_req, url) => { strictQuery(url, []); return Response.json(link().connect.start(), { headers }); }),
+    route("GET", "/api/github/login", async (_req, url) => { strictQuery(url, []); return Response.json(link().connect.state(), { headers }); }),
+    route("DELETE", "/api/github/login", async (_req, url) => { strictQuery(url, []); return Response.json(await link().connect.cancel(), { headers }); }),
     route("GET", "/api/projects/:id/github", async (_req, url, [id]) => {
       strictQuery(url, []);
       activeProject(id!);

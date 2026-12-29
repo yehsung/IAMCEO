@@ -18,7 +18,7 @@ import type { Decision, Member, SiteLoginBy, SiteLoginFields, SiteLoginFrame, Si
 import { formatSystem } from "../delivery-text.ts";
 import { serverCards, type ServerCard, type ServerCardOutcome } from "../server-cards.ts";
 import { ApiError, type Store } from "../store.ts";
-import { executionAt } from "../turn-chain.ts";
+import { askedTurns } from "../turn-chain.ts";
 import { cleanReason, hostOf, registrableDomain, safeOrigin, siteUrl } from "./address.ts";
 import { BrowserGone, PageFailed, type BrowserProblem, type BrowserReady, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "./port.ts";
 import { alreadyIn, baselineOf, judge, verdict, type Baseline, type Proof } from "./judge.ts";
@@ -68,8 +68,6 @@ export const BROWSER_PROBLEM: Readonly<Record<BrowserProblem, string>> = {
 };
 const refuse = (status: number, code: ErrorCode): ApiError => new ApiError(status, ERROR_CODES[code].ko, code);
 const noWay = (status: number, code: ErrorCode): ApiError => new ApiError(status, `${ERROR_CODES[code].ko}.${OTHER_WAY}`, code);
-/** 팀장 하나가 같은 로그인을 부탁한 실행을 이만큼 적는다. */
-const TURNS_MAX = 20;
 const token = (): string => randomBytes(12).toString("base64url");
 const mark = (): string => randomBytes(9).toString("hex");
 const wipe = (bytes: Uint8Array): void => { bytes.fill(0); };
@@ -254,8 +252,7 @@ export class SiteLogins {
   }
   /** 이 팀장이 이 로그인을 부탁한 실행들에 지금 실행을 더한다. 기다리는 사이 다른 일의 턴에서 또 부탁할 수 있다. */
   private asking(member: Member, turns: Card["target"]["turns"] = {}): NonNullable<Card["target"]["turns"]> {
-    const run = executionAt(this.port.store, member.id, new Date().toISOString())?.runId, had = turns[member.id] ?? [];
-    return run && !had.includes(run) ? { ...turns, [member.id]: [...had, run].slice(-TURNS_MAX) } : turns;
+    return askedTurns(this.port.store, member.id, turns);
   }
   private wake(card: Card, to: string, text: string): void { this.port.tell(to, text, this.card(card.decisionId).target.turns?.[to] ?? []); }
   /** 받는 동안 올린 카드의 주소를 처음으로 열어 본다. */
@@ -299,9 +296,8 @@ export class SiteLogins {
   }
   /** 대표가 방금 '로그인하지 않기'를 고른 곳이면 그 답 글. 대표가 이 프로젝트에 새로 말하면 다시 물을 수 있다. */
   private declined(projectId: string, origin: string, but?: string): string | null {
-    const { store } = this.port, last = serverCards(store).list("site_login", projectId).find(card => card.target.origin === origin && card.decisionId !== but), decision = last && store.getDecision(last.decisionId);
-    if (!decision?.answeredAt || decision.choice !== "skip" || this.now() - Date.parse(decision.answeredAt) > SITE_LOGIN_LIMITS.skipMs) return null;
-    if (store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND at > ? LIMIT 1").get(projectId, decision.answeredAt)) return null;
+    const cards = serverCards(this.port.store), last = cards.list("site_login", projectId).find(card => card.target.origin === origin && card.decisionId !== but);
+    if (!last || !cards.declinedLately(last.decisionId, SITE_LOGIN_LIMITS.skipMs, this.now())) return null;
     return `대표가 ${hostOf(origin)} 로그인을 이번에는 하지 않겠다고 했다. 대표가 새로 말하기 전에는 카드를 올리지 않는다. 로그인 없이 되는 길을 찾고, 없으면 무엇을 못 하는지 보고한다`;
   }
   /** 두 주소를 열어 처음 모습을 적는다. bounced 는 이어서 할 화면이 실제로 이 로그인 화면으로 넘어갔을 때 그 화면의 host. */

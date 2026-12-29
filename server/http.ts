@@ -892,6 +892,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
   const models = new ModelCatalogReader(config);
   const folders = new Folders(ctx.folderHome);
   const github = new GitHub(folders, { ...process.env }, 600_000, { stateHome: config.home, freeBytes: ctx.githubFreeBytes });
+  orch.github?.connect.onConnected(() => github.forget());
   const legacyProjectPatches = new Set<string>();
   let syncGeneration = "";
   const syncCache = new Map<string, string>();
@@ -1158,6 +1159,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         // 0.4.0: 대화창에서 사이트 로그인. 끄지 않았을 때(IAMCEO_SITE_LOGIN=0). 브라우저를 아직 받지 않았어도 켠다.
         // 0.5.0 이 아닌 앱에는 끈 것으로 답한다: 그 앱의 로그인 화면은 지금 서버와 맞지 않는다(explain-compat.ts).
         ...(appKnows(req.headers).login ? orch.siteLogins?.capability?.() : undefined) ?? { siteLogin: false, siteLoginView: false, webBrowserChoice: false },
+        // 0.5.0: 앱에서 GitHub 계정 연결. 카드와 같은 판의 앱부터 켠다.
+        githubConnect: appKnows(req.headers).login && !!orch.github,
       } };
       return Response.json(body);
     }),
@@ -2365,6 +2368,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     // 접속 코드가 아니라 그 기기의 좁은 열쇠로만 여는 길이라 접속 코드 검사 앞에 둔다.
     if (noticePreview && path.startsWith("/api/push/preview/")) return noticePreview.read(req, url);
     if (path.startsWith("/api/")) {
+      // 0.5.0: 기기 코드는 대표의 앱에만 준다. 직원의 토큰은 다른 경로에서도 통하지 않지만(401), 여기서는 까닭을 말한다.
+      if (path === "/api/github/login" && store.getMemberByToken(bearer(req) ?? "")) return fail(403, ERROR_CODES.owner_only_card.ko, "owner_only_card");
       const auth = authorize(req, server);
       if (!auth.ok) return refuseAuth(auth);
       seenApps.note(readAppClient(req.headers));

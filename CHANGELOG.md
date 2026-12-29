@@ -37,6 +37,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **그 브라우저에서 이어서 일합니다.** 팀이 화면을 읽고, 누르고, 칸을 채우고, 끌어다 놓고, 여러 쪽의 목록을 한 번에 모으고, 파일을 받거나 올립니다. 올리는 파일은 작업 폴더 안의 것만이고, 비밀번호나 열쇠가 든 것으로 보이는 파일은 올리지 않습니다. 평소 쓰는 브라우저의 창과 로그인은 건드리지 않습니다.
   - **다 읽지 못했거나 결과를 확인하지 못했으면 그렇다고 말합니다.** 목록을 불러오다 실패하면 빠진 것이 있을 수 있다고 알리고, 누른 뒤 화면이 멈추면 다시 누르기 전에 됐는지부터 확인합니다.
   - **앱도 0.5.0으로 업데이트해야 로그인 카드가 보입니다.** 옛 앱에는 업데이트하라는 결재로 보입니다.
+- **GitHub 연결이 필요하면 대화창에서 바로 연결합니다.** 카드의 버튼을 누르면 나오는 코드를 GitHub 화면에 넣고 허용하면 됩니다. 연결되면 카드에 계정 이름이 보이고, 멈췄던 일이 이어집니다. 터미널에서 `gh auth login`을 실행하지 않아도 됩니다. 비밀번호는 GitHub 화면에만 입력하고, IAMCEO는 토큰을 읽거나 저장하지 않습니다. Mac에 GitHub CLI(`gh`)가 설치되어 있어야 하고, 앱도 0.5.0이어야 합니다.
 - **웹 일에 쓸 브라우저를 고릅니다.** 설정 → 일반에서 따로 설치할 것이 없는 IAMCEO 브라우저(기본), Mac에 설치된 Aside, 직접 정하기 가운데 고릅니다. 직접 정하면 적어 둔 이름의 브라우저를 팀이 쓰고, 로그인은 Mac에서 직접 합니다.
 
 비서와 일하기
@@ -517,6 +518,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **The team keeps working in that browser.** Staff read pages, tap, fill in fields, drag and drop, collect lists that run over several pages, and download or upload files. They only upload files from the work folder, and never files that look like they contain passwords or keys. The windows and sign-ins of the browser you normally use aren't touched.
   - **Staff tell you when something is incomplete or unconfirmed.** If a list fails to load, they say items may be missing. If a page freezes after a tap, they check whether it went through before tapping again.
   - **Update the app to 0.5.0 to see the sign-in card.** Older apps show a decision asking you to update.
+- **Connect GitHub right from chat.** Press the button on the card, enter the code it shows on GitHub, and allow access. The card then shows your account name and the work picks up again. You no longer need to run `gh auth login` in Terminal. You enter your password only on GitHub, and IAMCEO doesn't read or store the token. Your Mac needs the GitHub CLI (`gh`), and the app must be 0.5.0 too.
 - **Choose the browser for web tasks.** Under Settings → General, pick the IAMCEO browser (default, nothing to install), Aside if it's on your Mac, or your own. If you choose your own, the team uses the browser you name and you sign in yourself on your Mac.
 
 Working with the assistant

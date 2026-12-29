@@ -154,6 +154,7 @@ import { Interjector, newInterjectCode } from "./interject.ts";
 import { asksToCommit, buildQueueOn, flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { talksAsSecretary, turnOnHqSecretary } from "./hq-secretary.ts";
 import { Checkpoints, turnLabel } from "./checkpoints.ts";
+import type { GithubConnectTimings } from "./github-connect.ts";
 import { GitHubLink } from "./github-link.ts";
 import { siteLoginCardHandler } from "./cards/site-login.ts";
 import { OwnBrowser, type OwnBrowserOptions } from "./site-browser/browser.ts";
@@ -366,6 +367,8 @@ export interface OrchestratorDeps {
   worktreeEnv?: NodeJS.ProcessEnv;
   /** 0.4.0(S7): gh 와, GitHub 와 이야기하는 git 의 환경(기본 worktreeEnv). 시험이 가짜 gh 를 PATH 에 둔다. */
   githubEnv?: NodeJS.ProcessEnv;
+  /** 0.5.0: GitHub 연결의 시간(시험만). */
+  githubLogin?: GithubConnectTimings;
   /**
    * 0.4.0: 사이트 로그인이 부르는 브라우저. 넣지 않으면 기능이 꺼져 있다: 운영 조립(createOrchestrator)만 진짜(site-browser/browser.ts)를 넘기고, 시험은 가짜를 넘긴다.
    */
@@ -1378,6 +1381,13 @@ export class Orchestrator implements OrchestratorApi {
       },
       closed: () => this.closed,
     });
+    // turns 는 이 로그인(사이트·GitHub)이나 브라우저를 부탁한 실행이다. 깬 턴의 보고가 그 실행이 받은 요청에 붙게 글에 적어 둔다.
+    const wake = (memberId: string, text: string, turns: readonly string[]) => {
+      const member = this.store.getMember(memberId);
+      if (!member) return;
+      this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true, refId: wakeTurnsRef(turns) });
+      queueMicrotask(() => { if (!this.closed) void this.pump(memberId); });
+    };
     // 0.4.0(S7): GitHub 에 올리기·검사 결과·이슈. 켠 프로젝트만. 올리는 일은 대표가 누른 카드로만 한다.
     this.github = new GitHubLink({
       store: this.store, env: deps.githubEnv ?? worktreeEnv, merge: () => this.worktrees.mergeCtx(),
@@ -1396,17 +1406,11 @@ export class Orchestrator implements OrchestratorApi {
         if (wake) queueMicrotask(() => void this.pump(memberId));
       },
       asked: (lead, decision) => this.askedCard(lead, decision),
+      askedConnect: (member, decision, inTurn) => this.askedCard(member, decision, inTurn), wake, ...(deps.githubLogin ? { loginTimings: deps.githubLogin } : {}),
       requireInProject: (projectId, ref) => this.requireInProject(projectId, ref),
       sendOwner: (projectId, req, note) => this.ownerFlows.sendGitHub(projectId, req, note),
     });
     this.siteBrowser = deps.siteLogin?.browser instanceof OwnBrowser ? deps.siteLogin.browser : null;
-    // turns 는 이 로그인이나 브라우저를 부탁한 실행이다. 깬 턴의 보고가 그 실행이 받은 요청에 붙게 글에 적어 둔다.
-    const wake = (memberId: string, text: string, turns: readonly string[]) => {
-      const member = this.store.getMember(memberId);
-      if (!member) return;
-      this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true, refId: wakeTurnsRef(turns) });
-      queueMicrotask(() => { if (!this.closed) void this.pump(memberId); });
-    };
     const { browser: own = NO_BROWSER, aside = { ...NO_BROWSER, prepare: () => ({ ready: false as const, problem: "no_aside" as const }) }, agent, ...login } = deps.siteLogin ?? {};
     const choice = () => this.store.getSettings().webBrowser ?? { kind: "own" as const };
     this.chosenBrowser = new ChosenBrowser({ own, aside, choice });
@@ -1437,6 +1441,7 @@ export class Orchestrator implements OrchestratorApi {
     });
     serverCards(this.store).register(siteLoginCardHandler(this.siteLogins));
     this.store.onDecision(decision => { if (decision.siteLogin?.state === "closed") queueMicrotask(() => { try { this.siteLogins.dropped(decision.id); } catch (e) { console.warn("[site-login] 기다리던 팀장에게 알리지 못했습니다:", (e as Error).message); } }); });
+    this.store.onDecision(decision => { if (decision.githubConnect?.state === "closed") queueMicrotask(() => { try { this.github.connect.dropped(decision.id); } catch (e) { console.warn("[github-login] 기다리던 직원에게 알리지 못했습니다:", (e as Error).message); } }); });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
       store: this.store,
@@ -2680,6 +2685,8 @@ export class Orchestrator implements OrchestratorApi {
       // 0.4.0(S6): 되돌리다 죽은 것을 앞 상태로 돌려놓는다.
       await this.checkpoints.recover().catch(e => console.warn("되돌리기 기동 점검 실패:", (e as Error).message));
       this.github.watch.schedule();
+      // 0.5.0: 연결을 확인하던 중에 서버가 꺼졌으면 카드가 열린 채 남는다. 이미 연결됐으면 끝낸다. 열린 카드가 없으면 아무것도 묻지 않는다.
+      this.github.connect.noticed();
       // 0.4.0: 앞 서버가 남긴 브라우저를 치우고, 받다 만 것(브라우저와 agent-browser)을 기다리는 이가 있으면 이어 받는다. 이미 다 있으면 바로 깨운다. 기다리지 않는다.
       void this.siteBrowser?.boot().then(() => { this.siteLogins.boot(); this.browserTeam?.settled(null); }).catch(e => console.warn("브라우저 기동 점검 실패:", (e as Error).message));
       // 봉투는 쓰기 직전에야 write_started 가 된다. 이전 프로세스가 prepared 로 남긴 것은 쓴 적이 없으니 거절로 닫아 다시 보내게 한다.
@@ -3207,7 +3214,7 @@ export class Orchestrator implements OrchestratorApi {
     // 훅을 마저 돈 뒤 아무도 모르는 합치는 중 상태를 남길 수 있다(그래도 남으면 반영 일지를 기동 복구·틱이 다시 본다).
     this.github.watch.stop();
     // 로그인과 브라우저를 끄는 데 9초를 넘기지 않는다: 작업본 기다리기와 함께 돌려 감독자의 15초 안에 끝낸다.
-    const browser = briefly(Promise.all([this.siteLogins.close(), this.browserTeam?.stop()]).then(() => this.siteBrowser?.close()), 9_000, () => undefined).catch(e => console.warn("브라우저 끄기 실패:", (e as Error).message));
+    const browser = briefly(Promise.all([this.siteLogins.close(), this.browserTeam?.stop(), this.github.connect.close()]).then(() => this.siteBrowser?.close()), 9_000, () => undefined).catch(e => console.warn("브라우저 끄기 실패:", (e as Error).message));
     await Promise.all([browser, this.drainPumps(), this.drainWorktreeWork(), briefly(this.aiAuto.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
@@ -4672,14 +4679,17 @@ export class Orchestrator implements OrchestratorApi {
     return this.worktrees.merge(lead, input);
   }
   /** 총괄이 도구로 서버 카드를 올렸다. ask 도구로 물은 것과 같이 대화와 그 턴에 적고 대표에게 알린다. */
-  private askedCard(lead: Member, decision: Decision): void {
+  private askedCard(lead: Member, decision: Decision, inTurn = true): void {
     const rt = this.runtime(lead.id);
     this.store.createMessage({ projectId: lead.projectId, memberId: lead.id, who: lead.name, kind: "질문", title: decision.title, body: decision.detail, decisionId: decision.id });
-    this.store.patchMember(lead.id, { status: "waiting" });
-    rt.posted = true;
-    if (rt.turn) (rt.turn.askedDecisionIds ??= new Set()).add(decision.id);
-    // 사이트 로그인은 누가 요청했는지 알리지 않는다.
-    this.notifyInbox(decision.siteLogin ? textRef("notice.site_login.title") : textRef("notice.decision.title", { name: lead.name }), decision.title);
+    // 대표가 누른 일이 막혀 올린 카드(inTurn 거짓)는 직원의 지금 일과 상관없다.
+    if (inTurn) {
+      this.store.patchMember(lead.id, { status: "waiting" });
+      rt.posted = true;
+      if (rt.turn) (rt.turn.askedDecisionIds ??= new Set()).add(decision.id);
+    }
+    // 로그인 카드는 누가 요청했는지 알리지 않는다.
+    this.notifyInbox(decision.githubConnect ? textRef("notice.github_connect.title") : decision.siteLogin ? textRef("notice.site_login.title") : textRef("notice.decision.title", { name: lead.name }), decision.title);
   }
   /** 0.4.0(S5) team_merge(ask: true): 반영하지 않고 대표에게 반영 카드를 올린다. */
   askMerge(lead: Member, input: MergeAskInput): Promise<string> {
@@ -5895,7 +5905,8 @@ export class Orchestrator implements OrchestratorApi {
         else if (d.kind === "instruction") dropped.push(normalizeSpace(d.text.replace(/^\[총괄\][^\n]*\n/, "")).slice(0, 120));
       }
       for (const d of this.store.listOpenDecisionsByMember(memberId)) {
-        this.store.closeDecision(d.id, { kind: null, reason: this.store.getDecision(d.id)?.siteLogin ? textRef("card.site_login_gone") : textRef("card.closed_member_removed", { name: member.name }), by: "시스템" });
+        const card = this.store.getDecision(d.id);
+        this.store.closeDecision(d.id, { kind: null, reason: card?.siteLogin || card?.githubConnect ? textRef("card.site_login_gone") : textRef("card.closed_member_removed", { name: member.name }), by: "시스템" });
         this.memberFlows.wakeAsk(d.id);
       }
       this.restartReopen.settleRestartWake(memberId, "dropped");
@@ -6287,8 +6298,10 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.1(C5): 비서 모드 프로젝트는 지시가 PM 의 것이고('PM 지시'), 대표가 보는 글에 전달 번호를 싣지 않는다. 꺼진 프로젝트는 예전 글 그대로다.
     const live = this.store.secretaryModeOn(d.projectId);
     const what = textRef(d.kind === "answer" ? "word.owner_answer" : d.kind === "user_message" ? "word.owner_message" : d.kind === "todo_done" ? "word.owner_todo_done" : d.kind === "request" ? "word.owner_request" : live ? "word.owner_pm_instruction" : "word.owner_instruction");
-    // 사이트 로그인 카드의 답('로그인하지 않기')이면 대표가 보는 글에 누가 요청했는지 적지 않는다. PM 사본은 그대로다.
-    const login = d.kind === "answer" && d.refType === "decision" && !!d.refId && !!this.store.getDecision(d.refId)?.siteLogin;
+    // 로그인 카드의 답('로그인하지 않기'·'연결하지 않기')이면 대표가 보는 글에 누가 요청했는지 적지 않는다. PM 사본은 그대로다.
+    const answered = d.kind === "answer" && d.refType === "decision" && d.refId ? this.store.getDecision(d.refId) : null,
+      login = answered?.siteLogin ? { behind: textRef("chat.site_login_skip_behind"), late: textRef("chat.site_login_skip_late") }
+        : answered?.githubConnect ? { behind: textRef("chat.github_connect_skip_behind"), late: textRef("chat.github_connect_skip_late") } : null;
     // 0.2.7 배포 전 확인(real-cli P2): 턴은 끝났고 Codex 가 띄운 백그라운드 프로그램 때문에만 기다린다(핫픽스 B). 그 프로그램은 스스로 끝나지 않을 수 있고
     // (개발 서버) IAMCEO 는 끄지 않으므로 '하던 일을 마치는 중'(알림)이 아니라 막힘·푸시로, 대표가 할 일(/ps 로 보고 /stop 으로 닫기)을 알린다. 그 상태 하나에 한 번(아래).
     const programs = this.lingering(member);
@@ -6326,7 +6339,7 @@ export class Orchestrator implements OrchestratorApi {
       // 0.2.7 배포 전 확인(문제 3): 오늘 일이면 시각만('오후 3시 23분부터'), 대표 글에는 내부 번호를 싣지 않는다(총괄 사본에만).
       const ref = textRef("chat.owner_delivery_behind", { name: member.name, since: sinceParam(since, now), what });
       this.store.transaction(() => {
-        this.store.createMessage({ id: noticeId, projectId: d.projectId, memberId: member.id, who: "시스템", kind: "알림", text: login ? textRef("chat.site_login_skip_behind") : ref });
+        this.store.createMessage({ id: noticeId, projectId: d.projectId, memberId: member.id, who: "시스템", kind: "알림", text: login?.behind ?? ref });
         // 총괄에게 주는 글은 AI 에게 주는 글이라 한국어 그대로다(Y: 바꾸지 않는다).
         if (relay) this.store.enqueue({ projectId: d.projectId, memberId: relay.id, kind: "system", text: formatSystem(`${mustRender(ref, "ko")} (전달 ${d.id}) 막힌 것이 아니라 차례를 기다리는 것입니다. 대표가 할 일은 없습니다.`), wake: false });
       });
@@ -6342,7 +6355,7 @@ export class Orchestrator implements OrchestratorApi {
     const late = live ? lateReason(verdict, silent) : null;
     const ref = late ? textRef("chat.owner_late_why", { name: member.name, what, why: textRef(late.why), todo: textRef(late.todo) })
       : textRef(code, (d.kind === "answer" || d.kind === "user_message") && !live ? { name: member.name, id: d.id } : { name: member.name });
-    const told = login ? textRef("chat.site_login_skip_late") : ref;
+    const told = login?.late ?? ref;
     this.store.transaction(() => {
       if (!this.store.markDelayNotified(d.id, now)) return;
       // Existing report_blocked path persists one APNs event with the domain message.

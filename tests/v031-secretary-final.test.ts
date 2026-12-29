@@ -9,7 +9,7 @@
 // - 찌꺼기 끝 글('.', U+200B, '&#x200B;', '네.')과 보고꼴 혼잣말은 대표에게 남기지 않는다(실측 예문).
 // - 글로 답한 턴에는 '보고 보완' 둘째 턴이 붙지 않는다. 정말 아무 말도 안 한 턴은 지금처럼 보고 보완을 묻는다.
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { geminiTurnFinalText } from "../server/runner/gemini-transcript.ts";
@@ -75,6 +75,64 @@ describe("agy 기록(실제 견본): 이 턴 입력 뒤 마지막 모델 응답 
       expect(geminiTurnFinalText(home, conversation, []).state).toBe("none");
       expect(geminiTurnFinalText(home, "bbbbbbbb-0000-4000-8000-000000000002", [bundles[0]!]).state).toBe("none");
     } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  // agy 1.6.5 실측(기록 839줄): 4,096바이트를 넘는 칸은 transcript.jsonl 에 앞뒤만 남고 truncated_fields 에 그 칸 이름이 적힌다. 온전한 글은 같은 폴더의 transcript_full.jsonl 에 같은 step_index 로 있다.
+  describe("4,096바이트를 넘어 가운데가 잘린 답", () => {
+    const long = Array.from({ length: 130 }, (_, n) => `${n + 1}번째 문장은 꽃집을 소개하는 지어낸 글이에요.`).join("\n");
+    const cutOf = (whole: string) => { // agy 처럼 글자 가운데를 자르지 않고 앞뒤를 2KB 쯤씩 남긴다.
+      const chars = [...whole], size = (from: number, to: number) => Buffer.byteLength(chars.slice(from, to).join(""));
+      let a = 0, b = chars.length;
+      while (size(0, a + 1) <= 2_048) a++;
+      while (size(b - 1, chars.length) <= 2_048) b--;
+      return `${chars.slice(0, a).join("")}\n<truncated ${size(a, b)} bytes>\n${chars.slice(b).join("")}`;
+    };
+    const mark = `#iamceo_b_${"q".repeat(22)}`, at = "2026-12-29T16:34:55Z";
+    const input = { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: at, content: `<USER_REQUEST>\n소개 글 써 줘\n${mark}\n</USER_REQUEST>` };
+    const answer = { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at, model: "gemini-4-neon", input_tokens: 10, output_tokens: 10 };
+    const jsonl = (...rows: object[]) => rows.map(row => JSON.stringify(row) + "\n").join("");
+    const cut = { ...answer, content: cutOf(long), truncated_fields: ["content"] };
+    const read = (short: string, full: string | null | ((path: string) => void)) => {
+      const { home, conversation, path } = agyHome(short), fullPath = path.replace("transcript.jsonl", "transcript_full.jsonl");
+      try {
+        if (typeof full === "string") writeFileSync(fullPath, full); else full?.(fullPath);
+        return geminiTurnFinalText(home, conversation, [mark]);
+      } finally { rmSync(home, { recursive: true, force: true }); }
+    };
+
+    test("온전한 기록에서 같은 줄을 찾아 처음부터 끝까지 그대로 준다", () => {
+      expect(cut.content).toMatch(/\n<truncated \d+ bytes>\n/);
+      expect(read(jsonl(input, cut), jsonl(input, { ...answer, response_id: "r", content: long }))).toEqual({ state: "done", text: long });
+      // 그 답 뒤에 다음 턴이 이어졌어도, 그 뒤의 줄이 아직 덜 쓰였어도 같다.
+      expect(read(jsonl(input, cut), jsonl(input, { ...answer, content: long }) + '{"step_index":2,"sou').text).toBe(long);
+    });
+
+    test("온전한 기록이 없거나, 덜 쓰였거나, 줄이 맞지 않거나, 링크면 지금처럼 잘린 글을 바로 준다", () => {
+      const asIs = { state: "done", text: cut.content } as const, whole = JSON.stringify({ ...answer, content: long });
+      expect(read(jsonl(input, cut), null)).toEqual(asIs);
+      expect(read(jsonl(input, cut), jsonl(input))).toEqual(asIs);
+      expect(read(jsonl(input, cut), jsonl(input) + whole.slice(0, -40))).toEqual(asIs);
+      expect(read(jsonl(input, cut), jsonl(input) + whole)).toEqual(asIs); // 줄바꿈이 아직 없다
+      expect(read(jsonl(input, cut), jsonl(input, { ...answer, step_index: 3, content: long }))).toEqual(asIs);
+      expect(read(jsonl(input, cut), jsonl(input, { ...answer, content: long.replace("65번째", "예순다섯 번째") }))).toEqual(asIs);
+      expect(read(jsonl(input, cut), jsonl(input, { ...answer, content: null as never }))).toEqual(asIs);
+      const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-final-else-")));
+      try {
+        writeFileSync(join(elsewhere, "full.jsonl"), jsonl(input, { ...answer, content: long }));
+        expect(read(jsonl(input, cut), path => symlinkSync(join(elsewhere, "full.jsonl"), path))).toEqual(asIs);
+      } finally { rmSync(elsewhere, { recursive: true, force: true }); }
+      // 끝부분만 읽는 한도(1 MiB)를 넘게 뒤로 밀린 줄은 찾지 않는다.
+      expect(read(jsonl(input, cut), jsonl(input, { ...answer, content: long }, { step_index: 2, source: "SYSTEM", type: "SYSTEM_MESSAGE", created_at: at, content: "가".repeat(400_000) }))).toEqual(asIs);
+    });
+
+    test("답에 진짜로 쓴 '<truncated 10 bytes>' 는 그대로 둔다. 긴 글 안에 있어도 온전한 글을 찾는다", () => {
+      const said = "로그에\n<truncated 10 bytes>\n라고 나오면 가운데가 잘린 거예요.";
+      expect(read(jsonl(input, { ...answer, content: said }), jsonl(input, { ...answer, content: "다른 글" })).text).toBe(said);
+      const wrapped = `${said}\n${long}\n${said}`;
+      expect(read(jsonl(input, { ...answer, content: cutOf(wrapped), truncated_fields: ["content"] }), jsonl(input, { ...answer, content: wrapped })).text).toBe(wrapped);
+      // 생각이나 도구 칸만 잘린 줄의 글은 이미 온전하다.
+      expect(read(jsonl(input, { ...answer, content: said, truncated_fields: ["thinking"] }), jsonl(input, { ...answer, content: "다른 글" })).text).toBe(said);
+    });
   });
 
   test("턴 끝 보고가 기록보다 먼저 와도: 입력·도구 결과까지만 쓰였으면 pending, 응답 줄이 붙으면 done", () => {

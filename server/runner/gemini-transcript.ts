@@ -10,10 +10,11 @@
 // 이 경로와 줄 모양은 공개 문서가 아니라 agy 자기 프롬프트·체크포인트 본문에 적힌 것이다. 판이 바뀌어 못 찾으면 '모름'으로 닫힌다(fail closed).
 // 1.5.14 대화형 실측(agy-real, 견본 tests/fixtures/cli/gemini/1.5.14/transcript-compact.jsonl): 한 대화형 프로세스가 20분 넘게 도는 동안 같은 파일에 단계마다
 // 이어 붙었고(step_index 가 압축 뒤에도 이어진다), 맨 /compact 는 USER_INPUT('<USER_REQUEST>\n/compact\n</USER_REQUEST>…') 뒤에 CHECKPOINT 줄을 남겼다.
-// transcript_full.jsonl 도 내용이 같다. 상태줄의 transcript_path 는 없는 경로라 쓰지 않는다(gemini-status.ts).
+// 같은 폴더의 transcript_full.jsonl 에는 같은 줄이 같은 차례로 조금(보통 1ms) 뒤에 붙는다. transcript.jsonl 은 4,096바이트를 넘는 칸의 가운데를
+// '\n<truncated N bytes>\n' 로 바꾸고 그 칸의 이름을 truncated_fields 에 적는다(1.6.5 실측). 글을 끝까지 써야 하는 곳은 wholeContent 로 읽는다. 상태줄의 transcript_path 는 없는 경로라 쓰지 않는다(gemini-status.ts).
 // UNVERIFIED-INTERACTIVE: 그 줄이 OSC done 보고보다 먼저 쓰이는지(같은 inode 로 곧바로 덧붙는지)는 따로 재지 않았다(압축 끝은 쉬는 중 + CHECKPOINT 를 함께 본다).
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { hasExactMarker, providerLogPath } from "./delivery-evidence.ts";
 
 export const GEMINI_CHECKPOINT_HEAD = "# Resuming from a compaction";
@@ -57,7 +58,10 @@ export function tailLines(root: string, path: string | null, maxBytes: number): 
 
 /** 기록 파일 끝부분(최대 1 MiB)의 줄들을 푼 것. 읽지 못하면 null. */
 export function tailEntries(geminiHome: string, conversationId: string): Record<string, unknown>[] | null {
-  const lines = tailLines(geminiTranscriptRoot(geminiHome), geminiTranscriptPath(geminiHome, conversationId), TAIL_BYTES);
+  return tailOf(geminiHome, geminiTranscriptPath(geminiHome, conversationId));
+}
+function tailOf(geminiHome: string, path: string | null): Record<string, unknown>[] | null {
+  const lines = tailLines(geminiTranscriptRoot(geminiHome), path, TAIL_BYTES);
   return lines && lines.flatMap(line => {
     if (!line.trim()) return [];
     try {
@@ -65,6 +69,27 @@ export function tailEntries(geminiHome: string, conversationId: string): Record<
       return value && typeof value === "object" && !Array.isArray(value) ? [value as Record<string, unknown>] : [];
     } catch { return []; /* 깨진 줄은 건너뛴다 */ }
   });
+}
+
+/** cut 이 whole 의 가운데를 '\n<truncated N bytes>\n' 로 바꾼 글인가. 본문에 같은 꼴의 글이 있을 수 있어 앞뒤와 빠진 크기가 모두 맞는 자리를 찾는다. */
+function isCutOf(cut: string, whole: string): boolean {
+  const size = Buffer.byteLength(whole);
+  return [...cut.matchAll(/\n<truncated (\d+) bytes>\n/g)].some(({ 0: mark, 1: gone, index }) => {
+    const head = cut.slice(0, index), tail = cut.slice(index + mark.length);
+    return Buffer.byteLength(head) + Number(gone) + Buffer.byteLength(tail) === size && whole.startsWith(head) && whole.endsWith(tail);
+  });
+}
+/**
+ * 줄의 글. 가운데가 잘린 줄이면 온전한 기록(transcript_full.jsonl)에서 같은 줄을 찾아 그 글을 준다. 그 파일이 없거나, 그 줄이 아직 없거나, 맞지 않으면 기다리지 않고
+ * 잘린 글을 준다. 잘렸는지는 truncated_fields 로만 본다: 본문의 '<truncated 10 bytes>' 는 정말 그렇게 쓴 글일 수 있다.
+ */
+function wholeContent(geminiHome: string, conversationId: string, entry: Record<string, unknown>): string {
+  const content = typeof entry.content === "string" ? entry.content : "";
+  if (!Array.isArray(entry.truncated_fields) || !entry.truncated_fields.includes("content")) return content;
+  const path = geminiTranscriptPath(geminiHome, conversationId);
+  const same = path && tailOf(geminiHome, join(dirname(path), "transcript_full.jsonl"))
+    ?.findLast(one => one.step_index === entry.step_index && one.type === entry.type && one.source === entry.source && one.created_at === entry.created_at);
+  return same && typeof same.content === "string" && isCutOf(content, same.content) ? same.content : content;
 }
 
 /** 마지막 모델 호출의 프롬프트 크기와 모델 이름(geminiPromptTokens). */
@@ -120,7 +145,7 @@ export function geminiTurnFinalText(geminiHome: string, conversationId: string, 
   }
   if (!final || after) return { state: "pending", text: "" };
   if (Array.isArray(final.tool_calls) && final.tool_calls.length) return { state: "pending", text: "" };
-  return { state: "done", text: typeof final.content === "string" ? final.content : "" };
+  return { state: "done", text: wholeContent(geminiHome, conversationId, final) };
 }
 
 /** 이 대화에 모델의 답(source MODEL)이 하나라도 있는가(끝부분 1 MiB 안). 기록을 읽지 못하면 null. 답이 없는 대화에 맨 /compact 를 넣지 않는다. */

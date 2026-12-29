@@ -71,34 +71,34 @@ final class DeskLayoutTests: XCTestCase {
     }
 
     @MainActor func testAutoFoldedSidebarReturns() {
-        let keeper = DeskSidebarKeeper(window: 1200)
+        let keeper = DeskSidebarKeeper(window: 1128)
         keeper.place(.inbox)
         XCTAssertEqual(keeper.columns, .detailOnly); XCTAssertEqual(keeper.layout.mode, .side)
         keeper.choose(.detailOnly)
         keeper.place(nil)
         XCTAssertEqual(keeper.columns, .all, "저절로 접은 것은 칸을 닫으면 되돌린다")
-        keeper.place(.inbox); keeper.measureWindow(1296)
+        keeper.place(.inbox); keeper.measureWindow(1224)
         XCTAssertEqual(keeper.columns, .all, "넓어지면 되돌린다")
     }
 
     @MainActor func testReopenedSidebarPutsThePanelOver() {
-        let keeper = DeskSidebarKeeper(window: 1200)
+        let keeper = DeskSidebarKeeper(window: 1128)
         keeper.place(.inbox)
         keeper.choose(.all)
         XCTAssertEqual(keeper.layout.mode, .over); XCTAssertEqual(keeper.columns, .all)
         XCTAssertEqual(keeper.seat, 0, "덮는 동안 대화 폭은 줄지 않는다")
         keeper.measureWindow(1440)
         XCTAssertEqual(keeper.layout.mode, .side)
-        keeper.measureWindow(1200)
+        keeper.measureWindow(1128)
         XCTAssertEqual(keeper.columns, .detailOnly, "나란히 놓였으면 편 것은 잊는다")
     }
 
     @MainActor func testChangingThePanelMeasuresAgain() {
         let keeper = DeskSidebarKeeper(window: 1440)
-        keeper.place(.inbox); keeper.measureWindow(1260)
+        keeper.place(.inbox); keeper.measureWindow(1188)
         XCTAssertEqual(keeper.columns, .detailOnly)
-        keeper.measureWindow(1280)
-        XCTAssertEqual(keeper.columns, .detailOnly, "같은 칸이면 1296 부터 되돌린다")
+        keeper.measureWindow(1208)
+        XCTAssertEqual(keeper.columns, .detailOnly, "같은 칸이면 1224 부터 되돌린다")
         keeper.place(.files)
         XCTAssertEqual(keeper.columns, .all, "칸을 바꾸면 새로 셈한다")
         keeper.place(.now)

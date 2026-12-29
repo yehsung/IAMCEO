@@ -50,7 +50,7 @@ import XCTest
         for member in [Member(id: "s", kind: "secretary", status: "error"), Member(id: "s", kind: "secretary", backend: "herdr", status: "idle")] {
             let note = scope.note(for: member, wide: false)
             XCTAssertNotNil(note?.actionTitle); note?.action?()
-            XCTAssertEqual(router.panel, .status); XCTAssertEqual(router.memberID, "s")
+            XCTAssertEqual(router.panel, .team); XCTAssertEqual(router.memberID, "s")
             router.showPanel(.now)
         }
     }

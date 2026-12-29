@@ -117,7 +117,7 @@ final class Router {
     @ObservationIgnored private var restoringDestination = false
 
     // 세 칸 화면(Mac 비서 틀). destination 은 늘 .chat 이고 오른쪽 칸은 아래 값이다.
-    private(set) var panel: SidePanel = .now
+    private(set) var panel: SidePanel = .aing
     private(set) var panelOpen = true
     /// 밀림 없이 놓은 횟수(켤 때, 프로젝트를 바꿀 때). 화면은 이 수가 바뀌면 칸을 제자리에 바로 그린다.
     private(set) var panelJumps = 0
@@ -371,7 +371,7 @@ final class Router {
     private func cancelOpening() { if isOpeningNotification || pendingRoute != nil { cancelPendingNavigation() } }
     private func clearDetail(_ panel: SidePanel) {
         switch panel {
-        case .now: if nowRoute != nil { nowRoute = nil }
+        case .aing: if nowRoute != nil { nowRoute = nil }
         case .inbox: break
         case .files: if fileID != nil { fileID = nil }
         case .team: if memberID != nil { memberID = nil }
@@ -398,6 +398,8 @@ final class Router {
         guard shows(.inbox) else { return nil }
         return panels ? inboxReview.expandedID : decisionID
     }
+    /// 자료 하나를 열어 보는 중. 이때만 오른쪽이 넓다.
+    var panelReading: Bool { panels && panel.reads && fileID != nil }
     /// 결재함 칸이 보이면 대화 속 결재 카드를 한 줄로 줄인다.
     var foldsInlineDecisions: Bool { panels && shows(.inbox) }
     /// 결재함 '방문'이 보는 자리(InboxReviewState.visitEnds).
@@ -438,7 +440,7 @@ final class Router {
         closeAingStage(then: step)
     }
     func go(_ destination: Destination) { move { self.land(destination) } }
-    /// 대표의 할 일이 있는 화면. iPhone 비서 틀은 결재함, 그 밖에는 홈(세 칸에서는 '지금').
+    /// 대표의 할 일이 있는 화면. 비서 틀은 결재함, 그 밖에는 홈.
     var todoPlace: Destination { store?.todosInInbox == true ? .inbox : .home }
     func openTodos() { move { self.landOnTodos() } }
     private func landOnTodos() {
@@ -573,16 +575,15 @@ final class Router {
         }
         recordSource = selection
     }
-    /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 의 세 칸에서는 '지금' 칸이 같은 목록이고, 옛 화면은 시트.
+    /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 의 세 칸에서는 비서 칸이 같은 목록이고, 옛 화면은 시트.
     /// 0.4.0: iPhone 비서 틀에서는 아잉이 화면의 '지금 일'이 같은 목록이다.
     func openRequestBoard(focus requestID: String? = nil) {
         if aingStageAttached { openAingStage(.now, requestID: requestID); return }
         requestBoardFocusID = requestID
         guard panels else { requestBoardSheet = true; return }
         cancelOpening()
-        arrive(.now, from: nil)
-        let focused = requestID.flatMap { store?.requestBoard.request($0) }
-        nowRoute = focused?.stage == .done || focused?.stage == .dropped ? .finished : nil
+        arrive(.aing, from: nil)
+        nowRoute = nil
         land(.home)
     }
     /// 0.3.5: 요청 하나의 항목 목록 열기. iPhone 은 시트, Mac 은 요청판에서 그 요청 줄을 펼친 자리.
@@ -601,11 +602,11 @@ final class Router {
             || projectRules != nil || ownerMemory || recordSource != nil || requestItems != nil || decisionSheet != nil || requestBoardSheet
     }
 
-    /// 예약 열기(그 예약의 줄을 보일 수 있다). iPhone 비서 틀은 아잉이 화면, Mac 의 세 칸은 '지금' 칸 안. 옛 화면의 예약은 설정에 있다.
+    /// 예약 열기(그 예약의 줄을 보일 수 있다). iPhone 비서 틀은 아잉이 화면, Mac 의 세 칸은 비서 칸의 '예약'. 옛 화면의 예약은 설정에 있다.
     func openSchedules(focus scheduleID: String? = nil) {
         if panels {
             cancelOpening()
-            arrive(.now, from: nil)
+            arrive(.aing, from: nil)
             nowRoute = .schedules(focus: scheduleID)
             land(.home)
             return

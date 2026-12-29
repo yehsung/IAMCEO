@@ -357,7 +357,7 @@ final class SecretaryScreensTests: XCTestCase {
 
     // MARK: A8 요청판
 
-    /// 0.4.0: 요청판 칸은 세 칸 화면의 '지금' 칸이 되었다(RouterPanelTests). 옛 화면의 Mac 과 iPhone 은 시트다.
+    /// 0.4.0: 요청판 칸은 세 칸 화면의 비서 칸이 되었다(RouterPanelTests). 옛 화면의 Mac 과 iPhone 은 시트다.
     func testRequestBoardOpensAsASheetOutsideThePanels() {
         for phone in [false, true] {
             let router = Router(destination: .chat, usesPhoneNavigation: phone)
@@ -486,7 +486,7 @@ final class SecretaryScreensTests: XCTestCase {
         let screen = ChatScreen(window: window, frames: frames)
         let last = ChatScrollProbe.rowID(SampleSecretaryWorkspace.choicesMessageID)
         await screen.assertStaysDrawn(lastRowID: last, "칸 닫힘")
-        for (step, seat) in [(SidePanel.now, 456), (.inbox, 456), (.now, 456)] as [(SidePanel, CGFloat)] {
+        for (step, seat) in [(SidePanel.aing, 456), (.inbox, 456), (.aing, 456)] as [(SidePanel, CGFloat)] {
             router.showPanel(step)
             await pollUntil("\(step.rawValue) 칸 자리") { window.layout(); return keeper.seat == seat }
             await screen.assertStaysDrawn(lastRowID: last, "\(step.rawValue) 칸 연 뒤")

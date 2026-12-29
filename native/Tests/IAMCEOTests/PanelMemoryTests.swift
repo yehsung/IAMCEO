@@ -12,22 +12,22 @@ import XCTest
 
     func testRemembersPanelAndOpenStatePerProject() {
         let first = store(), router = DeskFixture.router(first)
-        XCTAssertTrue(first.rememberedPanel(for: "p") == (.now, true), "처음에는 지금이 열려 있다")
+        XCTAssertTrue(first.rememberedPanel(for: "p") == (.aing, true), "처음에는 비서 칸이 열려 있다")
         router.showPanel(.files)
         DeskFixture.choose("q", in: first); router.resetForProjectChange(); router.showPanel(.inbox); router.closePanel()
         let next = store()
         XCTAssertTrue(next.rememberedPanel(for: "p") == (.files, true)); XCTAssertTrue(next.rememberedPanel(for: "q") == (.inbox, false))
         // 목록에서 사라진 프로젝트의 값은 저장할 때 지운다.
         next.bootstrap = Bootstrap(projects: [ProjectSummary(id: "p", secretaryMode: true)])
-        next.saveNavigation(panel: .now, panelOpen: true)
-        XCTAssertNil(saved["panel.q"]); XCTAssertEqual(saved["panel.p"] as? String, "now")
+        next.saveNavigation(panel: .aing, panelOpen: true)
+        XCTAssertNil(saved["panel.q"]); XCTAssertEqual(saved["panel.p"] as? String, "now", "앞 판에서 '지금' 칸으로 적어 둔 값이 그대로 비서 칸을 연다")
     }
 
     func testOldSavedScreenBecomesAPanel() {
-        for (tab, panel) in [("home", SidePanel.now), ("inbox", .inbox), ("team", .team), ("files", .files), ("chat", .now)] {
+        for (tab, panel) in [("home", SidePanel.aing), ("inbox", .inbox), ("team", .team), ("files", .files), ("chat", .aing)] {
             defaults.set(["projectID": "p", "destination": tab], forKey: "iamceo.navigation.v1.server")
             let store = self.store()
-            XCTAssertTrue(store.rememberedPanel(for: "p") == (panel, true), tab); XCTAssertTrue(store.rememberedPanel(for: "q") == (.now, true), "그때 보던 프로젝트만")
+            XCTAssertTrue(store.rememberedPanel(for: "p") == (panel, true), tab); XCTAssertTrue(store.rememberedPanel(for: "q") == (.aing, true), "그때 보던 프로젝트만")
             // 다른 프로젝트로 먼저 옮겨 저장해도 옛 탭에서 정한 값을 잃지 않는다.
             store.selectedProjectID = "q"; store.saveNavigation()
             XCTAssertTrue(store.rememberedPanel(for: "p") == (panel, true), tab)
@@ -57,7 +57,7 @@ import XCTest
     /// 켜는 중이라 프로젝트를 아직 모르면 마지막 화면대로 그린다.
     func testLaunchUsesTheRememberedShell() {
         let first = store()
-        first.saveNavigation(panel: .now, panelOpen: true)
+        first.saveNavigation(panel: .aing, panelOpen: true)
         let next = AppStore(persistCredentials: false, navigationDefaults: defaults, restoreCredentials: false); stores.append(next)
         next.allowsPanels = true; next.writeNamespace = "server"
         XCTAssertTrue(next.panelDesk)

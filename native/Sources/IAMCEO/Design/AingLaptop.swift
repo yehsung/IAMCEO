@@ -1,5 +1,7 @@
+import SwiftUI
 #if os(iOS)
 import UIKit
+#endif
 
 /// 팀이 일하는 동안 아잉이가 앞에 두는 노트북. 그림 하나를 코드로 그려 모든 아잉이가 함께 쓴다.
 /// 아잉이 그림과 같은 정사각형에 그린다: 뚜껑은 입 아래에서 시작해 어느 아잉이의 얼굴도 가리지 않는다.
@@ -12,9 +14,18 @@ import UIKit
         let pixels = Int((size * scale).rounded(.up))
         guard pixels > 0 else { return nil }
         if let ready = made[pixels] { return ready }
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
         let side = CGFloat(pixels)
+        #if os(iOS)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { draw(in: $0.cgContext, side: side) }.cgImage
+        #else
+        guard let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // 그림은 위가 0 인 좌표로 그린다.
+        context.translateBy(x: 0, y: side); context.scaleBy(x: 1, y: -1)
+        draw(in: context, side: side)
+        let image = context.makeImage()
+        #endif
         made[pixels] = image
         return image
     }
@@ -55,4 +66,3 @@ import UIKit
         return path
     }
 }
-#endif

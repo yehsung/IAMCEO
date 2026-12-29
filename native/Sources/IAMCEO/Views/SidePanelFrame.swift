@@ -5,8 +5,8 @@ import SwiftUI
 
 /// 오른쪽 칸들의 자리. 0 제자리, 1 오른쪽 밖, -1 왼쪽 밖. 끊고 되돌려도 지금 자리에서 이어진다.
 @MainActor @Observable final class PanelTrack {
-    /// 한 폭.
-    static let travel: CGFloat = SidePanel.seat
+    /// 틀의 폭. 자료를 열어 가장 넓어졌을 때까지 담는다. 틀은 늘 이 폭이고 보이는 만큼(edge)만 드러나, 넓어지고 좁아지는 동안 배치를 다시 하지 않는다.
+    static let travel: CGFloat = DeskLayout.wideMax
 
     private(set) var shown: SidePanel
     private(set) var place: [SidePanel: CGFloat]
@@ -17,41 +17,83 @@ import SwiftUI
     private(set) var openness: CGFloat
     /// 보이는 바탕의 폭. 칸의 폭은 한 번에 바뀌고 이 값만 움직인다.
     private(set) var edge: CGFloat
+    /// 가고 있는 폭. 목록이면 늘 같고, 자료 하나를 열면 넓다.
+    private(set) var goal: CGFloat
+    /// 칸 하나가 오가는 거리. 넓은 칸과 바뀔 때도 두 칸이 겹치지 않게 넓은 쪽을 쓴다.
+    private(set) var stride: CGFloat
     /// 여닫는 중.
     private(set) var sliding = false
+    /// 넓어지거나 좁아지는 중.
+    private(set) var stretching = false
     /// 모든 움직임이 끝났다.
     @ObservationIgnored var ended: () -> Void = {}
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var openTurn = 0
+    @ObservationIgnored private var stretchTurn = 0
 
-    init(_ panel: SidePanel = .now, open: Bool = true) {
-        shown = panel; place = [panel: 0]; isOpen = open; openness = open ? 1 : 0; edge = panel.width
+    init(_ panel: SidePanel = .aing, open: Bool = true) {
+        shown = panel; place = [panel: 0]; isOpen = open; openness = open ? 1 : 0
+        edge = panel.width; goal = panel.width; stride = panel.width
     }
 
-    var busy: Bool { sliding || !moving.isEmpty }
+    var busy: Bool { sliding || stretching || !moving.isEmpty }
 
     /// 움직임 없이 놓는다.
-    func jump(to panel: SidePanel, open: Bool) {
+    func jump(to panel: SidePanel, open: Bool, width: CGFloat = SidePanel.seat) {
         turn &+= 1; openTurn &+= 1
-        settle(on: panel)
+        settle(on: panel, width: width)
         isOpen = open; openness = open ? 1 : 0; sliding = false
         ended()
     }
 
-    func follow(_ next: SidePanel, open: Bool, reduce: Bool) {
+    func follow(_ next: SidePanel, open: Bool, width: CGFloat = SidePanel.seat, reduce: Bool) {
+        // 닫혀 있던 칸이 다른 내용으로 열리면 내용은 이미 바뀐 채 들어온다. 동작 줄이기도 바로 바꾼다.
+        let still = reduce || (!isOpen && !sliding)
         if next != shown {
-            // 닫혀 있던 칸이 다른 내용으로 열리면 내용은 이미 바뀐 채 들어온다. 동작 줄이기도 바로 바꾼다.
-            if reduce || (!isOpen && !sliding) { turn &+= 1; settle(on: next) } else { go(to: next) }
+            if still { turn &+= 1; settle(on: next, width: width) } else { go(to: next, width: width) }
+        } else if width != goal {
+            if still { fit(width) } else { stretch(to: width) }
         }
         if open != isOpen { slide(open: open, reduce: reduce) } else if !busy { ended() }
     }
 
-    private func settle(on panel: SidePanel) {
-        shown = panel; place = [panel: 0]; moving = []; edge = panel.width
+    /// 창 크기가 바뀌어 폭이 달라졌다. 움직이지 않고 바로 맞춘다. 이미 그 폭으로 가는 중이면 두고, 닫힌 칸은 열 때 맞춘다.
+    func fit(_ width: CGFloat) {
+        guard width != goal, isOpen || !sliding else { return }
+        stretchTurn &+= 1
+        goal = width; edge = width; stride = width; stretching = false
     }
 
-    private func go(to next: SidePanel) {
+    private func settle(on panel: SidePanel, width: CGFloat) {
+        stretchTurn &+= 1
+        shown = panel; place = [panel: 0]; moving = []; stretching = false
+        edge = width; goal = width; stride = width
+    }
+
+    /// 같은 칸에서 목록과 자료 하나를 오간다. 대화의 폭은 이미 바뀌었고 칸의 바탕만 따라 움직인다.
+    private func stretch(to width: CGFloat) {
+        stretchTurn &+= 1
+        let mine = stretchTurn
+        goal = width; stretching = true
+        CEMotion.afterDrawing { [weak self] in
+            guard let self, mine == self.stretchTurn else { return }
+            Self.markMove()
+            withAnimation(CEMotion.panel) { self.edge = width } completion: { self.stretched(mine) }
+            self.watch { self.stretched(mine) }
+        }
+    }
+
+    private func stretched(_ mine: Int) {
+        guard mine == stretchTurn, stretching else { return }
+        stretching = false
+        if !busy { ended() }
+    }
+
+    private func go(to next: SidePanel, width: CGFloat) {
         let old = shown
+        stride = busy ? max(stride, goal, width) : max(goal, width)
+        stretchTurn &+= 1; stretching = false
+        goal = width
         // 나가던 칸으로 되돌아가면 지금 자리에서 그대로 돌아온다.
         let returning = moving.contains(next)
         let side: CGFloat = returning ? (place[next] ?? 1) : next.order > old.order ? 1 : -1
@@ -69,7 +111,7 @@ import SwiftUI
             guard let self, mine == self.turn else { return }
             Self.markMove()
             withAnimation(CEMotion.panel) {
-                self.edge = next.width
+                self.edge = width
                 self.place[next] = 0
                 // 제자리에 있거나 제자리로 오던 칸만 반대쪽으로 내보낸다. 이미 나가던 칸은 가던 대로 둔다.
                 for panel in self.moving where panel != next && (self.place[panel] ?? 0) == 0 { self.place[panel] = side > 0 ? -1 : 1 }
@@ -185,7 +227,7 @@ struct PanelListFace: View {
     var body: some View {
         let top = place.first ? CERadius.card : 0, bottom = place.last ? CERadius.card : 0
         let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
-        shape.fill(CE.palette.leadBubble)
+        shape.fill(CE.panelCardFill)
             .overlay { if contrast == .increased { shape.strokeBorder(CE.lineStrong) } }
             // 줄 높이가 소수로 떨어져도 이음매가 보이지 않게 아래 줄과 1 겹친다.
             .padding(.bottom, place.last ? 0 : -1)
@@ -212,7 +254,7 @@ struct PanelListRow: ViewModifier {
 struct PanelCeiling: View {
     var body: some View {
         if CE.macClean {
-            LinearGradient(colors: [CE.bg, CE.bg.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 16)
+            LinearGradient(colors: [CE.panelFill, CE.panelFill.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 16)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
     }
@@ -230,6 +272,7 @@ struct SidePanelStack<Root: View, Detail: View>: View {
     @Environment(\.ceTabVisible) private var tabVisible
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PanelTrack.self) private var track: PanelTrack?
+    @Environment(\.panelWide) private var wide
     @Environment(Router.self) private var router: Router?
     private let open: String?
     private let root: () -> Root
@@ -248,12 +291,13 @@ struct SidePanelStack<Root: View, Detail: View>: View {
     }
 
     var body: some View {
-        let width = panel?.width ?? SidePanel.inbox.width
+        // 목록은 늘 같은 폭으로 오른쪽에 붙어 있고, 연 것만 넓은 폭에 놓인다. 여닫는 동안 어느 쪽도 다시 배치하지 않는다.
+        let list = panel?.width ?? SidePanel.inbox.width, width = wide ?? list
         let inside = open != nil
         let rootDrawn = !inside || moving
-        ZStack {
+        ZStack(alignment: .trailing) {
             root()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: wide == nil ? .infinity : list, maxHeight: .infinity)
                 .environment(\.ceTabVisible, tabVisible && rootDrawn)
                 .overlay(alignment: .top) { PanelCeiling() }
                 .ceSlide(reduceMotion ? 0 : -0.3 * width * depth)
@@ -332,7 +376,7 @@ struct SidePanelBar<Trailing: View>: View {
             Button(action: onBack) {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.left").font(.ceSystem(size: 12, weight: .semibold))
-                    Text(back).font(.ceSystem(size: 13, weight: .medium)).lineLimit(1)
+                    Text(back).font(.ceSystem(size: 13.5, weight: .medium)).lineLimit(1)
                 }
                 .padding(.horizontal, 8).frame(height: 28)
                 .contentShape(Rectangle())
@@ -430,7 +474,7 @@ struct SidePanelSection<Content: View>: View {
     }
 }
 
-/// 카드의 머리(Mac 깔끔): 제목 14/600, 수, 오른쪽 끝에 단추.
+/// 카드의 머리(Mac 깔끔): 제목 15/600(iPhone 의 카드 제목과 같다), 수, 오른쪽 끝에 단추.
 struct PanelHead<Trailing: View>: View {
     let title: String
     var count: Int?
@@ -440,9 +484,9 @@ struct PanelHead<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 7) {
             HStack(spacing: 7) {
-                Text(title).font(.ceSystem(size: 14, weight: .semibold)).foregroundStyle(CE.ink).lineLimit(1)
+                Text(title).font(CEFont.section).foregroundStyle(CE.ink).lineLimit(1)
                 if let count {
-                    Text(verbatim: "\(count)").font(.ceSystem(size: 14)).monospacedDigit().foregroundStyle(CE.ink3)
+                    Text(verbatim: "\(count)").font(.ceSystem(size: 15)).monospacedDigit().foregroundStyle(CE.ink3)
                         .ceRoll(count)
                         .animation(reduceMotion ? nil : CEMotion.change, value: count)
                 }
@@ -464,7 +508,7 @@ struct PanelLeadButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(title).font(.ceSystem(size: 12.5, weight: .medium)).lineLimit(1)
+                Text(title).font(.ceSystem(size: 13, weight: .medium)).lineLimit(1)
                 Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).accessibilityHidden(true)
             }
             .foregroundStyle(CE.ink2)
@@ -511,13 +555,28 @@ struct SidePanelRow<Label: View>: View {
     }
 }
 
+/// 판 하나가 통째로 눌리는 줄에 마우스를 올리면 옅게 뜬다(Mac). iPhone 에서는 아무것도 바꾸지 않는다.
+struct PanelPlateHover: ViewModifier {
+    var radius: CGFloat = CERadius.card
+    @State private var hovering = false
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).fill(CE.wash.opacity(hovering ? 0.05 : 0)).allowsHitTesting(false) }
+            .ceHover($hovering)
+        #else
+        content
+        #endif
+    }
+}
+
 /// 칸의 바탕. 대화 위를 지나갈 때 글이 비치지 않게 창 배경의 같은 자리를 깔고 그 위에 아주 옅은 면을 얹는다.
-/// Mac 깔끔은 대화와 같은 단색 한 장이고, 칸은 그 위의 카드로 나뉜다.
+/// Mac 깔끔은 왼쪽 목록과 같은 단색 한 장이다. 가운데 대화만 창 바탕에 놓여 세 칸의 층이 갈린다.
 struct SidePanelSurface: View {
     var body: some View {
         ZStack {
             if CE.macClean {
-                CE.bg
+                CE.panelFill
             } else {
                 #if os(macOS)
                 BackdropSlice()
@@ -552,6 +611,8 @@ struct SidePanelFrame: View {
     let track: PanelTrack
     /// 대화 위를 덮는다.
     let over: Bool
+    /// 자료 하나를 열었을 때의 폭. 열기 전에도 같은 값이라 여는 순간 자료 화면을 다시 배치하지 않는다.
+    let wide: CGFloat
     @State private var built: Set<SidePanel> = []
 
     var body: some View {
@@ -559,8 +620,9 @@ struct SidePanelFrame: View {
         let edge = track.edge
         ZStack(alignment: .trailing) {
             // 빈 곳을 눌러도 아래의 대화가 눌리지 않는다.
-            SidePanelSurface()
-            Color.clear.frame(width: track.shown.width).contentShape(Rectangle()).onTapGesture {}
+            // Mac 깔끔은 창 위끝까지 칠해, 왼쪽 목록처럼 구분 단추도 이 칸의 것으로 보인다.
+            SidePanelSurface().ignoresSafeArea(edges: CE.macClean ? .top : [])
+            Color.clear.frame(width: track.goal).contentShape(Rectangle()).onTapGesture {}
                 .accessibilityHidden(true)
             ForEach(SidePanel.allCases.filter { built.contains($0) || $0 == track.shown }) { slot($0, showing: showing) }
         }
@@ -568,9 +630,8 @@ struct SidePanelFrame: View {
         .frame(maxHeight: .infinity)
         .clipShape(PanelEdge(visible: edge))
         .overlay(alignment: .leading) {
-            // Mac 깔끔은 카드가 경계를 만든다. 대화를 덮을 때와 카드가 없는 자료 읽기에서만 선을 둔다.
             Rectangle().fill(CE.line).frame(width: 1).ceSlide(PanelTrack.travel - edge)
-                .opacity(!CE.macClean || over || track.shown == .files && router.fileID != nil ? 1 : 0)
+                .ignoresSafeArea(edges: CE.macClean ? .top : [])
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
         .environment(\.panelMoving, track.busy)
@@ -609,13 +670,14 @@ struct SidePanelFrame: View {
         let drawn = showing && (panel == track.shown || track.moving.contains(panel))
         let active = track.isOpen && panel == track.shown
         return SidePanelContent(panel: panel)
-            .frame(width: panel.width)
+            .frame(width: panel.reads ? wide : panel.width)
             .frame(maxHeight: .infinity)
             // 넘긴 글이 위 막대(창 끝)까지 올라가지 않는다. 가운데 대화와 같은 자리에서 잘린다.
             .clipped()
             .environment(\.sidePanel, panel)
+            .environment(\.panelWide, panel.reads ? wide : nil)
             .environment(\.ceTabVisible, drawn)
-            .ceSlide((track.place[panel] ?? 0) * PanelTrack.travel)
+            .ceSlide((track.place[panel] ?? 0) * track.stride)
             .opacity(drawn ? 1 : 0)
             .allowsHitTesting(active)
             .disabled(!drawn)
@@ -628,7 +690,7 @@ private struct SidePanelContent: View {
     let panel: SidePanel
     var body: some View {
         switch panel {
-        case .now: NowPanel()
+        case .aing: NowPanel()
         case .inbox: InboxView()
         case .files: FilesView()
         case .team: TeamPanel()
@@ -639,19 +701,21 @@ private struct SidePanelContent: View {
 
 // MARK: - 구분 단추
 
-/// 창의 오른쪽 위, 칸의 머리 자리: 지금 · 결재함 · 팀 · 자료 · 상태(iPhone 의 탭과 같은 차례), 그 옆에 칸 닫기(닫혀 있으면 열기).
+/// 창의 오른쪽 위, 칸의 머리 자리: 비서 · 결재함 · 팀 · 자료 · 상태. iPhone 의 아래 막대와 같은 차례, 같은 그림, 같은 이름이고
+/// 그림 아래에 이름이 온다. 그 옆에 칸 닫기(닫혀 있으면 열기).
 struct PanelSwitcher: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: SidePanel?
 
-    /// 막대가 좁아 그림을 뺀다.
+    /// 막대가 좁아 단추 사이를 줄인다.
     var tight = false
-    private var cell: CGSize { CGSize(width: tight ? 66 : 78, height: 28) }
+    /// 다섯을 더하고 칸 닫기까지 놓아도 칸의 폭(SidePanel.seat) 안이다. 높이는 창 막대(52) 안에 드는 가장 큰 값이다.
+    private var cell: CGSize { CGSize(width: tight ? 64 : 74, height: 42) }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             HStack(spacing: 0) { ForEach(SidePanel.allCases) { segment($0) } }
                 .background(alignment: .leading) { thumb }
                 .padding(2)
@@ -664,7 +728,7 @@ struct PanelSwitcher: View {
     }
 
     @ViewBuilder private var thumb: some View {
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(cell.height / 2), style: .continuous)
         Group {
             if CE.isStandard || CE.macClean { shape.fill(CE.switchThumb) } else { ThemedSelection(shape: shape) }
         }
@@ -681,27 +745,13 @@ struct PanelSwitcher: View {
         let badge = PanelBadge(panel, store: store)
         let hint = [panel.title, badge.spoken].compactMap { $0 }.joined(separator: " · ") + " (⌘\(panel.order + 1))"
         return Button { router.tapPanel(panel) } label: {
-            HStack(spacing: 5) {
-                // 영어처럼 이름이 길면 그림 없이 글만 둔다.
-                ViewThatFits(in: .horizontal) {
-                    if !tight {
-                        HStack(spacing: 5) {
-                            Image(systemName: panel.icon).symbolVariant(selected && panel != .now && panel != .status ? .fill : .none)
-                                .font(.ceSystem(size: 12, weight: .medium)).frame(width: 16)
-                            name(panel, selected)
-                        }
-                    }
-                    name(panel, selected)
-                }
-                if badge.count > 0 {
-                    Text(verbatim: "\(badge.count)").font(.ceSystem(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(CE.attention)
-                        .ceRoll(badge.count)
-                } else if badge.dot {
-                    Circle().fill(badge.danger ? CE.danger : CE.attention).frame(width: 5, height: 5)
-                }
+            VStack(spacing: 1) {
+                mark(panel).frame(width: 30, height: 23)
+                    .overlay(alignment: .topTrailing) { count(badge) }
+                Text(panel.title).font(.ceSystem(size: 11, weight: selected ? .semibold : .medium)).padding(.horizontal, 4)
             }
             .lineLimit(1).minimumScaleFactor(0.8)
-            .foregroundStyle(selected ? CE.ink : hovered == panel ? CE.ink : CE.ink2)
+            .foregroundStyle(selected || hovered == panel ? CE.ink : CE.ink2)
             .frame(width: cell.width, height: cell.height)
             .contentShape(Rectangle())
             .animation(reduceMotion ? nil : CEMotion.change, value: badge.count)
@@ -715,9 +765,30 @@ struct PanelSwitcher: View {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
-    private func name(_ panel: SidePanel, _ selected: Bool) -> some View {
-        Text(panel.title).font(.ceSystem(size: 13, weight: selected ? .semibold : .medium)).lineLimit(1)
+    /// iPhone 의 막대처럼 채운 그림이다. 비서는 그 프로젝트의 얼굴이다.
+    @ViewBuilder private func mark(_ panel: SidePanel) -> some View {
+        if panel == .aing {
+            SecretaryAvatar(character: store.shownCharacter, size: 23)
+        } else {
+            Image(systemName: panel.icon).symbolVariant(panel == .status ? .none : .fill).font(.ceSystem(size: 16.5, weight: .medium))
+        }
     }
+
+    /// 수는 빨간 동그라미, 수가 없는 표시는 점.
+    @ViewBuilder private func count(_ badge: PanelBadge) -> some View {
+        if badge.count > 0 {
+            Text(verbatim: badge.count > 99 ? "99+" : "\(badge.count)").font(.system(size: 10.5, weight: .bold)).monospacedDigit().foregroundStyle(.white)
+                .ceRoll(badge.count)
+                .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
+                .background(Self.badgeFill, in: Capsule())
+                .fixedSize()
+                .offset(x: 6, y: -2)
+        } else if badge.dot {
+            Circle().fill(badge.danger ? CE.danger : CE.attention).frame(width: 7, height: 7).offset(x: 0, y: 1)
+        }
+    }
+    /// iPhone 탭의 배지와 같은 시스템 빨강.
+    private static let badgeFill = Color(nsColor: .systemRed)
 
     private var toggle: some View {
         let title = DeskText.toggle(open: router.panelOpen)
@@ -733,7 +804,7 @@ struct PanelSwitcher: View {
     }
 }
 
-/// 구분 단추에 다는 표시. 결재함은 수, 지금은 그 밖에 볼 것이 있다는 점 하나.
+/// 구분 단추에 다는 표시. iPhone 의 탭 배지와 같은 셈이다: 답하거나 할 것은 모두 결재함에서 세고, 전하지 못한 말은 팀에 점으로 알린다.
 struct PanelBadge: Equatable {
     var count = 0
     var dot = false
@@ -743,15 +814,15 @@ struct PanelBadge: Equatable {
     @MainActor init(_ panel: SidePanel, store: AppStore) {
         switch panel {
         case .inbox:
-            count = store.navBadge(for: .inbox)
-            spoken = store.navBadgeHelp(for: .inbox)
-        case .now:
-            let mine = store.statusBadge, unsent = store.navBadge(for: .team)
-            dot = mine + unsent > 0
-            danger = store.navBadgeDanger(for: .home) || store.navBadgeDanger(for: .team)
-            let parts = [mine > 0 ? String(localized: "내 차례 \(mine)건") : nil, store.navBadgeHelp(for: .team)].compactMap { $0 }
+            count = store.secretaryBadge(for: .inbox)
+            let mine = store.statusBadge
+            let parts = [store.navBadgeHelp(for: .inbox), mine > 0 ? String(localized: "할 일 \(mine)") : nil].compactMap { $0 }
             spoken = parts.isEmpty ? nil : parts.joined(separator: ", ")
-        case .team, .files, .status: break
+        case .team:
+            dot = store.navBadge(for: .team) > 0
+            danger = store.navBadgeDanger(for: .team)
+            spoken = store.navBadgeHelp(for: .team)
+        case .aing, .files, .status: break
         }
     }
 }

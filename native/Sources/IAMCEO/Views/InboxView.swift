@@ -1132,22 +1132,21 @@ private extension InboxView {
         } else {
             let uncertain = uncertainMembers, open = list.open
             if hasOpenNotices(open, uncertain: uncertain) { openNotices(open, uncertain: uncertain).padding(.top, 12) }
-            if model.rows.isEmpty {
-                EmptyTile(icon: "checkmark.circle", title: String(localized: "기다리는 결재가 없어요"), detail: String(localized: "새 결재가 오면 여기에 나타납니다."), framed: false)
+            if model.rows.isEmpty, !store.hasOwnerTodos {
+                EmptyTile(icon: "checkmark.circle", title: String(localized: "기다리는 결재가 없어요"), detail: String(localized: "새 결재나 할 일이 생기면 여기에 보여요."), framed: false)
                     .frame(maxWidth: .infinity).padding(.top, 56).padding(.bottom, 40)
                     .transition(.opacity.animation(CEMotion.fade))
-            } else {
-                // 열어서 확인할 것만 있으면 그 묶음의 머리로 넉넉하다. 빈 머리를 하나 더 두지 않는다.
-                if !model.singles.isEmpty || !model.groups.isEmpty { panelHead(model) }
+            } else if !model.rows.isEmpty {
+                panelHead(model)
                 ForEach(model.singles) { panelRow($0, apart: false) }
                 ForEach(model.groups) { panelGroup($0) }
-                if !model.apart.isEmpty || !model.approvals.isEmpty {
-                    SidePanelSection(String(localized: "열어서 확인할 것"), count: model.apart.count + model.approvals.count, boxed: false) {
-                        ForEach(model.apart) { panelRow($0, apart: true) }
-                        ForEach(model.approvals) { panelApproval($0) }
-                    }
-                }
+                // 되돌리기 어려운 것과 승인 창은 한 번에 답할 수 없다. iPhone 처럼 따로 이름 붙이지 않고 같은 묶음의 끝에 둔다.
+                if !model.groups.isEmpty, !model.apart.isEmpty || !model.approvals.isEmpty { Color.clear.frame(height: 10) }
+                ForEach(model.apart) { panelRow($0, apart: true) }
+                ForEach(model.approvals) { panelApproval($0) }
             }
+            // iPhone 과 같은 차례: 결재 다음이 할 일이다.
+            HomeView(part: .owner).id(Self.todosID)
             panelDone(model)
             #if os(macOS)
             DeskRulesRow().padding(.top, 4)
@@ -1267,7 +1266,7 @@ private extension InboxView {
                     HStack(spacing: 10) {
                         Image(systemName: "terminal").font(.ceSystem(size: 13, weight: .medium)).foregroundStyle(CE.approval).frame(width: 18).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(member.name).font(.ceSystem(size: 14.5, weight: .semibold)).foregroundStyle(CE.ink).lineLimit(1)
+                            Text(member.name).font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.ink).lineLimit(1)
                             (Text("승인 창 앞").foregroundStyle(CE.approval) + Text(verbatim: now.isEmpty ? "" : " · \(now)").foregroundStyle(CE.ink2))
                                 .font(CEFont.secondary).lineLimit(1)
                         }

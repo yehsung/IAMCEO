@@ -19,7 +19,7 @@ import XCTest
         let (_, router) = desk()
         router.showPanel(.team); XCTAssertTrue(router.shows(.team))
         router.showPanel(.status); XCTAssertFalse(router.shows(.team), "상태는 팀과 다른 칸이다")
-        router.showPanel(.now); XCTAssertFalse(router.shows(.team))
+        router.showPanel(.aing); XCTAssertFalse(router.shows(.team))
     }
 
     func testOfficeRestsWhenHiddenMovingOrIdle() {
@@ -50,10 +50,10 @@ import XCTest
         XCTAssertEqual(router.panel, .team); XCTAssertEqual(router.memberID, "w"); XCTAssertEqual(router.destination, .chat)
         router.leavePanelDetail()
         XCTAssertEqual(router.panel, .team); XCTAssertNil(router.memberID)
-        router.showPanel(.now); router.openMember("w", from: .now)
+        router.showPanel(.aing); router.openMember("w", from: .aing)
         XCTAssertEqual(router.panel, .team)
         router.leavePanelDetail()
-        XCTAssertEqual(router.panel, .now, "지금 칸에서 열었으면 그리로 돌아간다")
+        XCTAssertEqual(router.panel, .aing, "비서 칸에서 열었으면 그리로 돌아간다")
     }
 
     /// 비서의 상세로 가는 줄은 팀 칸에 늘 하나다: 평소에는 맨 위, 문제가 있으면 팀 목록.

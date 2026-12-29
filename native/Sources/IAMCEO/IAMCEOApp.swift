@@ -46,26 +46,22 @@ enum LaunchOptions {
     }
 
     #if DEBUG && os(macOS)
-    /// 세 칸 견본: `--panel now|inbox|team|files|status|closed`, `--open <id>`, `--now-route schedules|finished`.
+    /// 세 칸 견본: `--panel aing|inbox|team|files|status|closed`, `--open <id>`, `--now-route schedules`.
     /// `--panel` 이 없고 `--screen` 을 실제로 준 때는 그 화면의 칸을 연다.
     @MainActor private static func aimPanel(_ router: Router) {
         let named = value(after: "--panel")
         let fromScreen = value(after: "--screen").flatMap(Destination.init(rawValue:)).flatMap { SidePanel($0) }
-        guard let panel = named.flatMap(SidePanel.init(rawValue:)) ?? fromScreen ?? (named == "closed" ? .now : nil) else { return }
+        guard let panel = (named == "aing" ? .aing : named.flatMap(SidePanel.init(rawValue:))) ?? fromScreen ?? (named == "closed" ? .aing : nil) else { return }
         if named != nil, let id = value(after: "--open") {
             switch panel {
-            case .now: router.requestBoardFocusID = id
+            case .aing: router.requestBoardFocusID = id
             case .inbox: router.decisionID = id
             case .files: router.fileID = id
             case .team: router.memberID = id
             case .status: break
             }
         }
-        switch value(after: "--now-route") {
-        case "schedules": router.nowRoute = .schedules(focus: nil)
-        case "finished": router.nowRoute = .finished
-        default: break
-        }
+        if value(after: "--now-route") == "schedules" { router.nowRoute = .schedules(focus: nil) }
         router.restorePanel(panel, open: named != "closed")
     }
 
@@ -84,7 +80,7 @@ enum LaunchOptions {
                 }
                 for turn in 0..<count {
                     switch turn % (fast == nil ? 6 : 4) {
-                    case 0: router.showPanel(.now)
+                    case 0: router.showPanel(.aing)
                     case 1: router.showPanel(.inbox)
                     case 2: router.showPanel(.files)
                     case 3: router.showPanel(.status)

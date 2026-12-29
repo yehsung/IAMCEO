@@ -1247,8 +1247,8 @@ private struct SidebarSurface: View {
             if style.isStandard {
                 Color.clear
             } else if CE.macClean {
-                // 면의 차이로만 나눈다. '대비 높이기'에서만 선을 둔다.
-                CE.railFill.overlay(alignment: .trailing) { if contrast == .increased { Rectangle().fill(CE.lineStrong).frame(width: 1) } }
+                // 대화보다 한 층 떠 있는 면과 가는 선 하나. 오른쪽 칸도 같다(SidePanelFrame).
+                CE.railFill.overlay(alignment: .trailing) { Rectangle().fill(contrast == .increased ? CE.lineStrong : CE.line).frame(width: 1) }
             } else if style.sidebar == .solid || reduceTransparency {
                 CE.palette.sidebar
                     .overlay(alignment: .trailing) { Rectangle().fill(CE.line).frame(width: style.borderWidth) }

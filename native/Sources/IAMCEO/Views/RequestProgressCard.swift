@@ -15,73 +15,13 @@ struct RequestProgressCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let request: OwnerRequest
     /// 기록 세 줄의 높이(글자 크기를 따라 커진다).
-    @ScaledMetric(relativeTo: .caption) private var logHeight: CGFloat = 58
+    @ScaledMetric(relativeTo: .caption) private var logHeight: CGFloat = isMac ? 60 : 58
 
     var body: some View {
         // 0.3.4: iPhone 은 끝난 일을 한 줄로 접는다(결과는 비서 글로 따로 온다). 누르면 요청판에서 그 요청을 본다.
-        // 0.4.0: Mac 의 세 칸 화면도 같다. 열린 요청은 두 줄(제목, 지금 상태)과 진행 수뿐이다. 자세한 것은 '지금' 칸이 보인다.
+        // 0.4.0: Mac 의 세 칸 화면도 같다. 0.5.0: 열린 요청도 iPhone 과 같은 카드다(글자 크기만 RequestCardFont).
         if look.messenger, request.stage == .done || request.stage == .dropped { folded }
-        else if look.messenger, isMac { deskCard }
         else if look.messenger { live } else { card }
-    }
-
-    // MARK: 0.4.0 Mac 세 칸 화면의 두 줄 카드
-
-    private var deskCard: some View {
-        let shape = RoundedRectangle(cornerRadius: CE.macClean ? CERadius.card : CERadius.r(14), style: .continuous)
-        let blocked = request.stage == .blocked
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Button { router.openRequestBoard(focus: request.id) } label: { deskLines.contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .help(RequestCardText.openHelp)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
-                    .accessibilityHint(RequestCardText.openHelp)
-                    .accessibilityAddTraits(.isButton)
-                if let counts = request.shownItemCounts {
-                    Button { openItems() } label: {
-                        Text(verbatim: "\(counts.done)/\(counts.total)").font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
-                            .frame(minHeight: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).fixedSize()
-                    .help(RequestCardText.itemsHelp)
-                    .accessibilityLabel(RequestCardText.itemsAccessibility(request))
-                    .accessibilityHint(RequestCardText.itemsHelp)
-                    .layoutProbe("request.card.items.\(request.id)")
-                }
-            }
-            // 대표가 알아야 할 것만 한 줄 더: 보내신 글과 다른 곳, 못 한 것, 막힌 까닭. 남은 것의 이름은 목록에 있다.
-            if let line = request.itemsLine, RequestCardText.needsLook(line) {
-                Button { openItems() } label: {
-                    RequestItemsLineLabel(line: line).font(CEFont.meta).lineLimit(2).fixedSize(horizontal: false, vertical: true).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(RequestCardText.itemsHelp)
-            }
-            if blocked, let line = RequestBoardText.closeLine(request) {
-                Text(line).font(CEFont.secondary).foregroundStyle(CE.danger).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-            }
-            if blocked { resultLink }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ChatBubbleMetrics.messengerFill, in: shape)
-        .overlay { if blocked { shape.strokeBorder(CE.danger.opacity(0.35)) } }
-        .modifier(RequestCardWidth())
-        .layoutProbe("request.card.\(request.id)")
-    }
-
-    private var deskLines: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(request.summary).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.tail)
-            HStack(spacing: 6) {
-                StatusDot(tone: request.stage == .inProgress || request.stage == .unknown ? .live : RequestBoardText.tone(request.stage), size: 7)
-                RequestStatusText(request: request)
-            }
-            .animation(CEMotion.use(CEMotion.change, reduce: reduceMotion), value: request.stage)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// 끝났거나 막힌 요청의 결과 글로 간다.
@@ -153,13 +93,14 @@ struct RequestProgressCard: View {
     private var liveItems: some View {
         Button { openItems() } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RequestItemsLineLabel(line: request.itemsLine, count: request.shownItemCounts).font(.footnote).lineLimit(3)
+                RequestItemsLineLabel(line: request.itemsLine, count: request.shownItemCounts).font(RequestCardFont.note).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).foregroundStyle(CE.ink3)
             }
             .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 13)
             .contentShape(Rectangle().inset(by: -3))
+            .modifier(PanelPlateHover(radius: ChatBubbleMetrics.radius))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -180,10 +121,10 @@ struct RequestProgressCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     liveHead(blocked: blocked)
-                    Text(request.summary).font(.callout.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(2)
+                    Text(request.summary).font(RequestCardFont.title.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(2)
                 }
                 if blocked {
-                    if let line = RequestBoardText.closeLine(request) { Text(line).font(.footnote).foregroundStyle(CE.ink2).lineLimit(3) }
+                    if let line = RequestBoardText.closeLine(request) { Text(line).font(RequestCardFont.note).foregroundStyle(CE.ink2).lineLimit(3) }
                 } else {
                     log(steps)
                 }
@@ -194,6 +135,7 @@ struct RequestProgressCard: View {
             .background(items ? .clear : ChatBubbleMetrics.messengerFill, in: shape)
             .contentShape(shape)
             .clipShape(shape)
+            .modifier(PanelPlateHover(radius: ChatBubbleMetrics.radius))
         }
         .buttonStyle(.plain)
         .animation(.spring(duration: 0.45, bounce: 0.12), value: steps)
@@ -208,10 +150,10 @@ struct RequestProgressCard: View {
         let tint: Color = blocked ? CE.danger : CE.live
         return HStack(spacing: 6) {
             Circle().fill(tint).frame(width: 6, height: 6)
-            Text(RequestBoardText.stage(request.stage)).font(.caption.weight(.medium)).foregroundStyle(tint)
+            Text(RequestBoardText.stage(request.stage)).font(RequestCardFont.small.weight(.medium)).foregroundStyle(tint)
             Spacer(minLength: 8)
             TimelineView(.periodic(from: ChatReplyIndicatorsClock.epoch, by: 30)) { timeline in
-                Text(RequestBoardText.elapsed(request, now: timeline.date) ?? "").font(CEFont.tech(.caption)).foregroundStyle(CE.ink3)
+                Text(RequestBoardText.elapsed(request, now: timeline.date) ?? "").font(RequestCardFont.time).foregroundStyle(CE.ink3)
             }
         }
     }
@@ -293,15 +235,13 @@ struct RequestProgressCard: View {
     }
 }
 
-/// 두 줄 카드의 둘째 줄. 1분이 지나면 이 글만 다시 그린다.
-private struct RequestStatusText: View {
-    let request: OwnerRequest
-    var body: some View {
-        let _ = MinuteClock.shared.minute
-        Text([RequestCardText.statusLine(request, now: Date(), counted: false), RequestBoardText.amended(request)].compactMap { $0 }.joined(separator: " · "))
-            .font(CEFont.secondary).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1).truncationMode(.tail)
-            .contentTransition(.opacity)
-    }
+/// iPhone 은 글자 크기 설정을 따르는 시스템 글자, Mac 은 그 기본 크기와 같은 고정 값. Mac 의 시스템 글자 이름은 훨씬 작다(callout 12, caption 10).
+enum RequestCardFont {
+    static var title: Font { isMac ? .ceSystem(size: 16) : .callout }
+    static var note: Font { isMac ? .ceSystem(size: 13.5) : .footnote }
+    static var small: Font { isMac ? .ceSystem(size: 12.5) : .caption }
+    static var time: Font { isMac ? .ceSystem(size: 12.5).monospacedDigit() : CEFont.tech(.caption) }
+    static var mark: Font { isMac ? .system(size: 12.5, design: .monospaced) : .system(.caption, design: .monospaced) }
 }
 
 /// 진행 카드의 줄. 마지막 줄이 지금이고 그 앞은 지난 일이다(많아야 셋).
@@ -340,9 +280,9 @@ private struct RequestLiveStepRow: View {
     let step: RequestLiveSteps.Step
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text(verbatim: step.now ? "›" : "✓").font(.system(.caption, design: .monospaced).weight(.semibold))
+            Text(verbatim: step.now ? "›" : "✓").font(RequestCardFont.mark.weight(.semibold))
                 .foregroundStyle(step.now ? CE.live : CE.ink3).frame(width: 10)
-            Text(step.text).font(.caption).foregroundStyle(step.now ? CE.codeText : CE.ink3).lineLimit(1).truncationMode(.tail)
+            Text(step.text).font(RequestCardFont.small).foregroundStyle(step.now ? CE.codeText : CE.ink3).lineLimit(1).truncationMode(.tail)
             if step.now { RequestCursor() }
         }
     }

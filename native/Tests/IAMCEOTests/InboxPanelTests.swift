@@ -196,7 +196,7 @@ import XCTest
         let inbox = router.reviewPlace
         router.openFile("f", from: .inbox)
         XCTAssertFalse(InboxReviewState.visitEnds(from: inbox, to: router.reviewPlace), "결재의 자료를 보고 오는 길은 방문을 끝내지 않는다")
-        router.showPanel(.now)
+        router.showPanel(.aing)
         XCTAssertTrue(InboxReviewState.visitEnds(from: inbox, to: router.reviewPlace))
         router.showPanel(.inbox); router.closePanel()
         XCTAssertTrue(InboxReviewState.visitEnds(from: inbox, to: router.reviewPlace), "칸을 닫아도 떠난 것이다")

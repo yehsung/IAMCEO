@@ -38,7 +38,7 @@ struct MacComposerTextView: NSViewRepresentable {
         view.isRichText = false
         view.importsGraphics = false
         view.drawsBackground = false
-        view.font = .systemFont(ofSize: 15)
+        view.font = .systemFont(ofSize: Self.fontSize)
         view.textColor = NSColor(CE.ink)
         view.insertionPointColor = NSColor(CE.accent)
         view.textContainerInset = .zero
@@ -50,7 +50,7 @@ struct MacComposerTextView: NSViewRepresentable {
         view.minSize = .zero
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = 4
+        style.lineSpacing = Self.lineGap
         view.defaultParagraphStyle = style
         view.delegate = context.coordinator
         view.textChanged = { [weak coordinator = context.coordinator, weak view] in
@@ -125,12 +125,12 @@ struct MacComposerTextView: NSViewRepresentable {
 
     static func freshHeight(text: String, width: CGFloat) -> CGFloat {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = 4
+        style.lineSpacing = lineGap
         // TextKit's usedRect omits the empty final paragraph. A zero-width glyph gives
         // it the same font and line spacing as other lines, without adding any width.
         let measuredText = text.hasSuffix("\n") ? text + "\u{200B}" : text
         let storage = NSTextStorage(string: measuredText, attributes: [
-            .font: NSFont.systemFont(ofSize: 15), .paragraphStyle: style,
+            .font: NSFont.systemFont(ofSize: fontSize), .paragraphStyle: style,
         ])
         let layout = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: width, height: Self.maxHeight + 60))
@@ -138,10 +138,13 @@ struct MacComposerTextView: NSViewRepresentable {
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
         layout.ensureLayout(for: container)
-        return min(maxHeight, max(22, ceil(layout.usedRect(for: container).height)))
+        return min(maxHeight, max(24, ceil(layout.usedRect(for: container).height)))
     }
     /// 일곱 줄. 그 뒤는 칸 안에서 굴린다. 이보다 긴 글은 끝까지 재지 않는다.
-    private static let maxHeight: CGFloat = 154
+    private static let maxHeight: CGFloat = 168
+    /// 대화 글(ChatBubbleMetrics.textSize)과 같은 크기다.
+    static let fontSize: CGFloat = 16
+    private static let lineGap: CGFloat = 4
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         let editorID = UUID()

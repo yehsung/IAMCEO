@@ -362,7 +362,7 @@ struct ComposerBar: View {
     /// Mac 세 칸 화면의 입력칸. 팀장에게 직접 쓸 때도 모양은 같고, 받는 이 단추가 더 보인다.
     private var deskBar: Bool { isMac && store.panelDesk }
     /// 입력줄의 높이(누를 자리와 같다).
-    private var rowHeight: CGFloat { deskBar ? 36 : 44 }
+    private let rowHeight: CGFloat = 44
 
     @ViewBuilder private var surface: some View {
         #if os(iOS)
@@ -375,14 +375,14 @@ struct ComposerBar: View {
     #if os(macOS)
     /// 0.4.0: 한 줄 입력칸. 바탕은 불투명해 뒤 글이 비치지 않고, 커서가 있으면 선만 조금 밝아진다. 글을 치는 동안의 늘어남에는 움직임이 없다.
     private var deskSurface: some View {
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(24), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(27), style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             if hasMetaRow { metaRow }
             viewedDecisionRow
             noticeLine
             inputRow
         }
-        .padding(6)
+        .padding(5)
         .background {
             if CE.macClean {
                 MacRaisedSurface(shape: shape, fill: CE.composerFill, focused: focused)
@@ -891,16 +891,16 @@ struct ComposerBar: View {
             .id([drafts.namespace, draftKey])
             .overlay(alignment: .topLeading) {
                 if draftText.isEmpty {
-                    ComposerPlaceholderText(project: placeholder.project, text: placeholder.text).font(.ceSystem(size: 15)).foregroundStyle(CE.ink2)
+                    ComposerPlaceholderText(project: placeholder.project, text: placeholder.text).font(.ceSystem(size: MacComposerTextView.fontSize)).foregroundStyle(CE.ink2)
                         .allowsHitTesting(false)
                 }
             }
-            .padding(.horizontal, 6).padding(.vertical, deskBar ? 7 : 11)
+            .padding(.horizontal, 6).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: rowHeight)
         // 0.3.1(A11): 받아쓰기(시스템). 누르면 이 입력칸에 말로 적는다. 저절로 보내지 않는다. 모든 대화 칸의 입력칸에 있다.
         if MacDictation.available {
             Button { dictationRequest &+= 1 } label: {
-                Image(systemName: "mic").font(.ceSystem(size: deskBar ? 15 : 16)).frame(width: rowHeight, height: rowHeight)
+                Image(systemName: "mic").font(.ceSystem(size: 16.5)).frame(width: deskBar ? 40 : rowHeight, height: rowHeight)
             }
             .buttonStyle(ComposerGhostStyle())
             .help(String(localized: "받아쓰기 · 말한 글은 입력칸에만 들어가고 저절로 보내지 않습니다"))
@@ -932,7 +932,7 @@ struct ComposerBar: View {
                 else { Image(systemName: queueMode ? "clock" : "arrow.up").font(.ceSystem(size: 16, weight: .bold)) }
             }
         }
-        .buttonStyle(ComposerSendStyle(active: canSend || (sending && (!slim || slowSend)) || canQueue, slim: slim || deskBar, circle: deskBar ? 34 : 32, area: rowHeight))
+        .buttonStyle(ComposerSendStyle(active: canSend || (sending && (!slim || slowSend)) || canQueue, slim: slim || deskBar, circle: deskBar ? 36 : 32, area: rowHeight))
         .task(id: sending) {
             slowSend = false
             guard sending else { return }
@@ -952,7 +952,7 @@ struct ComposerBar: View {
     // MARK: Actions
 
     private var attachmentIcon: some View {
-        Image(systemName: isMac && !deskBar ? "paperclip" : "plus").font(.ceSystem(size: isMac ? 17 : 19)).frame(width: rowHeight, height: rowHeight)
+        Image(systemName: isMac && !deskBar ? "paperclip" : "plus").font(.ceSystem(size: isMac && !deskBar ? 17 : 19)).frame(width: rowHeight, height: rowHeight)
     }
 
     @ViewBuilder private var attachmentButton: some View {

@@ -387,7 +387,7 @@ struct InboxPanelOption: View {
             HStack(spacing: 12) {
                 if let number { InboxKeyCap(text: "\(number)", size: 22, strong: picked && CE.macClean).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 2) {
-                    let name = Text(option.label).font(.ceSystem(size: 14.5, weight: .semibold)).foregroundStyle(isEnabled || picked ? CE.ink : CE.ink2)
+                    let name = Text(option.label).font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(isEnabled || picked ? CE.ink : CE.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                     if notes.isEmpty, !pill { name } else {
                         let note = HStack(spacing: 6) {
@@ -444,7 +444,7 @@ struct InboxPanelFileRow: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: "doc.text").font(.ceSystem(size: 13, weight: .medium)).foregroundStyle(CE.ink2)
-                Text(title ?? String(localized: "자료 보기")).font(.ceSystem(size: 13.5, weight: .medium)).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.middle)
+                Text(title ?? String(localized: "자료 보기")).font(.ceSystem(size: 14, weight: .medium)).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.middle)
                 if let maker, !maker.isEmpty { Text(maker).font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(1).fixedSize() }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(CE.ink3)
@@ -475,7 +475,7 @@ struct InboxPanelDecisionRow: View {
             HStack(spacing: 10) {
                 mark(open: open).frame(width: apart && open ? 18 : 9)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(decision.title).font(.ceSystem(size: 14.5, weight: .semibold)).foregroundStyle(open ? CE.ink : CE.ink2).lineLimit(1)
+                    Text(decision.title).font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(open ? CE.ink : CE.ink2).lineLimit(1)
                     detail(open: open).font(CEFont.secondary).monospacedDigit().lineLimit(1)
                 }
             }

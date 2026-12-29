@@ -22,7 +22,7 @@ struct TeamPanel: View {
     }
 }
 
-/// 오른쪽 '상태' 칸. iPhone 의 상태 탭과 같은 차례: AI 사용 한도, 메인 컴퓨터, 서버 한 줄.
+/// 오른쪽 '상태' 칸. iPhone 의 상태 탭과 같은 차례: AI 사용 한도, 메인 컴퓨터, 서버 한 줄, 미리 보기와 GitHub(있을 때만).
 struct StatusPanel: View {
     @State private var host = HostStatusPanel()
 
@@ -30,12 +30,16 @@ struct StatusPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 StatusMachine(panel: host)
-                StatusServerLine(panel: host).padding(.top, 14)
+                StatusServerLine(panel: host).padding(.top, 14).padding(.bottom, 4)
+                PreviewCard()
+                GitHubCard()
             }
             .panelEdge().padding(.top, CE.macClean ? 4 : 0).padding(.bottom, 24)
         }
         .modifier(StatusRefresh())
         .modifier(HostStatusPolling(panel: host))
+        .modifier(ProgramsLoading())
+        .modifier(GitHubLoading())
     }
 }
 

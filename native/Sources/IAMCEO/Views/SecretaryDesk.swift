@@ -10,11 +10,14 @@ import SwiftUI
 @MainActor @Observable final class DeskSidebarKeeper {
     private(set) var columns: NavigationSplitViewVisibility = .all
     private(set) var layout = DeskLayout(mode: .closed, hidesSidebar: false)
+    /// 지금 칸의 폭: 목록이면 늘 같고, 자료 하나를 열면 넓다.
+    private(set) var width: CGFloat = SidePanel.seat
     /// 대화 오른쪽에 비워 둔 폭(닫혔거나 덮었으면 0).
     private(set) var seat: CGFloat = 0
     @ObservationIgnored private var window: CGFloat
     @ObservationIgnored private var sidebar: CGFloat = 232
     @ObservationIgnored private var panel: SidePanel?
+    @ObservationIgnored private var reading = false
     @ObservationIgnored private var hiddenByHand = false
     /// 저절로 접힌 목록을 사람이 다시 폈다.
     @ObservationIgnored private var keptByHand = false
@@ -28,9 +31,10 @@ import SwiftUI
     }
 
     /// 칸을 열거나 바꾸거나 닫았다. 같은 창 폭에서 같은 칸은 늘 같은 모습이 되게 새로 셈한다.
-    func place(_ next: SidePanel?) {
-        if next != panel { keptByHand = false }
-        panel = next
+    /// `reading` 은 자료 하나를 연 것이다.
+    func place(_ next: SidePanel?, reading: Bool = false) {
+        if next != panel || reading != self.reading { keptByHand = false }
+        panel = next; self.reading = reading && next?.reads == true
         settle(fresh: true)
     }
     func measureWindow(_ width: CGFloat) {
@@ -60,15 +64,17 @@ import SwiftUI
     }
 
     private func settle(fresh: Bool) {
-        let next = DeskLayout.resolve(window: window, sidebar: sidebar, panel: panel?.width, hiddenByHand: hiddenByHand,
+        let next = DeskLayout.resolve(window: window, sidebar: sidebar, panel: panel?.width, reading: reading, hiddenByHand: hiddenByHand,
                                       keptByHand: keptByHand, wasHidden: !fresh && layout.hidesSidebar)
         if next.mode != .over { keptByHand = false }
         let hides = next.hidesSidebar || hiddenByHand
-        let room = next.mode == .side ? panel?.width ?? 0 : 0
+        let wide = reading ? next.wide : panel?.width ?? SidePanel.seat
+        let room = next.mode == .side ? wide : 0
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) {
             if layout != next { layout = next }
+            if width != wide { width = wide }
             if seat != room { seat = room }
             if hides != (columns == .detailOnly) { columns = hides ? .detailOnly : .all }
         }
@@ -80,7 +86,7 @@ struct SecretaryDesk: View {
     let keeper: DeskSidebarKeeper
 
     var body: some View {
-        DeskStage(keeper: keeper, aim: DeskAim(panel: router.panel, open: router.panelOpen, jumps: router.panelJumps))
+        DeskStage(keeper: keeper, aim: DeskAim(panel: router.panel, open: router.panelOpen, reading: router.panelReading, jumps: router.panelJumps))
             .environment(keeper)
             .environment(\.composerCovered, keeper.layout.mode == .over)
             .toolbar {
@@ -106,6 +112,8 @@ struct SecretaryDesk: View {
 private struct DeskAim: Equatable {
     var panel: SidePanel
     var open: Bool
+    /// 자료 하나를 열어 오른쪽이 넓다.
+    var reading: Bool
     var jumps: Int
 }
 
@@ -142,11 +150,13 @@ private struct DeskStage: View {
                 .onTapGesture { router.closePanel() }
                 .accessibilityHidden(true)
         }
-        .overlay(alignment: .trailing) { SidePanelFrame(track: track, over: over) }
+        .overlay(alignment: .trailing) { SidePanelFrame(track: track, over: over, wide: layout.wide) }
         .background { SecretaryStatusKeeper() }
         .background { if over && aim.open { EscapeWatch { closeOver() } } }
         .onChange(of: aim) { old, new in follow(old, new) }
-        .onAppear { keeper.place(aim.open ? aim.panel : nil) }
+        // 창을 끌어 폭이 바뀐 것은 따라 움직이지 않고 바로 맞춘다. 칸을 옮긴 것은 위에서 이미 밀고 있다.
+        .onChange(of: keeper.width) { _, width in track.fit(width) }
+        .onAppear { keeper.place(aim.open ? aim.panel : nil, reading: aim.reading); track.fit(keeper.width) }
         .onDisappear { keeper.place(nil) }
         // 대화로 가는 길과 입력칸 부르기는 덮은 칸만 닫는다. 나란한 칸은 그대로 둔다.
         .onChange(of: router.deskChatRequest) { _, _ in uncover() }
@@ -156,12 +166,13 @@ private struct DeskStage: View {
 
     /// ① 대화 폭·목록 접힘을 움직임 없이 한 번에 ② 그것이 그려진 다음 칸만 민다(PanelTrack).
     private func follow(_ old: DeskAim, _ new: DeskAim) {
-        keeper.place(new.open ? new.panel : nil)
-        guard new.jumps == old.jumps else { track.jump(to: new.panel, open: new.open); return }
+        keeper.place(new.open ? new.panel : nil, reading: new.reading)
+        let width = new.open ? keeper.width : track.goal
+        guard new.jumps == old.jumps else { track.jump(to: new.panel, open: new.open, width: width); return }
         #if DEBUG
         MotionMeter.shared.begin(new.open == old.open ? "\(old.panel.rawValue)-\(new.panel.rawValue)" : new.open ? "open" : "close", in: nil)
         #endif
-        track.follow(new.panel, open: new.open, reduce: reduceMotion)
+        track.follow(new.panel, open: new.open, width: width, reduce: reduceMotion)
     }
 
     /// 덮은 칸의 Esc: 결재함에서 고른 것이 있으면 그것부터 취소한다. 나란한 칸에서와 같은 뜻이 되게.

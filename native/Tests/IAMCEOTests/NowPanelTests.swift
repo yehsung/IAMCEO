@@ -2,7 +2,7 @@ import XCTest
 @testable import IAMCEO
 
 #if os(macOS)
-/// 0.4.0 '지금' 칸: 무엇이 어느 차례로 나오고, 빈 묶음은 빠지며, 누르려던 줄이 바뀌지 않는다.
+/// 비서 칸(Mac 의 첫 칸): iPhone 에서 얼굴을 누르면 나오는 화면과 같은 부품이다.
 @MainActor final class NowPanelTests: XCTestCase {
     private var stores: [AppStore] = []
     override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = [] }
@@ -12,45 +12,54 @@ import XCTest
         return (store, DeskFixture.router(store))
     }
 
-    func testEveryHomeItemHasAPlace() {
-        XCTAssertEqual(NowContents.Section.allCases, [.turn, .working, .schedules, .files, .todos, .previews, .github])
-        let full = NowContents(missingReports: 0, turn: 2, working: 1, schedules: 1, files: 3, todos: 1, previews: 1, github: 1, finished: 4)
-        XCTAssertEqual(full.sections, NowContents.Section.allCases)
+    func testTheFirstTabIsTheSecretary() {
+        XCTAssertEqual(SidePanel.allCases.first, .aing); XCTAssertEqual(SidePanel.aing.title, SecretaryCharacter.name)
+        XCTAssertEqual(SidePanel(rawValue: "now"), .aing, "앞 판의 '지금' 칸 기억도 여기로 온다")
     }
 
-    func testEmptySectionsDisappear() {
-        XCTAssertTrue(NowContents().isClear)
-        XCTAssertTrue(NowContents(finished: 12).isClear, "끝난 요청만 있으면 하실 일이 없는 것이다")
-        XCTAssertEqual(NowContents(working: 2, files: 1).sections, [.working, .files])
-        XCTAssertEqual(NowContents(missingReports: 1).sections, [.turn], "빠진 결과 보고도 내 차례다")
-    }
-
-    func testContentsFollowTheState() throws {
-        let (store, _) = desk()
-        XCTAssertTrue(NowContents(store).isClear)
-        var state = try XCTUnwrap(store.state)
-        state.decisions = [Decision(id: "d", projectId: "p", status: "open")]
-        state.files = (0..<5).map { FileDoc(id: "f\($0)", projectId: "p", createdAt: "2026-01-0\($0 + 1)T00:00:00Z") }
-        store.state = state
-        let now = NowContents(store)
-        XCTAssertEqual(now.turn, 1); XCTAssertEqual(now.files, NowContents.recentFiles)
-        XCTAssertEqual(now.sections, [.turn, .files])
-    }
-
-    func testFinishedRequestOpensItsLayer() {
+    func testEveryOldRoadLeadsToTheSecretaryTab() {
         let (_, router) = desk()
-        router.showPanel(.now); router.nowRoute = .finished
-        XCTAssertEqual(NowPanel.key(router.nowRoute), "finished")
-        router.leavePanelDetail()
-        XCTAssertNil(router.nowRoute); XCTAssertEqual(router.panel, .now)
+        let roads: [(String, () -> Void)] = [("요청 카드", { router.openRequestBoard(focus: "r") }), ("예약", { router.openSchedules(focus: nil) }), ("홈", { router.go(.home) })]
+        for (name, go) in roads {
+            router.showPanel(.files); go()
+            XCTAssertEqual(router.panel, .aing, name); XCTAssertTrue(router.panelOpen, name)
+        }
+    }
+
+    func testRequestFocusLeavesTheSchedules() {
+        let (_, router) = desk()
+        router.openSchedules(focus: nil); XCTAssertNotNil(router.nowRoute)
+        router.openRequestBoard(focus: "r")
+        XCTAssertNil(router.nowRoute, "요청을 열면 '지금 일'로 돌아온다")
     }
 
     func testScheduleFocusOpensTheList() {
         let (_, router) = desk()
         router.showPanel(.files); router.openSchedules(focus: "s1")
-        XCTAssertEqual(router.panel, .now); XCTAssertEqual(router.nowRoute, .schedules(focus: "s1"))
-        // 그 줄로 옮긴 뒤 찾던 것만 비워도 같은 한 겹이라 화면이 다시 밀리지 않는다.
-        XCTAssertEqual(NowPanel.key(.schedules(focus: "s1")), NowPanel.key(.schedules(focus: nil)))
+        XCTAssertEqual(router.panel, .aing); XCTAssertEqual(router.nowRoute, .schedules(focus: "s1"))
+        router.leavePanelDetail()
+        XCTAssertNil(router.nowRoute); XCTAssertEqual(router.panel, .aing)
+    }
+
+    /// 자료 하나를 연 자료 칸만 넓다. 팀장 화면과 목록은 그대로다.
+    func testOnlyAnOpenFileWidensThePanel() {
+        let (_, router) = desk()
+        for panel in SidePanel.allCases { router.showPanel(panel); XCTAssertFalse(router.panelReading, panel.rawValue) }
+        router.openFile("f"); XCTAssertEqual(router.panel, .files); XCTAssertTrue(router.panelReading)
+        router.openMember("m"); XCTAssertEqual(router.panel, .team); XCTAssertFalse(router.panelReading)
+        router.showPanel(.files); XCTAssertTrue(router.panelReading, "보던 자료로 돌아오면 다시 넓다")
+        router.leavePanelDetail(); XCTAssertFalse(router.panelReading)
+    }
+
+    /// 답하거나 할 것의 수는 결재함 하나가 세고, 비서 칸에는 배지가 없다.
+    func testTheInboxTabCarriesTheCount() throws {
+        let (store, _) = desk()
+        var state = try XCTUnwrap(store.state)
+        state.decisions = [Decision(id: "d", projectId: "p", status: "open")]
+        var todo = Todo(id: "t"); todo.done = false; state.todos = [todo]
+        store.state = state
+        XCTAssertEqual(PanelBadge(.inbox, store: store).count, 2); XCTAssertNotNil(PanelBadge(.inbox, store: store).spoken)
+        for panel in [SidePanel.aing, .files, .status] { let badge = PanelBadge(panel, store: store); XCTAssertTrue(badge.count == 0 && !badge.dot && badge.spoken == nil, panel.rawValue) }
     }
 
     func testHqShowsItsOwnWork() {
@@ -58,12 +67,6 @@ import XCTest
         XCTAssertEqual(HqNow.finished(done).map(\.id), ["m1"])
         XCTAssertNil(HqNow.doing(Member(id: "s", status: "idle")))
         XCTAssertEqual(HqNow.doing(Member(id: "s", status: "working", now: "소식 찾기"))?.text, "소식 찾기")
-    }
-
-    func testBlockedRequestsComeFirst() {
-        let open = [OwnerRequest(id: "a", projectId: "p", summary: "가", stage: .inProgress), OwnerRequest(id: "b", projectId: "p", summary: "나", stage: .blocked),
-                    OwnerRequest(id: "c", projectId: "p", summary: "다", stage: .done)]
-        XCTAssertEqual(NowRequests.working(OwnerRequestList(open: open, closed: [])).map(\.id), ["b", "a"], "막힌 것이 위, 끝난 것은 뺀다")
     }
 
     func testLateRowsDoNotStealATap() {

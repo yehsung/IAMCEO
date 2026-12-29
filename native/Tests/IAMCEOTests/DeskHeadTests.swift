@@ -51,7 +51,7 @@ import XCTest
             let note = scope.note(for: member, wide: false)
             XCTAssertNotNil(note?.actionTitle); note?.action?()
             XCTAssertEqual(router.panel, .team); XCTAssertEqual(router.memberID, "s")
-            router.showPanel(.now)
+            router.showPanel(.aing)
         }
     }
 
@@ -67,7 +67,7 @@ import XCTest
 
     #if os(macOS)
     func testMenuFollowsTheShell() {
-        XCTAssertEqual(MacMove.items(panels: true), [.panel(.now), .panel(.inbox), .panel(.team), .panel(.files), .panel(.status), .composer])
+        XCTAssertEqual(MacMove.items(panels: true), [.panel(.aing), .panel(.inbox), .panel(.team), .panel(.files), .panel(.status), .composer])
         XCTAssertEqual(MacMove.items(panels: false), Destination.allCases.map(MacMove.tab))
         let (_, router) = desk()
         router.showPanel(.inbox); MacMove.panel(.inbox).run(router)

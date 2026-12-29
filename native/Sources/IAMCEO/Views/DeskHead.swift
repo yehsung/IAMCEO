@@ -54,7 +54,7 @@ struct DeskHead: View {
     var body: some View {
         let look = store.secretaryLook
         HStack(spacing: 10) {
-            Button { router.showPanel(.now) } label: {
+            Button { router.showPanel(.aing) } label: {
                 SecretaryAvatar(character: store.shownCharacter, mood: look.mood, size: 38, lively: look.lively)
                     .contentShape(Rectangle())
             }
@@ -99,7 +99,7 @@ struct DeskHead: View {
 
     private func label(menu: Bool, dot: Bool) -> some View {
         HStack(spacing: 5) {
-            Text(SecretaryCharacter.name).font(.ceSystem(size: 15, weight: .semibold)).tracking(-0.2).foregroundStyle(CE.ink).lineLimit(1)
+            Text(SecretaryCharacter.name).font(.ceSystem(size: 16, weight: .semibold)).tracking(-0.2).foregroundStyle(CE.ink).lineLimit(1)
             if menu { Image(systemName: "chevron.down").font(.ceSystem(size: 9, weight: .bold)).foregroundStyle(CE.ink3) }
             if dot { Circle().fill(CE.attention).frame(width: 6, height: 6) }
         }
@@ -107,7 +107,7 @@ struct DeskHead: View {
     }
 }
 
-/// 이름 아래 '지금 하는 일' 한 줄: 점 + 글 + '+2'. 누르면 '지금' 칸이 열린다.
+/// 이름 아래 '지금 하는 일' 한 줄: 점 + 글 + '+2'. 누르면 비서 칸이 열린다.
 /// 상태는 대화 글을 훑어 셈하므로 지키는 뷰(SecretaryStatusKeeper)가 붙들어 둔 값을 읽는다.
 private struct DeskStatusLine: View {
     @Environment(AppStore.self) private var store
@@ -117,19 +117,19 @@ private struct DeskStatusLine: View {
     var body: some View {
         let held = router.secretaryStatusHold
         let status = held.flatMap { $0.projectID == store.selectedProjectID ? $0.status : nil } ?? store.secretaryStatus
-        Button { router.showPanel(.now) } label: {
+        Button { router.showPanel(.aing) } label: {
             HStack(spacing: 6) {
                 StatusDot(tone: status.tone, pulsing: status.kind == .working, size: 7)
-                Text(status.text).font(.ceSystem(size: 12.5)).foregroundStyle(status.kind == .stuck ? CE.danger : CE.ink2)
+                Text(status.text).font(.ceSystem(size: 13)).foregroundStyle(status.kind == .stuck ? CE.danger : CE.ink2)
                     .lineLimit(1).truncationMode(.tail)
                     .id(status.text)
                     .transition(reduceMotion ? .opacity : .push(from: .bottom).combined(with: .opacity))
                 if status.others > 0 {
-                    Text(verbatim: "+\(status.others)").font(.ceSystem(size: 12.5)).monospacedDigit().foregroundStyle(CE.ink3)
+                    Text(verbatim: "+\(status.others)").font(.ceSystem(size: 13)).monospacedDigit().foregroundStyle(CE.ink3)
                         .ceRoll(status.others).fixedSize()
                 }
             }
-            .frame(height: 17)
+            .frame(height: 18)
             .clipped()
             .contentShape(Rectangle())
         }

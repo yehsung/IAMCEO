@@ -237,7 +237,7 @@ struct FilesView: View {
                 else { EmptyTile(icon: "folder", title: String(localized: "열린 프로젝트가 없습니다"), detail: String(localized: "연결과 프로젝트를 확인한 뒤 다시 동기화하세요."), framed: false) }
             }
         } else if store.files.isEmpty {
-            panelNote { EmptyTile(icon: "folder", title: String(localized: "아직 올린 자료가 없습니다"), detail: String(localized: "팀원이 자료를 올리면 여기에 모입니다."), framed: false) }
+            panelNote { EmptyTile(icon: "folder", title: String(localized: "아직 자료가 없어요"), detail: String(localized: "팀이 만든 자료가 여기에 모여요"), framed: false) }
         } else {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {

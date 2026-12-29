@@ -247,8 +247,8 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(CEFont.pageTitle, Font.system(size: 17, weight: .semibold))
         XCTAssertEqual(CEFont.title, Font.system(size: 16.5, weight: .semibold))
         XCTAssertEqual(CEFont.section, Font.system(size: 14, weight: .semibold))
-        XCTAssertEqual(CEFont.rowTitle, Font.system(size: 14.5, weight: .semibold))
-        XCTAssertEqual(CEFont.body, Font.system(size: 14.5))
+        XCTAssertEqual(CEFont.rowTitle, Font.system(size: 15, weight: .semibold))
+        XCTAssertEqual(CEFont.body, Font.system(size: 15))
         XCTAssertEqual(CEFont.note, Font.system(size: 13.5))
         XCTAssertEqual(CEFont.secondary, Font.system(size: 13))
         XCTAssertEqual(CEFont.meta, Font.system(size: 12.5))
@@ -298,7 +298,7 @@ final class ThemeTests: XCTestCase {
         ThemeStore.shared.preview(.contrast, dark: false)
         XCTAssertEqual(CE.borderWidth, 2)
         #if os(macOS)
-        XCTAssertEqual(CEFont.body, Font.system(size: 14.5 * 17 / 15), "또렷은 기본 17pt")
+        XCTAssertEqual(CEFont.body, Font.system(size: 15 * 17 / 15), "또렷은 기본 17pt")
         #endif
         ThemeStore.shared.preview(.standard, dark: true)
         XCTAssertEqual(CE.bg, Color(hex: 0x090713))
@@ -326,7 +326,7 @@ final class ThemeTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(CELeading.spacing(15, 1.65), web.markdown, name)
                 XCTAssertGreaterThanOrEqual(CELeading.meta, web.meta, name)
                 // Line height as a ratio of the (scaled) size never drops under the web's either.
-                let size = 14.5 * style.leadingScale
+                let size: CGFloat = 15 * style.leadingScale
                 XCTAssertGreaterThanOrEqual((size * 1.2 + CELeading.body) / size, 1.5 - 0.035, name)
             }
         }

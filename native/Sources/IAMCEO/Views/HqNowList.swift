@@ -29,36 +29,8 @@ enum HqNow {
 struct HqNowList: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
-    @Environment(\.sidePanel) private var panel
 
-    var body: some View { if panel == nil { plated } else { flat } }
-
-    /// Mac 의 '지금' 칸.
-    @ViewBuilder private var flat: some View {
-        let finished = HqNow.finished(store.messages), member = store.secretaryMember
-        let doing = HqNow.doing(member), stopped = HqNow.stopped(member)
-        if doing != nil || stopped != nil {
-            SidePanelSection(RequestBoardText.sectionOpen) {
-                if let member {
-                    SidePanelRow(help: String(localized: "터미널과 모델, 깨우기를 봅니다"), action: { router.openMember(member.id, from: .now) }) {
-                        if let doing { HqNowRow(text: doing.text, at: doing.since, live: true) }
-                        else if let stopped { HqNowRow(text: stopped.status.text, at: nil, tone: stopped.status.tone, detail: stopped.reason) }
-                    }
-                }
-            }
-        }
-        if !finished.isEmpty {
-            SidePanelSection(String(localized: "최근에 끝낸 일")) {
-                ForEach(finished) { message in
-                    SidePanelRow(chevron: false, help: String(localized: "그 글로 갑니다"), action: { router.openChat(nil, messageID: message.id) }) {
-                        HqNowRow(text: HqNow.title(message), at: message.at)
-                    }
-                }
-            }
-        }
-    }
-
-    private var plated: some View {
+    var body: some View {
         let finished = HqNow.finished(store.messages)
         return VStack(alignment: .leading, spacing: 10) {
             header(String(localized: "하고 있는 일"))
@@ -68,7 +40,7 @@ struct HqNowList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(ListRowPlate())
             } else if let member = store.secretaryMember, let stopped = HqNow.stopped(member) {
-                Button { router.openMember(member.id) } label: {
+                Button { router.openMember(member.id, from: isMac ? .aing : nil) } label: {
                     HqNowRow(text: stopped.status.text, at: nil, tone: stopped.status.tone, detail: stopped.reason)
                         .padding(.horizontal, 16).padding(.vertical, 14)
                         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -76,6 +48,7 @@ struct HqNowList: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .modifier(PanelPlateHover())
                 .accessibilityHint("터미널과 모델, 깨우기를 봅니다")
             } else {
                 Text("지금 하는 일이 없어요").font(CEFont.body).foregroundStyle(CE.ink2).padding(.vertical, 4)
@@ -91,6 +64,7 @@ struct HqNowList: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .modifier(PanelPlateHover())
                     .accessibilityHint("그 글로 갑니다")
                 }
             }

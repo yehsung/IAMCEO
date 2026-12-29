@@ -28,7 +28,7 @@ enum ChatBubbleMetrics {
     static var paddingTop: CGFloat { isMac ? 10 : 8 }
     static var paddingBottom: CGFloat { isMac ? 11 : 8 }
     static var paddingHorizontal: CGFloat { isMac ? 15 : 13 }
-    static var textSize: CGFloat { isMac ? 15 : 16 }
+    static let textSize: CGFloat = 16
     static var lineHeight: CGFloat { isMac ? 1.65 : 1.3 }
     /// 모서리 18·18·18·5(꼬리는 왼쪽 아래, 말하는 쪽).
     static let radius: CGFloat = 18
@@ -41,8 +41,8 @@ enum ChatBubbleMetrics {
     static let clockGap: TimeInterval = 30 * 60
     /// 메신저 모양의 받은 말풍선·카드 바탕(테두리 없음).
     static var messengerFill: Color { CE.style.id == .clean ? CE.palette.leadBubble : CE.wash.opacity(CE.style.dark ? 0.115 : 0.06) }
-    /// 빠른 답 알약 높이(Mac 28, iPhone 32).
-    static var pillHeight: CGFloat { isMac ? 28 : 32 }
+    /// 빠른 답 알약 높이.
+    static let pillHeight: CGFloat = 32
     /// 비서 칸 첫 만남의 제안 셋.
     static func welcomeSuggestions(hq: Bool = false) -> [String] {
         hq ? [String(localized: "새 프로젝트 만들어 줘"), String(localized: "할 수 있는 일 알려 줘")] :
@@ -69,7 +69,7 @@ struct ChatLook: Equatable, Sendable {
     /// 잇단 말풍선이 맞닿는 모서리.
     var tail: CGFloat { mac ? 7 : ChatBubbleMetrics.tail }
     /// 말풍선과 카드의 최대 폭. iPhone 은 칸 폭의 비율만 쓴다.
-    var maxWidth: CGFloat { mac ? (roomy ? 480 : 400) : isMac ? ChatBubbleMetrics.macMaxWidth : .infinity }
+    var maxWidth: CGFloat { mac ? (roomy ? 540 : 420) : isMac ? ChatBubbleMetrics.macMaxWidth : .infinity }
     /// 글자를 끌어서 고를 수 있는가. Mac 은 언제나 된다. iPhone 의 메신저 모양은 길게 눌러 고른다.
     var selectable: Bool { isMac || !messenger }
     /// 대화 좌우 여백. 세 칸 화면은 입력칸과 같은 선(글 폭 최대 800).
@@ -570,7 +570,7 @@ private struct SecretaryPillBody<Label: View>: View {
             .font(ChatFont.chip)
             .foregroundStyle(enabled && !dimmed ? CE.ink : CE.ink3)
             // iPhone 글자는 Dynamic Type 으로 커진다: 높이를 묶지 않고 아래 한도만 둔다(큰 글자에서 글이 알약 밖으로 넘치지 않게, 검토
-            // app-ui-11). 손쉬운 사용 크기에서는 두 줄까지. Mac 글자는 고정이라 28 그대로다.
+            // app-ui-11). 손쉬운 사용 크기에서는 두 줄까지. Mac 글자는 고정이라 그대로다.
             .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             .padding(.horizontal, 14)
             .padding(.vertical, isMac ? 0 : 6)

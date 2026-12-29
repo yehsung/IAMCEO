@@ -16,6 +16,10 @@ enum CE {
     static var macClean: Bool { isMac && borderless }
     /// 왼쪽 목록(설정의 왼쪽도). 바탕과 면 차이로만 나누고 선을 긋지 않는다.
     static var railFill: Color { macClean ? Color(hex: style.dark ? 0x17181C : 0xE1E2E7) : palette.sidebar }
+    /// 오른쪽 칸의 바탕. 왼쪽 목록과 같은 층이라 가운데 대화만 창 바탕에 놓인다.
+    static var panelFill: Color { macClean ? railFill : bg }
+    /// 그 위의 카드. 입력칸과 같은 값이라 바탕과의 차이가 iPhone 의 카드와 비슷하다.
+    static var panelCardFill: Color { macClean ? composerFill : palette.leadBubble }
     /// 선택지에 마우스를 올렸을 때(`controlFill` 과 바꿔 칠한다).
     static var optionHover: Color { macClean ? style.dark ? wash.opacity(0.12) : Color(hex: 0xDEDFE3) : wash.opacity(0.08) }
     /// 고른 선택지. 위에는 ink 와 ink2 만 쓴다(ink3 은 4.5 에 못 미친다).
@@ -142,17 +146,18 @@ enum CEFont {
     #if os(macOS)
     static var pageTitle: Font { heading(17) }
     static var title: Font { heading(16.5) }
-    static var section: Font { heading(14) }
-    static var rowTitle: Font { .ceSystem(size: 14.5, weight: .semibold) }
-    static var body: Font { .ceSystem(size: 14.5) }
-    /// Notes, hints, errors and status lines (web 13.5px: .tm-note, .form__error, .offline-band).
-    static var note: Font { .ceSystem(size: 13.5) }
-    /// Row sub-lines (web 13px: .hm-row__sub, .fl-row__summary).
-    static var secondary: Font { .ceSystem(size: 13) }
-    /// Meta, times, hints (web 12.5px, the most common small size).
-    static var meta: Font { .ceSystem(size: 12.5) }
-    /// Counts and rail sub-lines, the few places the web really uses 12px.
-    static var caption: Font { .ceSystem(size: 12) }
+    static var section: Font { heading(15) }
+    static var rowTitle: Font { .ceSystem(size: 15, weight: .semibold) }
+    static var body: Font { .ceSystem(size: 15) }
+    // 0.5.0: 웹 값보다 반 단씩 크다. 제목은 iPhone 과 같은 15, 둘째 줄은 iPhone(13)보다 반 단 크다. 책상에서는 손에 든 것보다 멀리서 본다.
+    /// Notes, hints, errors and status lines (web: .tm-note, .form__error, .offline-band).
+    static var note: Font { .ceSystem(size: 14) }
+    /// Row sub-lines (web: .hm-row__sub, .fl-row__summary).
+    static var secondary: Font { .ceSystem(size: 13.5) }
+    /// Meta, times, hints, the most common small size.
+    static var meta: Font { .ceSystem(size: 13) }
+    /// Counts and rail sub-lines.
+    static var caption: Font { .ceSystem(size: 12.5) }
     static var micro: Font { .ceSystem(size: 11.5, weight: .bold) }
     static var mono: Font { .ceSystem(size: 12.5, design: .monospaced) }
     static var number: Font { .ceSystem(size: 20, weight: .semibold, design: .rounded) }
@@ -226,14 +231,16 @@ enum CELeading {
         let lineHeight = lineHeight + style.lineBoost
         return max(0, ((size * (lineHeight - 1.2)) * 2).rounded() / 2)
     }
+    // Mac 의 글이 반 단 커진 만큼 줄 사이도 따라간다. iPhone 의 줄 사이는 그대로다.
+    private static let step: CGFloat = isMac ? 0.5 : 0
     /// 14.5 at 1.5 (body paragraphs, row text).
-    static var body: CGFloat { spacing(14.5, 1.5) }
+    static var body: CGFloat { spacing(14.5 + step, 1.5) }
     /// 13.5 at 1.45 (notes, errors, hints).
-    static var note: CGFloat { spacing(13.5, 1.45) }
+    static var note: CGFloat { spacing(13.5 + step, 1.45) }
     /// 13 at 1.45 (row sub-lines).
-    static var secondary: CGFloat { spacing(13, 1.45) }
+    static var secondary: CGFloat { spacing(13 + step, 1.45) }
     /// 12.5 at 1.4 (meta lines that wrap).
-    static var meta: CGFloat { spacing(12.5, 1.4) }
+    static var meta: CGFloat { spacing(12.5 + step, 1.4) }
     /// 16 at 1.35 (titles that wrap).
     static var title: CGFloat { spacing(16, 1.35) }
 }
@@ -573,10 +580,11 @@ extension View {
 /// 밝은 Mac 깔끔의 입력칸 면: 바탕 위에서는 카드 색, 카드 안(`ceInsideGlass`)에서는 바탕 색. 회색 위의 회색이 되지 않게 한다.
 private struct MacCleanFieldFill<S: InsettableShape>: View {
     @Environment(\.ceInsideGlass) private var insideCard
+    @Environment(\.sidePanel) private var panel
     let shape: S
     let focused: Bool
     var body: some View {
-        shape.fill(insideCard ? CE.bg : CE.palette.leadBubble)
+        shape.fill(insideCard ? CE.bg : panel != nil ? CE.panelCardFill : CE.palette.leadBubble)
             .overlay { if focused { shape.strokeBorder(CE.wash.opacity(0.18)) } }
     }
 }
@@ -628,9 +636,10 @@ struct MacRaisedButtonStyle: ButtonStyle {
 /// Mac 깔끔의 카드 면. 단색 하나뿐이다. '대비 높이기'에서만 선을 두른다.
 struct MacCardFill<S: InsettableShape>: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.sidePanel) private var panel
     let shape: S
     var body: some View {
-        shape.fill(CE.palette.leadBubble)
+        shape.fill(panel != nil ? CE.panelCardFill : CE.palette.leadBubble)
             .overlay { if contrast == .increased { shape.strokeBorder(CE.lineStrong) } }
             .allowsHitTesting(false)
     }

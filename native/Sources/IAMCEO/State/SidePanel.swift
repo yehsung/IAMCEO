@@ -3,7 +3,9 @@ import Foundation
 
 /// 세 칸 화면의 오른쪽 칸. 단추 차례 그대로다.
 enum SidePanel: String, CaseIterable, Identifiable, Sendable {
-    case now, inbox, team, files, status
+    /// 첫 칸은 비서다. 0.5.0 까지 '지금' 칸이었고, 마지막에 본 칸을 그 이름으로 적어 둔 기기가 그대로 이리로 오게 적는 값은 바꾸지 않는다.
+    case aing = "now"
+    case inbox, team, files, status
 
     var id: String { rawValue }
     var order: Int { Self.allCases.firstIndex(of: self) ?? 0 }
@@ -11,9 +13,11 @@ enum SidePanel: String, CaseIterable, Identifiable, Sendable {
     /// 모든 칸이 같다. 칸마다 다르면 단추를 누를 때마다 가운데 대화가 밀리고 줄이 다시 나뉜다.
     static let seat: CGFloat = 456
     var width: CGFloat { Self.seat }
+    /// 자료 하나를 열 수 있는 칸. 열면 오른쪽이 넓어진다(DeskLayout.wide).
+    var reads: Bool { self == .files }
     var title: String {
         switch self {
-        case .now: String(localized: "지금")
+        case .aing: SecretaryCharacter.name
         case .inbox: Destination.inbox.title
         case .team: Destination.team.title
         case .files: Destination.files.title
@@ -22,15 +26,16 @@ enum SidePanel: String, CaseIterable, Identifiable, Sendable {
     }
     var icon: String {
         switch self {
-        case .now: "checklist"
+        // 단추에는 그 프로젝트 비서의 얼굴을 쓴다. 이 그림은 메뉴처럼 얼굴을 둘 수 없는 곳의 것이다.
+        case .aing: "face.smiling"
         case .status: "gauge.with.dots.needle.50percent"
         default: destination.icon
         }
     }
-    /// 옛 화면 이름과 잇는다. 대화는 칸이 아니고, 상태는 옛 홈의 일부라 홈으로 답하지만 홈으로 가는 길은 지금 칸이다.
+    /// 옛 화면 이름과 잇는다. 대화는 칸이 아니고, 상태는 옛 홈의 일부라 홈으로 답하지만 홈으로 가는 길은 비서 칸이다.
     var destination: Destination {
         switch self {
-        case .now, .status: .home
+        case .aing, .status: .home
         case .inbox: .inbox
         case .files: .files
         case .team: .team
@@ -42,11 +47,9 @@ enum SidePanel: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// '지금' 칸 안에서 연 한 겹.
+/// 비서 칸에서 고른 쪽. 없으면 '지금 일'이다.
 enum NowRoute: Equatable, Sendable {
     case schedules(focus: String?)
-    /// 끝난 요청.
-    case finished
 }
 
 /// 오른쪽 칸이 대화 옆에 놓이는 꼴. 화면은 폭 숫자가 아니라 이 값만 본다.
@@ -70,17 +73,41 @@ struct DeskLayout: Equatable, Sendable {
     static let chatReturn: CGFloat = 536
     static let roomyWidth: CGFloat = 640
 
+    /// 자료 하나를 열었을 때의 폭. 한 단이 떨어지게 24 씩 자라, 창을 끄는 동안 글이 쉬지 않고 다시 나뉘지 않는다.
+    var wide: CGFloat = SidePanel.seat
+    /// 왼쪽 목록을 둔 채로는 이만큼도 넓어지지 못하면 목록을 접는다. 접어도 모자라면 되는 만큼만 넓힌다.
+    static let wideFloor: CGFloat = 672
+    /// 이보다 넓으면 글줄이 길어질 뿐이다.
+    static let wideMax: CGFloat = 1032
+    static let wideStep: CGFloat = 24
+
+    private static func wide(_ room: CGFloat) -> CGFloat {
+        let room = min(max(room, SidePanel.seat), wideMax)
+        return SidePanel.seat + ((room - SidePanel.seat) / wideStep).rounded(.down) * wideStep
+    }
+
     /// `keptByHand`: 저절로 접힌 목록을 사람이 다시 폈다. `wasHidden`: 같은 칸을 연 채 창만 끌 때의 앞 값.
-    static func resolve(window: CGFloat, sidebar: CGFloat, panel: CGFloat?, hiddenByHand: Bool,
+    /// `reading`: 자료 하나를 열어 넓어진 단계. 폭은 두 단계와 창 크기로만 정하고 내용은 보지 않는다.
+    static func resolve(window: CGFloat, sidebar: CGFloat, panel: CGFloat?, reading: Bool = false, hiddenByHand: Bool,
                         keptByHand: Bool, wasHidden: Bool) -> DeskLayout {
+        // 넓은 단계의 폭은 열기 전에도 셈해 둔다. 여는 순간 자료 화면의 폭이 바뀌지 않게 같은 셈을 쓴다.
+        let kept = reading && keptByHand
+        let beside = window - sidebar - chatFloor, alone = window - chatFloor
+        let folds = !hiddenByHand && !kept && beside < wideFloor + (reading && wasHidden ? wideStep : 0)
+        let room = hiddenByHand || folds ? alone : beside
+        let covers = room < SidePanel.seat
+        let wide = wide(covers ? min(wideFloor, window - (kept ? sidebar : 0) - 120) : room)
+
         func make(_ mode: Mode, hides: Bool) -> DeskLayout {
-            let bar = window - (hides || hiddenByHand ? 0 : sidebar), chat = bar - (mode == .side ? panel ?? 0 : 0)
+            let taken = panel == nil ? 0 : reading ? wide : panel ?? 0
+            let bar = window - (hides || hiddenByHand ? 0 : sidebar), chat = bar - (mode == .side ? taken : 0)
             // 구분 단추는 칸의 폭 안에 있다. 목록이 접히면 창 단추와 목록 단추가 이 막대로 온다.
             let room = bar - SidePanel.seat - 32 - (hides || hiddenByHand ? 120 : 0)
             return DeskLayout(mode: mode, hidesSidebar: hides, roomy: chat >= roomyWidth, tight: bar < tightBar,
-                              head: headSteps.last { $0 <= room } ?? headSteps[0])
+                              head: headSteps.last { $0 <= room } ?? headSteps[0], wide: wide)
         }
         guard let panel else { return make(.closed, hides: false) }
+        if reading { return make(covers ? .over : .side, hides: folds) }
         if hiddenByHand { return make(window - panel >= chatFloor ? .side : .over, hides: false) }
         let needed = wasHidden && !keptByHand ? chatReturn : chatFloor
         if window - sidebar - panel >= needed { return make(.side, hides: false) }

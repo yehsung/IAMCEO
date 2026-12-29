@@ -141,9 +141,9 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(ChatBubbleMetrics.radius, 18); XCTAssertEqual(ChatBubbleMetrics.tail, 5)
         XCTAssertEqual(ChatBubbleMetrics.paddingTop, isMac ? 10 : 8); XCTAssertEqual(ChatBubbleMetrics.paddingBottom, isMac ? 11 : 8)
         XCTAssertEqual(ChatBubbleMetrics.paddingHorizontal, isMac ? 15 : 13)
-        XCTAssertEqual(ChatBubbleMetrics.textSize, isMac ? 15 : 16); XCTAssertEqual(ChatBubbleMetrics.lineHeight, isMac ? 1.65 : 1.3)
+        XCTAssertEqual(ChatBubbleMetrics.textSize, 16, "Mac 과 iPhone 의 대화 글은 같은 크기다"); XCTAssertEqual(ChatBubbleMetrics.lineHeight, isMac ? 1.65 : 1.3)
         XCTAssertEqual(ChatBubbleMetrics.groupGap, isMac ? 4 : 2); XCTAssertEqual(ChatBubbleMetrics.betweenGroups, isMac ? 12 : 10)
-        XCTAssertEqual(ChatBubbleMetrics.pillHeight, isMac ? 28 : 32)
+        XCTAssertEqual(ChatBubbleMetrics.pillHeight, 32)
     }
 
     #if os(macOS)

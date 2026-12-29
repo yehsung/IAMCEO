@@ -44,21 +44,21 @@ import XCTest
 
     func testStartsOnTheChatWithNowOpen() {
         let (_, router) = desk()
-        XCTAssertTrue(router.panels); XCTAssertEqual(router.destination, .chat); XCTAssertEqual(router.panel, .now); XCTAssertTrue(router.panelOpen)
+        XCTAssertTrue(router.panels); XCTAssertEqual(router.destination, .chat); XCTAssertEqual(router.panel, .aing); XCTAssertTrue(router.panelOpen)
     }
 
     func testEveryRoadLandsInItsPanel() {
         let roads: [(String, (Router) -> Void, SidePanel, (Router) -> Bool)] = [
-            ("홈", { $0.go(.home) }, .now, { _ in true }),
+            ("홈", { $0.go(.home) }, .aing, { _ in true }),
             ("결재함", { $0.go(.inbox) }, .inbox, { _ in true }),
             ("팀", { $0.go(.team) }, .team, { _ in true }),
             ("자료", { $0.go(.files) }, .files, { _ in true }),
             ("결재 하나", { $0.openDecision("d") }, .inbox, { $0.decisionID == "d" }),
             ("자료 하나", { $0.openFile("f") }, .files, { $0.fileID == "f" }),
             ("팀원 하나", { $0.openMember("w") }, .team, { $0.memberID == "w" }),
-            ("요청판", { $0.openRequestBoard(focus: "rq") }, .now, { $0.requestBoardFocusID == "rq" && !$0.requestBoardSheet }),
-            ("요청 항목", { $0.openRequestItems(projectID: "p", requestID: "rq") }, .now, { $0.requestBoardFocusID == "rq" && $0.requestItems == nil }),
-            ("예약", { $0.openSchedules(focus: "s1") }, .now, { $0.nowRoute == .schedules(focus: "s1") }),
+            ("요청판", { $0.openRequestBoard(focus: "rq") }, .aing, { $0.requestBoardFocusID == "rq" && !$0.requestBoardSheet }),
+            ("요청 항목", { $0.openRequestItems(projectID: "p", requestID: "rq") }, .aing, { $0.requestBoardFocusID == "rq" && $0.requestItems == nil }),
+            ("예약", { $0.openSchedules(focus: "s1") }, .aing, { $0.nowRoute == .schedules(focus: "s1") }),
         ]
         for (name, road, panel, holds) in roads {
             let (_, router) = desk()
@@ -100,11 +100,11 @@ import XCTest
         XCTAssertEqual(router.panel, .files, "대화에서 열었으면 그 칸의 목록으로"); XCTAssertNil(router.fileID)
         // 나가는 움직임을 그리는 동안에는 상세를 남겨 둔다.
         router.panelsAttached = true
-        router.showPanel(.now); router.openMember("w", from: .now); router.leavePanelDetail()
-        XCTAssertEqual(router.panel, .now); XCTAssertEqual(router.memberID, "w")
+        router.showPanel(.aing); router.openMember("w", from: .aing); router.leavePanelDetail()
+        XCTAssertEqual(router.panel, .aing); XCTAssertEqual(router.memberID, "w")
         router.finishLeavingDetail(); XCTAssertNil(router.memberID)
         // 나가던 칸에 새 상세를 열면 그것은 지우지 않는다.
-        router.openMember("w", from: .now); router.leavePanelDetail(); router.openMember("pm"); router.finishLeavingDetail()
+        router.openMember("w", from: .aing); router.leavePanelDetail(); router.openMember("pm"); router.finishLeavingDetail()
         XCTAssertEqual(router.memberID, "pm")
     }
 
@@ -112,8 +112,8 @@ import XCTest
         let (_, router) = desk()
         router.openFile("f"); router.tapPanel(.files); XCTAssertNil(router.fileID); XCTAssertEqual(router.panel, .files)
         router.openFile("f"); router.tapPanel(.inbox); router.tapPanel(.files); XCTAssertEqual(router.fileID, "f", "다른 칸에 갔다 오면 읽던 것이 남는다")
-        router.openSchedules(); router.tapPanel(.now); XCTAssertNil(router.nowRoute)
-        router.closePanel(); router.togglePanel(); XCTAssertTrue(router.panelOpen); XCTAssertEqual(router.panel, .now)
+        router.openSchedules(); router.tapPanel(.aing); XCTAssertNil(router.nowRoute)
+        router.closePanel(); router.togglePanel(); XCTAssertTrue(router.panelOpen); XCTAssertEqual(router.panel, .aing)
     }
 
     func testProjectChangeRestoresItsOwnPanelAndDropsSelections() throws {
@@ -123,7 +123,7 @@ import XCTest
         let router = DeskFixture.router(store)
         router.openFile("f"); router.chatTarget = "w"
         DeskFixture.choose("q", in: store); router.resetForProjectChange()
-        XCTAssertEqual(router.panel, .now); XCTAssertTrue(router.panelOpen, "처음 여는 프로젝트는 지금이 열려 있다"); XCTAssertNil(router.fileID); XCTAssertNil(router.chatTarget)
+        XCTAssertEqual(router.panel, .aing); XCTAssertTrue(router.panelOpen, "처음 여는 프로젝트는 지금이 열려 있다"); XCTAssertNil(router.fileID); XCTAssertNil(router.chatTarget)
         router.showPanel(.status); router.closePanel()
         let jumps = router.panelJumps
         DeskFixture.choose("p", in: store); router.resetForProjectChange()
@@ -146,10 +146,10 @@ import XCTest
         router.openFile("f"); XCTAssertEqual(router.panelJumps, jumps + 1, "사람이 여는 것은 민다")
     }
 
-    /// '지금' 칸이나 팀의 상세에서 연 자료는 뒤로 가면 누른 칸으로 돌아온다.
+    /// 비서 칸이나 팀의 상세에서 연 자료는 뒤로 가면 누른 칸으로 돌아온다.
     func testFileOpenedFromAPanelGoesBackThere() {
         let (_, router) = desk()
-        router.showPanel(.now); router.openFile("f", from: .now); router.leavePanelDetail(); XCTAssertEqual(router.panel, .now)
+        router.showPanel(.aing); router.openFile("f", from: .aing); router.leavePanelDetail(); XCTAssertEqual(router.panel, .aing)
         router.openMember("w"); router.openFile("f", from: .team); router.leavePanelDetail()
         XCTAssertEqual(router.panel, .team); XCTAssertEqual(router.memberID, "w", "보던 팀원 상세로 돌아온다")
     }
@@ -163,7 +163,7 @@ import XCTest
         apply(NotificationRoute(target: .team(projectId: "p", memberId: "s"), memberInChat: true), router)
         XCTAssertEqual(router.panel, .team, "본사도 팀 칸에서 연다"); XCTAssertEqual(router.memberID, "s")
         apply(NotificationRoute(target: .projectHome(projectId: "p")), router)
-        XCTAssertEqual(router.panel, .now)
+        XCTAssertEqual(router.panel, .inbox, "할 일 알림은 iPhone 처럼 결재함에서 연다"); XCTAssertTrue(router.todosRequested, "할 일까지 내려간다")
         var widget = NotificationRoute(target: .home); widget.screen = .inbox
         apply(widget, router); XCTAssertEqual(router.panel, .inbox)
         widget.screen = .chat; apply(widget, router); XCTAssertEqual(router.panel, .inbox); XCTAssertEqual(router.destination, .chat)

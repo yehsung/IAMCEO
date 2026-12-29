@@ -289,11 +289,9 @@ extension AppStore {
     }
 }
 
-#if os(iOS)
-import UIKit
-
 /// 숨·짓·한 번 하는 짓을 겹친 레이어. 그림과 감은 눈은 맨 안쪽에 함께 있어 늘 같이 움직인다.
-final class AingLifeView: UIView {
+/// 자세의 셈은 위가 0 인 좌표다. Mac 은 뷰를 뒤집어(isFlipped) 같은 셈을 그대로 쓴다.
+final class AingLifeView: LayerMotionBase {
     static let loop = "loop", blend = "blend", act = "act"
     /// 바깥부터: 한 번 하는 짓 → 가끔 하는 짓 → 숨. 셋 다 발끝이 기준점이다.
     let actor = CALayer(), player = CALayer(), breather = CALayer()
@@ -314,15 +312,27 @@ final class AingLifeView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        #if os(macOS)
+        wantsLayer = true; clipsToBounds = false; layer?.masksToBounds = false
+        layer?.addSublayer(actor)
+        #else
         isUserInteractionEnabled = false; clipsToBounds = false
-        layer.addSublayer(actor); actor.addSublayer(player); player.addSublayer(breather); breather.addSublayer(face); breather.addSublayer(eyes); actor.addSublayer(laptop)
+        layer.addSublayer(actor)
+        #endif
+        actor.addSublayer(player); player.addSublayer(breather); breather.addSublayer(face); breather.addSublayer(eyes); actor.addSublayer(laptop)
         for part in [actor, player, breather] { part.anchorPoint = CGPoint(x: 0.5, y: 1) }
         for part in [face, eyes, laptop] { part.contentsGravity = .resizeAspect; part.minificationFilter = .trilinear }
         eyes.opacity = 0; laptop.opacity = 0
+        #if os(iOS)
         // 앱이 뒤로 가면 멈추고, 돌아오면 그때의 자세부터 잇는다.
         NotificationCenter.default.addObserver(self, selector: #selector(sleepNow), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(wake), name: UIApplication.willEnterForegroundNotification, object: nil)
+        #endif
     }
+    #if os(macOS)
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    #endif
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     /// 그림을 놓는다. 표정이나 캐릭터만 바뀌면 움직임을 끊지 않는다.
@@ -391,7 +401,11 @@ final class AingLifeView: UIView {
         actor.add(track, forKey: Self.act)
     }
 
+    #if os(macOS)
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); run(again: false, joins: true) }
+    #else
     override func didMoveToWindow() { super.didMoveToWindow(); run(again: false, joins: true) }
+    #endif
     @objc private func sleepNow() { awake = false; run(again: false) }
     @objc private func wake() { awake = true; run(again: true, joins: true) }
 
@@ -463,19 +477,29 @@ extension EnvironmentValues {
     @Entry var aingStartsSoftly = false
 }
 
-private struct AingLifeSurface: UIViewRepresentable {
+private struct AingLifeSurface {
     let face: CGImage, eyes: CGImage?, laptop: CGImage?
     let size: CGFloat
     let mood: AingMood, moving: Bool, softly: Bool
     let cue: AingCue?
-    func makeUIView(context: Context) -> AingLifeView { AingLifeView() }
-    func updateUIView(_ view: AingLifeView, context: Context) {
+    @MainActor fileprivate func show(on view: AingLifeView) {
         view.dress(face: face, eyes: eyes, size: size)
         view.work(on: laptop)
         view.live(mood, moving: moving, softly: softly)
         view.follow(cue)
     }
 }
+#if os(macOS)
+extension AingLifeSurface: NSViewRepresentable {
+    func makeNSView(context: Context) -> AingLifeView { AingLifeView(frame: .zero) }
+    func updateNSView(_ view: AingLifeView, context: Context) { show(on: view) }
+}
+#else
+extension AingLifeSurface: UIViewRepresentable {
+    func makeUIView(context: Context) -> AingLifeView { AingLifeView() }
+    func updateUIView(_ view: AingLifeView, context: Context) { show(on: view) }
+}
+#endif
 
 /// 살아 있는 아잉이 한 장. 한 화면에 하나만 둔다(나머지는 움직이지 않는 SecretaryAvatar). 동작 줄이기에서는 움직이지 않는다.
 struct AingLifeAvatar: View {
@@ -593,7 +617,6 @@ struct SecretaryLife: View {
         return AingLife.dozesAfter
     }
 }
-#endif
 
 extension SecretaryCharacter {
     /// 원래 그림 위에 겹치는 감은 눈. 없는 캐릭터는 깜박이지 않는다.

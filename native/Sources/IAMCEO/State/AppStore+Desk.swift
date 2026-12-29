@@ -46,11 +46,11 @@ extension AppStore {
         let saved = navigationDefaults?.dictionary(forKey: navigationKey) ?? [:]
         if let value = saved[Self.panelPrefix + projectID] as? String {
             let open = !value.hasSuffix(Self.closedSuffix)
-            return (SidePanel(rawValue: open ? value : String(value.dropLast(Self.closedSuffix.count))) ?? .now, open)
+            return (SidePanel(rawValue: open ? value : String(value.dropLast(Self.closedSuffix.count))) ?? .aing, open)
         }
         // 세 칸이 없던 버전에서 올라왔으면 그때 보던 탭에서 한 번 정한다.
-        if saved["panelDesk"] == nil, saved["projectID"] as? String == projectID { return (Self.panel(fromTab: saved) ?? .now, true) }
-        return (.now, true)
+        if saved["panelDesk"] == nil, saved["projectID"] as? String == projectID { return (Self.panel(fromTab: saved) ?? .aing, true) }
+        return (.aing, true)
     }
 
     /// 기억한 칸을 그 창에 놓는다. 알림이 이미 칸을 정했으면 두고, 견본은 되살리지 않는다.

@@ -119,7 +119,7 @@ import XCTest
         XCTAssertEqual(desk.selectable, isMac, "Mac 은 글자를 끌어서 고른다")
         #if os(macOS)
         XCTAssertTrue(old.selectable)
-        XCTAssertEqual(desk.maxWidth, 480); XCTAssertEqual(ChatLook(desk: true, roomy: false).maxWidth, 400)
+        XCTAssertEqual(desk.maxWidth, 540); XCTAssertEqual(ChatLook(desk: true, roomy: false).maxWidth, 420)
         XCTAssertEqual(desk.gutter, 40); XCTAssertEqual(ChatLook(desk: true, roomy: false).gutter, 20)
         XCTAssertEqual([desk.groupGap, desk.betweenGroups, desk.paddingTop, desk.paddingBottom, desk.paddingHorizontal, desk.tail], [2, 12, 8, 9, 14, 7])
         XCTAssertEqual(desk.lineHeight, 1.5)
@@ -223,7 +223,7 @@ import XCTest
         defer { window.contentView = nil; window.close() }
         let first = try XCTUnwrap(editor(in: window.contentView))
         first.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-        for step in [{ router.showPanel(.inbox) }, { router.closePanel() }, { router.showPanel(.files) }, { router.showPanel(.now) }] {
+        for step in [{ router.showPanel(.inbox) }, { router.closePanel() }, { router.showPanel(.files) }, { router.showPanel(.aing) }] {
             step()
             try await Task.sleep(for: .milliseconds(30))
             window.contentView?.layoutSubtreeIfNeeded()

@@ -96,6 +96,8 @@ extension View {
 extension EnvironmentValues {
     /// 이 뷰가 든 오른쪽 칸. 칸 밖이면 nil.
     @Entry var sidePanel: SidePanel? = nil
+    /// 이 칸에서 하나를 열었을 때의 폭(자료 칸만). 목록은 늘 `SidePanel.seat` 다.
+    @Entry var panelWide: CGFloat? = nil
     /// 덮는 화면이 입력칸을 가린다(옛 화면의 서랍, 세 칸의 덮는 칸).
     @Entry var composerCovered = false
     /// 칸이 밀리는 동안. 사무실이 쉰다. 칸 쪽에만 붙인다.

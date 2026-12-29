@@ -98,7 +98,7 @@ final class SecretaryHomeTests: XCTestCase {
         XCTAssertTrue(store.todosInInbox); XCTAssertTrue(store.hasOwnerTodos)
         XCTAssertEqual(store.secretaryBadge(for: .inbox), 3); XCTAssertEqual(store.secretaryBadge(for: .inbox), store.navBadge(for: .home), "프로젝트 목록의 수와 같다")
         XCTAssertEqual(store.secretaryBadge(for: .home), 0)
-        XCTAssertEqual(store.navBadge(for: .inbox), 1, "옛 화면과 Mac 의 결재함은 결재만 센다")
+        XCTAssertEqual(store.navBadge(for: .inbox), 1, "옛 화면의 결재함은 결재만 센다")
         store.state?.todos = []; store.state?.members = []
         XCTAssertFalse(store.hasOwnerTodos); XCTAssertEqual(store.secretaryBadge(for: .inbox), 1)
         XCTAssertEqual(SecretaryHomeText.statusTitle, "상태")

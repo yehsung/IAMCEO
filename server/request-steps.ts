@@ -34,6 +34,7 @@ const WORK_TEXT_MAX = 140;
 const READ_BUDGET_MS = 2_500;
 /** 끝난 실행의 기록을 더 읽지 않는 때(끝난 뒤 늦게 덧붙는 줄을 기다린다). */
 const SETTLE_MS = 10_000;
+/** 기억해 두는 실행 수. 지금 보고 있는 요청의 것은 이보다 많아도 버리지 않는다. */
 const KEPT_RUNS = 600;
 /** Claude 가 뒤로 돌린 일을 남기고 닫은 턴(orchestrator.ts CLAUDE_BACKGROUND_REASON 과 같은 값). 그 일이 끝나면 스스로 이어서 한다. */
 const BACKGROUND = "claude_background_task";
@@ -63,12 +64,16 @@ const shown = (text: string, max = TEXT_MAX): string => clipLine(redactSecrets(t
 export class RequestSteps {
   /** 실행마다 읽은 자리. 끝난 실행은 구간이 늘지 않는 한(요청이 다시 열림) 다시 읽지 않는다. 서버가 다시 뜨면 비고, 다시 물을 때 또 읽는다. */
   private readonly reads = new Map<string, Read>();
+  /** 지금 답을 만들고 있는 요청들의 실행. 이 자리는 버리지 않는다. */
+  private readonly viewing = new Set<ReadonlySet<string>>();
 
   constructor(private readonly store: Store, private readonly logOf: (member: Member, sessionId: string) => SessionLog | null) {}
 
   async list(request: OwnerRequest, before: string | null, now = Date.now()): Promise<RequestStepsResult | null> {
-    const gathered = this.gather(request), complete = await this.read(gathered.spans, now), marks = this.marks(request, gathered);
-    const steps = this.timeline(marks, gathered, now);
+    return this.look(request, now, (gathered, complete) => this.page(request, gathered, complete, before, now));
+  }
+  private page(request: OwnerRequest, gathered: Gathered, complete: boolean, before: string | null, now: number): RequestStepsResult | null {
+    const steps = this.timeline(this.marks(request, gathered), gathered, now);
     const end = before === null ? steps.length : steps.findIndex(({ step }) => step.id === before);
     if (end < 0) return null;
     const start = Math.max(0, end - STEPS_PAGE);
@@ -80,12 +85,18 @@ export class RequestSteps {
   }
 
   async work(request: OwnerRequest, id: string, from: number, now = Date.now()): Promise<RequestWorkResult | null> {
-    const gathered = this.gather(request);
-    await this.read(gathered.spans, now);
-    const work = this.timeline(this.marks(request, gathered), gathered, now).find(({ step }) => step.kind === "work" && step.id === id)?.work;
+    const work = await this.look(request, now, gathered => this.timeline(this.marks(request, gathered), gathered, now).find(({ step }) => step.kind === "work" && step.id === id)?.work);
     if (!work) return null;
     const rows = rowsOf(work);
     return { steps: rows.slice(from, from + WORK_PAGE), next: from + WORK_PAGE < rows.length ? from + WORK_PAGE : null };
+  }
+
+  /** 이 요청의 기록을 읽고 답을 만든다. 실행이 KEPT_RUNS 보다 많은 요청도 답을 만드는 동안과 다음에 물을 때 처음부터 다시 읽지 않게, 다른 요청의 것부터 버린다. */
+  private async look<R>(request: OwnerRequest, now: number, make: (gathered: Gathered, complete: boolean) => R): Promise<R> {
+    const gathered = this.gather(request), runs = new Set(gathered.spans.map(span => span.run.runId));
+    this.viewing.add(runs);
+    try { return make(gathered, await this.read(gathered.spans, now)); }
+    finally { this.trim(); this.viewing.delete(runs); }
   }
 
   // ---- 요청에 이어진 실행 ----
@@ -141,8 +152,10 @@ export class RequestSteps {
 
   private runsOf(memberId: string, request: OwnerRequest): ExecutionJournal[] {
     const until = request.closedAt ?? "9";
+    // 요청 바로 앞의 실행도 읽는다. 그 턴이 아직 돌고 있으면 이 요청의 지시가 끼어들 수 있다.
     // 끝난 요청이면 그 뒤의 실행 하나도 읽는다(마지막 구간이 어디서 끝나는지 안다). 끝난 뒤의 실행이라 이 요청의 전달은 실리지 않는다.
-    return this.store.db.query<{ id: string }, [string, string, string]>(`SELECT run_id AS id FROM execution_journal WHERE member_id = ?1 AND created_at >= ?2
+    return this.store.db.query<{ id: string }, [string, string, string]>(`SELECT run_id AS id FROM execution_journal WHERE member_id = ?1
+        AND created_at >= COALESCE((SELECT MAX(created_at) FROM execution_journal WHERE member_id = ?1 AND created_at < ?2), ?2)
         AND created_at <= COALESCE((SELECT MIN(created_at) FROM execution_journal WHERE member_id = ?1 AND created_at > ?3), ?3) ORDER BY rowid`)
       .all(memberId, request.createdAt, until).flatMap(row => this.store.getExecutionJournal(row.id) ?? []);
   }
@@ -302,17 +315,35 @@ export class RequestSteps {
 
   private async readOne(span: Span, entry: Read, now: number): Promise<void> {
     if (covered(span, entry)) return;
-    const { run } = span, member = this.store.getMember(run.memberId), session = run.identity.sessionId, to = endOf(span);
+    const { run } = span, member = this.store.getMember(run.memberId), session = this.sessionOf(run), to = endOf(span);
     const log = member && session ? this.logOf(member, session) : null;
     const cursor = log ? await readSteps(log, span.from, to, entry.cursor) : null;
     if (cursor) entry.cursor = cursor;
-    entry.done = to !== null && now - to > SETTLE_MS ? to : null;
+    // 세션 번호를 아직 모르면 다 읽은 것이 아니다. 알게 되면 읽는다.
+    entry.done = session && to !== null && now - to > SETTLE_MS ? to : null;
+  }
+  /**
+   * 그 실행이 돈 세션. Codex 와 Gemini 는 첫 글을 넣은 뒤에야 번호가 정해져서 새 세션의 첫 실행에는 적혀 있지 않다. 같은 세대의 다음 실행,
+   * 그 세대를 마친 지난 세션, 세대가 그대로면 직원의 지금 세션 차례로 찾는다. 기록은 그 실행의 시간만 읽으므로 그사이 다른 대화로 바뀌었어도 남의 일이 섞이지 않는다.
+   */
+  private sessionOf({ runId, memberId, createdAt, identity: { sessionId, sessionGeneration } }: ExecutionJournal): string | null {
+    if (sessionId) return sessionId;
+    const { db } = this.store;
+    return db.query<{ id: string }, [string, number, string, string]>(`SELECT json_extract(terminal_identity_json, '$.sessionId') AS id FROM execution_journal
+        WHERE member_id = ? AND generation = ? AND created_at >= ? AND run_id <> ? AND json_extract(terminal_identity_json, '$.sessionId') IS NOT NULL ORDER BY created_at, rowid LIMIT 1`).get(memberId, sessionGeneration, createdAt, runId)?.id
+      ?? db.query<{ id: string }, [string, number]>("SELECT session_id AS id FROM member_session_history WHERE member_id = ? AND generation = ? AND session_id IS NOT NULL ORDER BY archived_at, rowid LIMIT 1").get(memberId, sessionGeneration)?.id
+      ?? db.query<{ id: string }, [string, number]>("SELECT session_id AS id FROM members WHERE id = ? AND session_generation = ? AND session_id IS NOT NULL").get(memberId, sessionGeneration)?.id ?? null;
   }
 
   private keep(runId: string, entry: Read): void {
     this.reads.delete(runId);
     this.reads.set(runId, entry);
-    if (this.reads.size > KEPT_RUNS) this.reads.delete(this.reads.keys().next().value!);
+  }
+  private trim(): void {
+    for (const id of this.reads.keys()) {
+      if (this.reads.size <= KEPT_RUNS) return;
+      if (![...this.viewing].some(runs => runs.has(id))) this.reads.delete(id);
+    }
   }
 
   /** 마디 사이에 한 일을 끼운다. 한 직원의 일은 그 직원의 글에서 끊고, 사이에 다른 마디가 없으면 이은 턴도 한 묶음이다. */

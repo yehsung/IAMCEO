@@ -199,6 +199,73 @@ describe("요청의 과정", () => {
     expect((await view(t, request.id)).works).toEqual([["앞의 일"]]);
   });
 
+  test("요청보다 먼저 시작한 턴에 지시가 끼어들어도 지금 하는 팀장의 이름이 보인다. 무엇을 하는지는 어느 일의 것인지 몰라 비운다", async () => {
+    const t = await secretaryOn(), worker = await withWorker(t), log = logs(t);
+    t.store.enqueue({ projectId: t.project.id, memberId: worker.id, kind: "user_message", text: "앞에 시킨 일", wake: true });
+    void t.orch.pump(worker.id);
+    await received(t, worker.id, "앞에 시킨 일");
+    await tick();
+    const request = await asked(t, "환불 버튼 넣어 주세요");
+    await given(t, worker, request.id, "환불 일");
+    const order = t.store.listPending(worker.id).find(d => d.text.includes("환불 일"))!, run = t.store.listPendingExecutions().find(one => one.memberId === worker.id)!;
+    t.store.appendExecutionDeliveries(run.runId, [order]);
+    t.store.db.query("UPDATE deliveries SET status = 'delivered', delivered_at = ? WHERE id = ?").run(stamp(), order.id);
+    await tick(); log.did(worker.id, use("Bash", { description: "섞인 일" }));
+    const now = await view(t, request.id);
+    expect(now.list.doing.map(one => one.memberId)).toEqual([worker.id]);
+    expect(now.list.doing[0]).not.toHaveProperty("last");
+    expect(JSON.stringify(now)).not.toContain("섞인");
+  });
+
+  test("Codex 와 Gemini 의 첫 턴처럼 세션 번호를 나중에 안 실행도 잔 단계를 읽는다. 끝난 뒤에 알았어도, 그 뒤 새 대화로 바뀌었어도 같다", async () => {
+    const t = await secretaryOn(), worker = await withWorker(t), log = logs(t);
+    const request = await asked(t, "환불 버튼 넣어 주세요");
+    t.runner.end(t.pm.id);
+    await given(t, worker, request.id, "환불 일");
+    await received(t, worker.id, "환불 일");
+    await tick(); log.did(worker.id, use("Bash", { description: "첫 턴의 일" })); await tick();
+    const session = t.store.requireMember(worker.id).sessionId!, steps = new RequestSteps(t.store, (m, s) => t.orch.sessionLog(m.id, s));
+    t.store.db.query("UPDATE execution_journal SET terminal_identity_json = json_set(terminal_identity_json, '$.sessionId', NULL) WHERE member_id = ?").run(worker.id);
+    t.store.db.query("UPDATE members SET session_id = NULL WHERE id = ?").run(worker.id);
+    t.runner.end(worker.id);
+    // 아직 번호를 모른다. 끝난 지 오래된 뒤에 물었어도 다 읽은 것으로 굳히지 않는다.
+    expect((await steps.list(t.orch.ownerRequest(t.project.id, request.id), null, Date.now() + 200_000))!.steps.map(step => step.kind)).not.toContain("work");
+    t.store.db.query("UPDATE members SET session_id = ? WHERE id = ?").run(session, worker.id);
+    expect((await view(t, request.id, steps)).works).toEqual([["첫 턴의 일"]]);
+    // 새 대화를 열면 직원의 번호는 바뀌고, 앞 번호는 지난 세션에 세대와 함께 남는다.
+    t.store.db.query("INSERT INTO member_session_history (id, member_id, cli, backend, session_id, generation, archived_at, reason) SELECT 'hist_t', id, cli, backend, session_id, session_generation, ?, 'fresh_session' FROM members WHERE id = ?").run(stamp(), worker.id);
+    t.store.db.query("UPDATE members SET session_id = 'other', session_generation = session_generation + 1 WHERE id = ?").run(worker.id);
+    expect((await view(t, request.id)).works).toEqual([["첫 턴의 일"]]);
+  });
+
+  test("이어진 실행이 아주 많은 요청도 최근에 한 일까지 다 보이고, 다시 물을 때 처음부터 읽지 않는다", async () => {
+    const t = await secretaryOn(), worker = await withWorker(t), log = logs(t);
+    const request = await asked(t, "큰 일 해 주세요");
+    t.runner.end(t.pm.id);
+    await given(t, worker, request.id, "큰 일");
+    await received(t, worker.id, "큰 일");
+    await tick();
+    const run = t.store.listPendingExecutions().find(one => one.memberId === worker.id)!, base = Date.parse(run.createdAt), many = 620;
+    // 첫 실행을 본떠 1초마다 하나씩 늘린다. 실행마다 한 일이 하나다.
+    t.store.db.query("UPDATE execution_journal SET phase = 'ended', started_at = created_at, ended_at = ?, result = 'success' WHERE run_id = ?").run(stamp(base + 900), run.runId);
+    const columns = t.store.db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('execution_journal')").all().map(one => one.name), own: Record<string, string> = { run_id: "?1", created_at: "?2", started_at: "?2", ended_at: "?3" };
+    const copy = t.store.db.query(`INSERT INTO execution_journal (${columns.join(", ")}) SELECT ${columns.map(name => own[name] ?? name).join(", ")} FROM execution_journal WHERE run_id = ?4`);
+    t.store.db.transaction(() => { for (let n = 1; n < many; n++) copy.run(`run_copy_${n}`, stamp(base + n * 1_000), stamp(base + n * 1_000 + 900), run.runId); })();
+    log.did(worker.id, ...Array.from({ length: many }, (_, n) => use("Bash", { description: `일 ${n}` }, base + n * 1_000 + 500)));
+    let opened = 0;
+    const steps = new RequestSteps(t.store, (m, s) => { opened++; return t.orch.sessionLog(m.id, s); }), later = base + many * 1_000 + 60_000, now = t.orch.ownerRequest(t.project.id, request.id);
+    let list = (await steps.list(now, null, later))!;
+    // 느린 기계에서는 한 번에 다 읽지 못할 수 있다. 다음에 물으면 남은 것부터 이어 읽는다.
+    for (let n = 0; n < 20 && list.total === null; n++) list = (await steps.list(now, null, later))!;
+    const work = list.steps.find(step => step.kind === "work")!;
+    expect(work.count).toBe(many);
+    expect((await steps.work(now, work.id, many - 1, later))!.steps.map(one => one.text)).toEqual([`일 ${many - 1}`]);
+    const before = opened;
+    await steps.list(now, null, later);
+    // 아직 도는 PM 의 턴만 다시 본다.
+    expect(opened - before).toBeLessThan(3);
+  }, 60_000);
+
   test("막힘 → 다시 맡김이면 풀림이 보인다", async () => {
     const t = await secretaryOn(), worker = await withWorker(t);
     logs(t);

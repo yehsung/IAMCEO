@@ -22,6 +22,10 @@ export function cardEnds<K extends "push" | "pr">(link: GitHubLink, card: Server
   };
 }
 
+/** 로그인에 workflow 권한이 없어 GitHub 이 거절했다(터미널에서 권한을 고르지 않고 로그인한 계정). 이미 연결되어 있으므로 앱에서 다시 연결해도 풀리지 않는다. */
+const NO_WORKFLOW = /without [`'"]?workflow[`'"]? scope/i;
+const WORKFLOW_HELP = ". 이 Mac 의 GitHub 로그인에 workflow 권한이 없어서다. 대표가 이 Mac 의 터미널에서 `gh auth refresh -h github.com -s workflow` 를 한 번 실행해야 풀린다고 알리고, 그 뒤에 카드를 다시 올린다";
+
 /** 올리기 전의 확인과 올리기. 올라갔으면 null, 아니면 카드의 결과. */
 export async function uploadCard<K extends "push" | "pr">(link: GitHubLink, card: ServerCard<K>, localBranch: string, ends: ReturnType<typeof cardEnds<K>>): Promise<ServerCardOutcome<K> | null> {
   const target = card.target as ServerCard<"push">["target"];
@@ -37,7 +41,7 @@ export async function uploadCard<K extends "push" | "pr">(link: GitHubLink, card
   } catch (error) { if (error instanceof ApiError) return ends.fail(error.code, error.message); throw error; }
   if (sent.state === "done") return null;
   if (sent.state === "offline") return ends.again(await link.lost(card.projectId, target.repo));
-  return sent.state === "moved" ? ends.moved(textRef("card.github_moved")) : ends.fail("github_push_failed", `${ERROR_CODES.github_push_failed.ko} (${sent.line})`);
+  return sent.state === "moved" ? ends.moved(textRef("card.github_moved")) : ends.fail("github_push_failed", `${ERROR_CODES.github_push_failed.ko} (${sent.line})${NO_WORKFLOW.test(sent.line) ? WORKFLOW_HELP : ""}`);
 }
 
 export function pushCardHandler(link: GitHubLink): ServerCardHandler<"push"> {

@@ -647,7 +647,7 @@ function toolVersionsCheck(d: DevtoolsFacts, differs: NonNullable<DevtoolsFacts[
   }
   const noGit = !d.git.installed && d.gh.installed;
   const fix = noGit ? t(lang, "터미널에서 xcode-select --install 로 git을 설치하세요.", "Install git in Terminal with xcode-select --install.")
-    : d.gh.installed && d.gh.login === "no" ? t(lang, "GitHub에서 가져오기를 쓰려면 앱의 설정에서 GitHub를 연결하거나, 터미널에서 gh auth login 으로 로그인하세요.", "To import from GitHub, connect GitHub in the app's settings, or sign in with gh auth login in Terminal.") : undefined;
+    : d.gh.installed && d.gh.login === "no" ? t(lang, "GitHub에서 가져오기를 쓰려면 새 프로젝트의 'GitHub에서 가져오기' 화면에서 연결하거나, 터미널에서 gh auth login 으로 로그인하세요.", "To import from GitHub, connect it on the Import from GitHub screen when you create a project, or sign in with gh auth login in Terminal.") : undefined;
   return { id: DOCTOR_DEVTOOLS_CHECK_ID, state: noGit ? "warn" : "ok", title: t(lang, "개발 도구", "Developer tools"), detail: tools.join(" · "), ...(fix ? { fix } : {}),
     ...(noGit ? { problem: t(lang, "git이 없어 GitHub에서 프로젝트를 가져올 수 없습니다", "Projects can't be imported from GitHub because git is missing") } : {}), ...(more.length ? { more: more.join("\n") } : {}) };
 }

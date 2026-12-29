@@ -294,6 +294,10 @@ test("GitHub 에 닿지 못하거나 거절되면 까닭을 남기고, 다시 �
   const big = await t.push(); await t.press(big);
   const why = t.notes(t.pm()).at(-1)!.text;
   expect([t.cards.get(big.id)?.errorCode, why.includes("(GitHub: File sample/big.bin is 101.00 MB; this exceeds GitHub's file size limit of 100.00 MB / GH001: Large files detected."), /Trace|failed to push|hook declined/.test(why), t.gh.tip("main")]).toEqual(["github_push_failed", true, false, old]);
+  // 로그인에 workflow 권한이 없으면 앱에서 다시 연결해도 풀리지 않는다. 권한을 더하는 길을 함께 알린다.
+  writeFileSync(receive, "#!/bin/sh\necho 'refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope' >&2\nexit 1\n");
+  const flow = await t.push(); await t.press(flow);
+  expect([t.cards.get(flow.id)?.errorCode, t.notes(t.pm()).at(-1)!.text.includes("gh auth refresh -h github.com -s workflow"), why.includes("gh auth refresh")]).toEqual(["github_push_failed", true, false]);
   rmSync(receive);
   // 답이 오기 전에 끊겼지만 실제로는 올라갔다: 다시 누르면 그대로 끝난다.
   const third = await t.push();

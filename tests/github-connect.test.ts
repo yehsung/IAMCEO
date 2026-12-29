@@ -70,7 +70,7 @@ describe("앱의 길", () => {
     expect(left > GITHUB_CONNECT_LIMITS.limitMs - 20_000 && left <= GITHUB_CONNECT_LIMITS.limitMs).toBe(true);
     // 두 번 눌러도 도는 것을 준다.
     expect([await call("POST"), await call("GET")]).toEqual([waiting, waiting]);
-    expect(t.gh.logins()).toEqual(["auth login --hostname github.com --git-protocol https --web --skip-ssh-key"]);
+    expect(t.gh.logins()).toEqual(["auth login --hostname github.com --git-protocol https --web --skip-ssh-key --scopes workflow"]);
     const env = t.gh.env().split("\n");
     expect(env.filter(line => /^(GH_TOKEN|GITHUB_TOKEN|GH_DEBUG|GH_FORCE_TTY|BROWSER|IAMCEO_\w+)=/.test(line))).toEqual([]);
     expect(env).toContain("GH_BROWSER=/usr/bin/true");

@@ -26,7 +26,8 @@ import { askedTurns } from "./turn-chain.ts";
 export const GITHUB_CONNECT_LIMITS = { startMs: 45_000, limitMs: 15 * 60_000, killMs: 2_000, keepMs: 10 * 60_000, retryMs: 1_500, skipMs: 12 * 3_600_000, closeMs: 5_000 } as const;
 export type GithubConnectTimings = { -readonly [K in keyof typeof GITHUB_CONNECT_LIMITS]?: number };
 const VERIFY_TRIES = 3, HEARD_MAX = 8 * 1024;
-const LOGIN_ARGS = ["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key"];
+/** workflow: gh 는 터미널에서 묻는 로그인에서만 이 권한을 스스로 더한다. 없으면 GitHub 이 .github/workflows 를 고친 커밋을 거절한다. */
+const LOGIN_ARGS = ["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key", "--scopes", "workflow"];
 const ACTIVE: ReadonlySet<GithubLoginPhase> = new Set(["starting", "waiting", "verifying"]);
 
 /** `gh auth login --web` 이 표준 오류에 찍는 코드와 주소(2.96.0 의 internal/authflow/flow.go). 주소 줄까지 다 와야 준다. */

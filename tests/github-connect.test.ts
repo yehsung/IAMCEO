@@ -39,6 +39,9 @@ describe("gh 가 찍은 글 읽기", () => {
     expect(of("failed to authenticate via web browser: This 'device_code' has expired. (expired_token)")).toBe("expired github.login_expired");
     expect(of("failed to authenticate via web browser: This 'device_code' has been denied. (access_denied)")).toBe("failed github.login_denied");
     expect(of('Post "https://github.com/login/device/code": dial tcp: lookup github.com: no such host')).toBe("failed github.login_offline");
+    // gh 가 15분을 스스로 다 세면 이렇게 끝난다(cli/oauth device/poller.go 의 ctx.Err()). 주소가 붙은 것은 요청 하나가 늦은 것이다.
+    expect(of("failed to authenticate via web browser: context deadline exceeded")).toBe("expired github.login_expired");
+    expect(of('failed to authenticate via web browser: Post "https://github.com/login/oauth/access_token": context deadline exceeded')).toBe("failed github.login_offline");
     expect(of("unknown flag: --skip-ssh-key")).toBe("failed github.login_old");
     expect(of("무엇인지 모를 글")).toBe("failed github.login_failed");
   });
@@ -137,6 +140,7 @@ describe("앱의 길", () => {
     const why = async (phase: "failed" | "expired" = "failed") => { t.connect.start(); const { error, code, account } = await t.phase(phase); expect([code, account]).toEqual([null, null]); await until(() => !t.gh.left().length, "프로세스가 끝남"); return error; };
     t.gh.say("deny"); expect(await why()).toBe("GitHub에서 연결을 허용하지 않았어요. 연결하려면 다시 눌러 주세요");
     t.gh.say("expire"); expect(await why("expired")).toContain("시간이 지났어요");
+    t.gh.say("timeup"); expect(await why("expired")).toContain("시간이 지났어요");
     t.gh.say("down"); expect(await why()).toContain("인터넷 연결을 확인");
     t.gh.say("broken"); expect(await why()).toBe("GitHub에 연결하지 못했어요. 다시 눌러 주세요");
     // gh 가 다른 주소를 찍으면 대표에게 보이지 않고 그만둔다.
@@ -158,6 +162,14 @@ describe("앱의 길", () => {
     t.gh.on("envok"); t.connect.start(); await t.phase("succeeded");
     t.env.PATH = "/nonexistent";
     expect(t.connect.start()).toMatchObject({ phase: "failed", error: expect.stringContaining("GitHub CLI(gh)가 없어요") });
+  });
+  test("GitHub 에 닿지 못해 로그인했는지 모르면 새로 로그인하지 않고, 맞는 토큰을 탓하지 않는다", async () => {
+    const t = await world(); t.gh.on("signed");
+    for (const how of ["offline", "limited"] as const) { t.gh.on(how); t.connect.start(); expect((await t.phase("failed")).error).toContain("GitHub에 연결하지 못했어요. Mac의 인터넷 연결을 확인"); t.gh.off(how); }
+    expect(t.gh.logins()).toEqual([]);
+    t.connect.start(); await t.phase("succeeded");
+    const env = await world({ env: { GH_TOKEN: TOKEN } }); env.gh.on("envok"); env.gh.on("offline"); env.connect.start();
+    const { error } = await env.phase("failed"); expect(error).toContain("인터넷 연결을 확인"); expect(error).not.toContain("GH_TOKEN");
   });
   test("직원의 토큰은 403 이고 아무것도 시작하지 않는다. 모르는 토큰은 401 이다", async () => {
     const t = await world(), api = await http(t), token = t.db.query<{ token: string }, [string]>("SELECT token FROM members WHERE id = ?").get(t.lead.id)!.token;
@@ -233,6 +245,56 @@ describe("카드", () => {
   });
 });
 
+describe("때가 엇갈릴 때", () => {
+  /** 서버를 끈다. 전용 브라우저가 언제 닫혔는지 적는다. */
+  const shut = async (t: Awaited<ReturnType<typeof world>>) => {
+    const from = Date.now(), at = { browser: -1, all: -1 };
+    Object.assign(t.orch, { siteBrowser: { close: async () => { at.browser = Date.now() - from; } } });
+    await t.orch.shutdown(); at.all = Date.now() - from; return at;
+  };
+  test("GitHub 의 답이 늦어도 서버를 끄는 것을 붙잡지 않고, 전용 브라우저를 닫는다", async () => {
+    const t = await world(); t.gh.slow(8); t.connect.start(); await until(() => t.gh.calls().length > 0, "계정을 물음");
+    const at = await shut(t);
+    expect([at.browser >= 0 && at.browser < 2_000, at.all < 3_000, t.connect.state()?.phase, t.gh.logins()]).toEqual([true, true, "cancelled", []]);
+  });
+  test("확인하던 중에 끄면 정한 만큼만 기다리고, 꺼진 뒤에는 카드를 건드리지 않는다", async () => {
+    const t = await world({ timings: { closeMs: 300 } }), card = t.card();
+    await until(() => t.gh.calls().length > 0, "카드를 올린 뒤의 확인"); t.connect.start(); await t.phase("waiting");
+    t.gh.slow(2); t.gh.say("allow"); await t.phase("verifying");
+    const at = await shut(t);
+    expect([at.browser >= 0 && at.browser < 250, at.all < 1_500]).toEqual([true, true]);
+    await Bun.sleep(2_500);
+    expect([t.store.requireDecision(card.id).status, t.heard(t.lead.id, DONE)]).toEqual(["open", []]);
+  });
+  test("카드를 올릴 때 이미 로그인되어 있었으면 누르지 않아도 닫히고 직원이 깬다. 앞의 확인이 아직 돌고 있어도 같다", async () => {
+    const t = await world(); t.gh.on("signed"); t.card();
+    await until(() => !t.cards().length && t.heard(t.lead.id, DONE).length === 1, "카드가 닫힘");
+    t.gh.off("signed"); t.gh.slow(0.6);
+    const asked = t.gh.calls().length; t.card(); await until(() => t.gh.calls().length > asked, "계정을 물음"); await Bun.sleep(200);
+    // 첫 확인은 '아직'을 받을 것이다. 그 사이 로그인했고 다른 직원이 낡은 답을 들고 온다.
+    t.gh.on("signed"); t.connect.ask(t.other);
+    await until(() => !t.cards().length, "카드가 닫힘");
+    expect([t.heard(t.lead.id, DONE).length, t.heard(t.other.id, DONE).length]).toEqual([2, 1]);
+  });
+  test("옛 앱의 '연결했어요'를 확인하는 사이에 연결돼도 카드가 닫히고 모두 깬다", async () => {
+    const t = await world(), card = t.card(); t.connect.ask(t.other); await until(() => t.gh.calls().length >= 1, "올린 뒤의 확인"); await Bun.sleep(300);
+    t.connect.start(); await t.phase("waiting");
+    t.gh.slow(1.5); const asked = t.gh.calls().length;
+    await t.orch.answerDecision(card.id, { choice: "done" }); await until(() => t.gh.calls().length > asked, "계정을 물음"); await Bun.sleep(200);
+    t.gh.off("slow"); t.gh.say("allow"); await t.phase("succeeded");
+    await until(() => t.store.requireDecision(card.id).githubConnect?.state === "done", "카드가 닫힘");
+    for (const { id } of [t.lead, t.other]) { await until(() => t.heard(id, DONE).length > 0, "깨움"); expect(t.heard(id, DONE)).toHaveLength(1); }
+  });
+  test("옛 앱의 답을 확인하던 중에 꺼졌다 켜지면, 이미 연결된 카드는 누르지 않아도 닫힌다", async () => {
+    const t = await world(), card = t.card(); await until(() => t.gh.calls().length >= 1, "올린 뒤의 확인"); await Bun.sleep(300);
+    t.store.answerDecision(card.id, { choice: "done" }); t.store.setDecisionStatus(card.id, "delivered");
+    t.db.query("UPDATE server_cards SET state = 'running' WHERE decision_id = ?").run(card.id);
+    t.gh.on("signed"); serverCards(t.store).recover();
+    await until(() => t.store.requireDecision(card.id).githubConnect?.state === "done", "카드가 닫힘");
+    expect(t.heard(t.lead.id, DONE)).toHaveLength(1);
+  });
+});
+
 describe("옛 앱", () => {
   test("0.5.0 앱에만 칸을 싣고, 옛 앱에는 선택지 둘의 보통 결재로 보인다. 능력 값도 같다", async () => {
     const t = await world(), api = await http(t), card = t.card(), project = t.project.id;
@@ -268,9 +330,14 @@ describe("옛 앱", () => {
 
 test("연결되면 앞에 읽어 둔 저장소 목록의 '로그인해 주세요'를 버린다", async () => {
   const t = await world(), github = new GitHub(new Folders(t.gh.dir), t.env); t.connect.onConnected(() => github.forget());
-  expect(await github.repos()).toMatchObject({ available: false, reason: "GitHub CLI(gh)로 로그인해 주세요" });
+  expect(await github.repos()).toEqual({ available: false, problem: "signed_out", reason: "GitHub CLI(gh)로 로그인해 주세요", repos: [] });
   t.gh.on("signed"); expect((await github.repos()).available).toBe(false);
-  t.connect.start(); await t.phase("succeeded"); expect(await github.repos()).toMatchObject({ available: true, repos: [] });
+  t.connect.start(); await t.phase("succeeded"); expect(await github.repos()).toEqual({ available: true, repos: [] });
+  // 연결되기 전에 시작한 읽기가 늦게 끝나도 그 답을 들고 있지 않는다.
+  t.gh.off("signed"); github.forget(); const late = github.repos(); github.forget(); t.gh.on("signed");
+  expect(await github.repos()).toMatchObject({ available: true }); await late; expect(await github.repos()).toMatchObject({ available: true });
+  // 연결로 풀리지 않는 까닭은 앱이 가를 수 있게 따로 준다.
+  t.env.PATH = "/nonexistent"; expect(await new GitHub(new Folders(t.gh.dir), t.env).repos()).toMatchObject({ available: false, problem: "not_installed" });
 });
 test("코드와 토큰은 DB·파일·서버 기록·대화·직원에게 남지 않는다", async () => {
   const logs: string[] = [], spies = (["log", "warn", "error", "info", "debug"] as const).map(k => spyOn(console, k).mockImplementation((...a: unknown[]) => { logs.push(a.map(x => x instanceof Error ? `${x.stack} ${x.message}` : typeof x === "string" ? x : JSON.stringify(x)).join(" ")); }));

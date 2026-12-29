@@ -764,13 +764,21 @@ test("0.5.0: 로그인되어 있지 않으면 도구가 대표에게 연결 카�
   // 앱이 보는 상태와 앱이 부른 조회는 카드를 더 올리지 않고 까닭을 준다.
   t.orch.github.host.now = () => Date.now() + 120_000;
   expect((await t.status()).problem).toBe("signed_out");
-  const issues = await t.http("GET", "github/issues"); expect([issues.status, (await issues.json() as { error: string }).error]).toEqual([409, "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요"]);
+  const issues = await t.http("GET", "github/issues"); expect([issues.status, (await issues.json() as { error: string }).error]).toEqual([409, "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요. 연결 버튼이 없으면 앱을 최신 버전으로 업데이트해 주세요"]);
   t.gh.set({ signedOut: false }); connect.start();
   await until(() => connect.state()?.phase === "succeeded", "연결");
   expect(t.open()).toEqual([]);
   // 앞에 읽어 둔 '로그인하지 않음'은 버린다.
   expect((await t.status()).problem).toBeNull();
   await until(() => t.notes(t.pm()).some(n => n.text.includes("GitHub 연결이 끝났다(@acme-dev)")), "총괄을 깨움");
+});
+test("0.5.0: 앞에 읽어 둔 '로그인하지 않음'으로 카드를 올렸어도, 그 사이 로그인했으면 스스로 닫고 총괄을 깨운다", async () => {
+  const t = await world({ token: false }); t.gh.set({ signedOut: true });
+  t.orch.github.host.now = () => Date.now() + 120_000;
+  expect((await t.status()).problem).toBe("signed_out");
+  t.gh.set({ signedOut: false });
+  expect((await t.tool({ action: "status" })).text).toContain("이 턴을 여기서 끝낸다");
+  await until(() => !t.open().length && t.notes(t.pm()).some(n => n.text.includes("GitHub 연결이 끝났다(@acme-dev)")), "카드가 닫히고 총괄이 깸");
 });
 test("0.5.0: 대표가 누른 카드와 맞추기도 로그인이 풀렸으면 연결 카드를 올린다. 올리기 카드는 다시 열려 연결한 뒤 누를 수 있다", async () => {
   const t = await world({ token: false, pushed: false }), card = await t.push(), connects = () => t.open().filter(d => d.githubConnect);

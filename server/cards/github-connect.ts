@@ -4,7 +4,7 @@ import { textRef } from "../../shared/server-text.ts";
 import type { GithubConnect } from "../github-connect.ts";
 import type { ServerCardHandler } from "../server-cards.ts";
 
-export function githubConnectCardHandler(connect: Pick<GithubConnect, "answered">): ServerCardHandler<"github_connect"> {
-  // 확인하던 중에 서버가 꺼졌으면 확인한 것이 없다. 다시 누르게 한다.
-  return { kind: "github_connect", run: card => connect.answered(card), recover: async () => ({ state: "changed", reason: textRef("card.site_login_restarted") }) };
+export function githubConnectCardHandler(connect: Pick<GithubConnect, "answered" | "reopened">): ServerCardHandler<"github_connect"> {
+  // 확인하던 중에 서버가 꺼졌으면 확인한 것이 없다. 카드를 다시 열고, 그사이 연결됐으면 reopened 가 끝낸다.
+  return { kind: "github_connect", run: card => connect.answered(card), recover: async () => connect.reopened(textRef("card.site_login_restarted")) };
 }

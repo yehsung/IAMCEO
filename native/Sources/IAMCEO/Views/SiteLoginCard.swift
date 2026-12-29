@@ -53,9 +53,22 @@ struct SignInCard: View {
             if let site = decision.siteLogin { SiteLoginCard(decision: decision, card: site, lockReason: lockReason) }
             else if let connect = decision.githubConnect { GitHubConnectCard(decision: decision, card: connect, lockReason: lockReason) }
         }
-        .onChange(of: decision.siteLogin?.state == .done || decision.githubConnect?.state == .done) { _, done in
-            if done { outboxAnnounce(decision.siteLogin.map { SiteLoginText.done($0.host) } ?? GitHubConnectText.connected) }
+    }
+}
+
+/// 로그인이 끝난 것을 VoiceOver 로 알린다. 결재함은 끝나는 순간 카드를 답한 카드로 갈아 끼우므로 카드 안이 아니라 그 바깥에 붙인다.
+/// 카드가 보이지 않는 동안(접힌 줄)에는 nil 을 준다. 끝난 카드를 펼친 것은 알리지 않는다.
+struct SignInAnnouncer: ViewModifier {
+    let decision: Decision?
+    func body(content: Content) -> some View {
+        content.onChange(of: Self.done(decision)) { old, now in
+            guard old == false, now == true, let decision else { return }
+            outboxAnnounce(decision.siteLogin.map { SiteLoginText.done($0.host) } ?? GitHubConnectText.connected)
         }
+    }
+    nonisolated static func done(_ decision: Decision?) -> Bool? {
+        guard let decision, decision.isSignIn else { return nil }
+        return decision.siteLogin?.state == .done || decision.githubConnect?.state == .done
     }
 }
 

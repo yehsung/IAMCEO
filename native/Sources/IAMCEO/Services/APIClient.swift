@@ -752,7 +752,10 @@ struct GitHubRepository: Codable, Sendable, Identifiable {
     var id: String { nameWithOwner }
 }
 struct GitHubRepositories: Codable, Sendable {
+    /// 목록이 없는 까닭(0.5.0). 계정 연결로 풀리는 것은 signedOut 뿐이다. 옛 서버면 없다.
+    enum Problem: String, Codable, Sendable { case notInstalled = "not_installed", signedOut = "signed_out", failed }
     let available: Bool
+    var problem: Problem? = nil
     var reason: String? = nil
     var repos: [GitHubRepository] = []
 }
@@ -760,6 +763,7 @@ extension GitHubRepositories {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         available = try values.decode(Bool.self, forKey: .available)
+        problem = (try? values.decodeIfPresent(String.self, forKey: .problem)).flatMap { $0 }.flatMap(Problem.init(rawValue:))
         reason = try values.decodeIfPresent(String.self, forKey: .reason)
         repos = try values.decodeIfPresent([GitHubRepository].self, forKey: .repos) ?? []
     }

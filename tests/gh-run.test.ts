@@ -68,10 +68,10 @@ test("목록: 로그인 확인은 출력을 버리고 목록만 읽는다. 둘 �
 });
 
 test("목록의 끝: 로그인 안 됨·목록 실패·글이 깨짐·신호로 죽음·출력이 2,000,000바이트를 넘음은 고정 글, 딱 맞으면 읽는다", async () => {
-  const failed = { available: false, reason: "저장소 목록을 불러올 수 없습니다", repos: [] };
+  const failed = { available: false, problem: "failed", reason: "저장소 목록을 불러올 수 없습니다", repos: [] };
   const big = (bytes: number) => `[ "$1" = auth ] && exit 0\nprintf '%s' '${LIST}'\n/usr/bin/head -c ${bytes - LIST.length} /dev/zero | /usr/bin/tr '\\0' ' '`;
   const cases: [string, unknown][] = [
-    ["exit 1", { available: false, reason: "GitHub CLI(gh)로 로그인해 주세요", repos: [] }],
+    ["exit 1", { available: false, problem: "signed_out", reason: "GitHub CLI(gh)로 로그인해 주세요", repos: [] }],
     [`[ "$1" = auth ] && exit 0\nprintf '%s' '${LIST}'\nexit 3`, failed],
     ['[ "$1" = auth ] && exit 0\nprintf "{broken"', failed],
     ['[ "$1" = auth ] && exit 0\nprintf "{}"', failed],
@@ -95,7 +95,7 @@ test("실행 파일 찾기: 넘겨받은 PATH 다음에 Homebrew 의 gh·/usr/bi
   const asked: unknown[] = [];
   const spy = spyOn(Bun, "which").mockImplementation(((name: string, options?: unknown) => { asked.push(options === undefined ? [name] : [name, options]); return null; }) as typeof Bun.which);
   undo.push(() => spy.mockRestore());
-  const missing = { available: false, reason: "GitHub CLI(gh)가 설치되지 않았습니다", repos: [] };
+  const missing = { available: false, problem: "not_installed" as const, reason: "GitHub CLI(gh)가 설치되지 않았습니다", repos: [] };
   expect(await new GitHub(f.folders, f.env).repos()).toEqual(missing);
   expect(asked.splice(0)).toEqual([["gh", { PATH: f.bin }]]);
   const { IAMCEO_TEST: _test, PATH: _path, ...real } = f.env;

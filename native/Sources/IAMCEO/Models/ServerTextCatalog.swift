@@ -607,7 +607,7 @@ enum ServerTextCatalog {
         case "card.github_restarted": return String(localized: "server.text.card.github_restarted", defaultValue: "올리는 중에 서버가 다시 켜져 끝내지 못했습니다. 다시 눌러 주세요. 이미 올라간 것은 다시 올리지 않습니다")
         case "github.off": return String(localized: "server.text.github.off", defaultValue: "이 프로젝트는 GitHub 연결이 꺼져 있습니다")
         case "github.not_installed": return String(localized: "server.text.github.not_installed", defaultValue: "이 Mac에 GitHub CLI(gh)나 git이 없습니다. 설치한 뒤 다시 켜 주세요")
-        case "github.signed_out": return String(localized: "server.text.github.signed_out", defaultValue: "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요")
+        case "github.signed_out": return String(localized: "server.text.github.signed_out", defaultValue: "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요. 연결 버튼이 없으면 앱을 최신 버전으로 업데이트해 주세요")
         case "github.signed_out_env": return String(localized: "server.text.github.signed_out_env", defaultValue: "GitHub에 로그인하지 않았습니다.")
         case "github.login_no_gh": return String(localized: "server.text.github.login_no_gh", defaultValue: "이 Mac에 GitHub CLI(gh)가 없어요. 설치한 뒤 다시 눌러 주세요")
         case "github.login_old": return String(localized: "server.text.github.login_old", defaultValue: "GitHub CLI(gh)가 오래된 버전이에요. 업데이트한 뒤 다시 눌러 주세요")

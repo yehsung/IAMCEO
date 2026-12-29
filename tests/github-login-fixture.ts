@@ -9,8 +9,8 @@ import { GIT_PATH } from "./fixtures/git-path.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
 export const CODE = "WDJB-MJHT", TOKEN = "gho_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234", ACCOUNT = "octo-dev";
-/** allow 허용함 · deny 거절함 · expire 코드가 만료됨 · down GitHub 에 닿지 못함 · broken 그 밖의 실패. */
-type Said = "allow" | "deny" | "expire" | "down" | "broken";
+/** allow 허용함 · deny 거절함 · expire 코드가 만료됨 · timeup gh 가 스스로 시간을 다 셈 · down GitHub 에 닿지 못함 · broken 그 밖의 실패. */
+type Said = "allow" | "deny" | "expire" | "timeup" | "down" | "broken";
 
 export function fakeGh() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-ghlogin-"))), bin = join(dir, "bin"), at = (name: string) => join(dir, name);
@@ -19,9 +19,13 @@ export function fakeGh() {
   writeFileSync(join(bin, "gh"), `#!/bin/bash
 echo "$*" >> "${at("calls")}"
 if [ "$1 $2" = "api user" ]; then
+  # 느린 답: 결과는 물은 때의 것이다.
+  signed=; [ -e "${at("signed")}" ] && signed=1
+  [ -e "${at("slow")}" ] && sleep "$(cat "${at("slow")}")"
+  [ -e "${at("limited")}" ] && { echo '{"message":"API rate limit exceeded","status":"403"}'; echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }
   [ -e "${at("offline")}" ] && { echo "error connecting to api.github.com" >&2; exit 1; }
   if [ -n "$GH_TOKEN$GITHUB_TOKEN" ] && [ ! -e "${at("envok")}" ]; then echo '{"message":"Bad credentials","status":"401"}'; echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi
-  if [ -e "${at("signed")}" ] || [ -e "${at("envok")}" ]; then echo '{"login":"${ACCOUNT}"}'; exit 0; fi
+  if [ -n "$signed" ] || [ -e "${at("envok")}" ]; then echo '{"login":"${ACCOUNT}"}'; exit 0; fi
   echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4
 fi
 if [ "$1 $2" = "auth status" ]; then [ -e "${at("signed")}" ]; exit; fi
@@ -42,6 +46,7 @@ while :; do
     deny) echo "failed to authenticate via web browser: This 'device_code' has been denied. (access_denied)" >&2; exit 1;;
     expire) echo "failed to authenticate via web browser: This 'device_code' has expired. (expired_token)" >&2; exit 1;;
     down) echo 'failed to authenticate via web browser: Post "https://github.com/login/oauth/access_token": dial tcp: lookup github.com: no such host' >&2; exit 1;;
+    timeup) echo "failed to authenticate via web browser: context deadline exceeded" >&2; exit 1;;
     broken) echo "failed to authenticate via web browser: ${TOKEN}" >&2; exit 1;;
   esac
   sleep 0.02
@@ -52,8 +57,10 @@ done
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   return {
     dir, bin,
-    on: (name: "signed" | "offline" | "envok" | "old" | "stubborn" | "mute" | "lost") => writeFileSync(at(name), ""),
+    on: (name: "signed" | "offline" | "limited" | "envok" | "old" | "stubborn" | "mute" | "lost") => writeFileSync(at(name), ""),
     off: (name: string) => rmSync(at(name), { force: true }),
+    /** 계정을 묻는 답을 늦춘다(초). */
+    slow: (seconds: number) => writeFileSync(at("slow"), String(seconds)),
     url: (value: string) => writeFileSync(at("url"), value),
     say: (value: Said | "") => writeFileSync(at("said"), value),
     calls: () => read("calls").split("\n").filter(Boolean),

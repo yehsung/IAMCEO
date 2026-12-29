@@ -3214,8 +3214,10 @@ export class Orchestrator implements OrchestratorApi {
     // 훅을 마저 돈 뒤 아무도 모르는 합치는 중 상태를 남길 수 있다(그래도 남으면 반영 일지를 기동 복구·틱이 다시 본다).
     this.github.watch.stop();
     // 로그인과 브라우저를 끄는 데 9초를 넘기지 않는다: 작업본 기다리기와 함께 돌려 감독자의 15초 안에 끝낸다.
-    const browser = briefly(Promise.all([this.siteLogins.close(), this.browserTeam?.stop(), this.github.connect.close()]).then(() => this.siteBrowser?.close()), 9_000, () => undefined).catch(e => console.warn("브라우저 끄기 실패:", (e as Error).message));
-    await Promise.all([browser, this.drainPumps(), this.drainWorktreeWork(), briefly(this.aiAuto.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
+    const browser = briefly(Promise.all([this.siteLogins.close(), this.browserTeam?.stop()]).then(() => this.siteBrowser?.close()), 9_000, () => undefined).catch(e => console.warn("브라우저 끄기 실패:", (e as Error).message));
+    // GitHub 의 답이 늦어도 브라우저 닫기가 기다리지 않게 따로 끝낸다.
+    const connect = briefly(this.github.connect.close(), 9_000, () => undefined).catch(e => console.warn("GitHub 로그인 끄기 실패:", (e as Error).message));
+    await Promise.all([browser, connect, this.drainPumps(), this.drainWorktreeWork(), briefly(this.aiAuto.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
     await Promise.all([...this.eventQueues.values()]);

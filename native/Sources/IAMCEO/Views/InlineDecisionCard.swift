@@ -282,6 +282,7 @@ struct InlineDecisionCard: View {
                     .onGeometryChange(for: Bool.self) { $0.size.height > 204 } action: { tall = $0 }
             }
         }
+        .modifier(SignInAnnouncer(decision: folded ? nil : decision))
         // 칸이 열리고 닫힐 때는 폭과 같은 순간에 움직임 없이 바뀐다.
         .transaction(value: folded) { $0.animation = nil }
         .modifier(InlineDecisionWidth(full: wide))

@@ -128,6 +128,38 @@ import XCTest
         XCTAssertNil(model.login); XCTAssertEqual(model.stage("card"), .ready)
     }
 
+    /// 그만두기가 한 번 실패한 말은 연결이 돌아오거나 다음 단계로 가면 남지 않는다.
+    func testAFailedCancelDoesNotStay() async {
+        let server = FakeGitHubLogin(login(.waiting)), model = GitHubConnectModel()
+        await model.refresh(server); model.note("card")
+        await server.fail(); await model.cancel(server, place: "card")
+        XCTAssertEqual(model.line("card")?.text, SiteLoginText.offline)
+        await model.refresh(server)
+        XCTAssertEqual(model.line("card")?.text, SiteLoginText.offline)
+        await server.set(login(.waiting)); await model.refresh(server)
+        XCTAssertEqual(model.stage("card"), .code); XCTAssertNil(model.line("card"), "연결이 돌아오면 코드를 그대로 쓸 수 있다")
+        await server.fail(); await model.cancel(server, place: "card")
+        XCTAssertNotNil(model.line("card"))
+        await server.set(login(.succeeded, account: "sample-team")); await model.refresh(server)
+        XCTAssertEqual(model.stage("card"), .done); XCTAssertNil(model.line("card"), "연결됨 위에 오류가 남지 않는다")
+    }
+
+    func testOnlyAMissingSignInOffersToConnect() throws {
+        func problem(_ json: String) throws -> GitHubRepositories.Problem? { try JSONDecoder().decode(GitHubRepositories.self, from: Data(json.utf8)).problem }
+        XCTAssertEqual(try problem(#"{"available":false,"problem":"signed_out","reason":"login","repos":[]}"#), .signedOut)
+        XCTAssertEqual(try problem(#"{"available":false,"problem":"not_installed"}"#), .notInstalled)
+        XCTAssertEqual(try problem(#"{"available":false,"problem":"failed"}"#), .failed)
+        XCTAssertNil(try problem(#"{"available":false,"problem":"later"}"#)); XCTAssertNil(try problem(#"{"available":false,"reason":"login"}"#), "옛 서버")
+    }
+
+    /// 결재함은 끝난 카드를 다른 뷰로 갈아 끼운다. 바깥에서 '아직 → 끝남'일 때만 알린다.
+    func testAnnouncesOnlyWhenTheSignInFinishes() throws {
+        XCTAssertNil(SignInAnnouncer.done(nil)); XCTAssertNil(SignInAnnouncer.done(try decision("")))
+        XCTAssertEqual(SignInAnnouncer.done(try decision(#","githubConnect":{"state":"open","account":null}"#)), false)
+        XCTAssertEqual(SignInAnnouncer.done(try decision(#","githubConnect":{"state":"done","account":"sample-team"}"#, status: "delivered", choice: "done")), true)
+        XCTAssertEqual(SignInAnnouncer.done(try decision(#","githubConnect":{"state":"closed","account":null}"#, status: "delivered", choice: "skip")), false)
+    }
+
     func testAnotherAddressIsNotOpened() async {
         let server = FakeGitHubLogin(login(.waiting, url: "https://example.com/login/device")), model = GitHubConnectModel()
         await model.refresh(server)
@@ -195,6 +227,7 @@ private actor FakeGitHubLogin: GitHubLoginService {
     }
     func cancelGitHubLogin() async throws -> GitHubLogin? {
         cancels += 1
+        if down { throw URLError(.networkConnectionLost) }
         now?.phase = .cancelled; now?.code = nil; now?.url = nil
         return now
     }

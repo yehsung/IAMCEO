@@ -44844,6 +44844,26 @@
         }
       }
     },
+    "설정은 아직 저장되지 않았어요. ‘저장’을 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your settings haven't been saved yet. Press Save again."
+          }
+        }
+      }
+    },
+    "잠시 뒤 다시 확인해 주세요. 아래에 주소를 직접 입력해도 돼요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check again in a moment. You can also enter an address below."
+          }
+        }
+      }
+    },
     "GitHub 계정을 연결해 주세요. 로그인은 GitHub 화면에서 하고, 비밀번호는 IAMCEO에 보이지 않아요." : {
       "localizations" : {
         "en" : {
@@ -55253,13 +55273,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You're not signed in to GitHub. Connect GitHub in the app"
+            "value" : "You're not signed in to GitHub. Connect GitHub in the app. If you don't see a connect button, update the app to the latest version"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요"
+            "value" : "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요. 연결 버튼이 없으면 앱을 최신 버전으로 업데이트해 주세요"
           }
         }
       }

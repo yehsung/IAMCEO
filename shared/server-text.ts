@@ -720,7 +720,7 @@ export const SERVER_TEXTS = {
   "card.github_restarted": { ko: "올리는 중에 서버가 다시 켜져 끝내지 못했습니다. 다시 눌러 주세요. 이미 올라간 것은 다시 올리지 않습니다", en: "The server restarted while pushing, so it didn't finish. Please try again. Anything already there won't be pushed twice" },
   "github.off": { ko: "이 프로젝트는 GitHub 연결이 꺼져 있습니다", en: "GitHub is turned off for this project" },
   "github.not_installed": { ko: "이 Mac에 GitHub CLI(gh)나 git이 없습니다. 설치한 뒤 다시 켜 주세요", en: "The GitHub CLI (gh) or git isn't installed on this Mac. Install it, then try again" },
-  "github.signed_out": { ko: "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요", en: "You're not signed in to GitHub. Connect GitHub in the app" },
+  "github.signed_out": { ko: "GitHub에 로그인하지 않았습니다. 앱에서 GitHub를 연결해 주세요. 연결 버튼이 없으면 앱을 최신 버전으로 업데이트해 주세요", en: "You're not signed in to GitHub. Connect GitHub in the app. If you don't see a connect button, update the app to the latest version" },
   "github.signed_out_env": { ko: "GitHub에 로그인하지 않았습니다.", en: "You're not signed in to GitHub." },
   "github.login_no_gh": { ko: "이 Mac에 GitHub CLI(gh)가 없어요. 설치한 뒤 다시 눌러 주세요", en: "The GitHub CLI (gh) isn't installed on this Mac. Install it, then try again" },
   "github.login_old": { ko: "GitHub CLI(gh)가 오래된 버전이에요. 업데이트한 뒤 다시 눌러 주세요", en: "The GitHub CLI (gh) on this Mac is out of date. Update it, then try again" },

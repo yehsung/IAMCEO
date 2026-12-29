@@ -20,7 +20,8 @@ struct GitHubConnectCard: View {
             if decision.status != "open" {
                 // running: 옛 앱에서 '연결했어요'로 답한 카드를 서버가 확인하는 짧은 동안.
                 GitHubConnectFace(stage: card.state == .done ? .done : .checking, account: card.account, keepsFoot: true)
-            } else if store.serverFeatures.githubConnect {
+            } else if store.serverFeatures.githubConnect || !store.knowsServerFeatures {
+                // 서버의 답을 아직 받지 못했으면 되는지 모른다. 같은 모습으로 두고 단추만 잠근다.
                 GitHubConnectPanel(place: decision.id, reopened: decision.reopenNote != nil, reopenNote: reopenNote, lockReason: lockReason, version: decision.updatedAt, skipping: skipping, onSkip: { askingSkip = true })
             } else {
                 GitHubConnectFace(stage: .ready, line: failure ?? .init(text: GitHubConnectText.unavailable), offersConnect: false,
@@ -93,7 +94,7 @@ private struct GitHubConnectPanel: View {
     private var model: GitHubConnectModel { store.githubConnect }
     /// iPhone 에서 GitHub 화면을 보는 동안에는 묻지 않고, 돌아오면 바로 묻는다.
     private var away: Bool { !isMac && scenePhase != .active }
-    private var locked: Bool { lockReason != nil || store.isArchive || skipping || store.api == nil }
+    private var locked: Bool { lockReason != nil || store.isArchive || skipping || store.api == nil || !store.serverFeatures.githubConnect }
     private var line: SiteLoginLine? {
         if let line = model.line(place) { return line }
         guard model.stage(place) == .ready, let reopenNote, !reopenNote.isEmpty else { return nil }
@@ -114,13 +115,13 @@ private struct GitHubConnectPanel: View {
         // 서버가 카드를 다시 열었다: 앞에 끝난 연결을 '연결됨'으로 보이지 않는다.
         .onChange(of: version) { _, _ in if reopened { model.forget(place) } }
         .task(id: watchKey) {
-            guard let api = store.api, store.connectionStatus == .connected, !away else { return }
+            guard let api = store.api, store.connectionStatus == .connected, store.serverFeatures.githubConnect, !away else { return }
             await model.watch(api, place: place)
         }
         .onChange(of: line?.text) { _, text in if let text { outboxAnnounce(text) } }
         .onChange(of: stage) { _, now in
             if now == .code { outboxAnnounce(GitHubConnectText.paste) }
-            // 대화·결재함의 카드는 카드가 끝날 때 알린다(SignInCard).
+            // 대화·결재함의 카드는 카드가 끝날 때 알린다(SignInAnnouncer).
             if now == .done, let onDone {
                 outboxAnnounce(GitHubConnectText.connected)
                 Task { await onDone() }
@@ -130,7 +131,7 @@ private struct GitHubConnectPanel: View {
 
     /// 다시 이어짐, GitHub 화면에서 돌아옴, 물어볼 간격이 바뀜.
     private var watchKey: String {
-        "\(store.connectionStatus.rawValue)|\(away)|\(version)|\(model.pollSeconds ?? 0)|\(store.api.map { "\(ObjectIdentifier($0).hashValue)" } ?? "")"
+        "\(store.connectionStatus.rawValue)|\(store.serverFeatures.githubConnect)|\(away)|\(version)|\(model.pollSeconds ?? 0)|\(store.api.map { "\(ObjectIdentifier($0).hashValue)" } ?? "")"
     }
     private func run(_ action: @escaping @MainActor (APIClient) async -> Void) {
         guard let api = store.api, !locked else { return }

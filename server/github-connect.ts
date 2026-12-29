@@ -17,12 +17,13 @@ import { githubConnectCardHandler } from "./cards/github-connect.ts";
 import { stripAnsi } from "./cli-login.ts";
 import { formatSystem } from "./delivery-text.ts";
 import { outsideEnvironment } from "./gh-run.ts";
+import { briefly } from "./orchestrator-api.ts";
 import { serverCards, type ServerCard, type ServerCardOutcome } from "./server-cards.ts";
 import { ApiError, type Store } from "./store.ts";
 import { askedTurns } from "./turn-chain.ts";
 
-/** startMs 는 코드를 받을 때까지, limitMs 는 모두, keepMs 는 끝난 뒤 앱이 결과를 읽을 수 있는 동안. */
-export const GITHUB_CONNECT_LIMITS = { startMs: 45_000, limitMs: 15 * 60_000, killMs: 2_000, keepMs: 10 * 60_000, retryMs: 1_500, skipMs: 12 * 3_600_000 } as const;
+/** startMs 는 코드를 받을 때까지, limitMs 는 모두, keepMs 는 끝난 뒤 앱이 결과를 읽을 수 있는 동안, closeMs 는 서버를 끌 때 저장된 로그인의 확인을 기다리는 동안. */
+export const GITHUB_CONNECT_LIMITS = { startMs: 45_000, limitMs: 15 * 60_000, killMs: 2_000, keepMs: 10 * 60_000, retryMs: 1_500, skipMs: 12 * 3_600_000, closeMs: 5_000 } as const;
 export type GithubConnectTimings = { -readonly [K in keyof typeof GITHUB_CONNECT_LIMITS]?: number };
 const VERIFY_TRIES = 3, HEARD_MAX = 8 * 1024;
 const LOGIN_ARGS = ["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key"];
@@ -37,9 +38,10 @@ export function readDeviceCode(output: string): { code: string; url: string } | 
 export function loginFailure(output: string): { phase: "failed" | "expired"; why: ServerTextCode } {
   const plain = stripAnsi(output);
   if (/unknown flag/i.test(plain)) return { phase: "failed", why: "github.login_old" };
-  if (/expired/i.test(plain)) return { phase: "expired", why: "github.login_expired" };
+  // 뒤의 것은 gh 가 코드의 시간을 스스로 다 센 것이다(cli/oauth device/poller.go). 요청 하나가 늦은 것에는 주소가 붙는다.
+  if (/expired/i.test(plain) || /context deadline exceeded/i.test(plain) && !/https?:\/\//i.test(plain)) return { phase: "expired", why: "github.login_expired" };
   if (/denied|cancell?ed/i.test(plain)) return { phase: "failed", why: "github.login_denied" };
-  if (/error connecting|no such host|dial tcp|timeout|timed out|network|connection/i.test(plain)) return { phase: "failed", why: "github.login_offline" };
+  if (/error connecting|no such host|dial tcp|deadline exceeded|timeout|timed out|network|connection/i.test(plain)) return { phase: "failed", why: "github.login_offline" };
   return { phase: "failed", why: "github.login_failed" };
 }
 /** gh 가 저장된 로그인보다 먼저 쓰는 환경 값의 이름. 이 값이 있으면 로그인해도 쓰이지 않는다. */
@@ -68,7 +70,10 @@ interface Session { view: GithubLogin; startedAt: number; proc: ReturnType<typeo
 export class GithubConnect {
   private session: Session | null = null;
   private closed = false;
+  /** 서버가 더 기다리지 않는다. 늦게 온 답으로 DB 를 고치지 않는다. */
+  private gone = false;
   private looking = false;
+  private lookAgain = false;
   private readonly connected: (() => void)[] = [];
   private readonly limits: Required<GithubConnectTimings>;
   constructor(private readonly port: GithubConnectPort) {
@@ -89,7 +94,7 @@ export class GithubConnect {
     const session: Session = this.session = { view: { id: `gl_${randomBytes(9).toString("hex")}`, phase: "starting", code: null, url: null, expiresAt: null, account: null, error: null }, startedAt: this.now(), proc: null, heard: "", done: Promise.resolve() };
     const gh = this.port.gh();
     if (!gh) this.end(session, "failed", textRef("github.login_no_gh"));
-    else session.done = this.run(session, gh).catch(error => { console.warn("[github-login] 로그인을 이어 가지 못했습니다:", (error as Error)?.name); this.end(session, "failed", textRef("github.login_failed")); return this.kill(session); });
+    else session.done = this.run(session, gh).catch(error => { console.warn("[github-login] 로그인을 이어 가지 못했습니다:", (error as Error)?.name); if (!this.gone) this.end(session, "failed", textRef("github.login_failed")); return this.kill(session); });
     return { ...session.view };
   }
   state(): GithubLogin | null {
@@ -102,11 +107,15 @@ export class GithubConnect {
     if (session && (session.view.phase === "starting" || session.view.phase === "waiting")) { this.end(session, "cancelled"); await this.kill(session); }
     return this.state();
   }
-  /** 서버가 끝난다. 띄운 gh 를 남기지 않는다. 이미 저장한 로그인은 확인을 마칠 때까지 기다린다(끝내지 못하면 다시 켜질 때 noticed 가 잇는다). */
+  /** 서버가 끝난다. 띄운 gh 를 남기지 않는다. 이미 저장한 로그인은 closeMs 까지만 확인을 기다린다(끝내지 못하면 다시 켜질 때 noticed 가 잇는다). */
   async close(): Promise<void> {
     this.closed = true;
     await this.cancel();
-    await this.session?.done;
+    const { session } = this;
+    if (session?.view.phase === "verifying") await briefly(session.done, this.limits.closeMs, () => undefined);
+    this.gone = true;
+    // 그만두었거나 시간이 지난 것은 끝내는 중일 수 있다.
+    if (session) await this.kill(session);
   }
 
   private set(session: Session, patch: Partial<GithubLogin>): void { session.view = { ...session.view, ...patch }; console.log(`[github-login] ${session.view.phase}`); }
@@ -136,11 +145,13 @@ export class GithubConnect {
   }
 
   private async run(session: Session, gh: string): Promise<void> {
-    const over = () => !ACTIVE.has(session.view.phase);
+    const over = () => this.gone || !ACTIVE.has(session.view.phase);
     // 터미널에서 이미 로그인했거나, 앞서 연결됐지만 확인하지 못했을 수 있다. 그러면 코드를 묻지 않는다.
     const now = await this.port.account();
     if (over()) return;
     if (now.login) return this.succeed(session, now.login);
+    // GitHub 에 닿지 못해 모르는 것이다. 이미 로그인되어 있을 수 있으니 새로 로그인하지 않는다: 다른 계정으로 허용하면 gh 의 계정이 바뀐다.
+    if (!now.out) return this.end(session, "failed", textRef("github.login_offline"));
     // gh 는 이 값이 있으면 저장된 로그인을 쓰지 않고, 로그인도 거절한다.
     const variable = tokenVariable(this.port.env);
     if (variable) return this.end(session, "failed", textRef("github.login_env", { name: variable }));
@@ -182,7 +193,9 @@ export class GithubConnect {
     if (code !== 0) { const { phase, why } = loginFailure(session.heard); return this.end(session, phase, textRef(why)); }
     for (let i = 0; i < VERIFY_TRIES; i++) {
       if (i) await Bun.sleep(this.limits.retryMs);
+      if (over()) return;
       const { login } = await this.port.account();
+      if (over()) return;
       if (login) return this.succeed(session, login);
     }
     this.end(session, "failed", textRef("github.login_unverified"));
@@ -193,7 +206,7 @@ export class GithubConnect {
   }
 
   // ---- 카드 ----
-  /** 연결이 필요한 일이 막혔다. 직원에게 줄 답 글을 돌려준다. 환경 값의 토큰이 맞지 않는 것이면 연결로 풀리지 않으므로 카드를 올리지 않고 null 이다. 대표가 누른 일이 막힌 것이면(inTurn 거짓) 전에 하지 않겠다고 했어도 다시 묻는다. */
+  /** 연결이 필요한 일이 막혔다. 부른 쪽이 본 '로그인하지 않음'은 이미 낡았을 수 있어, 카드를 올리거나 사람을 더한 뒤 계정을 한 번 더 본다(noticed). 직원에게 줄 답 글을 돌려준다. 환경 값의 토큰이 맞지 않는 것이면 연결로 풀리지 않으므로 카드를 올리지 않고 null 이다. 대표가 누른 일이 막힌 것이면(inTurn 거짓) 전에 하지 않겠다고 했어도 다시 묻는다. */
   ask(member: Member, inTurn = true): string | null {
     const { store } = this.port, cards = serverCards(store), { projectId } = member;
     if (tokenVariable(this.port.env)) return null;
@@ -202,6 +215,7 @@ export class GithubConnect {
     if (open) {
       const { memberId, waiting = [], turns = {} } = open.target, joins = member.id !== memberId && !waiting.includes(member.id), asked = inTurn ? askedTurns(store, member.id, turns) : turns;
       if (joins || asked !== turns) cards.retarget(open, { ...(joins ? { waiting: [...waiting, member.id] } : {}), turns: asked }, true);
+      this.noticed();
       return `이 Mac 이 GitHub 에 연결되어 있지 않다. 대표에게 보일 연결 카드가 이미 올라가 있다. ${wait}`;
     }
     const last = cards.list("github_connect", projectId)[0];
@@ -216,6 +230,7 @@ export class GithubConnect {
       return card;
     });
     this.port.asked(member, card, inTurn);
+    this.noticed();
     return `이 Mac 이 GitHub 에 연결되어 있지 않아 대표에게 연결 카드를 올렸다. ${wait}`;
   }
   private secretary(projectId: string, text: ServerTextRef, decisionId?: string): void {
@@ -246,18 +261,26 @@ export class GithubConnect {
   }
   /** gh 가 로그인되어 있는 것을 다른 일로 알았다(대표가 터미널에서 로그인함, 확인하던 중에 서버가 꺼짐). 열린 카드가 있으면 계정을 보고 끝낸다. */
   noticed(): void {
-    if (this.looking || this.closed || !this.port.writable() || this.session && ACTIVE.has(this.session.view.phase) || !this.openCards().length) return;
+    if (this.closed || !this.port.writable() || this.session && ACTIVE.has(this.session.view.phase) || !this.openCards().length) return;
+    // 도는 확인은 이 카드보다 먼저 물은 것이라 낡은 답을 받을 수 있다.
+    if (this.looking) { this.lookAgain = true; return; }
     this.looking = true;
-    void this.port.account().then(({ login }) => { if (login && !this.closed) this.finish(login); }).catch(error => console.warn("[github-login] 계정을 확인하지 못했습니다:", (error as Error).message)).finally(() => { this.looking = false; });
+    void this.port.account().then(({ login }) => { if (login && !this.closed) this.finish(login); }).catch(error => console.warn("[github-login] 계정을 확인하지 못했습니다:", (error as Error).message))
+      .finally(() => { this.looking = false; if (this.lookAgain) { this.lookAgain = false; this.noticed(); } });
   }
   /** 옛 앱의 '연결했어요'(cards/github-connect.ts). 그 앱에는 연결하는 화면이 없으니, 다른 길로 이미 연결됐을 때만 끝난다. */
   async answered(card: Card): Promise<ServerCardOutcome<"github_connect">> {
     const { login } = await this.port.account();
-    if (!login) return { state: "changed", reason: textRef("card.github_connect_update") };
+    if (!login) return this.reopened(textRef("card.github_connect_update"));
     this.wakeAll(card, login);
     // 이 카드는 답이 끝나며 닫힌다. 다른 프로젝트의 카드도 함께 끝낸다.
     this.finish(login);
     return { state: "done", result: { account: login } };
+  }
+  /** 카드를 다시 연다. 확인하는 동안(running)에는 연결돼도 finish 가 이 카드를 건너뛰므로, 열린 뒤에 계정을 한 번 더 본다. */
+  reopened(reason: ServerTextRef): ServerCardOutcome<"github_connect"> {
+    setImmediate(() => { try { this.noticed(); } catch (error) { console.warn("[github-login] 다시 연 카드를 확인하지 못했습니다:", (error as Error).message); } });
+    return { state: "changed", reason };
   }
   /** 프로젝트에서 GitHub 를 껐다. 열린 카드를 거두고 올린 직원에게 알린다(함께 기다리던 직원에게는 dropped 가 알린다). */
   withdraw(projectId: string): void {

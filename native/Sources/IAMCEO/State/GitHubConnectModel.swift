@@ -8,11 +8,13 @@ enum GitHubConnectStage: Equatable { case ready, starting, code, checking, done 
 
 @MainActor @Observable final class GitHubConnectModel {
     enum Work: Equatable { case start, cancel }
+    /// 화면에 말할 것 하나. during 은 그만두지 못한 로그인이다: 그 로그인이 다음 단계로 가거나 연결이 돌아오면 지난 말이 된다.
+    private struct Failure { var text: String; var during: GitHubLogin? = nil }
     private(set) var login: GitHubLogin?
     private(set) var work: Work?
     /// 다시 묻지 못했다. 도는 로그인이 있을 때만 화면에 말한다.
     private(set) var unreachable = false
-    private var failures: [String: String] = [:]
+    private var failures: [String: Failure] = [:]
     private var seen: [String: String] = [:]
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var ticket = 0
@@ -32,7 +34,7 @@ enum GitHubConnectStage: Equatable { case ready, starting, code, checking, done 
     }
     func line(_ place: String) -> SiteLoginLine? {
         if work == .start { return nil }
-        if let failure = failures[place] { return .init(tone: .failure, text: failure) }
+        if let failure = failures[place], failure.during == nil || failure.during == login { return .init(tone: .failure, text: failure.text) }
         guard let login else { return nil }
         if login.isActive {
             if unreachable { return .init(tone: .warning, text: GitHubConnectText.unreachable) }
@@ -65,7 +67,7 @@ enum GitHubConnectStage: Equatable { case ready, starting, code, checking, done 
         if login?.isActive != true { seen[place] = nil }
         failures[place] = nil
     }
-    func report(_ place: String, _ text: String?) { failures[place] = text }
+    func report(_ place: String, _ text: String?) { failures[place] = text.map { Failure(text: $0) } }
     /// 다른 서버로 바뀌었다.
     func reset() {
         ticket &+= 1
@@ -100,6 +102,7 @@ enum GitHubConnectStage: Equatable { case ready, starting, code, checking, done 
         }
     }
     private func adopt(_ next: GitHubLogin?) {
+        if unreachable { failures = failures.filter { $0.value.during == nil } }
         unreachable = false
         if login != next { login = next }
     }
@@ -134,7 +137,7 @@ enum GitHubConnectStage: Equatable { case ready, starting, code, checking, done 
             guard mine == ticket else { return }
             if !SiteLoginModel.cancelled(error) {
                 let refusal = (error as? APIError).flatMap { $0.status > 0 ? friendlyError($0.localizedDescription) : nil }
-                failures[place] = refusal ?? SiteLoginText.offline
+                failures[place] = Failure(text: refusal ?? SiteLoginText.offline, during: kind == .cancel ? login : nil)
             }
         }
         work = nil
@@ -160,6 +163,8 @@ enum GitHubConnectText {
 extension AppStore {
     /// '터미널에서 gh auth login 을 실행해 주세요' 대신 연결 단추를 보일 수 있는 서버인가.
     var offersGitHubConnect: Bool { serverFeatures.githubConnect && !isArchive }
+    /// 무엇을 할 수 있는 서버인지 답을 받았는가. 다시 붙는 동안과 마지막으로 본 상태를 보이는 동안에는 모른다.
+    var knowsServerFeatures: Bool { capabilitiesLoaded && !capabilityProbeFailed }
     /// GitHub 창과 설정에 연결 단추를 보일까. 방금 여기서 연결했으면 '✓ 연결됨'이 그 화면을 닫을 때까지 남는다.
     func connectsGitHub(_ status: GitHubStatus?, place: String) -> Bool {
         offersGitHubConnect && (status?.problem == .signedOut || githubConnect.stage(place) == .done)

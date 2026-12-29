@@ -75,6 +75,7 @@ A usage-limit card arrives in **Inbox**. If you wait, work continues on its own 
 - **A limit on one model only:** pick another model on the card, or change the staff member's model, to continue now. The same conversation continues on the new model.
 - **The 5-hour and weekly limits** are shared by every model, so the card offers no model choice. Wait and it continues on its own.
 - **Gemini (the Antigravity CLI)** has separate 5-hour and weekly limits per model group. When one group runs out, the card offers the models of a group that has not reached its limit (for example, a model in the Claude and GPT models group). The reset time is the one Antigravity reports for that group. IAMCEO does not change Antigravity's AI credits setting (continuing on credits).
+- **When the assistant's AI reaches its limit,** another AI can keep answering. You're asked the first time, and you turn it on or off with **Switch the assistant's AI automatically** under **Settings → AI models** → [Working with the assistant](getting-started.en.md#working-with-the-assistant)
 
 ### It says a model isn't available to this account
 
@@ -89,7 +90,7 @@ This appears after you downgrade your plan, switch accounts, or a model is retir
 
 The app shows a waiting banner. Nothing you sent is lost; it is delivered once the outage clears. While the server believes an AI service is down, it sends an empty check request to see whether it is back. For a Gemini (Antigravity CLI) staff member, Antigravity first retries on its own for a little over two minutes. Meanwhile that member shows "Retrying network", and if it lasts over a minute or finally fails, the same waiting banner follows.
 
-If the Mac's Wi-Fi stays connected but keeps dropping data, the server turns Wi-Fi off and on to reconnect. The app loses its connection for a few seconds and comes back. It leaves Wi-Fi alone if the Mac is on a cable or you turned Wi-Fi off yourself. If the router is fine and only the internet is down, turning Wi-Fi off and on wouldn't help, so check the router or your provider.
+If the Mac's Wi-Fi stays connected but keeps dropping data, the server turns Wi-Fi off and on to reconnect. The app loses its connection for a few seconds and comes back. It leaves Wi-Fi alone if the Mac is on a cable or you turned Wi-Fi off yourself. If the router is fine and only the internet is down, turning Wi-Fi off and on wouldn't help, so check the router or your provider. Turn this on or off with **Reconnect Wi-Fi automatically** under **Settings → Connection**.
 
 ### A delivery is left at "Delivery needs checking"
 

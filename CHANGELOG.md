@@ -7,7 +7,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
-### 0.5.0 — 준비 중
+### 0.5.0 — 2026-12-30
 
 - **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 팀, 자료, 상태, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다.
   - **오른쪽 칸이 아잉이·결재함·팀·자료·상태 다섯으로 나뉩니다.** '현황'에 섞여 있던 팀과 컴퓨터 상태가 iPhone처럼 따로 있습니다. 상태를 열면 AI 사용 한도가 맨 위에 보입니다.
@@ -15,6 +15,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **'지금' 칸 대신 iPhone과 같은 아잉이 화면이 있습니다.** 큰 아잉이 아래에 '지금 일'과 '예약'이 있습니다. 내가 할 일은 결재함, 미리 보기와 GitHub은 상태에서 봅니다.
   - **자료를 열면 오른쪽이 넓어지고, 닫으면 돌아옵니다.**
   - **기다리는 결재가 하나면 결재함에서 바로 펼쳐집니다.** 결재함에 펼친 결재는 대화에서 한 줄로 줄어 두 번 보이지 않습니다.
+  - **결재함이 iPhone처럼 '대기'와 '완료'로 나뉩니다.** 답한 결재는 '완료'에서 봅니다.
   - **단축키가 바뀌었습니다.** ⌘1~5로 칸을 고르고 ⌘6으로 입력칸에 갑니다.
   - **예전 기본 테마를 쓰던 Mac은 업데이트하면 한 번 '깔끔'으로 바뀝니다.** 예전 모습은 설정 → 일반 → 테마의 '보라 밤'에서 다시 고를 수 있습니다. 다른 테마를 쓰고 있었다면 바뀌지 않습니다.
 - **비서가 쓰는 AI의 사용 한도가 차면 다른 AI가 이어서 답합니다.** 한도가 풀리면 원래 AI로 돌아옵니다. 처음 한도가 찼을 때 그렇게 할지 한 번 묻고, 동의하면 다음부터는 묻지 않고 바꿉니다. 설정 → AI 모델의 '비서 AI 자동 전환'에서 켜고 끕니다. 앱과 Mac 서버가 모두 0.5.0이어야 합니다.
@@ -29,15 +30,15 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **'지금 상황'과 '진척'은 아잉이 화면에 있습니다.** 진척은 한 줄로 접혀 있고 누르면 펼쳐집니다.
 - **아잉이가 살아 움직입니다(iPhone).** 숨 쉬고, 눈을 깜박이고, 가끔 기웃거리거나 통통 뜁니다. 일하는 중, 내 답을 기다리는 중, 걱정될 때, 쉴 때의 움직임이 저마다 다릅니다. '동작 줄이기'를 켜면 움직이지 않습니다.
   - **크게 연 아잉이 화면을 다듬었습니다.** 더 부드럽게 펼쳐지고 끝에서 살짝 출렁입니다. 이름이 또렷하게 보이고, 하는 일을 되풀이하던 글은 뺐습니다.
+  - **아잉이를 꾸미는 화면이 따로 생겼습니다.** 큰 아잉이나 연필을 누르면 열립니다. 고르는 대로 큰 아잉이가 바로 바뀌고, 나를 부르는 이름도 여기서 정합니다.
   - **'지금 일'에서 막힌 일, 진행 중인 일, 끝난 일을 그림으로 바로 구분합니다.** 줄마다 지금 무엇을 하는지와 걸린 시간이 보이고, 아직 보지 않은 결과는 맨 위 '새 결과'에 모입니다.
   - **팀이 일하는 동안 아잉이가 노트북을 폅니다.**
 - **대화 위쪽을 지나는 글이 시계나 아잉이와 겹쳐 읽히지 않습니다(iPhone).** 위로 갈수록 흐려지며 사라집니다. 대화 사이의 시각은 '오늘 오후 3:48'처럼 날짜와 함께 보입니다.
-  - **아잉이를 꾸미는 화면이 따로 생겼습니다.** 큰 아잉이나 연필을 누르면 열립니다. 고르는 대로 큰 아잉이가 바로 바뀌고, 나를 부르는 이름도 여기서 정합니다.
 - **iPhone 앱을 누르면 빈 화면 대신 회색 아잉이가 바로 보입니다.** 아잉이와 뒤의 은은한 빛이 마지막으로 본 프로젝트의 아잉이 색으로 부드럽게 물든 다음 대화 위 제자리로 날아갑니다. 그동안 대화를 준비합니다. 화면을 누르면 바로 들어갑니다. 알림이나 위젯으로 열 때와 '동작 줄이기'를 켠 iPhone에서는 날아가지 않고 바로 내용이 보입니다.
 - **대화의 진행 카드를 누르면 그 일이 어떻게 되어 가는지 보입니다(iPhone, Mac).** 누가 지금 무엇을 하는지, 걸린 시간, 맡긴 때부터 끝날 때까지의 단계를 차례로 봅니다. 파일을 읽거나 명령을 실행한 자세한 단계는 접혀 있고 누르면 펼쳐집니다.
   - **막힌 일은 이유와 할 일이, 끝난 일은 결과가 맨 위에 있습니다.** 내가 한 말과 시킨 일의 목록은 '맡긴 내용 보기'에 있습니다.
   - **한 팀장이 여러 일을 함께 하고 있어 어느 일인지 가릴 수 없는 단계는 보이지 않습니다.** 앱과 Mac 서버가 모두 0.5.0이어야 합니다.
-- **비서의 긴 결과는 항목으로 나뉘어 보입니다(iPhone, Mac).** 제목이 둘 이상인 글은 요약과 항목 이름만 보이고, 누르면 그 항목이 열립니다. '이 항목으로 대화'를 누르면 그 항목에 답장할 수 있습니다. '전체 보기'에 원문이 그대로 있습니다.
+- **비서의 긴 결과는 항목으로 나뉘어 보입니다(iPhone, Mac).** 제목이 둘 이상인 글은 항목마다 이름과 첫 문장만 카드에 보이고, 누르면 그 항목이 열립니다. 앞의 요약과 끝의 질문은 평소처럼 말풍선으로 보입니다. '이 항목으로 대화'를 누르면 그 항목에 답장할 수 있습니다. '전체 보기'에 원문이 그대로 있습니다.
 - **위쪽 대화를 읽는 동안 비서의 새 글이 오면 첫 줄이 보입니다.** 누르면 그 글로 갑니다.
 - **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac에서 대신 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. Mac에 설치된 인증 앱이 필요한 사이트는 Mac에서 직접 로그인합니다. 비밀번호는 저장하지 않습니다. 처음 쓸 때 전용 브라우저(약 200MB)를 구글에서 한 번 받습니다.
   - **로그인한 상태는 Mac에 남아 다음에도 쓰입니다.** 모든 프로젝트가 함께 씁니다. 설정 → 일반에서 한 번에 지울 수 있습니다.
@@ -57,7 +58,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **결재에 답한 말을 새 일로 또 맡기거나, 끝난 일을 묻지 않고 되돌리던 문제를 고쳤습니다.** 아직 정하지 못했다고 한 말로 결재를 닫지도 않습니다.
 - **비서의 같은 답이 두 번 보이거나, Claude 비서의 답이 대화에 나오지 않을 때가 있던 문제를 고쳤습니다.**
 - **서버를 다시 켠 뒤 Gemini 비서에 '전달 확인 필요'가 잘못 뜨던 문제를 고쳤습니다.**
-- **다 끝난 요청이 '하는 중'에 머물던 문제를 고쳤습니다.** 요청을 취소하면 백그라운드에서 돌던 그 일의 작업도 멈추라고 전합니다.
+- **다 끝난 요청이 '진행 중'에 머물던 문제를 고쳤습니다.** 요청을 취소하면 백그라운드에서 돌던 그 일의 작업도 멈추라고 전합니다.
 - **팀 화면의 비서 아잉이가 PM과 비슷한 크기가 됐습니다.**
 
 팀
@@ -67,7 +68,9 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **무거운 빌드를 몇 개까지 돌릴지 '자동'으로 둘 수 있습니다.** 설정 → 일반의 '무거운 빌드를 차례로 돌리기'에서 고르면 CPU와 메모리가 남는 만큼 함께 돌립니다. 메모리가 12GB보다 적은 Mac에서는 처음부터 켜져 있고, 그 밖의 Mac에서는 직접 켭니다.
 - **지금 계정에서 쓸 수 없는 모델 때문에 답이 없던 문제를 고쳤습니다.** 모델을 고른 적이 없으면 쓸 수 있는 모델로 바꿔 시작하고 알려 줍니다. 직접 고른 모델은 바꾸지 않고 무엇으로 바꾸면 되는지 알려 주며, 보낸 글은 보관했다가 이어서 전합니다.
 - **Mac의 Wi-Fi가 불안정하면 서버가 껐다 켜서 다시 연결합니다.** 밖에 있어 Mac을 만질 수 없을 때도 팀이 이어서 일합니다. 유선으로 연결했거나 Wi-Fi를 직접 꺼 두었으면 건드리지 않습니다. 연결이 끊겼다 이어지기를 되풀이해도 같은 안내를 계속 보내지 않고, 밀린 전달은 팀장마다 한 번만 건수로 알립니다.
+  - **인터넷이 불안정하면 상태에서 알려 줍니다.** Wi-Fi를 껐다 켜는 것은 설정 → 연결의 'Wi-Fi 자동 재연결'에서 켜고 끕니다.
 - **로그인, 사용 한도, AI 회사 장애, 저장 공간 때문에 멈춘 팀장이 풀리는 대로 이어서 일합니다.** 무엇 때문에 멈췄는지 구분해 알려 주고, 여럿이 같은 이유로 멈춰도 한 번만 알립니다. 그 사이 팀장이 잠들었거나 서버를 다시 켰어도 하던 일을 빠뜨리지 않습니다.
+- **오류로 멈춘 PM이나 팀장이 오랫동안 다시 시작하지 못하던 문제를 고쳤습니다.** 빈 입력칸의 안내 글을 쓰다 만 글로 잘못 보고 기다리는 일이 있었습니다.
 - **AI 지침이나 훅이 바뀐 일은 합치기 전에 묻습니다.** 합치면 모든 팀장이 따르기 때문입니다. 빌드·실행 설정이 바뀌면 묻지 않고 알려 줍니다.
 - **프로젝트 폴더를 바꾸면 비서와 PM, 팀장도 새 폴더에서 일합니다.**
 - **승인 카드의 설명이 더 정확해졌습니다.** 실제로 실행되는 것과 파일이 놓이는 자리를 먼저 말합니다. 접힌 줄이 있으면 한 번 눌러 바로 허용되지 않습니다.
@@ -495,15 +498,15 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 ## English
 
-### 0.5.0 — In progress
+### 0.5.0 — 2026-12-30
 
 - **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Team, Files, Status and Settings share the same colors and cards, in dark and light.
-  - **The right side now has five panels: your assistant, Inbox, Team, Files and Status.** Your team and your Mac used to share one panel; they are now separate, as on iPhone. Status opens with your AI usage limits at the top.
+  - **The right side now has five panels: Aing, Inbox, Team, Files and Status.** Your team and your Mac used to share one panel; they are now separate, as on iPhone. Status opens with your AI usage limits at the top.
   - **Your chat no longer shifts when you switch panels.** All five are the same width, and the buttons sit right above them.
-  - **The Now panel is replaced by the same assistant screen as on iPhone.** Current work and scheduled requests sit below the large character. Your to-dos are in Inbox, and previews and GitHub are in Status.
+  - **The Now panel is replaced by the same Aing screen as on iPhone.** Now and Scheduled sit below the big Aing. Your to-dos are in Inbox, and previews and GitHub are in Status.
   - **Opening a file widens the right side; closing it brings the width back.**
-  - **A decision opened in Inbox shrinks to one line in the chat,** so you never see the same card twice.
-  - **If only one decision is waiting, the Inbox opens it for you.**
+  - **If only one decision is waiting, Inbox opens it for you.** A decision opened in Inbox shrinks to one line in the chat, so you never see the same card twice.
+  - **Inbox is split into Waiting and Done, as on iPhone.** Decisions you've answered are under Done.
   - **Keyboard shortcuts changed.** Press ⌘1–5 for the panels and ⌘6 for the message box.
   - **If your Mac used the old default theme, it switches to Clean once when you update.** To go back, choose Violet Night under Settings → General → Theme. If you were using another theme, nothing changes.
 - **When your assistant's AI reaches its usage limit, another AI keeps answering.** It goes back to the original AI when the limit resets. The first time a limit is reached, your assistant asks. If you agree, it switches without asking from then on. Turn it on or off with "Switch the assistant's AI automatically" under Settings → AI models. Both the app and the Mac server must be 0.5.0.
@@ -512,21 +515,21 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **While it's switched, your chat and project progress are sent to the company that makes that AI, and its usage limit is shared.** Only AIs you agreed to are used, in the order Gemini, Claude, Codex. Only project assistants switch. HQ, the PM and staff wait for the reset as before.
   - **If you don't switch and your assistant is paused, you're still notified right away when work finishes or gets stuck.** Your assistant doesn't repeat the same news after the limit resets.
 - **One AI is enough for everything.** Install and sign in to any one of Claude, Codex or Gemini. HQ and the PM start with an AI you can use on this Mac. If there is none, the app tells you what to install, keeps what you write and passes it on once you sign in.
-- **Status on iPhone opens with your limits and your Mac.** AI usage limits and the main computer now fit on the first screen without scrolling. A limit that is nearly used up is shown by the color of its number and bar.
+- **Status on iPhone opens with your limits and your Mac.** AI usage limits and Server Mac now fit on the first screen without scrolling. A limit that is nearly used up is shown by the color of its number and bar.
   - **Tap a limit to see exactly when it resets.** "resets in 2h" changes in place to a time like "resets Mon 12:00 PM". Tap again to go back. Limits on Mac work the same way.
   - **Your to-dos are in Inbox.** They follow the decisions, the Inbox badge counts both, and tapping a to-do notification opens them. If you have both, a line at the top shows how many of each, and tapping it takes you to the to-dos. Decision record is at the end of Inbox.
   - **Now and Progress are on the Aing screen.** Progress is a single line that opens when you tap it.
 - **Aing feels alive (iPhone).** Aing breathes, blinks, and now and then peeks around or hops. It moves differently when it's working, waiting for your answer, worried or resting. With Reduce Motion on, Aing stays still.
   - **A better Aing screen.** It opens more smoothly and settles with a small wobble. The name is easier to read, and the text that repeated what Aing is doing is gone.
+  - **Aing has its own edit page.** Tap the big Aing or the pencil to open it. The big Aing changes as you pick, and you can set what it calls you here too.
   - **Now shows at a glance what is blocked, in progress or finished.** Each row has a status icon, what is happening and how long it has taken. Results you haven't seen yet are at the top under New results.
   - **Aing opens a laptop while the team is working.**
 - **Chat text no longer runs into the clock or Aing at the top of the screen (iPhone).** It blurs and fades as it scrolls up. Times between messages now include the day, like "Today 3:48 PM".
-  - **Aing has its own edit page.** Tap the big Aing or the pencil to open it. The big Aing changes as you pick, and you can set what it calls you here too.
 - **A gray Aing is there as soon as you tap the iPhone app.** Instead of an empty screen, you see it and the soft light behind it take on the color of the Aing from the project you last had open. Then it flies to its place above the chat. The chat gets ready in the meantime. Tap the screen to go straight in. When you open the app from a notification or widget, or if Reduce Motion is on, Aing doesn't fly and the content appears right away.
 - **Tap a progress card in chat to see how the work is going (iPhone, Mac).** See who is doing what right now, how long it has taken, and each step from handoff to finish. Detailed steps, such as reading files or running commands, are folded; tap to open them.
   - **Blocked work starts with the reason and what you can do. Finished work starts with the result.** Your original message and the list of things you asked for are under Your request.
-  - **When a lead is handling several requests at once and a step can't be tied to one of them, it isn't shown.** Requires 0.5.0 on both the app and the Mac server.
-- **Long results from your assistant are split into items (iPhone, Mac).** A message with two or more headings shows its summary and the item names; tap one to open it. Tap **Talk about this item** to reply to it. **Show all** has the original text.
+  - **When a staff member is handling several requests at once and a step can't be tied to one of them, it isn't shown.** Requires 0.5.0 on both the app and the Mac server.
+- **Long results from your assistant are split into items (iPhone, Mac).** For a message with two or more headings, a card shows each item's name and first sentence; tap one to open it. The summary before the items and any question at the end stay in regular message bubbles. Tap **Talk about this item** to reply to it. **Show all** has the original text.
 - **When your assistant writes while you're reading further up, you see the first line of the message.** Tap it to go there.
 - **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac signs in for you and the work picks up again. For app approvals or QR codes, view the page and tap through it. If a site needs an authentication app installed on your Mac, sign in on the Mac itself. Your password isn't saved. The first time, your Mac downloads a separate browser (about 200 MB) from Google.
   - **You stay signed in on your Mac.** Every project shares the sign-ins. Remove them all at once under Settings → General.
@@ -546,7 +549,7 @@ Working with the assistant
 - **Fixed decision answers being passed on again as new work, and finished work being undone without asking.** Saying you haven't decided yet no longer closes a decision.
 - **Fixed the assistant's answer sometimes appearing twice, and answers from a Claude assistant sometimes not appearing in the chat.**
 - **Fixed a wrong "Delivery needs checking" notice for a Gemini assistant after the server restarts.**
-- **Fixed finished requests staying "in progress".** When you cancel a request, work still running in the background for it is told to stop too.
+- **Fixed finished requests staying under In progress.** When you cancel a request, work still running in the background for it is told to stop too.
 - **The assistant in the office is now about the same size as the PM.**
 
 Team
@@ -556,7 +559,9 @@ Team
 - **Let IAMCEO decide how many heavy builds run at once.** Choose Automatic under "Take turns with heavy builds" in Settings → General, and builds run together as far as CPU and memory allow. It's on from the start on Macs with less than 12 GB of memory; on other Macs you turn it on yourself.
 - **Fixed getting no answer when a model isn't available on your account.** If you never chose a model, IAMCEO starts with one you can use and tells you. A model you chose isn't changed. You're told what to switch to, and your message is kept and passed on afterward.
 - **If the Mac's Wi-Fi becomes unreliable, the server turns it off and on to reconnect.** The team keeps working even when you're away and can't reach the Mac. It leaves Wi-Fi alone if the Mac is on a cable or you turned Wi-Fi off yourself. If the connection keeps dropping and coming back, you no longer get the same notice over and over, and stuck deliveries are reported once per staff member with a count.
+  - **Status tells you when the internet connection is unstable.** Turn the Wi-Fi restart on or off with "Reconnect Wi-Fi automatically" under Settings → Connection.
 - **Staff who stopped because of a sign-in, a usage limit, an AI provider outage or low storage continue as soon as it clears.** You're told which one it was, and only once even if several stopped for the same reason. Nothing is lost if they went to sleep or the server restarted in between.
+- **Fixed the PM or staff staying stopped for a long time after an error.** IAMCEO sometimes mistook the hint in an empty input box for a half-written message and kept waiting.
 - **You are asked before work that changes AI instructions or hooks is merged,** because every staff member follows them after that. If build or run settings change, you're told but not asked.
 - **When you change the project folder, the assistant, PM and staff move to the new folder too.**
 - **Approval cards are more accurate.** They say first what actually runs and where files end up. If some lines are folded, one tap no longer allows it.

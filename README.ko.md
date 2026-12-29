@@ -64,7 +64,7 @@ brew install --cask yehsung/tap/iamceo
 ### 알림
 
 - **Mac:** 됩니다. Mac 앱의 설정에서 **Mac 알림**을 켭니다.
-- **iPhone:** App Store 앱에서 됩니다. 꺼져 있는 iPhone 앱을 깨울 수 있는 것은 Apple의 알림 서비스(APNs)뿐이고, App Store 앱의 알림 키는 개발자만 가집니다. 그래서 내 Mac에 자신의 키가 없으면, 서버가 알림 한 건마다 개발자가 운영하는 작은 **알림 중계**에 넘기고 중계가 Apple로 보냅니다. 중계는 푸시 토큰, 알림 종류(도구 승인이면 '지우기'·'올리기' 같은 정해진 분류, AI 도구의 새 버전 알림이면 도구 이름과 버전), 문구 언어, 무작위 ID, 유효 시각만 받고 대화 내용이나 명령·파일 이름은 받지 않으며, 받은 값을 저장하지 않습니다 → [개인정보 처리방침](PRIVACY.md), 중계 코드와 운영 방법 → [relay/README.md](relay/README.md). Mac은 iPhone에서 알림을 켠 뒤에야 중계에 처음 접속합니다. 중계를 끄려면 `~/.iamceo/config.json`에 `"pushRelay": false`를 넣고 서버를 다시 시작합니다(그러면 App Store 앱은 iPhone 알림을 받지 못합니다). 직접 빌드한 앱은 자신의 키로 보낼 수 있고, 키가 있는 Mac은 중계를 쓰지 않습니다 → [네이티브 안내](native/README.md#iphone-apns-and-signing)
+- **iPhone:** App Store 앱에서 됩니다. 꺼져 있는 iPhone 앱을 깨울 수 있는 것은 Apple의 알림 서비스(APNs)뿐이고, App Store 앱의 알림 키는 개발자만 가집니다. 그래서 내 Mac에 자신의 키가 없으면, 서버가 알림 한 건마다 개발자가 운영하는 작은 **알림 중계**에 넘기고 중계가 Apple로 보냅니다. 중계는 푸시 토큰, 알림 종류(도구 승인이면 '지우기'·'올리기' 같은 정해진 분류, AI 도구의 새 버전 알림이면 도구 이름과 버전, 비서 AI가 바뀌었다는 알림이면 바뀜·돌아옴 같은 분류와 두 AI의 이름), 문구 언어, 무작위 ID, 유효 시각만 받고 대화 내용이나 명령·파일 이름은 받지 않으며, 받은 값을 저장하지 않습니다 → [개인정보 처리방침](PRIVACY.md), 중계 코드와 운영 방법 → [relay/README.md](relay/README.md). Mac은 iPhone에서 알림을 켠 뒤에야 중계에 처음 접속합니다. 중계를 끄려면 `~/.iamceo/config.json`에 `"pushRelay": false`를 넣고 서버를 다시 시작합니다(그러면 App Store 앱은 iPhone 알림을 받지 못합니다). 직접 빌드한 앱은 자신의 키로 보낼 수 있고, 키가 있는 Mac은 중계를 쓰지 않습니다 → [네이티브 안내](native/README.md#iphone-apns-and-signing)
 - **위젯:** iPhone 잠금 화면과 홈 화면에서 Mac 상태, 지금 하는 일, AI 한도를 봅니다 → [위젯](docs/guide/iphone.md#위젯과-잠금화면034부터)
 - **알림 중계는 개발자가 무료로 운영하는 서비스입니다.** 상시 가동을 보장하지 않으며, 한도(지금은 iPhone 한 대에 하루 200건, Mac 한 대에 하루 300건)는 바뀔 수 있습니다. 바꾸거나 멈출 때는 GitHub에 미리 알립니다. 알림은 알려 주는 것일 뿐이고, 기록의 원본은 결재함과 대화입니다.
 
@@ -110,13 +110,13 @@ brew install --cask yehsung/tap/iamceo
 </table>
 <table>
 <tr>
-<td width="33%"><img src="docs/assets/mac-chat.jpg" alt="Mac 대화 화면" /><br/><b>Mac 대화</b> — 가운데는 비서와의 대화, 오른쪽은 지금 할 일</td>
+<td width="33%"><img src="docs/assets/mac-chat.jpg" alt="Mac 대화 화면" /><br/><b>Mac 대화</b> — 가운데는 비서와의 대화, 오른쪽은 지금 일과 예약을 보는 아잉이 칸</td>
 <td width="33%"><img src="docs/assets/mac-inbox.jpg" alt="Mac 결재함" /><br/><b>Mac 결재함</b> — 결정할 카드와 지난 결재</td>
 <td width="33%"><img src="docs/assets/mac-team.jpg" alt="Mac 팀 화면" /><br/><b>Mac 팀</b> — 일하는 중·쉬는 중·승인 대기 중·잠듦</td>
 </tr>
 </table>
 
-iPhone은 아잉이·결재함·팀·자료·상태 다섯 탭입니다. Mac은 왼쪽에 프로젝트, 가운데에 아잉이와의 대화가 있고, 오른쪽에는 아잉이·결재함·팀·자료·상태 가운데 하나를 엽니다. 보관한 프로젝트와 0.3.4 이하 서버의 비서 없는 프로젝트는 홈·결재함·팀·대화·자료로 나뉜 예전 화면으로 보입니다.
+iPhone은 아잉이·결재함·팀·자료·상태 다섯 탭입니다. Mac은 왼쪽에 프로젝트, 가운데에 아잉이와의 대화가 있고, 오른쪽에는 아잉이·결재함·팀·자료·상태 가운데 하나를 엽니다(⌘1~5). ⌘6을 누르면 입력칸으로 갑니다. 보관한 프로젝트와 0.3.4 이하 서버의 비서 없는 프로젝트는 홈·결재함·팀·대화·자료로 나뉜 예전 화면으로 보입니다.
 
 ### 필요할 때 쓰는 기능
 
@@ -125,7 +125,10 @@ iPhone은 아잉이·결재함·팀·자료·상태 다섯 탭입니다. Mac은 
 - **대표님에 대한 기억** — 말투와 보고받는 방식을 12개까지 적어 두고 모든 프로젝트의 비서가 함께 씁니다. 직접 보고, 고치고, 지우고, 끌 수 있습니다.
 - **바뀐 파일** — git 저장소에서 팀장이 바꾼 내용을 보고, 줄마다 의견을 남겨 돌려보냅니다.
 - **되돌리기 지점** — git 저장소에서 팀장이 바꾼 파일을 지난 지시 전으로 되돌립니다. 5MB가 넘는 파일과 커밋 기록은 되돌리지 않습니다.
-- **GitHub 연결** — 켠 프로젝트에서 카드를 눌러 브랜치나 PR을 올리고, 이슈를 팀에 맡깁니다. 이 Mac의 `gh` 로그인을 씁니다.
+- **비서 AI 자동 전환** — 비서가 쓰는 AI의 사용 한도가 차면 다른 AI가 이어서 답하고, 한도가 풀리면 돌아옵니다. 동의한 뒤에만 바꾸며, 그동안 대화는 그 AI의 회사로 갑니다.
+- **진행 카드** — 대화의 진행 카드를 누르면 누가 지금 무엇을 하는지, 맡긴 때부터 끝날 때까지의 단계를 봅니다.
+- **사이트 로그인** — 로그인이 필요한 웹 일이면 대화에 로그인 카드가 뜹니다. 비밀번호는 내 Mac의 브라우저에만 넣고 IAMCEO는 저장하지 않습니다. 전용 브라우저(약 200MB)는 처음 쓸 때 구글에서 받습니다.
+- **GitHub 연결** — 켠 프로젝트에서 카드를 눌러 브랜치나 PR을 올리고, 이슈를 팀에 맡깁니다. 이 Mac의 `gh` 로그인을 쓰고, 로그인되어 있지 않으면 대화에 뜨는 카드에서 연결합니다.
 - **미리 보기** — 팀이 켜 둔 개발 화면을 Mac 앱에서 열고, 화면에 표시해 의견을 보냅니다.
 - **추천안으로 먼저 시작** — git 프로젝트에서 켜 두면, 자기 작업 폴더에서 일하는 Claude나 Gemini 팀장이 답이 늦을 때 되돌릴 수 있는 일만 추천안대로 먼저 해 둡니다. 답하기 전에는 합치지 않습니다.
 - **일하는 중에도 메시지 전하기** — Claude 팀장이 하던 작업 하나를 끝내면 다음 보고를 기다리지 않고 메시지를 읽습니다.
@@ -188,7 +191,7 @@ flowchart LR
 | AI와 코딩 도구 | 공식 [Claude Code](https://claude.com/claude-code) · [Codex CLI](https://github.com/openai/codex) · [Antigravity CLI](https://antigravity.google/docs/getting-started) | 내 구독과 로그인을 그대로 씁니다. API 키가 필요 없고 IAMCEO 때문에 드는 요금도 없습니다. CLI에 새 기능이 나오면 그대로 따라옵니다. |
 | 터미널 세션 유지 | [herdr-core](https://github.com/herdrdev/herdr-core) | 앱을 닫거나 서버를 다시 켜도 세션이 살아 있어 일이 이어집니다. |
 | AI와 주고받기 | [MCP](https://modelcontextprotocol.io) 표준 규약 | 보고와 요청이 도구 호출로 와서 전부 기록으로 남습니다. |
-| 서버와 데이터 | [Bun](https://bun.sh) · SQLite | DB 서버를 따로 설치하지 않습니다. 데이터는 내 Mac의 폴더 하나(`~/.iamceo`: SQLite DB와 첨부 파일)에 있고, 서버가 하루에 한 번 검증한 백업을 만듭니다. 실행에 필요한 외부 패키지는 2개뿐입니다. |
+| 서버와 데이터 | [Bun](https://bun.sh) · SQLite | DB 서버를 따로 설치하지 않습니다. 데이터는 내 Mac의 폴더 하나(`~/.iamceo`: SQLite DB와 첨부 파일)에 있고, 서버가 하루에 한 번 검증한 백업을 만듭니다. 실행에 필요한 외부 패키지는 1개뿐입니다. |
 | 터미널 화면 | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | 앱 안에서 팀장의 실제 터미널을 그대로 보고 직접 칠 수 있습니다. |
 | 밖에서 접속 | [Tailscale](https://tailscale.com) | 포트를 열지 않고, 밖에서 접속할 때 중계 서버도 거치지 않습니다. 개발자가 운영하는 서버는 iPhone 알림 중계 하나뿐이며, 중계는 내 Mac에 접속할 수 없습니다. |
 | 알림 · 비밀 보관 · 상시 실행 | macOS 알림 · APNs · Keychain · launchd | macOS와 iOS가 원래 하는 방식 그대로입니다. iPhone 알림은 개발자의 중계나 자신의 키로 보냅니다 → [알림](#알림) |
@@ -245,7 +248,7 @@ iPhone에 직접 설치하려면 `native/project.yml`의 번들 ID와 팀을 자
 
 ## 감사
 
-IAMCEO는 여러 훌륭한 도구를 바탕으로 만들어졌습니다. 터미널을 붙잡아 두는 일은 [herdr-core](https://github.com/herdrdev/herdr-core)(Apache-2.0)가, 터미널 화면은 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm)(MIT)이, AI와의 연결은 [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk)(MIT)가 맡습니다. 함께 쓰는 오픈소스의 고지는 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)에 있습니다.
+IAMCEO는 여러 훌륭한 도구를 바탕으로 만들어졌습니다. 터미널을 붙잡아 두는 일은 [herdr-core](https://github.com/herdrdev/herdr-core)(Apache-2.0)가, 터미널 화면은 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm)(MIT)이, 팀의 웹 일은 [agent-browser](https://github.com/vercel-labs/agent-browser)(Apache-2.0)가 맡습니다. 함께 쓰는 오픈소스의 고지는 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)에 있습니다.
 
 ## 라이선스
 

@@ -64,7 +64,7 @@ Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh 
 ### Notifications
 
 - **Mac:** works. Turn on **Mac notifications** in the Mac app's Settings.
-- **iPhone:** works with the App Store app. Only Apple's push service (APNs) can wake an iPhone, and only the developer holds the push key for the App Store app, so when your Mac has no key of its own, your server hands each notification to a small **notification relay** run by the developer, which sends it to Apple. The relay receives only the push token, the notification type (for a tool approval, a fixed category such as "delete" or "push"; for a new version of an AI tool, its name and version), the text language, random IDs and an expiry time — never your chats, commands or file names — and does not store them → [Privacy](PRIVACY.md); its code and how it is run → [relay/README.md](relay/README.md). Your Mac contacts the relay only once you turn on notifications on an iPhone. To turn the relay off, put `"pushRelay": false` in `~/.iamceo/config.json` and restart the server (the App Store app then gets no iPhone notifications). An iPhone app you build yourself can use your own key instead; a Mac with a key never uses the relay → [native guide](native/README.md#iphone-apns-and-signing).
+- **iPhone:** works with the App Store app. Only Apple's push service (APNs) can wake an iPhone, and only the developer holds the push key for the App Store app, so when your Mac has no key of its own, your server hands each notification to a small **notification relay** run by the developer, which sends it to Apple. The relay receives only the push token, the notification type (for a tool approval, a fixed category such as "delete" or "push"; for a new version of an AI tool, its name and version; when the assistant's AI changes, a category such as "switched" or "returned" and the names of the two AIs), the text language, random IDs and an expiry time — never your chats, commands or file names — and does not store them → [Privacy](PRIVACY.md); its code and how it is run → [relay/README.md](relay/README.md). Your Mac contacts the relay only once you turn on notifications on an iPhone. To turn the relay off, put `"pushRelay": false` in `~/.iamceo/config.json` and restart the server (the App Store app then gets no iPhone notifications). An iPhone app you build yourself can use your own key instead; a Mac with a key never uses the relay → [native guide](native/README.md#iphone-apns-and-signing).
 - **Widgets:** see your Mac's state, current work and AI limits on the iPhone Lock Screen and Home Screen → [Widgets](docs/guide/iphone.en.md#widgets--lock-screen-034-and-later)
 - **The relay is a free, best-effort service.** There is no uptime guarantee, and its limits (currently 200 notifications a day per iPhone and 300 per Mac) may change; changes and any shutdown will be announced on GitHub in advance. Notifications are a nudge: the Inbox and the chat remain the record.
 
@@ -110,13 +110,13 @@ The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-u
 </table>
 <table>
 <tr>
-<td width="33%"><img src="docs/assets/en/mac-chat.jpg" alt="Chat on Mac" /><br/><b>Chat on Mac</b> — the assistant in the middle, what needs you on the right</td>
+<td width="33%"><img src="docs/assets/en/mac-chat.jpg" alt="Chat on Mac" /><br/><b>Chat on Mac</b> — the assistant in the middle, and the Aing panel with current work and schedules on the right</td>
 <td width="33%"><img src="docs/assets/en/mac-inbox.jpg" alt="Inbox on Mac" /><br/><b>Inbox on Mac</b> — cards to decide, and past ones</td>
 <td width="33%"><img src="docs/assets/en/mac-team.jpg" alt="Team on Mac" /><br/><b>Team on Mac</b> — working, idle, at an approval prompt, asleep</td>
 </tr>
 </table>
 
-The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your projects are on the left and the chat with Aing is in the middle, and the right side shows one of Aing, Inbox, Team, Files and Status. Archived projects, and projects without an assistant on a server at 0.3.4 or older, open in the earlier layout: Home, Inbox, Team, Chat and Files.
+The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your projects are on the left and the chat with Aing is in the middle, and the right side shows one of Aing, Inbox, Team, Files and Status (⌘1–5). ⌘6 takes you to the message box. Archived projects, and projects without an assistant on a server at 0.3.4 or older, open in the earlier layout: Home, Inbox, Team, Chat and Files.
 
 ### Features you can use when you need them
 
@@ -125,7 +125,10 @@ The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your p
 - **What I remember about you** — up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. You can see, edit and delete them, or turn this off.
 - **Changed files** — in a git repository, read what staff changed, comment on lines and send the comments back.
 - **Restore points** — in a git repository, restore files a staff member changed to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
-- **GitHub** — in projects where you turn it on, press a card to push a branch or open a pull request, and hand issues to the team. Uses the `gh` sign-in on your Mac.
+- **Switch the assistant's AI automatically** — when the assistant's AI reaches its usage limit, another AI keeps answering, and it goes back when the limit resets. It switches only after you agree, and while it is switched your chat goes to the company behind that AI.
+- **Progress cards** — tap a progress card in the chat to see who is doing what right now and each step from handoff to finish.
+- **Website sign-in** — when web work needs a sign-in, a card appears in the chat. Your password goes only into the browser on your Mac, and IAMCEO does not save it. A separate browser (about 200 MB) is downloaded from Google the first time it is needed.
+- **GitHub** — in projects where you turn it on, press a card to push a branch or open a pull request, and hand issues to the team. Uses the `gh` sign-in on your Mac; if you aren't signed in, connect from the card that appears in the chat.
 - **Preview** — open a screen the team is running in the Mac app, mark it up and send your feedback.
 - **Start with the recommendation** — in git projects, when you turn this on and your answer is late, Claude or Gemini staff working in their own folder start on the recommended option, but only on work that can be undone. Nothing is merged until you answer.
 - **Deliver messages while working** — a Claude staff member reads your message as soon as the current step ends, not after the whole job.
@@ -188,7 +191,7 @@ flowchart LR
 | The AI and its coding tools | The official [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/docs/getting-started) | Your own subscription and sign-in. No API key, no fee added by IAMCEO, and new CLI features arrive as soon as the CLI ships them. |
 | Holding terminals | [herdr-core](https://github.com/herdrdev/herdr-core) | Sessions stay alive when you close the app or restart the server, so work goes on. |
 | Talking to the agents | The [MCP](https://modelcontextprotocol.io) standard | Reports and requests arrive as tool calls, so everything is recorded. |
-| Server and data | [Bun](https://bun.sh) and SQLite | No database server to install. Your data sits in one folder on your Mac (`~/.iamceo`: a SQLite database and the attachments), and the server makes a verified backup of it once a day. Only two runtime packages. |
+| Server and data | [Bun](https://bun.sh) and SQLite | No database server to install. Your data sits in one folder on your Mac (`~/.iamceo`: a SQLite database and the attachments), and the server makes a verified backup of it once a day. Only one runtime package. |
 | Terminal view | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | See a staff member's real terminal inside the app, and type into it. |
 | Remote access | [Tailscale](https://tailscale.com) | No open ports and no relay for remote access. The only server the developer runs is the iPhone notification relay, which cannot reach your Mac. |
 | Notifications, secrets, always-on | macOS notifications, APNs, Keychain, launchd | The way macOS and iOS already do it. iPhone notifications use the developer's relay or your own key → [Notifications](#notifications). |
@@ -245,7 +248,7 @@ The steps for signing, notarizing and publishing the apps are in the [release pr
 
 ## Thanks
 
-IAMCEO stands on good tools. [herdr-core](https://github.com/herdrdev/herdr-core) (Apache-2.0) keeps the terminals alive, [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT) renders them, and the [MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) (MIT) connects the agents. Notices for every bundled open-source component are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+IAMCEO stands on good tools. [herdr-core](https://github.com/herdrdev/herdr-core) (Apache-2.0) keeps the terminals alive, [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT) renders them, and [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) carries out the team's web work. Notices for every bundled open-source component are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## License
 

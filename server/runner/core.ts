@@ -1558,6 +1558,11 @@ export class CoreRunner implements FullRunner {
     const state = track ? this.codexWatch.get(track)?.state : null;
     return track && state && !this.turnBusy(track) ? state : null;
   }
+  /** 이 팀장의 Claude 프로세스 번호. Claude 가 아니거나 모르면 null. */
+  claudePid(memberId: string): number | null {
+    const track = this.tracks.get(memberId);
+    return track && providerFor(track.member) === "claude" ? track.terminal.pid ?? null : null;
+  }
   /**
    * 11-16: 턴은 끝났고 Claude 가 띄운 뒤 작업 때문에만 core 가 working 인 팀장(claudeQuiet background)인가. 다른 까닭(입력 중·결과 모름·압축·
    * 정말 일하는 중)으로 바쁘면 false. 이 팀장은 입력을 받지만(isBusy false), 잠재우기·보관·CLI 바꾸기·설정 적용·압축은 그 작업을 죽이므로 하지 않는다.

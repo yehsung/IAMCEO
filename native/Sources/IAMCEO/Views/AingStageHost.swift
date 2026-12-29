@@ -5,7 +5,7 @@ import os
 // MARK: - 0.4.0 아잉이 자리에서 퍼지는 전환(iPhone 비서 틀)
 //
 // 머리의 아잉이를 누르면 아래에서 시트가 올라오는 것이 아니라 그 자리에서 화면이 퍼지며 펼쳐진다. 뒤로가기로 나간다.
-// 위에 얹은 화면 한 장을 원으로 잘라 보이고, 아잉이 한 장이 머리에서 큰 자리로 옮겨 간다. 여는 중에 닫아도 지금 자리에서 거꾸로 간다.
+// 머리의 원이 둥근 카드로 커지며 화면이 되고, 안의 이름과 목록도 카드와 같은 배율로 함께 커진다. 아잉이 한 장은 머리에서 큰 자리로 옮겨 간다. 여는 중에 닫아도 지금 자리에서 거꾸로 간다.
 // 0.5.0: 움직이는 동안 할 일을 줄인다. 매 프레임 이 화면의 몸체를 다시 셈하던 것(Animatable 뷰)을 없애고 배율·자리·투명도와 자르는 도형만 바꾼다.
 // 목록은 떠나기 전에 다 만들어 두고, 뒤 화면에 '덮였다'고 알리는 일은 다 멎은 뒤에 한다. 화면보다 큰 그림도 만들지 않는다.
 // 그래도 주 스레드가 오래 붙들리면 함께 멈춘다(재 봄). 퍼지는 동안 무거운 일을 새로 시작하지 않아야 한다.
@@ -17,7 +17,7 @@ import os
     var lifted = false
 }
 
-/// 따로 움직이는 값들. 이름과 목록은 원이 퍼진 다음에 나타나므로 저마다 제 때에 시작한다.
+/// 따로 움직이는 값들. 이름과 목록은 카드가 커지기 시작하면 곧 나타나고, 닫힐 때는 카드가 작아진 다음에 옅어진다.
 struct AingStageState: Equatable {
     /// 0 머리, 1 다 펼침. 원, 어두워지는 뒤, 아잉이의 자리와 크기.
     var reveal: CGFloat
@@ -33,7 +33,7 @@ struct AingStageState: Equatable {
     /// 손가락을 따라가거나 중간에 멈춰 찍을 때: 펼친 정도 하나에서 모두 나온다.
     init(_ p: CGFloat) {
         reveal = p; skin = AingStageMath.ramp(p, 0, 0.05)
-        name = AingStageMath.ramp(p, 0.55, 0.9); list = AingStageMath.ramp(p, 0.7, 1); chrome = AingStageMath.ramp(p, 0.75, 1)
+        name = AingStageMath.ramp(p, 0.06, 0.3); list = AingStageMath.ramp(p, 0.1, 0.36); chrome = AingStageMath.ramp(p, 0.75, 1)
     }
 }
 
@@ -151,8 +151,8 @@ struct AingStageHost: ViewModifier {
         }
         guard !fades else { state = .open; return }
         withAnimation(CEMotion.stageSkinIn) { state.skin = 1 }
-        withAnimation(CEMotion.stageFade.delay(0.15)) { state.name = 1 }
-        withAnimation(CEMotion.stageFade.delay(0.2)) { state.list = 1; state.chrome = 1 }
+        withAnimation(CEMotion.stageInkIn) { state.name = 1; state.list = 1 }
+        withAnimation(CEMotion.stageFade.delay(0.2)) { state.chrome = 1 }
         withAnimation(CEMotion.stageNameLag) { nameLag = 0 }
         withAnimation(CEMotion.stageListLag) { listLag = 0 }
         guard jelly != AingJellyState() else { withAnimation(CEMotion.stageJelly) { jelly.time = AingJelly.length }; return }
@@ -191,8 +191,8 @@ struct AingStageHost: ViewModifier {
             router.finishAingStage()
         }
         guard !fade else { return }
-        withAnimation(CEMotion.fade) { state.chrome = 0; state.list = 0; jelly.amount = 0 }
-        withAnimation(CEMotion.reduced) { state.name = 0 }
+        withAnimation(CEMotion.fade) { state.chrome = 0; jelly.amount = 0 }
+        withAnimation(CEMotion.stageInkOut) { state.name = 0; state.list = 0 }
         withAnimation(CEMotion.stageSkinOut) { state.skin = 0 }
     }
 
@@ -253,7 +253,7 @@ private struct AingStageEdge: View {
     }
 }
 
-/// 퍼지는 원. 다 펼쳐지면 자르지 않는 것과 같다(네모). 도형은 매 프레임 부르므로 가볍게 둔다.
+/// 커지는 카드. 머리의 원에서 시작해 화면이 된다. 다 펼쳐지면 자르지 않는 것과 같다(네모). 도형은 매 프레임 부르므로 가볍게 둔다.
 struct AingStageHole: Shape {
     var progress: CGFloat
     let start: CGPoint
@@ -261,8 +261,23 @@ struct AingStageHole: Shape {
     func path(in rect: CGRect) -> Path {
         let p = AingStageMath.trimmed(progress)
         guard p < 1 else { return Path(rect) }
-        let radius = AingStageMath.between(AingStageMath.seed, AingStageMath.reach(center: start, in: rect.size), p)
-        return Path(ellipseIn: CGRect(x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2))
+        return Path(roundedRect: AingStageMath.card(p, start: start, in: rect.size), cornerRadius: AingStageMath.corner(p), style: .continuous)
+    }
+}
+
+/// 카드 안의 글. 카드의 너비와 같은 배율로, 늘 아잉이 원 바로 아래에서 시작한다. 그리는 자리만 바꿔 배치는 처음부터 끝난 값이다.
+struct AingStageUnfold: GeometryEffect {
+    var progress: CGFloat
+    let start: CGPoint
+    let layout: AingStageLayout
+    var animatableData: CGFloat { get { progress } set { progress = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let p = AingStageMath.trimmed(progress)
+        guard p < 1, layout.size.width > 0 else { return ProjectionTransform() }
+        let scale = AingStageMath.card(p, start: start, in: layout.size).width / layout.size.width
+        let x = AingStageMath.between(start.x, layout.center.x, p)
+        let under = AingStageMath.between(start.y + AingStageMath.seed, layout.under, p)
+        return ProjectionTransform(CGAffineTransform(translationX: x, y: under).scaledBy(x: scale, y: scale).translatedBy(x: -layout.center.x, y: -layout.under))
     }
 }
 
@@ -317,19 +332,16 @@ private struct AingStageCanvas<Edge: View>: View {
         let whole: CGFloat = fades ? 1 : state.reveal
         ZStack(alignment: .topLeading) {
             if !fades {
-                // 원과 뒤가 같은 바탕색이라 뒤를 어둡게 해야 가장자리가 보인다. 가장자리는 선이 아니라 바깥으로 스러지는 캐릭터의 빛이다.
+                // 카드와 뒤가 같은 바탕색이라 뒤를 어둡게 해야 가장자리가 보인다. 가장자리에는 캐릭터의 빛을 가늘게 두른다(반은 카드에 가려진다).
                 Color.black.opacity(0.45 * state.reveal)
-                AingStageRim(tint: store.shownCharacter.glow)
-                    .modifier(AingStageFlight(progress: state.reveal, small: AingStageMath.seed / AingStageMath.rim,
-                                              large: AingStageMath.reach(center: start, in: layout.size) / AingStageMath.rim))
-                    .position(start)
-                    .opacity(state.skin)
+                AingStageHole(progress: state.reveal, start: start).stroke(store.shownCharacter.glow.opacity(0.4), lineWidth: 3).opacity(state.skin)
             }
             ZStack(alignment: .top) {
                 CE.bg
                 SecretaryGlow(character: store.shownCharacter)
                     .frame(width: 560, height: 440).position(x: layout.center.x, y: layout.center.y + 14)
                 AingStageView(layout: layout, name: fades ? 1 : AingStageState.kept(state.name), list: fades ? 1 : AingStageState.kept(state.list), nameLag: nameLag, listLag: listLag, space: space)
+                    .modifier(AingStageUnfold(progress: whole, start: start, layout: layout))
             }
             .clipShape(AingStageHole(progress: whole, start: start))
             .opacity(fades ? 1 : state.skin)
@@ -427,19 +439,6 @@ private struct AingPencil: View {
                 .frame(width: max(44, size), height: max(44, size)).contentShape(Circle())
         }
         .buttonStyle(AingPressStyle())
-    }
-}
-
-/// 퍼지는 원의 가장자리에서 바깥으로 스러지는 빛. 작은 크기로 한 번 그려 두고 늘인다: 화면보다 큰 그림을 만들면 여는 순간 메모리와 시간이 든다.
-private struct AingStageRim: View {
-    let tint: Color
-    var body: some View {
-        let outer = AingStageMath.rim * 1.12
-        Circle()
-            .fill(RadialGradient(stops: [.init(color: tint.opacity(0.34), location: 0), .init(color: tint.opacity(0.34), location: 1 / 1.12),
-                                         .init(color: tint.opacity(0.10), location: 0.945), .init(color: tint.opacity(0), location: 1)],
-                                 center: .center, startRadius: 0, endRadius: outer))
-            .frame(width: outer * 2, height: outer * 2)
     }
 }
 

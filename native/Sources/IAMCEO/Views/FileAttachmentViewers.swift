@@ -310,6 +310,7 @@ private struct AttachmentThumb: View {
     var gallery: GalleryState?
     @State private var source: AttachmentFile
     @State private var preview: URL?
+    @State private var waited = false
     @State private var hovering = false
 
     init(attachment: Attachment, height: CGFloat?, gallery: GalleryState? = nil) {
@@ -325,7 +326,7 @@ private struct AttachmentThumb: View {
             well(shape)
                 .overlay {
                     if let image = source.image {
-                        image.resizable().scaledToFill()
+                        image.resizable().scaledToFill().modifier(PictureReveal(active: waited))
                     } else if source.loading {
                         ProgressView().controlSize(.small)
                     } else {
@@ -363,13 +364,29 @@ private struct AttachmentThumb: View {
     }
 
     private func fetch() async {
+        // 이미 받아 둔 사진은 바로 보인다. 기다린 사진만 흐린 데서 선명해진다.
+        let began = ContinuousClock.now
+        let watch = Task { try? await Task.sleep(until: began + .milliseconds(120)); if !Task.isCancelled { waited = true } }
         await source.load(store, maxPixel: 1000)
+        watch.cancel()
         if let url = source.url { gallery?.urls[attachment.id] = url }
     }
 
     private func open() {
         guard let url = source.url else { Task { await fetch() }; return }
         if let gallery { gallery.selected = url } else { preview = url }
+    }
+}
+
+/// 기다린 사진이 흐린 색에서 선명해진다. 다 되면 흐림이 0 이라 더 그리는 것이 없다.
+private struct PictureReveal: ViewModifier {
+    let active: Bool
+    @State private var sharp = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        let soft = active && !sharp
+        content.blur(radius: soft && !reduceMotion ? 16 : 0).opacity(soft ? 0.3 : 1)
+            .onAppear { withAnimation(.easeOut(duration: 0.38)) { sharp = true } }
     }
 }
 

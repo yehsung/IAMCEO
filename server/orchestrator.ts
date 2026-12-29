@@ -151,6 +151,7 @@ import { geminiInjectDir } from "./runner/gemini-inject.ts";
 import { ProvisionalFlows, type ProvisionalAction } from "./flows/provisional.ts";
 import { provisionalBook } from "./provisional-book.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
+import { cliCommands, systemProcesses, type ProcessTable } from "./process-tree.ts";
 import { asksToCommit, buildQueueOn, flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { talksAsSecretary, turnOnHqSecretary } from "./hq-secretary.ts";
 import { Checkpoints, turnLabel } from "./checkpoints.ts";
@@ -242,6 +243,8 @@ export interface OrchestratorTimings extends RestartWakePacing {
   quickExitRetryMs: number;
   /** 새 설정으로 다시 여는 데 실패한 꺼진 직원을 다시 열어 보기까지. 두 번째 실패부터는 5배. */
   configRetryMs: number;
+  /** 0.5.0: 세션이 돌리는 명령이 있어 다시 열기를 미룬 뒤 다시 보기까지. */
+  commandsHoldMs: number;
   /** 0.2.8: 로그인 뒤 멈춘 팀장을 그 자리에서 다시 열지 못했을 때 다시 해 보는 간격. 없으면 30초. */
   accountReopenRetryMs?: number;
   /** 0.5.0: 계정은 그대로인데 로그인 오류로 멈춘 팀장을 다시 열어 보는 간격들(그 수만큼만 해 본다). 기본 30분·1시간·2시간. */
@@ -301,6 +304,7 @@ const DEFAULT_TIMINGS: OrchestratorTimings = {
   quickExitMs: 60_000,
   quickExitRetryMs: 10 * 60_000,
   configRetryMs: 60_000,
+  commandsHoldMs: 60_000,
   writeSettleMs: 30_000,
   engineUnresponsiveMs: 60_000,
   blockedNoticeMs: 5000,
@@ -361,6 +365,8 @@ export interface OrchestratorDeps {
   loginState?: ((provider: CliProvider) => LoginState) | null;
   /** 0.3.0: 저장 공간 읽기(작업본 15GiB 하한). 없으면 doctor.probeDisk. 시험은 넉넉한 값을 넘긴다. */
   disk?: (path: string) => DiskFacts | null;
+  /** 0.5.0: 다시 열기 전에 세션이 돌리는 명령을 보는 곳. 운영 조립(createOrchestrator)만 넣는다. 없으면 보지 않는다. */
+  processes?: Pick<ProcessTable, "list">;
   /** 0.5.0: 이 Mac 의 크기와 여유(mac-load.ts). 시험이 정해 준다. */
   macMeter?: MacMeter;
   /** 0.3.0: 작업본 쓰기 허용 판정에 쓰는 환경(IAMCEO_WORKTREE_WRITES). 없으면 process.env. */
@@ -519,6 +525,8 @@ interface Runtime {
   holdUntil: number;
   /** 새 설정으로 다시 열기를 포기한 설정. 설정이 또 바뀌면 다시 시도한다. */
   configGaveUp: string | null;
+  /** 0.5.0: 세션이 돌리는 명령이 있어 이 시각까지 다시 열기를 미룬다(전달은 받는다). */
+  commandsHeldUntil?: number;
   /**
    * 0.2.14: 계정이 바뀌어 지금 다시 열려던 팀장(한도·로그인 오류로 멈춤)이 일하는 중(뒤 작업 포함)이라 그 자리의 재시도로 열지 못했다.
    * 쉬는 중이 되면(onStatus idle) 한 번 더 연다(reopenForAccount 가 아직 그 까닭이 남았는지 다시 본다). 메모리에만 있다.
@@ -728,7 +736,7 @@ export interface AssemblyOverrides {
   runner?: Partial<CoreRunnerOptions>;
   /** CoreRunner 의 간격·제한 시간. 저장소 포트(recoveryStore·compactStore·repair·quiescence)는 덮어쓸 수 없다. */
   runnerDeps?: Omit<CoreRunnerDeps, "recoveryStore" | "compactStore" | "repair" | "quiescence">;
-  orchestrator?: Pick<OrchestratorDeps, "agentTools" | "timings" | "notifier" | "providerHomes" | "apiRecovery" | "serverUrl" | "geminiModels" | "loginState" | "secretaryAlways">;
+  orchestrator?: Pick<OrchestratorDeps, "agentTools" | "timings" | "notifier" | "providerHomes" | "apiRecovery" | "serverUrl" | "geminiModels" | "loginState" | "secretaryAlways" | "processes">;
 }
 
 /**
@@ -761,7 +769,7 @@ export function createOrchestrator(config: Config, store: Store, overrides: Asse
     // still be running; see Orchestrator.dispatchQuiescence for when it is over.
     quiescence: (memberId, dispatch) => orchestrator?.dispatchQuiescence(memberId, dispatch) ?? { originalWrite: dispatch.transportState === "rejected" ? "rejected" : dispatch.transportState === "accepted" ? "settled" : "unresolved", externalInput: null },
   }));
-  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), loginState, siteLogin: siteBrowser(config, store), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
+  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), processes: systemProcesses, loginState, siteLogin: siteBrowser(config, store), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
   return orchestrator;
 }
 
@@ -955,6 +963,7 @@ export class Orchestrator implements OrchestratorApi {
   constructor(deps: OrchestratorDeps) {
     // config.home 으로 Gemini 모델 캐시의 자리(<home>/cache/gemini-models.json)가 정해진다.
     this.models = new ModelCatalogReader(deps.config);
+    this.processes = deps.processes;
     this.geminiModels = deps.geminiModels ?? null;
     this.geminiQuota = deps.geminiQuota ?? null;
     this.store = deps.store;
@@ -6652,7 +6661,7 @@ export class Orchestrator implements OrchestratorApi {
     // 뒤 작업만 남은 Claude(핫픽스 C)는 전달은 받지만, 다시 열거나(설정 적용) 압축하면 그 작업이 죽거나 끝을 확인할 수 없다. 그 작업이 끝난 뒤로 미룬다.
     // 0.2.11: 백그라운드 터미널이 남은 Codex 0.172(쉬는 중)도 다시 열면 그 프로그램이 죽는다. 설정 적용(새 판 적용 포함)만 미룬다(압축은 프로세스를 끝내지 않는다).
     const lingering = this.claudeLingering(member);
-    const reopenHeld = lingering || this.codexIdleLingering(member) !== null;
+    const reopenHeld = lingering || this.codexIdleLingering(member) !== null || (rt.commandsHeldUntil ?? 0) > Date.now();
     // 쉬는 동안 바뀐 설정을 먼저 맞춘다. 일을 넣고 나면 턴이 끝날 때까지 못 맞춘다.
     // 0.3.2 점검: 할 일이 없는 세션은 한 번에 CONFIG_REOPEN_LIMIT 개까지만 다시 연다. 직급 기본 모델 하나를 바꿨을 때 쉬는 팀장 수십 명이
     // 한꺼번에 닫혔다 열려 Mac 이 멎을 만큼 무거웠다. 깨우는 글이 기다리면 줄을 서지 않는다. 앞 세션이 끝나면 다음을 민다.
@@ -7222,8 +7231,28 @@ export class Orchestrator implements OrchestratorApi {
     return !!seen && seen.state === null && (seen.turn ?? 0) === 0;
   }
 
+  /**
+   * 0.5.0(12-29): 이 세션이 돌리는 명령이 있는가. 다시 열면 그 명령이 죽는다. claudeLingering 은 화면을 본 뒤에만 알아, 서버가 막 떠서
+   * 새 판의 설정을 맞출 때는 비어 있었다(쉬는 세션 열이 다시 열리며 감시 명령이 죽었다). 목록을 읽지 못하면 예전처럼 연다.
+   */
+  private async commandsRunning(cli: number): Promise<boolean> {
+    const list = await this.processes!.list();
+    return !!list && cliCommands(list, cli).length > 0;
+  }
+  private claudePid(member: Member): number | null {
+    const runner = this.runners.get(this.backendOf(member));
+    return runner instanceof CoreRunner ? runner.claudePid(member.id) : null;
+  }
+
   /** 쉬는 세션을 새 설정으로 다시 연다(같은 대화를 이어 띄운다). 이번 전달을 그대로 이어가도 되면 true. */
   private async syncConfig(member: Member, rt: Runtime): Promise<boolean> {
+    const cli = this.processes ? this.claudePid(member) : null;
+    // 볼 것이 없으면 기다리지 않는다(펌프가 한 박자 늦어지면 잠재우기와 순서가 바뀐다).
+    if (cli && await this.commandsRunning(cli)) {
+      rt.commandsHeldUntil = Date.now() + this.timings.commandsHoldMs;
+      setTimeout(() => { if (!this.closed) void this.pump(member.id); }, this.timings.commandsHoldMs + 10).unref?.();
+      return true;
+    }
     const want = this.desiredConfig(member);
     // Gemini(Antigravity CLI)는 첫 글을 받을 때 대화를 만든다: 그 전에는 대화 id 가 없는 것이 정상이고 잃을 대화도 없다. 미뤄 두면 첫 지시가
     // 옛 설정으로 돌고, id 를 안 뒤에도 재우고 깨우기 전까지 적용되지 않는다. 아래의 같은 길로 지금 다시 띄운다(이어 열 대화가 없어 새 세션이다).
@@ -7930,6 +7959,7 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /** 새 설정으로 다시 여는 중인 세션과 차례를 기다리는 세션(할 일이 없는 것만 기다린다). */
+  private readonly processes: OrchestratorDeps["processes"];
   private readonly configReopening = new Set<string>();
   private readonly configQueue = new Set<string>();
 

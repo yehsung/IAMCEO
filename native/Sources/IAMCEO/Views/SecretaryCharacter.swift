@@ -338,29 +338,96 @@ struct ChatArrivalEffect: ViewModifier {
     /// 새 글 목록. 답 줄처럼 늘 떠오르는 것은 없다(nil).
     private let arrivals: ChatArrivals?
     @State private var shown: Bool
+    /// 이 행은 말풍선이 저마다 커지며 나타난다(ChatBubbleUnfold). 행 전체는 움직이지 않는다. 처음 만든 때의 값을 끝까지 쓴다.
+    @State private var unfolds: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(id: String, mine: Bool, in arrivals: ChatArrivals) {
+    init(id: String, mine: Bool, unfolds: Bool = false, in arrivals: ChatArrivals) {
         self.id = id; self.mine = mine; self.arrivals = arrivals
         _shown = State(initialValue: !arrivals.contains(id))
+        _unfolds = State(initialValue: unfolds && arrivals.contains(id))
     }
     /// 처음 보일 때 늘 떠오른다.
     init() {
         id = ""; mine = false; arrivals = nil
         _shown = State(initialValue: false)
+        _unfolds = State(initialValue: false)
     }
 
     func body(content: Content) -> some View {
-        let still = shown || reduceMotion
+        let grows = unfolds && !reduceMotion, still = shown || reduceMotion || grows
         content
+            .environment(\.chatUnfolds, grows)
             // 투명도는 커지는 움직임보다 먼저 끝난다: 답을 기다리던 말풍선이 사라진 자리가 비어 보이지 않게.
-            .animation(.easeOut(duration: 0.12)) { $0.opacity(shown ? 1 : mine || reduceMotion ? 0 : 0.6) }
+            .animation(.easeOut(duration: 0.12)) { $0.opacity(shown || grows ? 1 : mine || reduceMotion ? 0 : 0.6) }
             .scaleEffect(still ? 1 : mine ? 0.94 : 0.9, anchor: mine ? .bottomTrailing : .topLeading)
             .offset(y: still ? 0 : mine ? 26 : 0)
             .onAppear {
                 guard !shown else { return }
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.22)) { shown = true }
                 arrivals?.finish(id)
+            }
+    }
+}
+
+extension EnvironmentValues {
+    /// 방금 도착한 비서 글의 행이다: 첫 말풍선은 점 셋 말풍선에서 커지고, 나머지는 뒤따라 떠오른다.
+    @Entry var chatUnfolds = false
+}
+
+/// 점 셋 말풍선의 크기(p = 0)에서 글이 다 들어가는 말풍선(p = 1)까지. 다 커지면 자르지 않는 것과 같다.
+struct ChatUnfoldShape: Shape {
+    var progress: CGFloat
+    static let seed = CGSize(width: 28 + LayerMotion.dotSize * 3 + LayerMotion.dotGap * 2, height: 37)
+    var animatableData: CGFloat { get { progress } set { progress = newValue } }
+    func path(in rect: CGRect) -> Path {
+        guard progress < 1 else { return Path(rect.insetBy(dx: -8, dy: -8)) }
+        let p = max(0, progress), small = CGSize(width: min(Self.seed.width, rect.width), height: min(Self.seed.height, rect.height))
+        let size = CGSize(width: small.width + (rect.width - small.width) * p, height: small.height + (rect.height - small.height) * p)
+        return Path(roundedRect: CGRect(origin: rect.origin, size: size), cornerRadius: min(ChatBubbleMetrics.radius, size.height / 2), style: .continuous)
+    }
+}
+
+/// 답을 기다리던 점 셋 말풍선이 그대로 답이 된다. 글자는 바탕이 커지는 동안 나타난다. 높이와 자리는 처음부터 다 잡는다.
+/// `text` 는 바탕 안쪽(글자)에, `plate` 는 바탕까지 그린 말풍선에 건다.
+struct ChatBubbleUnfold: ViewModifier {
+    enum Part { case text, plate }
+    let part: Part
+    let active: Bool
+    @Environment(\.chatUnfolds) private var unfolds
+    @State private var grown = false
+
+    func body(content: Content) -> some View {
+        let small = active && unfolds && !grown
+        Group {
+            switch part {
+            case .text: content.opacity(small ? 0 : 1)
+            case .plate:
+                content
+                    .overlay(alignment: .topLeading) {
+                        if small { ChatTypingDots().frame(width: ChatUnfoldShape.seed.width, height: ChatUnfoldShape.seed.height).transition(.opacity.animation(.easeOut(duration: 0.12))) }
+                    }
+                    .clipShape(ChatUnfoldShape(progress: small ? 0 : 1))
+            }
+        }
+        .onAppear {
+            guard active, unfolds, !grown else { return }
+            withAnimation(part == .text ? .easeOut(duration: 0.2).delay(0.1) : .spring(duration: 0.36, bounce: 0)) { grown = true }
+        }
+    }
+}
+
+/// 첫 말풍선 뒤에 딸린 말풍선·사진·카드. 앞의 것이 커진 다음 차례로 떠오른다.
+struct ChatUnfoldFollower: ViewModifier {
+    let order: Int
+    @Environment(\.chatUnfolds) private var unfolds
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        let waits = order > 0 && unfolds && !shown
+        content.opacity(waits ? 0 : 1).offset(y: waits ? 10 : 0)
+            .onAppear {
+                guard order > 0, unfolds, !shown else { return }
+                withAnimation(.spring(duration: 0.34, bounce: 0).delay(0.14 + 0.07 * Double(min(order, 4)))) { shown = true }
             }
     }
 }

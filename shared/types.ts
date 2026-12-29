@@ -2168,7 +2168,7 @@ export interface HostAccount {
 export interface HostLink {
   /** 기본 경로가 Wi-Fi 인가 유선인가. VPN 이거나 경로가 없으면 unknown. */
   kind: "wifi" | "wired" | "unknown";
-  /** 공유기까지의 손실(0~100, 소수 한 자리). Wi-Fi 가 아니거나, 공유기가 ping 에 답하지 않아 잴 수 없으면 null. */
+  /** Wi-Fi 의 손실(0~100, 소수 한 자리). Wi-Fi 가 아니거나 잴 수 없으면 null. */
   loss: number | null;
   /** good 정상, bad 공유기까지 손실이 크다, offline 인터넷이 안 된다, upstream 공유기까지는 멀쩡한데 인터넷만 안 된다. 연달아 확인된 뒤에 바뀐다. */
   state: "good" | "bad" | "offline" | "upstream";

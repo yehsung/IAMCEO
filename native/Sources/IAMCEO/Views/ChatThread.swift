@@ -233,7 +233,7 @@ private struct ChatConversation: View {
                     }
                 }
                 // 0.3.4: 방금 도착한 글은 말하는 쪽에서 떠오른다. 위치 보고(chatScrollRow) 안쪽이라 배치는 처음부터 끝난 값이다.
-                .modifier(ChatArrivalEffect(id: message.id, mine: message.mine, in: arrivals))
+                .modifier(ChatArrivalEffect(id: message.id, mine: message.mine, unfolds: !isMac && bubble && !message.mine && context.messenger && CE.style.bubble != .flat, in: arrivals))
                 .chatScrollRow(id: row.id, coordinateSpace: scopeID)
                 .id(row.id)
                 // Roomier themes (말랑, 또렷) widen the gaps; never under the web's 10.

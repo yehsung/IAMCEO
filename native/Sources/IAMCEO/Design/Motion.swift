@@ -23,6 +23,8 @@ enum CEMotion {
     /// 끌던 손을 놓았을 때.
     static let stageDrop: Animation = .spring(duration: 0.34, bounce: 0)
     static let stageFade: Animation = .easeOut(duration: 0.18)
+    static let stageInkIn: Animation = .easeOut(duration: 0.14).delay(0.04)
+    static let stageInkOut: Animation = .easeIn(duration: 0.12).delay(0.16)
     static let stageSkinIn: Animation = .easeOut(duration: 0.05)
     static let stageSkinOut: Animation = .easeIn(duration: 0.1).delay(0.24)
     static let stageNameLag: Animation = .spring(duration: 0.44, bounce: 0.42).delay(0.17)

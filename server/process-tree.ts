@@ -130,6 +130,13 @@ export function descendants(list: readonly Proc[], roots: Iterable<number>): Pro
   return out;
 }
 
+/** Claude 가 스스로 띄우는 도우미: 잠자기 막기, 변경 확인용 git, IAMCEO 의 훅·도구 다리. */
+const CLI_HELPER = /^(\S*\/)?caffeinate\s|exec 3<&0; "\$@" & watcher=|iamceo-empty-bunfig\.toml|\/\.iamceo\/run\b/;
+/**
+ * 0.5.0: 이 CLI 가 아직 돌리고 있는 명령(직접 자식만). CLI 를 끝내면 함께 죽는다. 도구 서버(MCP)는 CLI 와 같은 터미널에 붙어 있고, 셸 명령은 터미널 없이 뜬다(12-29 실측).
+ */
+export const cliCommands = (list: readonly Proc[], cli: number): Proc[] => list.filter(p => p.ppid === cli && p.tty === null && !CLI_HELPER.test(p.command));
+
 export interface TreeTarget {
   root: ProcRef;
   /** 앞서 이 나무에서 본 것. 부모가 먼저 끝나 떨어져 나간 자손도 이것으로 알아본다. */

@@ -95,10 +95,18 @@ final class AingStageMathTests: XCTestCase {
         let pressed = AingJellyEffect(state: AingJellyState(time: 0.34), strength: 0.05).effectValue(size: size)
         XCTAssertEqual(CGPoint(x: 50, y: 100).applying(pressed).y, 100, accuracy: 0.001); XCTAssertEqual(CGPoint(x: 50, y: 0).applying(pressed).y, 5, accuracy: 0.001)
         XCTAssertEqual(AingJellyEffect(state: AingJellyState(time: 0.34, amount: 0), strength: 0.05).effectValue(size: size), ProjectionTransform())
-        // 손가락을 따라갈 때 원은 바로, 글과 단추는 거의 다 펼쳤을 때만 보인다.
+        // 손가락을 따라갈 때 원은 바로, 글은 카드와 함께 보이며 단추는 거의 다 펼쳤을 때만 보인다.
         XCTAssertEqual(AingStageState(1), .open); XCTAssertEqual(AingStageState(0), .closed)
         let half = AingStageState(0.5)
-        XCTAssertEqual(half.skin, 1); XCTAssertEqual(half.name, 0); XCTAssertEqual(half.list, 0); XCTAssertEqual(half.chrome, 0)
+        XCTAssertEqual(half.skin, 1); XCTAssertEqual(half.name, 1); XCTAssertEqual(half.list, 1); XCTAssertEqual(half.chrome, 0)
+        // 카드 안의 글은 카드와 같은 배율이고 늘 아잉이 원 바로 아래에서 시작한다. 다 펼치면 제자리다.
+        let layout = AingStageLayout(size: screen, top: 62, bottom: 34)
+        var unfold = AingStageUnfold(progress: 0, start: head, layout: layout)
+        XCTAssertEqual(CGPoint(x: layout.center.x, y: layout.under).applying(unfold.effectValue(size: screen)).y, head.y + AingStageMath.seed, accuracy: 0.001)
+        XCTAssertEqual(CGPoint(x: 0, y: 0).applying(unfold.effectValue(size: screen)).x, head.x - AingStageMath.seed, accuracy: 0.001)
+        unfold.animatableData = 1
+        XCTAssertEqual(unfold.effectValue(size: screen), ProjectionTransform())
+        XCTAssertEqual(AingStageMath.corner(0), AingStageMath.seed); XCTAssertEqual(AingStageMath.corner(1), 0)
     }
     #endif
 }

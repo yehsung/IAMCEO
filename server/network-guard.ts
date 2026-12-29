@@ -16,12 +16,19 @@ const ROUTE = ["/sbin/route", "-n", "get", "default"];
 const NETWORKSETUP = "/usr/sbin/networksetup";
 const PORTS = [NETWORKSETUP, "-listallhardwareports"];
 const PING_COUNT = 20;
-const pingArgs = (gateway: string) => ["/sbin/ping", "-n", "-q", "-c", String(PING_COUNT), "-i", "0.2", "-W", "1000", "-t", "12", gateway];
+const pingArgs = (host: string) => ["/sbin/ping", "-n", "-q", "-c", String(PING_COUNT), "-i", "0.2", "-W", "1000", "-t", "12", host];
+/**
+ * 공유기까지만 가는 ping. 공유기에 바로 보내지 않는다: macOS 는 백그라운드 서비스가 집 안 기기에 보내는 것을 막고(No route to host),
+ * 허용을 묻는 창까지 띄운다(12-29 확인). 바깥 주소로 한 칸만 가게 보내면 공유기가 '여기서 끝났다'고 답하고, 이것은 막지 않는다.
+ */
+const nearArgs = (host: string) => ["/sbin/ping", "-n", "-m", "1", "-c", String(PING_COUNT), "-i", "0.2", "-W", "1000", "-t", "12", host];
+/** 손실을 잴 바깥 주소. 회사가 다른 둘이라 한 곳만 느린 것은 Wi-Fi 탓으로 보지 않는다. */
+const LOSS_HOSTS = ["1.1.1.1", "8.8.8.8"] as const;
 /** 인터넷이 되는지 볼 곳. 서로 다른 회사의 주소라 한 곳이 막히거나 멈춰도 된다. 하나라도 붙으면 되는 것이다. 붙기만 하고 아무것도 보내지 않는다. */
 export const INTERNET_HOSTS = ["1.1.1.1", "8.8.8.8", "www.apple.com"] as const;
 
 const INTERVAL_MS = 60_000;
-/** 공유기까지 이만큼(%) 사라지면 나쁘다. */
+/** 오가는 것이 이만큼(%) 사라지면 나쁘다. */
 export const BAD_LOSS = 20;
 /** 나쁘다고 보기까지 이어진 수. */
 const BAD_RUN = 3;
@@ -125,9 +132,9 @@ export function tcpConnect(hostname: string, port: number, timeoutMs: number): P
 
 // ---- 명령 출력 해석 ----
 
-export function parseRoute(out: string): { dev: string; gateway: string | null } | null {
+export function parseRoute(out: string): { dev: string } | null {
   const dev = /^\s*interface:\s*(\S+)/m.exec(out)?.[1];
-  return dev ? { dev, gateway: /^\s*gateway:\s*(\d{1,3}(?:\.\d{1,3}){3})\s*$/m.exec(out)?.[1] ?? null } : null;
+  return dev ? { dev } : null;
 }
 /** networksetup -listallhardwareports: 장치 → Wi-Fi 인가. */
 export function parsePorts(out: string): Map<string, boolean> {
@@ -139,6 +146,23 @@ export function parseLoss(out: string): number | null {
   const value = Number(/([\d.]+)% packet loss/.exec(out)?.[1] ?? NaN);
   return Number.isFinite(value) ? Math.round(value * 10) / 10 : null;
 }
+/** 한 칸짜리 ping 에 공유기가 답하지 않은 몫(%). 한 번도 답하지 않으면 그런 공유기이거나 아예 끊긴 것이라 null. */
+export function parseNear(out: string): number | null {
+  const replies = out.match(/Time to live exceeded/g)?.length ?? 0;
+  return replies ? Math.max(0, Math.round((1 - replies / PING_COUNT) * 1000) / 10) : null;
+}
+/**
+ * Wi-Fi 의 손실. near 는 공유기까지, far 는 바깥 주소마다의 손실이다.
+ * 공유기까지 멀쩡하면 바깥이 나빠도 Wi-Fi 탓이 아니다. 공유기는 이런 답을 일부러 드물게 하기도 해서, near 만 나쁘면 믿지 않고 바깥 것과 함께 본다.
+ */
+export function wifiLoss(near: number | null, far: (number | null)[], online: boolean): number | null {
+  if (near !== null && near < BAD_LOSS) return near;
+  // 바깥이 ping 을 아예 막는 곳이 있다. 100% 는 셈하지 않는다.
+  const seen = far.filter((loss): loss is number => loss !== null && loss < 100);
+  if (!seen.length) return online ? null : near;
+  const best = Math.min(...seen);
+  return near === null ? best : Math.min(near, best);
+}
 const parseLatency = (out: string): number | null => { const ms = Number(/= [\d.]+\/([\d.]+)\//.exec(out)?.[1] ?? NaN); return Number.isFinite(ms) ? ms : null; };
 /** 끄지 못했으면 그 까닭(명령이 남긴 마지막 줄). 껐거나 알 수 없으면 null. */
 export function offFailure(result: string): string | null {
@@ -149,7 +173,7 @@ export function offFailure(result: string): string | null {
 
 export interface Reading { at: number; kind: HostLink["kind"]; dev: string | null; loss: number | null; latencyMs: number | null; online: boolean }
 type Trouble = "bad" | "offline";
-/** 한 번 잰 것의 판정. 공유기가 ping 에 아예 답하지 않으면 인터넷이 되는지만 본다. */
+/** 한 번 잰 것의 판정. 손실을 재지 못했으면 인터넷이 되는지만 본다. */
 export function judge(r: Pick<Reading, "kind" | "loss" | "online">): HostLink["state"] {
   if (r.kind !== "wifi" || r.loss === null || r.loss >= 100) return r.online ? "good" : "offline";
   return r.loss >= BAD_LOSS ? "bad" : r.online ? "good" : "upstream";
@@ -248,7 +272,7 @@ export class NetworkGuard {
     if (this.due(reading)) await this.reconnect(reading.dev!);
   }
 
-  private async route(): Promise<{ dev: string; gateway: string | null } | null> {
+  private async route(): Promise<{ dev: string } | null> {
     return parseRoute((await this.options.commands.read(ROUTE, 5_000)).out);
   }
 
@@ -257,14 +281,13 @@ export class NetworkGuard {
     if (route && !this.ports.has(route.dev)) this.ports = parsePorts((await commands.read(PORTS, 10_000)).out);
     const wifi = route ? this.ports.get(route.dev) : undefined;
     const online = Promise.all(INTERNET_HOSTS.map(host => commands.connect(host, 443, 5_000))).then(all => all.some(Boolean));
-    const ping = wifi && route?.gateway ? (await commands.read(pingArgs(route.gateway), 20_000)).out : "";
-    const reading: Reading = { at: this.now(), kind: wifi === undefined ? "unknown" : wifi ? "wifi" : "wired", dev: route?.dev ?? null, loss: parseLoss(ping), latencyMs: parseLatency(ping), online: await online };
+    const [near = "", ...far] = wifi ? await Promise.all([nearArgs(LOSS_HOSTS[0]), ...LOSS_HOSTS.map(pingArgs)].map(async args => (await commands.read(args, 20_000)).out)) : [];
+    const reached = await online, loss = wifi ? wifiLoss(parseNear(near), far.map(parseLoss), reached) : null;
+    const reading: Reading = { at: this.now(), kind: wifi === undefined ? "unknown" : wifi ? "wifi" : "wired", dev: route?.dev ?? null, loss, latencyMs: far.map(parseLatency).find(ms => ms !== null) ?? null, online: reached };
     // 쓰던 Wi-Fi 가 아예 끊겼거나, 껐다 켰는데 IP 를 받지 못했다. 경로가 없다고 모르는 연결로 치면 다시 해 보지 못한다.
     // 사람이 꺼 둔 것과는 전원으로 가린다(reconnect).
     const lost = !this.last ? this.state.failures > 0 ? this.state.dev : null : this.last.kind === "wifi" ? this.last.dev : null;
     if (!route && !reading.online && lost) { reading.kind = "wifi"; reading.dev = lost; }
-    // 답하지 않는 공유기의 100% 는 손실이 아니다.
-    if (reading.loss === 100 && reading.online) reading.loss = null;
     return reading;
   }
 

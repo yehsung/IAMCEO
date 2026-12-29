@@ -21,7 +21,7 @@ import { Bus } from "../../server/bus.ts";
 import { CORE_VERSION, loadConfig, updateConfigFile } from "../../server/config.ts";
 import { openDb } from "../../server/db.ts";
 import { startServer, type RunningServer } from "../../server/http.ts";
-import { createOrchestrator, type AgentToolsImpl, type AssemblyOverrides, type Orchestrator, type OrchestratorTimings } from "../../server/orchestrator.ts";
+import { createOrchestrator, type AgentToolsImpl, type AssemblyOverrides, type Orchestrator, type OrchestratorDeps, type OrchestratorTimings } from "../../server/orchestrator.ts";
 import type { CoreRunner, CoreRunnerDeps } from "../../server/runner/core.ts";
 import type { CoreTerminal } from "../../server/runner/core-client.ts";
 import { findSessionFile } from "../../server/runner/session-files.ts";
@@ -734,6 +734,8 @@ export interface CoreSetupOptions {
    * 실행 엔진이고, 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는다. true 면 만드는 프로젝트가 처음부터 비서와 일한다.
    */
   secretaryAlways?: boolean;
+  /** 세션이 돌리는 명령을 보는 가짜 프로세스 목록. 가짜 core 의 `t7` 은 pid 40007 이다. */
+  processes?: OrchestratorDeps["processes"];
   /** 운영처럼 iPhone 알림 사건 기록기(PushEventRecorder)를 붙인다. 붙이면 push 로 그 사건 저장소를 읽는다(기기는 등록하지 않는다). */
   push?: boolean;
 }
@@ -752,7 +754,7 @@ export async function coreSetup(opts: CoreSetupOptions = {}): Promise<CoreEnv> {
     /** 서버를 내리고 같은 홈·같은 core 에 새 서버를 붙인다. 운영의 재시작처럼 initializeRuntime()·recover() 까지 돈 뒤에 돌아온다(live: false 로 끌 수 있다). */
     async restart(next = {}) {
       await base.stopServer();
-      return coreSetup({ timings: opts.timings, agentTools: opts.agentTools, notifier: opts.notifier, runnerDeps: opts.runnerDeps, herdrSocket: opts.herdrSocket, live: opts.live, push: opts.push, secretaryAlways: opts.secretaryAlways, ...next, home: base.home, core: base.core, projectId: base.project.id });
+      return coreSetup({ timings: opts.timings, agentTools: opts.agentTools, notifier: opts.notifier, runnerDeps: opts.runnerDeps, herdrSocket: opts.herdrSocket, live: opts.live, push: opts.push, secretaryAlways: opts.secretaryAlways, processes: opts.processes, ...next, home: base.home, core: base.core, projectId: base.project.id });
     },
   };
 }
@@ -789,7 +791,7 @@ async function assemble(opts: CoreSetupOptions) {
   const orch: Orchestrator = createOrchestrator(config, store, {
     runner: { claudeHome, codexHome, geminiHome, geminiBin: "/usr/bin/false" },
     runnerDeps: { ...FAST_RUNNER, ...opts.runnerDeps },
-    orchestrator: { secretaryAlways: opts.secretaryAlways ?? false, providerHomes: { claudeHome, codexHome }, agentTools: opts.agentTools, timings: { ...FAST_RESTART_WAKE, ...opts.timings }, notifier: opts.notifier },
+    orchestrator: { secretaryAlways: opts.secretaryAlways ?? false, providerHomes: { claudeHome, codexHome }, agentTools: opts.agentTools, timings: { ...FAST_RESTART_WAKE, ...opts.timings }, notifier: opts.notifier, processes: opts.processes },
   });
   const runner = (orch as unknown as { runners: Map<Backend, Runner> }).runners.get("core") as CoreRunner;
   // 총괄보다 나중에 듣는다: 여기 적힌 관측은 이미 총괄의 줄(eventQueues)에 들어 있다.

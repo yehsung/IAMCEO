@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { networkCommands, ownsWifi } from "../bin/iamceo.ts";
-import { judge, NetworkGuard, offFailure, parseLoss, parsePorts, parseRoute, RECONNECT_SCRIPT, systemNetworkCommands, type NetworkCommands } from "../server/network-guard.ts";
+import { judge, NetworkGuard, offFailure, parseLoss, parseNear, parsePorts, parseRoute, RECONNECT_SCRIPT, systemNetworkCommands, wifiLoss, type NetworkCommands } from "../server/network-guard.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => { for (const fn of cleanup.splice(0)) fn(); });
@@ -14,9 +14,11 @@ const MIN = 60_000;
 const PORTS = "\nHardware Port: Ethernet\nDevice: en8\nEthernet Address: 02:00:00:00:00:01\n\nHardware Port: Wi-Fi\nDevice: en9\nEthernet Address: 02:00:00:00:00:02\n";
 const pingOut = (loss: number) => `--- 192.0.2.1 ping statistics ---\n20 packets transmitted, ${20 - loss / 5} packets received, ${loss.toFixed(1)}% packet loss\n${loss < 100 ? "round-trip min/avg/max/stddev = 1.0/4.5/9.0/1.0 ms\n" : ""}`;
 
-/** 가짜 Mac 한 대. 셸(detach)이 한 일은 cycle 로 정한다. */
+const nearOut = (loss: number) => `PING 192.0.2.7 (192.0.2.7): 56 data bytes\n${"36 bytes from 192.0.2.1: Time to live exceeded\nVr HL TOS\n".repeat(20 - loss / 5)}\n20 packets transmitted, 0 packets received, 100.0% packet loss\n`;
+
+/** 가짜 Mac 한 대. near 를 주지 않으면 공유기까지의 손실도 loss 와 같다. 셸(detach)이 한 일은 cycle 로 정한다. */
 function mac(home = tempDir()) {
-  const net = { dev: "en9" as string | null, loss: 0, online: true, power: "On" };
+  const net = { dev: "en9" as string | null, loss: 0, near: null as number | null, online: true, power: "On" };
   const calls: string[][] = [], recovered: ({ from: string; to: string } | null)[] = [], failed: string[] = [];
   const marker = join(home, "wifi-reconnect"), saved = new Map<string, string>();
   let now = Date.parse("2026-12-29T00:00:00Z"), enabled = true;
@@ -25,7 +27,11 @@ function mac(home = tempDir()) {
     read: async argv => {
       expect(argv).not.toContain("-setairportpower");
       if (argv[0] === "/sbin/route") return net.dev ? { code: 0, out: `   route to: default\n    gateway: 192.0.2.1\n  interface: ${net.dev}\n` } : { code: 1, out: "" };
-      if (argv[0] === "/sbin/ping") return { code: net.loss === 100 ? 2 : 0, out: pingOut(net.loss) };
+      // 공유기(집 안 기기)에 바로 보내면 안 된다. macOS 가 백그라운드 서비스에게는 막는다.
+      if (argv[0] === "/sbin/ping") {
+        expect(["1.1.1.1", "8.8.8.8"]).toContain(argv.at(-1)!);
+        return argv.includes("-m") ? { code: 2, out: nearOut(net.near ?? net.loss) } : { code: net.loss === 100 ? 2 : 0, out: pingOut(net.loss) };
+      }
       if (argv.includes("-getairportpower")) return { code: 0, out: `Wi-Fi Power (${argv.at(-1)}): ${net.power}\n` };
       return { code: 0, out: PORTS };
     },
@@ -41,11 +47,23 @@ function mac(home = tempDir()) {
 
 describe("명령 출력과 판정", () => {
   test("경로·장치·손실을 읽는다", () => {
-    expect(parseRoute("   route to: default\n    gateway: 192.0.2.1\n  interface: en9\n")).toEqual({ dev: "en9", gateway: "192.0.2.1" });
-    expect(parseRoute("    gateway: index: 17\n  interface: utun4\n")).toEqual({ dev: "utun4", gateway: null });
+    expect(parseRoute("   route to: default\n    gateway: 192.0.2.1\n  interface: en9\n")).toEqual({ dev: "en9" });
+    expect(parseRoute("    gateway: index: 17\n  interface: utun4\n")).toEqual({ dev: "utun4" });
     expect(parseRoute("")).toBeNull();
     expect([...parsePorts(PORTS)]).toEqual([["en8", false], ["en9", true]]);
     expect([parseLoss(pingOut(35)), parseLoss("")]).toEqual([35, null]);
+    // 한 칸짜리 ping 은 늘 100% 로 끝난다. 공유기가 답한 수를 센다. 한 번도 답하지 않으면 모른다.
+    expect([parseNear(nearOut(0)), parseNear(nearOut(35)), parseNear(nearOut(100)), parseNear("ping: sendto: No route to host")]).toEqual([0, 35, null, null]);
+  });
+  test("공유기까지와 바깥까지를 함께 보고 Wi-Fi 손실을 정한다", () => {
+    // 공유기까지 멀쩡하면 바깥이 나빠도 Wi-Fi 탓이 아니다. 인터넷이 아예 안 되면 상태는 upstream 이 된다.
+    expect([wifiLoss(0, [60, 60], true), wifiLoss(5, [100, 100], false)]).toEqual([0, 5]);
+    // 답을 드물게 하는 공유기: 바깥이 멀쩡하면 손실이 아니다.
+    expect([wifiLoss(55, [0, 0], true), wifiLoss(55, [100, null], true)]).toEqual([0, null]);
+    // 한 회사만 느린 것은 손실이 아니다. 둘 다 나쁘면 덜 나쁜 쪽이다.
+    expect([wifiLoss(null, [0, 70], true), wifiLoss(null, [40, 70], true), wifiLoss(50, [45, 60], true)]).toEqual([0, 40, 45]);
+    // 바깥이 ping 을 막는 곳에서는 인터넷이 되는지만 본다. 아예 끊겼으면 공유기까지의 손실을 쓴다.
+    expect([wifiLoss(null, [100, 100], true), wifiLoss(null, [100, 100], false), wifiLoss(60, [100, 100], false)]).toEqual([null, null, 60]);
   });
   test("공유기 손실과 인터넷으로 상태를 정한다", () => {
     const of = (loss: number | null, online: boolean, kind: "wifi" | "wired" | "unknown" = "wifi") => judge({ kind, loss, online });
@@ -97,6 +115,8 @@ describe("껐다 켤 때", () => {
     ["유선이 기본 경로", (f: ReturnType<typeof mac>) => { f.net.dev = "en8"; f.net.online = false; }, "offline"],
     ["VPN 이 기본 경로", (f: ReturnType<typeof mac>) => { f.net.dev = "utun4"; f.net.online = false; }, "offline"],
     ["공유기는 멀쩡하고 인터넷만 안 됨", (f: ReturnType<typeof mac>) => { f.net.loss = 0; f.net.online = false; }, "upstream"],
+    ["공유기까지는 멀쩡하고 바깥만 많이 사라짐", (f: ReturnType<typeof mac>) => { f.net.loss = 60; f.net.near = 0; }, "good"],
+    ["답을 드물게 하는 공유기", (f: ReturnType<typeof mac>) => { f.net.near = 60; }, "good"],
     ["답하지 않는 공유기인데 인터넷은 됨", (f: ReturnType<typeof mac>) => { f.net.loss = 100; }, "good"],
     ["설정을 끔", (f: ReturnType<typeof mac>) => { f.net.loss = 50; f.enabled = false; }, "bad"],
     ["사람이 Wi-Fi 를 꺼 둠", (f: ReturnType<typeof mac>) => { f.net.loss = 50; f.net.power = "Off"; }, "bad"],

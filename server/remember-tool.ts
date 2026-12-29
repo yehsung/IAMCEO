@@ -62,7 +62,17 @@ export function rememberDef(mode: RememberMode): { description: string; schema: 
   return def;
 }
 
+/** 적거나 고치지 못했을 때 거절하는 글 뒤에 붙는다. 이 말이 없으면 비서가 거절을 읽고도 기억해 두었다고 답한다(실제 Gemini 시험, 2026-12-30). */
+const NOT_SAVED = '저장되지 않았습니다. 위대로 고쳐 다시 저장한 뒤가 아니면 답에 "기억해 둘게요"라고 하지 않습니다';
+
 export function runRemember(host: RuleToolHost, member: Member, a: AnyArgs): string {
+  try { return remember(host, member, a); }
+  catch (error) {
+    if (!(error instanceof ApiError) || a.action !== "add" && a.action !== "update") throw error;
+    throw new ApiError(error.status, `${error.message.replace(/\.$/, "")}. ${NOT_SAVED}`, error.code, error.reason);
+  }
+}
+function remember(host: RuleToolHost, member: Member, a: AnyArgs): string {
   const mode = rememberMode(host.store, member);
   if (a.action === "forget") return forgetTalk(host, member, a);
   if (mode.notes && (a.about === "project" || a.about === undefined && a.memory_id?.trim().replace(/^#/, "").match(/^(?:pn_|k)/))) return rememberProject(host, member, a as RememberArgs);

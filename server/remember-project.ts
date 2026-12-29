@@ -5,7 +5,7 @@ import { newId } from "./db.ts";
 import { normalizeSpace } from "./delivery-text.ts";
 import { memoryOn } from "./owner-memory-read.ts";
 import { noteTurnOwnerMemory } from "./owner-memory.ts";
-import { need, oneLine, PRIVATE_TOPICS, refuse, refuseNo, requireOwnWords } from "./owner-words.ts";
+import { changedWithin, need, oneLine, PRIVATE_TOPICS, refuse, refuseNo, requireOwnWords } from "./owner-words.ts";
 import { activeNotes, NOTE_LIMIT, NOTE_TEXT_MAX, NOTE_WORDS_MAX, noteRow, type NoteRow, removeProjectNote } from "./project-notes.ts";
 import { requireOwnerQuote, type RuleToolHost } from "./project-rules.ts";
 import { cutRequest } from "./recall-cuts.ts";
@@ -54,7 +54,10 @@ export function rememberProject(host: RuleToolHost, member: Member, a: RememberA
     const before = a.action === "update" ? noteOf(store, member, a.memory_id) : null;
     if (a.action === "update" && before?.state !== "active") throw refuse(404, "memory_not_found");
     const text = oneLine(need(a.text, "text")), words = oneLine(a.words ?? ""), basis = requireOwnWords(store, projectId, sourceId, quote, text);
-    if (!basis.asked) throw refuse(409, "note_not_asked", "기억하라는 말까지 user_quote 에 넣습니다. 그런 말이 없으면 적지 않고, 나중에 물으면 recall 로 찾습니다");
+    // 대표가 기억하라고 해서 적어 둔 것은, 바꾸라는 말만 있어도 고친다. 옛말이 남으면 어긋난다. 새로 든 말은 대표 말에 있어야 하고, 사적인 것으로 바꾸는 것은 기억하라고 할 때만이다.
+    const changed = !!before && basis.changed && (!PRIVATE_TOPICS.test(text) || PRIVATE_TOPICS.test(before.text));
+    if (!basis.asked && !changed) throw refuse(409, "note_not_asked", "기억하라는 말이 그 글에 있으면 그 말까지 user_quote 에 넣어 다시 합니다. 그런 말이 없으면 적지 않고, 답에서는 \"네, 알겠어요\"처럼 알아들었다고만 합니다. 나중에 물으면 recall 로 찾습니다");
+    if (!basis.asked && !changedWithin(text, before!.text, basis.said)) throw new ApiError(400, "text 에 적어 둔 것에도 user_quote 에도 없는 말이 있습니다. 대표가 바꾸라고 한 것만 바꾸세요", "invalid_body");
     if (Array.from(text).length > NOTE_TEXT_MAX) throw refuse(400, "note_too_long");
     if (Array.from(words).length > NOTE_WORDS_MAX) throw new ApiError(400, `words 는 ${NOTE_WORDS_MAX}자까지입니다`, "invalid_body");
     if (hasSecret(text) || hasSecret(words) || hasSecret(basis.whole)) throw refuse(400, "memory_secret", "대표가 기억하라고 했어도 적지 않습니다");

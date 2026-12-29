@@ -111,6 +111,52 @@ describe("알아 둘 것", () => {
     expect((await t.use({ action: "add", about: "project", text: "인쇄소 담당자는 김 과장", source_message_id: pasted.id, user_quote: "인쇄소 담당자는 김 과장이다. 기억해 줘" })).error).toContain("남의 글");
     expect(t.notes()).toEqual([]);
   });
+  test("'기억만 해 둬'처럼 기억만 시키는 말도 부탁이다. 묻는 말과 지난 일, 모자란다는 말은 아니다", async () => {
+    const t = await world(), fact = "봄 전시회 이름은 바람길이야";
+    const asks = ["기억만 해 둬", "기억만 해", "지금은 기억만 해", "기억만 해줘", "기억만 해 줘요", "기억만 해 주세요!", "기억만 해놔", "기억만 해 둬라", "기억만 해 두면 돼", "기억만 하면 돼요", "기억만 하세요", "일단 기억만 해 두자", "기억해두기만 해", "기억해 두기만 하면 돼",
+      "기억하기만 해 줘", "맡기지는 말고 기억만 해 둬", "이것도 기억만", "알아만 둬", "적어만 주세요", "맡기진 말고 알고만 있어", "기억만 해 줄래?", "기억만 해 둬, 나중에 다시 말할게"];
+    for (const ask of asks) for (const body of [`${fact}. ${ask}`, `${fact} ${ask}`]) expect({ body, asked: !!(await t.note(body, "봄 전시회 이름은 바람길")).memory }).toEqual({ body, asked: true });
+    const not = ["기억나?", "기억해?", "기억하지?", "기억만 해?", "기억만 해 둬?", "기억만 해 둬도 돼?", "기억만 해 둘까?", "기억만 하면 돼?", "기억만으로는 부족해", "기억만 나", "기억만 해서는 안 돼", "기억만 하지 말고 바로 만들어 줘", "기억만 해 두지 말고 바로 해", "기억만 했어", "기억만 해 놓고 왜 안 해", "기억만 해 줘서 고마워",
+      "'기억만 해 둬'라고 했는데 왜 맡겼어", "나는 기억만 해", "나도 알고만 있어", "알고만 있었어"];
+    for (const words of not) for (const body of [`${fact}. ${words}`, `${fact} ${words}`]) expect({ body, error: (await t.note(body, "여름 전시회 이름은 바람길")).error }).toEqual({ body, error: expect.stringContaining("기억하라고 한 말이 아닙니다") as never });
+    expect(t.notes()).toEqual(["봄 전시회 이름은 바람길"]);
+    // '지금은 기억만 해'의 '지금'은 한 번뿐이라는 말이 아니다. 한 번뿐인 일은 그대로 적지 않는다.
+    expect(await t.learn("보고는 결론부터 듣는 게 좋아. 지금은 기억만 해", "보고는 결론부터")).toHaveProperty("memory");
+    expect((await t.learn("오늘은 피곤하니까 짧게 말해. 기억만 해", "짧게 말한다")).error).toContain("이번 한 번의 말");
+    // 사적인 말은 그 말에 붙은 부탁이 있을 때만이다.
+    expect(await t.learn("월요일 아침마다 병원에 가. 맡기지는 말고 기억만 해 둬", "월요일 아침마다 병원에 간다")).toHaveProperty("memory");
+    expect((await t.learn("화요일 아침마다 병원에 가. 회의실 이야기는 기억만 해 둬", "화요일 아침마다 병원에 간다")).error).toContain("사적인 내용");
+  });
+  test("적어 둔 것을 바꿔 달라고 하면 기억하라는 말이 없어도 그 줄을 고친다. 대표 말에 없는 것으로는 고치지 않는다", async () => {
+    const t = await world(), first = await t.note("가르치는 분은 윤 선생님이야. 기억해 줘", "가르치는 분은 윤 선생님");
+    let id = first.memory.id as string;
+    const change = (body: string, text: string, more: Record<string, unknown> = {}) => t.use({ action: "update", memory_id: id, text, source_message_id: t.said(body).id, user_quote: body, ...more });
+    for (const [body, name] of [["가르치는 분이 윤 선생님에서 조 선생님으로 바뀌었어. 기억만 해 둬", "조"], ["적어 둔 선생님 이름은 한 선생님으로 바꿔 줘", "한"], ["가르치는 분 문 선생님으로 고쳐 줄래?", "문"], ["가르치는 분은 배 선생님으로 바뀌었어", "배"], ["선생님은 서 선생님으로 변경할게요", "서"]] as const) {
+      const done = await change(body, `가르치는 분은 ${name} 선생님이다`);
+      expect({ body, notes: t.notes(), error: done.error }).toEqual({ body, notes: [`가르치는 분은 ${name} 선생님이다`], error: undefined });
+      id = done.memory.id;
+    }
+    // 바꾸라는 말이 아니거나, 묻는 말이거나, 그 말에 없는 이름이거나, 새로 적는 것이면 받지 않는다.
+    for (const [body, text] of [["가르치는 분은 조 선생님이 더 나았어", "가르치는 분은 조 선생님이다"], ["조 선생님으로 바뀌었어?", "가르치는 분은 조 선생님이다"], ["조 선생님으로 바꿔도 돼?", "가르치는 분은 조 선생님이다"], ["조 선생님으로 바뀌었다고 들었는데 확인해 줘", "가르치는 분은 조 선생님이다"],
+      ["조 선생님으로 바꾸지 마", "가르치는 분은 조 선생님이다"], ["조 선생님으로 바꿔 줘", "가르치는 분은 황 선생님이다"], ["조 선생님으로 바꿔 줘", "가르치는 분은 조 선생님이고 아침에만 나온다"], ["조 선생님으로 바꿔 줘", "가르치는 분은 조 선생님이고 매주 병원에 간다"]] as const) {
+      expect({ body, text, error: (await change(body, text)).error }).toEqual({ body, text, error: expect.any(String) as never });
+    }
+    const body = "수강반 이름은 첫 물레로 바꿔 줘";
+    expect((await t.note(body, "수강반 이름은 첫 물레")).error).toContain("기억하라고 한 말이 아닙니다");
+    expect(t.notes()).toEqual(["가르치는 분은 서 선생님이다"]);
+  });
+  test("적지 못했으면 저장되지 않았다는 것과 '기억해 둘게요'라고 하지 말라는 것을 알려 준다. 지우기와 보기에는 붙지 않는다", async () => {
+    const t = await world(), told = "저장되지 않았습니다";
+    const plain = await t.note("쉬는 날은 화요일이야", "쉬는 날은 화요일");
+    expect(plain.error).toContain(told);
+    expect(plain.error).toContain('"기억해 둘게요"라고 하지 않습니다');
+    expect(plain.error).toContain('"네, 알겠어요"');
+    expect((await t.learn("오늘은 짧게 말해 줘", "짧게 말한다")).error).toContain(told);
+    expect((await t.note("관리자 비밀번호는 hello1234야. 기억만 해 둬", "관리자 비밀번호는 hello1234")).error).toContain(told);
+    expect((await t.use({ action: "update", memory_id: "pn_none", about: "project", text: "x", source_message_id: t.said("바꿔 줘").id, user_quote: "바꿔 줘" })).error).toContain(told);
+    expect((await t.use({ action: "remove", memory_id: "pn_none", about: "project", source_message_id: t.said("잊어 줘").id, user_quote: "잊어 줘" })).error).not.toContain(told);
+    expect(await t.note("쉬는 날은 화요일이야. 기억해 줘", "쉬는 날은 화요일")).toMatchObject({ say: "기억해 둘게요: 쉬는 날은 화요일" });
+  });
   test("숫자와 영문 이름은 대표가 쓴 그대로여야 한다", async () => {
     const t = await world(), body = "인쇄소 번호는 02-555-0134야. 기억해 줘";
     expect((await t.note(body, "인쇄소 번호는 02-555-0143")).error).toContain("그대로 옮기세요");

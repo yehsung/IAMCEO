@@ -45,7 +45,6 @@ struct AccountsUsageSheet: View {
 struct StatusMachine: View {
     @Environment(AppStore.self) private var store
     let panel: HostStatusPanel
-    @State private var accounts = false
 
     var body: some View {
         // 읽기가 멈춘 동안에도 '…기준'과 초기화까지 남은 시간은 흐른다.
@@ -53,13 +52,10 @@ struct StatusMachine: View {
         if showsStatus(panel, store) {
             let status = statusValue(panel, store)
             VStack(alignment: .leading, spacing: 0) {
-                limits(status)
+                StatusLimitsCard(panel: panel)
                 computer(status)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .sheet(isPresented: $accounts) {
-                AccountsUsageSheet()
-            }
         }
     }
 
@@ -81,81 +77,11 @@ struct StatusMachine: View {
         }
     }
 
-    private func limits(_ status: HostStatus?) -> some View {
-        let rows = StatusLimits.rows(status, remembered: store.rememberedHostStatus())
-        let observed = store.isDemo ? nil : status.flatMap(HostStatusText.limitsObservedAt).map { relativeTime($0) }
-        return HomeCard(title: String(localized: "AI 사용 한도"), links: store.isDemo ? [] : [HomeLink(title: String(localized: "계정·사용량")) { accounts = true }]) {
-            VStack(alignment: .leading, spacing: 14) {
-                line(status != nil && rows.isEmpty ? String(localized: "아직 한도 기록이 없습니다") : observed)
-                ForEach(rows) { row in
-                    StatusLimitGauge(row: row, now: Date())
-                        .help(row.windows.map { window in
-                            ["\(HostStatusText.windowTitle(window)) \(UsageText.used(window))", HostStatusText.limitHint(window) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-                        }.joined(separator: "\n"))
-                        .accessibilityElement(children: .combine)
-                    SecretaryAiLimitLine(cli: row.cli)
-                }
-                SecretaryAiLimitLine(missingFrom: rows)
-            }
-            .padding(.vertical, 6)
-        }
-    }
-
     private func line(_ text: String?) -> some View {
         Text(verbatim: text.flatMap { $0.isEmpty ? nil : $0 } ?? "—").font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1)
     }
 }
 
-/// 한 AI 의 한도: 창마다 제 막대를 늘 같은 자리(5시간, 주간)에 나란히 둔다. 어느 창이 더 찼는지에 따라 막대의 주인이 바뀌지 않는다.
-/// 막대 하나의 폭이 109pt 뿐이라 이름과 사용률은 막대 위, 초기화까지 남은 시간은 막대 아래에 둔다: 한 줄에 두면
-/// 두 자릿수나 100% 일 때 남은 시간이 들어가지 않는다. 남은 시간을 모르거나 초기화된 창도 그 줄의 자리는 남긴다.
-private struct StatusLimitGauge: View {
-    let row: HostLimitRow
-    /// 부르는 쪽이 넘긴다: 값이 그대로여도 1분마다 남은 시간이 흐른다.
-    let now: Date
-    @State private var exact = LimitReset.sample
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(providerName(row.cli)).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2).lineLimit(1)
-                Spacer(minLength: 4)
-                if let age = HostStatusText.limitAge(row.windows, now: now) {
-                    Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1)
-                }
-            }
-            HStack(alignment: .top, spacing: 14) {
-                if row.windows.isEmpty { bar(nil) { Text(verbatim: "—").foregroundStyle(CE.ink2) } reset: { Text(verbatim: " ").accessibilityHidden(true) } }
-                ForEach(row.windows) { window in
-                    LimitResetButton(window: window, exact: $exact, now: now) { shown in
-                        bar(window.used(at: now)) { title(window) } reset: { LimitResetText(window: window, long: false, exact: shown, spill: 10, now: now) }
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .layoutProbe("host.gauge.limit.\(row.cli)")
-    }
-
-    private func bar<Title: View, Reset: View>(_ used: Double?, @ViewBuilder title: () -> Title, @ViewBuilder reset: () -> Reset) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            title()
-            HostMeter(value: used, level: HostLevel(pct: used))
-            reset().foregroundStyle(CE.ink3)
-        }
-        .font(CEFont.meta).monospacedDigit().lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// "주간 96%", "주간 초기화됨".
-    private func title(_ window: UsageLimitWindow) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(UsageText.windowLabel(window) ?? window.window).foregroundStyle(CE.ink2)
-            Text(UsageText.used(window, now: now)).fontWeight(.semibold)
-                .foregroundStyle(HostLevel(pct: window.used(at: now)).tone?.color ?? CE.ink).fixedSize()
-        }
-    }
-}
 #endif
 
 #if os(iOS)
@@ -195,6 +121,7 @@ struct StatusComputerCard: View {
         }
     }
 }
+#endif
 
 /// 로그인된 AI 마다 한도 창 하나에 막대 하나. 두 창(5시간, 주간)은 나란히 놓아, AI 가 셋이어도 아래의 컴퓨터와 함께 첫 화면에 들어온다.
 /// 많이 찬 한도는 제자리에서 숫자와 막대의 색으로 알린다.
@@ -321,7 +248,6 @@ struct StatusLimitRow: View {
     }
 }
 
-#endif
 
 /// 0.4.0 본사: 팀 탭이 없으니 본사 AI 의 상세(터미널·모델·깨우기)로 가는 줄을 둔다. iPhone 은 '상태'의 서버 줄 아래다.
 /// Mac '현황' 칸은 프로젝트에서도 둔다. 비서에게 문제가 있을 때는 팀 목록에 그 줄이 있어 여기서는 뺀다.

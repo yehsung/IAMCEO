@@ -461,15 +461,16 @@ struct HomeView: View {
     /// narrow (iPhone): the confirmation there repeats it.
     private func tidyAccessory(_ project: Project) -> some View {
         let last = relativeTime(project.tidiedAt)
+        // 오른쪽 칸에서는 제목과 시각의 자리가 먼저다. 설명은 단추의 도움말에 있다.
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
+            if part != .situation { HStack(spacing: 12) {
                 Text(last.isEmpty ? Self.tidyHint : String(localized: "마지막 판 정리 \(last)"))
                     .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2)
                     .lineLimit(1).fixedSize()
                     // The button's hint already says it.
                     .accessibilityHidden(true)
                 tidyButton(project)
-            }
+            } }
             tidyButton(project)
             // 큰 글자: 글이 잘리느니 그림만 둔다.
             tidyButton(project, titled: false)

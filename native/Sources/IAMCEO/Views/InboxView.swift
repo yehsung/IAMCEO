@@ -1139,7 +1139,8 @@ private extension InboxView {
                     .frame(maxWidth: .infinity).padding(.top, 56).padding(.bottom, 40)
                     .transition(.opacity.animation(CEMotion.fade))
             } else {
-                panelHead(model)
+                // 열어서 확인할 것만 있으면 그 묶음의 머리로 넉넉하다. 빈 머리를 하나 더 두지 않는다.
+                if !model.singles.isEmpty || !model.groups.isEmpty { panelHead(model) }
                 ForEach(model.singles) { panelRow($0, apart: false) }
                 ForEach(model.groups) { panelGroup($0) }
                 if !model.apart.isEmpty || !model.approvals.isEmpty {

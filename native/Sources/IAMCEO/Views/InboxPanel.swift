@@ -144,8 +144,12 @@ struct InboxPanelModel {
 }
 
 enum InboxPanelRules {
-    /// 처음 펼칠 결재. '열어서 확인할 것'은 저절로 펼치지 않는다.
-    static func first(_ rows: [InboxPanelModel.Row]) -> String? { rows.first { $0.open && !$0.apart }?.id }
+    /// 처음 펼칠 결재. '열어서 확인할 것'은 다른 결재가 있으면 저절로 펼치지 않고, 하나만 기다리면 펼쳐 보인다
+    /// (결재함을 열면 대화의 카드가 접히므로, 여기서도 접어 두면 내용이 아무 데도 보이지 않는다. 숫자와 Return 은 여전히 듣지 않는다).
+    static func first(_ rows: [InboxPanelModel.Row]) -> String? {
+        let open = rows.filter(\.open)
+        return open.first { !$0.apart }?.id ?? (open.count == 1 ? open.first { !$0.id.hasPrefix("member:") }?.id : nil)
+    }
 
     /// 여기서 답한 뒤에 펼쳐 둘 결재. 답한 카드 다음의 열린 결재이고, 뒤에 없으면 앞에서 찾는다.
     /// 그사이 다른 것을 펼쳤으면 그대로 두고, 다른 곳에 쓰고 있거나 넘겨 보는 중이면 아무것도 펼치지 않는다.

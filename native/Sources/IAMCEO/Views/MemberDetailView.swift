@@ -399,7 +399,7 @@ struct MemberDetailView: View {
     private var edge: CGFloat { panel != nil ? PanelCardMetrics.edge(panel) : 18 }
 
     /// 뒤로가 데려가는 칸의 이름.
-    private var panelBack: String { (backTo ?? router.panelOrigins[.status] ?? .status).title }
+    private var panelBack: String { (backTo ?? router.panelOrigins[.team] ?? .team).title }
 
     /// 이름은 위 막대에 있다. 여기는 상태와 직급, 맡은 일, 모델.
     private func panelHeader(_ m: Member) -> some View {
@@ -408,9 +408,9 @@ struct MemberDetailView: View {
                 TeamMemberStatusBadge(member: m).fixedSize()
                 if m.kind != "worker", store.displayName(m) != store.rankTitle(m) { Tag(store.rankTitle(m), tone: .accent) }
                 if m.origin == "manual" { Tag(String(localized: "직접 띄움")) }
-                Spacer(minLength: 0)
+                metaLine(m)
             }
-            headerDetails(m)
+            headerDetails(m, meta: false)
         }
         // 글은 카드 속 글과 같은 자리에서 시작한다.
         .padding(.horizontal, CE.macClean ? edge + 16 : 18).padding(.vertical, 12)
@@ -468,7 +468,7 @@ struct MemberDetailView: View {
 
     /// Web .tm-detail__top under the name: the role (13.5 ink-2), then the provider badge · model, 서브에이전트 n개
     /// in the working colour and the time at the trailing edge; the state meaning only when it matters.
-    @ViewBuilder private func headerDetails(_ m: Member) -> some View {
+    @ViewBuilder private func headerDetails(_ m: Member, meta: Bool = true) -> some View {
         let info = MemberStatusInfo(m)
         VStack(alignment: .leading, spacing: 4) {
             if !m.role.isEmpty && m.role != m.name {
@@ -476,7 +476,7 @@ struct MemberDetailView: View {
                     .lineSpacing(CELeading.spacing(13.5, 1.4)).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            metaLine(m)
+            if meta { metaLine(m) }
             if showsExplanation(m, info: info) {
                 Text(info.explanation).font(CEFont.note).foregroundStyle(CE.ink2)
                     .lineSpacing(CELeading.note)

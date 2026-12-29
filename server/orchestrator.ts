@@ -7220,17 +7220,20 @@ export class Orchestrator implements OrchestratorApi {
    * 0.5.0(12-29): 이 세션이 돌리는 명령이 있는가. 다시 열면 그 명령이 죽는다. claudeLingering 은 화면을 본 뒤에만 알아, 서버가 막 떠서
    * 새 판의 설정을 맞출 때는 비어 있었다(쉬는 세션 열이 다시 열리며 감시 명령이 죽었다). 목록을 읽지 못하면 예전처럼 연다.
    */
-  private async commandsRunning(member: Member): Promise<boolean> {
+  private async commandsRunning(cli: number): Promise<boolean> {
+    const list = await this.processes!.list();
+    return !!list && cliCommands(list, cli).length > 0;
+  }
+  private claudePid(member: Member): number | null {
     const runner = this.runners.get(this.backendOf(member));
-    const pid = runner instanceof CoreRunner ? runner.claudePid(member.id) : null;
-    if (!pid || !this.processes) return false;
-    const list = await this.processes.list();
-    return !!list && cliCommands(list, pid).length > 0;
+    return runner instanceof CoreRunner ? runner.claudePid(member.id) : null;
   }
 
   /** 쉬는 세션을 새 설정으로 다시 연다(같은 대화를 이어 띄운다). 이번 전달을 그대로 이어가도 되면 true. */
   private async syncConfig(member: Member, rt: Runtime): Promise<boolean> {
-    if (await this.commandsRunning(member)) {
+    const cli = this.processes ? this.claudePid(member) : null;
+    // 볼 것이 없으면 기다리지 않는다(펌프가 한 박자 늦어지면 잠재우기와 순서가 바뀐다).
+    if (cli && await this.commandsRunning(cli)) {
       rt.commandsHeldUntil = Date.now() + this.timings.commandsHoldMs;
       setTimeout(() => { if (!this.closed) void this.pump(member.id); }, this.timings.commandsHoldMs + 10).unref?.();
       return true;

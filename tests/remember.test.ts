@@ -145,6 +145,85 @@ describe("알아 둘 것", () => {
     expect((await t.note(body, "수강반 이름은 첫 물레")).error).toContain("기억하라고 한 말이 아닙니다");
     expect(t.notes()).toEqual(["가르치는 분은 서 선생님이다"]);
   });
+  test("'기억해'도 부탁이다. 남이나 기능이 기억한다는 말, 불평, 옮긴 말은 '기억만'이든 '알고만'이든 아니다", async () => {
+    const t = await world(), fact = "봄 전시회 이름은 바람길이야";
+    const asks = ["기억해", "기억해!", "기억해라", "기억하세요", "이거 기억해", "꼭 기억해", "기억하자", "기억만 부탁해", "기억 좀 해 줘", "메모만 해 둬", "메모해 둬", "알고만 계세요", "알고만 있으면 돼", "팀에는 알리지 말고 알고만 있어", "Can you remember this?", "Could you please make a note of this?", "make a note of this", "Please make a note of that."];
+    for (const ask of asks) expect({ ask, asked: !!(await t.note(`${fact}. ${ask}`, "봄 전시회 이름은 바람길")).memory }).toEqual({ ask, asked: true });
+    for (const body of [`${fact} 기억해`, `${fact}, 기억해`, "봄 전시회는 5월에 열려요 기억하세요", "봄 전시회는 3층에서 합니다 알고만 계세요", "봄 전시회 이름은 바람길, 기억만 해", "봄 전시회 이름은 바람길로 정했어 지금은 기억만 해", "봄 전시회 이름은 바람길인 거 기억만 해 둬"]) expect({ body, asked: !!(await t.note(body, "봄 전시회 이름은 바람길")).memory }).toEqual({ body, asked: true });
+    const not = ["담당자는 기억만 해", "김 과장은 알고만 있어", "고객이 기억만 해요", "이 기능은 고른 색을 기억만 해", "앱은 위치를 기억만 해요", "팀장도 알고만 있어요", "직원들은 기억만 하면 돼요", "손님은 번호를 기억만 하면 됩니다", "너 왜 기억만 해", "왜 자꾸 기억만 해!", "맨날 기억만 해",
+      "기억만 해 둬 라고 했잖아", "기억만 해 둬 했잖아", "기억만 해 둬, 라고 하더라", "고객이 기억만 해 줘요", "고객이 기억만 해 둬", "고객은 이 번호를 기억만 부탁해요", "사장님은 알고만 계세요", "담당자는 다 기억해", "나는 다 기억해", "고객이 기억해요", "앱이 기억해", "어머니는 그날을 기억하세요", "김 과장도 알아. 알고만 있어",
+      "How can you remember this?", "Did you make a note of this?", "I make a note of this", "Can you remember this place?"];
+    for (const words of not) for (const body of [`${fact}. ${words}`, `${fact} ${words}`]) expect({ body, error: (await t.note(body, "여름 전시회 이름은 바람길")).error }).toEqual({ body, error: expect.stringContaining("기억하라고 한 말이 아닙니다") as never });
+    expect(t.notes()).toEqual(["봄 전시회 이름은 바람길"]);
+  });
+  test("가족이나 남이 알고만 있다는 말로는 사적인 것을 적지 않는다. 대표가 기억하라고 하면 적는다", async () => {
+    const t = await world();
+    for (const body of ["아내는 내 병원 가는 날이 월요일마다인 걸 알고만 있어", "엄마는 내가 우울증인 걸 알고만 있어", "회사 사람들은 내가 당뇨인 걸 알고만 있어요", "의사는 내 혈압을 기억만 해", "아들은 아빠 생일을 기억만 해요", "남편은 내 월급을 알고만 있어요. 신경은 안 써", "엄마는 내가 우울증인 걸 알아. 알고만 있어", "엄마는 내 생일을 늘 기억해", "나는 매주 병원에 가. 엄마는 기억만 해", "나는 매주 병원에 가. 엄마는 기억해"]) {
+      expect({ body, error: (await t.learn(body, "사적인 것 하나")).error }).toEqual({ body, error: expect.stringContaining("사적인 내용") as never });
+    }
+    expect((await t.note("엄마가 내 병원 예약을 알고만 있어", "병원 예약이 있다")).error).toContain("기억하라고 한 말이 아닙니다");
+    expect(listOwnerMemories(t.store)).toEqual([]);
+    for (const [body, text] of [["매주 월요일마다 병원에 가. 기억해", "월요일마다 병원에 간다"], ["나는 매주 교회에 가요. 일단 알고만 계세요", "매주 교회에 간다"], ["나는 매주 화요일 진료가 있어 기억만 해", "화요일마다 진료가 있다"]] as const) expect({ body, ok: !!(await t.learn(body, text)).memory }).toEqual({ body, ok: true });
+  });
+  test("바꾸지 않았다거나 바꾸지 말라는 말, 옮긴 말, 거둔 말로는 적어 둔 것을 고치지 않는다", async () => {
+    const t = await world(), kim = (await t.note("담당자는 김 과장이야. 기억해 줘", "담당자는 김 과장")).memory.id as string, en = (await t.note("contact Kim. remember this", "contact Kim")).memory.id as string;
+    const change = (memory_id: string, body: string, text: string) => t.use({ action: "update", memory_id, text, source_message_id: t.said(body).id, user_quote: body });
+    for (const body of ["담당자는 박 과장으로 안 바꿨어", "담당자는 박 과장으로 못 바꿨어", "담당자는 박 과장으로 안 바뀌었어요. 그대로야", "박 과장으로 안 바꿀게", "박 과장으로 바꿔 줘 라고 고객이 우겨", "누가 박 과장으로 바꿨어! 김 과장 맞아", "박 과장으로 바꿨다 치고 일정 짜 봐", "박 과장으로 바꿔 줘. 아니다 취소", "박 과장으로 바꿔 줘 아니다 취소", "박 과장으로 아직 바꿨어", "만약 박 과장으로 바뀌었고 김 과장이 없으면 어떡해", "왜 박 과장으로 바꿨어", "박 과장으로 바꿔 줘 했는데 안 하더라"]) {
+      expect({ body, error: (await change(kim, body, "담당자는 박 과장")).error }).toEqual({ body, error: expect.stringContaining("기억하라고 한 말이 아닙니다") as never });
+    }
+    for (const body of ["Don't change the contact to Park", "I wouldn't change the contact to Park yet", "Please do not change the contact to Park", "Did they change the contact to Park", "If Kim leaves, change the contact to Park", "Change the contact to Park. Never mind"]) expect({ body, error: (await change(en, body, "contact Park")).error }).toEqual({ body, error: expect.any(String) as never });
+    // 거둔 말이 인용 밖에 있어도 본다.
+    const taken = t.said("박 과장으로 바꿔 줘. 아니다 취소");
+    expect((await t.use({ action: "update", memory_id: kim, text: "담당자는 박 과장", source_message_id: taken.id, user_quote: "박 과장으로 바꿔 줘" })).error).toContain("기억하라고 한 말이 아닙니다");
+    expect(t.notes().sort()).toEqual(["contact Kim", "담당자는 김 과장"]);
+    let id = kim;
+    for (const [body, name] of [["박 과장으로 담당자를 바꿔 줘", "박"], ["담당자는 최 과장으로 다시 바꿨어", "최"], ["담당자가 문 과장으로 바뀌었거든", "문"], ["담당자는 이제 한 과장으로 바꿔 줘. 전화번호는 그대로야", "한"]] as const) {
+      const done = await change(id, body, `담당자는 ${name} 과장`);
+      expect({ body, error: done.error }).toEqual({ body, error: undefined });
+      id = done.memory.id;
+    }
+    expect(await change(en, "Please change the contact to Park", "contact Park")).toHaveProperty("memory");
+  });
+  test("적어 둔 것에 사적인 말이 있어도, 다른 사적인 것으로는 기억하라고 할 때만 바꾼다", async () => {
+    const t = await world(), made = await t.note("소장 전화번호는 큰 수첩에 있어. 기억해 줘", "소장 전화번호는 큰 수첩에 있다");
+    const change = (id: string, body: string, text: string) => t.use({ action: "update", memory_id: id, text, source_message_id: t.said(body).id, user_quote: body });
+    for (const [body, text] of [["소장이 병원에 있어서 담당은 박 대리로 바뀌었어", "소장은 병원에 있어서 담당은 박 대리"], ["소장 얘기는 우울증으로 바꿔 줘", "소장은 우울증"]] as const) expect({ body, error: (await change(made.memory.id, body, text)).error }).toEqual({ body, error: expect.any(String) as never });
+    expect(t.notes()).toEqual(["소장 전화번호는 큰 수첩에 있다"]);
+    // 같은 것(전화번호)을 바꾸는 것은 된다. 기억하라고 하면 다른 것도 된다.
+    const next = await change(made.memory.id, "소장 전화번호는 010-5555-0123으로 바꿔 줘", "소장 전화번호는 010-5555-0123");
+    expect(next).toHaveProperty("memory");
+    expect(await change(next.memory.id, "소장이 병원에 있어서 담당은 박 대리로 바뀌었어. 기억해 줘", "소장은 병원에 있어서 담당은 박 대리")).toHaveProperty("memory");
+  });
+  test("빈칸이나 같은 말이 길게 이어진 글에서도 바로 끝난다", async () => {
+    const t = await world(), gap = " ".repeat(20_000);
+    for (const part of [`인쇄소는 바람길이야 지금은${gap}끝이다`, `인쇄소는 바람길이야 ${`오늘은${" ".repeat(300)}`.repeat(60)}끝이다`, `박 과장으로${gap}끝이다`, "기억만 해 둬도 ".repeat(3_000), "일단 ".repeat(5_000) + "기억만 해도", `기억만${gap}좀${gap}해${gap}끝`, "이거 그거 ".repeat(3_000) + "기억만", `으로 ${"가".repeat(20_000)}`, `change ${"a ".repeat(10_000)}`]) {
+      const body = `인쇄소 이름은 ${part}`;
+      const from = performance.now();
+      // 인용은 짧아도 그 문장 전체를 본다.
+      const done = await t.note(body, "인쇄소는 바람길", { user_quote: "인쇄소 이름은" });
+      expect(done.error).toContain("기억하라고 한 말이 아닙니다");
+      expect({ part: part.slice(0, 20), slow: performance.now() - from > 1_000 }).toEqual({ part: part.slice(0, 20), slow: false });
+    }
+    const wide = " ".repeat(600);
+    // 빈칸이 길어도 앞말은 그대로 본다.
+    expect((await t.note(`담당자는${wide}기억만 해`, "담당자는 기억한다")).error).toContain("기억하라고 한 말이 아닙니다");
+    expect(await t.note(`인쇄소는 바람길이야.${wide}지금은${wide}기억만 해`, "인쇄소는 바람길")).toHaveProperty("memory");
+  });
+  test("기억이나 바꾸라는 말 같은데 적지 못했으면, 알겠다고만 하지 않고 기억할지 묻게 한다", async () => {
+    const t = await world(), only = '"네, 알겠어요"', ask = "기억해 둘까요?";
+    expect((await t.note("쉬는 날은 화요일이야", "쉬는 날은 화요일")).error).toContain(only);
+    const unclear = (await t.note("쉬는 날이 화요일이니까 알고만 있어", "쉬는 날은 화요일")).error;
+    expect(unclear).toContain(ask);
+    expect(unclear).not.toContain(only);
+    expect(await t.agree("「쉬는 날은 화요일」로 기억해 둘까요?", "응", { about: "project", text: "쉬는 날은 화요일" })).toHaveProperty("memory");
+    const id = (await t.note("쉬는 날은 화요일이야. 기억해 줘", "쉬는 날은 화요일")).memory.id, body = "쉬는 날은 수요일로 바꿨다 치고 짜 봐";
+    expect((await t.use({ action: "update", memory_id: id, text: "쉬는 날은 수요일", source_message_id: t.said(body).id, user_quote: body })).error).toContain(ask);
+    // 사적인 것은 물어서 적지 않으므로, 적지 못했다고 말하게 한다.
+    const secret = (await t.note("소장이 병원에 있는 거 알고만 있어", "소장은 병원에 있다")).error;
+    expect(secret).not.toContain(ask);
+    expect(secret).not.toContain(only);
+    expect(secret).toContain("적어 두지 못했다고");
+  });
   test("적지 못했으면 저장되지 않았다는 것과 '기억해 둘게요'라고 하지 말라는 것을 알려 준다. 지우기와 보기에는 붙지 않는다", async () => {
     const t = await world(), told = "저장되지 않았습니다";
     const plain = await t.note("쉬는 날은 화요일이야", "쉬는 날은 화요일");

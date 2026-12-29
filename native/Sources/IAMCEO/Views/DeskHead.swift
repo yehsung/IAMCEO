@@ -44,12 +44,12 @@ struct DeskRoom: Identifiable, Equatable {
 }
 
 #if os(macOS)
-/// 도구 막대 왼쪽. 폭을 고정해 상태 글이 바뀌어도 막대를 다시 셈하지 않는다.
+/// 도구 막대 왼쪽. 폭은 창의 크기로만 정해, 상태 글이 바뀌어도 막대를 다시 셈하지 않는다.
 struct DeskHead: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
-    static let width: CGFloat = 280
+    var width = DeskLayout.headSteps[0]
 
     var body: some View {
         let look = store.secretaryLook
@@ -68,7 +68,7 @@ struct DeskHead: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(width: Self.width, alignment: .leading)
+        .frame(width: width, alignment: .leading)
         .padding(.leading, 4)
     }
 

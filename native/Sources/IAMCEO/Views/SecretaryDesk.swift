@@ -85,14 +85,14 @@ struct SecretaryDesk: View {
             .environment(\.composerCovered, keeper.layout.mode == .over)
             .toolbar {
                 if #available(macOS 26.0, *) {
-                    ToolbarItem(placement: .navigation) { DeskHead() }
+                    ToolbarItem(placement: .navigation) { DeskHead(width: keeper.layout.head) }
                         .sharedBackgroundVisibility(.hidden)
                     // 대화 위에 떠 있지 않고 오른쪽 칸의 머리에 온다.
                     ToolbarSpacer(.flexible)
                     ToolbarItem(placement: .primaryAction) { PanelSwitcher(tight: keeper.layout.tight) }
                         .sharedBackgroundVisibility(.hidden)
                 } else {
-                    ToolbarItem(placement: .navigation) { DeskHead() }
+                    ToolbarItem(placement: .navigation) { DeskHead(width: keeper.layout.head) }
                     ToolbarItem { Spacer() }
                     ToolbarItem(placement: .primaryAction) { PanelSwitcher(tight: keeper.layout.tight) }
                 }

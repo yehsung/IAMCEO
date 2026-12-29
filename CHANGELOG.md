@@ -9,7 +9,11 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ### 0.5.0 — 준비 중
 
-- **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 자료, 현황, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다. 화면 배치와 기능은 그대로입니다.
+- **Mac 앱이 iPhone과 같은 모습이 됐습니다.** 보라 배경과 겹친 선을 걷어 내고, iPhone에서 쓰던 '깔끔' 테마를 Mac의 기본으로 했습니다. 대화, 결재함, 팀, 자료, 상태, 설정이 같은 색과 카드로 보이고 어둡게·밝게를 모두 씁니다.
+  - **오른쪽 칸이 지금·결재함·팀·자료·상태 다섯으로 나뉩니다.** '현황'에 섞여 있던 팀과 컴퓨터 상태가 iPhone처럼 따로 있습니다. 상태를 열면 AI 사용 한도가 맨 위에 보입니다.
+  - **칸을 바꿔도 대화가 옆으로 밀리지 않습니다.** 다섯 칸의 폭이 같고, 칸을 고르는 버튼이 그 칸 바로 위에 있습니다.
+  - **기다리는 결재가 하나면 결재함에서 바로 펼쳐집니다.**
+  - **단축키가 바뀌었습니다.** ⌘1~5로 칸을 고르고 ⌘6으로 입력칸에 갑니다.
   - **예전 기본 테마를 쓰던 Mac은 업데이트하면 한 번 '깔끔'으로 바뀝니다.** 예전 모습은 설정 → 일반 → 테마의 '보라 밤'에서 다시 고를 수 있습니다. 다른 테마를 쓰고 있었다면 바뀌지 않습니다.
 - **비서가 쓰는 AI의 사용 한도가 차면 다른 AI가 이어서 답합니다.** 한도가 풀리면 원래 AI로 돌아옵니다. 처음 한도가 찼을 때 그렇게 할지 한 번 묻고, 동의하면 다음부터는 묻지 않고 바꿉니다. 설정 → AI 모델의 '비서 AI 자동 전환'에서 켜고 끕니다. 앱과 Mac 서버가 모두 0.5.0이어야 합니다.
   - **지금 어느 AI로 답하는지 보입니다.** 바뀔 때 비서가 대화에서 알리고, AI 사용 한도와 비서 이름 아래에도 표시합니다. 비서가 알린 글의 버튼으로 바로 돌아가거나 그 AI를 계속 쓸 수 있습니다.
@@ -484,7 +488,11 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 ### 0.5.0 — In progress
 
-- **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Files, Status and Settings share the same colors and cards, in dark and light. The layout and features are the same.
+- **The Mac app now looks like the iPhone app.** The purple background and extra lines are gone, and Clean, the iPhone theme, is now the default on Mac. Chat, Inbox, Team, Files, Status and Settings share the same colors and cards, in dark and light.
+  - **The right side now has five panels: Now, Inbox, Team, Files and Status.** Your team and your Mac used to share one panel; they are now separate, as on iPhone. Status opens with your AI usage limits at the top.
+  - **Your chat no longer shifts when you switch panels.** All five are the same width, and the buttons sit right above them.
+  - **If only one decision is waiting, the Inbox opens it for you.**
+  - **Keyboard shortcuts changed.** Press ⌘1–5 for the panels and ⌘6 for the message box.
   - **If your Mac used the old default theme, it switches to Clean once when you update.** To go back, choose Violet Night under Settings → General → Theme. If you were using another theme, nothing changes.
 - **When your assistant's AI reaches its usage limit, another AI keeps answering.** It goes back to the original AI when the limit resets. The first time a limit is reached, your assistant asks. If you agree, it switches without asking from then on. Turn it on or off with "Switch the assistant's AI automatically" under Settings → AI models. Both the app and the Mac server must be 0.5.0.
   - **You can see which AI is answering.** Your assistant tells you in the chat when it switches, and it also shows with your AI usage limits and under the assistant's name. Buttons on that message let you go back right away or keep using the new AI.

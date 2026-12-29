@@ -40,6 +40,11 @@ final class DeskLayoutTests: XCTestCase {
         XCTAssertFalse(resolve(1224, .now, was: true).hidesSidebar, "대화 536: 되돌린다")
     }
 
+    func testStatusLineUsesTheRoomOverTheChat() {
+        XCTAssertEqual([760, 900, 1040, 1200, 1440, 1920].map { resolve($0, .now).head }, [280, 280, 360, 460, 460, 460])
+        XCTAssertEqual(resolve(1440, nil).head, 460, "칸을 닫아도 폭이 그대로다")
+    }
+
     func testPanelWidthsAreFixed() {
         XCTAssertEqual(SidePanel.allCases, [.now, .inbox, .team, .files, .status], "iPhone 의 탭과 같은 차례")
         XCTAssertEqual(Set(SidePanel.allCases.map(\.width)), [456], "칸을 바꿔도 대화가 밀리지 않는다")

@@ -60,6 +60,9 @@ struct DeskLayout: Equatable, Sendable {
     /// 위 막대가 좁다. 구분 단추에서 그림을 뺀다.
     var tight = false
     static let tightBar: CGFloat = 800
+    /// 위 막대 왼쪽(아잉이와 지금 하는 일)의 폭. 대화 위의 빈 자리를 쓰되, 창을 끄는 동안 거듭 셈하지 않게 세 계단이다.
+    var head: CGFloat = headSteps[0]
+    static let headSteps: [CGFloat] = [280, 360, 460]
 
     /// 대화가 이보다 좁아지면 왼쪽 목록을 접는다.
     static let chatFloor: CGFloat = 512
@@ -72,7 +75,10 @@ struct DeskLayout: Equatable, Sendable {
                         keptByHand: Bool, wasHidden: Bool) -> DeskLayout {
         func make(_ mode: Mode, hides: Bool) -> DeskLayout {
             let bar = window - (hides || hiddenByHand ? 0 : sidebar), chat = bar - (mode == .side ? panel ?? 0 : 0)
-            return DeskLayout(mode: mode, hidesSidebar: hides, roomy: chat >= roomyWidth, tight: bar < tightBar)
+            // 구분 단추는 칸의 폭 안에 있다. 목록이 접히면 창 단추와 목록 단추가 이 막대로 온다.
+            let room = bar - SidePanel.seat - 32 - (hides || hiddenByHand ? 120 : 0)
+            return DeskLayout(mode: mode, hidesSidebar: hides, roomy: chat >= roomyWidth, tight: bar < tightBar,
+                              head: headSteps.last { $0 <= room } ?? headSteps[0])
         }
         guard let panel else { return make(.closed, hides: false) }
         if hiddenByHand { return make(window - panel >= chatFloor ? .side : .over, hides: false) }

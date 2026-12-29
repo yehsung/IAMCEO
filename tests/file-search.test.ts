@@ -15,6 +15,9 @@ const cleanups: (() => void | Promise<void>)[] = [];
 const strictPerf = process.env.IAMCEO_PERF_STRICT === "1";
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
+/** 시험이 세는 경고. Mac 이 바쁠 때 끼어드는 서버의 멈춤 기록([loop-monitor])은 뺀다. */
+const ownWarnings = (warn: { mock: { calls: unknown[][] } }) => warn.mock.calls.map(call => String(call[0])).filter(line => !line.startsWith("[loop-monitor]"));
+
 function fixture(disk = false) {
   const dir = mkdtempSync("/private/tmp/iamceo-file-search-");
   cleanups.push(() => rmSync(dir, { recursive: true }));
@@ -234,8 +237,8 @@ test("bad source rows degrade to metadata, warn once each and do not block later
     expect(store.searchFiles(project.id, "깨진자료경로").map(row => row.id)).toEqual(["bad-json"]);
     expect(store.searchFiles(project.id, "숨겨질본문")).toEqual([]);
     expect(store.searchFiles(project.id, "정상검색본문").map(row => row.id)).toEqual(["good"]);
-    expect(warnings).toHaveBeenCalledTimes(3);
-    for (const [line] of warnings.mock.calls) expect(line).not.toContain("\n");
+    expect(ownWarnings(warnings)).toHaveLength(3);
+    for (const line of ownWarnings(warnings)) expect(line).not.toContain("\n");
     expect(db.query("SELECT COUNT(*) AS n FROM file_search_pending").get()).toEqual({ n: 0 });
   } finally { warnings.mockRestore(); }
 });
@@ -251,19 +254,19 @@ test("HTML parser exceptions and FTS write failures preserve source writes and u
     expect(store.searchFiles(project.id, "추출실패제목").map(row => row.id)).toEqual([file.id]);
     expect(store.searchFiles(project.id, "추출실패경로")).toHaveLength(1);
     expect(store.searchFiles(project.id, "숨겨질본문")).toEqual([]);
-    expect(warnings).toHaveBeenCalledTimes(1);
-    expect(warnings.mock.calls[0][0]).not.toContain("source secret");
+    expect(ownWarnings(warnings)).toHaveLength(1);
+    expect(ownWarnings(warnings)[0]).not.toContain("source secret");
     db.exec("CREATE TRIGGER reject_search_body BEFORE INSERT ON file_search_documents WHEN NEW.body<>'' BEGIN SELECT RAISE(ABORT,'FTS failure'); END");
     const failed = add({ projectId: project.id, title: "색인실패제목", kind: "document", body: "실패본문" });
     expect(store.getFile(failed.id)?.body).toBe("실패본문");
     expect(store.searchFiles(project.id, "색인실패제목").map(row => row.id)).toEqual([failed.id]);
     expect(store.searchFiles(project.id, "실패본문")).toEqual([]);
-    expect(warnings).toHaveBeenCalledTimes(2);
+    expect(ownWarnings(warnings)).toHaveLength(2);
     db.exec("CREATE TRIGGER reject_search_row BEFORE INSERT ON file_search_documents WHEN NEW.title='전체색인실패제목' BEGIN SELECT RAISE(ABORT,'all projection writes fail'); END");
     const pending = add({ projectId: project.id, title: "전체색인실패제목", kind: "document", body: "재시도본문" });
     expect(store.getFile(pending.id)?.body).toBe("재시도본문");
     expect(db.query("SELECT file_id FROM file_search_pending").all()).toEqual([{ file_id: pending.id }]);
-    expect(warnings).toHaveBeenCalledTimes(3);
+    expect(ownWarnings(warnings)).toHaveLength(3);
     db.exec("DROP TRIGGER reject_search_row; DROP TRIGGER reject_search_body");
     expect(store.searchFiles(project.id, "재시도본문").map(row => row.id)).toEqual([pending.id]);
   } finally { runtime.HTMLRewriter = original; warnings.mockRestore(); }
@@ -357,13 +360,13 @@ test("whole backfill failure does not prevent startup/version commit; pending re
     cleanups.push(() => server.stop());
     if (server.port === 7878) throw new Error("live port forbidden");
     // 기동 뒤에 도는 채우기가 한 번 실패해 알릴 때까지 기다린다(고정 40ms 는 느린 러너에서 모자랄 수 있다).
-    for (const end = performance.now() + 5000; warnings.mock.calls.length === 0 && performance.now() < end;) await Bun.sleep(10);
+    for (const end = performance.now() + 5000; ownWarnings(warnings).length === 0 && performance.now() < end;) await Bun.sleep(10);
     expect((await fetch(`http://127.0.0.1:${server.port}/api/health`, { redirect: "error" })).status).toBe(200);
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: MIGRATIONS.length });
     expect(db.query("SELECT file_id FROM file_search_pending").all()).toEqual([{ file_id: "f" }]);
     expect(db.query("SELECT COUNT(*) AS n FROM file_search_documents").get()).toEqual({ n: 0 });
     expect(db.query("SELECT completed_at FROM file_search_migration_audit").get()).toEqual({ completed_at: null });
-    expect(warnings).toHaveBeenCalledTimes(1);
+    expect(ownWarnings(warnings)).toHaveLength(1);
     db.exec("DROP TRIGGER reject_search_audit");
     await server.stop(); db.close();
     const reopened = openDb(path);

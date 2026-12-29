@@ -583,7 +583,8 @@ test("보조 표를 못 만들면 경고에 오류 코드가 붙고, 돌려주�
   try {
     expect(ensureUsageTables(db)).toBe(false);
     expect(ensureLiveIndexes(db)).toContain("deliveries_project");
-    const lines = warn.mock.calls.map(call => String(call[0]));
+    // Mac 이 바쁠 때 끼어드는 멈춤 기록은 뺀다.
+    const lines = warn.mock.calls.map(call => String(call[0])).filter(line => !line.startsWith("[loop-monitor]"));
     expect(lines[0]).toBe("[db] 사용량 표를 만들지 못했습니다(다음 시작 때 다시 합니다, SQLITE_READONLY)");
     expect(lines[1]).toStartWith("[db] 보조 색인을 만들지 못했습니다(다음 시작 때 다시 합니다, ");
     expect(lines[1]).toContain("SQLITE_READONLY");

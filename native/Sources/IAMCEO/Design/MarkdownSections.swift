@@ -9,6 +9,8 @@ struct MarkdownSections: Equatable, Sendable {
         /// 적힌 그대로의 이름. 링크가 든 이름은 시트에서 이것으로 보여 누를 수 있게 한다.
         let title: String
         let body: String
+        /// 이름 아래에 미리 보일 첫 문장. 글이 표나 코드로만 되어 있으면 빈 글.
+        let excerpt: String
         var linked: Bool { title.contains("](") }
     }
     /// 첫 항목 앞의 글. 없으면 빈 글.
@@ -46,7 +48,7 @@ struct MarkdownSections: Equatable, Sendable {
         guard bodies.allSatisfy({ !$0.isEmpty }), bodies.joined().reduce(0, { $0 + rows($1) }) >= max(shortLines, bodies.count * 2) else { return nil }
         let (last, outro) = closing(bodies.removeLast())
         bodies.append(last)
-        let items = zip(bounds[first...], bodies).map { Item(name: $0.name, title: $0.title, body: $1.joined(separator: "\n")) }
+        let items = zip(bounds[first...], bodies).map { Item(name: $0.name, title: $0.title, body: $1.joined(separator: "\n"), excerpt: excerpt($1)) }
         return MarkdownSections(lead: lead.joined(separator: "\n"), items: items, outro: outro.joined(separator: "\n"))
     }
 
@@ -97,6 +99,33 @@ struct MarkdownSections: Equatable, Sendable {
         var name = String(markdownInline(plainOneLine(title)).characters).trimmingCharacters(in: .whitespaces)
         while name.hasSuffix(":") || name.hasSuffix("：") { name = String(name.dropLast()).trimmingCharacters(in: .whitespaces) }
         return name
+    }
+
+    /// 항목의 첫 문장. 작은 제목, 표, 코드, 구분선은 건너뛰고 목록이면 첫 줄의 글만 읽는다.
+    private static func excerpt(_ body: [String]) -> String {
+        var code = false
+        for (index, raw) in body.enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if fences(line) { code.toggle(); continue }
+            if code || line.isEmpty || line.hasPrefix("|") || MarkdownBlock.isRule(line) || MarkdownBlock.heading(line) != nil { continue }
+            if index + 1 < body.count, MarkdownBlock.startsTable(line, body[index + 1]) { return "" }
+            let text = name(MarkdownBlock.listItem(raw)?.text ?? (line.hasPrefix(">") ? String(line.drop { $0 == ">" || $0 == " " }) : line))
+            if !text.isEmpty { return firstSentence(text) }
+        }
+        return ""
+    }
+    /// 문장 부호 뒤가 빈칸일 때만 끊는다. '1.5배'나 '2. 둘째'의 점은 문장의 끝이 아니다.
+    static func firstSentence(_ text: String) -> String {
+        var previous: Character = " "
+        for index in text.indices {
+            let next = text.index(after: index)
+            guard next < text.endIndex else { break }
+            if ".?!。？！".contains(text[index]), text[next] == " " || "。？！".contains(text[index]), !previous.isNumber, text.distance(from: text.startIndex, to: index) >= 6 {
+                return String(text[...index])
+            }
+            previous = text[index]
+        }
+        return text
     }
 
     /// 앞뒤의 빈 줄과 구분선을 뗀다.

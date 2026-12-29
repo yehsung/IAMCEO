@@ -78,11 +78,32 @@ import XCTest
         XCTAssertEqual(list.outro, "")
     }
 
+    /// 이름 아래에 보일 첫 문장: 꾸밈을 떼고, 표·코드·작은 제목은 건너뛴다. 숫자의 점에서 끊지 않는다.
+    func testTheFirstSentenceIsShownUnderTheName() throws {
+        func excerpt(_ first: String) throws -> String { try XCTUnwrap(MarkdownSections.split("## 하나\n\(first)\n\(body())\n## 둘\n\(body())")).items[0].excerpt }
+        XCTAssertEqual(try excerpt("환불 문의가 **1.5배** 늘었어요. 월요일에 몰렸어요."), "환불 문의가 1.5배 늘었어요.")
+        XCTAssertEqual(try excerpt("### 작은 제목\n- [표](https://example.com)를 새로 만들었어요"), "표를 새로 만들었어요")
+        XCTAssertEqual(try excerpt("```\n코드\n```\n> 고객이 다시 물었어요"), "고객이 다시 물었어요")
+        XCTAssertEqual(try excerpt("이름 | 값\n---|---\n하나 | 1\n"), "", "표로 시작하면 이름만 보인다")
+        XCTAssertEqual(MarkdownSections.firstSentence("Refunds take 2. 5 days on average"), "Refunds take 2. 5 days on average")
+    }
+
+    /// 앞 요약, 항목 카드, 맺음말은 말풍선이 따로다. 시트를 열 자리가 없으면 원문 하나다.
+    func testTheReportBecomesSeparateBubbles() {
+        let text = "요약이에요.\n\n## 하나\n\(body())\n## 둘\n\(body())\n\n이대로 할까요?"
+        let pieces = ChatSecretaryRow.pieces(text, split: true)
+        XCTAssertEqual(pieces.map(\.text), ["요약이에요.", text, "이대로 할까요?"], "카드는 원문을 들고 있다('전체 보기'와 복사)")
+        XCTAssertEqual(pieces.map { $0.sections != nil }, [false, true, false])
+        XCTAssertEqual(ChatSecretaryRow.pieces(text, split: false).map(\.text), [text])
+        XCTAssertEqual(ChatSecretaryRow.pieces("짧은 글", split: true).map(\.text), ["짧은 글"])
+    }
+
     func testTheSampleSplitsInBothLanguages() throws {
         #if DEBUG
         for language in [AppLanguage.ko, .en] {
             let made = try XCTUnwrap(MarkdownSectionsCache.sections(SampleResultCard.body(language: language)))
             XCTAssertEqual(made.items.count, 3)
+            XCTAssertTrue(made.items.allSatisfy { !$0.excerpt.isEmpty && $0.excerpt.count < $0.body.count })
             XCTAssertFalse(made.lead.isEmpty); XCTAssertTrue(made.outro.hasSuffix("?"))
         }
         #endif
@@ -96,11 +117,15 @@ import XCTest
         let text = message("r", body: "요약이에요.\n\n## 배송 지연\n\(body(4))\n\n## 환불 답장\n\(body(4))\n\n이대로 할까요?")
         let row = ChatSecretaryRow(message: text).environment(store).environment(Router()).frame(width: 700)
         let card = try await SecretaryProbe.frames(row.environment(ResultSheetHost()), size: CGSize(width: 720, height: 900),
-                                                   waitFor: ["result.item.0", "result.item.1", "result.all", "secretary.bubble.surface"])
-        let plain = try await SecretaryProbe.frames(row, size: CGSize(width: 720, height: 900), waitFor: ["secretary.bubble.surface"])
-        XCTAssertNil(plain["result.item.0"])
-        XCTAssertLessThan(try XCTUnwrap(card["secretary.bubble.surface"]).height, try XCTUnwrap(plain["secretary.bubble.surface"]).height)
-        XCTAssertLessThan(try XCTUnwrap(card["result.item.0"]).maxY, try XCTUnwrap(card["result.item.1"]).maxY)
+                                                   waitFor: ["result.item.0", "result.item.1", "result.all", "secretary.bubble.0", "secretary.bubble.2"])
+        let plain = try await SecretaryProbe.frames(row, size: CGSize(width: 720, height: 900), waitFor: ["secretary.bubble.0"])
+        XCTAssertNil(plain["result.item.0"]); XCTAssertNil(plain["secretary.bubble.1"])
+        let lead = try XCTUnwrap(card["secretary.bubble.0"]), first = try XCTUnwrap(card["result.item.0"]), second = try XCTUnwrap(card["result.item.1"]), outro = try XCTUnwrap(card["secretary.bubble.2"])
+        XCTAssertLessThan(outro.maxY - lead.minY, try XCTUnwrap(plain["secretary.bubble.0"]).height)
+        XCTAssertLessThan(lead.maxY, first.minY, "요약은 카드 위")
+        XCTAssertLessThan(first.maxY, second.minY, "항목마다 한 칸")
+        XCTAssertLessThan(second.maxY, outro.minY, "맺음말은 카드 아래")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(card["result.all"]).height, 34)
     }
 
     /// 대표가 직접 쓴 긴 인용도 자르지 않는다.

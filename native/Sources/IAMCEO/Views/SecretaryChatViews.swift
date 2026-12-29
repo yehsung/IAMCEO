@@ -222,6 +222,17 @@ struct ChatSecretaryRow: View {
         return asked.isEmpty ? out : out.filter { plainOneLine($0) != asked }
     }
 
+    /// 말풍선 하나에 담을 것. 0.5.0: 제목으로 항목이 나뉜 긴 글은 앞 요약, 항목 카드, 맺음말로 나눈다. 묻는 말이 카드 안에 묻히지 않는다.
+    struct Piece {
+        let text: String
+        var sections: MarkdownSections?
+    }
+    nonisolated static func pieces(_ text: String, split: Bool) -> [Piece] {
+        guard split, let sections = MarkdownSectionsCache.sections(text) else { return [Piece(text: text)] }
+        return (sections.lead.isEmpty ? [] : [Piece(text: sections.lead)]) + [Piece(text: text, sections: sections)]
+            + (sections.outro.isEmpty ? [] : [Piece(text: sections.outro)])
+    }
+
     /// 종류 꼬리표 대신: 완료는 초록 점, 막힘은 빨간 점 + '막힘'. 그 밖(진행·알림·답변)은 없음.
     enum Mark: Equatable { case done, blocked }
     nonisolated static func mark(_ kind: String) -> Mark? {
@@ -235,10 +246,10 @@ struct ChatSecretaryRow: View {
     var body: some View {
         // 카드 정보를 읽는 일은 화면 글을 통째로 훑는다. 몸체 한 번에 한 번만 찾는다.
         let inline = inlineDecision
-        let parts = Self.parts(message, card: inline)
+        let parts = Self.parts(message, card: inline).flatMap { Self.pieces($0, split: results != nil) }
         VStack(alignment: .leading, spacing: look.groupGap) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { index, text in
-                bubble(text, marked: index == 0, leads: index == 0, joinsAbove: index > 0 || joinsAbove, joinsBelow: index < parts.count - 1 || !groupEnd)
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, piece in
+                bubble(piece, marked: index == 0, leads: index == 0, joinsAbove: index > 0 || joinsAbove, joinsBelow: index < parts.count - 1 || !groupEnd)
                     .modifier(ChatUnfoldFollower(order: index))
                     .layoutProbe("secretary.bubble.\(index)")
             }
@@ -288,19 +299,25 @@ struct ChatSecretaryRow: View {
         return Self.showsInlineDecision(decision, newServer: store.serverSecretaryChat, archive: store.isArchive) ? decision : nil
     }
 
-    @ViewBuilder private func bubble(_ text: String, marked: Bool, leads: Bool, joinsAbove: Bool, joinsBelow: Bool) -> some View {
-        let content = HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if marked, let mark = Self.mark(message.kind) { markView(mark) }
-            // 0.5.0: 제목으로 항목이 나뉜 긴 글은 요약과 항목 이름만 보이고, 누르면 그 글을 연다.
-            if let results, let sections = MarkdownSectionsCache.sections(text) {
-                ResultItemCard(messageID: message.id, author: message.memberId, text: text, sections: sections, host: results)
-            } else {
-                SecretaryBubbleText(text: text, author: message.memberId)
+    @ViewBuilder private func inside(_ piece: Piece, marked: Bool) -> some View {
+        let mark = marked ? Self.mark(message.kind) : nil
+        if let results, let sections = piece.sections {
+            ResultItemCard(messageID: message.id, author: message.memberId, text: piece.text, sections: sections, host: results) {
+                if let mark { markView(mark) }
             }
+            .padding(.horizontal, 10).padding(.bottom, 10)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let mark { markView(mark) }
+                SecretaryBubbleText(text: piece.text, author: message.memberId)
+            }
+            .padding(.horizontal, CESpace.scaled(look.paddingHorizontal))
+            .padding(.top, CESpace.scaled(look.paddingTop))
+            .padding(.bottom, CESpace.scaled(look.paddingBottom))
         }
-        .padding(.horizontal, CESpace.scaled(look.paddingHorizontal))
-        .padding(.top, CESpace.scaled(look.paddingTop))
-        .padding(.bottom, CESpace.scaled(look.paddingBottom))
+    }
+    @ViewBuilder private func bubble(_ piece: Piece, marked: Bool, leads: Bool, joinsAbove: Bool, joinsBelow: Bool) -> some View {
+        let content = inside(piece, marked: marked)
         if CE.style.bubble == .flat {
             // 작업대(평평한 줄): 보고 카드처럼 윗선 하나만, 내 글과 같은 720 폭.
             content
@@ -317,7 +334,7 @@ struct ChatSecretaryRow: View {
                     .modifier(ChatBubbleUnfold(part: .plate, active: leads))
                     .overlay { highlightRing }
                     .chatMessageMenu(message)
-                    .messengerMenu(message, text: text, shape: ChatReceivedBubbleShape.joined(above: joinsAbove, below: joinsBelow, look: look), active: look.messenger)
+                    .messengerMenu(message, text: piece.text, shape: ChatReceivedBubbleShape.joined(above: joinsAbove, below: joinsBelow, look: look), active: look.messenger)
                     .layoutProbe("secretary.bubble.surface")
             }
         }

@@ -3,7 +3,7 @@ import XCTest
 @testable import IAMCEO
 
 #if os(macOS)
-/// 0.4.0 '현황' 칸: 보일 때만 읽고 그리며, 팀원 상세는 칸 안에서 열고 돌아온다.
+/// 오른쪽 '팀'과 '상태' 칸: 보일 때만 읽고 그리며, 팀원 상세는 칸 안에서 열고 돌아온다.
 @MainActor final class StatusPanelTests: XCTestCase {
     private var stores: [AppStore] = []
     override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = [] }
@@ -17,7 +17,8 @@ import XCTest
         func reads(_ shown: Bool) -> Bool { HostStatusPolling.reads(demo: false, supported: true, tabVisible: shown, phase: .active, connected: true, settingsCover: false) }
         XCTAssertTrue(reads(true)); XCTAssertFalse(reads(false), "칸이 닫혔거나 다른 칸이면 읽지 않는다")
         let (_, router) = desk()
-        router.showPanel(.status); XCTAssertTrue(router.shows(.team))
+        router.showPanel(.team); XCTAssertTrue(router.shows(.team))
+        router.showPanel(.status); XCTAssertFalse(router.shows(.team), "상태는 팀과 다른 칸이다")
         router.showPanel(.now); XCTAssertFalse(router.shows(.team))
     }
 
@@ -45,17 +46,17 @@ import XCTest
 
     func testMemberDetailOpensInsideAndReturns() {
         let (_, router) = desk()
-        router.showPanel(.status); router.showMember("w")
-        XCTAssertEqual(router.panel, .status); XCTAssertEqual(router.memberID, "w"); XCTAssertEqual(router.destination, .chat)
+        router.showPanel(.team); router.showMember("w")
+        XCTAssertEqual(router.panel, .team); XCTAssertEqual(router.memberID, "w"); XCTAssertEqual(router.destination, .chat)
         router.leavePanelDetail()
-        XCTAssertEqual(router.panel, .status); XCTAssertNil(router.memberID)
+        XCTAssertEqual(router.panel, .team); XCTAssertNil(router.memberID)
         router.showPanel(.now); router.openMember("w", from: .now)
-        XCTAssertEqual(router.panel, .status)
+        XCTAssertEqual(router.panel, .team)
         router.leavePanelDetail()
         XCTAssertEqual(router.panel, .now, "지금 칸에서 열었으면 그리로 돌아간다")
     }
 
-    /// 비서의 상세로 가는 줄은 현황 칸에 늘 하나다: 평소에는 맨 위, 문제가 있으면 팀 목록.
+    /// 비서의 상세로 가는 줄은 팀 칸에 늘 하나다: 평소에는 맨 위, 문제가 있으면 팀 목록.
     func testSecretaryHasExactlyOneRow() {
         for status in ["idle", "working", "asleep", "error", "blocked", "waiting"] {
             let member = Member(id: "s", kind: "secretary", status: status)
@@ -77,12 +78,12 @@ import XCTest
         XCTAssertEqual(StatusLimits.rows(status, remembered: nil), [row], "한 CLI 는 창이 몇이든 한 줄이고, 더 찬 창이 앞으로 오지 않는다")
     }
 
-    /// 칸(480)에서 이름이 두 줄이 되어도 위아래 띠의 이름표가 닿지 않는다.
+    /// 칸의 그림 폭(408)에서 이름이 두 줄이 되어도 위아래 띠의 이름표가 닿지 않는다.
     func testNameplatesOfTwoBandsNeverMeet() {
         let twoLines: CGFloat = 34
         for count in 1...16 {
             let team = (0..<count).map { Member(id: "w\($0)", name: "w\($0)", kind: "worker") }
-            let map = OfficeMap.build(OfficeLayoutInput(members: team, placeholder: false, width: 480, displayScale: 2, wide: true,
+            let map = OfficeMap.build(OfficeLayoutInput(members: team, placeholder: false, width: 408, displayScale: 2, wide: true,
                                                         decor: OfficeDecor(desks: Dictionary(uniqueKeysWithValues: team.map { ($0.id, OfficeDeskDecor()) })),
                                                         aisle: OfficeMap.panelAisle))
             let above = Set(map.desks.filter(\.plate.above).map(\.plate.y)).sorted(), below = Set(map.desks.filter { !$0.plate.above }.map(\.plate.y)).sorted()
@@ -90,7 +91,7 @@ import XCTest
                 guard let next = above.first(where: { $0 > bottom }) else { continue }
                 XCTAssertGreaterThanOrEqual((next - bottom) * map.pixel, twoLines * 2, "팀장 \(count)")
             }
-            XCTAssertLessThanOrEqual(map.size.width * map.pixel, 480.5)
+            XCTAssertLessThanOrEqual(map.size.width * map.pixel, 408.5)
         }
     }
 }

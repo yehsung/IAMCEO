@@ -24,7 +24,7 @@ import XCTest
     }
 
     func testOldSavedScreenBecomesAPanel() {
-        for (tab, panel) in [("home", SidePanel.now), ("inbox", .inbox), ("team", .status), ("files", .files), ("chat", .now)] {
+        for (tab, panel) in [("home", SidePanel.now), ("inbox", .inbox), ("team", .team), ("files", .files), ("chat", .now)] {
             defaults.set(["projectID": "p", "destination": tab], forKey: "iamceo.navigation.v1.server")
             let store = self.store()
             XCTAssertTrue(store.rememberedPanel(for: "p") == (panel, true), tab); XCTAssertTrue(store.rememberedPanel(for: "q") == (.now, true), "그때 보던 프로젝트만")

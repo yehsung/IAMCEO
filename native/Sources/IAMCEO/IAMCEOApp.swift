@@ -46,7 +46,7 @@ enum LaunchOptions {
     }
 
     #if DEBUG && os(macOS)
-    /// 세 칸 견본: `--panel now|inbox|files|status|closed`, `--open <id>`, `--now-route schedules|finished`.
+    /// 세 칸 견본: `--panel now|inbox|team|files|status|closed`, `--open <id>`, `--now-route schedules|finished`.
     /// `--panel` 이 없고 `--screen` 을 실제로 준 때는 그 화면의 칸을 연다.
     @MainActor private static func aimPanel(_ router: Router) {
         let named = value(after: "--panel")
@@ -57,7 +57,8 @@ enum LaunchOptions {
             case .now: router.requestBoardFocusID = id
             case .inbox: router.decisionID = id
             case .files: router.fileID = id
-            case .status: router.memberID = id
+            case .team: router.memberID = id
+            case .status: break
             }
         }
         switch value(after: "--now-route") {
@@ -468,7 +469,7 @@ private struct MainWindow: View {
 }
 
 #if os(macOS)
-/// 메뉴 '이동'의 ⌘1…⌘5. 세 칸이면 구분 단추 차례와 대화 입력칸, 옛 화면이면 다섯 화면.
+/// 메뉴 '이동'의 ⌘1…⌘6. 세 칸이면 구분 단추 차례와 대화 입력칸, 옛 화면이면 다섯 화면.
 enum MacMove: Equatable, Identifiable {
     case panel(SidePanel), composer, tab(Destination)
     static func items(panels: Bool) -> [MacMove] {

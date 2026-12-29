@@ -31,7 +31,9 @@ import XCTest
         XCTAssertEqual(model.groups.map(\.group), ["정리"]); XCTAssertEqual(model.groups.first?.decisions.map(\.id), ["g1", "g2"])
         XCTAssertEqual(model.count, 6)
         XCTAssertEqual(Set(model.rows.filter(\.apart).map(\.id)), ["gone", "cmd", "limit"])
-        XCTAssertNil(InboxPanelRules.first(try panel([card("gone", title: "지금 삭제할까요?")]).rows), "열어서 확인할 것은 저절로 펼치지 않는다")
+        XCTAssertEqual(InboxPanelRules.first(try panel([card("gone", title: "지금 삭제할까요?")]).rows), "gone", "하나만 기다리면 내용을 펼쳐 보인다")
+        XCTAssertNil(InboxPanelRules.first(try panel([card("gone", title: "지금 삭제할까요?"), card("cmd", kind: "tool_permission")]).rows), "여럿이면 열어서 확인할 것은 저절로 펼치지 않는다")
+        XCTAssertEqual(InboxPanelRules.first(try panel([card("gone", title: "지금 삭제할까요?"), card("d1")]).rows), "d1")
         // 옛 화면의 묶음은 그대로다.
         XCTAssertEqual(InboxListModel.group(card("gone", title: "지금 삭제할까요?", group: "정리"), ahead: false, panel: false), "정리")
     }

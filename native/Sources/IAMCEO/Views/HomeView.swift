@@ -109,10 +109,8 @@ struct HomeView: View {
                     // 위의 묶음이 늘거나 줄어도 체크할 줄이 손가락 밑에서 바뀐다. 자리가 바뀐 때를 적어 둔다.
                     turnCard(turn).onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(PanelPlace.space)).minY } action: { _ in shift.mark() }
                 }
-            case .board:
-                nowCard(project)
-                progressCard
-                recentCard
+            // 팀 칸의 끝. 지금 상황과 진척은 지금 칸에 있다.
+            case .board: recentCard
             case .owner:
                 // 결재함의 묶음 사이(22)와 같은 자리를 제 아래에 둔다. 그릴 것이 없으면 자리도 없다.
                 VStack(spacing: 10) {
@@ -198,7 +196,7 @@ struct HomeView: View {
     }
 
     /// 팀원 상세의 뒤로가 돌아올 칸.
-    private var origin: SidePanel? { part == .board ? .status : part == .turn || part == .todos ? .now : nil }
+    private var origin: SidePanel? { part == .board ? .team : part == .turn || part == .todos ? .now : nil }
 
     private func memberName(_ id: String?) -> String? { id.flatMap { id in store.members.first { $0.id == id }?.name } }
     /// Chat target for a member's report: workers get their own thread, the lead lives in the project conversation.
@@ -463,15 +461,16 @@ struct HomeView: View {
     /// narrow (iPhone): the confirmation there repeats it.
     private func tidyAccessory(_ project: Project) -> some View {
         let last = relativeTime(project.tidiedAt)
+        // 오른쪽 칸에서는 제목과 시각의 자리가 먼저다. 설명은 단추의 도움말에 있다.
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
+            if part != .situation { HStack(spacing: 12) {
                 Text(last.isEmpty ? Self.tidyHint : String(localized: "마지막 판 정리 \(last)"))
                     .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2)
                     .lineLimit(1).fixedSize()
                     // The button's hint already says it.
                     .accessibilityHidden(true)
                 tidyButton(project)
-            }
+            } }
             tidyButton(project)
             // 큰 글자: 글이 잘리느니 그림만 둔다.
             tidyButton(project, titled: false)

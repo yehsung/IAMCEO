@@ -51,11 +51,11 @@ import XCTest
         let roads: [(String, (Router) -> Void, SidePanel, (Router) -> Bool)] = [
             ("홈", { $0.go(.home) }, .now, { _ in true }),
             ("결재함", { $0.go(.inbox) }, .inbox, { _ in true }),
-            ("팀", { $0.go(.team) }, .status, { _ in true }),
+            ("팀", { $0.go(.team) }, .team, { _ in true }),
             ("자료", { $0.go(.files) }, .files, { _ in true }),
             ("결재 하나", { $0.openDecision("d") }, .inbox, { $0.decisionID == "d" }),
             ("자료 하나", { $0.openFile("f") }, .files, { $0.fileID == "f" }),
-            ("팀원 하나", { $0.openMember("w") }, .status, { $0.memberID == "w" }),
+            ("팀원 하나", { $0.openMember("w") }, .team, { $0.memberID == "w" }),
             ("요청판", { $0.openRequestBoard(focus: "rq") }, .now, { $0.requestBoardFocusID == "rq" && !$0.requestBoardSheet }),
             ("요청 항목", { $0.openRequestItems(projectID: "p", requestID: "rq") }, .now, { $0.requestBoardFocusID == "rq" && $0.requestItems == nil }),
             ("예약", { $0.openSchedules(focus: "s1") }, .now, { $0.nowRoute == .schedules(focus: "s1") }),
@@ -146,12 +146,12 @@ import XCTest
         router.openFile("f"); XCTAssertEqual(router.panelJumps, jumps + 1, "사람이 여는 것은 민다")
     }
 
-    /// '지금' 칸이나 현황의 상세에서 연 자료는 뒤로 가면 누른 칸으로 돌아온다.
+    /// '지금' 칸이나 팀의 상세에서 연 자료는 뒤로 가면 누른 칸으로 돌아온다.
     func testFileOpenedFromAPanelGoesBackThere() {
         let (_, router) = desk()
         router.showPanel(.now); router.openFile("f", from: .now); router.leavePanelDetail(); XCTAssertEqual(router.panel, .now)
-        router.openMember("w"); router.openFile("f", from: .status); router.leavePanelDetail()
-        XCTAssertEqual(router.panel, .status); XCTAssertEqual(router.memberID, "w", "보던 팀원 상세로 돌아온다")
+        router.openMember("w"); router.openFile("f", from: .team); router.leavePanelDetail()
+        XCTAssertEqual(router.panel, .team); XCTAssertEqual(router.memberID, "w", "보던 팀원 상세로 돌아온다")
     }
 
     func testNotificationsAndWidgetsLandInPanels() {
@@ -159,9 +159,9 @@ import XCTest
         apply(NotificationRoute(target: .inbox(projectId: "p", decisionId: "d")), router)
         XCTAssertEqual(router.panel, .inbox); XCTAssertEqual(router.decisionID, "d"); XCTAssertNil(router.decisionSheet)
         apply(NotificationRoute(target: .team(projectId: "p", memberId: "w")), router)
-        XCTAssertEqual(router.panel, .status); XCTAssertEqual(router.memberID, "w")
+        XCTAssertEqual(router.panel, .team); XCTAssertEqual(router.memberID, "w")
         apply(NotificationRoute(target: .team(projectId: "p", memberId: "s"), memberInChat: true), router)
-        XCTAssertEqual(router.panel, .status, "본사도 현황 칸에서 연다"); XCTAssertEqual(router.memberID, "s")
+        XCTAssertEqual(router.panel, .team, "본사도 팀 칸에서 연다"); XCTAssertEqual(router.memberID, "s")
         apply(NotificationRoute(target: .projectHome(projectId: "p")), router)
         XCTAssertEqual(router.panel, .now)
         var widget = NotificationRoute(target: .home); widget.screen = .inbox

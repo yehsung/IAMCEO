@@ -2060,6 +2060,7 @@ final class AppStore: ProjectManagementStore {
         choice == .unknown ? nil : await saveOneSetting(SettingsPatchRequest(webBrowser: choice))
     }
     var webBrowser: WebBrowserChoice { bootstrap?.settings.webBrowser ?? .own }
+    func saveWifiReconnect(_ on: Bool) async -> String? { await saveOneSetting(SettingsPatchRequest(wifiReconnect: on)) }
 
     private func saveOneSetting(_ request: SettingsPatchRequest) async -> String? {
         let epoch = generation, unread = String(localized: "설정을 아직 읽지 못했습니다. 잠시 뒤 다시 눌러 주세요.")

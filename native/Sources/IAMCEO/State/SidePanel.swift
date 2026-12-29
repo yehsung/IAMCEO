@@ -3,28 +3,37 @@ import Foundation
 
 /// 세 칸 화면의 오른쪽 칸. 단추 차례 그대로다.
 enum SidePanel: String, CaseIterable, Identifiable, Sendable {
-    case now, inbox, files, status
+    case now, inbox, team, files, status
 
     var id: String { rawValue }
     var order: Int { Self.allCases.firstIndex(of: self) ?? 0 }
     /// 폭은 고정이다. 내용에 따라 최소 폭이 흔들리면 AppKit 의 제약 갱신이 되풀이되다 앱이 꺼진다.
-    var width: CGFloat { self == .now ? 348 : 528 }
+    /// 모든 칸이 같다. 칸마다 다르면 단추를 누를 때마다 가운데 대화가 밀리고 줄이 다시 나뉜다.
+    static let seat: CGFloat = 456
+    var width: CGFloat { Self.seat }
     var title: String {
         switch self {
         case .now: String(localized: "지금")
         case .inbox: Destination.inbox.title
+        case .team: Destination.team.title
         case .files: Destination.files.title
-        case .status: String(localized: "현황")
+        case .status: String(localized: "상태")
         }
     }
-    var icon: String { self == .now ? "clock" : destination.icon }
-    /// 옛 화면 이름과 잇는다. 대화는 칸이 아니다.
+    var icon: String {
+        switch self {
+        case .now: "checklist"
+        case .status: "gauge.with.dots.needle.50percent"
+        default: destination.icon
+        }
+    }
+    /// 옛 화면 이름과 잇는다. 대화는 칸이 아니고, 상태는 옛 홈의 일부라 홈으로 답하지만 홈으로 가는 길은 지금 칸이다.
     var destination: Destination {
         switch self {
-        case .now: .home
+        case .now, .status: .home
         case .inbox: .inbox
         case .files: .files
-        case .status: .team
+        case .team: .team
         }
     }
     init?(_ destination: Destination) {
@@ -48,6 +57,12 @@ struct DeskLayout: Equatable, Sendable {
     var hidesSidebar: Bool
     /// 대화가 640 보다 넓은가(여백과 말풍선 폭의 두 계단).
     var roomy = true
+    /// 위 막대가 좁다. 구분 단추에서 그림을 뺀다.
+    var tight = false
+    static let tightBar: CGFloat = 800
+    /// 위 막대 왼쪽(아잉이와 지금 하는 일)의 폭. 대화 위의 빈 자리를 쓰되, 창을 끄는 동안 거듭 셈하지 않게 세 계단이다.
+    var head: CGFloat = headSteps[0]
+    static let headSteps: [CGFloat] = [280, 360, 460]
 
     /// 대화가 이보다 좁아지면 왼쪽 목록을 접는다.
     static let chatFloor: CGFloat = 512
@@ -59,8 +74,11 @@ struct DeskLayout: Equatable, Sendable {
     static func resolve(window: CGFloat, sidebar: CGFloat, panel: CGFloat?, hiddenByHand: Bool,
                         keptByHand: Bool, wasHidden: Bool) -> DeskLayout {
         func make(_ mode: Mode, hides: Bool) -> DeskLayout {
-            let chat = window - (hides || hiddenByHand ? 0 : sidebar) - (mode == .side ? panel ?? 0 : 0)
-            return DeskLayout(mode: mode, hidesSidebar: hides, roomy: chat >= roomyWidth)
+            let bar = window - (hides || hiddenByHand ? 0 : sidebar), chat = bar - (mode == .side ? panel ?? 0 : 0)
+            // 구분 단추는 칸의 폭 안에 있다. 목록이 접히면 창 단추와 목록 단추가 이 막대로 온다.
+            let room = bar - SidePanel.seat - 32 - (hides || hiddenByHand ? 120 : 0)
+            return DeskLayout(mode: mode, hidesSidebar: hides, roomy: chat >= roomyWidth, tight: bar < tightBar,
+                              head: headSteps.last { $0 <= room } ?? headSteps[0])
         }
         guard let panel else { return make(.closed, hides: false) }
         if hiddenByHand { return make(window - panel >= chatFloor ? .side : .over, hides: false) }

@@ -133,6 +133,28 @@ struct HostAccount: Decodable, Sendable, Equatable {
     }
 }
 
+/// 0.5.0: 서버 Mac 의 인터넷 연결(server/network-guard.ts). 지켜보지 않는 서버와 켜진 직후에는 오지 않는다.
+struct HostLink: Decodable, Sendable, Equatable {
+    /// good · bad(공유기까지 자주 끊긴다) · offline · upstream(공유기는 멀쩡하고 인터넷만 안 된다).
+    var state: String
+    var wifi: Bool
+    /// 서버가 스스로 껐다 켤 수 있고 설정도 켜져 있다.
+    var autoReconnect: Bool
+    var lastReconnectAt: String?
+
+    enum CodingKeys: String, CodingKey { case state, kind, autoReconnect, lastReconnectAt }
+    init(state: String, wifi: Bool = true, autoReconnect: Bool = true, lastReconnectAt: String? = nil) {
+        self.state = state; self.wifi = wifi; self.autoReconnect = autoReconnect; self.lastReconnectAt = lastReconnectAt
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = try c.decode(String.self, forKey: .state)
+        wifi = c.lenient(String.self, forKey: .kind) == "wifi"
+        autoReconnect = c.lenient(Bool.self, forKey: .autoReconnect) ?? false
+        lastReconnectAt = c.lenient(String.self, forKey: .lastReconnectAt)
+    }
+}
+
 /// GET /api/host 의 답(shared/types.ts HostStatus). 관대하게 읽는다: 칸 하나를 읽지 못하면 그 칸만 비운다.
 /// `observedAt` 이 없으면 이 경로의 답이 아니다(그때는 읽기 실패로 본다).
 struct HostStatus: Decodable, Sendable, Equatable {
@@ -147,8 +169,9 @@ struct HostStatus: Decodable, Sendable, Equatable {
     /// 서버의 limitWindows(초기화된 창도 있다). 그 칸이 없는 옛 서버면 limits.
     var limits: [UsageLimitWindow]
     var accounts: [HostAccount]
+    var link: HostLink?
 
-    enum CodingKeys: String, CodingKey { case observedAt, hostName, uptimeSec, cpu, memory, disk, battery, server, limits, limitWindows, accounts }
+    enum CodingKeys: String, CodingKey { case observedAt, hostName, uptimeSec, cpu, memory, disk, battery, server, limits, limitWindows, accounts, link }
     init(observedAt: String, hostName: String, uptimeSec: Double? = nil, cpu: HostCPU = HostCPU(), memory: HostMemory = HostMemory(),
          disk: HostDisk? = nil, battery: HostBattery? = nil, server: HostServerInfo? = nil,
          limits: [UsageLimitWindow] = [], accounts: [HostAccount] = []) {
@@ -167,6 +190,7 @@ struct HostStatus: Decodable, Sendable, Equatable {
         server = c.lenient(HostServerInfo.self, forKey: .server)
         limits = (c.lenientArray(UsageLimitWindow.self, forKey: .limitWindows) ?? c.lenientArray(UsageLimitWindow.self, forKey: .limits) ?? []).filter { $0.usedPct.isFinite }
         accounts = c.lenientArray(HostAccount.self, forKey: .accounts) ?? []
+        link = c.lenient(HostLink.self, forKey: .link)
     }
 
     static func nonNegative(_ value: Double) -> Double? { value.isFinite && value >= 0 ? value : nil }
@@ -296,6 +320,19 @@ enum HostStatusText {
         if let uptime = status.uptimeSec { parts.append(String(localized: "켜진 지 \(duration(uptime))")) }
         if let battery = status.battery, !battery.onAC { parts.append(String(localized: "배터리 \(percent(battery.percent))")) }
         return parts.joined(separator: " · ")
+    }
+
+    /// 인터넷 연결이 나쁠 때만 있는 한 줄. 모르는 상태와 좋을 때는 nil.
+    static func linkNote(_ status: HostStatus) -> String? {
+        guard let link = status.link else { return nil }
+        let text: String
+        switch link.state {
+        case "bad": text = link.wifi ? String(localized: "Wi-Fi 연결이 불안정합니다") : String(localized: "인터넷 연결이 불안정합니다")
+        case "offline": text = String(localized: "인터넷에 연결되지 않습니다")
+        case "upstream": return String(localized: "Wi-Fi는 정상이지만 인터넷이 되지 않습니다")
+        default: return nil
+        }
+        return link.wifi && link.autoReconnect ? text + " · " + String(localized: "자동으로 다시 연결합니다") : text
     }
 
     /// CPU 계기 아래 글: "부하 3.21".

@@ -925,6 +925,8 @@ struct Settings: Codable, Sendable, Equatable {
     var secretaryAutoSwitch: SecretaryAutoSwitch? = nil
     /// 0.5.0: 웹 일에 쓸 브라우저. nil 이면 처음 값(IAMCEO 브라우저)이거나 이 칸을 모르는 옛 서버다. 고르면 바로 저장한다(설정의 초안에 싣지 않는다).
     var webBrowser: WebBrowserChoice? = nil
+    /// 0.5.0: 서버 Mac 의 Wi-Fi 가 불안정하면 껐다 켜기. nil 이면 이 칸을 모르는 옛 서버다. 바로 저장한다(설정의 초안에 싣지 않는다).
+    var wifiReconnect: Bool? = nil
 }
 extension Settings {
     init(from decoder: Decoder) throws {
@@ -951,6 +953,7 @@ extension Settings {
         checks = c.lenient(CheckSettings.self, forKey: ModelKey("checks"))
         secretaryAutoSwitch = c.lenient(SecretaryAutoSwitch.self, forKey: ModelKey("secretaryAutoSwitch"))
         webBrowser = c.lenient(WebBrowserChoice.self, forKey: ModelKey("webBrowser"))
+        wifiReconnect = c.lenient(Bool.self, forKey: ModelKey("wifiReconnect"))
     }
 
     /// Gemini 직급표를 다른 CLI 의 표와 같은 모양으로(RankSettingsCLI.ranksKeyPath). 없으면 빈 표(전부 CLI 기본값)로 읽는다.

@@ -169,7 +169,7 @@ struct OfficeView: View {
     @Environment(\.ceWide) private var wide
     /// Mac은 숨은 탭도 계속 올려 둔다. 보이지 않는 동안에는 장면을 한 프레임만 그리고 멈춘다.
     @Environment(\.ceTabVisible) private var tabVisible
-    /// 0.4.0: 오른쪽 '현황' 칸(528) 안. 카드 대신 줄이고, 말풍선 대신 그 사람의 줄이 켜진다.
+    /// 0.4.0: 오른쪽 '팀' 칸 안. 카드 대신 줄이고, 말풍선 대신 그 사람의 줄이 켜진다.
     @Environment(\.sidePanel) private var panel
     @Environment(\.panelMoving) private var panelMoving
     #if os(macOS)
@@ -257,7 +257,7 @@ struct OfficeView: View {
     }
 
     #if os(macOS)
-    /// '현황' 칸: 팀 n 과 팀장 추가, 옅은 판 위의 장면, 지금 하는 일.
+    /// '팀' 칸: 팀 n 과 팀장 추가, 옅은 판 위의 장면, 지금 하는 일.
     private func inPanel(_ list: [Member]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             // Mac 깔끔은 제목, 상태 수, 사무실이 카드 하나다(`stage` 안에서 함께 그린다).
@@ -351,7 +351,8 @@ struct OfficeView: View {
         let (list, benched) = OfficeSeating.split(everyone)
         #endif
         let decor = decor(list)
-        let wideLayout = isMac || wide
+        // Mac 의 오른쪽 칸은 휴대폰만 한 폭이라 휴대폰과 같은 자리 배치를 쓴다.
+        let wideLayout = panel == nil && (isMac || wide)
         let skin = OfficeSkin.current
         let character = list.contains { $0.kind == "secretary" } ? Self.deskCharacter(project) : nil
         let input = OfficeLayoutInput(members: list, placeholder: placeholder, width: width, displayScale: layoutScale,
@@ -1490,12 +1491,10 @@ private struct OfficeNowList: View {
         // Who needs the CEO says so before what it is doing; the error itself is the line for a failed session.
         let lead = urgent && member.status != "error" ? Text("\(officeStateLabel(member)) · ").foregroundStyle(info.tone.color).fontWeight(.semibold)
             : asleep ? Text("\(officeStateLabel(member)) · ").foregroundStyle(CE.ink3) : Text("")
-        // 칸에서는 결재가 하는 일 앞에 온다.
-        let asks = panel != nil && count > 0 ? Text(verbatim: String(localized: "결재 \(count)건") + " ").foregroundStyle(CE.attention).fontWeight(.semibold) : Text("")
-        let what = asks + lead + Text(detail).foregroundStyle(member.status == "error" ? CE.danger : (quiet ? CE.ink3 : CE.ink2))
+        let what = lead + Text(detail).foregroundStyle(member.status == "error" ? CE.danger : (quiet ? CE.ink3 : CE.ink2))
         return Button { open(member.id) } label: {
             Group {
-                if isMac {
+                if isMac, panel == nil {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         OfficeStateDot(status: officeStateKey(member), size: 8)
                             .frame(width: 8)
@@ -1504,8 +1503,7 @@ private struct OfficeNowList: View {
                             .frame(width: nameWidth, alignment: .leading)
                         what.font(CEFont.note).lineLimit(1).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        if count > 0, panel == nil { decisionMark(count) }
-                        if due != nil, panel != nil { Text(dueText).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.attention).lineLimit(1).fixedSize() }
+                        if count > 0 { decisionMark(count) }
                         if !time.isEmpty { stamp(time) }
                     }
                 } else {
@@ -1632,8 +1630,8 @@ private struct OfficeRecordLines: View {
 }
 
 #if os(macOS)
-/// '현황' 칸에서 장면이 앉는 옅은 면.
-/// Mac 깔끔은 제목과 상태 수, 자리 비운 사람까지 한 카드다. 어느 쪽이든 그림이 쓰는 폭은 480 이다.
+/// '팀' 칸에서 장면이 앉는 옅은 면.
+/// Mac 깔끔은 제목과 상태 수, 자리 비운 사람까지 한 카드다. 그림이 쓰는 폭은 408 이다.
 private struct OfficePanelStage<Header: View, Bench: View>: ViewModifier {
     let on: Bool
     @ViewBuilder let header: Header

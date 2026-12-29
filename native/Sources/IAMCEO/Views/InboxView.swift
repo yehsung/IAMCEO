@@ -324,7 +324,7 @@ struct InboxView: View {
             if linkMissing { missingLinkNotice }
             if !uncertain.isEmpty {
                 InlineNotice(tone: .neutral, icon: "questionmark.circle", title: String(localized: "상태 확인 불가 \(uncertain.count)명"),
-                             detail: desk ? String(localized: "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다.")
+                             detail: desk ? String(localized: "승인 창이 확인되지 않았습니다. 팀에서 상태 근거를 볼 수 있습니다.")
                                  : store.isHqFront ? String(localized: "승인 창이 확인되지 않았습니다. 상태 화면에서 근거를 볼 수 있습니다.")
                                  : String(localized: "승인 창이 확인되지 않았습니다. 팀 화면에서 상태 근거를 볼 수 있습니다."),
                              actionTitle: store.teamLink.title, action: { router.go(store.teamLink.destination) })
@@ -1137,7 +1137,8 @@ private extension InboxView {
                     .frame(maxWidth: .infinity).padding(.top, 56).padding(.bottom, 40)
                     .transition(.opacity.animation(CEMotion.fade))
             } else {
-                panelHead(model)
+                // 열어서 확인할 것만 있으면 그 묶음의 머리로 넉넉하다. 빈 머리를 하나 더 두지 않는다.
+                if !model.singles.isEmpty || !model.groups.isEmpty { panelHead(model) }
                 ForEach(model.singles) { panelRow($0, apart: false) }
                 ForEach(model.groups) { panelGroup($0) }
                 if !model.apart.isEmpty || !model.approvals.isEmpty {
@@ -1148,6 +1149,9 @@ private extension InboxView {
                 }
             }
             panelDone(model)
+            #if os(macOS)
+            DeskRulesRow().padding(.top, 4)
+            #endif
         }
     }
 

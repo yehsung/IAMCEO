@@ -364,7 +364,7 @@
     "settings": "sha256:24b0148d33ab6682:1248",
     "geminiHook": null
    },
-   "rules": "sha256:3766baf0c46608f1:15353",
+   "rules": "sha256:ac9b47742ab43a89:15579",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -385,7 +385,7 @@
     "todo_close:47ef00932c2585f0",
     "todo_update:ecfaa4c265e533f6",
     "withdraw:e3f788a55a4b3644",
-    "team_add:d9090f39a676700b",
+    "team_add:9047772f889aa8cd",
     "team_assign:96faf6ad3215a8f9",
     "team_compact:0fd64e1e0af0c367",
     "team_sleep:936992d36e94cdcb",

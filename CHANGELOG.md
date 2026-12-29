@@ -57,6 +57,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **비서가 답한 뒤에 한 예약, 기억, 결재 답도 짧게 알려 줍니다.** 영어로 물으면 영어로 답합니다.
 - **비서가 긴 보고를 끝까지 전합니다.** 자세히 달라고 한 보고는 앞부분만 옮기거나 되묻지 않고, 항목별로 나눠 모두 보여 줍니다. Gemini 비서의 긴 답이 가운데가 잘리던 문제도 고쳤습니다.
 - **"기억해", "기억만 해 둬"라고 해도 기억합니다.** 프로젝트에서 알아 둘 것은 "박 과장으로 바꿔 줘"라고 하면 고칩니다. 적어 두지 못했을 때는 기억하겠다고 답하지 않게 했습니다.
+- **팀장 이름이 담당 분야를 나타냅니다.** 새 팀장은 '맥 화면'처럼 계속 맡을 분야로 이름을 짓고, 같은 이름에 번호만 붙이지 않습니다. 팀장이 지금 하는 일은 짧은 제목으로 시작해 누가 무엇을 하는지 알아보기 쉽습니다.
 - **결재에 답한 말을 새 일로 또 맡기거나, 끝난 일을 묻지 않고 되돌리던 문제를 고쳤습니다.** 아직 정하지 못했다고 한 말로 결재를 닫지도 않습니다.
 - **비서의 같은 답이 두 번 보이거나, Claude 비서의 답이 대화에 나오지 않을 때가 있던 문제를 고쳤습니다.**
 - **서버를 다시 켠 뒤 Gemini 비서에 '전달 확인 필요'가 잘못 뜨던 문제를 고쳤습니다.**
@@ -550,6 +551,7 @@ Working with the assistant
 - **The assistant also tells you about reminders, notes and decision answers it handled after replying.** If you write in English, it answers in English.
 - **The assistant passes on long reports in full.** When you ask for a detailed report, it shows all of it split into items instead of passing on only the beginning or asking you again. Long answers from a Gemini assistant no longer lose their middle.
 - **"Can you remember this?" and "Make a note of this" now work too.** Ask to change something it knows about the project, such as "change the contact to Park," and it updates the note. If it couldn't save something, it's told not to say that it will remember.
+- **Lead names now say what each lead looks after.** New leads are named for an area they'll keep, such as "Mac screens," instead of the same name with a number added. What a lead is doing now starts with a short title, so it's easier to see who is doing what.
 - **Fixed decision answers being passed on again as new work, and finished work being undone without asking.** Saying you haven't decided yet no longer closes a decision.
 - **Fixed the assistant's answer sometimes appearing twice, and answers from a Claude assistant sometimes not appearing in the chat.**
 - **Fixed a wrong "Delivery needs checking" notice for a Gemini assistant after the server restarts.**

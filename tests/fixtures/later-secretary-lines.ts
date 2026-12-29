@@ -3,8 +3,8 @@
 const LATER = {
   // 0.4.0: 대표 규칙이 먼저 지우라고 정한 것은 묻지 않고 정리한다.
   pm: ["- 정리 규칙의 예외: "],
-  // 0.4.0: 위와 같은 줄, 그리고 확인 순서를 저장소의 verify 스킬에서 찾는다.
-  worker: ["- 확인 방법: 이 저장소의 `.claude/skills/verify/SKILL.md`", "- 정리 규칙의 예외: "],
+  // 0.4.0: 위와 같은 줄, 그리고 확인 순서를 저장소의 verify 스킬에서 찾는다. 0.5.0: 지금 하는 일을 짧은 제목으로 적는다.
+  worker: ["- 확인 방법: 이 저장소의 `.claude/skills/verify/SKILL.md`", "- 정리 규칙의 예외: ", "- 지금 하는 일: "],
 } as const;
 
 export function withoutLaterLines(role: keyof typeof LATER, rules: string): string {

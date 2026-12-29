@@ -453,11 +453,23 @@ const TEAM_ADD_SHAPE = {
 /** 0.3.5: 첫 지시 없이 items 만 온 team_add·team_resume 의 답 끝 줄. */
 const ITEMS_NEED_INSTRUCTION = "first_instruction 이 없어 items 를 맡기지 않았습니다. 할 일과 함께 team_assign 으로 맡기세요";
 
+/** 0.5.0: 비서 모드 PM 이 짓는 이름. 팀장을 여러 일에 다시 쓰므로 이번 일이 아니라 담당 분야로 짓는다. */
+const PM_LEAD_NAME = oneLine(40).describe("화면 이름: 앞으로 계속 맡을 담당 분야(예: 결제, 맥 화면). 이번 일의 제목, 사람 이름, 직급·호칭(팀장, 사원 등)은 쓰지 않는다. 한국어, 프로젝트 안에서 유일, 한 줄. 같은 분야가 더 필요하면 번호를 붙이지 말고 범위로 구분한다(예: 맥 설정 화면)");
+
+/** 있는 팀장의 이름에 번호만 붙인 이름인가('맥 화면' 이 있는데 '맥 화면 2'). 그러면 그 팀장의 이름. 대표가 그 이름을 말했으면 그대로 받는다. */
+function numberedTwin(orch: ToolHost, projectId: string, name: string, quote: string | undefined): string | null {
+  const base = /^(.*[^\d\s])\s*\d{1,2}$/u.exec(name.trim())?.[1];
+  if (!base || quote?.includes(name.trim())) return null;
+  return orch.store.listMembers(projectId).find(m => m.kind === "worker" && m.name === base)?.name ?? null;
+}
+
 /** team_add 의 처리(작업본 판과 같다). workspace 는 작업본을 켠 프로젝트의 판에만 있다(꺼진 프로젝트는 addMember 가 보지 않는다). */
 async function runTeamAdd(orch: ToolHost, member: Member, a: {
   name: string; role: string; cli?: (typeof CLI_PROVIDERS)[number]; model?: string | null; handle?: string; cwd?: string; first_instruction?: string; user_quote?: string; parallel?: boolean; workspace?: "own" | "shared";
   request_id?: string; items?: ItemArg[];
 }): Promise<AgentToolResult> {
+  const twin = pmOf(orch, member) ? numberedTwin(orch, member.projectId, a.name, a.user_quote) : null;
+  if (twin) throw new ApiError(400, `'${twin}' 직원이 이미 있어 번호만 붙인 이름은 쓰지 않습니다. 대표가 이름만 보고 누가 무엇을 맡는지 알아야 합니다. 같은 일이면 그 직원에게 맡기고, 따로 띄우려면 맡을 범위가 드러나는 이름으로 다시 부르세요`, "name_taken");
   const { member: added, assigned, repeated, worktree, worktreeOff } = await orch.addMember(member.projectId, {
     name: a.name,
     role: a.role,
@@ -509,9 +521,9 @@ const TEAM_ADD_WORKSPACE: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.str
  */
 const PM_REQUEST_ID = text.optional().describe("첫 지시로 처리할 비서 요청 id(rq_…). 지금 받은 [비서 요청]이 하나면 생략해도 서버가 잇는다. 여럿이면 넣는다");
 /** 0.3.1(T06): PM 의 team_add(작업본 꺼짐). */
-const TEAM_ADD_PM: Tool<any> = tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, request_id: PM_REQUEST_ID }), runTeamAdd);
+const TEAM_ADD_PM: Tool<any> = tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, name: PM_LEAD_NAME, request_id: PM_REQUEST_ID }), runTeamAdd);
 /** 0.3.1(T06): PM 의 team_add(작업본 켜짐). */
-const TEAM_ADD_WORKSPACE_PM: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID }), runTeamAdd);
+const TEAM_ADD_WORKSPACE_PM: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, name: PM_LEAD_NAME, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID }), runTeamAdd);
 
 // ---- 0.3.5 자동 검사의 칸(.pumasi/checks-035/SPEC-0.3.5.md 6절). 비서 모드이고 항목 검사가 off 가 아닌 프로젝트의 판에만 있다 ----
 const ITEM_ID = z.string().regex(/^#?ri_[A-Za-z0-9_-]+$/);
@@ -1332,11 +1344,11 @@ const PM_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   ask: ASK_CHECKS,
   team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject({ ...TEAM_ASSIGN_PM_SHAPE, items: ITEMS_ARG }), runTeamAssignPm),
   team_resume: tool(TEAM_RESUME_DESCRIPTION, z.strictObject({ ...TEAM_RESUME_SHAPE, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamResume),
-  team_add: tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd),
+  team_add: tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, name: PM_LEAD_NAME, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd),
   owner_notify: tool(OWNER_NOTIFY_DESCRIPTION, z.strictObject({ ...OWNER_NOTIFY_SHAPE, results: z.array(RESULT).max(60).optional().describe("네가 직접 확인한 항목의 답. 직원이 답한 것은 서버가 이미 안다") }), runOwnerNotify),
 };
 /** 0.3.5: 작업본을 켠 프로젝트의 PM 의 team_add 에 items 를 더한 것. */
-const TEAM_ADD_WORKSPACE_PM_CHECKS: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd);
+const TEAM_ADD_WORKSPACE_PM_CHECKS: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, name: PM_LEAD_NAME, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd);
 /** 0.3.5·0.4.0 에 더한 칸. 도구를 새 모양으로 받아 간 세션이 검사를 끈 뒤에 보내면 떼어 버린다(엄격한 스키마가 보고·지시를 통째로 거절하지 않게). */
 const CHECK_ARGS: Partial<Record<ToolName, readonly string[]>> = { post: ["results", "owner_words"], ask: ["owner_text"], team_assign: ["items"], team_add: ["items"], team_resume: ["items"], owner_notify: ["results"] };
 function withoutCheckArgs(member: Member, name: ToolName, args: Record<string, unknown>): Record<string, unknown> {

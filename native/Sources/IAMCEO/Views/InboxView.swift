@@ -313,8 +313,6 @@ struct InboxView: View {
                 }
                 .id(Self.todosID)
             }
-            #else
-            if desk { DeskRulesRow() }
             #endif
         }
     }
@@ -1151,6 +1149,9 @@ private extension InboxView {
                 }
             }
             panelDone(model)
+            #if os(macOS)
+            DeskRulesRow().padding(.top, 4)
+            #endif
         }
     }
 

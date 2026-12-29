@@ -9,7 +9,7 @@ enum SidePanel: String, CaseIterable, Identifiable, Sendable {
     var order: Int { Self.allCases.firstIndex(of: self) ?? 0 }
     /// 폭은 고정이다. 내용에 따라 최소 폭이 흔들리면 AppKit 의 제약 갱신이 되풀이되다 앱이 꺼진다.
     /// 모든 칸이 같다. 칸마다 다르면 단추를 누를 때마다 가운데 대화가 밀리고 줄이 다시 나뉜다.
-    static let seat: CGFloat = 480
+    static let seat: CGFloat = 456
     var width: CGFloat { Self.seat }
     var title: String {
         switch self {

@@ -486,7 +486,7 @@ final class SecretaryScreensTests: XCTestCase {
         let screen = ChatScreen(window: window, frames: frames)
         let last = ChatScrollProbe.rowID(SampleSecretaryWorkspace.choicesMessageID)
         await screen.assertStaysDrawn(lastRowID: last, "칸 닫힘")
-        for (step, seat) in [(SidePanel.now, 348), (.inbox, 528), (.now, 348)] as [(SidePanel, CGFloat)] {
+        for (step, seat) in [(SidePanel.now, 456), (.inbox, 456), (.now, 456)] as [(SidePanel, CGFloat)] {
             router.showPanel(step)
             await pollUntil("\(step.rawValue) 칸 자리") { window.layout(); return keeper.seat == seat }
             await screen.assertStaysDrawn(lastRowID: last, "\(step.rawValue) 칸 연 뒤")

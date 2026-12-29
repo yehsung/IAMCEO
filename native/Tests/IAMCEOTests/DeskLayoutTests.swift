@@ -18,31 +18,33 @@ final class DeskLayoutTests: XCTestCase {
         let windows: [CGFloat] = [1040, 1200, 1280, 1440, 1920]
         let table: [(sidebar: CGFloat, panel: SidePanel?, rows: [[CGFloat]])] = [
             (232, nil, [[232, 808, 0], [232, 968, 0], [232, 1048, 0], [232, 1208, 0], [232, 1688, 0]]),
-            (232, .now, [[0, 692, 348], [232, 620, 348], [232, 700, 348], [232, 860, 348], [232, 1340, 348]]),
-            (232, .inbox, [[0, 512, 528], [0, 672, 528], [232, 520, 528], [232, 680, 528], [232, 1160, 528]]),
-            (264, .now, [[0, 692, 348], [264, 588, 348], [264, 668, 348], [264, 828, 348], [264, 1308, 348]]),
-            (264, .files, [[0, 512, 528], [0, 672, 528], [0, 752, 528], [264, 648, 528], [264, 1128, 528]]),
-            (320, .now, [[0, 692, 348], [320, 532, 348], [320, 612, 348], [320, 772, 348], [320, 1252, 348]]),
-            (320, .status, [[0, 512, 528], [0, 672, 528], [0, 752, 528], [320, 592, 528], [320, 1072, 528]]),
+            (232, .now, [[0, 584, 456], [232, 512, 456], [232, 592, 456], [232, 752, 456], [232, 1232, 456]]),
+            (232, .inbox, [[0, 584, 456], [232, 512, 456], [232, 592, 456], [232, 752, 456], [232, 1232, 456]]),
+            (264, .now, [[0, 584, 456], [0, 744, 456], [264, 560, 456], [264, 720, 456], [264, 1200, 456]]),
+            (264, .files, [[0, 584, 456], [0, 744, 456], [264, 560, 456], [264, 720, 456], [264, 1200, 456]]),
+            (320, .now, [[0, 584, 456], [0, 744, 456], [0, 824, 456], [320, 664, 456], [320, 1144, 456]]),
+            (320, .status, [[0, 584, 456], [0, 744, 456], [0, 824, 456], [320, 664, 456], [320, 1144, 456]]),
         ]
         for (sidebar, panel, rows) in table {
             for (window, row) in zip(windows, rows) { XCTAssertEqual(widths(window, sidebar, panel), row, "\(window) \(sidebar) \(panel?.rawValue ?? "닫힘")") }
         }
-        XCTAssertFalse(resolve(1200, .now).roomy); XCTAssertTrue(resolve(1280, .now).roomy); XCTAssertFalse(resolve(1280, .inbox).roomy)
-        XCTAssertTrue(resolve(1200, .inbox).roomy, "목록이 접힌 만큼 대화가 넓다")
+        XCTAssertFalse(resolve(1280, .now).roomy); XCTAssertTrue(resolve(1440, .now).roomy)
+        XCTAssertTrue(resolve(1190, .inbox).roomy, "목록이 접힌 만큼 대화가 넓다")
+        XCTAssertTrue(resolve(1030, nil).tight); XCTAssertFalse(resolve(1040, nil).tight); XCTAssertFalse(resolve(1190, .now).tight, "목록이 접히면 막대가 넓다")
     }
 
     func testFoldsBelowTheFloorAndReturnsLater() {
-        XCTAssertTrue(resolve(1091, .now).hidesSidebar, "대화 511")
-        XCTAssertFalse(resolve(1092, .now).hidesSidebar, "대화 512")
-        XCTAssertTrue(resolve(1115, .now, was: true).hidesSidebar, "대화 535: 접힌 채")
-        XCTAssertFalse(resolve(1116, .now, was: true).hidesSidebar, "대화 536: 되돌린다")
+        XCTAssertTrue(resolve(1199, .now).hidesSidebar, "대화 511")
+        XCTAssertFalse(resolve(1200, .now).hidesSidebar, "대화 512")
+        XCTAssertTrue(resolve(1223, .now, was: true).hidesSidebar, "대화 535: 접힌 채")
+        XCTAssertFalse(resolve(1224, .now, was: true).hidesSidebar, "대화 536: 되돌린다")
     }
 
     func testPanelWidthsAreFixed() {
-        XCTAssertEqual(SidePanel.allCases, [.now, .inbox, .files, .status])
-        XCTAssertEqual(SidePanel.allCases.map(\.width), [348, 528, 528, 528])
-        XCTAssertEqual(SidePanel.allCases.map(\.destination), [.home, .inbox, .files, .team])
+        XCTAssertEqual(SidePanel.allCases, [.now, .inbox, .team, .files, .status], "iPhone 의 탭과 같은 차례")
+        XCTAssertEqual(Set(SidePanel.allCases.map(\.width)), [456], "칸을 바꿔도 대화가 밀리지 않는다")
+        XCTAssertEqual(SidePanel.allCases.map(\.destination), [.home, .inbox, .team, .files, .home])
+        XCTAssertEqual(SidePanel(.home), .now); XCTAssertEqual(SidePanel(.team), .team)
         XCTAssertNil(SidePanel(Destination.chat), "대화는 칸이 아니다")
     }
 
@@ -52,7 +54,7 @@ final class DeskLayoutTests: XCTestCase {
     @MainActor func testHandFoldedSidebarStaysFolded() {
         let keeper = DeskSidebarKeeper(window: 1440)
         keeper.place(.now)
-        XCTAssertEqual(keeper.columns, .all); XCTAssertEqual(keeper.seat, 348)
+        XCTAssertEqual(keeper.columns, .all); XCTAssertEqual(keeper.seat, 456)
         keeper.choose(.detailOnly)
         XCTAssertEqual(keeper.columns, .detailOnly); XCTAssertFalse(keeper.layout.hidesSidebar, "우리가 접은 것이 아니다")
         keeper.place(nil)
@@ -95,7 +97,7 @@ final class DeskLayoutTests: XCTestCase {
         keeper.place(.files)
         XCTAssertEqual(keeper.columns, .all, "칸을 바꾸면 새로 셈한다")
         keeper.place(.now)
-        XCTAssertEqual(keeper.seat, 348)
+        XCTAssertEqual(keeper.seat, 456)
     }
 
     @MainActor func testDraggingTheSidebarWiderFoldsIt() async {
@@ -106,7 +108,7 @@ final class DeskLayoutTests: XCTestCase {
         keeper.measureSidebar(290); keeper.measureSidebar(320); keeper.measureSidebar(150)
         XCTAssertEqual(keeper.columns, .all, "끄는 동안에는 접지 않는다")
         await pollUntil("멈춘 뒤 한 번 셈한다") { keeper.columns == .detailOnly }
-        XCTAssertEqual(keeper.seat, 528)
+        XCTAssertEqual(keeper.seat, 456)
     }
 
     @MainActor private final class HeldMouse { var down = true }

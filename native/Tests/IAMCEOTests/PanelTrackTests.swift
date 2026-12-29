@@ -15,7 +15,7 @@ import XCTest
         track.follow(.files, open: true, reduce: false)
         XCTAssertEqual(track.shown, .files); XCTAssertEqual(track.moving, [.now, .files]); XCTAssertEqual(track.place[.files], 1, "오른쪽 칸은 오른쪽에서")
         await settled(track)
-        XCTAssertEqual(inPlace(track), [.files]); XCTAssertEqual(track.place[.now], -1); XCTAssertEqual(track.edge, 528); XCTAssertGreaterThan(ends, 0)
+        XCTAssertEqual(inPlace(track), [.files]); XCTAssertEqual(track.place[.now], -1); XCTAssertEqual(track.edge, 456); XCTAssertGreaterThan(ends, 0)
         track.follow(.inbox, open: true, reduce: false)
         XCTAssertEqual(track.place[.inbox], -1, "왼쪽 칸은 왼쪽에서")
         await settled(track)
@@ -28,7 +28,7 @@ import XCTest
         track.follow(.now, open: true, reduce: false)
         XCTAssertEqual(track.place[.now], 0, "있던 자리에서 이어진다")
         await settled(track)
-        XCTAssertEqual(track.shown, .now); XCTAssertEqual(inPlace(track), [.now]); XCTAssertEqual(track.edge, 348)
+        XCTAssertEqual(track.shown, .now); XCTAssertEqual(inPlace(track), [.now]); XCTAssertEqual(track.edge, 456)
     }
 
     /// 지금 → 자료로 가는 중에 결재함을 누르면, 왼쪽으로 나가던 '지금'과 왼쪽에서 들어오는 결재함이 겹치지 않는다.
@@ -48,7 +48,7 @@ import XCTest
         await settled(track)
         XCTAssertEqual(track.shown, .status); XCTAssertEqual(inPlace(track), [.status]); XCTAssertTrue(track.moving.isEmpty)
         for turn in 0..<20 {
-            track.follow(SidePanel.allCases[turn % 4], open: true, reduce: false)
+            track.follow(SidePanel.allCases[turn % 5], open: true, reduce: false)
             try? await Task.sleep(for: .milliseconds(20))
         }
         await settled(track)
@@ -75,8 +75,8 @@ import XCTest
     func testReduceMotionJumps() {
         let track = PanelTrack(.now)
         track.follow(.status, open: true, reduce: true)
-        XCTAssertEqual(inPlace(track), [.status]); XCTAssertFalse(track.busy); XCTAssertEqual(track.edge, 528)
+        XCTAssertEqual(inPlace(track), [.status]); XCTAssertFalse(track.busy); XCTAssertEqual(track.edge, 456)
         track.jump(to: .now, open: false)
-        XCTAssertEqual(track.openness, 0); XCTAssertEqual(track.edge, 348); XCTAssertFalse(track.busy)
+        XCTAssertEqual(track.openness, 0); XCTAssertEqual(track.edge, 456); XCTAssertFalse(track.busy)
     }
 }

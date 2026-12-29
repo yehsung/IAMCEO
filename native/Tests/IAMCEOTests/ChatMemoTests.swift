@@ -179,7 +179,7 @@ import XCTest
     /// 세 칸 화면에서 방금 보낸 글로 가도 오른쪽의 상세는 닫히지 않는다.
     func testOpeningTheSentMessageKeepsTheDetail() {
         let (_, router) = desk()
-        router.showPanel(.status); router.memberID = "w"
+        router.showPanel(.team); router.memberID = "w"
         ComposerAcceptedMessage(namespace: "n", projectID: "p", targetMemberID: nil, messageID: "m").open(in: router)
         XCTAssertEqual(router.memberID, "w")
     }
@@ -232,10 +232,10 @@ import XCTest
         }
     }
 
-    /// 현황 칸에서 팀장 상세를 연 동안에도 첨부를 받는다. 칸이 대화를 덮은 때만 거절한다.
+    /// 팀 칸에서 팀장 상세를 연 동안에도 첨부를 받는다. 칸이 대화를 덮은 때만 거절한다.
     func testDropWorksWhileAMemberDetailIsOpen() async throws {
         let (store, router) = desk()
-        router.showPanel(.status); router.memberID = "w"
+        router.showPanel(.team); router.memberID = "w"
         let window = composer(store, router, intake: MacAttachmentIntake())
         defer { window.contentView = nil; window.close() }
         let first = try XCTUnwrap(editor(in: window.contentView))

@@ -1633,7 +1633,7 @@ private struct OfficeRecordLines: View {
 
 #if os(macOS)
 /// '팀' 칸에서 장면이 앉는 옅은 면.
-/// Mac 깔끔은 제목과 상태 수, 자리 비운 사람까지 한 카드다. 그림이 쓰는 폭은 432 이다.
+/// Mac 깔끔은 제목과 상태 수, 자리 비운 사람까지 한 카드다. 그림이 쓰는 폭은 408 이다.
 private struct OfficePanelStage<Header: View, Bench: View>: ViewModifier {
     let on: Bool
     @ViewBuilder let header: Header

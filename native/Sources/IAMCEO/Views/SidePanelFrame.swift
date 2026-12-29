@@ -648,7 +648,7 @@ struct PanelSwitcher: View {
 
     /// 막대가 좁아 그림을 뺀다.
     var tight = false
-    private var cell: CGSize { CGSize(width: tight ? 66 : 82, height: 28) }
+    private var cell: CGSize { CGSize(width: tight ? 66 : 78, height: 28) }
 
     var body: some View {
         HStack(spacing: 8) {

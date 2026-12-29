@@ -267,8 +267,10 @@ struct OfficeView: View {
     }
 
     private func panelHeader(_ list: [Member]) -> some View {
-        OfficeHeader(counts: Self.counts(list), showsAdd: !project.isHq, canAdd: canAdd, help: teamAddMemberHelp(store, project),
-                     team: list.count { $0.kind != "secretary" }) { router.showNewMember = true }
+        // 비서는 위의 줄에 따로 있다. 팀 수와 상태별 수가 같은 사람을 센다.
+        let team = list.filter { $0.kind != "secretary" }
+        return OfficeHeader(counts: Self.counts(team), showsAdd: !project.isHq, canAdd: canAdd, help: teamAddMemberHelp(store, project),
+                            team: team.count) { router.showNewMember = true }
     }
     #endif
 

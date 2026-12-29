@@ -175,6 +175,7 @@ final class SampleServer: @unchecked Sendable {
         if opening == .assistant, let launch = PromoSample.launch { startPromo(launch, now: now) }
         if let arrival = SampleArrival.launch { arriveLocked(arrival, now: now) }
         if let sample = SampleAiSwitch.launch { showAiSwitchLocked(sample, now: now) }
+        if SampleResultCard.shows { postResultCardLocked(now: now) }
         #endif
     }
     deinit { SampleServerRegistry.shared.remove(id) }
@@ -831,6 +832,18 @@ final class SampleServer: @unchecked Sendable {
         message["id"] = id; message["at"] = Self.timestamp(); message["attachments"] = [Any](); message["memory"] = nil; message["sources"] = nil
         project.messages.append(message)
         projects[projectID] = project
+    }
+    /// 0.5.0: 항목으로 나뉜 비서 글(SampleResultCard).
+    private func postResultCardLocked(now: Date) {
+        if projects[SampleSecretaryWorkspace.projectID] == nil { seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false) }
+        postAiSwitch(SampleResultCard.message(language: language), id: SampleResultCard.messageID, projectID: SampleSecretaryWorkspace.projectID)
+    }
+    /// 0.5.0: 위를 읽는 중에 온 비서의 새 글.
+    func postNewSample() {
+        lock.withLock {
+            postAiSwitch(SampleResultCard.newMessage(language: language), id: SampleResultCard.unreadID, projectID: SampleSecretaryWorkspace.projectID)
+            changed()
+        }
     }
     /// 상태를 바꾸고 실제 서버처럼 목록의 요약과 비서가 쓰는 AI 를 맞춘다.
     private func setAiSwitch(_ value: Object?, projectID: String) {

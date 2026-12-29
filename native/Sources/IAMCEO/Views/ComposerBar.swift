@@ -378,6 +378,7 @@ struct ComposerBar: View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(24), style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             if hasMetaRow { metaRow }
+            itemReplyRow
             viewedDecisionRow
             noticeLine
             inputRow
@@ -407,6 +408,7 @@ struct ComposerBar: View {
         let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             if hasMetaRow { metaRow.padding(.horizontal, 8).padding(.top, 8) }
+            itemReplyRow.padding(.horizontal, 8).padding(.top, hasMetaRow ? 0 : 6)
             viewedDecisionRow.padding(.horizontal, 8)
             noticeLine.padding(.horizontal, 8)
             HStack(alignment: .bottom, spacing: 0) {
@@ -429,6 +431,7 @@ struct ComposerBar: View {
         // web .cmp__panel: meta row, error line and input row stack with no gap of their own.
         return VStack(alignment: .leading, spacing: 0) {
             if hasMetaRow { metaRow }
+            itemReplyRow
             viewedDecisionRow
             noticeLine
             inputRow
@@ -562,6 +565,13 @@ struct ComposerBar: View {
         }
         // 결재가 그 사이 닫혀 위 줄이 사라져도 까닭은 남는다.
         if let error = store.decisionReplies.errors[key] { ErrorLine(text: error).padding(.horizontal, 8).padding(.vertical, 6) }
+    }
+
+    /// 0.5.0: '이 항목으로 대화'로 고른 항목. 결재 답으로 보내는 동안에는 붙이지 않으므로 보이지 않는다.
+    @ViewBuilder private var itemReplyRow: some View {
+        if answering == nil, let mark = store.itemReplies.marks[key] {
+            ItemReplyRow(mark: mark) { store.itemReplies.marks[key] = nil }
+        }
     }
 
     private var metaRow: some View {
@@ -1085,7 +1095,14 @@ struct ComposerBar: View {
             return
         }
         replies.errors[key] = nil
-        if canSend || canQueue { sendTaps &+= 1 }
+        if canSend || canQueue {
+            sendTaps &+= 1
+            // 0.5.0: 골라 둔 항목은 글 앞의 인용 한 줄이 된다. 보내지 못해도 쓴 글과 함께 입력칸에 남는다.
+            if let mark = store.itemReplies.marks[key] {
+                drafts.setText(ItemReplyQuote.text(name: mark.name, body: drafts.text(for: key)), for: key)
+                store.itemReplies.marks[key] = nil
+            }
+        }
         // F1: 연결을 기다리는 동안 보내면 '연결되면 보낼 글'로 둔다(기기에 남긴 뒤에 입력칸을 비운다).
         if queueMode {
             sentTo = nil; acceptedMessage = nil

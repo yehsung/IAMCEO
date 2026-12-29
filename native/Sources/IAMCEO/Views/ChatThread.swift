@@ -83,6 +83,12 @@ private struct ChatConversation: View {
     @State private var presentedPreview = false
     /// 0.3.1: 빈 화면 감시·읽던 자리 감시의 상태 상자(참조라 바꿔도 몸체를 다시 계산하지 않는다).
     @State private var blankWatch = ChatBlankWatch()
+    /// 0.5.0: 열어 둔 결과 항목의 시트.
+    @State private var results = ResultSheetHost()
+    /// 0.5.0: 위를 읽는 중에 온 새 글 가운데 화면에 들어온 마지막 글(ChatNewMessages).
+    @State private var seenNew: String?
+    /// 0.5.0: 맨 아래에서 위로 넘겨, 떠 있는 빠른 답이 지나가는 글을 가리게 됐다(iPhone). 그동안 빠른 답이 물러난다.
+    @State private var liftedFromReplies = false
     /// 0.4.0: 글 목록에서 셈한 행. 재료가 같으면 다시 셈하지 않는다.
     @State private var rowMemo = ChatRowMemo()
     @Environment(\.chatRoomy) private var roomy
@@ -316,7 +322,8 @@ private struct ChatConversation: View {
             .overlay(alignment: .bottom) {
                 ZStack {
                     if !displayed.isEmpty && (!pinned || showingContext) {
-                        jumpButton(proxy).padding(.bottom, pillSpace).transition(reduceMotion || isMac ? .opacity : .scale(scale: 0.7, anchor: .bottom).combined(with: .opacity))
+                        // 빠른 답은 이 단추가 보이는 동안 물러나 있다(repliesAway). 그 자리를 띄우지 않는다.
+                        jumpButton(proxy).transition(reduceMotion || isMac ? .opacity : .scale(scale: 0.7, anchor: .bottom).combined(with: .opacity))
                     }
                 }
                 .animation(isMac ? CEMotion.use(CEMotion.fade, reduce: reduceMotion) : .snappy(duration: 0.26), value: pinned)
@@ -327,9 +334,16 @@ private struct ChatConversation: View {
                 ChatQuickReplies().fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .animation(.snappy(duration: 0.3), value: store.sendingEcho(to: targetMemberID)?.id ?? store.messages.last?.id)
+                    // 목록이 남기는 자리(pillSpace)는 그대로다. 높이를 바꾸지 않고 보이기만 바꾼다.
+                    .opacity(repliesAway ? 0 : 1).allowsHitTesting(!repliesAway).accessibilityHidden(repliesAway)
+                    .animation(CEMotion.use(CEMotion.fade, reduce: reduceMotion), value: repliesAway)
             }
             #endif
             .overlay(alignment: .top) { focusNotice }
+            .modifier(ResultSheets(host: results))
+            #if DEBUG
+            .task(id: started) { await playSample() }
+            #endif
             .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in
                 if !dragging { dragging = true; wasInteracting = false }
             }.onEnded { _ in dragging = false; wasInteracting = false })
@@ -716,6 +730,7 @@ private struct ChatConversation: View {
         #endif
         if anchor.isInteracting && !wasInteracting { intentUsed = false }
         if wasInteracting != anchor.isInteracting { wasInteracting = anchor.isInteracting }
+        noteLifted(frames)
         // 0.4.0: 오른쪽 칸을 여닫아 줄바꿈이 다시 됐다. 위의 어림이 크게 바뀌어 읽던 행이 화면 밖으로 나갔으면 그 행으로 되돌린다
         // (행이 아직 보이면 아래의 '읽던 자리 지키기'가 맞춘다).
         let width = frames.values.map(\.width).max() ?? 0
@@ -776,6 +791,7 @@ private struct ChatConversation: View {
             if reading != seen { reading = seen }
             if let reading { blankWatch.lastReading = reading }
             savePositionCalmly()
+            noteSeen(frames)
         }
         // 0.3.1(F7): 답 줄이 한 줄 → 두 줄('… · 12분째')로 바뀌면 붙어 있을 때 다시 맞춘다(80pt 여유 안이라 위 길은 타지 않는다).
         let line = frames[ChatThreadLayout.replyLineRow]?.height
@@ -1072,6 +1088,54 @@ private struct ChatConversation: View {
         else if changed { followBottomSoon(proxy, animation: animation) } else { followBottom(proxy, animation: animation) }
     }
 
+    /// 0.5.0: 새 글 알약을 눌렀다. 그 글의 첫머리로 간다(알림에서 연 글과 같은 길). 맨 아래에 붙이지 않고, 강조도 하지 않는다.
+    private func open(new id: String, proxy: ScrollViewProxy) {
+        let rowID = chatMessageRowID(id)
+        scrollRevision = UUID()
+        anchor.cancelPreservation(); anchor.clearHighlight(); reading = nil; followID = nil; positionError = false
+        if let queued { displayed = queued; self.queued = nil }
+        guard contains(row: rowID) else { jump(proxy); return }
+        pinned = false; seenNew = id
+        let revision = scrollRevision
+        beginRestoring(ChatHistoryAnchor(messageID: rowID, offset: 0), proxy: proxy)
+        Task { @MainActor in
+            await Task.yield()
+            guard isVisible, scrollRevision == revision else { return }
+            roll(proxy, to: rowID, .top)
+        }
+    }
+
+    /// 새 글이 화면에 들어왔으면 알약에서 뺀다. 새 글이 있을 때만 셈한다.
+    private func noteSeen(_ frames: [String: CGRect]) {
+        guard !pinned, let unread = history?.unreadCount, unread > 0, scope.isSecretaryThread, !showingContext else { return }
+        if let seen = ChatNewMessages.seen(ChatNewMessages.fresh(items, unread: unread, seen: seenNew), frames: frames, viewportHeight: viewportHeight) { seenNew = seen }
+    }
+
+    private var repliesAway: Bool { !pinned || liftedFromReplies || showingContext }
+    /// 맨 아래에 붙은 채 내용이 늘어 잠깐 밀린 것은 세지 않는다. 사람이 넘긴 만큼은 손을 떼도 그대로 둔다.
+    private func noteLifted(_ frames: [String: CGRect]) {
+        guard !isMac else { return }
+        let away = frames["history-bottom"].map { $0.maxY > viewportHeight + 24 } ?? true
+        let lifted = away && (liftedFromReplies || anchor.isInteracting || !pinned)
+        if liftedFromReplies != lifted { liftedFromReplies = lifted }
+    }
+
+    #if DEBUG
+    /// 화면 견본: `--result-card open` 은 첫 항목을 열고, `--unread-pill` 은 위로 넘긴 뒤 새 글을 받는다.
+    private func playSample() async {
+        guard started, store.isDemo, scope.isSecretaryThread, SampleResultCard.opens || SampleResultCard.unread,
+              (try? await Task.sleep(for: .milliseconds(1500))) != nil else { return }
+        if SampleResultCard.opens, let message = displayed.first(where: { $0.id == SampleResultCard.messageID }), let sections = MarkdownSectionsCache.sections(message.body) {
+            results.shown = ResultSheetItem(messageID: message.id, author: message.memberId, text: message.body, sections: sections, index: 0)
+        }
+        guard SampleResultCard.unread, !displayed.contains(where: { $0.id == SampleResultCard.unreadID }) else { return }
+        pinned = false
+        anchor.adjustOffset(by: -600)
+        guard (try? await Task.sleep(for: .milliseconds(1200))) != nil else { return }
+        store.sampleServer?.postNewSample()
+    }
+    #endif
+
     private func returnToLatest() {
         anchor.cancelPreservation(); queued = nil; restoring = nil; reading = nil
         anchor.clearHighlight(); focus.clear()
@@ -1083,7 +1147,11 @@ private struct ChatConversation: View {
     /// Web .th-down: a .gbtn--s (32, 13.5 / 600, padding 0 14), glass at rest and the violet primary when new posts
     /// arrived, sitting about 16 above the composer.
     @ViewBuilder private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
-        let count = history?.isBridging == true ? 0 : history?.unreadCount ?? 0
+        let secretary = scope.isSecretaryThread && !showingContext
+        let unread = history?.isBridging == true ? 0 : history?.unreadCount ?? 0
+        let fresh = secretary ? ChatNewMessages.fresh(items, unread: unread, seen: seenNew) : []
+        let count = secretary ? fresh.count { !$0.mine } : unread
+        let new = ChatNewMessages.first(fresh)
         let action = {
             if showingContext { returnToLatest() }
             jump(proxy)
@@ -1092,10 +1160,19 @@ private struct ChatConversation: View {
             Image(systemName: "arrow.down").font(.ceSystem(size: 11, weight: .semibold))
             Text(count > 0 ? "새 글 \(count)개" : "맨 아래로").monospacedDigit()
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(count > 0 ? "새 글 \(count)개, 맨 아래로 이동" : "맨 아래로 이동")
         Group {
-            if !isMac, scope.isSecretaryThread {
-                Button(action: action) { label.font(.subheadline.weight(.semibold)) }
-                    .systemGlassButton(prominent: count > 0).buttonBorderShape(.capsule).tint(count > 0 ? CE.borderless ? CE.accentFill : CE.violet : nil)
+            if let new {
+                ChatNewMessagePill(line: ChatNewMessages.line(new), character: store.shownCharacter) { open(new: new.id, proxy: proxy) }
+            } else if !isMac, scope.isSecretaryThread {
+                let press = Button(action: action) { label.font(.subheadline.weight(.semibold)).padding(.horizontal, count > 0 ? 0 : 14) }
+                if count > 0 {
+                    press.systemGlassButton(prominent: true).buttonBorderShape(.capsule).tint(CE.borderless ? CE.accentFill : CE.violet)
+                } else {
+                    // 0.5.0: 유리는 뒤의 글이 비쳐 겹쳐 읽혔다.
+                    press.buttonStyle(ChatFloatingPillStyle())
+                }
             } else if count > 0 {
                 Button(action: action) { label }.ceProminentButton()
             } else if CE.macClean {
@@ -1106,7 +1183,6 @@ private struct ChatConversation: View {
         }
         .controlSize(.small)
         .padding(.bottom, 16)
-        .accessibilityLabel(count > 0 ? "새 글 \(count)개, 맨 아래로 이동" : "맨 아래로 이동")
     }
 }
 
@@ -1358,7 +1434,7 @@ func chatSide(_ message: Message) -> ChatSide {
 }
 
 /// Swift String identity folds canonically equivalent IDs; the server's BINARY IDs must remain distinct.
-private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).base64EncodedString() }
+func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).base64EncodedString() }
 
 @MainActor private func chatAnnounce(_ text: String) {
     #if os(macOS)

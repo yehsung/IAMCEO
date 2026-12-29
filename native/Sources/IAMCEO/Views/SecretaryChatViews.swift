@@ -181,6 +181,8 @@ struct ChatSecretaryRow: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.chatLook) private var look
+    /// 0.5.0: 항목 시트를 여는 자리. 대화 화면 안에서만 있다.
+    @Environment(ResultSheetHost.self) private var results: ResultSheetHost?
     let message: Message
     var groupEnd = true
     /// 0.3.4: 앞 말풍선과 한 묶음이다(iPhone 의 맞닿는 모서리).
@@ -287,7 +289,12 @@ struct ChatSecretaryRow: View {
     @ViewBuilder private func bubble(_ text: String, marked: Bool, joinsAbove: Bool, joinsBelow: Bool) -> some View {
         let content = HStack(alignment: .firstTextBaseline, spacing: 6) {
             if marked, let mark = Self.mark(message.kind) { markView(mark) }
-            SecretaryBubbleText(text: text, author: message.memberId)
+            // 0.5.0: 제목으로 항목이 나뉜 긴 글은 요약과 항목 이름만 보이고, 누르면 그 글을 연다.
+            if let results, let sections = MarkdownSectionsCache.sections(text) {
+                ResultItemCard(messageID: message.id, author: message.memberId, text: text, sections: sections, host: results)
+            } else {
+                SecretaryBubbleText(text: text, author: message.memberId)
+            }
         }
         .padding(.horizontal, CESpace.scaled(look.paddingHorizontal))
         .padding(.top, CESpace.scaled(look.paddingTop))
@@ -600,6 +607,8 @@ struct ChatQuickReplies: View {
         guard !store.isArchive, store.isSecretaryThread(router.chatTarget), (isMac && !store.panelDesk) || store.sendingEcho(to: router.chatTarget) == nil else { return nil }
         let key = DraftStore.key(project: store.selectedProjectID, target: router.chatTarget)
         guard !drafts.hasContent(for: key) else { return nil }
+        // 0.5.0: 한 항목에 답을 쓰려는 중이다.
+        guard store.itemReplies.marks[key] == nil else { return nil }
         // 0.5.0: 어느 AI 로 답할지 묻는 동안은 그 버튼만 둔다(한 번에 하나만 묻는다).
         if store.secretaryAiSwitch?.state == .asking { return nil }
         let ids = store.secretaryMemberIDs, members = store.members

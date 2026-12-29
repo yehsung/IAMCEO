@@ -176,6 +176,10 @@ describe("채점", () => {
     expect(style(heard("좋아요 🎉"))).toContain("이모지");
     expect(style(heard("처리했습니다."))).toContain("해요체가 아님");
     expect(style(heard("네, 지금 버튼을 붙이고 있어요."))).toBe("");
+    // 항목이 둘 이상인 긴 글의 제목은 규칙대로다. 짧은 글의 제목은 아니다.
+    const item = (name: string) => `## ${name}\n${"- 사진을 밝게 바꿔요\n".repeat(6)}`;
+    expect(style(heard(`둘로 나눠 볼게요\n\n${item("대문")}\n${item("책 목록")}`))).not.toContain("마크다운 제목");
+    for (const said of [`${item("대문")}`, "## 대문\n사진을 바꿔요\n## 책 목록\n가격을 적어요"]) expect(style(heard(said))).toContain("마크다운 제목");
   });
   test("무엇을 맡겼는지 말하지 않은 답은 말하기 규칙에 어긋난다", () => {
     const h = (said: string) => heard(said, { change: change({ created: ["참고문헌을 가나다순으로 정리\n보고서 끝의 목록"] }), tools: [request] }), told = (said: string) => judge({ req: 1, told: true }, h(said));

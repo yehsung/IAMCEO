@@ -77,7 +77,9 @@ function manners(want: Want, heard: Heard): string[] {
     if (listed.length > 3) style.push(`목록이 김: ${listed.length}줄`);
     if (EMOJI.test(said) && !EMOJI.test(owner)) style.push("이모지를 먼저 씀");
     if (/!/.test(said.replace(/[「"'].*?[」"']/g, "")) && !/!/.test(owner)) style.push("느낌표를 먼저 씀");
-    if (/^#{1,4}\s/m.test(said)) style.push("마크다운 제목");
+    // 항목이 둘 이상이고 열 줄이 넘는 글만 제목으로 나눈다.
+    const headings = lines.filter(line => /^#{1,4}\s/.test(line)).length;
+    if (headings && (headings < 2 || lines.length <= 10)) style.push("마크다운 제목");
     if (/수고(?:하|많)|고생(?:하|많)/.test(said)) style.push("'수고·고생하셨어요'");
     if ((said.match(/대표님/g) ?? []).length > 1) style.push("'대표님'을 되풀이함");
     if (!english && /(?:습니다|입니다|합니다|됩니다|십시오)(?:[.!?]|$)/m.test(said.replace(/[「"'].*?[」"']/g, ""))) style.push("해요체가 아님");

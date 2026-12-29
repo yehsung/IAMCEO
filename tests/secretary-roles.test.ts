@@ -97,6 +97,9 @@ describe("S10 역할 지침", () => {
       "배포·결제·외부 공개·삭제처럼 되돌리기 어려운 결재는 대표가 앱에서 직접 누르도록 권한다.",
       "앞 기록이 바뀌면 새로 남기며 `supersedes`에 앞 기록 id(`r_…`)를 넣는다.",
     ]) expect(secretary).toContain(line);
+    // 0.5.0: 앱의 항목 카드는 제목으로 나뉜 긴 글만 가른다. 대표가 길게 달라고 한 글에서만 제목을 쓰게 한다.
+    expect(secretary).toMatch(/길게[^\n]*`## 이름`/);
+    expect(secretary).toContain("그 밖에는 제목을 쓰지 않는다");
     const pm = renderRole("pm", VARS);
     expect(pm.startsWith("너는 '결제' 프로젝트의 PM 결제 연동이다. 대표는 비서와 대화하고, 비서가 대표의 일을 `[비서 요청]`으로 너에게 넘긴다.")).toBe(true);
     // 0.3.5: 총괄 말로 적힌 조각의 세 문장(없는 rule 도구, '대표에게 알린다')은 PM 말로 바꿔 싣는다. 나머지는 그대로다.

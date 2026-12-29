@@ -21,8 +21,9 @@ const VARS = { PROJECT: "결제", NAME: "비서", ROLE: "결제 연동", CONDUCT
  * 검토 뒤(talk-2·talk-8·talk-10·talk-13): 배포처 단추·소식 한 줄·막힘 답 덧붙임을 더해 9,216 → 9,400(+2%).
  * 3차 실측 고침(N6 배포처 지어내기·N1 끝난 일 취소·맺음말): 상한은 그대로 두고, 더한 만큼 겹친 말(소식 종류 나열·판 요약 괄호·'결과는 [소식]으로 온다'·
  * 말투 예 셋째·'요청판에 있어요'·requests 둘째 예·취소 줄의 멈추라고 전했어요(도구 예에 있음))을 뺐다. 9,340 → 9,381.
+ * 0.5.0: 대표가 길게 달라고 한 글을 항목 카드로 갈라지는 모양(`## 이름`)으로 쓰게 하는 한 줄을 더해 9,400 → 9,650. 다른 줄은 대화 시험을 지난 그대로 두려고 빼지 않았다.
  */
-const SECRETARY_MAX_BYTES = 9_400;
+const SECRETARY_MAX_BYTES = 9_650;
 
 /** 비서 지침의 도구 부르는 예: 코드 울타리 안의 `<도구> <JSON>` 줄들. */
 function toolExamples(text: string): { tool: string; args: Record<string, unknown> }[] {

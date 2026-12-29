@@ -226,11 +226,15 @@ struct ChatSecretaryRow: View {
     struct Piece {
         let text: String
         var sections: MarkdownSections?
+        /// 복사하고 공유할 글: 어느 조각에서든 나누기 전의 원문이다.
+        let whole: String
     }
-    nonisolated static func pieces(_ text: String, split: Bool) -> [Piece] {
-        guard split, let sections = MarkdownSectionsCache.sections(text) else { return [Piece(text: text)] }
-        return (sections.lead.isEmpty ? [] : [Piece(text: sections.lead)]) + [Piece(text: text, sections: sections)]
-            + (sections.outro.isEmpty ? [] : [Piece(text: sections.outro)])
+    /// `choices`: 답을 고르는 단추가 함께 온 글이다. 묻는 말을 알아보지 못했어도 마지막 문단을 카드 아래에 함께 보여, 단추만 남지 않게 한다.
+    nonisolated static func pieces(_ text: String, split: Bool, choices: Bool = false) -> [Piece] {
+        guard split, let sections = MarkdownSectionsCache.sections(text) else { return [Piece(text: text, whole: text)] }
+        let end = sections.outro.isEmpty && choices ? sections.lastWords : sections.outro
+        return (sections.lead.isEmpty ? [] : [Piece(text: sections.lead, whole: text)]) + [Piece(text: text, sections: sections, whole: text)]
+            + (end.isEmpty ? [] : [Piece(text: end, whole: text)])
     }
 
     /// 종류 꼬리표 대신: 완료는 초록 점, 막힘은 빨간 점 + '막힘'. 그 밖(진행·알림·답변)은 없음.
@@ -246,7 +250,7 @@ struct ChatSecretaryRow: View {
     var body: some View {
         // 카드 정보를 읽는 일은 화면 글을 통째로 훑는다. 몸체 한 번에 한 번만 찾는다.
         let inline = inlineDecision
-        let parts = Self.parts(message, card: inline).flatMap { Self.pieces($0, split: results != nil) }
+        let parts = Self.parts(message, card: inline).flatMap { Self.pieces($0, split: results != nil, choices: message.choices?.isEmpty == false) }
         VStack(alignment: .leading, spacing: look.groupGap) {
             ForEach(Array(parts.enumerated()), id: \.offset) { index, piece in
                 bubble(piece, marked: index == 0, leads: index == 0, joinsAbove: index > 0 || joinsAbove, joinsBelow: index < parts.count - 1 || !groupEnd)
@@ -334,7 +338,7 @@ struct ChatSecretaryRow: View {
                     .modifier(ChatBubbleUnfold(part: .plate, active: leads))
                     .overlay { highlightRing }
                     .chatMessageMenu(message)
-                    .messengerMenu(message, text: piece.text, shape: ChatReceivedBubbleShape.joined(above: joinsAbove, below: joinsBelow, look: look), active: look.messenger)
+                    .messengerMenu(message, text: piece.whole, shape: ChatReceivedBubbleShape.joined(above: joinsAbove, below: joinsBelow, look: look), active: look.messenger)
                     .layoutProbe("secretary.bubble.surface")
             }
         }

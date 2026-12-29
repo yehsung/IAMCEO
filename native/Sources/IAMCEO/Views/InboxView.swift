@@ -122,7 +122,8 @@ struct InboxView: View {
                 openFirst()
             }
             .onChange(of: olderDone.count) { _, _ in if router.decisionID != nil { handleLink(proxy) } }
-            .onChange(of: session.segment) { _, _ in settleVisit() }
+            // 두 목록을 오가는 것은 새로 연 것이 아니다. 접어 둔 결재를 저절로 펼치지 않는다.
+            .onChange(of: session.segment) { _, _ in settleVisit(reopens: false) }
             // Mac은 탭을 계속 올려 두어 onDisappear가 오지 않는다. 결재함을 떠나면 방문이 끝난 것으로 본다.
             // 자료 열람(결재 카드의 파일을 보고 돌아오는 길)은 방문을 끝내지 않는다. 자료에서 다른 탭으로 가면 끝난다.
             // 세 칸 화면에서는 다른 칸으로 가거나 칸을 닫는 것이 떠나는 것이다.
@@ -795,8 +796,9 @@ struct InboxView: View {
     }
 
     /// 방문이 끝났다: 이미 처리된 카드를 '결재할 항목'에서 치운다(구획 전환, 결재함을 떠남).
-    private func settleVisit() {
-        leaving = false; fresh = true
+    private func settleVisit(reopens: Bool = true) {
+        leaving = false
+        if reopens { fresh = true }
         session.settleVisit(decisions: store.hasState ? store.decisions : nil)
         sync()
     }
@@ -1068,9 +1070,10 @@ struct InboxView: View {
         let id = decision.id
         fresh = false
         if session.opensInPlace(decision) {
+            let returning = session.segment != .open
             session.segment = .open
-            // 이미 펼친 결재면 자리를 옮기지 않는다.
-            if session.expandedID != id { expand(id) }
+            // 이미 펼친 결재면 자리를 옮기지 않는다. '끝남'에서 넘어왔으면 목록이 맨 위에서 새로 시작하므로 그 결재를 보인다.
+            if session.expandedID != id { expand(id) } else if returning { bringRequest = RevealRequest(target: id) }
         } else {
             session.segment = .done; fold { session.expandedDone = [id] }
             bringRequest = RevealRequest(target: id)
@@ -1283,6 +1286,7 @@ private extension InboxView {
 
     /// '끝남': 답한 결재.
     @ViewBuilder func panelDone(_ model: InboxPanelModel) -> some View {
+        if linkMissing { missingLinkNotice.padding(.bottom, 8) }
         if let notice = reopenedNotice {
             InlineNotice(tone: .accent, icon: "arrow.uturn.backward.circle", title: String(localized: "다시 열었습니다"), detail: "'\(notice.title)'",
                          actionTitle: String(localized: "결재할 항목 보기"), action: { reopenedNotice = nil; router.decisionID = notice.id })

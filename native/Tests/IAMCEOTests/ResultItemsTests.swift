@@ -78,6 +78,32 @@ import XCTest
         XCTAssertEqual(list.outro, "")
     }
 
+    /// 묻는 말의 끝이 '?' 가 아니어도, 고를 것이 뒤에 붙어도 카드 밖에 보인다.
+    func testEveryWayOfAskingStaysOutsideTheItems() throws {
+        for ask in ["이대로 할까요? 말씀해 주시면 바로 진행할게요.", "이대로 할까요? 😊", "번호를 알려 주세요!", "**이대로 할까요?**", "어느 쪽으로 할까요?\n- 가\n- 나",
+                    "어느 쪽으로 할까요?\n\n1. 가\n2. 나\n\n번호로 말씀해 주시면 바로 할게요.", "Let me know which one you prefer.", "이대로 할까요?\n\n---\n내일 다시 알려 드릴게요."] {
+            let made = try XCTUnwrap(MarkdownSections.split("## 하나\n\(body())\n## 둘\n\(body())\n\n\(ask)"))
+            XCTAssertEqual(made.outro, ask); XCTAssertEqual(made.items[1].body, body(), ask)
+        }
+        for plain in ["고객이 '언제 와요?'라고 물었어요.", "자세한 것은 https://example.com/?a=1 에 있어요.", "```\n이대로 할까요?\n```"] {
+            XCTAssertEqual(try XCTUnwrap(MarkdownSections.split("## 하나\n\(body())\n## 둘\n\(body())\n\n\(plain)")).outro, "", plain)
+        }
+    }
+    /// 대표에게 하는 말인지 분명하지 않으면 항목에도 남긴다. 내용이 항목에서 빠지지 않는다.
+    func testUnclearEndingsStayInTheItemToo() throws {
+        for (end, outro) in [("환불은 언제 되나요?", "환불은 언제 되나요?"), ("---\n비용은 3만원이에요.", "비용은 3만원이에요."), ("왜 늘었을까요? 배송이 늦어서예요.", "왜 늘었을까요? 배송이 늦어서예요.")] {
+            let made = try XCTUnwrap(MarkdownSections.split("## 하나\n\(body())\n## 둘\n\(body())\n\n\(end)"))
+            XCTAssertEqual(made.outro, outro); XCTAssertEqual(made.items[1].body, "\(body())\n\n\(end)")
+        }
+        let ruled = try XCTUnwrap(MarkdownSections.split("## 하나\n\(body())\n\n---\n\n## 둘\n\(body())\n\n---\n비용은 3만원이에요."))
+        XCTAssertEqual(ruled.outro, "비용은 3만원이에요."); XCTAssertEqual(ruled.items[1].body, body(), "항목마다 구분선이 있으면 마지막 것도 나눈 것이다")
+    }
+    func testANumberSignInTheNameIsKept() throws {
+        for (title, name) in [("#1234 결제 오류 고침", "#1234 결제 오류 고침"), ("**#1234** 결제", "#1234 결제"), ("[#12 하나](https://example.com)", "#12 하나")] {
+            XCTAssertEqual(try XCTUnwrap(MarkdownSections.split("## \(title)\n\(body())\n## 둘\n\(body())")).items[0].name, name)
+        }
+    }
+
     /// 이름 아래에 보일 첫 문장: 꾸밈을 떼고, 표·코드·작은 제목은 건너뛴다. 숫자의 점에서 끊지 않는다.
     func testTheFirstSentenceIsShownUnderTheName() throws {
         func excerpt(_ first: String) throws -> String { try XCTUnwrap(MarkdownSections.split("## 하나\n\(first)\n\(body())\n## 둘\n\(body())")).items[0].excerpt }
@@ -94,6 +120,11 @@ import XCTest
         let pieces = ChatSecretaryRow.pieces(text, split: true)
         XCTAssertEqual(pieces.map(\.text), ["요약이에요.", text, "이대로 할까요?"], "카드는 원문을 들고 있다('전체 보기'와 복사)")
         XCTAssertEqual(pieces.map { $0.sections != nil }, [false, true, false])
+        XCTAssertEqual(pieces.map(\.whole), [text, text, text], "어느 조각을 복사해도 원문이다")
+        // 묻는 말을 알아보지 못했어도 답을 고르는 단추만 남지 않는다.
+        let quiet = "## 하나\n\(body())\n## 둘\n\(body())\n\n둘 중 하나로 진행합니다."
+        XCTAssertEqual(ChatSecretaryRow.pieces(quiet, split: true, choices: true).map(\.text), [quiet, "둘 중 하나로 진행합니다."])
+        XCTAssertEqual(ChatSecretaryRow.pieces(quiet, split: true).map(\.text), [quiet])
         XCTAssertEqual(ChatSecretaryRow.pieces(text, split: false).map(\.text), [text])
         XCTAssertEqual(ChatSecretaryRow.pieces("짧은 글", split: true).map(\.text), ["짧은 글"])
     }

@@ -322,6 +322,12 @@ struct RequestBoardList: View {
             guard isMac, side != nil else { return }
             if was, !now { markSeen(finished) } else if now { seen = nil; recall(finished) }
         }
+        #if os(macOS)
+        // 칸을 연 채 앱을 끝내면 닫힌다는 소식이 오지 않는다. 보고 있던 목록은 본 것이다.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            if side != nil, tabVisible { markSeen(finished) }
+        }
+        #endif
         .task(id: store.requestBoardTaskID) { await sync(force: false) }
     }
 

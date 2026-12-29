@@ -764,8 +764,9 @@ private struct ChatConversation: View {
                 blankWatch.restoreMoves += 1
                 if abs(moved) > 0.5, blankWatch.restoreMoves < ChatThreadLayout.restoreMoveLimit { return }
                 finishRestoring(restoring)
-            }
-            return
+                // 새 글 알약으로 온 글이 마지막 글이고 짧으면 이미 맨 아래다. 위치 보고가 더 오지 않을 수 있어, 붙어 있는지를 바로 아래에서 정한다.
+                guard abs(moved) <= 0.5, seenNew.map(chatMessageRowID) == restoring.messageID else { return }
+            } else { return }
         }
         if let nextTop = frames["history-top"]?.minY {
             if let top, nextTop > top + 1, anchor.isInteracting, !intentUsed, !autoPaused,
@@ -1108,7 +1109,7 @@ private struct ChatConversation: View {
     /// 새 글이 화면에 들어왔으면 알약에서 뺀다. 새 글이 있을 때만 셈한다.
     private func noteSeen(_ frames: [String: CGRect]) {
         guard !pinned, let unread = history?.unreadCount, unread > 0, scope.isSecretaryThread, !showingContext else { return }
-        if let seen = ChatNewMessages.seen(ChatNewMessages.fresh(items, unread: unread, seen: seenNew), frames: frames, viewportHeight: viewportHeight) { seenNew = seen }
+        if let seen = ChatNewMessages.seen(ChatNewMessages.fresh(baseItems, unread: unread, seen: seenNew), frames: frames, viewportHeight: viewportHeight) { seenNew = seen }
     }
 
     private var repliesAway: Bool { !pinned || liftedFromReplies || showingContext }
@@ -1154,7 +1155,8 @@ private struct ChatConversation: View {
     @ViewBuilder private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
         let secretary = scope.isSecretaryThread && !showingContext
         let unread = history?.isBridging == true ? 0 : history?.unreadCount ?? 0
-        let fresh = secretary ? ChatNewMessages.fresh(items, unread: unread, seen: seenNew) : []
+        // 끝에 덧그리는 내 글(echo)은 안 읽은 글 수에 들지 않으므로 뺀 목록에서 센다.
+        let fresh = secretary ? ChatNewMessages.fresh(baseItems, unread: unread, seen: seenNew) : []
         let count = secretary ? fresh.count { !$0.mine } : unread
         let new = ChatNewMessages.first(fresh)
         let action = {

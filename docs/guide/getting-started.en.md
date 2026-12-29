@@ -60,6 +60,7 @@ From 0.4.0 every project has an assistant, Aing. Aing takes what you say, answer
 If you updated from a version without the assistant, see what changes in the [upgrade guide](upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant).
 
 - **AI for the assistant:** you pick it when you create a project. Gemini (the Antigravity CLI) is selected at first, or the same AI as the PM if Gemini isn't ready to use. To change it later, press **Edit** on the project in **Settings → General → Project**. The CLI you pick has to be installed and signed in on this Mac.
+- **When the assistant's AI reaches its usage limit:** another AI can keep answering until the limit resets. You're asked the first time a limit is reached, and you turn it on or off with **Switch the assistant's AI automatically** under **Settings → AI models**. Only AIs you agreed to are used, and meanwhile your chat with the assistant and your project's progress go to the company behind that AI. Both the app and the Mac server must be 0.5.0 or later. HQ, the PM and staff don't switch; they wait for the reset.
 - **When no AI is available:** the chat shows the card **The assistant needs an AI to run on**. What you write in the meantime is kept, and reaches the assistant once you sign in to an AI on the Mac. If no AI is installed at all, messages to HQ and the PM wait the same way: install one of the three and sign in, and they start on it. Once HQ or a PM has spoken, its AI is never changed for you.
 - **Talk to the PM directly:** to skip the assistant, press this button under the PM in Team (the **Team** tab on iPhone, **Team** on the right on Mac).
 
@@ -78,6 +79,7 @@ On Mac the right side shows one of **Aing**, **Inbox**, **Team**, **Files** and 
 - Short questions the assistant asks to understand your request appear in the chat with quick replies. Decisions and approvals from the team appear as cards.
 - If you tell the assistant your answer to an open decision, it answers the card with your words. The card says so, and you can answer again. For decisions that are hard to undo, such as a deploy or a deletion, pressing the card yourself is safer.
 - To change how the assistant looks on iPhone, tap Aing at the top, then tap the big Aing or the pencil. **Change character** in the left menu opens the same page. On Mac, use **Change character**. Set what it calls you in **Settings → General → What to call me**.
+- When web work needs a sign-in, a sign-in card appears in the chat. Enter your username and password, and a separate browser on your Mac signs in for you and the work picks up again. The password isn't saved. You stay signed in on the Mac, and every project shares the sign-ins. Remove them under **Settings → General** ([Security](../security.en.md)).
 
 Project settings also has these options. Some rows may be missing, depending on the server version. In projects updated from a version without the assistant, the morning briefing and suggestions are off.
 
@@ -103,7 +105,7 @@ Instructions, reports, decisions and files work with any of the three. A few thi
 |---|---|---|---|
 | Deliver messages while working | Yes | No. Read when the current turn ends | No. Read when the current turn ends |
 | Start with the recommendation | Yes | No. Waits for your answer | Yes |
-| Take turns with heavy builds | Yes | Only builds the lead hands to IAMCEO. Builds run straight from its shell do not wait their turn | Yes |
+| Take turns with heavy builds | Yes | Only builds the staff member hands to IAMCEO. Builds run straight from its shell do not wait their turn | Yes |
 | Answer tool approvals in the app | Allow or deny card | A card with the choices shown in the terminal | Allow or deny card |
 | Sign in from the app | Yes | Yes | Sign-in only. The first-run setup (terms) is done in Terminal |
 | Add a session you opened yourself (`iamceo join`) | Yes | No instructions provided | No instructions provided |

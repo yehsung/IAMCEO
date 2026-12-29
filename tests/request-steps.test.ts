@@ -12,6 +12,11 @@ type T = Awaited<ReturnType<typeof secretaryOn>>;
 const stamp = (at = Date.now()) => new Date(at).toISOString();
 const use = (name: string, input: Record<string, unknown> = {}, at = Date.now()) => JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t", name, input }] }, uuid: "u", timestamp: stamp(at) });
 const says = (text: string, at = Date.now()) => JSON.stringify({ type: "user", message: { role: "user", content: text }, uuid: "u", timestamp: stamp(at) });
+/** 뒤로 돌린 일이 시작됐다는 도구 결과. */
+const launched = (task: string, at = Date.now()) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "ok" }] }, toolUseResult: { stdout: "", backgroundTaskId: task }, uuid: "u", timestamp: stamp(at) });
+const notice = (task: string) => `<task-notification>\n<task-id>${task}</task-id>\n<status>completed</status>\n</task-notification>`;
+/** 도는 턴에 들어온 글(뒤로 돌린 일의 끝 알림, 사람이 친 글). Claude 는 user 줄이 아니라 이 모양으로 적는다. */
+const queued = (mode: "task-notification" | "prompt", prompt: string, at = Date.now()) => JSON.stringify({ type: "attachment", attachment: { type: "queued_command", prompt, commandMode: mode, timestamp: stamp(at) }, uuid: "u", timestamp: stamp(at) });
 
 describe("대화 기록 한 줄", () => {
   test("Claude: 갈래와 붙인 설명만 가져온다. 명령·경로·찾은 글은 가져오지 않고, 자기 정리와 이미 마디로 보이는 IAMCEO 도구는 세지 않는다", () => {
@@ -66,6 +71,21 @@ describe("대화 기록 파일", () => {
     appendFileSync(path, next.slice(200) + "\n");
     expect((await readSteps(log, base, null, open))!.steps.map(one => one.text)).toEqual(["일 498", "일 499", "일 500"]);
     expect(await readSteps({ cli: "claude", root: join(work, "elsewhere"), path }, base, null, null)).toBeNull();
+  });
+
+  test("사람이 터미널에 친 글만 들어온 글로 센다. Codex 와 Gemini 도 같다", async () => {
+    const { work } = await secretaryOn(), root = join(work, "sessions"), at = Date.now();
+    mkdirSync(root);
+    const mark = `#iamceo_b_${"a".repeat(22)}`;
+    const codex = (text: string) => JSON.stringify({ timestamp: stamp(at), type: "event_msg", payload: { type: "user_message", message: text } });
+    const gemini = (text: string) => JSON.stringify({ step_index: 1, source: "USER_EXPLICIT", type: "USER_INPUT", created_at: stamp(at), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` });
+    const claude = [says("[Request interrupted by user]"), JSON.stringify({ ...JSON.parse(says("요약")), isCompactSummary: true }), queued("prompt", `시킨 일\n${mark}`), says("딴 얘기"), queued("task-notification", notice("b1")), launched("b1")];
+    for (const [cli, lines] of [["claude", claude], ["codex", [codex(`시킨 일\n${mark}`), codex("딴 얘기")]], ["gemini", [gemini(`시킨 일\n${mark}`), gemini("/compact"), gemini("딴 얘기")]]] as const) {
+      const path = join(root, `${cli}.jsonl`);
+      writeFileSync(path, lines.join("\n") + "\n");
+      const read = (await readSteps({ cli, root, path }, at - 1_000, null, null))!;
+      expect([cli, read.inputs.map(one => one.tasks ?? "사람"), read.launched.map(one => one.id)]).toEqual([cli, cli === "claude" ? ["사람", [["b1"]]] : ["사람"], cli === "claude" ? ["b1"] : []]);
+    }
   });
 });
 
@@ -206,7 +226,7 @@ describe("요청의 과정", () => {
     t.runner.end(t.pm.id);
     await given(t, worker, request.id, "앱 일");
     await received(t, worker.id, "앱 일");
-    await tick(); log.did(worker.id, use("Bash", { description: "빌드 시작" })); await tick();
+    await tick(); log.did(worker.id, use("Bash", { description: "빌드 시작" }), launched("b1")); await tick();
     t.runner.busy.delete(worker.id);
     t.runner.cb({ type: "turn_end", memberId: worker.id, finalText: "", isError: false, reason: "claude_background_task" });
     await until(() => !t.store.listPendingExecutions().some(run => run.memberId === worker.id), "실행 닫힘");
@@ -214,6 +234,78 @@ describe("요청의 과정", () => {
     expect((await view(t, request.id)).works).toEqual([["빌드 시작", "빌드 결과 봄"]]);
     await tick(); log.did(worker.id, says("이건 딴 얘기인데")); await tick(); log.did(worker.id, use("Bash", { description: "딴 일" }));
     expect((await view(t, request.id)).works).toEqual([["빌드 시작", "빌드 결과 봄"]]);
+  });
+
+  test("앞 요청이 뒤로 돌려 둔 일이 다음 요청의 턴 가운데 끝나면 거기서 끊는다. 이 요청이 돌린 일의 끝은 끊지 않는다", async () => {
+    const t = await secretaryOn(), worker = await withWorker(t), log = logs(t);
+    const first = await asked(t, "앱 만들어 주세요");
+    await given(t, worker, first.id, "앱 일");
+    await received(t, worker.id, "앱 일");
+    await tick(); log.did(worker.id, use("Bash", { description: "앱 빌드 시작" }), launched("b1")); await tick();
+    t.runner.busy.delete(worker.id);
+    t.runner.cb({ type: "turn_end", memberId: worker.id, finalText: "", isError: false, reason: "claude_background_task" });
+    await until(() => !t.store.listPendingExecutions().some(run => run.memberId === worker.id), "실행 닫힘");
+    const second = await asked(t, "정산 표 고쳐 주세요");
+    await given(t, worker, second.id, "정산 일");
+    await received(t, worker.id, "정산 일");
+    await tick(); log.did(worker.id, use("Bash", { description: "정산 시험 시작" }), launched("b2")); await tick();
+    log.did(worker.id, queued("task-notification", notice("b2")), use("Bash", { description: "정산 시험 봄" }));
+    const own = await view(t, second.id);
+    expect(own.works).toEqual([["정산 시험 시작", "정산 시험 봄"]]);
+    expect(own.list.doing[0]).toMatchObject({ last: { text: "정산 시험 봄" } });
+    await tick(); log.did(worker.id, queued("task-notification", notice("b1"))); await tick();
+    log.did(worker.id, use("Bash", { description: "앱 빌드 결과 봄" }));
+    const cut = await view(t, second.id);
+    expect(cut.works).toEqual([["정산 시험 시작", "정산 시험 봄"]]);
+    expect(cut.list.doing).toHaveLength(1);
+    expect(cut.list.doing[0]).not.toHaveProperty("last");
+    expect(JSON.stringify(await view(t, first.id))).not.toContain("정산");
+  });
+
+  test("도는 턴에 사람이 터미널에 직접 친 글 뒤는 세지 않는다. 서버가 넣은 글과 로컬 명령은 사람의 글이 아니다", async () => {
+    const t = await secretaryOn(), worker = await withWorker(t), log = logs(t);
+    const request = await asked(t, "앱 만들어 주세요");
+    t.runner.end(t.pm.id);
+    await given(t, worker, request.id, "앱 일");
+    await received(t, worker.id, "앱 일");
+    const sent = t.runner.textsTo(worker.id).at(-1)!;
+    expect(sent).toContain("#iamceo_b_");
+    await tick(); log.did(worker.id, says(sent), says("<command-name>/model</command-name>"), use("Bash", { description: "앱 일 함" }));
+    expect((await view(t, request.id)).works).toEqual([["앱 일 함"]]);
+    await tick(); log.did(worker.id, queued("prompt", "잠깐 딴 것도 봐 줘")); await tick(); log.did(worker.id, use("Bash", { description: "딴 일" }));
+    const cut = await view(t, request.id);
+    expect(cut.works).toEqual([["앱 일 함"]]);
+    expect(cut.list.doing[0]).not.toHaveProperty("last");
+  });
+
+  test("끝난 과정을 본 뒤 요청이 다시 열리면 그 뒤에 한 일도 이어 읽는다", async () => {
+    const t = await secretaryOn(), worker = await withWorker(t), log = logs(t);
+    const request = await asked(t, "환불 버튼 넣어 주세요");
+    t.runner.end(t.pm.id);
+    await given(t, worker, request.id, "환불 일");
+    await received(t, worker.id, "환불 일");
+    await tick(); log.did(worker.id, use("Bash", { description: "첫 일" })); await tick();
+    const steps = new RequestSteps(t.store, (m, s) => t.orch.sessionLog(m.id, s)), now = t.orch.ownerRequest(t.project.id, request.id);
+    const closed = { ...now, stage: "done" as const, closedAt: stamp() };
+    // 끝난 지 오래된 뒤에 보아 다 읽은 것으로 굳었다. 그 뒤의 줄 하나(1분 넘게 뒤)도 이미 지나쳤다.
+    log.did(worker.id, use("Bash", { description: "다시 연 뒤 일" }, Date.now() + 90_000));
+    expect((await steps.list(closed, null, Date.now() + 200_000))!.steps.at(-2)).toMatchObject({ kind: "work", count: 1 });
+    const again = await view(t, request.id, steps);
+    expect(again.works).toEqual([["첫 일", "다시 연 뒤 일"]]);
+  });
+
+  test("닫힌 팀장의 이름은 그 팀장이 쓴 글에서 찾는다. 글이 없으면 이름을 비운다", async () => {
+    const t = await secretaryOn(), worker = await withWorker(t);
+    logs(t);
+    const request = await asked(t, "환불 버튼 넣어 주세요");
+    t.runner.end(t.pm.id);
+    await given(t, worker, request.id, "환불 일");
+    await received(t, worker.id, "환불 일");
+    t.store.db.query("DELETE FROM members WHERE id = ?").run(worker.id);
+    const named = async () => (await view(t, request.id)).list.steps.find(step => step.kind === "assigned")!;
+    expect(await named()).not.toHaveProperty("memberName");
+    t.store.db.query("INSERT INTO messages (id, project_id, at, member_id, who, kind, title) VALUES ('msg_old', ?, ?, ?, '결제 연동', '답변', '네')").run(t.project.id, stamp(), worker.id);
+    expect(await named()).toMatchObject({ memberName: "결제 연동" });
   });
 
   test("HTTP: 능력 값, 쪽 나누기, 없는 요청과 단계, 기록을 못 찾는 직원", async () => {

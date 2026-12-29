@@ -5,14 +5,19 @@
 import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import type { CliProvider, RequestWorkKind } from "../../shared/types.ts";
-import { jsonObject, providerLogPath } from "./delivery-evidence.ts";
+import { isTurnInput } from "./claude-turn.ts";
+import { jsonObject, parseProviderUserText, providerLogPath } from "./delivery-evidence.ts";
 
 /** 세션 하나의 기록 파일. root 밖(링크)이면 읽지 않는다. */
 export interface SessionLog { cli: CliProvider; root: string; path: string }
 /** 한 일 하나. text 는 직원이 붙인 설명 그대로(가리기 전)이고 없으면 null. */
 export interface RawStep { at: number; kind: RequestWorkKind; text: string | null }
-/** 이어 읽을 자리. inputs 는 사람이 친 글이 들어온 때(뒤 작업의 끝 알림은 빼고, Claude 만). */
-export interface StepCursor { path: string; offset: number; steps: RawStep[]; inputs: number[]; reached: number; clipped: boolean }
+/**
+ * 서버가 넣지 않은 글이 들어온 때. tasks 가 있으면 뒤로 돌린 일이 보낸 알림(Claude 만)이고, 알림마다 그 일을 가리키는 번호들이다. 없으면 사람이 터미널에 친 글이다.
+ */
+export interface LogInput { at: number; tasks?: string[][] }
+/** 이어 읽을 자리. launched 는 이 구간에서 뒤로 돌린 일의 번호와 때(Claude 만). */
+export interface StepCursor { path: string; offset: number; steps: RawStep[]; inputs: LogInput[]; launched: { at: number; id: string }[]; reached: number; clipped: boolean }
 
 const CHUNK = 1024 * 1024;
 /** 한 줄(그림이 든 도구 결과)의 한도. 넘는 줄은 버린다. 도구 호출 줄은 이렇게 길지 않다. */
@@ -94,15 +99,40 @@ export function stepsIn(cli: CliProvider, entry: Record<string, unknown>): RawSt
   });
 }
 
-/** 사람이 그 터미널에 친 글인가(Claude). 도구 결과, 압축 요약, 뒤 작업이 끝났다는 알림은 아니다. */
-function typed(entry: Record<string, unknown>): boolean {
-  if (entry.type !== "user" || entry.isMeta || entry.isSidechain || entry.isCompactSummary) return false;
-  const content = jsonObject(entry.message)?.content;
-  const texts = typeof content === "string" ? [content] : Array.isArray(content) ? content.map(block => jsonObject(block)).filter(block => block?.type === "text").map(block => String(block!.text)) : [];
-  return texts.length > 0 && !texts.some(text => text.includes("<task-notification>"));
+/** 서버가 넣는 글에는 봉투의 표지가 붙는다(delivery-recovery.ts). */
+const SERVER_MARK = "#iamceo_b_";
+/** 이 줄로 들어온 글. 서버가 넣은 글, 도구 결과, 압축 요약, 로컬 명령(/model 등), 끊었다는 표시는 아니다. */
+function inputIn(cli: CliProvider, entry: Record<string, unknown>, at: number): LogInput | null {
+  let texts: string[];
+  if (cli === "gemini") {
+    if (entry.type !== "USER_INPUT" || typeof entry.content !== "string" || /^\s*(?:<USER_REQUEST>\s*)?\//.test(entry.content)) return null;
+    texts = [entry.content];
+  } else if (cli === "codex") {
+    // 같은 글이 response_item 으로도 적힌다. 거기에는 CLI 가 붙인 환경 글도 섞인다.
+    texts = entry.type === "event_msg" ? parseProviderUserText(cli, entry)?.texts ?? [] : [];
+  } else {
+    // 도는 턴에 들어온 글은 user 줄이 아니라 queued_command 로 적힌다.
+    const queued = entry.type === "attachment" && !entry.isSidechain ? jsonObject(entry.attachment) : null;
+    if (queued ? queued.type !== "queued_command" || queued.isMeta : !isTurnInput(entry)) return null;
+    texts = queued ? (Array.isArray(queued.prompt) ? queued.prompt.map(block => jsonObject(block)?.text) : [queued.prompt]).filter(text => typeof text === "string") : parseProviderUserText(cli, entry)?.texts ?? [];
+    const notices = texts.flatMap(text => text.match(/<task-notification>[\s\S]*?<\/task-notification>/g) ?? []);
+    if (notices.length) return { at, tasks: notices.map(one => [...one.matchAll(/<(?:task-id|tool-use-id)>([^<]+)</g)].map(found => found[1]!)) };
+  }
+  return texts.some(text => text.trim()) && !texts.some(text => text.includes(SERVER_MARK) || text.startsWith("[Request interrupted by user")) ? { at } : null;
+}
+/** 이 줄에서 뒤로 돌린 일의 번호: 도구 결과에 적힌 번호와, 쉬던 AI 를 다시 부른 호출. 끝 알림(task-id, tool-use-id)이 같은 번호를 쓴다. */
+function launchedIn(entry: Record<string, unknown>): string[] {
+  if (entry.isSidechain) return [];
+  const result = entry.type === "user" ? jsonObject(entry.toolUseResult) : null;
+  if (result) return [result.backgroundTaskId, result.taskId, result.agentId].filter(id => typeof id === "string");
+  const content = entry.type === "assistant" ? jsonObject(entry.message)?.content : null;
+  return !Array.isArray(content) ? [] : content.map(block => jsonObject(block)).filter(block => block?.name === "SendMessage").map(block => block!.id).filter(id => typeof id === "string");
 }
 
 const STAMP: Record<CliProvider, string> = { claude: '"timestamp":"', codex: '"timestamp":"', gemini: '"created_at":' };
+/** 들어온 글이 적히는 줄과, 뒤로 돌린 일의 번호가 적힌 도구 결과. 줄을 풀기 전에 거른다. */
+const INPUT_LINE: Record<CliProvider, string[]> = { claude: ['"type":"user"', '"queued_command"'], codex: ['"user_message"'], gemini: ['"USER_INPUT"'] };
+const LAUNCHED = ['"backgroundTaskId"', '"taskId"', '"agentId"'];
 /** 줄을 풀지 않고 시각만 읽는다. 글 안의 따옴표는 \" 로 적히므로 열쇠와 헷갈리지 않는다. */
 function lineTime(cli: CliProvider, line: Buffer): number | null {
   // Codex 는 줄 머리에, 나머지는 뒤쪽에 적는다.
@@ -158,7 +188,7 @@ export async function readSteps(log: SessionLog, from: number, to: number | null
     let cursor = before && before.path === target && before.offset <= stat.size ? before : null, skip = false;
     if (!cursor) {
       const offset = await seek(file, log.cli, stat.size, from);
-      cursor = { path: target, offset, steps: [], inputs: [], reached: 0, clipped: false };
+      cursor = { path: target, offset, steps: [], inputs: [], launched: [], reached: 0, clipped: false };
       skip = offset > 0;
     }
     if (cursor.clipped) return cursor;
@@ -176,16 +206,21 @@ export async function readSteps(log: SessionLog, from: number, to: number | null
         if (skip) { skip = false; continue; }
         const time = lineTime(log.cli, line);
         if (time !== null) cursor.reached = Math.max(cursor.reached, time);
-        if (time !== null && to !== null && time > to + PAST_MS) break reading;
+        // 이 줄은 읽지 않은 채로 둔다. 구간이 늘어나면(요청이 다시 열림) 여기서부터 이어 읽는다.
+        if (time !== null && to !== null && time > to + PAST_MS) { cursor.offset -= size + 1; break reading; }
         if (time !== null && time < from) continue;
         const tool = line.includes("tool_use") || line.includes("_call") || line.includes("tool_calls");
-        const input = log.cli === "claude" && !line.includes('"tool_result"') && line.includes('"type":"user"');
-        if (!tool && !input) continue;
+        const input = INPUT_LINE[log.cli].some(mark => line.includes(mark)) && !line.includes('"tool_result"');
+        const launch = log.cli === "claude" && (line.includes('"SendMessage"') || line.includes('"toolUseResult"') && LAUNCHED.some(key => line.includes(key)));
+        if (!tool && !input && !launch) continue;
         let entry: Record<string, unknown> | null = null;
         try { entry = jsonObject(JSON.parse(line.toString("utf8"))); } catch { /* 깨진 줄은 건너뛴다 */ }
         if (!entry) continue;
         for (const one of stepsIn(log.cli, entry)) if (one.at >= from) cursor.steps.push(one);
-        if (input && time !== null && typed(entry)) cursor.inputs.push(time);
+        if (time === null) continue;
+        const came = input ? inputIn(log.cli, entry, time) : null;
+        if (came) cursor.inputs.push(came);
+        if (launch) for (const id of launchedIn(entry)) cursor.launched.push({ at: time, id });
       }
       // 아직 끝나지 않은 줄은 다음 조각이나 다음 읽기에서 마저 읽는다.
       if (start < bytesRead) { rest.push(buffer.subarray(start, bytesRead)); held += bytesRead - start; }

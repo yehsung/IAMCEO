@@ -9,7 +9,8 @@
 // - 실행(execution_journal, 봉투 하나 = 실행 하나)에 실린 전달로 가른다. 이 요청의 전달(PM 에게 넣은 요청·덧붙임, 이어진 지시, 항목을 맡긴 답)이 실린 실행과,
 //   그 실행을 잇는 서버 글(보고 보완·끊긴 턴 이어가기·맡긴 빌드의 끝)이나 그 실행이 올린 결재의 답이 실린 뒤 실행만 이 요청의 것이다.
 // - 다른 일(다른 요청의 지시, 요청이 아닌 지시, 대표가 직접 한 말)이 처음부터 함께 실린 실행은 통째로 뺀다. 어느 줄이 어느 일의 것인지 알 수 없다.
-//   도는 가운데 다른 일이 끼어들었으면 그때까지만 센다. 깨우지 않는 알림은 일이 아니라서 세지 않는다.
+//   도는 가운데 다른 일이 끼어들었으면 그때까지만 센다. 사람이 터미널에 직접 친 글과, 이 요청이 돌리지 않은 뒤 작업이 끝났다는 알림도 그렇다(settle).
+//   깨우지 않는 알림은 일이 아니라서 세지 않는다.
 // - 뺀 실행에서도 맡김·시작·보고처럼 요청에 직접 이어진 마디는 그대로 보인다.
 import type { Delivery, Member, OwnerRequest, RequestDoing, RequestStep, RequestStepsResult, RequestWorkResult, RequestWorkStep } from "../shared/types.ts";
 import { isResumeText } from "./api-outage.ts";
@@ -37,8 +38,13 @@ const KEPT_RUNS = 600;
 /** Claude 가 뒤로 돌린 일을 남기고 닫은 턴(orchestrator.ts CLAUDE_BACKGROUND_REASON 과 같은 값). 그 일이 끝나면 스스로 이어서 한다. */
 const BACKGROUND = "claude_background_task";
 
-/** 이 요청의 것이 분명한 실행 하나의 구간(ms). to 가 null 이면 지금 돈다. tail 은 턴이 끝난 뒤 뒤 작업으로 스스로 이어 간 구간의 끝(null 이면 지금까지)이다. */
-interface Span { run: ExecutionJournal; from: number; to: number | null; tail?: { to: number | null } }
+/**
+ * 이 요청의 것이 분명한 실행 하나의 구간(ms). to 가 null 이면 지금 돈다. tail 은 턴이 끝난 뒤 뒤 작업으로 스스로 이어 간 구간의 끝(null 이면 지금까지)이다.
+ * reach 는 이 요청의 것으로 보는 끝(지금까지면 Infinity)이고, 기록을 읽은 뒤에 정해진다(settle).
+ */
+interface Span { run: ExecutionJournal; from: number; to: number | null; tail?: { to: number | null }; reach: number }
+/** 실행 하나의 기록을 읽은 자리. done 은 다 읽은 구간의 끝(ms)이고, 도는 중이거나 끝난 지 얼마 안 됐으면 null. */
+interface Read { cursor: StepCursor | null; done: number | null; busy: Promise<void> | null }
 interface Gathered {
   spans: Span[];
   /** 직원마다 이 요청의 전달이 실린 실행(다른 일과 섞인 것도). */
@@ -55,8 +61,8 @@ const iso = (at: number): string => new Date(at).toISOString();
 const shown = (text: string, max = TEXT_MAX): string => clipLine(redactSecrets(text), max);
 
 export class RequestSteps {
-  /** 실행마다 읽은 자리. 끝난 실행은 다시 읽지 않는다(settled). 서버가 다시 뜨면 비고, 다시 물을 때 또 읽는다. */
-  private readonly reads = new Map<string, { cursor: StepCursor | null; settled: boolean; busy: Promise<void> | null }>();
+  /** 실행마다 읽은 자리. 끝난 실행은 구간이 늘지 않는 한(요청이 다시 열림) 다시 읽지 않는다. 서버가 다시 뜨면 비고, 다시 물을 때 또 읽는다. */
+  private readonly reads = new Map<string, Read>();
 
   constructor(private readonly store: Store, private readonly logOf: (member: Member, sessionId: string) => SessionLog | null) {}
 
@@ -95,7 +101,6 @@ export class RequestSteps {
     for (const memberId of new Set([...request.pmId ? [request.pmId] : [], ...request.links.map(link => link.memberId)])) {
       const runs = this.runsOf(memberId, request);
       const mine = new Set<string>();
-      let background = this.leftBehind(memberId, request);
       runs.forEach((run, index) => {
         const next = runs[index + 1] ?? null, previous = runs[index - 1] ?? null;
         // 봉투에 처음부터 실린 전달. 나머지는 도는 가운데 받은 것이다. 봉투 기록이 지워졌으면 모두 처음부터 실린 것으로 본다.
@@ -111,17 +116,17 @@ export class RequestSteps {
         }
         const pure = owns && !mixed;
         if (owns || direct) out.carried.push({ run, pure });
-        if (!pure) { if (run.reason === BACKGROUND) background = true; return; }
+        if (!pure) return;
         mine.add(run.runId);
         const from = ms(run.createdAt), nextAt = next ? ms(next.createdAt) : null;
         const ended = run.phase === "ended" || run.phase === "interrupted" ? ms(run.endedAt ?? run.updatedAt ?? run.createdAt) : null;
         const closed = request.closedAt ? ms(request.closedAt) : null;
         const stops = [ended, nextAt, closed, Number.isFinite(cut) ? cut : null].filter((at): at is number => at !== null);
         const to = stops.length ? Math.max(from, Math.min(...stops)) : null;
-        // 뒤로 돌린 일을 남기고 닫은 턴: 다음 실행 앞까지 스스로 이어서 한 일도 이 요청의 것이다. 다른 일이 남긴 뒤 작업이 있거나 끼어든 일이 있으면 가릴 수 없다.
-        const tail = run.reason === BACKGROUND && run.phase === "ended" && !background && !Number.isFinite(cut)
+        // 뒤로 돌린 일을 남기고 닫은 턴: 다음 실행 앞까지 스스로 이어서 한 일도 이 요청의 것이다. 끼어든 일이 있으면 가릴 수 없다.
+        const tail = run.reason === BACKGROUND && run.phase === "ended" && !Number.isFinite(cut)
           ? { to: nextAt === null || closed === null ? nextAt ?? closed : Math.min(nextAt, closed) } : undefined;
-        out.spans.push({ run, from, to, ...(tail ? { tail } : {}) });
+        out.spans.push({ run, from, to, reach: to ?? Infinity, ...(tail ? { tail } : {}) });
       });
     }
     return out;
@@ -140,12 +145,6 @@ export class RequestSteps {
     return this.store.db.query<{ id: string }, [string, string, string]>(`SELECT run_id AS id FROM execution_journal WHERE member_id = ?1 AND created_at >= ?2
         AND created_at <= COALESCE((SELECT MIN(created_at) FROM execution_journal WHERE member_id = ?1 AND created_at > ?3), ?3) ORDER BY rowid`)
       .all(memberId, request.createdAt, until).flatMap(row => this.store.getExecutionJournal(row.id) ?? []);
-  }
-
-  /** 이 요청 앞에 다른 일이 뒤로 돌린 작업을 남겼을 수 있는가(하루 안). */
-  private leftBehind(memberId: string, request: OwnerRequest): boolean {
-    return !!this.store.db.query("SELECT 1 FROM execution_journal WHERE member_id = ? AND created_at < ? AND created_at > ? AND reason = ? LIMIT 1")
-      .get(memberId, request.createdAt, iso(ms(request.createdAt) - 86_400_000), BACKGROUND);
   }
 
   /** 이 요청의 앞 실행을 잇는 전달인가. */
@@ -177,7 +176,7 @@ export class RequestSteps {
     const out: RequestStep[] = [], seen = new Set<string>();
     const who = (memberId: string, name?: string | null): Partial<RequestStep> => {
       if (memberId === request.pmId) return { memberId, pm: true };
-      const now = name ?? this.store.getMember(memberId)?.name;
+      const now = name ?? this.store.getMember(memberId)?.name ?? this.signed(request.projectId, memberId);
       return { memberId, ...(now ? { memberName: now } : {}) };
     };
     out.push({ id: "handed", kind: "handed", at: request.createdAt });
@@ -200,7 +199,7 @@ export class RequestSteps {
     // 팀장이 쓴 글: 이 요청의 것이 분명한 구간에 쓴 것과, 서버가 이 요청의 보고로 이은 것.
     for (const memberId of new Set(spans.map(span => span.run.memberId))) if (memberId !== request.pmId) {
       const own = spans.filter(span => span.run.memberId === memberId), first = Math.min(...own.map(span => span.from));
-      for (const row of this.notesOf(memberId, iso(first))) if (own.some(span => ms(row.at) >= span.from && ms(row.at) <= this.reach(span))) reports.set(row.id, memberId);
+      for (const row of this.notesOf(memberId, iso(first))) if (own.some(span => ms(row.at) >= span.from && ms(row.at) <= span.reach)) reports.set(row.id, memberId);
     }
     for (const [id, memberId] of reports) {
       const note = this.note(id), kind = note && NOTE_KIND[note.kind];
@@ -238,6 +237,10 @@ export class RequestSteps {
     return out;
   }
 
+  /** 닫힌 직원의 이름: 그 직원이 쓴 마지막 글의 이름. */
+  private signed(projectId: string, memberId: string): string | undefined {
+    return this.store.db.query<{ who: string }, [string, string]>("SELECT who FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND who NOT IN ('', '시스템') ORDER BY at DESC LIMIT 1").get(projectId, memberId)?.who;
+  }
   private note(id: string): Note | null {
     return this.store.db.query<Note, [string]>("SELECT id, at, kind, title, body, who, member_id AS memberId FROM messages WHERE id = ? AND mine = 0").get(id);
   }
@@ -252,44 +255,61 @@ export class RequestSteps {
   }
 
   // ---- 잔 단계 ----
-  /** 이 요청의 것으로 보는 끝(ms, 도는 중이면 Infinity). 뒤 작업으로 이어 간 구간은 기록을 읽었을 때만 보고, 사람이 직접 글을 치면 거기서 끊는다. */
-  private reach(span: Span): number {
-    if (!span.tail) return span.to ?? Infinity;
-    const cursor = this.reads.get(span.run.runId)?.cursor, main = span.to ?? Infinity;
-    return cursor ? Math.min(span.tail.to ?? Infinity, ...cursor.inputs.filter(at => at > main).map(at => at - 1)) : main;
+  /**
+   * 읽은 기록으로 구간마다 이 요청의 것으로 보는 끝을 정한다. 사람이 직접 친 글이나, 이 요청이 돌리지 않은 뒤 작업(앞 요청이 남긴 것)의 알림이 들어오면
+   * 그 뒤가 어느 일의 것인지 가릴 수 없어 거기서 끊는다. 뒤 작업으로 이어 간 구간은 기록을 읽었을 때만 본다.
+   */
+  private settle(spans: readonly Span[]): void {
+    const own = new Map<string, Set<string>>();
+    for (const span of [...spans].sort((a, b) => a.from - b.from)) {
+      const cursor = this.reads.get(span.run.runId)?.cursor;
+      if (!cursor) continue;
+      const mine = own.get(span.run.memberId) ?? new Set<string>();
+      own.set(span.run.memberId, mine);
+      const known = (id: string, at: number) => mine.has(id) || cursor.launched.some(one => one.id === id && one.at <= at);
+      const other = cursor.inputs.find(one => !one.tasks?.every(ids => ids.some(id => known(id, one.at))));
+      span.reach = Math.min(endOf(span) ?? Infinity, other ? other.at - 1 : Infinity);
+      for (const one of cursor.launched) if (one.at <= span.reach) mine.add(one.id);
+    }
   }
   /** 턴은 닫혔지만 뒤로 돌린 일이 끝나 스스로 이어서 하고 있다(기록이 방금까지 늘었다). */
   private going(span: Span, now: number): boolean {
-    return span.tail?.to === null && this.reach(span) === Infinity && now - (this.reads.get(span.run.runId)?.cursor?.reached ?? 0) < 60_000;
+    return span.tail?.to === null && span.reach === Infinity && now - (this.reads.get(span.run.runId)?.cursor?.reached ?? 0) < 60_000;
   }
 
-  /** 구간마다 대화 기록을 읽어 둔다. 최근 실행부터 읽고, 시간이 다 되면 남긴 채 false. */
+  /** 구간마다 대화 기록을 읽어 둔다. 다 읽지 못했으면 false. */
   private async read(spans: readonly Span[], now: number): Promise<boolean> {
+    const complete = await this.readAll(spans, now);
+    this.settle(spans);
+    return complete;
+  }
+  /** 최근 실행부터 읽고, 시간이 다 되면 남긴 채 false. */
+  private async readAll(spans: readonly Span[], now: number): Promise<boolean> {
     const until = Date.now() + READ_BUDGET_MS;
     for (const span of [...spans].sort((a, b) => b.from - a.from)) {
       const known = this.reads.get(span.run.runId);
-      if (known?.settled) { this.keep(span.run.runId, known); continue; }
+      if (known && covered(span, known)) { this.keep(span.run.runId, known); continue; }
       if (Date.now() > until) return false;
-      const entry = known ?? { cursor: null, settled: false, busy: null };
+      const entry: Read = known ?? { cursor: null, done: null, busy: null };
       this.keep(span.run.runId, entry);
-      // 두 화면이 함께 물어도 한 자리를 두 번 읽어 더하지 않는다.
-      await entry.busy;
+      // 여러 화면이 함께 물어도 한 자리를 두 번 읽어 더하지 않는다.
+      while (entry.busy) await entry.busy;
       entry.busy = this.readOne(span, entry, now).finally(() => { entry.busy = null; });
       await entry.busy;
     }
     return true;
   }
 
-  private async readOne(span: Span, entry: { cursor: StepCursor | null; settled: boolean }, now: number): Promise<void> {
-    if (entry.settled) return;
+  private async readOne(span: Span, entry: Read, now: number): Promise<void> {
+    if (covered(span, entry)) return;
     const { run } = span, member = this.store.getMember(run.memberId), session = run.identity.sessionId, to = endOf(span);
     const log = member && session ? this.logOf(member, session) : null;
     const cursor = log ? await readSteps(log, span.from, to, entry.cursor) : null;
     if (cursor) entry.cursor = cursor;
-    entry.settled = to !== null && now - to > SETTLE_MS;
+    entry.done = to !== null && now - to > SETTLE_MS ? to : null;
   }
 
-  private keep(runId: string, entry: { cursor: StepCursor | null; settled: boolean; busy: Promise<void> | null }): void {
+  private keep(runId: string, entry: Read): void {
     this.reads.delete(runId);
     this.reads.set(runId, entry);
     if (this.reads.size > KEPT_RUNS) this.reads.delete(this.reads.keys().next().value!);
@@ -301,10 +321,10 @@ export class RequestSteps {
     for (const span of [...spans].sort((a, b) => a.from - b.from)) {
       const cursor = this.reads.get(span.run.runId)?.cursor;
       if (!cursor) continue;
-      const last = this.reach(span);
+      const last = span.reach;
       const rows = cursor.steps.filter(step => step.at <= last).map((raw, n) => ({ run: span.run.runId, raw, n }));
       const cuts = marks.filter(mark => mark.memberId === span.run.memberId && ms(mark.at) > span.from && ms(mark.at) <= last).map(mark => ms(mark.at));
-      const live = span.to === null || this.going(span, now);
+      const live = last === Infinity && (span.to === null || this.going(span, now));
       let from = span.from;
       for (const to of [...new Set(cuts), null]) {
         const inside = rows.filter(row => row.raw.at >= from && (to === null || row.raw.at < to));
@@ -342,7 +362,7 @@ export class RequestSteps {
       const member = this.store.getMember(run.memberId), span = spans.find(one => one.run === run);
       const again = !!span && member?.status === "working" && this.going(span, now);
       if (!member || (run.phase === "ended" || run.phase === "interrupted") && !again || out.some(one => one.memberId === member.id)) continue;
-      const own = pure && (span?.to === null || again);
+      const own = pure && span?.reach === Infinity && (span.to === null || again);
       const said = own && member.nowAt && member.nowAt >= run.createdAt ? shown(member.now) : "";
       const steps = own ? this.reads.get(run.runId)?.cursor?.steps ?? [] : [], last = steps.at(-1);
       out.push({ memberId: member.id, memberName: member.name, ...(member.id === request.pmId ? { pm: true as const } : {}), since: run.startedAt ?? run.createdAt,
@@ -358,6 +378,11 @@ function works(store: Store, d: Delivery): boolean {
   return d.kind !== "system" || !!supplementSource(d.text) || wokenTurns(store, d).length > 0 || isResumeText(d.text);
 }
 const endOf = (span: Span): number | null => span.tail ? span.tail.to : span.to;
+/** 이 구간을 끝까지 읽어 두었는가. */
+function covered(span: Span, read: Read): boolean {
+  const to = endOf(span);
+  return to !== null && read.done !== null && to <= read.done;
+}
 
 const ORDER: Partial<Record<RequestStep["kind"], number>> = { handed: 0, amended: 1, news: 2, blocked: 3, reported: 3, assigned: 4, started: 5, done: 9, dropped: 9 };
 const byTime = (a: RequestStep, b: RequestStep): number => a.at < b.at ? -1 : a.at > b.at ? 1 : (ORDER[a.kind] ?? 2) - (ORDER[b.kind] ?? 2);

@@ -14,7 +14,7 @@ import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFold
 import { cleanText, clipUtf16 } from "../text.ts";
 import { defaultGeminiHome } from "../config.ts";
 import { childEnv, GEMINI_REMOTE_ENV } from "./env.ts";
-import { claudeBusyReason, claudeQuietScreen, draftKeepable, inputText, screenContextPct } from "./claude-screen.ts";
+import { claudeBusyReason, claudeQuietScreen, clearedNothing, draftKeepable, inputText, noteInputHint, screenContextPct } from "./claude-screen.ts";
 import { GEMINI_FOLDER_TRUST_CODE, GEMINI_SELECTED_OPTION, GEMINI_SETUP_CODE, GEMINI_SETUP_NOTE, geminiDraft, geminiFolderTrust, geminiMcpPanel, geminiRetry, geminiSetupBlocked, geminiTurnToStop } from "./gemini-screen.ts";
 import { geminiStatusPath, readGeminiStatus, type GeminiStatusRecord } from "./gemini-status.ts";
 import { clearGeminiTurn, geminiHookEventsDir, geminiHookLastWrite, geminiHooksRecordTurns, geminiTurnWatch, parseGeminiHookLine, readGeminiDeliveryEvidence, readGeminiHookConversation, readGeminiTurnStop, type GeminiHookConversationWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./gemini-hooks.ts";
@@ -2684,9 +2684,14 @@ export class CoreRunner implements FullRunner {
     if (["idle", "done", "error"].includes(state ?? "")) return true;
     return state === "working" && !!this.codexWatch.get(track)?.state;
   }
-  /** 입력칸을 비우는 ctrl+c 를 눌러도 되는가: 대표가 터미널을 쥐지 않았고, 쉬는 중이고, 뒤 작업이 없다(일하는 턴에 누르면 그 턴이 끊긴다). */
+  /**
+   * 입력칸을 비우는 ctrl+c 를 눌러도 되는가: 대표가 터미널을 쥐지 않았고, 쉬는 중이고, 뒤 작업이 없다(일하는 턴에 누르면 그 턴이 끊긴다).
+   * core 가 error 로 알린 끝난 턴도 쉬는 중이다(12-29 라이브: 인터넷이 끊겨 오류로 끝난 PM 에게 '지우고 이어서'가 두 번 모두 듣지 않았다).
+   * core 에게는 working 인데 Claude 의 근거로만 끝난 턴(claudeQuiet)은 넣지 않는다.
+   */
   private canClearInput(track: Track, terminal: CoreTerminal): boolean {
-    return !this.manualLease(track.member.id) && this.methods.has("terminal.keys") && !this.claudeLingers(track, terminal) && ["idle", "done"].includes(this.stateOf(track, terminal) ?? "");
+    return !this.manualLease(track.member.id) && this.methods.has("terminal.keys") && !this.claudeLingers(track, terminal)
+      && (["idle", "done"].includes(this.stateOf(track, terminal) ?? "") || terminal.status?.state === "error");
   }
   /** 0.4.0(S12, A-8): Claude 입력칸에 남은 글을 읽는다. 키를 누르지 않는다. 비었으면 "empty", 지금 읽을 수 없으면(직접 조작 중·승인 창·연결 끊김) null. */
   async unsentDraft(member: RunnerMember): Promise<UnsentDraft | "empty" | null> {
@@ -2727,7 +2732,12 @@ export class CoreRunner implements FullRunner {
       catch (error) { return error instanceof CoreError && !error.uncertain ? "busy" : "unknown"; }
       for (let read = 0; read < 10; read++) {
         if (read) await Bun.sleep(100);
-        try { if (inputText((await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 })).text) === "") return "cleared"; } catch { return "unknown"; }
+        try {
+          const screen = (await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 })).text, left = inputText(screen);
+          if (left === "") return "cleared";
+          // 글은 그대로인데 Claude 가 '빈 칸에서 눌렀다'고 답했다: 친 글이 아니라 새 CLI 판의 모르는 안내 문구다.
+          if (left === draft.text && clearedNothing(screen)) { noteInputHint(draft.text); return "hint"; }
+        } catch { return "unknown"; }
       }
       return "unknown";
     } finally { release(); }

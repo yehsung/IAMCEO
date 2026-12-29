@@ -48,7 +48,17 @@ const INPUT_HINTS = [
   /^Try "[^"]*"$/,
   /^Press up to edit queued( messages?)?(, Enter to send them immediately)?$/,
   /^Press up to select a queued message(?: to edit, or Enter to send them now|, then Enter to edit it)$/,
+  // 2.1.358 실측(12-29): 턴이 API 오류로 끝난 빈 칸에 "Send a message to try again" 이 흐리게 뜬다. 대표의 글로 읽어 PM 에게 11시간 동안 아무것도 넣지 못했다.
+  // 같은 꼴의 다른 안내(continue·resume)도 실행 파일에 있다. 받는 사람을 적은 글("Send a message to Kim")은 사람이 쓴 글이다.
+  /^(?:Send a message|Start typing) to (?:try again|retry|continue|resume)\.?$/i,
 ];
+/** 지우는 키를 눌러 빈 칸으로 확인한 안내 문구(noteInputHint). 새 CLI 판의 모르는 문구다. 서버가 도는 동안만 기억한다. */
+const learnedHints = new Set<string>();
+const squash = (text: string): string => text.replace(/\s+/g, "");
+export function noteInputHint(text: string): void { learnedHints.add(squash(text)); }
+/** 빈 입력칸에서 ctrl+c 를 한 번 눌렀을 때의 안내. 친 글이 있었으면 글이 지워지고 이 안내는 뜨지 않는다. */
+export function clearedNothing(screen: string): boolean { return /\bPress \S+ again to exit\b/i.test(screen); }
+const isHint = (text: string): boolean => INPUT_HINTS.some((hint) => hint.test(text)) || text !== "" && learnedHints.has(squash(text));
 
 const DRAFT_KEEP_MAX = 2_000;
 /**
@@ -80,8 +90,8 @@ export function inputText(screen: string): string | null {
   for (let i = box.top + 2; i < box.bottom; i++) rest.push(typed(i).replace(/[│┃]/g, "").trim());
   // 좁은 칸에서는 안내 문구가 여러 줄로 접힌다. 이어 붙인 글 전체가 안내 문구일 때만 빈 칸이다.
   const whole = [first, ...rest].filter(Boolean).join(" ");
-  if (INPUT_HINTS.some((hint) => hint.test(whole))) return "";
-  return [INPUT_HINTS.some((hint) => hint.test(first)) ? "" : first, ...rest].join("\n").trim();
+  if (isHint(whole)) return "";
+  return [isHint(first) ? "" : first, ...rest].join("\n").trim();
 }
 
 /** 화면 아래에서부터 찾은 입력칸: 위·아래 가로줄 줄 번호와 첫 줄 `❯ ` 머리의 길이. */

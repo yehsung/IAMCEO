@@ -189,7 +189,8 @@ export interface DeliveryReceipt {
 /** 0.4.0(S12, A-8): 입력칸에 보내지 않은 채 남은 글. hash 는 공백을 뺀 글의 지문이다. */
 export interface UnsentDraft { terminalId: string; hash: string; text: string }
 /** cleared 지웠다, changed 글이나 터미널이 달라졌다, busy 지금은 지울 수 없어 키를 누르지 않았다, unknown 눌렀는데 결과를 모른다. */
-export type ClearDraftResult = "cleared" | "changed" | "busy" | "unknown";
+/** hint: 눌러 보니 친 글이 아니라 빈 칸의 안내 문구였다. 앞으로 빈 칸으로 읽는다. */
+export type ClearDraftResult = "cleared" | "hint" | "changed" | "busy" | "unknown";
 /**
  * input_busy: 빈 입력칸을 확인하지 못했다(사람이 쓰던 글, 선택 창·승인 창, 직접 조작권). core 는 남의 글을 지우지 않고 넣지 않는다.
  */

@@ -57,6 +57,8 @@ export class DraftClear {
           this.port.cleared(memberId);
           return { state: "done" };
         }
+        // 지울 글이 없었다(빈 칸의 안내 문구). 이제 빈 칸으로 읽으므로 기다리던 전달을 바로 민다.
+        if (result === "hint") { this.port.cleared(memberId); return { state: "done" }; }
         this.port.store.appendActivity(memberId, "system", textRef(result === "busy" ? "activity.draft_clear_busy" : "activity.draft_clear_unknown"));
         return { state: "failed", result: { pressed: result === "unknown" } };
       },

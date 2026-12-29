@@ -638,6 +638,7 @@ export const ERROR_CODES = {
   request_sources_invalid: { ko: "대표 글 번호(source_message_ids)를 1~5개 주세요", en: "Give 1 to 5 of your message IDs (source_message_ids)" },
   request_source_not_owner: { ko: "이 프로젝트에서 대표가 쓴 글이 아닙니다", en: "That isn't a message you wrote in this project" },
   request_not_found: { ko: "요청을 찾을 수 없습니다", en: "Request not found" },
+  request_step_not_found: { ko: "그 단계를 찾을 수 없습니다", en: "Step not found" },
   request_closed: { ko: "이미 끝났거나 취소한 요청입니다", en: "This request is already done or canceled" },
   request_no_pm: { ko: "요청을 받을 PM이 없습니다", en: "There is no PM to take the request" },
   request_unsupported: { ko: "요청 추적판을 쓸 수 없습니다", en: "The request tracker isn't available" },

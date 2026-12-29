@@ -56,7 +56,8 @@ enum LaunchText {
     static func read(_ state: ProjectState, style: ThemeStyle) {
         // 대화의 날짜 줄과 묶음을 정할 때 모든 글의 시각을 읽는다.
         for message in state.messages { _ = ISODateCache.shared.date(message.at) }
-        for text in shown(state) {
+        // 항목으로 나뉜 긴 글은 앞뒤의 글만 첫 화면에 있다. 나눈 것도 기억에 남는다.
+        for text in shown(state).flatMap({ text in MarkdownSectionsCache.sections(text).map { [$0.lead, $0.outro].filter { !$0.isEmpty } } ?? [text] }) {
             if ChatBodyText.isStructured(text) {
                 for block in MarkdownBlockCache.blocks(text) { for line in lines(block) { _ = markdownInline(line, style: style) } }
             } else { _ = markdownInline(text, style: style) }

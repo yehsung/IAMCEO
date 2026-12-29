@@ -178,6 +178,11 @@ final class SampleServer: @unchecked Sendable {
         if opening == .assistant, let launch = PromoSample.launch { startPromo(launch, now: now) }
         if let arrival = SampleArrival.launch { arriveLocked(arrival, now: now) }
         if let sample = SampleAiSwitch.launch { showAiSwitchLocked(sample, now: now) }
+        if SampleResultCard.shows { postResultCardLocked(now: now) }
+        // 둘러보기에는 막힌 요청이 없다. 화면 견본(`--request-steps blocked`)에서만 하나를 막힌 것으로 바꾼다.
+        if opening == .assistant, let launch = SampleRequestSteps.launch, launch == .blocked {
+            moveOwnerRequest(launch.requestID, to: "blocked", closeNote: language == .en ? "No app password for the mailbox · please add one" : "메일 계정 앱 비밀번호가 없음 · 대표님이 앱 비밀번호를 넣어 주세요", now: now)
+        }
         #endif
     }
     deinit { SampleServerRegistry.shared.remove(id) }
@@ -387,6 +392,15 @@ final class SampleServer: @unchecked Sendable {
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             guard let items = requestItems[s[4]] else { return missing("request_not_found") }
             return Self.json(items)
+        case ("GET", "projects", 6) where s[3] == "requests" && s[5] == "steps", ("GET", "projects", 7) where s[3] == "requests" && s[5] == "steps":
+            // 0.5.0: 요청 하나의 과정과, 묶음 하나의 잔 단계.
+            guard let project = projects[s[2]] else { return missing("project_not_found") }
+            let board = ownerRequests[s[2]] ?? [:]
+            guard let request = Self.find(s[4], in: (board["open"] as? [Object] ?? []) + (board["closed"] as? [Object] ?? [])) else { return missing("request_not_found") }
+            let sample = SampleRequestSteps.build(request, messages: project.messages, members: project.state["members"] as? [Object] ?? [], language: language)
+            guard s.count == 7 else { return Self.json(sample.result) }
+            guard let rows = sample.work[s[6]] else { return missing("request_step_not_found") }
+            return Self.json(["steps": Array(rows.dropFirst(query["from"].flatMap(Int.init) ?? 0)), "next": NSNull()] as Object)
         case ("POST", "projects", 4) where s[3] == "tidy":
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             // 판 정리는 총괄에게 맡기는 일이다. 샘플에서는 맡겼다는 답만 한다(진행판은 그대로).
@@ -840,6 +854,18 @@ final class SampleServer: @unchecked Sendable {
         message["id"] = id; message["at"] = Self.timestamp(); message["attachments"] = [Any](); message["memory"] = nil; message["sources"] = nil
         project.messages.append(message)
         projects[projectID] = project
+    }
+    /// 0.5.0: 항목으로 나뉜 비서 글(SampleResultCard).
+    private func postResultCardLocked(now: Date) {
+        if projects[SampleSecretaryWorkspace.projectID] == nil { seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false) }
+        postAiSwitch(SampleResultCard.message(language: language), id: SampleResultCard.messageID, projectID: SampleSecretaryWorkspace.projectID)
+    }
+    /// 0.5.0: 위를 읽는 중에 온 비서의 새 글.
+    func postNewSample() {
+        lock.withLock {
+            postAiSwitch(SampleResultCard.newMessage(language: language), id: SampleResultCard.unreadID, projectID: SampleSecretaryWorkspace.projectID)
+            changed()
+        }
     }
     /// 상태를 바꾸고 실제 서버처럼 목록의 요약과 비서가 쓰는 AI 를 맞춘다.
     private func setAiSwitch(_ value: Object?, projectID: String) {

@@ -89,6 +89,8 @@ import { siteBrowserRoutes, siteLoginRoutes } from "./routes/site-logins.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
 import { projectNoteRoutes } from "./routes/project-notes.ts";
+import { requestStepRoutes } from "./routes/request-steps.ts";
+import { RequestSteps } from "./request-steps.ts";
 import { ownerMemoryRoutes } from "./routes/owner-memories.ts";
 import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
@@ -1147,6 +1149,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         glancePush: glance.pusher?.available() ?? false,
         // 0.3.5: 요청의 항목 목록(GET /api/projects/:id/requests/:requestId/items)과 요청·결재의 새 칸. 항목 표를 만들지 못한 서버는 false.
         requestItems: checksBook(store).available(),
+        // 0.5.0: 요청 하나의 과정(GET /api/projects/:id/requests/:requestId/steps). 요청 표가 없는 서버는 false.
+        requestSteps: secretaryBook(store).available(),
         // 0.3.5: 상태 동기화에서 바뀐 칸만 받기(머리글 X-IAMCEO-Sync-Parts, sync-parts.ts).
         syncParts: true,
         // 0.4.0: 터미널의 지난 내용 보기 연결(…/terminal/stream?mode=control&size=core&purpose=read). 옛 서버는 모르는 조회 이름을 400 으로 거절한다.
@@ -1599,6 +1603,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     ...scheduleRoutes(kit),
     ...ownerMemoryRoutes(kit),
     ...projectNoteRoutes(kit),
+    ...requestStepRoutes(kit, new RequestSteps(store, (member, sessionId) => orch.sessionLog?.(member.id, sessionId) ?? null)),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome),
         turnTrees: (id, cwd) => orch.checkpoints?.trees(id, cwd) ?? null }),

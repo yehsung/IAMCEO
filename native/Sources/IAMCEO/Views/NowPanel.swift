@@ -96,7 +96,9 @@ struct NowPanel: View {
             .modifier(ProgramsLoading())
             .modifier(GitHubLoading())
         } detail: { route in
-            if route == Self.key(.finished) { FinishedRequestsLayer() } else { ScheduleLayer() }
+            if route == Self.key(.finished) { FinishedRequestsLayer() }
+            else if let id = Self.stepsRequest(route) { RequestStepsLayer(requestID: id) }
+            else { ScheduleLayer() }
         }
     }
 
@@ -104,9 +106,13 @@ struct NowPanel: View {
         switch route {
         case .schedules: "schedules"
         case .finished: "finished"
+        case .steps(let id): stepsKey + id
         case nil: nil
         }
     }
+    private static let stepsKey = "steps:"
+    /// 나가는 동안에는 nowRoute 가 이미 비어 있어 열쇠에서 요청을 읽는다.
+    static func stepsRequest(_ key: String) -> String? { key.hasPrefix(stepsKey) ? String(key.dropFirst(stepsKey.count)) : nil }
 }
 
 private struct NowRefresh: ViewModifier {
@@ -288,6 +294,23 @@ private struct FinishedRequestsLayer: View {
                 .disabled(store.connectionStatus != .connected)
             }
             ScrollView { RequestBoardList(part: .closed).panelEdge().padding(.top, 8).padding(.bottom, 24) }
+        }
+    }
+}
+
+/// 0.5.0: 대화의 진행 카드를 누르면 여는 요청 하나의 과정.
+private struct RequestStepsLayer: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let requestID: String
+    var body: some View {
+        VStack(spacing: 0) {
+            SidePanelBar(back: SidePanel.now.title, title: store.requestBoard.request(requestID)?.summary ?? RequestStepsText.title, onBack: { router.leavePanelDetail() }) { EmptyView() }
+            ScrollView {
+                if let project = store.selectedProjectID {
+                    RequestStepsView(projectID: project, requestID: requestID).panelEdge().padding(.top, 8).padding(.bottom, 24)
+                }
+            }
         }
     }
 }

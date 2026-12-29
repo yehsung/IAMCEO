@@ -20,6 +20,8 @@ private struct LocalFileSelection: Identifiable {
 extension EnvironmentValues {
     /// 0.2.13(isolation-git-2 e): 이 마크다운을 쓴 팀장 id. 그 글의 상대 경로 링크는 서버가 이 팀장의 폴더에서 먼저 찾는다.
     @Entry var localFileAuthor: String? = nil
+    /// 0.5.0: 이 글이 한 장(시트) 안에 있을 때 자료 링크를 여는 길. 자료는 뒤 화면에서 열리므로 그 장을 먼저 닫아야 보인다.
+    @Entry var opensFileBehindSheet: ((String) -> Void)? = nil
 }
 
 /// Each markdown surface owns its presentation, including markdown already inside another sheet.
@@ -29,6 +31,7 @@ struct LocalFilePresentation: ViewModifier {
     @Environment(RecordTrail.self) private var trail: RecordTrail?
     @Environment(\.sidePanel) private var panel
     @Environment(\.localFileAuthor) private var author
+    @Environment(\.opensFileBehindSheet) private var behindSheet
     @State private var selection: LocalFileSelection?
     func body(content: Content) -> some View {
         content.environment(\.openURL, OpenURLAction { url in
@@ -36,7 +39,8 @@ struct LocalFilePresentation: ViewModifier {
             // 자료 화면으로 연다(화면이 판 묶음을 받아 이 프로젝트의 판인지 본다). 예전 묶음은 모든 판이 목록에 있어 예전과 같다.
             if let id = FileLinks.fileID(url, projectID: store.selectedProjectID, files: store.versionFiles)
                 ?? (store.stateWindow != nil ? FileLinks.hashLinkFileID(url, projectID: store.selectedProjectID) : nil) {
-                router.openFile(id, in: trail, panel: panel); return .handled
+                if let behindSheet { behindSheet(id) } else { router.openFile(id, in: trail, panel: panel) }
+                return .handled
             }
             guard let path = LocalFileLinks.path(url) else {
                 // 0.4.0: 팀이 켜 둔 화면의 localhost 주소는 미리 보기로. 휴대폰의 브라우저로는 열리지 않는 주소다.

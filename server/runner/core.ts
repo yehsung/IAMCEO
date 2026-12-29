@@ -25,6 +25,7 @@ import { geminiInjectDir, geminiMcpServerName } from "./gemini-inject.ts";
 import { validWindow } from "./context.ts";
 import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, CLAUDE_SUBSCRIPTION_ERROR, claudeHookTurn, claudeTailBaseline, readClaudeTurn, type ClaudeHookTurnState, type ClaudeTurnCursor, type ClaudeTurnError } from "./claude-turn.ts";
 import { defaultClaudeHome, findSessionFile } from "./session-files.ts";
+import type { SessionLog } from "./session-steps.ts";
 import { claudeSubagentWrittenAt, readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type CodexSubagentState, type SubagentReading } from "./subagents.ts";
 import { CoreError, coreRpc, coreSocketPath, type CoreHello, type CoreTerminal } from "./core-client.ts";
 import { CLI_NOT_INSTALLED, GEMINI_LAUNCH_LABEL, providerFor, providerLaunch, isProviderArgv, type CoreProvider, type ProviderBins } from "./providers.ts";
@@ -2203,6 +2204,11 @@ export class CoreRunner implements FullRunner {
     if (!member.sessionId) return { kept: false, compacted: false };
     return cli === "gemini" ? traceEnvelope(cli, geminiTranscriptRoot(home), geminiTranscriptPath(home, member.sessionId), bundleMarker)
       : traceEnvelope(cli, join(home, cli === "claude" ? "projects" : "sessions"), this.sessionLogPath(member, member.sessionId), bundleMarker);
+  }
+  sessionLog(member: RunnerMember, sessionId: string): SessionLog | null {
+    const cli = providerFor(member), home = this.providerHome(member);
+    const path = cli === "gemini" ? geminiTranscriptPath(home, sessionId) : this.sessionLogPath(member, sessionId);
+    return path ? { cli, root: cli === "gemini" ? geminiTranscriptRoot(home) : join(home, cli === "claude" ? "projects" : "sessions"), path } : null;
   }
   private readonly goneEvidence = new Map<string, DeliveryEvidenceCursor>();
   /**

@@ -7,6 +7,8 @@ import type { ExecutionJournal, Store } from "./store.ts";
 
 /** 보고 보완 글이 잇는 앞 실행(Store.hasReportMessage 와 같은 표지). */
 const SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의/;
+/** 보고 보완 글이면 그 글이 잇는 실행의 번호. */
+export const supplementSource = (text: string): string | null => SUPPLEMENT_SOURCE.exec(text)?.[1] ?? null;
 /** chainDeliveryIds 가 앞 실행을 거슬러 올라가는 단계 한도(결재 답 → 그 결재를 연 실행 → … 가 끝없이 이어지지 않게). */
 const TURN_CHAIN_MAX = 6;
 
@@ -50,7 +52,7 @@ export function chainDeliveryIds(store: Store, memberId: string, runs: readonly 
       let before: (ExecutionJournal | null)[] = [];
       if (delivery?.kind === "system") {
         // 0.5.0: 맡긴 일이 끝나거나 기다리던 로그인·브라우저가 돼 깨운 글이면 그 일을 맡기거나 부탁한 실행을 잇는다.
-        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1];
+        const source = supplementSource(delivery.text);
         before = (source ? [source] : wokenTurns(store, delivery)).map(id => store.getExecutionJournal(id));
       } else if (delivery?.kind === "answer" && (delivery.refType === "decision" || partialAnswerOf(delivery))) {
         const decision = store.getDecision(partialAnswerOf(delivery)?.decisionId ?? delivery.refId ?? "");

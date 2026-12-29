@@ -167,7 +167,12 @@ struct ChatMineRow: View {
                 Text("\(targetName)에게").font(ChatFont.bubbleTo).foregroundStyle(ChatPalette.bubbleTo).lineLimit(1)
             }
             if !message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ChatBodyText(text: message.body, messenger: messenger)
+                if let reply = ItemReplyQuote.parts(message.body) {
+                    ItemReplyQuoteLine(name: reply.name, selectable: isMac || !messenger)
+                    if !reply.body.isEmpty { ChatBodyText(text: reply.body, messenger: messenger) }
+                } else {
+                    ChatBodyText(text: message.body, messenger: messenger)
+                }
             }
             if !message.attachments.isEmpty {
                 ChatAttachments(items: message.attachments, onBubble: true)

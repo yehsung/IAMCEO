@@ -785,9 +785,9 @@ private struct ProjectManagementSheets: ViewModifier {
         // 0.4.0: 비서가 대표에 대해 기억하는 것.
         .sheet(isPresented: Binding(get: { work && router.ownerMemory }, set: { if work { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
         // 0.4.0: 비서 답의 원래 기록.
-        // 요청판 시트가 떠 있으면 그 시트가 스스로 띄운다(RequestBoardSheet). 두 곳이 함께 띄우면 요청판이 내려간다.
-        .sheet(item: Binding(get: { work && !router.requestBoardSheet ? router.recordSource : nil }, set: {
-            if work, !router.requestBoardSheet { router.recordSource = $0 }
+        // 요청판·과정 시트가 떠 있으면 그 시트가 스스로 띄운다(RequestBoardSheet, RequestStepsSheet). 두 곳이 함께 띄우면 요청판이 내려간다.
+        .sheet(item: Binding(get: { work && !router.requestBoardSheet && router.requestSteps == nil ? router.recordSource : nil }, set: {
+            if work, !router.requestBoardSheet, router.requestSteps == nil { router.recordSource = $0 }
         })) { RecordSourceSheet(selection: $0).id($0.id) }
         // 0.3.1(A8): 요청판 시트(iPhone·좁은 Mac 창).
         .sheet(isPresented: Binding(get: { work && router.requestBoardSheet }, set: {
@@ -797,6 +797,10 @@ private struct ProjectManagementSheets: ViewModifier {
         .sheet(item: Binding(get: { work ? router.requestItems : nil }, set: {
             if work { router.requestItems = $0 }
         })) { RequestItemsSheet(selection: $0).id($0.id) }
+        // 0.5.0: 요청 하나의 과정 시트.
+        .sheet(item: Binding(get: { work ? router.requestSteps : nil }, set: {
+            if work { router.requestSteps = $0 }
+        })) { RequestStepsSheet(selection: $0).id($0.id) }
         // 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기, 비서가 답한 결재의 다르게 답하기).
         .sheet(item: Binding(get: { work ? router.decisionSheet : nil }, set: {
             if work { router.decisionSheet = $0 }

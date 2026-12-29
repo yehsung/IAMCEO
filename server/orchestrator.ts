@@ -103,6 +103,7 @@ import type { AgentOperationContext, ManualInboxBatch, ManualInboxAckRequest, Ma
 import { coreContextMeasurement, observeCompactBoundary, type CompactBoundaryBaseline } from "./runner/core-context.ts";
 import { readJsonlRange, parseCodexSessionMeta, jsonObject } from "./runner/delivery-evidence.ts";
 import { defaultClaudeHome, findSessionFile, isMissingSessionError } from "./runner/session-files.ts";
+import type { SessionLog } from "./runner/session-steps.ts";
 import { CLI_NOT_INSTALLED, providerLaunch } from "./runner/providers.ts";
 import { CoreRunner, codexBackgroundTerminals, ensureCoreServer, eofLogBaseline, type CoreCompactState, type CoreRunnerDeps, type CoreRunnerOptions } from "./runner/core.ts";
 import { approvalSummary } from "./runner/core-approval.ts";
@@ -6164,6 +6165,12 @@ export class Orchestrator implements OrchestratorApi {
     const delivery = this.store.enqueue(input);
     await this.pump(input.memberId);
     return this.store.getDelivery(delivery.id) ?? delivery;
+  }
+
+  /** 0.5.0: 그 직원의 세션 하나의 대화 기록 파일(server/request-steps.ts). 읽기만 하므로 잠들었거나 도는 중이어도 된다. */
+  sessionLog(memberId: string, sessionId: string): SessionLog | null {
+    const member = this.store.getMember(memberId), project = member && this.store.getProject(member.projectId);
+    return project ? this.runners.get(this.backendOf(member))?.sessionLog?.(this.runnerMember(member, project), sessionId) ?? null : null;
   }
 
   /** 직원마다 한 번에 하나만 돈다. 도는 중에 다시 불리면 끝나고 한 번 더 돈다. */

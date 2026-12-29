@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 오른쪽 '지금' 칸(348): 대표가 볼 것과 지금 돌아가는 일을 한 줄로 쌓는다. 해당하는 것이 없는 묶음은 나오지 않는다.
+// 오른쪽 '지금' 칸: 대표가 볼 것과 지금 돌아가는 일을 한 줄로 쌓는다. 해당하는 것이 없는 묶음은 나오지 않는다.
 
 /// 칸 안의 스크롤 자리(할 일의 체크를 지키는 셈이 쓴다).
 enum PanelPlace { static let space = "side-panel" }
@@ -120,7 +120,10 @@ private struct NowSection: View {
     let section: NowContents.Section
     var body: some View {
         switch section {
-        case .turn: HomeView(part: .turn)
+        case .turn:
+            HomeView(part: .turn)
+            // iPhone 의 아잉이 화면과 같은 차례: 기다리는 것, 지금 상황(진척은 그 안에 접힌다), 돌아가는 일.
+            HomeView(part: .situation)
         case .working: if store.isHqFront { HqNowList() } else { RequestBoardList(part: .open) }
         case .schedules: NowSchedules()
         case .files: NowFiles()

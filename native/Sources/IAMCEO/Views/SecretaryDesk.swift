@@ -10,7 +10,7 @@ import SwiftUI
 @MainActor @Observable final class DeskSidebarKeeper {
     private(set) var columns: NavigationSplitViewVisibility = .all
     private(set) var layout = DeskLayout(mode: .closed, hidesSidebar: false)
-    /// 대화 오른쪽에 비워 둔 폭(0, 348, 528).
+    /// 대화 오른쪽에 비워 둔 폭(닫혔거나 덮었으면 0).
     private(set) var seat: CGFloat = 0
     @ObservationIgnored private var window: CGFloat
     @ObservationIgnored private var sidebar: CGFloat = 232
@@ -87,11 +87,14 @@ struct SecretaryDesk: View {
                 if #available(macOS 26.0, *) {
                     ToolbarItem(placement: .navigation) { DeskHead() }
                         .sharedBackgroundVisibility(.hidden)
-                    ToolbarItem(placement: .primaryAction) { PanelSwitcher() }
+                    // 대화 위에 떠 있지 않고 오른쪽 칸의 머리에 온다.
+                    ToolbarSpacer(.flexible)
+                    ToolbarItem(placement: .primaryAction) { PanelSwitcher(tight: keeper.layout.tight) }
                         .sharedBackgroundVisibility(.hidden)
                 } else {
                     ToolbarItem(placement: .navigation) { DeskHead() }
-                    ToolbarItem(placement: .primaryAction) { PanelSwitcher() }
+                    ToolbarItem { Spacer() }
+                    ToolbarItem(placement: .primaryAction) { PanelSwitcher(tight: keeper.layout.tight) }
                 }
             }
             // 대화가 막대 바로 아래에서 스러진다. 전체 화면에서 막대 뒤에 어두운 띠를 깔지 않는다.

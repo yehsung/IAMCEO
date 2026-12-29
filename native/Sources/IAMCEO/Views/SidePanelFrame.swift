@@ -5,8 +5,8 @@ import SwiftUI
 
 /// 오른쪽 칸들의 자리. 0 제자리, 1 오른쪽 밖, -1 왼쪽 밖. 끊고 되돌려도 지금 자리에서 이어진다.
 @MainActor @Observable final class PanelTrack {
-    /// 한 폭. 348 과 528 이 서로 바뀔 때도 두 칸이 나란히 가도록 늘 넓은 쪽을 쓴다.
-    static let travel: CGFloat = SidePanel.inbox.width
+    /// 한 폭.
+    static let travel: CGFloat = SidePanel.seat
 
     private(set) var shown: SidePanel
     private(set) var place: [SidePanel: CGFloat]
@@ -123,10 +123,10 @@ import SwiftUI
 /// 카드로 나눈 칸(Mac 깔끔)의 여백. 다른 테마는 선으로 나눈 지금 모양이라 칸 가장자리 여백(18) 하나뿐이다.
 enum PanelCardMetrics {
     /// 칸 가장자리에서 카드까지.
-    static func edge(_ panel: SidePanel?) -> CGFloat { !CE.macClean ? 18 : panel == .now ? 10 : 12 }
-    /// 카드 가장자리에서 글까지. 결재 카드는 지금의 18.
-    static func inset(_ panel: SidePanel?) -> CGFloat { !CE.macClean ? 0 : panel == .now ? 14 : panel == .inbox ? 18 : 16 }
-    static func bottom(_ panel: SidePanel?) -> CGFloat { panel == .now ? 6 : 8 }
+    static func edge(_ panel: SidePanel?) -> CGFloat { !CE.macClean ? 18 : 12 }
+    /// 카드 가장자리에서 글까지.
+    static func inset(_ panel: SidePanel?) -> CGFloat { !CE.macClean ? 0 : 16 }
+    static func bottom(_ panel: SidePanel?) -> CGFloat { 8 }
     /// 묶음과 묶음 사이. 묶음이 스스로 위에 갖는다(빈 묶음의 자리가 벌어지지 않게).
     static let gap: CGFloat = 10
     /// 카드 속 줄의 앞자리(점·그림)와 거기서 글까지.
@@ -354,7 +354,7 @@ struct SidePanelBar<Trailing: View>: View {
         .overlay(alignment: .bottom) { if !CE.macClean { Rectangle().fill(CE.line).frame(height: 1) } }
         .background {
             if let panel {
-                Button("뒤로", action: onBack).keyboardShortcut("[", modifiers: .command).disabled(!router.shows(panel.destination)).hidden()
+                Button("뒤로", action: onBack).keyboardShortcut("[", modifiers: .command).disabled(!(router.panelOpen && router.panel == panel)).hidden()
             }
         }
     }
@@ -545,7 +545,7 @@ private struct PanelEdge: Shape {
     func path(in rect: CGRect) -> Path { Path(CGRect(x: rect.maxX - visible, y: rect.minY - 200, width: visible, height: rect.height + 400)) }
 }
 
-/// 오른쪽 칸 하나. 네 칸을 겹쳐 두고 고른 것만 보인다. 숨은 칸은 지우지 않는다(스크롤 자리, 쓰던 메모, 고른 답).
+/// 오른쪽 칸 하나. 다섯 칸을 겹쳐 두고 고른 것만 보인다. 숨은 칸은 지우지 않는다(스크롤 자리, 쓰던 메모, 고른 답).
 struct SidePanelFrame: View {
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -631,6 +631,7 @@ private struct SidePanelContent: View {
         case .now: NowPanel()
         case .inbox: InboxView()
         case .files: FilesView()
+        case .team: TeamPanel()
         case .status: StatusPanel()
         }
     }
@@ -638,14 +639,16 @@ private struct SidePanelContent: View {
 
 // MARK: - 구분 단추
 
-/// 머리 오른쪽: 지금 · 결재함 · 자료 · 현황, 그 옆에 칸 닫기(닫혀 있으면 열기).
+/// 창의 오른쪽 위, 칸의 머리 자리: 지금 · 결재함 · 팀 · 자료 · 상태(iPhone 의 탭과 같은 차례), 그 옆에 칸 닫기(닫혀 있으면 열기).
 struct PanelSwitcher: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: SidePanel?
 
-    static let cell = CGSize(width: 68, height: 26)
+    /// 막대가 좁아 그림을 뺀다.
+    var tight = false
+    private var cell: CGSize { CGSize(width: tight ? 66 : 82, height: 28) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -661,12 +664,12 @@ struct PanelSwitcher: View {
     }
 
     @ViewBuilder private var thumb: some View {
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(13), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
         Group {
             if CE.isStandard || CE.macClean { shape.fill(CE.switchThumb) } else { ThemedSelection(shape: shape) }
         }
-        .frame(width: Self.cell.width, height: Self.cell.height)
-        .offset(x: CGFloat(router.panel.order) * Self.cell.width)
+        .frame(width: cell.width, height: cell.height)
+        .offset(x: CGFloat(router.panel.order) * cell.width)
         .opacity(router.panelOpen ? 1 : 0)
         .animation(reduceMotion ? nil : CEMotion.change, value: router.panel)
         .animation(CEMotion.fade, value: router.panelOpen)
@@ -679,7 +682,17 @@ struct PanelSwitcher: View {
         let hint = [panel.title, badge.spoken].compactMap { $0 }.joined(separator: " · ") + " (⌘\(panel.order + 1))"
         return Button { router.tapPanel(panel) } label: {
             HStack(spacing: 5) {
-                Text(panel.title).font(.ceSystem(size: 13, weight: selected ? .semibold : .medium))
+                // 영어처럼 이름이 길면 그림 없이 글만 둔다.
+                ViewThatFits(in: .horizontal) {
+                    if !tight {
+                        HStack(spacing: 5) {
+                            Image(systemName: panel.icon).symbolVariant(selected && panel != .now && panel != .status ? .fill : .none)
+                                .font(.ceSystem(size: 12, weight: .medium)).frame(width: 16)
+                            name(panel, selected)
+                        }
+                    }
+                    name(panel, selected)
+                }
                 if badge.count > 0 {
                     Text(verbatim: "\(badge.count)").font(.ceSystem(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(CE.attention)
                         .ceRoll(badge.count)
@@ -689,7 +702,7 @@ struct PanelSwitcher: View {
             }
             .lineLimit(1).minimumScaleFactor(0.8)
             .foregroundStyle(selected ? CE.ink : hovered == panel ? CE.ink : CE.ink2)
-            .frame(width: Self.cell.width, height: Self.cell.height)
+            .frame(width: cell.width, height: cell.height)
             .contentShape(Rectangle())
             .animation(reduceMotion ? nil : CEMotion.change, value: badge.count)
         }
@@ -700,6 +713,10 @@ struct PanelSwitcher: View {
         .help(hint)
         .accessibilityLabel(badge.spoken.map { "\(panel.title), \($0)" } ?? panel.title)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func name(_ panel: SidePanel, _ selected: Bool) -> some View {
+        Text(panel.title).font(.ceSystem(size: 13, weight: selected ? .semibold : .medium)).lineLimit(1)
     }
 
     private var toggle: some View {
@@ -734,7 +751,7 @@ struct PanelBadge: Equatable {
             danger = store.navBadgeDanger(for: .home) || store.navBadgeDanger(for: .team)
             let parts = [mine > 0 ? String(localized: "내 차례 \(mine)건") : nil, store.navBadgeHelp(for: .team)].compactMap { $0 }
             spoken = parts.isEmpty ? nil : parts.joined(separator: ", ")
-        case .files, .status: break
+        case .team, .files, .status: break
         }
     }
 }

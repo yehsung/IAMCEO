@@ -70,8 +70,8 @@ struct MemberDetailView: View {
         .background { if onClose == nil { AmbientBackground() } }
         .modifier(TeamPushTitle(title: member.map { store.displayName($0) } ?? String(localized: "팀원"), enabled: onClose == nil))
         .onAppear { if let member { loadConfig(member) } }
-        .onChange(of: router.panelOrigins[.status], initial: true) { _, origin in
-            if panel != nil, router.panel == .status { backTo = origin ?? .status }
+        .onChange(of: router.panelOrigins[.team], initial: true) { _, origin in
+            if panel != nil, router.panel == .team { backTo = origin ?? .team }
         }
         .task(id: "\(store.writeNamespace)|\(memberID)") { await store.recoverWrites() }
         .onChange(of: store.writeNamespace) { _, _ in

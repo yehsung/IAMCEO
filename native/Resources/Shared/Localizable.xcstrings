@@ -36434,22 +36434,22 @@
         }
       }
     },
-    "현황으로" : {
+    "팀으로" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Go to Status"
+            "value" : "Go to Team"
           }
         }
       }
     },
-    "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다." : {
+    "승인 창이 확인되지 않았습니다. 팀에서 상태 근거를 볼 수 있습니다." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't confirm the approval prompt. See Status for details."
+            "value" : "Couldn't confirm the approval prompt. See Team for details."
           }
         }
       }
@@ -44676,7 +44676,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't confirm the approval prompt. See Status for details."
+            "value" : "Couldn't confirm the approval prompt. See Team for details."
           }
         }
       }

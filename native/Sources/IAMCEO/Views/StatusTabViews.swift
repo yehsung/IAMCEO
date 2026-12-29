@@ -3,7 +3,7 @@ import SwiftUI
 // iPhone 비서 틀의 맨 오른쪽 탭 '상태'(0.3.4 의 '현황', 0.5.0 에 다시 짬): 맨 위부터 AI 사용 한도, 메인 컴퓨터, 서버 한 줄.
 // 화면의 뼈대·읽기(10초마다)·자세히 보기 시트는 홈(HomeView.statusCards)의 것이고, 여기는 이 탭에만 있는 카드다.
 // 할 일과 결정 기록은 결재함에, 지금 상황·진척·예약은 아잉이 화면에 있어 여기서 되풀이하지 않는다.
-// 0.4.0: Mac 의 오른쪽 '현황' 칸도 같은 값과 셈을 쓴다. 모양만 다르다(StatusMachine).
+// 0.4.0: Mac 의 오른쪽 '상태' 칸도 같은 값과 셈을 쓴다. 모양만 다르다(StatusMachine).
 
 /// 카드에 그릴 값. 샘플 작업 공간에는 서버가 없어 견본 값을 보인다.
 @MainActor private func statusValue(_ panel: HostStatusPanel, _ store: AppStore) -> HostStatus? { store.isDemo ? .sample : panel.status }
@@ -41,7 +41,7 @@ struct AccountsUsageSheet: View {
 }
 
 #if os(macOS)
-/// '현황' 칸의 두 단: 왼쪽 메인 컴퓨터, 오른쪽 AI 한도. 값이 오기 전에도 이 서버에서 지난번에 그린 만큼 같은 높이의 자리를 둔다.
+/// '상태' 칸: AI 한도가 먼저, 그 아래 메인 컴퓨터. 값이 오기 전에도 이 서버에서 지난번에 그린 만큼 같은 높이의 자리를 둔다.
 struct StatusMachine: View {
     @Environment(AppStore.self) private var store
     let panel: HostStatusPanel
@@ -52,13 +52,11 @@ struct StatusMachine: View {
         let _ = MinuteClock.shared.minute
         if showsStatus(panel, store) {
             let status = statusValue(panel, store)
-            // Mac 깔끔은 두 카드가 나란히 서고 높이가 같다.
-            let clean = CE.macClean
-            HStack(alignment: .top, spacing: clean ? PanelCardMetrics.gap : 28) {
-                computer(status).frame(maxWidth: .infinity)
-                limits(status).frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 0) {
+                limits(status)
+                computer(status)
             }
-            .fixedSize(horizontal: false, vertical: clean)
+            .fixedSize(horizontal: false, vertical: true)
             .sheet(isPresented: $accounts) {
                 AccountsUsageSheet()
             }
@@ -71,7 +69,7 @@ struct StatusMachine: View {
             HomeRowButton(vertical: 6) { panel.openDetail() } content: {
                 VStack(alignment: .leading, spacing: 14) {
                     line(statusNote(panel, store) ?? status.map(HostStatusText.hostLine))
-                    HostGauges(status: status, stacked: true)
+                    HostGauges(status: status)
                 }
             }
             .disabled(!opens).allowsHitTesting(opens)

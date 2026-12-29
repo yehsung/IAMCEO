@@ -313,6 +313,8 @@ struct InboxView: View {
                 }
                 .id(Self.todosID)
             }
+            #else
+            if desk { DeskRulesRow() }
             #endif
         }
     }
@@ -324,7 +326,7 @@ struct InboxView: View {
             if linkMissing { missingLinkNotice }
             if !uncertain.isEmpty {
                 InlineNotice(tone: .neutral, icon: "questionmark.circle", title: String(localized: "상태 확인 불가 \(uncertain.count)명"),
-                             detail: desk ? String(localized: "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다.")
+                             detail: desk ? String(localized: "승인 창이 확인되지 않았습니다. 팀에서 상태 근거를 볼 수 있습니다.")
                                  : store.isHqFront ? String(localized: "승인 창이 확인되지 않았습니다. 상태 화면에서 근거를 볼 수 있습니다.")
                                  : String(localized: "승인 창이 확인되지 않았습니다. 팀 화면에서 상태 근거를 볼 수 있습니다."),
                              actionTitle: store.teamLink.title, action: { router.go(store.teamLink.destination) })

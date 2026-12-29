@@ -374,7 +374,8 @@ final class Router {
         case .now: if nowRoute != nil { nowRoute = nil }
         case .inbox: break
         case .files: if fileID != nil { fileID = nil }
-        case .status: if memberID != nil { memberID = nil }
+        case .team: if memberID != nil { memberID = nil }
+        case .status: break
         }
     }
     /// 그 칸에 새 상세를 놓기 직전. 나가던 칸이면 나중에 비우지 않게 한다.
@@ -453,7 +454,7 @@ final class Router {
     /// 지금 탭의 목록에서 하나를 연다. iPhone 은 모두 같은 길(phonePaths)로 쌓아, 어디서 열었든 그 화면의 입력칸이 무엇을 보고 있는지 안다.
     func showMember(_ id: String) {
         if usesPhoneNavigation { push(.member(id)); return }
-        if panels { arrive(.status, from: nil); memberID = id; land(.team) } else { memberID = id }
+        if panels { arrive(.team, from: nil); memberID = id; land(.team) } else { memberID = id }
     }
     func showFile(_ id: String) {
         if usesPhoneNavigation { push(.file(id)); return }
@@ -472,7 +473,7 @@ final class Router {
     func openMember(_ id: String, from: SidePanel? = nil) {
         move {
             if self.usesPhoneNavigation { self.push(.member(id)) }
-            else if self.panels { self.arrive(.status, from: from); self.memberID = id; self.land(.team) }
+            else if self.panels { self.arrive(.team, from: from); self.memberID = id; self.land(.team) }
             else { self.memberID = id; if !isMac { self.destination = .team } }
         }
     }

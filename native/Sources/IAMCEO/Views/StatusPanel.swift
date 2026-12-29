@@ -1,10 +1,9 @@
 #if os(macOS)
 import SwiftUI
 
-/// 오른쪽 '현황' 칸(528): 사무실과 지금 하는 일, 메인 컴퓨터와 AI 한도, 그 아래 프로젝트의 나머지. 팀원 상세는 칸 안에서 연다.
-struct StatusPanel: View {
+/// 오른쪽 '팀' 칸: 사무실, 지금 하는 일, 최근 보고. 팀원 상세는 칸 안에서 연다.
+struct TeamPanel: View {
     @Environment(Router.self) private var router
-    @State private var host = HostStatusPanel()
 
     var body: some View {
         SidePanelStack(open: router.memberID) {
@@ -12,18 +11,31 @@ struct StatusPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     StatusHqCard()
                     StatusTeam()
-                    StatusMachine(panel: host).padding(.top, CE.macClean ? 0 : 8)
                     HomeView(part: .board)
-                    StatusRulesRow()
-                    StatusServerLine(panel: host).padding(.top, 14)
                 }
                 .panelEdge().padding(.top, CE.macClean ? 4 : 0).padding(.bottom, 24)
             }
             .modifier(StatusRefresh())
-            .modifier(HostStatusPolling(panel: host))
         } detail: { id in
             MemberDetailView(memberID: id) { router.leavePanelDetail() }
         }
+    }
+}
+
+/// 오른쪽 '상태' 칸. iPhone 의 상태 탭과 같은 차례: AI 사용 한도, 메인 컴퓨터, 서버 한 줄.
+struct StatusPanel: View {
+    @State private var host = HostStatusPanel()
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                StatusMachine(panel: host)
+                StatusServerLine(panel: host).padding(.top, 14)
+            }
+            .panelEdge().padding(.top, CE.macClean ? 4 : 0).padding(.bottom, 24)
+        }
+        .modifier(StatusRefresh())
+        .modifier(HostStatusPolling(panel: host))
     }
 }
 
@@ -62,8 +74,8 @@ private struct StatusTeam: View {
     }
 }
 
-/// 결정 기록(본사는 상시 규칙)으로 가는 줄.
-private struct StatusRulesRow: View {
+/// 결재함 끝에서 결정 기록(본사는 상시 규칙)으로 가는 줄.
+struct DeskRulesRow: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     var body: some View {

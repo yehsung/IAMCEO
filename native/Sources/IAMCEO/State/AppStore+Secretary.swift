@@ -75,9 +75,9 @@ extension AppStore {
     /// 결재 말고 대표를 기다리는 것이 있는가(결재함의 '할 일' 묶음에 접힌 것 말고 보일 것이 있다).
     var hasOwnerTodos: Bool { statusBadge > 0 || deliveryNotices?.reportNotices?.isEmpty == false }
     /// '팀 화면으로' 단추의 이름과 가는 곳. 본사의 비서 틀에는 팀 탭이 없어, 본사 AI 의 상세로 가는 줄이 있는 상태로 보낸다.
-    /// Mac 의 세 칸에서는 본사든 아니든 현황 칸이다. iPhone 비서 틀에서는 .home 이 상태이고, 세 칸에서는 .team 이 현황, .home 이 지금이다.
+    /// Mac 의 세 칸에서는 본사든 아니든 팀 칸이다. iPhone 비서 틀에서는 .home 이 상태이고, 세 칸에서는 .home 이 지금이다.
     var teamLink: (title: String, destination: Destination) {
-        if panelDesk { return (String(localized: "현황으로"), .team) }
+        if panelDesk { return (String(localized: "팀으로"), .team) }
         return isHqFront ? (String(localized: "상태로"), .home) : (String(localized: "팀 화면으로"), .team)
     }
     /// 0.3.4: 기다리는 결재(오래된 것부터).

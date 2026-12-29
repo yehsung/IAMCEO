@@ -235,6 +235,8 @@ export interface OpsRuntimeOptions {
   signal?: AbortSignal;
   /** 시험용: 모든 프로젝트가 비서와 일하는 것으로 본다(server/secretary-adopt.ts 의 SECRETARY_ALWAYS). */
   secretaryAlways?: boolean;
+  /** 0.5.0: 인터넷 연결을 지켜볼 때 쓰는 명령(server/network-guard.ts). 없으면 지켜보지 않는다. 진짜 명령은 serve 만 넣는다: 시험 서버가 이 Mac 의 Wi-Fi 를 끄면 안 된다. */
+  network?: import("../server/network-guard.ts").NetworkCommands;
 }
 
 /** Owns every resource from the pre-DB lock through the last background write. */
@@ -248,6 +250,7 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
   let server: import("../server/http.ts").RunningServer | undefined;
   let worker: import("../server/push/worker.ts").PushWorker | undefined;
   let backups: import("../server/backup.ts").BackupManager | undefined;
+  let network: import("../server/network-guard.ts").NetworkGuard | undefined;
   let client = options.client;
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
   let vitalsTimer: ReturnType<typeof setInterval> | undefined;
@@ -268,6 +271,7 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     clearInterval(vitalsTimer);
     clearTimeout(maintenanceTimer);
     unsubscribe?.();
+    network?.stop();
     // Stop ingress and all producers/consumers together, within one outer deadline.
     const results = await Promise.allSettled([
       Promise.resolve().then(() => server?.stop()),
@@ -324,10 +328,20 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     const runtimeInfo = orch.runtimeInfo.bind(orch);
     orch.runtimeInfo = async () => ({ ...await runtimeInfo(), daemon: { ready, buildId: identity, version: VERSION }, ...(backups ? { backup: backups.status() } : {}) });
     orch.backupHealth = () => backups?.status() ?? null;
+    if (options.network) {
+      const { NetworkGuard } = await import("../server/network-guard.ts"), owner = orch;
+      network = new NetworkGuard({ store, home: config.home, commands: options.network, enabled: () => store.getSettings().wifiReconnect !== false,
+        recovered: reconnected => owner.apiRecovery.linkRecovered(reconnected), failed: (from, error) => owner.tellWifiFailed(from, error) });
+      // 껐다 켜다 만 Wi-Fi 가 있으면 주소를 열고 세션을 되살리기 전에 켠다.
+      network.restorePower();
+      const guard = network;
+      orch.apiRecovery.linkBad = () => guard.bad();
+    }
     const context = { config, store, bus, orch, delivery: orch.deliveryRecovery, loopMonitor,
       daemon: () => ({ ready, buildId: identity, version: VERSION }),
       push: { store: push, providers: () => client!.status(), wake: () => worker?.wake() },
-      glanceSender: new GlanceSender(environment => client!.signer?.(environment) ?? null) };
+      glanceSender: new GlanceSender(environment => client!.signer?.(environment) ?? null),
+      ...(network ? { hostStatus: { link: () => network!.link() } } : {}) };
     server = await (options.startServer ?? http.startServer)(context);
     if (options.signal?.aborted) stopIngress();
     // 팀장의 도구 연결은 이 Mac 안에서만 받는다. loopback 주소가 열려 있으면 그 주소를 쓴다.
@@ -370,6 +384,7 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     ready = !options.signal?.aborted;
     const startupMs = performance.now() - startedAt;
     if (ready) {
+      network?.start();
       console.info(`[startup] ready durationMs=${startupMs.toFixed(1)} pid=${process.pid} version=${VERSION}`);
       maintenanceTimer = setTimeout(() => {
         backups!.start();
@@ -421,6 +436,20 @@ export function keepAwake(config: Pick<Config, "keepAwake">, options: {
   }
 }
 
+/**
+ * 인터넷 연결을 지켜볼 진짜 명령. serve 만 부른다. Wi-Fi 를 껐다 켜는 것은 이 Mac 의 기본 자료 폴더(~/.iamceo)를 쓰는 서버 하나만 한다:
+ * 한 Mac 에 서버가 여럿이면(DB 사본을 띄운 시험 서버 등) 서로 Wi-Fi 를 끄게 된다. HOME 은 바꿔 띄울 수 있어 계정 정보의 홈과 견준다.
+ */
+export async function networkCommands(home: string, options: { platform?: string; test?: boolean; accountHome?: () => string | undefined } = {}): Promise<import("../server/network-guard.ts").NetworkCommands | undefined> {
+  if ((options.test ?? (process.env.IAMCEO_TEST === "1" || process.env.NODE_ENV === "test")) || (options.platform ?? process.platform) !== "darwin") return undefined;
+  const [{ systemNetworkCommands }, { normalizeHome }] = await Promise.all([import("../server/network-guard.ts"), import("../server/home-owner.ts")]);
+  const account = (options.accountHome ?? (() => Bun.spawnSync(["/usr/bin/id", "-P"], { stderr: "ignore" }).stdout.toString().trim().split(":")[8]))();
+  return systemNetworkCommands(ownsWifi(home, account, normalizeHome));
+}
+export function ownsWifi(home: string, accountHome: string | undefined, normalize: (path: string) => string = path => path): boolean {
+  return !!accountHome && normalize(home) === normalize(join(accountHome, ".iamceo"));
+}
+
 async function serve(): Promise<void> {
   const { acquireHomeOwner } = await import("../server/home-owner.ts");
   const owner = acquireHomeOwner(homeDir());
@@ -457,7 +486,8 @@ async function serve(): Promise<void> {
     if (!COMPILED) process.chdir(resolve(import.meta.dir, ".."));
     if (config.port !== 0 && await portInUse(config.hosts[0]!, config.port)) throw new CliError(say(`포트 ${config.port} 을 이미 쓰고 있습니다. iamceo status 로 확인하세요.`,
       `Port ${config.port} is already in use. Check with iamceo status.`));
-    starting = startOpsRuntime(config, { owner, signal: shutdown.signal });
+    const network = await networkCommands(config.home);
+    starting = startOpsRuntime(config, { owner, signal: shutdown.signal, ...(network ? { network } : {}) });
     runtime = await starting;
     if (!stopping) {
       awake = keepAwake(config);

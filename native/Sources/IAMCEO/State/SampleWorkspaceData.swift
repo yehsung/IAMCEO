@@ -293,7 +293,8 @@ enum SampleWorkspaceData {
    "secretaryAutoSwitch": {
     "on": null,
     "ais": []
-   }
+   },
+   "wifiReconnect": true
   },
   "projects": [
    {
@@ -5509,7 +5510,8 @@ enum SampleWorkspaceData {
    "secretaryAutoSwitch": {
     "on": null,
     "ais": []
-   }
+   },
+   "wifiReconnect": true
   },
   "projects": [
    {

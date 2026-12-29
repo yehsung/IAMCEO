@@ -2952,6 +2952,13 @@ export class Orchestrator implements OrchestratorApi {
     }
   }
 
+  /** 0.5.0: 나쁜 Wi-Fi 를 껐다 켜지 못했다(network-guard.ts, 하루에 한 번). Mac 앞의 사람이 할 일이라 본사(없으면 첫 프로젝트)에 적고 알린다. */
+  tellWifiFailed(from: string, error: string): void {
+    const project = this.store.listProjects()[0], text = textRef("chat.wifi_reconnect_failed", { from: sinceParam(from), error });
+    if (project) this.systemMessage(project.id, text);
+    this.notifyInbox(textRef("notice.api_usage.title"), text);
+  }
+
   private readonly storageResumedAt = new Map<string, number>();
   /** 저장 공간이 없어 오류로 끝난 직원에게 이어가기를 한 번 넣는다. 그 뒤에 말을 걸어 다시 일한 직원은 걸리지 않는다(storageWaiting). 재운 직원은 깨어날 때 잇는다.
    * 넉넉하지 않을 때(plenty=false)는 한 직원에게 한 시간에 한 번만 넣는다. 자리가 모자란 일을 1분마다 되풀이하지 않게 한다. */

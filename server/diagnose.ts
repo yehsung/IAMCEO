@@ -132,7 +132,7 @@ function safeRows<T>(read: () => T, fallback: T): T {
 }
 
 const SETTINGS_KEYS = ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault",
-  "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks", "secretaryAutoSwitch"];
+  "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks", "secretaryAutoSwitch", "wifiReconnect"];
 
 function databaseSummary(db: Database): Record<string, unknown> {
   const all = (sql: string) => db.query<Record<string, unknown>, []>(sql).all();
@@ -211,7 +211,7 @@ function readTail(path: string, maxBytes: number): string | null {
   finally { if (fd !== undefined) try { closeSync(fd); } catch { /* 읽기만 했다 */ } }
 }
 
-const EVENT_LINE = /\[(startup|shutdown|loop-monitor|vitals|crash-guard|core|backup|hosts|cli|restart|tailnet|https|storage|db|worktree|build|hooks)\]/;
+const EVENT_LINE = /\[(startup|shutdown|loop-monitor|vitals|crash-guard|core|backup|hosts|cli|restart|tailnet|https|storage|db|worktree|build|hooks|network)\]/;
 /** 오류 글을 그대로 옮겨 적는 머리표. 그 글에는 프로젝트의 파일 이름과 폴더 경로가 있다. */
 const RAW_ERROR_TAGS = new Set(["worktree", "build", "storage", "db"]);
 /** 경로의 끝: 닫는 따옴표·줄 끝의 괄호, 또는 기록 문장에서 경로 뒤에 오는 말. 폴더 이름에는 빈칸·쉼표·괄호가 있을 수 있어, 모르는 문장이면 줄 끝까지 가린다. */

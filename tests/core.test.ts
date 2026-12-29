@@ -413,7 +413,9 @@ describe("store", () => {
       // 0.3.5: 자동 검사 스위치(처음에는 막지 않고 적기만 한다).
       checks: { items: "watch", text: "watch" },
       // 0.5.0: 비서 AI 자동 전환. 처음은 고른 적 없음이다.
-      secretaryAutoSwitch: { on: null, ais: [] } });
+      secretaryAutoSwitch: { on: null, ais: [] },
+      // 0.5.0: Wi-Fi 가 나쁠 때 껐다 켜기(기본 켬).
+      wifiReconnect: true });
     expect(s.patchSettings({ compactAtPct: 60 }).compactAtPct).toBe(60);
     expect(ev.at(-1)).toMatchObject({ type: "settings" });
     expect(new Store(db, bus).getSettings().compactAtPct).toBe(60);

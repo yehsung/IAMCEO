@@ -542,6 +542,8 @@ const SettingsSchema = z
     ownerMemory: z.boolean(),
     // 0.5.0: 비서 AI 자동 전환. ais 를 비우면 서버가 채운다. on:null 은 거절하지 않고 무시한다(받은 설정을 통째로 돌려보내는 화면).
     secretaryAutoSwitch: z.strictObject({ on: z.boolean().nullable(), ais: z.array(z.enum(["claude", "codex", "gemini"])).max(10).optional() }),
+    // 0.5.0: Wi-Fi 가 나쁠 때 껐다 켜기.
+    wifiReconnect: z.boolean(),
     // 0.5.0: 웹 일에 쓸 브라우저. 이름의 규칙과 바꿔도 되는 때는 저장할 때 본다(web_browser_name·web_browser_busy·web_browser_no_aside).
     webBrowser: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("own") }), z.strictObject({ kind: z.literal("aside") }), z.strictObject({ kind: z.literal("custom"), name: z.string().max(400) })]),
   })
@@ -634,7 +636,7 @@ function operationResponse(receipt: OperationReceipt): Response {
       const { memberId, action, claimId, sessionGeneration, inputSequence, leaseId, expiresAt } = receipt.result;
       result = { memberId, action, claimId, sessionGeneration, inputSequence, leaseId, expiresAt }; break;
     }
-    case "settings": result = { settings: publicFields(receipt.result.settings, ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault", "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks", "secretaryAutoSwitch"]), revision: receipt.result.revision }; break;
+    case "settings": result = { settings: publicFields(receipt.result.settings, ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault", "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks", "secretaryAutoSwitch", "wifiReconnect"]), revision: receipt.result.revision }; break;
     case "member_config": result = { member: receiptMember(receipt.result.member), configRevision: receipt.result.configRevision, sessionGeneration: receipt.result.sessionGeneration }; break;
     case "todo_done": result = { todo: publicFields(receipt.result.todo, ["id", "projectId", "memberId", "who", "title", "detail", "done", "doneAt", "createdAt", "outcome", "closeReason", "closedBy"]), revision: receipt.result.revision }; break;
   }

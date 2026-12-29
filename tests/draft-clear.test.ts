@@ -5,7 +5,8 @@ import { DRAFT_ASK_MS, type DraftClear } from "../server/cards/draft-clear.ts";
 import type { CoreRunner } from "../server/runner/core.ts";
 import type { RunnerMember, UnsentDraft } from "../server/runner/types.ts";
 import { serverCards } from "../server/server-cards.ts";
-import { coreSetup, type CoreEnv, type FakeCoreCall } from "./fixtures/core-harness.ts";
+import { inputText } from "../server/runner/claude-screen.ts";
+import { composerScreen, coreSetup, type CoreEnv, type FakeCoreCall } from "./fixtures/core-harness.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
@@ -228,5 +229,48 @@ describe("지우기", () => {
     expect(await runner(t).clearDraft(asRunner(t), draft)).toBe("busy");
     t.core.intercept((call: FakeCoreCall) => call.method === "terminal.keys" ? "drop" : undefined);
     expect(await runner(t).clearDraft(asRunner(t), draft)).toBe("unknown");
+  }, 30_000);
+
+  test("오류로 끝난 턴의 입력칸도 지운다. 일하는 중이면 누르지 않는다", async () => {
+    const t = await setup();
+    clearOnKey(t);
+    t.core.setDraft(t.m.id, TEXT);
+    const draft = (await runner(t).unsentDraft(asRunner(t))) as UnsentDraft;
+    t.core.terminalOf(t.m.id)!.status = { state: "error" };
+    expect(await runner(t).clearDraft(asRunner(t), draft)).toBe("cleared");
+    expect(pressed(t)).toEqual([["ctrl+c"]]);
+  }, 30_000);
+
+  test("모르는 안내 문구: 눌러도 그대로고 Claude 가 빈 칸이라고 답하면 빈 칸으로 읽고 기다리던 일을 넣는다", async () => {
+    const t = await setup(), hint = "Say hello to begin a brand new turn";
+    await block(t, hint); await later(t);
+    let asked = false;
+    t.core.onKeys((_terminal, keys) => { if (keys.includes("ctrl+c")) asked = true; });
+    t.core.intercept((call: FakeCoreCall) => asked && call.method === "terminal.read" ? { result: { text: composerScreen("", hint).replace("? for shortcuts", "Press Ctrl-C again to exit"), complete: true, how: "screen" } } : undefined);
+    await answer(t, "clear");
+    expect(cards(t)[0]!.state).toBe("done");
+    expect(pressed(t)).toEqual([["ctrl+c"]]);
+    expect(inputText(composerScreen("", hint))).toBe("");
+    expect(codes(t, t.m.id)).not.toContain("activity.draft_cleared");
+    t.core.intercept(null as never);
+    await t.waitFor("전달", () => done(t));
+  }, 30_000);
+});
+
+describe("빈 칸의 안내 문구", () => {
+  test("API 오류 뒤의 안내는 빈 칸이다. 넓은 칸과 접힌 칸이 같다", () => {
+    expect(inputText(composerScreen("⏺ API Error: No response from API", "Send a message to try again"))).toBe("");
+    expect(inputText(composerScreen("", "Send a message to\n  try again"))).toBe("");
+    expect(inputText(composerScreen("", "Send a message to continue."))).toBe("");
+  });
+  test("사람이 쓴 글은 그대로 읽는다", () => {
+    for (const text of ["Send a message to Kim", "Send a message to try again tomorrow", "다시 해 봐"]) expect(inputText(composerScreen("", text))).toBe(text);
+  });
+  test("안내 문구가 떠 있어도 이어서 넣는다", async () => {
+    const t = await setup();
+    t.core.setDraft(t.m.id, "Send a message to try again");
+    await t.orch.assign(t.project.id, "web", { text: "기다리던 일 @fake:post=끝" });
+    await t.waitFor("전달", () => done(t));
+    expect(pressed(t)).toEqual([]);
   }, 30_000);
 });

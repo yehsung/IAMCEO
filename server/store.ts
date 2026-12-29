@@ -148,6 +148,11 @@ import { answersCarried } from "./secretary-carry.ts";
 
 /** 같은 전달의 정체를 다시 알리는 최소 간격. */
 const STALL_NOTICE_GAP_MS = 30 * 60_000;
+/**
+ * 0.5.0: 풀리면 그때부터 정체 시간을 세는 대기. 만든 때부터 세면 몇 시간 붙잡혔던 전달이 풀리자마자 정체로 읽혔다.
+ * 스스로 되풀이하는 대기(깨우는 중·다시 보낼 시각·수신 확인)는 넣지 않는다: 되풀이할 때마다 다시 세어 영영 알리지 않게 된다.
+ */
+const RELEASED_WAITS: ReadonlySet<DeliveryWaitReason> = new Set(["api_outage", "usage_limit", "approval", "manual_control", "archived", "runner_off", "run_limit", "member_busy"]);
 
 /**
  * status 가 그대로 HTTP 응답 코드가 되는 오류. 응답 몸은 `{ error: message, code, reason? }`.
@@ -599,6 +604,8 @@ export const DEFAULT_SETTINGS: Settings = {
   checks: DEFAULT_CHECKS,
   // 0.5.0: 비서 AI 자동 전환. 늘 내려 보내 앱이 '이 서버는 안다'고 알게 한다(settings 표의 키 하나, 옛 판은 무시한다). 처음은 고른 적 없음이다.
   secretaryAutoSwitch: NOT_CHOSEN,
+  // 0.5.0: Wi-Fi 가 나쁠 때 껐다 켜기(network-guard.ts). 늘 내려 보내 앱이 '이 서버는 안다'고 알게 한다.
+  wifiReconnect: true,
 };
 
 /** 0.4.0: 고른 서버에만 줄이 있는 설정. 처음 값을 DEFAULT_SETTINGS 에 두지 않아, 고르지 않은 서버의 설정은 앞 판과 글자까지 같다. null 로 고치면 줄을 지운다. */
@@ -1453,6 +1460,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private readonly judgeAsked = new Map<string, number>();
   /** 정체로 알리기 전에 한 번 스스로 다시 밀어 본 전달. */
   private readonly stallNudged = new Set<string>();
+  /** 0.5.0: 붙잡혀 기다리는 것을 마지막으로 본 시각(전달별, RELEASED_WAITS). 풀린 뒤의 정체는 이때부터 센다. */
+  private readonly heldSeen = new Map<string, number>();
   /** 판정 표(member_delivery_verdicts)를 쓸 수 있는가. 만들지 못했으면 판정 없이(이유 없는 대기로) 읽는다. */
   private verdictsReady = false;
   /** 0.3.0: 작업본 기록 표가 있다. 없으면 작업본 읽기는 빈 값이다. */
@@ -1617,13 +1626,15 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       live.add(delivery.id);
     }
     for (const id of this.stallNudged) if (!live.has(id)) this.stallNudged.delete(id);
+    for (const id of this.heldSeen.keys()) if (!live.has(id)) this.heldSeen.delete(id);
     const waitingMembers = new Set([...byProject.values()].flat().map(delivery => delivery.memberId));
     for (const id of this.judgeAsked.keys()) if (!waitingMembers.has(id) || this.pumpVerdict(id)) this.judgeAsked.delete(id);
     this.markOverdueVerdicts(waitingMembers, now, thresholdMs);
-    const nudges = new Set<string>(), judges = new Set<string>();
+    const nudges = new Set<string>(), judges = new Set<string>(), found = new Map<string, Delivery[]>();
     for (const [projectId, deliveries] of byProject) {
       const observations = this.withDeliveryRead(projectId, () => deliveries.map(delivery => {
-        const waiting = this.deliveryWait(delivery).waitReason !== "unknown";
+        const reason = this.deliveryWait(delivery).waitReason, waiting = reason !== "unknown";
+        if (RELEASED_WAITS.has(reason)) this.heldSeen.set(delivery.id, now);
         // 기한을 넘긴 판정 때문에 이유 없는 대기가 됐다: 경과 시간을 기다리지 않고 곧바로 한 번 다시 밀고, 그래도 그대로면 알린다.
         const verdict = this.pumpVerdict(delivery.memberId);
         const suspect = !waiting && !!verdict?.overdueAt && WATCHED_WAITS.has(verdict.waitReason);
@@ -1631,7 +1642,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         // 판정할 펌프가 붙어 있을 때만 그렇게 본다(펌프 없는 저장소·읽기 전용 도구는 예전처럼 이유 없는 대기로 다룬다).
         const unjudged = this.verdictsReady && !verdict && !!this.judgeMember;
         // 0.2.10: 이 전달의 마지막 봉투만 색인으로 찾는다(예전에는 그 팀장의 봉투 이력 전체를 읽어 걸렀다. 값은 같다).
-        const progress = waiting ? delivery.createdAt : this.latestDispatchFor(delivery.memberId, delivery.id)?.updatedAt ?? delivery.createdAt;
+        const moved = Date.parse(waiting ? delivery.createdAt : this.latestDispatchFor(delivery.memberId, delivery.id)?.updatedAt ?? delivery.createdAt);
+        const progress = Math.max(moved, this.heldSeen.get(delivery.id) ?? moved);
         return { delivery, waiting, suspect, unjudged, stalled: this.deliveryStalled(delivery.id), progress };
       }));
       for (const { delivery, waiting, suspect, unjudged, stalled, progress } of observations) {
@@ -1648,30 +1660,21 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         // 판정이 남은 다음 점검부터 평소대로 본다. 판정 표를 만들지 못한 DB(verdictsReady=false)는 예전처럼 이유 없는 대기로 다룬다.
         // 판정을 부탁한 지 정체 기준 시간이 지나도 판정이 없으면(펌프가 막혔다 등) 아래의 평소 길(다시 밀기 → 알림)로 간다.
         if (unjudged) {
-          if (now - Date.parse(progress) < thresholdMs / 2) continue;
+          if (now - progress < thresholdMs / 2) continue;
           const asked = this.judgeAsked.get(delivery.memberId) ?? now;
           this.judgeAsked.set(delivery.memberId, asked);
           if (now - asked < thresholdMs) { judges.add(delivery.memberId); continue; }
         }
         // 알리기 전에 '다시 확인'과 같은 안전한 동작(재시도 간격을 풀고 다시 밀기)을 스스로 한 번 해 본다.
-        if (this.stallNudge && !this.stallNudged.has(delivery.id) && (suspect || now - Date.parse(progress) >= thresholdMs / 2)) {
+        if (this.stallNudge && !this.stallNudged.has(delivery.id) && (suspect || now - progress >= thresholdMs / 2)) {
           this.stallNudged.add(delivery.id); nudges.add(delivery.memberId);
           continue;
         }
-        if (!suspect && now - Date.parse(progress) < thresholdMs) continue;
-        this.transaction(() => {
-          this.run(`INSERT INTO delivery_stalls (delivery_id, detected_at) VALUES (?, ?)
-            ON CONFLICT(delivery_id) DO UPDATE SET detected_at = excluded.detected_at, resolved_at = NULL`, delivery.id, new Date(now).toISOString());
-          // 풀렸다가 다시 막히면 새로 알린다. 짧은 사이에 되풀이되면 앞 알림 하나로 둔다. 첫 알림의 id 는 예전 모양 그대로다.
-          const first = `msg_delivery_stalled_${delivery.id}`;
-          const last = this.row("SELECT MAX(at) AS at FROM messages WHERE id = ? OR (id > ? AND id < ?)", first, `${first}_`, `${first}_:`)?.at as string | null | undefined;
-          if (last && now - Date.parse(last) < STALL_NOTICE_GAP_MS) return;
-          const again = last ? `_${now}` : "";
-          this.appendActivity(delivery.memberId, "error", textRef("activity.delivery_stalled"), `delivery-stalled:${delivery.id}${again}`);
-          this.createMessage({ id: `${first}${again}`, projectId: delivery.projectId, who: "시스템", kind: "시스템", text: textRef("chat.delivery_stalled", { name: this.requireMember(delivery.memberId).name }), about: delivery.memberId });
-        });
+        if (!suspect && now - progress < thresholdMs) continue;
+        found.set(delivery.memberId, [...found.get(delivery.memberId) ?? [], delivery]);
       }
     }
+    for (const [memberId, deliveries] of found) this.noticeStalls(memberId, deliveries, now);
     for (const memberId of nudges) {
       try { this.stallNudge?.(memberId); } catch (e) { console.error("정체 전달 다시 밀기 실패:", memberId, e); }
     }
@@ -1679,6 +1682,28 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (nudges.has(memberId)) continue;
       try { this.judgeMember?.(memberId); } catch (e) { console.error("전달 판정 요청 실패:", memberId, e); }
     }
+  }
+
+  /**
+   * 새로 멈춘 전달을 적고 알린다. 0.5.0: 전달마다가 아니라 한 팀장에 글 하나다(여러 건이면 건수). 앞 글을 남긴 전달이 아직 멈춰 있거나
+   * 앞 글이 30분 안의 것이면 그 글의 건수만 고친다. 글의 id 는 예전 모양(그 묶음의 첫 전달) 그대로다.
+   */
+  private noticeStalls(memberId: string, deliveries: Delivery[], now: number): void {
+    this.transaction(() => {
+      const last = this.row(`SELECT m.id, m.at FROM deliveries d JOIN delivery_stalls s ON s.delivery_id = d.id
+        JOIN messages m ON m.id = 'msg_delivery_stalled_' || d.id OR (m.id > 'msg_delivery_stalled_' || d.id || '_' AND m.id < 'msg_delivery_stalled_' || d.id || '_:')
+        WHERE d.member_id = ? AND (s.resolved_at IS NULL OR m.at > ?) ORDER BY m.at DESC, m.rowid DESC LIMIT 1`, memberId, new Date(now - STALL_NOTICE_GAP_MS).toISOString());
+      for (const delivery of deliveries) this.run(`INSERT INTO delivery_stalls (delivery_id, detected_at) VALUES (?, ?)
+        ON CONFLICT(delivery_id) DO UPDATE SET detected_at = excluded.detected_at, resolved_at = NULL`, delivery.id, new Date(now).toISOString());
+      const count = this.row(`SELECT COUNT(*) AS n FROM delivery_stalls s JOIN deliveries d ON d.id = s.delivery_id
+        WHERE d.member_id = ? AND s.resolved_at IS NULL AND d.status IN ('queued','held','delivering')`, memberId)!.n as number;
+      const { name, projectId } = this.requireMember(memberId);
+      const text = count > 1 ? textRef("chat.delivery_stalled_many", { name, count: String(count) }) : textRef("chat.delivery_stalled", { name });
+      if (last) return void this.retextSystemMessage(last.id, text, ["chat.delivery_stalled", "chat.delivery_stalled_many"]);
+      const first = deliveries[0]!, id = `msg_delivery_stalled_${first.id}`, again = this.row("SELECT 1 FROM messages WHERE id = ?", id) ? `_${now}` : "";
+      this.appendActivity(memberId, "error", textRef("activity.delivery_stalled"), `delivery-stalled:${first.id}${again}`);
+      this.createMessage({ id: `${id}${again}`, projectId, who: "시스템", kind: "시스템", text, about: memberId });
+    });
   }
 
   /**
@@ -4971,16 +4996,20 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.messageChannelFor(input.projectId, input.memberId ?? input.about);
   }
 
-  /** 0.5.0: 이미 남긴 시스템 글의 값만 고친다(같은 코드일 때만). 글이 지워졌으면 아무것도 하지 않는다. */
-  retextSystemMessage(id: string, ref: ServerTextRef): void {
-    this.transaction(() => {
+  /**
+   * 0.5.0: 이미 남긴 시스템 글의 값만 고친다. 같은 코드일 때만이고, from 을 주면 그 코드들의 글도 이 글로 바꾼다(제목이 같은 코드끼리만 쓴다).
+   * 글이 지워졌거나 다른 글이면 아무것도 하지 않고 false.
+   */
+  retextSystemMessage(id: string, ref: ServerTextRef, from: readonly string[] = []): boolean {
+    return this.transaction(() => {
       const current = this.getMessage(id);
-      if (!current || current.textCode !== ref.code) return;
+      if (!current?.textCode || current.textCode !== ref.code && !from.includes(current.textCode)) return false;
       const lang = this.reportLang(), body = mustRender(ref, lang);
-      if (current.body === body) return;
+      if (current.body === body && current.textCode === ref.code) return true;
       this.run("UPDATE messages SET body = ?, text_ref = ? WHERE id = ?", body, storedText(ref, lang), id);
       this.bumpBoard(current.projectId);
       this.emit({ type: "message", message: this.requireMessage(id) });
+      return true;
     });
   }
 

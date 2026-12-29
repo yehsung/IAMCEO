@@ -70,6 +70,10 @@ final class RequestStepsTests: XCTestCase {
         XCTAssertEqual(line(.blocked, text: "비밀번호 필요"), "막혔어요 / 비밀번호 필요"); XCTAssertEqual(line(.unblocked), "막힌 일이 풀렸어요")
         XCTAssertEqual(line(.reported, text: "12건 정리"), "결제 팀장이 마쳤어요 / 12건 정리"); XCTAssertEqual(line(.done), "끝났어요"); XCTAssertEqual(line(.dropped), "취소했어요")
         XCTAssertNil(line(.work))
+        // 닫혀서 이름을 모르는 팀장. '닫힌 팀장 팀장에게'가 되지 않는다.
+        func closed(_ kind: RequestStepKind, again: Bool = false) -> String? { RequestStepsText.line(RequestStep(id: "s", kind: kind, at: "", memberId: "w", again: again))?.title }
+        XCTAssertEqual(closed(.assigned), "팀장에게 맡겼어요"); XCTAssertEqual(closed(.assigned, again: true), "팀장에게 다시 맡겼어요")
+        XCTAssertEqual(closed(.started), "팀장이 시작했어요"); XCTAssertEqual(closed(.reported), "팀장이 마쳤어요")
     }
 
     // MARK: 읽던 자리

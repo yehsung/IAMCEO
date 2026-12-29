@@ -9,6 +9,13 @@ import SwiftUI
 /// 열어 둔 항목. 행은 누를 때 쓰기만 하고, 읽는 곳은 시트를 붙인 자리(ResultSheets) 하나다.
 @MainActor @Observable final class ResultSheetHost {
     var shown: ResultSheetItem?
+    /// 시트 안에서 누른 자료. 시트가 다 닫힌 뒤에 연다.
+    var fileAfterClose: String?
+    func openWaitingFile(_ router: Router) {
+        guard let file = fileAfterClose else { return }
+        fileAfterClose = nil
+        router.openFile(file)
+    }
 }
 struct ResultSheetItem: Identifiable {
     let messageID: String
@@ -96,6 +103,7 @@ struct ResultItemSheet: View {
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
     let shown: ResultSheetItem
+    let host: ResultSheetHost
 
     /// 머리에 한 줄로 다 들어가지 않을 이름은 본문 위에 다시 온전히 보인다.
     static let titleLimit = isMac ? 40 : 16
@@ -104,14 +112,17 @@ struct ResultItemSheet: View {
     var body: some View {
         CESheet(shown.item?.name ?? String(localized: "전체 보기"), width: 560, maxBodyHeight: 460, showsFooter: talks) {
             VStack(alignment: .leading, spacing: 12) {
-                if let name = shown.item?.name, name.count > Self.titleLimit {
-                    Text(name).font(CEFont.title).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
+                if let item = shown.item, item.linked || item.name.count > Self.titleLimit {
+                    Text(item.linked ? markdownInline(item.title) : AttributedString(item.name))
+                        .font(CEFont.title).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
+                        .modifier(LocalFilePresentation())
                         .accessibilityAddTraits(.isHeader)
                 }
                 MarkdownText(text: shown.item?.body ?? shown.text, size: ChatBubbleMetrics.textSize, lineHeight: isMac ? 1.65 : 1.45)
                     .foregroundStyle(CE.ink)
-                    .environment(\.localFileAuthor, shown.author)
             }
+            .environment(\.localFileAuthor, shown.author)
+            .environment(\.opensFileBehindSheet) { host.fileAfterClose = $0; dismiss() }
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutProbe("result.sheet.body")
         } footer: {
@@ -140,8 +151,9 @@ struct ResultItemSheet: View {
 
 /// 대화 화면에 한 번 붙이는 자리.
 struct ResultSheets: ViewModifier {
+    @Environment(Router.self) private var router
     @Bindable var host: ResultSheetHost
     func body(content: Content) -> some View {
-        content.environment(host).sheet(item: $host.shown) { ResultItemSheet(shown: $0) }
+        content.environment(host).sheet(item: $host.shown, onDismiss: { host.openWaitingFile(router) }) { ResultItemSheet(shown: $0, host: host) }
     }
 }

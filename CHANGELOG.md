@@ -35,6 +35,8 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **대화의 진행 카드를 누르면 그 일이 어떻게 되어 가는지 보입니다(iPhone, Mac).** 누가 지금 무엇을 하는지, 걸린 시간, 맡긴 때부터 끝날 때까지의 단계를 차례로 봅니다. 파일을 읽거나 명령을 실행한 자세한 단계는 접혀 있고 누르면 펼쳐집니다.
   - **막힌 일은 이유와 할 일이, 끝난 일은 결과가 맨 위에 있습니다.** 내가 한 말과 시킨 일의 목록은 '맡긴 내용 보기'에 있습니다.
   - **한 팀장이 여러 일을 함께 하고 있어 어느 일인지 가릴 수 없는 단계는 보이지 않습니다.** 앱과 Mac 서버가 모두 0.5.0이어야 합니다.
+- **비서의 긴 결과는 항목으로 나뉘어 보입니다(iPhone, Mac).** 제목이 둘 이상인 글은 요약과 항목 이름만 보이고, 누르면 그 항목이 열립니다. '이 항목으로 대화'를 누르면 그 항목에 답장할 수 있습니다. '전체 보기'에 원문이 그대로 있습니다.
+- **위쪽 대화를 읽는 동안 비서의 새 글이 오면 첫 줄이 보입니다.** 누르면 그 글로 갑니다.
 - **사이트 로그인이 필요하면 대화창에서 바로 로그인합니다.** 로그인 카드에 아이디와 비밀번호를 넣으면 Mac에서 대신 로그인하고, 멈췄던 일이 이어집니다. 간편 인증이나 QR처럼 칸으로 안 되는 곳은 그 화면을 보며 누릅니다. Mac에 설치된 인증 앱이 필요한 사이트는 Mac에서 직접 로그인합니다. 비밀번호는 저장하지 않습니다. 처음 쓸 때 전용 브라우저(약 200MB)를 구글에서 한 번 받습니다.
   - **로그인한 상태는 Mac에 남아 다음에도 쓰입니다.** 모든 프로젝트가 함께 씁니다. 설정 → 일반에서 한 번에 지울 수 있습니다.
   - **그 브라우저에서 이어서 일합니다.** 팀이 화면을 읽고, 누르고, 칸을 채우고, 끌어다 놓고, 여러 쪽의 목록을 한 번에 모으고, 파일을 받거나 올립니다. 올리는 파일은 작업 폴더 안의 것만이고, 비밀번호나 열쇠가 든 것으로 보이는 파일은 올리지 않습니다. 평소 쓰는 브라우저의 창과 로그인은 건드리지 않습니다.
@@ -518,6 +520,8 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **Tap a progress card in chat to see how the work is going (iPhone, Mac).** See who is doing what right now, how long it has taken, and each step from handoff to finish. Detailed steps, such as reading files or running commands, are folded; tap to open them.
   - **Blocked work starts with the reason and what you can do. Finished work starts with the result.** Your original message and the list of things you asked for are under Your request.
   - **When a lead is handling several requests at once and a step can't be tied to one of them, it isn't shown.** Requires 0.5.0 on both the app and the Mac server.
+- **Long results from your assistant are split into items (iPhone, Mac).** A message with two or more headings shows its summary and the item names; tap one to open it. Tap **Talk about this item** to reply to it. **Show all** has the original text.
+- **When your assistant writes while you're reading further up, you see the first line of the message.** Tap it to go there.
 - **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac signs in for you and the work picks up again. For app approvals or QR codes, view the page and tap through it. If a site needs an authentication app installed on your Mac, sign in on the Mac itself. Your password isn't saved. The first time, your Mac downloads a separate browser (about 200 MB) from Google.
   - **You stay signed in on your Mac.** Every project shares the sign-ins. Remove them all at once under Settings → General.
   - **The team keeps working in that browser.** Staff read pages, tap, fill in fields, drag and drop, collect lists that run over several pages, and download or upload files. They only upload files from the work folder, and never files that look like they contain passwords or keys. The windows and sign-ins of the browser you normally use aren't touched.

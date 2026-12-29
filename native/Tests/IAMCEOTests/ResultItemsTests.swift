@@ -39,6 +39,16 @@ import XCTest
         }
     }
 
+    /// 제목의 링크는 보이는 글만 이름이 되고, 주소는 시트에서 누를 수 있게 적힌 그대로 남는다.
+    func testALinkInAHeadingIsNamedByItsText() throws {
+        let made = try XCTUnwrap(MarkdownSections.split("## [환불 보고서](https://example.com/a)\n\(body())\n## 둘\n\(body())"))
+        XCTAssertEqual(made.items.map(\.name), ["환불 보고서", "둘"])
+        XCTAssertEqual(made.items[0].title, "[환불 보고서](https://example.com/a)")
+        XCTAssertEqual(made.items.map(\.linked), [true, false])
+        let bold = try XCTUnwrap(MarkdownSections.split("**[환불 보고서](https://example.com/a)**\n\(body())\n**둘**\n\(body())"))
+        XCTAssertEqual(bold.items.map(\.name), ["환불 보고서", "둘"])
+    }
+
     func testCodeTablesAndQuotesAreNotFooled() {
         let code = "```sh\n# 하나\n\(body())\n# 둘\n\(body())\n```"
         XCTAssertNil(MarkdownSections.split(code))
@@ -92,6 +102,42 @@ import XCTest
         XCTAssertLessThan(try XCTUnwrap(card["secretary.bubble.surface"]).height, try XCTUnwrap(plain["secretary.bubble.surface"]).height)
         XCTAssertLessThan(try XCTUnwrap(card["result.item.0"]).maxY, try XCTUnwrap(card["result.item.1"]).maxY)
     }
+
+    /// 대표가 직접 쓴 긴 인용도 자르지 않는다.
+    func testALongQuoteOfMineIsShownWhole() async throws {
+        let store = AppStore(demo: true)
+        defer { store.prepareForReplacement() }
+        func height(_ quote: String) async throws -> CGFloat {
+            let row = ChatMineRow(message: message("q", mine: true, body: "> \(quote)\n\n이건 무슨 뜻이야?")).environment(store).environment(Router()).frame(width: 420)
+            let seen = try await SecretaryProbe.frames(row, size: CGSize(width: 440, height: 900), waitFor: ["mine.quote"])
+            return try XCTUnwrap(seen["mine.quote"]).height
+        }
+        let one = try await height("짧은 글"), many = try await height(Array(repeating: long, count: 5).joined(separator: " "))
+        XCTAssertGreaterThan(many, one * 4)
+    }
+
+    /// 시트 안의 자료 링크는 뒤 화면을 바로 옮기지 않고 시트에 맡긴다. 시트가 닫힌 뒤에 한 번 열린다.
+    func testAFileLinkInsideTheSheetWaitsForItToClose() async throws {
+        struct Tap: View {
+            @Environment(\.openURL) private var openURL
+            let url: URL
+            var body: some View { Color.clear.frame(width: 10, height: 10).layoutProbe("tap").onAppear { openURL(url) } }
+        }
+        let store = AppStore(demo: true)
+        defer { store.prepareForReplacement() }
+        try await waitWhile({ store.versionFiles.isEmpty || store.selectedProjectID == nil }, timeout: .seconds(15))
+        let file = try XCTUnwrap(store.versionFiles.first { $0.projectId == store.selectedProjectID }), project = file.projectId
+        let url = try XCTUnwrap(URL(string: "https://fixture.invalid/#/p/\(project)/files/\(file.id)"))
+        let host = ResultSheetHost(), router = Router(destination: .chat, usesPhoneNavigation: true)
+        let view = Tap(url: url).modifier(LocalFilePresentation()).environment(\.opensFileBehindSheet) { host.fileAfterClose = $0 }.environment(store).environment(router)
+        _ = try await SecretaryProbe.frames(view, size: CGSize(width: 40, height: 40), waitFor: ["tap"])
+        try await waitWhile({ host.fileAfterClose == nil })
+        XCTAssertEqual(host.fileAfterClose, file.id)
+        XCTAssertTrue(router.phonePaths[.chat]?.isEmpty ?? true, "시트가 닫히기 전에는 뒤 화면이 그대로다")
+        host.openWaitingFile(router)
+        XCTAssertNil(host.fileAfterClose)
+        try await waitWhile({ router.phonePaths[router.destination]?.last != .file(file.id) })
+    }
     #endif
 
     // MARK: 항목에 답하기
@@ -102,6 +148,8 @@ import XCTest
         let parts = try XCTUnwrap(ItemReplyQuote.parts(sent))
         XCTAssertEqual(parts.name, "환불 답장"); XCTAssertEqual(parts.body, "이건 내일 해 줘\n고마워")
         XCTAssertEqual(ItemReplyQuote.parts(ItemReplyQuote.text(name: "환불 답장", body: ""))?.body, "")
+        // 대표가 직접 쓴 인용의 꾸밈과 링크는 이름에 그대로 남아 말풍선이 본문처럼 그린다.
+        XCTAssertEqual(ItemReplyQuote.parts("> **중요** [링크](https://example.com)\n\n봐 줘")?.name, "**중요** [링크](https://example.com)")
         // 대표가 스스로 쓴 여러 줄 인용과 보통 글은 지금처럼 그린다.
         XCTAssertNil(ItemReplyQuote.parts("> 첫 줄\n> 둘째 줄\n\n글"))
         XCTAssertNil(ItemReplyQuote.parts("보통 글")); XCTAssertNil(ItemReplyQuote.parts(">  "))

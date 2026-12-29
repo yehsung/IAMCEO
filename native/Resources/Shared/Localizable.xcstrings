@@ -44854,16 +44854,6 @@
         }
       }
     },
-    "답장한 항목: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Replied to: %@"
-          }
-        }
-      }
-    },
     "새 글: %@" : {
       "localizations" : {
         "en" : {
@@ -44980,6 +44970,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ started"
+          }
+        }
+      }
+    },
+    "팀장에게 맡겼어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned to a staff member"
+          }
+        }
+      }
+    },
+    "팀장에게 다시 맡겼어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned to a staff member again"
+          }
+        }
+      }
+    },
+    "팀장이 시작했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A staff member started"
+          }
+        }
+      }
+    },
+    "팀장이 마쳤어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A staff member is done"
           }
         }
       }

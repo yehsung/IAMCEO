@@ -6,7 +6,10 @@ struct MarkdownSections: Equatable, Sendable {
     struct Item: Equatable, Sendable {
         /// 줄에 보일 이름(꾸밈 표시를 뗀 한 줄).
         let name: String
+        /// 적힌 그대로의 이름. 링크가 든 이름은 시트에서 이것으로 보여 누를 수 있게 한다.
+        let title: String
         let body: String
+        var linked: Bool { title.contains("](") }
     }
     /// 첫 항목 앞의 글. 없으면 빈 글.
     let lead: String
@@ -43,11 +46,11 @@ struct MarkdownSections: Equatable, Sendable {
         guard bodies.allSatisfy({ !$0.isEmpty }), bodies.joined().reduce(0, { $0 + rows($1) }) >= max(shortLines, bodies.count * 2) else { return nil }
         let (last, outro) = closing(bodies.removeLast())
         bodies.append(last)
-        let items = zip(bounds[first...], bodies).map { Item(name: $0.title, body: $1.joined(separator: "\n")) }
+        let items = zip(bounds[first...], bodies).map { Item(name: $0.name, title: $0.title, body: $1.joined(separator: "\n")) }
         return MarkdownSections(lead: lead.joined(separator: "\n"), items: items, outro: outro.joined(separator: "\n"))
     }
 
-    private struct Heading { let line: Int, level: Int, title: String }
+    private struct Heading { let line: Int, level: Int, name: String, title: String }
 
     /// 이름으로 쓸 줄. 코드·표·인용 안의 # 과 굵은 글은 보지 않는다(`MarkdownBlock.parse` 와 같은 규칙).
     private static func headings(in lines: [String]) -> [Heading] {
@@ -65,9 +68,9 @@ struct MarkdownSections: Equatable, Sendable {
             }
             if case .heading(let level, let title)? = MarkdownBlock.heading(line) {
                 let name = name(title)
-                if level <= 3, !name.isEmpty { found.append(Heading(line: index, level: level, title: name)) }
-            } else if !raw.hasPrefix("  "), !raw.hasPrefix("\t"), let title = boldLine(line) {
-                found.append(Heading(line: index, level: boldLevel, title: title))
+                if level <= 3, !name.isEmpty { found.append(Heading(line: index, level: level, name: name, title: title)) }
+            } else if !raw.hasPrefix("  "), !raw.hasPrefix("\t"), let bold = boldLine(line) {
+                found.append(Heading(line: index, level: boldLevel, name: bold.name, title: bold.title))
             }
         }
         // 코드가 닫히지 않은 채 끝났다. 어디까지가 코드인지 모르므로 나누지 않는다.
@@ -76,21 +79,22 @@ struct MarkdownSections: Equatable, Sendable {
     private static func fences(_ line: String) -> Bool { line.hasPrefix("```") || line.hasPrefix("~~~") }
 
     /// 줄 전체가 굵은 글 하나일 때 그 이름. 문장으로 끝나거나 긴 줄은 이름이 아니다.
-    private static func boldLine(_ line: String) -> String? {
+    private static func boldLine(_ line: String) -> (name: String, title: String)? {
         for mark in ["**", "__"] where line.hasPrefix(mark) {
             var text = line
             if text.hasSuffix(":") || text.hasSuffix("：") { text.removeLast() }
             guard text.hasSuffix(mark), text.count > mark.count * 2 else { return nil }
             let inner = String(text.dropFirst(mark.count).dropLast(mark.count))
-            let title = name(inner)
-            guard !inner.contains(mark), !title.isEmpty, title.count <= boldNameLimit, title.contains(where: { $0.isLetter || $0.isNumber }),
-                  let end = title.last, !".!?。！？…".contains(end) else { return nil }
-            return title
+            let name = name(inner)
+            guard !inner.contains(mark), !name.isEmpty, name.count <= boldNameLimit, name.contains(where: { $0.isLetter || $0.isNumber }),
+                  let end = name.last, !".!?。！？…".contains(end) else { return nil }
+            return (name, inner)
         }
         return nil
     }
+    /// 꾸밈 표시를 떼고, 링크는 보이는 글만 남긴다(말풍선이 제목을 그리는 것과 같은 해석).
     private static func name(_ title: String) -> String {
-        var name = plainOneLine(title)
+        var name = String(markdownInline(plainOneLine(title)).characters).trimmingCharacters(in: .whitespaces)
         while name.hasSuffix(":") || name.hasSuffix("：") { name = String(name.dropLast()).trimmingCharacters(in: .whitespaces) }
         return name
     }

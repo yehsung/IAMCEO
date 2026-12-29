@@ -36,6 +36,14 @@ enum RequestStepsText {
         [state(request.stage), clock(request, now: now)].compactMap { $0 }.joined(separator: " · ")
     }
 
+    // 닫혀서 이름을 모르는 팀장은 '팀장'이라고만 한다. 진행 카드(RequestLiveSteps)도 이 말을 쓴다.
+    static func assigned(_ name: String?, again: Bool = false) -> String {
+        guard let name else { return again ? String(localized: "팀장에게 다시 맡겼어요") : String(localized: "팀장에게 맡겼어요") }
+        return again ? String(localized: "\(name) 팀장에게 다시 맡겼어요") : String(localized: "\(name) 팀장에게 맡겼어요")
+    }
+    static func started(_ name: String?) -> String { name.map { String(localized: "\($0) 팀장이 시작했어요") } ?? String(localized: "팀장이 시작했어요") }
+    static func finished(_ name: String?) -> String { name.map { String(localized: "\($0) 팀장이 마쳤어요") } ?? String(localized: "팀장이 마쳤어요") }
+
     /// 마디의 말과 그 아래 붙는 직원의 글. 모르는 마디는 없다.
     static func line(_ step: RequestStep, named: Bool = true) -> (title: String, detail: String?)? {
         let who = step.pm ? rankName("conductor", pm: true) : step.memberName ?? RequestBoardText.closedLead
@@ -43,12 +51,12 @@ enum RequestStepsText {
         switch step.kind {
         case .handed: return (String(localized: "PM에게 넘겼어요"), nil)
         case .amended: return (String(localized: "말씀하신 조건을 더했어요"), nil)
-        case .assigned: return (step.again ? String(localized: "\(who) 팀장에게 다시 맡겼어요") : String(localized: "\(who) 팀장에게 맡겼어요"), nil)
-        case .started: return (step.pm ? String(localized: "PM이 시작했어요") : String(localized: "\(who) 팀장이 시작했어요"), nil)
+        case .assigned: return (assigned(step.memberName, again: step.again), nil)
+        case .started: return (step.pm ? String(localized: "PM이 시작했어요") : started(step.memberName), nil)
         case .news: return text.map { ($0, named ? who : nil) }
         case .blocked: return (String(localized: "막혔어요"), text)
         case .unblocked: return (String(localized: "막힌 일이 풀렸어요"), nil)
-        case .reported: return (step.pm ? String(localized: "PM이 마쳤어요") : String(localized: "\(who) 팀장이 마쳤어요"), text)
+        case .reported: return (step.pm ? String(localized: "PM이 마쳤어요") : finished(step.memberName), text)
         case .done: return (String(localized: "끝났어요"), nil)
         case .dropped: return (String(localized: "취소했어요"), nil)
         case .work, .unknown: return nil

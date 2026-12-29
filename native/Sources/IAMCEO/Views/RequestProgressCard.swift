@@ -316,9 +316,9 @@ enum RequestLiveSteps {
         var out = [Step(id: "pm", text: String(localized: "PM에게 넘겼어요"), now: false)]
         let links = request.links
         for link in links {
-            let name = link.memberName ?? members.first { $0.id == link.memberId }?.name ?? String(localized: "팀장")
-            if link.reportedKind == "완료" { out.append(Step(id: "done-\(link.deliveryId)", text: String(localized: "\(name) 팀장이 마쳤어요"), now: false)); continue }
-            out.append(Step(id: "link-\(link.deliveryId)", text: String(localized: "\(name) 팀장에게 맡겼어요"), now: false))
+            let name = link.memberName ?? members.first { $0.id == link.memberId }?.name
+            if link.reportedKind == "완료" { out.append(Step(id: "done-\(link.deliveryId)", text: RequestStepsText.finished(name), now: false)); continue }
+            out.append(Step(id: "link-\(link.deliveryId)", text: RequestStepsText.assigned(name), now: false))
             // 팀장이 지금 적어 둔 일. 이 요청을 맡긴 뒤에 적은 것만(그 전 글은 다른 일이다).
             if let member = members.first(where: { $0.id == link.memberId }), member.status == "working" {
                 let doing = plainOneLine(member.now)

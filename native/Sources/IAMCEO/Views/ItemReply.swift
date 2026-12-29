@@ -19,7 +19,7 @@ enum ItemReplyQuote {
         let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
         return body.isEmpty ? "> \(name)" : "> \(name)\n\n\(body)"
     }
-    /// 첫 줄만 인용이고 빈 줄 다음에 글이 오는 내 글. 그 밖의 인용은 nil(지금처럼 그린다).
+    /// 첫 줄만 인용이고 빈 줄 다음에 글이 오는 내 글(직접 쓴 것도 같다). 그 밖의 인용은 nil(지금처럼 그린다).
     static func parts(_ text: String) -> (name: String, body: String)? {
         guard text.hasPrefix("> ") else { return nil }
         let lines = text.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false)
@@ -56,14 +56,17 @@ struct ItemReplyRow: View {
     }
 }
 
-/// 내 말풍선 안의 인용 한 줄.
+/// 내 말풍선 안의 인용. 대표가 직접 쓴 인용도 이 모양이라 자르지 않고, 꾸밈과 링크도 본문처럼 보인다.
 struct ItemReplyQuoteLine: View {
     let name: String
+    var selectable = true
     var body: some View {
-        Text(name).font(CEFont.meta.weight(.medium)).lineLimit(2)
+        Text(ChatBodyText.inline(name)).font(CEFont.meta.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            .chatSelectable(selectable)
+            .modifier(LocalFilePresentation())
             .padding(.leading, 9)
             .overlay(alignment: .leading) { Capsule().frame(width: 2.5).accessibilityHidden(true) }
             .opacity(0.8)
-            .accessibilityLabel(String(localized: "답장한 항목: \(name)"))
+            .layoutProbe("mine.quote")
     }
 }

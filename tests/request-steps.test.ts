@@ -94,6 +94,21 @@ const second = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, "Z"
 const agyInput = (text: string, at: number) => JSON.stringify({ step_index: 1, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: second(at), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` });
 const agyUse = (name: string, at: number, args: Record<string, unknown> = {}) => JSON.stringify({ step_index: 2, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: second(at), tool_calls: [{ name, args }] });
 
+test("Gemini 가 IAMCEO 도구의 설명을 읽은 것은 단계로 세지 않는다. 프로젝트의 파일과 다른 도구의 설명을 읽은 것은 그대로 센다", async () => {
+  const { work } = await secretaryOn(), home = join(work, "agy"), root = join(home, "brain"), path = join(root, "s.jsonl"), at = Date.now() - 60_000;
+  mkdirSync(root, { recursive: true });
+  const kinds = async (...calls: [string, Record<string, unknown>][]) => {
+    writeFileSync(path, calls.map(([name, args]) => agyUse(name, at, args)).join("\n") + "\n");
+    return (await readSteps({ cli: "gemini", root, path }, at - 5_000, null, null))!.steps.map(step => step.kind);
+  };
+  const quoted = (file: string) => JSON.stringify(file); // agy 는 인자의 글을 따옴표까지 적는다.
+  expect(await kinds(["read_file", { Path: quoted(join(home, "mcp/iamceo/post.json")) }], ["read_file", { Path: quoted(join(home, "mcp/iamceo_secretary_1f2c8420/schedule.json")), StartLine: "1" }],
+    ["view_file", { AbsolutePath: join(home, "mcp/iamceo/team_add.json") }])).toEqual([]);
+  for (const file of [join(work, "mcp/iamceo/post.json"), "mcp/iamceo/post.json", join(home, "mcp/github/create_issue.json"), join(home, "mcp/iamceo_notes/a.json"), join(home, "mcp/iamceo/../../../secret.json"), join(home, "mcp/iamceo.json")])
+    expect([file, await kinds(["read_file", { Path: quoted(file) }])]).toEqual([file, ["read"]]);
+  expect(await kinds(["read_file", {}], ["edit_file", { Path: quoted(join(home, "mcp/iamceo/post.json")) }])).toEqual(["read", "edit"]);
+});
+
 describe("시각이 초까지만 있는 Gemini 의 기록", () => {
   const base = Date.parse("2026-12-30T01:00:14Z"), one = `#iamceo_b_${"a".repeat(22)}`, two = `#iamceo_b_${"b".repeat(22)}`;
   const kinds = async (cli: SessionLog["cli"], lines: string[], from: number, mark?: string | null) => {

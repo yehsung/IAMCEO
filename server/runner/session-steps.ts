@@ -3,7 +3,8 @@
 // - 기록은 커서 통째로 읽지 않는다. 줄이 시각 순서로 덧붙으므로, 그 실행이 시작한 자리를 반씩 나눠 찾고 거기서부터 끝난 때까지만 읽는다.
 // - 도는 실행은 읽은 자리(StepCursor)를 들고 있다가 그 뒤만 이어 읽는다.
 import { constants } from "node:fs";
-import { open, type FileHandle } from "node:fs/promises";
+import { open, realpath, type FileHandle } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { CliProvider, RequestWorkKind } from "../../shared/types.ts";
 import { isTurnInput } from "./claude-turn.ts";
 import { jsonObject, parseProviderUserText, providerLogPath } from "./delivery-evidence.ts";
@@ -71,8 +72,18 @@ const parsed = (value: unknown): Record<string, unknown> | null => {
 /** agy 는 인자의 글을 따옴표까지 든 JSON 글로 적는다. */
 const unquoted = (value: unknown): string => typeof value === "string" ? value.replace(/^"([\s\S]*)"$/, "$1") : "";
 
-/** 기록 한 줄에서 한 일들. */
-export function stepsIn(cli: CliProvider, entry: Record<string, unknown>): RawStep[] {
+/**
+ * agy 가 IAMCEO 도구를 부르기 전에 그 설명(<agy 홈>/mcp/iamceo…/<도구>.json, gemini-inject.ts)을 읽는 것인가. Claude 의 ToolSearch 처럼 일이 아니다.
+ * 프로젝트에 있는 같은 이름의 파일이나 다른 연결 도구의 설명은 아니다.
+ */
+function readsOwnTool(name: string, args: Record<string, unknown> | null, agyHomes: readonly string[]): boolean {
+  if (name !== "read_file" && name !== "view_file") return false;
+  const path = unquoted(args?.Path ?? args?.AbsolutePath);
+  return isAbsolute(path) && agyHomes.some(home => /^mcp\/iamceo(?:_secretary(?:_[0-9a-f]+)?)?\/[^/]+\.json$/.test(relative(home, resolve(path))));
+}
+
+/** 기록 한 줄에서 한 일들. agyHomes 는 agy 의 홈 폴더다(Gemini 만 쓴다). */
+export function stepsIn(cli: CliProvider, entry: Record<string, unknown>, agyHomes: readonly string[] = []): RawStep[] {
   const at = Date.parse(String(cli === "gemini" ? entry.created_at : entry.timestamp));
   if (!Number.isFinite(at)) return [];
   if (cli === "claude") {
@@ -98,6 +109,7 @@ export function stepsIn(cli: CliProvider, entry: Record<string, unknown>): RawSt
   return entry.tool_calls.flatMap(call => {
     const item = jsonObject(call), args = jsonObject(item?.args);
     if (typeof item?.name !== "string") return [];
+    if (readsOwnTool(item.name, args, agyHomes)) return [];
     if (item.name !== "call_mcp_tool") return step(item.name, null, at) ?? [];
     const server = unquoted(args?.ServerName), tool = unquoted(args?.ToolName);
     return step(server.startsWith("iamceo") ? `mcp__iamceo__${tool}` : tool || "mcp", null, at) ?? [];
@@ -208,6 +220,8 @@ export async function readSteps(log: SessionLog, from: number, to: number | null
       skip = offset > 0;
     }
     if (cursor.clipped) return cursor;
+    // 기록은 <agy 홈>/brain 에 있다. 홈이 링크면 agy 가 적은 경로가 어느 쪽일지 몰라 둘 다 본다.
+    const home = dirname(log.root), agyHomes = log.cli === "gemini" ? [home, await realpath(home)] : [];
     let at = cursor.offset, total = 0, rest: Buffer[] = [], held = 0;
     reading: while (at < stat.size) {
       const buffer = Buffer.alloc(Math.min(CHUNK, stat.size - at)), { bytesRead } = await file.read(buffer, 0, buffer.length, at);
@@ -235,7 +249,7 @@ export async function readSteps(log: SessionLog, from: number, to: number | null
         if (cursor.seconds && time !== null) entered(cursor, entry, time, from, mark);
         // 시작한 초의 줄은 이 실행의 봉투 뒤에 있을 때만 이 실행의 것이다.
         const since = cursor.seconds?.begun ? first : from;
-        for (const one of stepsIn(log.cli, entry)) if (one.at >= since) cursor.steps.push(one);
+        for (const one of stepsIn(log.cli, entry, agyHomes)) if (one.at >= since) cursor.steps.push(one);
         if (time === null || time < since) continue;
         const came = input ? inputIn(log.cli, entry, time) : null;
         if (came) cursor.inputs.push(came);

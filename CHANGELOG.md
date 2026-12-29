@@ -54,6 +54,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **오래 걸리는 빌드를 IAMCEO에 맡길 수 있습니다.** 팀장이 맡기면 차례가 됐을 때 돌리고, 끝나면 팀장을 깨워 결과를 전합니다. 기다리는 동안 AI 사용량이 들지 않습니다. 10분 넘게 기다리면 이유를 알려 줍니다.
 - **무거운 빌드를 몇 개까지 돌릴지 '자동'으로 둘 수 있습니다.** 설정 → 일반의 '무거운 빌드를 차례로 돌리기'에서 고르면 CPU와 메모리가 남는 만큼 함께 돌립니다. 메모리가 12GB보다 적은 Mac에서는 처음부터 켜져 있고, 그 밖의 Mac에서는 직접 켭니다.
 - **지금 계정에서 쓸 수 없는 모델 때문에 답이 없던 문제를 고쳤습니다.** 모델을 고른 적이 없으면 쓸 수 있는 모델로 바꿔 시작하고 알려 줍니다. 직접 고른 모델은 바꾸지 않고 무엇으로 바꾸면 되는지 알려 주며, 보낸 글은 보관했다가 이어서 전합니다.
+- **Mac의 Wi-Fi가 불안정하면 서버가 껐다 켜서 다시 연결합니다.** 밖에 있어 Mac을 만질 수 없을 때도 팀이 이어서 일합니다. 유선으로 연결했거나 Wi-Fi를 직접 꺼 두었으면 건드리지 않습니다. 연결이 끊겼다 이어지기를 되풀이해도 같은 안내를 계속 보내지 않고, 밀린 전달은 팀장마다 한 번만 건수로 알립니다.
 - **로그인, 사용 한도, AI 회사 장애, 저장 공간 때문에 멈춘 팀장이 풀리는 대로 이어서 일합니다.** 무엇 때문에 멈췄는지 구분해 알려 주고, 여럿이 같은 이유로 멈춰도 한 번만 알립니다. 그 사이 팀장이 잠들었거나 서버를 다시 켰어도 하던 일을 빠뜨리지 않습니다.
 - **AI 지침이나 훅이 바뀐 일은 합치기 전에 묻습니다.** 합치면 모든 팀장이 따르기 때문입니다. 빌드·실행 설정이 바뀌면 묻지 않고 알려 줍니다.
 - **프로젝트 폴더를 바꾸면 비서와 PM, 팀장도 새 폴더에서 일합니다.**
@@ -529,6 +530,7 @@ Team
 - **Long builds can be handed to IAMCEO.** It runs each one when its turn comes, then wakes the staff member with the result. Waiting uses no AI. If a build waits more than 10 minutes, you can see why.
 - **Let IAMCEO decide how many heavy builds run at once.** Choose Automatic under "Take turns with heavy builds" in Settings → General, and builds run together as far as CPU and memory allow. It's on from the start on Macs with less than 12 GB of memory; on other Macs you turn it on yourself.
 - **Fixed getting no answer when a model isn't available on your account.** If you never chose a model, IAMCEO starts with one you can use and tells you. A model you chose isn't changed. You're told what to switch to, and your message is kept and passed on afterward.
+- **If the Mac's Wi-Fi becomes unreliable, the server turns it off and on to reconnect.** The team keeps working even when you're away and can't reach the Mac. It leaves Wi-Fi alone if the Mac is on a cable or you turned Wi-Fi off yourself. If the connection keeps dropping and coming back, you no longer get the same notice over and over, and stuck deliveries are reported once per staff member with a count.
 - **Staff who stopped because of a sign-in, a usage limit, an AI provider outage or low storage continue as soon as it clears.** You're told which one it was, and only once even if several stopped for the same reason. Nothing is lost if they went to sleep or the server restarted in between.
 - **You are asked before work that changes AI instructions or hooks is merged,** because every staff member follows them after that. If build or run settings change, you're told but not asked.
 - **When you change the project folder, the assistant, PM and staff move to the new folder too.**

@@ -68,6 +68,8 @@ export type AskWaitResult = { done: false } | { done: true; text: string; decisi
 export interface OrchestratorApi {
   /** 0.5.0: 줄에 넣은 글을 그 팀장에게 보낸다(맡긴 일이 끝났을 때 runs.ts 가 부른다). */
   pump?(memberId: string): Promise<void>;
+  /** 0.5.0: 그 직원의 세션 하나의 대화 기록 파일(요청의 과정). 못 찾으면 null. */
+  sessionLog?(memberId: string, sessionId: string): import("./runner/session-steps.ts").SessionLog | null;
   terminalStreamInfo?(memberId: string): Promise<{ cols: number; rows: number }>;
   terminalStreamLease?(memberId: string): import("./service-contracts.ts").TerminalLease | null;
   renewTerminalStreamLease?(memberId: string, leaseId: string): number;

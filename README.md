@@ -25,7 +25,7 @@ and give instructions and approvals from your iPhone or Mac.
 - **Only decisions reach you** — staff questions and approvals collect in the Inbox as cards with background, the outcome of each option and a recommendation. When there are several things to decide, answer them on one card and send them together.
 - **It remembers, and looks things up** — ask "How many days did we set for refunds?" and the assistant searches that project's past chats, decisions, reports and files, and shows what the answer is based on. It also remembers your preferred tone and how you like reports.
 - **Not only code** — hand over sorting support questions, research or writing documents the same way, and schedule recurring work just by asking.
-- **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Aing and Team on iPhone, Now and Team on the right side on Mac.
+- **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Aing and Team show it all (on Mac, both are on the right side).
 - **Open results in the app** — documents, tables, images, videos and HTML pages collect in Files.
 - **Keep going away from the desk** — the team keeps working while your Mac is awake, and you instruct and approve from your iPhone.
 - **Your records and setup stay on your Mac** — chats, decisions and files live in SQLite on your Mac, and the official CLIs run with your own sign-ins and settings. → [What is different](#what-is-different)
@@ -55,7 +55,7 @@ Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh 
 5. Tell Aing what you want. Aing passes it to the PM, and the PM splits the work among staff.
    > You: Add the support number to the payment-failure screen<br/>
    > Aing: Got it, I've passed it to the PM.
-6. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are below the decisions in **Inbox** on iPhone, and in **Now** on Mac.
+6. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are in **Inbox** too, below the decisions.
 
 **iPhone:** join your Mac and iPhone to [Tailscale](https://tailscale.com), then scan the **Connect iPhone** QR code in the Mac app. Get the iPhone app [on the App Store](https://apps.apple.com/app/id6831782194). If an iPhone that used to connect no longer does, check that Tailscale is running on the Mac; the Mac app tells you when it is off. → [Connecting an iPhone](docs/guide/iphone.en.md)
 
@@ -116,7 +116,7 @@ The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-u
 </tr>
 </table>
 
-The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your projects are on the left and the chat with Aing is in the middle, and the right side shows one of Now, Inbox, Team, Files and Status. Archived projects, and projects without an assistant on a server at 0.3.4 or older, open in the earlier layout: Home, Inbox, Team, Chat and Files.
+The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your projects are on the left and the chat with Aing is in the middle, and the right side shows one of Aing, Inbox, Team, Files and Status. Archived projects, and projects without an assistant on a server at 0.3.4 or older, open in the earlier layout: Home, Inbox, Team, Chat and Files.
 
 ### Features you can use when you need them
 

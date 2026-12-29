@@ -3,7 +3,8 @@
 // - 기록은 커서 통째로 읽지 않는다. 줄이 시각 순서로 덧붙으므로, 그 실행이 시작한 자리를 반씩 나눠 찾고 거기서부터 끝난 때까지만 읽는다.
 // - 도는 실행은 읽은 자리(StepCursor)를 들고 있다가 그 뒤만 이어 읽는다.
 import { constants } from "node:fs";
-import { open, type FileHandle } from "node:fs/promises";
+import { open, realpath, type FileHandle } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { CliProvider, RequestWorkKind } from "../../shared/types.ts";
 import { isTurnInput } from "./claude-turn.ts";
 import { jsonObject, parseProviderUserText, providerLogPath } from "./delivery-evidence.ts";
@@ -16,8 +17,13 @@ export interface RawStep { at: number; kind: RequestWorkKind; text: string | nul
  * 서버가 넣지 않은 글이 들어온 때. tasks 가 있으면 뒤로 돌린 일이 보낸 알림(Claude 만)이고, 알림마다 그 일을 가리키는 번호들이다. 없으면 사람이 터미널에 친 글이다.
  */
 export interface LogInput { at: number; tasks?: string[][] }
-/** 이어 읽을 자리. launched 는 이 구간에서 뒤로 돌린 일의 번호와 때(Claude 만). */
-export interface StepCursor { path: string; offset: number; steps: RawStep[]; inputs: LogInput[]; launched: { at: number; id: string }[]; reached: number; clipped: boolean }
+/** 이어 읽을 자리. launched 는 이 구간에서 뒤로 돌린 일의 번호와 때(Claude 만). seconds 는 시각이 초까지만 있는 기록(Gemini)의 것이다. */
+export interface StepCursor { path: string; offset: number; steps: RawStep[]; inputs: LogInput[]; launched: { at: number; id: string }[]; reached: number; clipped: boolean; seconds?: Seconds }
+/**
+ * agy 는 시각을 초까지만 적는다. 실행이 시작하거나 끝난 바로 그 초의 줄은 시각으로는 앞뒤를 알 수 없어, 봉투가 들어간 줄(USER_INPUT)의 앞뒤로 가른다.
+ * begun: 이 실행의 봉투를 지났다. others: 그 뒤에 들어온 다른 봉투의 때와, 그때까지 읽은 단계 수.
+ */
+interface Seconds { begun: boolean; others: { at: number; steps: number }[] }
 
 const CHUNK = 1024 * 1024;
 /** 한 줄(그림이 든 도구 결과)의 한도. 넘는 줄은 버린다. 도구 호출 줄은 이렇게 길지 않다. */
@@ -66,8 +72,18 @@ const parsed = (value: unknown): Record<string, unknown> | null => {
 /** agy 는 인자의 글을 따옴표까지 든 JSON 글로 적는다. */
 const unquoted = (value: unknown): string => typeof value === "string" ? value.replace(/^"([\s\S]*)"$/, "$1") : "";
 
-/** 기록 한 줄에서 한 일들. */
-export function stepsIn(cli: CliProvider, entry: Record<string, unknown>): RawStep[] {
+/**
+ * agy 가 IAMCEO 도구를 부르기 전에 그 설명(<agy 홈>/mcp/iamceo…/<도구>.json, gemini-inject.ts)을 읽는 것인가. Claude 의 ToolSearch 처럼 일이 아니다.
+ * 프로젝트에 있는 같은 이름의 파일이나 다른 연결 도구의 설명은 아니다.
+ */
+function readsOwnTool(name: string, args: Record<string, unknown> | null, agyHomes: readonly string[]): boolean {
+  if (name !== "read_file" && name !== "view_file") return false;
+  const path = unquoted(args?.Path ?? args?.AbsolutePath);
+  return isAbsolute(path) && agyHomes.some(home => /^mcp\/iamceo(?:_secretary(?:_[0-9a-f]+)?)?\/[^/]+\.json$/.test(relative(home, resolve(path))));
+}
+
+/** 기록 한 줄에서 한 일들. agyHomes 는 agy 의 홈 폴더다(Gemini 만 쓴다). */
+export function stepsIn(cli: CliProvider, entry: Record<string, unknown>, agyHomes: readonly string[] = []): RawStep[] {
   const at = Date.parse(String(cli === "gemini" ? entry.created_at : entry.timestamp));
   if (!Number.isFinite(at)) return [];
   if (cli === "claude") {
@@ -93,6 +109,7 @@ export function stepsIn(cli: CliProvider, entry: Record<string, unknown>): RawSt
   return entry.tool_calls.flatMap(call => {
     const item = jsonObject(call), args = jsonObject(item?.args);
     if (typeof item?.name !== "string") return [];
+    if (readsOwnTool(item.name, args, agyHomes)) return [];
     if (item.name !== "call_mcp_tool") return step(item.name, null, at) ?? [];
     const server = unquoted(args?.ServerName), tool = unquoted(args?.ToolName);
     return step(server.startsWith("iamceo") ? `mcp__iamceo__${tool}` : tool || "mcp", null, at) ?? [];
@@ -143,6 +160,16 @@ function lineTime(cli: CliProvider, line: Buffer): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
+/** 봉투가 든 입력 줄이면 seconds 를 고친다. 이 실행의 봉투면 그 앞에 읽은 것(같은 초의 앞 일)을 버린다. */
+function entered(cursor: StepCursor, entry: Record<string, unknown>, at: number, from: number, mark: string | null): void {
+  const seconds = cursor.seconds!, text = entry.type === "USER_INPUT" && typeof entry.content === "string" ? entry.content : "";
+  if (!text.includes(SERVER_MARK)) return;
+  // 표지를 모르면(봉투 기록이 지워짐) 시작한 초에 마지막으로 들어온 봉투로 본다.
+  if (mark ? !text.includes(mark) : seconds.begun && at >= from) { seconds.others.push({ at, steps: cursor.steps.length }); return; }
+  if (at < from) { cursor.steps = []; cursor.inputs = []; seconds.others = []; }
+  seconds.begun = true;
+}
+
 /** offset 이 든 줄의 다음 줄부터 본 첫 시각(offset 이 0 이면 첫 줄부터). limit 까지 없으면 null. */
 async function timeAfter(file: FileHandle, cli: CliProvider, offset: number, limit: number): Promise<number | null> {
   let rest = Buffer.alloc(0), at = offset, skip = offset > 0;
@@ -175,9 +202,10 @@ async function seek(file: FileHandle, cli: CliProvider, size: number, from: numb
 
 /**
  * from(ms) 뒤의 일을 to(null 이면 지금 끝)까지 읽는다. 앞서 읽은 자리를 주면 그 뒤만 읽는다. 파일을 읽지 못하면 null.
- * steps 에는 to 뒤의 것이 조금 들어 있을 수 있다. 쓰는 쪽이 시각으로 가른다.
+ * steps 에는 to 뒤의 것이 조금 들어 있을 수 있다. 쓰는 쪽이 시각으로 가른다. mark 는 이 실행의 봉투 표지다(Gemini 만 쓴다).
  */
-export async function readSteps(log: SessionLog, from: number, to: number | null, before: StepCursor | null): Promise<StepCursor | null> {
+export async function readSteps(log: SessionLog, from: number, to: number | null, before: StepCursor | null, mark: string | null = null): Promise<StepCursor | null> {
+  const first = log.cli === "gemini" ? Math.floor(from / 1_000) * 1_000 : from;
   const target = providerLogPath(log.root, log.path);
   if (!target) return null;
   let file: FileHandle;
@@ -187,11 +215,13 @@ export async function readSteps(log: SessionLog, from: number, to: number | null
     if (!stat.isFile()) return null;
     let cursor = before && before.path === target && before.offset <= stat.size ? before : null, skip = false;
     if (!cursor) {
-      const offset = await seek(file, log.cli, stat.size, from);
-      cursor = { path: target, offset, steps: [], inputs: [], launched: [], reached: 0, clipped: false };
+      const offset = await seek(file, log.cli, stat.size, first);
+      cursor = { path: target, offset, steps: [], inputs: [], launched: [], reached: 0, clipped: false, ...(log.cli === "gemini" ? { seconds: { begun: false, others: [] } } : {}) };
       skip = offset > 0;
     }
     if (cursor.clipped) return cursor;
+    // 기록은 <agy 홈>/brain 에 있다. 홈이 링크면 agy 가 적은 경로가 어느 쪽일지 몰라 둘 다 본다.
+    const home = dirname(log.root), agyHomes = log.cli === "gemini" ? [home, await realpath(home)] : [];
     let at = cursor.offset, total = 0, rest: Buffer[] = [], held = 0;
     reading: while (at < stat.size) {
       const buffer = Buffer.alloc(Math.min(CHUNK, stat.size - at)), { bytesRead } = await file.read(buffer, 0, buffer.length, at);
@@ -208,7 +238,7 @@ export async function readSteps(log: SessionLog, from: number, to: number | null
         if (time !== null) cursor.reached = Math.max(cursor.reached, time);
         // 이 줄은 읽지 않은 채로 둔다. 구간이 늘어나면(요청이 다시 열림) 여기서부터 이어 읽는다.
         if (time !== null && to !== null && time > to + PAST_MS) { cursor.offset -= size + 1; break reading; }
-        if (time !== null && time < from) continue;
+        if (time !== null && time < first) continue;
         const tool = line.includes("tool_use") || line.includes("_call") || line.includes("tool_calls");
         const input = INPUT_LINE[log.cli].some(mark => line.includes(mark)) && !line.includes('"tool_result"');
         const launch = log.cli === "claude" && (line.includes('"SendMessage"') || line.includes('"toolUseResult"') && LAUNCHED.some(key => line.includes(key)));
@@ -216,8 +246,11 @@ export async function readSteps(log: SessionLog, from: number, to: number | null
         let entry: Record<string, unknown> | null = null;
         try { entry = jsonObject(JSON.parse(line.toString("utf8"))); } catch { /* 깨진 줄은 건너뛴다 */ }
         if (!entry) continue;
-        for (const one of stepsIn(log.cli, entry)) if (one.at >= from) cursor.steps.push(one);
-        if (time === null) continue;
+        if (cursor.seconds && time !== null) entered(cursor, entry, time, from, mark);
+        // 시작한 초의 줄은 이 실행의 봉투 뒤에 있을 때만 이 실행의 것이다.
+        const since = cursor.seconds?.begun ? first : from;
+        for (const one of stepsIn(log.cli, entry, agyHomes)) if (one.at >= since) cursor.steps.push(one);
+        if (time === null || time < since) continue;
         const came = input ? inputIn(log.cli, entry, time) : null;
         if (came) cursor.inputs.push(came);
         if (launch) for (const id of launchedIn(entry)) cursor.launched.push({ at: time, id });

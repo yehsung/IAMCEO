@@ -89,6 +89,61 @@ describe("대화 기록 파일", () => {
   });
 });
 
+/** agy 의 대화 기록 줄. 시각은 초까지만 있다(실측). */
+const second = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, "Z");
+const agyInput = (text: string, at: number) => JSON.stringify({ step_index: 1, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: second(at), content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` });
+const agyUse = (name: string, at: number, args: Record<string, unknown> = {}) => JSON.stringify({ step_index: 2, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: second(at), tool_calls: [{ name, args }] });
+
+test("Gemini 가 IAMCEO 도구의 설명을 읽은 것은 단계로 세지 않는다. 프로젝트의 파일과 다른 도구의 설명을 읽은 것은 그대로 센다", async () => {
+  const { work } = await secretaryOn(), home = join(work, "agy"), root = join(home, "brain"), path = join(root, "s.jsonl"), at = Date.now() - 60_000;
+  mkdirSync(root, { recursive: true });
+  const kinds = async (...calls: [string, Record<string, unknown>][]) => {
+    writeFileSync(path, calls.map(([name, args]) => agyUse(name, at, args)).join("\n") + "\n");
+    return (await readSteps({ cli: "gemini", root, path }, at - 5_000, null, null))!.steps.map(step => step.kind);
+  };
+  const quoted = (file: string) => JSON.stringify(file); // agy 는 인자의 글을 따옴표까지 적는다.
+  expect(await kinds(["read_file", { Path: quoted(join(home, "mcp/iamceo/post.json")) }], ["read_file", { Path: quoted(join(home, "mcp/iamceo_secretary_1f2c8420/schedule.json")), StartLine: "1" }],
+    ["view_file", { AbsolutePath: join(home, "mcp/iamceo/team_add.json") }])).toEqual([]);
+  for (const file of [join(work, "mcp/iamceo/post.json"), "mcp/iamceo/post.json", join(home, "mcp/github/create_issue.json"), join(home, "mcp/iamceo_notes/a.json"), join(home, "mcp/iamceo/../../../secret.json"), join(home, "mcp/iamceo.json")])
+    expect([file, await kinds(["read_file", { Path: quoted(file) }])]).toEqual([file, ["read"]]);
+  expect(await kinds(["read_file", {}], ["edit_file", { Path: quoted(join(home, "mcp/iamceo/post.json")) }])).toEqual(["read", "edit"]);
+});
+
+describe("시각이 초까지만 있는 Gemini 의 기록", () => {
+  const base = Date.parse("2026-12-30T01:00:14Z"), one = `#iamceo_b_${"a".repeat(22)}`, two = `#iamceo_b_${"b".repeat(22)}`;
+  const kinds = async (cli: SessionLog["cli"], lines: string[], from: number, mark?: string | null) => {
+    const { work } = await secretaryOn(), root = join(work, "brain"), path = join(root, "s.jsonl");
+    mkdirSync(root);
+    writeFileSync(path, lines.join("\n") + "\n");
+    return (await readSteps({ cli, root, path }, from, null, null, mark))!;
+  };
+
+  test("같은 초에 적힌 첫 단계는 그 실행의 봉투 뒤에 있을 때만 센다", async () => {
+    const lines = [agyInput(`앞 일\n${one}`, base + 100), agyUse("run_command", base + 200), agyInput("사람이 친 글", base + 250), agyInput(`뒤 일\n${two}`, base + 700), agyUse("read_file", base + 800), agyUse("edit_file", base + 5_000)];
+    // 봉투의 표지를 알 때도, 기록이 지워져 모를 때(그 초에 마지막으로 들어온 봉투로 본다)도 같다.
+    for (const mark of [two, null]) {
+      const read = await kinds("gemini", lines, base + 644, mark);
+      expect(read.steps.map(step => step.kind)).toEqual(["read", "edit"]);
+      expect(read.inputs).toEqual([]);
+    }
+    // 봉투가 다음 초에 적혔으면 앞 초의 것은 앞 일이다.
+    expect((await kinds("gemini", [agyUse("run_command", base + 900), agyInput(`뒤 일\n${two}`, base + 1_100), agyUse("read_file", base + 1_200)], base + 950, two)).steps.map(step => step.kind)).toEqual(["read"]);
+  });
+
+  test("덧붙은 줄을 이어 읽어도 같다. 시각이 천분의 일 초까지 있는 Claude 는 시작보다 앞선 줄을 세지 않는다", async () => {
+    const { work } = await secretaryOn(), root = join(work, "brain"), path = join(root, "s.jsonl"), log: SessionLog = { cli: "gemini", root, path };
+    mkdirSync(root);
+    writeFileSync(path, agyUse("run_command", base) + "\n");
+    const first = (await readSteps(log, base + 644, null, null, two))!;
+    expect(first.steps).toEqual([]);
+    appendFileSync(path, agyInput(`뒤 일\n${two}`, base) + "\n");
+    await readSteps(log, base + 644, null, first, two);
+    appendFileSync(path, agyUse("read_file", base) + "\n");
+    expect((await readSteps(log, base + 644, null, first, two))!.steps.map(step => step.kind)).toEqual(["read"]);
+    expect((await kinds("claude", [says(`뒤 일\n${two}`, base), use("Read", {}, base), use("Edit", {}, base + 700)], base + 644, two)).steps.map(step => step.kind)).toEqual(["edit"]);
+  });
+});
+
 /** 팀장과 PM 의 대화 기록을 파일로 두는 틀. 진짜 CLI 처럼 세션마다 한 파일이다. */
 function logs(t: T) {
   const root = join(t.work, "projects");
@@ -236,6 +291,36 @@ describe("요청의 과정", () => {
     t.store.db.query("INSERT INTO member_session_history (id, member_id, cli, backend, session_id, generation, archived_at, reason) SELECT 'hist_t', id, cli, backend, session_id, session_generation, ?, 'fresh_session' FROM members WHERE id = ?").run(stamp(), worker.id);
     t.store.db.query("UPDATE members SET session_id = 'other', session_generation = session_generation + 1 WHERE id = ?").run(worker.id);
     expect((await view(t, request.id)).works).toEqual([["첫 턴의 일"]]);
+  });
+
+  test("Gemini: 두 번째 일의 첫 단계도 빠지지 않고 '시작' 뒤에 보인다. 한 초 안에 끝나고 시작한 두 일의 단계는 서로 섞이지 않는다", async () => {
+    const t = await secretaryOn(), worker = await withWorker(t), root = join(t.work, "brain"), path = join(root, "s.jsonl");
+    mkdirSync(root);
+    const runs = () => t.store.db.query<{ id: string }, [string]>("SELECT run_id AS id FROM execution_journal WHERE member_id = ? ORDER BY rowid").all(worker.id).map(row => row.id);
+    const requests: string[] = [];
+    for (const text of ["환불 버튼", "쿠폰 버튼"]) {
+      const request = await asked(t, `${text} 넣어 주세요`);
+      requests.push(request.id);
+      t.runner.end(t.pm.id);
+      await given(t, worker, request.id, `${text} 추가`);
+      await received(t, worker.id, `${text} 추가`);
+      if (requests.length === 1) { await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "완료", title: "환불 버튼을 넣었어요" }); t.runner.end(worker.id); }
+    }
+    const [first, second] = runs() as [string, string], base = Math.ceil(Date.now() / 1_000) * 1_000 + 2_000;
+    expect(runs()).toHaveLength(2);
+    // 첫 실행은 .100~.400, 둘째는 같은 초 .500 에 만들어지고 받았다는 확인은 다음 초에 왔다.
+    const when = (run: string, created: number, started: number, ended: number | null) => t.store.db.query("UPDATE execution_journal SET created_at = ?, started_at = ?, ended_at = ? WHERE run_id = ?").run(stamp(base + created), stamp(base + started), ended === null ? null : stamp(base + ended), run);
+    when(first, 100, 150, 600);
+    when(second, 700, 1_300, null);
+    const mark = (run: string) => t.store.getDispatch(run)!.bundleMarker;
+    writeFileSync(path, [agyUse("search_web", base), agyInput(`환불\n${mark(first)}`, base), agyUse("read_file", base), agyUse("run_command", base),
+      agyInput(`쿠폰\n${mark(second)}`, base), agyUse("grep_search", base), agyUse("edit_file", base + 4_000)].join("\n") + "\n");
+    const steps = () => new RequestSteps(t.store, member => member.id === worker.id ? { cli: "gemini", root, path } : null);
+    const one = await view(t, requests[0]!, steps()), two = await view(t, requests[1]!, steps());
+    expect(one.works).toEqual([["read", "run"]]);
+    expect(two.works).toEqual([["search", "edit"]]);
+    expect(two.kinds).toEqual(["handed", "assigned", "started", "work"]);
+    expect(two.list.steps.at(-1)!.at >= two.list.steps.at(-2)!.at).toBe(true);
   });
 
   test("이어진 실행이 아주 많은 요청도 최근에 한 일까지 다 보이고, 다시 물을 때 처음부터 읽지 않는다", async () => {

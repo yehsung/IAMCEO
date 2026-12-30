@@ -1247,8 +1247,13 @@ struct IOSComposerTextView: UIViewRepresentable {
             view.tintColor = UIColor(CE.accent)
             view.typingAttributes = Self.attributes(view.font)
         }
-        view.isEditable = context.environment.isEnabled
-        view.isSelectable = context.environment.isEnabled
+        // 쓰는 중인 칸을 잠그면 UIKit 이 그 자리에서 자판을 내린다. 아래에서 내릴 때와 같은 까닭으로 갱신이 끝난 뒤에 잠그거나 푼다.
+        let enabled = context.environment.isEnabled
+        context.coordinator.locks = !enabled
+        if !view.isFirstResponder {
+            view.isEditable = enabled
+            view.isSelectable = enabled
+        } else if view.isEditable != enabled { context.coordinator.matchLock(view) }
         view.accessibilityLabel = placeholder
         context.coordinator.synchronize(view, text: text, revision: textRevision())
         if focused, !view.isFirstResponder {
@@ -1256,7 +1261,9 @@ struct IOSComposerTextView: UIViewRepresentable {
                 guard coordinator?.parent.focused == true else { return }
                 view?.becomeFirstResponder()
             }
-        } else if !focused, view.isFirstResponder { view.resignFirstResponder() }
+        } else if !focused, view.isFirstResponder {
+            context.coordinator.lower(view)
+        }
     }
     static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
         coordinator.parent.drafts?.unregisterEditor(id: coordinator.editorID)
@@ -1272,6 +1279,10 @@ struct IOSComposerTextView: UIViewRepresentable {
         var parent: IOSComposerTextView
         /// The theme the editor's colours were last set for (makeUIView sets the first).
         var themeKey = CE.style.key
+        /// 칸을 잠가야 한다. 쓰는 중이면 갱신이 끝난 뒤에 그때의 값에 맞춘다(matchLock).
+        var locks = false
+        /// 자판 내리기가 기다리고 있다. 그 사이 화면이 여러 번 고쳐져도 한 번만 내린다.
+        private var lowers = false
         private var lastRevision: Int?
         private var lastObservedText: String?
         init(_ parent: IOSComposerTextView) { self.parent = parent }
@@ -1316,6 +1327,29 @@ struct IOSComposerTextView: UIViewRepresentable {
             if !parent.text.utf8.elementsEqual(view.text.utf8) { parent.text = view.text }
             lastObservedText = view.text
             lastRevision = max(lastRevision ?? 0, parent.textRevision())
+        }
+        /// 잠긴 채 첫 응답자로 남은 칸도 다시 풀린다. 이미 맞으면 건드리지 않아 갱신마다 되풀이되지 않는다.
+        func matchLock(_ view: UITextView) {
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let view, view.isEditable == self.locks else { return }
+                view.isEditable = !self.locks
+                view.isSelectable = !self.locks
+            }
+        }
+        /// 자판을 SwiftUI 의 갱신이 끝난 다음에 내린다(올릴 때와 같다).
+        /// 갱신 도중에 첫 응답자를 내려놓으면 UIKit 이 다음 응답자를 찾으며 SwiftUI 에 화면 전체의 초점 자리를 묻고, 그 답을 내려고 고치던 화면을
+        /// 안에서 다시 고친다. 영상 자료를 연 채 보낸 뒤 대화로 가다 여기서 앱이 굳었다(12-30 iPhone 기록).
+        func lower(_ view: UITextView) {
+            guard !lowers else { return }
+            lowers = true
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self else { return }
+                self.lowers = false
+                guard let view, !self.parent.focused, view.isFirstResponder else { return }
+                view.resignFirstResponder()
+                // 내려놓자마자 SwiftUI 나 UIKit 이 도로 쥐여 주었으면 있는 그대로 적는다. 다음 갱신마다 또 내리려 들면 끝없이 돈다.
+                if view.isFirstResponder { self.parent.focused = true }
+            }
         }
         func textViewDidBeginEditing(_ view: UITextView) { parent.focused = true }
         func textViewDidEndEditing(_ view: UITextView) { parent.focused = false }

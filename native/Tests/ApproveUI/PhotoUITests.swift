@@ -24,6 +24,11 @@ final class PhotoUITests: XCTestCase {
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 8), .completed, why)
     }
+    /// 밀어 놓은 화면이 다 멈출 때까지. 미끄러지는 중에 누르면 iOS 는 화면만 세우고 단추를 누르지 않는다.
+    func settle(_ element: XCUIElement) {
+        var last = CGRect.null; let end = Date().addingTimeInterval(6)
+        while Date() < end { let now = element.exists ? element.frame : .null; if now == last, !now.isNull { return }; last = now; usleep(250_000) }
+    }
     /// 떠 있는 막대에 가리지 않은 자리로 밀어 온 뒤 그 자리를 누른다. 아잉이가 늘 움직이는 화면이라 XCTest 의 isHittable 에 기대지 않는다.
     func press(_ app: XCUIApplication, _ element: XCUIElement, scrolls: Bool = true) {
         let height = app.frame.height
@@ -32,7 +37,7 @@ final class PhotoUITests: XCTestCase {
             let at = element.frame.midY / height
             if (0.3...0.72).contains(at) { break }
             let move = max(-0.35, min(0.35, 0.5 - at))
-            slide(app, from: 0.5, to: 0.5, y: move < 0 ? 0.68 : 0.35, toY: (move < 0 ? 0.68 : 0.35) + move); usleep(700_000)
+            slide(app, from: 0.5, to: 0.5, y: move < 0 ? 0.68 : 0.35, toY: (move < 0 ? 0.68 : 0.35) + move); settle(element)
         }
         let frame = element.frame
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
@@ -120,6 +125,22 @@ final class PhotoUITests: XCTestCase {
         XCTAssertTrue(thumb(app, 2).waitForExistence(timeout: 8), "자료의 사진 셋"); sleep(1); shot("file-1")
         press(app, thumb(app, 2)); waitFor(photo(app, "card-2.jpg"), "사진 3장 중 2번째", "자료의 사진")
         app.swipeLeft(); waitFor(photo(app, "card-3.jpg"), "사진 3장 중 3번째", "자료에서도 넘어간다"); sleep(1); shot("file-2")
+    }
+
+    /// 본사에는 팀 탭이 없다. 네 탭을 차례로 눌러 누른 그 탭이 골라지는지 본다. 다른 프로젝트에서 본사로 옮긴 뒤에도 같다.
+    func testEveryTabOfTheHeadOffice() {
+        for project in ["hq", "sample-assistant"] {
+            let app = launch("chat", ["--project", project])
+            XCTAssertTrue(app.tabBars.buttons["자료"].waitForExistence(timeout: 25)); sleep(4)
+            let names = ["결재함", "자료", "상태", "아잉이", "자료", "결재함"] + (project == "hq" ? [] : ["팀", "자료"])
+            var wrong: [String] = []
+            for name in names {
+                let tab = app.tabBars.buttons[name].firstMatch; tab.tap(); sleep(1)
+                if !tab.isSelected { wrong.append("\(name) → \(app.tabBars.buttons.allElementsBoundByIndex.filter(\.isSelected).map(\.label))") }
+                shot("tabs-\(project)-\(name)")
+            }
+            XCTAssertEqual(app.tabBars.buttons["팀"].exists, project != "hq"); XCTAssertEqual(wrong, [], project)
+        }
     }
 }
 

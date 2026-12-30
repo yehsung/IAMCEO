@@ -25,7 +25,7 @@ final class StuckReports: NSObject, MXMetricManagerSubscriber, @unchecked Sendab
 
     /// 이 앱이 본 멈춤.
     @MainActor static func record(_ note: StuckNote) -> StuckRecord {
-        StuckRecord(kind: "stuck", at: note.at, app: AppVersion.version, build: AppVersion.build ?? "", system: UIDevice.current.systemVersion, device: "",
+        StuckRecord(kind: "stuck", at: note.at, app: note.app ?? AppVersion.version, build: note.build ?? AppVersion.build ?? "", system: note.system ?? UIDevice.current.systemVersion, device: "",
                     screen: note.screen, moving: note.moving, seconds: note.seconds, cpuPercent: note.cpuPercent, closedByApp: note.closed)
     }
 

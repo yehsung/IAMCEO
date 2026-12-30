@@ -18,6 +18,7 @@ private final class StuckGuard: @unchecked Sendable {
     let scene = OSAllocatedUnfairLock(initialState: StuckScene())
     private let files: StuckFiles
     private let mainThread: thread_t
+    private let system: String
     /// 멈춘 메인 스레드가 문구 표를 쥐고 있을 수 있어 미리 읽어 둔다.
     private let title: String, body: String
     private let queue = DispatchQueue(label: "iamceo.stuck", qos: .userInitiated)
@@ -30,6 +31,7 @@ private final class StuckGuard: @unchecked Sendable {
         self.files = files
         self.ledger = ledger
         mainThread = pthread_mach_thread_np(pthread_self())
+        system = UIDevice.current.systemVersion
         title = String(localized: "화면이 멈춰 앱을 닫았어요")
         body = String(localized: "누르면 다시 열려요. 쓰던 글은 그대로 남아 있어요.")
         // 쉬러 가는 표시는 맨 나중에(그 앞에서 화면을 그리다 멈출 수 있다), 나머지는 맨 먼저 적는다.
@@ -79,7 +81,8 @@ private final class StuckGuard: @unchecked Sendable {
         if !closed, let old = ledger.note, Int(seconds) < old.seconds + 10 { return }
         let scene = scene.withLock { $0 }
         ledger.note = StuckNote(at: Date(), place: scene.moving ? nil : scene.place, screen: scene.screen, moving: scene.moving,
-                                seconds: Int(seconds), cpuPercent: Int(share * 100), closed: closed)
+                                seconds: Int(seconds), cpuPercent: Int(share * 100), closed: closed,
+                                app: AppVersion.version, build: AppVersion.build, system: system)
         files.save(ledger)
     }
     private func close(_ seconds: Double, _ share: Double) {
@@ -93,9 +96,11 @@ private final class StuckGuard: @unchecked Sendable {
         center.add(request) { _ in added.signal() }
         _ = added.wait(timeout: .now() + 1)
         // 그 사이에 답했으면 닫지 않는다.
-        guard case .hopeless = judge.take(sample()) else {
+        let still = judge.take(sample())
+        guard case .hopeless = still else {
             center.removePendingNotificationRequests(withIdentifiers: [StuckWatch.notice])
-            forget()
+            // 답하지 않은 채 덜 바빠졌을 뿐이면 여전히 멈춰 있다. 그대로 끝날 수 있어 기록은 남기고, 스스로 닫았다는 말만 뺀다.
+            if case .stuck = still { ledger.note?.closed = false; files.save(ledger) } else { forget() }
             return
         }
         // exit 이 아니라 abort: 호출 기록이 남아 다음에 켰을 때 MetricKit 이 모든 스레드의 것을 준다(StuckReports).
@@ -132,6 +137,8 @@ private final class StuckGuard: @unchecked Sendable {
     private weak var store: AppStore?
     private weak var router: Router?
     private var settling: Task<Void, Never>?
+    /// 새 창으로 다시 시작하면 앞서 걸어 둔 것은 버린다.
+    private var observing = 0
     /// 켠 뒤 자판이 올라온 적이 있다. 대표가 쓰기 시작했으면 화면을 옮기지 않는다.
     private var typed = false
 
@@ -139,7 +146,7 @@ private final class StuckGuard: @unchecked Sendable {
         guard !store.isDemo, Self.enabled else { return }
         self.store = store
         self.router = router
-        if watcher != nil { settle(after: .zero); return }
+        if watcher != nil { observe(); settle(after: .zero); return }
         guard let files = StuckFiles.standard else { return }
         var ledger = files.ledger()
         let (plan, ended) = ledger.open(now: Date())
@@ -159,6 +166,7 @@ private final class StuckGuard: @unchecked Sendable {
             MainActor.assumeIsolated { StuckWatch.shared.typed = true }
         }
         if UIApplication.shared.applicationState == .active { watcher.watch() }
+        observe()
         settle(after: .zero)
         if plan.place != nil || plan.tells { Task { await comeBack(plan) } }
         #if DEBUG
@@ -176,15 +184,28 @@ private final class StuckGuard: @unchecked Sendable {
             self?.remember()
         }
     }
+    private typealias Seen = (project: String?, tab: Destination, path: PhoneRoute?, file: String?, over: String?)
+    private func seen(_ store: AppStore, _ router: Router) -> Seen {
+        (store.selectedProjectID, router.destination, router.phonePaths[router.destination]?.last, router.fileID,
+         router.terminalMemberID != nil ? "terminal" : router.showSettings ? "settings" : router.aingStage != nil ? "aing" : nil)
+    }
+    /// 바뀐 것은 한 번만 알려 준다. 기다리는 동안 또 옮기면 1.5초를 처음부터 다시 세도록 바로 다시 건다.
+    private func observe() {
+        guard let watcher, let store, let router else { return }
+        observing += 1
+        let turn = observing
+        _ = withObservationTracking { seen(store, router) } onChange: { [weak self, scene = watcher.scene] in
+            scene.withLock { $0.moving = true }
+            Task { @MainActor in
+                guard let self, self.observing == turn else { return }
+                self.observe()
+                self.settle(after: .milliseconds(1500))
+            }
+        }
+    }
     private func remember() {
         guard let watcher, let store, let router else { return }
-        let seen = withObservationTracking {
-            (project: store.selectedProjectID, tab: router.destination, path: router.phonePaths[router.destination]?.last, file: router.fileID,
-             over: router.terminalMemberID != nil ? "terminal" : router.showSettings ? "settings" : router.aingStage != nil ? "aing" : nil as String?)
-        } onChange: { [weak self, scene = watcher.scene] in
-            scene.withLock { $0.moving = true }
-            Task { @MainActor in self?.settle(after: .milliseconds(1500)) }
-        }
+        let seen = seen(store, router)
         let file: String? = if case .file(let id)? = seen.path { id } else if seen.path == nil, seen.tab == .files { seen.file } else { nil }
         let screen = StuckScreen.name(tab: seen.tab, fileKind: file.map { store.file(id: $0)?.kind ?? "" }, detail: seen.path != nil, over: seen.over)
         let place = store.isArchive ? nil : seen.project.map { StuckPlace(project: $0, tab: seen.tab.rawValue, file: file) }

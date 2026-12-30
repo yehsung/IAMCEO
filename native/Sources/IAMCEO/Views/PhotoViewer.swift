@@ -61,10 +61,11 @@ struct PhotoViewer: View {
             if photos.photos.count > 1 {
                 // 숫자는 VoiceOver 가 사진의 값으로 읽는다.
                 Text(verbatim: "\(photos.index + 1) / \(photos.photos.count)")
-                    .font(CEFont.note.weight(.semibold)).monospacedDigit()
-                    .padding(.horizontal, 12).frame(height: 30)
+                    .font(CEFont.note.weight(.semibold)).monospacedDigit().lineLimit(1)
+                    .padding(.horizontal, 12).frame(minHeight: 30)
                     .background(.black.opacity(0.45), in: Capsule())
                     .accessibilityHidden(true)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             }
         }
         .buttonStyle(.plain)
@@ -158,7 +159,9 @@ final class PhotoPagerView: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
         frames.forEach { place($1, at: $0) }
     }
     private func place(_ page: PhotoPageView, at place: Int) {
-        page.frame = CGRect(x: pitch * CGFloat(place) + Self.gap / 2, y: 0, width: bounds.width, height: bounds.height)
+        // 끌어서 줄어든 채로 기기를 돌려도 크기가 틀어지지 않게 frame 이 아니라 크기와 가운데로 놓는다.
+        page.bounds.size = bounds.size
+        page.center = CGPoint(x: pitch * CGFloat(place) + Self.gap / 2 + bounds.width / 2, y: bounds.height / 2)
     }
 
     func show(_ pages: [Int: PhotoSet.Page]) {

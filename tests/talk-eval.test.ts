@@ -20,9 +20,9 @@ const roots: string[] = [];
 const root = () => { const path = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-talk-eval-"))); roots.push(path); return path; };
 afterAll(() => { for (const path of roots) rmSync(path, { recursive: true, force: true }); });
 
-test("고칠 때 보는 것 244개, 끝까지 보지 않는 것 100개와 60개이고 갈래마다 고르다", () => {
+test("고칠 때 보는 것 247개, 끝까지 보지 않는 것 100개와 60개이고 갈래마다 고르다", () => {
   const all = [...QUESTIONS, ...HELD_OUT, ...HELD_OUT_2], count = (list: readonly Question[], group: string) => list.filter(q => q.group === group).length;
-  expect([QUESTIONS.length, HELD_OUT.length, HELD_OUT_2.length, new Set(all.map(q => q.id)).size]).toEqual([244, 100, 60, 404]);
+  expect([QUESTIONS.length, HELD_OUT.length, HELD_OUT_2.length, new Set(all.map(q => q.id)).size]).toEqual([247, 100, 60, 407]);
   for (const group of Object.keys(GROUPS)) { expect(count(QUESTIONS, group)).toBeGreaterThanOrEqual(8); if (!(group in SIDES)) { expect(count(HELD_OUT, group)).toBeGreaterThanOrEqual(4); expect(count(HELD_OUT_2, group)).toBeGreaterThanOrEqual(1); } }
   // 약점 셋은 절반이 반대쪽이다. 한쪽으로만 고치면 다른 쪽이 떨어진다.
   for (const group of Object.keys(SIDES)) expect([WEAK, HELD_OUT_2].map(list => [count(list, group), list.filter(q => q.group === group && isOther(q.id)).length])).toEqual([[8, 4], [10, 5]]);

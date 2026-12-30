@@ -69,6 +69,10 @@ struct StuckNote: Codable, Equatable, Sendable {
     var cpuPercent: Int
     /// 앱이 스스로 닫았다.
     var closed = false
+    /// 멈춘 때의 앱과 iOS. 다시 켜기 전에 업데이트했을 수 있다.
+    var app: String?
+    var build: String?
+    var system: String?
 }
 
 /// 디스크에 두는 한 장.

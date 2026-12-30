@@ -141,7 +141,7 @@ describe("T7 팀장의 완료", () => {
     const lacking = await refused(t.call(t.worker, "post", { ...DONE, results: [{ item: t.speed.id, state: "done" }, { item: t.move.id, state: "not_done", note: "못 함" }] }));
     expect(lacking).toContain(`${t.speed.id}: done 에는 ref`);
     expect(lacking).toContain(`${t.move.id}: not_done 에는 note`);
-    expect(await ok(t.call(t.worker, "post", { kind: "진행", title: "하는 중입니다" }))).toMatch(/^보고했습니다 #\S+$/);
+    expect(await ok(t.call(t.worker, "post", { kind: "진행", title: "하는 중입니다" }))).toMatch(/^보고했습니다 #\S+\n기다리느라 .*$/);
     expect(await ok(t.call(t.worker, "post", { kind: "막힘", title: "권한이 필요합니다", results: [{ item: t.speed.id, state: "answered", note: "원래 빠릅니다" }, { item: "ri_other", state: "done", ref: "여기" }] }))).toContain("적지 않은 답: ri_other");
     expect(t.book.item(t.speed.id)!.state).toBe("answered");
     // report_id 조회와 함께 줄 수 없다.

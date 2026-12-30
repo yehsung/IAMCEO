@@ -84,7 +84,7 @@ struct GitHubCloneView: View {
                     HStack(spacing: 9) {
                         Image(systemName: "magnifyingglass").font(.ceSystem(size: 13, weight: .medium)).foregroundStyle(CE.ink3)
                             .accessibilityHidden(true)
-                        TextField("검색", text: $search, prompt: Text("저장소 이름으로 찾기"))
+                        TextField("검색", text: $search, prompt: Text("저장소 이름으로 찾기").foregroundStyle(CE.ink3))
                             .labelsHidden().font(SetupFont.input).autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
@@ -132,7 +132,7 @@ struct GitHubCloneView: View {
         let invalid = !address.isEmpty && repo == nil
         return SetupField(repositories?.available == true ? String(localized: "목록에 없는 저장소") : String(localized: "저장소 주소"),
                           hint: invalid ? String(localized: "GitHub 저장소 주소 형식이 아닙니다") : nil, hintTone: CE.danger) {
-            TextField("저장소 주소", text: $address, prompt: Text(verbatim: String(localized: "owner/name 또는 https://github.com/owner/name")).font(SetupFont.input))
+            TextField("저장소 주소", text: $address, prompt: Text(verbatim: String(localized: "owner/name 또는 https://github.com/owner/name")).font(SetupFont.input).foregroundStyle(CE.ink3))
                 .labelsHidden().font(SetupFont.codeInput).autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)

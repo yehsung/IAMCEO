@@ -181,9 +181,9 @@ struct ScheduleRow: View {
                             .foregroundStyle(CE.ink2)
                         }
                     }
-                    Text(plainOneLine(schedule.quote)).font(CEFont.body).foregroundStyle(CE.ink2).lineLimit(2)
+                    KeptText(plainOneLine(schedule.quote)).font(CEFont.body).foregroundStyle(CE.ink2).lineLimit(2)
                     if let problem {
-                        Text(problem).font(CEFont.meta).foregroundStyle(CE.attention).padding(.top, 2)
+                        KeptText(problem).font(CEFont.meta).foregroundStyle(CE.attention).padding(.top, 2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -263,12 +263,12 @@ struct ScheduleEditor: View {
         let next = draft.next(), ended = ScheduleText.ended(current)
         VStack(alignment: .leading, spacing: isMac ? 12 : 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(current.quote).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
+                KeptText(current.quote).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(ListRowPlate())
                 if let rewrite, ended == nil {
-                    Button("내용 바꾸기") { rewrite(current) }.ceGhostButton().controlSize(.regular)
+                    Button("내용 바꾸기") { rewrite(current) }.ceGhostButton().ceGhostLeading().controlSize(.regular)
                         .accessibilityHint("대화 입력칸에 바꿀 말을 적습니다")
                 }
             }
@@ -660,9 +660,9 @@ private struct ScheduleCardRow<Trailing: View>: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
                 .padding(.trailing, isOn == nil ? 26 : 70)
-                Text(plainOneLine(schedule.quote)).font(CEFont.body).foregroundStyle(CE.ink2).lineLimit(2)
+                KeptText(plainOneLine(schedule.quote)).font(CEFont.body).foregroundStyle(CE.ink2).lineLimit(2)
                 if let problem = issue ?? ScheduleText.problem(schedule) {
-                    Text(problem).font(CEFont.meta).foregroundStyle(CE.attention).padding(.top, 1).fixedSize(horizontal: false, vertical: true)
+                    KeptText(problem).font(CEFont.meta).foregroundStyle(CE.attention).padding(.top, 1).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .multilineTextAlignment(.leading)

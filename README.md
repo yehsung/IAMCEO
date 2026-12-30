@@ -11,30 +11,34 @@ Talk to one assistant. Your AI team splits up the work and asks you only for dec
 Run several Claude Code, Codex and Gemini sessions on your Mac as one team,<br/>
 and give instructions and approvals from your iPhone or Mac.
 
+<img src="docs/assets/en/hero.jpg" alt="IAMCEO: chatting with the assistant, Aing, on iPhone, and the assistant and team side by side on Mac" />
+
 [![Latest release](https://img.shields.io/github/v/release/yehsung/IAMCEO?style=flat-square&color=8b5cf6&label=release)](https://github.com/yehsung/IAMCEO/releases/latest)
 [![Platform](https://img.shields.io/badge/macOS%2014%2B%20%C2%B7%20iOS%2017%2B-1f1633?style=flat-square&logo=apple)](#install)
 [![License](https://img.shields.io/badge/license-Sustainable%20Use%201.0-6d28d9?style=flat-square)](LICENSE)
 
 [Install](#install) · [Quick start](#quick-start) · [User guides](docs/guide/README.md) · [Terms](#terms) · [What is different](#what-is-different) · [How it works](#how-it-works) · [Security](docs/security.en.md) · [Changelog](CHANGELOG.md) · [한국어](README.ko.md)
 
-<img src="docs/assets/en/hero.jpg" alt="IAMCEO: chatting with the assistant, Aing, on iPhone, and the assistant and team side by side on Mac" />
-
 </div>
+
+## Why use it
+
+Run several AI sessions and you end up with several terminals, checking which one is done and which one is waiting for approval. With IAMCEO you talk to one assistant and answer only what needs a decision. The PM splits up the work and brings the reports together.
 
 - **Just tell the assistant** — Aing, your assistant, turns what you say into a request for the PM, and the PM hands it to the right staff. Aing tells you in the chat when work is done or stuck.
 - **Only decisions reach you** — staff questions and approvals collect in the Inbox as cards with background, the outcome of each option and a recommendation. When there are several things to decide, answer them on one card and send them together.
 - **It remembers, and looks things up** — ask "How many days did we set for refunds?" and the assistant searches that project's past chats, decisions, reports and files, and shows what the answer is based on. It also remembers your preferred tone and how you like reports.
 - **Not only code** — hand over sorting support questions, research or writing documents the same way, and schedule recurring work just by asking.
-- **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Aing and Team show it all (on Mac, both are on the right side).
+- **Stop babysitting terminals** — see at a glance in the app who is working, what is done and who is waiting for approval.
 - **Open results in the app** — documents, tables, images, videos and HTML pages collect in Files.
 - **Keep going away from the desk** — the team keeps working while your Mac is awake, and you instruct and approve from your iPhone.
 - **Your records and setup stay on your Mac** — chats, decisions and files live in SQLite on your Mac, and the official CLIs run with your own sign-ins and settings. → [What is different](#what-is-different)
 
-**Updating from a version without the assistant?** From 0.4.0 you work with the assistant in every project. Your records and current work carry on, and the assistant starts on an AI you already use in that project. → [What changes and how to go back](docs/guide/upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant)
-
-IAMCEO is a pair of native apps for Mac and iPhone, in English and Korean (Settings → General → Language). iPad and the web are not supported. The team can also write its reports and decision cards in English (Settings → General → Report language).
+**Keep using the AI subscription you already have.** You only need to be signed in to one of Claude Code, Codex or Gemini. There is no separate API key to create.
 
 ## Install
+
+IAMCEO is a pair of native apps for Mac and iPhone, in English and Korean (Settings → General → Language). iPad and the web are not supported. The team can also write its reports and decision cards in English (Settings → General → Report language).
 
 ```sh
 brew install --cask yehsung/tap/iamceo
@@ -45,6 +49,8 @@ Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh 
 **Requires** an Apple Silicon Mac on macOS 14+ and one AI, installed and signed in: [Claude Code](https://claude.com/claude-code), the [Codex CLI](https://github.com/openai/codex) or, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started). HQ and the PM start on the one you can use on this Mac; if you have several, Claude Code comes first. Each CLI runs under your own account and its usage limits, and what you write, plus the file contents a job needs, goes to the company behind the AI you chose. In a new project the assistant uses Gemini (the Antigravity CLI) by default. If Gemini isn't ready to use, the same AI as the PM is selected instead. You choose when you create the project and can switch later.
 
 **Know this before you start:** by default, the assistant, PM and staff run commands without stopping at approval prompts (Claude Code in `bypassPermissions` mode, Codex with approvals and its sandbox bypassed, the Antigravity CLI with `--dangerously-skip-permissions`). The first time you start on a Mac you choose one of three — don't ask (the default choice), ask only when risky, or ask every time — and you can change it later in Settings. What the server enforces and what is only a promise is in [Who decides](#who-decides); the trust model is in [Security](docs/security.en.md).
+
+**Updating from a version without the assistant?** From 0.4.0 you work with the assistant in every project. Your records and current work carry on, and the assistant starts on an AI you already use in that project. → [What changes and how to go back](docs/guide/upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant)
 
 ## Quick start
 
@@ -66,7 +72,7 @@ Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh 
 - **Mac:** works. Turn on **Mac notifications** in the Mac app's Settings.
 - **iPhone:** works with the App Store app. Only Apple's push service (APNs) can wake an iPhone, and only the developer holds the push key for the App Store app, so when your Mac has no key of its own, your server hands each notification to a small **notification relay** run by the developer, which sends it to Apple. The relay receives only the push token, the notification type (for a tool approval, a fixed category such as "delete" or "push"; for a new version of an AI tool, its name and version; when the assistant's AI changes, a category such as "switched" or "returned" and the names of the two AIs), the text language, random IDs and an expiry time — never your chats, commands or file names — and does not store them → [Privacy](PRIVACY.md); its code and how it is run → [relay/README.md](relay/README.md). Your Mac contacts the relay only once you turn on notifications on an iPhone. To turn the relay off, put `"pushRelay": false` in `~/.iamceo/config.json` and restart the server (the App Store app then gets no iPhone notifications). An iPhone app you build yourself can use your own key instead; a Mac with a key never uses the relay → [native guide](native/README.md#iphone-apns-and-signing).
 - **Widgets:** see your Mac's state, current work and AI limits on the iPhone Lock Screen and Home Screen → [Widgets](docs/guide/iphone.en.md#widgets--lock-screen-034-and-later)
-- **The relay is a free, best-effort service.** There is no uptime guarantee, and its limits (currently 200 notifications a day per iPhone and 300 per Mac) may change; changes and any shutdown will be announced on GitHub in advance. Notifications are a nudge: the Inbox and the chat remain the record.
+- **The relay is run by the developer on a best-effort basis.** There is no uptime guarantee, and its limits (currently 200 notifications a day per iPhone and 300 per Mac) may change; changes and any shutdown will be announced on GitHub in advance. Notifications are a nudge: the Inbox and the chat remain the record.
 
 ### User guides
 
@@ -188,7 +194,7 @@ flowchart LR
 
 | Job | What does it | What you get |
 |---|---|---|
-| The AI and its coding tools | The official [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/docs/getting-started) | Your own subscription and sign-in. No API key, no fee added by IAMCEO, and new CLI features arrive as soon as the CLI ships them. |
+| The AI and its coding tools | The official [Claude Code](https://claude.com/claude-code), [Codex CLI](https://github.com/openai/codex) and [Antigravity CLI](https://antigravity.google/docs/getting-started) | The AI subscription and sign-in you already have, with no separate API key to create. New CLI features arrive as soon as the CLI ships them. |
 | Holding terminals | [herdr-core](https://github.com/herdrdev/herdr-core) | Sessions stay alive when you close the app or restart the server, so work goes on. |
 | Talking to the agents | The [MCP](https://modelcontextprotocol.io) standard | Reports and requests arrive as tool calls, so everything is recorded. |
 | Server and data | [Bun](https://bun.sh) and SQLite | No database server to install. Your data sits in one folder on your Mac (`~/.iamceo`: a SQLite database and the attachments), and the server makes a verified backup of it once a day. Only one runtime package. |
@@ -248,7 +254,7 @@ The steps for signing, notarizing and publishing the apps are in the [release pr
 
 ## Thanks
 
-IAMCEO stands on good tools. [herdr-core](https://github.com/herdrdev/herdr-core) (Apache-2.0) keeps the terminals alive, [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT) renders them, and [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) carries out the team's web work. Notices for every bundled open-source component are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+IAMCEO stands on good tools. [herdr-core](https://github.com/herdrdev/herdr-core) (Apache-2.0) keeps the terminals alive, [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT) renders them, and [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) carries out the team's web work. Notices for every bundled third-party component are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## License
 

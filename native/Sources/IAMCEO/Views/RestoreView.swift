@@ -35,7 +35,7 @@ struct RestoreView: View {
     }
 
     var body: some View {
-        CESheet(model.picked == nil ? String(localized: "지난 지시") : String(localized: "이 지시 전으로"), subtitle: name, icon: "clock.arrow.circlepath", width: 560) {
+        CESheet(model.picked == nil ? String(localized: "지난 지시") : String(localized: "이 지시 전으로 되돌리기"), subtitle: name, icon: "clock.arrow.circlepath", width: 560) {
             VStack(alignment: .leading, spacing: 14) {
                 if let failure = model.failure { InlineNotice(title: failure) }
                 if let picked = model.picked { planBody(picked) } else { list }
@@ -146,7 +146,7 @@ private struct CheckpointRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            Button("이 지시 전으로", action: onPick).ceSecondaryButton().controlSize(.small).fixedSize().disabled(!item.canRestore || locked)
+            Button("되돌리기", action: onPick).accessibilityLabel("이 지시 전으로 되돌리기").ceSecondaryButton().controlSize(.small).fixedSize().disabled(!item.canRestore || locked)
         }
         .padding(.vertical, 8)
     }

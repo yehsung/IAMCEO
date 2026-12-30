@@ -82,8 +82,11 @@ struct SiteLoginBrowserView: View {
             topBar
             Divider().overlay(CE.wash.opacity(0.1))
             screen
-            Divider().overlay(CE.wash.opacity(0.1))
-            bottomBar
+            // 닫힌 화면에서 할 일은 가운데의 단추뿐이다. 확인한 결과가 있을 때만 아래 줄을 둔다.
+            if !viewer.closed || showsResult {
+                Divider().overlay(CE.wash.opacity(0.1))
+                bottomBar
+            }
         }
         .background { CESheetBackground().ignoresSafeArea() }
         .overlay { if covered { CESheetBackground().ignoresSafeArea().accessibilityHidden(true) } }
@@ -242,7 +245,7 @@ struct SiteLoginBrowserView: View {
         VStack(spacing: 14) {
             if busy { ProgressView() }
             Text(text).font(CEFont.body).foregroundStyle(CE.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            if let action { Button(action) { zoom = 1; pan = .zero; viewer.restart() }.ceSecondaryButton().disabled(!connected) }
+            if let action { Button(action) { zoom = 1; pan = .zero; viewer.restart() }.ceProminentButton().disabled(!connected).layoutProbe("site-login.browser.restart") }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -251,6 +254,8 @@ struct SiteLoginBrowserView: View {
 
     // MARK: 아래 줄
 
+    private var refusal: String? { if checking, case .refused(let why)? = model.notice { why } else { nil } }
+    private var showsResult: Bool { checking && (model.stage == .unsure || model.stage == .working && model.line != nil) || refusal != nil }
     private var bottomBar: some View {
         VStack(alignment: .leading, spacing: 10) {
             if checking, model.stage == .unsure { result }
@@ -259,14 +264,16 @@ struct SiteLoginBrowserView: View {
             else if let dialog = viewer.frame?.dialog, viewer.link == .live { dialogPanel(dialog.text) }
             else {
                 if let hint = viewer.hint { SiteLoginLineView(line: .init(tone: hint == .returned ? .plain : .warning, text: hint.text)) }
-                else if checking, case .refused(let why)? = model.notice { SiteLoginLineView(line: .init(tone: .failure, text: why)) }
-                if viewer.frame?.app == true {
+                else if let refusal { SiteLoginLineView(line: .init(tone: .failure, text: refusal)) }
+                if viewer.frame?.app == true, !viewer.closed {
                     SiteLoginLineView(line: .init(tone: .warning, text: String(localized: "사이트가 다른 앱을 열려고 해서 막았어요. 앱이 필요하면 카드의 '다른 방법'에서 로그인 창을 열어 Mac에서 로그인해 주세요")))
                         .layoutProbe("site-login.browser.app")
                 }
-                if viewer.frame?.form == true { formShortcut }
-                entry
-                keys
+                if !viewer.closed {
+                    if viewer.frame?.form == true { formShortcut }
+                    entry
+                    keys
+                }
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -339,9 +346,9 @@ struct SiteLoginBrowserView: View {
             HStack(spacing: 6) {
                 Group {
                     if viewer.hidden {
-                        SecureField("비밀번호 칸을 누른 뒤 입력", text: $viewer.text, prompt: Text("비밀번호 칸을 누른 뒤 입력")).textContentType(.password)
+                        SecureField(viewer.prompt, text: $viewer.text, prompt: Text(viewer.prompt).foregroundStyle(CE.ink3)).textContentType(.password)
                     } else {
-                        TextField("칸을 누른 뒤 여기에 입력", text: $viewer.text, prompt: Text("칸을 누른 뒤 여기에 입력"))
+                        TextField(viewer.prompt, text: $viewer.text, prompt: Text(viewer.prompt).foregroundStyle(CE.ink3))
                     }
                 }
                 .focused($typing)

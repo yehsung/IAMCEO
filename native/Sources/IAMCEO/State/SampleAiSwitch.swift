@@ -60,11 +60,11 @@ enum SampleAiSwitch: String, CaseIterable, Sendable {
         case .switched, .quiet, .returning:
             return Self.message(Self.switchedText("claude", at: at, language: language), event: "switched", to: "claude", alert: "ring")
         case .asking:
-            return Self.message(t("Gemini 사용 한도가 찼어요. \(at)에 풀리는데, 그때까지 Claude로 답할까요? 대화와 진행 상황이 Anthropic으로 전송되고, Claude 사용 한도를 함께 써요. 다음부터는 묻지 않고 바꾸고, 설정에서 끌 수 있어요.",
+            return Self.message(t("Gemini 사용 한도가 찼어요. \(at)에 풀리는데, 그때까지 Claude로 답할까요? 대화와 진행 상황이 Anthropic으로 전송되고, Claude 사용 한도를 함께 써요. 다음부터는 묻지 않고 자동으로 바꿔요. 설정에서 끌 수 있어요.",
                                   "Gemini reached its usage limit, which resets on \(at). Should I answer with Claude until then? Your chat and project progress would be sent to Anthropic, and your Claude usage limit would be shared. Next time I'll switch without asking. You can turn that off in Settings."),
                                 event: "ask", alert: "ring", decision: Self.decisionID)
         case .askingMany:
-            return Self.message(t("Gemini 사용 한도가 찼어요. \(at)에 풀리는데, 그때까지 다른 AI로 답할까요? 대화와 진행 상황이 그 AI를 만든 회사로 전송되고, 그 AI의 사용 한도를 함께 써요. 다음부터는 묻지 않고 바꾸고, 설정에서 끌 수 있어요.",
+            return Self.message(t("Gemini 사용 한도가 찼어요. \(at)에 풀리는데, 그때까지 다른 AI로 답할까요? 대화와 진행 상황이 그 AI를 만든 회사로 전송되고, 그 AI의 사용 한도를 함께 써요. 다음부터는 묻지 않고 자동으로 바꿔요. 설정에서 끌 수 있어요.",
                                   "Gemini reached its usage limit, which resets on \(at). Should I answer with another AI until then? Your chat and project progress would be sent to the company that makes it, and its usage limit would be shared. Next time I'll switch without asking. You can turn that off in Settings."),
                                 event: "ask", alert: "ring", decision: Self.decisionID)
         case .waiting:

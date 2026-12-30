@@ -54,13 +54,13 @@ enum RequestItemsText {
 
     static func state(_ state: RequestItemState) -> String {
         switch state {
-        case .done: String(localized: "request.item.done", defaultValue: "끝")
+        case .done: String(localized: "request.item.done", defaultValue: "완료")
         case .answered: String(localized: "request.item.answered", defaultValue: "답함")
         case .notDone: String(localized: "못 함")
-        case .open, .unknown: String(localized: "아직")
+        case .open, .unknown: String(localized: "request.item.open", defaultValue: "대기")
         }
     }
-    /// 이름 옆의 상태: '끝', '끝 · PM이 확인', '못 함 · 메일 연결'(못 한 것만 누구인지 함께).
+    /// 이름 옆의 상태: '완료', '완료 · PM이 확인', '못 함 · 메일 연결'(못 한 것만 누구인지 함께).
     static func stateLine(_ item: RequestItem) -> String {
         [state(item.state), item.via == "pm" && item.state != .open && item.state != .unknown ? checkedByPM : nil,
          item.state == .notDone && !item.members.isEmpty ? item.members.joined(separator: ", ") : nil].compactMap { $0 }.joined(separator: " · ")
@@ -355,7 +355,14 @@ struct RequestItemsContent: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).font(small).foregroundStyle(CE.ink3).fixedSize()
+        // 두 이름표 가운데 긴 쪽만큼 자리를 잡는다: 하신 말이 없는 항목의 결과도 다른 항목과 같은 자리에서 시작한다.
+        ZStack(alignment: .leading) {
+            if !typeSize.isAccessibilitySize {
+                ForEach([RequestItemsText.ownerWords, RequestItemsText.result], id: \.self) { Text($0).hidden().accessibilityHidden(true) }
+            }
+            Text(text).foregroundStyle(CE.ink3)
+        }
+        .font(small).fixedSize()
     }
 
     /// 하신 말은 두 줄까지. 누르면 전부와 원문으로 가기가 나온다.

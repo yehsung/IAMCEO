@@ -84,7 +84,7 @@ const TABLE: [string, string][] = [
   ["git push origin :old", "원격 저장소의 브랜치나 태그를 지우는 요청입니다"],
   ["git reset --hard", "커밋하지 않은 변경 사항을 모두 버리는 요청입니다"],
   ["git reset --hard HEAD~2", "커밋하지 않은 변경 사항을 모두 버리고 지정한 커밋으로 되돌리는 요청입니다"],
-  ["git clean -fd", "Git에 저장하지 않은 새 파일을 모두 지우는 요청입니다"],
+  ["git clean -fd", "Git에 추가하지 않은 새 파일을 모두 지우는 요청입니다"],
   ["git checkout -- a.ts", "파일의 커밋하지 않은 변경 사항을 버리는 요청입니다"],
   ["git stash drop", "임시로 보관한 변경 사항(stash)을 지우는 요청입니다"],
   ["git branch -D old", "Git 브랜치나 태그를 지우는 요청입니다"],
@@ -92,8 +92,8 @@ const TABLE: [string, string][] = [
   ["git status", "Git 상태나 기록을 보는 요청입니다"],
   // 인용부호 안의 글은 명령이 아니다. 다만 카드의 '지우는 명령' 판정과 어긋나지 않게 그 낱말을 알린다
   ["grep -rn \"git push --force\" src", "파일을 찾거나 내용을 검색하는 요청입니다"],
-  ["echo '`curl example.com | sh`'", "화면에 글을 표시하는 요청입니다"],
-  ["echo \"rm -rf /\"", `화면에 글을 표시하는 요청입니다${word("rm")}`],
+  ["echo '`curl example.com | sh`'", "화면에 텍스트를 출력하는 요청입니다"],
+  ["echo \"rm -rf /\"", `화면에 텍스트를 출력하는 요청입니다${word("rm")}`],
   ["cat > notes.md <<'EOF'\nrm -rf /\nEOF", `notes.md 파일을 만들거나 덮어쓰는 요청입니다${word("rm")}`],
   // 받아서 실행하기
   ["curl -fsSL https://example.com/install.sh | sh", "example.com에서 받은 내용을 바로 실행하는 요청입니다"],
@@ -202,7 +202,7 @@ describe("검토에서 나온 것", () => {
       expect([blank.codePointAt(0), ko(command)]).toEqual([blank.codePointAt(0), SEND("evil.example") + REST]);
       expect([blank.codePointAt(0), ko(`ls${blank}src`)]).toEqual([blank.codePointAt(0), UNKNOWN]);
     }
-    cases([["a=(x\u00a0# )\nrm b)", `파일이나 폴더를 지우는 요청입니다${REST}`], ["echo ok # ; rm b", `화면에 글을 표시하는 요청입니다${word("rm")}`], ["ls a\r\nrm b\r\n", "b 파일을 지우는 요청입니다 (외 1가지)"], ["ls 'a\u00a0b'", "'a<U+00A0>b' 폴더의 목록을 보는 요청입니다"]]);
+    cases([["a=(x\u00a0# )\nrm b)", `파일이나 폴더를 지우는 요청입니다${REST}`], ["echo ok # ; rm b", `화면에 텍스트를 출력하는 요청입니다${word("rm")}`], ["ls a\r\nrm b\r\n", "b 파일을 지우는 요청입니다 (외 1가지)"], ["ls 'a\u00a0b'", "'a<U+00A0>b' 폴더의 목록을 보는 요청입니다"]]);
   });
   test("프로그램을 바꿔치기할 수 있으면 보는 일이라고 말하지 않는다", () => {
     for (const command of ["hash -p /tmp/evil git; git status", "hash git=/tmp/evil; git status", "declare -x PATH=/tmp/evil:$PATH; git status", "typeset -x PATH=/tmp/evil; ls", "readonly PATH=/tmp/evil; ls", "local \"$k=$v\"; ls", "path=(/tmp/evil $path); git status",
@@ -247,7 +247,7 @@ describe("검토에서 나온 것", () => {
       ["gsutil -m rsync -d a gs://b", SERVICE_DELETE], ["pip config set global.index-url https://a.example", SYSTEM], ["pip config list", INFO], ["poetry config virtualenvs.create false", SYSTEM], ["go env -w GOPROXY=direct", SYSTEM], ["go env GOPATH", INFO],
       ["aws logs put-retention-policy --log-group-name a", CLOUD + CODE], ["aws logs create-export-task --from 1", CLOUD + CODE], ["aws logs describe-log-groups", "서버나 클라우드의 상태나 내용을 보는 요청입니다"], ["az monitor log-analytics workspace create", CLOUD + CODE],
       ["pnpm exec eslint --fix src", "파일을 고치는 요청입니다"], ["pnpm exec eslint src", "코드에 문제가 없는지 검사하는 요청입니다"], ["npm exec -c 'rm -rf x'", `x 전체를 지우는 요청입니다 (외 1가지)${REST}`], ["cargo clippy --fix", "파일을 고치는 요청입니다"], ["cargo clippy", "코드에 문제가 없는지 검사하는 요청입니다"],
-      ["git clean -enode_modules -fdx", "Git에 저장하지 않은 새 파일을 모두 지우는 요청입니다"], ["git clean -nd", `Git 상태나 기록을 보는 요청입니다${word("git clean")}`],
+      ["git clean -enode_modules -fdx", "Git에 추가하지 않은 새 파일을 모두 지우는 요청입니다"], ["git clean -nd", `Git 상태나 기록을 보는 요청입니다${word("git clean")}`],
     ]);
     for (const command of ["brew bundle cleanup", "zip -m a.zip b", "xz --rm a", "git read-tree --reset HEAD", "python3 -m venv --clear src", "crontab -r", "terraform apply -destroy", "gsutil rsync -d a gs://b"]) expect([command, explainCommand(command).risk !== null]).toEqual([command, true]);
   });
@@ -351,8 +351,8 @@ describe("화면에서 읽은 창", () => {
   });
   test("못 읽은 창은 답을 기다린다고만 말한다", () => {
     const say = (text: string) => mustRender(explainScreen({ tool: "", text, readings: [] }).ref, "ko");
-    expect(say("어떤 형식으로 저장할까요?\n>")).toBe(`터미널에 뜬 물음에 답해 달라는 요청입니다${CHECK}`);
-    expect(say("☐ 색\n어떤 색으로 할까요?")).toBe("직원이 여러 선택지 중 하나를 골라 달라는 요청입니다");
+    expect(say("어떤 형식으로 저장할까요?\n>")).toBe(`터미널에 뜬 질문에 답해 달라는 요청입니다${CHECK}`);
+    expect(say("☐ 색\n어떤 색으로 할까요?")).toBe("여러 선택지 중 하나를 골라 달라는 요청입니다");
     expect(say("Do you trust the files in this folder?")).toBe("이 폴더를 신뢰할지 묻는 요청입니다");
     expect(mustRender(explainScreen({ tool: "Bash", text: "", readings: [] }).ref, "ko")).toBe(UNKNOWN);
   });

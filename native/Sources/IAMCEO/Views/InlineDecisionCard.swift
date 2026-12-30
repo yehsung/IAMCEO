@@ -14,10 +14,10 @@ import SwiftUI
 /// 화면 글자 한곳.
 enum InlineDecisionText {
     static var openInInbox: String { String(localized: "결재함에서 보기") }
-    static var seeDetail: String { String(localized: "자세히 보기 · 메모로 답하기") }
+    static var seeDetail: String { String(localized: "자세히 보기 · 메모 남기기") }
     static var otherAnswers: String { String(localized: "다른 답") }
     static func confirm(_ label: String) -> String { String(localized: "'\(label)'\(particleRo(label)) 결정") }
-    static var answerWithMemo: String { String(localized: "메모로 답하기") }
+    static var answerWithMemo: String { String(localized: "메모 남기기") }
     /// 경고 한 줄. 모든 카드가 고른 뒤 확인 막대를 한 번 더 누르므로, 위험한 결재만 다르게 다룬다고 읽히는 말('고른 뒤 한 번 더 확인해요')은 쓰지 않는다.
     static var irreversible: String { String(localized: "되돌리기 어려운 결정일 수 있어요.") }
     static var byOwnerWordsHelp: String { String(localized: "비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다") }
@@ -447,7 +447,7 @@ struct InlineDecisionCard: View {
     /// 두 번째 단계: 같은 자리의 단추가 '…로 결정'과 '취소'로 바뀐다. 처음 누름에는 아무것도 보내지 않는다.
     @ViewBuilder private func phoneConfirm(_ option: DecisionOption) -> some View {
         HeldConfirmButton { Task { await submit(option) } } label: {
-            if busy { ProgressView().tint(CE.onAccent) }
+            if busy { CEButtonSpinner() }
             else { Text(InlineDecisionText.confirm(option.label)) }
         }
         .buttonStyle(DecisionPillStyle(filled: true))
@@ -789,7 +789,7 @@ private struct InlineDecisionFoldedLine: View {
     }
 }
 
-/// 카드 아래 줄의 '메모로 답하기': Mac 깔끔은 조용한 단추(28), 다른 테마는 글.
+/// 카드 아래 줄의 '메모 남기기': Mac 깔끔은 조용한 단추(28), 다른 테마는 글.
 private struct MemoAnswerButton: ViewModifier {
     func body(content: Content) -> some View {
         if CE.macClean { content.buttonStyle(SecretaryPillStyle()) } else { content }
@@ -886,9 +886,9 @@ struct DecisionPillStyle: ButtonStyle {
             .fixedSize(horizontal: oneLine, vertical: false)
             .padding(.horizontal, 14).padding(.vertical, 7)
             .frame(maxWidth: .infinity, minHeight: 40)
-            .foregroundStyle(filled ? CE.onAccent : CE.ink)
-            .background(filled ? CE.accentFill : CE.style.dark ? CE.wash.opacity(0.1) : CE.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .opacity(enabled ? configuration.isPressed ? 0.7 : 1 : 0.45)
+            .foregroundStyle(filled || !enabled && CE.borderless ? CE.filledInk(enabled: enabled) : CE.ink)
+            .background(filled || !enabled && CE.borderless ? CE.filledFill(enabled: enabled) : CE.style.dark ? CE.wash.opacity(0.1) : CE.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(enabled && configuration.isPressed ? 0.7 : CE.filledOpacity(enabled: enabled, dimmed: 0.45))
             .scaleEffect(configuration.isPressed && !(isMac && reduceMotion) ? 0.98 : 1)
             .animation(.spring(duration: 0.25), value: configuration.isPressed)
             // 보이는 높이는 40, 누르는 자리는 44.

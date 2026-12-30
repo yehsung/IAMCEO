@@ -36,7 +36,7 @@ describe("목록", () => {
     ok(t.work, "mv", "old name.ts", "새 이름.ts");
     const before = gitState(t.work), changes = reader(t);
     const sources = await changes.sources(t.project.id);
-    expect(sources).toEqual([{ id: "project", kind: "shared", memberId: null, title: "프로젝트 전체의 변경", scopes: ["open"], branch: "main", base: null, workingMembers: [] }]);
+    expect(sources).toEqual([{ id: "project", kind: "shared", memberId: null, title: "프로젝트 전체의 변경 사항", scopes: ["open"], branch: "main", base: null, workingMembers: [] }]);
     const set = await changes.set(t.project.id, "project");
     expect(set).toMatchObject({ scope: "open", total: 7, truncated: false, commits: [], reviews: [] });
     expect(pick(set, "src/pay.ts")).toEqual({ path: "src/pay.ts", status: "modified", added: 2, removed: 1, kind: "text", risks: [], uncommitted: true, oldBytes: 6, newBytes: 8 });

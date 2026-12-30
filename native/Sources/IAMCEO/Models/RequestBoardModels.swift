@@ -69,6 +69,22 @@ extension OwnerRequestLink {
     }
 }
 
+/// 0.5.1 막힌 일을 바로 푸는 자리(서버 RequestUnblock). 막고 있는 열린 카드가 하나로 분명할 때만 온다.
+struct RequestUnblock: Codable, Sendable, Equatable {
+    enum Kind: String, Codable, Sendable { case decision, siteLogin = "site_login" }
+    var kind: Kind = .decision
+    /// 열린 결재의 id. 사이트 로그인도 결재함의 카드다.
+    var decisionId: String
+
+    init(kind: Kind = .decision, decisionId: String) { self.kind = kind; self.decisionId = decisionId }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: RequestKey.self)
+        decisionId = try c.decode(String.self, forKey: RequestKey("decisionId"))
+        // 모르는 갈래도 가는 곳은 같은 카드라 결재로 본다.
+        kind = c.lenient(Kind.self, forKey: RequestKey("kind")) ?? .decision
+    }
+}
+
 /// 요청판의 한 줄(서버 OwnerRequest). 비서가 request 도구로 PM 에게 넘긴 대표 요청 하나다.
 struct OwnerRequest: Codable, Sendable, Equatable, Identifiable {
     var id = ""
@@ -110,6 +126,8 @@ struct OwnerRequest: Codable, Sendable, Equatable, Identifiable {
     var tasks: [RequestTask]? = nil
     /// 0.5.1: tasks 가 모두 답을 받았는데 아직 일로 나누지 않은 말의 수.
     var tasksRest = 0
+    /// 0.5.1: 막힌 일을 바로 푸는 자리. 옛 서버와 분명하지 않은 막힘에는 없다.
+    var unblock: RequestUnblock? = nil
 }
 extension OwnerRequest {
     init(from decoder: Decoder) throws {
@@ -141,6 +159,7 @@ extension OwnerRequest {
         // 하나라도 읽지 못하면 통째로 없는 것으로 본다. 한 줄만 말없이 빠지면 시킨 일이 사라진 것처럼 보인다.
         tasks = RequestTask.ordered(c.lenient([RequestTask].self, forKey: RequestKey("tasks")))
         tasksRest = max(0, c.lenient(Int.self, forKey: RequestKey("tasksRest")) ?? 0)
+        unblock = c.lenient(RequestUnblock.self, forKey: RequestKey("unblock"))
     }
 }
 
@@ -200,9 +219,9 @@ extension OwnerRequest {
         return out
     }
 
-    /// 걸린 시간(초). 열린 요청은 지금까지, 끝난 요청은 끝난 때까지. 시각을 못 읽으면 nil.
+    /// 걸린 시간(초). 열린 요청은 지금까지, 끝난 요청은 끝난 때까지. 막힌 요청은 막힌 때부터 센다(목록, 대화 카드, 과정이 모두 같다). 시각을 못 읽으면 nil.
     func elapsed(now: Date) -> TimeInterval? {
-        guard let created = parseISODate(createdAt) else { return nil }
+        guard let created = (stage == .blocked ? parseISODate(stageAt) : nil) ?? parseISODate(createdAt) else { return nil }
         let end = stage.isClosed ? (parseISODate(closedAt) ?? parseISODate(stageAt) ?? now) : now
         return max(0, end.timeIntervalSince(created))
     }

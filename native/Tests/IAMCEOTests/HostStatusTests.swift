@@ -339,14 +339,16 @@ import UIKit
         XCTAssertEqual(HostStatusText.keyWindows(.claude, [all], now: Self.now).count, 1, "없는 5시간 한도를 만들지 않는다")
     }
 
-    /// 30분 넘게 새로 읽지 못한 값에는 언제 것인지 붙는다. 초기화된 창의 시각은 셈하지 않는다.
-    func testOldLimitsSayWhenTheyWereRead() {
+    /// 5분 넘게 새로 읽지 못한 값에는 언제 것인지 붙는다. 초기화된 창의 시각은 셈하지 않는다.
+    func testOldLimitsSayWhenTheyWereRead() throws {
         func window(_ name: String, seen: String, resets: String = "2026-12-21T00:00:00.000Z") -> UsageLimitWindow {
             UsageLimitWindow(provider: "gemini", window: name, windowMinutes: nil, usedPct: 10, resetsAt: resets, observedAt: seen)
         }
         let fresh = window("gemini-5h", seen: "2026-12-20T09:30:00.000Z"), old = window("gemini-weekly", seen: "2026-12-20T07:50:00.000Z")
-        XCTAssertNil(HostStatusText.limitAge([fresh], now: Self.now))
-        XCTAssertEqual(HostStatusText.limitAge([fresh, old], now: Self.now), "2시간 전 기준")
+        let read = try XCTUnwrap(parseISODate(fresh.observedAt))
+        XCTAssertNil(HostStatusText.limitAge([fresh], now: read.addingTimeInterval(300))); XCTAssertEqual(HostStatusText.limitAge([fresh], now: read.addingTimeInterval(361)), "6분 전")
+        XCTAssertNil(HostStatusText.limitHint(window("gemini-5h", seen: fresh.observedAt), now: read)?.range(of: "기준"), "새 값에는 붙지 않는다")
+        XCTAssertEqual(HostStatusText.limitAge([fresh, old], now: Self.now), "2시간 전"); XCTAssertEqual(HostStatusText.limitAsOf([fresh, old], now: Self.now), "2시간 전 기준")
         XCTAssertTrue(HostStatusText.limitHint(old, now: Self.now)?.hasSuffix(" · 2시간 전 기준") == true)
         XCTAssertNil(HostStatusText.limitAge([fresh, window("gemini-weekly", seen: "2026-12-20T07:50:00.000Z", resets: "2026-12-20T09:00:00.000Z")], now: Self.now))
     }

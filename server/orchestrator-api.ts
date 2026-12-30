@@ -108,6 +108,8 @@ export interface OrchestratorApi {
   secretaryAi?(projectId: string): Promise<import("../shared/types.ts").SecretaryAiPick | null>;
   /** 0.5.0: 비서 AI 자동 전환의 버튼(POST /api/projects/:id/secretary/ai-switch). */
   pressSecretaryAiSwitch?(projectId: string, req: import("../shared/types.ts").SecretaryAiSwitchReq): Promise<import("../shared/types.ts").Project>;
+  /** 0.5.1: 상태 화면이 한도를 읽었다. Gemini 기록이 묵었으면 뒤에서 새로 읽는다(기다리지 않는다). */
+  refreshGeminiLimits?(): void;
   /** 0.4.0: secretaryAiState 의 마지막 답. 새로 읽지 않는다(http.ts 가 넣는다). */
   secretaryAiKnown?: ((cli: import("../shared/types.ts").CliProvider) => import("../shared/types.ts").SecretaryAiState | undefined) | null;
   /** 0.4.0: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts). */

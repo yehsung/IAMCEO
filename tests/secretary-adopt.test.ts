@@ -526,8 +526,8 @@ describe("T15·T29 첫 인사와 안내 카드", () => {
     const secretary = t.store.getSecretary("shop")!, hello = greeting(t.store, "shop")!;
     expect(hello).toMatchObject({ memberId: secretary.id, who: "가게 비서", mine: false, textCode: "chat.secretary_arrived" });
     expect(hello.channel).toBeUndefined();
-    expect(hello.body).toBe("안녕하세요, 이제부터 제가 말씀을 받을게요.\n하던 일은 그대로 이어지고 있어요. 답을 기다리는 결재가 1건 있어요.\n총괄과 나눈 대화는 이 글 위에 그대로 있어요. 총괄은 이제 PM으로 일을 나눠요.");
-    expect(greeting(t.store, "blog")!.body).toBe("안녕하세요, 이제부터 제가 말씀을 받을게요.\n하던 일은 그대로 이어지고 있어요.\n앞서 나눈 대화는 이 글 위에 그대로 있어요.");
+    expect(hello.body).toBe("안녕하세요, 이제부터 제가 말씀을 받을게요.\n하던 일은 그대로 이어지고 있어요. 답을 기다리는 결재가 1건 있어요.\n총괄과 나눈 대화는 이 메시지 위에 그대로 있어요. 총괄은 이제 PM으로 일을 나눠요.");
+    expect(greeting(t.store, "blog")!.body).toBe("안녕하세요, 이제부터 제가 말씀을 받을게요.\n하던 일은 그대로 이어지고 있어요.\n앞서 나눈 대화는 이 메시지 위에 그대로 있어요.");
     expect(adoptionOf(t.store, "empty")!.greetingId).toBeNull();
     expect(t.db.query("SELECT COUNT(*) AS n FROM messages WHERE project_id = 'empty'").get()).toEqual({ n: 0 });
     expect(push(t)).toEqual([]);
@@ -611,7 +611,7 @@ describe("T15·T29 첫 인사와 안내 카드", () => {
     t.store.patchProject("old", { archived: false });
     expect(t.one("old", "unarchive")).toBe(true);
     expect(adoptionOf(t.store, "old")).toMatchObject({ via: "unarchive", carried: [], backup: adoptionOf(t.store, "shop")!.backup });
-    expect(greeting(t.store, "old")!.body).toBe("안녕하세요, 이제부터 제가 말씀을 받을게요.\n보관해 두신 내용은 모두 그대로예요.\n총괄과 나눈 대화는 이 글 위에 그대로 있어요. 총괄은 이제 PM으로 일을 나눠요.");
+    expect(greeting(t.store, "old")!.body).toBe("안녕하세요, 이제부터 제가 말씀을 받을게요.\n보관해 두신 내용은 모두 그대로예요.\n총괄과 나눈 대화는 이 메시지 위에 그대로 있어요. 총괄은 이제 PM으로 일을 나눠요.");
     expect(secretaryIntroField(t.store)).toEqual({});
   });
 });

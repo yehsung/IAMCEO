@@ -343,7 +343,7 @@ struct PhonePairingSection: View {
                 .fixedSize(horizontal: false, vertical: true)
             Button { startScan() } label: {
                 HStack(spacing: 7) {
-                    if store.isPairing { ProgressView().tint(CE.onAccent) } else { Image(systemName: "qrcode.viewfinder") }
+                    if store.isPairing { CEButtonSpinner() } else { Image(systemName: "qrcode.viewfinder") }
                     Text(store.isPairing ? String(localized: "연결하는 중") : String(localized: "QR 스캔"))
                 }
                 .frame(maxWidth: .infinity)

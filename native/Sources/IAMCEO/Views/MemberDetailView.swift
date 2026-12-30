@@ -652,7 +652,7 @@ struct MemberDetailView: View {
     private func nowPlate(_ m: Member) -> some View {
         let decisions = store.decisions.filter { $0.status == "open" && $0.memberId == m.id }.count
         let report = LastReportInfo(m)
-        let reportedAt = parseISODate(m.nowAt)
+        let reportedAt = parseISODate(report.reportedAt)
         return DetailPlate {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1101,7 +1101,7 @@ struct MemberDetailView: View {
                 // A change that closes and reopens the session is confirmed first; a stored-only change applies directly.
                 Button { if reopens { confirmConfig = true } else { Task { await applyConfig(m) } } } label: {
                     HStack(spacing: 6) {
-                        if busy { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                        if busy { CEButtonSpinner().controlSize(.small) }
                         Text(busy ? "적용하는 중" : "변경 적용")
                     }
                 }

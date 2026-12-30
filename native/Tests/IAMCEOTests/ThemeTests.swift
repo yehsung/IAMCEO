@@ -410,6 +410,24 @@ final class ThemeTests: XCTestCase {
     }
     #endif
 
+    /// 꺼진 채운 단추('여기로 보내기' 등): 깔끔에서는 옅은 면에 읽히는 글로 그리고 통째로 흐리지 않는다. 다른 테마는 전처럼 흐린다.
+    func testDisabledFilledButtonsStayReadableInTheCleanTheme() throws {
+        for dark in [true, false] {
+            ThemeStore.shared.preview(.clean, dark: dark)
+            XCTAssertEqual(CE.filledOpacity(enabled: false, dimmed: 0.45), 1)
+            let (color, alpha) = try srgb(CE.filledFill(enabled: false)), ink = try srgb(CE.filledInk(enabled: false)).0
+            for under in [CE.bg, CE.palette.leadBubble] {
+                XCTAssertGreaterThanOrEqual(contrast(ink, over(color, alpha, try srgb(under).0)), 4.5, dark ? "어둡게" : "밝게")
+            }
+            XCTAssertEqual(CE.filledInk(enabled: true), CE.onAccent); XCTAssertEqual(CE.filledFill(enabled: true), CE.accentFill)
+        }
+        for id in ThemeID.allCases where id != .clean {
+            ThemeStore.shared.preview(id, dark: true)
+            XCTAssertEqual(CE.filledOpacity(enabled: false, dimmed: 0.45), 0.45, id.rawValue); XCTAssertEqual(CE.filledOpacity(enabled: true, dimmed: 0.45), 1)
+            XCTAssertEqual(CE.filledInk(enabled: false), CE.onAccent, id.rawValue); XCTAssertEqual(CE.filledFill(enabled: false), CE.accentFill, id.rawValue)
+        }
+    }
+
     func testStatusColoursKeepTheirMeaningInEveryThemeAndBrightness() throws {
         for (name, p, _) in themedPalettes() {
             let surfaces = [p.bg, p.surface, p.surfaceAlt, p.sidebar]

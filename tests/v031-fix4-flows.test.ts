@@ -115,7 +115,7 @@ describe("N1 팀장이 끝낸(reported) 요청의 취소", () => {
     const now = t.orch.ownerRequest(t.project.id, request.id);
     expect(now).toMatchObject({ stage: "reported", sourceMessageIds: [said.id], quote: "메뉴 페이지를 새로 만들어 주세요" });
     expect(now.amendedAt).toBeUndefined();
-    expect(ownerChat(t).some(m => m.body === "네, 덧붙인 일(「아 그리고 메뉴 사진도 바꿔 줘」)은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요.")).toBe(true);
+    expect(ownerChat(t).some(m => m.body === "네, 추가한 일(「아 그리고 메뉴 사진도 바꿔 줘」)은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요.")).toBe(true);
     expect(ownerChat(t).some(m => m.body.includes("멈추라고 전했어요"))).toBe(false);
     // 덧붙임이 없어졌으니 한 번 더 취소하라는 말은 예전처럼 되돌릴지 묻는다.
     const again = await say(t, "그것도 취소해");
@@ -175,7 +175,7 @@ describe("N1 팀장이 끝낸(reported) 요청의 취소", () => {
     const now = t.orch.ownerRequest(t.project.id, request.id);
     expect(now).toMatchObject({ stage: "reported", sourceMessageIds: [said.id, more.id], quote: "메뉴 페이지를 새로 만들어 주세요\n\n아 그리고 메뉴 사진도 바꿔 줘" });
     expect(now.amendedAt).toBeDefined();
-    expect(ownerChat(t).some(m => m.body === "네, 덧붙인 일 가운데 「글씨도 키워 줘」만 하지 않을게요. 나머지는 그대로 할게요.")).toBe(true);
+    expect(ownerChat(t).some(m => m.body === "네, 추가한 일 가운데 「글씨도 키워 줘」만 하지 않을게요. 나머지는 그대로 할게요.")).toBe(true);
     await endUntil(t, t.pm.id, () => t.runner.textsTo(t.pm.id).some(x => x.includes("메뉴 사진도 바꿔 줘")), "PM 이 남은 덧붙임을 받음");
     expect(t.runner.textsTo(t.pm.id).some(x => x.includes("글씨도 키워 줘"))).toBe(false);
   }, SLOW);
@@ -221,7 +221,7 @@ describe("N1 팀장이 끝낸(reported) 요청의 취소", () => {
     const stop = await say(t, "아니다, 취소해");
     expect((await tool(t, t.secretary, "request", { action: "cancel", request_id: request.id, source_message_ids: [stop.id], reply: "네." })).isError).toBeUndefined();
     expect(cancelled(t, request.id).at(-1)!.text).toContain(`하지 않을 덧붙임(#${deliveryId}): 비서 메모 "메뉴 사진도 새 것으로 바꾼다"`);
-    expect(ownerChat(t).some(m => m.body.startsWith("네, 덧붙인 일(「메뉴 사진도 새 것으로 바꾼다」)은 하지 않을게요."))).toBe(true);
+    expect(ownerChat(t).some(m => m.body.startsWith("네, 추가한 일(「메뉴 사진도 새 것으로 바꾼다」)은 하지 않을게요."))).toBe(true);
     expect(t.orch.ownerRequest(t.project.id, request.id)).toMatchObject({ stage: "reported", sourceMessageIds: [said.id] });
   }, SLOW);
 
@@ -455,7 +455,7 @@ describe("사소", () => {
     expect(codes).toContain("activity.news_reopened_skipped");
     expect(codes).not.toContain("activity.news_already_told");
     const line = t.store.listActivity(t.secretary.id, 500).find(a => a.textCode === "activity.news_reopened_skipped")!;
-    expect(line.text).toBe("다시 연 요청의 지난 '끝' 소식 1건은 비서에게 넣지 않았습니다(덧붙인 일을 하는 중)");
+    expect(line.text).toBe("다시 연 요청의 지난 '끝' 소식 1건은 비서에게 넣지 않았습니다(추가한 일을 하는 중)");
     expect(t.store.getDelivery(news[0]!.id)?.lastError ?? "").toContain("다시 연 요청의 지난 '끝' 소식 1건을 뺐습니다");
     expect(renderServerText(textRef("activity.news_reopened_skipped", { count: "2" }), "en")).toBe("Outdated 'done' updates for a reopened request, not passed to the assistant: 2 (the added work is still in progress)");
   }, SLOW);

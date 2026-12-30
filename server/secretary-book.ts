@@ -376,6 +376,14 @@ export class SecretaryBook {
       projectId, JSON.stringify(reportMessageIds)).map(r => r.id as string);
   }
 
+  /** 이 전달들(직원에게 넣은 지시, PM 에게 넣은 요청과 팀장의 보고)이 다루는 열린 요청. */
+  openRequestsOf(deliveryIds: readonly string[]): string[] {
+    if (!deliveryIds.length || !this.available()) return [];
+    return this.rows(`SELECT r.id FROM owner_requests r WHERE r.stage NOT IN ('done','dropped') AND (r.delivery_id IN (SELECT value FROM json_each(?1))
+      OR EXISTS (SELECT 1 FROM owner_request_links l WHERE l.request_id = r.id AND (l.delivery_id IN (SELECT value FROM json_each(?1))
+        OR l.report_message_id IN (SELECT d.ref_id FROM deliveries d WHERE d.id IN (SELECT value FROM json_each(?1)) AND d.kind = 'report' AND d.ref_type = 'message'))))`, JSON.stringify(deliveryIds)).map(r => r.id as string);
+  }
+
   /**
    * 팀장 지시를 요청에 잇는다. 다시 맡겼으면(받음·들어감·팀장 완료·막힘) '맡김'으로 돌린다. 진행 중이면 그대로 둔다.
    * 0.3.1(R2): 링크를 새로 넣었으면 단계가 그대로여도 updated_at 을 올린다(요청판 요약의 '바뀐 때'가 두 번째 지시도 잡게).

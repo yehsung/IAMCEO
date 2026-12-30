@@ -124,10 +124,14 @@ extension AppStore {
         guard let pm = secretaryPMID else { return false }
         return member.id.utf8.elementsEqual(pm.utf8)
     }
-    /// A13: 화면에 보일 직원 이름. 비서 모드의 PM 은 'PM'(저장된 이름 '학습 웹 총괄'은 그대로 두고 화면에서만), 그 밖은 저장된 이름.
-    func displayName(_ member: Member) -> String { isSecretaryPM(member) ? rankTitle(member) : member.name }
-    /// A13: 대화 카드의 보낸 이. 비서 모드의 팀 소식 칸(channel 'team')에 PM 이 쓴 글만 'PM'. 모드를 켜기 전의 총괄 글(채널 없음)은 그 이름 그대로다.
+    /// A13: 화면에 보일 직원 이름. 비서 모드의 PM 은 'PM'(저장된 이름 '학습 웹 총괄'은 그대로 두고 화면에서만), 비서는 '아잉이', 그 밖은 저장된 이름.
+    func displayName(_ member: Member) -> String {
+        if secretaryFront != nil, member.kind == frontKind { return SecretaryCharacter.name }
+        return isSecretaryPM(member) ? rankTitle(member) : member.name
+    }
+    /// A13: 대화 카드의 보낸 이. 비서 모드의 팀 소식 칸(channel 'team')에 PM 이 쓴 글만 'PM'. 모드를 켜기 전의 총괄 글(채널 없음)은 그 이름 그대로다. 비서가 쓴 글은 '아잉이'.
     func senderName(_ message: Message) -> String {
+        if secretaryFront != nil, Self.isSecretaryMessage(message, secretaryIDs: secretaryMemberIDs, members: members) { return SecretaryCharacter.name }
         guard projectSecretary != nil, message.isTeamChannel, let id = message.memberId, let pm = secretaryPMID,
               id.utf8.elementsEqual(pm.utf8) else { return message.who }
         return rankName("conductor", pm: true)

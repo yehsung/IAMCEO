@@ -160,7 +160,7 @@ struct TeamStartPanel: View {
                         }
                     } label: {
                         HStack(spacing: 6) {
-                            if busy { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                            if busy { CEButtonSpinner().controlSize(.small) }
                             Text(busy ? "시작하는 중" : withPM ? "비서와 PM 시작" : "총괄 시작")
                         }
                     }

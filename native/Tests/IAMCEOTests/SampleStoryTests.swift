@@ -30,6 +30,9 @@ final class SampleStoryTests: XCTestCase {
         XCTAssertEqual(store.selectedProjectID, project)
         XCTAssertTrue(store.chatFirst, "iPhone 은 아잉이 대화에서 시작한다")
         XCTAssertTrue(store.serverSecretaryChat); XCTAssertTrue(store.serverSecretaryCharacters)
+        // 0.5.1: 지금 서버처럼 '총괄'이 아니라 PM 이라고 부른다. 처음 안내 카드와 '바꾸지 못했다'는 띠는 뜨지 않는다.
+        XCTAssertTrue(store.serverSecretaryAlways); XCTAssertFalse(store.showsSecretaryIntro); XCTAssertNil(store.stalledPM)
+        XCTAssertEqual(store.shownProjectName, "고객 문의 자동화")
         XCTAssertEqual(store.openDecisions.map(\.id), [SampleStory.couponDecisionID, SampleSecretaryWorkspace.openDecisionID])
         XCTAssertEqual(store.todos.map(\.id), [SampleStory.todoID])
         XCTAssertEqual(store.files.count, 3); XCTAssertEqual(store.members.count, 7); XCTAssertEqual(store.work.count, 7)

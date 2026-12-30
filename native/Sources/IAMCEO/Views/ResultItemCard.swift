@@ -70,10 +70,10 @@ struct ResultItemCard<Mark: View>: View {
     private func row(_ item: MarkdownSections.Item) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.name).font(.ceSystem(size: size, weight: .semibold)).foregroundStyle(CE.ink)
+                KeptText(item.name).font(.ceSystem(size: size, weight: .semibold)).foregroundStyle(CE.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if !item.excerpt.isEmpty {
-                    Text(item.excerpt).font(.ceSystem(size: small)).foregroundStyle(CE.ink2).lineLimit(2)
+                    KeptText(item.excerpt).font(.ceSystem(size: small)).foregroundStyle(CE.ink2).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -137,7 +137,7 @@ struct ResultItemSheet: View {
             .layoutProbe("result.sheet.body")
         } footer: {
             if let item = shown.item {
-                let talk = Button("이 항목으로 대화") { reply(to: item) }
+                let talk = Button("이 내용으로 대화하기") { reply(to: item) }
                 // 시트의 아래 줄 앞에는 빈칸과 간격 8이 있다(DecisionItemsSendBar 와 같다).
                 if isMac { talk.ceProminentButton() } else { talk.buttonStyle(DecisionPillStyle(filled: true)).padding(.leading, -8).layoutPriority(1) }
             }

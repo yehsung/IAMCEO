@@ -329,10 +329,10 @@ test("비밀 값은 카드 맨 위에 적는다. 뒤의 커밋에서 지운 것�
   expect(t.gh.tip("main")).toBe(head(t.work));
   commit(t.work, { "k.ts": `const k = "${key}"\n` }, "열쇠"); commit(t.work, { "k.ts": "const k = env\n" }, "열쇠 뺌");
   const gone = await t.push();
-  expect([gone.detail.startsWith("지금 파일에는 없지만 이전 커밋이나 커밋 메시지에 비밀 값으로"), gone.change?.risks]).toEqual([true, ["secret"]]);
+  expect([gone.detail.startsWith("지금 파일에는 없지만 이전 커밋이나 커밋 메시지에 민감한 정보로"), gone.change?.risks]).toEqual([true, ["secret"]]);
   commit(t.work, { "k2.ts": `const k = "${key}"\n` }, "또");
   const still = await t.push();
-  expect([still.detail.startsWith("비밀 값으로 보이는 글이 들어 있습니다"), still.detail.includes(key)]).toEqual([true, false]);
+  expect([still.detail.startsWith("민감한 정보로 보이는 값이 들어 있습니다"), still.detail.includes(key)]).toEqual([true, false]);
 });
 
 test("비밀 값은 합치기 커밋에서 넣은 것과 커밋 메시지에 적은 것도 알아본다. 이미 GitHub 에 있던 것을 합친 것은 아니다", async () => {

@@ -165,7 +165,7 @@ describe("가리기", () => {
     const pending = tp.request(member, ask("curl -H 'X-Token: abcdefgh1234' https://e.example"));
     const card = store.listOpenToolPermissions()[0]!;
     expect(card.toolPermission).toMatchObject({ masked: 1, truncated: false });
-    expect(card.detail).toContain("민감 정보로 보이는 값 1곳은 가렸습니다.");
+    expect(card.detail).toContain("민감한 정보로 보이는 값 1곳은 가렸습니다.");
     await tp.answerCard(card.id, { choice: "allow" });
     expect(await pending).toMatchObject({ state: "allow" });
   });
@@ -423,7 +423,7 @@ describe("화면 카드", () => {
     // 못 읽은 창에는 '지우는 명령이 없다'고도 하지 않는다.
     const unread = open("c", { tool: null, command: null, readings: [] });
     expect(unread).not.toHaveProperty("deletes");
-    expect(said(unread)).toBe("터미널에 뜬 물음에 답해 달라는 요청입니다. 내용을 확인해 주세요");
+    expect(said(unread)).toBe("터미널에 뜬 질문에 답해 달라는 요청입니다. 내용을 확인해 주세요");
     // 다 보이지 않는 창에서는 이름을 말하지 않는다.
     expect(said(open("d", { command: "rm a.txt", truncated: true, denyOptions: [3] }))).toBe("파일이나 폴더를 지우는 요청입니다. 확인하지 못한 명령도 있으니 내용을 확인해 주세요");
   });

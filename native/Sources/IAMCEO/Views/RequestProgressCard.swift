@@ -128,7 +128,7 @@ struct RequestProgressCard: View {
                     Text(request.summary).font(RequestCardFont.title.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(2)
                 }
                 if blocked {
-                    if let line = RequestBoardText.closeLine(request) { Text(line).font(RequestCardFont.note).foregroundStyle(CE.ink2).lineLimit(3) }
+                    if let line = RequestBoardText.closeLine(request) { KeptText(line).font(RequestCardFont.note).foregroundStyle(CE.ink2).lineLimit(3) }
                 } else {
                     log(steps)
                 }
@@ -225,7 +225,7 @@ struct RequestProgressCard: View {
                     .layoutProbe("request.card.items.\(request.id)")
             }
             if let line = RequestBoardText.closeLine(request) {
-                Text(line).font(CEFont.secondary).foregroundStyle(request.stage == .blocked ? CE.danger : CE.ink2)
+                KeptText(line).font(CEFont.secondary).foregroundStyle(request.stage == .blocked ? CE.danger : CE.ink2)
                     .lineSpacing(CELeading.secondary).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }

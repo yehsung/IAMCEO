@@ -140,7 +140,8 @@ struct StatusLimitsCard: View {
             let status = statusValue(panel, store)
             // 값이 오기 전에도 지난번에 그린 만큼 자리를 두어, 아래의 컴퓨터가 밀려 내려가지 않는다.
             let rows = StatusLimits.rows(status, remembered: store.rememberedHostStatus())
-            let observed = status.flatMap(HostStatusText.limitsObservedAt).map { relativeTime($0) }
+            // 묵은 값은 그 줄이 언제 것인지 말한다. 그때는 가장 새 값의 시각을 머리에 또 적지 않는다.
+            let observed = rows.contains { HostStatusText.limitAge($0.windows) != nil } ? nil : status.flatMap(HostStatusText.limitsObservedAt).map { relativeTime($0) }
             HomeCard(title: String(localized: "AI 사용 한도"), meta: store.isDemo ? nil : observed,
                      links: store.isDemo ? [] : [HomeLink(title: String(localized: "계정·사용량")) { accounts = true }]) {
                 if rows.isEmpty {
@@ -169,13 +170,17 @@ struct StatusLimitRow: View {
     @State private var exact = LimitReset.sample
 
     var body: some View {
+        // 값이 그대로여도 '12분 전'은 분마다 흐른다.
+        let _ = MinuteClock.shared.minute
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(providerName(row.cli)).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                 if let plan { Text(plan).font(CEFont.meta).foregroundStyle(CE.ink2) }
                 if let age = HostStatusText.limitAge(row.windows) {
                     Spacer(minLength: 8)
-                    Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1)
+                    Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
+                        .accessibilityLabel(HostStatusText.limitAsOf(row.windows) ?? age)
+                        .layoutProbe("status.limit.age.\(row.cli)")
                 }
             }
             windows(row.windows)
@@ -390,6 +395,12 @@ extension HostStatus {
                               UsageLimitWindow(provider: "gemini", window: "gemini-weekly", windowMinutes: nil, usedPct: 37, resetsAt: later(110))]
             status.accounts.append(HostAccount(cli: "gemini", loggedIn: true, plan: "pro"))
         default: break
+        }
+        // `--limits-old <분>`: 첫 AI 의 한도를 그만큼 전에 읽은 것으로.
+        if let minutes = LaunchOptions.value(after: "--limits-old").flatMap(Double.init), let first = status.limits.first?.provider {
+            status.limits = status.limits.map { window in
+                var next = window; next.observedAt = later((window.provider == first ? -minutes : 0) / 60 - 1.0 / 60); return next
+            }
         }
         // `--link bad|offline|upstream`: 서버 Mac 의 인터넷이 나쁠 때.
         if let state = LaunchOptions.value(after: "--link") { status.link = HostLink(state: state) }

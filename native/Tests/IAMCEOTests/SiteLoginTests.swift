@@ -419,7 +419,71 @@ final class SiteLoginTests: XCTestCase {
         await server.failFrame(APIError(status: 409, message: "닫힘", code: "site_login_gone"))
         viewer.restart(); await viewer.run(server, width: 390, height: 600)
         views = await server.views
-        XCTAssertEqual(views, 2); XCTAssertEqual(viewer.link, .ended(APIError(status: 409, message: "닫힘", code: "site_login_gone").localizedDescription))
+        XCTAssertEqual(views, 2); XCTAssertEqual(viewer.link, .ended("시간이 지나 화면을 닫았어요. 다시 시작해 주세요"))
+    }
+
+    /// 닫힌 화면에는 '다시 시작' 하나만 남는다: 입력칸과 키를 그리지 않고, 적던 글도 남기지 않는다.
+    func testAClosedViewerTakesNoInput() async {
+        let server = FakeSiteLogin(state()), viewer = SiteLoginViewer(model: SiteLoginModel(id: "d", card: card))
+        XCTAssertFalse(viewer.closed)
+        await server.show(SiteLoginFrame(seq: 1, origin: "https://go.example.kr", host: "go.example.kr"))
+        let run = Task { await viewer.run(server, width: 390, height: 600) }
+        _ = await pollUntil("화면") { viewer.link == .live }
+        XCTAssertFalse(viewer.closed)
+        viewer.text = "pw"
+        await server.failFrame(APIError(status: 409, message: "", code: "site_login_gone"))
+        await run.value
+        XCTAssertTrue(viewer.closed); XCTAssertEqual(viewer.text, ""); XCTAssertFalse(viewer.canEnter)
+        viewer.restart()
+        XCTAssertFalse(viewer.closed)
+        // 다른 까닭은 서버의 글 그대로다.
+        let other = APIError(status: 409, message: "", code: "site_login_no_answer")
+        XCTAssertEqual(SiteLoginText.ended(other), other.localizedDescription)
+    }
+
+    /// 아이디 칸을 눌렀는데 가려져 있으면 적기 전에 눈 버튼부터 알린다. 가린 글은 여전히 비밀번호 칸에만 간다.
+    func testThePromptTellsToRevealBeforeAnIDField() async {
+        let server = FakeSiteLogin(state()), viewer = SiteLoginViewer(model: SiteLoginModel(id: "d", card: card)), origin = "https://go.example.kr"
+        XCTAssertEqual(viewer.prompt, "비밀번호 칸을 누른 뒤 입력"); XCTAssertFalse(viewer.needsReveal)
+        await server.show(SiteLoginFrame(seq: 1, origin: origin, host: "go.example.kr", focus: .init(origin: origin, password: false)))
+        let run = Task { await viewer.run(server, width: 390, height: 600) }
+        defer { run.cancel() }
+        _ = await pollUntil("아이디 칸") { viewer.frame?.seq == 1 }
+        XCTAssertTrue(viewer.needsReveal); XCTAssertEqual(viewer.prompt, "눈 버튼을 누른 뒤 입력")
+        viewer.hidden = false
+        XCTAssertFalse(viewer.needsReveal); XCTAssertEqual(viewer.prompt, "칸을 누른 뒤 여기에 입력")
+        await server.show(SiteLoginFrame(seq: 2, origin: origin, host: "go.example.kr", focus: .init(origin: origin, password: true)))
+        _ = await pollUntil("비밀번호 칸") { viewer.frame?.seq == 2 }
+        XCTAssertFalse(viewer.needsReveal); XCTAssertEqual(viewer.prompt, "비밀번호 칸을 누른 뒤 입력")
+    }
+
+    // MARK: 닫힌 까닭
+
+    private func closed(_ change: (inout [String: Any]) -> Void = { _ in }) throws -> Decision {
+        var value: [String: Any] = ["id": "d", "projectId": "p", "who": "PM", "title": "사이트 로그인", "status": "closed", "textLang": "ko",
+                                    "closeReason": "사이트에서 이 브라우저의 로그인을 막아 닫았어요", "closeReasonText": ["code": "card.site_login_refused"],
+                                    "siteLogin": ["origin": "https://go.example.kr", "host": "go.example.kr", "domain": "example.kr", "reason": "자료 받기",
+                                                  "fields": ["id": true, "password": true], "state": "closed"]]
+        change(&value)
+        return try JSONDecoder().decode(Decision.self, from: JSONSerialization.data(withJSONObject: value))
+    }
+
+    func testTheClosedCardSaysWhy() throws {
+        XCTAssertEqual(SiteLoginText.closeReason(try closed()), "사이트에서 이 브라우저의 로그인을 막아 닫았어요")
+        // 까닭의 코드를 주지 않는 옛 서버, 빈 까닭, 대표가 '로그인하지 않기'를 고른 카드는 지금 글을 쓴다.
+        XCTAssertNil(SiteLoginText.closeReason(try closed { $0["closeReasonText"] = nil }))
+        XCTAssertNil(SiteLoginText.closeReason(try closed { $0["closeReason"] = " " }))
+        XCTAssertNil(SiteLoginText.closeReason(try closed { $0["status"] = "delivered" }))
+    }
+
+    /// 누르자마자 막혔다는 답을 들으면 닫힌 카드가 오기 전에도 까닭을 안다.
+    func testARefusedSiteIsRememberedUntilTheCardCloses() async {
+        let server = FakeSiteLogin(state()), model = await filled(server)
+        XCTAssertFalse(model.blockedBySite)
+        await server.answer(.failure(APIError(status: 409, message: "", code: "site_login_refused")))
+        await model.submit(server)
+        XCTAssertTrue(model.blockedBySite)
+        XCTAssertEqual(SiteLoginText.refusedBySite, "사이트에서 이 브라우저의 로그인을 막아 닫았어요")
     }
 
     // MARK: 견본 서버

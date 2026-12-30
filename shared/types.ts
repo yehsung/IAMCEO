@@ -375,7 +375,11 @@ export interface OwnerRequest {
   tasks?: RequestTask[];
   /** 0.5.1: tasks 가 모두 답을 받았는데도 아직 나누지 않은 말이 남은 수. 0 이면 싣지 않는다. */
   tasksRest?: number;
+  /** 0.5.1: 막힌 일(stage blocked)을 바로 푸는 자리. 이 요청을 막고 있는 열린 카드가 딱 하나로 분명할 때만 싣는다(없으면 앱은 단추를 그리지 않는다). */
+  unblock?: RequestUnblock;
 }
+/** 0.5.1: 막힌 일의 단추가 여는 카드. decisionId 는 열린 결재(Decision.id)이고, kind 가 site_login 이면 그 카드에 siteLogin 이 있다(단추 이름만 다르다. 모르는 kind 는 decision 으로 본다). */
+export interface RequestUnblock { kind: "decision" | "site_login"; decisionId: string }
 /** 0.5.1: 대표가 시킨 일 하나를 화면에 한 줄로. 자세한 것은 RequestItem(GET …/items). */
 export interface RequestTask {
   /** ri_… */

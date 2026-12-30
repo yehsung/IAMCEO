@@ -85,6 +85,14 @@ enum RequestBoardText {
         return names.count == 1 ? lead : String(localized: "\(lead) 외 \(names.count - 1)")
     }
 
+    /// 막힌 일을 바로 푸는 단추의 이름.
+    static func unblock(_ kind: RequestUnblock.Kind) -> String {
+        switch kind {
+        case .decision: String(localized: "결재하기")
+        case .siteLogin: String(localized: "로그인하기")
+        }
+    }
+
     /// 걸린 시간: 열림 'n분째·n시간째·n일째', 끝남 '1시간 20분 걸림'. 1분이 안 되면 '방금'.
     static func elapsed(_ request: OwnerRequest, now: Date) -> String? {
         guard let seconds = request.elapsed(now: now) else { return nil }
@@ -268,15 +276,33 @@ struct ListRowPlate: ViewModifier {
     }
 }
 
-/// 회색 판 위의 흰 알약 단추(iPhone 요청판 줄).
+extension AppStore {
+    /// 막힌 요청을 바로 푸는 자리. 그 카드가 아직 열려 있을 때만 있다: 이미 답한 카드나 모르는 카드로 보내지 않는다.
+    func unblocking(_ request: OwnerRequest) -> RequestUnblock? {
+        guard request.stage == .blocked, let way = request.unblock,
+              decisions.contains(where: { $0.status == "open" && $0.id.utf8.elementsEqual(way.decisionId.utf8) }) else { return nil }
+        return way
+    }
+}
+
+extension Router {
+    /// 막힌 일을 막고 있는 카드로 간다. 요청을 보이던 시트가 있으면 닫고, 결재함에서 그 카드를 연다.
+    func unblock(_ way: RequestUnblock) {
+        leaveRequestItems()
+        openDecision(way.decisionId)
+    }
+}
+
+/// 회색 판 위의 알약 단추(iPhone 요청판 줄). 바로 푸는 단추만 채운다.
 private struct RequestPillStyle: ButtonStyle {
+    var filled = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(CEFont.body.weight(.medium)).foregroundStyle(CE.ink)
+            .font(CEFont.body.weight(.medium)).foregroundStyle(filled ? CE.filledInk(enabled: true) : CE.ink)
             .multilineTextAlignment(.center)
             .padding(.horizontal, isMac ? 14 : 16).padding(.vertical, isMac ? 5 : 8)
             .frame(minHeight: isMac ? 32 : 44)
-            .background(CE.controlFill, in: CECapsule())
+            .background(filled ? CE.filledFill(enabled: true) : CE.controlFill, in: CECapsule())
             .contentShape(CECapsule())
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
@@ -514,7 +540,8 @@ struct RequestBoardList: View {
                         onTalk: {
                             if inSheet { router.requestBoardSheet = false }
                             router.move { router.openChat(nil); router.focusComposer &+= 1 }
-                        })
+                        },
+                        onUnblock: { router.unblock($0) })
             .id(request.id)
     }
 
@@ -537,7 +564,7 @@ struct RequestBoardList: View {
 }
 
 /// 요청판의 한 줄. Mac 시트는 ProjectRulesView 줄과 같은 판(안쪽 14/12). iPhone 과 Mac 의 비서 칸은 왼쪽 그림이 상태를 말하고, 제목과 설명 한 줄만 둔다
-/// (꼬리표·단계 점·까닭 상자 없음). 막힌 요청은 까닭을 다 보이고 비서에게 바로 말하는 단추 하나를 둔다.
+/// (꼬리표·단계 점·까닭 상자 없음). 막힌 요청은 까닭을 다 보이고 비서에게 바로 말하는 단추를 둔다. 갈 곳이 분명하면(unblock) 그리로 가는 단추가 그 앞에 선다.
 struct RequestBoardRow: View {
     @Environment(AppStore.self) private var store
     @Environment(\.sidePanel) private var panel
@@ -553,6 +580,8 @@ struct RequestBoardRow: View {
     let onJump: (RequestJump) -> Void
     /// iPhone: 막힌 요청에서 비서 대화의 입력칸으로 간다.
     let onTalk: () -> Void
+    /// 막힌 요청을 막고 있는 결재나 로그인 카드로 간다.
+    let onUnblock: (RequestUnblock) -> Void
     @State private var fullQuote = false
 
     var body: some View {
@@ -597,6 +626,10 @@ struct RequestBoardRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     .onTapGesture(perform: onToggle).accessibilityHidden(true)
             }
+            if let way = store.unblocking(request) {
+                Button(RequestBoardText.unblock(way.kind)) { onUnblock(way) }.ceProminentButton().controlSize(.small)
+                    .layoutProbe("request.unblock.\(request.id)")
+            }
             if expanded { detail(tasks).transition(.opacity) }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
@@ -628,7 +661,7 @@ struct RequestBoardRow: View {
     @ViewBuilder private var foot: some View {
         RequestClock(request: request, text: RequestBoardText.meta).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
         if let line = RequestBoardText.closeLine(request) {
-            Text(line).font(CEFont.secondary).foregroundStyle(request.stage == .blocked ? CE.danger : CE.ink2)
+            KeptText(line).font(CEFont.secondary).foregroundStyle(request.stage == .blocked ? CE.danger : CE.ink2)
                 .lineSpacing(CELeading.secondary).lineLimit(expanded ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, request.stage == .blocked ? 8 : 0).padding(.vertical, request.stage == .blocked ? 5 : 0)
@@ -668,7 +701,7 @@ struct RequestBoardRow: View {
                 .accessibilityHint(expanded ? RequestBoardText.collapse : RequestBoardText.expand)
             if !hidden.isEmpty { foldButton(hidden, of: tasks).padding(.leading, Self.textInset(typeSize)).padding(.trailing, 14) }
             if let reason {
-                Text(reason).font(CEFont.body).foregroundStyle(CE.ink)
+                KeptText(reason).font(CEFont.body).foregroundStyle(CE.ink)
                     .lineSpacing(CELeading.body).lineLimit(expanded ? nil : 3)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -677,9 +710,16 @@ struct RequestBoardRow: View {
                     .onTapGesture(perform: onToggle).accessibilityHidden(true)
             }
             if request.stage == .blocked {
-                Button(String(localized: "\(SecretaryCharacter.name)에게 말하기"), action: onTalk)
-                    .buttonStyle(RequestPillStyle())
-                    .layoutProbe("request.talk.\(request.id)")
+                ChipFlow(spacing: 8) {
+                    if let way = store.unblocking(request) {
+                        Button(RequestBoardText.unblock(way.kind)) { onUnblock(way) }
+                            .buttonStyle(RequestPillStyle(filled: true))
+                            .layoutProbe("request.unblock.\(request.id)")
+                    }
+                    Button(String(localized: "\(SecretaryCharacter.name)에게 말하기"), action: onTalk)
+                        .buttonStyle(RequestPillStyle())
+                        .layoutProbe("request.talk.\(request.id)")
+                }
                     .padding(.leading, Self.textInset(typeSize)).padding(.trailing, 14).padding(.bottom, 13)
             }
             if expanded { phoneDetail(tasks).padding(.leading, Self.textInset(typeSize)).padding(.trailing, 14).padding(.top, 4).padding(.bottom, 14).transition(.opacity) }
@@ -738,7 +778,7 @@ struct RequestBoardRow: View {
                 .font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(expanded ? nil : large ? 3 : 1)
                 .fixedSize(horizontal: false, vertical: true)
                 if reasoned, request.stage == .blocked, let note = RequestBoardText.closeText(request) {
-                    Text(note).font(CEFont.body).foregroundStyle(CE.ink)
+                    KeptText(note).font(CEFont.body).foregroundStyle(CE.ink)
                         .lineSpacing(CELeading.body).lineLimit(expanded ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 3)
@@ -780,7 +820,7 @@ struct RequestBoardRow: View {
             if let note = request.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(RequestBoardText.assistantNote).font(CEFont.secondary).foregroundStyle(CE.ink2)
-                    Text(note).font(CEFont.body).foregroundStyle(CE.ink).lineSpacing(CELeading.body)
+                    KeptText(note).font(CEFont.body).foregroundStyle(CE.ink).lineSpacing(CELeading.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

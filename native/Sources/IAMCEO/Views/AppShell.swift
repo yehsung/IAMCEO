@@ -394,7 +394,7 @@ struct AppShell: View {
     /// 탭을 바꿀 때의 옆 미끄러짐과 왼쪽 끝 밀기.
     @State private var tabDriver = SecretaryTabDriver()
     /// 고정된 머리의 높이. 화면마다 이만큼 비워 둔다.
-    @State private var secretaryTopHeight: CGFloat = 88
+    @State private var secretaryTopHeight: CGFloat = 101
     /// 머리 아잉이의 자리. 아잉이 화면이 여기서 퍼지고 여기로 오므라든다.
     @State private var stageAnchor = AingStageAnchor()
 
@@ -995,7 +995,7 @@ struct ProjectSidebar: View {
                     }
                 }
                 if !others.isEmpty {
-                    Text("프로젝트")
+                    Text(SecretaryHomeText.projects)
                         .font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(CE.ink3)
                         .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 6)
                         .accessibilityAddTraits(.isHeader)
@@ -1932,7 +1932,7 @@ private struct PhoneDockedComposer: View {
         .onChange(of: router.focusComposer) { _, _ in if folds && router.destination == tab { expanded = true } }
     }
 
-    /// Folded dock: a 40pt glass pill at the trailing edge, "총괄에게 쓰기" (or the recipient's name), with a dot when a
+    /// Folded dock: a 40pt glass pill at the trailing edge, "총괄에게 말하기" (or the recipient's name), with a dot when a
     /// draft is waiting in it. Tapping opens the full composer in place with the keyboard up.
     private func pill(target: String?) -> some View {
         ComposerPill(name: target.flatMap { id in store.members.first { $0.id == id }?.name } ?? store.leadRankName,
@@ -2038,7 +2038,7 @@ private struct ComposerPill: View {
             Button(action: open) {
                 HStack(spacing: 7) {
                     Image(systemName: "square.and.pencil").font(.ceSystem(size: 14, weight: .semibold))
-                    Text(hasDraft ? String(localized: "\(name)에게 쓰던 글") : String(localized: "\(name)에게 쓰기")).font(CEFont.secondary.weight(.semibold)).lineLimit(1)
+                    Text(hasDraft ? String(localized: "\(name)에게 쓰던 글") : String(localized: "\(name)에게 말하기")).font(CEFont.secondary.weight(.semibold)).lineLimit(1)
                     if hasDraft { Circle().fill(CE.accent).frame(width: 6, height: 6) }
                 }
                 .foregroundStyle(CE.ink)

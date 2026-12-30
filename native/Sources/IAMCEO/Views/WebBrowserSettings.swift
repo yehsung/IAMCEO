@@ -116,7 +116,7 @@ struct WebBrowserGroup: View {
         let next = WebBrowserChoice.savedName(name), invalid = !name.isEmpty && next == nil
         return SettingsRow(WebBrowserText.name, hint: invalid ? WebBrowserText.nameInvalid : WebBrowserText.nameNote, hintTone: invalid ? CE.danger : CE.ink2, stacksOnPhone: true) {
             HStack(spacing: 8) {
-                TextField(WebBrowserText.name, text: $name, prompt: Text(WebBrowserText.namePlaceholder))
+                TextField(WebBrowserText.name, text: $name, prompt: Text(WebBrowserText.namePlaceholder).foregroundStyle(CE.ink3))
                     .labelsHidden().font(SetupFont.input).autocorrectionDisabled().submitLabel(.done)
                     #if os(iOS)
                     .textInputAutocapitalization(.never)

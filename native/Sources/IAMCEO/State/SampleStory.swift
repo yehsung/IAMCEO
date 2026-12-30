@@ -27,7 +27,7 @@ enum SampleStory {
         let t = pick(language)
         func at(_ minutesAgo: Double) -> String { SampleWorkspace.format(now.addingTimeInterval(-minutesAgo * 60)) }
         let faqName = t("자주 묻는 질문", "Help page"), checkName = t("답장 점검", "Reply check"), replyName = t("답장 문구", "Reply copy")
-        let mailName = t("메일 연결", "Mail hookup"), triageName = t("문의 분류", "Ticket triage")
+        let mailName = t("메일 연결", "Email setup"), triageName = t("문의 분류", "Ticket triage")
 
         // MARK: 팀
         var members = seed.state["members"] as? [Object] ?? []

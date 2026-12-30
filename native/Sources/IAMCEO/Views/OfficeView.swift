@@ -995,7 +995,8 @@ private struct OfficeNameplate: View {
                         .lineLimit(isMac && panel == nil ? 1 : 2).truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    if member.kind != "worker", !name.contains(store.rankTitle(member)) {
+                    // 비서는 이름(아잉이)만으로 누구인지 안다.
+                    if !["worker", "secretary"].contains(member.kind), !name.contains(store.rankTitle(member)) {
                         Text(store.rankTitle(member)).font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(clean ? CE.ink2 : CE.accent)
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(clean ? CE.wash.opacity(0.08) : CE.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: CERadius.r(3.5), style: .continuous))
@@ -1014,14 +1015,14 @@ private struct OfficeNameplate: View {
                         Image(systemName: "exclamationmark.circle").font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(CE.attention)
                     }
                 }
-                if counted && isMac { count }
+                if counted { count }
             } else {
                 Text("새 팀장 자리").font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(CE.ink3).lineLimit(1)
                     .opacity(0.78)
             }
         }
         // The count capsule sits as far in from the trailing edge as from the top and bottom.
-        .padding(.leading, clean ? 8 : 6).padding(.trailing, counted && isMac ? 3 : clean ? 8 : 6).padding(.vertical, 3)
+        .padding(.leading, clean ? 8 : 6).padding(.trailing, counted ? 3 : clean ? 8 : 6).padding(.vertical, 3)
         // Other themes: the theme's surface (a dark plate on a light card would leave its dark name text unreadable).
         .background(Self.fill(away: away), in: shape)
         // On a dark plate the white wash is see-through: the plate's own colour under it keeps a walker behind the name.
@@ -1034,9 +1035,6 @@ private struct OfficeNameplate: View {
             } else {
                 shape.strokeBorder(CE.wash.opacity(away ? 0.04 : 0.09), lineWidth: 1)
             }
-        }
-        .overlay(alignment: .topTrailing) {
-            if counted && !isMac { count.offset(x: 5, y: -6) }
         }
     }
 

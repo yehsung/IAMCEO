@@ -587,6 +587,8 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertNil(DecisionRecordContent.sourceTarget(written, selected: true, archive: false))
         XCTAssertEqual(DecisionRecordText.source(written), "대표님이 앱에서 직접 씀")
         XCTAssertEqual(DecisionRecordText.kind(OwnerRule(id: "r", text: "t")), "규칙", "종류가 없으면 규칙")
+        XCTAssertEqual(DecisionRecordText.who(written), "대표님이 기록")
+        for (name, words) in [("비서", "비서가 기록"), ("PM", "PM이 기록"), ("", "")] { XCTAssertEqual(DecisionRecordText.who(OwnerRule(id: "r", text: "t", addedBy: name)), words) }
     }
 
     /// 결정을 지우거나 일을 되돌리는 것으로 읽히지 않아야 한다.

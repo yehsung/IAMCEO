@@ -101,6 +101,78 @@ final class ApprovalReadingTests: XCTestCase {
         }
         XCTAssertEqual(heights[0], heights[1], accuracy: 0.5)
     }
+
+    /// 끝까지 봤다는 것은 글의 마지막 줄이 보이는 칸의 바닥 안에 들어온 것이다. 칸의 높이를 아직 모르면 본 것이 아니다.
+    func testReadingEndsOnlyAtTheLastLine() {
+        XCTAssertTrue(PermissionLogReading.atEnd(bottom: 120, room: 120))
+        XCTAssertTrue(PermissionLogReading.atEnd(bottom: 123, room: 120), "끝에서 반올림만큼 모자란 것은 본 것이다")
+        XCTAssertFalse(PermissionLogReading.atEnd(bottom: 125, room: 120))
+        // 전에는 글 아래에 단추 자리(34)가 있었다. 그만큼을 '봤다'에 넣으면 마지막 두 줄이 가린 채 허용된다.
+        XCTAssertFalse(PermissionLogReading.atEnd(bottom: 154, room: 120))
+        XCTAssertFalse(PermissionLogReading.atEnd(bottom: 0, room: nil)); XCTAssertFalse(PermissionLogReading.atEnd(bottom: 0, room: 0))
+    }
+
+    /// '전체 보기'는 승인할 명령 위에 얹히지 않고, 처음과 중간에서는 허용할 수 없으며, 마지막 줄까지 내리면 허용할 수 있다.
+    func testTheFullTextButtonStaysBelowTheCommand() async throws {
+        let raw = SampleSecretaryWorkspace.longApprovalCard(base: ["projectId": "p", "status": "open"], now: Date(), language: .ko)
+        let decision = try JSONDecoder().decode(Decision.self, from: JSONSerialization.data(withJSONObject: raw)), card = try XCTUnwrap(PermissionCardInfo(decision))
+        let probes = ChatFrames()
+        let window = HostWindow(VStack {
+            ToolPermissionPanel(decision: decision, card: card, choice: .constant("opt1"), note: .constant(""), busy: false, locked: false, inChat: true) { _ in }
+            Spacer(minLength: 0)
+        }
+        .padding().environment(Router(destination: .chat)).environment(\.layoutProbes, true)
+        .onPreferenceChange(LayoutProbeFrames.self) { value in MainActor.assumeIsolated { probes.value = value } }, size: CGSize(width: 402, height: 874))
+        defer { window.close() }
+        let drawn = await pollUntil("글 칸과 전체 보기") { window.layout(); return probes.value["permission.log.text"] != nil && probes.value["permission.log.full"] != nil }
+        XCTAssertTrue(drawn)
+        try await Task.sleep(for: .milliseconds(300)); window.layout()
+        let log = try XCTUnwrap(probes.value["permission.log"]), text = try XCTUnwrap(probes.value["permission.log.text"]), full = try XCTUnwrap(probes.value["permission.log.full"])
+        XCTAssertGreaterThanOrEqual(full.minY, text.maxY, "단추가 명령을 가린다")
+        XCTAssertLessThanOrEqual(full.maxY, log.maxY + 0.5); XCTAssertGreaterThan(text.height, 60, "글이 보일 자리가 남아야 한다")
+        XCTAssertNotNil(ApprovalPress.find(readFirst)); XCTAssertNil(ApprovalPress.find(decide))
+
+        XCTAssertTrue(InnerScroll.move(to: 0.5)); try await Task.sleep(for: .milliseconds(300)); window.layout()
+        XCTAssertNotNil(ApprovalPress.find(readFirst), "중간까지만 봤다"); XCTAssertNil(ApprovalPress.find(decide))
+        XCTAssertTrue(InnerScroll.move(to: 1))
+        let read = await pollUntil("마지막 줄까지 봄") { window.layout(); return ApprovalPress.find(decide) != nil }
+        XCTAssertTrue(read)
+    }
+}
+
+/// 화면에 하나뿐인 넘겨 보는 칸을 사람이 민 것처럼 옮긴다(0 은 첫 줄, 1 은 마지막 줄).
+@MainActor
+private enum InnerScroll {
+    #if os(macOS)
+    static func move(to part: CGFloat) -> Bool {
+        func find(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, let page = scroll.documentView, page.frame.height > scroll.contentView.bounds.height + 1 { return scroll }
+            for child in view.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        var found: NSScrollView?
+        for window in NSApp.windows.reversed() where found == nil && window.isVisible { if let root = window.contentView { found = find(root) } }
+        guard let scroll = found, let page = scroll.documentView else { return false }
+        let room = page.frame.height - scroll.contentView.bounds.height
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: room * (page.isFlipped ? part : 1 - part)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        return true
+    }
+    #else
+    static func move(to part: CGFloat) -> Bool {
+        func find(_ view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height + 1 { return scroll }
+            for child in view.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).filter { !$0.isHidden }
+        var found: UIScrollView?
+        for window in windows.reversed() where found == nil { found = find(window) }
+        guard let scroll = found else { return false }
+        scroll.setContentOffset(CGPoint(x: 0, y: (scroll.contentSize.height - scroll.bounds.height) * part), animated: false)
+        return true
+    }
+    #endif
 }
 
 /// 전체 글을 보러 연 시트의 카드 한 장(DecisionAnswerSheet 가 그리는 것과 같다). 대화 화면과 같은 store 를 본다.

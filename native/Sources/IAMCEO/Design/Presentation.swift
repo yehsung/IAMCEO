@@ -555,11 +555,12 @@ struct SubagentInfo: Sendable {
 struct LastReportInfo: Sendable {
     let label = String(localized: "마지막 보고")
     let text: String
+    /// 보고 글이 없으면 시각도 없다('2분 전'과 '아직 보고가 없습니다'가 함께 나오지 않게).
     let reportedAt: String?
     let next: String
     init(_ member: Member) {
         text = member.now.isEmpty ? String(localized: "아직 보고가 없습니다") : member.now
-        reportedAt = member.nowAt
+        reportedAt = member.now.isEmpty ? nil : member.nowAt
         next = member.next
     }
 }

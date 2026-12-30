@@ -207,6 +207,7 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(LastReportInfo(member).reportedAt, "report-time")
         XCTAssertEqual(LastReportInfo(member).next, "보존할 예정")
         XCTAssertNil(LastReportInfo(Member(updatedAt: "db-time")).reportedAt)
+        XCTAssertNil(LastReportInfo(Member(nowAt: "report-time")).reportedAt, "보고한 글이 없으면 '2분 전'과 '아직 보고가 없습니다'를 함께 보이지 않는다")
         XCTAssertEqual(LastReportInfo(Member()).text, "아직 보고가 없습니다")
     }
 

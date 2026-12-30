@@ -48,12 +48,15 @@ final class RequestStepsTests: XCTestCase {
     func testClockRunsInSecondsThenHours() {
         var value = OwnerRequest(id: "rq", projectId: "p", summary: "하나", stage: .inProgress, stageAt: iso(0), createdAt: iso(0))
         func status(_ seconds: Double) -> String { RequestStepsText.status(value, now: base.addingTimeInterval(seconds)) }
-        XCTAssertEqual(status(166), "작업 중 · 2:46"); XCTAssertEqual(status(5), "작업 중 · 0:05"); XCTAssertEqual(status(3599), "작업 중 · 59:59")
-        XCTAssertEqual(status(2 * 3600 + 60), "작업 중 · 2시간째"); XCTAssertFalse(RequestStepsText.ticks(value, now: base.addingTimeInterval(3600)))
+        XCTAssertEqual(status(166), "진행 중 · 2:46"); XCTAssertEqual(status(5), "진행 중 · 0:05"); XCTAssertEqual(status(3599), "진행 중 · 59:59")
+        XCTAssertEqual(status(2 * 3600 + 60), "진행 중 · 2시간째"); XCTAssertFalse(RequestStepsText.ticks(value, now: base.addingTimeInterval(3600)))
         value.stage = .accepted
         XCTAssertEqual(status(61), "PM 확인 · 1:01")
         value.stage = .blocked; value.stageAt = iso(3600)
-        XCTAssertEqual(status(3600 + 300), "막힘 · 5분 전", "맡긴 때가 아니라 막힌 때부터"); XCTAssertFalse(RequestStepsText.ticks(value, now: base))
+        XCTAssertEqual(status(3600 + 300), "막힘 · 5분째", "맡긴 때가 아니라 막힌 때부터"); XCTAssertFalse(RequestStepsText.ticks(value, now: base))
+        XCTAssertEqual(RequestBoardText.elapsed(value, now: base.addingTimeInterval(3600 + 300)), "5분째", "목록과 대화 카드도 같은 때부터 센다")
+        value.stageAt = "?"
+        XCTAssertEqual(RequestBoardText.elapsed(value, now: base.addingTimeInterval(3600 + 300)), "1시간째", "막힌 때를 모르면 맡긴 때부터")
         value.stage = .done; value.closedAt = iso(34 * 60)
         XCTAssertEqual(status(99_999), "끝남 · 34분 걸림")
     }
@@ -161,6 +164,56 @@ final class RequestStepsTests: XCTestCase {
         XCTAssertEqual(panel.steps.last?.kind, .done); XCTAssertFalse(panel.steps.contains { $0.isLive }); XCTAssertNil(panel.pause(closed: true), "끝난 일은 한 번만 읽는다")
         await panel.load(api, projectID: project, requestID: "rq_none")
         XCTAssertNotNil(panel.error); XCTAssertEqual(panel.steps, [])
+    }
+
+    // MARK: 0.5.1 막힌 일을 바로 푸는 자리
+
+    func testUnblockIsReadLooselyAndOldServersHaveNone() throws {
+        func read(_ extra: String) throws -> OwnerRequest {
+            try JSONDecoder().decode(OwnerRequest.self, from: Data(#"{"id":"rq","stage":"blocked","summary":"하나"\#(extra)}"#.utf8))
+        }
+        XCTAssertNil(try read("").unblock, "옛 서버")
+        XCTAssertEqual(try read(#","unblock":{"kind":"site_login","decisionId":"d1"}"#).unblock, RequestUnblock(kind: .siteLogin, decisionId: "d1"))
+        XCTAssertEqual(try read(#","unblock":{"kind":"later_kind","decisionId":"d1"}"#).unblock, RequestUnblock(kind: .decision, decisionId: "d1"), "모르는 갈래는 결재로")
+        XCTAssertNil(try read(#","unblock":{"kind":"decision"}"#).unblock, "갈 곳이 없으면 단추도 없다"); XCTAssertNil(try read(#","unblock":null"#).unblock)
+        XCTAssertEqual(RequestBoardText.unblock(.decision), "결재하기"); XCTAssertEqual(RequestBoardText.unblock(.siteLogin), "로그인하기")
+    }
+
+    /// 막힌 요청이고 그 카드가 아직 열려 있을 때만 단추가 있다. 누르면 요청 시트를 닫고 그 카드를 연다.
+    func testUnblockLeadsOnlyToAnOpenCard() throws {
+        let store = AppStore(persistCredentials: false); stores.append(store)
+        store.selectedProjectID = "p"
+        var card = Decision(id: "d1", projectId: "p", memberId: "w", who: "메일", title: "계정"); card.status = "open"
+        store.state = ProjectState(project: Project(id: "p"), members: [], decisions: [card])
+        var value = OwnerRequest(id: "rq", projectId: "p", summary: "하나", stage: .blocked, stageAt: iso(0), createdAt: iso(0))
+        XCTAssertNil(store.unblocking(value))
+        value.unblock = RequestUnblock(decisionId: "d1")
+        XCTAssertEqual(store.unblocking(value)?.decisionId, "d1")
+        value.stage = .inProgress; XCTAssertNil(store.unblocking(value), "풀린 일에는 없다"); value.stage = .blocked
+        value.unblock = RequestUnblock(decisionId: "gone"); XCTAssertNil(store.unblocking(value), "모르는 카드로 보내지 않는다")
+        value.unblock = RequestUnblock(decisionId: "d1")
+        card.status = "answered"; store.state = ProjectState(project: Project(id: "p"), members: [], decisions: [card])
+        XCTAssertNil(store.unblocking(value), "이미 답했다")
+
+        let router = Router(destination: .chat, usesPhoneNavigation: true); store.registerRouter(router)
+        router.requestSteps = RequestItemsSelection(projectID: "p", requestID: "rq"); router.requestBoardSheet = true
+        router.unblock(RequestUnblock(decisionId: "d1"))
+        XCTAssertNil(router.requestSteps); XCTAssertFalse(router.requestBoardSheet)
+        XCTAssertEqual(router.destination, .inbox); XCTAssertEqual(router.decisionID, "d1")
+    }
+
+    func testSampleCanShowTheUnblockButton() throws {
+        let server = SampleServer(language: .ko, opening: .classic), project = SampleSecretaryWorkspace.projectID
+        defer { server.shutdown() }
+        server.seedSecretaryProject()
+        func board() throws -> OwnerRequestList {
+            var call = URLRequest(url: try XCTUnwrap(URL(string: SampleServer.endpoint + "/api/projects/\(project)/requests")))
+            call.setValue("Bearer \(SampleServer.accessCode)", forHTTPHeaderField: "Authorization")
+            return try JSONDecoder().decode(OwnerRequestList.self, from: server.reply(to: call, body: nil).body)
+        }
+        XCTAssertTrue(try board().open.allSatisfy { $0.unblock == nil })
+        server.setUnblock(RequestUnblock(kind: .siteLogin, decisionId: "d1"))
+        XCTAssertEqual(try board().open.compactMap(\.unblock), [RequestUnblock(kind: .siteLogin, decisionId: "d1")])
     }
 
     /// 영어 둘러보기의 과정에 한국어가 섞이지 않는다.

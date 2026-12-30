@@ -90,6 +90,8 @@ enum SiteLoginStage: Equatable {
     private(set) var unreachable = false
     /// 서버가 이 카드의 상태 조회를 거절했다(4xx). 카드가 바뀔 때까지 스스로 다시 묻지 않는다.
     private(set) var refused = false
+    /// 사이트가 이 브라우저의 로그인을 막아 서버가 카드를 닫는다. 닫힌 카드가 오기 전에도 까닭을 보인다.
+    private(set) var blockedBySite = false
 
     var loginID = ""
     var password = "" { didSet { if notice == .cleared, !password.isEmpty { notice = nil } } }
@@ -285,6 +287,8 @@ enum SiteLoginStage: Equatable {
     /// 카드가 따로 보낸 일(로그인하지 않기)이 되지 않았다.
     func report(_ why: String) { notice = .refused(why) }
     func clearReport() { if case .refused? = notice { notice = nil } }
+    /// 사이트가 막았다는 거절이면 적어 둔다(카드와 화면 보기 모두).
+    func heard(_ refusal: APIError) { if refusal.code == "site_login_refused" { blockedBySite = true } }
     /// 화면 보기가 받은 상태.
     func viewed(_ next: SiteLoginState) { epoch += 1; notice = nil; apply(next) }
 
@@ -301,6 +305,7 @@ enum SiteLoginStage: Equatable {
     }
     /// 거절한 이유대로 정리한다. 상태를 다시 읽어야 하면 true.
     private func refused(_ refusal: APIError) -> Bool {
+        heard(refusal)
         switch refusal.code {
         case "site_login_confirm_new": confirmedOrigin = nil; confirming = true
         // 넣지 않았다. 누가 쓰는지와 비는 때는 상태의 busy 칸으로 보인다.
@@ -329,6 +334,19 @@ enum SiteLoginText {
     static func done(_ host: String) -> String { String(localized: "\(host)에 로그인했어요. 하던 일을 이어서 할게요") }
     static var signedIn: String { String(localized: "로그인됨") }
     static var skipped: String { String(localized: "로그인하지 않음") }
+    /// 로그인하지 않고 끝난 카드의 한 줄. 서버가 닫은 카드면 서버가 준 까닭(화면 언어로 바꿔 둔 closeReason)을 적는다.
+    /// 까닭을 주지 않는 옛 서버와 대표가 '로그인하지 않기'를 고른 카드는 nil 이라 지금 글을 쓴다.
+    static func closeReason(_ decision: Decision) -> String? {
+        guard decision.status == "closed", decision.closeReasonText != nil,
+              let why = decision.closeReason?.trimmingCharacters(in: .whitespacesAndNewlines), !why.isEmpty else { return nil }
+        return why
+    }
+    /// 사이트가 막았다는 답을 먼저 들었고 닫힌 카드는 아직 오지 않은 사이. 서버가 곧 줄 까닭과 같은 글이다.
+    static var refusedBySite: String { ServerText.render(ServerTextRef(code: "card.site_login_refused")) ?? skipped }
+    /// 화면 보기가 끝난 까닭. 시간이 지나 닫힌 것은 로그인 화면의 다른 글처럼 말한다.
+    static func ended(_ refusal: APIError) -> String {
+        refusal.code == "site_login_gone" ? String(localized: "시간이 지나 화면을 닫았어요. 다시 시작해 주세요") : refusal.localizedDescription
+    }
     /// 비밀번호 칸 아래의 약속. 고른 브라우저에 맞는 말만 한다: Aside 가 저장하는지는 IAMCEO 가 정하지 못한다.
     static func promise(_ browser: WebBrowserChoice) -> String {
         browser == .aside ? String(localized: "비밀번호는 AI에게 보내지 않아요. Aside에 저장되는지는 Aside 설정에 따라 달라요.")
@@ -392,7 +410,7 @@ enum SiteLoginText {
         case .stillOut: return .init(tone: .warning, text: stillOut, detail: warning)
         case .unclear: return .init(tone: .warning, text: unclear, detail: warning)
         case .expired: return .init(text: String(localized: "시간이 지나 로그인 화면을 닫았어요. 다시 로그인해 주세요"))
-        case .failed: return .init(tone: .failure, text: String(localized: "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 시도해 주세요"))
+        case .failed: return .init(tone: .failure, text: String(localized: "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 로그인해 주세요"))
         case .noSpace, .noInternet, .browserFailed, .noAside, .unknown, nil: break
         }
         if stage == .byHand, case .custom(let name) = browser { return .init(text: String(localized: "Mac의 \(name)에서 로그인한 뒤 '로그인했어요'를 눌러 주세요")) }
@@ -469,6 +487,15 @@ enum SiteLoginText {
     /// 비밀번호 칸을 눌러 둔 동안에는 보이게 바꿀 수 없다.
     var canReveal: Bool { frame?.focus?.password != true }
     var canEnter: Bool { link == .live && !entering && !text.isEmpty }
+    /// 화면이 닫혔거나 다른 기기가 보고 있다. 할 수 있는 일은 가운데의 단추 하나라 입력칸과 키를 그리지 않는다.
+    var closed: Bool { switch link { case .ended, .elsewhere: true; case .opening, .live, .lost: false } }
+    /// 사이트에서 누른 칸이 비밀번호 칸이 아닌데 가리고 입력하는 중이다. 가린 글은 비밀번호 칸에만 보내므로 먼저 보이게 바꿔야 한다.
+    var needsReveal: Bool { hidden && frame?.focus.map { !$0.password } ?? false }
+    /// 입력칸의 안내 글.
+    var prompt: String {
+        if !hidden { return String(localized: "칸을 누른 뒤 여기에 입력") }
+        return needsReveal ? String(localized: "눈 버튼을 누른 뒤 입력") : String(localized: "비밀번호 칸을 누른 뒤 입력")
+    }
 
     /// 앞 화면의 그림과 번호를 남기지 않는다. 남으면 옛 그림을 보며 새 화면을 누르게 된다.
     func restart() { key = nil; frame = nil; picture = nil; link = .opening; hint = nil; confirming = nil; queue = []; round += 1 }
@@ -496,7 +523,10 @@ enum SiteLoginText {
                 if let refusal = error as? APIError, (400..<500).contains(refusal.status) || refusal.code?.hasPrefix("site_login") == true {
                     // 끝난 화면은 저절로 다시 열지 않는다. 다른 기기와 번갈아 빼앗는 일도 막는다.
                     key = nil
-                    link = refusal.code == "site_login_not_viewing" ? .elsewhere : .ended(refusal.localizedDescription)
+                    // 입력칸이 없어지므로 적던 글과 물음도 남기지 않는다.
+                    text = ""; hint = nil; confirming = nil; queue = []
+                    model.heard(refusal)
+                    link = refusal.code == "site_login_not_viewing" ? .elsewhere : .ended(SiteLoginText.ended(refusal))
                     await model.refresh(service)
                     return
                 }

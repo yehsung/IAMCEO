@@ -9,7 +9,9 @@ import UIKit
 
 /// Wrapping row (web flex-wrap with align-items center): items keep their size, move to the next line when they do
 /// not fit, sit centred on their line, and an item wider than the line is narrowed to it (a one-line label truncates).
+/// 줄 맨 앞에 선 글씨 단추(ceGhostLeadingInFlow)는 안쪽 여백만큼 당겨 글자가 줄의 처음과 맞는다.
 struct ChipFlow: Layout {
+    struct LeadingInset: LayoutValueKey { static let defaultValue: CGFloat = 0 }
     var spacing: CGFloat = 6
     /// Between lines; `spacing` when nil.
     var lineSpacing: CGFloat? = nil
@@ -45,7 +47,7 @@ struct ChipFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for line in lines(bounds.width, subviews) {
-            var x = bounds.minX
+            var x = bounds.minX - (line.items.first.map { subviews[$0.index][LeadingInset.self] } ?? 0)
             for item in line.items {
                 subviews[item.index].place(at: CGPoint(x: x, y: y + (line.height - item.size.height) / 2), proposal: ProposedViewSize(item.size))
                 x += item.size.width + spacing

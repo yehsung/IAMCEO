@@ -10,12 +10,12 @@ import { stripControls } from "./text.ts";
  * 되돌리기 어려운 결재의 낱말(제목·고른 안). 비서가 대표 말로 답한 이런 결재의 안은 팀장 지시 원문 칸에서 '서버 확인'으로 올리지 않는다(talk-11).
  * 넓게 잡는다(잘못 잡으면 예전처럼 '문맥 확인 필요'일 뿐이다). 목록 결재의 항목은 riskyItem 이 본다.
  */
-export const RISKY_DECISION = /배포|푸시|삭제|지우|지워|발송|출시|결제|공개|되돌리|되돌린|되살리|\b(?:deploy|push|delete|publish|release|revert|reset)\b/i;
+export const RISKY_DECISION = /배포|푸시|삭제|지우|지워|지울|지움|발송|출시|결제|공개|되돌리|되돌린|되살리|\b(?:deploy|push|delete|publish|release|revert|reset)\b/i;
 
 /** 목록 결재에서 올린 이가 되돌릴 수 없는 항목인지 적지 않았을 때 보는 낱말. 돈·해지·보내기와 '되돌릴 수 없다'는 말까지 넓게 잡는다(잘못 잡으면 대표가 한 번 더 누를 뿐이다). */
 const RISKY_ITEM = new RegExp([
-  "배포|푸시|삭제|지우|지워|비우기|비워|발송|출시|공개|되돌리|되돌린|되돌릴|되살리|복구\\S*\\s*(?:없|불가|어렵)|영구|초기화|폐기",
-  "결제|구매|구입|송금|이체|환불|해지|탈퇴|(?:메일|문자|알림|초대|안내)\\S*\\s*보내",
+  "배포|푸시|삭제|지우|지워|지울|지움|비우기|비워|비울|발송|출시|공개|되돌리|되돌린|되돌릴|되살리|복구\\S*\\s*(?:없|불가|어렵)|영구|초기화|폐기",
+  "결제|구매|구입|송금|이체|환불|해지|탈퇴|(?:메일|문자|알림|초대|안내)\\S*\\s*보(?:내|낼)",
   "\\b(?:deploy|push|delet|publish|releas|revert|reset|remov|eras|wip|send|buy|purchas|pay|refund|terminat|unsubscrib)(?:e|es|s|ed|d|ing|ment|ments|ting)?\\b",
   "\\bcancel(?:ing|ling)?\\s+(?:\\w+\\s+){0,3}(?:subscription|plan|account|order|contract)|\\btransfer(?:ring)?\\s+(?:\\w+\\s+)?(?:money|funds)|\\bdrop\\s+(?:\\w+\\s+)?(?:table|database)",
   "\\birreversibl|\\bpermanent|can(?:not|['’]t| not) be (?:undone|reversed)|\\bundone\\b",

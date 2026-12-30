@@ -99,7 +99,7 @@ extension PromoSample {
         let base: Desk
 
         private func t(_ ko: String, _ english: String) -> String { PromoSample.pick(language)(ko, english) }
-        var mailName: String { t("메일 연결", "Mail hookup") }
+        var mailName: String { t("메일 연결", "Email setup") }
         var copyName: String { t("답장 문구", "Reply copy") }
         var checkName: String { t("답장 점검", "Reply check") }
 
@@ -243,7 +243,7 @@ extension PromoSample {
             case .review:
                 desk.state["decisions"] = [prCard(at: at)] + (desk.state["decisions"] as? [Object] ?? [])
                 secretary(&desk, "promo-pr", from: "sa-e1", at: at) { row in
-                    row["title"] = t("PM이 메일 연결의 작업을 PR로 올려도 될지 묻고 있어요", "The PM is asking to open a pull request with Mail hookup's work")
+                    row["title"] = t("PM이 메일 연결의 작업을 PR로 올려도 될지 묻고 있어요", "The PM is asking to open a pull request with Email setup's work")
                     row["body"] = t("누르기 전에 바뀐 파일을 볼 수 있어요.", "You can look at the changed files before you answer.")
                     row["decisionId"] = PromoSample.prDecisionID
                 }

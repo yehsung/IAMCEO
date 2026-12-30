@@ -272,6 +272,7 @@ test("실제 v2 포트가 모두 연결될 때만 operations/delivery/push를 �
       noticePreview: true, briefing: true, suggestions: true, ownerMemory: true, recall: true, projectMemory: true, siteLogin: false, siteLoginView: false, webBrowserChoice: false, githubConnect: false,
       // 큰 영상을 조각으로 받는 서버 판이다(server/video-uploads.ts).
       videoUploads: true,
+      requestUnblock: true,
       // 0.5.1: 대화의 글 하나를 골라 답장한다(server/message-quote.ts).
       messageReplies: true,
       // 0.5.0: 비서 AI 자동 전환의 설정과 누르기(포트와 상관없다).

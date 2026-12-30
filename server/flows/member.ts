@@ -12,6 +12,7 @@ import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { itemAnswerFiles, saidOverFile } from "../viewed-file.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
+import { settlesRisky } from "../risky-consent.ts";
 import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemAnswers, parseItems, partialAnswerOf, RISKY_DECISION, type NewDecisionItem } from "../decision-items.ts";
 import { talksAsSecretary } from "../hq-secretary.ts";
 import { serverCards } from "../server-cards.ts";
@@ -1002,6 +1003,8 @@ export class MemberFlows {
       // 0.4.0: 결재에 걸린 자료를 보며 비서에게 쓴 글은 그 결재의 답이 아닐 수 있다(viewed-file.ts). 비서가 물어 확인하면 비서가 답한다.
       this.refuseViewedSource(decision, source.id);
       if (quoteNeedsContext({ text: raw, verified: true, source })) throw new ApiError(409, "버튼 글이나 아주 짧은 글은 이 결재를 정했다는 근거가 못 되어 닫지 않았습니다. 대표가 이 일을 정한 문장을 인용하세요", "decision_close_quote_weak");
+      // 0.5.1: 배포·삭제·결제 같은 결재는 '추천대로 진행해 줘'처럼 무엇을 승인하는지 없는 말로 닫지 않는다(비서가 답하는 길과 같다). 서버 카드는 답이 아니라 거두는 것이라 보지 않는다.
+      if (!serverCards(this.store).has(decision.id) && !settlesRisky(raw, decision)) throw new ApiError(409, `${ERROR_CODES.decision_item_confirm.ko}. 대표의 말에 무엇을 승인하는지 없어 닫지 않았습니다. 대표가 이 일을 하라고 한 문장을 인용하거나 결재를 그대로 두세요`, "decision_item_confirm");
       quote = normalizeSpace(raw);
       sourceId = source.id;
     }

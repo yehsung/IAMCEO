@@ -356,11 +356,12 @@ struct InboxKeyHint: View {
 
 // MARK: - 조각
 
-/// '추천' 알약(Mac 깔끔). 추천은 이 알약으로만 알린다: 줄을 채우면 이미 고른 것처럼 보이고, 되돌리기 어려운 답을 잘못 누르기 쉽다.
+/// '추천' 알약(깔끔). 추천은 이 알약으로만 알린다: 줄을 채우면 이미 고른 것처럼 보이고, 되돌리기 어려운 답을 잘못 누르기 쉽다.
 struct RecommendedPill: View {
     var body: some View {
-        Text("추천").font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(CE.ink)
-            .padding(.horizontal, 8).frame(height: 18)
+        // iPhone 은 큰 글자를 따라 알약도 커진다.
+        Text("추천").font(isMac ? .ceSystem(size: 12, weight: .semibold) : CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink)
+            .padding(.horizontal, 8).padding(.vertical, isMac ? 0 : 1).frame(minHeight: 18)
             .background(CE.chipFill, in: CECapsule())
             .fixedSize()
     }

@@ -198,7 +198,7 @@ struct DecisionItemsSendBar: View {
                 if picks.leavesIrreversible, !picks.canTakeRecommendations || !replies.isEmpty { hint(String(localized: "되돌리기 어려운 항목은 따로 골라 주세요.")) }
                 if picks.hasNoteMissing { hint(String(localized: "메모가 비어 있는 항목은 보내지 않습니다.")) }
                 let send = Button { Task { await submit(replies, closing: picks.closes) } } label: {
-                    if session.busy, !isMac { ProgressView().tint(CE.onAccent) } else {
+                    if session.busy, !isMac { CEButtonSpinner() } else {
                         Text(session.busy ? String(localized: "보내는 중") : DecisionItemsText.send(replies.count, of: picks.total)).monospacedDigit()
                     }
                 }

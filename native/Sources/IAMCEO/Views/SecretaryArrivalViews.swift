@@ -88,7 +88,7 @@ struct SecretaryIntroCard: View {
                     Button("비서 모습 고르기") { router.secretaryCharacter = SecretaryCharacterSelection(projectID: id) }.ceSecondaryButton()
                 }
                 if store.directPM != nil {
-                    Button(SecretaryText.pmDirect) { router.speakToPM() }.ceGhostButton()
+                    Button(SecretaryText.pmDirect) { router.speakToPM() }.ceGhostButton().ceGhostLeadingInFlow()
                 }
             }
             .controlSize(.small)
@@ -165,7 +165,7 @@ struct SecretarySetupCard: View {
                     if setup.state == .needsAI {
                         Button("지금 다시 해 보기") { Task { await store.changeSecretaryAI(to: setup.cli) } }.ceSecondaryButton().disabled(!store.canWrite)
                     }
-                    if store.directPM != nil { Button(SecretaryText.pmDirect) { router.speakToPM() }.ceGhostButton() }
+                    if store.directPM != nil { Button(SecretaryText.pmDirect) { router.speakToPM() }.ceGhostButton().ceGhostLeadingInFlow() }
                 }
                 .controlSize(.small)
                 if setup.state == .needsAI {

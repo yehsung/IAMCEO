@@ -13,6 +13,8 @@ enum SampleRequestSteps {
         var requestID: String { switch self { case .working, .open: "rq_sample2"; case .blocked: "rq_sample3"; case .done: "rq_sample1" } }
     }
     static let launch: Launch? = LaunchOptions.demo ? LaunchOptions.value(after: "--request-steps").flatMap(Launch.init(rawValue:)) : nil
+    /// 화면 견본: `--unblock <decision|site_login>`. 막힌 요청에 '결재하기'나 '로그인하기'가 붙는다.
+    static let unblock: RequestUnblock.Kind? = LaunchOptions.demo ? LaunchOptions.value(after: "--unblock").flatMap(RequestUnblock.Kind.init(rawValue:)) : nil
     #endif
 
     /// 묶음 하나의 잔 단계: 갈래, 직원이 적은 설명(없으면 앱이 갈래의 말을 쓴다), 묶은 수.

@@ -22,8 +22,14 @@ struct AingStageHead: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text(SecretaryCharacter.name).font(isMac ? .ceSystem(size: 22, weight: .bold) : .title2.weight(.bold)).foregroundStyle(CE.ink)
-                .lineLimit(1).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 2) {
+                Text(SecretaryCharacter.name).font(isMac ? .ceSystem(size: 22, weight: .bold) : .title2.weight(.bold)).foregroundStyle(CE.ink)
+                    .lineLimit(1).accessibilityAddTraits(.isHeader)
+                #if os(iOS)
+                // iPhone 에는 왼쪽 목록이 없어 어느 프로젝트의 일인지 여기 적는다.
+                ProjectNameLine(font: .footnote)
+                #endif
+            }
             // 수는 적지 않는다: 바뀔 때마다 시스템 단추가 다시 그려져 손잡이가 떨린다.
             if store.serverSchedules {
                 CESegmentPill(selection: $tab, items: [(AingStage.Tab.now, AingStageText.now), (AingStage.Tab.schedules, AingStageText.schedules)])

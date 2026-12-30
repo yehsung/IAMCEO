@@ -50,7 +50,7 @@ describe("글에 넣는 까닭", () => {
     expect(mustRender(textRef("activity.approval_chosen", params), "ko")).toBe("대표가 승인 창에서 2번 'Yes' 을 골랐습니다 · Bash");
     expect(mustRender(textRef("activity.approval_chosen", params), "en")).toBe("You chose 2. 'Yes' at the approval prompt · Bash");
     expect(mustRender(textRef("activity.compact_failed", { detail: textRef("why.compact_stopped") }), "ko")).toBe("압축 실패: 대표가 압축을 중단했습니다");
-    expect(mustRender(textRef("activity.compact_failed", { detail: textRef("why.compact_ended") }), "ko")).toBe("압축 실패: 제공자가 압축 종료/실패를 확인했습니다");
+    expect(mustRender(textRef("activity.compact_failed", { detail: textRef("why.compact_ended") }), "ko")).toBe("압축 실패: AI 도구가 압축이 끝났거나 실패했다고 알렸습니다");
     expect(mustRender(textRef("activity.compact_wait_released"), "ko")).toBe("사용자 확인으로 압축 대기를 해제했습니다");
     expect(mustRender(textRef("word.error"), "ko")).toBe("오류");
   });

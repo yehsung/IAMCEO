@@ -583,7 +583,7 @@ struct CLILoginSheet: View {
         if awaitingConfirm {
             Button { confirmed = true; Task { await begin(restart: false) } } label: {
                 HStack(spacing: 6) {
-                    if working { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                    if working { CEButtonSpinner().controlSize(.small) }
                     Text(String(localized: "로그인 시작"))
                 }
             }
@@ -600,7 +600,7 @@ struct CLILoginSheet: View {
         } else if let login, !login.active {
             Button { Task { await begin(restart: true) } } label: {
                 HStack(spacing: 6) {
-                    if working { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                    if working { CEButtonSpinner().controlSize(.small) }
                     Text(String(localized: "처음부터 다시"))
                 }
             }
@@ -608,7 +608,7 @@ struct CLILoginSheet: View {
         } else if let login, login.phase == "waiting", login.pastesCode {
             Button { Task { await submit() } } label: {
                 HStack(spacing: 6) {
-                    if working { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                    if working { CEButtonSpinner().controlSize(.small) }
                     Text(String(localized: "로그인 마치기"))
                 }
             }

@@ -97,7 +97,7 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
         [textRef("chat.missing_report", { name: who }), `${who}의 결과 보고가 보완 요청 뒤에도 등록되지 않았습니다. 기존 업무를 다시 실행하지 말고 결과를 확인해 주세요.`],
         [textRef("chat.missing_report.title", { name: who }), "결과 보고 누락"],
         [textRef("chat.delivery_failed", { name: who, detail: "x" }), `${who}에게 전달하지 못했습니다: ${"x"}`],
-        [textRef("chat.delivery_stalled", { name: who }), `${who}에게 전달이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.`],
+        [textRef("chat.delivery_stalled", { name: who }), `${who}에게 메시지가 전달되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 같은 내용을 두 번 보내지 않습니다.`],
         [textRef("chat.delivery_stalled.title", { name: who }), "전달 확인 필요"],
         [textRef("chat.assigned", { name: who, summary: "결제 화면" }), `총괄이 ${who}에게 맡겼습니다: ${"결제 화면"}${""}`],
         [textRef("chat.assigned_queued", { name: who, summary: "결제 화면" }), `총괄이 ${who}에게 맡겼습니다: ${"결제 화면"}${" (앞선 일 끝나면 시작)"}`],

@@ -101,7 +101,7 @@ describe("문제 3 넘김 확인 글", () => {
     await endSecretary(t);
     await until(() => ownerChat(t).some(m => m.textCode === "chat.request_amend_handed"), "덧붙임 확인 글");
     const amendAck = ownerChat(t).find(m => m.textCode === "chat.request_amend_handed")!;
-    expect(amendAck.body).toBe("「메뉴 페이지 신규 제작」에 덧붙인 조건을 PM에게 전했어요");
+    expect(amendAck.body).toBe("「메뉴 페이지 신규 제작」에 추가한 조건을 PM에게 전했어요");
     const stop = await say(t, "메뉴 페이지는 취소해");
     expect((await tool(t, t.secretary, "request", { action: "cancel", request_id: request.id, source_message_ids: [stop.id] })).isError).toBeUndefined();
     await endSecretary(t);
@@ -428,18 +428,21 @@ describe("문제 6 짧은 확인 답의 뜻을 남긴다", () => {
     expect(t.runner.textsTo(worker.id).find(x => x.includes("[대표 답(비서 전달)"))).toContain("확인 「로고는 갈색과");
   }, SLOW);
 
-  test("결재 답에서 나온 팀장 지시: 원문 칸에 '결재 「…」에 비서가 대표 말로 답한 안: 「…」 — 대표 말 \"ㅇㅇ ㄱㄱ\"'. 되돌리기 결재는 '문맥 확인 필요' 그대로(talk-11)", async () => {
+  test("결재 답에서 나온 팀장 지시: 원문 칸에 '결재 「…」에 비서가 대표 말로 답한 안: 「…」 — 대표 말 \"ㅇㅇ 되돌려\"'. 되돌리기 결재는 '문맥 확인 필요' 그대로(talk-11)", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);
     const pm = t.store.requireMember(t.pm.id);
     const { decision } = await t.orch.registerAsk(pm, { title: "취소한 메뉴 페이지를 이미 저장해 둔 상태인데, 되돌릴지 그대로 둘지 정해 주세요", options: [{ k: "revert", label: "메뉴 페이지와 링크를 모두 되돌린다" }, { k: "keep", label: "그대로 둔다" }] });
-    const ok = await say(t, "ㅇㅇ ㄱㄱ");
+    // 0.5.1: 'ㅇㅇ ㄱㄱ'만으로는 되돌리기를 승인하지 않는다(tests/risky-consent.test.ts).
+    const nod = await say(t, "ㅇㅇ ㄱㄱ");
+    expect((await t.call(t.secretary, "decision_answer", { decision_id: decision.id, choice: "revert", source_message_id: nod.id })).isError).toBe(true);
+    const ok = await say(t, "ㅇㅇ 되돌려");
     await tool(t, t.secretary, "decision_answer", { decision_id: decision.id, choice: "revert", source_message_id: ok.id });
     t.runner.end(t.pm.id);
-    await t.orch.assign(t.project.id, worker.handle, { text: "정리: 메뉴 페이지를 git revert 로 되돌리기", userQuote: "ㅇㅇ ㄱㄱ" }, t.store.requireMember(t.pm.id));
+    await t.orch.assign(t.project.id, worker.handle, { text: "정리: 메뉴 페이지를 git revert 로 되돌리기", userQuote: "ㅇㅇ 되돌려" }, t.store.requireMember(t.pm.id));
     await until(() => t.runner.textsTo(worker.id).some(x => x.includes("메뉴 페이지를 git revert")) || t.store.listPending(worker.id).some(d => d.text.includes("메뉴 페이지를 git revert")), "지시");
     const text = [...t.runner.textsTo(worker.id), ...t.store.listPending(worker.id).map(d => d.text)].find(x => x.includes("메뉴 페이지를 git revert"))!;
-    expect(text).toContain(`사용자 요청(문맥 확인 필요): 결재 「취소한 메뉴 페이지를 이미 저장해 둔 상태인데, 되돌릴지 그대로 둘지 정해 주세요」에 비서가 대표 말로 답한 안: 「메뉴 페이지와 링크를 모두 되돌린다」 — 대표 말 "ㅇㅇ ㄱㄱ" #${ok.id}`);
+    expect(text).toContain(`사용자 요청(문맥 확인 필요): 결재 「취소한 메뉴 페이지를 이미 저장해 둔 상태인데, 되돌릴지 그대로 둘지 정해 주세요」에 비서가 대표 말로 답한 안: 「메뉴 페이지와 링크를 모두 되돌린다」 — 대표 말 "ㅇㅇ 되돌려" #${ok.id}`);
     // 되돌리기 어렵지 않은 결재(글꼴 고르기)는 고른 안이 문맥이라 '서버 확인'으로 간다.
     const { decision: font } = await t.orch.registerAsk(pm, { title: "예약 화면 글꼴을 골라 주세요", options: [{ k: "a", label: "둥근 글꼴" }, { k: "b", label: "각진 글꼴" }] });
     const yes = await say(t, "ㅇㅇ 그걸로");

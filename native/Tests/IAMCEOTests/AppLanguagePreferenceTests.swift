@@ -254,6 +254,13 @@ final class AppLanguageWiringTests: XCTestCase {
         XCTAssertFalse(body[language.lowerBound..<operation.lowerBound].contains(".disabled("))
     }
 
+    /// 언어 줄의 설명은 두 문장이다: 무엇을 따르는지, AI 가 쓰는 언어는 어디서 정하는지.
+    @MainActor func testLanguageRowExplainsItselfInTwoSentences() {
+        XCTAssertEqual(AppLanguageGroup.hint(.auto, followsStore: true), "App Store 국가가 한국이면 한국어, 그 외에는 영어로 나옵니다. AI가 쓰는 언어는 '보고 언어'에서 정합니다.")
+        XCTAssertEqual(AppLanguageGroup.hint(.auto, followsStore: false), "기기 언어가 한국어면 한국어, 그 외에는 영어로 나옵니다. AI가 쓰는 언어는 '보고 언어'에서 정합니다.")
+        XCTAssertEqual(AppLanguageGroup.hint(.ko, followsStore: true), "앱의 메뉴와 안내에 쓰는 언어입니다. AI가 쓰는 언어는 '보고 언어'에서 정합니다.")
+    }
+
     /// 리뷰 lang-1: 연결 전(설정의 다른 곳이 '서버에 연결하면 볼 수 있습니다'만 보일 때)에도 일반에 언어 줄이 그려지고,
     /// iPhone 연결 화면에도 언어 메뉴가 있다. 이미 고른 항목을 다시 누르면 아무것도 하지 않는다(lang-2).
     func testLanguageCanBeChangedBeforeConnecting() throws {

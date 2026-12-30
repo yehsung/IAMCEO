@@ -124,8 +124,9 @@ extension AppStore {
         return pm
     }
     /// 모든 프로젝트에 비서가 있는 서버인데 이 프로젝트에는 아직 없다(서버가 비서로 바꾸지 못했다). 그동안은 총괄이 답한다.
+    /// 둘러보기 샘플의 다른 프로젝트는 비서 없이 만들어 둔 이야기라, 실패했다고 말하지 않는다.
     var secretaryNotArrived: Bool {
-        serverSecretaryAlways && !isArchive && !showsOffline && hasState && projectIsHq == false && projectArchived != true && projectSecretary == nil
+        serverSecretaryAlways && sampleServer?.opening != .assistant && !isArchive && !showsOffline && hasState && projectIsHq == false && projectArchived != true && projectSecretary == nil
     }
 
     var secretaryAIAction: String { "secretary-ai:\(selectedProjectID ?? "")" }

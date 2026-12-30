@@ -271,18 +271,20 @@ describe("비서가 다른 항목의 말로 답하지 못한다", () => {
     expect(t.now().items!.map(i => i.answer?.choice ?? null)).toEqual(["go", null, "go", null]);
   });
 
-  const confirm = async (question: string, item: string) => {
+  const confirm = async (question: string, item: string, words = "네") => {
     const t = await asked([{ title: "첫 화면 색", ...two() }, RISKY, { title: "문구 길이", ...two() }]);
     await ownerSays(t, "결재 남은 거 뭐 있어");
     const post = await t.call(t.secretary, "post", { kind: "진행", title: question, choices: ["네", "아니요"] });
     expect(post.isError).toBeFalsy();
     t.runner.end(t.secretary.id);
-    return relay(t, "네", item);
+    return relay(t, words, item);
   };
-  test("짧은 '네'는 비서가 바로 앞에서 그 항목 하나만 물었을 때만 되돌릴 수 없는 항목의 답이 된다", async () => {
+  test("짧은 '네'는 비서가 바로 앞에서 물은 보통 항목에만 쓴다. 되돌릴 수 없는 항목은 그 항목 하나만 물었고 무엇을 하라는지 말해야 한다", async () => {
     expect(await confirm("첫 화면 색은 추천대로 할까요? 남은 결재는 2개예요", "2")).not.toBeNull();
     expect(await confirm("첫 화면 색은 추천대로 할까요? 운영 서버 비우기는 따로 여쭐게요", "2")).toBe("decision_item_confirm");
-    expect(await confirm("2번 운영 서버 비우기를 진행할까요?", "2")).toBeNull();
+    // 0.5.1: 그 항목 하나만 물었어도 '네'로는 승인하지 않는다(tests/risky-consent.test.ts).
+    expect(await confirm("2번 운영 서버 비우기를 진행할까요?", "2")).toBe("decision_item_confirm");
+    expect(await confirm("2번 운영 서버 비우기를 진행할까요?", "2", "비워도 돼")).toBeNull();
     // 보통 항목도 다른 항목을 물은 데 대한 '네'로 답하지 않는다.
     expect(await confirm("첫 화면 색은 추천대로 할까요?", "3")).toBe("decision_item_quote_missing");
     expect(await confirm("첫 화면 색은 추천대로 할까요?", "1")).toBeNull();

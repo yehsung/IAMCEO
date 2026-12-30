@@ -37,7 +37,7 @@ struct OwnerNameSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(OwnerNameText.label).font(CEFont.section).foregroundStyle(CE.ink)
             HStack(spacing: 10) {
-                TextField(OwnerNameText.label, text: $text, prompt: Text(OwnerNameText.placeholder))
+                TextField(OwnerNameText.label, text: $text, prompt: Text(OwnerNameText.placeholder).foregroundStyle(CE.ink3))
                     .font(.callout).autocorrectionDisabled().submitLabel(.done)
                     .focused(focused)
                     .onSubmit { save(next) }

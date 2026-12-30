@@ -349,6 +349,24 @@ final class SecretaryOfficeTests: XCTestCase {
                        ["s", "pm", "w"])
     }
 
+    #if os(iOS)
+    /// 머리의 프로젝트 이름은 상태 글 아래 제 줄을 쓴다. 아무리 길어도 정한 폭을 넘지 않고, 짧으면 내용만큼만 넓다.
+    func testHeaderNameKeepsItsOwnLineAndNeverGrowsPastTheCap() throws {
+        func size(_ name: String) throws -> CGSize {
+            let store = AppStore(persistCredentials: false)
+            store.selectedProjectID = "p"
+            store.state = ProjectState(project: Project(id: "p", name: name), members: [], decisions: [])
+            XCTAssertEqual(store.shownProjectName, name)
+            let view = CappedWidth(max: 270) { VStack(spacing: 0) { Text(verbatim: "대기 중").font(.footnote); ProjectNameLine(font: .caption2) } }.environment(store)
+            return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 393, height: 800))
+        }
+        let short = try size("가게"), long = try size(String(repeating: "아주 긴 프로젝트 이름 ", count: 12))
+        XCTAssertLessThan(short.width, 120); XCTAssertLessThanOrEqual(long.width, 270.5); XCTAssertGreaterThan(long.width, 200)
+        XCTAssertEqual(short.height, long.height, accuracy: 0.5, "이름이 길어도 한 줄이다")
+        XCTAssertEqual(AppStore(persistCredentials: false).shownProjectName, "", "아직 모르면 앱 이름을 프로젝트 이름처럼 보이지 않는다")
+    }
+    #endif
+
     // MARK: 비서 글마다의 알림
 
     private func link(_ kind: String, project: String = "p", member: String = "s", server: String = "11111111-1111-4111-8111-111111111111") -> NotificationLink? {

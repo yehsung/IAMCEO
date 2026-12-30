@@ -422,6 +422,8 @@ struct ComposerBar: View {
         .contentShape(shape)
         .onTapGesture { if !focused { focused = true } }
         .liquidGlass(shape)
+        // 유리 뒤로 지나가는 목록의 글이 안내 글과 겹쳐 읽히지 않게 바탕색을 깐다(위쪽 상태 알약과 같은 진하기).
+        .background(CE.bg.opacity(0.82), in: shape)
         .overlay { if dropTargeted { shape.strokeBorder(CE.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) } }
     }
     #endif

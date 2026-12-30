@@ -78,7 +78,7 @@ enum SampleSecretaryWorkspace {
                    status: "working", doing: t("환불 답장 초안 3개 다듬는 중", "Polishing three refund reply drafts")),
             member("m-triage", kind: "worker", name: t("문의 분류", "Ticket triage"), role: t("문의 분류·집계", "Sorting and counting tickets"), cli: "claude",
                    status: "idle", doing: ""),
-            member(mailboxID, kind: "worker", name: t("메일 연결", "Mail hookup"), role: t("메일 계정 연결", "Mail account hookup"), cli: "claude",
+            member(mailboxID, kind: "worker", name: t("메일 연결", "Email setup"), role: t("메일 계정 연결", "Email account setup"), cli: "claude",
                    status: "idle", doing: ""),
         ]
 
@@ -142,7 +142,7 @@ enum SampleSecretaryWorkspace {
             mine("sa-c1", 70, t("자동 답장도 켜 줘", "Turn on auto-replies as well"), answeredBy: "sa-c2"),
             secretary("sa-c2", 69, kind: "답변", body: t("네, PM에게 넘겼어요.", "Okay, I've passed it to the PM."), replyTo: "sa-c1"),
             secretary("sa-b3", 60, kind: "완료", title: t("환불 문의 정리가 끝났어요", "The refund tickets are sorted"),
-                      body: t("어제 문의 48건 가운데 환불 12건을 표로 모았어요. 절반은 배송 지연이 까닭이에요.",
+                      body: t("어제 문의 48건 가운데 환불 12건을 표로 모았어요. 절반은 배송 지연 때문이에요.",
                               "Out of yesterday's 48 tickets, 12 were refunds. I put them in a table; half were about late deliveries.")),
             mine("sa-d1", 40, t("앞으로 고객 답장은 존댓말로 짧게 써", "From now on, keep customer replies polite and short"), answeredBy: "sa-d2"),
             secretary("sa-d2", 39, kind: "답변", body: t("알겠어요, 앞으로 고객 답장은 존댓말로 짧게 쓰게 할게요.", "Got it. Customer replies will be polite and short from now on."),
@@ -169,7 +169,7 @@ enum SampleSecretaryWorkspace {
             row("sa-t2", 61, mine: false, member: "m-triage", who: t("문의 분류", "Ticket triage"), kind: "완료", title: t("환불 문의 12건 정리", "12 refund tickets sorted"),
                 body: t("어제 문의 48건 가운데 환불 12건(배송 지연 6, 단순 변심 4, 중복 결제 2).", "12 of yesterday's 48 tickets were refunds (6 late delivery, 4 changed mind, 2 double charge)."),
                 channel: "team"),
-            row("sa-t3", 26, mine: false, member: mailboxID, who: t("메일 연결", "Mail hookup"), kind: "막힘", title: t("메일 계정 앱 비밀번호 필요", "Mail account app password needed"),
+            row("sa-t3", 26, mine: false, member: mailboxID, who: t("메일 연결", "Email setup"), kind: "막힘", title: t("메일 계정 앱 비밀번호 필요", "Mail account app password needed"),
                 body: t("자동 답장을 보내려면 고객센터 메일 계정의 앱 비밀번호가 있어야 합니다.", "Auto-replies need an app password for the support mailbox."), channel: "team"),
         ]
         switch ending {
@@ -234,7 +234,7 @@ enum SampleSecretaryWorkspace {
         let mail = request("rq_sample3", stage: "blocked", summary: t("자동 답장 켜기", "Turn on auto-replies"),
                            quote: t("자동 답장도 켜 줘", "Turn on auto-replies as well"), source: "sa-c1", reply: "sa-c2", created: 69, stageAt: 25,
                            closeNote: t("메일 계정 앱 비밀번호가 없음 · 대표님이 앱 비밀번호를 넣어 주세요", "No app password for the mailbox · please add one"),
-                           result: "sa-c3", links: [link(mailboxID, name: t("메일 연결", "Mail hookup"), created: 66, kind: "막힘", reported: 26, report: "sa-t3")])
+                           result: "sa-c3", links: [link(mailboxID, name: t("메일 연결", "Email setup"), created: 66, kind: "막힘", reported: 26, report: "sa-t3")])
         let refunds = request("rq_sample1", stage: "done", summary: t("어제 환불 문의 모으기", "Collect yesterday's refund tickets"),
                               quote: t("어제 들어온 문의 중에 환불 건만 따로 모아 줘", "Pull out just the refund tickets from yesterday"), source: "sa-b1", reply: "sa-b2",
                               created: 94, stageAt: 60, closed: 60, closeNote: t("환불 12건을 표로 정리", "12 refunds in a table"), result: "sa-b3",
@@ -309,7 +309,7 @@ enum SampleSecretaryWorkspace {
             if let via, state != "open" { value["via"] = via }
             return value
         }
-        let reply = t("답장 문구", "Reply copy"), mail = t("메일 연결", "Mail hookup"), triage = t("문의 분류", "Ticket triage")
+        let reply = t("답장 문구", "Reply copy"), mail = t("메일 연결", "Email setup"), triage = t("문의 분류", "Ticket triage")
         let fileTitle = t("환불 답장 초안", "Refund reply draft")
         seed.requestItems = [
             "rq_sample2": [
@@ -574,7 +574,7 @@ enum SampleSecretaryWorkspace {
          >
         ────────────────────────────────
         """
-        let triage = t("문의 분류", "Ticket triage"), mail = t("메일 연결", "Mail hookup"), reply = t("답장 문구", "Reply copy")
+        let triage = t("문의 분류", "Ticket triage"), mail = t("메일 연결", "Email setup"), reply = t("답장 문구", "Reply copy")
         return [
             card("d-perm-delete", member: "m-triage", who: triage, title: t("명령 실행: cd build/reports", "Run a command: cd build/reports"),
                  options: ask, why: "card.tool_permission.why_delete_guard",

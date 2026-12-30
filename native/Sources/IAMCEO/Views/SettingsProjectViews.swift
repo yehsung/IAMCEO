@@ -15,7 +15,7 @@ struct SettingsProjectsGroup: View {
     @State private var showArchive = false
 
     var body: some View {
-        SettingsGroup(String(localized: "프로젝트"), accessory: {
+        SettingsGroup(SecretaryHomeText.projects, accessory: {
             Button { showArchive = true } label: {
                 Label("보관함", systemImage: "archivebox")
             }
@@ -124,7 +124,7 @@ struct PermissionChoiceSheet: View {
         } footer: {
             Button { Task { await confirm() } } label: {
                 HStack(spacing: 6) {
-                    if working { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                    if working { CEButtonSpinner().controlSize(.small) }
                     Text(PermissionModeChoice.firstRunConfirm)
                 }
             }
@@ -311,7 +311,7 @@ struct NewProjectView: View {
             }
             Group {
                 SetupField(String(localized: "이름")) {
-                    TextField("이름", text: $name, prompt: Text("랜딩 리뉴얼"))
+                    TextField("이름", text: $name, prompt: Text("랜딩 리뉴얼").foregroundStyle(CE.ink3))
                         .labelsHidden()
                         .font(SetupFont.input)
                         .focused($focus, equals: .name)
@@ -320,7 +320,7 @@ struct NewProjectView: View {
                 }
                 SetupField(String(localized: "폴더")) {
                     if legacyFolderInput {
-                        TextField("폴더", text: $cwd, prompt: Text(verbatim: "~/code/landing"))
+                        TextField("폴더", text: $cwd, prompt: Text(verbatim: "~/code/landing").foregroundStyle(CE.ink3))
                             .labelsHidden().font(SetupFont.codeInput).focused($focus, equals: .cwd).autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
@@ -330,7 +330,7 @@ struct NewProjectView: View {
                         // Two ways in, side by side: an existing/new server folder, or a GitHub repository cloned for it.
                         HStack(spacing: 10) {
                             FolderSourceTile(icon: "folder", title: String(localized: "폴더 고르기"), detail: String(localized: "서버 컴퓨터의 폴더를 고르거나 새로 만듭니다")) { showFolderPicker = true }
-                            FolderSourceTile(icon: "arrow.down.circle", title: String(localized: "GitHub에서 가져오기"), detail: String(localized: "내 저장소를 받아 그 폴더로 엽니다")) { showGitHubClone = true }
+                            FolderSourceTile(icon: "arrow.down.circle", title: String(localized: "GitHub에서 가져오기"), detail: String(localized: "내 저장소를 내려받아 프로젝트 폴더로 씁니다")) { showGitHubClone = true }
                         }
                     } else {
                         chosenFolder
@@ -465,7 +465,7 @@ struct NewProjectView: View {
 
     private func busyLabel(_ text: String) -> some View {
         HStack(spacing: 6) {
-            if working { ProgressView().controlSize(.small).tint(CE.onAccent) }
+            if working { CEButtonSpinner().controlSize(.small) }
             Text(text)
         }
     }
@@ -562,9 +562,9 @@ private struct FolderSourceTile: View {
                     .font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.accent)
                     .setupIconTile(size: 32, radius: 9)
                     .padding(.bottom, 10)
-                Text(title).font(SetupFont.row).foregroundStyle(CE.ink)
+                KeptText(title).font(SetupFont.row).foregroundStyle(CE.ink)
                     .padding(.bottom, 3)
-                Text(detail).font(SetupFont.hint).foregroundStyle(CE.ink2)
+                KeptText(detail).font(SetupFont.hint).foregroundStyle(CE.ink2)
                     .lineSpacing(SetupFont.choiceLeading)
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)

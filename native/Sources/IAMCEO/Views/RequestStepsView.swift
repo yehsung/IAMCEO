@@ -19,11 +19,10 @@ enum RequestStepsText {
 
     /// 맨 위의 상태.
     static func state(_ stage: OwnerRequestStage) -> String {
-        stage == .inProgress || stage == .unknown ? String(localized: "작업 중") : RequestBoardText.stage(stage)
+        RequestBoardText.stage(stage)
     }
-    /// 상태 옆의 시간. 하는 일은 '2:46'처럼 흐르다가 한 시간이 넘으면 '2시간째', 막힌 일은 막힌 때, 끝난 일은 걸린 시간.
+    /// 상태 옆의 시간. 하는 일은 '2:46'처럼 흐르다가 한 시간이 넘으면 '2시간째', 막힌 일은 막힌 때부터(목록과 같다), 끝난 일은 걸린 시간.
     static func clock(_ request: OwnerRequest, now: Date) -> String? {
-        if request.stage == .blocked { return parseISODate(request.stageAt) == nil ? nil : relativeTime(request.stageAt, now: now) }
         guard ticks(request, now: now), let seconds = request.elapsed(now: now) else { return RequestBoardText.elapsed(request, now: now) }
         let whole = max(0, Int(seconds))
         return "\(whole / 60):\(String(format: "%02d", whole % 60))"
@@ -191,11 +190,15 @@ struct RequestStepsView: View {
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
                 if let line { RequestItemsLineLabel(line: line).font(CEFont.secondary).fixedSize(horizontal: false, vertical: true) }
+                // 갈 곳이 분명하면 그 단추가 맨 앞이다. iPhone 은 한 줄을 다 쓴다.
+                let way = store.unblocking(request)
+                if let way, !isMac { button(RequestBoardText.unblock(way.kind), main: true) { router.unblock(way) }.layoutProbe("request.steps.unblock") }
                 let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
                 buttons {
-                    if blocked { button(String(localized: "\(SecretaryCharacter.name)에게 말하기"), main: true, talk).layoutProbe("request.steps.talk") }
+                    if let way, isMac { button(RequestBoardText.unblock(way.kind), main: true) { router.unblock(way) }.layoutProbe("request.steps.unblock") }
+                    if blocked { button(String(localized: "\(SecretaryCharacter.name)에게 말하기"), main: !isMac && way == nil, talk).layoutProbe("request.steps.talk") }
                     if let id = request.resultMessageID {
-                        button(RequestBoardText.showResult, main: !blocked) { open(.result(id)) }.layoutProbe("request.steps.result")
+                        button(RequestBoardText.showResult, main: !blocked && !isMac) { open(.result(id)) }.layoutProbe("request.steps.result")
                     }
                 }
             }
@@ -206,7 +209,8 @@ struct RequestStepsView: View {
 
     @ViewBuilder private func button(_ title: String, main: Bool, _ action: @escaping () -> Void) -> some View {
         #if os(macOS)
-        Button(title, action: action).ceSecondaryButton().controlSize(.small)
+        if main { Button(title, action: action).ceProminentButton().controlSize(.small) }
+        else { Button(title, action: action).ceSecondaryButton().controlSize(.small) }
         #else
         Button(title, action: action).buttonStyle(DecisionPillStyle(filled: main))
         #endif

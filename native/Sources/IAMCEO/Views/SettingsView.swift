@@ -731,7 +731,7 @@ struct SettingsView: View {
 
     private var ownerNameValid: Bool { OwnerName.saved(draft.ownerAddress ?? "") != nil }
     private var ownerNameField: some View {
-        TextField(OwnerNameText.label, text: Binding(get: { draft.ownerAddress ?? "" }, set: { draft.ownerAddress = $0 }), prompt: Text(OwnerNameText.placeholder))
+        TextField(OwnerNameText.label, text: Binding(get: { draft.ownerAddress ?? "" }, set: { draft.ownerAddress = $0 }), prompt: Text(OwnerNameText.placeholder).foregroundStyle(CE.ink3))
             .labelsHidden().font(SetupFont.input).autocorrectionDisabled()
             .focused($numberFocus, equals: OwnerNameText.label)
             .onSubmit { Task { await save() } }
@@ -1186,8 +1186,8 @@ struct SettingsView: View {
         let urls = online ? (store.bootstrap?.urls ?? []) : []
         return VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 10) {
-                SettingsGroup(String(localized: "접속"), footnote: notConnected) {
-                    SettingsRow(String(localized: "상태"), hint: store.lastHeartbeatAt.map { String(localized: "마지막 연결 신호 \(koTime($0, seconds: true))") }) {
+                SettingsGroup(String(localized: "settings.server", defaultValue: "서버"), footnote: notConnected) {
+                    SettingsRow(String(localized: "상태"), hint: store.lastHeartbeatAt.map { String(localized: "마지막 연결 신호 \(koDateTime($0))") }) {
                         DotValue(tone: summary.tone, text: summary.text)
                     }
                     if online {
@@ -1370,7 +1370,7 @@ struct SettingsView: View {
                         .fixedSize()
                     Button { Task { await save() } } label: {
                         HStack(spacing: 6) {
-                            if saving { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                            if saving { CEButtonSpinner().controlSize(.small) }
                             Text(saving ? "저장하는 중" : "저장")
                         }
                     }

@@ -588,6 +588,7 @@ describe("새 읽기 계약", () => {
       interject: true, provisionalDecisions: true, buildQueue: true, changes: true, mergeCards: true, checkpoints: true, github: true, programs: true, preview: true, leftovers: true, ownerAddress: true, schedules: true, hqSecretary: true, noticePreview: true, briefing: true, suggestions: true, ownerMemory: true, recall: true, projectMemory: true, siteLogin: false, siteLoginView: false, webBrowserChoice: false, githubConnect: false,
       // 큰 영상을 조각으로 받는 서버 판이다(server/video-uploads.ts).
       videoUploads: true,
+      requestUnblock: true,
       // 0.5.1: 대화의 글 하나를 골라 답장한다(server/message-quote.ts).
       messageReplies: true } });
   });

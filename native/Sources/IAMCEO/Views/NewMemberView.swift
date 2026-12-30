@@ -183,7 +183,7 @@ struct NewMemberView: View {
     private var addButton: some View {
         Button { Task { await add() } } label: {
             HStack(spacing: 6) {
-                if busy { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                if busy { CEButtonSpinner().controlSize(.small) }
                 Text(busy ? "추가하는 중" : "추가")
             }
         }
@@ -256,9 +256,9 @@ struct NewMemberView: View {
             // Name and optional role use the shared setup field.
             Group {
                 if plain {
-                    TextField(label, text: text, prompt: Text(prompt)).font(Self.codeFont)
+                    TextField(label, text: text, prompt: Text(prompt).foregroundStyle(CE.ink3)).font(Self.codeFont)
                 } else {
-                    TextField(label, text: text, prompt: Text(prompt))
+                    TextField(label, text: text, prompt: Text(prompt).foregroundStyle(CE.ink3))
                 }
             }
                 .focused($focus, equals: id)

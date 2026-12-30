@@ -349,7 +349,7 @@ struct ConnectionView: View {
     @ViewBuilder private var manualFields: some View {
         @Bindable var store = store
                 SetupField(String(localized: "서버 주소"), hint: endpointHint) {
-                    TextField("서버 주소", text: $store.endpoint, prompt: Text(isMac ? "http://127.0.0.1:7878" : "https://your-mac.tailnet.ts.net"))
+                    TextField("서버 주소", text: $store.endpoint, prompt: Text(isMac ? "http://127.0.0.1:7878" : "https://your-mac.tailnet.ts.net").foregroundStyle(CE.ink3))
                         .labelsHidden()
                         .accessibilityLabel("서버 주소")
                         .font(SetupFont.input)
@@ -368,9 +368,9 @@ struct ConnectionView: View {
                         // web .t-code: the code itself in the code face; the placeholder stays in the text face.
                         Group {
                             if revealCode {
-                                TextField("접속 코드", text: $store.accessCode, prompt: Text("서버 컴퓨터의 접속 코드").font(SetupFont.input))
+                                TextField("접속 코드", text: $store.accessCode, prompt: Text("서버 컴퓨터의 접속 코드").font(SetupFont.input).foregroundStyle(CE.ink3))
                             } else {
-                                SecureField("접속 코드", text: $store.accessCode, prompt: Text("서버 컴퓨터의 접속 코드").font(SetupFont.input))
+                                SecureField("접속 코드", text: $store.accessCode, prompt: Text("서버 컴퓨터의 접속 코드").font(SetupFont.input).foregroundStyle(CE.ink3))
                             }
                         }
                         .labelsHidden()
@@ -403,7 +403,7 @@ struct ConnectionView: View {
                 // web .su-submit: .gbtn--primary .gbtn--l, 52 tall, full width.
                 Button { connect() } label: {
                     HStack(spacing: 7) {
-                        if connecting { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                        if connecting { CEButtonSpinner().controlSize(.small) }
                         Text(connecting ? "연결하는 중" : "연결하기")
                     }
                     .frame(maxWidth: .infinity)
@@ -527,11 +527,12 @@ struct ConnectionView: View {
 
     /// Web `.su-foot`: where the code comes from, with the command as a chip so it never breaks in half.
     private var foot: some View {
-        VStack(spacing: 8) {
+        // iPhone 은 이 화면의 다른 글처럼 왼쪽에서 시작한다.
+        VStack(alignment: isMac ? .center : .leading, spacing: 8) {
             Text("주소와 접속 코드는 서버 컴퓨터에서 확인합니다.")
                 .font(SetupFont.hint).foregroundStyle(CE.ink2)
                 .lineSpacing(SetupFont.hintLeading)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(isMac ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
             // Mac 깔끔: 긴 명령은 가운데를 줄이지 않고 줄을 바꿔 전체를 보인다.
             let wraps = CE.macClean && ServerAccessCommand.isLong(accessCommand)

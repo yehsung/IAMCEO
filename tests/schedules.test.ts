@@ -253,7 +253,7 @@ describe("놓침", () => {
     const [note, ...rest] = t.notices("chat.schedule_missed_one");
     expect(rest).toEqual([]);
     expect(note).toMatchObject({ memberId: t.secretary.id, who: t.secretary.name, kind: "알림", mine: false });
-    expect(note!.body).toContain("'매출 정리' 예약을 제때 하지 못했어요. 지금 할까요?");
+    expect(note!.body).toContain("'매출 정리' 예약을 제때 실행하지 못했어요. 지금 할까요?");
     const told = t.store.db.query<{ text: string; wake: number }, [string]>("SELECT text, wake FROM deliveries WHERE member_id = ? AND kind = 'system' ORDER BY rowid DESC LIMIT 1").get(t.secretary.id)!;
     expect(told.wake).toBe(0);
     expect(told.text).toContain(`대표 글 #${said.id}`);
@@ -265,11 +265,11 @@ describe("놓침", () => {
     t.dueAgo(every, 3 * HOUR);
     await t.tick();
     expect(t.book.get(every.id)).toMatchObject({ state: "active", revision: 1, lastRun: { outcome: "missed" } });
-    expect(t.notices("chat.schedule_missed_repeat")[0]!.body).toContain("'정리' 예약을 제때 하지 못해 이번에는 건너뛰었어요. 다음은 ");
+    expect(t.notices("chat.schedule_missed_repeat")[0]!.body).toContain("'정리' 예약을 제때 실행하지 못해 이번에는 건너뛰었어요. 다음은 ");
     const many = [reserve(t, [said], said.body), reserve(t, [said], said.body)];
     for (const s of many) t.dueAgo(s, 3 * HOUR);
     await t.tick();
-    expect(t.notices("chat.schedule_missed_many").map(m => m.body)).toEqual(["예약 2건을 제때 하지 못했어요. 지금 할 것이 있으면 말해 주세요."]);
+    expect(t.notices("chat.schedule_missed_many").map(m => m.body)).toEqual(["예약 2건을 제때 실행하지 못했어요. 지금 할 것이 있으면 말해 주세요."]);
     expect(t.notices("chat.schedule_missed_one")).toEqual([]);
   });
 

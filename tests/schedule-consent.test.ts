@@ -27,7 +27,7 @@ async function world() {
   const say = async (text: string) => { const message = await t.orch.sendUserMessage(t.project.id, { text }); await Bun.sleep(3); return message; };
   const assign = async (quote: string, args: Record<string, unknown> = {}) => { const { text } = await t.call(t.pm, "team_assign", { member: "pay", text: "맡은 일", user_quote: quote, ...args }); return { text, sent: textsOf(t, pay.id, "instruction").at(-1)! }; };
   const handOver = async (ids: string[]) => { const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: ids }); return { request, sent: textsOf(t, t.pm.id, "request").at(-1)! }; };
-  const card = (title = "배포할까요?") => t.store.createDecision({ projectId: t.project.id, memberId: pay.id, who: pay.name, title, options: [{ k: "a", label: "배포" }, { k: "b", label: "멈춤" }] });
+  const card = (title = "배포할까요?", go = "배포", stop = "멈춤") => t.store.createDecision({ projectId: t.project.id, memberId: pay.id, who: pay.name, title, options: [{ k: "a", label: go }, { k: "b", label: stop }] });
   return { ...t, pay, say, assign, handOver, card };
 }
 
@@ -214,7 +214,7 @@ describe("막는 자리", () => {
   });
 
   test("6. 결재 답과 예약이 섞인 글: 답한 말을 인용하면 받고, 물은 직원에게는 예약한 말을 전하지 않는다", async () => {
-    const t = await world(), card = t.card("버튼 색을 정할까요?"), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`);
+    const t = await world(), card = t.card("버튼 색을 정할까요?", "파랑", "회색"), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`);
     reserve(t, [said], DEPLOY);
     const answer = async (args: Record<string, unknown>) => (await t.call(t.secretary, "decision_answer", { decision_id: card.id, choice: "a", source_message_id: said.id, ...args })).text;
     expect(await answer({})).toContain("user_quote 에 그대로 실어 다시 부르고");
@@ -267,12 +267,14 @@ describe("막는 자리", () => {
 
   test("7. PM 이 예약으로 들어온 글을 근거로 결재를 닫지 못한다", async () => {
     const t = await world(), said = await t.say(`로그인 화면을 지금 고쳐 줘. ${DEPLOY}`), one = reserve(t, [said], DEPLOY), card = t.card();
-    const close = (userQuote: string) => codeOf(() => t.orch.closeAsk(t.pm, { id: card.id, kind: "decided", reason: "이미 정함", userQuote, followUp: { kind: "none" } }));
+    const close = (userQuote: string, id = card.id) => codeOf(() => t.orch.closeAsk(t.pm, { id, kind: "decided", reason: "이미 정함", userQuote, followUp: { kind: "none" } }));
     expect(await close(DEPLOY)).toBe("scheduled_quote_not_answer");
     enter(t, one);
     expect(await close(DEPLOY)).toBe("scheduled_quote_not_answer");
+    // 함께 쓴 다른 말은 제 결재만 닫는다. 배포 결재는 배포하라는 말이 있어야 닫힌다(0.5.1).
+    expect(await close("로그인 화면을 지금 고쳐 줘")).toBe("decision_item_confirm");
     expect(t.store.requireDecision(card.id).status).toBe("open");
-    expect(await close("로그인 화면을 지금 고쳐 줘")).toBeNull();
+    expect(await close("로그인 화면을 지금 고쳐 줘", t.card("로그인 화면을 고칠까요?", "고치기", "두기").id)).toBeNull();
   });
 
   test("8. 예약한 말은 결정 기록이 되지 않고, 함께 쓴 다른 말은 된다", async () => {

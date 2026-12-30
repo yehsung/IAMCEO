@@ -331,7 +331,7 @@ describe("합치기", () => {
     await done(t, member);
     commit(wt.path, { "pay.ts": "2\n" }, "더함");
     commit(wt.path, { "pay.ts": "3\n" }, "또 더함");
-    expect(JSON.stringify(await ask(t, "pay"))).toContain("끝났다고 보고한 뒤에 더한 커밋 2개");
+    expect(JSON.stringify(await ask(t, "pay"))).toContain("끝났다고 보고한 뒤에 추가된 커밋 2개");
   });
 
   test("작업본을 꺼 두었던 프로젝트에 남은 '묻지 않고 합치기'는 되살아나지 않는다. 켜 둔 것과 0.4.0 에서 고른 것은 듣는다", async () => {

@@ -38,7 +38,7 @@ final class ServerTextTests: XCTestCase {
 
     private let stalled = #"""
     {"id":"m1","projectId":"p","who":"시스템","kind":"시스템","title":"전달 확인 필요",
-     "body":"개발팀에게 전달이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.",
+     "body":"개발팀에게 메시지가 전달되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 같은 내용을 두 번 보내지 않습니다.",
      "textCode":"chat.delivery_stalled","textParams":{"name":"개발팀"},"textLang":"ko"}
     """#
 
@@ -60,7 +60,7 @@ final class ServerTextTests: XCTestCase {
     func testKoreanScreenKeepsTheKoreanText() throws {
         let m = try message(stalled, language: .ko)
         XCTAssertEqual(m.title, "전달 확인 필요")
-        XCTAssertEqual(m.body, "개발팀에게 전달이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.")
+        XCTAssertEqual(m.body, "개발팀에게 메시지가 전달되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 같은 내용을 두 번 보내지 않습니다.")
         XCTAssertEqual(m.who, "시스템")
         XCTAssertEqual(m.textLang, "ko")
     }
@@ -68,7 +68,7 @@ final class ServerTextTests: XCTestCase {
     func testEnglishScreenRedrawsFromTheCode() throws {
         let m = try message(stalled, language: .en)
         XCTAssertEqual(m.title, "Delivery needs checking")
-        XCTAssertEqual(m.body, "Delivery to 개발팀 is not moving. Press 'Check again' in the delivery details. The original input won't be sent twice.")
+        XCTAssertEqual(m.body, "Messages to 개발팀 aren't being delivered. Press 'Check again' in the delivery details. Nothing will be sent twice.")
         XCTAssertEqual(m.textLang, "en", "다시 그렸으면 그 언어로 고쳐 둔다(다시 읽어도 두 번 그리지 않는다)")
         // 저장했다 다시 읽어도 같다.
         let again = try AppLanguage.withOverride(.en) { try JSONDecoder().decode(Message.self, from: JSONEncoder().encode(m)) }
@@ -76,7 +76,7 @@ final class ServerTextTests: XCTestCase {
         XCTAssertEqual(again.title, m.title)
         // 화면 언어를 한국어로 바꾸면 코드로 다시 한국어가 된다.
         let back = try AppLanguage.withOverride(.ko) { try JSONDecoder().decode(Message.self, from: JSONEncoder().encode(m)) }
-        XCTAssertEqual(back.body, "개발팀에게 전달이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.")
+        XCTAssertEqual(back.body, "개발팀에게 메시지가 전달되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 같은 내용을 두 번 보내지 않습니다.")
         XCTAssertEqual(back.title, "전달 확인 필요")
     }
 

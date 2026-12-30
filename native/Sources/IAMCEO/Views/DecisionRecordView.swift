@@ -13,7 +13,7 @@ import SwiftUI
 /// 결정 기록 화면 글자.
 enum DecisionRecordText {
     static var title: String { String(localized: "결정 기록") }
-    static var intro: String { String(localized: "대표님이 대화에서 정한 결정과 늘 지킬 규칙입니다. 비서와 PM은 지침 맨 앞에서, 팀장은 지침 끝에서 늘 봅니다.") }
+    static var intro: String { String(localized: "대표님이 대화에서 정한 결정과 항상 지킬 규칙입니다. 비서와 PM, 팀장이 일할 때마다 확인합니다.") }
     static var fieldHint: String { String(localized: "대화에서 정하면 비서가 남깁니다. 여기서 직접 더하고 고칠 수 있습니다.") }
     static var emptyTitle: String { String(localized: "결정 기록이 없습니다") }
     static var emptyDetail: String { String(localized: "대화에서 정하면 비서가 여기에 남깁니다. 여기서 직접 더할 수도 있습니다.") }
@@ -71,16 +71,16 @@ enum DecisionRecordText {
         if rule.ownerWritten { return ownerWritten }
         return ProjectRulesText.quoteLine(rule)
     }
-    /// 남긴 이. 대표가 앱에서 쓴 기록은 '대표님 남김'(서버 이름은 한국어로만 저장되므로 앱 글로).
+    /// 남긴 이. 대표가 앱에서 쓴 기록은 '대표님이 기록'(서버 이름은 한국어로만 저장되므로 앱 글로).
     static func who(_ rule: OwnerRule) -> String {
-        rule.ownerWritten || rule.addedBy.hasPrefix("대표") ? String(localized: "대표님 남김")
-            : rule.addedBy.isEmpty ? "" : String(localized: "\(rule.addedBy) 남김")
+        rule.ownerWritten || rule.addedBy.hasPrefix("대표") ? String(localized: "대표님이 기록")
+            : rule.addedBy.isEmpty ? "" : String(localized: "\(rule.addedBy)\(subjectParticle(rule.addedBy)) 기록")
     }
-    /// 남긴 이·때: '비서 남김 · 2시간 전'.
+    /// 남긴 이·때: '비서가 기록 · 2시간 전'.
     static func meta(_ rule: OwnerRule, now: Date = Date()) -> String {
         [who(rule), relativeTime(rule.createdAt, now: now)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
-    /// iPhone 줄의 첫 줄 하나: '결정 · 12월 3일 · 고친 기록 · 비서 남김'. 대표가 앱에서 쓴 기록은 근거 줄이 이미 말하므로 남긴 이를 뺀다.
+    /// iPhone 줄의 첫 줄 하나: '결정 · 12월 3일 · 고친 기록 · 비서가 기록'. 대표가 앱에서 쓴 기록은 근거 줄이 이미 말하므로 남긴 이를 뺀다.
     static func headline(_ rule: OwnerRule, live: Bool) -> String {
         [live ? kind(rule) : superseded, day(rule), live && rule.supersedes != nil ? revised : "", rule.ownerWritten ? "" : who(rule)]
             .filter { !$0.isEmpty }.joined(separator: " · ")

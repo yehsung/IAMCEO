@@ -10,7 +10,7 @@
 //   reset_time 은 '2026-11-22T19:37:31Z' 꼴, disabled 칸은 없다. 쓰지 않은 3p-* 의 reset_time 은 매번 지금+5시간·7일로 움직인다(다 쓴 칸의 시각만 쓴다).
 //   그래서 /usage 없이도 묶음 id 로 모델 갈래를 안다(geminiBucketFamily): gemini-5h·gemini-weekly = Gemini 모델, 3p-* = Claude·GPT 모델,
 //   gemini-argon-* = Gemini 4 Argon(Pro 요금제에서 따로, Ultra 는 큰 Gemini 묶음에 든다는 /usage 설명).
-// 서버는 Gemini 팀장이 한도로 멈췄을 때만 /usage 를 띄운다. 한도가 날 때마다 새로 읽는다(그 앞에 읽은 답에는 방금 바닥난 묶음이 없다: read(true)). 한 번에 하나만 돈다.
+// 서버는 Gemini 팀장이 한도로 멈췄을 때, 비서 AI 를 바꿀지 볼 때, 상태 화면을 열었는데 기록이 묵었을 때(gemini-limit-refresh.ts)만 /usage 를 띄운다. 한도가 날 때마다 새로 읽는다(그 앞에 읽은 답에는 방금 바닥난 묶음이 없다: read(true)). 한 번에 하나만 돈다.
 // 시험 모드에서는 만들지 않는다(createOrchestrator).
 import { mkdirSync } from "node:fs";
 import { resolveCliExecutable } from "./config.ts";

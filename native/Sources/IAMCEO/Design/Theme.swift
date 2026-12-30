@@ -30,6 +30,10 @@ enum CE {
     static var quietFill: Color { wash.opacity(macClean ? style.dark ? 0.10 : 0.08 : 0.07) }
     /// 꺼진 주 단추(글은 ink3).
     static var disabledFill: Color { wash.opacity(style.dark ? 0.05 : 0.04) }
+    /// 채운 단추의 글과 면. 깔끔에서 꺼진 단추를 통째로 흐리면 글이 읽히지 않아 옅은 면에 ink3 글로 그린다. 다른 테마는 `filledOpacity` 로 흐린다.
+    static func filledInk(enabled: Bool) -> Color { borderless && !enabled ? ink3 : onAccent }
+    static func filledFill(enabled: Bool) -> Color { borderless && !enabled ? disabledFill : accentFill }
+    static func filledOpacity(enabled: Bool, dimmed: Double) -> Double { enabled || borderless ? 1 : dimmed }
     /// 입력칸.
     static var composerFill: Color { macClean ? Color(hex: style.dark ? 0x212328 : 0xF8F8FA) : plateSolid }
     /// 글 위에 떠 있는 것: 맨 아래로, 안내 카드, 저장 막대, '전체 보기'. 불투명해 뒤 글이 비치지 않는다.
@@ -575,6 +579,21 @@ extension View {
     func ceGhostButton() -> some View {
         self.buttonStyle(CEGhostButtonStyle())
     }
+
+    /// 줄 맨 앞에 혼자 놓인 글씨 단추: 안쪽 여백만큼 당겨, 글자가 위아래 글과 같은 선에서 시작한다. `controlSize` 는 이 뒤에 붙인다.
+    func ceGhostLeading() -> some View { modifier(CEGhostLeading()) }
+    /// 위와 같되 여러 단추가 줄을 바꾸는 ChipFlow 안에서: 그 줄의 첫머리에 설 때만 당긴다.
+    func ceGhostLeadingInFlow() -> some View { modifier(CEGhostLeadingInFlow()) }
+}
+
+private struct CEGhostLeadingInFlow: ViewModifier {
+    @Environment(\.controlSize) private var size
+    func body(content: Content) -> some View { content.layoutValue(key: ChipFlow.LeadingInset.self, value: CEButtonMetrics(size, prominent: false).horizontal) }
+}
+
+private struct CEGhostLeading: ViewModifier {
+    @Environment(\.controlSize) private var size
+    func body(content: Content) -> some View { content.padding(.leading, -CEButtonMetrics(size, prominent: false).horizontal) }
 }
 
 /// 밝은 Mac 깔끔의 입력칸 면: 바탕 위에서는 카드 색, 카드 안(`ceInsideGlass`)에서는 바탕 색. 회색 위의 회색이 되지 않게 한다.
@@ -707,14 +726,13 @@ struct CEFilledButtonStyle: ButtonStyle {
                 .lineLimit(1)
                 .padding(.horizontal, metrics.horizontal)
                 .frame(minHeight: metrics.height)
-                // Mac 깔끔: 꺼진 단추를 통째로 흐리면 글이 읽히지 않는다. 옅은 면에 ink3 글로 그린다.
-                .foregroundStyle(CE.macClean && !isEnabled ? CE.ink3 : CE.onAccent)
+                .foregroundStyle(CE.filledInk(enabled: isEnabled))
                 .background {
-                    CECapsule().fill(CE.macClean && !isEnabled ? CE.disabledFill : CE.accentFill)
+                    CECapsule().fill(CE.filledFill(enabled: isEnabled))
                         .shadow(color: CE.shadow.opacity(isEnabled && CE.style.elevation == .shadow ? 0.22 : 0), radius: 6, y: 3)
                 }
                 .brightness(isEnabled && hovering && !configuration.isPressed ? (CE.style.dark ? 0.06 : -0.05) : 0)
-                .opacity(isEnabled || CE.macClean ? 1 : 0.4)
+                .opacity(CE.filledOpacity(enabled: isEnabled, dimmed: 0.4))
                 .scaleEffect(cePressScale(configuration.isPressed, reduce: reduceMotion))
                 .animation(cePress, value: configuration.isPressed)
                 .ceButtonHitArea()
@@ -756,6 +774,12 @@ struct CEFilledButtonStyle: ButtonStyle {
                 .onHover { hovering = $0 }
         }
     }
+}
+
+/// 채운 단추 안에서 도는 표시. 보내는 동안 단추가 꺼지면 그때의 글자색을 따른다(깔끔의 옅은 면 위에서 사라지지 않게).
+struct CEButtonSpinner: View {
+    @Environment(\.isEnabled) private var isEnabled
+    var body: some View { ProgressView().tint(CE.filledInk(enabled: isEnabled)) }
 }
 
 /// Quiet capsule for secondary actions. Enabled: bright label on a light fill; disabled: dim label, no fill.

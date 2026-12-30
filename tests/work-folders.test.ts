@@ -143,7 +143,7 @@ describe("작업 폴더 정리", () => {
     mkdirSync(join(memory, "dir.md"));
     writeFileSync(join(treeMemory, "MEMORY.md"), "from-worktree-1");
     await work.tick();
-    const detail = f.card()!.detail, marked = [...detail.matchAll(/^- 예시 \/ (\S+) .* · 팀 기억에서 가리킴$/gm)].map(match => match[1]!).sort();
+    const detail = f.card()!.detail, marked = [...detail.matchAll(/^- 예시 \/ (\S+) .* · 팀 기억에 언급됨$/gm)].map(match => match[1]!).sort();
     expect(marked).toEqual(["20261201-build", "abs-path", "from-worktree-1", "home-path", "rel"]);
     expect(detail.split("\n").find(line => line.includes("handed-1234"))).toEndWith(" · 인계 파일 있음");
     expect(detail).not.toContain("비밀스러운");

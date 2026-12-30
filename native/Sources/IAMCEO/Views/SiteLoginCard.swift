@@ -77,7 +77,7 @@ struct SignInSkippedRow: View {
     let decision: Decision
     var body: some View {
         Label {
-            Text(decision.siteLogin != nil ? SiteLoginText.skipped : GitHubConnectText.skipped)
+            Text(SiteLoginText.closeReason(decision) ?? (decision.siteLogin != nil ? SiteLoginText.skipped : GitHubConnectText.skipped))
                 .foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "xmark.circle").foregroundStyle(CE.ink3)
@@ -273,7 +273,7 @@ struct SiteLoginSecretField: View {
     var body: some View {
         let shows = revealed && !concealed
         HStack(spacing: 6) {
-            SecureField(label, text: $text, prompt: Text(label))
+            SecureField(label, text: $text, prompt: Text(label).foregroundStyle(CE.ink3))
                 .foregroundStyle(shows ? Color.clear : CE.ink)
                 .tint(shows ? Color.clear : CE.accent)
                 .overlay(alignment: .leading) {
@@ -334,7 +334,8 @@ private struct SiteLoginPanel: View {
                 SiteLoginHeader(title: title, card: card, host: model.host, domain: model.domain, newSite: false)
                 SignInDoneBadge(text: SiteLoginText.signedIn)
             } else if model.stage == .closed {
-                Label(SiteLoginText.skipped, systemImage: "xmark.circle")
+                // 서버가 닫았다고 알리기 전에도 닫힌 카드(SignInSkippedRow)와 같은 글이다.
+                Label(SiteLoginText.closeReason(decision) ?? (model.blockedBySite ? SiteLoginText.refusedBySite : SiteLoginText.skipped), systemImage: "xmark.circle")
                     .font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -451,7 +452,7 @@ private struct SiteLoginPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(spacing: 8) {
                 if model.fields.id {
-                    TextField("아이디 또는 이메일", text: $model.loginID, prompt: Text("아이디 또는 이메일"))
+                    TextField("아이디 또는 이메일", text: $model.loginID, prompt: Text("아이디 또는 이메일").foregroundStyle(CE.ink3))
                         .textContentType(.username)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)

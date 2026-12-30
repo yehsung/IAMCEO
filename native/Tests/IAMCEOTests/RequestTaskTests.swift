@@ -143,12 +143,12 @@ final class RequestTaskTests: XCTestCase {
 
     func testRowsAreReadAloudOneByOne() {
         XCTAssertEqual([row(1, .waiting), row(2, .doing("결제 화면")), row(3, .done), row(4, .failed("계정이 없어요")), row(5, .failed(nil))].map { RequestTaskText.spoken($0) },
-                       ["일 1, 아직", "일 2, 하는 중, 결제 화면", "일 3, 끝", "일 4, 못 함, 계정이 없어요", "일 5, 못 함"])
+                       ["일 1, 대기", "일 2, 하는 중, 결제 화면", "일 3, 완료", "일 4, 못 함, 계정이 없어요", "일 5, 못 함"])
         XCTAssertNil(RequestTaskText.note(row(1, .waiting))); XCTAssertNil(RequestTaskText.note(row(3, .done)))
         XCTAssertEqual(RequestTaskText.note(row(2, .doing("결제 화면"))), "하는 중 · 결제 화면"); XCTAssertEqual(RequestTaskText.note(row(4, .failed("계정이 없어요"))), "못 함 · 계정이 없어요")
         let value = request([task(1, .done), task(2)])
         let words = RequestTaskText.spoken(value, rows: value.taskRows(crew: [:]), now: Date())
-        XCTAssertEqual(words, "진행 중. 두 가지 중 한 가지 끝. 일 1, 끝. 일 2, 아직")
+        XCTAssertEqual(words, "진행 중. 두 가지 중 한 가지 끝. 일 1, 완료. 일 2, 대기")
     }
 
     // MARK: 아잉이 아래 줄

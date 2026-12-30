@@ -119,7 +119,7 @@ final class WorktreeAppTests: XCTestCase {
         var other = project; other.id = "q"
         XCTAssertNil(WorktreeText.sharedLine(member, project: other, always: true), "다른 프로젝트의 상태를 붙이지 않는다")
         project.worktrees = nil; project.worktreesOff = WorktreesOff(code: "worktree_submodules", text: "")
-        XCTAssertEqual(WorktreeText.sharedLine(member, project: project, always: true), "프로젝트 폴더를 함께 써요. 따로 나누지 못한 이유: 서브모듈이 있어 폴더를 나누지 않아요")
+        XCTAssertEqual(WorktreeText.sharedLine(member, project: project, always: true), "프로젝트 폴더를 함께 써요. 따로 나누지 못한 이유: 서브모듈이 있어 작업 폴더를 따로 만들지 않아요")
         project.worktreesOff = nil
         XCTAssertNil(WorktreeText.sharedLine(member, project: project, always: true), "아직 확인하지 못했다")
 

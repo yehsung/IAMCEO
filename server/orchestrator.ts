@@ -8,6 +8,7 @@ import { allowedSecretaryAis, readSecretaryAiTrace } from "./secretary-setup.ts"
 import { SECRETARY_ALWAYS } from "./secretary-adopt.ts";
 import { CONTROL_UNKNOWN_NOTE, CORE_RECONNECT_HELD_NOTE, HOLD_NOTES, launchHoldNote, LOGIN_NOTE, PROVIDER_OUTAGE_NOTE, REOPEN_RETRY_NOTE, startingUnknownNote, stopCheckHeldNote } from "./hold-codes.ts";
 import { classifyGeminiTurnError, geminiTransientLimit } from "./gemini-errors.ts";
+import { GeminiLimitRefresh } from "./gemini-limit-refresh.ts";
 import { GeminiQuotaReader, geminiStatusExhausted } from "./gemini-quota.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
 import { geminiTranscriptPath, geminiTranscriptRoot } from "./runner/gemini-transcript.ts";
@@ -129,6 +130,7 @@ import { isPm, PM_LABEL, pmLabelRef, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupple
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
 import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruction, planItems, progressAfterReturn, takeOpenItemsNotice, unansweredLine } from "./flows/checks.ts";
 import { noteTurnEnded } from "./flows/request-tasks.ts";
+import { UnblockWatch } from "./flows/request-unblock.ts";
 import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, secretaryWords, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
 import { clipLine, MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
 import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, newsUntold, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
@@ -811,7 +813,7 @@ function geminiModelsRefresher(config: Pick<Config, "home" | "geminiBin">, store
 
 /**
  * Gemini 의 /usage 읽기. 운영에서만 만든다: 시험(IAMCEO_TEST=1, NODE_ENV=test)에서 이 Mac 에 깔린 실제 agy 를 띄우면 안 된다(모델 목록 갱신기와 같은 기준).
- * Gemini 팀장이 사용 한도로 멈췄을 때만 띄운다(60초 안에는 다시 띄우지 않는다). 빈 폴더 <home>/run/gemini-usage 에서 띄운다.
+ * Gemini 팀장이 사용 한도로 멈췄을 때와 상태 화면을 열었는데 기록이 묵었을 때(gemini-limit-refresh.ts)만 띄운다(60초 안에는 다시 띄우지 않는다). 빈 폴더 <home>/run/gemini-usage 에서 띄운다.
  */
 function geminiQuotaReader(config: Pick<Config, "home" | "geminiBin">): GeminiQuotaReader | null {
   if (process.env.IAMCEO_TEST === "1" || process.env.NODE_ENV === "test") return null;
@@ -915,6 +917,7 @@ export class Orchestrator implements OrchestratorApi {
   private readonly geminiModels: GeminiModelsRefresher | null;
   /** Gemini 의 /usage 읽기(한도로 멈췄을 때만 띄운다). 없으면 상태줄 기록만 본다. */
   private readonly geminiQuota: GeminiQuotaReader | null;
+  private readonly geminiLimits: GeminiLimitRefresh;
   /** 판 정리·묵은 할 일 알림·직접 띄운 CLI 의 상태(board-hygiene.ts). */
   private readonly boardHygiene: BoardHygiene;
   private readonly idleSleeper: IdleSleeper;
@@ -969,6 +972,7 @@ export class Orchestrator implements OrchestratorApi {
     this.processes = deps.processes;
     this.geminiModels = deps.geminiModels ?? null;
     this.geminiQuota = deps.geminiQuota ?? null;
+    this.geminiLimits = new GeminiLimitRefresh(deps.store.db, () => this.closed ? null : this.geminiQuota);
     this.store = deps.store;
     this.providerHomes = deps.providerHomes;
     this.config = deps.config;
@@ -1453,6 +1457,8 @@ export class Orchestrator implements OrchestratorApi {
     });
     serverCards(this.store).register(siteLoginCardHandler(this.siteLogins));
     this.store.onDecision(decision => { if (decision.siteLogin?.state === "closed") queueMicrotask(() => { try { this.siteLogins.dropped(decision.id); } catch (e) { console.warn("[site-login] 기다리던 팀장에게 알리지 못했습니다:", (e as Error).message); } }); });
+    const unblocks = new UnblockWatch(this.store);
+    this.store.onDecision(decision => queueMicrotask(() => { if (!this.closed) unblocks.decisionChanged(decision); }));
     this.store.onDecision(decision => { if (decision.githubConnect?.state === "closed") queueMicrotask(() => { try { this.github.connect.dropped(decision.id); } catch (e) { console.warn("[github-login] 기다리던 직원에게 알리지 못했습니다:", (e as Error).message); } }); });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
@@ -2274,6 +2280,8 @@ export class Orchestrator implements OrchestratorApi {
     this.aiAuto.press(projectId, req);
     return this.store.requireProject(projectId);
   }
+  /** 0.5.1: 상태 화면이 한도를 읽었다. Gemini 기록이 묵었으면 뒤에서 새로 읽는다. */
+  refreshGeminiLimits(): void { void this.geminiLimits.request(); }
   /** 모아 둔 한도 기록에, 더 나중에 읽은 Antigravity 의 `/usage` 를 얹는다. */
   private aiLimits(): UsageLimitWindow[] {
     const kept = readUsageLimits(this.store.db, this.apiRecovery?.clock() ?? Date.now(), { keepReset: true }), usage = this.geminiQuota?.latest() ?? null;

@@ -68,6 +68,7 @@ import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { noteAgentTools } from "./flows/checks.ts";
 import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
 import { glanceTasks, turnReader, withTasks } from "./flows/request-tasks.ts";
+import { withUnblock } from "./flows/request-unblock.ts";
 import { requestItems, withItemCounts } from "./flows/text-checks.ts";
 import { checksBook } from "./checks/book.ts";
 import { SECRETARY_AI_WAIT_MS } from "./secretary-ai.ts";
@@ -1173,6 +1174,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         githubConnect: appKnows(req.headers).login && !!orch.github,
         // 큰 영상을 조각으로 받는다(POST /api/uploads/video, Attachment.scenes).
         videoUploads: true,
+        // 0.5.1: 막힌 요청에서 바로 열 카드(OwnerRequest.unblock).
+        requestUnblock: true,
         // 0.5.1: 대화의 글 하나를 골라 답장한다(SendMessageReq.replyToMessageId, Message.quote).
         messageReplies: hasMessageQuotes(store.db),
       } };
@@ -1248,12 +1251,14 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       if (projectId !== null) store.requireProject(projectId);
       // 열 때 한 번 모은다(5초 안에 다시 모으지는 않는다). 모으다 실패해도 이미 모은 것은 보인다.
       try { ctx.usage?.refresh(); } catch { /* 다음 정기 모으기 때 다시 한다 */ }
+      orch.refreshGeminiLimits?.();
       return Response.json(usageReport(store.db, { days: rawDays === null ? 7 : Number(rawDays), projectId }), { headers: { "Cache-Control": "no-store" } });
     }),
     // 0.3.0: '메인 컴퓨터' 상태 카드(server/host-status.ts). 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 capabilities.hostStatus 를 보고 카드를 숨긴다).
     // 읽기만 한다. 3초 안의 요청은 같은 값을 받고, 외부 명령이 실패하면 그 칸만 null 이다.
     route("GET", "/api/host", async (_req, url) => {
       strictQuery(url, []);
+      orch.refreshGeminiLimits?.();
       return Response.json(await glance.host.read(), { headers: { "Cache-Control": "no-store" } });
     }),
     // ---- 0.3.4: 위젯과 잠금화면 실시간 표시(shared/glance.ts). 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404 ----
@@ -1527,7 +1532,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     route("GET", "/api/projects/:id/requests", (_req, url, [id]) => {
       strictQuery(url, []);
       store.requireProject(id!);
-      const { open, closed } = secretaryBook(store).list(id!), turns = turnReader(store), counted = (r: OwnerRequest) => withTasks(store, withItemCounts(store, r), turns);
+      const { open, closed } = secretaryBook(store).list(id!), turns = turnReader(store), unblock = withUnblock(store, id!, open), counted = (r: OwnerRequest) => unblock(withTasks(store, withItemCounts(store, r), turns));
       return Response.json({ open: open.map(counted), closed: closed.map(counted) } satisfies OwnerRequestList);
     }),
     // 0.3.5: 요청 하나의 항목 목록과 대표 글을 견준 결과. 검사가 on 이 아니면 비어 있다. 보관한 프로젝트도 읽는다.

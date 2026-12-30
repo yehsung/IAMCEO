@@ -331,7 +331,7 @@ struct TerminalMirrorView: View {
             HStack(spacing: 12) {
                 Button { Task { if await store.claimTerminal(member) { await readScreen() } } } label: {
                     HStack(spacing: 6) {
-                        if pending { ProgressView().controlSize(.small).tint(CE.onAccent) } else { Image(systemName: "hand.tap") }
+                        if pending { CEButtonSpinner().controlSize(.small) } else { Image(systemName: "hand.tap") }
                         Text(pending ? "조작권을 받는 중" : claimCanBeRecovered ? "조작권 다시 확인" : "입력 시작")
                     }
                 }

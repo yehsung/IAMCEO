@@ -35,7 +35,7 @@ describe("판정에서 까닭 고르기", () => {
       if (lang === "en") expect(text.replace("디자인", "")).not.toMatch(/[가-힣]/);
     }
     expect(mustRender(textRef("chat.owner_late_why", { name: "디자인", what: textRef("word.owner_message"), why: textRef("late.input_hold"), todo: textRef("late.input_hold_do") }), "ko"))
-      .toBe("대표 메시지가 30분 넘게 디자인에게 못 들어갔어요. 터미널 입력칸에 쓰던 글이 남아 있어요. 터미널에서 그 글을 보내거나 지우면 이어서 들어가요.");
+      .toBe("대표 메시지가 30분 넘게 디자인에게 전달되지 않았어요. 터미널 입력창에 쓰던 글이 남아 있어요. 터미널에서 그 글을 보내거나 지우면 이어서 전달돼요.");
   });
 });
 
@@ -55,7 +55,7 @@ describe("지연 알림", () => {
   test("비서 모드: 까닭과 할 일을 말하고 알림은 한 번이다", async () => {
     const texts = await late(await secretaryOn(), "input_hold");
     expect(texts.map(m => m.textCode)).toEqual(["chat.owner_late_why"]);
-    expect(texts[0]!.body).toBe("대표 메시지가 30분 넘게 디자인에게 못 들어갔어요. 터미널 입력칸에 쓰던 글이 남아 있어요. 터미널에서 그 글을 보내거나 지우면 이어서 들어가요.");
+    expect(texts[0]!.body).toBe("대표 메시지가 30분 넘게 디자인에게 전달되지 않았어요. 터미널 입력창에 쓰던 글이 남아 있어요. 터미널에서 그 글을 보내거나 지우면 이어서 전달돼요.");
     expect(texts[0]!.title).toBe("대표님 메시지 전달 지연");
   });
   test("비서 모드여도 까닭을 모르면 예전 문장이다", async () => {

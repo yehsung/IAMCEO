@@ -29,7 +29,7 @@ final class SampleServer: @unchecked Sendable {
     let language: AppLanguage
     private let lock = NSLock()
     private let epoch = "sample"
-    private let opening: Opening
+    let opening: Opening
     private var seq = 1
     private var bootstrap: Object
     private var capabilities: Any
@@ -88,7 +88,7 @@ final class SampleServer: @unchecked Sendable {
     /// 견본(`--arrival retry-fails`): 비서로 바꾸기가 늘 실패한다.
     private var arrivalRetryFails = false
     /// 견본에 넣을 갈래. 시험은 seedSecretaryProject 전에 바꾼다.
-    var siteLoginKinds = SampleSiteLogin.kinds(LaunchOptions.value(after: "--site-login"))
+    var siteLoginKinds = SampleSiteLogin.kinds(LaunchOptions.value(after: "--site-login") ?? (SampleRequestSteps.unblock == .siteLogin ? "ready" : nil))
     /// 0.5.0: GitHub 연결 카드의 견본(`--github-connect`)과 가짜 로그인. nil 이면 이 기능을 모르는 서버다. 시험은 seedSecretaryProject 전에 바꾼다.
     var githubConnectKind = SampleGitHubConnect.launch
     private var githubLogin = SampleGitHubConnect.Row()
@@ -190,6 +190,11 @@ final class SampleServer: @unchecked Sendable {
         // 둘러보기에는 막힌 요청이 없다. 화면 견본(`--request-steps blocked`)에서만 하나를 막힌 것으로 바꾼다.
         if opening == .assistant, let launch = SampleRequestSteps.launch, launch == .blocked {
             moveOwnerRequest(launch.requestID, to: "blocked", closeNote: language == .en ? "No app password for the mailbox · please add one" : "메일 계정 앱 비밀번호가 없음 · 대표님이 앱 비밀번호를 넣어 주세요", now: now)
+        }
+        // 화면 견본(0.5.1): `--unblock <decision|site_login>` 은 막힌 요청에 바로 푸는 단추를 단다.
+        if let kind = SampleRequestSteps.unblock {
+            let card = kind == .siteLogin ? siteLogins.keys.sorted().first : SampleSecretaryWorkspace.openDecisionID
+            if let card { setUnblock(RequestUnblock(kind: kind, decisionId: card)) }
         }
         #endif
     }
@@ -751,6 +756,8 @@ final class SampleServer: @unchecked Sendable {
             // 0.3.1: 결정 기록 지난 기록 읽기(쓰기는 샘플에서 받지 않는다: 501)와 비서가 답한 결재 다시 답하기.
             flags["decisionRecord"] = true
             flags["decisionReanswer"] = true
+            // 둘러보기는 비서가 늘 있는 지금 서버처럼 말한다(총괄이 아니라 PM). 안내 카드는 bootstrap.secretaryIntro 가 없어 뜨지 않는다.
+            if opening == .assistant { flags["secretaryAlways"] = true; flags["secretaryMode"] = true }
             if items { flags["requestItems"] = true }
             #if DEBUG
             if manyTasks != nil { flags["requestItems"] = true }
@@ -1215,6 +1222,17 @@ final class SampleServer: @unchecked Sendable {
                 project.state["project"] = info
                 projects[projectID] = project
             }
+            changed()
+        }
+    }
+
+    /// 0.5.1: 막힌 요청에 바로 푸는 자리(OwnerRequest.unblock)를 단다.
+    func setUnblock(_ way: RequestUnblock, projectID: String = SampleSecretaryWorkspace.projectID) {
+        lock.withLock {
+            guard var board = ownerRequests[projectID], var open = board["open"] as? [Object],
+                  let at = open.firstIndex(where: { $0["stage"] as? String == "blocked" }) else { return }
+            open[at]["unblock"] = ["kind": way.kind.rawValue, "decisionId": way.decisionId] as Object
+            board["open"] = open; ownerRequests[projectID] = board
             changed()
         }
     }

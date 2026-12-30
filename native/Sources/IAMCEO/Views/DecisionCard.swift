@@ -192,19 +192,22 @@ struct DecisionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if isMac, !desk, permission == nil { titleText }
-                let risk = desk && permission == nil ? DecisionRisk.assess(decision) : nil
-                // Mac 깔끔: 배경이 근거 문장 하나뿐이면 같은 말을 두 줄로 적지 않는다(대화 카드, iPhone 과 같다). VoiceOver 는 둘 다 읽는다.
-                let told = CE.macClean && InlineDecisionFold.evidenceIsWhole(decision, evidence: risk?.evidence)
+                // 결재함 칸(Mac)과 iPhone 의 결재함·결재 시트. 대화 카드와 같은 판정이다.
+                let risk = (desk || !isMac) && permission == nil ? DecisionRisk.assess(decision) : nil
+                // 깔끔: 배경이 근거 문장 하나뿐이면 같은 말을 두 줄로 적지 않는다(대화 카드와 같다). VoiceOver 는 둘 다 읽는다.
+                let told = CE.borderless && InlineDecisionFold.evidenceIsWhole(decision, evidence: risk?.evidence)
                 if told, let evidence = risk?.evidence {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.ceSystem(size: 13)).foregroundStyle(CE.attention).accessibilityLabel(InlineDecisionText.irreversible)
-                        Text(verbatim: evidence).font(.ceSystem(size: 14.5)).foregroundStyle(CE.ink).lineSpacing(CELeading.spacing(14.5, 1.55))
+                        Image(systemName: "exclamationmark.triangle.fill").font(isMac ? .ceSystem(size: 13) : CEFont.note).foregroundStyle(CE.attention).accessibilityLabel(InlineDecisionText.irreversible)
+                        Text(verbatim: evidence).font(isMac ? .ceSystem(size: 14.5) : CEFont.body).foregroundStyle(CE.ink).lineSpacing(isMac ? CELeading.spacing(14.5, 1.55) : CELeading.body)
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
+                    .layoutProbe("decision.card.warning")
                 } else if risk != nil {
                     Label(InlineDecisionText.irreversible, systemImage: "exclamationmark.triangle")
                         .font(CEFont.secondary).foregroundStyle(CE.attention).fixedSize(horizontal: false, vertical: true)
+                        .layoutProbe("decision.card.warning")
                 }
                 if !decision.shownDetail.isEmpty, permission == nil, !told {
                     ClampedDetail(text: decision.shownDetail, expanded: detailExpanded, lineHeight: desk ? 1.55 : nil, onToggle: onToggleDetail)
@@ -600,7 +603,7 @@ struct DecisionCard: View {
 
     @ViewBuilder private var memoOpener: some View {
         if desk, CE.macClean {
-            // 대화 카드의 '메모로 답하기'와 같은 조용한 단추.
+            // 대화 카드의 '메모 남기기'와 같은 조용한 단추.
             Button("메모 남기기") { fold { memoWanted = true } }.buttonStyle(SecretaryPillStyle()).disabled(busy || stale || store.isArchive)
         } else { memoLink }
     }
@@ -752,14 +755,19 @@ struct OptionTile: View {
         let label = Text(option.label).font(.callout.weight(.semibold))
             .foregroundStyle(picked || (isEnabled && !somethingPicked) ? CE.ink : CE.ink2)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-        let notes = [recommended ? String(localized: "추천") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
+        // 깔끔: Mac 과 같이 추천은 알약, 나머지는 글.
+        let pill = recommended && CE.borderless
+        let notes = [recommended && !pill ? String(localized: "추천") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
                      option.needsNote ? String(localized: "메모 필요") : nil].compactMap { $0 }.joined(separator: " · ")
         return HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                if notes.isEmpty {
+                if notes.isEmpty, !pill {
                     label
                 } else {
-                    let note = Text(notes).font(CEFont.note).foregroundStyle(CE.ink2)
+                    let note = HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if pill { RecommendedPill() }
+                        if !notes.isEmpty { Text(notes).font(CEFont.note).foregroundStyle(CE.ink2) }
+                    }
                     // 이름이 길면 꼬리말을 아랫줄로 내린다.
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) { label; note.fixedSize() }
@@ -931,7 +939,7 @@ struct ConfirmBar: View {
                 words.opacity(busy ? 0 : 1).accessibilityHidden(busy)
                 if busy {
                     HStack(spacing: 6) {
-                        Group { if isMac { ProgressView() } else { ProgressView().tint(CE.onAccent) } }.controlSize(.small)
+                        Group { if isMac { ProgressView() } else { CEButtonSpinner() } }.controlSize(.small)
                         Text("보내는 중").lineLimit(1)
                     }
                 }

@@ -204,7 +204,7 @@ test("비서 모드: 카드를 올린 뒤 취소한 요청이 있으면 반영�
   await t.ask("결제와 환불");
   const third = t.card();
   expect(third.rec).toBeNull();
-  expect(third.detail).toContain("취소한 일의 변경도 들어 있습니다: ");
+  expect(third.detail).toContain("취소한 일의 변경 사항도 들어 있습니다: ");
   await t.press(third);
   expect(mergedOnce(t)).toBe("1");
   expect(ok(t.work, "log", "-1", "--format=%B")).toContain(`IAMCEO-Request: ${first.id}`);

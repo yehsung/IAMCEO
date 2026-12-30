@@ -56,7 +56,7 @@ describe("카드", () => {
     await t.draftClear.check(clock += 1); await t.draftClear.check(clock += 30_000);
     expect(cards(t)).toHaveLength(1);
     const card = t.store.requireDecision(cards(t)[0]!.decisionId);
-    expect(card).toMatchObject({ title: "화면 담당에게 지시가 못 들어가고 있어요", status: "open", rec: null, options: [{ k: "clear", label: "지우고 이어서" }, { k: "keep", label: "그대로 두기" }] });
+    expect(card).toMatchObject({ title: "화면 담당에게 지시가 전달되지 않고 있어요", status: "open", rec: null, options: [{ k: "clear", label: "지우고 이어서 전달" }, { k: "keep", label: "그대로 두기" }] });
     expect(card.detail).toContain(`"${TEXT} 하는 중"`);
     expect(pressed(t)).toEqual([]);
   }, 30_000);
@@ -148,7 +148,7 @@ describe("지금 읽을 수 없거나 되살릴 수 없는 글", () => {
     expect(cards(t)).toHaveLength(1);
     const stuck = t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.kind === "막힘");
     expect(stuck).toHaveLength(1);
-    expect(`${stuck[0]!.title} ${stuck[0]!.body}`).toContain("붙여넣은 글이나 긴 글이 남아 있는데");
+    expect(`${stuck[0]!.title} ${stuck[0]!.body}`).toContain("붙여 넣은 글이나 긴 글이 남아 있는데");
     expect(t.draftClear.covers(t.member(t.m.id), await held(t))).toBe(true);
     expect(pressed(t)).toEqual([]);
   }, 30_000);

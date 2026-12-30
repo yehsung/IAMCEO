@@ -81,7 +81,7 @@ describe("설정 없이 나눈다", () => {
     write(t.work, { "sub/a.txt": "1\n" });
     ok(modules, "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner, "lib");
     ok(modules, "commit", "-q", "-m", "서브모듈");
-    for (const [cwd, code, why] of [[plain, "worktree_not_git", "git 저장소가 아니에요"], [join(t.work, "sub"), "worktree_not_repo_root", "맨 위 폴더가 아니에요"], [empty, "worktree_no_commits", "아직 커밋이 없어요"], [modules, "worktree_submodules", "서브모듈"]] as const) {
+    for (const [cwd, code, why] of [[plain, "worktree_not_git", "git 저장소가 아니에요"], [join(t.work, "sub"), "worktree_not_repo_root", "최상위 폴더가 아니에요"], [empty, "worktree_no_commits", "아직 커밋이 없어요"], [modules, "worktree_submodules", "서브모듈"]] as const) {
       const project = await t.orch.createProject({ name: `프로젝트 ${code}`, cwd });
       t.store.patchProject(project.id, { runnerEnabled: true });
       const { member, worktree, worktreeOff } = await t.orch.addMember(project.id, { name: "결제 연동", handle: "pay" });
@@ -100,7 +100,7 @@ describe("설정 없이 나눈다", () => {
     expect(elsewhere.member.cwd).toBe(join(t.work, "docs"));
     expect(JSON.stringify(elsewhere.worktreeOff)).toContain("따로 정했어요");
     ok(t.work, "checkout", "-q", "--detach");
-    expect(JSON.stringify((await t.orch.addMember(t.project.id, { name: "하나", handle: "one" })).worktreeOff)).toContain("브랜치에 있지 않아요");
+    expect(JSON.stringify((await t.orch.addMember(t.project.id, { name: "하나", handle: "one" })).worktreeOff)).toContain("어느 브랜치에도 있지 않아요");
     ok(t.work, "checkout", "-q", "main");
     const env = (t.orch.worktrees as unknown as { host: { env: NodeJS.ProcessEnv } }).host.env;
     env.IAMCEO_WORKTREES = "0";
@@ -495,7 +495,7 @@ describe("합치기", () => {
     await done(t, t.member);
     await t.refused("중간 커밋에 비밀 값");
     expect((await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제를 붙였어요" })).isError).toBeFalsy();
-    expect(JSON.stringify(t.store.listDecisions(t.project.id))).toContain("들어갈 커밋에 비밀 값으로 보이는 글이 있습니다");
+    expect(JSON.stringify(t.store.listDecisions(t.project.id))).toContain("합칠 커밋에 민감한 정보로 보이는 값이 있습니다");
 
     const moved = await finished();
     ok(moved.work, "checkout", "-q", "-b", "next");
@@ -520,7 +520,7 @@ describe("합치기", () => {
     const again = async (make: () => void) => { ok(t.wt.path, "reset", "-q", "--hard", "main"); make(); await t.again(); };
     await again(() => { ok(t.wt.path, "update-index", "--add", "--cacheinfo", `160000,${head(t.work)},vendor/lib`); mkdirSync(join(t.wt.path, "vendor/lib"), { recursive: true }); ok(t.wt.path, "commit", "-q", "-m", "모듈"); });
     await t.refused("하위 모듈이 가리키는 커밋이 바뀜");
-    expect(await body()).toContain("하위 모듈이 다른 커밋을 가리키게 됩니다");
+    expect(await body()).toContain("서브모듈이 다른 커밋을 가리키게 됩니다");
     await again(() => { commit(t.wt.path, { "big.ts": "1\n".repeat(5_001), "bun.lock": "1\n".repeat(100) }, "많음"); });
     await t.refused("5,000줄을 넘음");
     expect(await body()).toContain("바뀐 줄이 5,001줄로 많습니다");
@@ -529,7 +529,7 @@ describe("합치기", () => {
     expect(await body()).toContain("앞선 커밋에 5MB가 넘는 파일이 있습니다");
     await again(() => { commit(t.wt.path, { "k.bin": `\0\0${key}\n` }, "묶음"); });
     await t.refused("비밀 값으로 보이는 글");
-    expect(await body()).toContain("들어갈 커밋에 비밀 값으로 보이는 글이 있습니다");
+    expect(await body()).toContain("합칠 커밋에 민감한 정보로 보이는 값이 있습니다");
   });
 
   test("다른 팀장의 아직 합치지 않은 커밋을 받아 왔으면 묻는다. 그것이 본판에 들어간 뒤에는 묻지 않는다. 같은 파일의 다른 곳을 고친 두 팀장의 일은 둘 다 남는다", async () => {
@@ -654,7 +654,7 @@ describe("합치기", () => {
     expect(said.isError).toBeFalsy();
     const card = t.store.listDecisions(t.project.id).find(d => d.status === "open")!, body = JSON.stringify(card);
     expect(body).toContain("바뀐 파일 1개, 커밋 102개");
-    expect(body).toContain("양이 많은 변경");
+    expect(body).toContain("변경이 많습니다");
     expect(body).toContain("먼저 올라가 있던 다른 변경 1개도");
     await t.orch.answerDecision(card.id, { choice: "merge" } as never);
     await until(() => git(t.work, "merge-base", "--is-ancestor", head(wt.path), "HEAD").code === 0 || t.store.getWorktree(wt.id)!.mergedAt !== null, "반영");
@@ -673,7 +673,7 @@ describe("합치기", () => {
     expect(await codeOf(t.orch.teamMerge(t.lead, { member: "pay" }))).toBe("merge_base_not_checked_out");
     expect((await t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "결제 둘" })).isError).toBeFalsy();
     const card = t.store.listDecisions(t.project.id).find(d => d.status === "open")!;
-    expect(JSON.stringify(card)).toContain("프로젝트 폴더는 지금 side 에 있습니다");
+    expect(JSON.stringify(card)).toContain("프로젝트 폴더는 지금 side에 있습니다");
     expect(t.store.getWorktree(wt.id)!.baseRef).toBe("next");
     await t.orch.answerDecision(card.id, { choice: "merge" } as never);
     await until(() => t.store.getWorktree(wt.id)!.baseRef === "side", "반영");

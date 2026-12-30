@@ -17,7 +17,7 @@ IAMCEO is a server that runs on your Mac plus native Mac and iPhone apps. The se
 - [ ] **(For the iPhone) Tailscale.** Install [Tailscale](https://tailscale.com) on the Mac and the iPhone and sign in with the same account. See [Connecting an iPhone](iphone.en.md).
 - [ ] **You understand the permission mode.** By default the assistant, PM and staff run commands without stopping at approval prompts ("don't ask"). You pick one of three modes on first start. What is blocked and what is not is in [Security](../security.en.md).
 
-AI usage counts against your own account and usage limits for each CLI. IAMCEO adds no fee.
+You keep using the AI subscription and sign-in you already have. AI usage counts against your own account and usage limits for each CLI.
 
 ## Install
 

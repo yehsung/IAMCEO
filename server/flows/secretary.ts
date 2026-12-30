@@ -13,12 +13,14 @@ import { isHold, namedItems } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
 import { secretRequestLine, withoutAskedSecret } from "../owner-asks.ts";
+import { approvesRisky, namesApproval, pointsHere, turnsDown, unsettled } from "../risky-consent.ts";
+import { serverCards } from "../server-cards.ts";
 import { requireFreshWords } from "../owner-fresh.ts";
 import { attachSources, takeKeys } from "../recall.ts";
 import { mayRecall } from "../recall-may.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { quotedId } from "../message-quote.ts";
-import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
+import { briefingBefore, isShort, lastSaidBefore, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
 import { defers, namesIt, nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
@@ -225,11 +227,15 @@ function bareId(value: unknown): string {
   return typeof value === "string" ? value.trim().replace(/^#/, "") : "";
 }
 
+/** 되돌리기 어려운 일을 되물을 때의 안내. 단추를 누른 글도 대표의 말이라, 단추에 그 일이 적혀 있어야 승인으로 받는다. */
+const NAME_THE_ACT = "choices 는 \"네\" 대신 그 일의 이름으로 주세요(예: \"배포하기\"·\"나중에\"). 대표가 카드의 버튼으로 답해도 됩니다";
+
 /**
  * 0.3.5 목록 결재: 비서가 옮긴 항목마다 대표가 정말 그 말을 했는지 본다(대표가 말하지 않은 항목을 짐작해 채우지 못하게).
  * - quote 는 근거 글에 글자 그대로(공백만 정규화) 있어야 한다. 한 말이 여러 항목을 함께 가리킬 수 있다('다 추천대로', '1번 3번은 …').
  * - 번호를 댄 말은 그 번호의 항목에만 쓴다. 제목 낱말이 겹쳐도 다른 항목에 쓰지 못한다.
- * - 되돌릴 수 없는 항목은 그 말이 항목을 짚어야 한다: 항목 번호나, 다른 항목에는 없는 제목의 낱말. 비서가 바로 앞에서 그 항목 하나만 물었으면(asked) 짧은 답도 된다.
+ * - 되돌릴 수 없는 항목을 하라고 답하려면 그 말이 항목을 짚어야 한다: 항목 번호나, 다른 항목에는 없는 제목의 낱말. 비서가 바로 앞에서 그 항목 하나만 물었으면(asked)
+ *   그 일을 하라는 말('지워도 돼')도 된다. 0.5.1: '응'처럼 무엇을 승인하는지 없는 말은 안 되고, 하지 않는 쪽을 고른 답은 보통 항목과 같다.
  */
 export function itemQuotes(decision: Pick<Decision, "items">, answers: NonNullable<SecretaryAnswerInput["items"]>, body: string, asked: string | null): Map<string, string> {
   const items = decision.items ?? [], said = normalizeSpace(body), quotes = new Map<string, string>();
@@ -244,13 +250,13 @@ export function itemQuotes(decision: Pick<Decision, "items">, answers: NonNullab
     if (!quote || !said.includes(quote) || other) {
       throw new ApiError(400, `${ERROR_CODES.decision_item_quote_missing.ko}(항목 ${answer.id}). 그 항목을 두고 한 말만 짧게 인용하고, 대표가 말하지 않았으면 비워 두세요`, "decision_item_quote_missing");
     }
-    if (item.irreversible) {
+    if (item.irreversible && approvesRisky(item, answer)) {
       // 인용에서 번호를 잘라 냈어도('1번 배포만 해'의 '배포만 해') 그 말이 있던 마디의 번호를 따른다.
       const at = said.indexOf(quote), clause = namedItems(items, said.slice(Math.max(...[...",.!?;"].map(c => said.lastIndexOf(c, at - 1))) + 1, at + quote.length));
       const elsewhere = !named.numbered && (clause.excluded.has(item.id) || (clause.numbered && !clause.ids.has(item.id)));
-      const confirmed = question?.ids.size === 1 && question.ids.has(item.id);
-      if (elsewhere || (!named.ids.has(item.id) && !confirmed)) {
-        throw new ApiError(400, `${ERROR_CODES.decision_item_confirm.ko}(항목 ${item.id} ${item.title}). 이 항목은 빼고 답한 뒤, 대표에게 이 항목 하나만 번호를 대고 따로 물으세요`, "decision_item_confirm");
+      const approves = namesApproval(quote, item, answer), confirmed = question?.ids.size === 1 && question.ids.has(item.id) && approves;
+      if (elsewhere || (!named.ids.has(item.id) && !confirmed) || !named.numbered && !approves && unsettled(quote)) {
+        throw new ApiError(400, `${ERROR_CODES.decision_item_confirm.ko}(항목 ${item.id} ${item.title}). 이 항목은 빼고 답한 뒤, 대표에게 이 항목 하나만 번호를 대고 무엇을 승인하는지 한 문장으로 따로 물으세요. ${NAME_THE_ACT}`, "decision_item_confirm");
       }
     }
     quotes.set(answer.id, quote);
@@ -891,7 +897,7 @@ export class SecretaryFlows {
    * OwnerFlows.answerDecision 의 비서 갈래로 답한다(물은 팀장에게 '[대표 답(비서 전달) …]', PM 에게 '비서가 대표 말 "…"로 답했습니다').
    * 오류: secretary_only(403)·secretary_mode_off(409)·decision_not_found(404)·usage_notice_owner_only(403)·tool_permission_owner_only(403)·decision_closed(409)·
    * decision_answer_source_invalid(400)·decision_answer_source_stale(409)·decision_answer_source_used(409)·decision_answer_note_too_long(400)·
-   * decision_answer_before_card(409: 결재보다 먼저 쓴 글)·decision_answer_empty(400)·decision_option_unknown(400)·decision_note_required(400)·project_disconnected(409)·runner_disconnected_manual_only(409).
+   * decision_item_confirm(되돌리기 어려운 일: 목록의 항목 400, 보통 결재 409)·decision_answer_before_card(409: 결재보다 먼저 쓴 글)·decision_answer_empty(400)·decision_option_unknown(400)·decision_note_required(400)·project_disconnected(409)·runner_disconnected_manual_only(409).
    */
   async answerDecision(member: Member, input: SecretaryAnswerInput): Promise<Decision> {
     const secretary = this.requireSecretary(member);
@@ -929,6 +935,7 @@ export class SecretaryFlows {
     if ([note, ...(input.items ?? []).map(i => i.note ?? null)].some(n => n !== null && Array.from(n).length > DECISION_ANSWER_NOTE_MAX)) throw new ApiError(400, `메모는 ${DECISION_ANSWER_NOTE_MAX}자까지입니다`, "decision_answer_note_too_long");
     const held = input.items?.find(i => !i.choice && i.note && isHold(i.note));
     if (held) throw new ApiError(400, `${ERROR_CODES.decision_item_hold.ko}(항목 ${held.id})`, "decision_item_hold");
+    if (!decision.items) this.refuseVagueConsent(source, decision, input);
     // 첨부가 있어도 메모가 꼭 필요한 선택지는 지금처럼 메모를 받는다(비서가 고른 것이라 무엇을 적은 것인지 말로 있어야 한다).
     if (!decision.items && !note?.trim() && decision.options.find(o => o.k === input.choice?.trim())?.needsNote) throw new ApiError(400, ERROR_CODES.decision_note_required.ko, "decision_note_required");
     // 0.4.0: 대표가 그 글에 붙인 첨부도 답과 함께 간다. 목록 결재는 첨부를 적는 칸이 없어 전달 글에만 붙인다(viewed-file.ts itemAnswerFiles).
@@ -1018,6 +1025,25 @@ export class SecretaryFlows {
   private refuseDeferral(source: Message, decision: Decision, note: string): void {
     if (!defers(source.body) || !defers(note) && normalizeSpace(source.body).includes(normalizeSpace(note))) return;
     throw new ApiError(409, `대표가 아직 정하지 않았거나 직접 정하겠다고 한 글이라 결재 답이 아닙니다. 결재는 열어 두었습니다. 대표에게는 정하실 때까지 그대로 두겠다고만 말하세요. 그 글에 이 결재를 정한 말도 있으면 choice 로 고르거나, 그 말만 note 에 원문 그대로 적어 다시 부르세요${this.holdFirst(source, decision)}`, "decision_item_hold");
+  }
+
+  /**
+   * 0.5.1: 배포·삭제·결제처럼 되돌리기 어려운 결재는 대표의 말에 무엇을 승인하는지 드러나야 승인으로 닫는다('응'·'좋아'는 안 되고 '배포 승인해'는 된다). 비서가 그 결재를 달아 물었거나
+   * 대표가 그 글에 답장한 때도 같다. 거절·보류와 안전한 선택지는 짧은 말로도 된다. 같은 말로 승인될 다른 결재가 함께 열려 있으면 이 결재를 가리킨 말이어야 한다.
+   * 반영 카드는 보지 않는다: 이 Mac 안의 일이고 되돌릴 수 있다. 목록 결재는 항목마다 본다(itemQuotes).
+   */
+  private refuseVagueConsent(source: Message, decision: Decision, input: SecretaryAnswerInput): void {
+    if (serverCards(this.store).has(decision.id) || !approvesRisky(decision, input) || !input.choice && turnsDown(source.body, decision.title) && !namesApproval(input.note ?? "", decision, {})) return;
+    // 자료를 보며 이미 한 말을 비서가 이 결재의 답인지 물어 확인했으면, 정한 말은 앞 글에 있다. 결재가 올라오기 전의 말은 치지 않는다.
+    const asked = confirmedDecision(this.store, source, decision), first = asked?.original && this.store.getMessage(asked.original.id);
+    const earlier = asked && first && Date.parse(first.at) >= Date.parse(decision.createdAt) ? originalSaid(this.store, asked) : null;
+    const said = [withoutScheduled(this.store.db, source), earlier].filter((words): words is string => !!words && namesApproval(words, decision, input));
+    const refused = (why: string) => new ApiError(409, `${ERROR_CODES.decision_item_confirm.ko}. ${why} 결재는 열어 두었습니다. post 에 decision_id(${decision.id})를 달아 무엇을 승인하는지 한 문장으로 되물으세요. ${NAME_THE_ACT}${this.holdFirst(source, decision)}`, "decision_item_confirm");
+    if (!said.length) throw refused("대표의 말에 무엇을 승인하는지 없어 '응' 같은 짧은 말로는 승인하지 않습니다.");
+    const others = this.store.listOpenDecisions(decision.projectId).filter(d => d.id !== decision.id && !d.items && d.kind !== "usage_limit" && d.kind !== "tool_permission" && !serverCards(this.store).has(d.id)
+      && d.options.some(o => approvesRisky(d, { choice: o.k }) && said.some(words => namesApproval(words, d, { choice: o.k }))));
+    const before = lastSaidBefore(this.store.db, source.id), about = !!before && this.store.getMessage(before.id)?.decisionId === decision.id;
+    if (!said.some(words => pointsHere(words, decision, others, about))) throw refused(`같은 말로 승인될 수 있는 결재가 ${others.length + 1}건 열려 있어 어느 것인지 알 수 없습니다.`);
   }
 
   /** 답이 없으면 추천안으로 곧 시작하는 결재는 되묻는 동안에도 시각이 가서, 대표가 이미 한 말과 다르게 시작할 수 있다. 먼저 세우라고 알린다(viewed-file.ts viewedDecisionLine 과 같은 안내). */

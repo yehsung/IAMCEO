@@ -13,12 +13,11 @@ extension SettingsView {
 }
 
 /// '이 기기' 묶음: 언어 줄 하나와, 바꾼 언어가 아직 화면에 없을 때만 '다시 열면 바뀝니다' 줄.
-private struct AppLanguageGroup: View {
+struct AppLanguageGroup: View {
     let settings: AppLanguageSettings
 
     var body: some View {
-        SettingsGroup(String(localized: "이 기기"),
-                      footnote: String(localized: "앱의 메뉴와 안내 문구에 쓰는 언어로, 이 기기에만 저장됩니다. AI가 답하고 보고할 때 쓰는 언어는 '보고 언어'에서 따로 정합니다.")) {
+        SettingsGroup(String(localized: "이 기기")) {
             SettingsRow(String(localized: "언어"), hint: hint, hintBelowOnPhone: true) { menu }
             if settings.needsRelaunch {
                 RowDivider(inset: 0)
@@ -42,12 +41,13 @@ private struct AppLanguageGroup: View {
         }
     }
 
-    /// '자동'일 때만: 무엇을 따르는지 한 줄.
-    private var hint: String? {
-        guard settings.choice == .auto else { return nil }
-        return settings.automaticFollowsStore
-            ? String(localized: "자동은 App Store 국가를 따릅니다. 한국은 한국어, 그 밖은 English입니다.")
-            : String(localized: "자동은 기기 언어를 따릅니다. 한국어 기기는 한국어, 그 밖은 English입니다.")
+    private var hint: String { Self.hint(settings.choice, followsStore: settings.automaticFollowsStore) }
+    /// 두 문장: 무엇을 따르는지(고른 언어면 어디에 쓰이는지), AI 가 쓰는 언어는 어디서 정하는지.
+    static func hint(_ choice: AppLanguageChoice, followsStore: Bool) -> String {
+        let first = choice != .auto ? String(localized: "앱의 메뉴와 안내에 쓰는 언어입니다.")
+            : followsStore ? String(localized: "App Store 국가가 한국이면 한국어, 그 외에는 영어로 나옵니다.")
+            : String(localized: "기기 언어가 한국어면 한국어, 그 외에는 영어로 나옵니다.")
+        return first + " " + String(localized: "AI가 쓰는 언어는 '보고 언어'에서 정합니다.")
     }
 
     private var relaunchHint: String {

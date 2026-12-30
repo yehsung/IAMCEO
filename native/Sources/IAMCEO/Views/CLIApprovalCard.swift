@@ -380,14 +380,14 @@ struct ToolPermissionPanel: View {
                 if let who {
                     Text(card.described ? String(localized: "\(who)의 설명") : "\(who) · \(card.action)").font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(1)
                 }
-                Text(card.headline).font(isMac ? CEFont.rowTitle : .callout.weight(.semibold)).foregroundStyle(CE.ink)
+                KeptText(card.headline).font(isMac ? CEFont.rowTitle : .callout.weight(.semibold)).foregroundStyle(CE.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if card.described, who == nil {
                     Text("직원이 적은 설명").font(CEFont.meta).foregroundStyle(CE.ink3)
                 }
                 if !card.reason.isEmpty {
-                    Text(card.reason).font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
+                    KeptText(card.reason).font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if card.deletes {
@@ -623,6 +623,15 @@ private struct PermissionLogWell: View {
     }
 }
 
+/// 넘겨 보는 로그 칸을 끝까지 봤는가. 화면에서 떼어 시험한다.
+enum PermissionLogReading {
+    /// 글의 아래 끝(`bottom`)이 글이 보이는 칸의 높이(`room`) 안에 들어왔다. 칸의 높이에는 '전체 보기' 줄이 들지 않는다.
+    static func atEnd(bottom: CGFloat, room: CGFloat?) -> Bool {
+        guard let room, room > 0 else { return false }
+        return bottom <= room + 4
+    }
+}
+
 /// 대화 목록 안의 로그 칸. 높이는 처음 `lines` 줄이 정하고 그 뒤로 바뀌지 않는다. 더 긴 글은 그 안에서 넘겨 보거나 '전체 보기'로 시트에서 본다.
 /// 잰 값(`shown`·`full`)은 넘겨 보는 칸을 쓸지만 가르고 높이에는 쓰지 않는다.
 private struct PermissionLogWindow: View {
@@ -651,8 +660,8 @@ private struct PermissionLogWindow: View {
             }
             log.lineLimit(lines).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                // Mac 깔끔: '전체 보기'가 글 끝이 아니라 판의 오른쪽 아래에 온다(글을 덜 가린다).
-                .frame(maxWidth: CE.macClean ? .infinity : nil, alignment: .leading)
+                // 넘겨 보는 칸이 판의 폭을 다 써서 처음 잰 글과 같은 곳에서 줄이 바뀐다.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
                 .background(alignment: .topLeading) {
                     // 넘치는지 재는 글. 그리지 않고, 뒤에 깔려 높이에도 끼지 않는다.
@@ -672,23 +681,22 @@ private struct PermissionLogWindow: View {
         .onChange(of: overflows && !seen, initial: true) { _, left in unread = left }
     }
 
+    /// 글을 넘겨 보는 칸과 그 아래 '전체 보기' 한 줄. 단추를 글 위에 얹지 않아 지울 폴더 이름 같은 마지막 글자가 가리지 않는다.
     private var window: some View {
-        ScrollView(.vertical) {
-            log.fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: Bool.self) { geometry in
-                    guard let room = geometry.bounds(of: .scrollView)?.height, room > 0 else { return false }
-                    return geometry.frame(in: .scrollView).maxY <= room + 4
-                } action: { atEnd in if atEnd { seen = true } }
-                // 마지막 줄이 '전체 보기'에 가리지 않게.
-                .padding(.bottom, openFull == nil ? 0 : 34)
-        }
-        // 바깥 대화 목록은 맨 아래에서 시작한다. 이 칸은 첫 줄부터 보인다.
-        .defaultScrollAnchor(.top)
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicatorsFlash(onAppear: true)
-        .overlay(alignment: .bottomTrailing) {
+        VStack(alignment: .trailing, spacing: 0) {
+            ScrollView(.vertical) {
+                log.fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        PermissionLogReading.atEnd(bottom: geometry.frame(in: .scrollView).maxY, room: geometry.bounds(of: .scrollView)?.height)
+                    } action: { atEnd in if atEnd { seen = true } }
+            }
+            // 바깥 대화 목록은 맨 아래에서 시작한다. 이 칸은 첫 줄부터 보인다.
+            .defaultScrollAnchor(.top)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicatorsFlash(onAppear: true)
+            .layoutProbe("permission.log.text")
             if let openFull {
                 Button(action: openFull) {
                     Text("전체 보기").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
@@ -699,6 +707,7 @@ private struct PermissionLogWindow: View {
                         .contentShape(Rectangle().inset(by: -8))
                 }
                 .buttonStyle(.plain)
+                .padding(.top, 4)
                 .layoutProbe("permission.log.full")
             }
         }

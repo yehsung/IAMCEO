@@ -542,7 +542,8 @@ final class SecretaryChatTests: XCTestCase {
         store.state?.project.secretary = mode
         XCTAssertEqual(store.displayName(roster[0]), "PM")
         XCTAssertEqual(store.displayName(roster[2]), "화면")
-        XCTAssertEqual(store.displayName(roster[1]), "비서")
+        XCTAssertEqual(store.displayName(roster[1]), "아잉이"); XCTAssertEqual(store.rankTitle(roster[1]), "비서", "역할 이름은 그대로")
+        XCTAssertEqual(store.senderName(message("sb", at: 0, member: roster[1].id, who: "비서", kind: "답변", body: "네")), "아잉이")
         XCTAssertEqual(store.senderName(teamPost), "PM", "팀 소식 칸의 PM 글")
         XCTAssertEqual(store.senderName(oldPost), "학습 웹 총괄", "모드 켜기 전 총괄 글(채널 없음)은 그 이름 그대로")
         XCTAssertEqual(store.askerName(asked), "PM")

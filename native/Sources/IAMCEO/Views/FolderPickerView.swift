@@ -24,7 +24,7 @@ struct FolderPickerView: View {
                 if legacy {
                     // An older server cannot list folders: the path is typed in the app's ordinary input well.
                     SetupField(String(localized: "폴더 경로"), hint: String(localized: "이 서버에서는 경로를 직접 입력해 주세요. 서버 컴퓨터의 폴더입니다.")) {
-                        TextField("폴더 경로", text: $manualPath, prompt: Text(verbatim: "~/code/project"))
+                        TextField("폴더 경로", text: $manualPath, prompt: Text(verbatim: "~/code/project").foregroundStyle(CE.ink3))
                             .labelsHidden()
                             .font(SetupFont.codeInput)
                             .autocorrectionDisabled()
@@ -165,7 +165,7 @@ struct FolderPickerView: View {
             HStack(spacing: 10) {
                 Image(systemName: "folder.badge.plus").font(.ceSystem(size: 15)).foregroundStyle(CE.accent).frame(width: 20)
                     .accessibilityHidden(true)
-                TextField("새 폴더 이름", text: $newName, prompt: Text("새 폴더 이름")).labelsHidden().font(SetupFont.input).focused($nameFocused)
+                TextField("새 폴더 이름", text: $newName, prompt: Text("새 폴더 이름").foregroundStyle(CE.ink3)).labelsHidden().font(SetupFont.input).focused($nameFocused)
                     .onSubmit { Task { await createFolder() } }.autocorrectionDisabled()
                     .ceField(focused: nameFocused)
                 // As tall as the field (web .input + .gbtn--m, both 44).

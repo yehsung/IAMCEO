@@ -705,7 +705,7 @@ describe("사이트가 이 브라우저의 로그인을 막음", () => {
   const told = (t: LoginFixture, words: string, id = t.lead.id) => t.runner.textsTo(id).concat(t.store.listPending(id).map(d => d.text)).filter(x => x.includes(words)).length;
   const said = (t: LoginFixture) => t.store.listMessages(t.project.id).filter(m => m.memberId === t.secretary.id && m.textCode === "chat.site_login_refused").map(m => m.body);
   const shut = (t: LoginFixture, id: string) => {
-    expect(t.store.requireDecision(id)).toMatchObject({ status: "closed", siteLogin: { state: "closed" }, closeReason: "사이트가 이 브라우저의 로그인을 받지 않아 닫았어요" });
+    expect(t.store.requireDecision(id)).toMatchObject({ status: "closed", siteLogin: { state: "closed" }, closeReason: "사이트에서 이 브라우저의 로그인을 막아 닫았어요" });
     expect([t.site.live, t.logins.active, t.cards().length]).toEqual([0, false, 0]);
     // 대표에게는 비서가 까닭을 말하고, 다시 해 보라고 하지 않는다.
     expect(said(t)).toEqual([`${HOST}에서 IAMCEO 브라우저의 로그인을 막고 있어요. 다시 해도 로그인되지 않아 카드를 닫았고, 다른 방법이 있는지 찾아볼게요.`]);

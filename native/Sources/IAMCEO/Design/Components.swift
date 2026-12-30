@@ -1648,14 +1648,22 @@ struct CESegmentPill<Value: Hashable>: View {
     var stretch = true
     @Namespace private var drop
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #endif
 
     var body: some View {
         #if os(iOS)
-        // 0.3.4: iPhone 은 시스템 구분 단추(iOS 26 에서는 유리 손잡이가 미끄러진다).
-        Picker("", selection: $selection) { ForEach(items, id: \.value) { Text($0.title).tag($0.value) } }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.large)
-            .fixedSize(horizontal: !stretch, vertical: false)
-            .sensoryFeedback(.selection, trigger: selection)
+        Group {
+            // 시스템 구분 단추는 글자 크기 설정을 따라 커지지 않는다. 손쉬운 사용의 큰 글자에서만 Mac 과 같은 모양으로 그린다.
+            if typeSize.isAccessibilitySize { pill } else {
+                // 0.3.4: iPhone 은 시스템 구분 단추(iOS 26 에서는 유리 손잡이가 미끄러진다).
+                Picker("", selection: $selection) { ForEach(items, id: \.value) { Text($0.title).tag($0.value) } }
+                    .pickerStyle(.segmented).labelsHidden().controlSize(.large)
+                    .fixedSize(horizontal: !stretch, vertical: false)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selection)
         #else
         pill
         #endif
@@ -1691,9 +1699,9 @@ private struct CESegmentPillItem: View {
             Text(title)
                 .font(isMac ? .ceSystem(size: 13.5, weight: .semibold) : CEFont.secondary.weight(.semibold))
                 .foregroundStyle(selected ? CE.onSelection : hovering ? CE.ink : CE.ink2)
-                .lineLimit(1)
-                .padding(.horizontal, stretch ? 8 : 14)
-                .frame(maxWidth: stretch ? .infinity : nil, minHeight: isMac ? 34 : 40)
+                .lineLimit(1).minimumScaleFactor(isMac ? 1 : 0.6)
+                .padding(.horizontal, stretch ? 8 : 14).padding(.vertical, isMac ? 0 : 6)
+                .frame(maxWidth: stretch ? .infinity : nil, minHeight: isMac ? 34 : 44)
                 .background {
                     if selected {
                         CECapsule().fill(CE.macClean ? CE.switchThumb : CE.borderless ? CE.style.dark ? CE.wash.opacity(0.16) : CE.bg : CE.selectionFill).padding(CE.borderless ? 2 : 0)

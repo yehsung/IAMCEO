@@ -14,7 +14,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "연결 QR을 읽고, 대화에 붙일 사진을 찍습니다."
+            "value" : "연결 QR을 스캔하고, 대화에 첨부할 사진을 찍습니다."
           }
         }
       }

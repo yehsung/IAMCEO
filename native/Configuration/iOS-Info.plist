@@ -67,7 +67,7 @@
 		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>연결 QR을 읽고, 대화에 붙일 사진을 찍습니다.</string>
+	<string>연결 QR을 스캔하고, 대화에 첨부할 사진을 찍습니다.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>내 Mac의 IAMCEO 서버에 연결합니다.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

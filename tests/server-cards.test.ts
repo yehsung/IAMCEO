@@ -17,7 +17,7 @@ const TARGETS: Omit<ServerCardTargets, "site_login" | "github_connect"> = {
   draft_clear: { memberId: "m_1", terminalId: "t_1", draftHash: "h1" },
 };
 const CHANGE = { source: "wt_1", key: "k1", files: 2, risks: [] };
-const YES: Record<ServerCardKind, string> = { merge: "합치기", push: "올리기", pr: "PR로 올리기", run_start: "켜기", draft_clear: "지우고 이어서" };
+const YES: Record<ServerCardKind, string> = { merge: "합치기", push: "올리기", pr: "PR로 올리기", run_start: "켜기", draft_clear: "지우고 이어서 전달" };
 const NO: Record<ServerCardKind, string> = { merge: "고칠 게 있어요", push: "고칠 게 있어요", pr: "고칠 게 있어요", run_start: "켜지 않기", draft_clear: "그대로 두기" };
 
 type Base = Awaited<ReturnType<typeof started>>;

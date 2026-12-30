@@ -463,17 +463,24 @@ enum HostStatusText {
         return "\(String(localized: "\(when) 초기화")) · \(String(localized: "\(duration(at.timeIntervalSince(now))) 뒤"))"
     }
 
-    /// 그 줄의 값이 묵었으면(위젯과 같이 30분) "3시간 전 기준". 새 값이거나 보일 값이 모두 초기화됐으면 nil.
+    /// 이만큼 지난 한도 값에는 언제 것인지 붙인다. 위젯은 몇 분 묵은 값이 보통이라 30분을 따로 쓴다(GlanceMoment.limitOldAfter).
+    static let limitOldAfter: TimeInterval = 5 * 60
+
+    /// 값 옆에 붙는 "12분 전". 새 값이 오거나 보일 값이 모두 초기화됐으면 nil.
     static func limitAge(_ windows: [UsageLimitWindow], now: Date = Date()) -> String? {
         guard let observed = UsageText.observedAt(windows, now: now), let at = parseISODate(observed),
-              now.timeIntervalSince(at) > GlanceMoment.limitOldAfter else { return nil }
-        return String(localized: "\(relativeTime(observed, now: now)) 기준")
+              now.timeIntervalSince(at) > limitOldAfter else { return nil }
+        return relativeTime(observed, now: now)
+    }
+    /// 다른 시각과 한 줄에 서거나 읽어 줄 때: "12분 전 기준".
+    static func limitAsOf(_ windows: [UsageLimitWindow], now: Date = Date()) -> String? {
+        limitAge(windows, now: now).map { String(localized: "\($0) 기준") }
     }
 
     /// 상세의 한 창 아래 글: 초기화 시각과, 묵은 값이면 언제 본 것인지. 초기화된 창은 그 설명.
     static func limitHint(_ window: UsageLimitWindow, now: Date = Date()) -> String? {
         if window.isReset(at: now) { return UsageText.resetNote }
-        let parts = [resetHint(window, now: now), limitAge([window], now: now)].compactMap { $0 }
+        let parts = [resetHint(window, now: now), limitAsOf([window], now: now)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -522,7 +529,7 @@ enum HostStatusText {
             let windows = row.windows.map { window in
                 [UsageText.windowLabel(window) ?? "", UsageText.used(window, now: now), resetSpoken(window, now: now) ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
             }
-            parts.append("\(providerName(row.cli)) " + (windows + [limitAge(row.windows, now: now)].compactMap { $0 }).joined(separator: ", "))
+            parts.append("\(providerName(row.cli)) " + (windows + [limitAsOf(row.windows, now: now)].compactMap { $0 }).joined(separator: ", "))
         }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }

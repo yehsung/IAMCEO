@@ -119,7 +119,7 @@ targets:
         IAMCEONamesGroup: $(AppIdentifierPrefix)com.yehsung.iamceo.names
         IAMCEOPushEnvironment: $(APNS_ENVIRONMENT)
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: 연결 QR을 읽고, 대화에 붙일 사진을 찍습니다.
+        NSCameraUsageDescription: 연결 QR을 스캔하고, 대화에 첨부할 사진을 찍습니다.
         CFBundleURLTypes:
           - CFBundleURLName: com.iamceo.pair
             CFBundleURLSchemes: [iamceo]

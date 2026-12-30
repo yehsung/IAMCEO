@@ -1206,14 +1206,30 @@ function cancelledWorkRefusal(head: string): string {
  * 정리·되돌리기 지시가 아니면 거절한다(취소 전달을 받기 전에 시작한 턴이 그 일을 새로 맡기거나, 취소 뒤 request_id 를 빼고 다시 불러 일을 살리던 길).
  * 턴에 다른 일(대표 직접 글·결재 답·팀장 보고·소식·지시 등)이 있으면 무엇의 지시인지 모르니 막지 않는다.
  */
-function refuseCancelledTurn(store: Store, turn: readonly string[], delivery: Delivery): void {
+function refuseCancelledTurn(store: Store, turn: readonly string[], task: string | null): void {
   const work = turn.map(id => store.getDelivery(id)).filter((d): d is Delivery => !!d && d.wake && d.kind !== "system" && d.kind !== "compact");
   if (!work.length || work.some(d => d.kind !== "request")) return;
   const book = secretaryBook(store);
   const ids = [...new Set(work.map(d => REQUEST_HEAD.exec(d.text)?.[1]).filter((id): id is string => !!id))];
   if (!ids.length || !ids.every(id => book.request(id)?.stage === "dropped")) return;
-  if (isCleanupTask(instructionTask(delivery.text))) return;
+  if (isCleanupTask(task)) return;
   throw new ApiError(409, cancelledWorkRefusal(`이 턴에 받은 비서 요청(${ids.map(id => `#${id}`).join(", ")})은 대표가 취소했습니다.`), "request_closed");
+}
+
+/** PM 의 지금 턴(끝나지 않은 실행의 전달)에 실린 끝나지 않은 요청. 그 턴이 취소한 요청뿐이면 정리 지시(task) 말고는 던진다. */
+export function turnRequestIds(store: Store, pm: Member, task: string | null): string[] {
+  const book = secretaryBook(store), turn = store.listPendingExecutions().filter(run => run.memberId === pm.id).flatMap(run => run.deliveryIds);
+  const ids = book.openRequestsByDeliveries(pm.projectId, turn).map(r => r.id);
+  // 0.3.1(C2): 덧붙임 전달(`[비서 요청 덧붙임 #rq]`)을 받은 턴의 지시도 그 요청에 잇는다(PM 이 request_id 를 빠뜨려도 보충 지시가 그 요청의 일로 센다).
+  for (const id of turn) {
+    const d = store.getDelivery(id);
+    const amended = d?.kind === "request" ? REQUEST_AMEND_HEAD.exec(d.text)?.[1] : undefined;
+    const open = amended ? book.request(amended) : null;
+    if (open && open.projectId === pm.projectId && !CLOSED_STAGES.has(open.stage) && !ids.includes(open.id)) ids.push(open.id);
+  }
+  // 0.3.1(재실측 문제 7): 이 턴의 일이 취소한 요청뿐이면 정리 지시 말고는 맡기지 않는다(부르는 쪽의 거래가 되돌려진다).
+  if (!ids.length) refuseCancelledTurn(store, turn, task);
+  return ids;
 }
 
 /**
@@ -1231,17 +1247,7 @@ export function linkAssignment(store: Store, assignedBy: Member, delivery: Deliv
     checkAssignRequest(store, assignedBy, requestId, instructionTask(delivery.text));
     ids = [bareId(requestId)];
   } else {
-    const turn = store.listPendingExecutions().filter(run => run.memberId === assignedBy.id).flatMap(run => run.deliveryIds);
-    ids = book.openRequestsByDeliveries(assignedBy.projectId, turn).map(r => r.id);
-    // 0.3.1(C2): 덧붙임 전달(`[비서 요청 덧붙임 #rq]`)을 받은 턴의 지시도 그 요청에 잇는다(PM 이 request_id 를 빠뜨려도 보충 지시가 그 요청의 일로 센다).
-    for (const id of turn) {
-      const d = store.getDelivery(id);
-      const amended = d?.kind === "request" ? REQUEST_AMEND_HEAD.exec(d.text)?.[1] : undefined;
-      const open = amended ? book.request(amended) : null;
-      if (open && open.projectId === assignedBy.projectId && !CLOSED_STAGES.has(open.stage) && !ids.includes(open.id)) ids.push(open.id);
-    }
-    // 0.3.1(재실측 문제 7): 이 턴의 일이 취소한 요청뿐이면 정리 지시 말고는 맡기지 않는다(부르는 쪽의 거래가 되돌려진다).
-    if (!ids.length) refuseCancelledTurn(store, turn, delivery);
+    ids = turnRequestIds(store, assignedBy, instructionTask(delivery.text));
   }
   for (const id of ids) book.addLink(id, delivery.id, delivery.memberId);
   return ids;

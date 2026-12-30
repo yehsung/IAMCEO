@@ -135,6 +135,7 @@ export const SERVER_TEXTS = {
   "chat.secretary_choices_fallback": { ko: "고를 것: {choices}", en: "Options: {choices}" },
   // ---- 0.4.0 먼저 제안하기(server/suggestions.ts): 서버가 비서 이름으로 남기는 물음과 버튼. title 은 요청 요약이나 대표 글이라 작은따옴표 바로 뒤에 조사를 붙이지 않는다 ----
   "opener.stuck": { ko: "'{title}' 일이 {n}번 막혔어요. 다른 방법을 찾아보라고 할까요?", en: "'{title}' has been blocked {n} times. Should I ask them to try another approach?" },
+  "digest.stalled_work": { ko: "{request}: {elapsed}째 멈춰 있습니다. PM에게 알렸지만 아직 다시 시작하지 않았습니다", en: "{request}: stalled for {elapsed}. The PM was told but has not restarted it" },
   "opener.quiet": { ko: "'{title}' 일이 {n}시간째 소식이 없어요. 어디까지 됐는지 PM에게 물어볼까요?", en: "No news on '{title}' for {n} hours. Should I ask the PM where it stands?" },
   "opener.unmerged": { ko: "'{title}' 일은 다 만들었는데 아직 프로젝트에 합치지 않았어요. 지금 합칠까요?", en: "'{title}' is built but not merged yet. Merge it now?" },
   "opener.repeat": { ko: "'{title}' 부탁을 요즘 {n}번 하셨어요. {when}에 제가 알아서 하도록 예약해 둘까요?", en: "You've asked for '{title}' {n} times lately. Should I schedule it for {when}?" },
@@ -181,8 +182,10 @@ export const SERVER_TEXTS = {
   "chat.secretary_ai_unopened": { ko: "{from} 사용 한도가 찼는데 지금은 {to:으로}도 답할 수 없어요. 조금 뒤에 다시 시도하고, {from} 한도가 풀리면 이어서 답할게요.", en: "{from} reached its usage limit, and I can't answer with {to} right now either. I'll try again in a little while, and I'll continue when the {from} limit resets." },
   "chat.secretary_ai_relapsed_at": { ko: "{from} 사용 한도가 아직 풀리지 않아서 다시 {to:으로} 답할게요. {at}에 한도가 풀리면 {from:으로} 돌아가요.", en: "The {from} usage limit hasn't reset yet, so I'm answering with {to} again. I'll go back to {from} when it resets on {at}." },
   "chat.secretary_ai_relapsed": { ko: "{from} 사용 한도가 아직 풀리지 않아서 다시 {to:으로} 답할게요. 한도가 풀리면 {from:으로} 돌아가요.", en: "The {from} usage limit hasn't reset yet, so I'm answering with {to} again. I'll go back to {from} when it resets." },
-  "chat.secretary_ai_drained_at": { ko: "{to} 사용 한도도 거의 다 차서 여기서 멈출게요. {at}에 {from} 한도가 풀리면 이어서 답할게요.", en: "{to} is almost at its usage limit too, so I'll stop here. I'll continue when the {from} limit resets on {at}." },
-  "chat.secretary_ai_drained": { ko: "{to} 사용 한도도 거의 다 차서 여기서 멈출게요. {from} 한도가 풀리면 이어서 답할게요.", en: "{to} is almost at its usage limit too, so I'll stop here. I'll continue when the {from} limit resets." },
+  "chat.secretary_ai_drained_at": { ko: "{to} 사용 한도도 다 차서 여기서 멈출게요. {at}에 {from} 한도가 풀리면 이어서 답할게요.", en: "{to} reached its usage limit too, so I'll stop here. I'll continue when the {from} limit resets on {at}." },
+  "chat.secretary_ai_drained": { ko: "{to} 사용 한도도 다 차서 여기서 멈출게요. {from} 한도가 풀리면 이어서 답할게요.", en: "{to} reached its usage limit too, so I'll stop here. I'll continue when the {from} limit resets." },
+  "chat.secretary_ai_covered": { ko: "비서 터미널에 열린 창이 입력칸을 가리고 있어 다른 AI로 바꾸지 못했어요. 터미널에서 그 창을 닫아 주시면 바로 이어서 답할게요.", en: "A dialog in my terminal is covering the input box, so I couldn't switch to another AI. Close it in the terminal and I'll pick up right away." },
+  "chat.secretary_ai_typed": { ko: "비서 터미널에 보내지 않은 글이 있어 그대로 두고, 다른 AI로 바꾸지 않았어요. 터미널에서 그 글을 보내거나 지워 주시면 바로 이어서 답할게요.", en: "There's unsent text in my terminal, so I left it alone and didn't switch to another AI. Send or clear it in the terminal and I'll pick up right away." },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
   "chat.secretary_model_refused": { ko: "비서가 쓰는 AI 모델을 지금 계정으로는 쓸 수 없어요. 팀 화면에서 비서의 모델이나 AI를 바꾸면 기다리던 말씀에 이어서 답할게요", en: "Your account can't use the AI model your assistant is set to. Change the assistant's model or AI in Team and it'll answer the message that's waiting." },
   // ---- 0.5.0 지금 계정이 쓸 수 없는 모델(server/model-refusal.ts). 바꿔 띄운 것은 같은 까닭마다 한 번만 알린다 ----
@@ -648,6 +651,7 @@ export const SERVER_TEXTS = {
   "card.usage_limit.credit_at": { ko: "이 모델의 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 {at}에 크레딧이 채워질 때 자동으로 이어갑니다.", en: "This model is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill at {at}." },
   "card.usage_limit.reset_at": { ko: "{at}에 한도가 풀리면 자동으로 이어갑니다. 기다리셔도 됩니다.", en: "It continues automatically when the limit resets at {at}. You can just wait." },
   "card.usage_limit.probe": { ko: "한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다.", en: "It checks now and then whether the limit has reset and continues automatically. You can just wait." },
+  "card.usage_limit.unsent_text": { ko: "입력칸에 보내지 않은 글이 있습니다. 터미널에서 보내거나 지워 주세요", en: "There's unsent text in the input box. Send or clear it in the terminal" },
   "card.usage_limit.press_esc": { ko: "창이 떠 있습니다. 터미널에서 Esc를 눌러 주세요", en: "A dialog is open. Press Esc in the terminal" },
   "card.usage_limit.option_model": { ko: "{model:으로} 바꿔 이어가기", en: "Switch to {model} and continue" },
   "card.usage_limit.option_answer": { ko: "비서는 {cli:으로} 답하기", en: "Assistant answers with {cli}" },

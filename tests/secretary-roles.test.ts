@@ -133,7 +133,8 @@ describe("S10 역할 지침", () => {
     expect(mismatches(builtInRole("secretary"), secretaryTools(), ["operation_id"])).toEqual([]);
     // 0.3.5: PM 에게 없는 rule 도구는 지침에도 나오지 않는다.
     expect(mismatches(builtInRole("pm"), pmTools(), ["operation_id"])).toEqual([]);
-    expect(mismatches(ROLE_PARTS["secretary-mode-worker"]!, workerTools())).toEqual([]);
+    // wait 는 0.5.1 post 의 칸이고 저장소가 있어야 보인다. 실제 칸은 tests/waits.test.ts 가 부른다.
+    expect(mismatches(ROLE_PARTS["secretary-mode-worker"]!, workerTools(), ["wait"])).toEqual([]);
     // 비서 지침은 비서에게 없는 도구를 시키지 않는다(점검 방법 자체의 확인).
     expect(mismatches("`team_assign` 로 맡긴다", secretaryTools())).toEqual(["없는 도구: team_assign"]);
     expect(mismatches("`action: \"delete\"`", secretaryTools())).toEqual(["없는 값: action: \"delete\""]);

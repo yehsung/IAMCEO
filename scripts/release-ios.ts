@@ -8,7 +8,7 @@
  * upload builds git archive inputs only, never the working tree.
  */
 import { createHash, createPrivateKey, sign } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -347,6 +347,15 @@ export function uploadBuild(options: IosReleaseOptions, env: Env = process.env):
       checkWidgets(version, build, entitlements, infoOf(WIDGETS));
       checkNotify(version, build, entitlements, infoOf(NOTIFY));
       writeFileSync(join(work, "ExportOptions.plist"), exportOptionsPlist(team));
+    }
+    // 멈춤·충돌 기록의 주소를 함수 이름으로 읽으려면 올린 빌드의 dSYM 이 있어야 한다. 작업 폴더는 끝나면 지워지므로 올리기 전에 옮겨 둔다.
+    const symbols = join(homedir(), "Library/Developer/Xcode/Archives/IAMCEO-dSYMs", `${version}-${build}`);
+    if (dry) console.log(`[dry-run] Keep the build's dSYMs in ~/Library/Developer/Xcode/Archives/IAMCEO-dSYMs/${version}-${build}`);
+    else {
+      const from = join(archive, "dSYMs");
+      if (!existsSync(join(from, "IAMCEO.app.dSYM"))) throw new Error("The archive has no dSYM for the app; nothing was uploaded");
+      mkdirSync(symbols, { recursive: true });
+      cpSync(from, symbols, { recursive: true });
     }
     run(["xcodebuild", "-exportArchive", "-archivePath", archive, "-exportOptionsPlist", join(work, "ExportOptions.plist"), "-exportPath", join(work, "export"), ...auth], dry ? root : native);
     console.log(dry ? `[dry-run] Nothing was built or uploaded. Next: submit --build ${build}`

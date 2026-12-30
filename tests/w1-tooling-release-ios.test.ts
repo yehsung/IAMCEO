@@ -231,6 +231,9 @@ test("release-ios upload --dry-run: previews archive and upload with the package
     "'DEVELOPMENT_TEAM=<APPLE_TEAM_ID from env>'", "<ASC_KEY_PATH from env>", "<ASC_KEY_ID from env>", "<ASC_ISSUER_ID from env>", "Nothing was built or uploaded"]) expect(result.output).toContain(text);
   expect(result.output).toMatch(/'CURRENT_PROJECT_VERSION=20\d{8}'/);
   expect(result.output.indexOf("'archive'")).toBeLessThan(result.output.indexOf("'-exportArchive'"));
+  // 올리기 전에 dSYM 을 옮겨 둔다. 없으면 나중에 온 멈춤 기록을 읽을 수 없다.
+  expect(result.output.indexOf("IAMCEO-dSYMs")).toBeGreaterThan(result.output.indexOf("'archive'"));
+  expect(result.output.indexOf("IAMCEO-dSYMs")).toBeLessThan(result.output.indexOf("'-exportArchive'"));
   expect(result.output).toContain("ASC_KEY_PATH: set");
   expect(result.output).not.toContain("SECRET");
   expect([...new Bun.Glob("ran-*").scanSync({ cwd: f.path })]).toEqual([]);

@@ -46974,6 +46974,16 @@
         }
       }
     },
+    "사진 %lld장 중 %lld번째" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo %2$lld of %1$lld"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -48249,6 +48259,23 @@
         }
       }
     },
+    "server.text.digest.stalled_work" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{request}: stalled for {elapsed}. The PM was told but has not restarted it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{request}: {elapsed}째 멈춰 있습니다. PM에게 알렸지만 아직 다시 시작하지 않았습니다"
+          }
+        }
+      }
+    },
     "server.text.opener.quiet" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -48969,13 +48996,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{to} is almost at its usage limit too, so I'll stop here. I'll continue when the {from} limit resets on {at}."
+            "value" : "{to} reached its usage limit too, so I'll stop here. I'll continue when the {from} limit resets on {at}."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{to} 사용 한도도 거의 다 차서 여기서 멈출게요. {at}에 {from} 한도가 풀리면 이어서 답할게요."
+            "value" : "{to} 사용 한도도 다 차서 여기서 멈출게요. {at}에 {from} 한도가 풀리면 이어서 답할게요."
           }
         }
       }
@@ -48986,13 +49013,47 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{to} is almost at its usage limit too, so I'll stop here. I'll continue when the {from} limit resets."
+            "value" : "{to} reached its usage limit too, so I'll stop here. I'll continue when the {from} limit resets."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{to} 사용 한도도 거의 다 차서 여기서 멈출게요. {from} 한도가 풀리면 이어서 답할게요."
+            "value" : "{to} 사용 한도도 다 차서 여기서 멈출게요. {from} 한도가 풀리면 이어서 답할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_ai_covered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A dialog in my terminal is covering the input box, so I couldn't switch to another AI. Close it in the terminal and I'll pick up right away."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 터미널에 열린 창이 입력칸을 가리고 있어 다른 AI로 바꾸지 못했어요. 터미널에서 그 창을 닫아 주시면 바로 이어서 답할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_ai_typed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's unsent text in my terminal, so I left it alone and didn't switch to another AI. Send or clear it in the terminal and I'll pick up right away."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 터미널에 보내지 않은 글이 있어 그대로 두고, 다른 AI로 바꾸지 않았어요. 터미널에서 그 글을 보내거나 지워 주시면 바로 이어서 답할게요."
           }
         }
       }
@@ -56031,6 +56092,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다."
+          }
+        }
+      }
+    },
+    "server.text.card.usage_limit.unsent_text" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's unsent text in the input box. Send or clear it in the terminal"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력칸에 보내지 않은 글이 있습니다. 터미널에서 보내거나 지워 주세요"
           }
         }
       }

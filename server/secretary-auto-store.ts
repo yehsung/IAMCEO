@@ -2,6 +2,7 @@
 import type { CliProvider, Member, SecretaryAiSwitch, SecretaryAiSwitchReq } from "../shared/types.ts";
 import { newId } from "./db.ts";
 import type { AiNotice } from "./secretary-ai-text.ts";
+import type { SwitchBlock } from "./secretary-switch.ts";
 import type { Store } from "./store.ts";
 
 export interface AiSwitchRecord {
@@ -48,6 +49,8 @@ export interface AiSwitchRecord {
   busyAt?: number;
   /** 오래 돌아가지 못해, 기다리는 말은 빌린 AI 가 먼저 답한다. */
   yield?: boolean;
+  /** 비서의 입력칸을 쓸 수 없어 못 옮겼다. 입력칸이 다시 비어 보이면 바로 옮긴다. */
+  blocked?: SwitchBlock;
   /** 돌려놓으려고 세션을 끝내는 중이다. 재우며 붙잡힌 글은 다시 줄에 세워야 한다. */
   resting?: boolean;
   /** 돌아갔다가 한 번도 답하지 못하고 또 막힌 횟수. */
@@ -55,8 +58,6 @@ export interface AiSwitchRecord {
   /** 원래 AI 를 다시 볼 때(ms)와, 읽지 못한 횟수. */
   checkAt?: number;
   tries?: number;
-  /** 빌린 AI 가 얼마 안 남아 대표의 말만 받는다. */
-  low?: boolean;
   /** 빌린 AI 를 더 쓸 수 없어 원래 AI 로 돌아가 기다린다. */
   drain?: "drained" | "unavailable";
   /** 대표가 방금 눌러서 하는 일이다. 알리지 않는다. */

@@ -158,6 +158,6 @@ test("바꾸다 막히면 간격을 늘리고, 그때마다 원래 AI 를 새로
 });
 test("터미널의 한도 창을 닫지 못하면 지금의 카드와 할 일로 둔다. 5분 뒤 다시 해 본다", async () => {
   const w = await autoWorld({ auto: ON, left: { gemini: FIVE } }), port = (w.auto as unknown as { port: { move: (id: string, ask: never) => Promise<string> } }).port, real = port.move; port.move = async () => "stuck";
-  await w.ownerHits(); await w.is("waiting/undefined"); expect(w.view()!.why).toBeUndefined(); expect(w.cards()).toHaveLength(1); expect(w.codes()).toEqual([]);
+  await w.ownerHits(); await w.is("waiting/undefined"); expect(w.view()!.why).toBeUndefined(); expect(w.cards()).toHaveLength(1); expect(w.codes()).toEqual(["covered"]);
   port.move = real; await w.pass(6 * MINUTE); await w.is("switched"); expect(w.cards()).toEqual([]);
 });

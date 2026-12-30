@@ -24,10 +24,15 @@ export interface SecretarySwitchAsk {
   limit?: string | null;
 }
 /**
- * switched 바꿈 · busy 일하는 중이라 바꾸지 않음(조건을 처음부터 다시 보고 다시 부른다) · reverted 그 AI 를 쓸 수 없거나 새 AI 가 뜨지 않아 되돌림
- * · stuck 터미널의 한도 창을 닫지 못해 바꾸지 않음(대표가 닫아 주어야 한다).
+ * 비서의 입력칸을 쓸 수 없어 바꾸지 못했다. 기다린다고 풀리지 않고 대표가 터미널에서 해 줄 일이 있다.
+ * stuck: 터미널에 열린 창(닫지 못한 한도 메뉴나 모르는 창)이 입력칸을 가렸다. draft: 사람이 쓰던 글이 남아 있어 지켰다.
  */
-export type SwitchResult = "switched" | "busy" | "reverted" | "stuck";
+export type SwitchBlock = "stuck" | "draft";
+/**
+ * switched 바꿈 · busy 일하는 중이라 바꾸지 않음(조건을 처음부터 다시 보고 다시 부른다) · reverted 그 AI 를 쓸 수 없거나 새 AI 가 뜨지 않아 되돌림
+ * · stuck·draft 는 SwitchBlock.
+ */
+export type SwitchResult = "switched" | "busy" | "reverted" | SwitchBlock;
 /** 일하는 중이라서가 아니라 그 AI 를 쓸 수 없어 거절한 까닭. */
 const NOT_READY = new Set(["secretary_ai_not_ready", "held_secretary_ai", "held_ai_missing"]);
 const MENU_STUCK = new Set(["usage_menu_close_failed", "usage_menu_unreadable"]);
@@ -81,7 +86,9 @@ export class SecretarySwitch {
           // 아무것도 바꾸지 않았다. 일하는 중이면 다음에, 그 밖(로그인하지 않음 등)이면 쓸 수 없는 AI 다.
           this.note(memberId, null);
           const code = error instanceof ApiError && error.status === 409 ? error.code ?? "" : null;
-          if (code !== null && MENU_STUCK.has(code)) return "stuck";
+          const reason = error instanceof ApiError ? error.reason : undefined;
+          if (code !== null && MENU_STUCK.has(code) || reason === "close_screen_covered") return "stuck";
+          if (reason === "close_draft_typed") return "draft";
           if (code !== null && !NOT_READY.has(code)) return "busy";
           console.warn(`${member.name}: 비서 AI 를 바꾸지 못했습니다:`, (error as Error).message);
           return "reverted";

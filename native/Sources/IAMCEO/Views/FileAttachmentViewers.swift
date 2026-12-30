@@ -11,25 +11,11 @@ import UIKit
 // MARK: - Attachments
 
 /// One attachment in a message, decision or file. Loads only through the connected daemon with the access code in a header.
-/// `compact` is the web chat look (.atv): a 208×148 cover thumbnail for a picture, a name · size chip for anything else.
 struct AttachmentPreview: View {
     @Environment(AppStore.self) private var store
     let attachment: Attachment
-    var compact = false
-    init(attachment: Attachment, compact: Bool = false) { self.attachment = attachment; self.compact = compact }
     var body: some View {
-        content.id(attachment.id + String(describing: store.api.map(ObjectIdentifier.init)))
-    }
-    @ViewBuilder private var content: some View {
-        if compact {
-            if attachment.isImage {
-                AttachmentThumb(attachment: attachment, height: 148).frame(maxWidth: 208)
-            } else {
-                AttachmentChip(attachment: attachment)
-            }
-        } else {
-            AttachmentView(attachment: attachment)
-        }
+        AttachmentView(attachment: attachment).id(attachment.id + String(describing: store.api.map(ObjectIdentifier.init)))
     }
 }
 
@@ -219,10 +205,12 @@ private extension Attachment {
     let attachment: Attachment
     private(set) var url: URL?
     private(set) var image: Image?
+    /// `image` 의 그림. 크게 보기(PhotoGallery)에 넘긴다.
+    @ObservationIgnored private(set) var picture: CGImage?
     private(set) var pixelSize: CGSize = .zero
     private(set) var loading = false
     private(set) var progress: Double?
-    private var resource: FileResource?
+    private(set) var resource: FileResource?
     var error: String?
 
     init(_ attachment: Attachment) { self.attachment = attachment }
@@ -246,7 +234,7 @@ private extension Attachment {
             guard store.stillCurrent(api, project: project), !Task.isCancelled else { return }
             if attachment.isImage, let decoded = await PreviewImages.image(result, maxPixel: maxPixel) {
                 guard store.stillCurrent(api, project: project), !Task.isCancelled else { return }
-                image = Image(decorative: decoded, scale: 1); pixelSize = CGSize(width: decoded.width, height: decoded.height)
+                image = Image(decorative: decoded, scale: 1); picture = decoded; pixelSize = CGSize(width: decoded.width, height: decoded.height)
             }
             await ReaderEntrance.put(ready) { resource = result; url = result.url; error = nil }
         } catch {
@@ -255,18 +243,13 @@ private extension Attachment {
     }
 }
 
-/// Pictures shown together: Quick Look pages through all of them with the arrow keys (web ImageViewer 이전/다음).
-@MainActor @Observable private final class GalleryState {
-    var urls: [String: URL] = [:]
-    var selected: URL?
-}
-
 /// Web .atv[data-large] (a document's attachments, the extras under other viewers): pictures as 320×220 cover tiles
 /// (two to a row on iPhone, one alone at full width), every other file as a name · size chip.
 struct AttachmentGroup: View {
     @Environment(\.ceWide) private var wide
     let items: [Attachment]
-    @State private var gallery = GalleryState()
+    /// 이 자료의 사진 전부가 함께 쓰는 묶음(FileReaderView 가 연다).
+    let gallery: PhotoGallery
 
     var body: some View {
         let images = items.filter(\.isImage)
@@ -286,8 +269,6 @@ struct AttachmentGroup: View {
                     }
                 }
             }
-            .quickLookPreview($gallery.selected, in: images.compactMap { gallery.urls[$0.id] })
-            .closesForNotification { gallery.selected = nil }
         }
     }
 
@@ -300,20 +281,18 @@ struct AttachmentGroup: View {
 }
 
 /// Web .atv-thumb / .vw-gallery__item: a cover-cropped picture on a dark well, radius 12, a ring that brightens on
-/// hover. A click opens Quick Look.
+/// hover. A click opens it large, with the file's other pictures before and after it.
 private struct AttachmentThumb: View {
     @Environment(AppStore.self) private var store
     let attachment: Attachment
     /// Fixed tile height; nil = the web gallery's 4:3 tile.
     var height: CGFloat?
-    /// Shared with the other pictures so Quick Look pages through them; nil = this picture alone.
-    var gallery: GalleryState?
+    let gallery: PhotoGallery
     @State private var source: AttachmentFile
-    @State private var preview: URL?
     @State private var waited = false
     @State private var hovering = false
 
-    init(attachment: Attachment, height: CGFloat?, gallery: GalleryState? = nil) {
+    init(attachment: Attachment, height: CGFloat?, gallery: PhotoGallery) {
         self.attachment = attachment
         self.height = height
         self.gallery = gallery
@@ -349,9 +328,7 @@ private struct AttachmentThumb: View {
         .ceHover($hovering)
         .help(attachment.displayName)
         .accessibilityLabel(source.url == nil ? "\(attachment.displayName) 불러오기" : "\(attachment.displayName) 크게 보기")
-        .quickLookPreview($preview)
-        .closesForNotification { preview = nil }
-        .modifier(AttachmentActions(attachment: attachment))
+        .modifier(AttachmentActions(attachment: attachment, gallery: gallery))
         .task(id: attachment.id) { await fetch() }
     }
 
@@ -369,12 +346,12 @@ private struct AttachmentThumb: View {
         let watch = Task { try? await Task.sleep(until: began + .milliseconds(120)); if !Task.isCancelled { waited = true } }
         await source.load(store, maxPixel: 1000)
         watch.cancel()
-        if let url = source.url { gallery?.urls[attachment.id] = url }
+        gallery.keep(attachment.id, picture: source.picture, file: source.resource)
     }
 
     private func open() {
-        guard let url = source.url else { Task { await fetch() }; return }
-        if let gallery { gallery.selected = url } else { preview = url }
+        guard source.url != nil else { Task { await fetch() }; return }
+        gallery.open(attachment.id)
     }
 }
 
@@ -444,18 +421,16 @@ struct AttachmentChip: View {
     }
 }
 
-/// Web .vw-gallery: several pictures in a grid of 4:3 cover tiles (170 minimum), paged through in Quick Look.
+/// Web .vw-gallery: several pictures in a grid of 4:3 cover tiles (170 minimum).
 struct ImageGallery: View {
     @Environment(\.ceWide) private var wide
     let attachments: [Attachment]
-    @State private var gallery = GalleryState()
+    let gallery: PhotoGallery
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 170 : 140), spacing: 8, alignment: .top)], alignment: .leading, spacing: 8) {
             ForEach(attachments) { AttachmentThumb(attachment: $0, height: nil, gallery: gallery) }
         }
-        .quickLookPreview($gallery.selected, in: attachments.compactMap { gallery.urls[$0.id] })
-        .closesForNotification { gallery.selected = nil }
     }
 }
 
@@ -466,13 +441,14 @@ struct SingleImage: View {
     @Environment(\.readerViewport) private var viewport
     @Environment(\.displayScale) private var displayScale
     let attachment: Attachment
+    let gallery: PhotoGallery
     @State private var source: AttachmentFile
-    @State private var preview: URL?
     @State private var hovering = false
     @State private var width: CGFloat = 0
 
-    init(attachment: Attachment) {
+    init(attachment: Attachment, gallery: PhotoGallery) {
         self.attachment = attachment
+        self.gallery = gallery
         _source = State(initialValue: AttachmentFile(attachment))
     }
 
@@ -480,7 +456,7 @@ struct SingleImage: View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(12), style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                if let url = source.url { preview = url } else { Task { await source.load(store, maxPixel: 2400) } }
+                if source.url != nil { gallery.open(attachment.id) } else { Task { await fetch() } }
             } label: {
                 ZStack {
                     if let image = source.image {
@@ -524,10 +500,13 @@ struct SingleImage: View {
                 }
             }
         }
-        .quickLookPreview($preview)
-        .closesForNotification { preview = nil }
-        .modifier(AttachmentActions(attachment: attachment))
-        .task(id: attachment.id) { await source.load(store, maxPixel: 2400) }
+        .modifier(AttachmentActions(attachment: attachment, gallery: gallery))
+        .task(id: attachment.id) { await fetch() }
+    }
+
+    private func fetch() async {
+        await source.load(store, maxPixel: 2400)
+        gallery.keep(attachment.id, picture: source.picture, file: source.resource)
     }
 
     /// Natural size (never upscaled), narrowed to the tile and capped at min(68% of the view, 720).
@@ -1169,6 +1148,8 @@ private struct FileDownloadStatus: View {
 private struct AttachmentActions: ViewModifier {
     @Environment(AppStore.self) private var store
     let attachment: Attachment
+    /// 사진이면 '열기'도 묶음으로 연다.
+    var gallery: PhotoGallery?
     @State private var resource: FileResource?
     @State private var sharing: FileResource?
     @State private var preview: URL?
@@ -1205,7 +1186,9 @@ private struct AttachmentActions: ViewModifier {
             #if os(macOS)
             if save { try await saveWithPanel(loaded.read(), name: attachment.name); return }
             #endif
-            if share { sharing = loaded } else { preview = loaded.url }
+            if share { sharing = loaded } else if let gallery {
+                gallery.keep(attachment.id, picture: nil, file: loaded); gallery.open(attachment.id)
+            } else { preview = loaded.url }
         } catch { failure = friendlyLoadError(error, what: "파일", verb: "받지") }
     }
 }

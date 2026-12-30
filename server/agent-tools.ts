@@ -35,6 +35,7 @@ import { textRef } from "../shared/server-text.ts";
 import { changeProjectRule, listProjectRules, RULE_REASON_MAX, RULE_TEXT_MAX } from "./project-rules.ts";
 import { isPm } from "./secretary.ts";
 import { staysLead } from "./secretary-carry.ts";
+import { waits, type SelfWaitArgs, type WaitArgs } from "./waits.ts";
 import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree-merge.ts";
 import { checkAssignRequest, noteInstructionWithdrawn } from "./flows/secretary.ts";
 import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems, type RequestItemsArgs } from "./flows/checks.ts";
@@ -223,7 +224,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - browser(0.5.0): site_login 을 받고, 웹 일에 쓸 브라우저가 IAMCEO 브라우저다. 고른 것이 바뀌면 세션이 쉴 때 다시 열린다(orchestrator.ts desiredConfig).
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; /** 프로젝트 폴더에 세션이 열린 팀장(0.4.0). */ wtGive: boolean; mergeCards: boolean; checks: boolean; siteLogin: boolean; browser: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean; /** 대표의 약속을 챙기는 비서(0.4.0). */ promises: boolean }
+interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; /** 프로젝트 폴더에 세션이 열린 팀장(0.4.0). */ wtGive: boolean; mergeCards: boolean; checks: boolean; siteLogin: boolean; browser: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean; /** 대표의 약속을 챙기는 비서(0.4.0). */ promises: boolean; /** 적어 둔 기다림(waits.ts)을 쓰는 PM 과 팀장(0.5.1). */ waits: boolean }
 type FlowFlag = Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
@@ -244,6 +245,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
     github: flow("github", lead),
     programs: flow("programs", worker),
     checks: (pm || member.kind === "worker") && typeof store?.secretaryModeOn === "function" && store.secretaryModeOn(member.projectId) && checkModes(store as Store, member.projectId).items !== "off",
+    waits: (pm || worker) && typeof store?.secretaryModeOn === "function" && !!(store as Partial<Store>).db && waits(store as Store).uses(member),
     wtAdd: lead && typeof store?.worktreeModeOn === "function" && store.worktreeModeOn(member.projectId),
     wtMerge: lead && typeof store?.worktreeInUse === "function" && store.worktreeInUse(member.projectId),
     wtGive: worker && typeof store?.worktreeModeOn === "function" && store.worktreeModeOn(member.projectId) && (store as Store).getWorktreeForMember(member.id)?.path !== member.cwd,
@@ -385,7 +387,7 @@ function boardView(orch: Orchestrator, projectId: string) {
 /** post 도구의 처리(보고 게시 또는 report_id 조회). 비서의 post 판도 같은 처리를 쓴다(그 판에 없는 인자는 undefined). */
 async function runPost(orch: ToolHost, member: Member, a: {
   report_id?: string; kind?: "완료" | "진행" | "막힘" | "알림"; title?: string; body?: string; file_ids?: string[]; decision_id?: string; group?: string; supersedes?: string; corrects_message_id?: string; choices?: string[];
-  results?: ItemResultInput[]; owner_words?: { piece: string; quote: string }[]; sources?: string[];
+  results?: ItemResultInput[]; owner_words?: { piece: string; quote: string }[]; sources?: string[]; wait?: SelfWaitArgs;
 }): Promise<AgentToolResult> {
   if (a.report_id !== undefined) {
     if (!orch.reportReferences) throw new ApiError(501, "보고 참조 조회를 지원하지 않습니다", "report_lookup_unsupported");
@@ -400,8 +402,9 @@ async function runPost(orch: ToolHost, member: Member, a: {
     return reply(JSON.stringify({ ...refs, source, files }));
   }
   if (a.kind === undefined || a.title === undefined) throw new ApiError(400, "보고 게시에는 kind와 title이 필요합니다", "report_fields_required");
+  if (a.wait && a.kind !== "진행" && a.kind !== "알림") throw new ApiError(400, "wait 는 진행이나 알림에만 씁니다. 끝났거나 막혔으면 빼고 남기세요", "wait_condition_needed");
   const message = await orch.recordPost(member, { kind: a.kind, title: a.title, body: a.body, fileIds: a.file_ids, decisionId: a.decision_id, group: a.group, correctsMessageId: a.corrects_message_id, supersedes: a.supersedes, ...(a.choices ? { choices: a.choices } : {}),
-    ...(a.results ? { results: a.results } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}), ...(a.sources ? { sources: a.sources } : {}) });
+    ...(a.results ? { results: a.results } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}), ...(a.sources ? { sources: a.sources } : {}), ...(a.wait ? { wait: a.wait } : {}) });
   // 0.3.0: 비서의 post 는 대표에게 한 말이다(보고가 아니다).
   // 0.3.1(C3): 답은 이미 대표에게 갔다. 더 쓰지 말고 끝내게 한다(post 뒤 꼬리를 줄인다. 그래도 남은 꼬리는 서버가 끊는다).
   // 재실측 문제 11: agy 는 글 없는 끝을 오류('model output must contain either output text or tool calls')로 보고 모델을 다시 불러 꼬리가 4~10초 늘었다.
@@ -844,7 +847,12 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   withdraw: tool(
     "자신이 보낸 아직 쓰기 시작하지 않은 지시를 거둔다. 대체 지시를 보내기 전에 사용한다.",
     z.strictObject({ deliveryId: text }),
-    async (orch, member, a) => { orch.store.transaction(() => { orch.store.withdrawInstruction(a.deliveryId, member); noteInstructionWithdrawn(orch.store, a.deliveryId); }); return reply(`미전달 지시 ${a.deliveryId}를 거뒀습니다`); },
+    async (orch, member, a) => {
+      // 0.5.1: 아직 넣지 않고 적어 둔 지시(team_assign 의 when)도 같은 도구로 거둔다.
+      if (a.deliveryId.startsWith("wait_")) { waits(orch.store).withdraw(member, a.deliveryId); return reply(`적어 둔 지시 ${a.deliveryId}를 거뒀습니다`); }
+      orch.store.transaction(() => { orch.store.withdrawInstruction(a.deliveryId, member); noteInstructionWithdrawn(orch.store, a.deliveryId); });
+      return reply(`미전달 지시 ${a.deliveryId}를 거뒀습니다`);
+    },
   ),
 
   team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject(TEAM_ASSIGN_SHAPE), async (orch, member, a) => {
@@ -1311,12 +1319,16 @@ const TEAM_ASSIGN_PM_SHAPE = {
   request_id: text.optional().describe("이 지시로 처리할 비서 요청 id(rq_…). 지금 받은 [비서 요청]이 하나면 생략해도 서버가 잇는다. 여럿이면 지시마다 넣는다"),
 };
 /** PM 의 team_assign 처리(0.3.5: items 는 자동 검사 판에만 있다). */
-async function runTeamAssignPm(orch: ToolHost, member: Member, a: { member: string; text: string; user_quote?: string; parallel?: boolean; urgent?: boolean; attachments?: string[]; request_id?: string; items?: ItemArg[]; amends?: boolean }): Promise<AgentToolResult> {
+async function runTeamAssignPm(orch: ToolHost, member: Member, a: { member: string; text: string; user_quote?: string; parallel?: boolean; urgent?: boolean; attachments?: string[]; request_id?: string; items?: ItemArg[]; amends?: boolean; when?: WaitArgs }): Promise<AgentToolResult> {
   const target = requireOther(orch, member, a.member);
+  if (a.when) {
+    if (a.urgent || a.amends) throw new ApiError(400, "when 은 urgent·amends 와 함께 쓰지 않습니다. 지금 넣을 지시와 이어서 할 지시를 따로 보내세요", "wait_condition_needed");
+    return reply(`${target.name}: ${waits(orch.store).saveAssign(member, target, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, attachmentIds: a.attachments, requestId: a.request_id ?? null, ...(a.items ? { items: a.items } : {}) }, a.when)}`);
+  }
   await orch.freshenWorkspace(target.id);
   const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments, requestId: a.request_id ?? null, ...(a.items ? { items: a.items } : {}), ...(a.amends ? { amends: true } : {}) }, member);
   // 0.3.0(W10): 작업본 줄에 더해, 반영 안 된 다른 요청의 일 위에 얹으면 그 말도 한 줄.
-  return reply(`${target.name}: ${assignNote(result, true)}${worktreeLines(orch, () => assignNotes(orch.store, orch.store.getMember(target.id) ?? target, { pm: true, requestIds: result.requestIds }))}`);
+  return reply(`${target.name}: ${assignNote(result, true)}${worktreeLines(orch, () => assignNotes(orch.store, orch.store.getMember(target.id) ?? target, { pm: true, requestIds: result.requestIds }))}${waits(orch.store).savedLines(target.id).map((line) => `\n${line}`).join("")}`);
 }
 
 /** PM 판: team_assign 에 비서 요청(request_id)을 잇는다. 대표에게 알리라는 응답 글은 owner_notify 로 바뀐다(assignNote). */
@@ -1512,6 +1524,15 @@ const SECRETARY_POST_RECALL: Tool<any> = { ...SECRETARY_VARIANTS.post!, descript
 /** 0.4.0: 지난 기록을 찾는 비서의 rule. 나중에 읽는 이가 이번 일에 맞는 규칙인지 바로 알게, 언제 쓰는지로 시작하게 한다. */
 const SECRETARY_RULE_RECALL: Tool<any> = { ...SECRETARY_VARIANTS.rule!, description: `${SECRETARY_VARIANTS.rule!.description} 늘 지킬 규칙(rule)의 text 는 언제 쓰는 규칙인지로 시작한다("발표 자료를 만들 때: 글씨는 크게"). 한 상황에서 한 말을 모든 일로 넓혀 적지 않는다.` };
 
+/**
+ * 0.5.1: 적어 둔 기다림의 칸(깃발 waits). FLOW_ARGS 에 두지 않는다: 깃발이 꺼진 세션이 보낸 when 을 떼고 받으면 나중에 넣을 지시가 지금 들어간다.
+ * when 은 모르는 칸으로 거절되고, wait 는 떼고 보고를 받는다(handleAgentTool).
+ */
+const WAIT_AFTER = memberRef.optional().describe("앞사람. 이 프로젝트 팀장의 이름이나 핸들만 적는다. 바깥 업체나 사람을 기다리면 until 에 다시 볼 시각을 적는다"), WAIT_UNTIL = z.string().trim().max(40).optional().describe("시각. 21:30 이나 2026-12-31T09:00");
+const WAIT_ARGS: Partial<Record<ToolName, z.ZodRawShape>> = {
+  team_assign: { when: z.strictObject({ after: WAIT_AFTER, until: WAIT_UNTIL }).optional().describe("지금 넣지 않고 조건이 차면 서버가 넣는다. 일을 쉬게 했으면 이어서 할 지시를 이것으로 함께 맡긴다. after 는 그 팀장의 지금 일이 끝나면, until 은 그 시각에") },
+  post: { wait: z.strictObject({ for: oneLine(120).describe("무엇을 기다리는지 한 줄"), after: WAIT_AFTER, until: WAIT_UNTIL }).optional().describe("다른 일이나 차례를 기다리느라 턴을 끝낼 때(진행·알림). 때가 되면 서버가 너를 깨운다") },
+};
 /** 켜진 깃발이 더하는 칸을 붙인 판. 더할 것이 없으면 받은 도구 그대로다. */
 export function withFlowArgs<T extends { description: string; schema: z.ZodType }>(base: T, name: string, flags: Readonly<Record<FlowFlag, boolean>>, table: FlowArgsTable = FLOW_ARGS): T {
   const extra = (Object.keys(table) as FlowFlag[]).flatMap((flag) => (flags[flag] && table[flag][name as ToolName]) || []);
@@ -1562,7 +1583,9 @@ const isFlowTool = (name: ToolName | FlowToolName): name is FlowToolName => name
 function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName): Tool {
   if (name === "schedule" && flags.promises) return SCHEDULE_OFFER;
   if (name === "remember") return { ...FLOW_TOOLS.remember!, ...rememberDef({ notes: flags.notes, forget: flags.recall, asks: member.kind === "secretary" }) };
-  return isFlowTool(name) ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);
+  if (isFlowTool(name)) return FLOW_TOOLS[name]!;
+  const tool = withFlowArgs(baseToolFor(member, flags, name), name, flags), wait = flags.waits && (name === "post" ? !flags.pm : flags.pm) ? WAIT_ARGS[name] : undefined;
+  return wait ? { ...tool, schema: (tool.schema as z.ZodObject).safeExtend(wait) } : tool;
 }
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   if (member.kind === "secretary" && flags.schedule && name === "decision_answer") return DECISION_ANSWER_SCHEDULE;
@@ -1612,6 +1635,7 @@ export async function handleAgentTool(orch: Orchestrator, member: Member, name: 
   if (member.kind === "secretary" && name !== "post" && openers(orch.store).talkOnly(member)) return { text: ERROR_CODES.opener_talk_only.ko, isError: true };
   const tool = toolFor(member, flags, name as ToolName);
   args = withoutFlowArgs(name, flags, args);
+  if (name === "post" && !flags.waits && "wait" in args) { const { wait: _, ...rest } = args; args = rest; }
   if (name === "schedule") args = looseSchedule(args);
   if (name === "request") args = looseRequestItems(args);
   const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? lenientCheckArgs(orch.store, member, name as ToolName, tool.schema as z.ZodType, args) : withoutCheckArgs(member, name as ToolName, args));

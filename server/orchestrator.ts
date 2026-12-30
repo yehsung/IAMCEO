@@ -175,6 +175,8 @@ import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
 import { openers, type Openers } from "./openers.ts";
+import { findWaits } from "./wait-book.ts";
+import { waits, type Waits } from "./waits.ts";
 import { v040On } from "./project-flow.ts";
 import { settleCutRun, type CutOutcome } from "./secretary-cut.ts";
 import { SecretarySwitch, type SecretarySwitchAsk, type SwitchResult } from "./secretary-switch.ts";
@@ -182,7 +184,7 @@ import { autoSwitchOf, autoSwitchPatch } from "./secretary-auto-setting.ts";
 import { codexServers } from "./codex-model.ts";
 import { handoverTo } from "./secretary-handover.ts";
 import { agyWindows } from "./secretary-auto-facts.ts";
-import { heldNews, SecretaryAiAuto } from "./secretary-auto-switch.ts";
+import { SecretaryAiAuto } from "./secretary-auto-switch.ts";
 import { readUsageLimits } from "./usage.ts";
 import { countEmptyPromise } from "./empty-promises.ts";
 import { remindForget } from "./forget-follow.ts";
@@ -450,6 +452,8 @@ export interface RosterEntry {
   mergeWaiting?: boolean;
   /** 0.5.0: 이 팀장의 무거운 일(차례를 기다리거나 도는 것) 한 줄. 턴이 끝나 쉬는 것처럼 보여도 일이 남은 것을 안다. */
   mac?: string;
+  /** 0.5.1: 적어 둔 기다림과 이어서 할 지시(waits.ts). 없으면 칸이 없다. */
+  waiting?: string;
 }
 
 /** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. 0.3.0: 비서도 같다(상한이 다 차도 대표 글이 바로 들어간다). */
@@ -927,6 +931,7 @@ export class Orchestrator implements OrchestratorApi {
   readonly adoption: AdoptionFlow;
   private readonly scheduleRunner: ScheduleRunner;
   private readonly openers: Openers;
+  private readonly waits: Waits;
   /** 직원 쪽 업무 흐름: MCP 도구·지시·보고·ask·결재 닫기·수신함(flows/member.ts). */
   private readonly memberFlows: MemberFlows;
   /** 0.3.0 비서 모드 흐름: 요청 추적판·PM 의 대표 알림·소식 묶음·비서의 결재 답(flows/secretary.ts). */
@@ -1177,7 +1182,7 @@ export class Orchestrator implements OrchestratorApi {
       owes: member => this.owesOwner(member),
       tellNews: projectId => this.secretaryGate.limitedNow(projectId),
       lookAgain: projectId => this.secretaryGate.look(projectId),
-      noteStuckScreen: memberId => this.apiRecovery.noteFailure(memberId, this.store.renderText(textRef("card.usage_limit.press_esc"))),
+      noteStuckScreen: (memberId, why) => this.apiRecovery.noteFailure(memberId, this.store.renderText(textRef(why === "draft" ? "card.usage_limit.unsent_text" : "card.usage_limit.press_esc"))),
       pump: memberId => { void this.pump(memberId); },
     });
     this.store.secretaryAiSwitch = { view: projectId => this.aiAuto.view(projectId), summary: projectId => this.aiAuto.summary(projectId) };
@@ -1216,7 +1221,7 @@ export class Orchestrator implements OrchestratorApi {
       dropGeminiRun: memberId => this.removeGeminiRunDir(memberId),
       pump: memberId => { void this.pump(memberId); },
       follows: projectId => this.leadAi.withSecretary(projectId),
-      limited: projectId => this.secretaryLimited(projectId) || this.aiAuto.ownerOnly(projectId),
+      limited: projectId => this.secretaryLimited(projectId),
       lost: secretary => this.aiAuto.lost(secretary),
     }, deps.secretaryAlways ?? SECRETARY_ALWAYS);
     if (this.secretaryGate.on) this.store.secretaryVoice = { setup: id => this.secretaryGate.setupOf(id), silent: id => this.secretaryGate.mute(id), repeats: message => this.secretaryGate.repeats(message) };
@@ -1283,6 +1288,15 @@ export class Orchestrator implements OrchestratorApi {
     this.openers = openers(this.store);
     this.openers.connect({ store: this.store, paused: () => this.closed || this.recovering, busy: member => this.isBusy(member) || this.workingBehind(member), pump: memberId => this.pump(memberId),
       held: member => !!this.apiRecovery.holdReason(member.id) || this.archiving.has(member.projectId) || !!this.pendingLifecycle(member.id) || !!this.store.inputState(member.id).lease });
+    // 0.5.1: 쉬게 한 일을 때가 되면 다시 시작시키고, 잊힌 일을 PM 에게 알린다.
+    this.waits = waits(this.store);
+    this.waits.connect({ store: this.store, paused: () => this.closed || this.recovering, awake: now => this.openers.awake(now), pump: memberId => this.pump(memberId),
+      busy: member => { const rt = this.runtime(member.id); return this.isBusy(member) && !this.lingersOn(member) || !!rt.starting || !!rt.reopening || rt.closing; },
+      lingers: member => this.lingersOn(member),
+      jobs: memberId => programRuns(this.store)?.jobs.pending(memberId).map(job => job.turn) ?? [],
+      held: member => !!this.apiRecovery.holdReason(member.id) || this.archiving.has(member.projectId) || !!this.pendingLifecycle(member.id) || !!this.store.inputState(member.id).lease,
+      check: (projectId, memberRef, input, by) => this.memberFlows.checkAssign(projectId, memberRef, input, by),
+      assign: async (projectId, memberRef, input, by) => { await this.freshenWorkspace(this.requireInProject(projectId, memberRef).id); return this.memberFlows.assign(projectId, memberRef, input, by); } });
     this.memberFlows = new MemberFlows({
       store: this.store,
       host: this,
@@ -1855,6 +1869,7 @@ export class Orchestrator implements OrchestratorApi {
     } catch (error) {
       const refused = (error instanceof CoreError && !error.uncertain) || error instanceof ApiError;
       this.finishLifecycle(entry, entry.phase !== "unknown" && refused ? "refused" : "unknown", `${whileWorking ? "while_working" : "idle_only"}: ${(error as Error).message.slice(0, 500)}`);
+      if (error instanceof CoreError && !error.uncertain && error.kind === "input_busy" && (error.reason === "close_screen_covered" || error.reason === "close_draft_typed")) throw new ApiError(409, ERROR_CODES[error.reason].ko, "close_draft_present", error.reason);
       if (error instanceof CoreError && !error.uncertain && error.kind === "input_busy") throw new ApiError(409, "입력칸에 글이 남아 있거나 입력 상태를 확인하지 못해 닫지 않았습니다. 터미널에서 지운 뒤 다시 시도하세요", "close_draft_present");
       if (error instanceof CoreError && !error.uncertain && error.kind === "busy") throw new ApiError(409, "실행 중인 일이나 미해결 입력이 있어 닫지 않았습니다. 터미널과 전달 결과를 확인해 주세요", "close_busy");
       throw error;
@@ -2430,6 +2445,8 @@ export class Orchestrator implements OrchestratorApi {
     if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core") return;
     // 0.5.0: 이 실행이 맡긴 일(run 의 job)이 남았다. 결과는 그 일이 끝나 깨운 턴에서 보고한다(그 턴의 끝에서 다시 본다).
     if (member.kind === "worker" && programRuns(this.store)?.jobs.awaits(member.id, run.runId)) return;
+    // 0.5.1: 기다리는 까닭과 때를 적고 끝낸 턴이다. 때가 돼 깨운 턴에서 보고한다.
+    if (this.waits.holds(member.id, run.runId)) return;
     const delegated = run.reason === "awaiting_delegation" || this.runtime(member.id).delegated;
     const deliveries = run.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
     const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")) && !isResumeWork(d.text));
@@ -2494,7 +2511,7 @@ export class Orchestrator implements OrchestratorApi {
       const ask = paused ? `${RESUME_WORK} 받은 지시를 이제 ${paused.path} 에서 이어서 끝까지 하고, 그 결과를 남기세요.`
         : requests.length && !ownerWork && !supplementOnly
         ? `받은 비서 요청${requestIds.length ? `(${requestIds.map(id => `#${id}`).join(", ")})` : ""}을 처리한 흔적 없이 턴이 끝났습니다. 팀장에게 맡기려면 team_assign(request_id), 직접 끝냈으면 owner_notify(완료, request_id), 못 하면 owner_notify(막힘, request_id)로 남기세요. 기존 업무를 다시 실행하지 마세요.`
-        : "기존 업무를 다시 실행하지 마세요. 완료·막힘 또는 질문/위임 대기 상태를 명시하세요.";
+        : `기존 업무를 다시 실행하지 마세요. 완료·막힘 또는 질문/위임 대기 상태를 명시하세요.${member.kind === "worker" && this.waits.uses(member) ? " 기다리는 중이면 wait 로 적으세요." : ""}`;
       // 검토 뒤(talk-4): 비서(모드 켜짐)에게는 대화로 말하게 하는 글(보고꼴 '완료: …'을 대표 칸에 남기지 않게). Codex 는 끝 글을 못 읽은 때라 post 로.
       const text = member.kind === "secretary" && this.store.secretaryModeOn(member.projectId)
         ? secretarySupplementText(run.runId, member.cli !== "codex")
@@ -2592,7 +2609,8 @@ export class Orchestrator implements OrchestratorApi {
     }
     if (!last.size) return null;
     if (this.store.listOpenDecisionsByMember(member.id).length) return [];
-    return [...last].filter(([id, at]) => !this.store.db.query(`SELECT 1 FROM owner_request_links WHERE request_id = ?1 AND created_at >= ?2
+    // 0.5.1: 이어서 할 지시를 적어 둔 것(team_assign 의 when)도 맡긴 것이다.
+    return [...last].filter(([id, at]) => !findWaits(this.store, "kind = 'assign' AND request_id = ? AND created_at >= ?", id, Date.parse(at)).length && !this.store.db.query(`SELECT 1 FROM owner_request_links WHERE request_id = ?1 AND created_at >= ?2
       UNION ALL SELECT 1 FROM messages m JOIN owner_digest_items i ON i.ref_type = 'message' AND i.ref_id = m.id
         WHERE m.project_id = ?3 AND m.member_id = ?4 AND m.at >= ?2 AND i.kind IN ('owner_notify','owner_quiet','request_done','request_blocked') AND (i.request_id = ?1 OR i.request_id IS NULL) LIMIT 1`)
       .get(id, at, member.projectId, member.id)).map(([id]) => id);
@@ -3160,6 +3178,7 @@ export class Orchestrator implements OrchestratorApi {
     this.tickStep("owner_digest", () => { this.secretaryFlows.flushDigests(); });
     // 0.4.0: 때가 된 예약.
     this.tickStep("schedules", () => { void this.scheduleRunner.tick().catch(e => console.warn("예약 실행 실패:", (e as Error).message)); });
+    this.tickStep("waits", () => { void this.waits.tick().catch(e => console.warn("적어 둔 기다림 확인 실패:", (e as Error).message)); });
     // 아침 브리핑. 예약이 먼저 들어가고, 그러면 비서가 쉴 때까지 기다린다.
     this.tickStep("openers", () => this.openers.tick());
     // 0.3.0: 모드가 꺼졌는데 잠들지 않은 비서(끌 때 잠재우지 못함)를 다시 잠재운다.
@@ -5985,6 +6004,7 @@ export class Orchestrator implements OrchestratorApi {
       ...this.rosterPlace(m, projectCwd),
       ...worktreeRosterFields(this.store, m),
       ...(mac => mac ? { mac } : {})(macJobOf(this.store, m.id)),
+      ...(waiting => waiting ? { waiting } : {})(this.waits.rosterText(m.id)),
     }));
   }
 
@@ -6491,10 +6511,7 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   private sendablePending(memberId: string): Delivery[] {
-    let pending = this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId));
-    // 0.5.0: 잠시 빌린 AI 는 대표의 말만 받는다. 소식은 서버가 알렸고, 원래 AI 로 돌아가면 전한다.
-    const member = pending.some(heldNews) ? this.store.getMember(memberId) : null;
-    if (member?.kind === "secretary" && this.aiAuto.ownerOnly(member.projectId)) pending = pending.filter(d => !heldNews(d));
+    const pending = this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId));
     // 재시작으로 끊긴 일의 이어가기 글은 기다리던 다른 전달보다 먼저, 혼자 나간다(끊긴 일을 정리한 뒤 새 일).
     const wake = this.store.getRestartWake(memberId);
     if (!wake?.resumeId) return pending;
@@ -7779,6 +7796,9 @@ export class Orchestrator implements OrchestratorApi {
     return this.jobsLeft(member.id) || this.claudeLingering(member) && this.store.backgroundAwaitingRuns(member.id).some(run => Date.now() - Date.parse(run.endedAt!) < 86_400_000);
   }
 
+  /** 0.5.1: 턴은 끝났고 CLI 가 띄운 프로그램만 돌고 있는가(어느 CLI 든). */
+  private lingersOn(member: Member): boolean { return this.claudeLingering(member) || this.lingering(member) !== null || this.codexIdleLingering(member) !== null; }
+
   /** 0.5.0: 서버에 맡긴 일(run 의 job)이 기다리거나 돌고 있는가. */
   private jobsLeft(memberId: string): boolean { return (programRuns(this.store)?.jobs.pending(memberId).length ?? 0) > 0; }
 
@@ -8163,7 +8183,9 @@ export class Orchestrator implements OrchestratorApi {
       case "input_ready":
         // 검토 지적 6: 입력칸이 빈 것이 보였다. 압축 글 상태 줄은 더 맞지 않는다(전달이 들어가 CLI 가 일하기 전이라도).
         if (member.lastError === ERROR_CODES.last_error_compact_draft.ko && !this.keepsDraftNote(member, false)) this.store.patchMember(member.id, { lastError: null });
-        this.recheckMemberDelivery(member.id); return;
+        this.recheckMemberDelivery(member.id);
+        if (member.kind === "secretary") this.aiAuto.uncovered(member.projectId);
+        return;
       case "status":
         // K(E2): 승인 창 앞이던 팀장이 다른 상태로 가면(터미널에서 먼저 답함) 그 도구 승인 카드를 닫는다.
         this.toolPermissions.memberStatus(member.id, e.status);

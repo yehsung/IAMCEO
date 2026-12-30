@@ -61,7 +61,7 @@ export interface SecretaryGatePort {
   pump(memberId: string): void;
   /** 0.5.0: 대표가 AI 를 고르지 않아 PM 을 따라 AI 가 바뀔 수 있는 비서인가(lead-ai.ts). */
   follows?(projectId: string): boolean;
-  /** 0.5.0: 비서가 사용 한도로 멈췄거나, 대표의 말만 받는 동안인가. 팀의 완료·막힘을 서버가 바로 알린다. */
+  /** 0.5.0: 비서가 사용 한도로 멈췄는가. 팀의 완료·막힘을 서버가 바로 알린다. 다른 AI 를 빌려 답하는 동안은 비서가 전하므로 아니다. */
   limited?(projectId: string): boolean;
   /** 0.5.0: 사용 한도 때문에 잠시 빌린 AI 를 쓸 수 없게 됐다. 원래 AI 로 돌려놓는 일을 맡았으면 true(로그인하라고 알리지 않는다). */
   lost?(secretary: Member): boolean;

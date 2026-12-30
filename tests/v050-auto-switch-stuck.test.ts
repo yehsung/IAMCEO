@@ -31,20 +31,20 @@ const bodies = (w: AutoWorld) => w.store.listMessages(w.project.id).filter(m => 
 const clock = (at: number) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase();
 
 describe("읽기는 남았다는데 CLI 가 거절한다", () => {
-  test("five_hour 에서 대표가 말하면 한 번만 이어 보고 다른 AI 로 답한다", async () => {
-    const w = await waiting("five_hour"); w.left("gemini", FREE); const blocked = wall(w), m = await say(w, "어디까지 했어?");
+  test("0.5.0 이 남긴 five_hour 에서 대표가 말하면 한 번만 이어 보고 다른 AI 로 답한다", async () => {
+    const w = await waiting("off"); w.set(ON); w.auto.book.put(w.project.id, { ...w.rec()!, why: "five_hour" }); w.left("gemini", FREE); const blocked = wall(w), m = await say(w, "어디까지 했어?");
     await until(() => w.me().cli === "claude" && w.envelope(m.id).length > 0, "빌린 AI 가 받음"); await settle(w);
     expect(blocked.hits()).toBeLessThanOrEqual(1); await w.answers(); expect(w.shape()).toBe("switched");
   });
   test("soon·all_limited 에서 저절로 이어 볼 때 되풀이하지 않는다", async () => {
     for (const why of ["soon", "all_limited"] as const) {
-      const w = await waiting(why); w.left("gemini", FREE); if (why === "all_limited") w.left("claude", { week: 15 }); const blocked = wall(w);
+      const w = await waiting(why); w.left("gemini", FREE); if (why === "all_limited") w.left("claude", { week: 0 }); const blocked = wall(w);
       await w.pass(5 * DAY); await settle(w, 600); expect(blocked.hits()).toBeLessThanOrEqual(2);
       const n = blocked.hits(); for (let i = 0; i < 6; i++) { await w.pass(MINUTE); await settle(w, 30); } expect(blocked.hits() - n).toBeLessThanOrEqual(1);
     }
   });
   test("다른 AI 가 없는 판정이어도 대표가 말할 때마다 한 번을 넘지 않고, 간격이 늘어난다", async () => {
-    const w = await waiting("all_limited"); w.left("gemini", FREE); w.left("claude", { week: 15 }); const blocked = wall(w);
+    const w = await waiting("all_limited"); w.left("gemini", FREE); w.left("claude", { week: 0 }); const blocked = wall(w);
     const each: number[] = [];
     for (let i = 0; i < 6; i++) { await w.pass(6 * MINUTE); const n = blocked.hits(); await say(w, `또 물어요 ${i}`); await settle(w, 80); each.push(blocked.hits() - n); }
     expect(Math.max(...each)).toBeLessThanOrEqual(1); expect(each.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(3);
@@ -59,7 +59,7 @@ describe("대표의 말이 갇히지 않는다", () => {
     await w.pass(5 * MINUTE); await w.is("switched"); await until(() => w.envelope(m.id).length > 0, "받음"); expect(w.me().cli).toBe("claude");
   });
   test("빌릴 AI 의 한도가 풀리는 때에 다시 본다. 대표가 더 말하지 않아도 된다", async () => {
-    const w = await autoWorld({ auto: ON, left: { gemini: WEEK, claude: { five: 5, fiveIn: 90 * MINUTE } } }), m = await w.ownerHits(); await w.is("waiting/all_limited");
+    const w = await autoWorld({ auto: ON, left: { gemini: WEEK, claude: { five: 0, fiveIn: 90 * MINUTE } } }), m = await w.ownerHits(); await w.is("waiting/all_limited");
     await w.pass(HOUR); expect(w.shape()).toBe("waiting/all_limited"); await w.pass(32 * MINUTE); await w.is("switched"); await until(() => w.envelope(m.id).length === 2, "받음");
   });
   test("다른 AI 가 한 번 못 떠도 간격을 늘려 다시 연다. 로그인을 확인하라고 하지 않는다", async () => {

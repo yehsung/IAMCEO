@@ -149,6 +149,7 @@ iPhone 앱 안에는 위젯 확장(`IAMCEO-Widgets`, 번들 ID `com.yehsung.iamc
    bun scripts/release-ios.ts upload
    ```
    - 아카이브에 들어간 버전과 빌드 번호가 기대와 다르면 올리지 않고 멈춥니다.
+   - 올리기 전에 이 빌드의 dSYM을 `~/Library/Developer/Xcode/Archives/IAMCEO-dSYMs/<버전>-<빌드 번호>`에 옮겨 둡니다. 앱의 멈춤 기록과 iPhone의 충돌 기록을 읽을 때 쓰니 지우지 마세요.
 4. **(사람)** Apple이 빌드를 처리할 때까지 기다립니다(보통 5~30분). TestFlight 앱으로 iPhone에 깔아 연결, 대화, 알림, 보내기를 직접 확인합니다. 출시된 이전 버전 앱이 새 서버와 계속 맞는지도 이때 봅니다.
 5. **(사람)** App Store Connect에서 새 버전을 만듭니다. 스크립트는 이 단계를 대신하지 않습니다.
    - 버전 번호(`package.json`과 같게)

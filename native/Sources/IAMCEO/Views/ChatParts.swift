@@ -313,18 +313,21 @@ struct ChatAttachments: View {
     var onBubble = false
     /// 0.5.1: 이 첨부가 붙은 글에 답장한다. 첨부의 메뉴가 말풍선의 메뉴보다 먼저 열려 여기에도 둔다. 답장할 수 없는 자리면 nil 이고 메뉴는 예전 그대로다.
     var reply: (() -> Void)?
+    @State private var gallery = PhotoGallery()
     var body: some View {
         TeamWrapLayout(spacing: 8, lineSpacing: 8) {
-            ForEach(items) { ChatAttachmentItem(attachment: $0, onBubble: onBubble, reply: reply) }
+            ForEach(items) { ChatAttachmentItem(attachment: $0, gallery: gallery, onBubble: onBubble, reply: reply) }
         }
+        .photoGallery(gallery, items: items)
     }
 }
 
-/// One attachment. Loads only through the connected daemon (the API client sends the access code); opens in Quick
-/// Look. The name is the tooltip and the accessibility label; share and 텍스트 보기 are in the context menu.
+/// One attachment. Loads only through the connected daemon (the API client sends the access code). A picture opens
+/// with the others of its message (PhotoGallery), any other file in Quick Look. The name is the tooltip and the accessibility label; share and 텍스트 보기 are in the context menu.
 private struct ChatAttachmentItem: View {
     @Environment(AppStore.self) private var store
     let attachment: Attachment
+    let gallery: PhotoGallery
     var onBubble = false
     var reply: (() -> Void)?
     @State private var data: Data?
@@ -409,7 +412,7 @@ private struct ChatAttachmentItem: View {
         .contextMenu {
             replyButton
             if let fileURL {
-                Button("크게 보기") { quickLook = fileURL }
+                Button("크게 보기") { openFile() }
                 ShareLink("공유·저장", item: fileURL)
             } else if image != nil {
                 Button("크게 보기") { openFile() }
@@ -480,10 +483,12 @@ private struct ChatAttachmentItem: View {
     }
 
     private func openFile() {
+        // 사진은 이 글의 다른 사진과 함께 연다. iPhone 은 줄인 그림으로 바로 열고 원본은 크게 보는 화면이 받는다.
+        if attachment.isImage, image != nil, !isMac || fileURL != nil { gallery.open(attachment.id); return }
         if let fileURL { quickLook = fileURL; return }
         Task {
             await loadOriginal()
-            if let fileURL { quickLook = fileURL }
+            if fileURL != nil { openFile() }
         }
     }
     /// 그림이 이미 보이면 그 자리에는 까닭을 적을 곳이 없어 알림창으로 알린다. 다시 누르면 다시 받는다.
@@ -506,12 +511,17 @@ private struct ChatAttachmentItem: View {
             if !isMac, !original, attachment.isImage,
                let small = try await Thumbnails.shared.image(attachment, api: api, width: .chat, maxPixel: 720) {
                 image = Image(decorative: small, scale: 1); error = nil
+                gallery.keep(attachment.id, picture: small)
                 return
             }
             // 행이 다시 만들어질 때마다 원본을 새로 받아 새 임시 폴더에 쌓지 않도록, 한도가 있는 공용 캐시를 쓴다.
             let loaded = try await FileResources.attachment(attachment, api: api)
             // A thumbnail only needs ~2× its 208×148 box: decode small (off the main thread) so a thread of screenshots stays light.
-            if attachment.isImage { image = await PreviewImages.image(loaded, maxPixel: 720).map { Image(decorative: $0, scale: 1) } }
+            if attachment.isImage {
+                let decoded = await PreviewImages.image(loaded, maxPixel: 720)
+                image = decoded.map { Image(decorative: $0, scale: 1) }
+                gallery.keep(attachment.id, picture: decoded, file: loaded)
+            }
             // 원본 바이트는 글자로 펼쳐 볼 파일만 쥔다. 그림은 캐시의 파일과 축소본만 쓴다.
             if isTextual { data = try await Task.detached(priority: .userInitiated) { try loaded.read() }.value }
             resource = loaded; fileURL = loaded.url; error = nil

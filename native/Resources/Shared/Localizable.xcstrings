@@ -12904,6 +12904,16 @@
         }
       }
     },
+    "사진 %lld장 중 %lld번째" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo %2$lld of %1$lld"
+          }
+        }
+      }
+    },
     "사진 찍기" : {
       "localizations" : {
         "en" : {

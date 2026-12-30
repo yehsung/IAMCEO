@@ -106,6 +106,7 @@ private struct FileReaderContent: View {
     @State private var artifact: LoadedArtifact?
     @State private var enlarged = false
     @State private var viewport: CGFloat = 0
+    @State private var gallery = PhotoGallery()
     /// 처음 잰 머리 단추(복사·공유/받기, 페이지는 크게 보기)의 너비. 영어처럼 단추 글이 기본 자리보다 길 때만 그만큼 비운다
     /// (`enlargeReserve`).
     @State private var headerActionsWidth: CGFloat = 0
@@ -128,6 +129,17 @@ private struct FileReaderContent: View {
         }
     }
     private var originals: [Attachment] { FileOriginals.of(file) }
+    /// 아티팩트 아래에 보이는 첨부('원본' 칩으로 따로 보이는 것은 뺀다).
+    private var pageExtras: [Attachment] { extraAttachments.filter { extra in !originals.contains { $0.id == extra.id } } }
+    /// 크게 볼 때 함께 넘기는 이 자료의 첨부. `content` 가 그리는 차례와 같다.
+    private var galleryItems: [Attachment] {
+        switch file.kind {
+        case "document": file.attachments
+        case "artifact": pageExtras
+        case "image": mainAttachments + extraAttachments
+        default: extraAttachments
+        }
+    }
     private var author: Member? { file.memberId.flatMap { id in store.members.first { $0.id == id } } }
     private var isArtifact: Bool { file.kind == "artifact" }
     private var path: String? { file.path.flatMap { $0.isEmpty ? nil : $0 } }
@@ -156,6 +168,7 @@ private struct FileReaderContent: View {
         .modifier(ReaderKeys(active: panel != nil, scroll: scroll, focused: $focused))
         #endif
         .environment(\.readerViewport, viewport)
+        .photoGallery(gallery, items: galleryItems)
         .task(id: store.api.map(ObjectIdentifier.init)) { host = await FileHostConnection.current(store.api) }
         // 판 줄(versionBlock)이 비어 있을 때도 돌게 늘 있는 바깥에 단다.
         .task(id: "\(file.id):\(store.filesRevision):\(store.api.map { String(describing: ObjectIdentifier($0)) } ?? "")") {
@@ -424,7 +437,7 @@ private struct FileReaderContent: View {
         switch file.kind {
         case "document":
             // Documents keep their attachments above the text (web order).
-            AttachmentGroup(items: file.attachments)
+            AttachmentGroup(items: file.attachments, gallery: gallery)
             prose
         case "artifact":
             ArtifactViewer(file: file, loaded: $artifact, enlarged: stage.map { stage in Binding(get: { stage.pageEnlarged }, set: { stage.pageEnlarged = $0 }) } ?? $enlarged)
@@ -433,7 +446,7 @@ private struct FileReaderContent: View {
                 .padding(.top, artifact == nil ? 0 : file.summary.isEmpty ? 4 : 10)
             // 0.2.10: 같은 판의 원본(pptx·pdf 등)은 '원본' 이름표 아래 칩으로(눌러 열고, 메뉴로 저장·공유). 나머지 첨부는 예전처럼.
             if !originals.isEmpty { OriginalFiles(items: originals) }
-            AttachmentGroup(items: extraAttachments.filter { extra in !originals.contains { $0.id == extra.id } })
+            AttachmentGroup(items: pageExtras, gallery: gallery)
             prose
         case "code":
             if !file.body.isEmpty || !mainAttachments.isEmpty {
@@ -442,29 +455,29 @@ private struct FileReaderContent: View {
                 }
             }
             // The original is the viewer above (받기 is in its bar); only the other attachments follow.
-            AttachmentGroup(items: extraAttachments)
+            AttachmentGroup(items: extraAttachments, gallery: gallery)
         case "table":
             if !file.body.isEmpty || !mainAttachments.isEmpty {
                 RawTextSource(file: file, attachment: mainAttachments.first, loadingText: String(localized: "표를 불러오는 중입니다")) { text, truncated in
                     TableBlock(file: file, attachment: mainAttachments.first, text: text, truncated: truncated, tabSeparated: isTabSeparated)
                 }
             }
-            AttachmentGroup(items: extraAttachments)
+            AttachmentGroup(items: extraAttachments, gallery: gallery)
         case "image":
             if mainAttachments.count == 1, let only = mainAttachments.first {
-                SingleImage(attachment: only)
+                SingleImage(attachment: only, gallery: gallery)
             } else if mainAttachments.count > 1 {
-                ImageGallery(attachments: mainAttachments)
+                ImageGallery(attachments: mainAttachments, gallery: gallery)
             }
-            AttachmentGroup(items: extraAttachments)
+            AttachmentGroup(items: extraAttachments, gallery: gallery)
             prose
         case "pdf":
             ForEach(mainAttachments) { PDFBlock(attachment: $0) }
-            AttachmentGroup(items: extraAttachments)
+            AttachmentGroup(items: extraAttachments, gallery: gallery)
             prose
         case "video", "audio":
             ForEach(mainAttachments) { MediaBlock(attachment: $0, video: file.kind == "video") }
-            AttachmentGroup(items: extraAttachments)
+            AttachmentGroup(items: extraAttachments, gallery: gallery)
             prose
         default:
             // file and kinds this build does not know yet: one card per original (web .vw-card).

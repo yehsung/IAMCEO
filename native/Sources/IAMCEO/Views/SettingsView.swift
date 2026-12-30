@@ -1662,6 +1662,9 @@ extension SettingsView {
         #endif
         return SettingsGroup(isMac ? String(localized: "앱") : nil) {
             SettingsRow(String(localized: "앱 버전"), hint: hint) { Text(version).font(SetupFont.code).foregroundStyle(CE.ink).textSelection(.enabled) }
+            #if os(iOS)
+            StuckRecordRow()
+            #endif
             #if os(macOS)
             if case .available(let latest, let page) = checker.state {
                 RowDivider(inset: 0)

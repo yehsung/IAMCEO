@@ -311,6 +311,8 @@ struct IAMCEOApp: App {
                 .environment(\.appSession, session)
                 .id(ObjectIdentifier(store))
                 .modifier(ApplicationLifecycleHooks(lifecycle: lifecycle, store: store))
+                // 화면이 멈추는지 지켜보고, 지난번이 멈춘 채 끝났으면 보던 자리로 돌려놓는다.
+                .task(id: ObjectIdentifier(store)) { StuckWatch.shared.start(store: store, router: session.router) }
             #endif
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

@@ -698,9 +698,16 @@ struct TerminalRepresentable: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.scheduleOutputReset()
         if previous.mode != mode || previous.cols != cols || previous.rows != rows {
-            // 키보드는 입력을 시작하는 순간에만 올린다. 크기가 바뀌거나 다시 붙을 때마다 올리면, 내려 둔 키보드가 다시 화면을 가린다.
-            host.updateInputMode(raiseKeyboard: previous.mode != mode)
-            if previous.mode == .control, mode == .observe { _ = host.terminal.resignFirstResponder() }
+            if previous.mode != mode {
+                // 키보드는 입력을 시작하는 순간에만 올린다. 크기가 바뀌거나 다시 붙을 때마다 올리면, 내려 둔 키보드가 다시 화면을 가린다.
+                // 첫 응답자와 자판은 SwiftUI 의 갱신이 끝난 뒤에 바꾼다. 도중에 바꾸면 앱이 굳을 수 있다(IOSComposerTextView.updateUIView 와 같은 까닭).
+                let lowers = previous.mode == .control && mode == .observe
+                DispatchQueue.main.async { [weak host, weak coordinator = context.coordinator] in
+                    guard let host, coordinator?.parent.mode == mode else { return }
+                    host.updateInputMode()
+                    if lowers { _ = host.terminal.resignFirstResponder() }
+                }
+            }
             host.setNeedsLayout()
         }
         host.updateFollowing(following)
@@ -802,7 +809,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
         }
     }
     @objc private func keyboardDidHide() { keyboardUp = false; setNeedsLayout() }
-    func updateInputMode(raiseKeyboard: Bool = true) {
+    func updateInputMode() {
         terminal.keyboardEnabled = true
         let controlling = coordinator.mode == .control
         let accessory = controlling ? inputAccessory : nil
@@ -812,7 +819,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
             terminal.inputAccessoryView = accessory; terminal.inputView = keyboard
             if terminal.isFirstResponder { terminal.reloadInputViews() }
         }
-        if raiseKeyboard, controlling, window != nil, !terminal.isFirstResponder { _ = terminal.becomeFirstResponder() }
+        if controlling, window != nil, !terminal.isFirstResponder { _ = terminal.becomeFirstResponder() }
     }
     /// 칸 수를 정할 화면 크기(키보드·안내 줄로 바뀌지 않는다).
     func gridViewport(_ viewport: CGSize, row: CGFloat) -> CGSize {

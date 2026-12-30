@@ -116,7 +116,8 @@ struct ChatBodyText: View {
     private var size: CGFloat { messenger ? messengerSize : webSize }
     private var lineHeight: CGFloat { messenger ? look.lineHeight : 1.65 }
     /// Mac 은 메신저 모양에서도 글자를 끌어서 고른다.
-    private var selectable: Bool { isMac || !messenger }
+    @Environment(\.chatMenuHeld) private var menuHeld
+    private var selectable: Bool { isMac || !messenger && !menuHeld }
     var body: some View {
         if Self.isStructured(text) {
             MarkdownText(text: text, size: messenger ? ChatBubbleMetrics.textSize : 15, lineHeight: lineHeight).environment(\.markdownOnAccent, true).environment(\.markdownSelectable, selectable)
@@ -225,6 +226,8 @@ extension View {
                 Text(koDateTime(date))
             }
         }
+        // 글자 위에서는 읽기 도구가 여는 메뉴도 글자 메뉴라 '답장'이 없다. 동작으로 따로 준다.
+        .accessibilityActions { if let reply { Button("답장", action: reply) } }
         #else
         self
         #endif
@@ -233,7 +236,8 @@ extension View {
     /// 0.3.4: iPhone 비서 대화의 말풍선을 길게 누르면 시스템 메뉴(답장·복사·공유·보낸 때). 말풍선 모양 그대로 떠오른다.
     @ViewBuilder func messengerMenu<S: Shape>(_ message: Message, text: String, shape: S, active: Bool, reply: (() -> Void)? = nil) -> some View {
         #if os(iOS)
-        if active { modifier(MessengerMenu(message: message, text: text, shape: shape, reply: reply)) } else { self }
+        // 메신저 모양이 아닌 테마(작업대)에서도 답장할 수 있는 글이면 메뉴를 연다. 길게 누르기를 메뉴가 쓰므로 글 고르기는 메뉴 안에서 한다.
+        if active || reply != nil { environment(\.chatMenuHeld, true).modifier(MessengerMenu(message: message, text: text, shape: shape, reply: reply)) } else { self }
         #else
         self
         #endif
@@ -250,6 +254,11 @@ func chatSelectionText(title: String, body: String) -> String {
     let title = title.trimmingCharacters(in: .whitespacesAndNewlines), body = body.trimmingCharacters(in: .whitespacesAndNewlines)
     if title.isEmpty || body.hasPrefix(title) { return body }
     return body.isEmpty ? title : "\(title)\n\n\(body)"
+}
+
+extension EnvironmentValues {
+    /// 이 말풍선의 길게 누르기를 메뉴(답장·복사·글 고르기)가 쓰는가. 그러면 안의 글은 끌어서 고르지 않는다.
+    @Entry var chatMenuHeld = false
 }
 
 #if os(iOS)

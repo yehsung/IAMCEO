@@ -213,7 +213,8 @@ final class DraftStore {
             if (a?.uploadFailures ?? []) != (b?.uploadFailures ?? []) { mark.failures += 1 }
             if a?.replyTo != b?.replyTo { mark.reply += 1 }
             if a?.revision != b?.revision || a?.generation != b?.generation
-                || a?.text.isEmpty != b?.text.isEmpty || a?.attachments.isEmpty != b?.attachments.isEmpty { mark.state += 1 }
+                || a?.text.isEmpty != b?.text.isEmpty || a?.attachments.isEmpty != b?.attachments.isEmpty
+                || (a?.replyTo == nil) != (b?.replyTo == nil) { mark.state += 1 }
         }
         if Set(old.keys).union(stored.keys).contains(where: { old[$0]?.reviews != stored[$0]?.reviews }) { reviewChange += 1 }
         for (id, mark) in memoMarks {

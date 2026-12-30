@@ -155,12 +155,13 @@ struct SecretaryBubbleText: View {
     let text: String
     var author: String?
     @Environment(\.chatLook) private var look
+    @Environment(\.chatMenuHeld) private var menuHeld
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = ChatBubbleMetrics.textSize
     var body: some View {
         if ChatBodyText.isStructured(text) {
             MarkdownText(text: text, size: ChatBubbleMetrics.textSize, lineHeight: look.lineHeight)
                 .foregroundStyle(CE.ink)
-                .environment(\.markdownSelectable, look.selectable)
+                .environment(\.markdownSelectable, look.selectable && !menuHeld)
                 .environment(\.localFileAuthor, author)
         } else {
             Text(markdownInline(text))
@@ -168,7 +169,7 @@ struct SecretaryBubbleText: View {
                 .lineSpacing(CELeading.spacing(size, look.lineHeight))
                 .foregroundStyle(CE.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .chatSelectable(look.selectable)
+                .chatSelectable(look.selectable && !menuHeld)
                 .modifier(LocalFilePresentation())
                 .environment(\.localFileAuthor, author)
         }
@@ -322,6 +323,7 @@ struct ChatSecretaryRow: View {
                 .modifier(ChatReceivedSurface())
                 .overlay { highlightRing }
                 .chatMessageMenu(message, reply: replyAction)
+                .messengerMenu(message, text: piece.whole, shape: ChatReceivedBubbleShape.shape, active: false, reply: replyAction)
                 .frame(maxWidth: 720, alignment: .leading)
         } else {
             ChatBubbleWidth(fraction: ChatBubbleMetrics.phoneFraction, cap: look.maxWidth) {

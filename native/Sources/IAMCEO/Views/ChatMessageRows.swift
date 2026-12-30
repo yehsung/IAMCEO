@@ -201,7 +201,7 @@ struct ChatMineRow: View {
             }
             if !message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if let reply = ItemReplyQuote.parts(message.body) {
-                    ItemReplyQuoteLine(name: reply.name, selectable: isMac || !messenger)
+                    ItemReplyQuoteLine(name: reply.name, selectable: isMac || !messenger && replyAction == nil)
                     if !reply.body.isEmpty { ChatBodyText(text: reply.body, messenger: messenger) }
                 } else {
                     ChatBodyText(text: message.body, messenger: messenger)

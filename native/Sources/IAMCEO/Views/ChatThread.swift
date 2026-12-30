@@ -1017,7 +1017,7 @@ private struct ChatConversation: View {
 
     private func finishRestoring(_ target: ChatHistoryAnchor) {
         restoring = nil
-        if let id = quoteTarget, target.messageID == chatMessageRowID(id) { anchor.highlight(messageID: id, duration: Self.quoteGlow) }
+        if let id = quoteTarget, target.messageID == chatMessageRowID(id) { anchor.highlight(messageID: id, duration: Self.quoteGlow); announceOriginal(id) }
         else if let id = focus.messageID, target.messageID == chatMessageRowID(id) { anchor.highlight(messageID: id) }
         quoteTarget = nil
     }
@@ -1119,17 +1119,26 @@ private struct ChatConversation: View {
     }
 
     private static let quoteGlow: Duration = .seconds(1)
+    /// 테두리가 밝아지는 것은 눈으로만 보인다. 화면을 읽어 주는 도구에는 원래 글을 말해 준다.
+    private func announceOriginal(_ id: String) {
+        guard let said = store.state?.messages.first(where: { $0.id == id }) else { return }
+        chatAnnounce(String(localized: "원래 글: \(chatSelectionText(title: said.mine ? "" : said.title, body: said.body))"))
+    }
     /// 0.5.1: 답장 말풍선에서 누른 원글로 간다. 다 보이면 움직이지 않고 밝히기만 한다. 목록에 없는 옛 글은 글 링크와 같은 길(앞뒤 글 보기)로 연다:
     /// 쪽을 이어 불러오면 긴 대화가 느려지고 목록이 흔들린다.
     private func open(original id: String, proxy: ScrollViewProxy) {
         let rowID = chatMessageRowID(id)
         guard contains(row: rowID) else {
-            guard store.connectionStatus == .connected else { return }
+            guard store.connectionStatus == .connected else {
+                router.navigationNotice = String(localized: "연결이 끊겨 예전 글을 불러오지 못했습니다. 연결되면 다시 눌러 주세요.")
+                return
+            }
             router.openChat(router.chatTarget, messageID: id)
             return
         }
         if ChatThreadLayout.showsWhole(blankWatch.frames[rowID], viewportHeight: viewportHeight) {
             anchor.highlight(messageID: id, duration: Self.quoteGlow)
+            announceOriginal(id)
             return
         }
         scrollRevision = UUID()

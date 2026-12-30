@@ -46750,6 +46750,26 @@
         }
       }
     },
+    "연결이 끊겨 예전 글을 불러오지 못했습니다. 연결되면 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load the earlier message because the connection was lost. Try again once you’re connected."
+          }
+        }
+      }
+    },
+    "원래 글: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original message: %@"
+          }
+        }
+      }
+    },
     "원래 글 보기" : {
       "localizations" : {
         "en" : {

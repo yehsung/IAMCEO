@@ -371,13 +371,13 @@ describe("요청에서 보는 수", () => {
     expect(open("2026-12-01")).toEqual([]);
   });
 
-  test("on 이면 항목이 바뀔 때 요청판을 갱신하고, watch 면 건드리지 않는다", () => {
+  test("항목이 바뀌면 요청판을 갱신한다. 0.5.1: 앱이 watch 에서도 일마다의 상태를 보이므로 watch 도 같다", () => {
     for (const mode of ["on", "watch"] as const) {
       const t = book({ checks: { items: mode, text: mode } }), r = t.request(), item = t.checks.items(r.id)[0]!, a = t.worker("a", "가"), d = t.give(item, a.id, 1);
       const before = secretaryBook(t.store).request(r.id)!.updatedAt;
       t.events.length = 0;
       t.answer(item, a.id, d, "done", 60, { ref: "첫 화면" });
-      expect([mode, t.events.filter(e => e.type === "project").length, secretaryBook(t.store).request(r.id)!.updatedAt > before]).toEqual([mode, mode === "on" ? 1 : 0, mode === "on"]);
+      expect([mode, t.events.filter(e => e.type === "project").length, secretaryBook(t.store).request(r.id)!.updatedAt > before]).toEqual([mode, 1, true]);
       expect(t.checks.item(item.id)!.state).toBe("done");
     }
   });

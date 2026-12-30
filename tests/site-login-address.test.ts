@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { cleanReason, registrableDomain, safeOrigin, siteUrl } from "../server/site-login/address.ts";
 import { alreadyIn, baselineOf, BUSY_PAGE_MS, judge, SAME_PAGE_MS, verdict } from "../server/site-login/judge.ts";
-import { mergeLooks, viewOnlyOf, type FrameLook } from "../server/site-login/page-code.ts";
+import { errorStatus, lookFrame, mergeLooks, viewOnlyOf, type FrameLook } from "../server/site-login/page-code.ts";
 import { DATA, LOGIN, ORIGIN, page, signIn } from "./site-login-fixture.ts";
 
 test("https 만 받고 이 Mac·집 안의 주소, IP, 계정이 든 주소는 받지 않는다", () => {
@@ -105,4 +105,32 @@ test("사이트 로그인은 켜져 있고 IAMCEO_SITE_LOGIN=0 일 때만 꺼진
   const { siteLoginOff } = await import("../server/site-login/sessions.ts");
   expect(siteLoginOff({})).toBe(false);
   expect(siteLoginOff({ IAMCEO_SITE_LOGIN: "0" })).toBe(true);
+});
+
+test("오류 화면은 맨 바깥 화면의 상태가 4xx·5xx 이고 로그인할 것이 없을 때만이다. 안에 든 프레임의 상태는 보지 않고, 모르면 아니다", () => {
+  const frame = (more: Partial<FrameLook> = {}): FrameLook => ({ origin: ORIGIN, path: "/", doc: 1, loaded: true, passwords: 0, id: false, code: false, codeBoxes: 0, change: false, logout: false, captcha: false, keypad: false, action: true, area: 100_000, ...more });
+  const of = (...frames: Partial<FrameLook>[]) => errorStatus(mergeLooks(frames.map(frame))!);
+  expect([of({ status: 400 }), of({ status: 503 }, { status: 200 }), of({ status: 200 }, { status: 404 }), of({ status: 0 }), of({}), of({ status: 399 })]).toEqual([400, 503, 0, 0, 0, 0]);
+  expect([of({ status: 401, passwords: 1 }), of({ status: 403 }, { passwords: 1 }), of({ status: 403, id: true }), of({ status: 403, code: true }), of({ status: 403 }, { captcha: true })]).toEqual([0, 0, 0, 0, 0]);
+  expect(mergeLooks([frame({ status: 0 })])).not.toHaveProperty("status");
+});
+
+test("브라우저를 막는 화면은 맨 바깥 화면에 거절하는 말이 있고 할 것이 하나도 없을 때만이다", () => {
+  const frame = (more: Partial<FrameLook> = {}): FrameLook => ({ origin: ORIGIN, path: "/signin/rejected", doc: 1, loaded: true, passwords: 0, id: false, code: false, codeBoxes: 0, change: false, logout: false, captcha: false, keypad: false, action: true, area: 100_000, ...more });
+  const of = (...frames: Partial<FrameLook>[]) => !!mergeLooks(frames.map(frame))!.refused;
+  expect([of({ refused: true }), of({}), of({}, { refused: true }), of({ refused: true, id: true }), of({ refused: true }, { passwords: 1 }), of({ refused: true, captcha: true }), of({ refused: true, logout: true })]).toEqual([true, false, false, false, false, false, false]);
+  expect(errorStatus(mergeLooks([frame({ refused: true, status: 400 })])!)).toBe(0);
+});
+
+/** 이 글만 있는 화면을 lookFrame 이 읽은 것(칸도 단추도 없다). */
+function refusal(text: string, pathname: string): boolean | undefined {
+  const world = globalThis as any, fakes = { document: { querySelectorAll: () => [], scripts: [], body: { innerText: text }, readyState: "complete" }, window: { innerWidth: 390, innerHeight: 700 }, location: { origin: ORIGIN, pathname } }, before = Object.keys(fakes).map(key => [key, Object.getOwnPropertyDescriptor(world, key)] as const);
+  for (const [key, value] of Object.entries(fakes)) Object.defineProperty(world, key, { value, configurable: true, writable: true });
+  try { return lookFrame().refused; } finally { for (const [key, was] of before) if (was) Object.defineProperty(world, key, was); else delete world[key]; }
+}
+test("거절하는 말: 브라우저 탓이라는 말과 함께 로그인을 막는다는 말이나 거절 주소가 있어야 한다", () => {
+  const yes: [string, string][] = [["로그인할 수 없음\n브라우저 또는 앱이 안전하지 않을 수 있습니다. 자세히 알아보기\n다른 브라우저를 사용해 보세요.", "/v3/signin/x"], ["Couldn’t sign you in\nThis browser or app may not be secure.", "/a"], ["지원되지 않는 브라우저입니다.", "/login/blocked"], ["Automated browsers are not allowed here. Sign-in was blocked.", "/a"], ["자동화된 브라우저에서는 로그인을 제한합니다", "/a"]];
+  const no: [string, string][] = [["", "/signin/rejected"], ["요청이 거절되었습니다", "/signin/rejected"], ["로그인할 수 없습니다. 비밀번호가 다릅니다", "/a"], ["이 브라우저는 안전하지 않을 수 있습니다. 그래도 계속하려면 누르세요", "/login"], ["브라우저를 닫고 다시 로그인해 주세요", "/login"], ["다른 방법을 써 보세요. 계정이 잠겨 로그인할 수 없습니다", "/account/denied"], [`로그인할 수 없음. 브라우저가 안전하지 않을 수 있습니다. ${"도움말 ".repeat(1_000)}`, "/help"]];
+  expect(yes.map(([text, path]) => refusal(text, path))).toEqual(yes.map(() => true));
+  expect(no.map(([text, path]) => refusal(text, path))).toEqual(no.map(() => false));
 });

@@ -1173,6 +1173,16 @@ function withFileLink(r: Row, link: Row | undefined): Row {
   return r;
 }
 
+/** attachments.scenes_json. 그림은 id 로만 적어, 복원으로 경로가 바뀌어도 그대로 맞는다. */
+export interface StoredScenes { seconds: number; count: number; ids: string[] }
+function storedScenes(value: unknown): StoredScenes | null {
+  if (typeof value !== "string") return null;
+  try {
+    const scenes = JSON.parse(value) as StoredScenes;
+    return typeof scenes.seconds === "number" && typeof scenes.count === "number" && Array.isArray(scenes.ids) ? scenes : null;
+  } catch { return null; }
+}
+
 function toAttachment(r: Row): Attachment {
   return {
     id: r.id,
@@ -4711,6 +4721,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           else collect(r[column]);
         }
       }
+      // 영상의 장면 그림은 영상과 함께 지운다.
+      for (const attachmentId of [...candidates]) for (const sheet of storedScenes(this.row("SELECT scenes_json FROM attachments WHERE id = ?", attachmentId)?.scenes_json)?.ids ?? []) candidates.add(sheet);
       // 다른 프로젝트의 기록이 같은 첨부를 가리키면 남긴다. 첨부 행이 있는 후보만, 다른 프로젝트의 기록을 한 번만 읽어 가린다.
       // 11-22: 예전에는 첨부마다 다른 프로젝트 전체를 instr 로 훑어(후보 × 기록) 큰 프로젝트 하나 지우는 동안 서버가 6초 멈췄다.
       const rows = [...candidates].map(attachmentId => this.row("SELECT id, path FROM attachments WHERE id = ?", attachmentId)).filter((r): r is Row => !!r);
@@ -5473,22 +5485,28 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   // ---- 첨부 ----
-  createAttachment(saved: { id: string; name: string; mime: string; size: number; path: string }): Attachment {
+  /** scenes: 영상에서 뽑은 장면 그림(먼저 만든 첨부의 id). */
+  createAttachment(saved: { id: string; name: string; mime: string; size: number; path: string }, scenes?: StoredScenes): Attachment {
     this.run(
-      "INSERT INTO attachments (id, name, mime, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO attachments (id, name, mime, size, path, created_at, scenes_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
       saved.id,
       saved.name,
       saved.mime,
       saved.size,
       saved.path,
       nowIso(),
+      scenes ? JSON.stringify(scenes) : null,
     );
     return this.getAttachment(saved.id)!;
   }
 
   getAttachment(id: string): Attachment | null {
     const r = this.row("SELECT * FROM attachments WHERE id = ?", id);
-    return r ? toAttachment(r) : null;
+    if (!r) return null;
+    const attachment = toAttachment(r), scenes = storedScenes(r.scenes_json);
+    // 그림 하나가 없어졌으면 남은 것만 준다.
+    const sheets = scenes?.ids.flatMap(sheet => { const row = this.row("SELECT * FROM attachments WHERE id = ?", sheet); return row ? [toAttachment(row)] : []; }) ?? [];
+    return scenes && sheets.length ? { ...attachment, scenes: { seconds: scenes.seconds, count: scenes.count, sheets } } : attachment;
   }
 
   /** 가져오기 전용: 원본 시각을 그대로 옮긴다. 평소 흐름은 쓰지 않는다. */

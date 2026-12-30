@@ -62,7 +62,7 @@ export function resolveInside(base: string, target: string): string | null {
   }
 }
 
-function guessMime(name: string, given?: string): string {
+export function guessMime(name: string, given?: string): string {
   const type = given?.split(";")[0]?.trim();
   if (type && type !== "application/octet-stream") return type;
   return Bun.file(name).type.split(";")[0] || "application/octet-stream";
@@ -267,6 +267,16 @@ export class FilePublication {
     const fd = openSync(join(dir, name), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try { writeFileSync(fd, Buffer.from(await file.arrayBuffer())); fsyncSync(fd); } finally { closeSync(fd); }
     return this.finishSlot(id, dir, name, mime);
+  }
+
+  /** 이미 다 받아 같은 볼륨에 있는 파일을 옮겨 담는다(복사하지 않는다). 크기와 형식은 부르는 쪽이 확인했다. */
+  stageReceived(received: string, name: string, mime: string, size: number): SavedFile {
+    const id = newId("a_"), stat = lstatSync(received);
+    rejectHardLink(stat);
+    if (!stat.isFile() || stat.size !== size) throw new Error("받은 파일의 크기가 다릅니다");
+    renameSync(received, join(this.slot(id, name, mime, size), name));
+    this.ready.add(id);
+    return { id, name, mime, size, path: join(this.uploadsDir, id, name) };
   }
 
   private async finishSlot(id: string, dir: string, name: string, mime: string): Promise<SavedFile> {

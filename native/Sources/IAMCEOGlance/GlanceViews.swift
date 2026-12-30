@@ -216,6 +216,8 @@ struct GlanceItemRow: View {
     let text: GlanceText
     let ink: GlanceInk
     var single = false
+    /// 이 줄 끝에 붙는 '+3'(보이는 줄에 없는 남은 일).
+    var more: Int? = nil
     var body: some View {
         HStack(alignment: .top, spacing: 7) {
             Circle().fill(ink.color(item.state)).frame(width: 6, height: 6).padding(.top, 5).widgetAccentable()
@@ -233,6 +235,7 @@ struct GlanceItemRow: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if let more { Text(verbatim: "+\(more)").font(.system(size: 11.5)).monospacedDigit().foregroundStyle(ink.ink3).fixedSize().padding(.top, 1) }
         }
         .privacySensitive()
     }
@@ -517,7 +520,7 @@ struct GlanceBanner: View {
                 GlanceMeters(host: glance.host, text: text, ink: ink, columns: true).opacity(dim)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(text.spoken(moment))
+            .accessibilityLabel([text.spoken(moment), glance.work.items.isEmpty ? nil : glance.work.more.map(text.leftMore)].compactMap(\.self).joined(separator: ", "))
         }
     }
 }
@@ -532,7 +535,8 @@ struct GlanceLines: View {
             Text(work.headline ?? text.quiet).font(.system(size: 13)).foregroundStyle(ink.ink2).lineLimit(2).privacySensitive(work.headline != nil)
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(work.items.prefix(2)) { GlanceItemRow(item: $0, text: text, ink: ink, single: true) }
+                let shown = work.items.prefix(2)
+                ForEach(shown) { GlanceItemRow(item: $0, text: text, ink: ink, single: true, more: $0.id == shown.last?.id ? work.more : nil) }
             }
         }
     }

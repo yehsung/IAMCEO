@@ -106,6 +106,10 @@ struct OwnerRequest: Codable, Sendable, Equatable, Identifiable {
     var notDoneItems: [RequestNotDoneItem] = []
     /// 0.3.5: 보내신 글과 다른 채 나간 곳의 수.
     var textDiffs: Int? = nil
+    /// 0.5.1: 시키신 일을 하나씩. 둘 이상일 때만 있고 시킨 차례다(RequestTaskModels.swift).
+    var tasks: [RequestTask]? = nil
+    /// 0.5.1: tasks 가 모두 답을 받았는데 아직 일로 나누지 않은 말의 수.
+    var tasksRest = 0
 }
 extension OwnerRequest {
     init(from decoder: Decoder) throws {
@@ -134,6 +138,9 @@ extension OwnerRequest {
         openItemNames = c.lenientArray(String.self, forKey: RequestKey("openItemNames")) ?? []
         notDoneItems = c.lenientArray(RequestNotDoneItem.self, forKey: RequestKey("notDoneItems")) ?? []
         textDiffs = c.lenient(Int.self, forKey: RequestKey("textDiffs"))
+        // 하나라도 읽지 못하면 통째로 없는 것으로 본다. 한 줄만 말없이 빠지면 시킨 일이 사라진 것처럼 보인다.
+        tasks = RequestTask.ordered(c.lenient([RequestTask].self, forKey: RequestKey("tasks")))
+        tasksRest = max(0, c.lenient(Int.self, forKey: RequestKey("tasksRest")) ?? 0)
     }
 }
 

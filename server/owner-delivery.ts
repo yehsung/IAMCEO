@@ -23,7 +23,7 @@ export function attachmentsFor(home: string, member: Pick<Member, "id">, attachm
   if (attachments.length === 0) return attachments;
   const dir = inboxDir(home, member.id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return attachments.map((a) => {
+  const give = (a: Attachment): Attachment => {
     // 전에 올라온 첨부의 이름에는 위험한 글자가 남아 있을 수 있다. 전달 글에 들어가는 경로는 이 이름으로 만든다.
     const dest = join(dir, `${a.id}-${sanitizeName(a.name)}`);
     try {
@@ -40,7 +40,8 @@ export function attachmentsFor(home: string, member: Pick<Member, "id">, attachm
     } catch {
       return a; // 원본이 사라졌으면 그대로 알린다. 읽는 쪽에서 오류가 보인다.
     }
-  });
+  };
+  return attachments.map(a => a.scenes ? { ...give(a), scenes: { ...a.scenes, sheets: a.scenes.sheets.map(give) } } : give(a));
 }
 
 /** 대표 말이 아닌 자료를 전달 글 끝에 붙인다. copy 는 총괄에게 보내는 알림 사본: 의견을 단 코드 대신 개수만 적는다. */

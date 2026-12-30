@@ -43,6 +43,8 @@ struct SecretaryStatusKeeper: View {
                 if router.secretaryStatusHold != live { router.secretaryStatusHold = live }
             }
             .onDisappear { router.secretaryStatusHold = nil }
+            // 여러 일의 이름과 수를 보이는 동안은 대화가 아닌 탭에서도 요청 목록을 새로 읽는다. 끝난 일의 이름이 머리에 남지 않는다.
+            .modifier(RequestCardFeed(active: store.tasksAhead != nil))
             #if DEBUG
             // 화면 견본: `--pick <종류>` 는 6초 뒤 그 아잉이로 바꾼다(머리와 아래 막대가 따라 바뀌는지 본다).
             .task {
@@ -125,7 +127,7 @@ struct SecretaryStatusHeader: View {
         .animation(.snappy(duration: 0.3), value: status)
         .onDisappear { anchor.center = nil }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([store.currentProjectName, [status.who, status.text].compactMap { $0 }.joined(separator: ", ")].joined(separator: ". "))
+        .accessibilityLabel([store.currentProjectName, status.spoken].joined(separator: ". "))
         .accessibilityHint(AingStageText.hint(schedules: store.serverSchedules))
         .accessibilityAddTraits([.isButton, .updatesFrequently])
         // 아잉이 화면을 그냥 닫으면 읽어 주기가 누른 자리로 돌아온다. 다른 화면으로 옮겨 가며 닫혔으면 그 화면에 둔다.

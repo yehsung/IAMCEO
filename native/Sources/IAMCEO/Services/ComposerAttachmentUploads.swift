@@ -8,6 +8,8 @@ struct ComposerUpload: Identifiable {
     let token: DraftUploadToken
     let sourceID: String?
     var progress: Double? = nil
+    /// 올리기 전에 큰 영상을 줄이는 동안의 0...1.
+    var preparing: Double? = nil
     var waiting = false
 }
 
@@ -49,6 +51,8 @@ final class ComposerAttachmentUploads {
         let file: PhotoAttachmentFile
         let context: ComposerUploadContext
         let sourceID: String?
+        /// 영상이면 올리던 자리와 줄인 파일을 쥔다. '다시 올리기'가 처음부터 하지 않는다.
+        let video: VideoTransfer?
     }
     @ObservationIgnored private var retained: [UUID: Retained] = [:]
     /// 올리는 동안 앱이 뒤로 간 적이 있는 것, 그 가운데 네트워크가 끊겨 실패한 것, 이미 한 번 저절로 다시 올린 것.
@@ -94,7 +98,7 @@ final class ComposerAttachmentUploads {
     }
 
     private func forget(_ id: UUID) {
-        retained.removeValue(forKey: id)
+        retained.removeValue(forKey: id)?.video?.abandon()
         left.remove(id); interrupted.remove(id); resumed.remove(id)
     }
 
@@ -165,7 +169,8 @@ final class ComposerAttachmentUploads {
                             let sourceID = files.count == 1 ? item.sourceID : nil
                             // Never retain the provider's URL. Failed uploads keep an app-owned retry copy.
                             let copy = try PhotoAttachmentFile.copy(from: file.url, filename: file.url.lastPathComponent)
-                            let saved = Retained(file: copy, context: context, sourceID: sourceID)
+                            let saved = Retained(file: copy, context: context, sourceID: sourceID,
+                                                 video: VideoTransfer.isVideo(copy.url) ? VideoTransfer(source: copy, context: context) : nil)
                             retained[id] = saved
                             let transfer = start(id: id, item: saved, store: store)
                             await withTaskCancellationHandler { await transfer.value } onCancel: { transfer.cancel() }
@@ -197,13 +202,32 @@ final class ComposerAttachmentUploads {
             }
             do {
                 try check(item.context, store: store)
-                try PhotoAttachment.validateSize(item.file.url)
+                if item.video == nil { try PhotoAttachment.validateSize(item.file.url) }
                 while !item.context.ready(in: store) {
                     update(id) { $0.waiting = true }
                     try await Task.sleep(for: .milliseconds(250))
                     try check(item.context, store: store)
                 }
                 try check(item.context, store: store)
+                if let video = item.video {
+                    if store.serverFeatures.videoUploads {
+                        do {
+                            let file = try await video.run(store: store, configuration: sessionConfiguration) { [weak self] phase in
+                                guard let self, self.taskVersions[id] == version else { return }
+                                switch phase {
+                                case .waiting: self.update(id) { $0.waiting = true }
+                                case .preparing(let value): self.update(id) { $0.waiting = false; $0.preparing = value }
+                                case .sending(let value):
+                                    beganUpload = true
+                                    self.update(id) { $0.waiting = false; $0.progress = value }
+                                }
+                            }
+                            try complete(file, id: id, item: item, store: store)
+                            return
+                        } catch is VideoTransfer.NotSupported { beganUpload = false }
+                    }
+                    guard try VideoTransfer.size(of: item.file.url) <= PhotoAttachment.maximumBytes else { throw PhotoAttachmentError.videoNeedsNewServer }
+                }
                 guard let api = store.api else { throw URLError(.notConnectedToInternet) }
                 let data = try Data(contentsOf: item.file.url, options: .mappedIfSafe)
                 let mime = UTType(filenameExtension: item.file.url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
@@ -233,21 +257,16 @@ final class ComposerAttachmentUploads {
                         }
                     }
                 }
-                try check(item.context, store: store)
-                guard store.drafts.completeUpload(file, token: item.context.token) else { throw CancellationError() }
-                store.drafts.dismissUploadFailure(id)
-                store.drafts.resolveUploadFailures(sourceID: item.sourceID, token: item.context.token)
-                if let sourceID = item.sourceID {
-                    let resolved = retained.filter {
-                        $0.value.sourceID == sourceID && $0.value.context.token.namespace == item.context.token.namespace
-                            && $0.value.context.token.key == item.context.token.key && tasks[$0.key] == nil
-                    }.map(\.key)
-                    for previous in resolved { forget(previous) }
-                }
-                forget(id)
+                try complete(file, id: id, item: item, store: store)
             } catch {
                 if Task.isCancelled {
                     forget(id)
+                } else if (error as? PhotoAttachmentError) == .videoTooLarge {
+                    // 줄이느라 오래 기다린 뒤일 수 있다. 까닭을 알리고, 첨부가 빠진 것도 남긴다. 다시 올려도 같으므로 그 단추는 없다.
+                    forget(id)
+                    store.drafts.failUpload(name: item.file.url.lastPathComponent, token: item.context.token, id: id,
+                                            sourceID: item.sourceID, detail: error.localizedDescription)
+                    reportRejection(error.localizedDescription)
                 } else if beganUpload || (store.drafts.isCurrentUpload(item.context.token) && !(error is PhotoAttachmentError)) {
                     // 시작하기 전에 멈춘 것도 지우지 않는다. 첨부가 빠진 줄 모르고 글만 보내지 않게, 다시 올릴 수 있는 실패로 남긴다.
                     if beganUpload, Self.lostConnection(error), left.contains(id), !resumed.contains(id) {
@@ -258,6 +277,10 @@ final class ComposerAttachmentUploads {
                     store.drafts.failUpload(name: item.file.url.lastPathComponent, token: item.context.token, id: id,
                         sourceID: item.sourceID, detail: item.context.invalidationReason(in: store)
                             ?? friendlyLoadError(error, what: "첨부", verb: "올리지"))
+                    // 서버가 까닭을 적어 거절한 영상(자리 부족 등). iPhone 의 '실패' 표시에는 까닭이 보이지 않는다.
+                    if item.video != nil, let refused = error as? APIError, refused.code != nil {
+                        reportRejection(friendlyLoadError(refused, what: "첨부", verb: "올리지"))
+                    }
                 } else {
                     forget(id)
                     reportRejection(item.context.invalidationReason(in: store) ?? friendlyLoadError(error, what: "첨부", verb: "읽지"))
@@ -266,6 +289,21 @@ final class ComposerAttachmentUploads {
         }
         tasks[id] = task
         return task
+    }
+
+    private func complete(_ file: Attachment, id: UUID, item: Retained, store: AppStore) throws {
+        try check(item.context, store: store)
+        guard store.drafts.completeUpload(file, token: item.context.token) else { throw CancellationError() }
+        store.drafts.dismissUploadFailure(id)
+        store.drafts.resolveUploadFailures(sourceID: item.sourceID, token: item.context.token)
+        if let sourceID = item.sourceID {
+            let resolved = retained.filter {
+                $0.value.sourceID == sourceID && $0.value.context.token.namespace == item.context.token.namespace
+                    && $0.value.context.token.key == item.context.token.key && tasks[$0.key] == nil
+            }.map(\.key)
+            for previous in resolved { forget(previous) }
+        }
+        forget(id)
     }
 
     private func update(_ id: UUID, change: (inout ComposerUpload) -> Void) {
@@ -305,8 +343,8 @@ final class ComposerAttachmentUploads {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard url.isFileURL else { throw PhotoAttachmentError.unavailable }
-            try PhotoAttachment.validateSize(url)
-            return [try PhotoAttachmentFile.copy(from: url, filename: url.lastPathComponent)]
+            try PhotoAttachment.validateIntake(url)
+            return [try await PhotoAttachmentFile.copied(from: url)]
         }
     }
 
@@ -352,14 +390,17 @@ final class ComposerUploadTransport: NSObject, URLSessionTaskDelegate, Sendable 
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)
     }
-    static func upload(request: URLRequest, body: Data, configuration: URLSessionConfiguration? = nil, progress: @escaping @Sendable (Double) -> Void) async throws -> Attachment {
+    static func session(_ configuration: URLSessionConfiguration?, bytes: Int, delegate: ComposerUploadTransport? = nil) -> URLSession {
         let configuration = (configuration?.copy() as? URLSessionConfiguration) ?? URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
-        configuration.timeoutIntervalForResource = TransferTimeout.resource(bytes: body.count)
-        let session = URLSession(configuration: configuration, delegate: ComposerUploadTransport(progress: progress), delegateQueue: nil)
+        configuration.timeoutIntervalForResource = TransferTimeout.resource(bytes: bytes)
+        return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    }
+    static func upload(request: URLRequest, body: Data, configuration: URLSessionConfiguration? = nil, progress: @escaping @Sendable (Double) -> Void) async throws -> Attachment {
+        let session = session(configuration, bytes: body.count, delegate: ComposerUploadTransport(progress: progress))
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.upload(for: request, from: body)
         try Task.checkCancellation()

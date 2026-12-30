@@ -18,7 +18,6 @@ struct ComposerPickedMedia: Transferable, Sendable {
             return Self(file: try PhotoAttachmentFile.copy(from: received.file, filename: "original.\(ext)"), video: false)
         }
         FileRepresentation(importedContentType: .movie) { received in
-            try PhotoAttachment.validateSize(received.file)
             let ext = received.file.pathExtension.lowercased()
             return Self(file: try PhotoAttachmentFile.copy(from: received.file,
                 filename: "original.\(ext == "mp4" ? "mp4" : "mov")"), video: true)
@@ -100,7 +99,7 @@ enum ComposerPasteIntake {
                         guard let url = item as? URL, url.isFileURL else { throw PhotoAttachmentError.unavailable }
                         let access = url.startAccessingSecurityScopedResource()
                         defer { if access { url.stopAccessingSecurityScopedResource() } }
-                        try PhotoAttachment.validateSize(url)
+                        try PhotoAttachment.validateIntake(url)
                         continuation.resume(returning: try PhotoAttachmentFile.copy(from: url, filename: url.lastPathComponent))
                     } catch { continuation.resume(throwing: error) }
                 }
@@ -117,7 +116,7 @@ enum ComposerPasteIntake {
                     do {
                         if let error { throw error }
                         guard let url, url.isFileURL else { throw PhotoAttachmentError.unavailable }
-                        try PhotoAttachment.validateSize(url)
+                        try PhotoAttachment.validateIntake(url)
                         continuation.resume(returning: try PhotoAttachmentFile.copy(from: url, filename: url.lastPathComponent))
                     } catch { continuation.resume(throwing: error) }
                 }

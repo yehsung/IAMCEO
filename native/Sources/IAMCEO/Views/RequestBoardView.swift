@@ -293,6 +293,8 @@ struct RequestBoardList: View {
     /// iPhone 시트는 당겨서 새로 고침만 쓰고, Mac 칸은 머리에 이미 있어 nil 이다.
     var refresh: (() -> Void)? = nil
     @State private var expanded: Set<String> = []
+    /// 접어 둔 일까지 모두 보이는 요청. 줄이 아니라 여기서 들고 있어, 요청이 막힘과 진행 중 사이를 옮겨도 읽던 것이 접히지 않는다. 화면을 떠나면 비운다.
+    @State private var unfolded: Set<String> = []
     @State private var showAllClosed = false
     @State private var flashID: String?
     @State private var seen: Seen?
@@ -316,7 +318,8 @@ struct RequestBoardList: View {
             if old.projectID != new.projectID { markSeen(old) }
             recall(new)
         }
-        .onDisappear { if grouped { markSeen(finished) } }
+        .onDisappear { unfolded = []; if grouped { markSeen(finished) } }
+        .onChange(of: tabVisible) { _, now in if !now { unfolded = [] } }
         // Mac 의 칸은 숨어도 지워지지 않는다. 다른 칸으로 가거나 닫으면 iPhone 에서 이 화면을 닫은 것과 같다.
         .onChange(of: isMac && side != nil && tabVisible) { was, now in
             guard isMac, side != nil else { return }
@@ -392,7 +395,8 @@ struct RequestBoardList: View {
 
     @ViewBuilder private func section(_ title: String, _ rows: [OwnerRequest], first: String?) -> some View {
         if !rows.isEmpty {
-            sectionHeader(title, count: rows.count, refreshes: title == first)
+            // 요청이 아니라 남은 일을 센다. 하나씩만 시켰으면 요청 수와 같다.
+            sectionHeader(title, count: rows.reduce(0) { $0 + $1.tasksLeft }, refreshes: title == first)
             group(rows)
         }
     }
@@ -474,7 +478,8 @@ struct RequestBoardList: View {
         HStack(spacing: 6) {
             HStack(spacing: 6) {
                 Text(title).font(grouped ? CEFont.section : CEFont.meta.weight(.semibold)).foregroundStyle(grouped ? CE.ink : CE.ink2)
-                Text("\(count)").font(grouped ? CEFont.secondary : CEFont.meta).monospacedDigit().foregroundStyle(grouped ? CE.ink2 : CE.ink3)
+                // 답은 다 왔고 PM 이 마무리만 하는 중이면 남은 일이 없다.
+                if count > 0 { Text("\(count)").font(grouped ? CEFont.secondary : CEFont.meta).monospacedDigit().foregroundStyle(grouped ? CE.ink2 : CE.ink3) }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -489,7 +494,12 @@ struct RequestBoardList: View {
     }
 
     private func row(_ request: OwnerRequest, fresh: Bool = false) -> some View {
-        RequestBoardRow(request: request, expanded: expanded.contains(request.id), flash: flashID == request.id, fresh: fresh,
+        RequestBoardRow(request: request, expanded: expanded.contains(request.id), flash: flashID == request.id, fresh: fresh, unfolded: unfolded.contains(request.id),
+                        onUnfold: {
+                            withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) {
+                                if unfolded.contains(request.id) { unfolded.remove(request.id) } else { unfolded.insert(request.id) }
+                            }
+                        },
                         onToggle: {
                             withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) {
                                 if expanded.contains(request.id) { expanded.remove(request.id) } else { expanded.insert(request.id) }
@@ -536,6 +546,9 @@ struct RequestBoardRow: View {
     var flash = false
     /// iPhone: 끝났는데 아직 보지 않은 일.
     var fresh = false
+    /// 접어 둔 일까지 모두 보인다.
+    var unfolded = false
+    let onUnfold: () -> Void
     let onToggle: () -> Void
     let onJump: (RequestJump) -> Void
     /// iPhone: 막힌 요청에서 비서 대화의 입력칸으로 간다.
@@ -543,23 +556,48 @@ struct RequestBoardRow: View {
     @State private var fullQuote = false
 
     var body: some View {
-        #if os(iOS)
-        phone
-        #else
-        if panel != nil { phone } else { plated }
-        #endif
+        // 0.5.1: 한 번에 시킨 일이 여럿이면 일마다 한 줄이다. 하나면 줄이 비어 있고 전과 같다.
+        RequestTaskHold(rows: store.taskRows(request)) { tasks in
+            #if os(iOS)
+            phone(tasks)
+            #else
+            if panel != nil { phone(tasks) } else { plated(tasks) }
+            #endif
+        }
+    }
+
+    // MARK: 0.5.1 여러 일의 줄
+
+    /// 펼치면 자세한 목록이 일 줄을 대신한다(같은 이름이 두 번 나오지 않게). 자세한 목록이 없는 서버면 일 줄을 모두 편다.
+    private var listsItems: Bool { expanded && request.hasItemList }
+    private func shownTasks(_ tasks: [RequestTaskRow]) -> [RequestTaskRow] { RequestTaskFold.split(tasks, all: expanded || unfolded).shown }
+    private func foldedTasks(_ tasks: [RequestTaskRow]) -> [RequestTaskRow] { expanded ? [] : RequestTaskFold.split(tasks).hidden }
+    private func foldButton(_ hidden: [RequestTaskRow], of tasks: [RequestTaskRow]) -> some View {
+        RequestTaskFoldButton(title: RequestTaskText.more(hidden, of: tasks), open: unfolded, action: onUnfold)
+        .layoutProbe("request.more.\(request.id)")
+    }
+    private func spoken(_ tasks: [RequestTaskRow]) -> String {
+        RequestTaskText.spoken(request, rows: listsItems ? [] : shownTasks(tasks), now: Date())
     }
 
     #if os(macOS)
-    private var plated: some View {
+    private func plated(_ tasks: [RequestTaskRow]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: onToggle) { collapsed.contentShape(Rectangle()) }
+            Button(action: onToggle) { collapsed(tasks).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
+                .accessibilityLabel(tasks.isEmpty ? RequestBoardText.accessibility(request, now: Date()) : spoken(tasks))
                 .accessibilityHint(expanded ? RequestBoardText.collapse : RequestBoardText.expand)
                 .help(store.calling(RequestBoardText.stageHelp(request.stage)))
-            if expanded { detail.transition(.opacity) }
+            if !tasks.isEmpty {
+                let hidden = foldedTasks(tasks)
+                if !hidden.isEmpty { foldButton(hidden, of: tasks) }
+                // 접는 단추가 일 줄 바로 아래에 오도록 나머지 줄은 단추 뒤에 둔다. 위의 단추가 이미 읽어 준다.
+                VStack(alignment: .leading, spacing: 6) { foot }
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    .onTapGesture(perform: onToggle).accessibilityHidden(true)
+            }
+            if expanded { detail(tasks).transition(.opacity) }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -568,29 +606,38 @@ struct RequestBoardRow: View {
         .layoutProbe("request.row.\(request.id)")
     }
 
-    private var collapsed: some View {
+    private func collapsed(_ tasks: [RequestTaskRow]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Tag(RequestBoardText.stage(request.stage), tone: RequestBoardText.tone(request.stage))
-                Text(request.summary).font(CEFont.rowTitle).foregroundStyle(CE.ink)
-                    .lineSpacing(CELeading.body).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if tasks.isEmpty || listsItems {
+                    Text(tasks.isEmpty ? request.summary : RequestItemsText.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
+                        .lineSpacing(CELeading.body).lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    RequestTaskRows(rows: shownTasks(tasks), full: expanded) { EmptyView() }
+                }
                 Image(systemName: "chevron.down").font(.ceSystem(size: 10, weight: .semibold)).foregroundStyle(CE.ink3)
                     .rotationEffect(.degrees(expanded ? 180 : 0))
             }
-            RequestClock(request: request, text: RequestBoardText.meta).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
-            if let line = RequestBoardText.closeLine(request) {
-                Text(line).font(CEFont.secondary).foregroundStyle(request.stage == .blocked ? CE.danger : CE.ink2)
-                    .lineSpacing(CELeading.secondary).lineLimit(expanded ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, request.stage == .blocked ? 8 : 0).padding(.vertical, request.stage == .blocked ? 5 : 0)
-                    .background(request.stage == .blocked ? CE.danger.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: CERadius.r(8), style: .continuous))
-            }
-            if let amended = RequestBoardText.amended(request) {
-                Text(amended).font(CEFont.caption).foregroundStyle(CE.ink3)
-            }
-            RequestStepDots(request: request)
+            if tasks.isEmpty { foot }
         }
+    }
+
+    /// 제목 아래: 담당과 시간, 막힌 까닭, 조건 바뀜, 걸음 점.
+    @ViewBuilder private var foot: some View {
+        RequestClock(request: request, text: RequestBoardText.meta).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
+        if let line = RequestBoardText.closeLine(request) {
+            Text(line).font(CEFont.secondary).foregroundStyle(request.stage == .blocked ? CE.danger : CE.ink2)
+                .lineSpacing(CELeading.secondary).lineLimit(expanded ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, request.stage == .blocked ? 8 : 0).padding(.vertical, request.stage == .blocked ? 5 : 0)
+                .background(request.stage == .blocked ? CE.danger.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: CERadius.r(8), style: .continuous))
+        }
+        if let amended = RequestBoardText.amended(request) {
+            Text(amended).font(CEFont.caption).foregroundStyle(CE.ink3)
+        }
+        RequestStepDots(request: request)
     }
 
     #endif
@@ -601,23 +648,41 @@ struct RequestBoardRow: View {
     /// 글이 시작되는 자리. 아주 큰 글자에서는 펼친 내용이 줄의 폭을 다 쓴다.
     static func textInset(_ size: DynamicTypeSize) -> CGFloat { size.isAccessibilitySize ? 14 : 45 }
 
-    private var phone: some View {
-        let large = typeSize.isAccessibilitySize
+    private func phone(_ tasks: [RequestTaskRow]) -> some View {
+        let large = typeSize.isAccessibilitySize, hidden = foldedTasks(tasks)
+        // 여럿이면 막힌 까닭은 일 줄 아래에 따로 한 번 적는다.
+        let reason = tasks.isEmpty || request.stage != .blocked ? nil : RequestBoardText.closeText(request)
         return VStack(alignment: .leading, spacing: 0) {
-            Button(action: onToggle) { phoneLine(large: large).contentShape(Rectangle()) }
+            Button(action: onToggle) {
+                Group {
+                    if tasks.isEmpty || listsItems { phoneLine(large: large, title: tasks.isEmpty ? request.summary : RequestItemsText.title, reasoned: tasks.isEmpty) }
+                    else { phoneTasks(shownTasks(tasks), stage: RequestTaskText.stage(request, rows: tasks), large: large, last: hidden.isEmpty && reason == nil) }
+                }
+                .contentShape(Rectangle())
+            }
                 .buttonStyle(.plain)
                 .modifier(PanelPlateHover(radius: 0))
                 .help(isMac ? store.calling(RequestBoardText.stageHelp(request.stage)) : "")
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(spoken)
+                .accessibilityLabel(tasks.isEmpty ? spoken : spoken(tasks))
                 .accessibilityHint(expanded ? RequestBoardText.collapse : RequestBoardText.expand)
+            if !hidden.isEmpty { foldButton(hidden, of: tasks).padding(.leading, Self.textInset(typeSize)).padding(.trailing, 14) }
+            if let reason {
+                Text(reason).font(CEFont.body).foregroundStyle(CE.ink)
+                    .lineSpacing(CELeading.body).lineLimit(expanded ? nil : 3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, Self.textInset(typeSize)).padding(.trailing, 14).padding(.top, hidden.isEmpty ? 6 : 0).padding(.bottom, 11)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onToggle).accessibilityHidden(true)
+            }
             if request.stage == .blocked {
                 Button(String(localized: "\(SecretaryCharacter.name)에게 말하기"), action: onTalk)
                     .buttonStyle(RequestPillStyle())
                     .layoutProbe("request.talk.\(request.id)")
                     .padding(.leading, Self.textInset(typeSize)).padding(.trailing, 14).padding(.bottom, 13)
             }
-            if expanded { phoneDetail.padding(.leading, Self.textInset(typeSize)).padding(.trailing, 14).padding(.top, 4).padding(.bottom, 14).transition(.opacity) }
+            if expanded { phoneDetail(tasks).padding(.leading, Self.textInset(typeSize)).padding(.trailing, 14).padding(.top, 4).padding(.bottom, 14).transition(.opacity) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { if flash { CE.selectionFill } }
@@ -625,18 +690,45 @@ struct RequestBoardRow: View {
         .layoutProbe("request.row.\(request.id)")
     }
 
-    private func phoneLine(large: Bool) -> some View {
+    /// 여럿을 시킨 요청의 일 줄. 시간과 펼침 표시는 첫 줄 오른쪽에 한 번만 있다. 아무도 하고 있지 않으면 아래에 단계 한 마디를 둔다.
+    private func phoneTasks(_ tasks: [RequestTaskRow], stage: String?, large: Bool, last: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            RequestTaskRows(rows: tasks, full: expanded) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if !large { age }
+                    chevron
+                }
+            }
+            // 큰 글자에서는 이름 옆에 자리가 없어 시간도 줄 아래에 둔다.
+            if large || stage != nil {
+                HStack(alignment: .top, spacing: 12) {
+                    StatusMark(kind: .waiting).hidden().frame(height: 0)
+                    RequestClock(request: request) { [stage, large ? RequestBoardText.age($0, now: $1) : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
+                        .font(CEFont.secondary).foregroundStyle(CE.ink2).multilineTextAlignment(.leading)
+                        .lineLimit(expanded ? nil : large ? 3 : 1).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, stage == nil ? 0 : 3)
+            }
+        }
+        .padding(.horizontal, 14).padding(.top, 11).padding(.bottom, last ? 11 : 0)
+        .frame(minHeight: 44)
+    }
+    private var chevron: some View {
+        Image(systemName: "chevron.down").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(CE.ink3)
+            .rotationEffect(.degrees(expanded ? 180 : 0))
+    }
+
+    private func phoneLine(large: Bool, title: String, reasoned: Bool) -> some View {
         let line = RequestBoardText.line(request, doing: store.doing(request))
         return HStack(alignment: .top, spacing: 12) {
             StatusMark(kind: .of(request, fresh: fresh))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(request.summary).font(CEFont.rowTitle).foregroundStyle(CE.ink)
+                    Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                         .lineLimit(expanded ? nil : 2).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !large { age }
-                    Image(systemName: "chevron.down").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(CE.ink3)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                    chevron
                 }
                 Group {
                     // 큰 글자에서는 제목 옆에 자리가 없어 시간을 설명에 잇는다.
@@ -645,7 +737,7 @@ struct RequestBoardRow: View {
                 }
                 .font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(expanded ? nil : large ? 3 : 1)
                 .fixedSize(horizontal: false, vertical: true)
-                if request.stage == .blocked, let note = RequestBoardText.closeText(request) {
+                if reasoned, request.stage == .blocked, let note = RequestBoardText.closeText(request) {
                     Text(note).font(CEFont.body).foregroundStyle(CE.ink)
                         .lineSpacing(CELeading.body).lineLimit(expanded ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -664,9 +756,9 @@ struct RequestBoardRow: View {
         [fresh ? RequestBoardText.sectionFresh : nil, RequestBoardText.accessibility(request, now: Date()), store.doing(request)].compactMap { $0 }.joined(separator: ". ")
     }
 
-    private var phoneDetail: some View {
+    private func phoneDetail(_ tasks: [RequestTaskRow]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            if request.hasItemList { RequestItemsList(projectID: request.projectId, requestID: request.id) }
+            if request.hasItemList { RequestItemsList(projectID: request.projectId, requestID: request.id, titled: tasks.isEmpty, waiting: tasks) }
             if !request.quote.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(request.sourceMessageIds.count > 1 ? RequestBoardText.ownerWordsCount(request.sourceMessageIds.count) : RequestBoardText.ownerWords)
@@ -713,9 +805,9 @@ struct RequestBoardRow: View {
 
     // MARK: Mac 시트의 펼친 내용
 
-    @ViewBuilder private var detail: some View {
+    @ViewBuilder private func detail(_ tasks: [RequestTaskRow]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if request.hasItemList { RequestItemsList(projectID: request.projectId, requestID: request.id).padding(.bottom, 4) }
+            if request.hasItemList { RequestItemsList(projectID: request.projectId, requestID: request.id, titled: tasks.isEmpty, waiting: tasks).padding(.bottom, 4) }
             if !request.quote.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(request.sourceMessageIds.count > 1 ? RequestBoardText.ownerWordsCount(request.sourceMessageIds.count) : RequestBoardText.ownerWords)

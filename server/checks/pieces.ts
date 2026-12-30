@@ -6,6 +6,13 @@ import { cleanText } from "../text.ts";
 
 export interface Range { start: number; end: number }
 
+/** 두 자리가 겹치는 길이. */
+const shared = (a: Range, b: Range): number => Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
+/** 두 자리가 같은 일을 가리키는가(0.5.1): 겹치는 길이가 짧은 쪽의 절반 이상. 한두 글자 물린 이웃 말은 다른 일이다. */
+export const sameTask = (a: Range, b: Range): boolean => shared(a, b) > 0 && shared(a, b) * 2 >= Math.min(a.end - a.start, b.end - b.start);
+/** part 가 whole 의 절반 이상을 덮는가(0.5.1). 일 안의 짧은 군말만 짚은 것이면 아니다. */
+export const mostlyCovers = (part: Range, whole: Range): boolean => shared(part, whole) * 2 >= whole.end - whole.start;
+
 /** 글자 하나하나가 원문의 어디서 왔는지 아는 글. t 의 i 번째 글자는 원문 start[i] 에서 시작해 end[i] 앞에서 끝난다. */
 export interface Mapped { src: string; t: string; start: Uint32Array; end: Uint32Array }
 
@@ -139,6 +146,26 @@ const CUT = new RegExp([
   "(?<!\\s)\\s+(?=아\\s?맞다)",
 ].join("|"), "g");
 
+const LEAD = new RegExp(`^${CONN}(?=[\\s,])`);
+/** 맨 앞의 이음말('아 그리고')과 앞뒤의 부호·빈칸을 뺀 자리. */
+export function core(body: string, r: Range): Range {
+  const edge = /[\s,.·!?…。！？~"'“”‘’()]/;
+  let { start, end } = r;
+  while (start < end && edge.test(body[start]!)) start++;
+  const lead = LEAD.exec(body.slice(start, end));
+  if (lead) { start += lead[0].length; while (start < end && edge.test(body[start]!)) start++; }
+  while (end > start && edge.test(body[end - 1]!)) end--;
+  return start < end ? { start, end } : r;
+}
+/** 거의 같은 자리인가(0.5.1): 이음말·부호·빈칸만 다르거나, 서로 8할 이상 덮고 다른 글자가 여섯보다 적다. 같은 일을 조금 다르게 인용한 것이다. */
+export function nearlySame(body: string, a: Range, b: Range): boolean {
+  const x = core(body, a), y = core(body, b), both = shared(x, y);
+  if (x.start === y.start && x.end === y.end) return true;
+  if (both * 5 < Math.max(x.end - x.start, y.end - y.start) * 4) return false;
+  const count = (r: Range) => letters(body.slice(r.start, r.end)), mid = count({ start: Math.max(x.start, y.start), end: Math.min(x.end, y.end) });
+  return count(x) + count(y) - 2 * mid < 6;
+}
+
 function cutPieces(t: string, lines: Range[]): Range[] {
   const out: Range[] = [];
   for (const { start, end } of lines) {
@@ -161,11 +188,24 @@ export function pieces(body: string): Range[] {
 /** 뜻 있는 조각만. 둘 이상이면 PM 이 나눠야 하는 글이다. */
 export const askPieces = (body: string): Range[] => pieces(body).filter(p => !noise(body.slice(p.start, p.end)));
 
-/** 항목 자리에 덮이지 않은 말. 한 조각을 일부만 인용했으면 남은 글자가 6개 이상이고 시키는 말투나 물음일 때만 드러낸다(앞머리 감탄사 같은 자투리는 버린다). */
-export function uncovered(body: string, items: readonly Range[]): Range[] {
+const LEAD_ONLY = new RegExp(`^${CONN}(?=[\\s,]|$)`);
+/** 나눈 일에서 남은 말이 무엇을 말하는가(0.5.1): 이음말을 빼고 네 글자부터('단추 색이랑'). 시키는 말투가 있으면 그 앞에 대상이 있을 때만이다('로고 키워 줘'. '바꿔 주세요'만 남은 것은 아니다). */
+function leftover(s: string): boolean {
+  const t = bare(s).trim().replace(LEAD_ONLY, ""), ask = ASK.exec(t);
+  return ask ? letters(t.slice(0, ask.index)) >= 2 : letters(t) >= 4;
+}
+
+/** 덮이지 않은 말. lost 는 비서가 일로 나눴던 자리의 말이라 말투와 상관없이 답이 있어야 한다는 표시다. */
+export interface Uncovered extends Range { lost?: true }
+/**
+ * 항목 자리에 덮이지 않은 말. 한 조각을 일부만 인용했으면 남은 글자가 6개 이상이고 시키는 말투나 물음일 때만 드러낸다(앞머리 감탄사 같은 자투리는 버린다).
+ * drafted(0.5.1)는 PM 이 다시 나눠 물러난 비서의 일이 있던 자리다: 그 안에 남은 말('단추 색이랑')은 시키는 말투가 아니거나 짧아도 드러낸다(leftover). 말없이 사라지면 안 된다.
+ */
+export function uncovered(body: string, items: readonly Range[], drafted: readonly Range[] = []): Uncovered[] {
   const hit = new Uint8Array(body.length);
   for (const r of items) hit.fill(1, Math.max(0, r.start), Math.max(0, r.end));
-  const out: Range[] = [];
+  const out: Uncovered[] = [], enough = (r: Range) => letters(bare(body.slice(r.start, r.end))) >= 6;
+  const lostIn = (r: Range) => drafted.map(d => tidy(body, Math.max(d.start, r.start), Math.max(d.start, r.start, Math.min(d.end, r.end)))).find(l => leftover(body.slice(l.start, l.end)));
   for (const p of askPieces(body)) {
     let from = -1;
     for (let i = p.start; i <= p.end; i++) {
@@ -174,8 +214,9 @@ export function uncovered(body: string, items: readonly Range[]): Range[] {
       if (open || from < 0) continue;
       const whole = from === p.start && i === p.end;
       const r = whole ? p : tidy(body, from, i);
-      const text = body.slice(r.start, r.end);
-      if (whole || (letters(bare(text)) >= 6 && wantsAnswer(text))) out.push(r);
+      const asks = wantsAnswer(body.slice(r.start, r.end)) && (whole || enough(r)), lost = asks ? undefined : lostIn(r);
+      if (lost) out.push({ ...(whole ? r : lost), lost: true });
+      else if (whole || asks) out.push(r);
       from = -1;
     }
   }
@@ -202,6 +243,20 @@ export function quotePlaces(body: string, quote: string): Range[] {
 /** 인용의 자리 하나. 두 곳 이상이면 아직 덮이지 않은 첫 자리, 모두 덮였으면 첫 자리. 없으면 null. */
 export function findQuote(body: string, quote: string, covered: readonly Range[] = []): Range | null {
   const places = quotePlaces(body, quote);
+  return places.find(p => !covered.some(c => c.start < p.end && p.start < c.end)) ?? places[0] ?? null;
+}
+
+/** 0.5.1: 띄어쓰기나 부호만 다르게 옮긴 인용의 자리. 낱자와 숫자만 견준다. 덮이지 않은 첫 자리, 없으면 첫 자리, 못 찾으면 null. */
+export function findLoosely(body: string, quote: string, covered: readonly Range[] = []): Range | null {
+  const only = (s: string) => {
+    const f = fold(s), at: number[] = [];
+    let t = "";
+    for (let i = 0; i < f.t.length; i++) if (plain(f.t.charCodeAt(i)) || LETTER.test(f.t[i]!)) { t += f.t[i]; at.push(i); }
+    return { f, t, at };
+  };
+  const q = only(quote).t, b = only(body), places: Range[] = [];
+  if (!q) return null;
+  for (let i = b.t.indexOf(q); i >= 0; i = b.t.indexOf(q, i + q.length)) places.push(rangeOf(b.f, b.at[i]!, b.at[i + q.length - 1]! + 1));
   return places.find(p => !covered.some(c => c.start < p.end && p.start < c.end)) ?? places[0] ?? null;
 }
 

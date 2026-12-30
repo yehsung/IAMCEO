@@ -66,6 +66,7 @@ import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsR
 import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { noteAgentTools } from "./flows/checks.ts";
 import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
+import { glanceTasks, turnReader, withTasks } from "./flows/request-tasks.ts";
 import { requestItems, withItemCounts } from "./flows/text-checks.ts";
 import { checksBook } from "./checks/book.ts";
 import { SECRETARY_AI_WAIT_MS } from "./secretary-ai.ts";
@@ -83,6 +84,7 @@ import { githubRoutes } from "./routes/github.ts";
 import { changeRoutes } from "./routes/changes.ts";
 import { flowRoutes } from "./routes/flow.ts";
 import { agentBuildRoutes, buildQueueRoutes } from "./routes/build-queue.ts";
+import { VideoUploads, type VideoUploadOptions } from "./video-uploads.ts";
 import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
 import { siteBrowserRoutes, siteLoginRoutes } from "./routes/site-logins.ts";
@@ -115,6 +117,8 @@ export interface ServerContext {
   folderHome?: string;
   /** Isolated fake-clone tests need not depend on host disk availability. */
   githubFreeBytes?: (path: string) => Promise<number>;
+  /** 시험용: 큰 영상 받기의 남은 자리와 시계. */
+  videoUploads?: Pick<VideoUploadOptions, "freeBytes" | "now">;
   daemon?: () => { ready: boolean; buildId: string; version: string };
   loopMonitor?: LoopMonitor;
   /** B3 점검(GET /api/doctor)의 사실 모으기. 시험이 launchctl·디스크·로그인 기록 대신 넣는다. */
@@ -887,7 +891,7 @@ function serverHostStatus(ctx: ServerContext): HostStatusReader {
 /** 재는 값은 하나를 같이 쓴다: 홈의 카드·위젯·실시간 표시가 겹쳐 불러도 명령은 3초에 한 번이다. */
 interface GlanceServices { host: HostStatusReader; reader: GlanceReader; pusher: GlancePusher | null }
 
-function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, glance: GlanceServices, programs: ProgramServices, pairHttpsUrl: PairHttpsUrl = async () => null, refreshHosts: () => void = () => {}): Route[] {
+function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, glance: GlanceServices, programs: ProgramServices, videoUploads: VideoUploads, pairHttpsUrl: PairHttpsUrl = async () => null, refreshHosts: () => void = () => {}): Route[] {
   const { config, store, orch, bus } = ctx;
   /** 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가. */
   const secretaryAlways = (): boolean => orch.secretaryAlways ?? SECRETARY_ALWAYS;
@@ -1165,6 +1169,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         ...(appKnows(req.headers).login ? orch.siteLogins?.capability?.() : undefined) ?? { siteLogin: false, siteLoginView: false, webBrowserChoice: false },
         // 0.5.0: 앱에서 GitHub 계정 연결. 카드와 같은 판의 앱부터 켠다.
         githubConnect: appKnows(req.headers).login && !!orch.github,
+        // 큰 영상을 조각으로 받는다(POST /api/uploads/video, Attachment.scenes).
+        videoUploads: true,
       } };
       return Response.json(body);
     }),
@@ -1517,7 +1523,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     route("GET", "/api/projects/:id/requests", (_req, url, [id]) => {
       strictQuery(url, []);
       store.requireProject(id!);
-      const { open, closed } = secretaryBook(store).list(id!), counted = (r: OwnerRequest) => withItemCounts(store, r);
+      const { open, closed } = secretaryBook(store).list(id!), turns = turnReader(store), counted = (r: OwnerRequest) => withTasks(store, withItemCounts(store, r), turns);
       return Response.json({ open: open.map(counted), closed: closed.map(counted) } satisfies OwnerRequestList);
     }),
     // 0.3.5: 요청 하나의 항목 목록과 대표 글을 견준 결과. 검사가 on 이 아니면 비어 있다. 보관한 프로젝트도 읽는다.
@@ -1689,6 +1695,38 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       // 키 파일은 백업에 담지 않는다(server/backup.ts). 첨부로 들어오면 그 뒤 정기 백업이 통째로 실패하므로, 저장할 이름으로 보고 받지 않는다.
       if (/\.p8$/i.test(sanitizeName(file.name))) throw new ApiError(400, ERROR_CODES.upload_key_file.ko, "upload_key_file");
       return Response.json(store.createAttachment(await saveUpload(config.uploadsDir, file)));
+    }),
+    // 큰 영상(capabilities.videoUploads, server/video-uploads.ts). 조각마다 요청 하나라 요청 본문의 상한은 그대로다.
+    route("POST", "/api/uploads/video", async (req, url) => {
+      strictQuery(url, ["project", "target"]);
+      const projectId = url.searchParams.get("project");
+      if (projectId) await requireReachable(projectId, url.searchParams.get("target"));
+      const body = await parseBody(req, z.strictObject({ name: z.string().min(1).max(1000), type: z.string().max(200).optional(), size: z.number().int().positive() }));
+      return Response.json(await videoUploads.start(body), { status: 201 });
+    }),
+    route("GET", "/api/uploads/video/:id", async (_req, url, [id]) => {
+      strictQuery(url, []);
+      return Response.json(await videoUploads.status(id!));
+    }),
+    route("PUT", "/api/uploads/video/:id", async (req, url, [id]) => {
+      strictQuery(url, ["offset"]);
+      const offset = url.searchParams.get("offset") ?? "";
+      if (!/^\d{1,12}$/.test(offset)) throw new ApiError(400, "조회 조건이 잘못되었습니다", "invalid_query");
+      return Response.json(await videoUploads.write(id!, Number(offset), req));
+    }),
+    route("PUT", "/api/uploads/video/:id/scenes/:index", async (req, url, [id, index]) => {
+      strictQuery(url, []);
+      return Response.json(await videoUploads.sheet(id!, /^\d$/.test(index!) ? Number(index) : NaN, req));
+    }),
+    route("POST", "/api/uploads/video/:id/finish", async (req, url, [id]) => {
+      strictQuery(url, []);
+      const body = await parseBody(req, z.strictObject({ scenes: z.strictObject({ seconds: z.number().nonnegative().max(1e6), count: z.number().int().positive().max(1000) }).optional() }));
+      return Response.json(await videoUploads.finish(id!, body.scenes ?? null));
+    }),
+    route("DELETE", "/api/uploads/video/:id", async (_req, url, [id]) => {
+      strictQuery(url, []);
+      await videoUploads.cancel(id!);
+      return Response.json({ ok: true });
     }),
     route("POST", "/api/decisions/:id/answer", async (req, _url, [id]) => {
       store.requireDecision(id!);
@@ -2303,14 +2341,15 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   const stillAuthorized: StillAuthorized = req => grantIsCurrent(grants.get(req));
   const principalOf: PrincipalOf = req => grants.get(req)?.principal ?? null;
   // 0.3.4: 위젯·실시간 표시. 등록된 토큰이 없으면 타이머도 재기도 없다.
-  const hostStatus = serverHostStatus(ctx), glanceReader = new GlanceReader(store, hostStatus, now => readUsageLimits(store.db, now, { keepReset: true }));
+  const hostStatus = serverHostStatus(ctx), glanceReader = new GlanceReader(store, hostStatus, now => readUsageLimits(store.db, now, { keepReset: true }), projects => glanceTasks(store, projects));
   const glancePusher = ctx.push && ctx.glanceSender ? new GlancePusher({ subscriptions: new GlanceSubscriptions(store.db, ctx.glanceClock?.now), sender: ctx.glanceSender,
     work: () => glanceReader.work(), read: () => glanceReader.read(), serverId: () => ctx.push!.store.serverId,
     ready: () => ctx.daemon?.().ready !== false, ...ctx.glanceClock }) : null;
   // 0.4.0(S8·S9·S10): 켜 둔 프로그램과 미리 보기 문.
+  const videoUploads = new VideoUploads({ uploadsDir: config.uploadsDir, store, references: () => createStorageReferences(store, join(config.home, "inbox")), ...ctx.videoUploads });
   const programs = new ProgramServices(store, config, { port: () => boundPort, hosts: () => hosts, detect: () => detect(), wake: memberId => { void ctx.orch.pump?.(memberId); } }, ctx.programs);
   const routes = apiRoutes(ctx, () => reachableUrls(hosts, boundPort), pairing, monitor, tailnetField, stillAuthorized, principalOf,
-    { host: hostStatus, reader: glanceReader, pusher: glancePusher }, programs, () => tailnetHttps.pairingUrl(), () => syncHosts());
+    { host: hostStatus, reader: glanceReader, pusher: glancePusher }, programs, videoUploads, () => tailnetHttps.pairingUrl(), () => syncHosts());
   // 0.4.0: 알림에 보일 비서 글의 앞부분. iPhone 의 알림 확장이 이 일만의 열쇠로 읽는다.
   const noticePreview = ctx.push ? new NoticePreview(ctx.push.store, store, () => config.accessCode) : null;
   const pushHandler = ctx.push && noticePreview ? createPushHandler({ ...ctx.push, preview: noticePreview }) : null;
@@ -2939,6 +2978,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
         if (ownLogins) { await ownLogins.close().catch(() => undefined); if (ctx.cliLogins === ownLogins) ctx.cliLogins = undefined; }
         if (ownUpdates) { await ownUpdates.stop(); if (ctx.cliUpdates === ownUpdates) ctx.cliUpdates = undefined; }
         const programsClosed = programs.close().catch(() => undefined);
+        // 받던 영상은 이어 받을 수 없으므로 멈추고 지운다.
+        const uploadsClosed = videoUploads.close().catch(() => undefined);
         unsubscribe();
         // Queue notice before the close frame, including legacy and lite realtime sockets.
         closedEpochSockets ||= sockets.size > 0;
@@ -2957,6 +2998,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
         await (closedEpochSockets ? Promise.all([...requests]) : Promise.all(stopped));
         await glanceStopped;
         await programsClosed;
+        await uploadsClosed;
         // 남은 요청까지 끝난 뒤 모아 둔 접속 기록을 쓴다(DB 는 부르는 쪽이 이 뒤에 닫는다. 이미 닫혔으면 조용히 넘어간다).
         deviceKeys.flush();
         if (!ctx.loopMonitor) monitor.stop();

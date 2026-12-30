@@ -138,7 +138,9 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
       const value = entries.map((entry) => {
         const path = paths.get(entry.id);
         if (!path) throw new Error("Restored record references a missing attachment");
-        return { ...entry, path };
+        // 영상의 장면 그림도 첨부다. 없어진 그림은 그대로 둔다(영상은 있다).
+        const scenes = entry.scenes as { sheets?: { id: string; path: string }[] } | undefined;
+        return { ...entry, path, ...(Array.isArray(scenes?.sheets) ? { scenes: { ...scenes, sheets: scenes.sheets.map((sheet) => ({ ...sheet, path: paths.get(sheet.id) ?? sheet.path })) } } : {}) };
       });
       db.query(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(JSON.stringify(value), row.id);
     }

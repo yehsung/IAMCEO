@@ -385,13 +385,13 @@ export class WorkFolders {
   private async moveUnsent(item: UnsentAttachment): Promise<boolean> {
     const { db } = this.options.store;
     const row = db.transaction(() => attachmentSent(db, item.id) ? null
-      : db.query<{ id: string; name: string; mime: string; size: number; path: string; created_at: string }, [string]>("DELETE FROM attachments WHERE id = ? RETURNING id, name, mime, size, path, created_at").get(item.id)).immediate();
+      : db.query<{ id: string; name: string; mime: string; size: number; path: string; created_at: string; scenes_json: string | null }, [string]>("DELETE FROM attachments WHERE id = ? RETURNING id, name, mime, size, path, created_at, scenes_json").get(item.id)).immediate();
     if (!row) return false;
     const moved = await this.trash(item.dir);
     // 옮기기 전에 이미 첨부를 읽어 둔 요청이 그 사이 보냈으면 줄은 있어야 한다(없는 첨부를 가리키는 글은 백업이 거절한다).
     if (moved && !attachmentSent(db, item.id)) return true;
     if (moved) console.warn("[storage] 옮기는 사이 보낸 첨부가 있어 기록을 남겼습니다. 파일은 휴지통에 있습니다");
-    db.query("INSERT INTO attachments (id, name, mime, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(row.id, row.name, row.mime, row.size, row.path, row.created_at);
+    db.query("INSERT INTO attachments (id, name, mime, size, path, created_at, scenes_json) VALUES (?, ?, ?, ?, ?, ?, ?)").run(row.id, row.name, row.mime, row.size, row.path, row.created_at, row.scenes_json);
     return false;
   }
 

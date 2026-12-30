@@ -81,6 +81,32 @@ describe("일 상태", () => {
   });
 });
 
+describe("시킨 일이 여럿일 때(0.5.1)", () => {
+  const source = (working: string[], extra: Partial<Member>[] = []) => ({ projects: [project("p")], decisions: [] as Decision[],
+    members: working.map((id, i) => member(id, { status: "working", now: `읽는 중 ${id}`, nowAt: at(9 - i), ...extra[i] })) });
+  test("일하는 줄에는 시킨 일의 이름을 싣고, 모르면 지금 글 그대로다. 비밀값은 가린다", () => {
+    const { work } = summarizeWork({ ...source(["a", "b"]), tasks: { left: 2, byMember: new Map([["a", "me@example.com 으로 보내기"]]), counted: new Map([["a", "t1"], ["b", "t2"]]) } });
+    expect(work.items.map(item => item.doing)).toEqual([glanceLine("me@example.com 으로 보내기", 80), "읽는 중 b"]);
+    expect(work.items[0]!.doing).not.toContain("example.com");
+    expect("more" in work).toBe(false);
+  });
+  test("more 는 앞의 두 줄에 없는 남은 일이다. 시킨 일을 하는 줄만 빼고, 0 이면 싣지 않는다", () => {
+    const more = (left: number, counted: string[], given = source(["a", "b", "c"]), same = false) => summarizeWork({ ...given, tasks: { left, byMember: new Map(), counted: new Map(counted.map(id => [id, same ? "t1" : `t-${id}`])) } }).work.more;
+    expect([more(5, ["a", "b", "c"]), more(5, ["a", "c"]), more(5, []), more(2, ["a", "b"]), more(1, ["a", "b"]), more(0, [])]).toEqual([3, 4, 5, undefined, undefined, undefined]);
+    // 두 직원이 한 일을 함께 하면 보이는 일은 하나다.
+    expect([more(2, ["a", "b"], undefined, true), more(1, ["a", "b"], undefined, true)]).toEqual([1, undefined]);
+    // 답할 것과 막힘 줄은 빼지 않는다.
+    expect(more(3, ["a", "b"], { ...source(["a", "b"], [{ status: "blocked" }]), decisions: [decision("d1")] })).toBe(3);
+  });
+  test("하나만 시켰으면(tasks 없음) 예전과 같고, 실시간 표시에는 있을 때만 more 칸이 있다", () => {
+    const { work } = summarizeWork(source(["a"]));
+    expect(Object.keys(work)).toEqual(["working", "waiting", "blocked", "resting", "headline", "items"]);
+    const glance = (extra: object): Glance => ({ observedAt: at(1), limits: [], work: { ...work, ...extra },
+      host: { name: "Mac", cpuPct: null, memUsedBytes: null, memTotalBytes: 100, memPressure: null, diskFreeBytes: null, diskTotalBytes: null, battery: null } } as Glance);
+    expect([glanceActivityState(glance({ more: 3 })).more, "more" in glanceActivityState(glance({}))]).toEqual([3, false]);
+  });
+});
+
 describe("내보내는 글", () => {
   test("메일·경로·명령·비밀값·주소 속 열쇠를 싣지 않는다", () => {
     const cases: [string, string][] = [

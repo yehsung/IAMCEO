@@ -128,6 +128,8 @@ export interface ServerCapabilities {
     siteLoginView?: boolean;
     webBrowserChoice?: boolean;
     githubConnect?: boolean;
+    /** 큰 영상을 조각으로 나눠 올리기(/api/uploads/video, VideoUploadStatus, Attachment.scenes). 없으면(옛 서버, 404) 새 앱은 영상도 50MB 까지만 올린다. */
+    videoUploads?: boolean;
   };
 }
 

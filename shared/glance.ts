@@ -42,6 +42,8 @@ export interface GlanceWork {
   headline: string | null;
   /** 많아야 6. 답할 것 → 막힘 → 일하는 중, 그 안에서는 새것 먼저. 답할 것에 나온 직원은 다시 싣지 않는다. */
   items: GlanceItem[];
+  /** 0.5.1: 대표가 시킨 일 가운데 앞의 두 줄에 없는 남은 일 수. 일이 여럿인 요청이 하나도 없거나(하나씩만 시켰으면 요청이 여럿이어도) 0 이면 싣지 않는다. */
+  more?: number;
 }
 /** AI 계정 한도의 창 하나. 쓴 만큼(%)이고 소수일 수 있다. 초기화 시각을 모르면 null. */
 export interface GlanceLimit { usedPct: number; resetsAt: string | null; observedAt: string }
@@ -78,6 +80,8 @@ export interface GlanceActivityState {
   headline: string | null;
   /** 많아야 3. */
   items: GlanceActivityItem[];
+  /** 0.5.1: GlanceWork.more 그대로. 없으면 칸이 없다(다른 칸과 달리 null 로 싣지 않는다). */
+  more?: number;
 }
 
 function unixSeconds(iso: string): number | null {
@@ -99,6 +103,7 @@ export function glanceActivityState(glance: Glance): GlanceActivityState {
     headline: work.headline,
     items: work.items.slice(0, GLANCE_ACTIVITY_ITEM_LIMIT).map(item => ({ id: item.id, name: item.name, project: item.project, doing: item.doing,
       state: item.state, since: item.since === null ? null : unixSeconds(item.since) })),
+    ...(work.more ? { more: work.more } : {}),
   };
 }
 

@@ -95,7 +95,7 @@ final class MacPromisedFiles {
             if error != nil { throw MacAttachmentReadError.dropped }
             guard owns(url) else { throw MacAttachmentReadError.dropped }
             // Copy during AppKit's coordinated read. Async preparation never depends on a provider-owned URL.
-            if !Self.isImage(url) { try PhotoAttachment.validateSize(url) }
+            if !Self.isImage(url) { try PhotoAttachment.validateIntake(url) }
             files.append(try PhotoAttachmentFile.copy(from: url, filename: url.lastPathComponent))
         } catch { failure = error }
         completeIfReady()
@@ -216,8 +216,8 @@ enum MacAttachmentItem {
             guard url.isFileURL else { throw PhotoAttachmentError.unavailable }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            try PhotoAttachment.validateSize(url)
-            return [try PhotoAttachmentFile.copy(from: url, filename: url.lastPathComponent)]
+            try PhotoAttachment.validateIntake(url)
+            return [try await PhotoAttachmentFile.copied(from: url)]
         case .image(let data):
             return [try await Task.detached(priority: .userInitiated) {
                 try PhotoAttachment.prepare(data: data, date: date, index: index)
@@ -232,7 +232,7 @@ enum MacAttachmentItem {
                             prepared.append(try PhotoAttachment.prepare(source: source.url, video: false, date: date,
                                                                         index: index + prepared.count))
                         } else {
-                            try PhotoAttachment.validateSize(source.url)
+                            try PhotoAttachment.validateIntake(source.url)
                             prepared.append(try PhotoAttachmentFile.copy(from: source.url, filename: source.url.lastPathComponent))
                         }
                     }

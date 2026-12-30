@@ -1,6 +1,7 @@
 // 0.3.5 자동 검사 T13: 지켜보기(watch)는 아무것도 막지 않고 대표·비서에게 보이는 것이 0.3.4 와 같다. 검사가 스스로 고장 나도 보고는 저장된다
 // (.pumasi/checks-035/SPEC-0.3.5.md 1-2·1-3). 틀은 tests/checks-fixture.ts. 대표 글은 지어낸 문장이다.
 import { describe, expect, spyOn, test } from "bun:test";
+import type { OwnerRequest } from "../shared/types.ts";
 import { assigned, checksOn, itemOf, MOVE, news, ok, posts, reports, requested, SPEED, TWO } from "./checks-fixture.ts";
 import { httpApi } from "./secretary-fixture.ts";
 
@@ -8,7 +9,7 @@ const SLOW = 30_000;
 const DONE = { kind: "완료", title: "첫 화면을 고쳤습니다" };
 
 describe("T13 지켜보기", () => {
-  test("팀장·PM 의 완료를 막지 않고 check_runs 에만 적으며, 비서 소식과 앱의 응답은 끈 때와 같다", async () => {
+  test("팀장·PM 의 완료를 막지 않고 check_runs 에만 적으며, 비서 소식은 끈 때와 같다. 앱의 응답에는 시킨 일(tasks)만 더해진다", async () => {
     /** 같은 일을 하고 비서 소식과 앱이 읽는 요청을 돌려준다(번호와 시각은 지운다). */
     const run = async (items: "off" | "watch") => {
       const t = await checksOn({ items }), api = await httpApi(t);
@@ -18,13 +19,18 @@ describe("T13 지켜보기", () => {
       await ok(t.call(t.pm, "owner_notify", { kind: "알림", title: "속도부터 고쳤습니다", request_id: request.id, urgent: true }));
       const mid = await (await api("GET", `/api/projects/${t.project.id}/requests`)).json();
       await ok(t.call(t.pm, "owner_notify", { ...DONE, request_id: request.id }));
-      const views = [mid, await (await api("GET", `/api/projects/${t.project.id}/requests`)).json(), await (await api("GET", `/api/projects/${t.project.id}/requests/${request.id}/items`)).json()];
+      const views: { open?: OwnerRequest[]; closed?: OwnerRequest[] }[] = [mid, await (await api("GET", `/api/projects/${t.project.id}/requests`)).json(), await (await api("GET", `/api/projects/${t.project.id}/requests/${request.id}/items`)).json()];
+      // 0.5.1: 시킨 일은 watch 에서도 앱에 싣는다(보이기만 하고 막지 않는다).
+      const listed = views.flatMap(v => [...(v.open ?? []), ...(v.closed ?? [])]), tasks = listed.map(r => r.tasks?.map(x => `${x.text}:${x.state}`));
+      for (const r of listed) { delete r.tasks; delete r.tasksRest; }
       const plain = (x: unknown) => JSON.stringify(x).replace(/\b(rq|msg|dl|m|p|prj|mem|run)_[A-Za-z0-9_-]+/g, "$1_").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "시각");
-      return { t, request, news: plain(news(t)), views: plain(views) };
+      return { t, request, tasks, news: plain(news(t)), views: plain(views) };
     };
     const off = await run("off"), watch = await run("watch");
     expect(watch.news).toBe(off.news);
     expect(watch.views).toBe(off.views);
+    const open = [`${SPEED.text}:open`, `${MOVE.text}:open`];
+    expect([off.tasks, watch.tasks]).toEqual([[undefined, undefined], [open, open]]);
     const { t, request } = watch;
     expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("done");
     expect(t.book.runs(t.project.id).map(r => [r.mode, r.place, r.result, r.code])).toEqual(expect.arrayContaining([["watch", "post", "returned", "items_unanswered"], ["watch", "owner_notify", "returned", "items_left"]]));

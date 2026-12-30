@@ -20,7 +20,7 @@ describe("T12 도구 모양", () => {
     expect(t.book.hasCheckTools(t.pm.id)).toBe(false);
 
     const tools = await api.tools(t.worker);
-    expect(props(tools, "post").slice(-2)).toEqual(["results", "owner_words"]);
+    expect(props(tools, "post").slice(-3)).toEqual(["results", "owner_words", "wait"]);
     expect(t.book.hasCheckTools(t.worker.id)).toBe(true);
     const before = posts(t).length;
     expect(await refused(api.call(t.worker, "post", { ...DONE, title: "다시 고쳤습니다" }))).toContain("맡은 항목에 답이 없습니다");
@@ -84,8 +84,8 @@ describe("T12 도구 모양", () => {
     const t = await checksOn({ shaped: false }), api = await agentApi(t);
     const { request } = await requested(t, TWO);
     const tools = await api.tools(t.pm);
-    // 바로 말 전하기의 amends 는 항목 뒤에 붙는다(server/interject.ts).
-    expect(props(tools, "team_assign").slice(-2)).toEqual(["items", "amends"]);
+    // 바로 말 전하기의 amends 는 항목 뒤에, 적어 둔 지시의 when 은 맨 뒤에 붙는다(server/interject.ts, waits.ts).
+    expect(props(tools, "team_assign").slice(-3)).toEqual(["items", "amends", "when"]);
     for (const name of ["team_resume", "team_add"]) expect(props(tools, name).at(-1)).toBe("items");
     expect(props(tools, "owner_notify").at(-1)).toBe("results");
     expect(props(tools, "request_items")).toEqual(["request_id", "split", "settle", "not_ask", "wait", "keep", "unkeep"]);

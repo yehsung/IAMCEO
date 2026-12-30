@@ -66,6 +66,7 @@ import { exportProjectZip, removeDeletedProjectFiles } from "./lifecycle/project
 import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsResult, SecretaryAiSwitchResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult, WorktreeOutputs } from "../shared/types.ts";
 import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { noteAgentTools } from "./flows/checks.ts";
+import { noteWaitTool } from "./waits.ts";
 import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
 import { glanceTasks, turnReader, withTasks } from "./flows/request-tasks.ts";
 import { requestItems, withItemCounts } from "./flows/text-checks.ts";
@@ -2001,6 +2002,7 @@ function agentRoutes({ store, orch }: ServerContext, member: Member): Route[] {
       const tools = await orch.listAgentTools(member);
       // 0.3.5: 이 세션이 어떤 모양의 도구를 받아 갔는지 적는다. 항목에 답할 칸이 없는 옛 도구를 든 세션의 보고는 돌려보내지 않는다.
       noteAgentTools(store, member, tools);
+      noteWaitTool(store, member, tools);
       return Response.json(tools);
     }),
     route("POST", "/agent/tool", async (req) => {

@@ -81,6 +81,7 @@ enum ServerTextCatalog {
         case "chat.request_amend_record.title": return String(localized: "server.text.chat.request_amend_record.title", defaultValue: "비서 요청 덧붙임")
         case "chat.secretary_choices_fallback": return String(localized: "server.text.chat.secretary_choices_fallback", defaultValue: "고를 것: {choices}")
         case "opener.stuck": return String(localized: "server.text.opener.stuck", defaultValue: "'{title}' 일이 {n}번 막혔어요. 다른 방법을 찾아보라고 할까요?")
+        case "digest.stalled_work": return String(localized: "server.text.digest.stalled_work", defaultValue: "{request}: {elapsed}째 멈춰 있습니다. PM에게 알렸지만 아직 다시 시작하지 않았습니다")
         case "opener.quiet": return String(localized: "server.text.opener.quiet", defaultValue: "'{title}' 일이 {n}시간째 소식이 없어요. 어디까지 됐는지 PM에게 물어볼까요?")
         case "opener.unmerged": return String(localized: "server.text.opener.unmerged", defaultValue: "'{title}' 일은 다 만들었는데 아직 프로젝트에 합치지 않았어요. 지금 합칠까요?")
         case "opener.repeat": return String(localized: "server.text.opener.repeat", defaultValue: "'{title}' 부탁을 요즘 {n}번 하셨어요. {when}에 제가 알아서 하도록 예약해 둘까요?")

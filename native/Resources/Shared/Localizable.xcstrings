@@ -46945,6 +46945,23 @@
         }
       }
     },
+    "server.text.digest.stalled_work" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{request}: stalled for {elapsed}. The PM was told but has not restarted it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{request}: {elapsed}째 멈춰 있습니다. PM에게 알렸지만 아직 다시 시작하지 않았습니다"
+          }
+        }
+      }
+    },
     "server.text.opener.quiet" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

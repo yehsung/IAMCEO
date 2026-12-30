@@ -705,6 +705,8 @@ describe("영어 문장의 쓸모", () => {
       "server/suggestions.ts",
       // 0.4.0 비서 없던 때에서 옮겨 온 프로젝트의 첫 인사.
       "server/secretary-adopt.ts",
+      // 0.5.1 PM 에게 알려도 그대로인 멈춘 일.
+      "server/waits.ts",
       // 0.5.0 비서의 AI 를 잠시 바꾸기.
       "server/secretary-switch.ts",
       // 0.5.0 비서 AI 자동 전환의 비서 글과 카드 선택지.

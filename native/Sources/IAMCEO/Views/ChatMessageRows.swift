@@ -32,16 +32,18 @@ struct ChatMessageRow: View {
     var joinsAbove = false
     /// 0.3.4: 내 글 가운데 가장 최근 글. iPhone 비서 칸은 이 글(과 문제가 있는 글)에만 전달 상태를 단다.
     var latestMine = true
+    /// 0.5.1: 이 글에 답장할 수 있다(ChatThread 가 정한다).
+    var answerable = false
     var body: some View {
         if message.mine {
             if requestCards.isEmpty {
                 ChatMineRow(message: message, isLatestProblem: isLatestProblem, showsTarget: showsTarget, hidesWaits: hidesWaits,
-                            secretaryThread: secretaryThread, latestMine: latestMine, highlighted: highlighted)
+                            secretaryThread: secretaryThread, latestMine: latestMine, highlighted: highlighted, answerable: answerable)
             } else {
                 // 비서가 따로 답하지 않은 요청: 요청을 만든 대표 글 아래에 붙인다.
                 VStack(alignment: .leading, spacing: 6) {
                     ChatMineRow(message: message, isLatestProblem: isLatestProblem, showsTarget: showsTarget, hidesWaits: hidesWaits,
-                                secretaryThread: secretaryThread, latestMine: latestMine, highlighted: highlighted)
+                                secretaryThread: secretaryThread, latestMine: latestMine, highlighted: highlighted, answerable: answerable)
                     ForEach(requestCards) { RequestProgressCard(request: $0) }
                 }
             }
@@ -58,7 +60,7 @@ struct ChatMessageRow: View {
             }
         } else if bubble {
             ChatSecretaryRow(message: message, groupEnd: groupEnd, joinsAbove: joinsAbove, requestCards: requestCards, showsDecisionCard: showsDecisionCard,
-                             highlighted: highlighted)
+                             highlighted: highlighted, answerable: answerable)
         } else {
             ChatReportRow(message: message)
         }
@@ -79,7 +81,10 @@ struct ChatMineRow: View {
     var latestMine = true
     /// 글로 가기 강조. 메신저 모양이면 말풍선에 그린다(그 밖은 행 테두리).
     var highlighted = false
+    /// 0.5.1: 메뉴에 '답장'을 둔다.
+    var answerable = false
     @Environment(\.chatLook) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var explaining = false
     @State private var resending = false
     @State private var resendError: String?
@@ -162,7 +167,35 @@ struct ChatMineRow: View {
     /// Web .th-mine: gap 8, padding 10 15 11.
     private var bubble: some View {
         let shape = messenger ? ChatBubbleShape.messenger : ChatBubbleShape.shape
-        return VStack(alignment: .leading, spacing: 8) {
+        return Group {
+            // 0.5.1: 답장이면 원글을 위에 얹는다. 답장이 아닌 글은 예전 배치 그대로다.
+            if let quote = message.quote {
+                ChatReplyStack {
+                    ChatReplyHead(quote: quote)
+                    ChatReplyRule()
+                    said
+                }
+            } else {
+                said
+            }
+        }
+        .foregroundStyle(CE.palette.onOwnerBubble)
+        .tint(ChatPalette.bubbleLink)
+        .padding(.horizontal, CESpace.scaled(messenger ? look.paddingHorizontal : 15))
+        .padding(.top, CESpace.scaled(messenger ? look.paddingTop : 10)).padding(.bottom, CESpace.scaled(messenger ? look.paddingBottom : 11))
+        .frame(maxWidth: CE.style.bubble == .flat ? .infinity : nil, alignment: .leading)
+        .background(messenger ? store.secretaryCharacter?.bubble ?? ChatPalette.bubble : ChatPalette.bubble, in: shape)
+        .overlay { if !messenger || (CE.style.bubble == .outline && !highlighted) { ChatOwnerBubbleEdge(shape: shape) } else if highlighted { shape.strokeBorder(CE.accent, lineWidth: 2).allowsHitTesting(false) } }
+        .background { if !messenger, CE.style.elevation == .shadow { shape.fill(ChatPalette.bubble).shadow(color: CE.shadow.opacity(CE.style.dark ? 0.4 : 0.14), radius: 8, y: 3) } }
+        .chatMessageMenu(message, reply: replyAction)
+        .messengerMenu(message, text: message.body, shape: shape, active: messenger, reply: replyAction)
+    }
+    private var replyAction: (() -> Void)? {
+        answerable ? { ChatReply.pick(message, store: store, router: router, reduceMotion: reduceMotion) } : nil
+    }
+    /// 받는 이, 쓴 글, 첨부.
+    private var said: some View {
+        VStack(alignment: .leading, spacing: 8) {
             if let targetName {
                 Text("\(targetName)에게").font(ChatFont.bubbleTo).foregroundStyle(ChatPalette.bubbleTo).lineLimit(1)
             }
@@ -175,19 +208,9 @@ struct ChatMineRow: View {
                 }
             }
             if !message.attachments.isEmpty {
-                ChatAttachments(items: message.attachments, onBubble: true)
+                ChatAttachments(items: message.attachments, onBubble: true, reply: replyAction)
             }
         }
-        .foregroundStyle(CE.palette.onOwnerBubble)
-        .tint(ChatPalette.bubbleLink)
-        .padding(.horizontal, CESpace.scaled(messenger ? look.paddingHorizontal : 15))
-        .padding(.top, CESpace.scaled(messenger ? look.paddingTop : 10)).padding(.bottom, CESpace.scaled(messenger ? look.paddingBottom : 11))
-        .frame(maxWidth: CE.style.bubble == .flat ? .infinity : nil, alignment: .leading)
-        .background(messenger ? store.secretaryCharacter?.bubble ?? ChatPalette.bubble : ChatPalette.bubble, in: shape)
-        .overlay { if !messenger || (CE.style.bubble == .outline && !highlighted) { ChatOwnerBubbleEdge(shape: shape) } else if highlighted { shape.strokeBorder(CE.accent, lineWidth: 2).allowsHitTesting(false) } }
-        .background { if !messenger, CE.style.elevation == .shadow { shape.fill(ChatPalette.bubble).shadow(color: CE.shadow.opacity(CE.style.dark ? 0.4 : 0.14), radius: 8, y: 3) } }
-        .chatMessageMenu(message)
-        .messengerMenu(message, text: message.body, shape: shape, active: messenger)
     }
 
     /// Web .th-foot: 12.5 / 1.4 in ink-2, column gap 8, 4 in from the bubble's edge; the time's tooltip is the full date.

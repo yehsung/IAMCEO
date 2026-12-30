@@ -209,9 +209,11 @@ enum ChatFont {
 extension View {
     /// Mac: right-click a bubble or card to copy its text without drag-selecting a long report; the full date is
     /// the last (inert) line. iPhone keeps the text's own long-press selection.
-    @ViewBuilder func chatMessageMenu(_ message: Message) -> some View {
+    /// `reply`: 이 글에 답장한다. 답장할 수 없는 글이면 nil 이고 메뉴는 예전 그대로다.
+    @ViewBuilder func chatMessageMenu(_ message: Message, reply: (() -> Void)? = nil) -> some View {
         #if os(macOS)
-        self.contextMenu {
+        self.overlay { if let reply { ReplyOverText(reply: reply) } }.contextMenu {
+            if let reply { Button("답장", action: reply) }
             if !message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("본문 복사") { copyToPasteboard(message.body) }
             }
@@ -228,10 +230,10 @@ extension View {
         #endif
     }
 
-    /// 0.3.4: iPhone 비서 대화의 말풍선을 길게 누르면 시스템 메뉴(복사·공유·보낸 때). 말풍선 모양 그대로 떠오른다.
-    @ViewBuilder func messengerMenu<S: Shape>(_ message: Message, text: String, shape: S, active: Bool) -> some View {
+    /// 0.3.4: iPhone 비서 대화의 말풍선을 길게 누르면 시스템 메뉴(답장·복사·공유·보낸 때). 말풍선 모양 그대로 떠오른다.
+    @ViewBuilder func messengerMenu<S: Shape>(_ message: Message, text: String, shape: S, active: Bool, reply: (() -> Void)? = nil) -> some View {
         #if os(iOS)
-        if active { modifier(MessengerMenu(message: message, text: text, shape: shape)) } else { self }
+        if active { modifier(MessengerMenu(message: message, text: text, shape: shape, reply: reply)) } else { self }
         #else
         self
         #endif
@@ -255,6 +257,7 @@ private struct MessengerMenu<S: Shape>: ViewModifier {
     let message: Message
     let text: String
     let shape: S
+    let reply: (() -> Void)?
     @State private var selecting = false
     func body(content: Content) -> some View {
         content.contentShape(.contextMenuPreview, shape).contextMenu {
@@ -268,6 +271,7 @@ private struct MessengerMenu<S: Shape>: ViewModifier {
         }
     }
     @ViewBuilder private var actions: some View {
+        if let reply { Button(action: reply) { Label("답장", systemImage: "arrowshape.turn.up.left") } }
         if !text.isEmpty {
             Button { copyToPasteboard(text) } label: { Label("복사", systemImage: "doc.on.doc") }
             // 말풍선의 길게 누르기는 이 메뉴가 쓴다. 한 부분만 고르려면 고를 수 있는 글로 따로 연다.
@@ -307,9 +311,11 @@ private struct SelectableText: UIViewRepresentable {
 struct ChatAttachments: View {
     let items: [Attachment]
     var onBubble = false
+    /// 0.5.1: 이 첨부가 붙은 글에 답장한다. 첨부의 메뉴가 말풍선의 메뉴보다 먼저 열려 여기에도 둔다. 답장할 수 없는 자리면 nil 이고 메뉴는 예전 그대로다.
+    var reply: (() -> Void)?
     var body: some View {
         TeamWrapLayout(spacing: 8, lineSpacing: 8) {
-            ForEach(items) { ChatAttachmentItem(attachment: $0, onBubble: onBubble) }
+            ForEach(items) { ChatAttachmentItem(attachment: $0, onBubble: onBubble, reply: reply) }
         }
     }
 }
@@ -320,6 +326,7 @@ private struct ChatAttachmentItem: View {
     @Environment(AppStore.self) private var store
     let attachment: Attachment
     var onBubble = false
+    var reply: (() -> Void)?
     @State private var data: Data?
     @State private var fileURL: URL?
     /// 받아 둔 원본. 공용 캐시가 같은 첨부를 다시 내려받지 않게 하고, 놓으면 임시 파일도 지워진다.
@@ -347,6 +354,10 @@ private struct ChatAttachmentItem: View {
         .originalFailureAlert($originalFailure)
         .closesForNotification { quickLook = nil; originalFailure = nil }
         .task(id: attachment.id) { if attachment.isImage { await load() } }
+    }
+
+    @ViewBuilder private var replyButton: some View {
+        if let reply { Button("답장", action: reply) }
     }
 
     // MARK: Image (web .atv-thumb)
@@ -396,6 +407,7 @@ private struct ChatAttachmentItem: View {
         .help(fileURL == nil && image == nil ? displayName : String(localized: "\(displayName) · 크게 보기"))
         .accessibilityLabel(fileURL == nil && image == nil ? "\(displayName) 불러오기" : "\(displayName) 크게 보기")
         .contextMenu {
+            replyButton
             if let fileURL {
                 Button("크게 보기") { quickLook = fileURL }
                 ShareLink("공유·저장", item: fileURL)
@@ -441,6 +453,7 @@ private struct ChatAttachmentItem: View {
             .accessibilityLabel("\(displayName) 열기")
             .accessibilityValue(sizeText)
             .contextMenu {
+                replyButton
                 Button("열기") { openFile() }
                 if isTextual {
                     Button(showText ? "텍스트 접기" : "텍스트 보기") {
@@ -516,7 +529,7 @@ extension View {
 }
 
 /// The server's file kind for an attachment's icon (images are drawn as thumbnails, so never asked here).
-private func chatAttachmentKind(_ attachment: Attachment) -> String {
+func chatAttachmentKind(_ attachment: Attachment) -> String {
     let ext = (attachment.name as NSString).pathExtension.lowercased()
     let mime = attachment.mime.lowercased()
     if ["md", "markdown"].contains(ext) { return "document" }

@@ -600,6 +600,8 @@ struct SendMessageRequest: Encodable, Sendable {
     let targetMemberId: String?
     let attachmentIds: [String]
     var contextFileId: String? = nil
+    /// 0.5.1: 답장한 원글. 답장이 아니면 싣지 않는다.
+    var replyToMessageId: String? = nil
 }
 struct AnswerRequest: Encodable, Sendable {
     let choice: String?

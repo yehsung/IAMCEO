@@ -187,6 +187,12 @@ export function hasRecallCuts(db: Database): boolean {
   if (!cutColumn.has(db) && hasColumn(db, "messages", "recall_cuts_json")) cutColumn.add(db);
   return cutColumn.has(db);
 }
+const quoteColumn = new WeakSet<Database>();
+/** 0.5.1: 대표가 답장한 원글을 적는 칸(messages.quote_message_id)이 있는가. 있음만 기억한다. */
+export function hasMessageQuotes(db: Database): boolean {
+  if (!quoteColumn.has(db) && hasColumn(db, "messages", "quote_message_id")) quoteColumn.add(db);
+  return quoteColumn.has(db);
+}
 function hasTable(db: Database, table: string): boolean {
   return db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== null;
 }

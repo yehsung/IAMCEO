@@ -293,6 +293,8 @@ export const ERROR_CODES = {
   report_already_corrected: { ko: "이미 정정된 보고입니다. 최신 보고를 정정하세요", en: "This report was already corrected. Correct the latest one" },
   report_source_conflict: { ko: "이미 기록된 보고 출처가 다릅니다", en: "A different report source is already recorded" },
   correction_target_mismatch: { ko: "정정 대상이 서로 다릅니다", en: "The correction targets don't match" },
+  // 0.5.1 답장: 고른 글이 없거나, 이 프로젝트의 대화 글이 아니다. 보낸 글은 만들어지지 않는다.
+  reply_unavailable: { ko: "답장하려던 글을 찾을 수 없습니다", en: "The message you're replying to can't be found" },
   // ---- 자료·첨부(F) ----
   file_not_found: { ko: "자료를 찾을 수 없습니다", en: "File not found" },
   file_other_project: { ko: "이 프로젝트의 자료가 아닙니다", en: "This file isn't in this project" },

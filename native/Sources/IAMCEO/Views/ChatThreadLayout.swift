@@ -30,6 +30,12 @@ enum ChatThreadLayout {
         }
     }
 
+    /// 0.5.1: 이 행이 화면 안에 다 보이는가(반올림으로 생기는 1pt 는 봐준다).
+    static func showsWhole(_ frame: CGRect?, viewportHeight: CGFloat) -> Bool {
+        guard let frame, frame.height > 0, viewportHeight > 0 else { return false }
+        return frame.minY >= -1 && frame.maxY <= viewportHeight + 1
+    }
+
     /// 0.3.2: 맨 아래에 붙어 있다는데 마지막 글이 보이지 않는가(붙어 있을 때만 부른다). 옛 글에 멈췄거나 답 줄만 떠 있는 화면이다
     /// (답 줄과 아래 여백은 100pt 안쪽이라 붙어 있으면 마지막 글이 늘 함께 보인다).
     static func lostLatest(frames: [String: CGRect], viewportHeight: CGFloat, lastRow: String?) -> Bool {

@@ -130,6 +130,8 @@ export interface ServerCapabilities {
     githubConnect?: boolean;
     /** 큰 영상을 조각으로 나눠 올리기(/api/uploads/video, VideoUploadStatus, Attachment.scenes). 없으면(옛 서버, 404) 새 앱은 영상도 50MB 까지만 올린다. */
     videoUploads?: boolean;
+    /** 0.5.1: 대화의 글 하나를 골라 답장하기(SendMessageReq.replyToMessageId, Message.quote). 없으면(옛 서버) 새 앱은 '답장' 메뉴를 숨긴다: 옛 서버는 그 칸을 조용히 버린다. */
+    messageReplies?: boolean;
   };
 }
 

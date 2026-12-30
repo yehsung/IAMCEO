@@ -194,31 +194,22 @@ struct ChatSecretaryRow: View {
     var showsDecisionCard = true
     /// 글로 가기('답 보기'·'결과 보기'·'원문 보기')의 강조. 행 전체가 아니라 말풍선 모양에 그린다(칸 전체 폭·시각 글자를 덮지 않게).
     var highlighted = false
+    /// 0.5.1: 메뉴에 '답장'을 둔다. 나뉜 말풍선 어느 것에서 골라도 이 글 전체에 대한 답장이다.
+    var answerable = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 말풍선에 넣을 글(제목·본문). 자동 보고 머리('(자동) ')는 떼고, 본문이 제목과 같으면 한 번만.
     /// `card`: 바로 아래에 그릴 결재 카드. 그 카드의 제목과 똑같은 말풍선은 뺀다(같은 제목을 두 번 읽지 않게). 비서가 덧붙인 말은 그대로 둔다.
     nonisolated static func parts(_ message: Message, card: Decision? = nil) -> [String] {
-        func clean(_ value: String) -> String {
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            return (trimmed.hasPrefix("(자동) ") ? String(trimmed.dropFirst(5)) : trimmed).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let title = clean(message.title)
-        var body = clean(message.body)
-        // 서버는 빠른 답(choices)의 이름이 질문에 없으면 옛 앱(0.2.13)을 위해 본문 끝에 '고를 것: A · B' 한 줄을 붙인다
-        // (chat.secretary_choices_fallback). 새 앱은 같은 것을 단추로 보이므로 그 줄을 숨긴다.
-        if let choices = message.choices, !choices.isEmpty {
-            let kept = body.components(separatedBy: "\n").filter { line in
-                let t = line.trimmingCharacters(in: .whitespaces)
-                return !(t.hasPrefix("고를 것: ") || t.hasPrefix("Options: "))
-            }
-            body = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        let title = ChatReplyText.withoutAutoMark(message.title)
+        var body = ChatReplyText.withoutAutoMark(message.body)
+        if let choices = message.choices, !choices.isEmpty { body = ChatReplyText.withoutChoicesLine(body) }
         var out: [String] = []
         if !title.isEmpty { out.append(title) }
         if !body.isEmpty && body != title { out.append(body) }
         // 완료·막힘 표시는 첫 말풍선에 붙으므로 그 글은 빼지 않는다.
         guard let card, mark(message.kind) == nil else { return out }
-        let asked = plainOneLine(clean(card.title))
+        let asked = plainOneLine(ChatReplyText.withoutAutoMark(card.title))
         return asked.isEmpty ? out : out.filter { plainOneLine($0) != asked }
     }
 
@@ -258,7 +249,9 @@ struct ChatSecretaryRow: View {
                     .layoutProbe("secretary.bubble.\(index)")
             }
             if !message.attachments.isEmpty {
-                ChatAttachments(items: message.attachments).padding(.top, 2).modifier(ChatUnfoldFollower(order: parts.count))
+                ChatAttachments(items: message.attachments, reply: replyAction).padding(.top, 2)
+                    // 말풍선이 없는 글(사진만 보냄)이면 글로 가기 강조를 그릴 자리가 여기뿐이다.
+                    .overlay { if parts.isEmpty, inline == nil { highlightRing } }.modifier(ChatUnfoldFollower(order: parts.count))
             }
             chips(showsCard: inline != nil)
             // 0.5.0: 비서가 쓰는 AI 가 바뀌었다는 글의 버튼.
@@ -328,7 +321,7 @@ struct ChatSecretaryRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(ChatReceivedSurface())
                 .overlay { highlightRing }
-                .chatMessageMenu(message)
+                .chatMessageMenu(message, reply: replyAction)
                 .frame(maxWidth: 720, alignment: .leading)
         } else {
             ChatBubbleWidth(fraction: ChatBubbleMetrics.phoneFraction, cap: look.maxWidth) {
@@ -337,11 +330,15 @@ struct ChatSecretaryRow: View {
                     .modifier(ChatReceivedSurface(joinsAbove: joinsAbove, joinsBelow: joinsBelow))
                     .modifier(ChatBubbleUnfold(part: .plate, active: leads))
                     .overlay { highlightRing }
-                    .chatMessageMenu(message)
-                    .messengerMenu(message, text: piece.whole, shape: ChatReceivedBubbleShape.joined(above: joinsAbove, below: joinsBelow, look: look), active: look.messenger)
+                    .chatMessageMenu(message, reply: replyAction)
+                    .messengerMenu(message, text: piece.whole, shape: ChatReceivedBubbleShape.joined(above: joinsAbove, below: joinsBelow, look: look), active: look.messenger, reply: replyAction)
                     .layoutProbe("secretary.bubble.surface")
             }
         }
+    }
+
+    private var replyAction: (() -> Void)? {
+        answerable ? { ChatReply.pick(message, store: store, router: router, reduceMotion: reduceMotion) } : nil
     }
 
     /// 글로 가기 강조(다른 행의 행 테두리와 같은 2pt accent). 말풍선 모양 그대로.
@@ -473,7 +470,9 @@ struct SecretaryReceiptExplanation: View {
     static func blockReason(store: AppStore, target: String?) -> String? {
         let drafts = store.drafts
         let key = DraftStore.key(project: store.selectedProjectID, target: target)
-        if !drafts.text(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.files(for: key).isEmpty {
+        if !drafts.text(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.files(for: key).isEmpty
+            // 다른 글에 답장하려던 중이면 단추의 글이 그 답장으로 나간다.
+            || ChatReply.shown(in: store, key: key) != nil {
             return String(localized: "입력칸에 쓰던 글이 있습니다. 그 글을 보내거나 지운 뒤 누르세요.")
         }
         // 입력칸의 보내기 막힘(ComposerBar.sendBlockReason)과 같은 까닭·같은 말. 글이 비었다는 까닭만 뺀다(보낼 글은 단추의 글).
@@ -633,7 +632,8 @@ struct ChatQuickReplies: View {
         let key = DraftStore.key(project: store.selectedProjectID, target: router.chatTarget)
         guard !drafts.hasContent(for: key) else { return nil }
         // 0.5.0: 한 항목에 답을 쓰려는 중이다.
-        guard store.itemReplies.marks[key] == nil else { return nil }
+        // 0.5.1: 다른 글에 답장을 쓰려는 중이어도 같다.
+        guard store.itemReplies.marks[key] == nil, ChatReply.shown(in: store, key: key) == nil else { return nil }
         // 0.5.0: 어느 AI 로 답할지 묻는 동안은 그 버튼만 둔다(한 번에 하나만 묻는다).
         if store.secretaryAiSwitch?.state == .asking { return nil }
         let ids = store.secretaryMemberIDs, members = store.members

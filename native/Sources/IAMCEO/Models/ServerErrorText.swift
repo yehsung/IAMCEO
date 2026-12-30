@@ -263,6 +263,7 @@ enum ServerErrorText {
         "report_already_corrected": (ko: "이미 정정된 보고입니다. 최신 보고를 정정하세요", en: "This report was already corrected. Correct the latest one"),
         "report_source_conflict": (ko: "이미 기록된 보고 출처가 다릅니다", en: "A different report source is already recorded"),
         "correction_target_mismatch": (ko: "정정 대상이 서로 다릅니다", en: "The correction targets don't match"),
+        "reply_unavailable": (ko: "답장하려던 글을 찾을 수 없습니다", en: "The message you're replying to can't be found"),
         "file_not_found": (ko: "자료를 찾을 수 없습니다", en: "File not found"),
         "file_other_project": (ko: "이 프로젝트의 자료가 아닙니다", en: "This file isn't in this project"),
         "file_source_missing": (ko: "원본을 찾을 수 없습니다", en: "The original can't be found"),

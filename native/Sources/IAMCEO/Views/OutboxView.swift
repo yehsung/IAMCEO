@@ -108,6 +108,7 @@ struct OutboxSheet: View {
                 Spacer(minLength: 8)
                 meta(item, review: item.needsReview())
             }
+            replyLine(item)
             if editing {
                 TextField(String(localized: "보낼 글"), text: $editText, axis: .vertical)
                     .labelsHidden()
@@ -140,6 +141,14 @@ struct OutboxSheet: View {
         .padding(.vertical, 12)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "\(position)번째로 보낼 글, \(recipientLine(item))"))
+    }
+
+    /// 0.5.1: 답장이면 어느 글에 단 것인지. '네'만 보고는 어느 글의 답인지 모른다.
+    @ViewBuilder private func replyLine(_ item: QueuedMessage) -> some View {
+        if let reply = item.replyTo {
+            Text(verbatim: "\(ChatReply.title(mine: reply.mine)) · \(ChatReply.line(kind: reply.kind, preview: reply.preview))")
+                .font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1).truncationMode(.tail)
+        }
     }
 
     /// 쓴 때(고친 글은 '· 고침'). V: 하루가 넘었으면 앞에 '확인 필요', 지우기 전 마지막 7일이면 뒤에 '곧 지워짐'.
@@ -202,6 +211,7 @@ struct OutboxSheet: View {
                 Spacer(minLength: 8)
                 meta(item)
             }
+            replyLine(item)
             strandedText(item)
             HStack(spacing: 16) {
                 action(copiedID == item.id ? String(localized: "복사됨") : String(localized: "복사")) { copy(item) }

@@ -37,6 +37,17 @@ struct LocalStateStorage {
     }
 }
 
+/// 0.5.1: 입력칸 위의 답장 띠. 초안과 한 묶음이라 프로젝트를 옮기거나 앱을 껐다 켜도, 보내다 거절돼 글이 돌아와도 함께 남는다.
+struct DraftReply: Codable, Sendable, Equatable {
+    var messageID: String
+    /// 원글이 내 글인가.
+    var mine = false
+    var kind = MessageQuote.Kind.text
+    var preview = ""
+    /// 서버가 아직 그 글을 돌려주지 않은 동안 말풍선에 그릴 요약.
+    var quote: MessageQuote { MessageQuote(messageId: messageID, mine: mine, kind: kind, preview: preview) }
+}
+
 struct DraftSnapshot: Codable, Sendable {
     let namespace: String
     let key: String
@@ -46,6 +57,8 @@ struct DraftSnapshot: Codable, Sendable {
     let text: String
     let attachments: [Attachment]
     let attachmentRevisions: [String: Int]
+    /// 0.5.1: 이 칸이 없던 판의 기록은 nil.
+    var replyTo: DraftReply? = nil
 }
 
 struct DraftUploadToken: Sendable {
@@ -99,7 +112,8 @@ final class DraftStore {
     func canRestoreSubmission(_ sent: DraftSnapshot) -> Bool {
         _ = mark(sent.namespace, sent.key).state
         let record = stored[sent.namespace]?.records[sent.key]
-        return (record?.text.isEmpty ?? true) && (record?.attachments.isEmpty ?? true)
+        // 그 사이 새로 고른 답장에 옛 글이 붙지 않게, 새 띠가 서 있으면 되돌리지 않는다.
+        return (record?.text.isEmpty ?? true) && (record?.attachments.isEmpty ?? true) && record?.replyTo == nil
             && editors.values.filter { $0.namespace == sent.namespace && $0.key == sent.key }.allSatisfy { $0.canRestore() }
     }
     func restoredSubmission(_ sent: DraftSnapshot, id: String) -> DraftSnapshot? {
@@ -125,7 +139,9 @@ final class DraftStore {
         var generation = UUID()
         // Optional for compatibility with drafts saved before upload notices were persisted.
         var uploadFailures: [DraftUploadFailure]?
-        var isEmpty: Bool { text.isEmpty && attachments.isEmpty && (uploadFailures ?? []).isEmpty }
+        /// 0.5.1: 답장 띠. 앞 판이 적은 파일에는 없다.
+        var replyTo: DraftReply?
+        var isEmpty: Bool { text.isEmpty && attachments.isEmpty && (uploadFailures ?? []).isEmpty && replyTo == nil }
     }
     private struct Handoff: Codable {
         var restoredDraft: DraftSnapshot?
@@ -160,6 +176,7 @@ final class DraftStore {
         var text = 0
         var files = 0
         var failures = 0
+        var reply = 0
         /// 번호·세대·비었는지.
         var state = 0
     }
@@ -194,6 +211,7 @@ final class DraftStore {
             if !(a?.text ?? "").utf8.elementsEqual((b?.text ?? "").utf8) { mark.text += 1 }
             if (a?.attachments ?? []) != (b?.attachments ?? []) { mark.files += 1 }
             if (a?.uploadFailures ?? []) != (b?.uploadFailures ?? []) { mark.failures += 1 }
+            if a?.replyTo != b?.replyTo { mark.reply += 1 }
             if a?.revision != b?.revision || a?.generation != b?.generation
                 || a?.text.isEmpty != b?.text.isEmpty || a?.attachments.isEmpty != b?.attachments.isEmpty { mark.state += 1 }
         }
@@ -308,7 +326,16 @@ final class DraftStore {
         _ = mark(namespace, key).files
         return stored[namespace]?.records[key]?.attachments ?? []
     }
-    /// 이 칸에 쓰던 글(빈칸만은 뺌)이나 첨부가 있는가.
+    /// 0.5.1: 이 칸에 선 답장 띠.
+    func reply(for key: String) -> DraftReply? {
+        _ = mark(namespace, key).reply
+        return stored[namespace]?.records[key]?.replyTo
+    }
+    func setReply(_ value: DraftReply?, for key: String) {
+        guard value != reply(for: key) else { return }
+        edit(key) { $0.replyTo = value }
+    }
+    /// 이 칸에 쓰던 글(빈칸만은 뺌)이나 첨부가 있는가. 띠만 선 칸은 쓰던 글이 아니다.
     func hasContent(for key: String) -> Bool { filled.contains(Self.fieldKey(namespace, key)) }
     func revision(for key: String) -> Int {
         _ = mark(namespace, key).state
@@ -335,7 +362,7 @@ final class DraftStore {
     }
     func clear(_ key: String) {
         edit(key) { record in
-            record.text = ""; record.attachments = []; record.attachmentRevisions = [:]
+            record.text = ""; record.attachments = []; record.attachmentRevisions = [:]; record.replyTo = nil
             record.textRevision = record.revision; record.generation = UUID()
         }
     }
@@ -344,7 +371,7 @@ final class DraftStore {
         let record = hosts[namespace]!.records[key]!
         return DraftSnapshot(namespace: namespace, key: key, generation: record.generation, revision: record.revision,
                              textRevision: record.textRevision, text: record.text, attachments: record.attachments,
-                             attachmentRevisions: record.attachmentRevisions)
+                             attachmentRevisions: record.attachmentRevisions, replyTo: record.replyTo)
     }
 
     /// The draft change and its receipt share one atomic file write. Replaying after a crash is harmless.
@@ -355,7 +382,7 @@ final class DraftStore {
             var record = hosts[sent.namespace]?.records[sent.key] ?? Record()
             if record.generation == sent.generation, record.revision == sent.revision {
                 record.revision += 1
-                record.text = ""; record.attachments = []; record.attachmentRevisions = [:]
+                record.text = ""; record.attachments = []; record.attachmentRevisions = [:]; record.replyTo = nil
                 record.textRevision = record.revision
                 record.generation = UUID()
                 hosts[sent.namespace, default: Host()].records[sent.key] = record
@@ -369,7 +396,7 @@ final class DraftStore {
             let record = hosts[sent.namespace]!.records[sent.key]!
             synchronizeEditors(DraftSnapshot(namespace: sent.namespace, key: sent.key, generation: record.generation,
                 revision: record.revision, textRevision: record.textRevision, text: record.text,
-                attachments: record.attachments, attachmentRevisions: record.attachmentRevisions))
+                attachments: record.attachments, attachmentRevisions: record.attachmentRevisions, replyTo: record.replyTo))
         }
         return detached
     }
@@ -389,10 +416,12 @@ final class DraftStore {
             let sentIDs = Set(sent.attachments.map(\.id))
             record.attachments = sent.attachments + record.attachments.filter { !sentIDs.contains($0.id) }
             for file in sent.attachments { record.attachmentRevisions[file.id] = record.revision }
+            // 되돌아온 글의 답장도 함께 돌아온다. 새로 고른 답장이 있으면 그것을 지킨다.
+            record.replyTo = record.replyTo ?? sent.replyTo
             hosts[sent.namespace, default: Host()].records[sent.key] = record
             let restored = DraftSnapshot(namespace: sent.namespace, key: sent.key, generation: record.generation,
                                      revision: record.revision, textRevision: record.textRevision, text: record.text,
-                                     attachments: record.attachments, attachmentRevisions: record.attachmentRevisions)
+                                     attachments: record.attachments, attachmentRevisions: record.attachmentRevisions, replyTo: record.replyTo)
             hosts[sent.namespace]?.handoffs?[id] = Handoff(restoredDraft: restored)
             return restored
         }
@@ -436,6 +465,8 @@ final class DraftStore {
         let ids = Set(sent.attachments.filter { record.attachmentRevisions[$0.id] == sent.attachmentRevisions[$0.id] }.map(\.id))
         updated.attachments.removeAll { ids.contains($0.id) }
         for id in ids { updated.attachmentRevisions.removeValue(forKey: id) }
+        // 보내는 사이 다른 글에 답장을 골랐으면 그 띠는 다음 글의 것이다.
+        if record.replyTo == sent.replyTo { updated.replyTo = nil }
         hosts[sent.namespace]?.records[sent.key] = updated
         save()
     }
@@ -507,8 +538,9 @@ final class DraftStore {
             setText(kept.contains(where: { !$0.isWhitespace }) ? kept + "\n\n" + moved : moved, for: new)
         }
         for file in files(for: old) { addFile(file, for: new) }
+        if reply(for: new) == nil { setReply(reply(for: old), for: new) }
         edit(old) { record in
-            record.text = ""; record.attachments = []; record.attachmentRevisions = [:]; record.textRevision = record.revision
+            record.text = ""; record.attachments = []; record.attachmentRevisions = [:]; record.replyTo = nil; record.textRevision = record.revision
         }
         forwardUploads(from: old, to: new)
     }

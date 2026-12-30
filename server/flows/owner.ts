@@ -11,6 +11,7 @@ import { HOLD_NOTES } from "../hold-codes.ts";
 import { attachmentsFor, messageContext, ownerMessageText } from "../owner-delivery.ts";
 import { saveGitHubNote, type GitHubNote } from "../github-context.ts";
 import { reviewBody, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
+import { requireQuoteTarget } from "../message-quote.ts";
 import { josa } from "../roles.ts";
 import { refreshScheduled } from "../schedule-runs.ts";
 import { openers } from "../openers.ts";
@@ -318,6 +319,7 @@ export class OwnerFlows {
 
   /**
    * 대표 글을 적고 받는 이에게 넣는다. review 는 코드 줄에 단 의견(S4), github 는 맡긴 이슈·리뷰 의견(S7), scheduled 는 예약으로 들어온 글(0.4.0): record 는 글을 적은 바로 뒤, 같은 거래 안에서 불린다.
+   * 0.5.1: replyToMessageId 는 대표가 답장한 원글이다. 쓸 수 없는 글이면 아무것도 적지 않고 400 reply_unavailable.
    * 첫 await 앞까지 동기다: 예약의 틱이 이 성질에 기대어 같은 시각을 두 번 넣지 않는다(tests/schedules.test.ts).
    */
   async sendUserMessage(projectId: string, req: SendMessageReq, opts: { review?: ReviewNote; github?: GitHubNote; scheduled?: { record(messageId: string): void } } = {}): Promise<Message> {
@@ -327,6 +329,7 @@ export class OwnerFlows {
     this.port.requireActive(project);
     if (!req.targetMemberId) this.port.beforeMessage?.(projectId);
     if (req.contextFileId && this.store.getFile(req.contextFileId)?.projectId !== projectId) throw new ApiError(400, "이 프로젝트의 자료가 아닙니다", "file_other_project");
+    const quoteMessageId = requireQuoteTarget(this.store, projectId, req.replyToMessageId);
     const attachments = (req.attachmentIds ?? []).map(id => this.store.getAttachment(id)).filter((a): a is Attachment => a !== null);
     const chosen = req.targetMemberId ? this.store.requireMember(req.targetMemberId) : null;
     if (chosen && chosen.projectId !== projectId) throw new ApiError(400, "이 프로젝트의 팀원이 아닙니다", "member_not_in_project");
@@ -338,7 +341,7 @@ export class OwnerFlows {
     let booting: Promise<void> | null = null, suggested: Answered | null = null;
     const { value: message, deliveries } = this.store.withDeliveryIntents(() => {
       const message = this.store.createMessage({ id: req.id, projectId, mine: true, who: "나", kind: "나", body: req.text,
-        targetMemberId: target?.id ?? null, targetName: target?.name ?? null, attachments, contextFileId: req.contextFileId, delivery: "queued" });
+        targetMemberId: target?.id ?? null, targetName: target?.name ?? null, attachments, contextFileId: req.contextFileId, quoteMessageId, delivery: "queued" });
       if (opts.review) saveReview(this.store.db, message.id, projectId, opts.review);
       if (opts.github) saveGitHubNote(this.store.db, message.id, projectId, opts.github);
       opts.scheduled?.record(message.id);

@@ -18,7 +18,8 @@ struct MessageSubmission: Codable, Sendable, Identifiable {
     let namespace: String
     let projectID: String
     let targetMemberID: String?
-    let draft: DraftSnapshot
+    /// 보낸 그대로. 서버가 답장만 거절하면 답장을 떼느라 고친다(refuseMessage).
+    private(set) var draft: DraftSnapshot
     let contextFileId: String?
     var status: MessageSubmissionStatus = .prepared
     var message: Message?
@@ -56,8 +57,11 @@ struct MessageSubmission: Codable, Sendable, Identifiable {
 
     var request: SendMessageRequest {
         // 0.2.7 (D5-10): 섞여 들어간 제어문자는 보내지 않는다(서버도 지운다).
-        SendMessageRequest(id: id, text: OwnerText.clean(draft.text), targetMemberId: targetMemberID, attachmentIds: draft.attachments.map(\.id), contextFileId: contextFileId)
+        SendMessageRequest(id: id, text: OwnerText.clean(draft.text), targetMemberId: targetMemberID, attachmentIds: draft.attachments.map(\.id), contextFileId: contextFileId,
+                           replyToMessageId: draft.replyTo?.messageID)
     }
+    /// 원글을 찾지 못해 거절된 글에서 답장만 뗀다. 떼지 않으면 다시 보낼 때마다 같은 까닭으로 막힌다. 글과 첨부는 그대로다.
+    mutating func dropReply() { draft.replyTo = nil; handoffDraft?.replyTo = nil }
 }
 
 struct TerminalInputSnapshot: Codable, Sendable {
@@ -207,10 +211,12 @@ final class SubmissionStore {
         try update { $0.messages[id] = attempt }
     }
 
-    func refuseMessage(id: String, reason: String? = nil) throws {
+    /// `dropsReply`: 답장하려던 글을 서버가 찾지 못했다. 되돌린 입력칸과 다시 보내기가 보통 글이 되게 답장을 뗀다.
+    func refuseMessage(id: String, reason: String? = nil, dropsReply: Bool = false) throws {
         guard var attempt = state.messages[id], attempt.status != .accepted else { throw SubmissionError.invalidTransition }
         attempt.status = .refused
         if let reason { attempt.failureReason = reason }
+        if dropsReply { attempt.dropReply() }
         try update { $0.messages[id] = attempt }
     }
 

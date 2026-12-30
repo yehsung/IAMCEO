@@ -115,6 +115,7 @@ import { mcpPluginIds } from "./claude-plugins.ts";
 import { claudeSessionSettings } from "./claude-session-settings.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, RunnerStartResult, RunnerTerminalIdentity, RunnerReattachResult, DeliveryBaseline, DeliveryRepair } from "./runner/types.ts";
 import { reviewCode, type ReviewLine } from "./review-notes.ts";
+import { quoteLine } from "./message-quote.ts";
 import { ApiError, type AppliedConfig, type ExecutionJournal, type NewDelivery, type Store, type WorktreeRole } from "./store.ts";
 import { clipUtf16, RESERVED_HANDLES } from "./text.ts";
 import { BoardHygiene } from "./board-hygiene.ts";
@@ -647,7 +648,7 @@ class OrchestratorDeliveryRecovery extends DeliveryRecovery {
       const file = message.contextFileId ? sourceStore.getFile(message.contextFileId) : null;
       const context = file && file.projectId === message.projectId
         ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})` : "";
-      return formatUserMessage(message.body, message.attachments, message.id, false, sourceStore.secretaryModeOn(message.projectId)) + context + reviewCode(sourceStore.db, message.id);
+      return formatUserMessage(message.body, message.attachments, message.id, false, sourceStore.secretaryModeOn(message.projectId)) + quoteLine(sourceStore, message) + context + reviewCode(sourceStore.db, message.id);
     } });
   }
   override sourceRevision(delivery: Delivery): string | null {

@@ -75,7 +75,7 @@ import { serverCards } from "./server-cards.ts";
 import { clearRetired } from "./decision-retire.ts";
 import { provisionalBook, provisionalField } from "./provisional-book.ts";
 import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
-import { hasOwnerMemoryMarks } from "./db-v34.ts";
+import { hasMessageQuotes, hasOwnerMemoryMarks } from "./db-v34.ts";
 import { baseTitle, pickPrevious, planTidy, tidyFamilies, tidyReport, unchainedKey, VERSION_WINDOW_MS, type ChainBasis, type ChainFile, type TidyBlocks, type TidyPlan, type TidyReport } from "./file-versions.ts";
 import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY } from "./tailnet-https.ts";
 import { isDeliveryWaitReason, MEMBER_GATE_WAITS, verdictPatience, verdictWait, WATCHED_WAITS, type PumpVerdict, type StoredPumpVerdict } from "./pump-verdict.ts";
@@ -89,11 +89,12 @@ import { hasOpeners } from "./opener-consent.ts";
 import { spokenNow } from "./schedule-consent.ts";
 import { hqSecretaryField, hqSecretaryOn, talksAsSecretary } from "./hq-secretary.ts";
 import { schedules } from "./schedules.ts";
+import { quoteSummaries } from "./message-quote.ts";
 import { attachmentColumns, attachmentRefs } from "./attachment-refs.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
 import { deliveryNoteCode, RESTORE_HELD_REASON } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
-import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
+import type { MemberTools, MemberToolsReq, MessageQuote, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
 import { jobAwaited } from "./mac-jobs.ts";
 import { wokenTurns } from "./turn-chain.ts";
@@ -343,6 +344,8 @@ export interface NewMessage {
    */
   channel?: "team" | null;
   about?: string | null;
+  /** 0.5.1: 대표가 답장한 원글 id(Message.quote). 대표 글에만 준다. 쓸 수 있는 글인지는 부르는 쪽이 확인한다(message-quote.ts requireQuoteTarget). */
+  quoteMessageId?: string | null;
   /** 0.3.1(C2): 비서 글이 답한 대표 글 id(Message.replyTo). 비서 글에만 준다. */
   replyTo?: string | null;
   /** 0.3.1(R5): 빠른 답 단추(Message.choices). 비서 글에만 준다. 검사(2~3개, 각 20자 이하)는 도구 쪽에서 한다. */
@@ -1372,6 +1375,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     reportRefs: Map<string, Row | null>; superseded: Map<string, string | null>; ownerDeliveries: Map<string, string | null>;
     /** 0.4.0: 예약으로 들어간 대표 글의 표시. */
     scheduled: Map<string, MessageScheduled | null>;
+    /** 0.5.1: 답장한 원글 id → 그 요약. */
+    quotes: Map<string, MessageQuote>;
     memo: Map<string, unknown>;
   } | null = null;
 
@@ -1393,7 +1398,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       verdicts: new Map(this.verdictsReady ? this.rows("SELECT m.id AS owner_id, v.* FROM members m LEFT JOIN member_delivery_verdicts v ON v.member_id = m.id WHERE m.project_id = ?", projectId)
         .map(row => [row.owner_id as string, row.member_id ? toPumpVerdict(row) : null]) : []),
       startedRuns: new Map(this.rows("SELECT member_id, MAX(rowid) AS last_run FROM execution_journal WHERE project_id = ? AND started_at IS NOT NULL GROUP BY member_id", projectId).map(row => [row.member_id, row.last_run])),
-      messageDeliveries, all: null, reportRefs: new Map(), superseded: new Map(), ownerDeliveries: new Map(), scheduled: new Map(), memo: new Map() };
+      messageDeliveries, all: null, reportRefs: new Map(), superseded: new Map(), ownerDeliveries: new Map(), scheduled: new Map(), quotes: new Map(), memo: new Map() };
     try {
       const result = read();
       if (result instanceof Promise) throw new Error("withDeliveryRead requires a synchronous callback");
@@ -1417,6 +1422,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       for (const row of this.rows(`SELECT corrects_message_id, source_message_id FROM report_references WHERE corrects_message_id IS NOT NULL
         AND corrects_message_id IN (SELECT value FROM json_each(?)) AND +project_id = ? ORDER BY sequence, rowid`, list, projectId)) read.superseded.set(row.corrects_message_id, row.source_message_id);
     }
+    const quoted = [...new Set(rows.flatMap(row => row.mine && row.quote_message_id && !read.quotes.has(row.quote_message_id) ? [row.quote_message_id as string] : []))];
+    if (quoted.length) for (const [id, quote] of quoteSummaries(this.db, projectId, quoted)) read.quotes.set(id, quote);
     const mine = rows.filter(row => row.mine && !read.ownerDeliveries.has(row.id)).map(row => row.id as string);
     if (mine.length) {
       const scheduled = schedules(this).ofMessages(mine);
@@ -1840,6 +1847,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const read = this.deliveryRead?.projectId === message.projectId ? this.deliveryRead.scheduled.get(message.id) : undefined;
       const scheduled = read !== undefined ? read : schedules(this).ofMessages([message.id]).get(message.id);
       if (scheduled) message.scheduled = scheduled;
+      const quoted = row.quote_message_id as string | null | undefined;
+      if (quoted) message.quote = (this.deliveryRead?.projectId === message.projectId ? this.deliveryRead.quotes.get(quoted) : undefined) ?? quoteSummaries(this.db, message.projectId, [quoted]).get(quoted)!;
     }
     if (!includeDelivery) return message;
     // Z(0.2.6): 대표 글에만 답 상태를 싣는다.
@@ -4909,6 +4918,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         this.run("UPDATE messages SET reply_to = ?, choices_json = ?, memory_json = ? WHERE id = ?",
           input.replyTo || null, input.choices?.length ? JSON.stringify(input.choices) : null, input.memory ? JSON.stringify(input.memory) : null, id);
       }
+      if (input.mine && input.quoteMessageId && hasMessageQuotes(this.db)) this.run("UPDATE messages SET quote_message_id = ? WHERE id = ?", input.quoteMessageId, id);
       if (input.requestId) this.run("UPDATE messages SET request_id = ? WHERE id = ?", input.requestId, id);
       if (input.secretaryAi) this.run("UPDATE messages SET secretary_ai_json = ? WHERE id = ?", JSON.stringify(input.secretaryAi), id);
       const message = this.messageFrom(this.row("SELECT * FROM messages WHERE id = ?", id)!, false);

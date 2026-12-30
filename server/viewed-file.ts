@@ -3,8 +3,10 @@
 // 답이 되는 길은 둘이다: 대표가 앱에서 '결재 답으로 보내기'를 켜고 보내거나(결재 답 API), 비서가 그 결재를 달아 물은 말에 그렇다고 답하거나.
 import type { Attachment, Decision, Message } from "../shared/types.ts";
 import { bracketed } from "./delivery-text.ts";
+import { quotedId } from "./message-quote.ts";
 import { isShort } from "./opener-consent.ts";
 import { nodOf, pointsTo, saysYes } from "./owner-nods.ts";
+import { fileNameStays, recallable } from "./recall-cuts.ts";
 import { scheduledRun } from "./schedule-consent.ts";
 import { type AskedQuestion, confirmedQuestion, questionBefore } from "./secretary-asked.ts";
 import { clipLine } from "./secretary-book.ts";
@@ -44,12 +46,13 @@ export function confirmedDecision(store: Store, message: Pick<Message, "id" | "p
 
 /**
  * 비서가 대표의 이 글로 결재에 답할 때 함께 전할 첨부: 그 글에 붙인 것과, 비서가 되물은 뒤의 답이면 되묻기 전 글에 붙인 것('이 느낌으로' + 그림 → '그렇게 답할까요?' → '네').
- * 되묻기 전 글은 근거 원문에 함께 싣는 글과 같다(flows/secretary.ts answerDecision). 그림만 보낸 글이면 원문에는 없어도 첨부는 싣는다.
+ * 되묻기 전 글은 근거 원문에 함께 싣는 글과 같다(flows/secretary.ts answerDecision). 그림만 보낸 글이면 원문에는 없어도 첨부는 싣는다. 그 글을 잊으라고 했으면 첨부도 싣지 않는다.
  */
 export function answerFiles(store: Store, source: Message, decision: Decision): Attachment[] {
   const question = confirmedDecision(store, source, decision) ?? confirmedQuestion(store, source);
   const asked = question ? store.getMessage(question.id)?.replyTo : null, before = asked ? store.getMessage(asked) : null;
-  const files = [...(before?.mine && before.projectId === source.projectId ? before.attachments : []), ...source.attachments];
+  const row = before?.mine && before.projectId === source.projectId ? store.db.query<{ project_id: string; body: string; recall_cuts_json?: string | null }, [string]>("SELECT * FROM messages WHERE id = ?").get(before.id) : null;
+  const files = [...(row && recallable(row) ? before!.attachments.filter(file => fileNameStays(store, row, file.name)) : []), ...source.attachments];
   return [...new Map(files.map(file => [file.id, file])).values()];
 }
 /** 목록 결재에서 비서가 전한 항목 답들의 첨부. 항목에는 첨부를 적는 칸이 없어 근거 글에서 다시 찾는다(답 글이 앞서 보낸 답도 다시 싣는 것과 같이 모두 싣는다). */
@@ -59,12 +62,13 @@ export function itemAnswerFiles(store: Store, decision: Decision): Attachment[] 
   return [...new Map(files.map(file => [file.id, file])).values()];
 }
 
-/** 이 글이 이 결재의 자료를 보며 쓴 말인가. 자료를 보며 쓴 글 바로 뒤에(비서가 답하기 전) 이어 보낸 짧은 글은 앞 글에 딸린 말로 본다. */
+/** 이 글이 이 결재의 자료를 보며 쓴 말인가. 자료를 보며 쓴 글 바로 뒤에(비서가 답하기 전) 이어 보낸 짧은 글은 앞 글에 딸린 말로 본다. 답장이면 바로 앞 글이 아니라 가리킨 글로 본다(비서 글에 단 답장은 딸린 말이 아니다). */
 export function saidOverFile(store: Store, message: Message, decision: Decision): boolean {
   if (decisionOnFile(store, decision, message.contextFileId)) return true;
   if (message.contextFileId || !(nodOf(message.body) || isShort(message.body)) || pointsTo(message.body, namesOf(decision))) return false;
-  const before = store.db.query<{ mine: number; context: string | null }, [string, string]>(`SELECT mine, context_file_id AS context FROM messages
-    WHERE project_id = ? AND channel IS NULL AND rowid < (SELECT rowid FROM messages WHERE id = ?) ORDER BY rowid DESC LIMIT 1`).get(message.projectId, message.id);
+  const quoted = quotedId(store.db, message.id);
+  const before = store.db.query<{ mine: number; context: string | null }, string[]>(`SELECT mine, context_file_id AS context FROM messages
+    WHERE project_id = ? AND channel IS NULL AND rowid < (SELECT rowid FROM messages WHERE id = ?)${quoted ? " AND id = ?" : ""} ORDER BY rowid DESC LIMIT 1`).get(message.projectId, message.id, ...(quoted ? [quoted] : []));
   return !!before?.mine && decisionOnFile(store, decision, before.context);
 }
 const namesOf = (decision: Decision): string[] => [decision, ...(decision.items ?? [])].flatMap(d => [d.title, ...d.options.flatMap(o => [o.k, o.label])]);

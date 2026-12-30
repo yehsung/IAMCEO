@@ -151,7 +151,11 @@ struct ResultItemSheet: View {
 
     /// 보내지 않는다. 입력칸에 표시만 붙이고 커서를 둔다. 쓰던 글은 그대로다.
     private func reply(to item: MarkdownSections.Item) {
-        store.itemReplies.marks[DraftStore.key(project: store.selectedProjectID, target: router.chatTarget)] = ItemReplies.Mark(messageID: shown.messageID, name: item.name)
+        let key = DraftStore.key(project: store.selectedProjectID, target: router.chatTarget)
+        store.itemReplies.marks[key] = ItemReplies.Mark(messageID: shown.messageID, name: item.name)
+        // 0.5.1: 무엇에 대한 말인지는 마지막에 고른 것 하나다(ChatReply.pick 과 같다).
+        store.drafts.setReply(nil, for: key)
+        if !store.decisionReplies.busy.contains(key) { store.decisionReplies.picks[key] = nil }
         // 팀 칸이 없는 화면에서 팀장에게 직접 쓰던 중이면 이 대화로 되돌린다.
         if store.roomsHidden, router.directTarget != nil { router.directTarget = nil }
         dismiss()

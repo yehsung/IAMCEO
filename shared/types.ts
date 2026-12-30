@@ -963,6 +963,8 @@ export interface Message {
    * 비서가 턴 끝 글로 답하면(kind '답변', 꼬리표 없음) 그 글에도 싣는다.
    */
   replyTo?: string;
+  /** 0.5.1: 이 대표 글이 답장한 글의 요약. 답장한 대표 글에만 있다. 읽을 때마다 원글에서 만든다. 비서 글이 답한 대표 글은 replyTo 다(다른 뜻). */
+  quote?: MessageQuote;
   /** 0.3.1(R5): 비서 글의 빠른 답 단추(2~3개, 각 20자 이하). 누르면 그 글이 대표 글로 보내진다. 있을 때만 싣는다. */
   choices?: string[];
   /** 0.3.1(R5): 그 턴에 비서가 결정 기록(rule)을 남겼으면 그 턴 비서 답 글에 싣는다(앱의 '기록함' 칩 → 결정 기록 화면). 있을 때만 싣는다. */
@@ -982,6 +984,11 @@ export interface Message {
   /** 0.5.0: 비서의 AI 가 바뀐 것을 알리는 글. 대표 글에 대한 답이 아니다. 비서 글에만, 있을 때만 싣는다. */
   secretaryAi?: MessageSecretaryAi;
 }
+/**
+ * 0.5.1: 답장한 원글의 한 줄 요약. preview 는 꾸밈을 뺀 80자까지다. 글 없이 첨부만 있는 글이면 kind 가 첫 첨부의 종류이고, file 이면 preview 가 파일 이름,
+ * photo·video 면 빈 글이다(앱이 말을 붙인다). gone 이면 원글이 없다(mine false, kind text, preview 빈 글).
+ */
+export interface MessageQuote { messageId: string; mine: boolean; kind: "text" | "photo" | "video" | "file"; preview: string; gone: boolean }
 /** 0.3.1(R5): 비서 글의 '기록함' 칩. ruleId 는 결정 기록 id(`r_…`), text 는 그 기록 본문. */
 export interface MessageMemory { ruleId: string; text: string }
 
@@ -1598,7 +1605,9 @@ export type SettingsPatch = Partial<Omit<Settings, RanksKey | "resetEfforts" | "
 };
 /** PATCH /api/members/:id. null 이면 직급 기본으로 돌아간다. */
 export interface PatchMemberReq { cli?: CliProvider; modelOverride?: string | null; effortOverride?: Effort | null }
-export interface SendMessageReq { id?: string; text: string; targetMemberId?: string | null; attachmentIds?: string[]; contextFileId?: string | null }
+export interface SendMessageReq { id?: string; text: string; targetMemberId?: string | null; attachmentIds?: string[]; contextFileId?: string | null;
+  /** 0.5.1(capabilities.messageReplies): 답장한 글의 id. 같은 프로젝트의 대표 대화에 있는 대표 글이나 비서 글이어야 한다. 아니면 400 reply_unavailable 이고 글을 만들지 않는다. */
+  replyToMessageId?: string | null }
 /**
  * memberIds: 사용 한도 카드의 `model:<값>` 답에만 앱이 싣는다. 앱이 본 카드의 팀장(usageLimit.memberIds)이다. 지금 카드의 팀장과 다르면 409
  * (카드의 판은 푸시 알림에 묶여 팀장이 붙어도 오르지 않는다). 옛 앱은 보내지 않는다.

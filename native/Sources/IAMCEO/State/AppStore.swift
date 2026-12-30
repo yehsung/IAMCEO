@@ -1263,6 +1263,8 @@ final class AppStore: ProjectManagementStore {
         message.who = "나"; message.kind = "나"; message.body = attempt.draft.text
         message.targetMemberId = attempt.targetMemberID; message.attachments = attempt.draft.attachments
         message.delivery = "queued"
+        // 접수되는 순간 말풍선 높이가 튀지 않게 원글을 처음부터 그린다.
+        message.quote = attempt.draft.replyTo?.quote
         message.reply = recipient.map { MessageReply(state: "queued", memberId: $0, since: at) }
         return message
     }
@@ -1304,6 +1306,8 @@ final class AppStore: ProjectManagementStore {
         #endif
         blockedOnly = false
         let key = DraftStore.key(project: projectID, target: targetMemberID)
+        // 접수 확인을 기다리는 동안 띠가 비워질 수 있어, 이 글이 무엇에 단 답장인지는 보내기를 누른 지금 적어 둔다.
+        let replying = ChatReply.shown(in: self, key: key)
         do {
             // Query unresolved attempts before considering any edited replacement.
             for attempt in submissions.messages(namespace: writeNamespace) where attempt.draft.key == key
@@ -1317,7 +1321,9 @@ final class AppStore: ProjectManagementStore {
                     }
                 }
                 if let current = submissions.messageAttempt(id: attempt.id), current.status == .accepted,
-                   current.draft.text == text, current.request.attachmentIds == attachmentIDs {
+                   current.draft.text == text, current.request.attachmentIds == attachmentIDs,
+                   // 0.5.1: 말이 같아도('네') 다른 글에 단 답장이거나 한쪽만 답장이면 새 글이다(canQueueBehind 와 같다).
+                   replying?.messageID == current.draft.replyTo?.messageID {
                     try submissions.consumeAccepted(id: attempt.id, drafts: drafts)
                     completed = true; messageSendNotices.removeValue(forKey: noticeKey)
                     return true
@@ -1334,7 +1340,10 @@ final class AppStore: ProjectManagementStore {
                 throw APIError(status: 0, message: String(localized: "첨부 초안을 확인해 주세요. 누락된 첨부를 빼고 보내지 않습니다."))
             }
             if let error = drafts.persistenceError { throw APIError(status: 0, message: error) }
-            let attempt = try retry ?? submissions.prepareMessage(projectID: projectID, targetMemberID: targetMemberID, draft: drafts.snapshot(for: key), contextFileID: contextFileID, clearsDraft: true)
+            var draft = drafts.snapshot(for: key)
+            // 0.5.1: 숨긴 띠는 싣지 않는다(ChatReply.shown).
+            draft.replyTo = ChatReply.shown(in: self, key: key)
+            let attempt = try retry ?? submissions.prepareMessage(projectID: projectID, targetMemberID: targetMemberID, draft: draft, contextFileID: contextFileID, clearsDraft: true)
             // No suspension between the durable intent, snapshot and durable clear. Both platforms share this path.
             let detached = try submissions.detachMessage(id: attempt.id, drafts: drafts)
             if retry == nil, attempt.handoffID != nil, !detached {
@@ -1353,7 +1362,8 @@ final class AppStore: ProjectManagementStore {
             if Self.definiteRefusal(outcome.error)
                 || submissions.messageAttempt(id: attempt.id)?.status == .prepared
                 || submissions.messageAttempt(id: attempt.id)?.status == .notAccepted {
-                try submissions.refuseMessage(id: attempt.id, reason: outcome.error?.localizedDescription ?? String(localized: "서버가 접수하지 않았습니다"))
+                try submissions.refuseMessage(id: attempt.id, reason: outcome.error?.localizedDescription ?? String(localized: "서버가 접수하지 않았습니다"),
+                                              dropsReply: ServerCode.replyUnavailable(outcome.error))
                 try submissions.restoreMessage(id: attempt.id, drafts: drafts)
                 pauseQueue(behind: attempt.id)
                 explainedFailure = true
@@ -1418,7 +1428,7 @@ final class AppStore: ProjectManagementStore {
                                                  contractVersion: strictWriteContract ? 2 : nil)
             }
             if Self.definiteRefusal(outcome.error) {
-                try submissions.refuseMessage(id: id, reason: outcome.error?.localizedDescription)
+                try submissions.refuseMessage(id: id, reason: outcome.error?.localizedDescription, dropsReply: ServerCode.replyUnavailable(outcome.error))
                 pauseQueue(behind: id)
                 // The retained failure notice explains this definitive rejection.
                 completed = true; messageSendNotices.removeValue(forKey: noticeKey)
@@ -1515,7 +1525,7 @@ final class AppStore: ProjectManagementStore {
         if submissions.messageAttempt(id: id)?.status == .notAccepted { return false }
         do {
             if Self.definiteRefusal(outcome.error) {
-                try submissions.refuseMessage(id: id, reason: outcome.error?.localizedDescription)
+                try submissions.refuseMessage(id: id, reason: outcome.error?.localizedDescription, dropsReply: ServerCode.replyUnavailable(outcome.error))
                 try submissions.restoreMessage(id: id, drafts: drafts)
                 pauseQueue(behind: id)
             } else if epoch == generation, let message = outcome.value {

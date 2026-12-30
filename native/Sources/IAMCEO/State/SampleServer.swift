@@ -179,6 +179,7 @@ final class SampleServer: @unchecked Sendable {
         if let arrival = SampleArrival.launch { arriveLocked(arrival, now: now) }
         if let sample = SampleAiSwitch.launch { showAiSwitchLocked(sample, now: now) }
         if SampleResultCard.shows { postResultCardLocked(now: now) }
+        if SampleReply.shows { postRepliesLocked(now: now) }
         // 둘러보기에는 막힌 요청이 없다. 화면 견본(`--request-steps blocked`)에서만 하나를 막힌 것으로 바꾼다.
         if opening == .assistant, let launch = SampleRequestSteps.launch, launch == .blocked {
             moveOwnerRequest(launch.requestID, to: "blocked", closeNote: language == .en ? "No app password for the mailbox · please add one" : "메일 계정 앱 비밀번호가 없음 · 대표님이 앱 비밀번호를 넣어 주세요", now: now)
@@ -557,6 +558,12 @@ final class SampleServer: @unchecked Sendable {
         let targetID = input["targetMemberId"] as? String
         let target = targetID.flatMap { id in members.first { $0["id"] as? String == id } }
         if targetID != nil, target == nil { return fail("member_not_in_project", status: 400) }
+        // 0.5.1: 답장이면 원글의 요약을 싣는다. 쓸 수 없는 글이면 실제 서버처럼 글을 만들지 않는다.
+        var quote: Object?
+        if let id = input["replyToMessageId"] as? String {
+            quote = project.messages.first { $0["id"] as? String == id }.flatMap(Self.quote)
+            if quote == nil { return fail("reply_unavailable", status: 400) }
+        }
         // 받은 팀장(받는 사람이 없으면 총괄)이 곧 받고, 조금 뒤 받았다고 답한다. 샘플이 살아 있는 팀처럼 보이게.
         // 0.3.1: 비서 모드 견본은 받는 이 없는 글을 비서가 받는다(PM·팀장을 고른 글은 팀 소식 칸, 서버와 같다).
         let secretaryMode = Self.secretaryMode(project)
@@ -572,6 +579,7 @@ final class SampleServer: @unchecked Sendable {
             "fileIds": [Any](), "supersedes": NSNull(), "supersededBy": NSNull(),
         ]
         if secretaryMode, target != nil { message["channel"] = "team" }
+        if let quote { message["quote"] = quote }
         // Z: 실제 서버처럼 보낸 글에 답 상태를 싣는다. 받기 전에는 보내는 중.
         if let recipientID { message["reply"] = Self.reply("queued", memberID: recipientID, since: sentAt, reason: "unknown") }
         project.messages.append(message)
@@ -587,6 +595,13 @@ final class SampleServer: @unchecked Sendable {
             later(replyDelay) { server in server.pendingAcknowledgements.removeValue(forKey: messageID)?(server) }
         }
         return Self.json(message)
+    }
+
+    /// 답장할 수 있는 글이면 그 요약(Message.quote).
+    private static func quote(_ source: Object) -> Object? {
+        guard let message = try? JSONDecoder().decode(Message.self, from: encode(source)), ChatReply.accepts(message),
+              let data = try? JSONEncoder().encode(ChatReply.draft(for: message).quote) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? Object
     }
 
     /// 시험용: 그 글의 답(받았다는 팀장 글)을 간격을 기다리지 않고 지금 낸다. 이미 답했으면 아무것도 하지 않는다.
@@ -723,6 +738,8 @@ final class SampleServer: @unchecked Sendable {
         if var value = capabilities as? Object {
             var flags = value["capabilities"] as? Object ?? [:]
             flags["secretaryChat"] = true
+            // 0.5.1: 대화의 한 글에 답장하기.
+            flags["messageReplies"] = true
             // 0.3.1: 결정 기록 지난 기록 읽기(쓰기는 샘플에서 받지 않는다: 501)와 비서가 답한 결재 다시 답하기.
             flags["decisionRecord"] = true
             flags["decisionReanswer"] = true
@@ -859,6 +876,23 @@ final class SampleServer: @unchecked Sendable {
     private func postResultCardLocked(now: Date) {
         if projects[SampleSecretaryWorkspace.projectID] == nil { seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false) }
         postAiSwitch(SampleResultCard.message(language: language), id: SampleResultCard.messageID, projectID: SampleSecretaryWorkspace.projectID)
+    }
+    /// 0.5.1: 답장한 말풍선들(SampleReply).
+    private func postRepliesLocked(now: Date) {
+        if projects[SampleSecretaryWorkspace.projectID] == nil { seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false) }
+        guard var project = projects[SampleSecretaryWorkspace.projectID],
+              let mine = project.messages.last(where: { $0["mine"] as? Bool == true && $0["channel"] as? String == nil }),
+              let secretary = project.messages.last(where: { $0["memberId"] as? String == SampleSecretaryWorkspace.secretaryID }) else { return }
+        let list = SampleReply.messages(language: language)
+        for (index, fields) in list.enumerated() {
+            var message = (fields["mine"] as? Bool == true ? mine : secretary).merging(fields) { $1 }
+            message["at"] = SampleWorkspace.format(now.addingTimeInterval(Double(index - list.count) * 10))
+            message["title"] = ""; message["attachments"] = [Any](); message["decisionId"] = NSNull(); message["choices"] = [String]()
+            for key in ["reply", "replyTo", "memory", "sources"] { message[key] = nil }
+            if fields["mine"] as? Bool == true { message["delivery"] = "delivered" } else { message["kind"] = "답변" }
+            project.messages.append(message)
+        }
+        projects[SampleSecretaryWorkspace.projectID] = project
     }
     /// 0.5.0: 위를 읽는 중에 온 비서의 새 글.
     func postNewSample() {

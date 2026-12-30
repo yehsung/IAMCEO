@@ -5,6 +5,7 @@
 import type { Attachment, Delivery, Member, Message, Schedule, SendMessageReq } from "../shared/types.ts";
 import { langsParam, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { bracketed, formatSystem, guardLines } from "./delivery-text.ts";
+import { quoteLine } from "./message-quote.ts";
 import { V040_READY } from "./project-flow.ts";
 import { reminderDue } from "./promises.ts";
 import { originTexts, scheduledRun } from "./schedule-consent.ts";
@@ -192,6 +193,8 @@ export function scheduledContext(store: Store, message: Message): string {
   return ["", `[예약한 시각이 됐다 · 서버가 붙임, 대표 말 아님] 예약한 시각 ${stampText(run.dueAt, zone)}. 할 일: ${bracketed(schedule.title)}. ${act}`,
     ...(origin.length ? origin.map(o => `예약할 때 쓴 대표 글 전문 #${o.id} (${stampText(Date.parse(o.at), zone)}): "${guardLines(o.text.length > ORIGIN_MAX ? `${o.text.slice(0, ORIGIN_MAX)}…` : o.text, true)}"${o.text.length > ORIGIN_MAX ? " (길어서 뒤가 잘렸다)" : ""}`)
       : sources.slice(0, 1).map(m => `예약할 때 쓴 대표 글 #${m.id} (${stampText(Date.parse(m.at), zone)})와 같은 말이다.`)),
+    // 0.5.1: 들어온 글은 새 글이라 답장 관계가 없다. 예약할 때 쓴 글이 답장이었으면 '그거'가 무엇인지는 여기서 안다.
+    ...sources.flatMap(m => quoteLine(store, m, `예약할 때 쓴 대표 글 #${m.id} 는`) || []),
     `${origin.length ? "전문" : "위 글"}에 조건이나 금지가 있으면 따른다. 조건을 확인하지 못하면 하지 말고 대표에게 묻는다.`,
     ...(run.repeat ? ["되풀이 예약이라 배포·푸시·삭제·결제·발송·공개의 허락은 아니다. 필요하면 결재를 먼저 받는다."]
       : stopped ? [] : ["한 번 예약한 일이다. 배포·삭제 같은 일도 무엇을 어디에 할지가 글에 다 있고 조건이 맞으면 다시 묻지 않는다."]),

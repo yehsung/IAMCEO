@@ -6,7 +6,8 @@ import type { Member, Message, OwnerRequest, ScheduleWhen } from "../shared/type
 import { textRef } from "../shared/server-text.ts";
 import { newId } from "./db.ts";
 import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
-import { briefings, lastSaidBefore, suggestionReply, type OfferSignal, type SuggestionAnswer, type SuggestionReply } from "./opener-consent.ts";
+import { askedWords, askStays, briefings, lastSaidBefore, suggestionReply, type OfferSignal, type SuggestionAnswer, type SuggestionReply } from "./opener-consent.ts";
+import { quotedId } from "./message-quote.ts";
 import { quietFor, repeatedAsk, stuckTimes, teamRests, unmerged, type SignalPort } from "./opener-signals.ts";
 import { nodToOffer } from "./owner-nods.ts";
 import { projectFlows } from "./project-flow.ts";
@@ -40,9 +41,9 @@ export interface SuggestionFacts {
   base?: string; when?: ScheduleWhen;
 }
 interface Clock { now: number; awakeSince: number; zone: string }
-type Row = { id: string; key: string; state: string; facts_json: string; message_id: string | null; answer: SuggestionAnswer | null; created_at: number };
+type Row = { id: string; key: string; state: string; facts_json: string; message_id: string | null; answer: SuggestionAnswer | null; answer_message_id: string | null; created_at: number };
 const rows = (store: Store, projectId: string, where: string, ...params: (string | number)[]): Row[] =>
-  store.db.query<Row, (string | number)[]>(`SELECT id, key, state, facts_json, message_id, answer, created_at FROM secretary_openers WHERE kind = 'suggestion' AND project_id = ? AND ${where}`).all(projectId, ...params);
+  store.db.query<Row, (string | number)[]>(`SELECT id, key, state, facts_json, message_id, answer, answer_message_id, created_at FROM secretary_openers WHERE kind = 'suggestion' AND project_id = ? AND ${where}`).all(projectId, ...params);
 const factsOf = (row: Row): SuggestionFacts => JSON.parse(row.facts_json) as SuggestionFacts;
 const markOf = (signal: OfferSignal, request: OwnerRequest): string => signal === "stuck" ? request.stageAt : request.updatedAt;
 
@@ -116,7 +117,7 @@ function find(port: SignalPort, secretary: Member, { now, awakeSince, zone }: Cl
 // ---- 답 ----
 export interface Answered { answer: SuggestionReply["answer"]; /** 비서에게 가는 그 글 끝에 붙는 줄. */ line: string }
 
-/** 이 대표 글이 제안의 답이면 적고 붙일 줄을 준다. 바로 앞 비서 글이 그 제안이고 사이에 다른 대표 글이 없을 때만이다('제안 그만 받기'는 언제든). 이미 답한 제안의 버튼을 또 누른 글에는 새로 시작하지 않게 하는 줄만 붙인다. */
+/** 이 대표 글이 제안의 답이면 적고 붙일 줄을 준다. 바로 앞 비서 글이 그 제안이고 사이에 다른 대표 글이 없을 때만이다('제안 그만 받기'는 언제든). 0.5.1: 답장이면 가리킨 글이 그 제안일 때이고, 사이에 다른 글이 있어도 된다. 이미 답한 제안의 버튼을 또 누른 글에는 새로 시작하지 않게 하는 줄만 붙인다. */
 export function takeAnswer(port: SignalPort, message: Message, { now, zone }: Omit<Clock, "awakeSince">): Answered | null {
   const { store } = port, { projectId } = message, words = normalizeSpace(message.body), plain = !message.attachments.length && !message.contextFileId;
   const write = (row: Row, answer: SuggestionAnswer) => store.db.query("UPDATE secretary_openers SET answer = ?, answer_message_id = ?, updated_at = ? WHERE id = ?").run(answer, message.id, now, row.id);
@@ -127,19 +128,23 @@ export function takeAnswer(port: SignalPort, message: Message, { now, zone }: Om
     if (stop.answer === null) write(stop, "stop");
     return note("stop", "서버가 이 프로젝트의 제안을 껐다. 껐다고 한 문장만 답한다.");
   }
-  const said = lastSaidBefore(store.db, message.id), row = said ? rows(store, projectId, "message_id = ? AND answer IS NULL", said.id)[0] : undefined;
-  if (!said || !row || store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(projectId, message.id, said.at, message.at)) {
-    const reply = suggestionReply(store.db, message.id), asked = reply && `제안 ${bracketed(reply.question)}`, before = said && rows(store, projectId, "message_id = ?", said.id)[0];
+  const quoted = !!quotedId(store.db, message.id), which = quoted ? "대표가 답장한 비서 글은" : "바로 앞 비서 글은";
+  const said = lastSaidBefore(store.db, message.id), offered = said ? rows(store, projectId, "message_id = ?", said.id)[0] : undefined;
+  const fresh = !!said && Date.parse(message.at) - Date.parse(said.at) <= CONFIRM_FRESH_MS;
+  // 제안 뒤의 보통 글은 무슨 말이든 'said' 로 적힌다. 그 뒤에 그 제안을 골라 답장했으면 이 글이 답이다. 앞서 답장으로 이미 다른 말을 했으면('10시로 해 줘') 한 번 묻는다.
+  const passed = quoted && fresh && offered?.answer === "said" && quotedId(store.db, offered.answer_message_id ?? "") !== said.id;
+  const row = offered?.answer === null || passed ? offered : undefined;
+  if (!said || !row || !quoted && store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(projectId, message.id, said.at, message.at)) {
+    const reply = suggestionReply(store.db, message.id), asked = reply && `제안 ${askedWords(reply)}`, before = offered;
     if (!reply || !before) return null;
     // 마음을 바꿨으면 앞의 좋다는 글도 더는 허락이 아니다.
     if (reply.answer === "no" && before.answer !== "stop") write(before, "no");
     return note(reply.answer, reply.answer === "yes" ? `${asked}에 이미 좋다고 답한 뒤 같은 뜻으로 또 보낸 글이다. 앞 글에 붙은 줄대로 하고, 이 글로 다시 시작하거나 예약하지 않는다. 다른 결재나 다른 일의 답이 아니다.`
       : reply.answer === "no" ? before.answer === "yes" ? `${asked}에 좋다고 했던 대표가 하지 말라고 다시 답했다. 아직 시작하지 않은 것은 하지 않는다. 이미 넘겼거나 예약한 것이 있으면 거둘지 한 번 묻는다.` : `${asked}에 대표가 괜찮다고 답했다. 하지 않는다. 알겠다고 한 문장만 답한다.`
-      : reply.answer === "said" ? `바로 앞 비서 글은 대표가 이미 답한 ${asked}이다. 이 글이 거기에 덧붙인 말인지는 글을 읽고 정한다.`
+      : reply.answer === "said" ? `${which} 대표가 이미 답한 ${asked}이다. 이 글이 거기에 덧붙인 말인지는 글을 읽고 정한다.`
       : `${asked}에 대표가 앞서 다른 말을 한 뒤에 온 글이다. 시작하지 말고 지금도 그렇게 할지 한 번 묻는다. 다른 결재나 다른 일의 답이 아니다.`);
   }
-  const facts = factsOf(row), asked = `제안 ${bracketed(facts.question)}`, nod = plain ? nodToOffer(message.body) : null, pressed = plain ? facts.choices.indexOf(words) : -1;
-  const fresh = Date.parse(message.at) - Date.parse(said.at) <= CONFIRM_FRESH_MS;
+  const facts = factsOf(row), hidden = !askStays(store.db, { ...row, project_id: projectId }), asked = `제안 ${askedWords({ question: facts.question, hidden })}`, nod = plain ? nodToOffer(message.body) : null, pressed = plain ? facts.choices.indexOf(words) : -1;
   if (pressed === 1 || fresh && pressed < 0 && nod === "no") { write(row, "no"); return note("no", `${asked}에 대표가 괜찮다고 답했다. 하지 않는다. 알겠다고 한 문장만 답한다.`); }
   const yes = pressed === 0 || nod === "yes";
   if (!fresh) {
@@ -147,9 +152,9 @@ export function takeAnswer(port: SignalPort, message: Message, { now, zone }: Om
     write(row, "late");
     return note("late", `${stampText(Date.parse(said.at), zone)}에 한 ${asked}에 대한 답으로 보인다. 시작하지 말고 지금도 그렇게 할지 한 번 묻는다.`);
   }
-  if (!yes) { write(row, "said"); return note("said", `바로 앞 비서 글은 ${asked}이다. 이 글이 그 답인지는 글을 읽고 정한다.`); }
+  if (!yes) { write(row, "said"); return note("said", `${which} ${asked}이다. 이 글이 그 답인지는 글을 읽고 정한다.`); }
   write(row, "yes");
-  return note("yes", facts.signal === "repeat" ? reserve(store, message, facts, asked) : agreed(port, facts, asked, now));
+  return note("yes", facts.signal === "repeat" ? reserve(store, message, facts, asked, hidden) : agreed(port, facts, asked, now));
 }
 
 const TODO: Record<Exclude<OfferSignal, "repeat">, string> = {
@@ -166,10 +171,12 @@ function agreed(port: SignalPort, facts: SuggestionFacts, asked: string, now: nu
 }
 
 /** 물음에 되풀이와 시각이 다 있었으므로 서버가 그대로 예약한다. 오늘 것은 이미 시킨 일이라 내일부터다. */
-function reserve(store: Store, message: Message, facts: SuggestionFacts, asked: string): string {
+function reserve(store: Store, message: Message, facts: SuggestionFacts, asked: string, hidden: boolean): string {
   const failed = (why: string) => `${asked}에 대표가 좋다고 답했지만 서버가 예약을 만들지 못했다: ${why}. 그 까닭을 알려 주고, 필요하면 예약할 말과 시각을 다시 묻는다.`;
   const base = facts.base ? store.getMessage(facts.base) : null, secretary = store.getSecretary(message.projectId);
   if (!base || !facts.when || !secretary || !maySchedule(store, secretary)) return failed("근거인 대표 글이나 예약 기능이 없다");
+  // 예약하면 잊으라고 한 말이 그 시각에 비서와 팀에게 다시 들어간다.
+  if (hidden) return failed("대표가 잊으라고 한 말이 든 제안이다");
   try {
     const { schedule } = createSchedule(store, { projectId: message.projectId, createdBy: secretary.id, title: clipLine(base.body, TITLE_MAX), sourceIds: [base.id], quote: base.body, when: facts.when, answered: true, fromTomorrow: true });
     const say = schedule.nextAt ? saySchedule(store, schedule) : null;

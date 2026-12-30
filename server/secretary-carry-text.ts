@@ -8,8 +8,9 @@ import { adoptedHandoverLines } from "./adopted-handover.ts";
 import { endedMark } from "./decision-retire.ts";
 import { bracketed, clockTime, dayText, quoteBlock } from "./delivery-text.ts";
 import { parseItems } from "./decision-items.ts";
+import { quoteCarry } from "./message-quote.ts";
 import { projectRules } from "./project-rules.ts";
-import { ownerWordsStay, parseCuts, recallable } from "./recall-cuts.ts";
+import { fileNameStays, ownerWordsStay, parseCuts, recallable, UNNAMED_FILE } from "./recall-cuts.ts";
 import { decisionFacts, ruleLabel, rulesNow, requestStays, secretFree, type DecisionRow, type RequestRow, type RuleRow } from "./recall-search.ts";
 import { ownerDecisionsLines } from "./roles.ts";
 import { hideSecrets } from "./said-secrets.ts";
@@ -87,7 +88,7 @@ function messageEntry(store: Store, secretary: Pick<Member, "id" | "projectId">,
     const left = recallable({ title: row.title, body: row.body, recall_cuts_json: row.recall_cuts_json });
     if (!left) return null;
     const text = [left.title, left.body].filter(part => part.trim()).join(" ");
-    const files = parsed<(Attachment | string)[]>(row.attachments, []).flatMap(file => typeof file === "string" ? [] : [`${bracketed(clipLine(file.name, 120))}${file.path ? ` ${bracketed(file.path)}` : ""}`]);
+    const files = parsed<(Attachment | string)[]>(row.attachments, []).flatMap(file => typeof file === "string" ? [] : !fileNameStays(store, { ...row, project_id: projectId }, file.name) ? [UNNAMED_FILE] : [`${bracketed(clipLine(file.name, 120))}${file.path ? ` ${bracketed(file.path)}` : ""}`]);
     if (!text && !files.length) return null;
     // 잊으라고 한 말을 비서나 팀장이 그대로 옮겨 적은 글도 뺀다.
     if (!mine && !ownerWordsStay(store, projectId, null, text)) return null;
@@ -97,7 +98,7 @@ function messageEntry(store: Store, secretary: Pick<Member, "id" | "projectId">,
     const buttons = parsed<(string | { label?: string })[]>(row.choices_json, []).map(choice => typeof choice === "string" ? choice : choice.label ?? "").filter(Boolean);
     const said = `${bracketed(whole(text))}${files.length ? ` (첨부: ${files.join(", ")})` : ""}${mine ? endedMark(store, projectId, { kind: "message", id: row.id }) : ""}`;
     const open = mine && notAnswered(store, row, later, now);
-    return { line: `- ${clockTime(row.at)} ${who}: ${said}${buttons.length ? ` (단추: ${buttons.map(secretFree).map(bracketed).join(" ")})` : ""}${open ? ` ${NOT_ANSWERED}` : ""}`,
+    return { line: `- ${clockTime(row.at)} ${who}: ${said}${mine ? quoteCarry(store.db, row.id) : ""}${buttons.length ? ` (단추: ${buttons.map(secretFree).map(bracketed).join(" ")})` : ""}${open ? ` ${NOT_ANSWERED}` : ""}`,
       words: mine && !scheduled ? `- ${dayText(row.at)} ${clockTime(row.at)} ${row.target_member_id ? `${who} ` : ""}${said}${open ? ` ${NOT_ANSWERED}` : ""}` : null };
   } };
 }

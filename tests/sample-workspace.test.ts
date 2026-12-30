@@ -764,6 +764,8 @@ function sampleCapabilities(response: { capabilities?: Record<string, unknown> }
   const { windowedState: _windowed, archiveLite: _archiveLite, hostStatus: _hostStatus, worktrees: _worktrees, worktreesAlways: _worktreesAlways,
     terminalReading: _terminalReading, decisionRecord: _decisionRecord, decisionReanswer: _decisionReanswer, secretaryChat: _secretaryChat, secretaryAlways: _secretaryAlways,
     // 앱 안의 샘플 서버에는 조각으로 받는 길이 없다(SampleServer.swift). 50MB 까지의 예전 길로 붙인다.
-    videoUploads: _videoUploads, ...capabilities } = response.capabilities ?? {};
+    videoUploads: _videoUploads,
+    // 0.5.1: 답장은 앱 안의 샘플 서버가 스스로 켠다(SampleServer.swift). 견본 자료에는 싣지 않는다.
+    messageReplies: _messageReplies, ...capabilities } = response.capabilities ?? {};
   return { ...response, capabilities };
 }

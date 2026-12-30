@@ -1204,6 +1204,8 @@ export const SECRETARY_COLUMNS: readonly (readonly [table: string, column: strin
   ["messages", "request_id", "TEXT"],
   // 0.5.0: 비서의 AI 가 바뀐 것을 알리는 비서 글(MessageSecretaryAi JSON). 대표 글에 대한 답이 아니므로 '답함'·'소식을 전함' 판정은 이 글을 뺀다(secretary-ai-text.ts NOT_AI_NOTICE).
   ["messages", "secretary_ai_json", "TEXT"],
+  // 0.5.1: 대표 글이 답장한 원글 id(Message.quote, server/message-quote.ts). 대표 글에만 값이 있다. 비서 글이 답한 대표 글은 위의 reply_to 로, 뜻이 다르다.
+  ["messages", "quote_message_id", "TEXT"],
   // 0.3.1(R4): 비서가 대표 말로 답한 결재를 대표가 다시 답한 기록. previous_answer_json 은 앞 답(DecisionPreviousAnswer 모양에 내부 칸을 더한 JSON),
   // reanswered_at 은 다시 답한 때. 다시 열면(reopenDecision) 둘 다 지운다.
   ["decisions", "previous_answer_json", "TEXT"],

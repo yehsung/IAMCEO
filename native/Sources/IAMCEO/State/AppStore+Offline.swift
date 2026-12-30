@@ -335,6 +335,8 @@ extension AppStore {
     private func canQueueBehind(_ attempt: MessageSubmission, key: String) -> Bool {
         func plain(_ text: String) -> String { OwnerText.clean(text).trimmingCharacters(in: .whitespacesAndNewlines) }
         if attempt.handoffID == nil, drafts.isCurrentGeneration(attempt.draft) { return false }
+        // 0.5.1: 말이 같아도('네') 다른 글에 단 답장이거나 한쪽만 답장이면 다른 글이다. 보낸 글의 띠는 보낼 때 이미 입력칸에서 떼었다.
+        if ChatReply.shown(in: self, key: key)?.messageID != attempt.draft.replyTo?.messageID { return true }
         return plain(attempt.draft.text) != plain(drafts.text(for: key))
     }
 
@@ -383,7 +385,7 @@ extension AppStore {
         let name = targetMemberID.flatMap { id in members.first { $0.id == id }?.name }
         do {
             try offline.enqueue(namespace: writeNamespace, projectID: projectID, targetMemberID: targetMemberID,
-                                targetName: name, text: snapshot.text, owner: bootstrap.map { QueueOwner($0) }, serverID: currentServerID, contextFileID: contextFileID)
+                                targetName: name, text: snapshot.text, owner: bootstrap.map { QueueOwner($0) }, serverID: currentServerID, contextFileID: contextFileID, replyTo: ChatReply.shown(in: self, key: key))
         } catch {
             explainMessageSendBlock(error.localizedDescription, targetMemberID: targetMemberID, whileBlocked: false)
             return false
@@ -558,7 +560,7 @@ extension AppStore {
         // 같은 입력칸의 앞 글이 어떻게 됐는지 모르면 기다린다. 다시 보낸 '보내지 못한 글'(.retained)은 prepareMessage 가 막지 않아 여기서 본다.
         guard !unresolvedMessages(key: item.draftKey).contains(where: { sentToCurrentServer($0) }) else { return .blocked }
         let draft = DraftSnapshot(namespace: item.namespace, key: item.draftKey, generation: item.draftGeneration, revision: 0,
-                                  textRevision: 0, text: item.text, attachments: [], attachmentRevisions: [:])
+                                  textRevision: 0, text: item.text, attachments: [], attachmentRevisions: [:], replyTo: item.replyTo)
         let attempt: MessageSubmission
         // 같은 사람에게 보낸 앞선 글의 결과를 확인하는 중이면 기다린다.
         do { attempt = try submissions.prepareMessage(projectID: item.projectID, targetMemberID: item.targetMemberID, draft: draft, contextFileID: item.contextFileID) }
@@ -587,7 +589,8 @@ extension AppStore {
             return .blocked
         }
         if Self.definiteRefusal(outcome.error) || status == .notAccepted {
-            try? submissions.refuseMessage(id: attempt.id, reason: outcome.error?.localizedDescription ?? String(localized: "서버가 접수하지 않았습니다"))
+            try? submissions.refuseMessage(id: attempt.id, reason: outcome.error?.localizedDescription ?? String(localized: "서버가 접수하지 않았습니다"),
+                                           dropsReply: ServerCode.replyUnavailable(outcome.error))
             // 입력칸 위의 '보내지 못한 글'(다시 보내기·입력칸에 넣기·버리기)로 남긴다.
             try? submissions.restoreMessage(id: attempt.id, drafts: drafts)
             try? offline.settle(attemptID: attempt.id)

@@ -8,7 +8,7 @@ import { langsParam, mustRender, textRef, type ServerTextRef } from "../shared/s
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { newId } from "./db.ts";
 import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
-import { lastSaidBefore, SAID_FRESH_MS, type SuggestionAnswer } from "./opener-consent.ts";
+import { askedWords, lastSaidBefore, openerStays, SAID_FRESH_MS, type SuggestionAnswer } from "./opener-consent.ts";
 import { nodToOffer, promiseNod } from "./owner-nods.ts";
 import { closePromise, daysSaid, promiseOf, promiseRows, sameDeed, savePromise, saysDone, saysNotYet, saysWillDo, type PromiseFacts, type PromiseKind, type PromiseRow } from "./promise-book.ts";
 import { ownerWordsStay } from "./recall-cuts.ts";
@@ -20,6 +20,7 @@ import { clipLine } from "./secretary-book.ts";
 import { isOwnerChat } from "./secretary-conversation.ts";
 import { ApiError, type Store } from "./store.ts";
 import { langFor } from "./talk-lang.ts";
+import { quotedId } from "./message-quote.ts";
 import type { Answered } from "./suggestions.ts";
 import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
 
@@ -114,15 +115,20 @@ export function saveAsked(store: Store, projectId: string, kind: PromiseKind, ke
 export const withChoices = (store: Store, { question, choices }: PromiseFacts): string => `${question}\n${mustRender(textRef("chat.secretary_choices_fallback", { choices: choices.join(" · ") }), langFor(store, question))}`;
 
 // ---- 답 ----
-/** 이 대표 글이 약속 물음의 답이면 적고, 비서에게 가는 글에 붙일 줄을 준다. 바로 앞 비서 글이 그 물음일 때, 또는 그 뒤에 비서가 다른 것을 묻지 않았고 알려 드릴지 물은 단추를 눌렀을 때다('했어요'는 흔한 말이라 바로 앞의 물음에만 답이다). */
+/** 잊으라고 한 약속의 물음인가. 때가 돼도 알리지 않으므로(reminderDue) 좋다고 해도 알림을 만들지 않는다. */
+const isHidden = (store: Store, row: PromiseRow): boolean => !!row.messageId && !openerStays(store.db, row.messageId);
+const HIDDEN_PROMISE = "대표가 잊으라고 한 말이 든 물음이다. 알림을 원하면 무엇을 언제 알릴지 다시 말해 달라고 한다";
+/** 이 대표 글이 약속 물음의 답이면 적고, 비서에게 가는 글에 붙일 줄을 준다. 바로 앞 비서 글이 그 물음일 때, 또는 그 뒤에 비서가 다른 것을 묻지 않았고 알려 드릴지 물은 단추를 눌렀을 때다('했어요'는 흔한 말이라 바로 앞의 물음에만 답이다). 0.5.1: 답장이면 가리킨 글이 그 물음일 때만이고, 사이에 다른 글이 있어도 된다. */
 export function takePromiseAnswer(store: Store, message: Message, now: number): Answered | null {
   const words = normalizeSpace(message.body), noFile = !message.attachments.length && !message.contextFileId, said = lastSaidBefore(store.db, message.id);
   const direct = said ? promiseRows(store.db, "message_id = ? LIMIT 1", said.id)[0] : undefined;
+  const quoted = !!quotedId(store.db, message.id);
+  if (quoted && !direct) return null;
   const other = said && !direct && store.db.query<Asking, [string]>("SELECT title, body, choices_json FROM messages WHERE id = ?").get(said.id);
   const row = direct ?? (noFile && !(other && asks(other)) ? promiseRows(store.db, "project_id = ? AND kind = 'promise' AND (answer IS NULL OR answer = 'said') AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 5", message.projectId, now - 2 * DAY).find(row => row.facts.choices.includes(words)) : undefined);
   if (!row) return said && other && !asks(other) && !store.getMessage(said.id)?.decisionId ? maybeMeant(store, message, now) : null;
-  const { facts } = row, pressed = noFile ? facts.choices.indexOf(words) : -1, asked = `약속 물음 ${bracketed(facts.question)}`;
-  const between = !!said && !!store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(message.projectId, message.id, said.at, message.at);
+  const { facts } = row, pressed = noFile ? facts.choices.indexOf(words) : -1, hidden = isHidden(store, row), asked = `약속 물음 ${askedWords({ question: facts.question, hidden })}`;
+  const between = !quoted && !!said && !!store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(message.projectId, message.id, said.at, message.at);
   const late = Date.parse(message.at) - Date.parse(said?.at ?? message.at), alone = noFile && !between;
   const told = alone && late <= TOLD_MS && row.kind === "promise_done" ? saysDone(words) ? "yes" : saysNotYet(words) ? "no" : null : null, nod = told ?? (alone && late <= SAID_FRESH_MS ? (row.kind === "promise" ? promiseNod : nodToOffer)(message.body) : null);
   const answer: SuggestionAnswer = pressed === 0 || pressed < 0 && nod === "yes" ? "yes" : pressed === 1 || nod === "no" ? "no" : "said";
@@ -130,7 +136,7 @@ export function takePromiseAnswer(store: Store, message: Message, now: number): 
   if (row.answer !== null && row.answer !== "said" && answer === "said") return null;
   if (row.answer !== answer) store.db.query("UPDATE secretary_openers SET answer = ?, answer_message_id = ?, updated_at = ? WHERE id = ?").run(answer, message.id, now, row.id);
   const note = (text: string): Answered => ({ answer, line: `\n[서버가 붙임, 대표 말 아님] ${text}` });
-  if (answer === "said") return note(`바로 앞 비서 글은 ${asked}이다. 이 글이 그 답인지는 글을 읽고 정한다. ${row.kind === "promise" ? notYet(store, facts) : ""}다른 때에 알려 달라고 하면 그 말을 근거로 \`schedule\`의 create 를 쓴다.`);
+  if (answer === "said") return note(`${quoted ? "대표가 답장한" : "바로 앞"} 비서 글은 ${asked}이다. 이 글이 그 답인지는 글을 읽고 정한다. ${row.kind === "promise" ? notYet(store, row) : ""}다른 때에 알려 달라고 하면 그 말을 근거로 \`schedule\`의 create 를 쓴다.`);
   if (row.kind === "promise_done") {
     if (answer === "yes" && facts.scheduleId) closePromise(store.db, facts.scheduleId, now);
     return note(answer === "yes" ? `${asked}에 대표가 했다고 답했다. 그것을 기다리던 일이 있으면 이어서 하고, 없으면 한 문장만 답한다. 다른 결재나 다른 일의 답이 아니다.`
@@ -144,9 +150,10 @@ export function takePromiseAnswer(store: Store, message: Message, now: number): 
   return note(remind(store, message, row, asked, now));
 }
 /** 서버가 답을 정하지 못한 때 늘 알린다. 이 말이 없으면 비서는 이미 예약된 줄 알고 약속만 한다. */
-function notYet(store: Store, facts: PromiseFacts): string {
-  const live = facts.scheduleId ? schedules(store).get(facts.scheduleId) : null;
+function notYet(store: Store, row: PromiseRow): string {
+  const { facts } = row, live = facts.scheduleId ? schedules(store).get(facts.scheduleId) : null;
   if (live && live.state !== "removed") return "그 알림은 이미 예약돼 있다. ";
+  if (isHidden(store, row)) return `서버는 예약하지 않았다. ${HIDDEN_PROMISE}. `;
   return `서버는 아직 예약하지 않았다. 좋다는 답이면 이 글과 #${facts.base} 를 근거로 그날(${facts.when.date} ${facts.when.time}) \`schedule\`의 create 를 먼저 쓴다. 쓰기 전에는 예약했다거나 알려 드리겠다고 하지 않는다. `;
 }
 /** 물은 뒤 비서가 다른 소식(결재 이야기가 아닌)을 전했고, 대표가 좋다고만 했다. 어느 말의 답인지 서버는 정하지 않는다: 아직 예약하지 않았다는 것만 알린다. */
@@ -155,13 +162,14 @@ function maybeMeant(store: Store, message: Message, now: number): Answered | nul
   const row = promiseRows(store.db, "project_id = ? AND kind = 'promise' AND answer IS NULL AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT 1", message.projectId, now - SAID_FRESH_MS)[0];
   if (!row) return null;
   store.db.query("UPDATE secretary_openers SET answer = 'said', answer_message_id = ?, updated_at = ? WHERE id = ?").run(message.id, now, row.id);
-  return { answer: "said", line: `\n[서버가 붙임, 대표 말 아님] 앞서 물은 약속 물음 ${bracketed(row.facts.question)}에 아직 답이 없다. 이 글이 그 답인지, 그 뒤에 전한 소식에 대한 말인지는 글을 읽고 정한다. ${notYet(store, row.facts)}` };
+  return { answer: "said", line: `\n[서버가 붙임, 대표 말 아님] 앞서 물은 약속 물음 ${askedWords({ question: row.facts.question, hidden: isHidden(store, row) })}에 아직 답이 없다. 이 글이 그 답인지, 그 뒤에 전한 소식에 대한 말인지는 글을 읽고 정한다. ${notYet(store, row)}` };
 }
 /** 좋다고 했다: 서버가 예약을 만든다. 비서가 옮겨 적으며 때가 달라지지 않는다. */
 function remind(store: Store, message: Message, row: PromiseRow, asked: string, now: number): string {
   const { facts } = row, secretary = store.getSecretary(message.projectId), book = schedules(store);
   const live = facts.scheduleId ? book.get(facts.scheduleId) : null;
   if (live && live.state !== "removed") return `${asked}에 이미 좋다고 답해 알림이 있다. 또 만들지 않는다. 다른 결재나 다른 일의 답이 아니다.`;
+  if (isHidden(store, row)) return `${asked}에 대표가 좋다고 답했지만 서버가 알림을 만들지 않았다. ${HIDDEN_PROMISE}.`;
   try {
     if (!secretary || !maySchedule(store, secretary)) throw new ApiError(409, "예약 기능이 꺼져 있습니다", "schedule_past");
     const { schedule, existing } = createSchedule(store, { projectId: message.projectId, createdBy: secretary.id, title: facts.title, sourceIds: [facts.base], quote: facts.quote, when: facts.when, answered: true, reminder: true });

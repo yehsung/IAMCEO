@@ -70,6 +70,8 @@ struct QueuedMessage: Codable, Sendable, Identifiable, Equatable {
     var owner: QueueOwner? = nil
     /// 0.4.0: 쓸 때 보던 자료. 빠뜨리면 서버가 결재에 걸린 자료를 보며 쓴 글인 줄 모른다. 이 칸이 없던 판의 글은 nil.
     var contextFileID: String? = nil
+    /// 0.5.1: 어느 글에 대한 답장인가. 이 칸이 없던 판의 글은 nil.
+    var replyTo: DraftReply? = nil
 
     var draftGeneration: UUID { UUID(uuidString: id) ?? UUID() }
     @MainActor var draftKey: String { DraftStore.key(project: projectID, target: targetMemberID) }
@@ -92,7 +94,7 @@ struct QueuedMessage: Codable, Sendable, Identifiable, Equatable {
     /// 같은 글을 다른 주소 몫으로(ID·만든 때·고친 때·서버 그대로). 같은 서버를 다른 주소로 다시 붙었을 때만 쓴다.
     func moved(to namespace: String) -> QueuedMessage {
         QueuedMessage(id: id, namespace: namespace, projectID: projectID, targetMemberID: targetMemberID, targetName: targetName,
-                      text: text, createdAt: createdAt, editedAt: editedAt, serverID: serverID, confirmedAt: confirmedAt, owner: owner, contextFileID: contextFileID)
+                      text: text, createdAt: createdAt, editedAt: editedAt, serverID: serverID, confirmedAt: confirmedAt, owner: owner, contextFileID: contextFileID, replyTo: replyTo)
     }
 }
 
@@ -433,7 +435,8 @@ final class OfflineStateStore {
     /// `owner` 는 그 글을 쓸 때 보던 서버(같은 서버를 다른 주소로 다시 붙으면 이 글을 옮겨 보내려고 남긴다).
     /// `serverID` 는 그 서버의 신원(V). 다른 서버에 붙은 동안 이 글을 보내지 않는 데 쓴다.
     @discardableResult func enqueue(namespace: String, projectID: String, targetMemberID: String?, targetName: String?,
-                                    text: String, owner: QueueOwner? = nil, serverID: String? = nil, contextFileID: String? = nil, now: Date = Date()) throws -> QueuedMessage {
+                                    text: String, owner: QueueOwner? = nil, serverID: String? = nil, contextFileID: String? = nil, replyTo: DraftReply? = nil,
+                                    now: Date = Date()) throws -> QueuedMessage {
         if let persistenceError { throw OutboxError.unavailable(persistenceError) }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw OutboxError.empty }
         guard text.count <= Self.textLimit else { throw OutboxError.tooLong }
@@ -441,7 +444,7 @@ final class OfflineStateStore {
         guard count(namespace: namespace, serverID: serverID) < Self.itemLimit else { throw OutboxError.full }
         let item = QueuedMessage(id: UUID().uuidString, namespace: namespace, projectID: projectID, targetMemberID: targetMemberID,
                                  targetName: targetName, text: text, createdAt: now, serverID: serverID,
-                                 owner: owner ?? outbox.owners?[namespace], contextFileID: contextFileID)
+                                 owner: owner ?? outbox.owners?[namespace], contextFileID: contextFileID, replyTo: replyTo)
         try update { state in
             state.items.append(item)
             if let owner { state.owners = (state.owners ?? [:]).merging([namespace: owner]) { _, new in new } }
@@ -459,7 +462,7 @@ final class OfflineStateStore {
         let old = outbox.items[index]
         let next = QueuedMessage(id: UUID().uuidString, namespace: old.namespace, projectID: old.projectID,
                                  targetMemberID: old.targetMemberID, targetName: old.targetName, text: text,
-                                 createdAt: old.createdAt, editedAt: now, serverID: old.serverID, owner: old.owner, contextFileID: old.contextFileID)
+                                 createdAt: old.createdAt, editedAt: now, serverID: old.serverID, owner: old.owner, contextFileID: old.contextFileID, replyTo: old.replyTo)
         try update { $0.items[index] = next }
         return next
     }

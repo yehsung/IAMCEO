@@ -296,12 +296,14 @@ export interface RequestSource {
   due?: string; limit?: string; notes?: string[]; origin?: OriginText[];
   /** 0.4.0: 비서가 먼저 한 제안의 짧은 답이면 그 물음을 적은 줄. */
   answers?: string;
+  /** 0.5.1: 어느 글에 단 답장인지 적은 줄(message-quote.ts quoteNote). 원문은 그대로 서버가 확인한 원문이라 이름표는 바뀌지 않는다. */
+  quoted?: string;
 }
 /** 대표 원문. 첨부만 보낸 글은 따옴표 없이 그렇게 적는다(대표가 쓴 말로 옮기지 않게). */
 const requestWords = (source: RequestSource): string => source.body.trim() ? `"${guardLines(source.body, true)}"` : "(글 없이 첨부만 보냄)";
 /** 원문 줄의 이름표와, 그 아래에 붙는 예약의 전문·줄. */
 const requestLabel = (source: RequestSource): string => OWNER_QUOTE_LABELS[source.limit || source.answers ? 1 : 0];
-const requestLimits = (source: RequestSource): string[] => [...(source.answers ? [source.answers] : []), ...(source.due ? [source.due] : []), ...originLines(source.origin, raw => guardLines(raw, true)), ...(source.limit ? [source.limit] : []), ...(source.notes ?? [])];
+const requestLimits = (source: RequestSource): string[] => [...(source.quoted ? [source.quoted] : []), ...(source.answers ? [source.answers] : []), ...(source.due ? [source.due] : []), ...originLines(source.origin, raw => guardLines(raw, true)), ...(source.limit ? [source.limit] : []), ...(source.notes ?? [])];
 
 /**
  * 0.3.0(S4): 비서가 request 도구로 PM 에게 넘기는 전달 글(kind request). 모양:

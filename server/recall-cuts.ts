@@ -1,5 +1,5 @@
 // 0.4.0: 대표가 잊으라고 한 말을 비서에게 다시 싣지 않는다. 대화의 글은 지우지 않고(화면에는 남는다) 가릴 자리만 messages.recall_cuts_json 에 적는다.
-// - 지난 글을 AI 에게 다시 싣는 자리는 모두 recallable 을 지난다: 찾기(recall)와 그 앞뒤 글, 이어받기. 새 자리를 만들면 이것을 부른다.
+// - 지난 글을 AI 에게 다시 싣는 자리는 모두 recallable 을 지난다: 찾기(recall)와 그 앞뒤 글, 이어받기, 답장한 원글(message-quote.ts). 새 자리를 만들면 이것을 부른다. 첨부 이름은 fileNameStays, 비서가 먼저 건 물음은 opener-consent.ts askStays 로 가린다.
 //   대표가 되풀이한 부탁을 제안의 제목으로 쓰는 자리(opener-signals.ts repeatedAsk)는 가린 글을 아예 세지 않는다.
 // - 가리는 때: 기억을 지울 때(owner-memory.ts, project-notes.ts)와 "그 얘기는 잊어 줘"(remember 의 forget).
 // - 결정과 결재에 옮겨 적은 대표 원문은 ownerWordsStay 로 가린다. 다른 글이나 팀 보고, 결재의 물은 내용, 정리한 말과 요청 요약에 옮겨진 같은 말은 찾아내지 못한다.
@@ -61,12 +61,26 @@ export function forgottenWords(store: Db, projectId: string, words: readonly Wan
   return new Set(forgotten(store, projectId).flatMap(({ text, gone }) => gone.flatMap(([start, end]) => matchWords(text.slice(start, end), words).which)));
 }
 /** 이 프로젝트에서 잊으라고 한 말이 이 원문에 들어 있는가. 근거 글을 모를 때만 쓴다. */
-function holdsForgotten(store: Db, projectId: string, quote: string): boolean {
+export function holdsForgotten(store: Db, projectId: string, quote: string): boolean {
+  if (!hasRecallCuts(store.db)) return false;
   const parts = quotedParts(quote);
   return parts.length > 0 && forgotten(store, projectId).some(({ text, gone }) => {
     return parts.some(part => quotePlaces(text, part).some(place => gone.some(([start, end]) => start < place.end && place.start < end))
       || gone.some(([start, end]) => { const said = text.slice(start, end).trim().replace(/[.!?。]+$/, ""); return letters(said) >= 4 && quotePlaces(part, said).length > 0; }));
   });
+}
+/** 잊으라고 한 말이 든 첨부 이름 대신 적는 말. */
+export const UNNAMED_FILE = "이름을 싣지 않는 파일";
+/**
+ * 글에 붙은 첨부의 이름을 다시 실어도 되는가. 이름은 말끝 없이 낱말만 잇는 일이 많아(병원_진료기록.pdf) 문장으로만 견주면 놓친다:
+ * 그 글에서 가린 자리가 있으면 그 자리와 낱말로도 견준다. Mac 에서 올린 이름은 자모가 풀려 있을 수 있다.
+ */
+export function fileNameStays(store: Db, message: { project_id: string; body: string; recall_cuts_json?: string | null }, name: string): boolean {
+  const cuts = parseCuts(message.recall_cuts_json), stem = name.normalize("NFC").replace(/\.[^.\s]{1,8}$/, "").replace(/[_.-]+/g, " ").trim();
+  if (cuts === "all" || holdsForgotten(store, message.project_id, stem)) return false;
+  const words = (text: string) => text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => Array.from(word).length >= 2 && /\p{L}/u.test(word));
+  const named = words(stem), gone = (cuts ?? []).flatMap(([start, end]) => words(message.body.slice(start, end)));
+  return !named.some(word => gone.some(other => other.includes(word) || word.includes(other)));
 }
 /**
  * 결정·결재에 옮겨 적은 대표 원문을 다시 보여도 되는가. 짧은 답('응')이 근거면 원문에 그 물음과 원래 말이 함께 들어 있어 셋을 다 본다.

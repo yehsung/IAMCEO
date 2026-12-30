@@ -1,7 +1,7 @@
 // 0.4.0: 비서가 먼저 말할 거리를 기록에서 고르는 판정. SQL 과 셈만 쓰고 AI 를 부르지 않는다. 숫자는 재지 않은 처음 값이다(출시 뒤 secretary_openers 의 answer 로 다시 본다).
 // ② quiet(맡긴 일이 조용함)와 ③ unmerged(끝났는데 반영 안 됨)는 아침 브리핑도 함께 쓴다.
 import type { Member, OwnerRequest, ScheduleWhen } from "../shared/types.ts";
-import { hasRecallCuts } from "./db-v34.ts";
+import { hasMessageQuotes, hasRecallCuts } from "./db-v34.ts";
 import { RISKY_DECISION } from "./decision-items.ts";
 import { linkedRequests } from "./flows/worktree-merge.ts";
 import { spokenNow } from "./schedule-consent.ts";
@@ -103,7 +103,8 @@ export function shapeOf(text: string): string | null {
 export function repeatedAsk({ store }: SignalPort, projectId: string, now: number, zone: string): Repeated | null {
   const today = localAt(now, zone).date, since = addDays(today, -REPEAT_DAYS);
   // 새 글부터. 예약으로 들어온 글, 첨부가 든 글, 비서 물음의 짧은 답은 세지 않는다. 잊으라고 한 말이 든 글도 세지 않는다: 그 글이 제안의 제목이 되어 새 글로 남는다.
-  const kept = hasRecallCuts(store.db) ? " AND recall_cuts_json IS NULL" : "";
+  // 답장도 세지 않는다: '이것도 똑같이 고쳐 줘'는 가리킨 글마다 다른 일이고, 예약하면 가리키는 것이 없어진다.
+  const kept = `${hasRecallCuts(store.db) ? " AND recall_cuts_json IS NULL" : ""}${hasMessageQuotes(store.db) ? " AND quote_message_id IS NULL" : ""}`;
   const said = store.db.query<{ id: string; body: string; at: string }, [string, string]>(`SELECT id, body, at FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND attachments = '[]' AND at >= ?${kept}${spokenNow(store.db)} ORDER BY at DESC, rowid DESC`)
     .all(projectId, new Date(now - (REPEAT_DAYS + 2) * DAY).toISOString()).flatMap(m => { const shape = shapeOf(m.body), when = localAt(Date.parse(m.at), zone); return shape && when.date >= since && when.date <= today ? [{ ...m, ...when, shape }] : []; });
   const reserved = new Set(schedules(store).list(projectId).map(s => shapeOf(s.quote))), looked = new Set<string>();

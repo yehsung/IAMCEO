@@ -85,6 +85,10 @@ private struct ChatConversation: View {
     @State private var blankWatch = ChatBlankWatch()
     /// 0.5.0: 열어 둔 결과 항목의 시트.
     @State private var results = ResultSheetHost()
+    /// 0.5.1: 답장 말풍선에서 원글을 눌렀다.
+    @State private var replyHost = ChatReplyHost()
+    /// 원글로 가는 중이면 그 글. 닿으면 잠깐 밝힌다.
+    @State private var quoteTarget: String?
     /// 0.5.0: 위를 읽는 중에 온 새 글 가운데 화면에 들어온 마지막 글(ChatNewMessages).
     @State private var seenNew: String?
     /// 0.5.0: 맨 아래에서 위로 넘겨, 떠 있는 빠른 답이 지나가는 글을 가리게 됐다(iPhone). 그동안 빠른 답이 물러난다.
@@ -212,7 +216,9 @@ private struct ChatConversation: View {
         ChatRowContext(replies: plan.replies, unresolved: scope.unresolvedIDs,
                        showsTarget: ChatHistoryKey.showsTargets(in: scope.historyScope),
                        secretaryThread: plan.secretaryThread, requestCards: plan.requestCards, decisionCards: plan.decisionCards,
-                       messenger: plan.messenger, look: plan.look, latestMine: plan.latestMine)
+                       messenger: plan.messenger, look: plan.look, latestMine: plan.latestMine,
+                       answerable: plan.secretaryThread && store.serverFeatures.messageReplies && !store.isArchive && store.projectArchived != true,
+                       sending: echo?.id)
     }
 
     /// 행 하나(날짜 구분 줄 또는 글). 강조 테두리, 위치 보고, scroll id,
@@ -230,7 +236,8 @@ private struct ChatConversation: View {
                            requestCards: context.requestCards[message.id] ?? [],
                            showsDecisionCard: message.decisionId.map { _ in context.decisionCards.contains(message.id) } ?? true,
                            highlighted: highlighted, joinsAbove: bubble && gap == context.look.groupGap,
-                           latestMine: context.latestMine.map { $0.utf8.elementsEqual(message.id.utf8) } ?? true)
+                           latestMine: context.latestMine.map { $0.utf8.elementsEqual(message.id.utf8) } ?? true,
+                           answerable: context.answerable && ChatReply.accepts(message) && context.sending?.utf8.elementsEqual(message.id.utf8) != true)
                 .overlay {
                     // 비서 말풍선은 말풍선 모양에 강조를 그린다(행은 칸 전체 폭이고 묶음 끝 시각이 테두리 아래에 깔렸다, 검토 app-ui-10).
                     if highlighted && !(bubble && !message.mine && message.kind != "시스템") && !(context.messenger && message.mine) {
@@ -298,6 +305,7 @@ private struct ChatConversation: View {
                 .frame(maxWidth: .infinity)
             }
             .environment(\.chatLook, look)
+            .environment(replyHost)
             .modifier(ChatThreadBottomAnchor())
             .chatScrollAnchoring(anchor, scope: scopeID)
             .id(listGeneration)
@@ -372,6 +380,7 @@ private struct ChatConversation: View {
             #endif
             .task(id: router.chatMessageID.map { Data($0.utf8) }) { await openMessage() }
             .onChange(of: focus.revision) { _, _ in showFocusedMessage(proxy) }
+            .onChange(of: replyHost.jump) { _, jump in if let jump { open(original: jump.messageID, proxy: proxy) } }
             .onDisappear {
                 presenceChanged(presence.update(shown: false))
                 isVisible = false
@@ -763,9 +772,10 @@ private struct ChatConversation: View {
                 let moved = abs(delta) > 0.5 ? anchor.adjustOffset(by: delta) : 0
                 blankWatch.restoreMoves += 1
                 if abs(moved) > 0.5, blankWatch.restoreMoves < ChatThreadLayout.restoreMoveLimit { return }
+                // 새 글 알약이나 답장의 원글로 온 자리가 이미 맨 아래일 수 있다. 위치 보고가 더 오지 않을 수 있어, 붙어 있는지와 읽던 자리를 바로 아래에서 정한다.
+                let chosen = [seenNew, quoteTarget].contains { $0.map(chatMessageRowID) == restoring.messageID }
                 finishRestoring(restoring)
-                // 새 글 알약으로 온 글이 마지막 글이고 짧으면 이미 맨 아래다. 위치 보고가 더 오지 않을 수 있어, 붙어 있는지를 바로 아래에서 정한다.
-                guard abs(moved) <= 0.5, seenNew.map(chatMessageRowID) == restoring.messageID else { return }
+                guard abs(moved) <= 0.5, chosen else { return }
             } else { return }
         }
         if let nextTop = frames["history-top"]?.minY {
@@ -1007,13 +1017,15 @@ private struct ChatConversation: View {
 
     private func finishRestoring(_ target: ChatHistoryAnchor) {
         restoring = nil
-        if let id = focus.messageID, target.messageID == chatMessageRowID(id) { anchor.highlight(messageID: id) }
+        if let id = quoteTarget, target.messageID == chatMessageRowID(id) { anchor.highlight(messageID: id, duration: Self.quoteGlow) }
+        else if let id = focus.messageID, target.messageID == chatMessageRowID(id) { anchor.highlight(messageID: id) }
+        quoteTarget = nil
     }
 
     /// F6: 읽던 자리(저장된 자리·알림·글 링크 초점·빈 화면 고치기)로 되돌린다. 그 행의 위치가 보고될 때까지 그쪽으로
     /// 한 화면씩 움직이고(restoreTries 번까지), 그래도 그대로면 되돌리기를 풀어 observe 가 다시 돈다(예전에는 영영 멈췄다).
     private func beginRestoring(_ target: ChatHistoryAnchor, proxy: ScrollViewProxy) {
-        restoring = target
+        restoring = target; quoteTarget = nil
         let watch = blankWatch
         watch.restoreMoves = 0
         watch.restoreTask?.cancel()
@@ -1106,6 +1118,34 @@ private struct ChatConversation: View {
         }
     }
 
+    private static let quoteGlow: Duration = .seconds(1)
+    /// 0.5.1: 답장 말풍선에서 누른 원글로 간다. 다 보이면 움직이지 않고 밝히기만 한다. 목록에 없는 옛 글은 글 링크와 같은 길(앞뒤 글 보기)로 연다:
+    /// 쪽을 이어 불러오면 긴 대화가 느려지고 목록이 흔들린다.
+    private func open(original id: String, proxy: ScrollViewProxy) {
+        let rowID = chatMessageRowID(id)
+        guard contains(row: rowID) else {
+            guard store.connectionStatus == .connected else { return }
+            router.openChat(router.chatTarget, messageID: id)
+            return
+        }
+        if ChatThreadLayout.showsWhole(blankWatch.frames[rowID], viewportHeight: viewportHeight) {
+            anchor.highlight(messageID: id, duration: Self.quoteGlow)
+            return
+        }
+        scrollRevision = UUID()
+        anchor.cancelPreservation(); anchor.clearHighlight(); reading = nil; followID = nil; positionError = false
+        if let queued { displayed = queued; self.queued = nil }
+        pinned = false
+        let revision = scrollRevision
+        beginRestoring(ChatHistoryAnchor(messageID: rowID, offset: 0), proxy: proxy)
+        quoteTarget = id
+        Task { @MainActor in
+            await Task.yield()
+            guard isVisible, scrollRevision == revision else { return }
+            roll(proxy, to: rowID, .top)
+        }
+    }
+
     /// 새 글이 화면에 들어왔으면 알약에서 뺀다. 새 글이 있을 때만 셈한다.
     private func noteSeen(_ frames: [String: CGRect]) {
         guard !pinned, let unread = history?.unreadCount, unread > 0, scope.isSecretaryThread, !showingContext else { return }
@@ -1122,8 +1162,11 @@ private struct ChatConversation: View {
     }
 
     #if DEBUG
-    /// 화면 견본: `--result-card open` 은 첫 항목을 열고, `--unread-pill` 은 위로 넘긴 뒤 새 글을 받는다.
+    /// 화면 견본: `--result-card open` 은 첫 항목을 열고, `--unread-pill` 은 위로 넘긴 뒤 새 글을 받는다. `--reply-sample band` 는 답장 띠를 세운다.
     private func playSample() async {
+        if started, store.isDemo, scope.isSecretaryThread, SampleReply.band, let message = displayed.last(where: { $0.id == SampleReply.lastID }) {
+            ChatReply.pick(message, store: store, router: router, reduceMotion: true)
+        }
         guard started, store.isDemo, scope.isSecretaryThread, SampleResultCard.opens || SampleResultCard.unread,
               (try? await Task.sleep(for: .milliseconds(1500))) != nil else { return }
         if SampleResultCard.opens, let message = displayed.first(where: { $0.id == SampleResultCard.messageID }), let sections = MarkdownSectionsCache.sections(message.body) {
@@ -1229,7 +1272,7 @@ struct ChatThreadContent: Equatable {
                 && a.decisionId == b.decisionId && a.fileId == b.fileId && a.delivery == b.delivery && a.deliveryNote == b.deliveryNote
                 && a.reply == b.reply else { return false }
             // 0.3.1: 비서 글의 빠른 답·기억 칩은 나중에 붙을 수 있다(그 턴에 결정을 남기면 서버가 고친다).
-            guard a.choices == b.choices && a.memory == b.memory && a.ownerMemory == b.ownerMemory && a.sources == b.sources && a.replyTo == b.replyTo else { return false }
+            guard a.choices == b.choices && a.memory == b.memory && a.ownerMemory == b.ownerMemory && a.sources == b.sources && a.replyTo == b.replyTo && a.quote == b.quote else { return false }
             guard a.fileIds.map({ Data($0.utf8) }) == b.fileIds.map({ Data($0.utf8) })
                 && a.supersedes.map({ Data($0.utf8) }) == b.supersedes.map({ Data($0.utf8) })
                 && a.supersededBy.map({ Data($0.utf8) }) == b.supersededBy.map({ Data($0.utf8) })
@@ -1431,6 +1474,9 @@ private struct ChatRowContext {
     var look = ChatLook()
     /// 내 글 가운데 가장 최근 글.
     var latestMine: String?
+    /// 0.5.1: 이 대화의 글에 답장할 수 있다. `sending`: 아직 서버로 가는 중이라 답장할 수 없는 내 글.
+    var answerable = false
+    var sending: String?
 }
 
 /// Which side of the thread a message sits on (my bubbles, report cards, centred system pills).
@@ -1443,7 +1489,7 @@ func chatSide(_ message: Message) -> ChatSide {
 /// Swift String identity folds canonically equivalent IDs; the server's BINARY IDs must remain distinct.
 func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).base64EncodedString() }
 
-@MainActor private func chatAnnounce(_ text: String) {
+@MainActor func chatAnnounce(_ text: String) {
     #if os(macOS)
     NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                          userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])

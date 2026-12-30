@@ -560,17 +560,28 @@ struct ComposerBar: View {
             ViewedDecisionToggle(decisions: open, picked: picked, locked: answerBusy || (picked == nil && !store.canWrite)) { decision in
                 store.decisionReplies.errors[key] = nil
                 store.decisionReplies.picks[key] = decision.map { DecisionReplies.Pick($0, fileID: contextFile?.id) }
-                if decision != nil { focusSoon() }
+                if decision != nil {
+                    // 0.5.1: 무엇에 대한 말인지는 마지막에 고른 것 하나다(ChatReply.pick 과 같다).
+                    drafts.setReply(nil, for: key); store.itemReplies.marks[key] = nil
+                    focusSoon()
+                }
             }
         }
         // 결재가 그 사이 닫혀 위 줄이 사라져도 까닭은 남는다.
         if let error = store.decisionReplies.errors[key] { ErrorLine(text: error).padding(.horizontal, 8).padding(.vertical, 6) }
     }
 
-    /// 0.5.0: '이 항목으로 대화'로 고른 항목. 결재 답으로 보내는 동안에는 붙이지 않으므로 보이지 않는다.
+    /// 0.5.0: '이 항목으로 대화'로 고른 항목, 0.5.1: 답장할 글. 결재 답으로 보내는 동안에는 붙이지 않으므로 보이지 않는다.
     @ViewBuilder private var itemReplyRow: some View {
-        if answering == nil, let mark = store.itemReplies.marks[key] {
-            ItemReplyRow(mark: mark) { store.itemReplies.marks[key] = nil }
+        if answering == nil {
+            if let reply = ChatReply.shown(in: store, key: key) {
+                ChatReplyBand(reply: reply) {
+                    withAnimation(CEMotion.use(CEMotion.fade, reduce: reduceMotion)) { drafts.setReply(nil, for: key) }
+                }
+                .transition(.opacity)
+            } else if let mark = store.itemReplies.marks[key] {
+                ItemReplyRow(mark: mark) { store.itemReplies.marks[key] = nil }
+            }
         }
     }
 
@@ -1099,7 +1110,8 @@ struct ComposerBar: View {
             sendTaps &+= 1
             // 0.5.0: 골라 둔 항목은 글 앞의 인용 한 줄이 된다. 보내지 못해도 쓴 글과 함께 입력칸에 남는다.
             if let mark = store.itemReplies.marks[key] {
-                drafts.setText(ItemReplyQuote.text(name: mark.name, body: drafts.text(for: key)), for: key)
+                // 0.5.1: 거절된 답장이 입력칸으로 돌아와 둘이 함께 있을 수 있다. 그때는 보이는 답장만 쓴다.
+                if ChatReply.shown(in: store, key: key) == nil { drafts.setText(ItemReplyQuote.text(name: mark.name, body: drafts.text(for: key)), for: key) }
                 store.itemReplies.marks[key] = nil
             }
         }

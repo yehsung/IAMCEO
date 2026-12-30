@@ -764,6 +764,34 @@ struct Message: Codable, Sendable, Identifiable, Equatable {
     var scheduled: MessageScheduled? = nil
     /// 0.5.0: 비서가 쓰는 AI 가 바뀌었다고 알리는 글. 대표의 글에 대한 답이 아니다. 그 밖에는 nil.
     var secretaryAi: MessageSecretaryAi? = nil
+    /// 0.5.1: 이 내 글이 답장한 글의 요약. 답장한 내 글에만 있다(비서 글이 답한 대표 글은 `replyTo` 다). 옛 서버는 nil.
+    var quote: MessageQuote? = nil
+}
+/// 0.5.1: 답장한 원글의 한 줄 요약. 서버가 읽을 때마다 원글에서 만든다.
+struct MessageQuote: Codable, Sendable, Equatable {
+    enum Kind: String, Codable, Sendable {
+        case text, photo, video, file
+        /// 모르는 종류는 글로 읽는다. 기기에 남긴 초안 파일도 이 값을 담으므로, 여기서 던지면 초안을 모두 못 읽는다.
+        init(from decoder: Decoder) throws { self = Self(rawValue: (try? decoder.singleValueContainer().decode(String.self)) ?? "") ?? .text }
+    }
+    var messageId: String
+    /// 원글이 내 글인가.
+    var mine = false
+    var kind = Kind.text
+    /// 꾸밈 없는 한 줄. 사진·영상뿐인 글이면 비고, 파일뿐이면 파일 이름이다.
+    var preview = ""
+    /// 원글이 사라졌다.
+    var gone = false
+}
+extension MessageQuote {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ModelKey.self)
+        messageId = try c.decode(String.self, forKey: ModelKey("messageId"))
+        mine = c.lenient(Bool.self, forKey: ModelKey("mine")) ?? false
+        kind = c.lenient(Kind.self, forKey: ModelKey("kind")) ?? .text
+        preview = c.lenient(String.self, forKey: ModelKey("preview")) ?? ""
+        gone = c.lenient(Bool.self, forKey: ModelKey("gone")) ?? false
+    }
 }
 extension Message {
     /// 0.3.0: 팀 소식 칸의 글인가.
@@ -810,6 +838,7 @@ extension Message {
         sources = c.lenientArray(MessageSource.self, forKey: ModelKey("sources")).flatMap { $0.isEmpty ? nil : $0 }
         scheduled = c.lenient(MessageScheduled.self, forKey: ModelKey("scheduled"))
         secretaryAi = c.lenient(MessageSecretaryAi.self, forKey: ModelKey("secretaryAi"))
+        quote = c.lenient(MessageQuote.self, forKey: ModelKey("quote"))
     }
 }
 

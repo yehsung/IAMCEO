@@ -22,6 +22,7 @@ import { ITEMS_MAX } from "./decision-items.ts";
 import { ApiError, DONE_PAGE_MAX, STATE_WINDOW_DONE, STATE_WINDOW_RECENT_MS, type Store } from "./store.ts";
 import type { ErrorCode } from "../shared/error-codes.ts";
 import { classifyStorageError } from "./storage-errors.ts";
+import { hasMessageQuotes } from "./db-v34.ts";
 import { oneLineProblem, SESSION_ID_RE, stripControls } from "./text.ts";
 import { Pairing, PAIR_CODE_TTL_MS, tailnetUrls, withMagicDnsNames } from "./pairing.ts";
 import { readSmallBody } from "./read-body.ts";
@@ -474,6 +475,7 @@ const SendMessageSchema = z.object({
   targetMemberId: z.string().nullable().optional(),
   attachmentIds: z.array(z.string()).max(50).optional(),
   contextFileId: z.string().nullable().optional(),
+  replyToMessageId: z.string().min(1).max(256).nullable().optional(),
 });
 const AnswerSchema = z.object({
   expectedVersion: nonEmpty.optional(),
@@ -1170,6 +1172,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         githubConnect: appKnows(req.headers).login && !!orch.github,
         // 큰 영상을 조각으로 받는다(POST /api/uploads/video, Attachment.scenes).
         videoUploads: true,
+        // 0.5.1: 대화의 글 하나를 골라 답장한다(SendMessageReq.replyToMessageId, Message.quote).
+        messageReplies: hasMessageQuotes(store.db),
       } };
       return Response.json(body);
     }),

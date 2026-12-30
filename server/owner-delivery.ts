@@ -6,6 +6,7 @@ import type { Attachment, Member, Message } from "../shared/types.ts";
 import { formatUserMessage, normalizeSpace } from "./delivery-text.ts";
 import { sanitizeName } from "./files.ts";
 import { gitHubText } from "./github-context.ts";
+import { quotedId, quoteLine } from "./message-quote.ts";
 import { askLines } from "./owner-asks.ts";
 import { briefingBefore } from "./opener-consent.ts";
 import { BRIEFING_REPLY_LINE } from "./opener-text.ts";
@@ -46,6 +47,10 @@ export function attachmentsFor(home: string, member: Pick<Member, "id">, attachm
 
 /** 대표 말이 아닌 자료를 전달 글 끝에 붙인다. copy 는 총괄에게 보내는 알림 사본: 의견을 단 코드 대신 개수만 적는다. */
 export function messageContext(store: Store, message: Message, copy = false): string {
+  // 0.5.1: 어느 글에 단 답장인지가 맨 앞이다. 답장이 아닌 글은 그대로다.
+  return quoteLine(store, message) + otherContext(store, message, copy);
+}
+function otherContext(store: Store, message: Message, copy: boolean): string {
   const review = (copy ? reviewCount(store.db, message.id) : scheduledContext(store, message) + openerContext(store, message) + reviewCode(store.db, message.id)) + gitHubText(store.db, message.id, copy);
   if (!message.contextFileId) return review;
   const file = store.getFile(message.contextFileId);
@@ -57,7 +62,8 @@ function openerContext(store: Store, message: Message): string {
   const briefing = message.targetMemberId || scheduledRun(store.db, message.id) ? null : briefingBefore(store.db, message.id);
   if (!briefing) return "";
   // 다 만들고 반영하지 않은 일도 브리핑의 '정할 것'이다.
-  return briefing.facts.decide?.length || store.listOpenDecisions(message.projectId).some(d => d.kind !== "usage_limit" && d.kind !== "tool_permission") ? BRIEFING_REPLY_LINE : "";
+  const line = quotedId(store.db, message.id) ? BRIEFING_REPLY_LINE.replace("바로 앞 비서 글은", "대표가 답장한 비서 글은") : BRIEFING_REPLY_LINE;
+  return briefing.facts.decide?.length || store.listOpenDecisions(message.projectId).some(d => d.kind !== "usage_limit" && d.kind !== "tool_permission") ? line : "";
 }
 
 /** 대표 글을 이 팀원에게 넣을 글. direct 는 대표가 그 팀장을 골라 보낸 글인가. given 은 그 팀원의 폴더로 이미 복제한 첨부다(주지 않으면 여기서 복제한다). */

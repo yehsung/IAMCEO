@@ -52,7 +52,7 @@ export function plainMarkdown(text: string): string {
 }
 
 /** 화면에 보이는 글자로 센다(이모지를 가르지 않는다). 되도록 낱말 사이에서 자른다. */
-function clip(text: string, max: number): string {
+export function clip(text: string, max: number): string {
   // 글자 하나가 길어도 이 안에 든다. 긴 글을 끝까지 나누지 않는다.
   const letters = [...new Intl.Segmenter("ko", { granularity: "grapheme" }).segment(text.slice(0, max * 16))].map(part => part.segment);
   if (letters.length <= max) return text.length <= max * 16 ? text : letters.join("") + "…";

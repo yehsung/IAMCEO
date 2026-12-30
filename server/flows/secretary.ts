@@ -17,6 +17,7 @@ import { requireFreshWords } from "../owner-fresh.ts";
 import { attachSources, takeKeys } from "../recall.ts";
 import { mayRecall } from "../recall-may.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
+import { quotedId } from "../message-quote.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
 import { defers, namesIt, nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
@@ -24,7 +25,7 @@ import { requestSources, revived, scheduledMark, withoutScheduled } from "../sch
 import { schedules } from "../schedules.ts";
 import type { ScheduleOfferArgs } from "../schedule-tool.ts";
 import { prepareOffer, saveAsked, withChoices } from "../promises.ts";
-import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../secretary-asked.ts";
+import { askedAbout, confirmedQuestion, confirmQuote, originalSaid, questionQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook, toTell } from "../secretary-book.ts";
 import { isPm, labelFileIds, nameInternalIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsItems, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
@@ -309,6 +310,11 @@ export class SecretaryFlows {
       key = fresh;
     } else if (existing) {
       const request = existing;
+      // 0.5.1: 넘긴 글에 답장으로 새 말을 했다('이거 버튼은 회색으로도 해 줘'). 앞 글을 먼저 들면 그 말은 PM 에게 가지 않는데 대표에게는 '맡겼어요'가 남는다. 덧붙이는 길을 알린다.
+      const replies = sources.filter(m => !request.sourceMessageIds.includes(m.id) && quotedId(this.store.db, m.id));
+      if (replies.length) {
+        throw new ApiError(409, `앞 대표 글은 이미 요청 #${request.id}(${request.summary})로 넘겼습니다. 답장으로 새로 한 말(${replies.map(m => `#${m.id}`).join(", ")})은 넘기지 않았고 대표에게 남긴 말도 없습니다. 그 일에 더하는 말이면 amend 로 덧붙이세요(request_id ${request.id}, source_message_ids 에 ${replies.map(m => m.id).join(", ")}, reply). 다른 일이면 그 글만 넣어 create 하세요`, "request_source_used");
+      }
       // 0.3.5: 한 대표 글의 두 일을 요청 둘로 나누면 둘째 메모가 PM 에게 가지 않는데 대표에게는 '둘 다 맡겼어요'가 남았다. 메모가 다르면 넘기지도, reply 를 남기지도 않고
       // 같은 글로 덧붙이는 길(amend)을 알린다. 같은 메모(응답이 끊겨 다시 부름)와 메모 없는 부름은 예전처럼 이미 있는 요청을 돌려준다.
       const other = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
@@ -528,6 +534,8 @@ export class SecretaryFlows {
     const before = this.store.db.query<{ id: string }, [string, string]>(
       "SELECT id FROM messages WHERE project_id = ? AND COALESCE(channel, '') <> 'team' AND id <> ? ORDER BY at DESC, rowid DESC LIMIT 1").get(message.projectId, message.id);
     if (!before || ![request.replyMessageId, ...request.sourceMessageIds].includes(before.id)) return null;
+    // 0.5.1: 다른 글을 골라 답장한 '취소해'는 이 일의 취소가 아닐 수 있다. 비서가 읽고 정한다.
+    if ((quotedId(this.store.db, message.id) ?? before.id) !== before.id) return null;
     // 0.3.2 점검: 앞 글이 되물음('끝나면 배포까지 할까요?')이면 '하지마'는 그 물음의 답일 수 있다. 일 전체를 멈추지 않고 비서가 정한다.
     const said = this.store.requireMessage(before.id);
     if (!said.mine && (said.choices?.length || /[?？]/.test(said.body))) return null;
@@ -929,12 +937,12 @@ export class SecretaryFlows {
       const confirmed = confirmedDecision(this.store, source, decision);
       // 제안 뒤에 이 결재를 짚어 한 말이면 제안의 물음은 이 답과 상관없다.
       const offered = !!suggestionReply(this.store.db, source.id);
-      const quotes = input.items ? itemQuotes(decision, input.items, confirmed?.original ? `${confirmed.original.text}. ${source.body}` : source.body,
+      const quotes = input.items ? itemQuotes(decision, input.items, confirmed?.original ? `${originalSaid(this.store, confirmed) ?? ""}. ${source.body}` : source.body,
         confirmed?.original || offered ? null : confirmedQuestion(this.store, source)?.text ?? null) : undefined;
       this.store.requireReachable(decision.projectId, decision.memberId ? this.store.getMember(decision.memberId) : null);
       // 0.3.1(재실측 문제 6): 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다.
       // 0.4.0: 예약으로 따로 잡은 말은 물은 직원에게 전하지 않는다(지금 하지 않는 일이다).
-      const quote = (confirmed ? questionQuote(confirmed, source.body) : offered ? null : confirmQuote(this.store, source)) ?? withoutScheduled(this.store.db, source);
+      const quote = (confirmed ? questionQuote(this.store, confirmed, source.body) : offered ? null : confirmQuote(this.store, source)) ?? withoutScheduled(this.store.db, source);
       const answered = this.port.answerDecision(decision.id, req, { secretary, sourceMessageId: source.id, quote: clipText(quote, ANSWER_QUOTE_MAX), ...(quotes ? { quotes } : {}) });
       // 동시에 온 다른 답(대표가 앱에서 누른 것)이 이 답의 결과를 받아 가지 않게 다시 본다.
       if (!this.store.checkAnswer(decision.id, req, true)) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");

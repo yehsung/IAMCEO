@@ -14,6 +14,10 @@ enum ServerCode {
     static let leaseExpired = "terminal_lease_expired"
     /// 대표 글의 전달 보류 중 '전달 여부를 확인할 수 없어 보류'. Message.deliveryCode 로 온다.
     static let deliveryUnknownHold = "held_delivery_unknown"
+    /// 0.5.1: 답장하려던 원글을 서버가 찾지 못했다. 글은 만들어지지 않았다.
+    static let replyUnavailable = "reply_unavailable"
+
+    static func replyUnavailable(_ error: Error?) -> Bool { (error as? APIError)?.code == replyUnavailable }
 
     static let legacyTerminalMissing = "No core terminal for member"
     static let legacyLeaseRequired = "A matching active terminal control lease is required"

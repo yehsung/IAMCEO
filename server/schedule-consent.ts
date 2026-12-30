@@ -6,6 +6,7 @@
 import type { Database } from "bun:sqlite";
 import { findQuote, letters, quotePlaces, type Range } from "./checks/pieces.ts";
 import { bracketed, type OriginText, type QuoteSource, type RequestSource, type ScheduledMark } from "./delivery-text.ts";
+import { quoteNote } from "./message-quote.ts";
 import { BRIEFING_NOD_LIMIT, briefingNod, suggestionAnswers, suggestionLimit, suggestionReply } from "./opener-consent.ts";
 import { stampText } from "./schedule-time.ts";
 
@@ -166,6 +167,9 @@ export function originTexts(db: Database, scheduleId: string): OriginText[] {
   return found.map(({ id, text, at }) => ({ id, text, at }));
 }
 
+/** 예약할 때 근거로 든 대표 글의 번호. */
+const originIds = (db: Database, scheduleId: string): string[] => db.query<{ id: string }, [string]>("SELECT j.value AS id FROM schedules s, json_each(s.source_ids_json) j WHERE s.id = ? ORDER BY j.key").all(scheduleId).map(row => row.id);
+
 /** 대표 글로 근거를 만드는 하나뿐인 자리. cited 는 그 글에서 인용한 말이다(없으면 글 전체). */
 export function ownerMessageSource(db: Database, message: { id: string; body: string; at: string }, cited?: string): QuoteSource {
   const suggestion = suggestionReply(db, message.id), mark = markOf(db, message, cited);
@@ -179,17 +183,20 @@ export function ownerMessageSource(db: Database, message: { id: string; body: st
   return { ...source, scheduled, ...(run ? { due: dueLine(db, mark, message.id) } : {}), ...(limit ? { limit } : {}), ...(origin.length ? { origin } : {}) };
 }
 
-/** PM 에게 넘기는 대표 글들에 예약의 표시와, 비서의 제안에 답한 글이면 그 물음을, 아침 브리핑에 한 맞장구면 그 한계를 단다. 어느 것과도 상관없는 글은 받은 그대로다. */
+/** PM 에게 넘기는 대표 글들에 예약의 표시와, 비서의 제안에 답한 글이면 그 물음을, 아침 브리핑에 한 맞장구면 그 한계를, 답장이면 어느 글에 단 것인지를 단다(제안의 답이면 물음이 이미 있어 달지 않는다). 어느 것과도 상관없는 글은 받은 그대로다. */
 export function requestSources<T extends RequestSource>(db: Database, sources: readonly T[]): T[] {
   const running = new Set(sources.flatMap(source => scheduledRun(db, source.id)?.scheduleId ?? []));
   return sources.map(plain => {
     const suggestion = suggestionReply(db, plain.id);
-    const source = suggestion ? { ...plain, answers: suggestionAnswers(suggestion) } : briefingNod(db, plain.id, plain.body) ? { ...plain, limit: BRIEFING_NOD_LIMIT } : plain;
+    const quoted = suggestion ? null : quoteNote(db, plain.id), said = quoted ? { ...plain, quoted } : plain;
+    const source = suggestion ? { ...plain, answers: suggestionAnswers(suggestion) } : briefingNod(db, plain.id, plain.body) ? { ...said, limit: BRIEFING_NOD_LIMIT } : said;
     const run = scheduledRun(db, source.id), all = run ? marks(db, source) : liveOrigins(db, source);
     if (!all.length) return source;
     if (run) {
       const limit = limitOf(all[0]!, []), origin = originTexts(db, run.scheduleId);
-      return { ...source, due: dueLine(db, all[0]!, source.id), ...(limit ? { limit } : {}), ...(origin.length ? { origin } : {}) };
+      // 0.5.1: 예약할 때 쓴 글이 답장이었으면 그것도 함께(들어온 글 자체는 답장이 아니다). 원래 글이 여럿이면 어느 글의 줄인지 적는다.
+      const replied = originIds(db, run.scheduleId).flatMap((id, _, ids) => { const note = quoteNote(db, id); return note ? [ids.length > 1 ? `#${id} ${note}` : note] : []; });
+      return { ...source, ...(replied.length ? { quoted: replied.join("\n") } : {}), due: dueLine(db, all[0]!, source.id), ...(limit ? { limit } : {}), ...(origin.length ? { origin } : {}) };
     }
     const cited = [...new Map([...citedWith(db, source.id), ...sources].filter(m => m.id !== source.id).map(m => [m.id, m])).values()].sort((a, b) => Date.parse(a.at ?? "") - Date.parse(b.at ?? ""));
     // 그 예약으로 들어온 글이 함께 실렸으면 지금 할 일은 그 글이다.

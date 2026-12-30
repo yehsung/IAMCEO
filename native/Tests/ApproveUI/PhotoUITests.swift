@@ -127,7 +127,7 @@ final class PhotoUITests: XCTestCase {
         app.swipeLeft(); waitFor(photo(app, "card-3.jpg"), "사진 3장 중 3번째", "자료에서도 넘어간다"); sleep(1); shot("file-2")
     }
 
-    /// 본사에는 팀 탭이 없다. 네 탭을 차례로 눌러 누른 그 탭이 골라지는지 본다. 다른 프로젝트에서 본사로 옮긴 뒤에도 같다.
+    /// 본사에는 팀 탭이 없다. 탭을 차례로 눌러 누른 그 탭이 골라지는지 본다. 탭끼리 자리가 조금 겹쳐 있어 tap() 은 왼쪽 옆 탭을 누르므로 가운데를 누른다.
     func testEveryTabOfTheHeadOffice() {
         for project in ["hq", "sample-assistant"] {
             let app = launch("chat", ["--project", project])
@@ -135,7 +135,7 @@ final class PhotoUITests: XCTestCase {
             let names = ["결재함", "자료", "상태", "아잉이", "자료", "결재함"] + (project == "hq" ? [] : ["팀", "자료"])
             var wrong: [String] = []
             for name in names {
-                let tab = app.tabBars.buttons[name].firstMatch; tab.tap(); sleep(1)
+                let tab = app.tabBars.buttons[name].firstMatch; press(app, tab, scrolls: false); sleep(1)
                 if !tab.isSelected { wrong.append("\(name) → \(app.tabBars.buttons.allElementsBoundByIndex.filter(\.isSelected).map(\.label))") }
                 shot("tabs-\(project)-\(name)")
             }

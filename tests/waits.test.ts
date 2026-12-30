@@ -156,7 +156,8 @@ describe("이어서 할 지시를 적어 둔다(team_assign 의 when)", () => {
 
   test("PM 의 지시와 팀장의 기다림이 함께 풀려도 한 번만 이어지고, 적은 때가 없는 기다림은 PM 이 정한 때를 앞지르지 않는다", async () => {
     const t = await world(), wake = "기다리던 때가 됐습니다";
-    await ok(t.post(t.painter, "진행", "시험이 끝나면 이어 그립니다", { wait: { for: "맥 시험 차례", after: "맥 시험" } }));
+    // 이름 뒤에 "팀장"을 붙여 적어도 같은 사람이다.
+    await ok(t.post(t.painter, "진행", "시험이 끝나면 이어 그립니다", { wait: { for: "맥 시험 차례", after: "맥 시험 팀장" } }));
     await paused(t);
     await t.done(t.tester);
     await t.pass(4);

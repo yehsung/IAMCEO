@@ -231,7 +231,9 @@ export class Waits {
     const now = this.now(), until = args.until?.trim(), ref = args.after?.trim();
     const untilAt = until ? parseUntil(until, now, this.zone()) : now + within;
     if (!ref) return { after: null, untilAt };
-    const other = this.store.findMember(member.projectId, ref);
+    const find = (name: string) => this.store.findMember(member.projectId, name);
+    // 이름 뒤에 "팀장"을 붙여 적기도 한다. 이름이 정말 그렇게 끝나는 팀장이 먼저다.
+    const other = find(ref) ?? find(ref.replace(/\s*팀장$/, "").trim() || ref);
     if (!other) throw new ApiError(404, `이 프로젝트에 없는 직원입니다: ${ref}`, "member_not_in_project");
     if (other.id === member.id) refuse("agent_self_target");
     if (other.kind !== "worker") refuse("wait_condition_needed", "after 에는 팀장 이름을 적으세요");

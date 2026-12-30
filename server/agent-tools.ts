@@ -1528,7 +1528,7 @@ const SECRETARY_RULE_RECALL: Tool<any> = { ...SECRETARY_VARIANTS.rule!, descript
  * 0.5.1: 적어 둔 기다림의 칸(깃발 waits). FLOW_ARGS 에 두지 않는다: 깃발이 꺼진 세션이 보낸 when 을 떼고 받으면 나중에 넣을 지시가 지금 들어간다.
  * when 은 모르는 칸으로 거절되고, wait 는 떼고 보고를 받는다(handleAgentTool).
  */
-const WAIT_AFTER = memberRef.optional().describe("앞사람(팀장 이름이나 핸들)"), WAIT_UNTIL = z.string().trim().max(40).optional().describe("시각. 21:30 이나 2026-12-31T09:00");
+const WAIT_AFTER = memberRef.optional().describe("앞사람. 이 프로젝트 팀장의 이름이나 핸들만 적는다. 바깥 업체나 사람을 기다리면 until 에 다시 볼 시각을 적는다"), WAIT_UNTIL = z.string().trim().max(40).optional().describe("시각. 21:30 이나 2026-12-31T09:00");
 const WAIT_ARGS: Partial<Record<ToolName, z.ZodRawShape>> = {
   team_assign: { when: z.strictObject({ after: WAIT_AFTER, until: WAIT_UNTIL }).optional().describe("지금 넣지 않고 조건이 차면 서버가 넣는다. 일을 쉬게 했으면 이어서 할 지시를 이것으로 함께 맡긴다. after 는 그 팀장의 지금 일이 끝나면, until 은 그 시각에") },
   post: { wait: z.strictObject({ for: oneLine(120).describe("무엇을 기다리는지 한 줄"), after: WAIT_AFTER, until: WAIT_UNTIL }).optional().describe("다른 일이나 차례를 기다리느라 턴을 끝낼 때(진행·알림). 때가 되면 서버가 너를 깨운다") },

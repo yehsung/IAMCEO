@@ -738,6 +738,11 @@ export const ERROR_CODES = {
   item_result_incomplete: { ko: "항목 답변에 빠진 내용이 있어요", en: "An item answer is missing a field" },
   item_needs_file: { ko: "대표 메시지와 비교할 자료가 필요해요", en: "A file to compare with the owner's text is needed" },
   item_quote_missing: { ko: "대표 메시지에 없는 문장이에요", en: "That sentence isn't in the owner's message" },
+  // 0.5.1: 적어 둔 기다림(team_assign 의 when, post 의 wait). 도구 답의 자세한 글은 자리마다 만든다.
+  wait_condition_needed: { ko: "언제 이어서 할지 적어 주세요", en: "Say when the work should continue" },
+  wait_time_invalid: { ko: "기다릴 시각을 다시 적어 주세요", en: "Enter the time to wait for again" },
+  wait_member_idle: { ko: "기다릴 직원이 이미 쉬고 있어요", en: "The staff member to wait for is already idle" },
+  wait_request_needed: { ko: "어느 요청의 일인지 지정해 주세요", en: "Choose which request this work belongs to" },
   item_request_needed: { ko: "어느 요청의 항목인지 지정해 주세요", en: "Choose which request the items belong to" },
   item_not_found: { ko: "항목을 찾을 수 없습니다", en: "Item not found" },
   item_worker_said_no: { ko: "직원이 못 했다고 한 항목이에요", en: "The staff member said this item wasn't done" },

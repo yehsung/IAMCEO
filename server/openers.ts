@@ -67,13 +67,19 @@ export class Openers {
   private get db(): Database { return this.store.db; }
   private available(): boolean { return (V040_READY.briefing || V040_READY.suggestions) && hasOpeners(this.db); }
 
+  /** 틱마다 부른다(waits.ts 도 같은 틱에 부른다. 두 번 불러도 같다). 팀이 일할 수 있었던 때의 시작을 돌려준다. */
+  awake(now: number): number {
+    if (!this.awakeSince || now - this.lastTick > SLEPT_MS || now < this.lastTick) this.awakeSince = now;
+    this.lastTick = now;
+    return this.awakeSince;
+  }
+
   // ---- 틱 ----
   tick(): void {
     const port = this.port;
     if (!port || port.paused() || !this.available()) return;
     const now = this.now();
-    if (!this.awakeSince || now - this.lastTick > SLEPT_MS || now < this.lastTick) this.awakeSince = now;
-    this.lastTick = now;
+    this.awake(now);
     this.firstRun();
     this.settleLeft(port, now);
     // 같은 틱에 여럿이 맞으면 브리핑, 약속, 제안 차례다.

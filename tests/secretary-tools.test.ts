@@ -30,7 +30,7 @@ describe("S8 도구 목록", () => {
     expect(PM_TOOLS).toEqual(["owner_notify", "request_items"]);
     expect((await tools(worker)).map(x => x.name)).toEqual([...WORKER_TOOLS, "run"]);
     // PM 의 team_assign 은 request_id 를 받는다. 비서의 rule·post 는 비서 판이다.
-    expect(props(await tools(t.pm), "team_assign")).toEqual(["member", "text", "user_quote", "parallel", "urgent", "attachments", "request_id", "amends"]);
+    expect(props(await tools(t.pm), "team_assign")).toEqual(["member", "text", "user_quote", "parallel", "urgent", "attachments", "request_id", "amends", "when"]);
     expect(props(await tools(t.pm), "owner_notify")).toEqual(["kind", "title", "body", "request_id", "decision_id", "urgent"]);
     // 0.3.1(T13): 비서의 rule 은 kind decision 을 요청에 묶는 request_id 를 받는다.
     expect(props(await tools(t.secretary), "rule")).toEqual(["action", "kind", "text", "reason", "supersedes", "request_id", "id", "source_message_id", "user_quote"]);

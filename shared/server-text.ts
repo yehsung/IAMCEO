@@ -135,6 +135,7 @@ export const SERVER_TEXTS = {
   "chat.secretary_choices_fallback": { ko: "고를 것: {choices}", en: "Options: {choices}" },
   // ---- 0.4.0 먼저 제안하기(server/suggestions.ts): 서버가 비서 이름으로 남기는 물음과 버튼. title 은 요청 요약이나 대표 글이라 작은따옴표 바로 뒤에 조사를 붙이지 않는다 ----
   "opener.stuck": { ko: "'{title}' 일이 {n}번 막혔어요. 다른 방법을 찾아보라고 할까요?", en: "'{title}' has been blocked {n} times. Should I ask them to try another approach?" },
+  "digest.stalled_work": { ko: "{request}: {elapsed}째 멈춰 있습니다. PM에게 알렸지만 아직 다시 시작하지 않았습니다", en: "{request}: stalled for {elapsed}. The PM was told but has not restarted it" },
   "opener.quiet": { ko: "'{title}' 일이 {n}시간째 소식이 없어요. 어디까지 됐는지 PM에게 물어볼까요?", en: "No news on '{title}' for {n} hours. Should I ask the PM where it stands?" },
   "opener.unmerged": { ko: "'{title}' 일은 다 만들었는데 아직 프로젝트에 합치지 않았어요. 지금 합칠까요?", en: "'{title}' is built but not merged yet. Merge it now?" },
   "opener.repeat": { ko: "'{title}' 부탁을 요즘 {n}번 하셨어요. {when}에 제가 알아서 하도록 예약해 둘까요?", en: "You've asked for '{title}' {n} times lately. Should I schedule it for {when}?" },

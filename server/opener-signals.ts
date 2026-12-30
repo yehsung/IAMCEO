@@ -13,6 +13,7 @@ import { reportedUnmerged, unmergedWorktrees } from "./secretary-conversation.ts
 import { serverCards } from "./server-cards.ts";
 import type { Store } from "./store.ts";
 import { NOT_AI_NOTICE } from "./secretary-ai-text.ts";
+import { waitingFor } from "./wait-book.ts";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const STUCK_TIMES = 3, STUCK_WINDOW_MS = 7 * DAY, STUCK_SETTLED_MS = HOUR / 2;
@@ -44,6 +45,8 @@ export function quietFor(port: SignalPort, request: OwnerRequest, awakeSince: nu
   const { store } = port, members = workersOf(store, request), latest = (sql: string, id: string) => Date.parse(store.db.query<{ at: string | null }, [string]>(sql).get(id)?.at ?? "") || 0;
   const since = Math.max(Date.parse(request.updatedAt), awakeSince, ...members.flatMap(m => [latest("SELECT MAX(at) AS at FROM messages WHERE member_id = ? AND mine = 0", m.id), latest("SELECT MAX(ended_at) AS at FROM execution_journal WHERE member_id = ?", m.id)]));
   if (now - since < QUIET_MS || !resting(port, members)) return null;
+  // 0.5.1: 기다리는 까닭을 적어 두었다. 때가 되면 서버가 깨운다.
+  if (waitingFor(store, members.map(m => m.id)).length) return null;
   // 멈췄다는 알림이 이미 나갔으면 같은 말을 하지 않는다.
   const alerted = store.db.query(`SELECT 1 FROM owner_digest_items i JOIN owner_digests d ON d.id = i.digest_id WHERE d.project_id = ? AND i.kind = 'member_alert' AND i.created_at >= ?
     AND (i.request_id = ? OR i.ref_id IN (SELECT value FROM json_each(?))) LIMIT 1`).get(request.projectId, new Date(now - QUIET_MS).toISOString(), request.id, JSON.stringify(members.map(m => m.id)));

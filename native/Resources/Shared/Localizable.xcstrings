@@ -18116,6 +18116,16 @@
         }
       }
     },
+    "영상은 1GB까지 올릴 수 있어요. 길이를 줄여서 다시 올려 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos can be up to 1 GB. Trim it and attach it again."
+          }
+        }
+      }
+    },
     "영상을 받는 중입니다" : {
       "localizations" : {
         "en" : {
@@ -19351,6 +19361,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This server doesn't support iPhone notifications."
+          }
+        }
+      }
+    },
+    "이 서버는 영상을 50MB까지만 받아요. Mac의 IAMCEO를 업데이트하면 1GB까지 올릴 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server only accepts videos up to 50 MB. Update IAMCEO on your Mac to upload videos up to 1 GB."
           }
         }
       }
@@ -22401,6 +22421,16 @@
         }
       }
     },
+    "준비 중 %lld%%" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing %lld%%"
+          }
+        }
+      }
+    },
     "준비됨" : {
       "localizations" : {
         "en" : {
@@ -23575,6 +23605,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Attach (up to 50 MB)"
+          }
+        }
+      }
+    },
+    "첨부 (영상은 1GB, 그 밖에는 50MB까지)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attach (videos up to 1 GB, other files up to 50 MB)"
           }
         }
       }

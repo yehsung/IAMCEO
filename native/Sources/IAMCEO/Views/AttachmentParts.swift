@@ -55,7 +55,7 @@ struct DraftAttachmentChips: View {
             ProgressView().controlSize(.mini)
             Text(upload.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 160, alignment: .leading)
             // web .cmp-chip__state: regular weight, ink-2.
-            Text(upload.waiting ? "연결 뒤 올림" : upload.progress.map { "\(Int($0 * 100))%" } ?? "준비 중")
+            Text(upload.waiting ? "연결 뒤 올림" : upload.progress.map { "\(Int($0 * 100))%" } ?? upload.preparing.map { "준비 중 \(Int($0 * 100))%" } ?? "준비 중")
                 .fontWeight(.regular).foregroundStyle(CE.ink2)
             Button { store.composerUploads.cancel(upload.id, drafts: drafts) } label: {
                 Image(systemName: "xmark")
@@ -87,7 +87,7 @@ struct DraftAttachmentChips: View {
     }
 }
 
-/// 대화 입력칸과 같은 44pt 클립 단추. iPhone 은 사진 보관함·사진 찍기·파일, Mac 은 파일. 50MB 까지.
+/// 대화 입력칸과 같은 44pt 클립 단추. iPhone 은 사진 보관함·사진 찍기·파일, Mac 은 파일. 영상은 1GB, 그 밖에는 50MB 까지.
 /// context 는 누를 때마다 다시 묻는다(초안 세대·연결이 바뀌면 nil, 까닭은 그쪽이 알린다).
 struct AttachmentPickerButton: View {
     @Environment(AppStore.self) private var store
@@ -155,12 +155,12 @@ struct AttachmentPickerButton: View {
         .menuOrder(.fixed)
         .menuIndicator(.hidden)
         .buttonStyle(ComposerGhostStyle())
-        .help("첨부 (50MB까지)")
+        .help(VideoTransfer.limitText(in: store))
         .accessibilityLabel("첨부")
         #else
         Button { importContext = context(); importing = importContext != nil } label: { icon }
             .buttonStyle(ComposerGhostStyle())
-            .help("첨부 (50MB까지)")
+            .help(VideoTransfer.limitText(in: store))
             .accessibilityLabel("첨부")
         #endif
     }

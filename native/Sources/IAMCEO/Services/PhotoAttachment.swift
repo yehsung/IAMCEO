@@ -19,6 +19,14 @@ final class PhotoAttachmentFile: Sendable {
         return file
     }
 
+    /// 큰 영상을 다른 디스크에서 복사하는 동안 화면을 멈추지 않는다.
+    static func copied(from source: URL) async throws -> PhotoAttachmentFile {
+        try await Task.detached(priority: .userInitiated) { try copy(from: source, filename: source.lastPathComponent) }.value
+    }
+
+    /// 다른 도구가 쓸 자리만 만든다(파일은 아직 없다).
+    static func empty(filename: String) throws -> PhotoAttachmentFile { try PhotoAttachmentFile(filename: filename) }
+
     static func write(_ data: Data, filename: String) throws -> PhotoAttachmentFile {
         let file = try PhotoAttachmentFile(filename: filename)
         try data.write(to: file.url, options: .atomic)
@@ -37,13 +45,15 @@ final class PhotoAttachmentFile: Sendable {
 }
 
 enum PhotoAttachmentError: LocalizedError {
-    case invalidImage, encodingFailed, tooLarge, unavailable
+    case invalidImage, encodingFailed, tooLarge, unavailable, videoTooLarge, videoNeedsNewServer
 
     var errorDescription: String? {
         switch self {
         case .invalidImage: String(localized: "사진을 읽을 수 없습니다")
         case .encodingFailed: String(localized: "사진을 변환하지 못했습니다")
         case .tooLarge: String(localized: "파일은 50MB까지 올릴 수 있습니다")
+        case .videoTooLarge: String(localized: "영상은 1GB까지 올릴 수 있어요. 길이를 줄여서 다시 올려 주세요.")
+        case .videoNeedsNewServer: String(localized: "이 서버는 영상을 50MB까지만 받아요. Mac의 IAMCEO를 업데이트하면 1GB까지 올릴 수 있어요.")
         case .unavailable: String(localized: "사진 또는 동영상을 불러오지 못했습니다")
         }
     }
@@ -59,6 +69,11 @@ enum PhotoAttachment {
             throw PhotoAttachmentError.unavailable
         }
         guard size.uint64Value <= UInt64(maximumBytes) else { throw PhotoAttachmentError.tooLarge }
+    }
+
+    /// 고른 순간의 검사. 영상의 한도는 서버마다 달라 올리기 직전에 본다(ComposerAttachmentUploads, VideoTransfer).
+    static func validateIntake(_ url: URL) throws {
+        if VideoTransfer.isVideo(url) { _ = try VideoTransfer.size(of: url) } else { try validateSize(url) }
     }
 
     static func filename(date: Date, index: Int, extension ext: String, video: Bool = false) -> String {
@@ -81,7 +96,6 @@ enum PhotoAttachment {
     static func prepare(source: URL, video: Bool, date: Date, index: Int,
                         forceJPEG: Bool = false) throws -> PhotoAttachmentFile {
         if video {
-            try validateSize(source)
             let file = try PhotoAttachmentFile.copy(from: source,
                 filename: filename(date: date, index: index, extension: source.pathExtension.lowercased(), video: true))
             return file

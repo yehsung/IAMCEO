@@ -181,7 +181,8 @@ final class PhotoAttachmentTests: XCTestCase {
         }
     }
 
-    func testFiftyMBAllowedAndLargerVideoRejected() throws {
+    /// 영상의 한도는 서버마다 달라 고를 때는 막지 않는다(VideoUploadTests 가 올리기 직전의 검사를 본다). 그 밖의 파일은 50MB 까지다.
+    func testFiftyMBAllowedAndLargerNonVideoRejectedAtIntake() throws {
         let input = try PhotoAttachmentFile.write(Data(), filename: "large.mov")
         defer { input.cleanup() }
         let handle = try FileHandle(forWritingTo: input.url)
@@ -189,7 +190,11 @@ final class PhotoAttachmentTests: XCTestCase {
         try handle.truncate(atOffset: UInt64(PhotoAttachment.maximumBytes))
         XCTAssertNoThrow(try PhotoAttachment.validateSize(input.url))
         try handle.truncate(atOffset: UInt64(PhotoAttachment.maximumBytes + 1))
-        XCTAssertThrowsError(try PhotoAttachment.prepare(source: input.url, video: true, date: date, index: 1)) { error in
+        XCTAssertNoThrow(try PhotoAttachment.validateIntake(input.url))
+        XCTAssertNoThrow(try PhotoAttachment.prepare(source: input.url, video: true, date: date, index: 1))
+        let archive = try PhotoAttachmentFile.copy(from: input.url, filename: "large.zip")
+        defer { archive.cleanup() }
+        XCTAssertThrowsError(try PhotoAttachment.validateIntake(archive.url)) { error in
             XCTAssertEqual(error.localizedDescription, "파일은 50MB까지 올릴 수 있습니다")
         }
     }

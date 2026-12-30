@@ -984,14 +984,14 @@ struct ComposerBar: View {
         .menuIndicator(.hidden)
         .buttonStyle(ComposerGhostStyle())
         .disabled(!canAttach)
-        .help("첨부 (50MB까지)")
+        .help(VideoTransfer.limitText(in: store))
         .accessibilityLabel("첨부")
         #else
         // 한 줄 입력칸에는 받는 이 단추가 없다. 다른 사람에게 직접 쓰는 길을 + 안에 둔다.
         let entries = deskBar ? targetEntries : []
         if entries.count > 1 {
             Menu {
-                Button("첨부 (50MB까지)", systemImage: "paperclip") { importContext = uploadContext(); importing = importContext != nil }
+                Button(VideoTransfer.limitText(in: store), systemImage: "paperclip") { importContext = uploadContext(); importing = importContext != nil }
                     .disabled(!canAttach)
                 Menu("보낼 대상 바꾸기") {
                     ForEach(entries) { entry in
@@ -1005,13 +1005,13 @@ struct ComposerBar: View {
             .menuStyle(.button).menuIndicator(.hidden)
             .buttonStyle(ComposerGhostStyle())
             .fixedSize()
-            .help("첨부 (50MB까지)")
+            .help(VideoTransfer.limitText(in: store))
             .accessibilityLabel("첨부")
         } else {
             Button { importContext = uploadContext(); importing = importContext != nil } label: { attachmentIcon }
                 .buttonStyle(ComposerGhostStyle())
                 .disabled(!canAttach)
-                .help("첨부 (50MB까지)")
+                .help(VideoTransfer.limitText(in: store))
                 .accessibilityLabel("첨부")
         }
         #endif

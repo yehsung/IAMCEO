@@ -352,7 +352,7 @@ struct AppShell: View {
     /// 왼쪽 목록은 하나로 두고 가운데만 가른다: 비서 틀은 세 칸, 그 밖(비서 모드가 아닌 프로젝트, 옛 서버의 본사, 보관함)은 옛 화면.
     private var desk: some View {
         NavigationSplitView(columnVisibility: Binding(get: { keeper.columns }, set: { keeper.choose($0) })) {
-            ProjectSidebar()
+            ProjectSidebar(folded: keeper.columns == .detailOnly)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { keeper.measureSidebar($0) }
                 // Every split column gets fixed minimums: wrapped text must never make a column's minimum size
                 // depend on its own width (AppKit re-enters constraint updates and terminates the app).
@@ -967,13 +967,17 @@ private struct AttachmentDropLayer: View {
 struct ProjectSidebar: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    /// 목록을 접었다. 막대에는 펴는 단추만 남긴다.
+    var folded = false
+    /// 전체 화면에서는 창 단추가 숨은 자리에 로고를 올리고 목록을 바로 그 아래에서 시작한다.
+    @State private var fullScreen = false
     private var hq: [ProjectSummary] { store.projects.filter(\.isHq) }
     private var others: [ProjectSummary] { store.projects.filter { !$0.isHq } }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                brand
+                if !fullScreen { brand.padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12) }
                 ForEach(hq) { row($0) }
                 if store.isArchive, let project = store.stateProject {
                     // Same type and insets as a project row (name 14.5/600, sub 12 ink-2, 3pt apart, 7/12).
@@ -1007,7 +1011,36 @@ struct ProjectSidebar: View {
         }
         .scrollIndicators(.never)
         .modifier(RailFooterDock(footer: footer))
+        .modifier(RailHeadCover(shown: fullScreen))
         .background { SidebarSurface() }
+        .background { WindowFullScreenReader(fullScreen: $fullScreen) }
+        .toolbar {
+            if fullScreen, !folded {
+                if #available(macOS 26.0, *) {
+                    ToolbarItem { headBrand }.sharedBackgroundVisibility(.hidden)
+                    ToolbarSpacer(.flexible)
+                } else {
+                    ToolbarItem { headBrand }
+                    ToolbarItem { Spacer() }
+                }
+            }
+        }
+    }
+
+    /// 로고가 막대에 있는 동안 올려 민 목록이 로고 뒤로 비치지 않게 같은 바탕색으로 덮고, 그 아래에서 스러지게 한다.
+    private struct RailHeadCover: ViewModifier {
+        let shown: Bool
+        func body(content: Content) -> some View {
+            content.overlay(alignment: .top) {
+                if shown, CE.macClean {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).background(CE.railFill, ignoresSafeAreaEdges: .top)
+                        LinearGradient(colors: [CE.railFill, CE.railFill.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 10)
+                    }
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+        }
     }
 
     /// 목록 아래에 붙는 줄. 시스템 막대는 목록과의 사이에 선을 긋는다. Mac 깔끔은 선 없이 목록이 바탕색 속으로 스러지게 한다.
@@ -1029,12 +1062,15 @@ struct ProjectSidebar: View {
         }
     }
 
-    private var brand: some View {
-        HStack(spacing: 9) {
+    /// 막대의 로고. 아래 목록과 같은 세로줄에 선다(그림의 가운데 32, 글자의 왼쪽 58).
+    private var headBrand: some View { mark(spacing: 15).padding(.leading, -5) }
+    private var brand: some View { mark(spacing: 9) }
+
+    private func mark(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
             BrandMark(size: 22)
             Text("IAMCEO").font(.ceSystem(size: 13.5, weight: .bold)).tracking(0.8).foregroundStyle(CE.ink)
         }
-        .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }

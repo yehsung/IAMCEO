@@ -271,7 +271,7 @@ export interface WebBrowserInfo {
 // ---- 대화창에서 사이트 로그인 ----
 /** 비서 모드 프로젝트의 총괄·팀장만 받는 도구. WORKER_TOOLS 에 넣지 않는다. browser 는 웹 일에 IAMCEO 브라우저를 쓸 때만 있다(0.5.0). */
 export const SITE_LOGIN_TOOLS = ["site_login", "browser"] as const;
-export type SiteLoginToolArgs = { login_url: string; return_url?: string; reason: string };
+export type SiteLoginToolArgs = { login_url: string; return_url?: string; reason: string; /** 사이트가 막은 곳을 대표가 다시 해 보라고 했다. */ retry?: boolean };
 
 // ---- AI 팀의 browser 도구 (0.5.0) ----
 export const BROWSER_ACTIONS = ["open", "read", "click", "type", "select", "drag", "upload", "back", "shot", "close"] as const;

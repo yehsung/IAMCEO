@@ -1435,9 +1435,10 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
   site_login: tool(
     "브라우저로 일하다 로그인 화면에서 막혔을 때 대표에게 로그인 카드를 올린다. 대표가 카드대로 로그인하면 [시스템] 글로 너를 깨운다. 부르고 나면 턴을 끝낸다. 비밀번호는 너에게 보이지 않으며, 로그인을 todo·ask·post 로 부탁하지 않는다.",
     z.strictObject({
-      login_url: z.string().min(1).max(2_000).describe("지금 막힌 로그인 화면의 주소(https). 대표가 시킨 일을 하다 직접 연 화면의 주소만 쓴다"),
+      login_url: z.string().min(1).max(2_000).describe("로그인을 시작하는 주소나, 열면 로그인으로 넘어가는 하던 화면의 주소(https). 로그인 도중의 주소는 다시 열면 오류가 난다. 대표가 시킨 일을 하다 직접 연 화면의 주소만 쓴다"),
       return_url: z.string().min(1).max(2_000).optional().describe("로그인한 뒤 이어서 할 화면의 주소. 있으면 됐는지를 더 잘 확인한다"),
       reason: z.string().min(1).max(200).describe("왜 로그인이 필요한지 대표가 읽을 한 줄(80자까지, 주소 없이). 예: 거래 자료 내려받기"),
+      retry: z.boolean().optional().describe("사이트가 막은 로그인을 대표가 다시 해 보라고 했을 때만 true"),
     }),
     async (orch, member, a: SiteLoginToolArgs) => {
       if (!orch.siteLogins) throw new ApiError(503, "사이트 로그인을 쓸 수 없습니다", "site_login_no_browser");

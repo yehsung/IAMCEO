@@ -723,6 +723,8 @@ enum ServerErrorText {
         "memory_full": (ko: "기억은 12개까지 둘 수 있습니다", en: "You can keep up to 12 memories"),
         "site_login_no_browser": (ko: "이 Mac에서 전용 브라우저를 켜지 못했습니다. 잠시 뒤 다시 시도해 주세요", en: "The browser IAMCEO uses couldn't start on this Mac. Try again in a moment"),
         "site_login_no_answer": (ko: "브라우저에서 화면을 열지 못했습니다. 잠시 뒤 다시 시도해 주세요", en: "Couldn't open the page in the browser. Try again in a moment"),
+        "site_login_page_error": (ko: "사이트가 로그인 화면 대신 오류 화면을 보여 줍니다. AI 팀에 새 로그인 주소를 찾아 달라고 했으니, 잠시 뒤 다시 열어 주세요", en: "The site is showing an error instead of its sign-in page. Your AI team has been asked to find a new sign-in address, so open it again in a moment"),
+        "site_login_refused": (ko: "이 사이트는 IAMCEO가 쓰는 브라우저의 로그인을 받지 않습니다. 다시 해도 되지 않아 카드를 닫았고, AI 팀이 다른 방법을 찾습니다", en: "This site doesn't accept sign-ins from the browser IAMCEO uses. Trying again won't help, so the card is closed and your AI team will look for another way"),
         "site_login_bad_address": (ko: "로그인할 수 있는 주소가 아닙니다. https로 시작하는 웹사이트만 됩니다", en: "You can't sign in at this address. Only websites starting with https work"),
         "site_login_stale": (ko: "화면이 바뀌었습니다. 다시 확인하고 눌러 주세요", en: "This changed. Check it and try again"),
         "site_login_moved": (ko: "열린 화면의 주소가 달라 입력하지 않았습니다", en: "Nothing was entered because the page's address is different"),

@@ -41,7 +41,7 @@ export interface ServerCardTargets {
    * 비밀번호·인증번호·아이디는 여기에도 result 에도 적지 않는다.
    */
   site_login: { memberId: string; loginUrl: string; returnUrl?: string; origin: string; domain: string; from?: string; reason: string; newSite: boolean; fields: SiteLoginFields; viewOnly?: SiteLoginViewOnly;
-    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[]; turns?: Record<string, string[]>; pending?: boolean; /** 0.5.0: 로그인한 뒤에 대표가 로그인을 지우거나 브라우저를 바꿨다. */ forgotten?: boolean; /** 0.5.0: 이 로그인을 하는 브라우저. IAMCEO 브라우저면 칸이 없다. */ browser?: WebBrowserChoice };
+    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[]; turns?: Record<string, string[]>; pending?: boolean; /** 0.5.0: 로그인한 뒤에 대표가 로그인을 지우거나 브라우저를 바꿨다. */ forgotten?: boolean; /** 사이트가 이 브라우저의 로그인을 막은 때. */ refusedAt?: number; /** 0.5.0: 이 로그인을 하는 브라우저. IAMCEO 브라우저면 칸이 없다. */ browser?: WebBrowserChoice };
   /** 0.5.0: waiting·turns 는 site_login 과 같다. 기기 코드와 토큰은 여기에도 result 에도 적지 않는다(result 는 계정 이름뿐). */
   github_connect: { memberId: string; waiting?: string[]; turns?: Record<string, string[]> };
 }

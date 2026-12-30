@@ -24,6 +24,10 @@ export interface FrameLook {
   action: boolean;
   /** 이 프레임의 크기(보이지 않는 프레임을 가른다). */
   area: number;
+  /** 이 문서의 HTTP 상태. 브라우저가 알려 주지 않으면 0. */
+  status?: number;
+  /** 이 브라우저로는 로그인할 수 없다고 막는 글이 있고 로그인할 칸이 없다. */
+  refused?: boolean;
 }
 
 /* eslint-disable */
@@ -90,13 +94,22 @@ export function lookFrame(mark?: string): FrameLook & { why?: string } {
   let action = true;
   const sends = field?.form ? [field.form.getAttribute("action"), go?.form && go.form !== field.form ? go.form.getAttribute("action") : null, (go ?? Array.from(field.form.elements).find((el: any) => el.type === "submit") as any)?.getAttribute("formaction")] : [];
   for (const to of sends) if (to) try { const at = new URL(to, location.href); if (!/^(?:https|javascript):$/.test(at.protocol) && at.origin !== location.origin) action = false; } catch { action = false; }
+  // 사이트가 이 브라우저의 로그인을 막는 화면. 칸이 없고 글이 짧으며, 브라우저 탓이라는 말과 함께 로그인을 막는다는 말이나 거절 주소가 있을 때만이다. 글은 돌려주지 않는다.
+  let refused = false;
+  if (!field && !inputs.length) {
+    const text = String(doc.body?.innerText || "").trim();
+    refused = text.length <= 1_500
+      && /브라우저[^.\n]{0,40}(?:안전하지\s*않|지원(?:되지|하지)\s*않|허용(?:되지|하지)\s*않)|(?:지원(?:되지|하지)\s*않는|허용(?:되지|하지)\s*않는|안전하지\s*않은|자동화된?)\s*브라우저|browsers?\b[^.\n]{0,60}\bnot (?:be )?(?:secure|supported|allowed)|(?:unsupported|automated|insecure) browser/i.test(text)
+      && (/로그인할 수 없|로그인[을를이]?\s*(?:차단|거부|거절|제한)|couldn.t sign you in|(?:can.?t|cannot|unable to) sign (?:you )?in|sign.?in (?:was |is |has been )?(?:blocked|rejected|denied|refused)/i.test(text)
+        || /(?:^|[/_.-])(?:reject(?:ed)?|denied|blocked|disallowed|unsupported(?:[_-]?browser)?)(?=$|[/_.-])/i.test(location.pathname));
+  }
   if (mark) {
     for (const el of Array.from(doc.querySelectorAll("[data-iamceo]"))) el.removeAttribute("data-iamceo");
     const put = (el: any, name: string) => el?.setAttribute("data-iamceo", `${name}-${mark}`);
     put(id, "id"); put(secrets[0], "pw"); put(code ?? hiddenCode, "code"); put(go, "go");
   }
   return { origin: location.origin, path: location.pathname, doc: performance.timeOrigin, loaded: doc.readyState === "complete", passwords: secrets.length, id: !!id, code: !!(code ?? hiddenCode), codeBoxes: codes.length ? 0 : code ? boxes.length : 0,
-    change, logout, captcha, keypad, action, area: win.innerWidth * win.innerHeight };
+    change, logout, captcha, keypad, action, area: win.innerWidth * win.innerHeight, status: (performance.getEntriesByType("navigation")[0] as any)?.responseStatus || 0, refused };
 }
 
 /** 표시를 단 칸이 이 프레임에 있고 넣어도 되는가. ok 가 아니면 넣지 않는다. name 이 focus 면 초점이 있는 칸이다. */
@@ -248,6 +261,10 @@ export interface PageLook {
   loaded: boolean;
   passwords: number; id: boolean; code: boolean; codeBoxes: number;
   change: boolean; logout: boolean; captcha: boolean; keypad: boolean; action: boolean;
+  /** 맨 바깥 화면의 HTTP 상태. 모르면 없다. */
+  status?: number;
+  /** 맨 바깥 화면이 이 브라우저의 로그인을 막는다고 하고, 어느 프레임에도 대표가 할 것(칸·그림 문자)이 없다. */
+  refused?: true;
 }
 
 /** 칸이 든 프레임을 고른다: 비밀번호 칸, 번호 칸, 아이디 칸 차례. 아주 작은 프레임(추적용)은 보지 않는다. */
@@ -257,8 +274,12 @@ export function mergeLooks(frames: readonly (FrameLook | null)[]): PageLook | nu
   const list = frames.filter((f): f is FrameLook => !!f && (f === top || f.area >= 10_000));
   const main = list.find(f => f.passwords > 0) ?? list.find(f => f.code) ?? list.find(f => f.id) ?? top;
   return { top: { origin: top.origin, path: top.path }, origin: main.origin, path: main.path, doc: main.doc, loaded: list.every(f => f.loaded), passwords: main.passwords, id: main.id, code: main.code, codeBoxes: main.codeBoxes,
-    change: main.change, logout: list.some(f => f.logout), captcha: list.some(f => f.captcha), keypad: list.some(f => f.keypad), action: main.action };
+    change: main.change, logout: list.some(f => f.logout), captcha: list.some(f => f.captcha), keypad: list.some(f => f.keypad), action: main.action, ...(top.status ? { status: top.status } : {}),
+    ...(top.refused && !main.passwords && !main.id && !main.code && !list.some(f => f.captcha || f.logout) ? { refused: true as const } : {}) };
 }
+
+/** 로그인할 것이 없는 오류 화면(4xx·5xx)이면 그 상태, 아니면 0. 401·403 으로 로그인 칸을 주는 사이트가 있어 칸을 함께 본다. 그림 문자는 대표가 화면을 보며 풀 수 있어 오류로 치지 않는다. 브라우저를 막는 화면(refused)은 주소 탓이 아니라 따로 다룬다. */
+export const errorStatus = (look: PageLook): number => !look.refused && (look.status ?? 0) >= 400 && !look.passwords && !look.id && !look.code && !look.captcha ? look.status! : 0;
 
 /** 칸을 그리지 않고 화면 보기로 가야 하는 까닭. */
 export function viewOnlyOf(look: PageLook): SiteLoginViewOnly | undefined {

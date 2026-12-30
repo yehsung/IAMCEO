@@ -60136,6 +60136,23 @@
         }
       }
     },
+    "server.text.card.site_login_refused" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed because the site doesn't accept sign-ins from this browser"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트가 이 브라우저의 로그인을 받지 않아 닫았어요"
+          }
+        }
+      }
+    },
     "server.text.card.site_login_restarted" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -60438,6 +60455,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "{host}에 로그인하면 하던 일을 이어서 할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.site_login_refused" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{host} doesn't accept sign-ins from the IAMCEO browser. Trying again won't help, so I closed the card and will look for another way."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{host}에서 IAMCEO 브라우저의 로그인을 막고 있어요. 다시 해도 로그인되지 않아 카드를 닫았고, 다른 방법이 있는지 찾아볼게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.site_login_refused_aside" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{host} doesn't accept sign-ins from Aside. Trying again won't help, so I closed the card and will look for another way."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{host}에서 Aside의 로그인을 막고 있어요. 다시 해도 로그인되지 않아 카드를 닫았고, 다른 방법이 있는지 찾아볼게요."
           }
         }
       }

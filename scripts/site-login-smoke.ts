@@ -92,6 +92,12 @@ const site = async (req: Request): Promise<Response> => {
   if (url.pathname === "/loop") return html(`<button onclick="for(;;);" style="width:100%;height:200px">멈추기</button>`);
   if (url.pathname === "/rtc") return html(`<script>const p=new RTCPeerConnection();p.createDataChannel("x");p.createOffer().then(o=>p.setLocalDescription(o));window.n=0;p.onicecandidate=e=>{if(e.candidate&&e.candidate.candidate)document.title="후보 "+(++window.n)+" "+e.candidate.candidate}</script>`);
   if (url.pathname === "/framed") return html(`<h1>안에 든 로그인</h1><iframe width=500 height=400 src="http://127.0.0.1:${inner.port}/login"></iframe>`);
+  // 로그인 도중의 주소: 값이 지났으면 400. /denied 는 401 이면서 로그인 칸을 준다.
+  if (url.pathname === "/step") return stage === "fresh" ? form() : new Response("<h1>400. 오류가 발생했습니다</h1>", { status: 400, headers: { "content-type": "text/html; charset=utf-8" } });
+  // 이 브라우저를 막는 사이트: 아이디를 넣으면 거절 화면으로 보낸다.
+  if (url.pathname === "/wall") return req.method === "POST" ? go("/signin/rejected") : html(`<form method=post action=/wall><input name=email placeholder=이메일><button>다음</button></form>`);
+  if (url.pathname === "/signin/rejected") return html(`<h1>로그인할 수 없음</h1><p>브라우저 또는 앱이 안전하지 않을 수 있습니다. 다른 브라우저를 사용해 보세요.</p><button>다시 시도</button>`);
+  if (url.pathname === "/denied") return new Response(await form().text(), { status: 401, headers: { "content-type": "text/html; charset=utf-8" } });
   return html("없음");
 };
 const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: site }), inner = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: site });
@@ -173,6 +179,28 @@ try {
       const id = await tab.fillId({ mark: tag, origin: look.origin, id: ID, press: false }), put = await tab.put({ field: "pw", mark: tag, origin: look.origin }, bytes(RIGHT)); await Bun.sleep(700); check("다른 사이트의 프레임에도 넣고 누른다", id === "sent" && put === "sent" && puts === 1 && !!sid, [id, put, puts]); } finally { await tab.close(); } await drop(c.id); }
   { mode = "plain"; sid = ""; const tab = await real.session(); try { await tab.open(`${base}/popup`); await tab.size(390, 700); await tab.input({ kind: "tap", x: 0.5, y: 0.25 }); await Bun.sleep(800); const shot = await tab.shot(); check("사이트가 연 새 창을 보인다", shot.popup && shot.path === "/login" && shot.look?.passwords === 1, { ...shot, image: 0 }); } finally { await tab.close(); } }
   { const tab = await real.session(); stage = ""; try { await tab.open(`${base}/ask-frame`); await tab.size(390, 700); await tab.shot(); await Bun.sleep(1_500); await tab.input({ kind: "tap", x: 0.5, y: 0.1 }); const shot = await tab.shot(); check("프레임 안에서 되물어도 보인다", shot.dialog === "계속할까요?" && shot.image.length > 500, shot.dialog); await tab.input({ kind: "answer", ok: true }); await Bun.sleep(300); check("프레임 안의 물음에도 답한다", stage === "yes", stage); } finally { await tab.close(); stage = ""; } }
+  }
+  if (wants("오류")) {
+    const ask = (login_url: string, return_url?: string) => { ahead += 11 * 60_000; return logins.ask(lead, { login_url: base + login_url, ...(return_url ? { return_url: base + return_url } : {}), reason: "자료 받기" }).catch((e: Error) => e.message); };
+    const open = () => store.listOpenDecisions(project.id).filter(d => d.siteLogin), urlOf = (id: string) => (serverCards(store).get(id)!.target as { loginUrl: string }).loginUrl.slice(base.length), size = { width: 390, height: 700 };
+    sid = stage = ""; told.length = 0;
+    let said = await ask("/step"); check("오류 화면(400)으로는 카드를 올리지 않는다", said.includes("HTTP 400") && !open().length, said);
+    said = await ask("/denied"); check("401 이라도 로그인 칸이 있으면 올린다", open().length === 1 && open()[0]!.siteLogin!.fields.password, said); for (const d of open()) await drop(d.id);
+    said = await ask("/step", "/data"); check("이어서 할 화면이 로그인 화면으로 가면 그 주소로 시작한다", open().length === 1 && urlOf(open()[0]!.id) === "/data", said); for (const d of open()) await drop(d.id);
+    stage = "fresh"; await ask("/step"); stage = "";
+    const { id } = open()[0]!, why = await logins.view(id, size, "폰").then(() => "", (e: Error) => e.message);
+    check("올린 뒤 값이 지나면 까닭을 말하고 팀장에게 한 번 알린다", why.includes("오류 화면") && told.length === 1, [why, told]);
+    said = await ask("/login"); check("새 주소를 주면 그 카드의 주소가 바뀐다", open().length === 1 && open()[0]!.id === id && urlOf(id) === "/login", said);
+    check("바뀐 카드는 열린다", (await logins.view(id, size, "폰")).state.phase === "view"); await logins.stop(id); await drop(id);
+  }
+  if (wants("막음")) {
+    const over = (id: string) => store.requireDecision(id).status === "closed" && told.length === 1 && told[0]!.includes("공식 API"), forget = () => store.db.query("UPDATE server_cards SET target_json = json_remove(target_json, '$.refusedAt')").run();
+    let c = await card("/wall"), s = await send(c.id, "id", "", ID); check("칸으로 넣다 막히면 카드를 닫고 알린다", s.phase === "closed" && over(c.id), [s, told]);
+    const again = await card("/wall").then(() => "", (e: Error) => e.message); check("막은 곳은 다시 올리지 않는다", again.includes("받지 않는다"), again); forget();
+    c = await card("/wall"); const { key } = await logins.view(c.id, { width: 390, height: 700 }, "폰"), at = Date.now(); let why = "", seq = (await logins.frame(c.id, key, "폰", 0))!.seq;
+    await logins.input(c.id, key, "폰", { kind: "tap", x: 0.2, y: 0.03 }); await logins.input(c.id, key, "폰", { kind: "key", key: "enter" });
+    while (!why && Date.now() - at < 10_000) { why = await logins.frame(c.id, key, "폰", seq).then(f => { seq = f?.seq ?? seq; return ""; }, (e: Error) => e.message); await Bun.sleep(100); }
+    check("화면을 보며 하다 막혀도 닫고 알린다", why.includes("받지 않습니다") && over(c.id), [why, told]); forget();
   }
   if (wants("틀")) {
     // 로그인 화면에 끼워진 틀이 초점을 되풀이해 뺏어도 넣은 값이 그리로 가지 않고, 그 틀은 하던 일을 이어 한다.

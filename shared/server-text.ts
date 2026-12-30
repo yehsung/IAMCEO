@@ -1014,6 +1014,7 @@ export const SERVER_TEXTS = {
   "card.site_login_unsure": { ko: "로그인됐는지 확인하지 못했어요. 로그인된 것이 맞으면 한 번 더 눌러 주세요", en: "Couldn't confirm the sign-in. If you're signed in, press the button again" },
   "card.site_login_no_aside": { ko: "이 Mac에서 Aside를 찾지 못했어요. 설정에서 IAMCEO 브라우저로 바꾸면 이어서 할 수 있어요", en: "Aside wasn't found on this Mac. Switch to the IAMCEO browser in Settings to continue" },
   "card.site_login_gone": { ko: "이 카드로는 로그인할 수 없어 닫았어요", en: "Closed because this card can't be used to sign in" },
+  "card.site_login_refused": { ko: "사이트가 이 브라우저의 로그인을 받지 않아 닫았어요", en: "Closed because the site doesn't accept sign-ins from this browser" },
   "card.site_login_restarted": { ko: "확인하던 중에 서버가 다시 시작됐어요. 한 번 더 눌러 주세요", en: "The server restarted while checking. Press the button again" },
   // 로그인 카드의 답을 말하는 글에는 누가 요청했는지 적지 않는다(보통 결재는 card.reopen_stopped, chat.owner_answer_late_plain, chat.owner_delivery_behind).
   "card.site_login_stopped": { ko: "전달이 중단된 응답입니다. 전달되지 않았을 수 있으니 다시 결정해 주세요", en: "You stopped delivering this answer, so it may not have arrived. Please decide again" },
@@ -1034,6 +1035,8 @@ export const SERVER_TEXTS = {
   "chat.github_connect_skip_behind": { ko: "'연결하지 않기' 답은 지금 하는 일이 끝나면 전달됩니다.", en: "Your “Don't connect” answer goes in when the current work ends." },
   "chat.github_connect_skip_behind.title": { ko: "전달 대기", en: "Delivery waiting" },
   "chat.site_login": { ko: "{host}에 로그인하면 하던 일을 이어서 할게요.", en: "Sign in to {host} and I'll pick up where we left off." },
+  "chat.site_login_refused": { ko: "{host}에서 IAMCEO 브라우저의 로그인을 막고 있어요. 다시 해도 로그인되지 않아 카드를 닫았고, 다른 방법이 있는지 찾아볼게요.", en: "{host} doesn't accept sign-ins from the IAMCEO browser. Trying again won't help, so I closed the card and will look for another way." },
+  "chat.site_login_refused_aside": { ko: "{host}에서 Aside의 로그인을 막고 있어요. 다시 해도 로그인되지 않아 카드를 닫았고, 다른 방법이 있는지 찾아볼게요.", en: "{host} doesn't accept sign-ins from Aside. Trying again won't help, so I closed the card and will look for another way." },
   "chat.site_login_new": { ko: "{host}에 로그인이 필요해요. IAMCEO에서 처음 로그인하는 사이트라 주소가 맞는지 먼저 확인해 주세요.", en: "Sign-in is needed for {host}. It's your first sign-in on this site through IAMCEO, so check that the address is right." },
   // ---- 0.4.0(S12, A-8) 입력칸에 남은 글(server/cards/draft-clear.ts). 비서 모드를 켠 프로젝트에만 있다 ----
   "card.draft_clear.title": { ko: "{name}에게 지시가 못 들어가고 있어요", en: "Instructions can't reach {name}" },

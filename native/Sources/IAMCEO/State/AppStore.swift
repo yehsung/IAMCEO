@@ -143,6 +143,8 @@ final class AppStore: ProjectManagementStore {
     private(set) var doneDecisionCount = 0
     /// 지금 묶음이 창 묶음이면 그 수와 '더 보기' 위치(AppStore+Window.swift).
     private(set) var stateWindow: ProjectStateWindow?
+    /// 글 하나를 누른 때 한 번 찾는다. 화면을 그리면서는 부르지 않는다(상태 전체를 읽는다).
+    func messageNow(id: String) -> Message? { state?.messages.first { $0.id == id } }
     /// 0.3.0: 지금 프로젝트의 비서 모드(켜졌을 때만). nil 이면 모드가 꺼졌거나 옛 서버라 대화 화면은 지금 그대로다.
     private(set) var projectSecretary: ProjectSecretary?
     /// 0.4.0: 지금 프로젝트가 비서처럼 쓰는 본사면 그 값(Project.hqSecretary). 화면은 이 값이 아니라 secretaryFront 를 본다.

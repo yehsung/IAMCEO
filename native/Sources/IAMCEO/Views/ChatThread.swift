@@ -1121,7 +1121,7 @@ private struct ChatConversation: View {
     private static let quoteGlow: Duration = .seconds(1)
     /// 테두리가 밝아지는 것은 눈으로만 보인다. 화면을 읽어 주는 도구에는 원래 글을 말해 준다.
     private func announceOriginal(_ id: String) {
-        guard let said = store.state?.messages.first(where: { $0.id == id }) else { return }
+        guard let said = store.messageNow(id: id) else { return }
         chatAnnounce(String(localized: "원래 글: \(chatSelectionText(title: said.mine ? "" : said.title, body: said.body))"))
     }
     /// 0.5.1: 답장 말풍선에서 누른 원글로 간다. 다 보이면 움직이지 않고 밝히기만 한다. 목록에 없는 옛 글은 글 링크와 같은 길(앞뒤 글 보기)로 연다:

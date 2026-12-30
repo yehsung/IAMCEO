@@ -227,7 +227,7 @@ describe("막는 자리", () => {
   });
 
   test("6. 결재에 먼저 답하고 나중에 예약하면, 답을 받은 직원과 PM 에게 예약한 말은 지금 하지 않는다고 깨우지 않고 알린다", async () => {
-    const t = await world(), card = t.card("버튼 색을 정할까요?"), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`);
+    const t = await world(), card = t.card("버튼 색을 정할까요?", "파랑", "회색"), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`);
     await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: card.id, choice: "a", sourceMessageId: said.id });
     expect(textsOf(t, t.pay.id, "answer").at(-1)).toContain("배포해 줘");
     const made = await t.call(t.secretary, "schedule", { action: "create", title: "결제 배포", source_message_ids: [said.id], user_quote: DEPLOY, day: "tomorrow", time: "09:00" });
@@ -256,7 +256,7 @@ describe("막는 자리", () => {
   test("6. 답한 뒤 직접 띄운 직원이 받아 가기 전에 예약했으면, 받아 가는 답에 예약한 말이 없다", async () => {
     const t = await world();
     t.store.db.query("UPDATE members SET origin = 'manual' WHERE id = ?").run(t.pay.id);
-    const card = t.card("버튼 색을 정할까요?"), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`);
+    const card = t.card("버튼 색을 정할까요?", "파랑", "회색"), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`);
     await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: card.id, choice: "a", sourceMessageId: said.id });
     reserve(t, [said], DEPLOY);
     const got = await t.orch.askWait(t.store.requireMember(t.pay.id), card.id, 0);

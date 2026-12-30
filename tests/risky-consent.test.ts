@@ -72,6 +72,14 @@ describe("무엇을 승인하는지 드러난 말", () => {
     expect([namesApproval("시작해", start, GO), namesApproval("배포 시작해", start, GO)]).toEqual([false, true]);
   });
 
+  test("오늘이 아닌 날에 하라는 말은 지금 하라는 승인이 아니다. 카드가 그날을 물었으면 승인이다", () => {
+    for (const words of ["배포는 내일 해", "내일 배포해", "배포 모레 하자", "다음 주에 배포해 줘", "월요일에 배포해", "배포는 주말에 해 주세요", "deploy it tomorrow", "ship it on Monday"]) expect(said(words, DEPLOY)).toEqual({ words, ok: false });
+    for (const words of ["오늘 배포해", "지금 배포하고 내일 결과 알려 줘", "내일 발표니까 배포해", "배포는 오늘 저녁으로 해 주세요"]) expect(said(words, DEPLOY)).toEqual({ words, ok: true });
+    expect(namesApproval("응 내일 배포해", card("새 첫 화면을 내일 아침에 배포할까요?", "배포하기"), GO)).toBe(true);
+    expect(namesApproval("내일 아침으로 해 줘", card("배포 시각", "내일 아침", "오늘 저녁"), GO)).toBe(true);
+    expect(namesApproval("내일 해", { title: "언제 배포할까요?", options: [] }, { note: "내일 해" })).toBe(true);
+  });
+
   test("높임말, 줄인 말, '될 것 같아'로 끝나는 승인도 드러난다", () => {
     for (const words of ["배포하셔도 됩니다", "배포해도 될 것 같아", "배포하면 될 듯", "배포해주셔도 돼요", "배포하는 걸로 하자", "배포하도록 해", "배포 고고", "배포 ㄱ", "배포 네", "배포까지 다 해", "배포 먼저 해"]) expect(said(words, DEPLOY)).toEqual({ words, ok: true });
     for (const words of ["싹 지워", "그래 지워버려", "지워도 됨", "지우셔도 돼요", "지웁시다", "삭제해도 무방해"]) expect(said(words, DELETE)).toEqual({ words, ok: true });

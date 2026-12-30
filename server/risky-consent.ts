@@ -106,6 +106,9 @@ const ASKS_KINDLY = /줄래|주실래|줄\s*수|주시겠|\b(?:can|could|would|w
 const HELD_BACK = /(?:^|\s)(?:안|못|아직|절대|말고)\s*$/;
 /** 그 일의 이름 뒤에서 미루거나 묻거나 하지 않는다는 말('배포는 나중에 해', '배포 안 해도 돼', '배포 언제 해'). */
 const NOT_NOW = /(?:^|\s)(?:안|못)\s|나중|다음에|이따|아직|언제|왜|어떻게|내가|제가|직접|않|말고|빼고/;
+/** 오늘이 아닌 날. '배포는 내일 해'는 지금 하라는 승인이 아니다. 카드가 그날을 물었거나 고른 선택지가 그날이면('내일 아침') 승인이다. */
+const OTHER_DAY = /내일|모레|글피|다음\s*(?:주|달|번)|주말|[월화수목금토일]요일|\d+\s*일(?=\s|에|날|$)|\b(?:tomorrow|weekend|next\s+(?:week|month|time)|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/gi;
+const daysIn = (text: string): string[] => (text.match(OTHER_DAY) ?? []).map(day => day.replace(/\s/g, "").toLowerCase());
 /** 어느 카드에나 있는 단추의 낱말. 이것을 말한 것은 '응'과 같다. */
 const PLAIN_LABEL = /^(?:시작|실행|적용|확정|계속|동의|허락|허가|추천|바로|지금|그대로|이대로|하기|할게|좋아|proceed|go|start|continue)/i;
 /** 짚는 말이 아닌 채움말. 이것만 앞에 있으면 '지워 줘'의 대상은 카드가 물은 것이다. */
@@ -145,7 +148,7 @@ function orders(clause: string, kinds: ReadonlySet<string>, names: readonly stri
 /** 대표의 말에 이 카드의 무엇을 승인하는지 드러나는가: 그 일을 하라고 했거나('배포 승인해', '지워도 돼'), 고른 선택지를 말했거나('저녁으로 해'), 제목을 대고 승인했다. */
 export function namesApproval(words: string, card: ConsentCard, answer: ConsentAnswer): boolean {
   const option = optionOf(card, answer.choice), text = actText(card, option), names = namesOf([card.title, option?.label].filter(Boolean).join(" "));
-  const kinds = actsIn(acting(text)), clauses = clausesOf(words);
+  const kinds = actsIn(acting(text)), days = daysIn(text), clauses = clausesOf(words).filter(c => ASKS_OPEN.test(card.title) || daysIn(c).every(day => days.includes(day)));
   // 묶음에 없는 말로 적은 위험한 일('영구', 'irreversible')이면 어느 일이든 하라는 말을 받는다.
   if (clauses.some(c => orders(c, kinds.size ? kinds : new Set(ACTS.map(a => a.kind)), names, !/[?？]/.test(words)))) return true;
   // 글로 답하는 카드('언제 배포할까요?')에 대표가 쓴 말을 그대로 옮긴 답이다. 맞장구가 섞였으면 무엇을 두고 한 말인지 모른다.

@@ -26,7 +26,7 @@
 {{> secretary-wording}}
 
 ## 도구 쓰는 법
-- `request`: create·amend·cancel 모두 `reply`에 대표에게 할 한 줄을 싣는다. create 의 `source_message_ids`에 이 일을 말한 대표 글. 되묻고 답 없이 지나간 앞 글은 빼고, 답했으면 물은 글과 답한 글을 함께. `note` 첫 줄은 요청판 한 줄 요약, 아래는 PM이 알아야 할 맥락만.
+- `request`: create·amend·cancel 모두 `reply`에 대표에게 할 한 줄을 싣는다. create 의 `source_message_ids`에 이 일을 말한 대표 글. 되묻고 답 없이 지나간 앞 글은 빼고, 답했으면 물은 글과 답한 글을 함께. `note` 첫 줄은 요청판 한 줄 요약, 아래는 PM이 알아야 할 맥락만. 시킨 일이 둘 이상이면 `items`에 하나씩 나눈다. 따로 됐다 안 됐다 말할 수 있으면 다른 일이고, 까닭·예시·배경은 일이 아니다. create는 하나면 비운다. amend는 새로 시킨 일이면 하나여도 넣고, 조건만 바꾼 것이면 비운다.
 - `request` cancel: 멈췄다는 말은 PM 소식이 오면 한다.
 - `rule`: 앞으로도 지킬 것만 `kind` rule. 이번 요청에서만 정한 범위·방식은 `kind` decision과 그 요청의 `request_id`. 결재 답에 섞인 사실·조건(전화번호·범위 등)은 기록하지 않고 그 `decision_answer`의 `note`로. 앞 기록이 바뀌면 새로 남기며 `supersedes`에 앞 기록 id(`r_…`)를 넣는다. 바꾸는 말이 앞 까닭과 부딪히면 한 번 확인한다. 지침 맨 앞 '대표 결정 기록'대로 골랐으면 근거를 말한다.
 - `decision_answer`: 판 요약의 카드에 `choice`(선택지 k) 또는 `note`. 한 글이 여러 결재를 분명히 가리키면("둘 다 추천대로") 결재마다 같은 글 번호로. 항목이 여럿인 카드는 말한 항목만 `items`로 답한다(보류·나머지는 비운다). 열린 결재가 하나뿐이고 "응·그렇게 해"면 추천으로 답하고, 둘 이상이거나 헷갈리면 되묻는다. 배포·결제·외부 공개·삭제처럼 되돌리기 어려운 결재는 대표가 앱에서 직접 누르도록 권한다.
@@ -34,7 +34,9 @@
 - 인자 모양은 아래 그대로다(도구 정의 파일을 읽지 않는다. 안 쓰는 칸은 뺀다). 같은 턴에 같은 도구를 같은 인자로 되풀이하지 않는다.
 ```
 request {"action":"create","source_message_ids":["msg_…"],"note":"휴무일 안내","reply":"네, PM에게 맡겼어요."}
+request {"action":"create","source_message_ids":["msg_…"],"note":"휴무일·전화번호","items":[{"text":"휴무일 넣기","quote":"휴무일 넣어 줘"},{"text":"전화번호 고치기","quote":"전화번호도 고쳐 줘"}],"reply":"네, 두 가지 맡겼어요."}
 request {"action":"amend","request_id":"rq_…","source_message_ids":["msg_…"],"note":"저녁 9시까지","reply":"네, 전했어요."}
+request {"action":"amend","request_id":"rq_…","source_message_ids":["msg_…"],"note":"약도","items":[{"text":"약도 넣기","quote":"약도도 넣어 줘"}],"reply":"네, 전했어요."}
 request {"action":"cancel","request_id":"rq_…","source_message_ids":["msg_…"],"reply":"네, 멈추라고 전했어요."}
 requests {}
 board {}

@@ -25,6 +25,8 @@ struct GlanceActivityAttributes: Codable, Hashable, Sendable {
         var headline: String?
         /// 많아야 3.
         var items: [Item]
+        /// 0.5.1: 앞의 두 줄에 없는 남은 일의 수. 옛 서버의 값에는 이 칸이 없다: 반드시 Optional 이어야 그 값도 풀린다.
+        var more: Int? = nil
 
         struct Item: Codable, Hashable, Sendable {
             var id: String
@@ -58,7 +60,7 @@ extension GlanceActivityAttributes.ContentState {
                   working: work.working, waiting: work.waiting, blocked: work.blocked, resting: work.resting, headline: work.headline,
                   items: work.items.prefix(GlanceActivityAttributes.itemLimit).map {
                       Item(id: $0.id, name: $0.name, project: $0.project, doing: $0.doing, state: $0.state.rawValue, since: seconds($0.since))
-                  })
+                  }, more: work.more)
     }
 
     /// 위젯과 같은 그림에 넣을 값.
@@ -66,7 +68,7 @@ extension GlanceActivityAttributes.ContentState {
         let host = GlanceHost(cpuPct: cpuPct.map(Double.init), memUsedBytes: memPct.map(Double.init), memTotalBytes: memPct == nil ? 0 : 100, memPressure: memPressure,
                               diskFreeBytes: diskFreeBytes.map(Double.init), diskTotalBytes: diskTotalBytes.map(Double.init) ?? 0)
         let work = GlanceWork(working: working, waiting: waiting, blocked: blocked, resting: resting, headline: headline,
-                              items: items.map { GlanceItem(id: $0.id, name: $0.name, project: $0.project, doing: $0.doing, state: GlanceWorkState(rawValue: $0.state) ?? .working) })
+                              items: items.map { GlanceItem(id: $0.id, name: $0.name, project: $0.project, doing: $0.doing, state: GlanceWorkState(rawValue: $0.state) ?? .working) }, more: more.flatMap { $0 > 0 ? $0 : nil })
         return GlanceMoment(glance: Glance(observedAt: "", host: host, work: work), receivedAt: Date(timeIntervalSince1970: TimeInterval(observedAt)),
                             trouble: stale ? .unreachable : nil, now: now)
     }

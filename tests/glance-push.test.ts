@@ -27,7 +27,7 @@ interface Sent { at: number; push: GlancePush; aps: Record<string, any> }
 function fixture(options: { available?: boolean } = {}) {
   const db = openDb(":memory:");
   let now = START, timer: { run: () => void; at: number } | null = null, reads = 0, works = 0, ready = true;
-  const sent: Sent[] = [], work = { working: 1, waiting: 0, blocked: 0, resting: 0, headline: "시험 중" as string | null, items: [] as GlanceItem[] };
+  const sent: Sent[] = [], work = { working: 1, waiting: 0, blocked: 0, resting: 0, headline: "시험 중" as string | null, items: [] as GlanceItem[], more: undefined as number | undefined };
   const host = { cpuPct: 40, waitingIds: [] as string[] };
   let reply: (push: GlancePush) => APNsResult = () => ACCEPTED;
   const subscriptions = new GlanceSubscriptions(db, () => now);
@@ -81,6 +81,14 @@ describe("때 맞추기", () => {
     expect(f.sent[0]!.aps["content-state"].working).toBe(10);
     expect(f.sent[0]!.push).toMatchObject({ priority: 5, type: "liveactivity" });
     expect(f.sent[0]!.aps["stale-date"] - f.sent[0]!.aps.timestamp).toBe(600);
+  });
+
+  test("0.5.1: 보이는 줄은 그대로여도 남은 일 수(more)가 바뀌면 보낸다", async () => {
+    const f = fixture();
+    f.token("activity", "aa"); await f.advance(70 * SECOND);
+    f.sent.length = 0;
+    for (const more of [3, 2, undefined]) { f.work.more = more; f.emit(); await f.advance(70 * SECOND); }
+    expect(f.sent.map(one => [one.push.priority, one.aps["content-state"].more])).toEqual([[5, 3], [5, 2], [5, undefined]]);
   });
 
   test("숫자만 바뀌면 60초에 한 번까지, 눈에 띄게 바뀐 때만. 그대로여도 5분마다 stale-date 를 미룬다", async () => {

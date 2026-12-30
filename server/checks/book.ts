@@ -11,7 +11,7 @@ import { newId, nowIso } from "../db.ts";
 import { decisionIdOf, ownerNote } from "../decision-items.ts";
 import { clipLine, secretaryBook } from "../secretary-book.ts";
 import type { Store } from "../store.ts";
-import { hasAsk, type Range } from "./pieces.ts";
+import { hasAsk, mostlyCovers, nearlySame, type Range, sameTask } from "./pieces.ts";
 
 /** 한 턴에 직원 완료를 돌려보내는 횟수. 그다음은 받는다. */
 export const RETURNS_PER_RUN = 2;
@@ -21,6 +21,8 @@ export const RETURNS_TOTAL = 4;
 export const CHECK_TOOL_SHAPE = "checks1";
 /** 시킨 말이 아닌 부분을 PM 이 적으며 새로 만든 항목의 이름(앱 이름도 '넘어간 말'이다). */
 export const SKIPPED_NAME = "넘어간 말";
+/** 0.5.1: 덧붙임을 취소해 내린, 비서가 나눈 일의 까닭. 대표가 다시 시키면 새로 연다. */
+const AMENDMENT_CANCELLED = "덧붙인 일을 취소함";
 /** 앱과 도구에 보이는 대표 말의 길이 한도. */
 const QUOTE_MAX = 500;
 
@@ -29,7 +31,8 @@ export type ItemSourceKind = "message" | "decision_note";
 export type WaiverSourceKind = ItemSourceKind | "decision_choice";
 export type ItemAnswer = "done" | "answered" | "not_done" | "not_ask";
 export type ItemState = "open" | ItemAnswer | "replaced";
-export type ItemVia = "worker" | "pm" | "server";
+/** secretary(0.5.1)는 답이 아니라, 비서가 요청을 넘기며 나눈 일이라는 표시다(열린 항목에만 있다. isDraft). */
+export type ItemVia = "worker" | "pm" | "server" | "secretary";
 
 export interface CheckItem {
   id: string;
@@ -153,6 +156,8 @@ export interface ItemSource {
   whole: CheckItem | null;
   /** 이름 붙였거나 시킨 말이 아니라고 적은 자리. 덮이지 않은 말은 원문에서 이 자리를 빼고 찾는다. */
   covered: Range[];
+  /** 0.5.1: 비서가 나눴다가 물러난 일의 자리(drafted). */
+  drafted: Range[];
 }
 
 type Row = Record<string, any>;
@@ -297,10 +302,10 @@ export class ChecksBook {
     return this.db.transaction(write)();
   }
 
-  /** 요청판을 갱신한다. watch 에서는 앱과 비서에게 보이지 않으므로 요청 줄도 건드리지 않는다. */
+  /** 요청판을 갱신한다. 0.5.1: watch 도 앱에 일마다의 상태(OwnerRequest.tasks)를 싣므로 함께 갱신한다. */
   private touch(requestIds: Iterable<string | null>, at: string): void {
     const ids = new Set([...requestIds].filter((id): id is string => !!id));
-    if (!ids.size || this.modes().items !== "on") return;
+    if (!ids.size || this.modes().items === "off") return;
     for (const id of ids) secretaryBook({ db: this.db }).touch(id, at);
   }
 
@@ -340,7 +345,18 @@ export class ChecksBook {
     return this.rows("SELECT * FROM request_items WHERE source_kind = ? AND source_id = ? AND state <> 'replaced' ORDER BY n", kind, id).map(toItem);
   }
 
-  /** 요청의 대표 말마다 나누지 않은 통째 항목과 이미 덮인 자리(아직 나누지 않은 말을 찾을 때). 첨부만 있는 글은 뺀다. */
+  /**
+   * 0.5.1: 이 대표 말에서 비서가 나눴다가 PM 이 다시 나누거나 합쳐 물러난 일의 자리. 그 안에 남은 말이 사라지지 않게 본다.
+   * 글의 항목을 모두 내리고 새로 연 뒤면 그 앞의 것은 뺀다(새 통째 항목보다 먼저 적은 것).
+   */
+  drafted(kind: ItemSourceKind, id: string, hash: string): Range[] {
+    if (!this.available()) return [];
+    return this.rows(`SELECT * FROM request_items i WHERE source_kind = ? AND source_id = ? AND source_hash = ? AND state = 'replaced' AND state_via = 'secretary' AND text IS NOT NULL
+      AND rowid > COALESCE((SELECT MAX(w.rowid) FROM request_items w WHERE w.source_kind = i.source_kind AND w.source_id = i.source_id AND w.text IS NULL AND w.attachment_id IS NULL), 0)`,
+      kind, id, hash).map(r => toItem(r).range).filter((r): r is Range => !!r);
+  }
+
+  /** 요청의 대표 말마다 나누지 않은 통째 항목과 이미 덮인 자리(아직 나누지 않은 말을 찾을 때). 첨부만 있는 글은 뺀다. drafted 는 물러난 비서의 일의 자리다. */
   sources(requestId: string): ItemSource[] {
     const out = new Map<string, ItemSource>();
     for (const item of this.items(requestId)) {
@@ -349,7 +365,7 @@ export class ChecksBook {
       let source = out.get(key);
       if (!source) {
         const body = this.sourceText(item.sourceKind, item.sourceId);
-        source = { sourceKind: item.sourceKind, sourceId: item.sourceId, body: body !== null && textHash(body) === item.sourceHash ? body : null, whole: null, covered: [] };
+        source = { sourceKind: item.sourceKind, sourceId: item.sourceId, body: body !== null && textHash(body) === item.sourceHash ? body : null, whole: null, covered: [], drafted: this.drafted(item.sourceKind, item.sourceId, item.sourceHash) };
         out.set(key, source);
       }
       if (item.whole) source.whole = item;
@@ -422,8 +438,23 @@ export class ChecksBook {
     return !!item.attachmentId && item.state === "open" && !this.links(item.id).length && this.itemsOfSource(item.sourceKind, item.sourceId).some(i => i.range && i.state !== "not_ask");
   }
 
-  private visible(requestId: string): CheckItem[] {
-    return this.items(requestId).filter(i => i.state !== "not_ask" && (!i.whole || i.state === "not_done") && !this.attachedTo(i));
+  /** 세는 항목(차례대로): 시킨 말이 아닌 것, 나누지 않은 통째 항목(못 했다고 한 것은 센다), 글에 딸린 첨부를 뺀다. */
+  visible(requestId: string): CheckItem[] {
+    return this.ordered(this.items(requestId).filter(i => i.state !== "not_ask" && (!i.whole || i.state === "not_done") && !this.attachedTo(i)));
+  }
+
+  /**
+   * 0.5.1: 대표가 말한 차례로 놓고 번호도 그 차례로 준다(장부에 쓰지 않는다). 글은 처음 센 차례(물러난 항목까지 본다: 뒤에 덧붙인 글을 먼저 나눴어도 앞선 글이 앞이다), 한 글의 일은 글 속 자리 차례이고 그림은 제자리다.
+   * PM 이 하나를 둘로 나누면 둘째 조각의 장부 번호가 맨 끝이라, 번호대로 놓으면 시킨 차례가 아니다.
+   */
+  ordered(items: readonly CheckItem[]): CheckItem[] {
+    const byN = [...items].sort((a, b) => a.n - b.n), groups = new Map<string, CheckItem[]>(), requestId = items[0]?.requestId;
+    if (requestId) for (const r of this.rows("SELECT source_kind, source_id FROM request_items WHERE request_id = ? GROUP BY source_kind, source_id ORDER BY MIN(n)", requestId)) groups.set(`${r.source_kind}:${r.source_id}`, []);
+    for (const i of byN) { const key = `${i.sourceKind}:${i.sourceId}`; groups.set(key, [...groups.get(key) ?? [], i]); }
+    return [...groups.values()].flatMap(group => {
+      const said = group.filter(i => i.range).sort((a, b) => a.range!.start - b.range!.start || a.range!.end - b.range!.end);
+      return group.map(i => i.range ? said.shift()! : i);
+    }).map((i, at) => ({ ...i, n: byN[at]!.n }));
   }
 
   /** 요청의 항목 수. 시킨 말이 아닌 것은 빼고, 아직 나누지 않은 통째 항목은 세지 않는다(못 했다고 한 것은 센다). */
@@ -444,7 +475,7 @@ export class ChecksBook {
       return {
         id: i.id, n: i.n, text: this.nameOf(i), quote: this.quoteOf(i), ...(i.attachmentId ? { attachmentId: i.attachmentId } : {}), sourceKind: i.sourceKind, sourceId: decisionIdOf(i.sourceId),
         state: i.state as RequestItem["state"], ...(i.state !== "open" && i.note ? { note: i.note } : {}), ...(i.state !== "open" && i.ref ? { ref: i.ref } : {}), ...(i.state !== "open" && refFileId ? { refFileId } : {}),
-        ...(i.state !== "open" && i.via ? { via: i.via } : {}), members: [...new Set(this.links(i.id).map(l => l.memberName).filter((name): name is string => !!name))],
+        ...(i.state !== "open" && i.via && i.via !== "secretary" ? { via: i.via } : {}), members: [...new Set(this.links(i.id).map(l => l.memberName).filter((name): name is string => !!name))],
       };
     });
     const skipped = this.items(requestId).filter(i => i.state === "not_ask")
@@ -464,11 +495,11 @@ export class ChecksBook {
     return Number(row?.n ?? 0) + 1;
   }
 
-  private insert(input: { projectId: string; requestId: string | null; sourceKind: ItemSourceKind; sourceId: string; range: Range | null; hash: string; attachmentId?: string; text: string | null; returns?: number; at: string }): string {
-    const id = newId("ri_");
-    this.run(`INSERT INTO request_items (id, project_id, request_id, n, source_kind, source_id, start_at, end_at, source_hash, attachment_id, text, returns, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, input.projectId, input.requestId, this.nextN(input.requestId, input.sourceKind, input.sourceId), input.sourceKind, input.sourceId,
-      input.range?.start ?? null, input.range?.end ?? null, input.hash, input.attachmentId ?? null, input.text, input.returns ?? 0, input.at, input.at);
+  private insert(input: { projectId: string; requestId: string | null; sourceKind: ItemSourceKind; sourceId: string; range: Range | null; hash: string; attachmentId?: string; text: string | null; returns?: number; at: string; id?: string; n?: number; via?: ItemVia }): string {
+    const id = input.id ?? newId("ri_");
+    this.run(`INSERT INTO request_items (id, project_id, request_id, n, source_kind, source_id, start_at, end_at, source_hash, attachment_id, text, returns, state_via, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, input.projectId, input.requestId, input.n ?? this.nextN(input.requestId, input.sourceKind, input.sourceId), input.sourceKind, input.sourceId,
+      input.range?.start ?? null, input.range?.end ?? null, input.hash, input.attachmentId ?? null, input.text, input.returns ?? 0, input.via ?? null, input.at, input.at);
     return id;
   }
 
@@ -543,9 +574,10 @@ export class ChecksBook {
    * 같은 자리에 이미 항목이 있으면 그 항목이다(시킨 말이 아니라고 적었던 자리면 다시 연다). 이름은 이번 것으로 바꾸되, 이름 붙여 맡은 이가 이미 있으면 그대로 둔다:
    * 같은 말을 여러 직원에게 다른 이름으로 나눠 맡겨도 앞서 맡은 이의 답이 남의 이름으로 적히지 않게.
    * 통째 항목에 직원이 '못 함'이라 답했으면 나눈 항목도 그 답을 잇는다(나누기로 '못 함'을 지우지 못한다). 돌려보낸 횟수도 잇는다.
+   * 0.5.1: 비서가 나눈 일(초안)과 겹치면 초안이 물러난다(place. 물러난 것은 retired). keep 은 이번에 함께 고르거나 나눈 항목이라 물러나지 않는다.
    * 자리가 원문 밖이거나 비었거나 원문이 없으면 null.
    */
-  split(input: { sourceKind: ItemSourceKind; sourceId: string; range: Range; text: string; projectId: string; requestId: string | null; at?: string }): { item: CheckItem; created: boolean } | null {
+  split(input: { sourceKind: ItemSourceKind; sourceId: string; range: Range; text: string; projectId: string; requestId: string | null; at?: string; keep?: ReadonlySet<string> }): { item: CheckItem; created: boolean; retired: CheckItem[] } | null {
     const at = input.at ?? nowIso();
     return this.tx(() => {
       const spot = this.place(input, input.text, at);
@@ -559,7 +591,7 @@ export class ChecksBook {
         }
       }
       this.touch([before.requestId], at);
-      return { item: this.item(spot.id)!, created: spot.created };
+      return { item: this.item(spot.id)!, created: spot.created, retired: spot.retired };
     });
   }
 
@@ -567,7 +599,7 @@ export class ChecksBook {
    * PM 이 시킨 말이 아니라고 적은 자리. 이미 나눈 항목과 같은 자리면 그 항목의 답으로 적는다. 자리가 틀리면 item_not_found.
    * 직원이 '못 함'이라 한 자리는 이렇게 지우지 못한다(item_worker_said_no). 통째의 '못 함'을 이은 새 자리는, 그 '못 함'을 지닌 다른 항목이 남아 있을 때만 된다.
    */
-  skip(input: { sourceKind: ItemSourceKind; sourceId: string; range: Range; note: string; by: string; projectId: string; requestId: string | null; at?: string }): { ok: true; item: CheckItem } | { ok: false; code: "item_not_found" | "item_worker_said_no" } {
+  skip(input: { sourceKind: ItemSourceKind; sourceId: string; range: Range; note: string; by: string; projectId: string; requestId: string | null; at?: string; keep?: ReadonlySet<string> }): { ok: true; item: CheckItem } | { ok: false; code: "item_not_found" | "item_worker_said_no" } {
     const at = input.at ?? nowIso();
     // 거절하면 place 가 만들고 내린 것도 함께 되돌린다.
     const refused = new Error("item_worker_said_no");
@@ -580,7 +612,7 @@ export class ChecksBook {
     }
   }
   private skipSpot(input: Parameters<ChecksBook["skip"]>[0], at: string, refused: Error): CheckItem | null {
-    const spot = this.place(input, SKIPPED_NAME, at);
+    const spot = this.place(input, SKIPPED_NAME, at, mostlyCovers);
     if (!spot) return null;
     if (this.workerSaidNo(spot.id) && !(spot.created && this.itemsOfSource(input.sourceKind, input.sourceId).some(i => i.id !== spot.id && i.state !== "not_ask" && this.workerSaidNo(i.id)))) throw refused;
     this.write(spot.id, { state: "not_ask", note: input.note, ref: null, by: input.by }, "pm", at);
@@ -589,27 +621,72 @@ export class ChecksBook {
     return item;
   }
 
-  /** 자리의 항목을 찾거나 만든다. 새로 만들면 그 말의 통째 항목을 내린다. */
-  private place(input: { sourceKind: ItemSourceKind; sourceId: string; range: Range; projectId: string; requestId: string | null }, text: string, at: string): { id: string; created: boolean } | null {
+  // ---- 비서가 나눈 일(0.5.1) ----
+  /** 비서가 요청을 넘기며 나눴고 아직 아무도 맡지 않은 일인가. 맡기거나 답이 적히면 아니다. */
+  isDraft(item: CheckItem): boolean {
+    return item.via === "secretary" && item.state === "open" && !this.links(item.id).length;
+  }
+
+  /** 이 대표 말에서 비서가 새로 나눌 수 없는 자리: 이미 나눈 일(초안도)과 시킨 말이 아니라고 한 자리. 나누지 않은 통째 항목은 맡기거나 답한 것만이다. 취소한 덧붙임의 자리는 다시 쓸 수 있다. */
+  taken(kind: ItemSourceKind, id: string): Range[] {
+    return this.itemsOfSource(kind, id).filter(i => i.range && !(i.whole && i.state === "open" && !this.links(i.id).length) && !this.withdrawn(i)).map(i => i.range!);
+  }
+  private withdrawn(item: CheckItem): boolean {
+    return item.state === "not_ask" && item.via === "server" && item.note === AMENDMENT_CANCELLED;
+  }
+
+  /** 비서가 나눈 일을 적는다. id 는 PM 에게 가는 글에 먼저 실은 것이다. 이미 있는 일과 겹치거나 자리가 틀리면 적지 않고 false. */
+  draft(input: { id: string; sourceKind: ItemSourceKind; sourceId: string; range: Range; text: string; projectId: string; requestId: string; at?: string }): boolean {
+    const at = input.at ?? nowIso(), { sourceKind, sourceId } = input;
+    return this.tx(() => {
+      const body = this.sourceText(sourceKind, sourceId), range = body === null ? null : trimRange(body, input.range);
+      if (body === null || !range || this.taken(sourceKind, sourceId).some(r => sameTask(r, range))) return false;
+      const live = this.itemsOfSource(sourceKind, sourceId), whole = live.find(i => i.whole && i.state === "open" && !this.links(i.id).length);
+      for (const old of live.filter(i => i === whole || (this.withdrawn(i) && sameTask(i.range!, range)))) this.replace(old.id, at);
+      this.insert({ id: input.id, projectId: input.projectId, requestId: input.requestId, sourceKind, sourceId, range, hash: textHash(body), text: input.text, returns: whole?.returns, via: "secretary", at });
+      this.moveLinks(sourceKind, sourceId, input.id);
+      this.touch([input.requestId], at);
+      return true;
+    });
+  }
+
+  /** 덧붙임을 취소했다: 그 덧붙임에서 비서가 나눴고 아직 아무도 맡지 않은 일을 닫는다. 맡긴 일은 PM 이 정리한다. */
+  withdrawDrafts(requestId: string, itemIds: readonly string[], at = nowIso()): void {
+    this.tx(() => {
+      const drafts = itemIds.map(id => this.item(id)).filter((i): i is CheckItem => i?.requestId === requestId && this.isDraft(i));
+      for (const item of drafts) this.write(item.id, { state: "not_ask", note: AMENDMENT_CANCELLED, ref: null, by: null }, "server", at);
+      this.touch(drafts.map(i => i.requestId), at);
+    });
+  }
+
+  /**
+   * 자리의 항목을 찾거나 만든다. 새로 만들면 그 말의 통째 항목과, 같은 일을 가리키는 초안(covers)을 내린다: 비서가 나눈 것을 PM 이 합치거나 다시 나눠도 두 줄로 보이지 않는다.
+   * 겹치지 않는 초안과 맡긴 일은 그대로 둔다. 자리가 거의 같은 항목이 있으면(마침표 하나 더, 앞에 '그리고') 그 항목이다: 맡긴 일도 새 줄을 만들지 않는다.
+   */
+  private place(input: { sourceKind: ItemSourceKind; sourceId: string; range: Range; projectId: string; requestId: string | null; keep?: ReadonlySet<string> }, text: string, at: string, covers: (range: Range, draft: Range) => boolean = sameTask): { id: string; created: boolean; retired: CheckItem[] } | null {
     const body = this.sourceText(input.sourceKind, input.sourceId), range = body === null ? null : trimRange(body, input.range);
     if (body === null || !range) return null;
     const hash = textHash(body), live = this.itemsOfSource(input.sourceKind, input.sourceId).filter(i => i.range);
     // 요청에 못 이은 메모를 PM 이 이 요청의 일로 나눴다: 그 메모의 다른 항목도 이 요청의 것이 된다.
     if (input.requestId && live.every(i => !i.requestId)) for (const i of live) this.run("UPDATE request_items SET request_id = ?, updated_at = ? WHERE id = ?", input.requestId, at, i.id);
-    const same = live.find(i => i.sourceHash === hash && i.range!.start === range.start && i.range!.end === range.end);
-    if (same) return { id: same.id, created: false };
+    const same = live.find(i => i.sourceHash === hash && i.range!.start === range.start && i.range!.end === range.end)
+      ?? live.find(i => i.sourceHash === hash && !i.whole && nearlySame(body, i.range!, range));
+    if (same) return { id: same.id, created: false, retired: [] };
     const whole = live.find(i => i.whole);
     if (whole) this.replace(whole.id, at);
+    const drafts = live.filter(i => !input.keep?.has(i.id) && covers(range, i.range!) && this.isDraft(i));
+    for (const draft of drafts) this.replace(draft.id, at);
     // 통째 항목은 앞서 나눌 때 내려갔을 수도 있다. 그때의 횟수와 '못 함'도 잇는다.
     const parent = whole ?? this.rows("SELECT * FROM request_items WHERE source_kind = ? AND source_id = ? AND source_hash = ? AND text IS NULL AND attachment_id IS NULL ORDER BY rowid DESC LIMIT 1",
       input.sourceKind, input.sourceId, hash).map(toItem)[0];
-    const id = this.insert({ projectId: input.projectId, requestId: live.find(i => i.requestId)?.requestId ?? input.requestId, sourceKind: input.sourceKind, sourceId: input.sourceId, range, hash, text, returns: parent?.returns, at });
+    const id = this.insert({ projectId: input.projectId, requestId: live.find(i => i.requestId)?.requestId ?? input.requestId, sourceKind: input.sourceKind, sourceId: input.sourceId, range, hash, text,
+      returns: Math.max(parent?.returns ?? 0, ...drafts.map(d => d.returns)), n: drafts[0]?.n, at });
     this.moveLinks(input.sourceKind, input.sourceId, id);
     const refused = parent ? this.refusals(parent.id) : [];
     for (const l of refused) this.run("INSERT INTO request_item_links (item_id, delivery_id, member_id, state, note, ref, report_message_id, answered_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id, l.deliveryId, l.memberId, l.state, l.note, l.ref, l.reportMessageId, l.answeredAt, l.createdAt);
     if (refused.length) this.settleLinks(id, "link", at);
-    return { id, created: true };
+    return { id, created: true, retired: drafts };
   }
 
   // ---- 맡기기와 답 ----

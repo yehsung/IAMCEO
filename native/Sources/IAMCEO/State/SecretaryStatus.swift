@@ -6,17 +6,25 @@ struct SecretaryStatus: Equatable {
     enum Kind: Equatable { case working, waitsForMe, stuck, idle }
     var kind: Kind
     var text: String
-    /// 함께 일하는 다른 팀원 수('+2').
+    /// 함께 일하는 다른 팀원 수('+2'). `countsTasks` 면 이 글에 없는 남은 일의 수다.
     var others = 0
+    /// 0.5.1: 시킨 일이 여럿이라 팀원이 아니라 남은 일을 센다.
+    var countsTasks = false
     /// 일하는 팀원의 이름(읽어 주기에만 쓴다).
     var who: String? = nil
     /// '읽는 중'·'쉬는 중'처럼 뜻이 넓은 글. 잠깐 스쳐 가지 않게 화면이 1초 늦게 바꾼다.
     var generic = false
 
+    /// 읽어 주는 글: '결제 화면, 결제 오류 고치기, 남은 일 3개 더'.
+    var spoken: String {
+        [who, text, countsTasks && others > 0 ? RequestTaskText.leftMore(others) : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+
     /// 비서가 쓸 AI 가 없거나 시작하지 못했으면 그것이 먼저다(0.4.0 `setup`). 그다음은 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
     /// 0.4.0 `hq`: 비서 틀의 본사 AI. 스스로 일도 하므로 팀원으로 세지 않고, 일하는 중이면 적어 둔 '지금 하는 일'을 그 아잉이의 일로 보인다.
+    /// 0.5.1 `tasks`: 시킨 일이 여럿이면 하는 일의 이름과 남은 일의 수를 보인다. 아무도 손대지 않은 일을 지금 하는 일로 적지 않는다.
     static func resolve(offline: Bool = false, setup: SecretarySetup? = nil, preparing: Bool = false, reply: ChatReplyStatus? = nil, hq: Member? = nil, members: [Member] = [],
-                        decisions: Int = 0, requests: OwnerRequestSummary? = nil, ai: SecretaryAiSwitch? = nil) -> SecretaryStatus {
+                        decisions: Int = 0, requests: OwnerRequestSummary? = nil, tasks: RequestTasksAhead? = nil, ai: SecretaryAiSwitch? = nil) -> SecretaryStatus {
         if offline { return SecretaryStatus(kind: .stuck, text: String(localized: "연결 끊김")) }
         if let setup {
             switch setup.state {
@@ -38,10 +46,15 @@ struct SecretaryStatus: Equatable {
         }
         let busy = members.filter { $0.id != hq?.id && isBusy($0) }
             .sorted { ($0.nowAt ?? "", $0.id) > ($1.nowAt ?? "", $1.id) }
-        if let lead = busy.first {
+        if let newest = busy.first {
+            // 시킨 일을 하고 있는 팀원이 먼저다. 그런 팀원을 모르면(PM 이 살피는 중 등) 가장 최근에 움직인 팀원.
+            let onTask = tasks.flatMap { tasks in busy.first { tasks.names[$0.id] != nil || tasks.solo.contains($0.id) } }
+            let lead = onTask ?? newest
+            let others = tasks.map { max(0, $0.left - (onTask == nil ? 0 : 1)) } ?? busy.count - 1
+            if let name = tasks?.names[lead.id] { return SecretaryStatus(kind: .working, text: name, others: others, countsTasks: true, who: lead.name) }
             // 턴이 끝나고 서브에이전트만 일하면 적어 둔 글은 지난 일이다.
             let doing = lead.presentedStatus == "working" ? plainOneLine(lead.now) : ""
-            return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "\(lead.name) 일하는 중") : doing, others: busy.count - 1, who: lead.name)
+            return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "\(lead.name) 일하는 중") : doing, others: others, countsTasks: tasks != nil, who: lead.name)
         }
         if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중")) }
         // 한도에 걸린 비서는 명부에서 오류로 온다. 고장이 아니라 기다리는 중이라고 말한다.
@@ -52,6 +65,7 @@ struct SecretaryStatus: Equatable {
         if blocked > 0 { return SecretaryStatus(kind: .stuck, text: String(localized: "막힌 요청 \(blocked)건")) }
         // 다른 AI 로 답하는 동안은 쉴 때의 글 뒤에 그 이름을 붙인다.
         func calm(_ text: String) -> String { ai?.borrowed.map { SecretaryAiSwitchText.status(text, with: $0) } ?? text }
+        if let tasks, tasks.left > 0 { return SecretaryStatus(kind: .idle, text: calm(RequestTaskText.left(tasks.left))) }
         if open > 0 { return SecretaryStatus(kind: .idle, text: calm(String(localized: "진행 중인 요청 \(open)건"))) }
         return SecretaryStatus(kind: .idle, text: calm(String(localized: "쉬는 중")), generic: true)
     }
@@ -106,6 +120,6 @@ extension AppStore {
                 .last { $0.memberID == secretary.id }
         }
         return .resolve(offline: showsOffline, setup: secretarySetup, preparing: secretaryPreparing, reply: reply, hq: isHqFront ? secretaryMember : nil, members: members,
-                        decisions: openDecisions.count, requests: requestSummary, ai: secretaryAiSwitch)
+                        decisions: openDecisions.count, requests: requestSummary, tasks: tasksAhead, ai: secretaryAiSwitch)
     }
 }

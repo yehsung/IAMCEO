@@ -107,7 +107,7 @@ struct DeskHead: View {
     }
 }
 
-/// 이름 아래 '지금 하는 일' 한 줄: 점 + 글 + '+2'. 누르면 비서 칸이 열린다.
+/// 이름 아래 '지금 하는 일' 한 줄: 점 + 글 + '+2'(다른 팀원, 시킨 일이 여럿이면 남은 일). 누르면 비서 칸이 열린다.
 /// 상태는 대화 글을 훑어 셈하므로 지키는 뷰(SecretaryStatusKeeper)가 붙들어 둔 값을 읽는다.
 private struct DeskStatusLine: View {
     @Environment(AppStore.self) private var store
@@ -136,7 +136,7 @@ private struct DeskStatusLine: View {
         .buttonStyle(.plain)
         .animation(CEMotion.use(CEMotion.change, reduce: reduceMotion), value: status)
         .help(DeskText.showNow)
-        .accessibilityLabel([status.who, status.text].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(status.spoken)
         .accessibilityHint(DeskText.showNow)
         .accessibilityAddTraits(.updatesFrequently)
     }

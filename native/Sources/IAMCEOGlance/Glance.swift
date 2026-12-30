@@ -100,10 +100,12 @@ struct GlanceWork: Codable, Sendable, Equatable {
     /// 가장 최근에 움직인 프로젝트의 지금 상황 한 줄.
     var headline: String?
     var items: [GlanceItem]
+    /// 0.5.1: 앞의 두 줄에 없는 남은 일의 수. 하나만 시켰거나 옛 서버면 nil.
+    var more: Int?
 
-    enum CodingKeys: String, CodingKey { case working, waiting, blocked, resting, headline, items }
-    init(working: Int = 0, waiting: Int = 0, blocked: Int = 0, resting: Int = 0, headline: String? = nil, items: [GlanceItem] = []) {
-        self.working = working; self.waiting = waiting; self.blocked = blocked; self.resting = resting; self.headline = headline; self.items = items
+    enum CodingKeys: String, CodingKey { case working, waiting, blocked, resting, headline, items, more }
+    init(working: Int = 0, waiting: Int = 0, blocked: Int = 0, resting: Int = 0, headline: String? = nil, items: [GlanceItem] = [], more: Int? = nil) {
+        self.working = working; self.waiting = waiting; self.blocked = blocked; self.resting = resting; self.headline = headline; self.items = items; self.more = more
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -114,6 +116,7 @@ struct GlanceWork: Codable, Sendable, Equatable {
         headline = c.glance(String.self, .headline).map { $0.split(whereSeparator: \.isNewline).joined(separator: " ") }.flatMap { $0.isEmpty ? nil : $0 }
         // 한 줄을 읽지 못하면 그 줄만 뺀다.
         items = (c.glance([GlanceLossy<GlanceItem>].self, .items) ?? []).compactMap(\.value)
+        more = c.glance(Int.self, .more).flatMap { $0 > 0 ? $0 : nil }
     }
 }
 

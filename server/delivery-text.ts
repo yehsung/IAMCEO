@@ -313,8 +313,17 @@ const requestLimits = (source: RequestSource): string[] => [...(source.answers ?
  * shared 는 같은 대표 글이 이미 실린 다른 열린 요청이다(0.3.5): 그 글의 다른 부분을 어디서 다루는지 한 줄로 적는다.
  */
 const sharedWith = (shared: readonly { id: string; summary: string }[]): string => `같은 대표 글의 다른 부분은 ${shared.map(r => `요청 #${r.id}(${normalizeSpace(r.summary)})`).join(", ")} 에서 다룹니다`;
+/** 0.5.1: 비서가 넘기며 나눈 일 하나(장부의 항목 id 와 짧은 이름). */
+export interface HandedTask { id: string; text: string }
+/** 한 줄에 옮기는, 목록에 없는 말의 수와 길이. */
+const MISSED_MAX = 5, MISSED_TEXT_MAX = 120;
+/** PM 이 맡길 때 고를 일의 목록. 나눈 것이 없으면 줄이 없다. missed 는 대표가 시켰지만 이 목록에 들지 않은 말이다(다 나뉘었으면 줄이 없다). */
+const taskLines = (tasks: readonly HandedTask[], missed: readonly string[]): string[] => tasks.length ? ['시킨 일(비서가 나눔). 맡길 때 items 에 {"item":"ri_…"} 로 고른다. 잘못 나뉜 것만 quote·text 로 다시 나눈다:', ...tasks.map(t => `- ${t.id} ${quotedInline(t.text)}`),
+  ...(missed.length ? [`이 목록에 없는 말(시킨 일이면 나눠 맡긴다): ${missed.slice(0, MISSED_MAX).map(w => `"${quotedInline(Array.from(w).length > MISSED_TEXT_MAX ? `${Array.from(w).slice(0, MISSED_TEXT_MAX).join("")}…` : w)}"`).join(", ")}${missed.length > MISSED_MAX ? ` 외 ${missed.length - MISSED_MAX}` : ""}`] : [])] : [];
+/** 요청·덧붙임 글에 실은 일의 id(taskLines). 대표 원문에도 비슷한 줄이 있을 수 있어, 쓰는 쪽이 장부에서 그 요청의 것인지 다시 본다. */
+export const handedTaskIds = (text: string): string[] => [...text.matchAll(/^- (ri_\S+) /gm)].map(m => m[1]!);
 export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false,
-  ownerToldDirectly = false, serverDid: string | null = null, shared: readonly { id: string; summary: string }[] = []): string {
+  ownerToldDirectly = false, serverDid: string | null = null, shared: readonly { id: string; summary: string }[] = [], tasks: readonly HandedTask[] = [], missed: readonly string[] = []): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
@@ -329,6 +338,7 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   // 0.3.1(T07): 취소에서 서버가 이미 한 일(지시 거두기·하던 턴 멈춤·결재 닫기). PM 이 같은 일을 다시 하지 않게 '할 일' 앞에 둔다.
   if (cancel && serverDid) lines.push(serverDid);
   if (shared.length) lines.push(`${sharedWith(shared)}. 이 요청으로는 할 일에 적은 것만 맡기세요`);
+  lines.push(...taskLines(tasks, missed));
   // 0.3.1(문제 7): 취소한 요청의 일은 새로 맡기지 않는다(request_id 를 빼고 다시 맡겨 살리지 않게). 정리·되돌리기만 '정리:' 머리와 같은 request_id 로 맡긴다.
   lines.push(cancel
     ? `할 일: 요청 #${id} 취소(${head}). 이 요청으로 맡긴 일이 있으면 멈추게 하고, 정리한 결과를 owner_notify(알림, request_id)로 남기세요. 이 요청의 일은 새로 맡기지 않습니다(request_id 를 빼고 다시 맡기지도 않습니다). 취소한 일의 정리·되돌리기 지시만 할 일을 '${CLEANUP_PREFIX}'로 시작해 같은 request_id 로 맡기세요`
@@ -354,7 +364,7 @@ export const REQUEST_ACK_HEAD = /^\[비서 요청 (덧붙임 )?#(\S+?)( 취소)?
  * shared 는 같은 대표 글이 함께 실린 다른 열린 요청이다(한 글로 두 요청을 함께 손봤다).
  */
 export function formatRequestAmend(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], reopenedFrom: string | null = null,
-  shared: readonly { id: string; summary: string }[] = []): string {
+  shared: readonly { id: string; summary: string }[] = [], tasks: readonly HandedTask[] = [], missed: readonly string[] = []): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 덧붙임 #${id}] ${head}`];
   for (const source of sources) {
@@ -366,6 +376,7 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
   if (shared.length) lines.push(`${sharedWith(shared)}. 이 요청에는 비서 메모에 적은 것만 반영하세요`);
   // 0.3.1(문제 5): 끝난 지 몇 분 안의 요청에 덧붙였다. 서버가 그 요청을 다시 열었다(끝 알림 뒤 새로 시작하는 일이 아니라 같은 일의 조건이 바뀐 것).
   if (reopenedFrom) lines.push(`이 요청은 ${clockTime(reopenedFrom)}에 끝났다고 알렸지만 대표가 곧바로 조건을 덧붙여 서버가 다시 열었습니다. 반영한 뒤 다시 owner_notify(완료, request_id)로 알리세요`);
+  lines.push(...taskLines(tasks, missed));
   lines.push(`할 일: 요청 #${id}(${head})에 대표가 덧붙인 조건. 새로 시작하지 말고, 이 요청을 맡은 팀장에게 보충 지시(team_assign, 같은 request_id, 위 대표 원문을 user_quote 로)로 반영하세요. 아직 안 나간 지시가 있으면 거두고 합쳐 다시 맡기세요`);
   return lines.join("\n");
 }

@@ -39,8 +39,8 @@ describe("S8 도구 목록", () => {
     expect(props(await tools(t.pm), "team_resume")).toEqual(["member", "first_instruction", "request_id"]);
     // 0.3.1(R5): 비서 post 에 빠른 답 단추(choices).
     expect(props(await tools(t.secretary), "post")).toEqual(["report_id", "kind", "title", "body", "decision_id", "file_ids", "choices", "sources"]);
-    // 0.3.1(C2·C3): request 는 reply(대표에게 할 한 줄)를 받고 action 에 amend 가 있다.
-    expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "request_id", "user_quote", "reply"]);
+    // 0.3.1(C2·C3): request 는 reply(대표에게 할 한 줄)를 받고 action 에 amend 가 있다. 0.5.1: 시킨 일을 나누는 items.
+    expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "items", "request_id", "user_quote", "reply"]);
     expect(props(await tools(t.secretary), "requests")).toEqual(["request_id"]);
     expect(props(await tools(t.secretary), "decision_answer")).toEqual(["decision_id", "choice", "note", "items", "source_message_id", "user_quote"]);
 

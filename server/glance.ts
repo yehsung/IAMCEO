@@ -62,14 +62,18 @@ function newestFirst(a: GlanceItem, b: GlanceItem): number {
   return (b.since ?? "").localeCompare(a.since ?? "") || a.id.localeCompare(b.id);
 }
 
-export interface GlanceWorkSource { projects: readonly Project[]; members: readonly Member[]; decisions: readonly Decision[] }
+/** 0.5.1: 시킨 일로 센 것(flows/request-tasks.ts glanceTasks). left 남은 일 수, byMember 직원이 지금 하는 일의 이름, counted 남은 일로 센 것을 지금 하고 있는 직원 → 그 일(요청)의 id. 둘이 한 일을 함께 할 수 있다. */
+export interface GlanceTasks { left: number; byMember: ReadonlyMap<string, string>; counted: ReadonlyMap<string, string> }
+export interface GlanceWorkSource { projects: readonly Project[]; members: readonly Member[]; decisions: readonly Decision[]; tasks?: GlanceTasks }
+/** 실시간 표시에 보이는 줄 수. 남은 일 수(more)는 이 줄에 없는 것이다. */
+const SHOWN_ROWS = 2;
 /**
  * 일 상태와, 답할 것의 열쇠 전부(보내기가 '새 결재'를 알아보는 데 쓴다). 결재는 그 ID, 승인은 `member:<직원 ID>`:
  * 승인 창이 조금 뒤 카드로 바뀌어도 같은 승인이라 두 번 알리지 않는다.
  */
 export interface GlanceWorkRead { work: GlanceWork; waitingIds: string[] }
 
-export function summarizeWork({ projects, members, decisions }: GlanceWorkSource): GlanceWorkRead {
+export function summarizeWork({ projects, members, decisions, tasks }: GlanceWorkSource): GlanceWorkRead {
   const projectNames = new Map(projects.map(project => [project.id, glanceName(project.name)]));
   const active = members.filter(member => projectNames.has(member.projectId));
   const open = decisions.filter(decision => decision.status === "open" && projectNames.has(decision.projectId));
@@ -105,7 +109,7 @@ export function summarizeWork({ projects, members, decisions }: GlanceWorkSource
     } else if (member.status === "working" || (member.status === "idle" && member.subagents > 0)) {
       workingCount++;
       const run = member.executionState;
-      working.push(item(member.id, member.name, member.projectId, member.now, "working", run && !run.endedAt ? run.startedAt ?? run.inputReceivedAt : null));
+      working.push(item(member.id, member.name, member.projectId, tasks?.byMember.get(member.id) ?? member.now, "working", run && !run.endedAt ? run.startedAt ?? run.inputReceivedAt : null));
     } else if (member.status === "idle") resting++;
   }
 
@@ -116,9 +120,11 @@ export function summarizeWork({ projects, members, decisions }: GlanceWorkSource
     .map(project => glanceLine(project.now, GLANCE_HEADLINE_MAX)).find(line => line) ?? null;
 
   const rest = (items: GlanceItem[]) => items.filter(one => !shown.has(one.id)).sort(newestFirst);
+  const items = [...waiting.slice().sort(newestFirst), ...rest(blocked), ...rest(working)].slice(0, GLANCE_ITEM_LIMIT);
+  // 줄은 직원이고 남은 것은 일이다: 한 일을 함께 하는 두 줄은 하나로 뺀다.
+  const more = tasks ? tasks.left - new Set(items.slice(0, SHOWN_ROWS).flatMap(one => one.state === "working" ? tasks.counted.get(one.id) ?? [] : [])).size : 0;
   return {
-    work: { working: workingCount, waiting: waiting.length, blocked: blockedCount, resting, headline,
-      items: [...waiting.slice().sort(newestFirst), ...rest(blocked), ...rest(working)].slice(0, GLANCE_ITEM_LIMIT) },
+    work: { working: workingCount, waiting: waiting.length, blocked: blockedCount, resting, headline, items, ...(more > 0 ? { more } : {}) },
     waitingIds: [...waitingIds].sort(),
   };
 }
@@ -159,12 +165,12 @@ export function glanceLimits({ observedAt, limits, accounts }: Pick<HostStatus, 
 
 export class GlanceReader {
   constructor(private readonly store: Pick<Store, "listProjects" | "listAllMembers" | "listOpenDecisions">, private readonly host: Pick<HostStatusReader, "read">,
-    private readonly limits: (now: number) => UsageLimitWindow[]) {}
+    private readonly limits: (now: number) => UsageLimitWindow[], private readonly tasks?: (projects: readonly Project[]) => GlanceTasks | undefined) {}
 
   /** 일 상태만. 외부 명령을 돌리지 않는다. */
   work(): GlanceWorkRead {
     const projects = this.store.listProjects();
-    return summarizeWork({ projects, members: this.store.listAllMembers(), decisions: projects.flatMap(project => this.store.listOpenDecisions(project.id)) });
+    return summarizeWork({ projects, members: this.store.listAllMembers(), decisions: projects.flatMap(project => this.store.listOpenDecisions(project.id)), tasks: this.tasks?.(projects) });
   }
   /** observedAt 은 재는 값을 읽은 때다(3초까지 묵을 수 있다). */
   async read(): Promise<Glance> {

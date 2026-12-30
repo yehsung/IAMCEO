@@ -65,7 +65,7 @@ export function numbersMoved(before: GlanceActivityState, after: GlanceActivityS
 /** 실시간 표시에 보이는 일 상태. 재지 않고 견준다. */
 function activityWorkKey(work: GlanceWork): string {
   return JSON.stringify([work.working, work.waiting, work.blocked, work.resting, work.headline,
-    work.items.slice(0, GLANCE_ACTIVITY_ITEM_LIMIT).map(item => [item.id, item.state, item.name, item.doing])]);
+    work.items.slice(0, GLANCE_ACTIVITY_ITEM_LIMIT).map(item => [item.id, item.state, item.name, item.doing]), ...(work.more ? [work.more] : [])]);
 }
 
 export class GlancePusher {

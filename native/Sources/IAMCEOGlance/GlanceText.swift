@@ -72,6 +72,8 @@ struct GlanceText: Sendable {
         case .working: return working
         }
     }
+    /// 끝의 '+3' 을 읽어 주는 글.
+    func leftMore(_ count: Int) -> String { String(localized: "남은 일 \(count)개 더", bundle: bundle) }
     /// 하는 일이 하나도 없을 때.
     var quiet: String { String(localized: "지금은 맡은 일이 없습니다", bundle: bundle) }
     /// 시계 옆 한 줄: "일 3 · 결재 1 · CPU 42%".

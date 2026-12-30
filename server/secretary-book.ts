@@ -435,10 +435,13 @@ export class SecretaryBook {
     // 0.3.2 점검: 막힘을 보고한 팀장에게 결재 답이 들어갔다 = 그 요청의 일이 다시 돈다. 그대로 두면 판이 옛 까닭으로 계속 '막힘'이다.
     // 그 팀장이 막힌 요청이 둘 이상이면 어느 것의 답인지 모르므로 두지 않는다(PM 이 정한다).
     // 0.5.0: 그 결재를 연 실행(과 그 앞 실행)에 막힌 요청의 지시가 실렸을 때만 푼다. 다른 일을 하다 물은 결재의 답은 막힌 일을 풀지 않는다.
+    // 0.5.1: 풀 것이 없어도 그 직원이 이어 가는 일의 요청은 updated_at 을 올린다. 다시 시작한 일이 앱에 '하는 중'으로 돌아온다(OwnerRequest.tasks 의 doing).
     else if (d.kind === "answer" && live) {
       const member = this.row("SELECT member_id AS id FROM deliveries WHERE id = ?", d.id)?.id as string | undefined;
-      const blocked = member ? this.blockedOf(member) : [];
-      if (blocked.length === 1 && this.linksByDeliveries([...answered(member!)]).some(link => link.requestId === blocked[0])) changed = this.run("UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?, close_note = NULL WHERE id = ? AND stage = 'blocked'", at, at, blocked[0]!) > 0;
+      const going = member ? [...new Set(this.linksByDeliveries([...answered(member)]).map(link => link.requestId))] : [], blocked = member ? this.blockedOf(member) : [];
+      if (going.length) changed = this.run(`UPDATE owner_requests SET updated_at = ?
+        WHERE id IN (SELECT value FROM json_each(?)) AND stage NOT IN ('done','dropped') AND updated_at < ?`, at, JSON.stringify(going), at) > 0;
+      if (blocked.length === 1 && going.includes(blocked[0]!)) changed = this.run("UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?, close_note = NULL WHERE id = ? AND stage = 'blocked'", at, at, blocked[0]!) > 0 || changed;
     }
     if (changed) this.changed(d.projectId ?? null);
   }
@@ -454,10 +457,8 @@ export class SecretaryBook {
    * 적힌 글 번호(`#msg_…` 줄)로 가르고, 그 뒤 근거에 더해진 글 가운데 마지막 것을 돌려준다. 덧붙임이 없거나 처음 전달을 읽지 못하면 null.
    */
   lastAmendment(request: Pick<OwnerRequest, "id" | "sourceMessageIds" | "amendedAt">): { at: string; text: string } | null {
-    if (!request.amendedAt || !this.available()) return null;
-    const head = this.row("SELECT d.text AS text FROM owner_requests r JOIN deliveries d ON d.id = r.delivery_id WHERE r.id = ?", request.id)?.text as string | undefined;
-    if (!head) return null;
-    const first = new Set([...head.matchAll(/^#(msg_\S+)/gm)].map(m => m[1]!));
+    const first = request.amendedAt ? this.firstSources(request.id) : null;
+    if (!first) return null;
     const added = request.sourceMessageIds.filter(id => !first.has(id));
     for (const id of [...added].reverse()) {
       const row = this.row("SELECT at, body, title FROM messages WHERE id = ?", id);
@@ -465,6 +466,17 @@ export class SecretaryBook {
       if (row && text) return { at: row.at as string, text };
     }
     return null;
+  }
+
+  /** 처음 넘길 때의 근거 글(PM 에게 넣은 요청 전달에 적힌 글 번호). 그 전달을 읽지 못하면 null. */
+  firstSources(requestId: string): Set<string> | null {
+    const head = this.available() ? this.row("SELECT d.text AS text FROM owner_requests r JOIN deliveries d ON d.id = r.delivery_id WHERE r.id = ?", requestId)?.text as string | undefined : undefined;
+    return head ? new Set([...head.matchAll(/^#(msg_\S+)/gm)].map(m => m[1]!)) : null;
+  }
+
+  /** 모든 프로젝트의 열린 요청(만든 차례). 잠금 화면의 남은 일을 셀 때 한 번에 읽는다. */
+  allOpen(): OwnerRequest[] {
+    return this.available() ? this.rows("SELECT * FROM owner_requests WHERE stage NOT IN ('done','dropped') ORDER BY created_at, rowid").map(r => this.toRequest(r)) : [];
   }
 
   /** 요청 추적판 읽기: 열린 것 전부(만든 차례) + 끝난 것 최근 closedLimit 개(끝난 차례의 역순). */

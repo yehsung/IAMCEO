@@ -66,6 +66,7 @@ import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsR
 import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { noteAgentTools } from "./flows/checks.ts";
 import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
+import { glanceTasks, turnReader, withTasks } from "./flows/request-tasks.ts";
 import { requestItems, withItemCounts } from "./flows/text-checks.ts";
 import { checksBook } from "./checks/book.ts";
 import { SECRETARY_AI_WAIT_MS } from "./secretary-ai.ts";
@@ -1522,7 +1523,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     route("GET", "/api/projects/:id/requests", (_req, url, [id]) => {
       strictQuery(url, []);
       store.requireProject(id!);
-      const { open, closed } = secretaryBook(store).list(id!), counted = (r: OwnerRequest) => withItemCounts(store, r);
+      const { open, closed } = secretaryBook(store).list(id!), turns = turnReader(store), counted = (r: OwnerRequest) => withTasks(store, withItemCounts(store, r), turns);
       return Response.json({ open: open.map(counted), closed: closed.map(counted) } satisfies OwnerRequestList);
     }),
     // 0.3.5: 요청 하나의 항목 목록과 대표 글을 견준 결과. 검사가 on 이 아니면 비어 있다. 보관한 프로젝트도 읽는다.
@@ -2340,7 +2341,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   const stillAuthorized: StillAuthorized = req => grantIsCurrent(grants.get(req));
   const principalOf: PrincipalOf = req => grants.get(req)?.principal ?? null;
   // 0.3.4: 위젯·실시간 표시. 등록된 토큰이 없으면 타이머도 재기도 없다.
-  const hostStatus = serverHostStatus(ctx), glanceReader = new GlanceReader(store, hostStatus, now => readUsageLimits(store.db, now, { keepReset: true }));
+  const hostStatus = serverHostStatus(ctx), glanceReader = new GlanceReader(store, hostStatus, now => readUsageLimits(store.db, now, { keepReset: true }), projects => glanceTasks(store, projects));
   const glancePusher = ctx.push && ctx.glanceSender ? new GlancePusher({ subscriptions: new GlanceSubscriptions(store.db, ctx.glanceClock?.now), sender: ctx.glanceSender,
     work: () => glanceReader.work(), read: () => glanceReader.read(), serverId: () => ctx.push!.store.serverId,
     ready: () => ctx.daemon?.().ready !== false, ...ctx.glanceClock }) : null;

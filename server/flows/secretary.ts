@@ -7,7 +7,7 @@
 // SQL 은 server/secretary-book.ts, 전달 글은 server/delivery-text.ts(formatRequest·formatDigest·formatAnswer)다.
 import type { AnswerReq, Attachment, Decision, Delivery, Member, Message, MessageKind, OwnerRequest, OwnerRequestList, Project } from "../../shared/types.ts";
 import { textRef } from "../../shared/server-text.ts";
-import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAmend, formatRequestAmendCancel, formatSystem, instructionTask, isCleanupTask, normalizeQuote, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "../delivery-text.ts";
+import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAmend, formatRequestAmendCancel, formatSystem, handedTaskIds, instructionTask, isCleanupTask, normalizeQuote, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "../delivery-text.ts";
 import { newId } from "../db.ts";
 import { isHold, namedItems } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
@@ -32,7 +32,7 @@ import { sameWorkRefusal, saysUndo, undoRefusal, undoTarget } from "../request-g
 import { ApiError, type Store } from "../store.ts";
 import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
 import { answerFiles, confirmedDecision, saidOverFile } from "../viewed-file.ts";
-import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteAmendmentCancelled, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
+import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteAmendmentCancelled, noteDrafts, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, planDrafts, type RequestedTask, settleByNotice, skipScheduled } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
 export const DECISION_ANSWER_SOURCE_MS = 12 * 3_600_000;
@@ -66,6 +66,8 @@ export interface RequestCreateInput {
   reverts?: string | null;
   /** 0.5.0: 결재에 답한 글에 다른 일도 함께 있을 때, 그 일을 시킨 대표의 말 그대로(request-guard.ts sameWorkRefusal). */
   otherWork?: string | null;
+  /** 0.5.1: 비서가 나눈 일(시킨 일이 둘 이상일 때). 틀린 것은 그것만 버리고 요청은 그대로 넘긴다(checks.ts planDrafts). */
+  items?: readonly RequestedTask[] | null;
 }
 /** request 도구 cancel. 취소를 말한 대표 글이 근거다. */
 export interface RequestCancelInput {
@@ -83,6 +85,8 @@ export interface RequestAmendInput {
   sourceMessageIds: string[];
   note?: string | null;
   reply?: string | null;
+  /** 0.5.1: 새로 시킨 일(하나여도 된다). */
+  items?: readonly RequestedTask[] | null;
 }
 export interface RequestResult {
   request: OwnerRequest;
@@ -352,12 +356,14 @@ export class SecretaryFlows {
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_record", { id, summary: clipLine(summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, sources.flatMap(m => m.attachments));
+      const { tasks, missed } = planDrafts(this.store, project.id, id, sources, sources, input.items, 2);
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequest(id, summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) }))), note, attachments, false, false, null, shared) + secretRequestLine(sources) });
+        text: formatRequest(id, summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) }))), note, attachments, false, false, null, shared, tasks, missed) + secretRequestLine(sources) });
       book.insertRequest({ id, projectId: project.id, sourceMessageIds: [key.id, ...sources.filter(m => m.id !== key.id).map(m => m.id)], secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
       // 0.3.5: 근거 대표 글마다 항목을 적는다(자동 검사가 꺼졌으면 아무것도 하지 않는다).
       noteRequestSources(this.store, project.id, id, sources);
+      noteDrafts(this.store, project.id, id, tasks);
       if (reverted && reverted.projectId === project.id && reverted.id !== id) book.setReverts(id, reverted.id);
       // 0.3.1(C3): reply 를 주면 그 글이 이 요청의 답 글이다(그 아래에 요청 카드가 붙는다). 같은 거래라 '맡겼어요'와 요청이 함께 남는다.
       const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
@@ -487,7 +493,7 @@ export class SecretaryFlows {
       const kept = new Set(others.flatMap(d => messageIdsOf(d.text)));
       const gone = request.sourceMessageIds.filter(id => !kept.has(id) && picked.some(w => messageIdsOf(w.delivery.text).includes(id)));
       book.removeAmendment(request.id, gone, gone.flatMap(id => this.store.getMessage(id)?.body.trim() || []), others.filter(d => REQUEST_AMEND_HEAD.test(d.text)).at(-1)?.createdAt ?? null);
-      noteAmendmentCancelled(this.store, gone);
+      noteAmendmentCancelled(this.store, request.id, gone, picked.flatMap(w => handedTaskIds(w.delivery.text)));
       const record = this.store.createMessage({ projectId: request.projectId, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_amend_cancel_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       const delivery = told.length && pm ? this.store.enqueue({ projectId: request.projectId, memberId: pm.id, kind: "request", wake: true, urgent: true, refType: "message", refId: record.id,
@@ -592,12 +598,14 @@ export class SecretaryFlows {
       const again = revived(this.store.db, sources, added, schedules(this.store).finishAsked(worded));
       const carried = rest ? sources : sources.filter(m => added.includes(m) || again.includes(m));
       const shared = note === null ? [] : this.openRequestsWith(project.id, carried).filter(r => r.id !== request.id).map(r => ({ id: r.id, summary: r.summary }));
+      const { tasks, missed } = planDrafts(this.store, project.id, request.id, carried, added, input.items, 1);
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, carried.map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null, shared) + secretRequestLine(carried) });
+        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, carried.map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null, shared, tasks, missed) + secretRequestLine(carried) });
       book.addSources(request.id, added.map(m => m.id), clipText(wordedOf(added).map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
       noteRequestSources(this.store, project.id, request.id, added);
       for (const m of again) skipScheduled(this.store, m.id);
+      noteDrafts(this.store, project.id, request.id, tasks);
       const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
       this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
       return { delivery, replied };

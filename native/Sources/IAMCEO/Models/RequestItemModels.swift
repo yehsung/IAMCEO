@@ -231,6 +231,7 @@ extension OwnerRequest {
     var withoutItems: OwnerRequest {
         var copy = self
         copy.itemCounts = nil; copy.openItemNames = []; copy.notDoneItems = []; copy.textDiffs = nil
+        copy.tasks = nil; copy.tasksRest = 0
         return copy
     }
 }

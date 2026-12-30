@@ -8,9 +8,10 @@ import type { CheckSettings, Decision, Delivery, Member, Message, OwnerRequest }
 import type { ErrorCode } from "../../shared/error-codes.ts";
 import { attemptHash, checksBook, projectChecks, RETURNS_PER_RUN, RETURNS_TOTAL, type CheckItem, type CheckPlace, type ChecksBook, type ItemAnswerInput, type ItemSourceKind, type KeepText } from "../checks/book.ts";
 import { fullRange } from "../checks/owner-text.ts";
-import { askPieces, findQuote, letters, quotePlaces, type Range, uncovered, wantsAnswer } from "../checks/pieces.ts";
+import { askPieces, findLoosely, findQuote, letters, quotePlaces, type Range, sameTask, uncovered, wantsAnswer } from "../checks/pieces.ts";
+import { newId } from "../db.ts";
 import { itemNoteId, ownerItemAnswers, ownerNote } from "../decision-items.ts";
-import { formatSystem, normalizeSpace, originCut, quotedInline, type QuoteSource, REQUEST_HEAD, scheduledLines } from "../delivery-text.ts";
+import { formatSystem, type HandedTask, normalizeSpace, originCut, quotedInline, type QuoteSource, REQUEST_HEAD, scheduledLines } from "../delivery-text.ts";
 import { ownerMessageSource, scheduledParts } from "../schedule-consent.ts";
 import { clipLine, CLOSED_STAGES, secretaryBook } from "../secretary-book.ts";
 import { ApiError, type Store } from "../store.ts";
@@ -118,6 +119,62 @@ export function noteRequestSources(store: Store, projectId: string, requestId: s
   }, undefined);
 }
 
+// ---- 0.5.1 비서가 요청을 넘기며 나눈 일 ----
+
+/** request 도구의 items 한 칸(agent-tools.ts). quote 는 그 일을 시킨 대표 말이다. */
+export interface RequestedTask { text: string; quote: string }
+/** 다듬은 일. id 는 PM 에게 가는 글과 장부가 함께 쓴다. */
+export interface DraftTask extends HandedTask { sourceId: string; range: Range }
+/** 일 이름의 길이(말줄임표까지). */
+export const TASK_NAME_MAX = 60;
+
+/** 다듬은 일과, 그 글에 있지만 어느 일에도 들지 않은 시킨 말(missed). PM 이 목록을 전부로 알고 빠뜨리지 않게 함께 싣는다. */
+export interface DraftPlan { tasks: DraftTask[]; missed: string[] }
+/** 이보다 짧은 인용('줘', '…')은 어느 일을 말하는지 알 수 없다. */
+const QUOTE_LETTERS_MIN = 4;
+
+/**
+ * 비서가 나눈 일을 다듬는다. 아무것도 적지 않는다(요청 거래 안에서, PM 에게 가는 글을 만들기 전에 부른다). 대표 글에 없는 인용, 너무 짧은 인용, 이미 있는 일과 겹치는 것, 예약으로 따로 잡은 말은 그 일만 버린다.
+ * 인용은 글자 그대로 찾고, 없으면 띄어쓰기와 부호를 빼고 한 번 더 찾는다.
+ * 다른 요청의 항목이 된 글은 보지 않는다(quoteSources 와 같다). 끝난 요청의 글을 다시 시켜 그 항목이 이번에 내려갈 때만 본다: fresh 는 noteRequestSources 에 줄 글이다.
+ * 남은 것이 least 보다 적으면 모두 버린다: 하나만 시킨 요청은 나누지 않는다.
+ */
+export function planDrafts(store: Store, projectId: string, requestId: string, messages: readonly Message[], fresh: readonly Message[], items: readonly RequestedTask[] | null | undefined, least: number): DraftPlan {
+  const none: DraftPlan = { tasks: [], missed: [] };
+  if (!items?.length || checkModes(store, projectId).items === "off") return none;
+  return quietly("비서가 나눈 일을 읽지 못했습니다", () => {
+    const book = checksBook(store), taken = new Map<Source, Range[]>();
+    for (const m of messages) {
+      const other = book.itemsOfSource("message", m.id).find(i => i.requestId && i.requestId !== requestId)?.requestId;
+      // 끝난 요청의 글을 다시 시켰으면 그 항목은 곧 내려간다(noteRequestSources). 이미 이 요청에도 실려 있던 글이면 내려가지 않는다.
+      const again = !!other && fresh.some(f => f.id === m.id) && CLOSED_STAGES.has(secretaryBook(store).request(other)?.stage ?? "dropped");
+      if (other && !again) continue;
+      const covered = [...(again ? [] : book.taken("message", m.id)), ...scheduledParts(store.db, m.id).filter(part => !part.now).map(part => part.range)];
+      taken.set({ kind: "message", id: m.id, body: m.body, covered }, [...covered]);
+    }
+    const sources = [...taken.keys()], found: (DraftTask & { order: number })[] = [];
+    for (const item of items) {
+      const text = clipLine(item.text, TASK_NAME_MAX - 1), place = text && letters(item.quote) >= QUOTE_LETTERS_MIN ? placeQuote(sources, item.quote) ?? placeQuote(sources, item.quote, findLoosely) : null;
+      if (!place || taken.get(place.source)!.some(range => sameTask(range, place.range))) continue;
+      taken.get(place.source)!.push(place.range);
+      found.push({ id: newId("ri_"), text, sourceId: place.source.id, range: place.range, order: sources.indexOf(place.source) });
+    }
+    if (found.length < least) return none;
+    const missed = sources.flatMap(source => {
+      // 그대로 쓰라고 붙인 글은 시킨 말이 아니다.
+      const full = fullRange(source.body), inFull = (p: Range) => full.start > 0 && p.start >= full.start;
+      return uncovered(source.body, taken.get(source)!).filter(p => !inFull(p)).map(p => source.body.slice(p.start, p.end)).filter(wantsAnswer);
+    });
+    // 대표가 말한 차례로 센다.
+    return { tasks: found.sort((a, b) => a.order - b.order || a.range.start - b.range.start).map(({ order: _, ...task }) => task), missed };
+  }, none);
+}
+
+/** 다듬은 일을 장부에 적는다(noteRequestSources 바로 뒤, 같은 거래). */
+export function noteDrafts(store: Store, projectId: string, requestId: string, drafts: readonly DraftTask[]): void {
+  if (drafts.length) quietly("비서가 나눈 일을 적지 못했습니다", () => { for (const { id, text, sourceId, range } of drafts) checksBook(store).draft({ id, text, sourceKind: "message", sourceId, range, projectId, requestId }); }, undefined);
+}
+
 const SCHEDULED_NOTE = "예약으로 따로 잡은 말";
 /**
  * 0.4.0: 대표 글의 일부를 예약으로 따로 잡았으면 그 말은 이 요청에서 답할 것이 아니다. 요청과 예약 가운데 뒤에 만드는 쪽이 부른다.
@@ -206,17 +263,21 @@ export function noteRequestCancelled(store: Store, requestId: string): void {
   quietly("취소한 요청의 항목을 닫지 못했습니다", () => checksBook(store).cancelRequest(requestId), undefined);
 }
 
-/** 0.4.0: 덧붙임만 취소했다. 그 덧붙임이 가져온 글의 항목만 내린다(앞서 끝난 일의 항목은 그대로). 다시 하라고 하면 새로 연다. */
-export function noteAmendmentCancelled(store: Store, messageIds: readonly string[]): void {
-  quietly("취소한 덧붙임의 항목을 내리지 못했습니다", () => { for (const id of messageIds) checksBook(store).retireSource("message", id); }, undefined);
+/** 0.4.0: 덧붙임만 취소했다. 그 덧붙임이 가져온 글의 항목만 내린다(앞서 끝난 일의 항목은 그대로). 다시 하라고 하면 새로 연다.
+ * 0.5.1: 이미 실린 글의 남은 일을 덧붙인 것이면, 그때 비서가 나눈 일(taskIds)만 닫는다. */
+export function noteAmendmentCancelled(store: Store, requestId: string, messageIds: readonly string[], taskIds: readonly string[] = []): void {
+  quietly("취소한 덧붙임의 항목을 내리지 못했습니다", () => {
+    for (const id of messageIds) checksBook(store).retireSource("message", id);
+    if (taskIds.length) checksBook(store).withdrawDrafts(requestId, taskIds);
+  }, undefined);
 }
 
 // ---- 4-2 나누기 ----
 
 interface Source { kind: ItemSourceKind; id: string; body: string; covered: Range[] }
 
-/** 이 요청에서 인용을 찾을 대표 말: 요청의 근거 글과 메모, 그다음 어느 요청에도 못 이은 결재 메모. */
-function quoteSources(store: Store, request: OwnerRequest): Source[] {
+/** 이 요청에서 인용을 찾을 대표 말: 요청의 근거 글과 메모, 그다음 어느 요청에도 못 이은 결재 메모. 비서가 나눈 일은 PM 이 다시 나눌 수 있으니 덮인 자리로 치지 않는다(이번에 고른 picked 는 친다). */
+function quoteSources(store: Store, request: OwnerRequest, picked: ReadonlySet<string> = new Set()): Source[] {
   const book = checksBook(store), out = new Map<string, Source>();
   const add = (kind: ItemSourceKind, id: string, requestId: string | null) => {
     const key = `${kind}:${id}`, body = out.has(key) ? null : book.sourceText(kind, id);
@@ -224,7 +285,7 @@ function quoteSources(store: Store, request: OwnerRequest): Source[] {
     const items = book.itemsOfSource(kind, id);
     // 다른 요청의 항목이 된 글은 그 요청의 것이다.
     if (items.some(i => i.requestId && i.requestId !== requestId)) return;
-    out.set(key, { kind, id, body, covered: items.filter(i => i.range && !i.whole).map(i => i.range!) });
+    out.set(key, { kind, id, body, covered: items.filter(i => i.range && !i.whole && (picked.has(i.id) || !book.isDraft(i))).map(i => i.range!) });
   };
   for (const id of request.sourceMessageIds) add("message", id, request.id);
   for (const s of book.sources(request.id)) add(s.sourceKind, s.sourceId, request.id);
@@ -232,11 +293,11 @@ function quoteSources(store: Store, request: OwnerRequest): Source[] {
   return [...out.values()];
 }
 
-/** 인용이 든 대표 말과 자리. 아직 덮이지 않은 자리가 먼저다. 찾은 자리는 덮인 것으로 친다(같은 인용을 두 번 주면 다음 자리). */
-function placeQuote(sources: readonly Source[], quote: string): { source: Source; range: Range } | null {
+/** 인용이 든 대표 말과 자리. find 는 한 글에서 찾는 법이다. 아직 덮이지 않은 자리가 먼저다. 찾은 자리는 덮인 것으로 친다(같은 인용을 두 번 주면 다음 자리). */
+function placeQuote(sources: readonly Source[], quote: string, find: typeof findQuote = findQuote): { source: Source; range: Range } | null {
   let first: { source: Source; range: Range } | null = null;
   for (const source of sources) {
-    const range = findQuote(source.body, quote, source.covered);
+    const range = find(source.body, quote, source.covered);
     if (!range) continue;
     first ??= { source, range };
     if (!source.covered.some(c => c.start < range.end && range.start < c.end)) { first = { source, range }; break; }
@@ -266,6 +327,8 @@ export interface ItemPlan {
   steps: ({ split: { source: Source; range: Range; text: string } } | { pick: string })[];
   /** watch 라 돌려보내지 않고 뺀 것의 까닭. */
   dropped: string[];
+  /** 0.5.1: 나누며 비서의 일을 갈음했으면 그것을 되보이는 줄(regroupLines). */
+  regrouped: string[];
 }
 
 /**
@@ -278,11 +341,11 @@ export function planItems(store: Store, pm: Member | undefined, items: readonly 
   const mode = checkModes(store, pm.projectId).items;
   if (mode === "off") return null;
   return quietly("items 를 풀지 못했습니다", () => {
-    const plan: ItemPlan = { request: null, steps: [], dropped: [] };
+    const plan: ItemPlan = { request: null, steps: [], dropped: [], regrouped: [] };
     const refuse = (error: ApiError) => { if (mode === "on") throw error; plan.dropped.push(error.message); };
     const requests = requestId ? [secretaryBook(store).request(bareId(requestId))].filter((r): r is OwnerRequest => !!r) : openRequestsOf(store, pm.projectId, turnDeliveryIds(store, pm));
     plan.request = requests.length === 1 ? requests[0]! : null;
-    const sources = plan.request ? quoteSources(store, plan.request) : [];
+    const sources = plan.request ? quoteSources(store, plan.request, new Set(items.flatMap(i => "item" in i ? [bareId(i.item)] : []))) : [];
     for (const item of items) {
       if ("item" in item) {
         const found = checksBook(store).item(item.item);
@@ -301,15 +364,36 @@ export function planItems(store: Store, pm: Member | undefined, items: readonly 
   }, null);
 }
 
-/** 나누기를 적고 항목을 돌려준다(거래 안). 배포 전이나 꺼 둔 동안 만든 요청이면 그 글의 항목부터 만든다. */
-function applyPlan(store: Store, pm: Member, plan: ItemPlan): CheckItem[] {
-  const book = checksBook(store), items = new Map<string, CheckItem>();
+/**
+ * 0.5.1: PM 이 다시 나누거나 합쳐 물러난 비서의 일을 도구 답에서 되보인다. 인용 하나가 여러 일을 삼키면 나머지가 말없이 사라진 것일 수 있다.
+ * retired 는 이번에 물러난 일, items 는 이번에 나눈 항목이다.
+ */
+function regroupLines(book: ChecksBook, retired: readonly CheckItem[], items: readonly CheckItem[]): string[] {
+  const over = (i: CheckItem) => retired.filter(d => d.sourceId === i.sourceId && d.range && i.range && sameTask(i.range, d.range)), names = (list: readonly CheckItem[]) => some(list.map(i => said(label(book, i), 40)), LIST_MAX);
+  const merged = items.filter(i => over(i).length > 1), swallowed = new Set(merged.flatMap(i => over(i).map(d => d.id)));
+  return [
+    ...merged.map(i => `비서가 나눈 ${over(i).length}가지(${names(over(i))})가 ${i.id} ${label(book, i)} 하나가 됐습니다. 따로 할 일이면 하나씩 다시 나누세요`),
+    ...retired.filter(d => !swallowed.has(d.id)).flatMap(d => {
+      const into = items.filter(i => over(i).includes(d));
+      return into.length ? [`비서가 나눈 ${names([d])} 대신 ${names(into)}`] : [];
+    }),
+  ];
+}
+
+/** 나누기를 적고 항목을 돌려준다(거래 안). names 는 이번에 준 이름이다(항목 id 로). 배포 전이나 꺼 둔 동안 만든 요청이면 그 글의 항목부터 만든다. */
+function applyPlan(store: Store, pm: Member, plan: ItemPlan): { items: CheckItem[]; names: Map<string, string> } {
+  const book = checksBook(store), items = new Map<string, CheckItem>(), names = new Map<string, string>(), retired: CheckItem[] = [];
   if (plan.request && plan.steps.some(s => "split" in s)) ensureSources(store, plan.request);
+  // 함께 고른 일은 같은 지시의 나누기로 물러나지 않는다.
+  const keep = new Set(plan.steps.flatMap(s => "pick" in s ? [s.pick] : []));
   for (const step of plan.steps) {
-    const item = "pick" in step ? book.item(step.pick) : book.split({ projectId: pm.projectId, requestId: plan.request?.id ?? null, sourceKind: step.split.source.kind, sourceId: step.split.source.id, range: step.split.range, text: step.split.text })?.item;
-    if (item) items.set(item.id, item);
+    const made = "pick" in step ? null : book.split({ projectId: pm.projectId, requestId: plan.request?.id ?? null, sourceKind: step.split.source.kind, sourceId: step.split.source.id, range: step.split.range, text: step.split.text, keep });
+    const item = "pick" in step ? book.item(step.pick) : made?.item;
+    if (made && "split" in step) { retired.push(...made.retired); names.set(made.item.id, step.split.text); }
+    if (item) { items.set(item.id, item); keep.add(item.id); }
   }
-  return [...items.values()];
+  plan.regrouped = regroupLines(book, retired, [...items.values()]);
+  return { items: [...items.values()], names };
 }
 function ensureSources(store: Store, request: OwnerRequest): void {
   const book = checksBook(store);
@@ -321,12 +405,8 @@ export function itemsForInstruction(store: Store, pm: Member | undefined, plan: 
   const none = { items: [] as AssignItem[], text: "" };
   if (!pm || !plan?.steps.length) return none;
   return quietly("지시의 항목을 적지 못했습니다", () => store.transaction(() => {
-    const items = applyPlan(store, pm, plan);
     // 같은 말을 다른 이름으로 나눠 맡겼으면 장부의 이름은 처음 것이지만, 이 직원에게는 이번에 준 이름을 보이고 그 이름을 지시와 함께 적어 둔다.
-    const names = new Map(plan.steps.flatMap(s => {
-      const item = "split" in s && items.find(i => i.sourceId === s.split.source.id && i.range?.start === s.split.range.start && i.range.end === s.split.range.end);
-      return item ? [[item.id, s.split.text] as const] : [];
-    }));
+    const { items, names } = applyPlan(store, pm, plan);
     return { items: items.map(i => ({ ...i, ...(names.has(i.id) ? { name: names.get(i.id)! } : {}) })), text: assignedText(store, pm.projectId, items, names, quoted) };
   }), none);
 }
@@ -372,7 +452,7 @@ interface LooseWord { text: string; item: CheckItem | null; blocks: boolean }
 /** 요청의 대표 말 가운데 아직 항목이 덮지 않은 말. 나누지 않은 글은 조각이 둘 이상일 때만(하나면 PM 의 완료가 곧 답이다). 지킬 글(전문)의 본문은 빼고 센다. */
 function unsplit(store: Store, projectId: string, requestId: string): LooseWord[] {
   const text = checkModes(store, projectId).text !== "off";
-  return checksBook(store).sources(requestId).flatMap(({ sourceKind, sourceId, body, whole, covered }): LooseWord[] => {
+  return checksBook(store).sources(requestId).flatMap(({ sourceKind, sourceId, body, whole, covered, drafted }): LooseWord[] => {
     if (body === null) return [];
     const full = text ? fullBody(store, projectId, sourceKind, sourceId, body) : [], outside = (p: Range) => !full.some(u => u.start < p.end && p.start < u.end);
     if (whole) {
@@ -384,11 +464,15 @@ function unsplit(store: Store, projectId: string, requestId: string): LooseWord[
       const several = words.filter(wantsAnswer).length > 1;
       return words.map(w => ({ text: w, item: whole, blocks: several && wantsAnswer(w) }));
     }
-    const words = uncovered(body, covered).filter(outside).map(p => body.slice(p.start, p.end)).map(w => ({ text: w, item: null, blocks: wantsAnswer(w) }));
+    const words = uncovered(body, covered, drafted).filter(outside).map(p => ({ text: body.slice(p.start, p.end), item: null, blocks: !!p.lost || wantsAnswer(body.slice(p.start, p.end)) }));
     // 전문을 두고 한 말도 전문도 아무 항목이 맡지 않았으면(끝에 붙은 다른 지시만 나눔) 전문을 한 줄로 남긴다.
     const first = full[0], taken = !first || covered.some(c => !outside(c) || c.end <= first.start);
     return taken ? words : [{ text: body.slice(first.start, first.end), item: null, blocks: true }, ...words];
   });
+}
+/** 나누지 않은 통째 항목의 글에 시킨 말이 하나뿐인가(그 항목 하나가 곧 일 하나다). */
+export function singleAsk(store: Store, projectId: string, requestId: string, item: CheckItem): boolean {
+  return item.whole && !unsplit(store, projectId, requestId).some(w => w.item?.id === item.id && w.blocks);
 }
 function unsplitLine(store: Store, projectId: string, requestId: string): string | null {
   const words = unsplit(store, projectId, requestId);
@@ -410,6 +494,7 @@ export function assignItemNotes(store: Store, pm: Member | undefined, plan: Item
     const book = checksBook(store), notes = (plan?.dropped ?? []).map(why => `items 하나를 뺐습니다. ${why}`);
     if (items.length) notes.push(`맡긴 항목: ${items.map(i => `${i.id} ${label(book, i)}`).join(", ")}`);
     else if (!plan && requestIds.some(id => book.items(id).length)) notes.push("이 지시가 맡은 항목을 적지 않았습니다");
+    notes.push(...plan?.regrouped ?? []);
     if (plan) for (const id of new Set([...(plan.request ? [plan.request.id] : []), ...requestIds])) { const line = unsplitLine(store, pm.projectId, id); if (line) notes.push(line); }
     return notes;
   }, []);
@@ -865,6 +950,7 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
   const request = a.request_id ? secretaryBook(store).request(bareId(a.request_id)) : null;
   if (a.request_id && request?.projectId !== pm.projectId) throw new ApiError(404, `요청을 찾을 수 없습니다: ${a.request_id}`, "request_not_found");
   const added: string[] = [], linked = new Map<string, string[]>();
+  let regrouped: string[] = [];
   const changed = store.transaction(() => {
     const touched = new Set<string>();
     if (a.split?.length || a.not_ask?.length) {
@@ -875,9 +961,15 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
       const at = (quote: string) => {
         const place = placeQuote(sources, quote);
         if (!place) throw quoteMissing(store, open[0]!, quote, false);
-        return { projectId: pm.projectId, requestId: open[0]!.id, sourceKind: place.source.kind, sourceId: place.source.id, range: place.range };
+        return { projectId: pm.projectId, requestId: open[0]!.id, sourceKind: place.source.kind, sourceId: place.source.id, range: place.range, keep: touched };
       };
-      for (const s of a.split ?? []) touched.add(book.split({ ...at(s.quote), text: s.text })!.item.id);
+      const retired: CheckItem[] = [];
+      for (const s of a.split ?? []) {
+        const made = book.split({ ...at(s.quote), text: s.text })!;
+        touched.add(made.item.id);
+        retired.push(...made.retired);
+      }
+      regrouped = regroupLines(book, retired, [...touched].map(id => book.item(id)).filter((i): i is CheckItem => !!i));
       for (const s of a.not_ask ?? []) {
         const done = book.skip({ ...at(s.quote), note: s.note, by: pm.id });
         if (!done.ok) throw done.code === "item_not_found" ? quoteMissing(store, open[0]!, s.quote, false)
@@ -947,6 +1039,7 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
       : linked.size ? ["맡길 때 지시에 그 글을 글자 그대로 옮겨 적으세요. 완료 보고 때 서버가 견줍니다"] : []),
     ...added.flatMap(id => book.keep(id) ?? []).filter(k => !linked.has(k.id) && !book.itemsOfSource(k.sourceKind, k.sourceId).some(i => i.range && (request ? i.requestId === request.id : i.state === "open")))
       .map(k => `${k.id} 은 이번 요청의 글이 아니라 완료 보고 때 저절로 견주지 않습니다. 맡길 때 지시에 그 글을 글자 그대로 옮겨 적고, 결과는 직접 견주세요. 저절로 견주게 하려면 keep 의 items 에 이번 요청의 항목 id 를 넣으세요`),
+    ...regrouped,
     ...(words.length ? [`아직 나누지 않은 말: ${some(words, LIST_MAX)}`] : []),
   ].join("\n");
 }

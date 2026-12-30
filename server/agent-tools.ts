@@ -69,6 +69,8 @@ type ToolHost = Orchestrator & Partial<AgentWorkflowService> & Pick<Orchestrator
 const WAIT_DEFAULT_SEC = 50;
 // 서버 idleTimeout(255초)보다 짧아야 연결이 안 끊긴다.
 const WAIT_MAX_SEC = 240;
+/** request 의 items 로 받는 일의 수(0.5.1). */
+const REQUEST_TASKS_MAX = 20;
 const MARKDOWN_BODY_MAX_BYTES = 1024 * 1024;
 const MARKDOWN_EXT = new Set([".md", ".markdown", ".txt"]);
 const TEXT_BODY_KINDS = new Set<FileKind>(["table", "code"]);
@@ -1014,6 +1016,8 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       action: z.enum(["create", "amend", "cancel"]).describe("create 넘기기 · amend 진행 중 요청에 덧붙이기 · cancel 취소"),
       source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, amend 는 덧붙인 글, cancel 은 그만두라고 한 글"),
       note: z.string().optional().describe("PM 에게 덧붙일 맥락(대표 원문을 대신하지 않는다). create 의 첫 줄은 요청 추적판에 보일 한 줄 요약. 어느 것인지 모른다고 적게 되면 넘기지 말고 먼저 되묻는다"),
+      items: z.array(z.strictObject({ text: z.string().describe("짧은 이름(…하기, …고치기)"), quote: z.string().describe("그 일을 시킨 대표 말 그대로") }))
+        .max(REQUEST_TASKS_MAX).optional().describe("시킨 일을 하나씩. create 는 둘 이상일 때만, amend 는 새로 시킨 일이면 하나여도"),
       request_id: text.optional().describe("amend·cancel: 그 요청 id(rq_…). create 는 끝난 일을 되돌릴 때만, 되돌릴 요청 id. 판 요약·requests 로 본다"),
       user_quote: z.string().max(2_000).optional().describe("create: 결재와 같은 일로 보인다고 되돌아왔을 때만, 다른 일을 시킨 대표의 말 그대로"),
       reply: oneLine(300).optional().describe("대표에게 할 한 줄(300자까지, 예: '네, PM에게 맡겼어요.'). 서버가 바로 대표 대화에 남긴다"),
@@ -1047,12 +1051,12 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote}${did.length ? ` · ${did.join(" · ")}` : ""}. ${answer(!!replyMessageId, "대표에게 짧게 답하세요")}`);
       }
       if (a.action === "amend") {
-        const { request, created, replyMessageId, notice } = await orch.amendOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
+        const { request, created, replyMessageId, notice } = await orch.amendOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, items: a.items });
         if (!created) return reply(`요청 #${request.id} 에 이미 실린 대표 글입니다(지금 단계: ${stageText(orch.store, request)}). 다시 보내지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 전해져 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.3.1(재실측 문제 5): 끝난 지 얼마 안 된 요청을 다시 열어 덧붙였으면 그 말(notice)도 싣는다.
         return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${stageText(orch.store, request)}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
       }
-      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null, otherWork: a.user_quote ?? null });
+      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null, otherWork: a.user_quote ?? null, items: a.items });
       if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${stageText(orch.store, request)}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
       // 0.3.1(C5): 대표에게 PM 의 저장된 이름('X 총괄')을 옮기지 않게 'PM' 이라고만 한다.
       // 0.3.1(재실측 문제 13): 되물음으로 끝난 앞 글을 근거에서 뺐으면 그 말(notice)도 싣는다.
@@ -1572,6 +1576,17 @@ function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   return (flags.pm ? PM_VARIANTS[name] : undefined) ?? TOOLS[name];
 }
 
+/** request 의 items 를 다듬는다(0.5.1): 모양이 틀렸다고 요청을 막지 않는다. 글자로 온 JSON 은 풀고, 읽을 수 있는 것만 남긴다. cancel 에는 쓰지 않는다. */
+export function looseRequestItems({ items: given, ...rest }: Record<string, unknown>): Record<string, unknown> {
+  const read = (value: unknown): unknown => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return null; } };
+  const list = rest.action === "cancel" ? null : read(given), said = (value: unknown) => typeof value === "string" && !!value.trim();
+  const items = (Array.isArray(list) ? list : []).flatMap((one: unknown) => {
+    const { text: name, quote } = (read(one) ?? {}) as { text?: unknown; quote?: unknown };
+    return said(name) && said(quote) ? [{ text: name, quote }] : [];
+  }).slice(0, REQUEST_TASKS_MAX);
+  return items.length ? { ...rest, items } : rest;
+}
+
 /** 0.5.0: 칸이 많아 인자 이름을 짐작하기 쉬운 도구. 틀리면 맞는 모양을 함께 돌려준다(어느 칸이 틀렸는지만 알리면 다른 이름으로 다시 틀렸다). */
 const ARG_EXAMPLES: Readonly<Record<string, string>> = {
   schedule: `${SCHEDULE_CREATE_EXAMPLE} · ${REPEAT_SHAPES} · 바꾸거나 지울 때는 {"action":"update|remove","schedule_id":"…","source_message_ids":["msg_…"],"user_quote":"…"}`,
@@ -1598,6 +1613,7 @@ export async function handleAgentTool(orch: Orchestrator, member: Member, name: 
   const tool = toolFor(member, flags, name as ToolName);
   args = withoutFlowArgs(name, flags, args);
   if (name === "schedule") args = looseSchedule(args);
+  if (name === "request") args = looseRequestItems(args);
   const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? lenientCheckArgs(orch.store, member, name as ToolName, tool.schema as z.ZodType, args) : withoutCheckArgs(member, name as ToolName, args));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "인자"}: ${i.message}`).join("; ");

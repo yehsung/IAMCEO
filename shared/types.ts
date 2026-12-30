@@ -371,6 +371,24 @@ export interface OwnerRequest {
   notDoneItems?: { text: string; note: string }[];
   /** 0.3.5: 대표가 준 글과 다른 채 나간 곳의 수. 앱의 '보내신 글과 두 곳 달라요'. 다른 곳이 있을 때만 싣는다. */
   textDiffs?: number;
+  /** 0.5.1: 시킨 일을 한 줄씩. 둘 이상일 때만, n 차례로 40개까지(넘으면 끝난 일부터 뺀다). 위의 수와 달리 checks.items 가 watch 여도 싣는다(off 면 없다). 있으면 앱은 수를 여기서 센다. */
+  tasks?: RequestTask[];
+  /** 0.5.1: tasks 가 모두 답을 받았는데도 아직 나누지 않은 말이 남은 수. 0 이면 싣지 않는다. */
+  tasksRest?: number;
+}
+/** 0.5.1: 대표가 시킨 일 하나를 화면에 한 줄로. 자세한 것은 RequestItem(GET …/items). */
+export interface RequestTask {
+  /** ri_… */
+  id: string;
+  /** 시킨 차례(1부터). 사이가 빌 수 있다. */
+  n: number;
+  /** 짧은 이름, ≤ 60자. */
+  text: string;
+  state: RequestItemState;
+  /** 지금 도는 턴이 이 일을 들고 있는 직원. state 가 open 이고 있을 때만. 앱은 그 직원이 지금 일하는지도 본다. */
+  doing?: { id: string; name: string }[];
+  /** 못 한 까닭 한 줄, ≤ 80자. not_done 이고 까닭이 있을 때만. */
+  why?: string;
 }
 /** 0.3.0: 요청 추적판 읽기. open 은 열린 요청 전부(만든 차례), closed 는 끝난 요청(done·dropped) 최근 것부터 50개. */
 export interface OwnerRequestList { open: OwnerRequest[]; closed: OwnerRequest[] }

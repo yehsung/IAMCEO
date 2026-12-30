@@ -52,6 +52,13 @@ final class SampleServer: @unchecked Sendable {
     private var ownerRequests: [String: Object] = [:]
     /// 0.3.5: 요청 id → 항목 목록. 견본에 넣은 때만 있다.
     private var requestItems: [String: Object] = [:]
+    #if DEBUG
+    /// 0.5.1 화면 견본(`--many-tasks`)과 시험: 여러 일을 시킨 요청이 많은 목록.
+    private var manyTasks = SampleManyTasks.launch
+    func seedManyTasks(_ kind: SampleManyTasks, now: Date = Date()) {
+        lock.withLock { manyTasks = kind; seedSecretaryProjectLocked(now: now, ending: .choices, items: true, records: false) }
+    }
+    #endif
     private var secretaryRules: [String: [Object]] = [:]
     /// 0.3.1(R3): 결정 기록의 지난 기록(?history=1).
     private var secretaryPastRules: [String: [Object]] = [:]
@@ -690,6 +697,7 @@ final class SampleServer: @unchecked Sendable {
         else if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         if records { SampleSecretaryWorkspace.addRecordSources(to: &seed, now: now, language: language) }
         #if DEBUG
+        manyTasks?.add(to: &seed, now: now, language: language)
         SampleSiteLogin.add(siteLoginKinds, to: &seed, now: now, language: language)
         for kind in siteLoginKinds { siteLogins[SampleSiteLogin.decisionID(kind)] = SampleSiteLogin.row(kind, language: language) }
         if let kind = githubConnectKind {
@@ -727,6 +735,9 @@ final class SampleServer: @unchecked Sendable {
             flags["decisionRecord"] = true
             flags["decisionReanswer"] = true
             if items { flags["requestItems"] = true }
+            #if DEBUG
+            if manyTasks != nil { flags["requestItems"] = true }
+            #endif
             if records { for name in ["ownerMemory", "recall", "projectMemory"] { flags[name] = true } }
             #if DEBUG
             if !siteLoginKinds.isEmpty, !siteLoginKinds.contains(.manual) { flags["siteLogin"] = true; flags["siteLoginView"] = true }

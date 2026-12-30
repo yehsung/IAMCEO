@@ -350,7 +350,8 @@ import UIKit
         XCTAssertNil(HostStatusText.limitHint(window("gemini-5h", seen: fresh.observedAt), now: read)?.range(of: "기준"), "새 값에는 붙지 않는다")
         XCTAssertEqual(HostStatusText.limitAge([fresh, old], now: Self.now), "2시간 전"); XCTAssertEqual(HostStatusText.limitAsOf([fresh, old], now: Self.now), "2시간 전 기준")
         XCTAssertTrue(HostStatusText.limitHint(old, now: Self.now)?.hasSuffix(" · 2시간 전 기준") == true)
-        XCTAssertNil(HostStatusText.limitAge([fresh, window("gemini-weekly", seen: "2026-12-20T07:50:00.000Z", resets: "2026-12-20T09:00:00.000Z")], now: Self.now))
+        // 주간 창은 이미 초기화됐으니, 두 시간 전이 아니라 5시간 창을 읽은 때로 셈한다.
+        XCTAssertEqual(HostStatusText.limitAge([fresh, window("gemini-weekly", seen: "2026-12-20T07:50:00.000Z", resets: "2026-12-20T09:00:00.000Z")], now: Self.now), "22분 전")
     }
 
     /// 새 서버는 초기화된 창까지 limitWindows 로 준다. 그 칸이 없는 옛 서버면 limits 를 쓴다.

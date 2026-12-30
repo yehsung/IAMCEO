@@ -1,5 +1,4 @@
 import SwiftUI
-import QuickLook
 #if os(macOS)
 import AppKit
 #else
@@ -45,28 +44,35 @@ struct DisclosureLink: View {
 }
 
 /// Decision images as the web's thumbnails (.ibx-thumb): one height (128, 112 on iPhone), each at its own shape,
-/// radius 12 with a faint ring, side by side and scrolling sideways when there are many. A click opens Quick Look.
+/// radius 12 with a faint ring, side by side and scrolling sideways when there are many. A click opens the picture large; the others follow from there.
 struct ImageStrip: View {
     let images: [Attachment]
+    @State private var gallery = PhotoGallery()
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(images) { image in
-                    if image.isImage {
-                        DecisionThumb(attachment: image)
-                    } else {
-                        AttachmentPreview(attachment: image).frame(width: 260)
+        ScrollViewReader { strip in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(images) { image in
+                        if image.isImage {
+                            DecisionThumb(attachment: image, gallery: gallery)
+                        } else {
+                            AttachmentPreview(attachment: image).frame(width: 260)
+                        }
                     }
                 }
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // 크게 보며 넘긴 사진을 줄에서도 따라가, 닫으면 마지막에 본 사진이 보인다.
+            .onChange(of: gallery.seen) { _, id in if let id { strip.scrollTo(id) } }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .photoGallery(gallery, items: images)
     }
 }
 
 private struct DecisionThumb: View {
     @Environment(AppStore.self) private var store
     let attachment: Attachment
+    let gallery: PhotoGallery
     @State private var image: Image?
     @State private var pixelSize: CGSize = .zero
     @State private var fileURL: URL?
@@ -76,7 +82,6 @@ private struct DecisionThumb: View {
     @State private var failure: String?
     /// 눌러서 원본을 받다가 실패한 까닭. 그림 자리에는 적을 곳이 없다.
     @State private var originalFailure: String?
-    @State private var quickLook: URL?
     @State private var hovering = false
 
     private var height: CGFloat { isMac ? 128 : 112 }
@@ -90,10 +95,11 @@ private struct DecisionThumb: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(12), style: .continuous)
         Button {
-            if let fileURL { quickLook = fileURL } else {
+            // iPhone 은 줄인 그림으로 바로 열고, 원본은 크게 보는 화면이 받는다.
+            if !isMac || fileURL != nil { gallery.open(attachment.id) } else {
                 Task {
                     await load(original: true)
-                    if let fileURL { quickLook = fileURL } else { originalFailure = failure }
+                    if fileURL != nil { gallery.open(attachment.id) } else { originalFailure = failure }
                 }
             }
         } label: {
@@ -118,14 +124,15 @@ private struct DecisionThumb: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .disabled(loading)
+        .disabled(isMac && loading)
         .onHover { hovering = $0 }
         .help(failure ?? String(localized: "\(name) 크게 보기"))
         .accessibilityLabel("\(name) 크게 보기")
-        .quickLookPreview($quickLook)
         .originalFailureAlert($originalFailure)
-        .closesForNotification { quickLook = nil; originalFailure = nil }
+        .closesForNotification { originalFailure = nil }
         .task(id: attachment.id) { await load() }
+        // 작은 그림을 받지 못했어도 크게 보면서 받았을 수 있다.
+        .onChange(of: gallery.isOpen) { _, open in if !open, image == nil { Task { await load() } } }
     }
 
     /// Same authenticated download as the attachment tiles; the original is kept in a temporary file for Quick Look.
@@ -141,16 +148,19 @@ private struct DecisionThumb: View {
         do {
             if !isMac, !original, let small = try await Thumbnails.shared.image(attachment, api: api, width: .chat, maxPixel: 900) {
                 image = Image(decorative: small, scale: 1); pixelSize = CGSize(width: small.width, height: small.height)
+                gallery.keep(attachment.id, picture: small)
                 failure = nil
                 return
             }
             // 카드가 다시 만들어질 때마다 원본을 새로 받아 새 임시 폴더에 쌓지 않도록, 한도가 있는 공용 캐시를 쓴다.
             let loaded = try await FileResources.attachment(attachment, api: api)
             // 디코드는 메인 밖에서 한다.
-            if let decoded = await PreviewImages.image(loaded, maxPixel: 900) {
+            let decoded = await PreviewImages.image(loaded, maxPixel: 900)
+            if let decoded {
                 image = Image(decorative: decoded, scale: 1); pixelSize = CGSize(width: decoded.width, height: decoded.height)
             }
             resource = loaded; fileURL = loaded.url
+            gallery.keep(attachment.id, picture: decoded, file: loaded)
             failure = nil
         } catch {
             failure = friendlyLoadError(error, what: "첨부")

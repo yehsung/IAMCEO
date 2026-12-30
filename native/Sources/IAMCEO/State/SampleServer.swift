@@ -690,6 +690,7 @@ final class SampleServer: @unchecked Sendable {
         else if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         if records { SampleSecretaryWorkspace.addRecordSources(to: &seed, now: now, language: language) }
         #if DEBUG
+        if SamplePhotos.shows { blobs.merge(SamplePhotos.add(to: &seed, now: now, language: language)) { _, new in new } }
         SampleSiteLogin.add(siteLoginKinds, to: &seed, now: now, language: language)
         for kind in siteLoginKinds { siteLogins[SampleSiteLogin.decisionID(kind)] = SampleSiteLogin.row(kind, language: language) }
         if let kind = githubConnectKind {

@@ -151,14 +151,14 @@ export async function returning(cause: "reset" | "owner" | "off", opts: Opts = {
   await w.is(`returning/${cause}`);
   return w;
 }
-/** 기다림. */
-export async function waiting(why: NonNullable<SecretaryAiSwitch["why"]>, opts: Opts = {}): Promise<AutoWorld> {
+/** 기다림. five_hour 는 0.5.0 만 만들던 것이다(v051-borrowed-secretary.test.ts). */
+export async function waiting(why: Exclude<NonNullable<SecretaryAiSwitch["why"]>, "five_hour">, opts: Opts = {}): Promise<AutoWorld> {
   const make = (more: Opts) => autoWorld({ auto: ON, left: { gemini: WEEK }, ...more, ...opts });
   if (why === "declined") { const w = await switched(opts); await w.press("return"); await w.is("waiting/declined"); return w; }
-  if (why === "drained") { const w = await switched(opts); w.left("claude", { week: 5 }); await w.tick(); await w.is("waiting/drained"); return w; }
-  const w = await make(why === "soon" ? { left: { gemini: { five: 0, fiveIn: 15 * MINUTE } } } : why === "five_hour" ? { left: { gemini: FIVE } } : why === "all_limited" ? { left: { gemini: WEEK, claude: { week: 15 } } }
+  if (why === "drained") { const w = await switched(opts); await w.hears("하나 더"); w.full(); await w.is("waiting/drained"); return w; }
+  const w = await make(why === "soon" ? { left: { gemini: { five: 0, fiveIn: 15 * MINUTE } } } : why === "all_limited" ? { left: { gemini: WEEK, claude: { week: 0 } } }
     : why === "unavailable" ? { ready: { claude: "login_needed" } } : why === "off" ? { auto: { on: false, ais: [] } } : { ready: { claude: "not_installed" }, auto: { on: true, ais: ["gemini"] } });
-  if (why === "five_hour") await w.newsHits(); else await w.ownerHits();
+  await w.ownerHits();
   await w.is(`waiting/${why}`);
   return w;
 }

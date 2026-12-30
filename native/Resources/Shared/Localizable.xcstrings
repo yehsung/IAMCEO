@@ -45464,6 +45464,202 @@
         }
       }
     },
+    "하는 중" : {
+      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In progress"
+          }
+        }
+      }
+    },
+    "하는 중 · %@" : {
+      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In progress · %@"
+          }
+        }
+      }
+    },
+    "못 함 · %@" : {
+      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not done · %@"
+          }
+        }
+      }
+    },
+    "%lld개 더 보기" : {
+      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %lld more"
+          }
+        }
+      }
+    },
+    "끝난 일 %lld개 보기" : {
+      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %lld finished"
+          }
+        }
+      }
+    },
+    "남은 일 %lld개" : {
+      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task left"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks left"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "남은 일 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "남은 일 %lld개 더" : {
+      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more task left"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more tasks left"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "남은 일 %lld개 더"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "더 확인할 말이 남았어요" : {
+      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something you said is still being sorted out"
+          }
+        }
+      }
+    },
+    "답장" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply"
+          }
+        }
+      }
+    },
+    "%@에게 답장" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replying to %@"
+          }
+        }
+      }
+    },
+    "나에게 답장" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replying to yourself"
+          }
+        }
+      }
+    },
+    "지난 메시지입니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier message"
+          }
+        }
+      }
+    },
+    "답장 그만두기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel reply"
+          }
+        }
+      }
+    },
+    "원래 글 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View original message"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -47459,13 +47655,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{to} is almost at its usage limit too, so I'll stop here. I'll continue when the {from} limit resets on {at}."
+            "value" : "{to} reached its usage limit too, so I'll stop here. I'll continue when the {from} limit resets on {at}."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{to} 사용 한도도 거의 다 차서 여기서 멈출게요. {at}에 {from} 한도가 풀리면 이어서 답할게요."
+            "value" : "{to} 사용 한도도 다 차서 여기서 멈출게요. {at}에 {from} 한도가 풀리면 이어서 답할게요."
           }
         }
       }
@@ -47476,13 +47672,47 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{to} is almost at its usage limit too, so I'll stop here. I'll continue when the {from} limit resets."
+            "value" : "{to} reached its usage limit too, so I'll stop here. I'll continue when the {from} limit resets."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{to} 사용 한도도 거의 다 차서 여기서 멈출게요. {from} 한도가 풀리면 이어서 답할게요."
+            "value" : "{to} 사용 한도도 다 차서 여기서 멈출게요. {from} 한도가 풀리면 이어서 답할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_ai_covered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A dialog in my terminal is covering the input box, so I couldn't switch to another AI. Close it in the terminal and I'll pick up right away."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 터미널에 열린 창이 입력칸을 가리고 있어 다른 AI로 바꾸지 못했어요. 터미널에서 그 창을 닫아 주시면 바로 이어서 답할게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_ai_typed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's unsent text in my terminal, so I left it alone and didn't switch to another AI. Send or clear it in the terminal and I'll pick up right away."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 터미널에 보내지 않은 글이 있어 그대로 두고, 다른 AI로 바꾸지 않았어요. 터미널에서 그 글을 보내거나 지워 주시면 바로 이어서 답할게요."
           }
         }
       }
@@ -54525,6 +54755,23 @@
         }
       }
     },
+    "server.text.card.usage_limit.unsent_text" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's unsent text in the input box. Send or clear it in the terminal"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력칸에 보내지 않은 글이 있습니다. 터미널에서 보내거나 지워 주세요"
+          }
+        }
+      }
+    },
     "server.text.card.usage_limit.press_esc" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -60913,202 +61160,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다."
-          }
-        }
-      }
-    },
-    "하는 중" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In progress"
-          }
-        }
-      }
-    },
-    "하는 중 · %@" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In progress · %@"
-          }
-        }
-      }
-    },
-    "못 함 · %@" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not done · %@"
-          }
-        }
-      }
-    },
-    "%lld개 더 보기" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show %lld more"
-          }
-        }
-      }
-    },
-    "끝난 일 %lld개 보기" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show %lld finished"
-          }
-        }
-      }
-    },
-    "남은 일 %lld개" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld task left"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld tasks left"
-                }
-              }
-            }
-          }
-        },
-        "ko" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "남은 일 %lld개"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "남은 일 %lld개 더" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld more task left"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld more tasks left"
-                }
-              }
-            }
-          }
-        },
-        "ko" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "남은 일 %lld개 더"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "더 확인할 말이 남았어요" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Something you said is still being sorted out"
-          }
-        }
-      }
-    },
-    "답장" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reply"
-          }
-        }
-      }
-    },
-    "%@에게 답장" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Replying to %@"
-          }
-        }
-      }
-    },
-    "나에게 답장" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Replying to yourself"
-          }
-        }
-      }
-    },
-    "지난 메시지입니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Earlier message"
-          }
-        }
-      }
-    },
-    "답장 그만두기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel reply"
-          }
-        }
-      }
-    },
-    "원래 글 보기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "View original message"
           }
         }
       }

@@ -1370,7 +1370,7 @@ export interface SecretaryAiSwitch {
   decisionId?: string;
   /** returning 의 까닭. */
   cause?: "reset" | "owner" | "off";
-  /** waiting 의 까닭. 앱은 이것으로 화면을 가르지 않는다. */
+  /** waiting 의 까닭. 앱은 이것으로 화면을 가르지 않는다. 없으면 비서 터미널의 창이나 쓰던 글 때문에 못 옮긴 것이다. five_hour 는 0.5.0 만 썼다. */
   why?: "soon" | "five_hour" | "all_limited" | "unavailable" | "drained" | "declined" | "off" | "no_other";
 }
 /** 0.5.0: POST /api/projects/:id/secretary/ai-switch. cli 는 use 에만 있다. */

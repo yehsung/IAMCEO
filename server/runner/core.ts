@@ -11,6 +11,7 @@ import { join } from "node:path";
 import type { ApprovalPrompt, Backend, CliProvider, DeliveryEvidence, MemberKind } from "../../shared/types.ts";
 import { screenDialog } from "./screen-dialog.ts";
 import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFolderTrust, type FolderTrustDialog } from "./core-approval.ts";
+import { geminiLimitMenu } from "../gemini-limit-screen.ts";
 import { cleanText, clipUtf16 } from "../text.ts";
 import { defaultGeminiHome } from "../config.ts";
 import { childEnv, GEMINI_REMOTE_ENV } from "./env.ts";
@@ -147,6 +148,8 @@ interface Track {
    * Codex 는 쉬는 중을 알린 뒤에도 입력칸을 그리기 전이 있다(11-15 새로 띄운 팀장, 넣기 4번 실패). null 은 아직 모른다.
    */
   composerSeen: boolean | null;
+  /** 0.5.1: 입력칸을 쓸 수 없어 세션 끝내기를 거절했다(쓰던 글, 입력칸을 가린 창). 빈 입력칸이 다시 보이면 input_ready 로 알린다. */
+  closeRefused?: boolean;
   statusPublishedAt: number;
   publishedStatus: string | null;
   pendingStatus: Extract<RunnerEvent, { type: "status" }> | null;
@@ -945,9 +948,8 @@ export class CoreRunner implements FullRunner {
     if (track.lost || background || claude?.kind === "background" || claude?.kind === "error") status = "idle";
     // 로그인(계정) 오류로 끝난 턴: 다시 로그인해 다음 턴이 돌 때까지 막힘으로 보이고 전달은 보류한다.
     if (claude?.kind === "login") status = "blocked";
-    // 사용 한도 메뉴·오류 줄의 화면 문구는 Claude·Codex 에서 본 것뿐이다. Antigravity CLI 화면에는 대지 않는다(OSC 의 error·blocked 보고만 따른다).
-    // UNVERIFIED-INTERACTIVE: agy 가 한도 소진 때 대화형 메뉴(크레딧 쓰기·모델 바꾸기 등)를 띄우는지 모른다(11-23 실측에서 한도를 유도하지 못했다).
-    // 메뉴가 뜨면 OSC 막힘으로 보여 한도 이어가기는 '쉬는 중 아님'으로 미뤄지고 어떤 키도 가지 않는다(Gemini 의 usageLimitSnapshot 은 menu null).
+    // 사용 한도 메뉴·오류 줄의 화면 문구는 Claude·Codex 의 것이다. Antigravity CLI 는 턴의 오류 글로 한도를 알고(OSC 의 error 보고), 그 뒤에 뜨는
+    // 한도 메뉴(gemini-limit-screen.ts)는 세션을 끝내거나 글을 넣어야 할 때 닫는다(closeLimitMenu). 여기서는 메뉴로 막힘을 알리지 않는다.
     // API 재시도 화면은 CLI 마다 판독기가 따로다(retryScreen): agy 는 1.5.14 실측의 진행 줄 'Model unavailable (attempt N/9), retrying in Ns...' 다.
     const wording = screenWordingKnown(providerFor(track.member));
     const usage = wording && screen !== null && state !== "working" ? usageLimitMenu(screen) : null;
@@ -999,9 +1001,10 @@ export class CoreRunner implements FullRunner {
       const draft = composerDraft(providerFor(track.member), screen);
       // D2-7: 입력칸을 못 알아보던 CLI 가 빈 입력칸을 그렸으면, 글이 남아 있던 칸이 비었을 때처럼 미뤄 둔 전달을 다시 밀게 한다.
       const unseen = track.composerSeen === false;
-      track.composerSeen = draft !== null;
-      if (draft === "" && (track.composerEmpty === false || unseen)) {
-        track.composerEmpty = true;
+      // 한도 메뉴는 넣는 쪽(send)이 닫는다. 입력칸을 못 본 것으로 치면 글이 거기까지 가지 못한다.
+      track.composerSeen = draft !== null || !!limitMenu(providerFor(track.member), screen);
+      if (draft === "" && (track.composerEmpty === false || unseen || track.closeRefused)) {
+        track.composerEmpty = true; track.closeRefused = undefined;
         this.event(track, { type: "input_ready", memberId: track.member.id });
       }
     }
@@ -1656,6 +1659,13 @@ export class CoreRunner implements FullRunner {
         this.publishStatus(track, { type: "status", memberId: member.id, status: "blocked", blockedReason: "usage_limit", usageLimit: usage,
           observation: { source: "core", observedAt: track.observedAt, freshness: "fresh", ownership: "verified", consecutiveFailures: 0, error: track.setupError } });
         return { ok: false, reason: "blocked", retryable: true, deliveryEffect: "not_written", detail: "사용 한도 메뉴는 확인 후 Esc로만 닫을 수 있습니다" };
+      }
+      // 0.5.1: 한도가 풀린 뒤에도 Antigravity CLI 의 한도 메뉴가 남아 있으면 닫고 넣는다. 그대로 두면 대표의 글이 들어가지 못한다.
+      if (providerFor(member) === "gemini" && geminiLimitMenu(screen.text)) {
+        const closed = await this.closeLimitMenu(track);
+        if (!closed.ok) return { ok: false, reason: "input_busy", retryable: true, deliveryEffect: "not_written", detail: `The usage limit menu covers the composer: ${closed.note}` };
+        screen = { text: closed.screen };
+        inputEpoch = track.epoch;
       }
       // Antigravity CLI: 이 터미널의 첫 입력이면 먼저 MCP 를 띄운다(primeGeminiMcp: 모델을 부르지 않는 `/mcp` 와 Esc). 사람이 쓴 글이 있으면 아무것도 넣지 않고
       // 아래 입력칸 검사가 막는다. 지난 시도에서 닫지 못한 관리 창이 입력칸을 가리고 있으면 여기서 다시 닫아 본다. 닫지 못했으면 이번에는 넣지 않는다.
@@ -2412,7 +2422,13 @@ export class CoreRunner implements FullRunner {
       if (terminal.state !== "live" || !["idle", "done"].includes(this.stateOf(track, terminal) || "")) return { ok: false, reason: "blocked", retryable: true, deliveryEffect: "not_written", detail: "Compact requires an idle or finished CLI" };
       // Antigravity CLI 가 로그인·첫 설정에서 막혀 있으면 아무것도 넣지 않는다(쉬는 중 보고가 아니라 위에서 이미 걸리지만, 보고 모양이 바뀌어도 키가 가지 않게).
       if (provider === "gemini" && geminiSetupBlocked(terminal.status)) return { ok: false, reason: "blocked", retryable: true, deliveryEffect: "not_written", detail: "Antigravity CLI is waiting for sign-in or first-run setup" };
-      const { screen, draft } = await this.settledDraft(track, terminal, await this.screen(member));
+      let shown = await this.screen(member);
+      if (provider === "gemini" && geminiLimitMenu(shown)) {
+        const closed = await this.closeLimitMenu(track);
+        if (!closed.ok) return { ok: false, reason: "input_busy", retryable: true, deliveryEffect: "not_written", detail: closed.note };
+        shown = closed.screen;
+      }
+      const { screen, draft } = await this.settledDraft(track, terminal, shown);
       const epoch = track.epoch;
       // Gemini: 입력칸 판독(geminiDraft)은 1.5.14 실측 화면 기준이다(tests/fixtures/cli/gemini/1.5.14). 빈 칸으로 읽힐 때만 넣는다(모르면 null → 넣지 않는다).
       if (draft !== "") return { ok: false, reason: "input_busy", retryable: true, deliveryEffect: "not_written" };
@@ -2608,7 +2624,7 @@ export class CoreRunner implements FullRunner {
       const terminal = await this.refresh(track);
       if (this.claudeLingers(track, terminal) || this.codexIdleTerminals(track, terminal) !== null) return { ok: false, reason: "busy", retryable: true };
       if (!["idle", "done"].includes(this.stateOf(track, terminal) || "")) return { ok: false, reason: "blocked", retryable: true };
-      const { draft } = await this.settledDraft(track, terminal, await this.screen(member));
+      const screen = await this.screen(member), draft = (await this.settledDraft(track, terminal, screen)).draft ?? await this.uncover(track, terminal, screen, member, true);
       if (draft !== "") return { ok: false, reason: "input_busy", retryable: false, detail: "Configuration reload requires an identifiable empty composer; the user draft is preserved" };
       const resumed = { ...member, sessionId, paneId: null };
       providerLaunch(resumed, { ...opts, resume: true }, this.options); // Validate before stopping.
@@ -2872,7 +2888,8 @@ export class CoreRunner implements FullRunner {
     this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true, text: textRef("activity.stopped_draft_cleared") });
     return true;
   }
-  async checkStop(member: RunnerMember, opts: { whileWorking?: boolean } = {}): Promise<void> {
+  /** held: 부르는 쪽(stopLocked)이 이미 입력 자리(sending)를 잡았다. 아니면 키를 보내야 할 때만 여기서 잡는다. */
+  async checkStop(member: RunnerMember, opts: { whileWorking?: boolean; held?: boolean } = {}): Promise<void> {
     if (member.origin === "adopted") throw new CoreError("unsupported", "Cannot close an adopted user terminal");
     if (this.manualLease(member.id)) throw new CoreError("input_busy", "Manual terminal control lease is active");
     const track = this.tracks.get(member.id);
@@ -2889,11 +2906,34 @@ export class CoreRunner implements FullRunner {
     if (!opts.whileWorking && !quiet) throw new CoreError("busy", "Resolve the current CLI turn/dialog before changing its provider or configuration");
     if (quiet) {
       const screen = await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 });
-      const draft = track ? (await this.settledDraft(track, terminal, screen.text)).draft : composerDraft(providerFor(member), screen.text);
+      let draft = track ? (await this.settledDraft(track, terminal, screen.text)).draft : composerDraft(providerFor(member), screen.text);
       // 닫기·강제 재우기(whileWorking)는 마지막 탈출구다. 오류로 끝난 CLI 는 예전에 초안 확인 없이 끝냈다: 오류 배너가 입력칸을 가려
       // 알아보지 못하는(null) 화면은 막지 않는다. 쓰던 글이 보이면 지금처럼 지킨다.
       const unreadableAfterError = draft === null && !!opts.whileWorking && this.stateOf(track, terminal) === "error";
-      if (draft !== "" && !unreadableAfterError) throw new CoreError("input_busy", "Cannot close a CLI with a user draft or unknown composer; the draft is preserved");
+      if (draft === null && !unreadableAfterError) draft = await this.uncover(track, terminal, screen.text, member, !!opts.held);
+      if (draft !== "" && !unreadableAfterError) {
+        if (track) track.closeRefused = true;
+        throw new CoreError("input_busy", "Cannot close a CLI with a user draft or unknown composer; the draft is preserved", false, "rejected", undefined, draft === null ? "close_screen_covered" : "close_draft_typed");
+      }
+    }
+  }
+  /**
+   * 0.5.1: 입력칸을 못 읽은 화면을 다시 본다. 한도 메뉴면 닫고, 다시 그리는 중이면 잠깐(1초) 기다린다. 그래도 못 읽으면 null 이고, 무엇인지 모르는 창이다.
+   */
+  private async uncover(track: Track | undefined, terminal: CoreTerminal, first: string, member: RunnerMember, held: boolean): Promise<string | null> {
+    const provider = providerFor(member);
+    let screen = first;
+    for (let read = 0; ; read++) {
+      if (track && provider === "gemini" && geminiLimitMenu(screen)) {
+        // 확인만 하는 쪽(보관하기 앞)은 여기서 입력 자리를 잡는다. 다른 입력이 들어가는 중이면 busy 로 물러난다: 그 입력과 Esc 가 섞이면 새로 연 턴이 끊긴다.
+        const release = held ? null : this.reserve(member.id);
+        try { return (await this.closeLimitMenu(track)).ok ? "" : null; } finally { release?.(); }
+      }
+      if (read === 10) return null;
+      await Bun.sleep(100);
+      screen = (await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 })).text;
+      const draft = composerDraft(provider, screen);
+      if (draft !== null) return draft;
     }
   }
   /**
@@ -2922,11 +2962,11 @@ export class CoreRunner implements FullRunner {
   }
   private async stopLocked(member: RunnerMember, opts: { whileWorking?: boolean }): Promise<void> {
     let terminal: CoreTerminal;
-    try { await this.checkStop(member, opts); terminal = await this.owned(member); }
+    try { await this.checkStop(member, { ...opts, held: true }); terminal = await this.owned(member); }
     catch (error) {
       if (error instanceof CoreError && error.kind === "not_found") { this.detachStopped(member); return; }
       // No terminal.kill has been attempted during these ownership/draft reads.
-      if (error instanceof CoreError) throw new CoreError(error.kind, error.message, false, "not_written", error.causeCode);
+      if (error instanceof CoreError) throw new CoreError(error.kind, error.message, false, "not_written", error.causeCode, error.reason);
       throw error;
     }
     if (terminal.state === "live") {
@@ -3071,6 +3111,10 @@ export class CoreRunner implements FullRunner {
     } finally { release(); }
   }
   async usageLimitSnapshot(member: RunnerMember): Promise<{ menu: ReturnType<typeof usageLimitMenu>; state: string | null; quiet?: boolean }> {
+    const { menu, state, quiet } = await this.readLimitScreen(member);
+    return { menu, state, ...(quiet ? { quiet } : {}) };
+  }
+  private async readLimitScreen(member: RunnerMember): Promise<{ menu: ReturnType<typeof usageLimitMenu>; state: string | null; quiet?: boolean; screen: string }> {
     const track = this.tracks.get(member.id);
     if (!track) throw new CoreError("not_found", "No owned terminal");
     this.assertMember(track, member);
@@ -3082,35 +3126,50 @@ export class CoreRunner implements FullRunner {
     const state = track.terminal.status?.state ?? null;
     // 0.2.14 quiet: core 는 working 이지만 Claude 는 입력칸 앞에 있다(뒤 작업만 남았다, claudeQuietScreen). 일하는 중이 아니므로 한도가 풀렸다는 근거가 아니다.
     const quiet = state === "working" && providerFor(member) === "claude" && !!claudeQuietScreen(screen.text);
-    return { menu: state === "working" || !screenWordingKnown(providerFor(member)) ? null : usageLimitMenu(screen.text), state, ...(quiet ? { quiet } : {}) };
+    return { menu: state === "working" ? null : limitMenu(providerFor(member), screen.text), state, ...(quiet ? { quiet } : {}), screen: screen.text };
   }
   async dismissUsageLimit(member: RunnerMember, fingerprint: string): Promise<{ ok: boolean; note?: string }> {
     let release: () => void;
     try { release = this.reserve(member.id); } catch { return { ok: false, note: "입력 처리 중입니다" }; }
     try {
-      const track = this.tracks.get(member.id);
-      if (track) this.settleUncertain(track);
-      if (!track || this.manualLease(member.id) || track.pending || track.uncertain || track.compact && !["failed", "succeeded"].includes(track.compact.phase) || !this.methods.has("terminal.keys")) return { ok: false, note: "창을 닫지 못했습니다" };
+      const track = this.tracks.get(member.id), closed = track ? await this.closeLimitMenu(track, member, fingerprint) : null;
+      return closed ? closed.ok ? { ok: true } : closed : { ok: false, note: "창을 닫지 못했습니다" };
+    } finally { release(); }
+  }
+  /**
+   * 사용 한도 메뉴를 Esc 한 번으로 닫고, 닫힌 것을 확인한다. 이 메뉴에 키를 보내는 곳은 여기뿐이다: 비서의 AI 바꾸기, 팀장의 모델·AI 바꾸기와 재우기,
+   * 한도가 풀려 이어 가기, 글 넣기가 모두 이것을 쓴다. 입력 자리(sending)를 잡은 쪽이 부른다. fingerprint 를 주면 화면의 메뉴가 그것일 때만 누른다.
+   * 직접 조작 중이거나 메뉴가 바뀌었으면 누르지 않는다. Antigravity CLI 는 메뉴가 사라지고 빈 입력칸이 다시 보여야 닫힌 것이다.
+   */
+  private async closeLimitMenu(track: Track, member: RunnerMember = track.member, fingerprint?: string): Promise<{ ok: true; screen: string } | { ok: false; note: string }> {
+    const gemini = providerFor(member) === "gemini";
+    try {
+      this.settleUncertain(track);
+      if (this.manualLease(member.id) || track.pending || track.uncertain || track.compact && !["failed", "succeeded"].includes(track.compact.phase) || !this.methods.has("terminal.keys")) return { ok: false, note: "창을 닫지 못했습니다" };
       this.assertMember(track, member);
       const snapshot = await this.usageLimitSnapshot(member);
-      if (!snapshot.menu || snapshot.menu.fingerprint !== fingerprint) return { ok: false, note: "화면이 바뀌었습니다. 다시 눌러 주세요" };
+      fingerprint ??= snapshot.menu?.fingerprint;
+      // Antigravity CLI 의 승인 창에서 Esc 는 거절이다. 턴이 끝났거나 쉰다고 알린 때에만 누른다(일하는 중이면 menu 가 이미 null 이다).
+      const rests = (state: string | null) => !gemini || ["idle", "done", "error"].includes(state ?? "");
+      if (!snapshot.menu || !rests(snapshot.state) || snapshot.menu.fingerprint !== fingerprint) return { ok: false, note: "화면이 바뀌었습니다. 다시 눌러 주세요" };
       const identity = this.identity(track), epoch = track.epoch;
       await this.refresh(track);
       const final = await this.usageLimitSnapshot(member);
-      if (!final.menu || final.menu.fingerprint !== fingerprint || track.epoch !== epoch || !this.sameIdentity(identity, this.identity(track)) || this.manualLease(member.id)) return { ok: false, note: "화면이 바뀌었습니다. 다시 눌러 주세요" };
+      if (!final.menu || !rests(final.state) || final.menu.fingerprint !== fingerprint || track.epoch !== epoch || !this.sameIdentity(identity, this.identity(track)) || this.manualLease(member.id)) return { ok: false, note: "화면이 바뀌었습니다. 다시 눌러 주세요" };
       this.bump(track);
       // This path must never select a paid option, submit, or move the selection.
       await this.call("terminal.keys", { terminal: track.terminal.address, keys: ["esc"] }, this.sendTimeoutMs);
       const deadline = Date.now() + Math.min(Math.max(this.deps.usageLimitCloseTimeoutMs ?? 10_000, 1), 10_000);
       do {
-        const after = await this.waitFor("usage_limit_close", () => this.usageLimitSnapshot(member), Math.max(deadline - Date.now(), 1));
-        if (after.menu) return { ok: false, note: "창을 닫지 못했습니다" };
-        if (after.state !== "blocked") return { ok: true };
+        // 닫히며 CLI 가 상태를 새로 알리면 읽던 화면은 버려진다(conflict). 닫지 못한 것이 아니므로 다시 읽는다.
+        const after = await this.waitFor("usage_limit_close", () => this.readLimitScreen(member), Math.max(deadline - Date.now(), 1)).catch((error: unknown) => { if (error instanceof CoreError && error.kind === "conflict") return null; throw error; });
+        if (!after) { this.validateTrack(track); await Bun.sleep(20); continue; }
+        if (after.menu && !gemini) return { ok: false, note: "창을 닫지 못했습니다" };
+        if (after.state !== "blocked" && (!gemini || geminiDraft(after.screen) === "")) return { ok: true, screen: after.screen };
         await Bun.sleep(Math.min(100, Math.max(deadline - Date.now(), 0)));
       } while (Date.now() < deadline);
       return { ok: false, note: "창을 닫지 못했습니다" };
     } catch { return { ok: false, note: "창을 닫지 못했습니다" }; }
-    finally { release(); }
   }
   /**
    * 0.2.14: 상태를 한 번도 알리지 않은 Claude 가 화면에는 빈 입력칸을 그려 두었는가(준비는 됐는데 보고만 없다). 시작 지연(start_not_ready)을
@@ -3199,7 +3258,7 @@ export class CoreRunner implements FullRunner {
     const { text } = await this.call<{ text: string }>("terminal.read", { terminal: address, lines: 0 });
     this.validateTrack(track);
     if (track.epoch !== epoch || track.terminal.address !== address) throw new CoreError("conflict", "Terminal changed while reading the dialog");
-    if (folderTrust(provider, text, member) || provider === "claude" && claudeAccountSwitch(text) || screenWordingKnown(provider) && usageLimitMenu(text) ||
+    if (folderTrust(provider, text, member) || provider === "claude" && claudeAccountSwitch(text) || limitMenu(provider, text) ||
       provider === "gemini" && (geminiSetupBlocked(status) || geminiFolderTrust(status, text)) || composerDraft(provider, text) !== null) return null;
     const dialog = screenDialog(text, provider, track.terminal.cols);
     if (!dialog) return null;
@@ -3452,6 +3511,8 @@ export function stoppedDraftMatches(draft: string, sent: string): boolean {
   const lines = placeholder[1] === undefined ? 0 : Number(placeholder[1]);
   return Math.abs(lines - breaks) <= 1;
 }
+/** 그 CLI 의 사용 한도 메뉴. Antigravity CLI 는 모양이 다르다(gemini-limit-screen.ts). */
+const limitMenu = (provider: CoreProvider, screen: string): ReturnType<typeof usageLimitMenu> => provider === "gemini" ? geminiLimitMenu(screen) : screenWordingKnown(provider) ? usageLimitMenu(screen) : null;
 export function composerDraft(provider: CoreProvider, screen: string): string | null {
   switch (provider) {
     case "claude": return inputText(screen);

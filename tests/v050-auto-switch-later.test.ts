@@ -37,7 +37,6 @@ describe("원래 AI 의 한도가 풀림", () => {
       expect(w.shape()).toBe(`waiting/${why}`); w.left("gemini", {}); await w.pass(5 * DAY);
       await until(() => w.envelope(m.id).length === 1, `이음 ${why}`); await w.answers(); await w.is("none"); home(w); expect(w.codes()).toEqual(notes); expect(w.cards()).toEqual([]);
     }
-    const five = await waiting("five_hour"); five.left("gemini", {}); await five.pass(4 * HOUR); if (five.runner.isBusy(five.S)) await five.answers(); await five.is("none"); home(five);
   });
 });
 
@@ -69,7 +68,7 @@ describe("돌아갔는데 또 막힘", () => {
   test("묻는 중·기다림에서 이어 봤는데 또 막히면 그대로", async () => {
     for (const make of [() => asking(), () => waiting("all_limited"), () => waiting("declined")]) {
       const w: AutoWorld = await make(), state = w.shape(), n = w.codes(), m = await w.orch.sendUserMessage(w.project.id, { text: "어때?" }); await w.calm();
-      w.agy.broken = true; w.agy.last = null; await w.pass(5 * DAY); await until(() => w.envelope(m.id).length === 1, "이어 봄"); w.agy.broken = false; w.left("gemini", { week: 0, weekIn: 2 * DAY }); w.left("claude", state === "waiting/all_limited" ? { week: 5 } : {});
+      w.agy.broken = true; w.agy.last = null; await w.pass(5 * DAY); await until(() => w.envelope(m.id).length === 1, "이어 봄"); w.agy.broken = false; w.left("gemini", { week: 0, weekIn: 2 * DAY }); w.left("claude", state === "waiting/all_limited" ? { week: 0 } : {});
       w.full(); await w.is(state); expect(w.codes()).toEqual(n); held(w);
     }
   });
@@ -88,7 +87,7 @@ describe("5시간이 풀렸는데 주간이 10% 아래", () => {
     for (const [cause, want] of [["owner", "waiting/declined"], ["off", "waiting/off"]] as const) { const o = await returning(cause, { left: { gemini: FIVE } }); o.left("gemini", low); await o.answers(); await o.is(want); held(o); }
   });
   test("묻는 중과 기다림: 풀리는 때만 고친다", async () => {
-    for (const make of [() => asking({ left: { gemini: FIVE } }), () => waiting("all_limited", { left: { gemini: FIVE, claude: { week: 5 } } }), () => waiting("five_hour")]) {
+    for (const make of [() => asking({ left: { gemini: FIVE } }), () => waiting("all_limited", { left: { gemini: FIVE, claude: { week: 0 } } })]) {
       const w: AutoWorld = await make(), state = w.shape(), n = w.codes(); w.left("gemini", low); w.agy.last = { ...w.agy.usage!, at: new Date(w.now()).toISOString() };
       await w.tick(); expect(w.shape()).toBe(state); expect(w.view()!.window).toBe("weekly"); expect(Date.parse(w.view()!.resetsAt!) - w.now()).toBeGreaterThan(2 * DAY); expect(w.codes()).toEqual(n);
       await w.pass(4 * HOUR); expect(w.shape()).toBe(state); held(w);
@@ -97,14 +96,13 @@ describe("5시간이 풀렸는데 주간이 10% 아래", () => {
 });
 
 describe("빌린 AI 가 모자란다", () => {
-  test("20% 아래: 그대로이고 소식은 알림으로, 대표 말만 받는다", async () => {
-    const w = await switched(); w.left("claude", { week: 15 }); await w.tick(); expect(w.shape()).toBe("switched");
-    const n = w.sent().length; await w.news("막힘", "글꼴이 없습니다"); w.orch.flushOwnerDigests(undefined, Date.now() + 200_000); await w.calm(); await Bun.sleep(50);
-    expect(w.sent()).toHaveLength(n); expect(w.push.listEvents().some(e => e.kind === "report_blocked")).toBe(true); await w.talk("어디까지 했어?"); expect(w.shape()).toBe("switched");
-    const r = await returning("owner"); r.left("claude", { week: 15 }); await r.tick(); expect(r.shape()).toBe("returning/owner");
+  // 0.5.1: 남은 양만 보고 대표 말만 받거나 미리 돌려놓던 규칙을 없앴다. 소식은 v051-borrowed-secretary 가 본다.
+  test("얼마 안 남음: 그대로다", async () => {
+    for (const week of [15, 5]) { const w = await switched(); w.left("claude", { week }); await w.tick(); expect(w.shape()).toBe("switched"); await w.talk("어디까지 했어?"); expect(w.shape()).toBe("switched"); }
+    const r = await returning("owner"); r.left("claude", { week: 5 }); await r.tick(); expect(r.shape()).toBe("returning/owner");
   });
-  test("10% 아래: 원래 AI 로 돌려놓고 기다린다. 다른 AI 로 또 옮기지 않는다", async () => {
-    const w = await switched({ auto: { on: true, ais: ["gemini", "claude", "codex"] }, ready: { codex: "ready" } }); w.left("claude", { week: 5 }); await w.tick(); await w.is("waiting/drained"); held(w);
+  test("한도에 걸림: 원래 AI 로 돌려놓고 기다린다. 다른 AI 로 또 옮기지 않는다", async () => {
+    const w = await switched({ busy: true, auto: { on: true, ais: ["gemini", "claude", "codex"] }, ready: { codex: "ready" } }); w.full(); await w.is("waiting/drained"); held(w);
     expect(w.notes().at(-1)).toMatchObject({ code: "drained_at", event: "stuck", alert: "ring", decisionId: w.cards()[0]!.id });
     await w.orch.sendUserMessage(w.project.id, { text: "계속해 줘" }); await w.calm(); await w.pass(10 * MINUTE); expect(w.shape()).toBe("waiting/drained"); held(w);
   });
@@ -161,10 +159,10 @@ describe("말과 소식", () => {
     for (const why of ["declined", "off", "drained"] as const) { const q = await waiting(why); q.left("claude", {}); await q.pass(6 * MINUTE); await q.orch.sendUserMessage(q.project.id, { text: "하나" }); await q.calm(); expect(q.shape()).toBe(`waiting/${why}`); held(q);
       q.left("gemini", {}); await q.pass(6 * MINUTE); const m = await q.orch.sendUserMessage(q.project.id, { text: "둘" }); await until(() => q.envelope(m.id).length === 1, `요금제 ${why}`); await q.answers(); await q.is("none"); home(q); }
   });
-  test("소식: 묻는 중과 기다림은 알림으로, 5시간은 알림으로 보내고 돌아와서 참고로, 주간은 비서가 전한다", async () => {
+  test("소식: 묻는 중과 기다림은 알림으로, 빌린 동안은 5시간 한도든 주간 한도든 비서가 전한다", async () => {
     const say = async (w: AutoWorld) => { await w.news("막힘", "글꼴이 없습니다"); w.orch.flushOwnerDigests(undefined, Date.now() + 200_000); await w.calm(); await Bun.sleep(30); }, told = (w: AutoWorld) => w.push.listEvents().some(e => e.kind === "report_blocked"), got = (w: AutoWorld) => w.sent().some(x => x.includes("글꼴이 없습니다"));
-    for (const make of [() => asking(), () => waiting("all_limited"), () => switched({ left: { gemini: FIVE } })]) { const w: AutoWorld = await make(); await say(w); expect(told(w)).toBe(true); expect(got(w)).toBe(false); }
-    const week = await switched(); await say(week); await until(() => got(week), "비서가 전함"); expect(week.me().cli).toBe("claude"); expect(told(week)).toBe(false);
+    for (const make of [() => asking(), () => waiting("all_limited")]) { const w: AutoWorld = await make(); await say(w); expect(told(w)).toBe(true); expect(got(w)).toBe(false); }
+    for (const gemini of [FIVE, WEEK]) { const w = await switched({ left: { gemini } }); await say(w); await until(() => got(w), "비서가 전함"); expect(w.me().cli).toBe("claude"); expect(told(w)).toBe(false); }
     const r = await returning("reset"); await say(r); expect(got(r)).toBe(false); await r.answers(); await until(() => got(r), "돌아간 뒤"); home(r);
   });
 });

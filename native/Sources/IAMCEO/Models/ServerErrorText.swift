@@ -128,6 +128,8 @@ enum ServerErrorText {
         "execution_identity_mismatch": (ko: "실행 신원이 다릅니다", en: "The run identity doesn't match"),
         "execution_finished": (ko: "이미 끝난 실행입니다", en: "That run has already finished"),
         "close_draft_present": (ko: "입력칸에 글이 남아 있거나 입력 상태를 확인하지 못해 닫지 않았습니다", en: "Not closed: there is text left in the input box, or its state couldn't be checked"),
+        "close_screen_covered": (ko: "터미널에 열린 창이 입력칸을 가리고 있어 닫지 않았습니다. 터미널에서 그 창을 닫은 뒤 다시 해 주세요", en: "Not closed: a dialog in the terminal is covering the input box. Close it in the terminal, then try again"),
+        "close_draft_typed": (ko: "터미널 입력칸에 글이 남아 있어 닫지 않았습니다. 보내거나 지운 뒤 다시 해 주세요", en: "Not closed: there is unsent text in the terminal's input box. Send or clear it, then try again"),
         "close_busy": (ko: "실행 중인 일이나 미해결 입력이 있어 닫지 않았습니다", en: "Not closed: work is running or input is unresolved"),
         "stop_unverified": (ko: "세션을 끝내던 작업의 결과를 아직 확인하지 못했습니다", en: "The result of stopping the session hasn't been confirmed yet"),
         "reopen_failed": (ko: "팀장을 다시 열지 못했습니다", en: "Couldn't reopen the staff member"),

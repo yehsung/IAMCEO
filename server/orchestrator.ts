@@ -180,7 +180,7 @@ import { autoSwitchOf, autoSwitchPatch } from "./secretary-auto-setting.ts";
 import { codexServers } from "./codex-model.ts";
 import { handoverTo } from "./secretary-handover.ts";
 import { agyWindows } from "./secretary-auto-facts.ts";
-import { heldNews, SecretaryAiAuto } from "./secretary-auto-switch.ts";
+import { SecretaryAiAuto } from "./secretary-auto-switch.ts";
 import { readUsageLimits } from "./usage.ts";
 import { countEmptyPromise } from "./empty-promises.ts";
 import { remindForget } from "./forget-follow.ts";
@@ -1173,7 +1173,7 @@ export class Orchestrator implements OrchestratorApi {
       owes: member => this.owesOwner(member),
       tellNews: projectId => this.secretaryGate.limitedNow(projectId),
       lookAgain: projectId => this.secretaryGate.look(projectId),
-      noteStuckScreen: memberId => this.apiRecovery.noteFailure(memberId, this.store.renderText(textRef("card.usage_limit.press_esc"))),
+      noteStuckScreen: (memberId, why) => this.apiRecovery.noteFailure(memberId, this.store.renderText(textRef(why === "draft" ? "card.usage_limit.unsent_text" : "card.usage_limit.press_esc"))),
       pump: memberId => { void this.pump(memberId); },
     });
     this.store.secretaryAiSwitch = { view: projectId => this.aiAuto.view(projectId), summary: projectId => this.aiAuto.summary(projectId) };
@@ -1212,7 +1212,7 @@ export class Orchestrator implements OrchestratorApi {
       dropGeminiRun: memberId => this.removeGeminiRunDir(memberId),
       pump: memberId => { void this.pump(memberId); },
       follows: projectId => this.leadAi.withSecretary(projectId),
-      limited: projectId => this.secretaryLimited(projectId) || this.aiAuto.ownerOnly(projectId),
+      limited: projectId => this.secretaryLimited(projectId),
       lost: secretary => this.aiAuto.lost(secretary),
     }, deps.secretaryAlways ?? SECRETARY_ALWAYS);
     if (this.secretaryGate.on) this.store.secretaryVoice = { setup: id => this.secretaryGate.setupOf(id), silent: id => this.secretaryGate.mute(id), repeats: message => this.secretaryGate.repeats(message) };
@@ -1849,6 +1849,7 @@ export class Orchestrator implements OrchestratorApi {
     } catch (error) {
       const refused = (error instanceof CoreError && !error.uncertain) || error instanceof ApiError;
       this.finishLifecycle(entry, entry.phase !== "unknown" && refused ? "refused" : "unknown", `${whileWorking ? "while_working" : "idle_only"}: ${(error as Error).message.slice(0, 500)}`);
+      if (error instanceof CoreError && !error.uncertain && error.kind === "input_busy" && (error.reason === "close_screen_covered" || error.reason === "close_draft_typed")) throw new ApiError(409, ERROR_CODES[error.reason].ko, "close_draft_present", error.reason);
       if (error instanceof CoreError && !error.uncertain && error.kind === "input_busy") throw new ApiError(409, "입력칸에 글이 남아 있거나 입력 상태를 확인하지 못해 닫지 않았습니다. 터미널에서 지운 뒤 다시 시도하세요", "close_draft_present");
       if (error instanceof CoreError && !error.uncertain && error.kind === "busy") throw new ApiError(409, "실행 중인 일이나 미해결 입력이 있어 닫지 않았습니다. 터미널과 전달 결과를 확인해 주세요", "close_busy");
       throw error;
@@ -6483,10 +6484,7 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   private sendablePending(memberId: string): Delivery[] {
-    let pending = this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId));
-    // 0.5.0: 잠시 빌린 AI 는 대표의 말만 받는다. 소식은 서버가 알렸고, 원래 AI 로 돌아가면 전한다.
-    const member = pending.some(heldNews) ? this.store.getMember(memberId) : null;
-    if (member?.kind === "secretary" && this.aiAuto.ownerOnly(member.projectId)) pending = pending.filter(d => !heldNews(d));
+    const pending = this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId));
     // 재시작으로 끊긴 일의 이어가기 글은 기다리던 다른 전달보다 먼저, 혼자 나간다(끊긴 일을 정리한 뒤 새 일).
     const wake = this.store.getRestartWake(memberId);
     if (!wake?.resumeId) return pending;
@@ -8155,7 +8153,9 @@ export class Orchestrator implements OrchestratorApi {
       case "input_ready":
         // 검토 지적 6: 입력칸이 빈 것이 보였다. 압축 글 상태 줄은 더 맞지 않는다(전달이 들어가 CLI 가 일하기 전이라도).
         if (member.lastError === ERROR_CODES.last_error_compact_draft.ko && !this.keepsDraftNote(member, false)) this.store.patchMember(member.id, { lastError: null });
-        this.recheckMemberDelivery(member.id); return;
+        this.recheckMemberDelivery(member.id);
+        if (member.kind === "secretary") this.aiAuto.uncovered(member.projectId);
+        return;
       case "status":
         // K(E2): 승인 창 앞이던 팀장이 다른 상태로 가면(터미널에서 먼저 답함) 그 도구 승인 카드를 닫는다.
         this.toolPermissions.memberStatus(member.id, e.status);

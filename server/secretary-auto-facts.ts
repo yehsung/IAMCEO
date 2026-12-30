@@ -6,8 +6,10 @@ import type { AiReadiness } from "./secretary-setup.ts";
 import { limitMinutes } from "./usage.ts";
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
-/** 빌릴 AI 가 이만큼 남아야 옮긴다. 빌리는 중에 이 아래면 대표 말만 받는다(%). */
+/** 이만큼 남은 AI 를 먼저 빌린다(%). 없으면 허락한 AI 가운데 가장 많이 남은 것을 빌린다. 빌린 뒤에는 남은 양을 보고 일을 줄이지 않는다. */
 export const ENOUGH = 20;
+/** 이보다 적으면 옮겨도 곧바로 막히므로 다 쓴 것으로 본다(%). */
+const SLIVER = 1;
 /** 이 아래면 다 쓴 것으로 본다(%). */
 export const SPENT = 10;
 /** 한도가 이 안에 풀리면 옮기지 않고 기다린다. */
@@ -74,15 +76,13 @@ export function limitWindow(limit: { raw: string; resetsAt: string | null }, own
   if (away === null || away > 8 * 24 * HOUR) return { window: "other", resetsAt };
   return { window: away <= 5 * HOUR + SOON_MS ? "five_hour" : "weekly", resetsAt };
 }
-/** 며칠 가는 한도인가. 그러면 소식도 빌린 AI 가 전한다. 때를 모르면 짧은 것으로 본다. */
-export const lasting = (window: LimitWindow, resetsAt: string | null, now: number): boolean => window === "weekly" || window === "other" && !!resetsAt && Date.parse(resetsAt) - now > 6 * HOUR;
 
 export interface AiFact { cli: CliProvider; ready: AiReadiness; left: number | null; /** 모자란 양이 다시 차는 때(ms). */ opensAt?: number | null }
 export type Verdict = { go: CliProvider } | { ask: CliProvider[] } | { wait: NonNullable<SecretaryAiSwitch["why"]>; to?: CliProvider };
 
-/** 한도에 걸린 비서가 어디로 갈지(명세 5절 가). owner: 대표의 말이 기다린다. others: 원래 AI 를 뺀 나머지. passed: 적힌 때가 이미 지나 곧 한 번 이어 본다. */
-export function decide(facts: { auto: SecretaryAutoSwitch; others: readonly AiFact[]; window: LimitWindow; resetsAt: string | null; owner: boolean; now: number; passed?: boolean }): Verdict {
-  const { auto, window, resetsAt, owner, now } = facts;
+/** 한도에 걸린 비서가 어디로 갈지(명세 5절 가). 기다리는 것이 대표의 말이든 소식이든, 5시간 한도든 주간 한도든 같다. others: 원래 AI 를 뺀 나머지. passed: 적힌 때가 이미 지나 곧 한 번 이어 본다. */
+export function decide(facts: { auto: SecretaryAutoSwitch; others: readonly AiFact[]; window: LimitWindow; resetsAt: string | null; now: number; passed?: boolean }): Verdict {
+  const { auto, resetsAt, now } = facts;
   const others = SWITCH_ORDER.flatMap(cli => facts.others.filter(f => f.cli === cli));
   if (auto.on === false) return { wait: "off" };
   const allowed = auto.on ? others.filter(f => auto.ais.includes(f.cli)) : [];
@@ -90,10 +90,10 @@ export function decide(facts: { auto: SecretaryAutoSwitch; others: readonly AiFa
   const open = others.filter(f => f.ready === "ready" && !allowed.includes(f)), offer = open.filter(f => f.left === null || f.left >= ENOUGH).map(f => f.cli);
   if (!allowed.length && !open.length) return { wait: "no_other" };
   if (facts.passed || resetsAt && Date.parse(resetsAt) - now <= SOON_MS) return { wait: "soon" };
-  const known = usable.find(f => f.left !== null && f.left >= ENOUGH), unsure = usable.find(f => f.left === null);
-  const go = known ?? (owner ? unsure : undefined);
-  if (go) return owner || lasting(window, resetsAt, now) ? { go: go.cli } : { wait: "five_hour" };
-  if (unsure) return { wait: "five_hour" };
+  // 넉넉한 것, 남은 양을 모르는 것, 적게라도 가장 많이 남은 것 차례다. 적다고 비서를 말없이 세워 두지 않는다.
+  const few = usable.filter(f => f.left !== null && f.left >= SLIVER).sort((a, b) => b.left! - a.left!)[0];
+  const go = usable.find(f => f.left !== null && f.left >= ENOUGH) ?? usable.find(f => f.left === null) ?? few;
+  if (go) return { go: go.cli };
   if (offer.length) return { ask: offer };
   if (!usable.length && allowed.length) return { wait: "unavailable", to: allowed[0]!.cli };
   return { wait: "all_limited" };

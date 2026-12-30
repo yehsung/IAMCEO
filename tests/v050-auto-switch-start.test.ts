@@ -76,26 +76,21 @@ describe("가. 켬", () => {
     expect(w.envelope(m.id)).toHaveLength(2); expect(w.store.replyOf(m.id)?.state).toBe("replied");
     expect(w.store.requireProject(w.project.id).secretary?.cli).toBe("gemini");
   });
-  test("5시간 · 소식: 옮기지 않고 서버가 알린다. 대표가 말하면 그때 바꾸고 대표 말만 전한다", async () => {
-    const w = await autoWorld({ auto: ON, left: { gemini: FIVE } });
-    await w.newsHits("표지 글꼴이 없습니다", "막힘"); await w.is("waiting/five_hour");
-    expect(w.notes()).toEqual([]); expect(w.allCards()).toEqual([]);
-    expect(w.push.listEvents().some(e => e.kind === "report_blocked")).toBe(true);
-    const m = await w.orch.sendUserMessage(w.project.id, { text: "표지 어때?" });
-    await w.is("switched"); await until(() => w.envelope(m.id).length === 1, "받음");
-    expect(w.me().cli).toBe("claude"); expect(w.codes()).toEqual(["switched_at"]);
-  });
-  for (const [what, left] of [["주간", WEEK], ["주간이 10% 아래인 채 5시간", { five: 0, week: 6 }]] as const)
+  for (const [what, left, window] of [["5시간", FIVE, "five_hour"], ["주간", WEEK, "weekly"], ["주간이 10% 아래인 채 5시간", { five: 0, week: 6 }, "weekly"]] as const)
     for (const [who, hit] of [["대표 말", "ownerHits"], ["소식", "newsHits"]] as const) test(`${what} · ${who}: 바꾼다`, async () => {
       const w = await autoWorld({ auto: ON, left: { gemini: left } });
       await w[hit](); await w.is("switched");
-      expect(w.view()).toMatchObject({ window: "weekly", to: "claude" }); expect(w.codes()).toEqual(["switched_at"]); expect(w.allCards()).toEqual([]);
-      // 며칠을 빌리므로 끊긴 소식도 빌린 AI 가 전한다.
+      expect(w.view()).toMatchObject({ window, to: "claude" }); expect(w.codes()).toEqual(["switched_at"]); expect(w.allCards()).toEqual([]);
+      // 끊긴 소식도 빌린 AI 가 전한다.
       if (hit === "newsHits") await until(() => w.runner.isBusy(w.S) && w.sent().at(-1)!.includes("표지를 고쳤습니다"), "소식을 다시 받음");
     });
   for (const [who, hit] of [["대표 말", "ownerHits"], ["소식", "newsHits"]] as const) {
-    test(`허락한 AI 가 모두 20% 아래 · ${who}`, async () => {
-      const w = await autoWorld({ auto: ON, left: { gemini: WEEK, claude: { five: 10 } } });
+    test(`허락한 AI 가 적게라도 남음 · ${who}: 그대로 빌린다`, async () => {
+      const w = await autoWorld({ auto: ON, left: { gemini: WEEK, claude: { five: 3 } } });
+      await w[hit](); await w.is("switched"); expect(w.me().cli).toBe("claude");
+    });
+    test(`허락한 AI 를 모두 다 씀 · ${who}`, async () => {
+      const w = await autoWorld({ auto: ON, left: { gemini: WEEK, claude: { five: 0 } } });
       await w[hit](); await w.is("waiting/all_limited");
       expect(w.notes()).toMatchObject([{ code: "all_limited_at", event: "stuck" }]); expect(w.cards()).toHaveLength(1); expect(w.me().cli).toBe("gemini");
     });
@@ -116,8 +111,8 @@ describe("가. 켬", () => {
       expect(w.store.getSettings().secretaryAutoSwitch).toEqual(ON);
     });
   }
-  test("빌릴 AI 의 남은 양을 모르면 대표 말에만 쓴다", async () => {
-    for (const [hit, want] of [["newsHits", "waiting/five_hour"], ["ownerHits", "switched"]] as const) {
+  test("빌릴 AI 의 남은 양을 몰라도 빌린다", async () => {
+    for (const [hit, want] of [["newsHits", "switched"], ["ownerHits", "switched"]] as const) {
       const w = await autoWorld({ auto: ON, left: { gemini: WEEK } });
       w.store.db.run("DELETE FROM usage_limits");
       await w[hit](); await w.is(want);

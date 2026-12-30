@@ -57,7 +57,7 @@ describe("스위치를 끔", () => {
     for (const cause of ["owner", "reset"] as const) { const w = await returning(cause); await w.switchOn({ on: false }); await w.calm(); expect(w.shape()).toBe(`returning/${cause}`); }
   });
   test("기다림: waiting/off", async () => {
-    for (const why of ["all_limited", "five_hour"] as const) { const w = await waiting(why); await w.switchOn({ on: false }); await w.is("waiting/off"); expect(w.pushes()).toEqual(why === "all_limited" ? ["stuck"] : []); }
+    for (const why of ["all_limited", "soon"] as const) { const w = await waiting(why); await w.switchOn({ on: false }); await w.is("waiting/off"); expect(w.pushes()).toEqual(why === "all_limited" ? ["stuck"] : []); }
   });
 });
 
@@ -160,7 +160,7 @@ describe("대표가 직접 고른다", () => {
     }
   });
   test("또 다른 AI 를 고르면 평소이고 스위치는 그대로다", async () => {
-    for (const make of [() => asking({ ready: { codex: "ready" } }), () => switched({ ready: { codex: "ready" } }), () => waiting("all_limited", { ready: { codex: "ready" }, left: { gemini: WEEK, claude: { week: 5 }, codex: { week: 5 } } })])
+    for (const make of [() => asking({ ready: { codex: "ready" } }), () => switched({ ready: { codex: "ready" } }), () => waiting("all_limited", { ready: { codex: "ready" }, left: { gemini: WEEK, claude: { week: 0 }, codex: { week: 0 } } })])
       for (const pick of [(w: AutoWorld) => w.change({ cli: "codex" }), (w: AutoWorld) => w.orch.setSecretaryMode(w.project.id, { enabled: true, cli: "codex" })]) {
         const w: AutoWorld = await make(), on = settings(w); await pick(w); await w.is("none");
         expect(w.me().cli).toBe("codex"); expect(mode(w).cli).toBe("codex"); expect(settings(w)).toEqual(on); expect(w.orch.apiRecovery.usageLimited(w.S)).toBe(false); expect(w.cards()).toEqual([]);

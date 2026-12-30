@@ -7,7 +7,7 @@ import type { Backend, CliProvider, Decision, DecisionOption, Member, PatchMembe
 import { limitedModelName, modelCreditLimit, USAGE_ACCOUNT_RESUME_TEXT, USAGE_MODEL_PREFIX, usageModelResumeText, withRo, type ApiRecovery, type TurnErrorKind } from "./api-outage.ts";
 import { formatSystem } from "./delivery-text.ts";
 import { geminiExhaustedResetAt, geminiGroupAvailable, geminiGroupExhausted, geminiModelKey, geminiStatusResetAt, geminiStatusUsage, geminiUsageGroup, type AgyUsage, type GeminiQuotaReader } from "./gemini-quota.ts";
-import { geminiScreenCovered, saveGeminiLimitScreen } from "./gemini-limit-screen.ts";
+import { geminiLimitMenu, geminiScreenCovered, saveGeminiLimitScreen } from "./gemini-limit-screen.ts";
 import type { ModelCatalogReader } from "./models.ts";
 import { josa } from "./roles.ts";
 import { CoreError } from "./runner/core-client.ts";
@@ -415,7 +415,10 @@ export class UsageSwitch {
     }).catch(error => console.warn("Gemini 사용 한도 초기화 시각을 읽지 못했습니다:", (error as Error).message));
   }
 
-  /** 0.5.0: 한도 뒤에 입력칸을 가린 창이 떴는가. 창의 생김새를 모르므로 키는 보내지 않고, 화면을 가려서 저장하고 카드에 할 일을 적는다. */
+  /**
+   * 0.5.0: 한도 뒤에 입력칸을 가린 창이 떴는가. 모르는 창이면 키를 보내지 않고, 화면을 가려서 저장하고 카드에 할 일을 적는다.
+   * 0.5.1: 아는 한도 메뉴는 그대로 둔다. 모델·AI 를 바꾸거나, 재우거나, 이어 가거나, 글을 넣을 때 서버가 닫는다(core.ts closeLimitMenu).
+   */
   private async watchLimitScreen(member: Member): Promise<void> {
     try {
       for (const wait of this.limitScreenWaits) {
@@ -423,6 +426,7 @@ export class UsageSwitch {
         const current = this.port.closed() ? null : this.store.getMember(member.id);
         if (!current?.paneId || current.paneId !== member.paneId || !this.port.apiRecovery().usageLimited(member.id)) return;
         const screen = await this.port.runnerFor(current)?.screen(this.port.runnerMember(current, this.store.requireProject(current.projectId))) ?? "";
+        if (geminiLimitMenu(screen)) return;
         if (!geminiScreenCovered(screen)) continue;
         saveGeminiLimitScreen(this.config.home, screen);
         this.port.apiRecovery().noteFailure(member.id, this.store.renderText(textRef("card.usage_limit.press_esc")));

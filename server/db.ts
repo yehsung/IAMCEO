@@ -891,6 +891,16 @@ export function ensureToolPermissionColumn(db: Database): void {
 }
 
 /**
+ * 큰 영상 올리기: 영상에서 뽑은 장면 그림(attachments.scenes_json, store.ts 의 StoredScenes).
+ * 색인과 같은 까닭으로 MIGRATIONS 에 넣지 않는다: 판 번호를 올리면 이전 판 서버가 이 DB 를 열지 못한다. 열을 더하기만 한다.
+ * 실패하면 서버가 뜨지 않는다: 첨부를 만들 때 이 열을 늘 쓴다.
+ */
+export function ensureAttachmentScenesColumn(db: Database): void {
+  const columns = db.query<{ name: string }, []>("PRAGMA table_info(attachments)").all();
+  if (!columns.some(c => c.name === "scenes_json")) db.exec("ALTER TABLE attachments ADD COLUMN scenes_json TEXT");
+}
+
+/**
  * T(F6): 사용량 보기. 팀장별·날짜별로 모은 CLI 보고값(usage_daily), 세션마다 마지막으로 본 누적값(usage_sessions, 다음 증가분을 셀 기준),
  * 계정 한도의 마지막 사용률(usage_limits). 모으고 읽는 것은 server/usage.ts 가 한다.
  * 색인과 같은 까닭으로 MIGRATIONS 에 넣지 않는다: 판 번호를 올리면 이전 판 서버가 이 DB 를 열지 못한다. 이전 판은 이 표들을 모른 채 지나간다.
@@ -1599,6 +1609,8 @@ function openDatabase(path: string): Database {
     ensureDeliveryVerdicts(db);
     // K: 도구 승인 카드 열. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureToolPermissionColumn(db);
+    // 큰 영상 올리기: 영상의 장면 그림 열. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
+    ensureAttachmentScenesColumn(db);
     // T: 사용량 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureUsageTables(db);
     // Y: 서버가 만든 글의 코드·값. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).

@@ -899,7 +899,15 @@ export interface WorkItem {
 }
 
 export type MessageKind = "완료" | "진행" | "질문" | "막힘" | "알림" | "답변" | "지시" | "직접" | "나" | "시스템";
-export interface Attachment { id: string; name: string; mime: string; size: number; url: string; path: string; isImage: boolean }
+export interface Attachment {
+  id: string; name: string; mime: string; size: number; url: string; path: string; isImage: boolean;
+  /** 영상에서 뽑은 장면 그림. 영상 파일을 열지 못하는 AI 가 대신 본다. 화면은 그리지 않아도 된다(없으면: 영상이 아니거나 옛 앱이 올렸다). */
+  scenes?: AttachmentScenes;
+}
+/** seconds 영상 길이, count 뽑은 장면 수, sheets 장면을 시각과 함께 모아 그린 그림(JPEG). */
+export interface AttachmentScenes { seconds: number; count: number; sheets: Attachment[] }
+/** 큰 영상 올리기(capabilities.videoUploads, /api/uploads/video): offset 까지 받았다. 다음 조각은 거기서부터 partBytes 까지. */
+export interface VideoUploadStatus { id: string; offset: number; size: number; partBytes: number }
 export interface Message {
   id: string;
   projectId: string;

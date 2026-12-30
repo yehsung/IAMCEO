@@ -110,7 +110,14 @@ function humanSize(bytes: number): string {
 
 /** 경로와 형식은 바깥에서 온 값이 섞인다. 한 줄이어야 줄을 끊어 접두어를 지어내지 못한다. */
 export function attachmentLines(attachments: Attachment[]): string[] {
-  return attachments.map((a) => `첨부: ${normalizeSpace(a.path)} (${normalizeSpace(a.mime)}, ${humanSize(a.size)})`);
+  return attachments.flatMap((a) => [`첨부: ${normalizeSpace(a.path)} (${normalizeSpace(a.mime)}, ${humanSize(a.size)})`, ...sceneLines(a)]);
+}
+
+/** 영상 바로 아래 한 줄. 영상을 그대로 읽지 못하는 AI 도 내용을 보게, 앱이 뽑은 장면 그림의 자리와 읽는 법을 알린다. */
+function sceneLines({ scenes }: Attachment): string[] {
+  if (!scenes?.sheets.length) return [];
+  const total = Math.round(scenes.seconds), clock = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  return [`영상 장면: ${scenes.sheets.map(sheet => normalizeSpace(sheet.path)).join(", ")} (길이 ${clock} 에서 고르게 뽑은 ${scenes.count}장면, 칸에 적힌 것은 영상 속 시각. 영상 파일을 바로 보지 못하면 이 그림을 연다. 소리와 장면 사이의 움직임은 없다)`];
 }
 
 /** secretary 는 비서 모드가 켜진 프로젝트의 글인가(guardLines). 모드가 꺼진 프로젝트는 0.2.14 와 글자까지 같다. */

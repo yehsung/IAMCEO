@@ -197,7 +197,11 @@ function cloneSupported(home: string, directory: string): boolean {
  * digest is then read from the copy itself. Elsewhere it is a plain byte copy, hashed as it is written, as before.
  */
 export function backupFile(source: string, destination?: string): Digest {
-  if (!destination) return runTaskHere({ op: "digest", path: source }) as Digest;
+  return destination ? drain(backupFileSteps(source, destination)) : runTaskHere({ op: "digest", path: source }) as Digest;
+}
+
+/** The same copy with yield points: a large file (videos up to 1 GB) is hashed by the worker, or copied in slices, so it never holds the server thread. */
+function* backupFileSteps(source: string, destination: string): Steps<Digest> {
   const input = openSync(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let output: number | undefined;
   try {
@@ -207,7 +211,7 @@ export function backupFile(source: string, destination?: string): Digest {
       copyFileSync(source, destination, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE);
     } catch (error) {
       if (!CLONE_UNSUPPORTED.has(String((error as { code?: unknown }).code))) throw error;
-      return copyBytes(input, before, destination);
+      return yield* copyBytes(input, before, destination);
     }
     // copyFileSync follows a link: the name must still be the file we opened and checked.
     const named = lstatSync(source);
@@ -216,7 +220,7 @@ export function backupFile(source: string, destination?: string): Digest {
     const copy = fstatSync(output);
     if (!copy.isFile() || copy.nlink !== 1) throw new Error("Backup copy must be a regular file");
     fchmodSync(output, 0o600);
-    const digest = runTaskHere({ op: "digest", path: destination }) as Digest;
+    const digest = copy.size >= WORKER_DIGEST_BYTES ? yield* task<Digest>({ op: "digest", path: destination }) : runTaskHere({ op: "digest", path: destination }) as Digest;
     const after = fstatSync(input);
     if (digest.size !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) throw new Error("Backup input changed during copy");
     fsyncSync(output);
@@ -228,7 +232,7 @@ export function backupFile(source: string, destination?: string): Digest {
 }
 
 /** The byte copy used where cloning is unavailable (the copy as it was before clones). The caller owns and closes `input`. */
-function copyBytes(input: number, before: ReturnType<typeof fstatSync>, destination: string): Digest {
+function* copyBytes(input: number, before: ReturnType<typeof fstatSync>, destination: string): Steps<Digest> {
   const output = openSync(destination, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
     const hash = createHash("sha256");
@@ -243,6 +247,7 @@ function copyBytes(input: number, before: ReturnType<typeof fstatSync>, destinat
         offset += written;
       }
       size += count;
+      if (size % WORKER_DIGEST_BYTES === 0) yield;
     }
     const after = fstatSync(input);
     if (size !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) throw new Error("Backup input changed during copy");
@@ -530,7 +535,7 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
         if (!owner) throw new Error("Backup attachment escapes uploads");
         const live = join(home, relative(owner, row.path)), path = `attachments/${index}.bin`;
         let copied: Digest | null = null;
-        try { copied = backupFile(backupPath(join(home, "uploads"), live), join(stage, path)); }
+        try { copied = yield* backupFileSteps(backupPath(join(home, "uploads"), live), join(stage, path)); }
         catch (error) {
           // 파일이 없는 것만 넘어간다. 링크·권한·디스크 오류는 예전처럼 백업의 실패로 알린다.
           if (!["ENOENT", "ENOTDIR"].includes((error as { code?: string }).code ?? "") || existsSync(live)) throw error;

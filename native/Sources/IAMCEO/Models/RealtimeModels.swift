@@ -162,6 +162,8 @@ struct CapabilityFlags: Codable, Sendable {
     var videoUploads: Bool? = nil
     /// 0.5.1: 대화의 한 글에 답장할 수 있는 서버(SendMessageRequest.replyToMessageId, Message.quote).
     var messageReplies: Bool? = nil
+    /// 0.5.1: 시킨 일마다의 막힘·보류·단계를 싣는 서버(RequestTask.step·blocked·hold, OwnerRequestSummary.lines).
+    var requestHolds: Bool? = nil
     /// 0.4.0: 모든 프로젝트에 비서가 있는 서버. 비서를 켜고 끄는 일이 없다.
     var secretaryAlways: Bool? = nil
     var worktreesAlways: Bool? = nil
@@ -211,6 +213,8 @@ struct ServerFeatures: Sendable, Equatable {
     var videoUploads = false
     /// 한 글에 답장하기. 꺼졌으면 메뉴와 띠가 없다(옛 서버는 모르는 칸을 말없이 버린다).
     var messageReplies = false
+    /// 시킨 일마다의 막힘·보류·단계. 꺼졌으면 일의 '봤음'을 적지 않고 아잉이 아래 줄도 예전 규칙으로 센다.
+    var requestHolds = false
     /// 팀장마다 작업 폴더를 저절로 나눈다. 옛 서버면 설정 창과 팀장 상세의 상태 글이 없다.
     var worktreesAlways = false
     /// 한도가 찬 비서를 다른 AI 로 바꾸고 되돌린다. 꺼졌으면 스위치와 표시가 모두 없다.
@@ -228,6 +232,7 @@ extension ServerFeatures {
                   recall: flags?.recall == true, projectMemory: flags?.projectMemory == true,
                   siteLogin: flags?.siteLogin == true, siteLoginView: flags?.siteLoginView == true, webBrowserChoice: flags?.webBrowserChoice == true,
                   githubConnect: flags?.githubConnect == true, videoUploads: flags?.videoUploads == true, messageReplies: flags?.messageReplies == true,
+                  requestHolds: flags?.requestHolds == true,
                   worktreesAlways: flags?.worktreesAlways == true,
                   secretaryAutoSwitch: flags?.secretaryAutoSwitch == true,
                   requestSteps: flags?.requestSteps == true)

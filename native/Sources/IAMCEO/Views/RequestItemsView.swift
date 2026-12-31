@@ -190,24 +190,26 @@ struct RequestItemsList: View {
     @Environment(\.sidePanel) private var side
     /// 요청판의 펼친 줄 안이면 '시키신 일' 머리를 붙인다(시트는 제목이 이미 말한다).
     var titled = true
-    /// 진행 중 목록에서 펼친 요청의 일 줄. 목록이 오기 전에 대신 보이고(비었으면 '불러오는 중'), 온 뒤에는 누가 하는 중인지와 목록에 없는 일을 여기서 더한다:
-    /// 접힌 줄과 펼친 줄이 다른 말을 하지 않는다. 다른 화면은 주지 않는다.
-    var waiting: [RequestTaskRow] = []
+    /// 요청판에서 여럿 시킨 요청의 줄을 펼쳤을 때, 그 요청의 모든 일. 목록이 오기 전에 대신 보이고(비었으면 '불러오는 중'), 온 뒤에는 상태와 목록에 없는 일을 여기서 더한다:
+    /// 목록의 줄과 펼친 내용이 다른 말을 하지 않는다. 다른 화면은 주지 않는다.
+    var tasks: [RequestBoardLine] = []
+    /// 펼친 줄의 일. 하신 말과 결과가 맨 앞에 오고, 나머지는 '함께 시킨 일' 아래에 둔다.
+    var own: String? = nil
     @State private var panel = RequestItemsPanel()
     @State private var retry = 0
 
     var body: some View {
         Group {
             if let result = panel.result {
-                RequestItemsContent(result: result.adding(waiting), titled: titled, doing: waiting.doers, unsorted: waiting.contains(where: \.isRest), fileTitle: { store.file(id: $0)?.title }) { go($0) }
+                RequestItemsContent(result: result.adding(tasks.compactMap(\.task)), titled: titled, tasks: tasks, own: own, fileTitle: { store.file(id: $0)?.title }) { go($0) }
             } else if let error = panel.error {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !waiting.isEmpty { waitingRows }
+                    if !tasks.isEmpty { waiting }
                     InlineNotice(tone: .attention, title: RequestItemsText.loadFailed, detail: error, actionTitle: String(localized: "다시 시도"),
                                  action: { retry += 1 }, wrapsAction: true)
                 }
-            } else if !waiting.isEmpty {
-                waitingRows
+            } else if !tasks.isEmpty {
+                waiting
             } else if store.connectionStatus != .connected {
                 Text("연결되면 불러옵니다").font(CEFont.secondary).foregroundStyle(CE.ink2).frame(minHeight: 28)
             } else {
@@ -226,11 +228,7 @@ struct RequestItemsList: View {
         }
     }
 
-    private var waitingRows: some View {
-        RequestTaskRows(rows: waiting, full: true) { EmptyView() }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(waiting.map(RequestTaskText.spoken).joined(separator: ". "))
-    }
+    private var waiting: some View { RequestTaskRows(rows: tasks.filter { $0.id != own }) }
 
     private func go(_ target: RequestItemsTarget) {
         router.leaveRequestItems()
@@ -249,10 +247,10 @@ enum RequestItemsTarget: Equatable { case message(String), decision(String), fil
 struct RequestItemsContent: View {
     let result: RequestItemsResult
     var titled = true
-    /// 지금 하는 일의 id 와 하는 이. 비어 있으면 전과 같다.
-    var doing: [String: String] = [:]
-    /// 아직 일로 나누지 않은 말이 남았다.
-    var unsorted = false
+    /// 요청판에서 펼친 요청의 모든 일. 답이 없는 일의 상태를 여기서 읽는다. 비어 있으면 전과 같다.
+    var tasks: [RequestBoardLine] = []
+    /// 펼친 줄의 일. 이름은 줄에 이미 있어 하신 말과 결과만 맨 앞에 둔다.
+    var own: String? = nil
     var fileTitle: (String) -> String? = { _ in nil }
     let onGo: (RequestItemsTarget) -> Void
     @State private var opened: Set<String> = []
@@ -270,9 +268,11 @@ struct RequestItemsContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: isMac ? 12 : 16) {
+            if let item = result.items.first(where: { $0.id == own }), hasWords(item) {
+                VStack(alignment: .leading, spacing: isMac ? 4 : 5) { words(item) }.layoutProbe("request.item.\(item.id)")
+            }
             head
-            ForEach(result.items) { row($0) }
-            if unsorted { Text(RequestTaskText.rest).font(plain).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true) }
+            ForEach(result.items.filter { $0.id != own }) { row($0) }
             if !result.skipped.isEmpty { skipped }
             if !result.texts.isEmpty { comparison }
         }
@@ -280,15 +280,15 @@ struct RequestItemsContent: View {
     }
 
     @ViewBuilder private var head: some View {
-        let total = result.items.count
-        let count = total > 1 ? RequestItemsText.count(total: total, done: result.doneCount) : nil
+        let total = result.items.count, titled = titled || !tasks.isEmpty
+        let count = tasks.isEmpty && total > 1 ? RequestItemsText.count(total: total, done: result.doneCount) : nil
         if titled || count != nil {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if titled { Text(RequestItemsText.title).font(small.weight(isMac ? .semibold : .regular)).foregroundStyle(isMac ? CE.ink3 : CE.ink2) }
+                if titled { Text(tasks.isEmpty ? RequestItemsText.title : RequestTaskText.together).font(small.weight(isMac ? .semibold : .regular)).foregroundStyle(isMac ? CE.ink3 : CE.ink2) }
                 if let count { Text(count).font(small).monospacedDigit().foregroundStyle(CE.ink2) }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([titled ? RequestItemsText.title : nil, count == nil ? nil : RequestItemsText.spokenCount(total: total, done: result.doneCount)]
+            .accessibilityLabel([titled ? tasks.isEmpty ? RequestItemsText.title : RequestTaskText.together : nil, count == nil ? nil : RequestItemsText.spokenCount(total: total, done: result.doneCount)]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
         }
@@ -298,7 +298,7 @@ struct RequestItemsContent: View {
 
     private func row(_ item: RequestItem) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: isMac ? 7 : 9) {
-            stateIcon(item.state, doing: who(item) != nil)
+            stateIcon(item)
             VStack(alignment: .leading, spacing: isMac ? 4 : 5) {
                 VStack(alignment: .leading, spacing: 2) {
                     title(item)
@@ -307,27 +307,38 @@ struct RequestItemsContent: View {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(who(item).map { [RequestItemsText.name(item), RequestTaskText.doing($0)].joined(separator: ", ") } ?? RequestItemsText.accessibility(item))
-                pairs(item)
-                if opened.contains(item.id) || (item.quote ?? "").isEmpty, let source = item.source {
-                    link(RequestItemsText.toOriginal) {
-                        switch source {
-                        case .message(let id): onGo(.message(id))
-                        case .decision(let id): onGo(.decision(id))
-                        }
-                    }
-                }
+                .accessibilityLabel(open(item).map { [RequestItemsText.name(item), RequestTaskText.state($0)].joined(separator: ", ") } ?? RequestItemsText.accessibility(item))
+                words(item)
             }
         }
         .layoutProbe("request.item.\(item.id)")
     }
 
-    private func who(_ item: RequestItem) -> String? { item.state == .open ? doing[item.id] : nil }
+    /// 하신 말과 결과, 원문으로 가기.
+    @ViewBuilder private func words(_ item: RequestItem) -> some View {
+        pairs(item)
+        if opened.contains(item.id) || (item.quote ?? "").isEmpty, let source = item.source {
+            link(RequestItemsText.toOriginal) {
+                switch source {
+                case .message(let id): onGo(.message(id))
+                case .decision(let id): onGo(.decision(id))
+                }
+            }
+        }
+    }
+    private func hasWords(_ item: RequestItem) -> Bool {
+        !(item.quote ?? "").isEmpty || item.source != nil || item.refFileId != nil || RequestItemsText.resultText(item) != nil
+    }
+
+    /// 답이 없는 일이면 목록의 줄. 막힘·보류·하는 중은 줄만 안다.
+    private func open(_ item: RequestItem) -> RequestBoardLine? {
+        [.open, .unknown].contains(item.state) ? tasks.first { $0.id == item.id } : nil
+    }
 
     /// 이름과 상태. 한 줄에 다 들어가면 상태를 오른쪽 끝에, 아니면 이름 아래에.
     private func title(_ item: RequestItem) -> some View {
         let name = Text(RequestItemsText.name(item)).font(isMac ? CEFont.secondary.weight(.semibold) : CEFont.rowTitle).foregroundStyle(CE.ink)
-        let state = Text(who(item).map(RequestTaskText.doing) ?? RequestItemsText.stateLine(item)).font(small).foregroundStyle(stateColor(item.state))
+        let state = Text(open(item).map(RequestTaskText.state) ?? RequestItemsText.stateLine(item)).font(small).foregroundStyle(stateColor(item.state))
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 10) { name.lineLimit(1); Spacer(minLength: 0); state.lineLimit(1) }
             VStack(alignment: .leading, spacing: 2) {
@@ -422,14 +433,21 @@ struct RequestItemsContent: View {
             .buttonStyle(.plain)
     }
 
-    private func stateIcon(_ state: RequestItemState, doing: Bool) -> some View {
-        let name = switch state {
-        case .done: "checkmark.circle.fill"
-        case .answered: "text.bubble.fill"
-        case .notDone: "xmark.circle.fill"
-        case .open, .unknown: doing ? "circle.lefthalf.filled" : "circle"
+    private func stateIcon(_ item: RequestItem) -> some View {
+        let (name, color): (String, Color) = switch open(item)?.status {
+        case .doing?: ("circle.lefthalf.filled", CE.live)
+        case .blocked?: ("exclamationmark.circle.fill", CE.danger)
+        case .held?: ("pause.circle", CE.warn)
+        case .cancelled?: ("minus.circle", CE.ink3)
+        default:
+            switch item.state {
+            case .done: ("checkmark.circle.fill", iconColor(item.state))
+            case .answered: ("text.bubble.fill", iconColor(item.state))
+            case .notDone: ("xmark.circle.fill", iconColor(item.state))
+            case .open, .unknown: ("circle", iconColor(item.state))
+            }
         }
-        return Image(systemName: name).font(isMac ? CEFont.secondary : CEFont.rowTitle).foregroundStyle(doing ? CE.live : iconColor(state))
+        return Image(systemName: name).font(isMac ? CEFont.secondary : CEFont.rowTitle).foregroundStyle(color)
             .frame(minWidth: isMac ? 15 : 18).accessibilityHidden(true)
     }
     private func iconColor(_ state: RequestItemState) -> Color {

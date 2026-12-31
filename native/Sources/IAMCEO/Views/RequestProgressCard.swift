@@ -398,7 +398,7 @@ struct RequestCardFeed: ViewModifier {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
             }
-            await store.requestBoard.sync(store.api, projectID: project, key: key)
+            await store.requestBoard.sync(store.api, projectID: project, key: key, holds: store.serverFeatures.requestHolds)
         }
     }
 }

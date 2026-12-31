@@ -1,8 +1,8 @@
 import Foundation
 
-// 0.5.1 대표가 한 번에 시킨 여러 일을 하나씩 보이는 줄. 서버 shared/types.ts 의 RequestTask·OwnerRequest.tasks 와 같은 모양이다.
-// 진행 중 목록과 아잉이 아래 줄만 읽는다. 요청 하나에 일이 둘 이상일 때만 온다. 없으면(일이 하나, 옛 서버) 전과 같다.
-// 화면 글자는 Views/RequestTaskRows.swift 의 RequestTaskText 가 갖는다. 여기는 해석과 계산만 둔다.
+// 0.5.1 대표가 시킨 일을 하나씩 보이는 줄. 서버 shared/types.ts 의 RequestTask·RequestBlock·RequestHold 와 같은 모양이다.
+// 요청 하나에 일이 둘 이상일 때만 tasks 가 온다. 없으면(일이 하나, 옛 서버) 요청 자체가 일 하나다.
+// 목록, 절의 수, 아잉이 아래 줄, 읽어 주기가 모두 RequestBoardLine 하나를 읽는다. 화면 글자는 Views/RequestTaskRows.swift 의 RequestTaskText 가 갖는다.
 
 private struct TaskKey: CodingKey {
     var stringValue: String
@@ -10,6 +10,54 @@ private struct TaskKey: CodingKey {
     init(_ value: String) { stringValue = value }
     init?(stringValue: String) { self.stringValue = stringValue }
     init?(intValue: Int) { return nil }
+}
+
+/// 막혔다는 보고 하나(서버 RequestBlock).
+struct RequestBlock: Codable, Sendable, Equatable {
+    var why = ""
+    var at = ""
+    var messageId: String? = nil
+    /// 막혔다고 한 이의 화면 이름. PM 이면 'PM'.
+    var by: String? = nil
+    /// looseBlocks 에만: 이 중 하나가 막혔다. 어느 일인지 전혀 모르면 비어 있다.
+    var taskIds: [String] = []
+}
+extension RequestBlock {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: TaskKey.self)
+        why = c.lenient(String.self, forKey: TaskKey("why")) ?? ""
+        at = c.lenient(String.self, forKey: TaskKey("at")) ?? ""
+        messageId = c.lenient(String.self, forKey: TaskKey("messageId"))
+        by = c.lenient(String.self, forKey: TaskKey("by"))
+        taskIds = c.lenientArray(String.self, forKey: TaskKey("taskIds")) ?? []
+    }
+}
+
+/// 나중에 하기로 했거나 때를 기다리는 까닭(서버 RequestHold).
+struct RequestHold: Codable, Sendable, Equatable {
+    enum By: String, Codable, Sendable { case owner, after, until, wait }
+    /// 모르는 값은 wait 로 본다.
+    var by: By = .wait
+    /// 이유 한 줄.
+    var text: String? = nil
+    /// 앞사람의 이름.
+    var after: String? = nil
+    /// ISO 시각 또는 YYYY-MM-DD.
+    var until: String? = nil
+    var since = ""
+    /// 막힌 채 보류했으면 그 막힘.
+    var blocked: RequestBlock? = nil
+}
+extension RequestHold {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: TaskKey.self)
+        by = c.lenient(By.self, forKey: TaskKey("by")) ?? .wait
+        text = c.lenient(String.self, forKey: TaskKey("text"))
+        after = c.lenient(String.self, forKey: TaskKey("after"))
+        until = c.lenient(String.self, forKey: TaskKey("until"))
+        since = c.lenient(String.self, forKey: TaskKey("since")) ?? ""
+        blocked = c.lenient(RequestBlock.self, forKey: TaskKey("blocked"))
+    }
 }
 
 /// 시킨 일 하나(서버 RequestTask).
@@ -20,12 +68,28 @@ struct RequestTask: Codable, Sendable, Equatable, Identifiable {
     var n = 0
     /// 짧은 이름.
     var text = ""
-    /// 모르는 값은 unknown('아직'으로 그린다: 끝났다고 말하지 않는다).
+    /// 모르는 값은 unknown(끝났다고 말하지 않는다).
     var state: RequestItemState = .unknown
     /// 지금 도는 턴이 이 일을 들고 있는 직원. 그 직원이 지금 일하는지는 앱이 명부로 한 번 더 본다.
     var doing: [Doer] = []
     /// 못 한 까닭 한 줄.
     var why: String? = nil
+    /// 처음 시킨 때. 보류를 풀고 다시 시작한 일은 그때.
+    var askedAt: String? = nil
+    /// 답이 적힌 때.
+    var endedAt: String? = nil
+    /// 답 없는 일의 단계. 모르는 값은 unknown('진행 중'으로 그린다).
+    var step: OwnerRequestStage? = nil
+    /// 맡은 직원. 누구의 일인지 모르면 비어 있다.
+    var members: [Doer] = []
+    /// 결과 한 줄.
+    var note: String? = nil
+    /// 그 답을 적은 보고 글.
+    var reportMessageId: String? = nil
+    /// 취소로 닫혔다.
+    var cancelled = false
+    var blocked: RequestBlock? = nil
+    var hold: RequestHold? = nil
 }
 extension RequestTask.Doer {
     init(from decoder: Decoder) throws {
@@ -43,6 +107,15 @@ extension RequestTask {
         state = c.lenient(RequestItemState.self, forKey: TaskKey("state")) ?? .unknown
         doing = c.lenientArray(Doer.self, forKey: TaskKey("doing")) ?? []
         why = c.lenient(String.self, forKey: TaskKey("why"))
+        askedAt = c.lenient(String.self, forKey: TaskKey("askedAt"))
+        endedAt = c.lenient(String.self, forKey: TaskKey("endedAt"))
+        step = c.lenient(OwnerRequestStage.self, forKey: TaskKey("step")).map { [.received, .accepted, .assigned, .inProgress, .reported].contains($0) ? $0 : .unknown }
+        members = c.lenientArray(Doer.self, forKey: TaskKey("members")) ?? []
+        note = c.lenient(String.self, forKey: TaskKey("note"))
+        reportMessageId = c.lenient(String.self, forKey: TaskKey("reportMessageId"))
+        cancelled = c.lenient(Bool.self, forKey: TaskKey("cancelled")) ?? false
+        blocked = c.lenient(RequestBlock.self, forKey: TaskKey("blocked"))
+        hold = c.lenient(RequestHold.self, forKey: TaskKey("hold"))
     }
 
     /// 받은 목록을 시킨 차례로. 둘이 안 되면 없는 것과 같다.
@@ -50,178 +123,241 @@ extension RequestTask {
         guard let tasks, tasks.count > 1 else { return nil }
         return tasks.sorted { ($0.n, $0.id) < ($1.n, $1.id) }
     }
+    /// 아직 답이 없다.
     var isLeft: Bool { !state.isDone && state != .notDone }
 }
 
-/// 화면에 그릴 줄 하나.
-struct RequestTaskRow: Identifiable, Equatable, Sendable {
-    enum State: Equatable, Sendable {
-        case waiting
-        /// 맡은 이의 이름('결제 화면', 둘이면 '결제 화면 외 1').
-        case doing(String)
-        case done
-        /// 까닭. 모르면 nil.
-        case failed(String?)
+// MARK: - 목록의 줄
+
+/// 목록의 한 칸. 시킨 일 하나마다 하나이고, 나누지 않은 요청이면 요청이 곧 일이다.
+struct RequestBoardLine: Identifiable, Equatable, Sendable {
+    /// 화면에 놓는 차례 그대로다.
+    enum Section: Int, CaseIterable, Sendable {
+        case fresh, blocked, held, going, finished
+        /// 끝난 일이 가는 두 절.
+        var isEnded: Bool { self == .fresh || self == .finished }
     }
+    enum Part: Equatable, Sendable {
+        /// 나누지 않은 요청.
+        case whole
+        case task(RequestTask)
+        /// 다 답했는데 아직 일로 나누지 않은 말이 남았다.
+        case rest
+        /// 막혔다는 보고는 있는데 어느 일인지 모른다.
+        case loose(RequestBlock)
+    }
+    enum Status: Equatable, Sendable {
+        /// 넘김·PM 확인·배정·진행 중·마무리 중.
+        case step(OwnerRequestStage)
+        /// 서버가 '들고 있다'고 하고 그 직원이 지금 일한다.
+        case doing
+        case blocked, failed, held, done
+        /// PM 이 끝냈는데 이 일의 답은 없다. 뒤의 것은 PM 의 말도 없다.
+        case toldDone, unconfirmed
+        case cancelled
+    }
+
+    /// 일의 id. 나누지 않은 요청은 요청의 id. '봤음'과 펼침이 이것으로 남는다.
     let id: String
-    let name: String
-    var state: State
-    /// 보는 동안 '하는 중'이었던 남은 일. 그 직원이 쉬어도 접힌 쪽으로 숨지 않는다(carry 가 정한다).
-    var pinned = false
+    let request: OwnerRequest
+    let part: Part
+    var section: Section
+    var status: Status
+    /// 이 일을 하고 있는 이의 이름. 보류한 일이면 아직 멈추지 않은 이.
+    var doers: [String] = []
+    /// 하는 이가 하나이고 그 직원이 하는 일이 이것 하나면 그 id. 적어 둔 '지금 하는 일'이 이 일의 것이라고 볼 수 있을 때만 있다.
+    var solo: String? = nil
+    /// 오른쪽 시간이 세기 시작하는 때(끝난 일은 끝난 때).
+    var since = ""
+    /// 같은 요청의 막힘 줄이 이것 하나다. 요청의 막힘을 푸는 단추를 이 줄에 붙여도 된다.
+    var onlyBlock = false
 
-    /// 아직 일로 나누지 않은 말이 남았다는 줄. 다 끝난 것처럼 읽히지 않게 일 줄과 함께 둔다.
-    static let restID = "rest"
-    var isRest: Bool { id == Self.restID }
+    var task: RequestTask? { if case .task(let task) = part { task } else { nil } }
+    var looseBlock: RequestBlock? { if case .loose(let block) = part { block } else { nil } }
+    /// 일이 여럿인 요청의 줄인가.
+    var isPart: Bool { part != .whole }
+    var hold: RequestHold? { section != .held ? nil : task?.hold ?? (isPart ? nil : request.hold) }
+}
 
-    /// 접을 때의 차례: 못 함 → 남은 일(하는 중과 아직) → 끝. 하는 중과 아직을 나누면 직원이 쉴 때마다 줄이 오르내린다.
-    fileprivate var rank: Int {
-        switch state { case .failed: 0; case .doing, .waiting: 1; case .done: 2 }
+extension RequestBoardLine {
+    /// 목록의 모든 줄을 절의 차례대로. `crew`: 지금 일하는 직원의 id 와 화면 이름(AppStore.taskCrew). `seen`: 이 기기에서 본 일(RequestSeen). nil 이면 끝난 일을 모두 본 것으로 친다.
+    static func lines(_ list: OwnerRequestList, crew: [String: String] = [:], seen: Set<String>? = nil) -> [RequestBoardLine] {
+        let requests = list.open + list.closed, load = workload(requests)
+        return requests.flatMap { of($0, crew: crew, seen: seen, load: load) }.enumerated().sorted { a, b in
+            let one = a.element, two = b.element
+            guard one.section == two.section else { return one.section.rawValue < two.section.rawValue }
+            let first = one.section == .going ? one.request.createdAt : one.since, second = two.section == .going ? two.request.createdAt : two.since
+            // 막힘만 오래된 것부터. 때가 같으면 받은 차례(한 요청 안에서는 시킨 차례).
+            return first == second ? a.offset < b.offset : one.section == .blocked ? first < second : first > second
+        }.map(\.element)
     }
-    fileprivate var isLeft: Bool { rank == 1 }
 
-    /// 보이던 '하는 중' 줄은 끝나거나 못 할 때까지 숨기지 않는다. 읽는 도중에 줄이 접힌 쪽으로 들어가지 않는다.
-    static func carry(_ rows: [RequestTaskRow], after shown: [RequestTaskRow]) -> [RequestTaskRow] {
-        let visible = RequestTaskFold.split(shown).shown
-        return rows.map { row in
-            var next = row
-            next.pinned = row.isLeft && !row.isRest && visible.contains { before in
-                guard before.id == row.id else { return false }
-                if case .doing = before.state { return true }
-                return before.pinned
+    /// 한 요청의 줄. 시킨 차례다.
+    static func of(_ request: OwnerRequest, crew: [String: String] = [:], seen: Set<String>? = nil, load: [String: Int] = [:]) -> [RequestBoardLine] {
+        let closed = request.stage.isClosed
+        func ended(_ id: String) -> Section {
+            guard let seen, !seen.contains(id), !(closed && seen.contains(request.id)) else { return .finished }
+            return .fresh
+        }
+        guard let tasks = request.tasks else { return [whole(request, ended: ended(request.id))] }
+        var out = tasks.map { task in
+            let (section, status) = place(task, in: request, ended: ended(task.id))
+            var line = RequestBoardLine(id: task.id, request: request, part: .task(task), section: section, status: status)
+            let who = section == .going || section == .held ? task.doing.filter { crew[$0.id] != nil } : []
+            line.doers = who.compactMap { crew[$0.id] }
+            if section == .going, !who.isEmpty {
+                line.status = .doing
+                if who.count == 1, load[who[0].id, default: 0] <= 1 { line.solo = who[0].id }
             }
-            return next
+            let since: String? = switch status {
+            case .blocked: task.blocked?.at
+            case .failed: section == .blocked ? task.blocked?.at ?? task.endedAt : task.endedAt ?? request.closedAt
+            case .held: task.hold?.since
+            case .done: task.endedAt ?? request.closedAt
+            case .toldDone, .unconfirmed, .cancelled: request.closedAt ?? task.endedAt
+            case .step, .doing: task.askedAt
+            }
+            line.since = since ?? (section.isEnded ? request.stageAt : request.createdAt)
+            return line
+        }
+        guard !closed else { return out }
+        if request.tasksRest > 0, !tasks.contains(where: \.isLeft) {
+            out.append(RequestBoardLine(id: "\(request.id):rest", request: request, part: .rest, section: .going, status: .step(.inProgress), since: request.createdAt))
+        }
+        out += request.looseBlocks.map { block in
+            RequestBoardLine(id: "\(request.id):block:\(block.messageId ?? block.at)", request: request, part: .loose(block), section: .blocked, status: .blocked, since: block.at)
+        }
+        if let only = out.firstIndex(where: { $0.section == .blocked }), only == out.lastIndex(where: { $0.section == .blocked }) { out[only].onlyBlock = true }
+        return out
+    }
+
+    private static func whole(_ request: OwnerRequest, ended: Section) -> RequestBoardLine {
+        var line = RequestBoardLine(id: request.id, request: request, part: .whole, section: .going, status: .step(request.stage), since: request.askedAt ?? request.createdAt)
+        if request.stage.isClosed {
+            line.section = request.stage == .dropped ? .finished : ended
+            line.status = request.stage == .dropped ? .cancelled : .done
+            line.since = request.closedAt ?? request.stageAt
+        } else if let hold = request.hold {
+            line.section = .held; line.status = .held; line.since = hold.since
+        } else if request.stage.isBlocked {
+            line.section = .blocked; line.status = .blocked; line.since = request.stageAt; line.onlyBlock = true
+        }
+        return line
+    }
+
+    /// 어느 절인가. 서버가 정한 것을 차례대로 놓기만 한다.
+    private static func place(_ task: RequestTask, in request: OwnerRequest, ended: Section) -> (Section, Status) {
+        // 취소한 요청에서 답을 받지 못한 일은 서버가 표시를 빠뜨려도 하는 중이 아니다.
+        if task.cancelled || (request.stage == .dropped && task.isLeft) { return (.finished, .cancelled) }
+        if request.stage.isClosed {
+            if task.state == .notDone { return (ended, .failed) }
+            return (ended, task.state.isDone ? .done : RequestBoardText.closeText(request) == nil ? .unconfirmed : .toldDone)
+        }
+        if task.blocked != nil || (task.state == .notDone && task.hold == nil) { return (.blocked, task.state == .notDone ? .failed : .blocked) }
+        if task.hold != nil { return (.held, .held) }
+        if task.state.isDone { return (ended, .done) }
+        return (.going, .step(task.step ?? .unknown))
+    }
+
+    /// 직원마다 지금 들고 있는 일의 수. 하나짜리 요청은 보고하지 않은 지시로 센다(AppStore.doing 과 같다).
+    private static func workload(_ requests: [OwnerRequest]) -> [String: Int] {
+        requests.filter { !$0.stage.isClosed }.reduce(into: [:]) { out, request in
+            if let tasks = request.tasks { for one in tasks.flatMap(\.doing) { out[one.id, default: 0] += 1 } }
+            else { for id in Set(request.links.filter { $0.reportedKind == nil }.map(\.memberId)) { out[id, default: 0] += 1 } }
         }
     }
 
-    /// 직원이 턴과 턴 사이에 잠깐 쉬는 것까지 그리면 둘째 줄이 생겼다 사라지며 목록이 들썩인다. 방금까지 하던 일은 잠깐 그대로 둔다.
-    /// 다른 바뀜(끝, 못 함, 새 일)은 바로 보인다.
-    static func steady(_ rows: [RequestTaskRow], after shown: [RequestTaskRow]) -> [RequestTaskRow] {
-        rows.map { row in
-            guard row.state == .waiting, let before = shown.first(where: { $0.id == row.id }), case .doing = before.state else { return row }
-            var kept = row
-            kept.state = before.state
-            return kept
-        }
-    }
-}
-
-/// 넷까지는 다 보이고, 다섯부터는 남은 일이 먼저 보이게 네 줄로 접는다.
-enum RequestTaskFold {
-    static let limit = 4
-
-    /// `shown` 은 지금 그릴 줄, `hidden` 은 접었을 때 숨는 줄(펼쳐도 그대로라 '접기'를 그릴지 안다). 차례는 접든 펴든 같다.
-    /// 못 한 일, '남은 말' 줄, 보고 있던 하는 중 줄, 앞에 보이지 않은 직원이 하는 일은 넷을 넘어도 숨기지 않는다.
-    static func split(_ rows: [RequestTaskRow], all: Bool = false) -> (shown: [RequestTaskRow], hidden: [RequestTaskRow]) {
-        guard rows.filter({ !$0.isRest }).count > limit else { return (rows, []) }
-        let sorted = rows.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element)
-        var shown: [RequestTaskRow] = [], hidden: [RequestTaskRow] = [], busy: Set<String> = []
-        for (index, row) in sorted.enumerated() {
-            let who: String? = if case .doing(let name) = row.state { name } else { nil }
-            if index < limit || row.rank == 0 || row.isRest || row.pinned || who.map({ !busy.contains($0) }) == true {
-                shown.append(row)
-                if let who { busy.insert(who) }
-            } else { hidden.append(row) }
-        }
-        return (all ? sorted : shown, hidden)
-    }
-}
-
-extension OwnerRequest {
-    /// 진행 중 목록에 그릴 줄. 일이 하나뿐이거나 옛 서버거나 끝난 요청이면 비어 있다. `crew`: 지금 일하는 직원의 id 와 화면 이름(AppStore.taskCrew).
-    func taskRows(crew: [String: String]) -> [RequestTaskRow] {
-        guard let tasks, !stage.isClosed else { return [] }
-        var rows = tasks.map { task in
-            RequestTaskRow(id: task.id, name: RequestItemsText.itemName(task.text), state: task.rowState(crew: crew))
-        }
-        if tasksRest > 0, !tasks.contains(where: \.isLeft) { rows.append(RequestTaskRow(id: RequestTaskRow.restID, name: RequestTaskText.rest, state: .waiting)) }
-        return rows
-    }
-
-    /// 일로 센 셈. 일이 하나뿐이면 nil.
-    var taskCounts: RequestItemCounts? {
-        tasks.map { tasks in
-            RequestItemCounts(total: tasks.count, done: tasks.filter(\.state.isDone).count, notDone: tasks.filter { $0.state == .notDone }.count, open: tasks.filter(\.isLeft).count)
-        }
-    }
-
-    /// 남은 일의 수(아직 + 하는 중). 일이 하나인 요청은 1, 막혔거나 '더 확인할 말이 남았어요' 줄이 있는 요청은 적어도 1. 서버 glanceTasks 의 left 와 같은 규칙이다.
-    var tasksLeft: Int {
-        if stage.isClosed { return 0 }
-        return max(stage.isBlocked || (tasks != nil && tasksRest > 0) ? 1 : 0, taskCounts?.open ?? 1)
-    }
-}
-
-extension [RequestTaskRow] {
-    /// 지금 하는 일의 id 와 하는 이.
-    var doers: [String: String] {
-        reduce(into: [:]) { out, row in if case .doing(let who) = row.state { out[row.id] = who } }
-    }
-}
-
-extension RequestItemsResult {
-    /// 자세한 목록에 없는 일(나누지 않고 맡긴 처음 일이나 덧붙인 일)을 시킨 차례에 끼운다. 펼쳤을 때 접힌 줄에 있던 일이 사라지지 않는다. 다 있으면 받은 그대로다.
-    func adding(_ rows: [RequestTaskRow]) -> RequestItemsResult {
-        let known = Set(items.map(\.id)), tasks = rows.filter { !$0.isRest }
-        guard tasks.contains(where: { !known.contains($0.id) }) else { return self }
+    /// 직원이 턴과 턴 사이에 잠깐 쉬는 것까지 그리면 둘째 줄이 바뀌었다 돌아오며 목록이 들썩인다. 방금까지 하던 이(`kept`)를 잠깐 그대로 둔다.
+    /// 다른 바뀜(끝, 막힘, 마무리 중)은 바로 보인다.
+    func steady(_ kept: [String]) -> RequestBoardLine {
+        guard doers.isEmpty, !kept.isEmpty, task != nil, status == .held || status == .step(.inProgress) || status == .step(.unknown) else { return self }
         var copy = self
-        copy.items = tasks.map { row in items.first { $0.id == row.id } ?? row.item } + items.filter { item in !tasks.contains { $0.id == item.id } }
+        copy.doers = kept
+        if section == .going { copy.status = .doing }
         return copy
     }
 }
 
-extension RequestTaskRow {
-    /// 이름과 상태만 아는 일. 하신 말은 아래 요청의 글에 있다.
-    fileprivate var item: RequestItem {
-        switch state {
-        case .waiting, .doing: RequestItem(id: id, text: name, state: .open)
-        case .done: RequestItem(id: id, text: name, state: .done)
-        case .failed(let why): RequestItem(id: id, text: name, state: .notDone, note: why)
-        }
+extension RequestBoardLine {
+    /// 요청이나 줄로 찾아왔을 때 펼칠 줄. 요청이면 막힘 → 진행 중 → 보류 → 새 결과 → 끝난 일 차례로 첫 줄이다.
+    static func landing(_ id: String, in lines: [RequestBoardLine]) -> RequestBoardLine? {
+        if let line = lines.first(where: { $0.id == id }) { return line }
+        // 보고 있던 막힘 줄이 그사이 풀렸으면 그 요청의 다른 줄로 간다.
+        let own = lines.filter { $0.request.id == id || id.hasPrefix($0.request.id + ":") }
+        return [.blocked, .going, .held, .fresh, .finished].lazy.compactMap { (kind: Section) in own.first { $0.section == kind } }.first
+    }
+
+    /// 담당 줄. 여럿 시킨 요청이면 이 일을 맡은 이의 것만이다.
+    var links: [OwnerRequestLink] {
+        guard isPart else { return request.links }
+        let ids = Set((task?.members ?? []).map(\.id))
+        return request.links.filter { ids.contains($0.memberId) }
+    }
+
+    /// 갈 수 있는 글. 여럿 시킨 요청의 '결과 보기'는 이 일의 보고로 간다. 그 글을 모르면 끝난 요청의 결과 글만 쓴다: 다른 일의 막힘으로 보내지 않는다.
+    var jumpTargets: [RequestJump] {
+        guard isPart else { return request.jumpTargets }
+        let own = [task?.reportMessageId, (task?.blocked ?? task?.hold?.blocked ?? looseBlock)?.messageId].compactMap { $0 }.first { !$0.isEmpty }
+        return request.jumpTargets.filter { if case .result = $0 { false } else { true } }
+            + [own ?? (request.stage == .done ? request.resultMessageID : nil)].compactMap { $0.map(RequestJump.result) }
     }
 }
 
-extension RequestTask {
-    /// 네 상태로. 서버가 '들고 있다'고 하고 그 직원이 지금 일할 때만 하는 중이다.
-    fileprivate func rowState(crew: [String: String]) -> RequestTaskRow.State {
-        if state.isDone { return .done }
-        if state == .notDone {
-            let note = plainOneLine(why ?? "")
-            return .failed(note.isEmpty ? nil : note)
-        }
-        let who = state == .open ? doing.compactMap { crew[$0.id] } : []
-        return who.first.map { .doing(RequestTaskText.crew($0, others: who.count - 1)) } ?? .waiting
+/// 마지막 재료와 그 줄. 재료가 같으면 다시 만들지 않는다. 참조라 바꿔도 몸체를 다시 계산하지 않는다.
+@MainActor final class RequestLineMemo {
+    struct Input: Equatable { var list: OwnerRequestList; var crew: [String: String] = [:]; var seen: Set<String>? = nil }
+    private var key: Input?
+    private var cached: [RequestBoardLine] = []
+    private(set) var builds = 0
+    func lines(_ input: Input) -> [RequestBoardLine] {
+        if key == input { return cached }
+        key = input; cached = RequestBoardLine.lines(input.list, crew: input.crew, seen: input.seen); builds += 1
+        return cached
     }
 }
 
-/// 아잉이 아래 줄이 쓰는 셈. 일이 여럿인 요청이 열려 있을 때만 있다. 없으면 글과 '+n' 이 전과 같다(하나씩만 시켰을 때, 옛 서버).
+extension RequestItemsResult {
+    /// 자세한 목록에 없는 일(나누지 않고 맡긴 처음 일이나 덧붙인 일)을 시킨 차례에 끼운다. 함께 시킨 일이 빠지지 않는다. 다 있으면 받은 그대로다.
+    func adding(_ tasks: [RequestTask]) -> RequestItemsResult {
+        let known = Set(items.map(\.id))
+        guard tasks.contains(where: { !known.contains($0.id) }) else { return self }
+        var copy = self
+        copy.items = tasks.map { task in items.first { $0.id == task.id } ?? RequestItem(id: task.id, text: task.text, state: task.state, note: task.state == .notDone ? task.why : task.note) }
+            + items.filter { item in !tasks.contains { $0.id == item.id } }
+        return copy
+    }
+}
+
+/// 아잉이 아래 줄이 쓰는 셈. 목록과 같은 줄에서 센다. 보류를 아는 서버(`holds`)면 열린 요청이 있을 때 늘 있고,
+/// 옛 서버면 일이 여럿인 요청이 열려 있을 때만 있다(없으면 글과 '+n' 이 전과 같다).
 struct RequestTasksAhead: Equatable {
-    /// 모든 열린 요청의 남은 일.
+    /// 막힘과 진행 중에 있는 일의 수. 어느 일인지 모르는 막힘은 그 일들이 이미 진행 중에 있어 세지 않는다. 서버 glanceTasks 의 left 와 같은 규칙이다.
     var left = 0
     /// 직원 → 지금 하는 일의 이름.
     var names: [String: String] = [:]
     /// 일이 하나인 요청을 지금 하고 있는 직원. 이름 대신 적어 둔 '지금 하는 일'을 보인다.
     var solo: Set<String> = []
 
-    init?(_ requests: [OwnerRequest], crew: [String: String]) {
-        let open = requests.filter { !$0.stage.isClosed }
-        guard open.contains(where: { $0.tasks != nil }) else { return nil }
-        for request in open {
-            left += request.tasksLeft
-            if let tasks = request.tasks {
-                for task in tasks where task.state == .open {
-                    for one in task.doing where crew[one.id] != nil && names[one.id] == nil { names[one.id] = RequestItemsText.itemName(task.text) }
-                }
-            } else if request.stage == .inProgress {
-                solo.formUnion(request.links.filter { $0.reportedKind == nil && crew[$0.memberId] != nil }.map(\.memberId))
+    init?(_ lines: [RequestBoardLine], crew: [String: String], holds: Bool = false) {
+        let open = lines.filter { !$0.request.stage.isClosed }
+        guard open.contains(where: { holds || $0.isPart }) else { return nil }
+        var counts: [String: Int] = [:], loose: Set<String> = []
+        for line in open where line.section == .blocked || line.section == .going {
+            if line.looseBlock != nil { loose.insert(line.request.id) } else { counts[line.request.id, default: 0] += 1 }
+        }
+        left = counts.values.reduce(0, +) + loose.filter { counts[$0] == nil }.count
+        // 한 직원이 여럿을 들고 있으면 먼저 시킨 일의 이름이다.
+        for line in open.filter({ $0.section == .going }).sorted(by: { ($0.request.createdAt, $0.task?.n ?? 0) < ($1.request.createdAt, $1.task?.n ?? 0) }) {
+            if let task = line.task {
+                for one in task.doing where crew[one.id] != nil && names[one.id] == nil { names[one.id] = RequestItemsText.itemName(task.text) }
+            } else if line.part == .whole, line.request.stage == .inProgress {
+                solo.formUnion(line.request.links.filter { $0.reportedKind == nil && crew[$0.memberId] != nil }.map(\.memberId))
             }
         }
     }
 }
 
 extension AppStore {
-    /// 목록에 그릴 일 줄. 일이 하나인 요청은 직원 명부를 읽지 않는다.
-    func taskRows(_ request: OwnerRequest) -> [RequestTaskRow] { request.tasks == nil ? [] : request.taskRows(crew: taskCrew) }
-
     /// 지금 일하는 직원의 id 와 화면 이름. 비서는 빼고, 비서 모드의 총괄은 'PM' 이다.
     var taskCrew: [String: String] {
         let pm = secretaryPMID
@@ -230,9 +366,15 @@ extension AppStore {
         }
     }
 
+    /// 화면에 그리는 요청 목록. 항목을 모르는 서버에서는 항목 칸을 뺀다.
+    func shownRequests(_ list: OwnerRequestList) -> OwnerRequestList {
+        serverRequestItems ? list : OwnerRequestList(open: list.open.map(\.withoutItems), closed: list.closed.map(\.withoutItems))
+    }
+
     /// 고른 프로젝트의 열린 요청에서 센 남은 일. 요청판을 아직 읽지 않았으면 없다.
     var tasksAhead: RequestTasksAhead? {
-        guard let project = selectedProjectID, requestBoard.showsList(for: api, projectID: project), let open = requestBoard.list?.open else { return nil }
-        return RequestTasksAhead(open.map(shownRequest), crew: taskCrew)
+        guard let project = selectedProjectID, requestBoard.showsList(for: api, projectID: project), let list = requestBoard.list, !list.open.isEmpty else { return nil }
+        let shown = shownRequests(OwnerRequestList(open: list.open)), crew = taskCrew
+        return RequestTasksAhead(requestBoard.openLines.lines(.init(list: shown, crew: crew)), crew: crew, holds: serverFeatures.requestHolds)
     }
 }

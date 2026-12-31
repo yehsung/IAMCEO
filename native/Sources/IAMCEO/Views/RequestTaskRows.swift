@@ -1,166 +1,212 @@
 import SwiftUI
 
-// 0.5.1 시킨 일 하나에 한 줄. 진행 중 목록(iPhone 아잉이 화면, Mac 비서 칸과 시트)에서만 쓴다.
-// 글꼴·색·그림은 목록의 줄(RequestBoardRow)과 같다. 왼쪽 그림이 상태를 말한다: 점선 원은 아직, 반 찬 원은 하는 중, 체크는 끝, 느낌표는 못 함.
-// 하는 중과 못 함만 이름 아래에 누구·까닭을 적는다.
+// 0.5.1 목록의 줄(RequestBoardLine)에 쓰는 글과, 펼쳤을 때의 '함께 시킨 일'.
+// 하나만 시킨 요청의 글은 전과 같은 RequestBoardText 가 갖는다. 보류만 여기 것을 쓴다.
 
 /// 화면 글자 한곳(시험이 같은 함수를 부른다).
 enum RequestTaskText {
-    static func doing(_ who: String) -> String { String(localized: "하는 중 · \(who)") }
-    static func failed(_ why: String?) -> String { why.map { String(localized: "못 함 · \($0)") } ?? RequestItemsText.state(.notDone) }
-    static func crew(_ first: String, others: Int) -> String { others > 0 ? String(localized: "\(first) 외 \(others)") : first }
-    /// 접은 줄. 숨은 것이 모두 끝난 일이면 그렇게 말하고, 아니면 얼마나 끝났는지 함께 적는다: '4개 더 보기 · 8가지 중 2 끝'. `all` 은 이 요청의 모든 줄.
-    static func more(_ hidden: [RequestTaskRow], of all: [RequestTaskRow]) -> String {
-        if hidden.allSatisfy({ $0.state == .done }) { return String(localized: "끝난 일 \(hidden.count)개 보기") }
-        let more = String(localized: "\(hidden.count)개 더 보기"), done = all.filter { $0.state == .done }.count
-        return done == 0 ? more : more + " · " + RequestItemsText.count(total: all.filter { !$0.isRest }.count, done: done)
-    }
-    /// 아무도 하고 있지 않을 때 일 줄 아래에 적는 단계: 'PM 확인', '마무리 중 · 결제 화면'. 다 끝났는데 진행 중에 남은 까닭을 말한다. 말할 단계가 아니면 nil.
-    static func stage(_ request: OwnerRequest, rows: [RequestTaskRow]) -> String? {
-        guard !rows.contains(where: { if case .doing = $0.state { true } else { false } }) else { return nil }
-        switch request.stage {
-        case .received, .accepted, .assigned, .reported:
-            return [RequestBoardText.stage(request.stage), request.links.isEmpty ? nil : RequestBoardText.assignee(request)].compactMap { $0 }.joined(separator: " · ")
-        case .inProgress, .blocked, .done, .dropped, .unknown: return nil
-        }
-    }
+    static var together: String { String(localized: "함께 시킨 일") }
+    static var rest: String { String(localized: "더 확인할 말이 남았어요") }
     static func left(_ count: Int) -> String { String(localized: "남은 일 \(count)개") }
     static func leftMore(_ count: Int) -> String { String(localized: "남은 일 \(count)개 더") }
-    static var rest: String { String(localized: "더 확인할 말이 남았어요") }
+    static func doing(_ who: String) -> String { String(localized: "하는 중 · \(who)") }
+    /// '결제 화면', 둘이면 '결제 화면 외 1'. 이름을 모르면 닫힌 팀장이다.
+    static func crew(_ names: [String]) -> String? {
+        guard let first = names.first else { return nil }
+        let lead = first.isEmpty ? RequestBoardText.closedLead : first
+        return names.count > 1 ? String(localized: "\(lead) 외 \(names.count - 1)") : lead
+    }
 
-    /// 이름 아래의 둘째 줄.
-    static func note(_ row: RequestTaskRow) -> String? {
-        switch row.state {
-        case .waiting, .done: nil
-        case .doing(let who): doing(who)
-        case .failed(let why): failed(why)
+    // MARK: 줄의 조각
+
+    /// 첫째 줄.
+    static func name(_ line: RequestBoardLine) -> String {
+        switch line.part {
+        case .whole, .rest: return line.request.summary
+        case .task(let task): return RequestItemsText.itemName(task.text)
+        case .loose(let block):
+            // 막혔을 수 있는 일의 이름을 둘까지.
+            let names = block.taskIds.compactMap { id in line.request.tasks?.first { $0.id == id } }.prefix(2).map { RequestItemsText.itemName($0.text) }
+            guard !names.isEmpty else { return line.request.summary }
+            let more = block.taskIds.count - names.count, list = names.joined(separator: ", ")
+            return more > 0 ? String(localized: "\(list) 외 \(more)") : list
         }
     }
-    /// 읽어 주기: '이름, 하는 중, 결제 화면'.
-    static func spoken(_ row: RequestTaskRow) -> String {
-        if row.isRest { return row.name }
-        let parts: [String?] = switch row.state {
-        case .waiting: [RequestItemsText.state(.open)]
-        case .doing(let who): [String(localized: "하는 중"), who]
-        case .done: [RequestItemsText.state(.done)]
-        case .failed(let why): [RequestItemsText.state(.notDone), why]
+    /// 상태 한 마디(읽어 주기, 꼬리표, '함께 시킨 일').
+    static func status(_ line: RequestBoardLine) -> String {
+        switch line.status {
+        case .step(let stage): RequestBoardText.stage(stage)
+        case .doing: String(localized: "하는 중")
+        case .blocked: RequestBoardText.stage(.blocked)
+        case .failed: RequestItemsText.state(.notDone)
+        case .held: RequestBoardText.sectionHeld
+        case .done, .toldDone, .unconfirmed: RequestBoardText.stage(.done)
+        case .cancelled: RequestBoardText.stage(.dropped)
         }
-        return ([row.name] + parts.compactMap { $0 }).joined(separator: ", ")
     }
-    /// 한 요청의 일을 한 번에 읽어 주는 글: 단계, 셈, 걸린 시간, 막힌 까닭, 그리고 보이는 줄마다 하나.
-    static func spoken(_ request: OwnerRequest, rows: [RequestTaskRow], now: Date) -> String {
-        let differs: String? = if case .differs(let count)? = request.itemsLine { RequestItemsText.differs(count) } else { nil }
-        return ([RequestBoardText.stage(request.stage), request.taskCounts.map { RequestItemsText.spokenCount(total: $0.total, done: $0.done) },
-                 RequestBoardText.elapsed(request, now: now), differs, RequestBoardText.closeLine(request), RequestBoardText.amended(request)].compactMap { $0 } + rows.map(spoken))
-            .joined(separator: ". ")
+    /// 담당.
+    static func who(_ line: RequestBoardLine) -> String? {
+        switch line.part {
+        case .whole: RequestBoardText.assignee(line.request)
+        case .rest: nil
+        case .loose(let block): text(block.by)
+        case .task(let task):
+            line.status == .doing ? crew(line.doers) : crew(task.members.map(\.name)) ?? (line.section == .blocked ? text(task.blocked?.by) : nil)
+        }
+    }
+    /// 상태와 담당 말고 더 할 말: 결과 한 줄, 보류의 이유, 어느 일이 막혔는지.
+    static func detail(_ line: RequestBoardLine) -> String? {
+        switch line.part {
+        case .rest: return rest
+        case .loose(let block):
+            return switch block.taskIds.count {
+            case 0: String(localized: "어느 일이 막혔는지 아직 몰라요")
+            case 1: String(localized: "이 일이 막혔을 수 있어요")
+            default: String(localized: "이 중 하나가 막혔어요")
+            }
+        case .whole, .task: break
+        }
+        let close = RequestBoardText.closeText(line.request).flatMap(text)
+        switch line.status {
+        case .held: return line.hold.map { hold($0, doers: line.doers) }
+        case .done: return line.isPart ? text(line.task?.note) : close
+        case .toldDone: return [String(localized: "PM이 끝났다고 했어요"), close].compactMap { $0 }.joined(separator: " · ")
+        case .unconfirmed: return String(localized: "확인된 결과가 없어요")
+        case .cancelled: return close
+        case .step, .doing, .blocked, .failed: return nil
+        }
+    }
+    /// 막힌 까닭, 못 한 까닭. 막힌 채 보류한 일도 까닭이 숨지 않는다.
+    static func reason(_ line: RequestBoardLine) -> String? {
+        let why: String? = switch line.status {
+        case .held: line.hold?.blocked?.why
+        case .blocked where line.part == .whole: RequestBoardText.closeText(line.request)
+        case .blocked: line.looseBlock?.why ?? line.task?.blocked?.why
+        case .failed: line.task?.blocked?.why ?? line.task?.why
+        case .step, .doing, .done, .toldDone, .unconfirmed, .cancelled: nil
+        }
+        return why.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// 둘째 줄. 절 제목이 말하는 상태는 되풀이하지 않는다. `doing`: 하는 이가 적어 둔 '지금 하는 일'(AppStore.doing).
+    static func note(_ line: RequestBoardLine, doing: String? = nil) -> String {
+        if line.part == .whole, line.status != .held { return RequestBoardText.line(line.request, doing: doing) }
+        if line.part == .rest { return rest }
+        let who = who(line), detail = detail(line)
+        let parts: [String?] = switch line.status {
+        case .step(.received), .step(.accepted): [status(line)]
+        case .step(.assigned), .step(.reported): [status(line), who]
+        case .step: [who ?? status(line)]
+        case .doing: [who, doing]
+        case .blocked: line.looseBlock == nil ? [who] : [detail, who]
+        case .failed: [status(line), who]
+        case .held, .toldDone, .unconfirmed: [detail]
+        case .done: [who, detail]
+        case .cancelled: [status(line), detail]
+        }
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// 보류의 이유. 이유가 앞, 정해진 말이 뒤다. `doers`: 보류했는데 아직 그 일을 붙들고 있는 이.
+    static func hold(_ hold: RequestHold, doers: [String] = []) -> String {
+        [text(hold.text), crew(doers).map { String(localized: "아직 하던 일이 안 멈췄어요 · \($0)") } ?? until(hold)].compactMap { $0 }.joined(separator: " · ")
+    }
+    private static func until(_ hold: RequestHold) -> String {
+        switch hold.by {
+        case .owner: return String(localized: "나중에 하기로 했어요")
+        case .after: if let name = text(hold.after) { return String(localized: "\(name)의 일이 끝나면 시작해요") }
+        case .until:
+            if let date = hold.until.flatMap(day) {
+                let day = appFormatted(date, ko: "M월 d일", en: "MMMd")
+                return String(localized: "\(day)까지 기다려요")
+            }
+            if let date = parseISODate(hold.until) {
+                let time = appFormatted(date, ko: "M월 d일 HH:mm", en: "MMMdjmm")
+                return String(localized: "\(time)에 시작해요")
+            }
+        case .wait: break
+        }
+        return String(localized: "기다리는 중")
+    }
+    /// 'YYYY-MM-DD' 면 이 기기의 그날.
+    private static func day(_ value: String) -> Date? {
+        guard value.wholeMatch(of: #/[0-9]{4}-[0-9]{2}-[0-9]{2}/#) != nil else { return nil }
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+
+    /// 오른쪽의 시간: 열린 일은 'n분째', 끝난 일은 끝난 때.
+    static func age(_ line: RequestBoardLine, now: Date) -> String {
+        if line.part == .whole, line.status != .held { return RequestBoardText.age(line.request, now: now) }
+        return line.section.isEnded ? relativeTime(line.since, now: now) : RelativeTimeStyle.waiting.text(line.since, now: now)
+    }
+
+    /// 읽어 주기. 줄마다 한 번에 '이름, 상태, 담당, 시간, 까닭'.
+    static func spoken(_ line: RequestBoardLine, doing: String? = nil, now: Date) -> String {
+        let fresh = line.section == .fresh ? RequestBoardText.sectionFresh : nil
+        if line.part == .whole, line.status != .held {
+            return [fresh, RequestBoardText.accessibility(line.request, now: now), doing].compactMap { $0 }.joined(separator: ". ")
+        }
+        return [fresh, name(line), status(line), who(line), age(line, now: now), detail(line), reason(line)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+    /// '함께 시킨 일'에서 이름 옆의 상태.
+    static func state(_ line: RequestBoardLine) -> String {
+        line.status == .doing ? who(line).map(doing) ?? status(line) : status(line)
+    }
+
+    private static func text(_ value: String?) -> String? {
+        let line = plainOneLine(value ?? "")
+        return line.isEmpty ? nil : line
     }
 }
 
-extension RequestTaskRow {
-    var mark: StatusMarkKind {
-        switch state { case .waiting: .waiting; case .doing: .progress(0.5); case .done: .fresh; case .failed: .blocked }
-    }
-    fileprivate var hasFailed: Bool { if case .failed = state { true } else { false } }
-}
-
-/// 한 요청의 일 줄들. 누르는 일은 밖(목록의 줄)이 맡는다.
-struct RequestTaskRows<Trailing: View>: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    let rows: [RequestTaskRow]
-    /// 이름과 까닭을 줄이지 않는다(펼친 줄).
-    var full = false
-    /// 첫 줄 오른쪽의 시간과 펼침 표시.
-    @ViewBuilder let trailing: Trailing
+/// 펼쳤을 때 같은 요청의 다른 일. 이름과 상태만 있고 누를 수 없다.
+struct RequestTaskRows: View {
+    @Environment(\.sidePanel) private var panel
+    let rows: [RequestBoardLine]
+    /// 요청판의 펼친 내용과 같은 크기: Mac 시트만 작다.
+    private var small: Bool { isMac && panel == nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(rows) { line($0, first: $0.id == rows.first?.id).transition(.opacity) }
+        VStack(alignment: .leading, spacing: small ? 6 : 8) {
+            Text(RequestTaskText.together).font(small ? CEFont.caption.weight(.semibold) : CEFont.secondary).foregroundStyle(small ? CE.ink3 : CE.ink2)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(rows) { row in
+                let name = Text(RequestTaskText.name(row)).font(small ? CEFont.meta : CEFont.body).foregroundStyle(CE.ink)
+                let state = Text(RequestTaskText.state(row)).font(small ? CEFont.caption : CEFont.secondary).foregroundStyle(CE.ink2)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) { name.lineLimit(1); Spacer(minLength: 0); state.lineLimit(1) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        name.fixedSize(horizontal: false, vertical: true)
+                        state.fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel([RequestTaskText.name(row), RequestTaskText.state(row)].joined(separator: ", "))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // 첫 줄은 자리만 비워 두고 진짜는 여기 한 번 그린다. 차례가 바뀌어도 시간과 펼침 표시는 제자리에 있다.
-        .overlay(alignment: .topTrailing) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(verbatim: " ").font(CEFont.rowTitle)
-                trailing
-            }
-        }
-        .multilineTextAlignment(.leading)
-    }
-
-    private func line(_ row: RequestTaskRow, first: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            StatusMark(kind: row.mark)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(row.name).font(CEFont.rowTitle).foregroundStyle(row.state == .done || row.isRest ? CE.ink2 : CE.ink)
-                        .lineLimit(full ? nil : 2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if first { trailing.hidden() }
-                }
-                if let note = RequestTaskText.note(row) {
-                    Text(note).font(CEFont.secondary).foregroundStyle(row.hasFailed ? CE.danger : CE.ink2)
-                        .lineLimit(full ? nil : typeSize.isAccessibilitySize ? 3 : row.hasFailed ? 2 : 1)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .transition(.opacity)
-                }
-            }
-        }
     }
 }
 
-/// '4개 더 보기 · 8가지 중 2 끝' · '끝난 일 3개 보기' · '접기'. 누를 자리는 iPhone 44, Mac 28.
-struct RequestTaskFoldButton: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    /// RequestTaskText.more.
-    let title: String
-    let open: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Text(open ? RequestBoardText.collapse : title).monospacedDigit().multilineTextAlignment(.leading)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.down").font(.ceSystem(size: isMac ? 10 : 11, weight: .semibold)).foregroundStyle(CE.ink3)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-            }
-            .font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
-            .frame(minHeight: isMac ? 28 : 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(open ? RequestBoardText.collapse : title)
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// 바뀐 줄을 부드럽게 넘긴다. 직원이 턴 사이에 잠깐 쉬는 동안은 '하는 중'을 붙들어 목록이 들썩이지 않는다(RequestTaskRow.steady).
-/// 일이 하나인 요청은 늘 빈 목록이라 아무 일도 하지 않는다.
-struct RequestTaskHold<Content: View>: View {
+/// 직원이 턴 사이에 잠깐 쉬는 동안은 '하는 중'을 붙들어 줄이 들썩이지 않는다(RequestBoardLine.steady).
+struct RequestLineHold<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let rows: [RequestTaskRow]
-    @ViewBuilder let content: ([RequestTaskRow]) -> Content
-    @State private var shown: [RequestTaskRow]?
+    let line: RequestBoardLine
+    @ViewBuilder let content: (RequestBoardLine) -> Content
+    @State private var kept: [String] = []
 
     private static var pause: Duration { .milliseconds(1500) }
 
     var body: some View {
-        content(shown ?? rows)
-            .task(id: rows) {
-                guard let before = shown else { shown = rows; return }
-                let next = RequestTaskRow.carry(rows, after: before), calm = RequestTaskRow.steady(next, after: before)
-                show(calm)
-                guard calm != next else { return }
+        content(line.doers.isEmpty ? line.steady(kept) : line)
+            .task(id: line.doers) {
+                guard line.doers.isEmpty else { kept = line.doers; return }
+                guard !kept.isEmpty else { return }
                 do { try await Task.sleep(for: Self.pause) } catch { return }
-                show(next)
+                withAnimation(CEMotion.use(CEMotion.change, reduce: reduceMotion)) { kept = [] }
             }
             // 가려진 동안의 바뀜은 다시 보일 때 움직임 없이 놓인다.
-            .onDisappear { shown = nil }
-    }
-    private func show(_ next: [RequestTaskRow]) {
-        guard shown != next else { return }
-        withAnimation(CEMotion.use(CEMotion.change, reduce: reduceMotion)) { shown = next }
+            .onDisappear { kept = [] }
     }
 }

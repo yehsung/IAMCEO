@@ -1,8 +1,10 @@
 import Foundation
 
-/// 끝난 요청을 '지금 일'에서 이미 봤는지. 프로젝트마다 이 기기에만 남긴다(서버는 모른다).
-/// 처음 여는 프로젝트의 끝난 요청은 모두 본 것으로 친다: 예전에 끝난 일이 한꺼번에 새 결과로 뜨지 않는다.
+/// 끝난 일을 '지금 일'에서 이미 봤는지. 프로젝트마다 이 기기에만 남긴다(서버는 모른다). 일의 id 를, 나누지 않은 요청이면 요청의 id 를 적는다.
+/// 처음 여는 프로젝트의 끝난 일은 모두 본 것으로 친다: 예전에 끝난 일이 한꺼번에 새 결과로 뜨지 않는다.
 enum RequestSeen {
+    /// 일의 id 를 적기 시작했다는 표시. 없으면 요청의 id 만 적던 앱의 기록이다.
+    static let tasksMark = "tasks.v1"
     private static let defaultsKey = "iamceo.requests.seen.v1"
     private static func key(_ namespace: String, _ projectID: String) -> String { "\(namespace)|\(projectID)" }
 
@@ -17,12 +19,19 @@ enum RequestSeen {
         defaults.set(all, forKey: defaultsKey)
     }
 
-    /// 끝난 요청을 아직 보지 않은 결과와 나머지로 나눈다. 대표가 취소한 일은 결과가 아니다.
-    static func split(_ closed: [OwnerRequest], seen: Set<String>?) -> (fresh: [OwnerRequest], rest: [OwnerRequest]) {
-        guard let seen else { return ([], closed) }
-        func isFresh(_ request: OwnerRequest) -> Bool { request.stage == .done && !seen.contains(request.id) }
-        return (closed.filter(isFresh), closed.filter { !isFresh($0) })
+    /// 목록을 열 때 쓸 기록. 기록이 없으면 지금 끝나 있는 일을 모두 본 것으로 치고, 일의 id 를 적기 전의 기록이면 여럿 시킨 요청에서 끝나 있는 일만 더한다.
+    /// `holds`: 일마다의 상태를 싣는 서버(capabilities.requestHolds)의 목록. 옛 서버의 목록에서 표시를 남기면 서버를 올린 날 한꺼번에 새 결과로 뜬다.
+    static func opening(_ known: Set<String>?, lines: [RequestBoardLine], holds: Bool) -> Set<String> {
+        var ids = known ?? ended(lines)
+        guard holds, !ids.contains(tasksMark) else { return ids }
+        ids.formUnion(ended(lines.filter(\.isPart)))
+        ids.insert(tasksMark)
+        return ids
     }
+    /// 닫을 때 남길 기록: 지금 끝나 있는 일. 목록에서 밀려난 것은 빠지고 표시는 남는다.
+    static func closing(_ ended: Set<String>, seen: Set<String>) -> Set<String> { seen.contains(tasksMark) ? ended.union([tasksMark]) : ended }
+    /// 새 결과와 끝난 일에 있는 줄. 열린 요청의 못 한 일은 막힘에 있어 들지 않는다.
+    static func ended(_ lines: [RequestBoardLine]) -> Set<String> { Set(lines.filter(\.section.isEnded).map(\.id)) }
 }
 
 extension AppStore {
@@ -37,5 +46,13 @@ extension AppStore {
             return text
         }
         return nil
+    }
+
+    /// 줄에 덧붙일 '지금 하는 일'. 여럿 시킨 요청의 일은 그 직원이 하는 일이 이것 하나일 때만 있다.
+    func doing(_ line: RequestBoardLine) -> String? {
+        guard line.isPart else { return line.section == .going ? doing(line.request) : nil }
+        guard let id = line.solo, let member = members.first(where: { $0.id == id }), member.presentedStatus == "working" else { return nil }
+        let text = plainOneLine(member.now)
+        return text.isEmpty ? nil : text
     }
 }

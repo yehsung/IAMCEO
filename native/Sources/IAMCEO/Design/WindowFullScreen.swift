@@ -32,7 +32,13 @@ struct WindowFullScreenReader: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.settled() }
         }
 
-        @objc private func entering() { tell(true) }
+        @objc private func entering() {
+            tell(true)
+            // 들어가다 만 때(다른 앱이 앞에 있을 때 등)에는 '들어갔다'도 '나왔다'도 오지 않는다. 움직임이 끝났을 때쯤 창의 실제 모습에 맞춘다.
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(settled), object: nil)
+            perform(#selector(settled), with: nil, afterDelay: Self.entryCheck, inModes: [.common])
+        }
+        static let entryCheck: TimeInterval = 2
         @objc private func leaving() { tell(false) }
         @objc private func settled() {
             guard let window else { return }

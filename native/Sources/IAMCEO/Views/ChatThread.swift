@@ -459,7 +459,6 @@ private struct ChatConversation: View {
     @ViewBuilder private var historyControls: some View {
         VStack(spacing: 4) {
             if store.isArchive { Tag(String(localized: "보관한 대화 · 읽기 전용"), tone: .dim) }
-            if let notice = router.navigationNotice { Text(notice).foregroundStyle(CE.attention) }
             if showingContext {
                 Text("해당 글의 앞뒤를 보고 있습니다").foregroundStyle(CE.ink2)
                 Button("최신 대화로") { returnToLatest() }

@@ -20,9 +20,9 @@ struct SecretaryStatus: Equatable {
         [who, text, countsTasks && others > 0 ? RequestTaskText.leftMore(others) : nil].compactMap { $0 }.joined(separator: ", ")
     }
 
-    /// 비서가 쓸 AI 가 없거나 시작하지 못했으면 그것이 먼저다(0.4.0 `setup`). 그다음은 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
+    /// 비서가 쓸 AI 가 없거나 시작하지 못했으면 그것이 먼저다(0.4.0 `setup`). 그다음은 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 일 → 남은 일 → 쉬는 중.
     /// 0.4.0 `hq`: 비서 틀의 본사 AI. 스스로 일도 하므로 팀원으로 세지 않고, 일하는 중이면 적어 둔 '지금 하는 일'을 그 아잉이의 일로 보인다.
-    /// 0.5.1 `tasks`: 시킨 일이 여럿이면 하는 일의 이름과 남은 일의 수를 보인다. 아무도 손대지 않은 일을 지금 하는 일로 적지 않는다.
+    /// 0.5.1 `tasks`: 시킨 일이 여럿이면 하는 일의 이름과 남은 일의 수를 보인다. 아무도 손대지 않은 일을 지금 하는 일로 적지 않는다. 보류한 일은 남은 일이 아니다.
     static func resolve(offline: Bool = false, setup: SecretarySetup? = nil, preparing: Bool = false, reply: ChatReplyStatus? = nil, hq: Member? = nil, members: [Member] = [],
                         decisions: Int = 0, requests: OwnerRequestSummary? = nil, tasks: RequestTasksAhead? = nil, ai: SecretaryAiSwitch? = nil) -> SecretaryStatus {
         if offline { return SecretaryStatus(kind: .stuck, text: String(localized: "연결 끊김")) }
@@ -61,12 +61,13 @@ struct SecretaryStatus: Equatable {
         if let ai, [.asking, .waiting].contains(ai.state) { return SecretaryStatus(kind: .waitsForMe, text: SecretaryAiSwitchText.waiting) }
         if let halted = hq.flatMap({ Self.stopped($0) }) { return halted }
         if let broken = members.first(where: { $0.status == "error" }) { return SecretaryStatus(kind: .stuck, text: String(localized: "\(broken.name) 오류"), who: broken.name) }
-        let open = max(0, requests?.open ?? 0), blocked = min(open, max(0, requests?.blocked ?? 0))
-        if blocked > 0 { return SecretaryStatus(kind: .stuck, text: String(localized: "막힌 요청 \(blocked)건")) }
+        if let blocked = requests?.blockedText { return SecretaryStatus(kind: .stuck, text: blocked) }
         // 다른 AI 로 답하는 동안은 쉴 때의 글 뒤에 그 이름을 붙인다.
         func calm(_ text: String) -> String { ai?.borrowed.map { SecretaryAiSwitchText.status(text, with: $0) } ?? text }
-        if let tasks, tasks.left > 0 { return SecretaryStatus(kind: .idle, text: calm(RequestTaskText.left(tasks.left))) }
-        if open > 0 { return SecretaryStatus(kind: .idle, text: calm(String(localized: "진행 중인 요청 \(open)건"))) }
+        let left = tasks?.left ?? requests?.lines?.going ?? 0, open = requests?.open ?? 0
+        if left > 0 { return SecretaryStatus(kind: .idle, text: calm(RequestTaskText.left(left))) }
+        // 줄의 수를 아는 서버에서 남은 일이 없으면 보류한 일뿐이다.
+        if requests?.lines == nil, open > 0 { return SecretaryStatus(kind: .idle, text: calm(String(localized: "진행 중인 요청 \(open)건"))) }
         return SecretaryStatus(kind: .idle, text: calm(String(localized: "쉬는 중")), generic: true)
     }
 

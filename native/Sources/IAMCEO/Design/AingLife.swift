@@ -554,7 +554,7 @@ struct SecretaryLife: View {
         let moves = visible && !router.sheetOverPhone
         SecretaryStatusReader { status in
             let look = store.secretaryLook, said = store.aingSaid
-            let mood = Self.sampleMood ?? AingLife.mood(status, worried: look.mood == .worried, writing: look.lively, dozing: dozing, blocked: (store.requestSummary?.blocked ?? 0) > 0)
+            let mood = Self.sampleMood ?? AingLife.mood(status, worried: look.mood == .worried, writing: look.lively, dozing: dozing, blocked: (store.requestSummary?.blockedLines ?? 0) > 0)
             // 움직이지 않는 아잉이는 얼굴로만 알릴 수 있어 걱정하는 얼굴로 둔다.
             let frets = mood == .troubled && (reduceMotion || AingLife.isFretting(at: CACurrentMediaTime()))
             let picture: SecretaryCharacter.Mood = mood == .worried || frets ? .worried : look.mood

@@ -121,7 +121,7 @@ export interface HoldPlan {
 export function planHold(store: Store, request: OwnerRequest, ask: HoldAsk): HoldPlan {
   const view = withTasks(store, request), tasks = view.tasks ?? [], items = ask.items ?? [], given = (ask.tasks ?? []).map(t => t.trim()).filter(Boolean);
   // 이미 나뉜 요청이면 items 로 적은 것도 그 일의 이름으로 읽는다.
-  const refs = given.length || !tasks.length ? given : (items.some(i => i.later) ? items.filter(i => i.later) : items).map(i => i.text);
+  const wanted = (items.some(i => i.later) ? items.filter(i => i.later) : given.length ? [] : items).map(i => i.text), refs = tasks.length ? [...new Set([...given, ...wanted])] : given;
   if (tasks.length && refs.length) return { whole: false, itemIds: choose(tasks, refs, "미룰").map(t => t.id), drafts: [] };
   if (!refs.length && !items.length || refs.length && meansWhole(store, request, refs)) {
     const left = itemsLeft(store, request.id).map(i => i.id);
@@ -129,7 +129,7 @@ export function planHold(store: Store, request: OwnerRequest, ask: HoldAsk): Hol
     return { whole: true, itemIds: left, drafts: [] };
   }
   if (checkModes(store, request.projectId).items === "off") refuse(`이 프로젝트는 일을 나눠 적지 않아 일부만 보류 칸에 넣을 수 없습니다. ${NOTHING_CHANGED}. 일부만 미루는 말이면 amend 로 PM에게 전하고, 전체면 tasks 와 items 없이 다시 hold 하세요`);
-  if (!items.some(i => i.later)) refuse(`${SPLIT_FIRST}. ${NOTHING_CHANGED}`);
+  if (!items.some(i => i.later) || refs.some(ref => !pick(items.map((i, n) => ({ id: `${n}`, text: i.text })), ref))) refuse(`${SPLIT_FIRST}. ${NOTHING_CHANGED}`);
   const messages = request.sourceMessageIds.flatMap(id => store.getMessage(id) ?? []), { tasks: drafts } = planDrafts(store, request.projectId, request.id, messages, [], items, 2);
   if (!drafts.length && messages.some(m => checksBook(store).taken("message", m.id).length)) refuse(`${TAKEN}. ${NOTHING_CHANGED}`);
   requireLater(items, drafts, NOTHING_CHANGED);
@@ -154,8 +154,11 @@ export function applyHold(store: Store, request: OwnerRequest, plan: HoldPlan, n
   if (plan.drafts.length) { ensureSources(store, request); noteDrafts(store, projectId, requestId, plan.drafts); }
   // 통째로 미루는데 아무 일에도 들지 않은 시킨 말이 있으면 그 말도 일로 적는다: 두면 그것만 진행 중에 남는다.
   const loose = plan.whole && plan.itemIds.length ? draftLoose(store, request) : [], itemIds = [...plan.itemIds, ...loose];
-  const hold = () => holdWork(store, { projectId, requestId, itemIds, note: note ? clipLine(note, HOLD_NOTE_MAX - 1) : null, sourceMessageId: source.id }, at);
-  hold();
+  const hold = (ids: readonly string[]) => holdWork(store, { projectId, requestId, itemIds: ids, note: note ? clipLine(note, HOLD_NOTE_MAX - 1) : null, sourceMessageId: source.id }, at);
+  hold(itemIds);
+  // 시키는 말투가 없는 글은 일로 세지 않지만 PM 이 뒤에 나눌 수 있다. 그 자리에도 적어 두어야 나눈 조각이 보류를 잇는다.
+  const quiet = itemIds.length ? [] : checksBook(store).items(requestId).filter(i => i.state === "open" && i.whole);
+  if (quiet.length) hold(quiet.map(i => i.id));
   const shown = () => { const view = withTasks(store, secretaryBook(store).request(requestId)!); return view.tasks?.length ? itemIds.length > 0 && itemIds.every(id => view.tasks!.some(t => t.id === id && t.hold)) || view.tasks.length >= 40 : !!view.hold; };
   // 나눈 일이 하나뿐이라 줄이 서지 않는다. 남은 말도 일로 적으면 둘이 된다.
   if (!shown() && !(draftLoose(store, request).length && shown())) refuse(`${TAKEN}. ${NOTHING_CHANGED}`);
@@ -167,7 +170,9 @@ export function applyHold(store: Store, request: OwnerRequest, plan: HoldPlan, n
 }
 
 /** 지시 끝에 붙는 줄: 대표가 미뤄 이 지시로 하지 않는 일. */
-const skipLine = (names: readonly string[]): string => `\n하지 않는 일(대표가 나중으로 미룸): ${named(names)}`;
+const SKIP_HEAD = "하지 않는 일(대표가 나중으로 미룸): ", skipLine = (names: readonly string[]): string => `\n${SKIP_HEAD}${named(names)}`;
+/** 미루며 거둔 지시에 남는 까닭. */
+const WITHDRAWN = "대표가 나중으로 미뤄 서버가 거뒀습니다";
 /** 아직 들어가지 않은 지시를 거두거나 고친다. 이미 들어간 지시의 팀장은 이름만 돌려준다(멈추는 일은 PM 이 정한다). */
 function withdrawHeld(store: Store, request: OwnerRequest, itemIds: readonly string[], names: readonly string[], at: string): { withdrawn: number; doers: string[] } {
   const book = checksBook(store), links = new Map<string, string>(), held = new Set(itemIds), whole = requestHeld(store, request);
@@ -182,7 +187,7 @@ function withdrawHeld(store: Store, request: OwnerRequest, itemIds: readonly str
     const work = book.unanswered([deliveryId], memberId), mine = work.filter(i => held.has(i.id));
     const all = work.length ? heldAmong(store, work).length === work.length : whole && secretaryBook(store).linksByDeliveries([deliveryId]).every(l => { const other = secretaryBook(store).request(l.requestId); return !other || CLOSED_STAGES.has(other.stage) || requestHeld(store, other); });
     if (delivery.status === "queued" || delivery.status === "held") {
-      if (all && store.withdrawQueued(deliveryId, "대표가 나중으로 미뤄 서버가 거뒀습니다")) {
+      if (all && store.withdrawQueued(deliveryId, WITHDRAWN)) {
         book.forgetDelivery(deliveryId, at);
         noteInstructionWithdrawn(store, deliveryId);
         withdrawn++;
@@ -215,17 +220,23 @@ export interface ResumePlan {
   itemIds: string[];
   /** 고른 일이 모두 지금 하는 중이라 바꿀 것이 없다. 그 상태의 글이다. */
   running: string | null;
+  /** 일부만 다시 시작하지만 어느 일인지 모르는 막힘까지 모두 푼다. */
+  blocks?: true;
 }
-/** 무엇을 다시 시작할지 정한다. 비우면 보류한 일 모두이고, 보류가 없으면 막힌 일과 못 한 일 모두다. */
+/**
+ * 무엇을 다시 시작할지 정한다. 비우면 대표가 미룬 일, 막힌 일과 못 한 일, 때를 기다리는 일의 차례로 앞의 것이 있으면 그것 모두다: 막힘에 답한 말이 PM 이 순서를 정해 둔 뒷일을 당기지 않게.
+ * 대표가 미룬 일과 막힌 일이 함께 있으면 어느 쪽인지 몰라 409 로 목록을 돌려준다.
+ */
 export function planResume(store: Store, request: OwnerRequest, given: readonly string[] | null | undefined): ResumePlan {
   const view = withTasks(store, request), tasks = view.tasks ?? [], refs = (given ?? []).map(t => t.trim()).filter(Boolean);
   if (tasks.length) {
-    const open = tasks.filter(t => !t.cancelled && (t.state === "open" || t.state === "not_done")), held = open.filter(t => t.hold), stuck = open.filter(t => t.blocked || t.state === "not_done");
-    const chosen = refs.length ? choose(tasks, refs, "다시 시작할") : held.length ? held : stuck.length || view.looseBlocks?.length ? stuck : open;
+    const open = tasks.filter(t => !t.cancelled && (t.state === "open" || t.state === "not_done")), held = open.filter(t => t.hold), put = held.filter(t => t.hold!.by === "owner"), stuck = open.filter(t => !t.hold && (t.blocked || t.state === "not_done")), blocked = stuck.length > 0 || !!view.looseBlocks?.length;
+    if (!refs.length && put.length && blocked) refuse(`대표가 미룬 일과 막힌 일이 함께 있어 어느 것을 다시 시작할지 정하지 못했습니다. ${NOTHING_CHANGED}. 대표 말에 맞는 일의 번호(ri_…)를 tasks 에 넣어 다시 부르세요. 이 요청의 일: ${taskList(tasks)}`);
+    const chosen = refs.length ? choose(tasks, refs, "다시 시작할") : put.length ? put : blocked ? stuck : held.length ? held : open;
     if (!chosen.length && !view.looseBlocks?.length) refuse(`다시 시작할 일이 없습니다. ${NOTHING_CHANGED}. 고칠 것이 있으면 amend 로 덧붙이세요. 이 요청의 일: ${taskList(tasks)}`);
     const still = chosen.filter(t => !underWay(t));
     if (chosen.length && !still.length) return { whole: false, itemIds: [], running: taskList(chosen) };
-    return { whole: !refs.length && (!held.length || held.length === open.length), itemIds: still.map(t => t.id), running: null };
+    return { whole: !refs.length && (!held.length || chosen.length === open.length), itemIds: still.map(t => t.id), running: null, ...(!refs.length && blocked ? { blocks: true as const } : {}) };
   }
   if (refs.length && !meansWhole(store, request, refs)) refuse(`아직 일을 나누지 않은 요청이라 고른 일을 찾지 못했습니다. ${NOTHING_CHANGED}. tasks 없이 부르면 이 요청 전체를 다시 시작합니다. 일부만 다시 할 것이면 전체를 다시 시작한 뒤, items 에 시킨 일을 모두 적고 계속 미룰 것에만 later:true 를 넣어 hold 하세요`);
   const read = turnReader(store), links = request.links.filter(l => l.reportedKind !== "완료" && l.memberName);
@@ -241,11 +252,12 @@ export interface ResumeDone { tasks: HandedTask[]; /** 서버가 스스로 시�
 /** 보류와 막힘을 풀고, 적어 둔 기다림이 있으면 때를 지금으로 당긴다(부르는 쪽의 거래 안에서). */
 export function applyResume(store: Store, request: OwnerRequest, plan: ResumePlan, now: number, at = new Date(now).toISOString()): ResumeDone {
   const book = checksBook(store), requests = secretaryBook(store), ids = plan.itemIds, waits = waitsFor(store, request, ids, plan.whole);
+  const before = ids.map(id => ({ id, left: book.waiting(id) as readonly { memberId: string; deliveryId: string }[] })), since = liveHolds(store, request.id)[0]?.heldAt ?? at;
   const tasks = namedItems(store, request).length > 1 ? ids.flatMap(id => { const item = book.item(id); return item ? [{ id, text: nameOf(store, item) }] : []; }) : [];
   endHolds(store, request.id, plan.whole ? null : ids, "resume", at);
-  if (plan.whole) endRequestBlocks(store, request.id, at); else endBlocks(store, ids, at);
+  if (plan.whole || plan.blocks) endRequestBlocks(store, request.id, at); else endBlocks(store, ids, at);
   for (const id of ids) { book.endWait(id, at); book.reopen(id, at); }
-  const served: string[] = [], started = new Set<string>();
+  const served: string[] = [], started = new Set<string>(), woken = new Set<string>();
   for (const { wait, items } of waits) {
     // 아직 미룬 일이 섞인 지시는 그대로 넣을 수 없다. PM 이 다시 맡긴다.
     if (wait.kind === "assign" && heldAmong(store, items).length) continue;
@@ -253,13 +265,35 @@ export function applyResume(store: Store, request: OwnerRequest, plan: ResumePla
     if (!member) continue;
     pullWait(store, wait.id, now);
     const what = items.filter(i => ids.includes(i.id)).map(i => i.id), list = what.length ? `(${what.join(", ")})` : "";
-    for (const id of what) started.add(id);
+    for (const id of what) { started.add(id); woken.add(`${id} ${member.id}`); }
+    woken.add(` ${member.id}`);
     served.push(wait.kind === "assign" ? `서버가 지금 ${member.name}에게 적어 둔 지시를 넣습니다${list}. 다시 맡기지 마세요` : `서버가 지금 ${josa(member.name, "을")} 깨워 이어서 하게 합니다${list}. 다시 맡기지 마세요`);
   }
+  // 같은 일을 함께 맡았지만 기다림을 적지 않은 팀장(지시를 거뒀거나 '정리:'로 멈췄다)은 서버가 깨우지 않는다. PM 이 다시 맡겨야 한다.
+  const works = tasks.length ? before : [{ id: "", left: request.links.filter(l => l.memberName && (l.reportedKind !== "완료" || (l.reportedAt ?? "") > since)) }];
+  const behind = served.length ? leftBehind(store, request, works, woken) : [];
+  if (behind.length) served.push(`${named(behind)}의 몫은 서버가 다시 시작시키지 않습니다. 같은 request_id 로 다시 맡기세요`);
   // 나머지가 다 끝나 '보고됨'이던 요청도 할 일이 다시 생겼다.
   if (request.stage === "reported" || request.stage === "blocked" && !liveBlocks(store, request.id).length) requests.setStage(request.id, "accepted", null, at);
   requests.touch(request.id);
-  return { tasks, served, done: served.length > 0 && (ids.length && tasks.length ? ids.every(id => started.has(id)) : true) };
+  return { tasks, served, done: served.length > 0 && !behind.length && (ids.length && tasks.length ? ids.every(id => started.has(id)) : true) };
+}
+/**
+ * 이 일들을 맡았는데 서버가 깨우지 않는(woken 은 `일 팀장`) 팀장의 이름. 지금 하고 있거나 지시가 들어갈 차례인 팀장은 뺀다.
+ * 미루며 거두거나 고친 지시는 맡은 줄이 지워져 있어 글로 찾는다. 그 뒤 새로 맡긴 팀장이면 아니다.
+ */
+function leftBehind(store: Store, request: OwnerRequest, works: readonly { id: string; left: readonly { memberId: string; deliveryId: string }[] }[], woken: ReadonlySet<string>): string[] {
+  const read = turnReader(store), out = new Set<string>();
+  const cut = store.db.query<{ id: string; member_id: string; text: string; status: string }, [string, string, string, string]>(`SELECT d.id, d.member_id, d.text, d.status FROM deliveries d WHERE d.project_id = ? AND d.kind = 'instruction' AND (d.last_error = ? OR instr(d.text, ?) > 0)
+    AND EXISTS (SELECT 1 FROM owner_request_links l WHERE l.delivery_id = d.id AND l.request_id = ?) AND NOT EXISTS (SELECT 1 FROM owner_request_links l WHERE l.request_id = ?4 AND l.member_id = d.member_id AND l.delivery_id <> d.id AND l.created_at >= d.created_at)`)
+    .all(request.projectId, WITHDRAWN, SKIP_HEAD, request.id);
+  for (const { id, left } of works) {
+    const item = id ? checksBook(store).item(id) : null, name = item ? nameOf(store, item) : "";
+    const lost = cut.filter(d => !item ? d.status === "failed" : d.status === "failed" ? d.text.includes(`- ${id} `) || !d.text.includes("- ri_") : d.text.includes(SKIP_HEAD) && d.text.split(SKIP_HEAD)[1]!.includes(name));
+    const idle = left.filter(l => !read(l.memberId).has(l.deliveryId) && !["queued", "held", "delivering"].includes(store.getDelivery(l.deliveryId)?.status ?? ""));
+    for (const memberId of [...idle.map(l => l.memberId), ...lost.map(d => d.member_id)]) if (!woken.has(`${id} ${memberId}`)) out.add(memberId);
+  }
+  return [...out].flatMap(id => store.getMember(id)?.name ?? []);
 }
 /** 고른 일을 기다리게 한 줄. 어느 일의 것인지 모르는 지시는 요청 전체를 다시 시작할 때만 당긴다. */
 function waitsFor(store: Store, request: OwnerRequest, ids: readonly string[], whole: boolean): { wait: MemberWait; items: CheckItem[] }[] {

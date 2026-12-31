@@ -158,13 +158,25 @@ export function settleLooseBlocks(store: Db, requestId: string, itemIds: readonl
   return finish(store, `request_id = ?2 AND kind IN ('maybe','unsure') AND ref_id <> ?3 AND ref_id IN (SELECT ref_id FROM request_marks WHERE request_id = ?2 AND kind IN ('maybe','unsure') AND ended_at IS NULL
     AND item_id IN (SELECT value FROM json_each(?4) UNION SELECT ''))`, at, requestId, refId, list(itemIds));
 }
+/** 이 요청에서 이 보고들이 적은 막힘을 끝낸다. */
+export function endReportBlocks(store: Db, requestId: string, refIds: readonly string[], at: string): string[] {
+  return refIds.length ? finish(store, "request_id = ?2 AND ref_id IN (SELECT value FROM json_each(?3))", at, requestId, list(refIds)) : [];
+}
 /**
  * 이 직원이 이 전달들의 일을 이어서 하거나(결재의 답) 모두 끝냈다고 했다(답 칸을 비운 완료). 그 지시에 든 일의 막힘을 끝낸다: 그 일을 두고 PM 이 옮겨 알린 것도,
- * 그 지시를 하다 막혔다고 한 보고가 다른 일에 남긴 것도.
+ * 그 지시를 하다 막혔다고 한 보고가 다른 일에 남긴 것도. 함께 맡은 다른 팀장이 보고한 막힘과, 그 막힘이 남은 일을 PM 이 옮겨 알린 것은 그대로 둔다.
+ * answer 는 들어간 답의 결재다. 어느 일의 답인지 분명한 것만 끝낸다: 그 지시들에 답 없는 일이 하나뿐이거나, 어느 일인지 모르던 막힘이거나, 막힌 뒤에 올린 결재이거나,
+ * 막혔다는 글이 그 결재를 든 때다. 번호로 적은 막힘을 다른 일의 답이 지우지 않게.
  */
-export function endWorkBlocks(store: Db, memberId: string, deliveryIds: Iterable<string>, at: string): string[] {
-  return finish(store, `(item_id IN (SELECT item_id FROM request_item_links WHERE member_id = ?2 AND delivery_id IN (SELECT value FROM json_each(?3)))
-    OR ref_id IN (SELECT report_message_id FROM owner_request_links WHERE member_id = ?2 AND reported_kind = '막힘' AND delivery_id IN (SELECT value FROM json_each(?3))))`, at, memberId, list(deliveryIds));
+export function endWorkBlocks(store: Db, memberId: string, deliveryIds: Iterable<string>, at: string, answer?: { decisionId: string | null }): string[] {
+  const others = "(m.member_id <> ?2 AND EXISTS (SELECT 1 FROM members w WHERE w.id = m.member_id AND w.kind = 'worker'))";
+  return finish(store, `rowid IN (SELECT m.rowid FROM request_marks m WHERE (m.item_id IN (SELECT item_id FROM request_item_links WHERE member_id = ?2 AND delivery_id IN (SELECT value FROM json_each(?3)))
+      OR m.ref_id IN (SELECT report_message_id FROM owner_request_links WHERE member_id = ?2 AND reported_kind = '막힘' AND delivery_id IN (SELECT value FROM json_each(?3))))
+    AND NOT ${others} AND (m.member_id = ?2 OR m.item_id = '' OR NOT EXISTS (SELECT 1 FROM request_marks o WHERE o.item_id = m.item_id AND o.kind IN ${BLOCKS} AND o.ended_at IS NULL AND ${others.replaceAll("m.", "o.")}))
+    ${answer ? `AND (m.kind <> 'blocked' OR (SELECT COUNT(DISTINCT l.item_id) FROM request_item_links l JOIN request_items i ON i.id = l.item_id
+        WHERE l.member_id = ?2 AND l.state IS NULL AND i.state = 'open' AND l.delivery_id IN (SELECT value FROM json_each(?3))) < 2
+      OR EXISTS (SELECT 1 FROM decisions d WHERE d.id = ?4 AND (d.created_at >= m.at OR EXISTS (SELECT 1 FROM messages g WHERE g.id = m.ref_id AND (g.decision_id = d.id OR instr(g.body, d.id) > 0)))))` : ""})`,
+  at, memberId, list(deliveryIds), ...(answer ? [answer.decisionId ?? ""] : []));
 }
 function finish(store: Db, where: string, at: string, ...args: string[]): string[] {
   const rows = all(store, `UPDATE request_marks SET ended_at = ?1 WHERE kind IN ${BLOCKS} AND ended_at IS NULL AND (${where}) RETURNING request_id`, at, ...args);

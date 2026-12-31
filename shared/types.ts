@@ -438,7 +438,7 @@ export interface RequestTask {
   note?: string;
   /** 그 답을 적은 보고 글(앱의 '결과 보기'). */
   reportMessageId?: string;
-  /** 취소로 닫혔다. */
+  /** 취소로 닫혔거나, 대표가 이 일만 빼라고 했다(남은 일이 하나일 때만 싣는다). */
   cancelled?: true;
   /** 이 일이 막혔다. hold 와 함께 싣지 않는다(막힌 채 보류한 일은 hold.blocked). */
   blocked?: RequestBlock;

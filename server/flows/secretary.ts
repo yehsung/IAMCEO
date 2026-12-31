@@ -18,7 +18,7 @@ import { secretRequestLine, withoutAskedSecret } from "../owner-asks.ts";
 import { approvesRisky, namesApproval, pointsHere, turnsDown, unsettled } from "../risky-consent.ts";
 import { serverCards } from "../server-cards.ts";
 import { requireFreshWords } from "../owner-fresh.ts";
-import { endHolds, isMarked, markDelivery } from "../request-holds.ts";
+import { endHolds, isMarked, liveHolds, markDelivery } from "../request-holds.ts";
 import { attachSources, takeKeys } from "../recall.ts";
 import { mayRecall } from "../recall-may.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
@@ -33,12 +33,12 @@ import { prepareOffer, saveAsked, withChoices } from "../promises.ts";
 import { askedAbout, confirmedQuestion, confirmQuote, originalSaid, questionQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook, toTell } from "../secretary-book.ts";
 import { isPm, labelFileIds, nameInternalIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
-import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsItems, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { amendmentViews, type AmendmentView, closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, messageIdsOf, newsAnswerKind, newsItems, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, requestDeliveries, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt, unmergedWorktrees } from "../secretary-conversation.ts";
 import { sameWorkRefusal, saysUndo, undoRefusal, undoTarget } from "../request-guard.ts";
 import { ApiError, type Store } from "../store.ts";
 import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
 import { answerFiles, confirmedDecision, saidOverFile } from "../viewed-file.ts";
-import { endReportedBlocks, notePmBlock } from "./request-blocks.ts";
+import { endReportedBlocks, endReportedRequest, notePmBlock } from "./request-blocks.ts";
 import { checkModes, checkNotify, closeRequestHint, countsLine, type DraftPlan, type ItemResultInput, noteAmendmentCancelled, noteDrafts, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, planDrafts, type RequestedTask, settleByNotice, skipScheduled, TASK_NAME_MAX } from "./checks.ts";
 import { alreadyHeld, applyHold, applyResume, heldError, heldNames, heldRest, planHold, planResume, requireLater, spreadHold } from "./request-hold.ts";
 import { itemsLeft, requestHeld } from "./request-tasks.ts";
@@ -460,7 +460,8 @@ export class SecretaryFlows {
     const request = book.request(bareId(input.requestId));
     if (!request || request.projectId !== project.id) throw new ApiError(404, `요청을 찾을 수 없습니다: ${input.requestId}`, "request_not_found");
     // 0.4.0: 끝난 일에 덧붙인 것을 PM 이 다시 맡기기 전이면 멈출 것이 있다. 덧붙인 일만 거둔다(요청 전체를 취소로 받으면 앞서 끝난 일까지 되돌릴 수 있다).
-    const waiting = reportedUnmerged(this.store, request) ? [] : amendmentViews(this.store, request, pendingAmendments(this.store, request));
+    // 깨우지 않고 전한 덧붙임(보류를 잇는 사정)은 시킨 일이 아니라 뺀다.
+    const waiting = reportedUnmerged(this.store, request) ? [] : amendmentViews(this.store, request, pendingAmendments(this.store, request)).filter(w => w.delivery.wake);
     const sources = this.ownerSources(project.id, waiting.length ? input.sourceMessageIds.filter(id => !waiting.some(w => w.delivery.id === bareId(id))) : input.sourceMessageIds, { ownerDirect: true });
     requireFreshWords(this.store, secretary, sources);
     if (waiting.length) return this.cancelAmendment(secretary, request, waiting, sources, input);
@@ -479,8 +480,9 @@ export class SecretaryFlows {
     // 검토 r4-3: 작업본 팀장이 만든 것이 아직 본판에 들어가지 않았으면(reportedUnmerged) 받는다. 본판에 넣지 않으면 될 일을 '넣고 되돌리기'로 만들지 않게
     // PM 에게 반영하지 말라고 전하고, 대표에게는 서버가 사실대로 답한다(아래 chat.secretary_cancel_unmerged). 409 는 본판에 이미 들어간(공용 작업 폴더·반영 뒤) 경우만이다.
     // 글은 요청 성격(조사·문서처럼 만든 것이 없는 일)과 상관없게 '끝난'으로 쓴다.
-    const unmerged = reportedUnmerged(this.store, request), rest = request.stage === "reported" && !unmerged ? heldRest(this.store, request) : null;
-    if (rest?.whole) return this.cancelHeld(secretary, request, rest, input.reply);
+    const unmerged = reportedUnmerged(this.store, request), rest = heldRest(this.store, request);
+    // 0.5.1: 끝난 일이 있고 남은 것이 보류뿐이면 단계와 상관없이 보류한 일만 취소한다(하던 일을 미루면 그 팀장의 보고가 없어 단계가 '진행 중'에 머문다).
+    if (rest?.whole && (rest.answered || request.stage === "reported" && !unmerged)) return this.cancelHeld(secretary, request, rest, [...sources].sort((a, b) => a.at.localeCompare(b.at)).at(-1)!, input.reply);
     if (request.stage === "reported" && !unmerged) throw new ApiError(409, `팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). ${next}`, "request_closed");
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const reason = clipLine(sources.map(m => m.body).join(" / "), REQUEST_SUMMARY_MAX);
@@ -517,31 +519,46 @@ export class SecretaryFlows {
     const answer = input.reply?.trim() && unmerged ? this.store.renderText(textRef("chat.secretary_cancel_unmerged")) : input.reply;
     const replied = answer?.trim() ? recordSecretaryAnswer(this.store, secretary, answer, { news: false }) : null;
     if (replied) this.markAnswered(secretary);
-    // 하던 턴 멈추기는 커밋 뒤(실행기 호출). 멈추지 못하면 취소 알림이 그 턴 끝에 맨 먼저 들어간다.
     if (delivery && pm && stopPm) stops = [...stops, { member: pm, delivery }];
-    await Promise.all(stops.map(async ({ member: worker, delivery: notice }) => {
-      try { await this.port.stopForCancel(worker, notice, said.id); }
-      catch (e) { console.warn(`${worker.name}: 취소한 요청의 턴을 멈추지 못했습니다:`, (e as Error).message); }
-      void this.port.pump(worker.id);
-    }));
+    await this.stopTurns(stops, said);
     for (const id of told) void this.port.pump(id);
     if (delivery) await this.port.pump(delivery.memberId);
     return { request: book.request(request.id)!, created: true, deliveryId: delivery?.id ?? null, halt, ...(replied ? { replyMessageId: replied.id } : {}) };
   }
 
-  /** 0.5.1: 다 끝나고 대표가 미룬 일만 남은 요청의 취소. 미룬 일만 취소로 닫고 끝난 일은 그대로 두며 요청은 끝난 것으로 한다. 멈출 일이 없어 PM 은 깨우지 않는다. */
-  private cancelHeld(secretary: Member, request: OwnerRequest, rest: NonNullable<ReturnType<typeof heldRest>>, reply: string | null | undefined): RequestResult {
-    const book = this.requireBook(), pm = this.store.getConductor(request.projectId), at = new Date().toISOString();
-    const replied = this.store.transaction(() => {
-      checksBook(this.store).cancelItems(rest.itemIds, at);
+  /**
+   * 0.5.1: 끝난 일이 있고 대표가 미룬 일만 남은 요청의 취소. 미룬 일만 취소로 닫고 끝난 일은 그대로 둔다. 미룬 일을 아직 하던 팀장은 멈추게 한다.
+   * 끝난 일이 아직 본판에 들어가지 않았으면 요청을 'reported' 로 두고 PM 에게 그대로 반영하라고 전한다. 아니면 요청도 끝난 것으로 한다.
+   */
+  private async cancelHeld(secretary: Member, request: OwnerRequest, rest: NonNullable<ReturnType<typeof heldRest>>, said: Message, reply: string | null | undefined): Promise<RequestResult> {
+    const book = this.requireBook(), checks = checksBook(this.store), pm = this.store.getConductor(request.projectId), at = new Date().toISOString(), names = rest.names.join(", ");
+    const mine = new Set(rest.itemIds.flatMap(id => checks.waiting(id).map(l => l.deliveryId))), links = request.links.filter(l => mine.has(l.deliveryId) || l.reportedKind !== "완료" && !checks.assigned([l.deliveryId], l.memberId).length);
+    const merging = unmergedWorktrees(this.store, request).length > 0;
+    const { replied, halt, stops, told, jobs, notice } = this.store.transaction(() => {
+      const halted = this.haltRequestWork({ ...request, summary: names || request.summary, links }, said), stopped = [...halted.halt.stopping, ...halted.halt.continuing, ...halted.halt.background ?? []];
+      checks.cancelItems(rest.itemIds, at);
       endHolds(this.store, request.id, null, "cancel", at);
-      book.setStage(request.id, "done", "나머지는 대표가 취소함", at);
-      retireRequestDecisions(this.store, request.projectId, request.id);
-      if (pm) this.store.enqueue({ projectId: request.projectId, memberId: pm.id, kind: "system", wake: false, text: formatSystem(`대표가 요청 #${request.id} 에서 보류해 둔 일을 취소했습니다: ${rest.names.join(", ")}. 끝난 일은 그대로 두고 이 요청은 끝났습니다. 할 일은 없습니다`) });
-      return reply?.trim() ? recordSecretaryAnswer(this.store, secretary, reply, { news: false }) : null;
+      book.setStage(request.id, merging ? "reported" : "done", merging ? null : "나머지는 대표가 취소함", at);
+      if (!merging) retireRequestDecisions(this.store, request.projectId, request.id);
+      const notice = pm ? this.store.enqueue({ projectId: request.projectId, memberId: pm.id, kind: "system", wake: merging, text: formatSystem([`대표가 요청 #${request.id} 에서 보류해 둔 일을 취소했습니다: ${names}`,
+        ...(stopped.length ? [`그 일을 하던 ${stopped.join(", ")}에게 서버가 멈추라고 전했습니다`] : []),
+        merging ? `끝난 일은 되돌리지 말고 그대로 반영하고, 취소한 일로 고치다 만 것은 넣지 마세요. 반영이 끝났으면 owner_notify(완료, request_id)로 알리세요` : "끝난 일은 그대로 두고 이 요청은 끝났습니다. 새로 맡길 일은 없습니다"].join(". ")) }) : null;
+      return { ...halted, notice, replied: reply?.trim() ? recordSecretaryAnswer(this.store, secretary, reply, { news: false }) : null };
     });
+    if (jobs.length) this.port.stopJobs?.(jobs);
     if (replied) this.markAnswered(secretary);
-    return { request: book.request(request.id)!, created: true, deliveryId: null, cancelledHeld: rest.names, ...(replied ? { replyMessageId: replied.id } : {}) };
+    await this.stopTurns(stops, said);
+    for (const id of told) void this.port.pump(id);
+    if (notice?.wake) await this.port.pump(notice.memberId);
+    return { request: book.request(request.id)!, created: true, deliveryId: null, halt, cancelledHeld: rest.names, ...(replied ? { replyMessageId: replied.id } : {}) };
+  }
+  /** 취소한 일을 하던 턴을 멈춘다(커밋 뒤). 멈추지 못하면 취소 알림이 그 턴 끝에 맨 먼저 들어간다. */
+  private async stopTurns(stops: readonly { member: Member; delivery: Delivery }[], said: Message): Promise<void> {
+    await Promise.all(stops.map(async ({ member: worker, delivery: notice }) => {
+      try { await this.port.stopForCancel(worker, notice, said.id); }
+      catch (e) { console.warn(`${worker.name}: 취소한 요청의 턴을 멈추지 못했습니다:`, (e as Error).message); }
+      void this.port.pump(worker.id);
+    }));
   }
 
   /**
@@ -922,16 +939,19 @@ export class SecretaryFlows {
     // 0.3.1(재실측 문제 15): 팀 소식 칸에 남는 PM 글은 자료 id 를 자료 이름(「…」)으로 바꾸고 첫 자료를 칩으로 잇고, 그 밖의 내부 번호는 지운다.
     // 비서에게 가는 소식(said)은 원문 그대로다(비서가 자료를 post 의 file_ids 로 잇는다).
     const shown = teamFacing(this.store, project.id, title, body);
-    let gathered = false, unmarked: string[] = [], partial = check?.partial ?? null, held: string[] = [], finished: string[] = [];
+    let gathered = false, unmarked: string[] = [], partial = check?.partial ?? null, held: string[] = [], finished: string[] = [], parked = false;
     const message = this.store.transaction(() => {
       // 0.5.1: 대표가 나중에 하라고 한 일이 남았으면 닫지 않고 '일부 끝'으로 받는다. 항목 검사를 껐거나 검사가 고장 나도 같다(거래 안이라 그 사이 온 보류도 본다).
       const later = closing ? heldRest(this.store, request!) : null;
       if (later && later.whole && !later.answered && !partial?.length) {
         // 이 요청에는 끝난 일이 없다. 미루기 전에 이미 다 끝나 보고된 것이면 결과로 받고, 아니면 PM 이 하지 않은 일을 끝냈다고 하는 것이다.
         if (!allReported(this.store, request!)) throw heldError(later.names);
+        if (!doneBeforeHold(this.store, request!, later.itemIds)) throw new ApiError(409, `대표가 나중에 하기로 한 일이라 완료로 닫지 않고 보류로 열어 둡니다: ${later.names.join(", ")}. 더 알리지 않아도 됩니다. 미루기 전에 이미 다 끝난 일이면 kind 를 알림으로 남기세요`, "request_held");
         finished = later.itemIds;
         endHolds(this.store, request!.id, null, "done", new Date().toISOString());
       } else if (later) { held = later.names; partial ??= []; }
+      // 요청째 미룬 일에 PM 이 번호 없이 남긴 막힘은 맡길 수 없다는 말일 때가 많다. 미룬 일을 막힘으로 옮기지 않고 알림으로 전한다.
+      parked = !!request && input.kind === "막힘" && !input.blockedItems?.length && !CLOSED_STAGES.has(request.stage) && requestHeld(this.store, request);
       // '일부 끝'은 완료가 아니다: 팀 소식에도 알림으로 남긴다.
       // 칸을 적는다: 전환 앞에 올린 결재의 답을 처리하는 턴이면 PM 의 글은 대표 대화로 가는데, 이 기록은 비서가 말로 전하므로 두 번 보이지 않게 한다.
       const message = this.store.createMessage({ projectId: project.id, memberId: pm.id, who: pm.name, kind: partial ? "알림" : kind, title: shown.title, body: shown.body, decisionId, fileId: shown.fileId, channel: "team" });
@@ -952,7 +972,7 @@ export class SecretaryFlows {
       if (request && partial) {
         noteDigest(this.store, project.id, { kind: "owner_notify", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id, max: DIGEST_COUNTS_MAX,
           text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} 일부 끝 — ${partialText(this.store, request, partial, held)} — ${PM_LABEL}: ${said} #${message.id}${whole}` });
-      } else if (request && request.stage !== "dropped" && (input.kind === "완료" || input.kind === "막힘")) {
+      } else if (request && request.stage !== "dropped" && !parked && (input.kind === "완료" || input.kind === "막힘")) {
         book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
         // 0.3.1(R2): 요청판 '결과 보기'가 이 글로 간다.
         book.setResultMessage(request.id, message.id);
@@ -990,7 +1010,7 @@ export class SecretaryFlows {
     });
     this.port.turnContext(pm.id).posted = true;
     const left = partial ? [...partial, ...held] : null;
-    const notes = [...(check?.dropped ?? []).map(why => `적지 않은 답: ${why}`), ...unmarked.map(why => `적지 않은 막힌 항목: ${why}`), ...(hint ? [hint] : [])];
+    const notes = [...(check?.dropped ?? []).map(why => `적지 않은 답: ${why}`), ...unmarked.map(why => `적지 않은 막힌 항목: ${why}`), ...(parked ? ["대표가 나중으로 미룬 요청이라 막힘으로 옮기지 않았습니다. 보류는 그대로입니다. 미룬 일이 따로 막힌 것이면 blocked_items 에 그 항목을 적으세요"] : []), ...(hint ? [hint] : [])];
     return { message: this.store.requireMessage(message.id), request: request ? book.request(request.id) : null, ...(gathered ? { gathered: true as const } : {}),
       ...(left ? { partial: left } : {}), ...(left && left.length === held.length ? { heldOnly: true as const } : {}), ...(notes.length ? { notes } : {}) };
   }
@@ -1622,6 +1642,7 @@ export function noteTeamReport(store: Store, member: Member, message: Message, a
       });
     } else if (allReported(store, request)) {
       book.setStage(id, "reported");
+      endReportedRequest(store, id, message.at);
     }
   }
   return { requestIds: touched, unresolved: [], deliveryIds: turn, work: { requestId: touched[0]!, deliveryIds: [...linked] } };
@@ -1639,12 +1660,25 @@ function allReported(store: Store, request: OwnerRequest): boolean {
   const left = live.filter(link => !(link.reportedKind === "막힘" && link.reportedAt && live.some(next => next !== link && next.createdAt >= link.reportedAt!)));
   return left.length > 0 && left.every(link => link.reportedKind === "완료" || link.memberName === null && !link.reportedKind);
 }
+/**
+ * 요청째 보류인데 모두 완료로 보고된 요청이 정말 끝난 것인가. 미루기 전에 온 완료이거나, 미룬 뒤 그 팀장에게 아무 글도 들어가지 않은 채 하던 턴이 끝까지 간 것이어야 한다.
+ * '정리:' 지시로 멈춘 팀장도 완료로 보고할 수 있다. 그것을 끝으로 받으면 미룬 일이 사라진다.
+ */
+function doneBeforeHold(store: Store, request: OwnerRequest, itemIds: readonly string[]): boolean {
+  const book = checksBook(store), since = liveHolds(store, request.id)[0]?.heldAt ?? "", held = new Set(itemIds);
+  if (book.items(request.id).some(i => held.has(i.id) && i.state === "not_done")) return false;
+  return request.links.filter(l => l.memberName && l.reportedKind === "완료" && !withdrawn(store, l.deliveryId)).every(l => {
+    // 고른 일의 답을 비워 둔 완료는 그 일을 끝냈다는 말이 아니다.
+    if (book.hasCheckTools(l.memberId) && checkModes(store, request.projectId).items !== "off" && book.assigned([l.deliveryId], l.memberId).some(a => !a.answer && held.has(a.item.id))) return false;
+    return l.reportedAt! < since || !store.db.query("SELECT 1 FROM deliveries WHERE member_id = ? AND wake = 1 AND delivered_at >= ? AND delivered_at <= ? LIMIT 1").get(l.memberId, since, l.reportedAt!);
+  });
+}
 /** PM 이 지시를 거둔 바로 뒤(같은 거래): 남은 지시가 이미 모두 완료로 보고됐으면 그 요청도 '보고됨'이다. */
 export function noteInstructionWithdrawn(store: Store, deliveryId: string): void {
   const book = secretaryBook(store);
   for (const id of new Set(book.linksByDeliveries([deliveryId]).map(link => link.requestId))) {
     const request = book.request(id);
-    if (request && ["assigned", "in_progress"].includes(request.stage) && request.links.some(link => link.reportedKind === "완료") && allReported(store, request)) book.setStage(id, "reported");
+    if (request && ["assigned", "in_progress"].includes(request.stage) && request.links.some(link => link.reportedKind === "완료") && allReported(store, request)) { book.setStage(id, "reported"); endReportedRequest(store, id, new Date().toISOString()); }
   }
 }
 

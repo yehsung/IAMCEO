@@ -452,7 +452,9 @@ export class SecretaryBook {
         WHERE id IN (SELECT value FROM json_each(?)) AND stage NOT IN ('done','dropped') AND updated_at < ?`, at, JSON.stringify(going), at) > 0;
       if (blocked.length === 1 && going.includes(blocked[0]!)) changed = this.run("UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?, close_note = NULL WHERE id = ? AND stage = 'blocked'", at, at, blocked[0]!) > 0 || changed;
       // 0.5.1: 그 지시에 든 일의 막힘도 푼다. 요청이 여럿이어도 어느 지시의 답인지는 안다.
-      for (const id of member ? endWorkBlocks({ db: this.db }, member, work, at) : []) this.touch(id, at);
+      const ref = this.row("SELECT ref_id AS id FROM deliveries WHERE id = ?", d.id)?.id as string | null | undefined;
+      // 항목 하나씩 답한 전달의 ref 는 '결재/때'다(decision-items.ts partialRef).
+      for (const id of member ? endWorkBlocks({ db: this.db }, member, work, at, { decisionId: ref?.split("/")[0] ?? null }) : []) this.touch(id, at);
     }
     if (changed) this.changed(d.projectId ?? null);
   }

@@ -1058,7 +1058,8 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         if (!created) return reply(`요청 #${request.id} 는 이미 취소한 요청입니다. ${answer(!!replyMessageId, "대표에게 이미 취소돼 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.4.0: 끝난 일에 덧붙인 것만 취소했다. 앞서 끝난 일까지 되돌리라는 말이었으면 그것은 새 요청이다.
         if (amendmentOnly) return reply(`요청 #${request.id} 에 덧붙인 일만 취소했습니다: ${amendments!.cancelled.map(bracketed).join(", ")}(${deliveryId ? "PM 에게 하지 말라고 전했습니다" : "PM 에게 가기 전에 거뒀습니다"}). ${amendments!.left.length ? `다른 덧붙임은 그대로 합니다: ${amendments!.left.map(bracketed).join(", ")}. ` : ""}앞서 끝난 일은 그대로입니다. ${answer(!!replyMessageId, `대표에게 무엇을 하지 않는지와 ${amendments!.left.length ? "나머지는 그대로 한다고" : "앞서 끝난 일은 그대로 있다고"} 짧게 답하세요`)}. 앞서 끝난 일도 되돌리라는 말이었으면 새 요청(create, request_id 에 이 요청)으로 넘기세요`);
-        if (cancelledHeld) return reply(`요청 #${request.id} 에서 보류해 둔 일만 취소하고 요청을 끝냈습니다: ${cancelledHeld.map(bracketed).join(", ")}. 앞서 끝난 일은 그대로입니다. ${answer(!!replyMessageId, "대표에게 나머지는 하지 않고 끝난 일은 그대로 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
+        const quit = [...halt?.stopping ?? [], ...halt?.continuing ?? [], ...halt?.background ?? []];
+        if (cancelledHeld) return reply(`요청 #${request.id} 에서 보류해 둔 일만 취소${request.stage === "done" ? "하고 요청을 끝냈습니다" : "했습니다"}: ${cancelledHeld.map(bracketed).join(", ")}. ${quit.length ? `그 일을 하던 ${quit.join(", ")}에게 멈추라고 전했습니다. ` : ""}앞서 끝난 일은 그대로입니다${request.stage === "done" ? "" : "(아직 본판에 넣지 않은 것이 있어 PM 이 넣고 마무리합니다)"}. ${answer(!!replyMessageId, "대표에게 나머지는 하지 않고 끝난 일은 그대로 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.3.1(T07): 서버가 한 일을 그대로 알린다. 일하던 팀장이 있으면 멈춘 것은 아직 확인 전이다: 대표에게 '멈추라고 전했어요'(진행형)로 답하게 한다.
         const did = [
           halt?.stopping.length ? `일하던 ${halt.stopping.join(", ")}에게 멈추라고 전했습니다` : null,
@@ -1631,17 +1632,28 @@ function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   return (flags.pm ? PM_VARIANTS[name] : undefined) ?? TOOLS[name];
 }
 
-/** request 의 items 와 tasks 를 다듬는다(0.5.1): 모양이 틀렸다고 요청을 막지 않는다. 글자로 온 JSON 은 풀고, 읽을 수 있는 것만 남긴다. cancel 에는 items 를, hold·resume 말고는 tasks 를 쓰지 않는다. */
+/**
+ * request 의 items 와 tasks 를 다듬는다(0.5.1): 모양이 틀렸다고 요청을 막지 않는다. 글자로 온 JSON 은 풀고, 읽을 수 있는 것만 남긴다. cancel 에는 items 를, hold·resume 말고는 tasks 를 쓰지 않는다.
+ * hold·resume 에서 고른 일은 버리지 않는다: 빈 tasks 는 요청 전체라는 뜻이라, 버리면 하나를 고른 말이 전부가 된다. 읽지 못한 것은 글자로 남겨 서버가 일의 목록을 돌려주게 한다.
+ */
 export function looseRequestItems({ items: given, tasks: chosen, ...rest }: Record<string, unknown>): Record<string, unknown> {
   const read = (value: unknown): unknown => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return null; } };
-  const list = rest.action === "cancel" ? null : read(given), said = (value: unknown) => typeof value === "string" && !!value.trim();
-  const items = (Array.isArray(list) ? list : []).flatMap((one: unknown) => {
-    const { text: name, quote, later } = (read(one) ?? {}) as { text?: unknown; quote?: unknown; later?: unknown };
-    return said(name) && said(quote) ? [{ text: name, quote, ...(later === true || later === "true" ? { later: true } : {}) }] : [];
-  }).slice(0, REQUEST_TASKS_MAX);
-  // 글자 하나로 온 이름은 목록으로 만든다.
-  const picks = rest.action === "hold" || rest.action === "resume" ? read(chosen) ?? chosen : null;
-  const tasks = (Array.isArray(picks) ? picks : [picks]).flatMap((one: unknown) => said(one) ? [(one as string).trim()] : []).slice(0, REQUEST_PICKS_MAX);
+  const list = rest.action === "cancel" ? null : read(given), said = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+  const later = (one: { later?: unknown }) => one.later === true || one.later === "true";
+  const asks = (Array.isArray(list) ? list : []).map((one: unknown) => ({ one, ask: (read(one) ?? {}) as { text?: unknown; quote?: unknown; later?: unknown } })), whole = (ask: { text?: unknown; quote?: unknown }) => said(ask.text) && said(ask.quote);
+  const items = asks.flatMap(({ ask }) => whole(ask) ? [{ text: ask.text, quote: ask.quote, ...(later(ask) ? { later: true } : {}) }] : []).slice(0, REQUEST_TASKS_MAX);
+  // 글자, {id}·{text}, 한 겹 더 싼 목록에서 고른 이름을 꺼낸다.
+  const names = (value: unknown): string[] => {
+    const inner = read(value), one = inner && typeof inner === "object" ? inner : value;
+    if (Array.isArray(one)) return one.flatMap(names);
+    if (one === null || one === undefined || typeof one === "string") return said(one) ? [one.trim()] : [];
+    const { id, text: name, name: other } = one as { id?: unknown; text?: unknown; name?: unknown };
+    return [[id, name, other].find(said)?.trim() ?? `읽지 못한 값 ${JSON.stringify(one).slice(0, 60)}`];
+  };
+  const hold = rest.action === "hold", resume = rest.action === "resume";
+  // hold 의 items 는 quote 까지 있어야 쓴다. 없는 것도 미루라고 고른 일이면 이름으로 남긴다. resume 의 items 는 모두 고른 일이다.
+  const wanted = resume ? asks.filter(({ ask }) => !later(ask)) : hold ? asks.filter(({ ask }) => !whole(ask) && (later(ask) || !asks.some(a => later(a.ask)))) : [];
+  const tasks = hold || resume ? [...new Set([...names(chosen), ...names(wanted.map(w => w.one)), ...(Array.isArray(list) ? [] : names(given))])].slice(0, REQUEST_PICKS_MAX) : [];
   return { ...rest, ...(items.length ? { items } : {}), ...(tasks.length ? { tasks } : {}) };
 }
 

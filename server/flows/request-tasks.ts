@@ -4,7 +4,7 @@
 // - 0.5.1: 막힘과 보류도 여기서 정한다(boardOf). 요청 목록, 요약의 줄 수, 잠금 화면이 모두 이 판정 하나를 쓴다. 막힘과 대표의 보류는 request-holds.ts, 적어 둔 기다림은 wait-book.ts 에 있다.
 import type { Decision, Member, OwnerRequest, OwnerRequestSummary, Project, RequestBlock, RequestHold, RequestItemState, RequestTask } from "../../shared/types.ts";
 import { PM_LABEL } from "../../shared/server-text.ts";
-import { checksBook, isCancelled, type CheckItem } from "../checks/book.ts";
+import { checksBook, isCancelled, type CheckItem, SKIPPED_NAME } from "../checks/book.ts";
 import { core, hasAsk } from "../checks/pieces.ts";
 import type { GlanceTasks } from "../glance.ts";
 import { type BlockMark, heldAmong, type HeldWork, liveBlocks, liveHolds, resumedTimes } from "../request-holds.ts";
@@ -52,11 +52,16 @@ interface Row { item: CheckItem; name: string }
 /** 이 요청의 일(시킨 차례). 자르지 않는다. held 는 대표가 보류한 항목이다. */
 function rowsOf(store: Store, request: OwnerRequest, held: ReadonlySet<string>): Row[] {
   const book = checksBook(store), all = book.items(request.id), visible = book.visible(request.id), cancelled = all.filter(i => isCancelled(i) && (!i.attachmentId || book.links(i.id).length > 0));
-  const shown = [...visible, ...cancelled.filter(i => !i.whole)], ids = new Set(shown.map(i => i.id));
-  const lone = loneAsks(store, request, shown, all.filter(i => i.whole && !ids.has(i.id) && (i.state !== "not_ask" || cancelled.includes(i))), held);
+  const shown = [...visible, ...cancelled.filter(i => !i.whole)], ids = new Set(shown.map(i => i.id)), dropped = all.filter(i => !ids.has(i.id) && takenOut(i));
+  const lone = loneAsks(store, request, [...shown, ...dropped], all.filter(i => i.whole && !ids.has(i.id) && (i.state !== "not_ask" || cancelled.includes(i))), held);
   const names = new Map([...lone].map(([item, name]) => [item.id, name]));
-  return book.ordered([...shown, ...lone.keys()]).map(item => ({ item, name: clipLine((names.get(item.id) ?? book.nameOf(item)) || request.summary, TASK_NAME_MAX - 1) }));
+  const lines = [...shown, ...lone.keys()];
+  // 줄이 하나면 목록을 싣지 않는다. 뺀 일까지 실어 둘로 두지 않으면 남은 일의 막힘이나 이미 끝난 결과가 요청 한 줄로 돌아가 사라진다.
+  return book.ordered(lines.length === 1 ? [...lines, ...dropped] : lines).map(item => ({ item, name: clipLine((names.get(item.id) ?? book.nameOf(item)) || request.summary, TASK_NAME_MAX - 1) }));
 }
+
+/** 줄로 있던 일을 대표가 빼라고 해 PM 이 시킨 말이 아닌 것으로 적었다. 이름을 붙인 적 없는 인사말 자리와 예약으로 넘어간 말은 아니다. */
+const takenOut = (item: CheckItem): boolean => item.state === "not_ask" && !item.whole && item.text !== SKIPPED_NAME && !item.attachmentId && item.via !== "server" && item.by !== "server";
 
 /**
  * 다른 글의 일이 이미 줄로 있으면, 시킨 말이 하나뿐인 글의 나누지 않은 통째 항목도 일 하나로 센다(항목 → 이름). 빼면 처음 시킨 일이나 나중에 덧붙인 일이
@@ -176,7 +181,7 @@ function boardOf(store: Store, request: OwnerRequest, read: BoardReader): Board 
     else loose.push({ ...block, ...(items.length && list.every(m => m.kind === "maybe") ? { taskIds: items.map(i => i.id) } : {}) });
   }
   const tasks = rows.map(({ item, name }): RequestTask => {
-    const links = book.links(item.id), cancelled = isCancelled(item), open = item.state === "open";
+    const links = book.links(item.id), cancelled = item.state === "not_ask", open = item.state === "open";
     const asked = item.sourceKind !== "message" ? item.createdAt : !first || first.has(item.sourceId) ? request.createdAt : store.getMessage(item.sourceId)?.at ?? item.createdAt;
     const base = { id: item.id, n: item.n, text: name, state: (cancelled ? "open" : item.state) as RequestItemState, askedAt: [resumed?.get(item.id), resumed?.get("")].filter(at => !!at).sort().at(-1) ?? asked };
     if (cancelled) return { ...base, ...(item.at ? { endedAt: item.at } : {}), cancelled: true };
@@ -186,7 +191,7 @@ function boardOf(store: Store, request: OwnerRequest, read: BoardReader): Board 
       if (item.state !== "not_done") return { ...done, ...(item.note ? { note: clipLine(item.note, WHY_MAX - 1) } : {}) };
       const said = answered.at(-1)?.memberName ?? (item.by && item.by === store.getConductor(request.projectId)?.id ? PM_LABEL : null);
       const why: RequestBlock = { why: clipLine(item.note ?? "", BLOCK_MAX - 1), at: item.at ?? item.updatedAt, ...(report ? { messageId: report } : {}), ...(said ? { by: said } : {}) }, hold = heldBy(item);
-      return { ...done, ...(item.note ? { why: clipLine(item.note, WHY_MAX - 1) } : {}), ...(closed ? {} : hold && hold.heldAt >= why.at ? { hold: ownerHold(hold, why) } : { blocked: why }) };
+      return { ...done, ...(item.note ? { why: clipLine(item.note, WHY_MAX - 1) } : {}), ...(closed ? {} : hold ? { hold: ownerHold(hold, why) } : { blocked: why }) };
     }
     if (closed) return { ...base, ...(request.closedAt ? { endedAt: request.closedAt } : {}) };
     const left = book.waiting(item.id).filter(l => !l.closed && !withdrawn(store, l.deliveryId)), at = stepOf(store, request, left);
@@ -273,7 +278,7 @@ export function withTasks(store: Store, request: OwnerRequest, read: BoardReader
 function linesOf(request: OwnerRequest, { tasks, rest, loose, hold }: Board): { blocked: number; going: number; held: number } {
   if (!tasks.length) return { blocked: !hold && request.stage === "blocked" ? 1 : 0, going: !hold && request.stage !== "blocked" ? 1 : 0, held: hold ? 1 : 0 };
   const held = tasks.filter(t => t.hold).length, blocked = tasks.filter(t => t.blocked).length;
-  return { blocked: blocked + loose.length, going: tasks.filter(t => t.state === "open" && !t.hold && !t.blocked).length + (rest ? 1 : 0), held };
+  return { blocked: blocked + loose.length, going: tasks.filter(t => t.state === "open" && !t.cancelled && !t.hold && !t.blocked).length + (rest ? 1 : 0), held };
 }
 
 /** 요약에 싣는 줄 수(OwnerRequestSummary.lines). 상태를 보낼 때마다 불리므로 요청판이 바뀐 때에만 다시 센다. 세다 고장 나면 싣지 않는다. */

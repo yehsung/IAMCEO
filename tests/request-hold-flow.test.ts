@@ -12,7 +12,7 @@ import { waits } from "../server/waits.ts";
 import { assigned, checksOn, type Checks, type Mode, news, ok, refused, rest } from "./checks-fixture.ts";
 import { later, movingClock, skip } from "./fixtures/waits.ts";
 import { agrees, amended, asked, COLOR, current, handed, MAIL, PAY, rows, seen, split, THREE, three } from "./request-tasks-fixture.ts";
-import { ownerSays, until } from "./secretary-fixture.ts";
+import { ownerSays, until, withWorker } from "./secretary-fixture.ts";
 
 movingClock();
 const SLOW = 40_000, ONE = "환불 버튼을 넣어 주세요", SPOKE = "네, 그렇게 할게요.";
@@ -495,7 +495,12 @@ describe("맡길 때부터 나중에 할 일", () => {
   test("느슨한 꼴을 읽는다: 글자 하나, JSON 글자, true 가 아닌 later", () => {
     const loose = (args: Record<string, unknown>) => looseRequestItems({ action: "hold", ...args });
     expect(loose({ tasks: "안내 메일" })).toEqual({ action: "hold", tasks: ["안내 메일"] });
-    expect(loose({ tasks: '["안내 메일", "색", 3]' })).toEqual({ action: "hold", tasks: ["안내 메일", "색"] });
+    expect(loose({ tasks: '["안내 메일", "색"]' })).toEqual({ action: "hold", tasks: ["안내 메일", "색"] });
+    // 객체와 겹친 목록은 안의 이름이나 번호를 꺼낸다. 읽지 못한 것은 버리지 않고 남겨, 요청 전체로 읽히지 않고 목록을 돌려받게 한다.
+    expect(loose({ tasks: [{ text: "안내 메일" }, { id: "ri_1" }, [["ri_2"]], " "] })).toEqual({ action: "hold", tasks: ["안내 메일", "ri_1", "ri_2"] });
+    expect(loose({ tasks: [3] })).toEqual({ action: "hold", tasks: ["읽지 못한 값 3"] });
+    expect(loose({ items: [{ text: "안내 메일" }] })).toEqual({ action: "hold", tasks: ["안내 메일"] });
+    expect(loose({ action: "resume", items: [MAIL] })).toEqual({ action: "resume", items: [MAIL], tasks: [MAIL.text] });
     expect(loose({ tasks: [], items: [] })).toEqual({ action: "hold" });
     expect(loose({ action: "create", tasks: ["색"], items: JSON.stringify([{ ...COLOR, later: "true" }, { ...PAY, later: "아니" }, { ...MAIL, later: false }]) }))
       .toEqual({ action: "create", items: [{ ...COLOR, later: true }, PAY, MAIL] });
@@ -549,5 +554,188 @@ describe("비서가 아는 것", () => {
     expect(tasks.map(x => x.id)).toEqual([color, pay, mail]);
     expect(tasks[0]!.state).toContain("막힘(색 이름표가 없습니다");
     expect(tasks[2]!.state).toContain("명절 지나고");
+  }, SLOW);
+});
+
+describe("미룬 일은 말없이 풀리거나 사라지지 않는다", () => {
+  const calm = (t: Checks, asks: number) => expect([texts(t, t.pm, "보고 보완"), t.store.listPending(t.pm.id).some(d => d.text.includes("보고 보완")), news(t).some(x => x.includes("보완 요청 뒤에도"))]).toEqual([asks, false, false]);
+
+  test("보류 때문에 멈춘 팀장이 완료로 보고해도 요청을 닫지 않는다. PM 에게 완료를 재촉하지도 않고, 다시 시작할 수 있다", async () => {
+    for (const items of ["on", "off"] as Mode[]) {
+      const t = await checksOn({ items }), { id } = await asked(t, ONE);
+      await assigned(t, { text: "버튼 넣기", request_id: id });
+      await hold(t, id);
+      skip(1);
+      await ok(give(t, { text: "정리: 깨지지 않는 데까지만 하고 멈춘다", request_id: id }));
+      t.runner.end(t.worker.id);
+      await until(() => texts(t, t.worker, "정리: 깨지지") === 1 && t.runner.isBusy(t.worker.id), "정리 지시를 받음");
+      skip(1);
+      await report(t, t.worker, []);
+      await rest(t, t.pm);
+      const asks = texts(t, t.pm, "보고 보완");
+      expect([items, await refused(finish(t, id))]).toEqual([items, expect.stringContaining("보류로 열어 둡니다")]);
+      expect([items, current(t, id).stage === "done", seen(t, id).hold?.by]).toEqual([items, false, "owner"]);
+      await rest(t, t.pm); await Bun.sleep(30);
+      calm(t, asks);
+      agrees(t);
+      await resume(t, id);
+      expect([items, seen(t, id).hold, current(t, id).stage === "done"]).toEqual([items, undefined, false]);
+    }
+  }, SLOW);
+
+  test("맡기기 전에 미룬 요청은 PM 이 아무것도 하지 않아도 다시 묻지 않고, 번호 없는 막힘은 보류를 깨지 않고 알림으로 간다", async () => {
+    for (const items of ["on", "off"] as Mode[]) {
+      const t = await checksOn({ items }), { id } = await asked(t, ONE);
+      await hold(t, id);
+      await rest(t, t.pm); await Bun.sleep(30); await rest(t, t.pm);
+      calm(t, 0);
+      const reply = await ok(t.call(t.pm, "owner_notify", { kind: "막힘", title: "맡길 수 없습니다", request_id: id }));
+      expect([items, reply.includes("보류는 그대로"), current(t, id).stage === "blocked", seen(t, id).hold?.by, news(t).some(x => x.includes("맡길 수 없습니다"))]).toEqual([items, true, false, "owner", true]);
+      agrees(t);
+    }
+  }, SLOW);
+
+  /** 색과 결제는 끝났고, 다른 팀장이 하던 메일은 미뤄 정리시켰다. */
+  async function mostlyDone() {
+    const s = await three(), { t, id, color, pay, mail, other } = s;
+    await assigned(t, { text: "색과 결제", request_id: id, items: [{ item: color }, { item: pay }] });
+    await assigned(t, { text: "메일 보내기", request_id: id, items: [{ item: mail }] }, other);
+    await hold(t, id, [mail]);
+    await report(t, t.worker, [{ item: color, state: "done", note: "바꿨습니다" }, { item: pay, state: "done", note: "고쳤습니다" }]);
+    await ok(finish(t, id));
+    expect(current(t, id).stage).toBe("in_progress");
+    return s;
+  }
+  test("끝난 일이 있고 보류만 남았으면 단계와 상관없이 보류한 일만 취소한다. 하던 팀장에게만 멈추라고 전한다", async () => {
+    const { t, id, other } = await mostlyDone(), before = texts(t, t.worker, "취소했습니다");
+    const reply = await ok(ask(t, "cancel", id, "미뤄 둔 메일은 하지 마"));
+    expect(reply).toContain(`보류해 둔 일만 취소하고 요청을 끝냈습니다: 「${MAIL.text}」`);
+    expect([current(t, id).stage, where(t, id), handed(t, id).some(x => x.includes("취소]"))]).toEqual(["done", ["done", "done", "cancelled"], false]);
+    await until(() => texts(t, other, "대표가 이 일을 취소했습니다") === 1, "하던 팀장이 앎");
+    expect(texts(t, t.worker, "취소했습니다")).toBe(before);
+  }, SLOW);
+
+  test("합치지 않은 작업본이 있으면 끝난 일은 그대로 반영하게 PM 에게 전하고 요청을 열어 둔다", async () => {
+    const { t, id } = await mostlyDone(), real = t.store.getWorktreeForMember.bind(t.store);
+    t.store.getWorktreeForMember = ((memberId: string) => memberId === t.worker.id ? { id: "wt_1", memberId, state: "active", lastAhead: 1, mergedAt: null, createdAt: 0 } : real(memberId)) as typeof t.store.getWorktreeForMember;
+    await rest(t, t.pm);
+    const reply = await ok(ask(t, "cancel", id, "미뤄 둔 메일은 하지 마"));
+    expect(reply).not.toContain("요청을 끝냈습니다");
+    expect([current(t, id).stage, where(t, id)]).toEqual(["reported", ["done", "done", "cancelled"]]);
+    await until(() => texts(t, t.pm, "끝난 일은 되돌리지 말고 그대로 반영") === 1, "PM 이 앎");
+    t.store.getWorktreeForMember = real;
+    await ok(finish(t, id));
+    expect(current(t, id).stage).toBe("done");
+  }, SLOW);
+
+  test("미룬 일에 팀장이 '못 함'이라 답해도 보류로 남는다. 앞서 적힌 것도 보류다", async () => {
+    const { t, id, color, pay, row } = await three();
+    await assigned(t, { text: "색과 결제", request_id: id, items: [{ item: color }, { item: pay }] });
+    await hold(t, id, [color]);
+    skip(1);
+    const reply = await ok(t.call(t.worker, "post", { kind: "완료", title: "결제는 끝", results: [{ item: pay, state: "done", ref: "8f3a2c1" }, { item: color, state: "not_done", note: "대표가 나중으로 미뤄 멈췄습니다" }] }));
+    expect(reply).toContain("대표가 나중으로 미룬 일");
+    expect(where(t, id)).toEqual(["held", "done", "open"]);
+    agrees(t);
+    t.db.run("UPDATE request_items SET state = 'not_done', state_note = '멈췄습니다', state_at = ? WHERE id = ?", [new Date(Date.now() + 1000).toISOString(), color]);
+    expect([where(t, id)[0], row(color).hold?.blocked?.why]).toEqual(["blocked", "멈췄습니다"]);
+    expect(row(color).blocked).toBeUndefined();
+  }, SLOW);
+
+  test("미룬 일을 못 했다고 적은 막힘 보고는 남은 다른 일의 막힘이다. 다른 일이 없으면 그 일이 새로 막힌 것이다", async () => {
+    const { t, id, color, pay, row } = await three();
+    await assigned(t, { text: "색과 결제", request_id: id, items: [{ item: color }, { item: pay }] });
+    await hold(t, id, [color]);
+    skip(1);
+    const stuck = (title: string) => ok(t.call(t.worker, "post", { kind: "막힘", title, results: [{ item: color, state: "not_done", note: "나중에 하기로 함" }] }));
+    await stuck("계정이 없습니다");
+    expect([where(t, id), row(pay).blocked?.why]).toEqual([["held", "blocked", "open"], "계정이 없습니다"]);
+    agrees(t);
+    await ok(t.call(t.worker, "post", { kind: "진행", title: "결제는 됨", results: [{ item: pay, state: "done", ref: "8f3a2c1" }] }));
+    skip(1);
+    await stuck("디자인 파일이 없습니다");
+    expect([where(t, id), row(color).blocked?.why]).toEqual([["blocked", "done", "open"], "디자인 파일이 없습니다"]);
+    agrees(t);
+  }, SLOW);
+
+  test("tasks 의 모양이 틀려도 요청 전체로 읽지 않는다. 다시 시작에 items 로 고른 일도 그 일만이다", async () => {
+    const { t, id, mail } = await three(), before = state(t);
+    expect(await refused(ask(t, "hold", id, LATER, { tasks: [{ name: 3 }] }))).toContain(mail);
+    expect(state(t)).toBe(before);
+    await ok(ask(t, "hold", id, LATER, { tasks: [{ text: MAIL.text }] }));
+    expect(where(t, id)).toEqual(["open", "open", "held"]);
+    await hold(t, id);
+    await ok(ask(t, "resume", id, START, { items: [MAIL] }));
+    expect(where(t, id)).toEqual(["held", "held", "open"]);
+  }, SLOW);
+
+  test("한 일을 나눠 맡은 팀장 가운데 기다리던 이만 서버가 깨운다: 지시를 거둔 팀장의 몫은 PM 이 다시 맡기게 적는다", async () => {
+    const { t, id, color, other } = await three();
+    for (const m of [t.worker, other]) noteOffered(t.store, m.id, Date.now());
+    await assigned(t, { text: "다른 일" }, other);
+    await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] });
+    await ok(give(t, { text: "색 거들기", request_id: id, items: [{ item: color }] }, other));
+    await ok(t.call(t.worker, "post", { kind: "진행", title: "잠시 쉽니다", wait: { for: "빌드가 끝나기", until: later(1) } }));
+    await rest(t, t.worker);
+    await hold(t, id, [color]);
+    await resume(t, id, [color]);
+    const told = handed(t, id).at(-1)!;
+    expect([told.includes("깨워 이어서 하게 합니다"), told.includes("서버가 이미 이어서 시켰습니다"), told.split("\n").some(x => x.includes(other.name) && x.includes("다시 맡기세요"))]).toEqual([true, false, true]);
+  }, SLOW);
+
+  test("나누지 않은 요청도 같다: 기다리던 팀장 하나를 깨웠다고 함께 맡은 팀장의 몫까지 시킨 것으로 치지 않는다", async () => {
+    for (const items of ["on", "off"] as Mode[]) {
+      const t = await checksOn({ items }), { id } = await asked(t, ONE), other = await withWorker(t, "문서 정리", "docs");
+      for (const m of [t.worker, other]) { noteOffered(t.store, m.id, Date.now()); await assigned(t, { text: "버튼 넣기", request_id: id }, m); }
+      await ok(t.call(t.worker, "post", { kind: "진행", title: "잠시 쉽니다", wait: { for: "빌드가 끝나기", until: later(1) } }));
+      await rest(t, t.worker);
+      await hold(t, id);
+      await ok(give(t, { text: "정리: 깨지지 않는 데까지만 하고 멈춘다", request_id: id }, other));
+      await rest(t, other);
+      await resume(t, id);
+      const told = handed(t, id).at(-1)!;
+      expect([items, told.includes("깨워 이어서 하게 합니다"), told.includes("서버가 이미 이어서 시켰습니다"), told.includes(`${other.name}의 몫은`)]).toEqual([items, true, false, true]);
+    }
+  }, SLOW);
+
+  test("고르지 않은 다시 시작은 막힌 일이 먼저다: PM 이 순서를 정해 둔 뒷일을 당기지 않는다. 미룬 일과 막힌 일이 함께 있으면 묻는다", async () => {
+    const { t, id, color, pay, mail, other, row } = await three();
+    await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] });
+    await ok(give(t, { text: "결제 고치기", request_id: id, items: [{ item: pay }], when: { after: t.worker.name } }, other));
+    await ok(t.call(t.worker, "post", { kind: "막힘", title: "계정이 없습니다" })); await rest(t, t.worker);
+    skip(1);
+    await hold(t, id, [mail]);
+    const before = state(t), reply = await refused(ask(t, "resume", id, START));
+    for (const one of [color, mail]) expect(reply).toContain(one);
+    expect(state(t)).toBe(before);
+    await resume(t, id, [mail]);
+    skip(1);
+    await resume(t, id);
+    const told = handed(t, id).at(-1)!;
+    expect([told.includes(`- ${color} `), told.includes(`- ${pay} `), told.includes("서버가 지금"), row(color).blocked, row(pay).hold?.by]).toEqual([true, false, false, undefined, "after"]);
+    agrees(t);
+  }, SLOW);
+
+  test("시키는 말투가 없는 글도 통째로 미룬 뒤 PM 이 나누면 조각마다 보류를 잇는다", async () => {
+    const t = await checksOn(), { id } = await asked(t, "로고는 파란색이 좋겠어. 그리고 글씨는 큰 편이 좋겠어");
+    await hold(t, id, [], { note: "명절 지나고" });
+    expect(seen(t, id).hold?.text).toBe("명절 지나고");
+    await split(t, id, { text: "로고 파란색으로", quote: "로고는 파란색이 좋겠어" }, { text: "글씨 키우기", quote: "글씨는 큰 편이 좋겠어" });
+    expect(where(t, id)).toEqual(["held", "held"]);
+    expect(await refused(give(t, { request_id: id, items: [{ item: rows(t, id)[0]!.id }] }))).toContain("대표가 나중에 하기로 한 일입니다");
+    agrees(t);
+    await resume(t, id);
+    expect([where(t, id), liveHolds(t.store, id)]).toEqual([["open", "open"], []]);
+  }, SLOW);
+
+  test("보류를 잇는 사정을 덧붙인 뒤에도 취소는 보류한 일의 취소다", async () => {
+    const { t, id, color, pay, mail } = await three();
+    await assigned(t, { text: "색과 결제", request_id: id, items: [{ item: color }, { item: pay }] });
+    await hold(t, id, [mail]);
+    await report(t, t.worker, [{ item: color, state: "done", note: "바꿨습니다" }, { item: pay, state: "done", note: "고쳤습니다" }]);
+    expect(current(t, id).stage).toBe("reported");
+    expect(await ok(ask(t, "amend", id, "참고로 이번 명절은 사흘이야"))).toContain("덧붙인 말을 보류로 적었습니다");
+    await ok(ask(t, "cancel", id, "미뤄 둔 메일은 하지 마"));
+    expect([current(t, id).stage, where(t, id)]).toEqual(["done", ["done", "done", "cancelled"]]);
   }, SLOW);
 });

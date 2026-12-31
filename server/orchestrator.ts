@@ -130,7 +130,7 @@ import { isPm, PM_LABEL, pmLabelRef, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupple
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
 import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruction, planItems, progressAfterReturn, takeOpenItemsNotice, unansweredLine } from "./flows/checks.ts";
 import { fillBlocks } from "./flows/request-blocks.ts";
-import { noteOwnerAsked, noteTurnEnded, noteTurnStarted, RequestLines } from "./flows/request-tasks.ts";
+import { noteOwnerAsked, noteTurnEnded, noteTurnStarted, requestHeld, RequestLines } from "./flows/request-tasks.ts";
 import { UnblockWatch } from "./flows/request-unblock.ts";
 import { asksWork, heldRunLine, heldWork } from "./flows/request-hold.ts";
 import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, secretaryWords, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestHoldInput, type RequestHoldResult, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
@@ -2477,7 +2477,7 @@ export class Orchestrator implements OrchestratorApi {
       // 훅으로 받은 요청은 위에서 다 봤다. 대표가 PM 에게 직접 쓴 글까지 하던 턴에 받았으면 그 글의 보고는 아래에서 본다.
       if (gap && !heard.some(h => h.delivery.kind === "user_message" || h.delivery.kind === "answer") || !gap && pmHeard && !ownerWork && !supplementOnly) return;
     }
-    if (!supplementOnly && member.kind !== "worker" && !ownerWork && !requests.length) return;
+    if (!supplementOnly && member.kind !== "worker" && !ownerWork && requests.every(d => this.parked(REQUEST_HEAD.exec(d.text)?.[1] ?? ""))) return;
     // 0.3.5: 서버가 완료를 돌려보내 진행 글로 끝낸 턴. 그 글은 PM 을 깨우지 않고, 진행으로 남기라고 한 것은 서버이니 다시 묻지 않는다. 글을 PM 에게 깨우는 보고로 넘긴다.
     const stopped = progressAfterReturn(this.store, member, run), pm = stopped ? this.store.getConductor(member.projectId) : null;
     if (stopped && pm) {
@@ -2535,6 +2535,15 @@ export class Orchestrator implements OrchestratorApi {
    * missing 은 아직 알리지 않은 요청 id 다(비었으면 처리했다).
    */
   private pmNotifyGap(member: Member, run: ExecutionJournal, deliveries: Delivery[], supplementOnly: boolean): { kind: "request" | "reported" | "earlier"; missing: string[] } | null {
+    const gap = this.pmNotified(member, run, deliveries, supplementOnly);
+    return gap && { ...gap, missing: gap.missing.filter(id => !this.parked(id)) };
+  }
+  /** 0.5.1: 대표가 통째로 미뤄 둔 요청. PM 은 맡길 수도 알릴 것도 없으니 처리한 흔적을 묻지 않는다(물으면 미룬 일을 막힘으로 적는다). */
+  private parked(requestId: string): boolean {
+    const request = secretaryBook(this.store).request(requestId);
+    return !!request && requestHeld(this.store, request);
+  }
+  private pmNotified(member: Member, run: ExecutionJournal, deliveries: Delivery[], supplementOnly: boolean): { kind: "request" | "reported" | "earlier"; missing: string[] } | null {
     let base = deliveries;
     let since = run.createdAt;
     if (supplementOnly) {
@@ -2616,7 +2625,7 @@ export class Orchestrator implements OrchestratorApi {
     if (!last.size) return null;
     if (this.store.listOpenDecisionsByMember(member.id).length) return [];
     // 0.5.1: 이어서 할 지시를 적어 둔 것(team_assign 의 when)도 맡긴 것이다.
-    return [...last].filter(([id, at]) => !findWaits(this.store, "kind = 'assign' AND request_id = ? AND created_at >= ?", id, Date.parse(at)).length && !this.store.db.query(`SELECT 1 FROM owner_request_links WHERE request_id = ?1 AND created_at >= ?2
+    return [...last].filter(([id, at]) => !this.parked(id) && !findWaits(this.store, "kind = 'assign' AND request_id = ? AND created_at >= ?", id, Date.parse(at)).length && !this.store.db.query(`SELECT 1 FROM owner_request_links WHERE request_id = ?1 AND created_at >= ?2
       UNION ALL SELECT 1 FROM messages m JOIN owner_digest_items i ON i.ref_type = 'message' AND i.ref_id = m.id
         WHERE m.project_id = ?3 AND m.member_id = ?4 AND m.at >= ?2 AND i.kind IN ('owner_notify','owner_quiet','request_done','request_blocked') AND (i.request_id = ?1 OR i.request_id IS NULL) LIMIT 1`)
       .get(id, at, member.projectId, member.id)).map(([id]) => id);
@@ -3727,6 +3736,8 @@ export class Orchestrator implements OrchestratorApi {
       if (saved.ownerMemory !== remembered) noteOwnerMemoryChange(this.store);
       return saved;
     });
+    // 0.5.1: 항목 검사를 꺼 둔 동안 온 막힘을 적는다. 이미 적은 보고는 건너뛴다.
+    if (patch.checks) fillBlocks(this.store);
     if (!sameChoice(chosen, settings.webBrowser)) {
       // 팀이 열어 둔 화면을 닫고, 열려 있는 로그인 카드를 새 방식으로 다시 그린다. 세션은 아래의 설정 길로 쉴 때 다시 열린다.
       void this.browserTeam?.clear(...WEB_BROWSER_CHANGED).catch(() => undefined);
@@ -4821,6 +4832,8 @@ export class Orchestrator implements OrchestratorApi {
       }
       // 이미 깨어 있는 팀장은 지침의 '비서 모드' 절이 바뀐 것을 다시 열릴 때까지 모른다: 다음 봉투에 깨우지 않는 안내 한 번을 싣는다(project-rules.ts).
       if (before.enabled !== mode.enabled) noteSecretaryModeChange(this.store, projectId, mode.enabled);
+      // 0.5.1: 꺼 둔 동안 온 막힘을 적는다.
+      if (mode.enabled && !before.enabled) fillBlocks(this.store);
       // 다시 켰다: 꺼진 동안 열어 둔 소식 창(끌 때 비서 앞에서 거둔 소식 포함)이 닫는 때를 지났으면 30초 틱을 기다리지 않고 보낸다.
       if (mode.enabled && !before.enabled) this.secretaryFlows.flushDigests(projectId);
       // 총괄(PM ↔ 총괄)의 지침을 쉬는 때에 바꾼다. 일하는 중이면 그 턴이 끝난 뒤다.
@@ -4909,6 +4922,7 @@ export class Orchestrator implements OrchestratorApi {
   private onAdopted(projectId: string): void {
     const secretary = this.store.getSecretary(projectId), lead = this.store.getConductor(projectId);
     if (secretary) this.secretaryTurns.resetSecretaryHandover(secretary.id);
+    fillBlocks(this.store);
     this.secretaryFlows.flushDigests(projectId);
     // 서버가 뜰 때는 본사가 없었거나 옮긴 프로젝트가 없었을 수 있다. 본사 AI 도 비서처럼 말하게 한다(쉬는 때에 같은 대화로 한 번 다시 열린다).
     if (turnOnHqSecretary(this.store, this.secretaryGate.on)) for (const root of this.store.listAllMembers()) if (root.kind === "root" && this.configPending(root)) void this.pump(root.id);

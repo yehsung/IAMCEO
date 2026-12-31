@@ -561,3 +561,161 @@ describe("보류의 장부", () => {
     expect(rows(t, id).some(r => r.hold || r.blocked)).toBe(false);
   }, SLOW);
 });
+
+describe("일을 빼거나 끝낸 뒤에도 남은 일의 상태가 맞다", () => {
+  /** 둘을 시킨 요청과 두 팀장. */
+  async function two() {
+    const t = await checksOn(), { id } = await asked(t, "로그인 단추 색을 바꿔 줘. 그리고 결제 오류를 고쳐 줘", { items: [COLOR, PAY] }), [color, pay] = ids(rows(t, id)) as [string, string];
+    const other = await withWorker(t, "문서 정리", "docs");
+    t.book.noteToolShape(other.id, "checks1");
+    return { t, id, color, pay, other, row: (item: string) => rows(t, id).find(r => r.id === item)! };
+  }
+  const drop = (t: Checks, id: string, ask: { quote: string }) => ok(t.call(t.pm, "request_items", { request_id: id, not_ask: [{ quote: ask.quote, note: "대표가 빼라고 함" }] }));
+  const lines = (t: Checks) => t.store.getProject(t.project.id)!.secretary!.requests!.lines;
+
+  test("막힌 일이 남고 다른 하나를 빼도 막힌 채다", async () => {
+    const { t, id, color, pay, other, row } = await two();
+    await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] });
+    await block(t, t.worker); await rest(t, t.worker);
+    await assigned(t, { text: "결제 고치기", request_id: id, items: [{ item: pay }] }, other);
+    expect(current(t, id).stage).toBe("in_progress");
+    await drop(t, id, PAY);
+    expect([row(color).blocked?.why, row(pay).cancelled, lines(t)]).toEqual([WHY, true, { blocked: 1, going: 0, held: 0 }]);
+    agrees(t);
+  }, SLOW);
+
+  test("막힌 일을 빼면 남은 일은 진행 중이고 요청의 단계도 막힘이 아니다", async () => {
+    for (const how of ["not_ask", "settle", "notify"] as const) {
+      const { t, id, color, pay, other, row } = await two();
+      await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] });
+      await assigned(t, { text: "결제 고치기", request_id: id, items: [{ item: pay }] }, other);
+      await block(t, t.worker); await rest(t, t.worker);
+      expect(current(t, id).stage).toBe("blocked");
+      const settle = [{ item: color, state: "not_ask", note: "대표가 빼라고 함" }];
+      if (how === "not_ask") await drop(t, id, COLOR);
+      else if (how === "settle") await ok(t.call(t.pm, "request_items", { request_id: id, settle }));
+      else await ok(t.call(t.pm, "owner_notify", { kind: "알림", title: "색은 뺐습니다", request_id: id, results: settle }));
+      expect([how, current(t, id).stage, current(t, id).closeNote ?? null, row(pay).blocked, row(pay).doing?.length, lines(t)]).toEqual([how, "in_progress", null, undefined, 1, { blocked: 0, going: 1, held: 0 }]);
+      agrees(t);
+    }
+  }, SLOW);
+
+  test("하나가 끝난 뒤 남은 하나를 빼도 끝난 일은 제 줄에 있고, 요청이 끝나도 그대로다", async () => {
+    const { t, id, color, pay, row } = await two();
+    await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] });
+    await ok(t.call(t.worker, "post", { kind: "완료", title: "바꿨습니다", results: [{ item: color, state: "done", ref: "첫 화면", note: "파란색으로 바꿨어요" }] }));
+    await rest(t, t.worker);
+    await drop(t, id, PAY);
+    expect([row(color).state, row(pay).cancelled, lines(t)?.going]).toEqual(["done", true, 0]);
+    agrees(t);
+    await ok(t.call(t.pm, "owner_notify", { kind: "완료", title: "끝났습니다", request_id: id }));
+    expect([current(t, id).stage, ids(seen(t, id).tasks)]).toEqual(["done", [color, pay]]);
+  }, SLOW);
+
+  test("못 했다고 답한 일이 있는 막힘은 뜰 때 채워도 그 일만 막힘이다", async () => {
+    const { t, id, color, pay, row } = await two();
+    await assigned(t, { text: "색과 결제", request_id: id, items: [{ item: color }, { item: pay }] });
+    await block(t, t.worker, { results: [{ item: color, state: "not_done", note: "디자인 파일이 없습니다" }] });
+    for (const filled of [false, true]) {
+      if (filled) { t.db.query("DELETE FROM request_marks").run(); fillBlocks(t.store); }
+      expect([filled, row(color).blocked?.why, row(pay).blocked, seen(t, id).looseBlocks, lines(t)]).toEqual([filled, "디자인 파일이 없습니다", undefined, undefined, { blocked: 1, going: 1, held: 0 }]);
+      agrees(t);
+    }
+  }, SLOW);
+
+  test("미룬 일의 앞 막힘에 가려 PM 의 새 막힘이 사라지지 않는다", async () => {
+    const { t, id, color, row } = await three();
+    await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] });
+    await block(t, t.worker); await rest(t, t.worker);
+    await Bun.sleep(2);
+    hold(t, id, [color]);
+    expect(row(color).hold?.blocked?.why).toBe(WHY);
+    await Bun.sleep(2);
+    await ok(t.call(t.pm, "owner_notify", { kind: "막힘", title: "결제 회사 허락이 필요합니다", request_id: id }));
+    expect([seen(t, id).looseBlocks?.map(b => b.why), lines(t)]).toEqual([["결제 회사 허락이 필요합니다"], { blocked: 1, going: 2, held: 1 }]);
+    agrees(t);
+  }, SLOW);
+
+  test("둘이 함께 맡은 일을 한 팀장이 못 했다고 하면 그 일이 막힘이고, 다른 팀장이 끝내도 못 한 일로 남는다", async () => {
+    const { t, id, color, other, row } = await three();
+    for (const to of [t.worker, other]) await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] }, to);
+    await block(t, t.worker, { results: [{ item: color, state: "not_done", note: "디자인 파일이 없습니다" }] });
+    for (const filled of [false, true]) {
+      if (filled) { t.db.query("DELETE FROM request_marks").run(); fillBlocks(t.store); }
+      expect([filled, row(color).state, row(color).blocked?.why, lines(t)]).toEqual([filled, "open", WHY, { blocked: 1, going: 2, held: 0 }]);
+      agrees(t);
+    }
+    await ok(t.call(other, "post", { kind: "완료", title: "제 쪽은 했습니다", results: [{ item: color, state: "done", ref: "첫 화면" }] }));
+    expect([row(color).state, row(color).blocked?.why]).toEqual(["not_done", `${t.worker.name}: 디자인 파일이 없습니다`]);
+  }, SLOW);
+
+  test("결재의 답은 그 답으로 풀린 일의 막힘만 끝낸다: 번호로 적은 다른 일의 막힘은 남는다", async () => {
+    const { t, id, color, pay, row } = await three();
+    await assigned(t, { text: "색과 결제", request_id: id, items: [{ item: color }, { item: pay }] });
+    await ok(t.call(t.worker, "ask", { ...ASK, title: "결제 화면 글은 어느 쪽으로 할까요?" }));
+    await Bun.sleep(2);
+    await block(t, t.worker, { title: "계정이 없습니다", blocked_items: [color] }); await rest(t, t.worker);
+    const card = t.store.listOpenDecisions(t.project.id)[0]!;
+    await t.orch.answerDecision(card.id, { choice: "a" });
+    await until(() => !!row(pay).doing, "답을 받고 다시 시작함");
+    expect([row(color).blocked?.why.startsWith("계정이 없습니다"), row(pay).blocked, lines(t)?.blocked]).toEqual([true, undefined, 1]);
+    agrees(t);
+    // 막힌 뒤에 올린 결재는 그 막힘을 풀려고 물은 것이다.
+    await Bun.sleep(2);
+    await ok(t.call(t.worker, "ask", ASK)); await rest(t, t.worker);
+    await t.orch.answerDecision(t.store.listOpenDecisions(t.project.id)[0]!.id, { choice: "a" });
+    await until(() => !row(color).blocked, "막힌 뒤에 물은 결재의 답으로 풀림");
+    agrees(t);
+  }, SLOW);
+
+  test("다른 팀장의 완료나 결재 답은 이 팀장이 보고한 막힘을 지우지 않는다", async () => {
+    const { t, id, color, other, row } = await three();
+    for (const to of [t.worker, other]) await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] }, to);
+    await block(t, t.worker, { blocked_items: [color] }); await rest(t, t.worker);
+    await ok(t.call(t.pm, "owner_notify", { kind: "막힘", title: "색을 정해야 합니다", request_id: id, blocked_items: [color] }));
+    t.db.query("DELETE FROM agent_tool_shapes WHERE member_id = ?").run(other.id);
+    await ok(t.call(other, "post", { kind: "완료", title: "제 쪽은 다 했습니다" }));
+    // PM 이 옮겨 알린 것도 그대로다: 첫 팀장이 아직 막혀 있다.
+    expect([row(color).blocked?.why, lines(t)?.blocked]).toEqual(["색을 정해야 합니다", 1]);
+    agrees(t);
+  }, SLOW);
+
+  test("검사를 껐다 켜거나 비서 모드를 껐다 켜면 그동안 온 막힘이 들어온다", async () => {
+    const { t, id, color, row } = await three();
+    await t.orch.updateSettings({ checks: { items: "off" } });
+    await assigned(t, { text: "색 바꾸기", request_id: id });
+    await block(t, t.worker);
+    expect([current(t, id).stage, seen(t, id).tasks]).toEqual(["blocked", undefined]);
+    await t.orch.updateSettings({ checks: { items: "watch" } });
+    expect([current(t, id).stage, seen(t, id).looseBlocks?.[0]?.why, row(color).blocked]).toEqual(["blocked", WHY, undefined]);
+    agrees(t);
+  }, SLOW);
+
+  test("일을 고르지 않고 맡긴 지시의 막힘은, 이어서 시킨 지시를 끝내 요청이 '보고됨'이 되면 풀린다. 뜰 때 채워도 살아나지 않는다", async () => {
+    const { t, id } = await three();
+    await assigned(t, { text: "손보기", request_id: id });
+    await block(t, t.worker); await rest(t, t.worker);
+    expect(seen(t, id).looseBlocks).toHaveLength(1);
+    await assigned(t, { text: "이렇게 이어서 하기", request_id: id });
+    await ok(t.call(t.worker, "post", { kind: "완료", title: "다 했습니다" }));
+    expect(current(t, id).stage).toBe("reported");
+    for (const filled of [false, true]) {
+      if (filled) { t.db.query("DELETE FROM request_marks").run(); fillBlocks(t.store); }
+      expect([filled, seen(t, id).looseBlocks, lines(t)?.blocked]).toEqual([filled, undefined, 0]);
+      agrees(t);
+    }
+  }, SLOW);
+
+  test("번호로 막힌 일은 다른 일이 끝나 요청이 '보고됨'이 돼도 막힌 채다", async () => {
+    const { t, id, color, pay, row } = await three();
+    await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] });
+    await block(t, t.worker); await rest(t, t.worker);
+    await assigned(t, { text: "결제 고치기", request_id: id, items: [{ item: pay }] });
+    await ok(t.call(t.worker, "post", { kind: "완료", title: "결제는 고쳤습니다", results: [{ item: pay, state: "done", ref: "결제 화면" }] }));
+    expect(current(t, id).stage).toBe("reported");
+    for (const filled of [false, true]) {
+      if (filled) { t.db.query("DELETE FROM request_marks").run(); fillBlocks(t.store); }
+      expect([filled, row(color).blocked?.why]).toEqual([filled, WHY]);
+    }
+  }, SLOW);
+});

@@ -58,6 +58,7 @@ export function counted(requests: readonly OwnerRequest[]) {
     let here = r.tasksRest ? 1 : 0;
     lines.going += here;
     for (const task of r.tasks) {
+      if (task.cancelled) continue;
       if (task.blocked) { lines.blocked++; here++; } else if (task.hold) lines.held++; else if (task.state === "open") { lines.going++; here++; }
     }
     lines.blocked += r.looseBlocks?.length ?? 0;

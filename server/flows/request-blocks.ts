@@ -6,7 +6,7 @@ import type { Member, Message, OwnerRequest } from "../../shared/types.ts";
 import { checksBook, type CheckItem } from "../checks/book.ts";
 import { hasAsk } from "../checks/pieces.ts";
 import { nowIso } from "../db.ts";
-import { blockNoted, endWorkBlocks, liveBlocks, noteBlock, settleLooseBlocks, type BlockKind } from "../request-holds.ts";
+import { blockNoted, endReportBlocks, endWorkBlocks, heldAmong, liveBlocks, liveHolds, noteBlock, settleLooseBlocks, type BlockKind } from "../request-holds.ts";
 import { CLOSED_STAGES, secretaryBook } from "../secretary-book.ts";
 import type { Store } from "../store.ts";
 import { chainDeliveryIds } from "../turn-chain.ts";
@@ -83,12 +83,25 @@ export function noteTeamBlock(store: Store, member: Member, report: BlockReport,
     }
     const from = { refId: message.id, memberId: member.id, at: message.at };
     for (const requestId of new Set([...named.values()].map(i => i.requestId!))) put(store, { ...from, requestId }, { items: [...named.values()].filter(i => i.requestId === requestId), kind: "blocked" });
+    // 이 보고에서 못 했다고 한 일이 곧 막힌 일이다. 답이 적혀 '못 함'이 됐으면 그것으로 보이고, 함께 맡은 다른 팀장이 아직 답하지 않아 열려 있으면 여기 적는다.
+    const refused = (report.results ?? []).filter(r => r.state === "not_done").flatMap(r => book.item(bareId(r.item)) ?? []).filter(i => i.requestId && i.projectId === member.projectId && book.links(i.id).some(l => l.memberId === member.id));
+    // 대표가 미룬 일을 못 했다고 한 것은 미뤘다는 말일 때가 많다. 달리 막힌 일을 찾지 못할 때만 그 일을 막힘으로 본다.
+    const parked = new Set(heldAmong(store, refused).map(i => i.id)), real = refused.filter(i => !parked.has(i.id));
+    noteRefused(store, from, real);
     if (named.size || !turn.work || CLOSED_STAGES.has(requests.request(turn.work.requestId)?.stage ?? "dropped")) return dropped;
-    // 이 보고에서 못 했다고 한 일이 곧 막힌 일이다. 남은 다른 일을 막힘으로 적지 않는다.
-    if ((report.results ?? []).some(r => r.state === "not_done")) noteBlock(store, { ...from, requestId: turn.work.requestId }, [], true);
-    else put(store, { ...from, requestId: turn.work.requestId }, guess(store, member, turn.work.requestId, message.id, turn.work.deliveryIds, nowIso()));
+    // 못 한 일을 적은 보고면 남은 다른 일을 막힘으로 적지 않는다.
+    if (real.length) { if (!blockNoted(store, turn.work.requestId, message.id)) noteBlock(store, { ...from, requestId: turn.work.requestId }, [], true); return dropped; }
+    const placed = guess(store, member, turn.work.requestId, message.id, turn.work.deliveryIds, nowIso()), rest = placed.items.filter(i => !parked.has(i.id));
+    if (!parked.size) put(store, { ...from, requestId: turn.work.requestId }, placed);
+    else if (rest.length) put(store, { ...from, requestId: turn.work.requestId }, { items: rest, kind: rest.length === 1 && placed.kind === "maybe" ? "blocked" : placed.kind });
+    else noteRefused(store, from, refused);
     return dropped;
   }, []);
+}
+
+/** 못 했다고 답했지만 아직 열려 있는 일(다른 팀장의 답을 기다리거나, 대표가 미뤄 답을 적지 않았다)에 막힘을 적는다. */
+function noteRefused(store: Store, from: { refId: string; memberId: string | null; at: string }, items: readonly CheckItem[]): void {
+  for (const [requestId, open] of Map.groupBy(items.filter(i => i.state === "open"), i => i.requestId!)) put(store, { ...from, requestId }, { items: open, kind: "blocked" });
 }
 
 /** PM 의 막힘을 일에 적는다(owner_notify 의 거래 안). 적지 않은 번호의 까닭을 돌려준다. */
@@ -111,8 +124,24 @@ export function notePmBlock(store: Store, pm: Member, request: Pick<OwnerRequest
     return dropped;
   }, []);
 }
-/** 이 요청에 막힘으로 보이는 것이 이미 있는가. PM 은 팀장의 막힘을 받아 옮겨 알리는 때가 많다: 번호 없이 알린 것으로 줄을 하나 더 세우지 않는다. */
-const shownBlocked = (store: Store, requestId: string): boolean => liveBlocks(store, requestId).length > 0 || checksBook(store).items(requestId).some(i => i.state === "not_done");
+/**
+ * 이 요청에 막힘으로 보이는 것이 이미 있는가. PM 은 팀장의 막힘을 받아 옮겨 알리는 때가 많다: 번호 없이 알린 것으로 줄을 하나 더 세우지 않는다.
+ * 막힌 뒤 대표가 미룬 일은 보류에 있어 세지 않는다. 세면 새 막힘이 어디에도 보이지 않는다.
+ */
+function shownBlocked(store: Store, requestId: string): boolean {
+  const holds = liveHolds(store, requestId), items = checksBook(store).items(requestId), held = (list: readonly CheckItem[], at = "") => heldAmong(store, list, holds.filter(h => h.heldAt >= at)).length > 0;
+  return liveBlocks(store, requestId).some(m => !held(items.filter(i => i.id === m.itemId), m.at)) || items.some(i => i.state === "not_done" && !held([i]));
+}
+
+/** 일을 고르지 않고 맡긴 지시들인가. 이런 지시의 막힘은 어느 일의 것인지 몰라, 이어서 시킨 지시가 끝나면 풀린 것으로 본다. 일을 골라 맡겼으면 그 일의 답이나 다시 맡김으로만 풀린다. */
+const unpicked = (store: Store, links: readonly OwnerRequest["links"][number][]): boolean => links.length > 0 && links.every(l => !checksBook(store).assigned([l.deliveryId], l.memberId).length);
+/** 요청이 '보고됨'이 됐다(같은 거래): 일을 고르지 않고 맡긴 지시의 막힘을 끝낸다. */
+export function endReportedRequest(store: Store, requestId: string, at: string): void {
+  quietly(() => {
+    const links = secretaryBook(store).request(requestId)?.links ?? [], refs = [...new Set(liveBlocks(store, requestId).map(m => m.refId))].filter(ref => unpicked(store, links.filter(l => l.reportMessageId === ref)));
+    if (endReportBlocks(store, requestId, refs, at).length) secretaryBook(store).touch(requestId);
+  }, undefined);
+}
 
 /** 답 칸을 비운 완료: 이 지시들을 모두 끝냈다는 말이다. 링크의 앞 보고를 덮어쓰기 전에 부른다. */
 export function endReportedBlocks(store: Store, member: Pick<Member, "id">, deliveryIds: Iterable<string>, at: string): void {
@@ -136,7 +165,7 @@ function resumed(store: Store, memberId: string, deliveryId: string, at: string)
 
 /**
  * 서버가 뜰 때 한 번: 열린 요청의 막힘 보고 가운데 아직 적지 않은 것을 적는다. 이 표가 없던 판에서 온 막힘과, 그 판으로 되돌린 동안의 막힘이 이것으로 들어온다.
- * 한 번 적은 보고는 끝난 줄이라도 다시 적지 않는다. 링크의 보고를 먼저 적고, 요청을 막힘으로 둔 글은 나중에 본다(PM 이 옮겨 알린 것이면 줄을 더 세우지 않는다).
+ * 항목 검사나 비서 모드를 다시 켤 때도 부른다(꺼 둔 동안의 막힘). 한 번 적은 보고는 끝난 줄이라도 다시 적지 않는다. 링크의 보고를 먼저 적고, 요청을 막힘으로 둔 글은 나중에 본다(PM 이 옮겨 알린 것이면 줄을 더 세우지 않는다).
  */
 export function fillBlocks(store: Store): void {
   for (const request of secretaryBook(store).allOpen()) quietly(() => {
@@ -147,7 +176,11 @@ export function fillBlocks(store: Store): void {
       if (!message || blockNoted(store, request.id, refId)) continue;
       const links = request.links.filter(l => l.reportMessageId === refId), author = message.memberId ? store.getMember(message.memberId) : null, member = author ?? { id: links[0]?.memberId ?? "", projectId: request.projectId };
       const from = { refId, requestId: request.id, memberId: member.id || null, at: message.at };
-      if (links.some(l => resumed(store, l.memberId, l.deliveryId, message.at)) || member.id === pm?.id && shownBlocked(store, request.id)) noteBlock(store, from, [], true);
+      // 받을 때와 같은 규칙이다: 못 했다고 답한 일이 있으면 그것이 막힌 일이고, 그 뒤 이어서 시킨 지시가 끝났으면 풀린 막힘이다.
+      const refused = checksBook(store).items(request.id).filter(i => checksBook(store).links(i.id).some(l => l.reportMessageId === refId && l.state === "not_done"));
+      const over = unpicked(store, links) && (request.stage === "reported" || request.links.some(n => n.reportedKind === "완료" && n.createdAt >= message.at && links.some(l => l.memberId === n.memberId)));
+      if (over || links.some(l => resumed(store, l.memberId, l.deliveryId, message.at)) || member.id === pm?.id && shownBlocked(store, request.id)) noteBlock(store, from, [], true);
+      else if (refused.length) { noteRefused(store, from, refused); if (!blockNoted(store, request.id, refId)) noteBlock(store, from, [], true); }
       else put(store, from, guess(store, member, request.id, refId, links.map(l => l.deliveryId), message.at));
     }
   }, undefined);

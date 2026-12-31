@@ -14,7 +14,7 @@ import { itemNoteId, ownerItemAnswers, ownerNote } from "../decision-items.ts";
 import { formatSystem, type HandedTask, normalizeSpace, originCut, quotedInline, type QuoteSource, REQUEST_HEAD, scheduledLines } from "../delivery-text.ts";
 import { ownerMessageSource, scheduledParts } from "../schedule-consent.ts";
 import { clipLine, CLOSED_STAGES, secretaryBook } from "../secretary-book.ts";
-import { heldAmong } from "../request-holds.ts";
+import { heldAmong, liveBlocks } from "../request-holds.ts";
 import { ApiError, type Store } from "../store.ts";
 import { refuseHeldSplit } from "./request-hold.ts";
 import { decisionRequestId, turnDeliveryIds } from "./secretary.ts";
@@ -674,7 +674,8 @@ function lateLine(store: Store, member: Member, message: Message): string | null
   return quietly("앞서 맡은 항목을 읽지 못했습니다", () => {
     const book = checksBook(store);
     if (!book.hasCheckTools(member.id)) return null;
-    const items = new Map(lateItems(store, member, reportDeliveries(store, member)).filter(l => l.item.state === "open").map(l => [l.item.id, `${l.item.id} ${label(book, l.item, l.name)}`]));
+    const late = lateItems(store, member, reportDeliveries(store, member)).filter(l => l.item.state === "open"), held = heldIds(store, late.map(l => l.item));
+    const items = new Map(late.filter(l => !held.has(l.item.id)).map(l => [l.item.id, `${l.item.id} ${label(book, l.item, l.name)}`]));
     return items.size ? `앞서 맡은 항목에 아직 답이 없습니다: ${some([...items.values()], 5)}. 이 가운데 끝난 것이 있으면 kind 진행으로 post 를 불러 results 에 답하세요` : null;
   }, null);
 }
@@ -691,15 +692,18 @@ export function savePostAnswers(store: Store, member: Member, check: PostCheck |
   }
   try {
     return store.transaction(() => {
-      const book = checksBook(store);
-      if (check.answers.length) book.recordAnswers({ memberId: member.id, deliveryIds: [...check.deliveryIds, ...check.lateIds], reportMessageId: message.id, answers: check.answers });
-      const mine = book.assigned(check.deliveryIds, member.id).filter(a => a.answer || a.item.state !== "replaced");
+      const book = checksBook(store), refused = check.answers.filter(a => a.state === "not_done");
+      // 0.5.1: 대표가 미뤄 멈춘 일은 못 한 일이 아니다. 적으면 보류에서 막힘으로 간다. 정말 막혔으면 막힘 보고로 온다.
+      const parked = heldIds(store, refused.flatMap(a => book.item(a.itemId) ?? [])), answers = check.answers.filter(a => a.state !== "not_done" || !parked.has(a.itemId));
+      if (answers.length) book.recordAnswers({ memberId: member.id, deliveryIds: [...check.deliveryIds, ...check.lateIds], reportMessageId: message.id, answers });
+      const mine = book.assigned(check.deliveryIds, member.id).filter(a => !parked.has(a.item.id) && (a.answer || a.item.state !== "replaced"));
       const left = mine.filter(a => !a.answer && a.item.state === "open").map(a => label(book, a.item, a.name));
       const early = book.assigned(check.lateIds, member.id).filter(a => a.answer && !mine.some(m => m.item.id === a.item.id) && check.answers.some(x => x.itemId === a.item.id));
       const reply: string[] = [], report: string[] = [];
-      if (mine.length && (message.kind === "완료" || check.answers.length)) reply.push(`항목 ${mine.length}개 ${left.length ? `중 ${mine.length - left.length}개 답함. 아직: ${some(left, 5)}` : "모두 답함"}`);
+      if (mine.length && (message.kind === "완료" || answers.length)) reply.push(`항목 ${mine.length}개 ${left.length ? `중 ${mine.length - left.length}개 답함. 아직: ${some(left, 5)}` : "모두 답함"}`);
       if (early.length) reply.push(`앞서 받은 지시의 항목에도 답을 적었습니다: ${some(early.map(a => label(book, a.item, a.name)), 5)}`);
       if (check.dropped.length) reply.push(`적지 않은 답: ${some(check.dropped, 5, " / ")}`);
+      if (parked.size) reply.push(`대표가 나중으로 미룬 일이라 '못 함'으로 적지 않고 보류로 두었습니다: ${some([...parked].flatMap(id => { const item = book.item(id); return item ? [label(book, item)] : []; }), 5)}`);
       const later = lateLine(store, member, message);
       if (later) reply.push(later);
       if (check.marked.length) report.push(`[서버 검사] 걸린 채 온 보고입니다: ${check.marked.map(f => f.brief).join(" / ")}`);
@@ -814,6 +818,14 @@ export function settleResults(store: Store, pm: Member, results: readonly ItemRe
   return dropped;
 }
 
+/** 막힌 일을 PM 이 빼거나 답을 적어 막힌 것이 더 없으면 요청의 단계도 막힘에서 푼다. 두면 남은 일이 앞의 까닭으로 막힌 것처럼 전해진다. */
+function liftStage(store: Store, requestId: string | null | undefined): void {
+  const requests = secretaryBook(store), request = requestId ? requests.request(requestId) : null;
+  if (request?.stage !== "blocked" || liveBlocks(store, request.id).length || checksBook(store).items(request.id).some(i => i.state === "not_done")) return;
+  const links = request.links.filter(l => l.reportedKind !== "완료" && l.reportedKind !== "막힘").map(l => store.getDelivery(l.deliveryId)?.status);
+  requests.setStage(request.id, links.includes("delivered") ? "in_progress" : links.some(s => s && s !== "failed") ? "assigned" : "accepted", null);
+}
+
 /**
  * PM 의 owner_notify 를 저장하기 전에 본다(저장 거래 밖). results 는 종류와 상관없이 적는다. 완료인데 빈 것이 있으면 409 items_left 를 던지고,
  * 요청마다 두 번 돌려보낸 뒤에는 '일부 끝'(partial)으로 받게 한다. off 면 null.
@@ -832,6 +844,7 @@ export function checkNotify(store: Store, pm: Member, request: OwnerRequest | nu
     if (results?.length) {
       try { dropped = settleResults(store, pm, results, mode === "on" && closing && again < RETURNS_PER_RUN); }
       catch (e) { if (e instanceof ApiError) book.noteReturned({ ...base, code: e.code }, {}); throw e; }
+      if (kind !== "완료" && kind !== "막힘") for (const id of new Set(results.map(r => book.item(bareId(r.item))?.requestId))) liftStage(store, id);
     }
     if (!closing) return { settle: [], partial: null, dropped };
     const left = leftOf(store, pm.projectId, requestId!);
@@ -1000,6 +1013,7 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
       }
     }
     if (a.settle?.length) { settleResults(store, pm, a.settle, true); for (const r of a.settle) touched.add(bareId(r.item)); }
+    if (a.settle?.length || a.not_ask?.length) for (const id of new Set([...touched].map(id => book.item(id)?.requestId))) liftStage(store, id);
     for (const w of a.wait ?? []) {
       const item = book.item(w.item);
       if (!item || item.projectId !== pm.projectId || !book.wait(item.id, w.for, w.until ?? null)) throw new ApiError(404, `열린 항목이 아닙니다: ${w.item}`, "item_not_found");

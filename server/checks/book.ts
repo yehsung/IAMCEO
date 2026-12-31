@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { CHECK_MODES, DEFAULT_CHECKS, type CheckMode, type CheckSettings, type Decision, type RequestItem, type RequestItemsResult } from "../../shared/types.ts";
 import { newId, nowIso } from "../db.ts";
 import { decisionIdOf, ownerNote } from "../decision-items.ts";
+import { carryMarks } from "../request-holds.ts";
 import { clipLine, secretaryBook } from "../secretary-book.ts";
 import type { Store } from "../store.ts";
 import { hasAsk, mostlyCovers, nearlySame, type Range, sameTask } from "./pieces.ts";
@@ -254,6 +255,10 @@ function json(raw: string | null): Record<string, unknown> {
 
 /** 견준 결과 여럿에서 다른 곳의 수(check_runs 의 detail.diffs). */
 export const countDiffs = (runs: readonly CheckRun[]): number => runs.reduce((sum, r) => sum + (Number(r.detail.diffs) || 0), 0);
+
+const REQUEST_CANCELLED = "요청을 취소함";
+/** 대표가 취소해 답 없이 닫힌 항목인가(시킨 말이 아니라고 한 것과 가른다). */
+export const isCancelled = (item: Pick<CheckItem, "state" | "via" | "note">): boolean => item.state === "not_ask" && item.via === "server" && item.note === REQUEST_CANCELLED;
 
 const TABLES = ["request_items", "request_item_links", "keep_texts", "keep_waivers", "check_runs", "agent_tool_shapes", "owner_requests", "owner_request_links"];
 
@@ -645,6 +650,8 @@ export class ChecksBook {
       for (const old of live.filter(i => i === whole || (this.withdrawn(i) && sameTask(i.range!, range)))) this.replace(old.id, at);
       this.insert({ id: input.id, projectId: input.projectId, requestId: input.requestId, sourceKind, sourceId, range, hash: textHash(body), text: input.text, returns: whole?.returns, via: "secretary", at });
       this.moveLinks(sourceKind, sourceId, input.id);
+      const parent = whole ?? this.retiredWhole(sourceKind, sourceId, textHash(body));
+      if (parent) carryMarks({ db: this.db }, [parent.id], input.id);
       this.touch([input.requestId], at);
       return true;
     });
@@ -677,8 +684,7 @@ export class ChecksBook {
     const drafts = live.filter(i => !input.keep?.has(i.id) && covers(range, i.range!) && this.isDraft(i));
     for (const draft of drafts) this.replace(draft.id, at);
     // 통째 항목은 앞서 나눌 때 내려갔을 수도 있다. 그때의 횟수와 '못 함'도 잇는다.
-    const parent = whole ?? this.rows("SELECT * FROM request_items WHERE source_kind = ? AND source_id = ? AND source_hash = ? AND text IS NULL AND attachment_id IS NULL ORDER BY rowid DESC LIMIT 1",
-      input.sourceKind, input.sourceId, hash).map(toItem)[0];
+    const parent = whole ?? this.retiredWhole(input.sourceKind, input.sourceId, hash);
     const id = this.insert({ projectId: input.projectId, requestId: live.find(i => i.requestId)?.requestId ?? input.requestId, sourceKind: input.sourceKind, sourceId: input.sourceId, range, hash, text,
       returns: Math.max(parent?.returns ?? 0, ...drafts.map(d => d.returns)), n: drafts[0]?.n, at });
     this.moveLinks(input.sourceKind, input.sourceId, id);
@@ -686,7 +692,14 @@ export class ChecksBook {
     for (const l of refused) this.run("INSERT INTO request_item_links (item_id, delivery_id, member_id, state, note, ref, report_message_id, answered_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id, l.deliveryId, l.memberId, l.state, l.note, l.ref, l.reportMessageId, l.answeredAt, l.createdAt);
     if (refused.length) this.settleLinks(id, "link", at);
+    // 0.5.1: 나눴다고 보류나 막힘이 사라지지 않게 잇는다. 앞의 줄은 남긴다(둘째 조각도 여기서 잇는다).
+    carryMarks({ db: this.db }, [parent, ...drafts].flatMap(i => i ? [i.id] : []), id);
     return { id, created: true, retired: drafts };
+  }
+
+  /** 앞서 나눌 때 내려간 통째 항목. */
+  private retiredWhole(kind: ItemSourceKind, id: string, hash: string): CheckItem | undefined {
+    return this.rows("SELECT * FROM request_items WHERE source_kind = ? AND source_id = ? AND source_hash = ? AND text IS NULL AND attachment_id IS NULL ORDER BY rowid DESC LIMIT 1", kind, id, hash).map(toItem)[0];
   }
 
   // ---- 맡기기와 답 ----
@@ -792,14 +805,21 @@ export class ChecksBook {
     if (!this.available()) return;
     this.tx(() => {
       const open = this.items(requestId).filter(i => i.state === "open");
-      for (const item of open) this.write(item.id, { state: "not_ask", note: "요청을 취소함", ref: null, by: null }, "server", at);
+      for (const item of open) this.write(item.id, { state: "not_ask", note: REQUEST_CANCELLED, ref: null, by: null }, "server", at);
       if (open.length) this.touch([requestId], at);
     });
   }
 
   /** 기다리는 것과 언제까지(YYYY-MM-DD). 그날까지 [빈 항목] 줄에서 빠진다. 날이 없으면 줄에 남는다(잊히지 않게). 열린 항목이 아니면 false. */
   wait(itemId: string, waitFor: string, until: string | null = null, at = nowIso()): boolean {
-    return this.run("UPDATE request_items SET wait_for = ?, wait_until = ?, updated_at = ? WHERE id = ? AND state = 'open'", waitFor, until, at, itemId.replace(/^#/, "")) > 0;
+    const id = itemId.replace(/^#/, "");
+    if (!this.run("UPDATE request_items SET wait_for = ?, wait_until = ?, updated_at = ? WHERE id = ? AND state = 'open'", waitFor, until, at, id)) return false;
+    this.touch([this.item(id)!.requestId], at);
+    return true;
+  }
+  /** 0.5.1: 기다리던 것이 끝나 그 일을 다시 한다. */
+  endWait(itemId: string, at = nowIso()): void {
+    if (this.run("UPDATE request_items SET wait_for = NULL, wait_until = NULL, updated_at = ? WHERE id = ? AND (wait_for IS NOT NULL OR wait_until IS NOT NULL)", at, itemId)) this.touch([this.item(itemId)!.requestId], at);
   }
 
   private write(itemId: string, next: SettledState, via: ItemVia | null, at: string): void {

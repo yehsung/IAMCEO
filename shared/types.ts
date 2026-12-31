@@ -375,7 +375,7 @@ export interface OwnerRequest {
   textDiffs?: number;
   /** 0.5.1: 시킨 일을 한 줄씩. 둘 이상일 때만, n 차례로 40개까지(넘으면 막힘 → 나머지 열린 일 → 보류 → 끝 → 취소됨 차례로 남긴다). 위의 수와 달리 checks.items 가 watch 여도 싣는다(off 면 없다). 있으면 앱은 수를 여기서 센다. */
   tasks?: RequestTask[];
-  /** 0.5.1: tasks 가 모두 답을 받았는데도 아직 나누지 않은 말이 남은 수. 0 이면 싣지 않는다. */
+  /** 0.5.1: 답 없는 일이 없거나 모두 보류인데도 아직 나누지 않은 말이 남은 수. 0 이면 싣지 않는다. */
   tasksRest?: number;
   /** 0.5.1: 막힌 일(stage blocked)을 바로 푸는 자리. 이 요청을 막고 있는 열린 카드가 딱 하나로 분명할 때만 싣는다(없으면 앱은 단추를 그리지 않는다). */
   unblock?: RequestUnblock;

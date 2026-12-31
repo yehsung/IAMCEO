@@ -13,8 +13,12 @@ import Observation
     private(set) var unsupported = false
     private(set) var loading = false
     private(set) var error: String?
+    /// 지금 목록이 일마다의 막힘·보류를 싣는 서버(capabilities.requestHolds)의 것인가. 서버가 새 판이 되어도 다시 읽기 전의 목록은 옛 것이다.
+    private(set) var holds = false
     /// 목록을 읽은 서버·프로젝트(api 식별|프로젝트). 다른 것이면 attach 가 비운다.
     private(set) var owner: String?
+    /// 아잉이 아래 줄이 읽는 열린 요청의 줄. 상태 글을 셀 때마다 다시 만들지 않는다.
+    @ObservationIgnored let openLines = RequestLineMemo()
     @ObservationIgnored private var token = 0
     /// 마지막으로 읽은(또는 읽는 중인) 다시 읽기 열쇠. 대화 카드·칸·시트가 같은 열쇠로 불러도 한 번만 읽는다.
     @ObservationIgnored private var syncedKey: String?
@@ -35,17 +39,17 @@ import Observation
 
     func reset() {
         token &+= 1
-        list = nil; unsupported = false; loading = false; error = nil; syncedKey = nil
+        list = nil; unsupported = false; loading = false; error = nil; syncedKey = nil; holds = false
     }
 
     /// 이 서버·이 프로젝트에 붙이고, 열쇠가 바뀌었으면 읽는다(같은 열쇠면 읽지 않는다). force 는 ↻·당겨서 새로 고침.
-    func sync(_ api: APIClient?, projectID: String, key: String, force: Bool = false) async {
+    func sync(_ api: APIClient?, projectID: String, key: String, holds: Bool = false, force: Bool = false) async {
         guard let api else { return }
         let next = Self.ownerKey(api, projectID: projectID)
         if next != owner { reset(); owner = next }
         guard force || key != syncedKey else { return }
         syncedKey = key
-        await load(api, projectID: projectID)
+        await load(api, projectID: projectID, holds: holds)
     }
 
     /// 옛 서버(경로 없음)의 답인가. 이 경로가 있는 서버의 404(없는·보관한 프로젝트)는 오류다.
@@ -54,7 +58,7 @@ import Observation
         return !["project_not_found", "project_archived", "sample_unsupported"].contains(failure.code ?? "")
     }
 
-    private func load(_ api: APIClient, projectID: String) async {
+    private func load(_ api: APIClient, projectID: String, holds: Bool) async {
         token &+= 1
         let mine = token
         loading = true
@@ -63,6 +67,7 @@ import Observation
             let result: OwnerRequestList = try await api.request("/api/projects/\(APIClient.segment(projectID))/requests")
             guard mine == token else { return }
             if result != list { list = result }
+            if holds != self.holds { self.holds = holds }
             unsupported = false; error = nil
         } catch let failure as APIError where Self.isUnsupported(failure) {
             guard mine == token else { return }
@@ -94,7 +99,8 @@ extension AppStore {
     /// 모드가 꺼졌거나 프로젝트가 없으면 nil(읽지 않는다).
     var requestBoardReloadKey: String? {
         guard projectSecretary != nil, let project = selectedProjectID, let api else { return nil }
-        let base = "\(ObjectIdentifier(api).hashValue)|\(project)"
+        // 서버가 새 판이 되면 요약이 그대로여도 한 번 다시 읽는다.
+        let base = "\(ObjectIdentifier(api).hashValue)|\(project)\(serverFeatures.requestHolds ? "|holds" : "")"
         if let summary = requestSummary {
             // 비서의 마지막 대표 대화 글도 넣는다: 서버는 요청에 비서 답 글을 이을 때(reply_message_id) 요약의 바뀐 때를 올리지 않아,
             // 이것이 없으면 카드가 '맡겼어요' 말풍선 아래로 옮겨 가지 않는다(서버 담당에 보고함). 비서 답마다 한 번 더 읽는다.
@@ -131,6 +137,6 @@ extension AppStore {
     /// 다시 읽기(당겨서 새로 고침, 단추).
     func refreshRequestBoard() async {
         guard let key = requestBoardReloadKey, let project = selectedProjectID else { return }
-        await requestBoard.sync(api, projectID: project, key: key, force: true)
+        await requestBoard.sync(api, projectID: project, key: key, holds: serverFeatures.requestHolds, force: true)
     }
 }

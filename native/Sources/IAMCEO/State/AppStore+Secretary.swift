@@ -203,17 +203,16 @@ extension AppStore {
     }
 }
 
-/// A6: 머리 상태 줄 문구. 서버 요약(Project.secretary.requests: 열린 수·막힌 수)과 열린 결재 수로 만든다. 앱은 다시 세지 않는다.
+/// A6: 머리 상태 줄 문구. 서버 요약(Project.secretary.requests: 절마다의 줄 수, 옛 서버면 열린 요청·막힌 요청의 수)과 열린 결재 수로 만든다. 앱은 다시 세지 않는다.
 enum SecretaryHeadline {
     static func text(summary: OwnerRequestSummary?, openDecisions: Int, preparing: Bool) -> String {
         if preparing { return String(localized: "비서 준비 중") }
-        let open = max(0, summary?.open ?? 0)
+        let blocked = summary?.blockedLines ?? 0, going = summary?.lines?.going
         // 열린 수에는 막힌 요청도 들어 있다(서버 OwnerRequestSummary).
-        let blocked = min(open, max(0, summary?.blocked ?? 0))
-        let working = open - blocked
+        let working = max(0, going ?? (summary?.open ?? 0) - blocked)
         var parts: [String] = []
-        if working > 0 { parts.append(String(localized: "요청 \(working)건 진행 중")) }
-        if blocked > 0 { parts.append(working > 0 ? String(localized: "막힘 \(blocked)") : String(localized: "요청 막힘 \(blocked)")) }
+        if working > 0 { parts.append(going == nil ? String(localized: "요청 \(working)건 진행 중") : String(localized: "진행 중 \(working)")) }
+        if blocked > 0 { parts.append(working > 0 || going != nil ? String(localized: "막힘 \(blocked)") : String(localized: "요청 막힘 \(blocked)")) }
         if openDecisions > 0 { parts.append(String(localized: "결재 \(openDecisions)")) }
         return parts.isEmpty ? String(localized: "대기 중") : parts.joined(separator: " · ")
     }

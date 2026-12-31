@@ -377,10 +377,10 @@ final class SecretaryScreensTests: XCTestCase {
             open: [request("old", stage: .inProgress, created: 10), request("blockedNew", stage: .blocked, created: 50),
                    request("new", stage: .received, created: 40), request("blockedOld", stage: .blocked, created: 5)],
             closed: [request("c1", stage: .done, created: 1, closed: 90), request("c2", stage: .dropped, created: 2, closed: 80)])
-        let parts = RequestBoardSections.split(list)
-        XCTAssertEqual(parts.blocked.map(\.id), ["blockedOld", "blockedNew"], "막힘은 오래된 것부터")
-        XCTAssertEqual(parts.open.map(\.id), ["new", "old"], "진행 중은 새것부터")
-        XCTAssertEqual(parts.closed.map(\.id), ["c1", "c2"], "끝난 요청은 서버 차례")
+        let parts = Dictionary(grouping: RequestBoardLine.lines(list), by: \.section).mapValues { $0.map(\.id) }
+        XCTAssertEqual(parts[.blocked], ["blockedOld", "blockedNew"], "막힘은 오래된 것부터")
+        XCTAssertEqual(parts[.going], ["new", "old"], "진행 중은 새것부터")
+        XCTAssertEqual(parts[.finished], ["c1", "c2"], "끝난 일은 새것부터")
         // 갈 수 있는 글만 단추가 된다.
         var full = request("j", stage: .done, closed: 60, result: "res"); full.recordMessageId = "rec"
         XCTAssertEqual(full.jumpTargets, [.ownerMessage("m1"), .teamRecord("rec"), .result("res")])

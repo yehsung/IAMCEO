@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// 줄 왼쪽의 상태 그림. 색을 못 가려도 모양으로 안다: 진행은 단계만큼 찬 원, 기다림은 점선 원, 막힘은 느낌표, 끝은 체크, 예약은 시계.
+/// 줄 왼쪽의 상태 그림. 색을 못 가려도 모양으로 안다: 진행은 단계만큼 찬 원, 기다림은 점선 원, 막힘은 느낌표, 끝은 체크, 예약은 시계, 보류는 멈춤.
 enum StatusMarkKind: Equatable {
-    case progress(Double), waiting, blocked, fresh, done, dropped, scheduled
+    case progress(Double), waiting, blocked, fresh, done, dropped, scheduled, held
 
-    static func of(_ request: OwnerRequest, fresh: Bool = false) -> StatusMarkKind {
-        switch request.stage {
+    static func of(_ request: OwnerRequest, fresh: Bool = false) -> StatusMarkKind { of(request.stage, fresh: fresh) }
+    static func of(_ stage: OwnerRequestStage, fresh: Bool = false) -> StatusMarkKind {
+        switch stage {
         case .received: .waiting
         case .accepted: .progress(0.25)
         case .assigned: .progress(0.5)
@@ -14,6 +15,19 @@ enum StatusMarkKind: Equatable {
         case .blocked: .blocked
         case .done: fresh ? .fresh : .done
         case .dropped: .dropped
+        }
+    }
+    /// 목록의 줄. 하나만 시킨 일과 여럿 가운데 하나가 같은 단계면 그림도 같다.
+    static func of(_ line: RequestBoardLine) -> StatusMarkKind {
+        if line.part == .rest { return .waiting }
+        return switch line.status {
+        case .step(let stage): of(stage)
+        case .doing: .progress(0.75)
+        case .blocked, .failed: .blocked
+        case .held: .held
+        case .done, .toldDone: line.section == .fresh ? .fresh : .done
+        case .unconfirmed: .waiting
+        case .cancelled: .dropped
         }
     }
 }
@@ -38,6 +52,7 @@ struct StatusMark: View {
             case .done: symbol("checkmark.circle", CE.ink3)
             case .dropped: symbol("minus.circle", CE.ink3)
             case .scheduled: symbol("clock", CE.ink3)
+            case .held: symbol("pause.circle", CE.warn)
             }
         }
         .frame(width: side, height: side)

@@ -745,12 +745,12 @@ func projectRailLine(_ project: ProjectSummary) -> String {
 }
 
 /// 왼쪽 목록의 상태 글(Mac): 급한 것 하나만. 결재 → 막힌 일·오류 → 일하는 중 → 쉬는 중.
-/// `blockedRequests` 는 고른 프로젝트만 안다(목록의 값에는 없다).
-func projectUrgentLine(_ project: ProjectSummary, blockedRequests: Int = 0) -> String {
+/// `requests` 는 고른 프로젝트만 안다(목록의 값에는 없다).
+func projectUrgentLine(_ project: ProjectSummary, requests: OwnerRequestSummary? = nil) -> String {
     if project.decisionCount > 0 { return String(localized: "결재 \(project.decisionCount)건") }
     if project.blockedCount > 0 { return String(localized: "승인 창 앞 \(project.blockedCount)명") }
     if project.errorCount > 0 { return String(localized: "오류 \(project.errorCount)명") }
-    if blockedRequests > 0 { return String(localized: "막힌 요청 \(blockedRequests)건") }
+    if let blocked = requests?.blockedText { return blocked }
     if project.presentedWorkingCount > 0 { return String(localized: "\(project.presentedWorkingCount)명 일하는 중") }
     if !project.isHq && !project.runnerEnabled { return String(localized: "시작 전") }
     return project.memberCount > 0 ? String(localized: "쉬는 중") : String(localized: "아직 팀원 없음")
@@ -760,8 +760,8 @@ func projectBadgeShows(_ project: ProjectSummary, count: Int, danger: Bool) -> B
     count > 0 && (danger || count != project.decisionCount)
 }
 /// 그 글이 막힘을 말하는가(색을 달리한다).
-func projectLineIsStuck(_ project: ProjectSummary, blockedRequests: Int = 0) -> Bool {
-    project.decisionCount == 0 && (project.blockedCount > 0 || project.errorCount > 0 || blockedRequests > 0)
+func projectLineIsStuck(_ project: ProjectSummary, requests: OwnerRequestSummary? = nil) -> Bool {
+    project.decisionCount == 0 && (project.blockedCount > 0 || project.errorCount > 0 || requests?.blockedText != nil)
 }
 
 #if os(macOS)
@@ -1078,8 +1078,8 @@ struct ProjectSidebar: View {
     private func row(_ project: ProjectSummary) -> some View {
         let selected = project.id == store.selectedProjectID
         let count = store.projectNeedsCount(project)
-        let blocked = selected && store.stateProjectID == project.id ? store.requestSummary?.blocked ?? 0 : 0
-        let line = projectUrgentLine(project, blockedRequests: blocked)
+        let requests = selected && store.stateProjectID == project.id ? store.requestSummary : nil
+        let line = projectUrgentLine(project, requests: requests)
         let danger = store.projectNeedsDanger(project), badge = projectBadgeShows(project, count: count, danger: danger)
         return Button {
             guard !selected else { return }
@@ -1097,7 +1097,7 @@ struct ProjectSidebar: View {
                     Text(project.name).font(.ceSystem(size: 14.5, weight: .semibold)).tracking(-0.15)
                         .foregroundStyle(CE.ink).lineLimit(1)
                     Text(line).font(CEFont.caption).lineLimit(1)
-                        .foregroundStyle(projectLineIsStuck(project, blockedRequests: blocked) ? CE.danger : CE.ink2)
+                        .foregroundStyle(projectLineIsStuck(project, requests: requests) ? CE.danger : CE.ink2)
                 }
                 Spacer(minLength: 4)
                 RailBadge(count: badge ? count : 0, danger: danger)

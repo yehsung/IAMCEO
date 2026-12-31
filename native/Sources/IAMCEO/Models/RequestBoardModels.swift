@@ -31,6 +31,26 @@ struct OwnerRequestSummary: Codable, Sendable, Equatable {
     var blocked = 0
     /// 요청 줄 가운데 가장 늦은 updated_at. 요청이 없으면 nil.
     var updatedAt: String? = nil
+    /// 0.5.1: 열린 요청의 줄 수를 절마다(막힘·진행 중·보류). 목록을 읽기 전에도 있다. 옛 서버에는 없다.
+    struct Lines: Codable, Sendable, Equatable { var blocked = 0; var going = 0; var held = 0 }
+    var lines: Lines? = nil
+
+    /// 막힘 절의 줄 수. 옛 서버면 막힌 요청의 수. 머리 글, 얼굴, 왼쪽 목록이 모두 이것을 읽는다.
+    var blockedLines: Int { max(0, lines?.blocked ?? min(open, blocked)) }
+    /// 막힘을 말하는 글. 없으면 nil.
+    var blockedText: String? {
+        guard blockedLines > 0 else { return nil }
+        return lines == nil ? String(localized: "막힌 요청 \(blockedLines)건") : String(localized: "막힌 일 \(blockedLines)개")
+    }
+}
+extension OwnerRequestSummary.Lines {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: RequestKey.self)
+        // 셋이 다 있어야 셈이다. 하나라도 없으면 전의 수를 쓴다.
+        blocked = try c.decode(Int.self, forKey: RequestKey("blocked"))
+        going = try c.decode(Int.self, forKey: RequestKey("going"))
+        held = try c.decode(Int.self, forKey: RequestKey("held"))
+    }
 }
 extension OwnerRequestSummary {
     init(from decoder: Decoder) throws {
@@ -38,6 +58,7 @@ extension OwnerRequestSummary {
         open = c.lenient(Int.self, forKey: RequestKey("open")) ?? 0
         blocked = c.lenient(Int.self, forKey: RequestKey("blocked")) ?? 0
         updatedAt = c.lenient(String.self, forKey: RequestKey("updatedAt"))
+        lines = c.lenient(Lines.self, forKey: RequestKey("lines"))
     }
 }
 
@@ -128,6 +149,12 @@ struct OwnerRequest: Codable, Sendable, Equatable, Identifiable {
     var tasksRest = 0
     /// 0.5.1: 막힌 일을 바로 푸는 자리. 옛 서버와 분명하지 않은 막힘에는 없다.
     var unblock: RequestUnblock? = nil
+    /// 0.5.1: 요청째 보류. tasks 가 없을 때만 온다.
+    var hold: RequestHold? = nil
+    /// 0.5.1: 막혔다는 보고는 있는데 어느 일인지 모르는 것. tasks 가 있을 때만 온다.
+    var looseBlocks: [RequestBlock] = []
+    /// 0.5.1: 보류를 풀고 다시 시작한 때. 있으면 걸린 시간을 여기부터 센다.
+    var askedAt: String? = nil
 }
 extension OwnerRequest {
     init(from decoder: Decoder) throws {
@@ -160,6 +187,9 @@ extension OwnerRequest {
         tasks = RequestTask.ordered(c.lenient([RequestTask].self, forKey: RequestKey("tasks")))
         tasksRest = max(0, c.lenient(Int.self, forKey: RequestKey("tasksRest")) ?? 0)
         unblock = c.lenient(RequestUnblock.self, forKey: RequestKey("unblock"))
+        hold = tasks == nil ? c.lenient(RequestHold.self, forKey: RequestKey("hold")) : nil
+        looseBlocks = tasks == nil ? [] : c.lenientArray(RequestBlock.self, forKey: RequestKey("looseBlocks")) ?? []
+        askedAt = c.lenient(String.self, forKey: RequestKey("askedAt"))
     }
 }
 
@@ -219,9 +249,9 @@ extension OwnerRequest {
         return out
     }
 
-    /// 걸린 시간(초). 열린 요청은 지금까지, 끝난 요청은 끝난 때까지. 막힌 요청은 막힌 때부터 센다(목록, 대화 카드, 과정이 모두 같다). 시각을 못 읽으면 nil.
+    /// 걸린 시간(초). 열린 요청은 지금까지, 끝난 요청은 끝난 때까지. 막힌 요청은 막힌 때부터, 보류했다 다시 시작한 요청은 다시 시작한 때부터 센다(목록, 대화 카드, 과정이 모두 같다). 시각을 못 읽으면 nil.
     func elapsed(now: Date) -> TimeInterval? {
-        guard let created = (stage == .blocked ? parseISODate(stageAt) : nil) ?? parseISODate(createdAt) else { return nil }
+        guard let created = (stage == .blocked ? parseISODate(stageAt) : nil) ?? parseISODate(askedAt) ?? parseISODate(createdAt) else { return nil }
         let end = stage.isClosed ? (parseISODate(closedAt) ?? parseISODate(stageAt) ?? now) : now
         return max(0, end.timeIntervalSince(created))
     }
@@ -252,18 +282,6 @@ enum RequestJump: Equatable, Sendable {
         switch self {
         case .ownerMessage(let id), .teamRecord(let id), .result(let id): id
         }
-    }
-}
-
-enum RequestBoardSections {
-    /// 막힘(오래된 것부터) → 진행 중(막힘을 뺀 열린 것, 새것부터: 방금 맡긴 일이 맨 위) → 끝난 요청(서버 차례: 끝난 때 늦은 것부터).
-    static func split(_ list: OwnerRequestList) -> (blocked: [OwnerRequest], open: [OwnerRequest], closed: [OwnerRequest]) {
-        let live = list.open.filter { !$0.stage.isClosed }
-        let blocked = live.filter { $0.stage.isBlocked }.sorted { $0.createdAt < $1.createdAt }
-        let open = live.filter { !$0.stage.isBlocked }.sorted { $0.createdAt > $1.createdAt }
-        // 열린 목록에 끝난 단계가 섞여 오면(서버가 막 바꾼 때) 끝난 쪽에 둔다.
-        let closed = list.open.filter { $0.stage.isClosed } + list.closed
-        return (blocked, open, closed)
     }
 }
 

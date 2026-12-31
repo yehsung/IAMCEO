@@ -38,13 +38,14 @@ import XCTest
         defer { defaults.removePersistentDomain(forName: name) }
         let closed = [request("new", .done), request("old", .done), request("gone", .dropped)]
         XCTAssertNil(RequestSeen.load(namespace: "s", projectID: "p", defaults: defaults))
-        XCTAssertTrue(RequestSeen.split(closed, seen: nil).fresh.isEmpty, "처음 여는 프로젝트의 지난 일은 새 결과가 아니다")
+        func shown(_ section: RequestBoardLine.Section, seen: Set<String>?) -> [String] { RequestBoardLine.lines(OwnerRequestList(closed: closed), seen: seen).filter { $0.section == section }.map(\.id) }
+        XCTAssertTrue(shown(.fresh, seen: nil).isEmpty, "처음 여는 프로젝트의 지난 일은 새 결과가 아니다")
         RequestSeen.save(["old"], namespace: "s", projectID: "p", defaults: defaults)
-        let seen = RequestSeen.load(namespace: "s", projectID: "p", defaults: defaults), parts = RequestSeen.split(closed, seen: seen)
-        XCTAssertEqual(parts.fresh.map(\.id), ["new"]); XCTAssertEqual(parts.rest.map(\.id), ["old", "gone"], "취소한 일은 새 결과가 아니다")
+        let seen = RequestSeen.load(namespace: "s", projectID: "p", defaults: defaults)
+        XCTAssertEqual(shown(.fresh, seen: seen), ["new"]); XCTAssertEqual(shown(.finished, seen: seen), ["old", "gone"], "취소한 일은 새 결과가 아니다")
         XCTAssertNil(RequestSeen.load(namespace: "s", projectID: "q", defaults: defaults)); XCTAssertNil(RequestSeen.load(namespace: "t", projectID: "p", defaults: defaults))
         RequestSeen.save(["new", "old"], namespace: "s", projectID: "p", defaults: defaults)
-        XCTAssertTrue(RequestSeen.split(closed, seen: RequestSeen.load(namespace: "s", projectID: "p", defaults: defaults)).fresh.isEmpty)
+        XCTAssertTrue(shown(.fresh, seen: RequestSeen.load(namespace: "s", projectID: "p", defaults: defaults)).isEmpty)
         XCTAssertNil(RequestSeen.load(namespace: "s", projectID: "p", defaults: nil), "견본은 남기지 않는다")
     }
 

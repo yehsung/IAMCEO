@@ -761,7 +761,7 @@ final class SampleServer: @unchecked Sendable {
             if opening == .assistant { flags["secretaryAlways"] = true; flags["secretaryMode"] = true }
             if items { flags["requestItems"] = true }
             #if DEBUG
-            if manyTasks != nil { flags["requestItems"] = true }
+            if let manyTasks { flags["requestItems"] = true; if manyTasks != .old { flags["requestHolds"] = true } }
             #endif
             if records { for name in ["ownerMemory", "recall", "projectMemory"] { flags[name] = true } }
             #if DEBUG

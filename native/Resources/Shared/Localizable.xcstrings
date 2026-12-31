@@ -32134,52 +32134,6 @@
         }
       }
     },
-    "끝난 요청" : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Finished requests"
-          }
-        }
-      }
-    },
-    "끝난 요청 %lld개 더 보기" : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Show %lld more finished request"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Show %lld more finished requests"
-                }
-              }
-            }
-          }
-        },
-        "ko" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "끝난 요청 %lld개 더 보기"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "끝났어요" : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
@@ -33350,17 +33304,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing in progress"
-          }
-        }
-      }
-    },
-    "최근 50개까지 보입니다" : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shows the latest 50"
           }
         }
       }
@@ -46580,39 +46523,6 @@
         }
       }
     },
-    "못 함 · %@" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not done · %@"
-          }
-        }
-      }
-    },
-    "%lld개 더 보기" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show %lld more"
-          }
-        }
-      }
-    },
-    "끝난 일 %lld개 보기" : {
-      "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show %lld finished"
-          }
-        }
-      }
-    },
     "남은 일 %lld개" : {
       "comment" : "0.5.1 진행 중 목록의 일마다 한 줄, 아잉이 아래 줄과 잠금 화면의 남은 일",
       "localizations" : {
@@ -47000,6 +46910,206 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Photo %2$lld of %1$lld"
+          }
+        }
+      }
+    },
+    "끝난 일" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished"
+          }
+        }
+      }
+    },
+    "최근 요청 50개까지 보입니다" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the latest 50 requests"
+          }
+        }
+      }
+    },
+    "함께 시킨 일" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asked together"
+          }
+        }
+      }
+    },
+    "나중에 하기로 했어요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved for later"
+          }
+        }
+      }
+    },
+    "%@의 일이 끝나면 시작해요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts after %@ finishes"
+          }
+        }
+      }
+    },
+    "%@에 시작해요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts %@"
+          }
+        }
+      }
+    },
+    "%@까지 기다려요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting until %@"
+          }
+        }
+      }
+    },
+    "아직 하던 일이 안 멈췄어요 · %@" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still finishing up · %@"
+          }
+        }
+      }
+    },
+    "PM이 끝났다고 했어요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM said it's finished"
+          }
+        }
+      }
+    },
+    "확인된 결과가 없어요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No confirmed result"
+          }
+        }
+      }
+    },
+    "이 중 하나가 막혔어요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One of these is blocked"
+          }
+        }
+      }
+    },
+    "이 일이 막혔을 수 있어요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This one may be blocked"
+          }
+        }
+      }
+    },
+    "어느 일이 막혔는지 아직 몰라요" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not sure which one is blocked"
+          }
+        }
+      }
+    },
+    "진행 중 %lld" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In progress %lld"
+          }
+        }
+      }
+    },
+    "끝난 일 %lld개 더 보기" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %lld more finished"
+          }
+        }
+      }
+    },
+    "막힌 일 %lld개" : {
+      "comment" : "0.5.1 시킨 일마다 한 줄, 막힘과 보류",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task blocked"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks blocked"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "막힌 일 %lld개"
+                }
+              }
+            }
           }
         }
       }

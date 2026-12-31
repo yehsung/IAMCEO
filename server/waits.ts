@@ -10,24 +10,24 @@ import type { Delivery, Member } from "../shared/types.ts";
 import { checksBook } from "./checks/book.ts";
 import { bracketed, formatSystem, instructionTask, isCleanupTask } from "./delivery-text.ts";
 import { openRequestsOf } from "./flows/checks.ts";
+import { asksOwner, HoldWatch, openWorkRequests, ownerAwaited } from "./flows/request-tasks.ts";
 import { decisionRequestId, turnRequestIds } from "./flows/secretary.ts";
 import type { AssignInput } from "./flows/member.ts";
 import { josa } from "./roles.ts";
 import { addDays, isDate, isTime, localAt, stampText, zonedToUtc } from "./schedule-time.ts";
 import { clipLine, CLOSED_STAGES, noteDigest, secretaryBook } from "./secretary-book.ts";
 import { elapsedText } from "./secretary-conversation.ts";
-import { serverCards } from "./server-cards.ts";
 import { ApiError, type ExecutionJournal, type Store } from "./store.ts";
 import { chainDeliveryIds, supplementSource, wakeTurnsRef, wokenTurns } from "./turn-chain.ts";
-import { endWait, findWaits, hasWaits, insertWait, type MemberWait, noteOffered, offeredSince, stampWait, type WaitAfter, waitingFor } from "./wait-book.ts";
+import { endWait, findWaits, hasWaits, insertWait, type MemberWait, noteOffered, offeredSince, SELF_MS, stampWait, vague, type WaitAfter, waitingFor } from "./wait-book.ts";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 /** 앞사람의 일이 끝난 채 이만큼 이어지면 끝난 것으로 본다(곧바로 이어 하는 턴을 끝으로 보지 않게). */
 const SETTLED_MS = 2 * MIN;
 /** 앞사람이 오류·한도·로그인으로 이만큼 멈춰 있으면 더 기다리지 않는다. */
 const HELD_MS = 10 * MIN;
-/** 때를 적지 않은 기다림을 다시 보는 때. 앞사람만 적었으면 맡긴 일이 줄에서 기다리는 한도(run-jobs.ts JOB_LIMITS.waitMs)와 같은 여섯 시간이다. */
-const SELF_MS = 2 * HOUR, AFTER_MS = 6 * HOUR;
+/** 앞사람만 적고 때를 적지 않은 기다림을 다시 보는 때(아무것도 적지 않았으면 wait-book.ts SELF_MS): 맡긴 일이 줄에서 기다리는 한도(run-jobs.ts JOB_LIMITS.waitMs)와 같은 여섯 시간이다. */
+const AFTER_MS = 6 * HOUR;
 const UNTIL_MAX_MS = 14 * DAY;
 /** 때를 적지 않고 다시 기다리거나 같은 일이 다시 잊힐 때마다 간격을 두 배로 늘린다(두 번까지: 2·4·8시간). 며칠 기다리는 일에 두 시간마다 턴을 쓰지 않는다. */
 const LONGER = (times: number): number => 2 ** Math.min(times, 2);
@@ -75,8 +75,6 @@ export interface WaitsPort {
 }
 
 const refuse = (code: ErrorCode, text: string = ERROR_CODES[code].ko): never => { throw new ApiError(400, text, code); };
-/** 때도 앞사람도 적지 않아 서버가 때를 정한 기다림(적은 때에서 꼭 두 시간의 배수다). */
-const vague = (w: MemberWait): boolean => w.kind === "self" && !w.after && w.untilAt !== null && (w.untilAt - w.createdAt) % SELF_MS === 0;
 const said = (ends: readonly (string | null)[]): string | null => ends.includes("막힘") ? "막혔다고 보고했습니다" : ends.includes("완료") ? "완료를 보고했습니다" : null;
 const meets = (a: Iterable<string>, b: ReadonlySet<string>): boolean => { for (const id of a) if (b.has(id)) return true; return false; };
 
@@ -138,7 +136,8 @@ export class Waits {
   /** 앞사람의 일이 끝난 것으로 보이기 시작한 때. 메모리에만 둔다: 다시 뜨면 그때부터 새로 센다. */
   private readonly since = new Map<string, { held: boolean; at: number }>();
   private ticking = false;
-  constructor(private readonly store: Store) {}
+  private readonly heldWork: HoldWatch;
+  constructor(private readonly store: Store) { this.heldWork = new HoldWatch(store); }
   connect(port: WaitsPort): void { this.port = port; }
 
   /** 이 사람이 적어 둔 기다림을 쓰는가. */
@@ -161,13 +160,14 @@ export class Waits {
     const saved: SavedAssign = { ...input, requestId };
     port.check(target.projectId, target.handle, saved, pm);
     const id = insertWait(this.store, { projectId: target.projectId, memberId: target.id, kind: "assign", byId: pm.id, requestId, input: saved, reason: clipLine(input.text.split("\n")[0]!, 80), after, untilAt }, this.now());
+    if (requestId) secretaryBook(this.store).touch(requestId);
     return `적어 두었습니다. ${this.whenText({ after, untilAt })} 서버가 넣습니다. 다시 챙기지 않아도 됩니다${requestId ? ` · 요청 #${requestId}` : ""} · 거둘 때는 withdraw ${id}`;
   }
   /** 아직 넣지 않은 지시를 거둔다. */
   withdraw(pm: Member, id: string): void {
     const wait = findWaits(this.store, "id = ? AND kind = 'assign'", id)[0];
     if (!wait || wait.projectId !== pm.projectId) throw new ApiError(404, `적어 둔 지시를 찾을 수 없습니다: ${id}`, "delivery_not_found");
-    if (!endWait(this.store, id, "cancelled", this.now())) throw new ApiError(409, "이미 넣었거나 거둔 지시입니다", "instruction_started");
+    if (!this.end(wait, "cancelled", this.now())) throw new ApiError(409, "이미 넣었거나 거둔 지시입니다", "instruction_started");
   }
   /** 이 팀장에게 적어 둔 지시가 있으면 PM 이 다시 맡길 때 함께 보이는 줄. */
   savedLines(memberId: string): string[] {
@@ -186,6 +186,7 @@ export class Waits {
     const again = findWaits(this.store, "state = 'done' AND kind = 'self' AND member_id = ?", member.id).filter(w => vague(w) && w.turns.some(id => turns.includes(id))).length;
     const untilAt = plan.untilAt ?? now + SELF_MS * LONGER(again);
     insertWait(this.store, { projectId: member.projectId, memberId: member.id, kind: "self", requestId: requests.length === 1 ? requests[0]!.id : null, turns, reason: plan.reason, after: plan.after, untilAt }, now);
+    for (const { id } of requests) secretaryBook(this.store).touch(id);
     return `기다리는 까닭을 적었습니다. ${this.whenText({ after: plan.after, untilAt })} 서버가 깨웁니다. 여기서 턴을 끝내도 됩니다`;
   }
   /** 이번 턴의 일로 적어 둔 기다림을 거둔다: 다시 적었거나 완료·막힘을 보고했다. */
@@ -193,7 +194,7 @@ export class Waits {
     const mine = findWaits(this.store, "state = 'waiting' AND kind = 'self' AND member_id = ?", member.id);
     if (!mine.length) return;
     const now = chainDeliveryIds(this.store, member.id, this.current(member.id));
-    for (const w of mine) if (meets(this.workOf(w), now)) endWait(this.store, w.id, "cancelled", this.now());
+    for (const w of mine) if (meets(this.workOf(w), now)) this.end(w, "cancelled", this.now());
   }
   /** 이 실행의 일이 적어 둔 까닭으로 쉬고 있는가(보고 보완을 묻지 않는다). */
   holds(memberId: string, runId: string): boolean { return waitingFor(this.store, [memberId]).some(w => w.kind === "self" && w.turns.includes(runId)); }
@@ -209,6 +210,12 @@ export class Waits {
     return waitingFor(this.store, [memberId]).map(w => w.kind === "self" ? `기다림: ${w.reason}(${this.whenText(w)} 서버가 깨움)` : `적어 둔 지시: ${w.reason}(${this.whenText(w)} 넣음)`).join(" · ") || null;
   }
 
+  /** 기다림을 끝낸다. 보류로 보이던 일이 달라지므로 그 요청의 '바뀐 때'를 올려 앱이 다시 읽게 한다. */
+  private end(w: MemberWait, state: "done" | "cancelled" | "handed", now: number, deliveryId: string | null = null): boolean {
+    if (!endWait(this.store, w.id, state, now, deliveryId)) return false;
+    for (const id of new Set([...(w.requestId ? [w.requestId] : []), ...(w.kind === "self" ? openWorkRequests(this.store, w.memberId, this.workOf(w)) : [])])) secretaryBook(this.store).touch(id);
+    return true;
+  }
   private running(memberId: string): ExecutionJournal[] { return this.store.listPendingExecutions().filter(run => run.memberId === memberId); }
   /** 지금 글을 쓰는 실행. 뒤 작업이 끝나 스스로 돈 턴에는 실행 기록이 없어, 그 작업을 남긴 실행으로 본다(flows/secretary.ts reportedDeliveryIds 와 같다). */
   private current(memberId: string): ExecutionJournal[] { const runs = this.running(memberId); return runs.length ? runs : this.store.backgroundAwaitingRuns(memberId); }
@@ -243,18 +250,12 @@ export class Waits {
   }
   /** 이 사람이 지금 들고 있는 지시. 아무 일도 없으면 null. */
   private inHand(member: Member): string[] | null {
-    const { store } = this, jobs = this.port?.jobs(member.id) ?? [], waiting = store.listPending(member.id).filter(d => d.wake), asked = this.asksOwner(member), mine = waitingFor(store, [member.id]), self = mine.filter(w => w.kind === "self"), saved = mine.filter(w => w.kind === "assign");
+    const { store } = this, jobs = this.port?.jobs(member.id) ?? [], waiting = store.listPending(member.id).filter(d => d.wake), asked = asksOwner(store, member.id), mine = waitingFor(store, [member.id]), self = mine.filter(w => w.kind === "self"), saved = mine.filter(w => w.kind === "assign");
     const runs = [...this.running(member.id), ...this.journals([...jobs, ...self.flatMap(w => w.turns)]), ...store.backgroundAwaitingRuns(member.id)];
     if (!runs.length && !jobs.length && !waiting.length && !asked && !mine.length && !(this.port && (this.port.busy(member) || this.port.lingers(member)))) return null;
     const given = (d: Delivery | null) => d?.kind === "instruction" || d?.kind === "user_message";
     // 이 사람도 적어 둔 지시를 기다리는 중이면 그 지시까지가 하던 일이다(줄줄이 쉬게 한 일이 한꺼번에 시작되지 않게).
     return [...[...new Set([...chainDeliveryIds(store, member.id, runs), ...waiting.map(d => d.id)])].filter(id => given(store.getDelivery(id))), ...saved.map(w => w.id)];
-  }
-  /** 대표를 기다린다: 올린 결재가 열려 있거나, 다른 팀장이 먼저 올린 로그인·연결 카드를 함께 기다린다. */
-  private asksOwner(member: Member): boolean {
-    const { store } = this, cards = serverCards(store);
-    return store.listOpenDecisionsByMember(member.id).length > 0 || [...cards.list("site_login", member.projectId), ...cards.list("github_connect", member.projectId)]
-      .some(card => !!card.target.waiting?.includes(member.id) && (card.state === "running" || card.state === "asked" && store.getDecision(card.decisionId)?.status === "open"));
   }
   /** '맥 시험의 일이 끝나면(늦어도 12-30(수) 21:30)' · '12-30(수) 21:30에' */
   private whenText(w: Pick<MemberWait, "after" | "untilAt">): string {
@@ -265,7 +266,10 @@ export class Waits {
   // ---- 틱 ----
   async tick(): Promise<void> {
     const port = this.port;
-    if (!port || this.ticking || port.paused() || !waitsReady.saved || !hasWaits(this.store)) return;
+    if (!port || this.ticking || port.paused()) return;
+    // 기다리는 날이 지난 항목처럼 저절로 풀리는 보류는 적어 둔 기다림이 없어도 본다.
+    this.heldWork.tick(this.now());
+    if (!waitsReady.saved || !hasWaits(this.store)) return;
     this.ticking = true;
     try {
       // 지시를 먼저 본다: 같은 때에 풀린 지시와 까닭이 한 사람을 두 번 깨우지 않게.
@@ -286,10 +290,10 @@ export class Waits {
     const w = findWaits(this.store, "id = ? AND state = 'waiting'", seen.id)[0];
     if (!w || !this.live(w.projectId)) return;
     const { store } = this, member = store.getMember(w.memberId), saved = w.kind === "assign" ? w.input as SavedAssign : null, stage = w.requestId ? secretaryBook(store).request(w.requestId)?.stage ?? "dropped" : null;
-    if (!member) { if (saved) this.hand(port, w, "그 팀장이 닫혔습니다", now); else endWait(store, w.id, "cancelled", now); return; }
+    if (!member) { if (saved) this.hand(port, w, "그 팀장이 닫혔습니다", now); else this.end(w, "cancelled", now); return; }
     if (stage && CLOSED_STAGES.has(stage) && !(stage === "dropped" && isCleanupTask(saved?.text))) {
       // 끝난 요청에 이을 지시가 남아 있었다. 말없이 버리지 않고 PM 이 정하게 한다.
-      if (saved && stage === "done") this.hand(port, w, "그 요청은 이미 끝났습니다", now); else endWait(store, w.id, "cancelled", now);
+      if (saved && stage === "done") this.hand(port, w, "그 요청은 이미 끝났습니다", now); else this.end(w, "cancelled", now);
       return;
     }
     const how = this.met(port, w, now, awake);
@@ -300,11 +304,11 @@ export class Waits {
     if (port.busy(member)) return;
     // 때를 적지 않은 기다림이면 PM 이 정한 때가 앞선다: PM 이 쉬게 한 일을 두 시간 만에 깨우지 않는다.
     if (vague(w) && w.requestId && waitingFor(store, [member.id]).some(other => other.kind === "assign" && other.requestId === w.requestId)) return;
-    if (this.movedOn(w)) { endWait(store, w.id, "cancelled", now); return; }
+    if (this.movedOn(w)) { this.end(w, "cancelled", now); return; }
     store.transaction(() => {
       const delivery = store.enqueue({ projectId: w.projectId, memberId: member.id, kind: "system", wake: true, refId: wakeTurnsRef(w.turns),
         text: formatSystem(`기다리던 때가 됐습니다: ${w.reason}. ${how}. 하던 일을 이어서 하세요. 이미 했으면 결과만 post 로 남기고, 아직이면 wait 를 다시 적으세요`) });
-      endWait(store, w.id, "done", now, delivery.id);
+      this.end(w, "done", now, delivery.id);
     });
     void port.pump(member.id).catch(e => console.warn(`[waits] ${w.id}: 깨우지 못했습니다:`, (e as Error).message));
   }
@@ -338,7 +342,7 @@ export class Waits {
     }
     if (member.status === "error" || port.held(member)) return end("오류나 사용 한도로 멈춰 있습니다", true);
     const rests = !jobs.length && !port.busy(member) && !this.behind(port, member, now) && !["working", "blocked"].includes(member.status) && !store.listPending(member.id).some(d => d.wake)
-      && !this.asksOwner(member) && !waitingFor(store, [member.id]).some(w => w.kind === "self");
+      && !asksOwner(store, member.id) && !waitingFor(store, [member.id]).some(w => w.kind === "self");
     // 여러 요청의 일을 한 턴에 보고하면 요청에는 붙지 않는다(noteTeamReport 의 unresolved). 그래도 보고는 했다.
     return rests ? end(said(ids.map(id => this.reported(member.id, id))) ?? "끝났다는 보고 없이 쉬고 있습니다") : null;
   }
@@ -380,8 +384,8 @@ export class Waits {
       await new Promise<void>((done, fail) => {
         port.assign(w.projectId, member.handle, { ...saved, text: `${saved.text}\n\n기다리던 때가 돼 서버가 넣은 지시다: ${how}${note}`,
           queued: deliveryId => {
-            if (!endWait(this.store, w.id, "done", now, deliveryId)) throw new Error("이미 끝난 기다림입니다");
-            for (const one of same) endWait(this.store, one.id, "cancelled", now);
+            if (!this.end(w, "done", now, deliveryId)) throw new Error("이미 끝난 기다림입니다");
+            for (const one of same) this.end(one, "cancelled", now);
             this.store.afterCommit(done);
           } }, pm).then(() => done(), e => { fail(e); if (!findWaits(this.store, "id = ? AND state = 'waiting'", w.id).length) console.warn(`[waits] ${w.id}: 넣은 지시를 보내지 못했습니다:`, (e as Error).message); });
       });
@@ -396,7 +400,7 @@ export class Waits {
     if (!pm) return;
     const text = (w.input as SavedAssign | null)?.text ?? w.reason;
     store.transaction(() => {
-      if (endWait(store, w.id, "handed", now)) store.enqueue({ projectId: w.projectId, memberId: pm.id, kind: "system", wake: true,
+      if (this.end(w, "handed", now)) store.enqueue({ projectId: w.projectId, memberId: pm.id, kind: "system", wake: true,
         text: formatSystem(`적어 둔 지시를 넣지 못했습니다(${why}): ${bracketed(clipLine(text, 200))}${w.requestId ? ` · 요청 #${w.requestId}` : ""}. 다른 팀장에게 맡기거나 owner_notify 로 막힘을 남기세요`) });
     });
     void port.pump(pm.id).catch(e => console.warn(`[waits] ${w.id}: PM 에게 넘기지 못했습니다:`, (e as Error).message));
@@ -434,8 +438,8 @@ export class Waits {
   }
   /** 대표를 기다리거나, 기다리는 까닭이 다른 곳에 남아 있거나, 멈췄다는 말이 이미 비서에게 갔다. */
   private waitsOwner(work: Unreported, member: Member, movedAt: number): boolean {
-    const { store } = this, pm = store.getConductor(work.projectId);
-    if (this.asksOwner(member) || pm && store.listOpenDecisionsByMember(pm.id).some(d => decisionRequestId(store, d) === work.requestId)) return true;
+    const { store } = this;
+    if (ownerAwaited(store, { id: work.requestId, projectId: work.projectId }, [member.id])) return true;
     if (store.listTodos(work.projectId).some(todo => !todo.done && todo.memberId === member.id && todo.createdAt > work.deliveredAt)) return true;
     // 항목의 기다리는 날은 그날까지다([빈 항목] 줄과 같다). 날이 바뀌자마자가 아니라 그날이 지난 뒤부터 센다(ownerDone).
     const items = this.dated(work, member), today = localAt(this.now(), this.zone()).date;

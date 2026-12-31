@@ -1,7 +1,7 @@
 // 0.5.1 시킨 일을 하나씩: 비서가 요청을 넘기며 나눈 일(request 의 items), PM 이 다시 나눌 때 겹치지 않기, 앱에 싣는 OwnerRequest.tasks 와 잠금 화면의 남은 일.
 // 틀은 tests/checks-fixture.ts. 대표 글은 모두 지어낸 문장이다.
 import { describe, expect, spyOn, test } from "bun:test";
-import type { OwnerRequest, RequestTask } from "../shared/types.ts";
+import type { OwnerRequest } from "../shared/types.ts";
 import { looseRequestItems } from "../server/agent-tools.ts";
 import { textHash } from "../server/checks/book.ts";
 import { nearlySame, sameTask, uncovered } from "../server/checks/pieces.ts";
@@ -12,41 +12,11 @@ import { summarizeWork } from "../server/glance.ts";
 import { withItemCounts } from "../server/flows/text-checks.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
 import { assigned, checksOn, type Checks, itemOf, ok, refused, rest } from "./checks-fixture.ts";
+import { amended, asked, COLOR, current, handed, MAIL, names, PAY, rows, seen, split, THREE } from "./request-tasks-fixture.ts";
 import { reserve, setState } from "./fixtures/schedule-rows.ts";
 import { httpApi, ownerSays, until, withWorker } from "./secretary-fixture.ts";
 
 const SLOW = 30_000;
-const THREE = "로그인 단추 색을 바꿔 줘. 그리고 결제 오류를 고쳐 줘. 그리고 안내 메일을 보내 줘";
-const COLOR = { text: "로그인 단추 색 바꾸기", quote: "로그인 단추 색을 바꿔 줘" };
-const PAY = { text: "결제 오류 고치기", quote: "결제 오류를 고쳐 줘" };
-const MAIL = { text: "안내 메일 보내기", quote: "안내 메일을 보내 줘" };
-
-const current = (t: Checks, id: string) => secretaryBook(t.store).request(id)!;
-const seen = (t: Checks, id: string): OwnerRequest => withTasks(t.store, withItemCounts(t.store, current(t, id)));
-const rows = (t: Checks, id: string): RequestTask[] => seen(t, id).tasks ?? [];
-const names = (t: Checks, id: string) => rows(t, id).map(r => `${r.text}:${r.state}`);
-const handed = (t: Checks, id: string) => t.store.listDeliveries(t.project.id).filter(d => d.kind === "request" && d.text.includes(id)).map(d => d.text);
-
-/** 비서가 도구로 넘기고 PM 이 받을 때까지 기다린다. */
-async function asked(t: Checks, body: string, args: Record<string, unknown> = {}) {
-  await rest(t, t.secretary); await rest(t, t.pm);
-  const said = await ownerSays(t, body);
-  const reply = await ok(t.call(t.secretary, "request", { action: "create", source_message_ids: [`#${said.id}`], note: "화면 손보기", reply: "네, 맡겼어요.", ...args }));
-  const id = /#(rq_\S+)/.exec(reply)![1]!;
-  await rest(t, t.secretary);
-  await until(() => t.runner.isBusy(t.pm.id) && t.runner.textsTo(t.pm.id).some(x => x.includes(id)), "PM 이 요청을 받음");
-  return { id, said };
-}
-async function amended(t: Checks, id: string, body: string, args: Record<string, unknown> = {}) {
-  await rest(t, t.secretary); await rest(t, t.pm);
-  const said = await ownerSays(t, body), before = handed(t, id).length;
-  await ok(t.call(t.secretary, "request", { action: "amend", request_id: id, source_message_ids: [said.id], reply: "네, 전했어요.", ...args }));
-  await rest(t, t.secretary);
-  await until(() => handed(t, id).length > before && t.runner.isBusy(t.pm.id) && t.runner.textsTo(t.pm.id).some(x => x.includes(said.id)), "PM 이 덧붙임을 받음");
-  return said;
-}
-const split = (t: Checks, id: string, ...items: { quote: string; text: string }[]) => ok(t.call(t.pm, "request_items", { request_id: id, split: items }));
-
 describe("비서가 나눠 넘기기", () => {
   test("시킨 일마다 한 줄이 바로 생기고, PM 은 같은 id 를 받는다. 앱의 응답은 약속한 모양이다", async () => {
     const t = await checksOn(), { id } = await asked(t, THREE, { items: [PAY, COLOR, MAIL] });
@@ -57,7 +27,7 @@ describe("비서가 나눠 넘기기", () => {
     expect(lines[head + 4]).toStartWith("할 일: ");
     const list = await (await (await httpApi(t))("GET", `/api/projects/${t.project.id}/requests`)).json() as { open: OwnerRequest[] };
     expect(list.open[0]!.tasks).toEqual(rows(t, id));
-    expect(Object.keys(rows(t, id)[0]!)).toEqual(["id", "n", "text", "state"]);
+    expect(Object.keys(rows(t, id)[0]!)).toEqual(["id", "n", "text", "state", "askedAt", "step"]);
     expect(list.open[0]!.itemCounts!.total).toBe(3);
     // 이미 넘긴 요청을 다시 부르면 items 는 쓰지 않는다.
     const said = current(t, id).sourceMessageIds[0]!;
@@ -418,7 +388,10 @@ describe("앱에 싣는 상태", () => {
     const long = "메일 계정이 연결돼 있지 않아 보낼 수 없습니다. ".repeat(4).trim();
     await ok(t.call(t.pm, "request_items", { request_id: id, settle: [{ item: color, state: "answered", note: "이미 바뀌어 있음" }, { item: mail, state: "not_done", note: long }] }));
     const [a, b, c] = rows(t, id);
-    expect([a, b]).toEqual([{ id: color!, n: a!.n, text: COLOR.text, state: "answered" }, { id: pay!, n: b!.n, text: PAY.text, state: "open" }]);
+    const { createdAt } = current(t, id), item = (one: string) => t.book.item(one)!;
+    expect([a, b]).toEqual([{ id: color!, n: a!.n, text: COLOR.text, state: "answered", askedAt: createdAt, endedAt: item(color!).at!, note: "이미 바뀌어 있음" }, { id: pay!, n: b!.n, text: PAY.text, state: "open", askedAt: createdAt, step: "accepted" }]);
+    // 못 한 일은 열린 동안 막힘이다. 까닭은 300자까지 함께 온다.
+    expect(c!.blocked).toEqual({ why: long, at: item(mail!).at!, by: "PM" });
     expect(c).toMatchObject({ state: "not_done", why: expect.stringMatching(/^메일 계정이 연결돼 있지 않아 보낼 수 없습니다\. .*…$/) });
     expect(Array.from(c!.why!).length).toBeLessThanOrEqual(80);
     expect(seen(t, id).itemCounts!.total).toBe(3);
@@ -439,7 +412,7 @@ describe("앱에 싣는 상태", () => {
 
   test("off 면 칸이 없고 watch 면 있다. watch 에서는 답 없는 일이 '아직'으로 남은 채 끝난다", async () => {
     const off = await checksOn({ items: "off" }), none = await asked(off, THREE, { items: [COLOR, PAY] });
-    expect([seen(off, none.id).tasks, handed(off, none.id)[0]!.includes("시킨 일("), glanceTasks(off.store, [off.project])]).toEqual([undefined, false, undefined]);
+    expect([seen(off, none.id).tasks, handed(off, none.id)[0]!.includes("시킨 일("), glanceTasks(off.store, [off.project])?.left]).toEqual([undefined, false, 1]);
     const t = await checksOn({ items: "watch" }), { id } = await asked(t, THREE, { items: [COLOR, PAY] });
     expect(names(t, id)).toHaveLength(2);
     expect(seen(t, id).itemCounts).toBeUndefined();
@@ -453,7 +426,7 @@ describe("앱에 싣는 상태", () => {
     expect(rows(t, id).some(r => r.doing)).toBe(false);
   }, SLOW);
 
-  test("취소한 요청에는 끝난 일만 남고, 읽다 고장 나도 요청 목록은 온다", async () => {
+  test("취소한 요청에는 끝난 일이 그대로 남고 나머지는 취소됨이다. 읽다 고장 나도 요청 목록은 온다", async () => {
     const t = await checksOn(), { id } = await asked(t, THREE, { items: [COLOR, PAY, MAIL] }), [color, pay] = rows(t, id);
     const spy = spyOn(t.book, "visible").mockImplementation(() => { throw new TypeError("시험 고장"); }), warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -464,7 +437,8 @@ describe("앱에 싣는 상태", () => {
     await rest(t, t.secretary);
     const stop = await ownerSays(t, "나머지는 그만해 줘");
     await ok(t.call(t.secretary, "request", { action: "cancel", request_id: id, source_message_ids: [stop.id], items: [MAIL] }));
-    expect([current(t, id).stage, names(t, id)]).toEqual(["dropped", [`${COLOR.text}:done`, `${PAY.text}:done`]]);
+    expect([current(t, id).stage, names(t, id)]).toEqual(["dropped", [`${COLOR.text}:done`, `${PAY.text}:done`, `${MAIL.text}:open`]]);
+    expect(rows(t, id).map(r => [r.cancelled, r.blocked, !!r.endedAt])).toEqual([[undefined, undefined, true], [undefined, undefined, true], [true, undefined, true]]);
   }, SLOW);
 
   test("비서 표시가 없는, 이미 나뉜 요청도 바로 줄로 보인다", async () => {
@@ -484,16 +458,18 @@ describe("앱에 싣는 상태", () => {
     const shown = rows(t, id);
     expect([shown.length, shown.filter(r => r.state === "open").length, shown.filter(r => r.state === "not_done").length]).toEqual([40, 3, 1]);
     expect(shown.map(r => r.n)).toEqual(shown.map(r => r.n).sort((a, b) => a - b));
-    expect(glanceTasks(t.store, [t.project])!.left).toBe(3);
+    expect(glanceTasks(t.store, [t.project])!.left).toBe(4);
   }, SLOW);
 });
 
 describe("잠금 화면의 남은 일", () => {
-  test("하나씩만 시켰으면 요청이 여럿이어도 없고, 여럿을 시킨 요청이 있으면 끝난 것을 뺀 수와 직원이 하는 일을 센다", async () => {
-    const t = await checksOn(), single = await asked(t, "환불 버튼을 넣어 주세요");
+  test("열린 요청이 있으면 늘 센다. 하나만 시킨 요청은 하나, 여럿을 시킨 요청은 끝난 것을 뺀 수이고 직원이 하는 일도 센다", async () => {
+    const t = await checksOn();
     expect(glanceTasks(t.store, [t.project])).toBeUndefined();
+    const single = await asked(t, "환불 버튼을 넣어 주세요");
+    expect(glanceTasks(t.store, [t.project])!.left).toBe(1);
     const second = await asked(t, "표지 사진을 바꿔 주세요");
-    expect(glanceTasks(t.store, [t.project])).toBeUndefined();
+    expect(glanceTasks(t.store, [t.project])!.left).toBe(2);
     await ok(t.call(t.pm, "owner_notify", { kind: "완료", title: "바꿨습니다", request_id: second.id }));
     const { id } = await asked(t, THREE, { items: [COLOR, PAY, MAIL] }), [color, pay] = rows(t, id), other = await withWorker(t, "문서 정리", "docs");
     await assigned(t, { text: "결제 고치기", request_id: id, items: [{ item: pay!.id }] });
@@ -511,7 +487,7 @@ describe("잠금 화면의 남은 일", () => {
     // 막힌 요청은 답이 다 있어도 하나로 센다.
     await ok(t.call(t.pm, "request_items", { request_id: id, settle: rows(t, id).filter(r => r.state === "open").map(r => ({ item: r.id, state: "answered", note: "확인함" })) }));
     expect(glanceTasks(t.store, [t.project])!.left).toBe(1);
-    secretaryBook(t.store).setStage(id, "blocked", "계정이 없음");
+    await ok(t.call(t.pm, "owner_notify", { kind: "막힘", title: "계정이 없음", request_id: id }));
     expect(glanceTasks(t.store, [t.project])!.left).toBe(2);
   }, SLOW);
 

@@ -35,6 +35,7 @@ import { sameWorkRefusal, saysUndo, undoRefusal, undoTarget } from "../request-g
 import { ApiError, type Store } from "../store.ts";
 import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
 import { answerFiles, confirmedDecision, saidOverFile } from "../viewed-file.ts";
+import { endReportedBlocks, notePmBlock } from "./request-blocks.ts";
 import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteAmendmentCancelled, noteDrafts, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, planDrafts, type RequestedTask, settleByNotice, skipScheduled } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
@@ -145,6 +146,8 @@ export interface OwnerNotifyInput {
   urgent?: boolean;
   /** 0.3.5: PM 이 직접 확인한 항목의 답. */
   results?: readonly ItemResultInput[];
+  /** 0.5.1: 막힘이면 막힌 항목의 번호. */
+  blockedItems?: readonly string[];
 }
 export interface OwnerNotifyResult {
   /** 팀 소식 칸에 남은 기록 글(쓴 이는 PM). alreadyClosed 면 앞서 남긴 그 요청의 알림 글이다(새로 남기지 않았다). */
@@ -781,7 +784,7 @@ export class SecretaryFlows {
     // 0.3.1(재실측 문제 15): 팀 소식 칸에 남는 PM 글은 자료 id 를 자료 이름(「…」)으로 바꾸고 첫 자료를 칩으로 잇고, 그 밖의 내부 번호는 지운다.
     // 비서에게 가는 소식(said)은 원문 그대로다(비서가 자료를 post 의 file_ids 로 잇는다).
     const shown = teamFacing(this.store, project.id, title, body);
-    let gathered = false;
+    let gathered = false, unmarked: string[] = [];
     const message = this.store.transaction(() => {
       // '일부 끝'은 완료가 아니다: 팀 소식에도 알림으로 남긴다.
       // 칸을 적는다: 전환 앞에 올린 결재의 답을 처리하는 턴이면 PM 의 글은 대표 대화로 가는데, 이 기록은 비서가 말로 전하므로 두 번 보이지 않게 한다.
@@ -806,6 +809,7 @@ export class SecretaryFlows {
         book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
         // 0.3.1(R2): 요청판 '결과 보기'가 이 글로 간다.
         book.setResultMessage(request.id, message.id);
+        if (input.kind === "막힘") unmarked = notePmBlock(this.store, pm, request, { message, named: input.blockedItems, results: input.results });
         // 0.3.1(T13): 끝난 요청에 묶인 한 번짜리 결정은 '지난 결정'으로 내린다(지침에서 빠진다).
         if (input.kind === "완료") {
           retireRequestDecisions(this.store, project.id, request.id);
@@ -838,7 +842,7 @@ export class SecretaryFlows {
       return message;
     });
     this.port.turnContext(pm.id).posted = true;
-    const notes = [...(check?.dropped ?? []).map(why => `적지 않은 답: ${why}`), ...(hint ? [hint] : [])];
+    const notes = [...(check?.dropped ?? []).map(why => `적지 않은 답: ${why}`), ...unmarked.map(why => `적지 않은 막힌 항목: ${why}`), ...(hint ? [hint] : [])];
     return { message: this.store.requireMessage(message.id), request: request ? book.request(request.id) : null, ...(gathered ? { gathered: true as const } : {}),
       ...(partial ? { partial } : {}), ...(notes.length ? { notes } : {}) };
   }
@@ -1404,6 +1408,9 @@ export interface TeamReportNote {
    * 함께 실렸다). 링크·단계를 바꾸지 않았다: PM 이 보고를 읽고 요청마다 owner_notify 로 정한다(PM 에게 가는 보고 글에 그 안내를 붙인다).
    */
   unresolved: string[];
+  /** 0.5.1: 이 보고가 실린 턴의 전달과, 그 가운데 요청을 정한 지시. 막힌 일을 적을 때 쓴다(flows/request-blocks.ts). */
+  deliveryIds: string[];
+  work: { requestId: string; deliveryIds: string[] } | null;
 }
 
 /**
@@ -1413,9 +1420,10 @@ export interface TeamReportNote {
  * 이어진 지시가 모두 완료면 reported(PM 이 그 보고를 받아 owner_notify 로 끝내므로 소식은 없다).
  * 그 턴의 일이 한 요청의 지시뿐일 때만 이렇게 정한다. 서로 다른 요청의 지시가 한 봉투로 들어왔거나 요청에 잇지 않은 지시·대표 직접 글이 함께 있으면,
  * 보고 한 건이 어느 일의 것인지 알 수 없다(한 건만 막혀도 다른 요청까지 막힘으로 알리게 된다). 그때는 아무것도 바꾸지 않고 unresolved 로 돌려준다.
+ * allDone 은 항목마다 답하지 않은 완료다. 그 지시들을 모두 끝냈다는 말이라, 요청을 정하지 못해도 그 일들의 막힘은 푼다.
  */
-export function noteTeamReport(store: Store, member: Member, message: Message): TeamReportNote {
-  const none: TeamReportNote = { requestIds: [], unresolved: [] };
+export function noteTeamReport(store: Store, member: Member, message: Message, allDone = false): TeamReportNote {
+  const none: TeamReportNote = { requestIds: [], unresolved: [], deliveryIds: [], work: null };
   if (member.kind !== "worker" || (message.kind !== "완료" && message.kind !== "막힘")) return none;
   // 0.3.2 점검: 모드를 끈 뒤에도 전에 이은 요청의 단계는 맞춘다(소식은 남기지 않는다). 끈 사이 끝난 일이 다시 켰을 때 '진행 중'으로 남았다.
   const live = store.secretaryModeOn(member.projectId);
@@ -1428,12 +1436,13 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
     const resumed = book.blockedOf(member.id, "open");
     if (resumed.length === 1) links = (book.request(resumed[0]!)?.links ?? []).filter(link => link.memberId === member.id && link.reportedKind === "막힘").map(link => ({ ...link, requestId: resumed[0]! }));
   }
-  const touched = [...new Set(links.map(link => link.requestId))];
-  if (!touched.length) return none;
+  const touched = [...new Set(links.map(link => link.requestId))], turn = [...new Set([...deliveryIds, ...links.map(link => link.deliveryId)])];
+  if (allDone && message.kind === "완료") endReportedBlocks(store, member, turn, message.at);
+  if (!touched.length) return { ...none, deliveryIds: turn };
   const linked = new Set(links.map(link => link.deliveryId));
   if (touched.length > 1 || hasOtherWork(store, member, deliveryIds, linked)) {
     // 기다리는 실행의 요청은 이미 끝났을 수 있다. PM 이 정할 것은 아직 열린 요청뿐이다.
-    return { requestIds: [], unresolved: !live ? [] : waiting ? touched.filter(id => !CLOSED_STAGES.has(book.request(id)?.stage ?? "dropped")) : touched };
+    return { requestIds: [], unresolved: !live ? [] : waiting ? touched.filter(id => !CLOSED_STAGES.has(book.request(id)?.stage ?? "dropped")) : touched, deliveryIds: turn, work: null };
   }
   for (const link of links) book.markLink(link.requestId, link.deliveryId, message.kind, message.id);
   for (const id of touched) {
@@ -1454,10 +1463,10 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
       book.setStage(id, "reported");
     }
   }
-  return { requestIds: touched, unresolved: [] };
+  return { requestIds: touched, unresolved: [], deliveryIds: turn, work: { requestId: touched[0]!, deliveryIds: [...linked] } };
 }
 /** PM 이 거둔 지시인가. 정말 넣지 못한 것도 전달 상태는 failed 라서 복구 기록의 까닭으로 가른다. */
-function withdrawn(store: Store, deliveryId: string): boolean {
+export function withdrawn(store: Store, deliveryId: string): boolean {
   return store.getDelivery(deliveryId)?.status === "failed" && store.getDeliveryRecovery(deliveryId)?.reason === "withdrawn";
 }
 /**

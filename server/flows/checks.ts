@@ -432,7 +432,7 @@ export function assignedText(store: Store, projectId: string, items: readonly Ch
       return `- ${item.id} ${names?.get(item.id) ?? item.text ?? "통째"}${quote ? ` — 대표 말: ${said(quote)}` : ""}`;
     });
     if (checkModes(store, projectId).text !== "off") for (const item of items) for (const keep of keepsForItem(store, item)) keeps.set(keep.id, keep);
-    return ["", "[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다.", ...lines, ...scheduledNotes(store, items, quoted), ...[...keeps.values()].map(k => `[지킬 글] ${keepLine(store, k)}`)].join("\n");
+    return ["", "[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다. 막힘이면 blocked_items 에 막힌 항목 번호를 적는다.", ...lines, ...scheduledNotes(store, items, quoted), ...[...keeps.values()].map(k => `[지킬 글] ${keepLine(store, k)}`)].join("\n");
   }, "");
 }
 
@@ -481,10 +481,11 @@ function unsplitLine(store: Store, projectId: string, requestId: string): string
 
 /**
  * 수에 들지 않은 채 열려 있는 대표 말: 나누지 않은 말과, 조각이 하나뿐인 통째 항목(덧붙인 한 마디). 센 항목이 모두 끝났어도 이것이 있으면 다 끝난 것이 아니다.
+ * but 은 셈에서 뺄 통째 항목이다.
  */
-export function looseWords(store: Store, projectId: string, requestId: string): string[] {
-  const words = unsplit(store, projectId, requestId).filter(w => w.blocks), split = new Set(words.map(w => w.item?.id)), book = checksBook(store);
-  return [...words.map(w => w.text), ...book.items(requestId).filter(i => i.whole && i.state === "open" && !split.has(i.id)).map(i => book.quoteOf(i)).filter((q): q is string => !!q)];
+export function looseWords(store: Store, projectId: string, requestId: string, but: ReadonlySet<string> = new Set()): string[] {
+  const words = unsplit(store, projectId, requestId).filter(w => w.blocks && !but.has(w.item?.id ?? "")), split = new Set(words.map(w => w.item?.id)), book = checksBook(store);
+  return [...words.map(w => w.text), ...book.items(requestId).filter(i => i.whole && i.state === "open" && !split.has(i.id) && !but.has(i.id)).map(i => book.quoteOf(i)).filter((q): q is string => !!q)];
 }
 
 /** PM 의 지시 도구 답 끝에 붙는 줄(4-2·4-3). off 면 빈 목록. */

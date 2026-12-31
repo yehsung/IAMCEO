@@ -50,6 +50,11 @@ export function hasWaits(store: Pick<Store, "db">): boolean {
   return ok;
 }
 
+/** 때를 적지 않은 팀장의 기다림을 다시 보는 때. */
+export const SELF_MS = 2 * 3_600_000;
+/** 때도 앞사람도 적지 않아 서버가 때를 정한 기다림(적은 때에서 꼭 두 시간의 배수다). */
+export const vague = (w: MemberWait): boolean => w.kind === "self" && !w.after && w.untilAt !== null && (w.untilAt - w.createdAt) % SELF_MS === 0;
+
 const read = (value: unknown): any => { try { return typeof value === "string" ? JSON.parse(value) : null; } catch { return null; } };
 const toWait = (r: Row): MemberWait => ({
   id: r.id as string, projectId: r.project_id as string, memberId: r.member_id as string, kind: r.kind as WaitKind, byId: r.by_id as string | null, requestId: r.request_id as string | null,

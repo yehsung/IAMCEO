@@ -20,7 +20,7 @@ describe("T12 도구 모양", () => {
     expect(t.book.hasCheckTools(t.pm.id)).toBe(false);
 
     const tools = await api.tools(t.worker);
-    expect(props(tools, "post").slice(-3)).toEqual(["results", "owner_words", "wait"]);
+    expect(props(tools, "post").slice(-4)).toEqual(["results", "blocked_items", "owner_words", "wait"]);
     expect(t.book.hasCheckTools(t.worker.id)).toBe(true);
     const before = posts(t).length;
     expect(await refused(api.call(t.worker, "post", { ...DONE, title: "다시 고쳤습니다" }))).toContain("맡은 항목에 답이 없습니다");
@@ -63,7 +63,7 @@ describe("T12 도구 모양", () => {
     const card = t.store.createDecision({ projectId: t.project.id, memberId: manual.id, who: manual.name, title: "색 고르기", options: [{ k: "a", label: "파랑" }], rec: "a" });
     t.orch.answerDecision(card.id, { choice: "a", note: "제목 글자도 함께 키워 줘" });
     const memo = t.book.itemsOfSource("decision_note", card.id)[0]!;
-    expect(await take()).toContain(`[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다.\n- ${memo.id} 통째`);
+    expect(await take()).toContain(`[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다. 막힘이면 blocked_items 에 막힌 항목 번호를 적는다.\n- ${memo.id} 통째`);
     expect(await refused(t.call(manual, "post", { ...DONE, title: "색을 바꿨습니다" }))).toContain(memo.id);
   }, SLOW);
 
@@ -87,7 +87,7 @@ describe("T12 도구 모양", () => {
     // 바로 말 전하기의 amends 는 항목 뒤에, 적어 둔 지시의 when 은 맨 뒤에 붙는다(server/interject.ts, waits.ts).
     expect(props(tools, "team_assign").slice(-3)).toEqual(["items", "amends", "when"]);
     for (const name of ["team_resume", "team_add"]) expect(props(tools, name).at(-1)).toBe("items");
-    expect(props(tools, "owner_notify").at(-1)).toBe("results");
+    expect(props(tools, "owner_notify").slice(-2)).toEqual(["results", "blocked_items"]);
     expect(props(tools, "request_items")).toEqual(["request_id", "split", "settle", "not_ask", "wait", "keep", "unkeep"]);
     // PM 의 보고(post)에는 항목 칸이 없다.
     expect(props(tools, "post")).not.toContain("results");

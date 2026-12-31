@@ -43,6 +43,7 @@ import type {
   MessageKind,
   MessageMemory,
   MessageOwnerMemory,
+  OwnerRequestSummary,
   MessageSecretaryAi,
   MessageSource,
   Project,
@@ -2444,7 +2445,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     if (!mode.enabled) return null;
     const secretary = this.row("SELECT id FROM members WHERE project_id = ? AND kind = 'secretary' ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
     const pm = this.row("SELECT id FROM members WHERE project_id = ? AND kind IN ('root','conductor') ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
-    const requests = secretaryBook(this).summary(projectId);
+    const summary = secretaryBook(this).summary(projectId), lines = summary ? this.requestLines?.count(projectId, summary.updatedAt) : undefined, requests = summary && lines ? { ...summary, lines } : summary;
     const recordRevision = this.recordRevision(projectId);
     const setup = this.secretaryVoice?.setup(projectId), aiSwitch = this.secretaryAiSwitch?.view(projectId);
     return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId), ...(setup ? { setup } : {}), ...(aiSwitch ? { aiSwitch } : {}) };
@@ -2463,6 +2464,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     } catch { return null; }
   }
 
+  /** 0.5.1: 요청판의 줄 수(flows/request-tasks.ts RequestLines). 오케스트레이터가 넣는다. 없으면 칸을 싣지 않는다. */
+  requestLines: { count(projectId: string, updatedAt: string | null): OwnerRequestSummary["lines"] } | null = null;
   /** 0.5.0: 비서 AI 자동 전환(secretary-auto-switch.ts)이 넣는다. 없으면 칸을 싣지 않는다. */
   secretaryAiSwitch: { view(projectId: string): SecretaryAiSwitch | undefined; summary(projectId: string): ProjectSummary["secretaryAiSwitch"] } | null = null;
   private borrowedField(projectId: string): Pick<ProjectSummary, "secretaryAiSwitch"> {

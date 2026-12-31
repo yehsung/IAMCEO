@@ -129,7 +129,8 @@ import { earlierWorkReports, staysLead } from "./secretary-carry.ts";
 import { isPm, PM_LABEL, pmLabelRef, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupplementHead, secretarySupplementText, stripInternalIds, tellOwnerLine } from "./secretary.ts";
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
 import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruction, planItems, progressAfterReturn, takeOpenItemsNotice, unansweredLine } from "./flows/checks.ts";
-import { noteTurnEnded } from "./flows/request-tasks.ts";
+import { fillBlocks } from "./flows/request-blocks.ts";
+import { noteOwnerAsked, noteTurnEnded, noteTurnStarted, RequestLines } from "./flows/request-tasks.ts";
 import { UnblockWatch } from "./flows/request-unblock.ts";
 import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, secretaryWords, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
 import { clipLine, MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
@@ -1297,6 +1298,9 @@ export class Orchestrator implements OrchestratorApi {
       held: member => !!this.apiRecovery.holdReason(member.id) || this.archiving.has(member.projectId) || !!this.pendingLifecycle(member.id) || !!this.store.inputState(member.id).lease,
       check: (projectId, memberRef, input, by) => this.memberFlows.checkAssign(projectId, memberRef, input, by),
       assign: async (projectId, memberRef, input, by) => { await this.freshenWorkspace(this.requireInProject(projectId, memberRef).id); return this.memberFlows.assign(projectId, memberRef, input, by); } });
+    // 0.5.1: 막힌 일을 적는 표가 없던 판에서 온 막힘을 적는다.
+    fillBlocks(this.store);
+    this.store.requestLines = new RequestLines(this.store);
     this.memberFlows = new MemberFlows({
       store: this.store,
       host: this,
@@ -1472,7 +1476,7 @@ export class Orchestrator implements OrchestratorApi {
     serverCards(this.store).register(siteLoginCardHandler(this.siteLogins));
     this.store.onDecision(decision => { if (decision.siteLogin?.state === "closed") queueMicrotask(() => { try { this.siteLogins.dropped(decision.id); } catch (e) { console.warn("[site-login] 기다리던 팀장에게 알리지 못했습니다:", (e as Error).message); } }); });
     const unblocks = new UnblockWatch(this.store);
-    this.store.onDecision(decision => queueMicrotask(() => { if (!this.closed) unblocks.decisionChanged(decision); }));
+    this.store.onDecision(decision => queueMicrotask(() => { if (this.closed) return; unblocks.decisionChanged(decision); noteOwnerAsked(this.store, decision); }));
     this.store.onDecision(decision => { if (decision.githubConnect?.state === "closed") queueMicrotask(() => { try { this.github.connect.dropped(decision.id); } catch (e) { console.warn("[github-login] 기다리던 직원에게 알리지 못했습니다:", (e as Error).message); } }); });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
@@ -7474,6 +7478,7 @@ export class Orchestrator implements OrchestratorApi {
       const updatedAt = new Date().toISOString();
       // 쓰지 못한 봉투는 시작한 적이 없다. 넣는 사이 관측된 '일하는 중'(Codex 가 뜨며 스스로 도는 턴 등)이 남긴 시작 시각·턴 번호를 지운다.
       this.store.saveExecutionJournal({ ...current, ...(result.ok ? { phase: current.startedAt || result.started ? "running" as const : "received" as const, inputReceivedAt: result.receipt?.receivedAt ?? updatedAt, startedAt: current.startedAt ?? (result.started ? updatedAt : null), turn: result.turn ?? current.turn } : neverWritten ? { phase: "ended" as const, result: "error" as const, reason: result.detail ?? result.reason, endedAt: updatedAt, startedAt: null, lastProgressAt: null, turn: null } : { phase: "unknown" as const, reason: result.detail ?? result.reason }), updatedAt });
+      if (result.ok && !current.startedAt) noteTurnStarted(this.store, member, run);
     }
     // 0.2.9: 넣는 사이 관측된 턴 끝(deferredEnds). 쓰지 못했으면 이 실행의 끝이 아니다. 썼으면(또는 썼는지 모르면) 그 턴이 이 봉투 뒤의 턴일 때만 닫는다:
     // core 의 턴 번호는 턴이 끝날 때 오르므로, 쓴 순간의 번호(result.turn)보다 큰 번호의 끝만 이 봉투가 연 턴이다.
@@ -8174,6 +8179,7 @@ export class Orchestrator implements OrchestratorApi {
     if ((e.type === "activity" && !e.notice) || (e.type === "status" && e.status === "working" && (!e.observation || e.observation.freshness === "fresh"))) for (const run of pending) {
       if (writing.has(run.runId)) continue;
       this.store.saveExecutionJournal({ ...run, turn: e.turn ?? run.turn, phase: "running", startedAt: run.startedAt ?? at, lastProgressAt: at, updatedAt: at });
+      if (!run.startedAt) noteTurnStarted(this.store, member, run);
     }
     switch (e.type) {
       case "hook_turn_ok":

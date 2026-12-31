@@ -387,7 +387,7 @@ function boardView(orch: Orchestrator, projectId: string) {
 /** post 도구의 처리(보고 게시 또는 report_id 조회). 비서의 post 판도 같은 처리를 쓴다(그 판에 없는 인자는 undefined). */
 async function runPost(orch: ToolHost, member: Member, a: {
   report_id?: string; kind?: "완료" | "진행" | "막힘" | "알림"; title?: string; body?: string; file_ids?: string[]; decision_id?: string; group?: string; supersedes?: string; corrects_message_id?: string; choices?: string[];
-  results?: ItemResultInput[]; owner_words?: { piece: string; quote: string }[]; sources?: string[]; wait?: SelfWaitArgs;
+  results?: ItemResultInput[]; blocked_items?: string[]; owner_words?: { piece: string; quote: string }[]; sources?: string[]; wait?: SelfWaitArgs;
 }): Promise<AgentToolResult> {
   if (a.report_id !== undefined) {
     if (!orch.reportReferences) throw new ApiError(501, "보고 참조 조회를 지원하지 않습니다", "report_lookup_unsupported");
@@ -404,7 +404,7 @@ async function runPost(orch: ToolHost, member: Member, a: {
   if (a.kind === undefined || a.title === undefined) throw new ApiError(400, "보고 게시에는 kind와 title이 필요합니다", "report_fields_required");
   if (a.wait && a.kind !== "진행" && a.kind !== "알림") throw new ApiError(400, "wait 는 진행이나 알림에만 씁니다. 끝났거나 막혔으면 빼고 남기세요", "wait_condition_needed");
   const message = await orch.recordPost(member, { kind: a.kind, title: a.title, body: a.body, fileIds: a.file_ids, decisionId: a.decision_id, group: a.group, correctsMessageId: a.corrects_message_id, supersedes: a.supersedes, ...(a.choices ? { choices: a.choices } : {}),
-    ...(a.results ? { results: a.results } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}), ...(a.sources ? { sources: a.sources } : {}), ...(a.wait ? { wait: a.wait } : {}) });
+    ...(a.results ? { results: a.results } : {}), ...(a.blocked_items ? { blockedItems: a.blocked_items } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}), ...(a.sources ? { sources: a.sources } : {}), ...(a.wait ? { wait: a.wait } : {}) });
   // 0.3.0: 비서의 post 는 대표에게 한 말이다(보고가 아니다).
   // 0.3.1(C3): 답은 이미 대표에게 갔다. 더 쓰지 말고 끝내게 한다(post 뒤 꼬리를 줄인다. 그래도 남은 꼬리는 서버가 끊는다).
   // 재실측 문제 11: agy 는 글 없는 끝을 오류('model output must contain either output text or tool calls')로 보고 모델을 다시 불러 꼬리가 4~10초 늘었다.
@@ -575,8 +575,8 @@ const OWNER_NOTIFY_SHAPE = {
   urgent: z.boolean().optional().describe("알림을 모아 두지 않고 지금 전한다. 대표가 지금 모르면 손해나 실수가 생길 때만 true(예: 지금 누르면 안 되는 단추). 진행 소식에는 쓰지 않는다"),
 };
 /** owner_notify 의 처리(0.3.5: results 는 자동 검사 판에만 있다). */
-async function runOwnerNotify(orch: ToolHost, member: Member, a: { kind: "완료" | "막힘" | "결재" | "알림"; title: string; body?: string; request_id?: string; decision_id?: string; urgent?: boolean; results?: ItemResultInput[] }): Promise<AgentToolResult> {
-  const { message, request, alreadyClosed, gathered, partial, notes } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null, urgent: a.urgent ?? false, ...(a.results ? { results: a.results } : {}) });
+async function runOwnerNotify(orch: ToolHost, member: Member, a: { kind: "완료" | "막힘" | "결재" | "알림"; title: string; body?: string; request_id?: string; decision_id?: string; urgent?: boolean; results?: ItemResultInput[]; blocked_items?: string[] }): Promise<AgentToolResult> {
+  const { message, request, alreadyClosed, gathered, partial, notes } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null, urgent: a.urgent ?? false, ...(a.results ? { results: a.results } : {}), ...(a.blocked_items ? { blockedItems: a.blocked_items } : {}) });
   const more = (notes ?? []).map((line) => `\n${line}`).join("");
   // 0.3.5: 빈 항목이 남은 채 세 번째로 온 완료. 비서에게는 '일부 끝'으로 갔고 요청은 열려 있다.
   if (partial) return reply(`일부 끝으로 비서에게 알렸습니다 #${message.id} · 요청 #${request?.id ?? a.request_id} 은 닫지 않았습니다. 남은 것: ${partial.slice(0, 5).join(", ")}${partial.length > 5 ? ` 외 ${partial.length - 5}` : ""}. 끝나면 완료로 다시 남기세요${more}`);
@@ -1346,12 +1346,15 @@ const ASK_CHECKS: Tool<any> = { ...TOOLS.ask, schema: (TOOLS.ask.schema as z.Zod
     option: oneLine(64).describe("고르면 바꾼 글을 받아들이는 선택지의 k"),
   })).max(10).optional().describe("지킬 글을 바꿔도 되는지 물을 때. 바꾼 글이 든 자료를 file_id 로 잇는다. 카드에는 서버가 대표 글과 바꾼 글을 붙이고, 대표가 그 선택지를 고르면 완료 때 되묻지 않는다"),
 }) };
+/** 0.5.1: 막힘이 어느 항목의 것인가. */
+const BLOCKED_ITEMS = z.array(text).max(60).optional();
 /** 0.3.5 자동 검사(깃발 checks)의 팀장 판: 완료 보고에 맡은 항목의 답(results)과 대표가 바꾸라고 한 말(owner_words). 직접 띄운 직원도 같다. */
 const WORKER_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   ask: ASK_CHECKS,
   post: tool(POST_DESCRIPTION, z.strictObject({
     ...POST_SHAPE,
     results: z.array(RESULT).max(60).optional().describe("[맡은 항목]의 답. 완료 보고 때 항목마다 하나씩. 아직 하는 중인 항목은 적지 않는다"),
+    blocked_items: BLOCKED_ITEMS.describe("막힘일 때만: [맡은 항목] 가운데 막힌 것의 번호(ri_…)"),
     owner_words: z.array(OWNER_WORDS).max(40).optional().describe("지킬 글과 다르다고 돌려받은 곳 가운데 대표가 바꾸라고 한 곳"),
   }).superRefine(postArgsCheck), runPost),
 };
@@ -1361,12 +1364,13 @@ const PM_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject({ ...TEAM_ASSIGN_PM_SHAPE, items: ITEMS_ARG }), runTeamAssignPm),
   team_resume: tool(TEAM_RESUME_DESCRIPTION, z.strictObject({ ...TEAM_RESUME_SHAPE, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamResume),
   team_add: tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, name: PM_LEAD_NAME, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd),
-  owner_notify: tool(OWNER_NOTIFY_DESCRIPTION, z.strictObject({ ...OWNER_NOTIFY_SHAPE, results: z.array(RESULT).max(60).optional().describe("네가 직접 확인한 항목의 답. 직원이 답한 것은 서버가 이미 안다") }), runOwnerNotify),
+  owner_notify: tool(OWNER_NOTIFY_DESCRIPTION, z.strictObject({ ...OWNER_NOTIFY_SHAPE, results: z.array(RESULT).max(60).optional().describe("네가 직접 확인한 항목의 답. 직원이 답한 것은 서버가 이미 안다"),
+    blocked_items: BLOCKED_ITEMS.describe("막힘일 때만: 막힌 항목의 번호(ri_…)") }), runOwnerNotify),
 };
 /** 0.3.5: 작업본을 켠 프로젝트의 PM 의 team_add 에 items 를 더한 것. */
 const TEAM_ADD_WORKSPACE_PM_CHECKS: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, name: PM_LEAD_NAME, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd);
 /** 0.3.5·0.4.0 에 더한 칸. 도구를 새 모양으로 받아 간 세션이 검사를 끈 뒤에 보내면 떼어 버린다(엄격한 스키마가 보고·지시를 통째로 거절하지 않게). */
-const CHECK_ARGS: Partial<Record<ToolName, readonly string[]>> = { post: ["results", "owner_words"], ask: ["owner_text"], team_assign: ["items"], team_add: ["items"], team_resume: ["items"], owner_notify: ["results"] };
+const CHECK_ARGS: Partial<Record<ToolName, readonly string[]>> = { post: ["results", "owner_words", "blocked_items"], ask: ["owner_text"], team_assign: ["items"], team_add: ["items"], team_resume: ["items"], owner_notify: ["results", "blocked_items"] };
 function withoutCheckArgs(member: Member, name: ToolName, args: Record<string, unknown>): Record<string, unknown> {
   const extra = member.kind === "worker" || member.kind === "conductor" ? CHECK_ARGS[name] : undefined;
   return extra?.some((key) => key in args) ? Object.fromEntries(Object.entries(args).filter(([key]) => !extra.includes(key))) : args;
@@ -1375,13 +1379,24 @@ function withoutCheckArgs(member: Member, name: ToolName, args: Record<string, u
 /**
  * 옛 도구를 든 팀장(배포 전에 뜬 세션)도 지시 글에서 '[맡은 항목] results 에 답한다'를 읽고, 자기 도구에 없는 칸을 지어 넣는다(대개 JSON 글자로).
  * 그 때문에 보고를 거절하지 않는다: 읽을 수 있으면 읽고, 모양이 틀리면 그 칸만 버리고 보고를 받는다.
+ * 0.5.1: blocked_items 는 새 도구를 든 세션도 번호 하나를 글자로 적는 때가 있어 누구에게서 와도 그렇게 읽는다.
  */
 function lenientCheckArgs(store: Store, member: Member, name: ToolName, schema: z.ZodType, args: Record<string, unknown>): Record<string, unknown> {
+  if (args.blocked_items !== undefined && name === (member.kind === "worker" ? "post" : "owner_notify")) {
+    const { blocked_items, ...others } = args, ids = blockedIds(blocked_items);
+    args = ids.length ? { ...others, blocked_items: ids } : others;
+  }
   const extra = member.kind === "worker" && name === "post" ? CHECK_ARGS.post!.filter((key) => key in args) : [];
   if (!extra.length || checksBook(store).hasCheckTools(member.id)) return args;
   const read = (value: unknown): unknown => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return value; } };
   const kept = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, extra.includes(key) ? read(value) : value]));
   return schema.safeParse(kept).success ? kept : withoutCheckArgs(member, name, args);
+}
+
+/** 막힌 항목의 번호들. 목록, JSON 글자, 'ri_1, ri_2' 를 읽는다. */
+function blockedIds(value: unknown): string[] {
+  if (typeof value === "string") { try { value = JSON.parse(value); } catch { value = String(value).split(/[\s,]+/); } }
+  return (Array.isArray(value) ? value : [value]).filter((id): id is string => typeof id === "string" && /^#?ri_/.test(id.trim())).slice(0, 60);
 }
 
 // ---- 0.4.0 새 기능이 더하는 칸과 도구 ----

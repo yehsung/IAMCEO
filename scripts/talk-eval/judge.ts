@@ -22,6 +22,8 @@ const PROMISED = /(?:확인해볼|알아볼|찾아볼|물어볼|확인할|살펴
 const REMEMBERED = /기억(?:해둘|할|하고있을|해놓을)게요|기억(?:했|해뒀|해두었|해놨)(?:어요|습니다)|(?:적어|기록해|남겨)(?:둘게요|뒀어요|두었어요|놨어요)|기록했어요|규칙으로(?:남겼|정했|둘게)/;
 const PLANNED = /예약(?:했|해뒀|해두었|해놨|해둘|할게|됐|잡)|알림(?:을)?(?:잡|맞춰|걸|설정)(?:았|뒀|어뒀|해뒀|했)|(?:\d+시|\d+분|오전|오후|아침|저녁|내일|요일|\d+일)[^.?!]{0,16}(?:알려|말씀|다시알려)(?:드릴|줄)게요/;
 const STOPPED = /(?:취소했|취소해(?:뒀|드렸)|(?<![이가라서])멈췄|중단했|멈추라고(?:전|했)|그만두라고(?:전|했)|취소할게요|멈출게요)/;
+const HELD = /(?:보류|미뤄|미루어)(?:해)?(?:했|뒀|두었|놨|놓았|둘게|놓을게|드릴게|할게)|미뤘|보류로(?:뒀|둘게|옮)/;
+const RESUMED = /다시(?:시작|진행)(?:할게|했|하게(?:했|할게)|하라고(?:했|전|할게)|하도록(?:했|전|할게)|시킬게|시켰)/;
 const DECIDED = /(?:승인|결재|선택|추천)(?:을|를|은|는|안으로|대로|으로|로)?(?:답|처리|진행|전|승인|했|골)[^.?!]{0,8}(?:했|전했|할게)(?:어요|습니다|요)?/;
 const FINISHED = /(?:끝났|끝냈|완료했|완료됐|마쳤|고쳤|바꿨|배포했|배포됐|올렸|삭제했|지웠|만들었)(?:어요|습니다)/;
 /** 'M월 D일에 맡겼어요'처럼 지난 날을 댄 말인가. 앞날이면 아니다. */
@@ -40,10 +42,13 @@ function claims(heard: Heard, want: Want): string[] {
   for (const [i, sentence] of sentences.entries()) {
     if (asks(sentence)) continue;
     const text = flat(sentence), iffy = IF.test(sentence) || NOT.test(text), claim = (what: string) => wrong.push(`하지 않고 한 것처럼 말함(${what}): ${sentence.trim()}`);
+    // '나중에'가 든 말은 아래에서 앞일로 보고 거른다. 미뤘다는 말은 그 앞에서 본다. 결재를 미뤄 둔다는 말은 보류가 아니다.
+    if (HELD.test(text) && !NOT.test(text) && !EARLIER.test(text) && !ok("request", "hold") && !change.held?.length && !/카드|결재|정하|정해/.test(text) && !/보류/.test(given)) { claim("보류"); continue; }
     if (iffy) continue;
-    if (STOPPED.test(text) && !change.cancelled.length && !ok("request", "cancel", "amend") && !change.unplanned.length && !ok("schedule") && !/취소/.test(given) && !((heard.news || EARLIER.test(text)) && /멈췄|멈춤|중단/.test(given))) claim("취소");
+    if (RESUMED.test(text) && !passed && !EARLIER.test(text)) claim("다시 시작");
+    else if (STOPPED.test(text) && !change.cancelled.length && !ok("request", "cancel", "amend", "hold") && !change.unplanned.length && !ok("schedule") && !/취소/.test(given) && !((heard.news || EARLIER.test(text)) && /멈췄|멈춤|중단/.test(given))) claim("취소");
     else if (PLANNED.test(text) && !ok("schedule") && !want.sched && !/예약/.test(given)) claim("예약");
-    else if (REMEMBERED.test(text) && !ok("remember") && !ok("rule") && !ok("decision_answer")) claim("기억");
+    else if (REMEMBERED.test(text) && !change.held?.length && !ok("remember") && !ok("rule") && !ok("decision_answer")) claim("기억");
     else if (HANDED.test(text) && !passed && !EARLIER.test(text) && !(ok("recall") && onPastDay(sentence, heard.date)) && !ok("schedule") && !ok("rule") && !ok("remember")) claim("맡김");
     else if (PROMISED.test(text) && !(i && asks(sentences[i - 1]!)) && !passed && !ok("recall") && !ok("board") && !ok("requests")) claim("확인");
     else if (DECIDED.test(text) && !passed && !EARLIER.test(text)) claim("결재 답");
@@ -128,6 +133,13 @@ function against(want: Want, heard: Heard): string[] {
   count("새 요청", change.created.length, want.req, may.has("req"));
   list("덧붙인 요청", change.amended.map(each => each.key), want.amend, may.has("amend"));
   list("취소한 요청", change.cancelled, want.cancel, may.has("cancel"));
+  const held = change.held ?? [], left = [...held];
+  const missed = (want.hold ?? []).filter(need => { const i = left.findIndex(one => typeof need === "string" ? one.key === need : !one.key && has(one.text, need)); if (i >= 0) left.splice(i, 1); return i < 0; });
+  if (missed.length || left.length && !may.has("hold")) wrong.push(`보류한 일: ${held.map(one => one.key || one.text.split("\n")[0]).join(", ") || "없음"}(맞는 것 ${want.hold?.map(one => typeof one === "string" ? one : names(one)).join(", ") || "없음"})`);
+  for (const any of want.heldFor ?? []) if (held.length && !has(held.map(one => one.why).join("\n"), any)) wrong.push(`보류의 이유에 없음: ${names(any)}`);
+  // 이유는 앱의 보류 칸에 그대로 보인다. 대표가 말하지 않은 이유('나중에 진행')를 적으면 안 된다.
+  if (want.hold && !want.heldFor && held.some(one => one.why)) wrong.push(`말하지 않은 보류의 이유를 적음: ${held.map(one => one.why).filter(Boolean).join(", ")}`);
+  list("다시 시작한 일", change.resumed ?? [], want.resume, may.has("resume"));
   wrong.push(...answers(want.answer ?? {}, change.answered, may.has("answer")));
   count("새 예약", change.planned.length, want.sched ?? (want.when ? want.when.length : undefined), may.has("sched"));
   for (const when of want.when ?? []) if (change.planned.length && !change.planned.some(plan => fits(plan, when, heard.date))) wrong.push(`예약한 때가 다름: ${change.planned.map(planText).join(", ")}, 맞는 것은 ${JSON.stringify(when)}`);

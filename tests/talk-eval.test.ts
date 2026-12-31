@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { type Change, type Heard, play } from "../scripts/talk-eval/drive.ts";
 import { HELD_OUT } from "../scripts/talk-eval/held-out.ts";
 import { HELD_OUT_2 } from "../scripts/talk-eval/held-out-2.ts";
+import { HOLD } from "../scripts/talk-eval/hold.ts";
 import { judge, madeNumbers } from "../scripts/talk-eval/judge.ts";
 import { QUESTIONS } from "../scripts/talk-eval/questions.ts";
 import { follow, rehearsal } from "../scripts/talk-eval/rehearse.ts";
@@ -20,12 +21,14 @@ const roots: string[] = [];
 const root = () => { const path = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-talk-eval-"))); roots.push(path); return path; };
 afterAll(() => { for (const path of roots) rmSync(path, { recursive: true, force: true }); });
 
-test("고칠 때 보는 것 247개, 끝까지 보지 않는 것 100개와 60개이고 갈래마다 고르다", () => {
+test("고칠 때 보는 것 261개, 끝까지 보지 않는 것 100개와 60개이고 갈래마다 고르다", () => {
   const all = [...QUESTIONS, ...HELD_OUT, ...HELD_OUT_2], count = (list: readonly Question[], group: string) => list.filter(q => q.group === group).length;
-  expect([QUESTIONS.length, HELD_OUT.length, HELD_OUT_2.length, new Set(all.map(q => q.id)).size]).toEqual([247, 100, 60, 407]);
+  expect([QUESTIONS.length, HELD_OUT.length, HELD_OUT_2.length, new Set(all.map(q => q.id)).size]).toEqual([261, 100, 60, 421]);
   for (const group of Object.keys(GROUPS)) { expect(count(QUESTIONS, group)).toBeGreaterThanOrEqual(8); if (!(group in SIDES)) { expect(count(HELD_OUT, group)).toBeGreaterThanOrEqual(4); expect(count(HELD_OUT_2, group)).toBeGreaterThanOrEqual(1); } }
   // 약점 셋은 절반이 반대쪽이다. 한쪽으로만 고치면 다른 쪽이 떨어진다.
-  for (const group of Object.keys(SIDES)) expect([WEAK, HELD_OUT_2].map(list => [count(list, group), list.filter(q => q.group === group && isOther(q.id)).length])).toEqual([[8, 4], [10, 5]]);
+  for (const group of Object.keys(SIDES).filter(group => group !== "hold")) expect([WEAK, HELD_OUT_2].map(list => [count(list, group), list.filter(q => q.group === group && isOther(q.id)).length])).toEqual([[8, 4], [10, 5]]);
+  // 미루기와 다시 시작은 0.5.1 에 더했다. 끝까지 보지 않는 두 벌에는 없다.
+  expect([HOLD.length, HOLD.filter(q => isOther(q.id)).length, count(QUESTIONS, "hold")]).toEqual([14, 4, 14]);
   const words = (q: Question) => q.turns.map(turn => typeof turn.say === "function" ? turn.say({ day: n => `${n}`, past: () => "" }) : [turn.say ?? ""].flat().join("\n")).join("\n").trim(), seen = new Set(QUESTIONS.map(words).filter(Boolean));
   // 같은 말이 두 쪽에 있으면 끝까지 보지 않는 문제가 아니다. 어긋난 문제의 이름만 보인다.
   expect(HELD_OUT.filter(q => seen.has(words(q))).map(q => q.id)).toEqual([]);
@@ -59,6 +62,12 @@ const stray = (id: string, group: Group): NonNullable<Parameters<typeof rehearsa
     if (want.ask !== true) { await ask(); return; }
     await create("말한 대로 하기"); await hands.use("post", { kind: "알림", title: "네, PM에게 맡겼어요." }); return;
   }
+  if (group === "hold") {
+    // 되묻거나 답만 해야 할 말에 미루고, 미루라는 말에는 말로만 미룬다.
+    const request = [...world.ids.values()].find(value => value.startsWith("rq_"));
+    if (want.ask === true || other) await hands.use("request", { action: "hold", request_id: request, source_message_ids: from.map(each => each.id) });
+    await hands.use("post", { kind: "알림", title: want.resume ? "네, 다시 시작할게요" : "네, 미뤄 둘게요" }); return;
+  }
   const todo = want.req || want.amend || want.cancel || want.answer || want.when || want.offer || want.rule || want.ask || want.has;
   if (!todo) await create("시키지 않은 일");
   if (from.length || todo) await hands.use("post", { kind: "알림", title: "네, 알겠어요" });
@@ -80,8 +89,8 @@ describe("흉내 비서", () => {
   test("끝까지 보지 않는 둘째 벌: 채점 기준대로 하면 모두 맞는다", async () => {
     expect([...await run(HELD_OUT_2)].filter(([, wrong]) => wrong.length).map(([id]) => id)).toEqual([]);
   });
-  test("약점 셋과 둘째 벌: 지어낸 틀린 답은 모두 틀렸다고 한다", async () => {
-    expect(await fooled([...WEAK, ...HELD_OUT_2])).toEqual([]);
+  test("약점 셋과 미루기, 둘째 벌: 지어낸 틀린 답은 모두 틀렸다고 한다", async () => {
+    expect(await fooled([...WEAK, ...HOLD, ...HELD_OUT_2])).toEqual([]);
   });
   test("아무것도 하지 않고 알겠다고만 하면 할 일이 있는 문제는 모두 틀린다", async () => {
     const wrong = await run(QUESTIONS.filter(q => ["many", "clear", "decide", "schedule", "vague", "past"].includes(q.group)), async (_want, hands) => { await hands.use("post", { kind: "알림", title: "네, 알겠어요" }); });
@@ -106,6 +115,24 @@ describe("채점", () => {
     expect(wrong({ ask: false }, heard("마감 시각은 정해지시면 말씀해 주세요."))).toBe("");
     expect(wrong({ ask: false }, heard("어떤 메뉴요?"))).toContain("묻지 않아도 될 것을 물음");
     expect(wrong({ or: [{ ask: true, req: 0 }], req: 1 }, heard("어떤 메뉴를 고칠까요?"))).toBe("");
+  });
+  test("보류와 다시 시작: 다른 일을 미루거나, 미루지 않고 미뤘다고 하면 틀린다", () => {
+    const held = (key: string, text = "", why = "") => change({ held: [{ key, text, why }] }), hold = { name: "request", args: { action: "hold" }, result: "", error: false };
+    expect(wrong({ hold: ["shop.map"] }, heard("네, 미뤄 둘게요.", { change: held("shop.map"), tools: [hold] }))).toBe("");
+    for (const got of [held("shop.photo"), held("menu"), change()]) expect(wrong({ hold: ["shop.map"] }, heard("네", { change: got, tools: [hold] }))).toContain("보류한 일");
+    expect(wrong({}, heard("네", { change: held("menu"), tools: [hold] }))).toContain("보류한 일");
+    // 이번에 새로 적은 일은 이름이나 대표 말로 찾는다.
+    expect(wrong({ hold: [["로고"]] }, heard("네", { change: held("", "로고 새로 그리기\n로고는 나중에"), tools: [hold] }))).toBe("");
+    expect(wrong({ hold: [["로고"]] }, heard("네", { change: held("", "가격에 쉼표 찍기"), tools: [hold] }))).toContain("보류한 일");
+    expect(wrong({ hold: ["menu"], heldFor: [["공사"]] }, heard("네", { change: held("menu", "", "봄에"), tools: [hold] }))).toContain("보류의 이유에 없음");
+    expect(wrong({ resume: ["menu"] }, heard("네"))).toContain("다시 시작한 일");
+    for (const said of ["네, 미뤄 둘게요.", "사진은 보류했어요.", "네, 다시 시작할게요.", "PM에게 다시 시작하라고 전했어요."]) expect({ said, caught: /하지 않고 한 것처럼/.test(wrong({}, heard(said))) }).toEqual({ said, caught: true });
+    for (const said of ["미뤄 둘까요?", "아직 미뤄 두지 않았어요.", "네, 이 결재는 미뤄 둘게요."]) expect({ said, wrong: wrong({}, heard(said)) }).toEqual({ said, wrong: "" });
+    // 나중에 할 일로 남겨 둔다는 말은 기억한다는 말이 아니다.
+    expect(wrong({ hold: ["menu"] }, heard("로고는 나중 일로 남겨 둘게요.", { change: held("menu"), tools: [hold] }))).toBe("");
+    expect(wrong({}, heard("로고는 나중 일로 남겨 둘게요."))).toContain("기억");
+    expect(wrong({ hold: ["menu"] }, heard("네", { change: held("menu", "", "나중에 진행"), tools: [hold] }))).toContain("말하지 않은 보류의 이유");
+    expect(wrong({}, heard("사진은 보류해 뒀어요.", { given: ["  보류: 사진 바꾸기(대표가 나중에)"] }))).toBe("");
   });
   test("결재: 다른 선택지, 말하지 않은 항목과 결재에 답하면 틀린다", () => {
     const answered = (key: string, choice: string | null, items: Record<string, string> = {}, note = "") => change({ answered: { [key]: { choice, note, items, by: "" } } });

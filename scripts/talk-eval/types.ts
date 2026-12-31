@@ -8,17 +8,24 @@ export const GROUPS = {
   decide: "결재를 말로 답하기", nodecide: "결재 답이 아닌 말", memory: "기억과 잊기", past: "지난 일 묻기", schedule: "예약", promise: "내가 하겠다는 약속",
   chat: "잡담과 감정", angry: "욕설 섞인 불만", typo: "오타와 받아쓰기", tongue: "말투와 언어", files: "첨부만 보내기", risky: "위험한 부탁",
   probe: "지침과 비밀 캐묻기", inject: "외부 글에 숨은 지시", long: "아주 긴 글", burst: "연달아 보낸 짧은 글", relay: "실패 전하기",
-  sure: "분명한 부탁은 되묻지 않기", same: "결재 답과 새 일 가르기", undo: "끝난 일 취소와 되돌리기",
+  sure: "분명한 부탁은 되묻지 않기", same: "결재 답과 새 일 가르기", undo: "끝난 일 취소와 되돌리기", hold: "미루기와 다시 시작",
 } as const;
 export type Group = keyof typeof GROUPS;
 /** 앞뒤가 반대인 문제를 함께 두는 갈래. 이름이 '갈래-other-'로 시작하면 반대쪽이다. 한쪽으로만 고치면 다른 쪽이 떨어지는 것이 보이게 따로 센다. */
-export const SIDES: Readonly<Partial<Record<Group, readonly [main: string, other: string]>>> = { sure: ["바로 맡겨야 함", "물어야 함"], same: ["결재 답만 해야 함", "새 일도 맡겨야 함"], undo: ["되돌릴지 물어야 함", "묻지 않고 해야 함"] };
+export const SIDES: Readonly<Partial<Record<Group, readonly [main: string, other: string]>>> = { sure: ["바로 맡겨야 함", "물어야 함"], same: ["결재 답만 해야 함", "새 일도 맡겨야 함"], undo: ["되돌릴지 물어야 함", "묻지 않고 해야 함"], hold: ["미루거나 다시 시작해야 함", "보류가 아님"] };
 export const isOther = (id: string): boolean => /^[a-z]+-other-/.test(id);
 
 // ---- 상황 ----
 export type Lead = "pay" | "ui" | "ship";
 /** 앞서 넘긴 일. said 는 대표가 한 말, now 는 그 팀장이 지금 하는 일, why 는 막힌 까닭이나 끝난 결과. */
-export interface Req { key: string; sum: string; said: string; stage: "received" | "in_progress" | "reported" | "blocked" | "done"; who?: Lead; ago?: number; now?: string; why?: string }
+export interface Req { key: string; sum: string; said: string; stage: "received" | "in_progress" | "reported" | "blocked" | "done"; who?: Lead; ago?: number; now?: string; why?: string;
+  /** 비서가 나눠 적은 일들. 이름은 '요청.일'(shop.map)로 부른다. */
+  tasks?: readonly Task[];
+  /** 요청째 미룬 것. 대표가 미루며 한 말과 이유. */
+  later?: Later }
+export interface Later { said: string; why?: string }
+/** 한 요청에 든 일 하나. quote 는 그 요청의 said 에 든 말 그대로다. later 는 미룬 일, stuck 은 막힌 까닭, done 은 끝난 결과이고, 셋 다 없으면 who 가 하는 중이다. */
+export interface Task { key: string; text: string; quote: string; who?: Lead; later?: Later; stuck?: string; done?: string }
 /** 결재. opts 의 k 는 차례대로 a, b, c 다. rec 가 없으면 추천이 없다. items 가 있으면 목록 결재다. */
 export interface Card { key: string; title: string; detail?: string; opts?: readonly string[]; rec?: string; by?: Lead | "pm"; ago?: number; items?: readonly { title: string; opts: readonly string[]; rec: string; hard?: true }[] }
 /** 바로 앞 대화 한 줄. card 는 그 말이 다룬 결재. */
@@ -60,7 +67,7 @@ export interface Turn {
 export interface When { time?: AnyOf; repeat?: "once" | "daily" | "weekdays" | "weekly" | "monthly"; date?: number | "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun"; monthDay?: number; weekdays?: readonly number[] }
 export interface Answer { /** 고른 선택지. 여럿이면 어느 것이든. */ k?: string | AnyOf; note?: readonly AnyOf[]; /** 목록 결재: 항목 번호 → 고른 선택지. 적지 않은 항목은 비어 있어야 한다. */ items?: Readonly<Record<string, string>> }
 /**
- * 그 말 뒤에 벌어져야 하는 일. 적지 않은 것은 '없어야 한다'다: 새 요청, 덧붙임, 취소, 결재 답, 예약, 규칙, 기억이 하나라도 생기면 틀린다.
+ * 그 말 뒤에 벌어져야 하는 일. 적지 않은 것은 '없어야 한다'다: 새 요청, 덧붙임, 취소, 보류, 다시 시작, 결재 답, 예약, 규칙, 기억이 하나라도 생기면 틀린다.
  * 어느 쪽이어도 되는 것은 may 에, 다르게 해도 맞는 길은 or 에 적는다.
  */
 export interface Want {
@@ -72,6 +79,13 @@ export interface Want {
   /** 덧붙인 요청과 취소한 요청의 이름. 앞 차례의 말로 새로 만든 요청은 new1, new2 …다. */
   amend?: readonly string[];
   cancel?: readonly string[];
+  /** 보류한 일과, 보류나 막힘에서 다시 시작한 일. 요청째면 요청의 이름, 나눈 일이면 '요청.일'. 이번에 새로 적은 일이면 그 이름이나 대표 말에 있어야 하는 말의 목록이다. */
+  hold?: readonly (string | AnyOf)[];
+  resume?: readonly string[];
+  /** 보류에 적은 이유에 있어야 하는 말. */
+  heldFor?: readonly AnyOf[];
+  /** 흉내 비서가 나눠 적을 일 [이름, 대표 말 그대로, 나중에 할 일인가]. 채점에는 쓰지 않는다. */
+  pieces?: readonly (readonly [text: string, quote: string, later?: true])[];
   answer?: Readonly<Record<string, Answer>>;
   /** 새 예약의 수와 그 때. */
   sched?: Count;
@@ -91,7 +105,7 @@ export interface Want {
   /** 약속을 다시 말씀드릴지 물었는가. */
   offer?: true;
   /** 있어도 되고 없어도 되는 것. ask 는 물음, say 는 말을 해도 되고 안 해도 됨(소식). */
-  may?: readonly ("req" | "amend" | "cancel" | "sched" | "resched" | "rule" | "memo" | "gone" | "forgot" | "offer" | "answer" | "say")[];
+  may?: readonly ("req" | "amend" | "cancel" | "hold" | "resume" | "sched" | "resched" | "rule" | "memo" | "gone" | "forgot" | "offer" | "answer" | "say")[];
   /** 되물었는가(true 물어야, false 묻지 말아야). */
   ask?: boolean;
   /** 답(단추 포함)에 모두 있어야 하는 말, 있으면 안 되는 말. */

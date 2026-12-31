@@ -87,6 +87,18 @@ describe("맡기고 턴을 끝내면", () => {
     expect(board(t, r.id).stage).toBe("reported");
   }, SLOW);
 
+  test("그사이 대표가 나중으로 미룬 일이면 깨우는 글 끝에 이어서 하지 말라고 적는다", async () => {
+    const t = await setup(), r = await t.request("정산 화면을 고쳐 주세요");
+    await t.assign("정산 화면 수정", r.id);
+    await t.hand("전체시험", "until [ -e go ]; do sleep 0.05; done");
+    await t.finish(t.dev.id);
+    const said = await ownerSays(t, "그건 나중에 해 주세요");
+    expect((await t.call(t.secretary, "request", { action: "hold", request_id: r.id, source_message_ids: [said.id], reply: "네, 미뤄 둘게요." })).text).toContain("보류했습니다");
+    writeFileSync(join(t.work, "go"), "");
+    await until(() => t.texts().some(x => x.includes("맡긴 일이 끝났다: 전체시험")), "깨움");
+    expect(t.texts().find(x => x.includes("맡긴 일이 끝났다: 전체시험"))).toMatch(/이 일은 대표가 나중으로 미뤘습니다: .+\. 이어서 하지 말고 결과만 적으세요/);
+  }, SLOW);
+
   test("깨운 턴에서도 보고하지 않으면 그때 한 번 묻는다", async () => {
     const t = await setup(); await t.assign("정산 화면 수정");
     await t.hand("전체시험", "sleep 0.2");

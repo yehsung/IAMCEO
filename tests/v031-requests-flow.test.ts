@@ -535,7 +535,7 @@ describe("R2 요청판 요약·사건·결과 글", () => {
   test("Project.secretary.requests: 열린·막힌 수와 바뀐 때. 한 거래의 여러 바뀜은 project 사건 한 번", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);
-    expect(t.store.requireProject(t.project.id).secretary?.requests).toEqual({ open: 0, blocked: 0, updatedAt: null });
+    expect(t.store.requireProject(t.project.id).secretary?.requests).toEqual({ open: 0, blocked: 0, updatedAt: null, lines: { blocked: 0, going: 0, held: 0 } });
     const { request } = await handed(t, "정산 화면 고쳐 주세요");
     expect(t.store.requireProject(t.project.id).secretary?.requests).toMatchObject({ open: 1, blocked: 0 });
     await t.orch.assign(t.project.id, worker.handle, { text: "정산 화면 수정" }, t.store.requireMember(t.pm.id));

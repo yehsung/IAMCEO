@@ -14,7 +14,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Delivery, Member } from "../shared/types.ts";
 import type { DeliveryRecovery } from "./delivery-recovery.ts";
-import { REQUEST_AMEND_HEAD, REQUEST_HEAD } from "./delivery-text.ts";
+import { REQUEST_AMEND_HEAD, REQUEST_HEAD, REQUEST_HOLD_HEAD } from "./delivery-text.ts";
 import { flowOn } from "./project-flow.ts";
 import { interjectFlagPath } from "./runner/interject-hook.ts";
 import type { DeliveryBaseline, RunnerTerminalIdentity } from "./runner/types.ts";
@@ -102,8 +102,8 @@ export class Interjector {
     if (this.offered.has(d.id)) return true;
     // 대표가 이 팀장을 골라 직접 쓴 글(rt.direct 와 같은 기준).
     if (d.kind === "user_message") return this.direct(d, member);
-    // 비서가 넘긴 고치기(덧붙임)와 취소. 취소는 하던 턴을 멈추는 길이 먼저다(ready).
-    if (d.kind === "request") return d.urgent || REQUEST_AMEND_HEAD.test(d.text);
+    // 비서가 넘긴 고치기(덧붙임)와 보류·다시 시작, 취소. 취소는 하던 턴을 멈추는 길이 먼저다(ready).
+    if (d.kind === "request") return d.urgent || REQUEST_AMEND_HEAD.test(d.text) || REQUEST_HOLD_HEAD.test(d.text);
     // 총괄·PM 의 지시는 급한 것도 대표 원문이 확인된 것만 offer 로 온다.
     return false;
   }

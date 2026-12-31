@@ -3,6 +3,7 @@
 import type { Member, OwnerRequest, ScheduleWhen } from "../shared/types.ts";
 import { hasMessageQuotes, hasRecallCuts } from "./db-v34.ts";
 import { RISKY_DECISION } from "./decision-items.ts";
+import { requestHeld } from "./flows/request-tasks.ts";
 import { linkedRequests } from "./flows/worktree-merge.ts";
 import { spokenNow } from "./schedule-consent.ts";
 import { addDays, localAt, weekdayOf } from "./schedule-time.ts";
@@ -41,7 +42,8 @@ function resting({ store, busy }: SignalPort, members: readonly Member[]): boole
 
 /** ② 맡긴 일이 조용한 지 몇 ms 인가. 아니면 null. 팀이 일할 수 있었던 시간만 센다: Mac 이 자던 시간(awakeSince 앞)은 넣지 않는다. */
 export function quietFor(port: SignalPort, request: OwnerRequest, awakeSince: number, now: number): number | null {
-  if (!QUIET_STAGES.has(request.stage)) return null;
+  // 0.5.1: 대표가 통째로 미룬 일은 조용한 것이 맞다.
+  if (!QUIET_STAGES.has(request.stage) || requestHeld(port.store, request)) return null;
   const { store } = port, members = workersOf(store, request), latest = (sql: string, id: string) => Date.parse(store.db.query<{ at: string | null }, [string]>(sql).get(id)?.at ?? "") || 0;
   const since = Math.max(Date.parse(request.updatedAt), awakeSince, ...members.flatMap(m => [latest("SELECT MAX(at) AS at FROM messages WHERE member_id = ? AND mine = 0", m.id), latest("SELECT MAX(ended_at) AS at FROM execution_journal WHERE member_id = ?", m.id)]));
   if (now - since < QUIET_MS || !resting(port, members)) return null;
@@ -56,7 +58,7 @@ export function quietFor(port: SignalPort, request: OwnerRequest, awakeSince: nu
 /** ③ 다 만들었는데 아직 반영하지 않았다. 반영은 그 팀장의 요청을 모두 함께 하므로, 이 요청 하나만 든 작업본일 때만 말한다. */
 export function unmerged(port: SignalPort, request: OwnerRequest, now: number): boolean {
   const { store } = port;
-  if (!reportedUnmerged(store, request)) return false;
+  if (!reportedUnmerged(store, request) || requestHeld(store, request)) return false;
   const reported = Math.max(...request.links.map(link => Date.parse(link.reportedAt ?? "") || 0));
   if (now - reported < UNMERGED_MS || !resting(port, workersOf(store, request))) return false;
   const waiting = unmergedWorktrees(store, request), carded = new Set(serverCards(store).list("merge", request.projectId).filter(card => card.state === "asked" || card.state === "running").map(card => card.target.worktreeId));

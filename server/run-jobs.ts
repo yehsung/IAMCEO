@@ -12,6 +12,7 @@ import type { Member, RunToolArgs } from "../shared/types.ts";
 import { buildOnly } from "./build-detect.ts";
 import { buildLane, type LaneFacts } from "./build-lane.ts";
 import { formatSystem } from "./delivery-text.ts";
+import { heldRunLine } from "./flows/request-hold.ts";
 import { LANE, LANE_WHY } from "./lane-rules.ts";
 import { jobTurnOf, linkMacJobWake, recordMacJob, typicalMs } from "./mac-jobs.ts";
 import { buildQueueOn } from "./project-flow.ts";
@@ -189,7 +190,7 @@ export class RunJobs {
       if (current && current.askedAt === note.askedAt) { if (current.told) return; this.host.note(row.id, { ...current, told: true }); }
       if (holder) { holder.text = text; holder.done(); return; }
       if (!row.member_id || !store.getMember(row.member_id) || store.getProject(row.project_id)?.archived) return;
-      const delivery = store.enqueue({ projectId: row.project_id, memberId: row.member_id, kind: "system", text: formatSystem(text), wake: true });
+      const delivery = store.enqueue({ projectId: row.project_id, memberId: row.member_id, kind: "system", text: formatSystem(text) + heldRunLine(store, row.member_id, [note.turn]), wake: true });
       if (record) linkMacJobWake(store, record, delivery.id);
       const memberId = row.member_id;
       queueMicrotask(() => this.host.wake(memberId));

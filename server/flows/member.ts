@@ -17,6 +17,8 @@ import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemA
 import { talksAsSecretary } from "../hq-secretary.ts";
 import { serverCards } from "../server-cards.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
+import { noteTeamBlock, stillBlocked } from "./request-blocks.ts";
+import { heldAnswerLine, heldWork } from "./request-hold.ts";
 import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, secretaryWords, teamFacing, unresolvedReportLine } from "./secretary.ts";
 import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
@@ -90,6 +92,8 @@ export interface PostInput {
   choices?: string[] | null;
   /** 0.3.5: 맡은 항목의 답(팀장). */
   results?: readonly ItemResultInput[];
+  /** 0.5.1: 막힘이면 막힌 항목의 번호(팀장). */
+  blockedItems?: readonly string[];
   /** 0.3.5: 대표가 바꾸라고 한 말(지킬 글의 조각마다). */
   ownerWords?: readonly { piece: string; quote: string }[];
   /** 0.4.0: 비서 답의 근거인 지난 기록의 열쇠(recall 이 이번 턴에 준 것만 붙는다). */
@@ -542,21 +546,23 @@ export class MemberFlows {
     const ctx = this.port.turnContext(target.id);
     ctx.wantParallel = input.parallel === true || ctx.wantParallel === true;
     return this.store.transaction(() => {
+      // 0.5.1: 대표가 미룬 일이면 던진다. PM 의 턴이 도는 중에 온 보류도 잡히게 넣는 거래 안에서 본다.
+      const held = heldWork(this.store, input.by, { requestId: input.requestId, task: input.text, plan: input.plan, saved: !!input.queued }), plan = held.cleanup.length ? null : input.plan;
       // 0.3.5: 맡기는 항목을 적고 지시 끝에 [맡은 항목] 을 붙인다(항목이 없으면 지시 글은 그대로다).
-      const { items, text: assigned } = itemsForInstruction(this.store, input.by, input.plan, input.quote?.source);
+      const { items, text: assigned } = itemsForInstruction(this.store, input.by, plan, input.quote?.source);
       const delivery = this.store.enqueue({
         projectId: target.projectId,
         memberId: target.id,
         kind: "instruction",
-        text: [formatInstruction(target.name, input.text, input.quote), ...attachmentLines(this.port.attachmentsFor(target, input.attachments ?? []))].join("\n") + assigned,
+        text: [formatInstruction(target.name, input.text, input.quote), ...attachmentLines(this.port.attachmentsFor(target, input.attachments ?? []))].join("\n") + assigned + held.line,
         urgent: input.urgent,
       });
       input.queued?.(delivery.id);
       if (input.by) { this.store.setDeliveryAuthor(delivery.id, input.by.id); if (!input.queued) this.store.noteDelegation(input.by.id, delivery, input.waiting); }
       // 0.3.0(S4): 비서 모드의 PM 이 맡긴 지시를 비서 요청에 잇는다(같은 거래). 모드가 꺼졌으면 아무것도 하지 않는다.
-      const requestIds = input.by && (input.requestId || !input.queued) ? linkAssignment(this.store, input.by, delivery, input.requestId) : [];
+      const requestIds = input.by && (input.requestId || !input.queued) ? linkAssignment(this.store, input.by, delivery, input.requestId, held.cleanup) : [];
       assignItems(this.store, items, delivery);
-      return { delivery, requestIds, itemNotes: assignItemNotes(this.store, input.by, input.plan, items, requestIds) };
+      return { delivery, requestIds, itemNotes: [...assignItemNotes(this.store, input.by, plan, items, requestIds), ...(input.by && !items.length ? stillBlocked(this.store, target) : [])] };
     });
   }
 
@@ -570,6 +576,7 @@ export class MemberFlows {
     checkAssignRequest(this.store, assignedBy, input.requestId, input.text);
     // 0.3.5: 맡길 항목도 지시를 넣기 전에 푼다(대표 글에 없는 인용이면 거절한다).
     const plan = planItems(this.store, assignedBy, input.items, input.requestId);
+    heldWork(this.store, assignedBy, { requestId: input.requestId, task: input.text, plan, saved: !!input.queued });
     const source = input.userQuote?.trim() ? this.findQuoteSource(projectId, input.userQuote) : null;
     const quote = input.userQuote?.trim() ? { text: input.userQuote, verified: source !== null, source } : null;
     this.refuseOwnerDirectRepeat(target, quote);
@@ -805,11 +812,12 @@ export class MemberFlows {
       }
       // 0.3.0(S4): 비서 요청에 이어진 지시를 받은 턴의 완료·막힘 보고를 요청에 적는다(막힘이면 비서에게 급한 소식). 모드가 꺼졌으면 아무것도 하지 않는다.
       // 그 턴에 다른 일이 함께 있어 어느 요청의 보고인지 정하지 못했으면 PM 에게 가는 보고 글에 그 안내를 붙인다(PM 이 owner_notify 로 정한다).
-      const { unresolved } = noteTeamReport(this.store, member, message);
+      const { unresolved, deliveryIds: turnIds, work } = noteTeamReport(this.store, member, message, !input.results?.length);
       const itemLines = savePostAnswers(this.store, member, check, message), textLines = saveTextReview(this.store, member, textReview);
+      const unmarked = input.kind === "막힘" ? noteTeamBlock(this.store, member, { message, named: input.blockedItems, results: input.results }, { deliveryIds: turnIds, work }) : [];
       const waitLine = waiting ? waits(this.store).saveSelf(member, waiting) : input.kind === "진행" ? waits(this.store).progressHint(member) : null;
       if (WAKE_POST_KINDS.has(input.kind)) waits(this.store).cancelSelf(member);
-      itemNotes = [...itemLines.reply, ...textLines.reply, ...(waitLine ? [waitLine] : [])];
+      itemNotes = [...itemLines.reply, ...unmarked.map(why => `적지 않은 막힌 항목: ${why}`), ...textLines.reply, ...(waitLine ? [waitLine] : [])];
       // 0.3.0(W10): 완료 보고의 done_head·last_* 를 적고, PM 에게 가는 보고 끝에 서버 줄, 커밋 안 한 변경이 있으면 post 응답에 안내(결재 안내와 이어 붙인다).
       const provisional = input.kind === "완료" ? provisionalBook(this.store).reported(member.id) : [];
       let serverLine: string | null = null;
@@ -1138,7 +1146,7 @@ export class MemberFlows {
     // 0.4.0: 답한 뒤 받아 가기 전에 그 글의 일부를 예약했으면 예약한 말은 빼고 준다.
     const source = decision.answerSourceMessageId ? this.store.getMessage(decision.answerSourceMessageId) : null;
     if (source && decision.answerQuote?.trim() === source.body.trim()) decision = { ...decision, answerQuote: withoutScheduled(this.store.db, source) };
-    return decision.items ? [formatItemsAnswer(decision, decision.answeredAt, secretary), ...attachmentLines(linked), ...itemsChangeTail(decision, decision.answeredAt)].join("\n") : formatAnswerFor(decision, linked, secretary);
+    return (decision.items ? [formatItemsAnswer(decision, decision.answeredAt, secretary), ...attachmentLines(linked), ...itemsChangeTail(decision, decision.answeredAt)].join("\n") : formatAnswerFor(decision, linked, secretary)) + heldAnswerLine(this.store, member, decision);
   }
 
   private materializeManualAnswers(member: Member): void {

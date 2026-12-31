@@ -287,6 +287,8 @@ export interface OwnerRequestSummary {
   blocked: number;
   /** 이 프로젝트 요청 줄 가운데 가장 늦은 updated_at(ISO). 요청이 없으면 null. 링크·보고만 바뀌어도 오른다. */
   updatedAt: string | null;
+  /** 0.5.1(capabilities.requestHolds): 열린 요청의 줄 수를 절마다(막힘·진행 중·보류). blocked 는 looseBlocks 도, going 은 tasksRest 줄도 센다. 세지 못했을 때만 없다(없으면 앱은 open·blocked 를 쓴다). */
+  lines?: { blocked: number; going: number; held: number };
 }
 /**
  * 0.3.0: 저장된 비서 모드 설정(settings 표의 secretaryMode 키, 프로젝트 id 마다). 고른 적이 없으면 { enabled: false, cli: "gemini" }.
@@ -371,12 +373,43 @@ export interface OwnerRequest {
   notDoneItems?: { text: string; note: string }[];
   /** 0.3.5: 대표가 준 글과 다른 채 나간 곳의 수. 앱의 '보내신 글과 두 곳 달라요'. 다른 곳이 있을 때만 싣는다. */
   textDiffs?: number;
-  /** 0.5.1: 시킨 일을 한 줄씩. 둘 이상일 때만, n 차례로 40개까지(넘으면 끝난 일부터 뺀다). 위의 수와 달리 checks.items 가 watch 여도 싣는다(off 면 없다). 있으면 앱은 수를 여기서 센다. */
+  /** 0.5.1: 시킨 일을 한 줄씩. 둘 이상일 때만, n 차례로 40개까지(넘으면 막힘 → 나머지 열린 일 → 보류 → 끝 → 취소됨 차례로 남긴다). 위의 수와 달리 checks.items 가 watch 여도 싣는다(off 면 없다). 있으면 앱은 수를 여기서 센다. */
   tasks?: RequestTask[];
   /** 0.5.1: tasks 가 모두 답을 받았는데도 아직 나누지 않은 말이 남은 수. 0 이면 싣지 않는다. */
   tasksRest?: number;
   /** 0.5.1: 막힌 일(stage blocked)을 바로 푸는 자리. 이 요청을 막고 있는 열린 카드가 딱 하나로 분명할 때만 싣는다(없으면 앱은 단추를 그리지 않는다). */
   unblock?: RequestUnblock;
+  /** 0.5.1: 요청째 보류. tasks 가 없을 때만 싣는다(checks.items 가 off 여도). 앱은 stage blocked 보다 먼저 본다. */
+  hold?: RequestHold;
+  /** 0.5.1: 막혔다는 보고는 있는데 어느 일인지 모르는 것. 보고마다 하나이고 tasks 가 있을 때만 싣는다. */
+  looseBlocks?: RequestBlock[];
+  /** 0.5.1: 대표가 보류를 풀고 다시 시작한 때. tasks 가 없는 요청에만 싣는다. 있으면 앱은 걸린 시간을 createdAt 대신 여기부터 센다. */
+  askedAt?: string;
+}
+/** 0.5.1: 막혔다는 보고 하나. 까닭과 때, 보고한 이. */
+export interface RequestBlock {
+  /** 막힌 까닭, ≤ 300자. */
+  why: string;
+  at: string;
+  /** 막혔다고 알린 글. */
+  messageId?: string;
+  /** 막혔다고 한 이의 화면 이름. PM 이면 "PM". */
+  by?: string;
+  /** looseBlocks 에만: 이 중 하나가 막혔다(ri_…). 어느 일인지 전혀 모르면 없다. */
+  taskIds?: string[];
+}
+/** 0.5.1: 나중에 하기로 했거나 때를 기다리는 까닭. owner 대표가 나중에 하라고 함 · after 앞사람의 일이 끝나면 · until 그때가 되면 · wait 그 밖의 기다림. 앱은 모르는 by 를 wait 로 본다. */
+export interface RequestHold {
+  by: "owner" | "after" | "until" | "wait";
+  /** 이유 한 줄, ≤ 80자. */
+  text?: string;
+  /** 앞사람의 화면 이름. */
+  after?: string;
+  /** ISO 시각 또는 YYYY-MM-DD. */
+  until?: string;
+  since: string;
+  /** 막힌 채 보류했으면 그 막힘. */
+  blocked?: RequestBlock;
 }
 /** 0.5.1: 막힌 일의 단추가 여는 카드. decisionId 는 열린 결재(Decision.id)이고, kind 가 site_login 이면 그 카드에 siteLogin 이 있다(단추 이름만 다르다. 모르는 kind 는 decision 으로 본다). */
 export interface RequestUnblock { kind: "decision" | "site_login"; decisionId: string }
@@ -393,6 +426,24 @@ export interface RequestTask {
   doing?: { id: string; name: string }[];
   /** 못 한 까닭 한 줄, ≤ 80자. not_done 이고 까닭이 있을 때만. */
   why?: string;
+  /** 처음 시킨 때(다시 맡겨도 같다). 덧붙인 일은 그 대표 글의 때, 대표가 보류를 풀고 다시 시작한 일은 그때. */
+  askedAt?: string;
+  /** 답이 적힌 때. 답 없이 닫힌 일은 요청이 닫힌 때. */
+  endedAt?: string;
+  /** 이 일의 단계. 답 없는 일에만. 뜻은 OwnerRequestStage 와 같다. */
+  step?: "received" | "accepted" | "assigned" | "in_progress" | "reported";
+  /** 맡은 직원. 누구의 일인지 모르면 없다. */
+  members?: { id: string; name: string }[];
+  /** 결과 한 줄, ≤ 80자. done·answered 에만. */
+  note?: string;
+  /** 그 답을 적은 보고 글(앱의 '결과 보기'). */
+  reportMessageId?: string;
+  /** 취소로 닫혔거나, 대표가 이 일만 빼라고 했다(남은 일이 하나일 때만 싣는다). */
+  cancelled?: true;
+  /** 이 일이 막혔다. hold 와 함께 싣지 않는다(막힌 채 보류한 일은 hold.blocked). */
+  blocked?: RequestBlock;
+  /** 이 일이 보류다. */
+  hold?: RequestHold;
 }
 /** 0.3.0: 요청 추적판 읽기. open 은 열린 요청 전부(만든 차례), closed 는 끝난 요청(done·dropped) 최근 것부터 50개. */
 export interface OwnerRequestList { open: OwnerRequest[]; closed: OwnerRequest[] }

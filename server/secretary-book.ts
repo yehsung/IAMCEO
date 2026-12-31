@@ -10,6 +10,7 @@ import { newId, nowIso, OWNER_REQUEST_COLUMNS } from "./db.ts";
 import { PM_LABEL } from "../shared/server-text.ts";
 import { itemAnswerText } from "./decision-items.ts";
 import { bracketed, normalizeSpace } from "./delivery-text.ts";
+import { endWorkBlocks } from "./request-holds.ts";
 import type { Store } from "./store.ts";
 import { chainDeliveryIds } from "./turn-chain.ts";
 
@@ -446,10 +447,14 @@ export class SecretaryBook {
     // 0.5.1: 풀 것이 없어도 그 직원이 이어 가는 일의 요청은 updated_at 을 올린다. 다시 시작한 일이 앱에 '하는 중'으로 돌아온다(OwnerRequest.tasks 의 doing).
     else if (d.kind === "answer" && live) {
       const member = this.row("SELECT member_id AS id FROM deliveries WHERE id = ?", d.id)?.id as string | undefined;
-      const going = member ? [...new Set(this.linksByDeliveries([...answered(member)]).map(link => link.requestId))] : [], blocked = member ? this.blockedOf(member) : [];
+      const work = member ? [...answered(member)] : [], going = [...new Set(this.linksByDeliveries(work).map(link => link.requestId))], blocked = member ? this.blockedOf(member) : [];
       if (going.length) changed = this.run(`UPDATE owner_requests SET updated_at = ?
         WHERE id IN (SELECT value FROM json_each(?)) AND stage NOT IN ('done','dropped') AND updated_at < ?`, at, JSON.stringify(going), at) > 0;
       if (blocked.length === 1 && going.includes(blocked[0]!)) changed = this.run("UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?, close_note = NULL WHERE id = ? AND stage = 'blocked'", at, at, blocked[0]!) > 0 || changed;
+      // 0.5.1: 그 지시에 든 일의 막힘도 푼다. 요청이 여럿이어도 어느 지시의 답인지는 안다.
+      const ref = this.row("SELECT ref_id AS id FROM deliveries WHERE id = ?", d.id)?.id as string | null | undefined;
+      // 항목 하나씩 답한 전달의 ref 는 '결재/때'다(decision-items.ts partialRef).
+      for (const id of member ? endWorkBlocks({ db: this.db }, member, work, at, { decisionId: ref?.split("/")[0] ?? null }) : []) this.touch(id, at);
     }
     if (changed) this.changed(d.projectId ?? null);
   }
@@ -458,6 +463,12 @@ export class SecretaryBook {
   blockedOf(memberId: string, stage: "blocked" | "open" = "blocked"): string[] {
     return this.rows(`SELECT DISTINCT r.id AS id FROM owner_requests r JOIN owner_request_links l ON l.request_id = r.id
       WHERE l.member_id = ? AND l.reported_kind = '막힘' AND ${stage === "blocked" ? "r.stage = 'blocked'" : "r.stage NOT IN ('done','dropped')"}`, memberId).map(r => r.id as string);
+  }
+
+  /** 0.5.1: 이 팀장이 맡아 아직 완료를 보고하지 않은 열린 요청. */
+  unreportedOf(memberId: string): string[] {
+    return !this.available() ? [] : this.rows(`SELECT DISTINCT r.id AS id FROM owner_requests r JOIN owner_request_links l ON l.request_id = r.id
+      WHERE l.member_id = ? AND COALESCE(l.reported_kind, '') <> '완료' AND r.stage NOT IN ('done','dropped')`, memberId).map(r => r.id as string);
   }
 
   /**

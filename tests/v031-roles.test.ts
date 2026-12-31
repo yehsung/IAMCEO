@@ -25,8 +25,9 @@ const VARS = { PROJECT: "결제", NAME: "비서", ROLE: "결제 연동", CONDUCT
  * 0.5.1: 시킨 일이 둘 이상이면 request 의 items 로 나누라는 두 문장과 부르는 예 두 줄(create·amend)을 더해 9,650 → 10,400. 칸이 겹쳐 든 모양이라 예가 없으면 비서가 틀리게 부르고,
  * amend 예가 없으면 덧붙인 새 일을 나누지 않아 그 일이 앱의 목록에서 빠진다.
  * 0.5.1: 되돌리기 어려운 결재에 온 "응"은 답이 아니라 되물을 말이라는 한 문장(94바이트)을 더해 10,400 → 10,500. 서버가 막지만(risky-consent.ts), 지침이 없으면 거절당한 뒤에야 되묻는다.
+ * 0.5.1: "나중에 해"와 "다시 시작해"를 hold·resume 으로 옮기는 판단표 한 줄과 예 한 줄, later 한 문장을 더해 10,500 → 11,100. 취소·빼기·예약과 헷갈리기 쉬운 말이라 가르는 말까지 적었다.
  */
-const SECRETARY_MAX_BYTES = 10_500;
+const SECRETARY_MAX_BYTES = 11_100;
 
 /** 비서 지침의 도구 부르는 예: 코드 울타리 안의 `<도구> <JSON>` 줄들. */
 function toolExamples(text: string): { tool: string; args: Record<string, unknown> }[] {
@@ -186,8 +187,8 @@ describe("C7 비서 지침", () => {
     expect(new Set(examples.map((e) => e.tool))).toEqual(new Set(SECRETARY_TOOLS));
     const actions = examples.filter((e) => e.tool === "request").map((e) => e.args.action);
     // 0.5.1: create 는 한 가지를 시켰을 때(items 없음)와 여러 가지를 시켰을 때, amend 는 조건만 바꿨을 때(items 없음)와 새 일을 시켰을 때(하나여도 items)의 예가 하나씩이다.
-    expect(actions).toEqual(["create", "create", "amend", "amend", "cancel"]);
-    expect(examples.filter((e) => e.tool === "request").map((e) => (e.args.items as { text: string; quote: string }[] | undefined)?.map((x) => Object.keys(x)))).toEqual([undefined, [["text", "quote"], ["text", "quote"]], undefined, [["text", "quote"]], undefined]);
+    expect(actions).toEqual(["create", "create", "amend", "amend", "cancel", "hold"]);
+    expect(examples.filter((e) => e.tool === "request").map((e) => (e.args.items as { text: string; quote: string }[] | undefined)?.map((x) => Object.keys(x)))).toEqual([undefined, [["text", "quote"], ["text", "quote"]], undefined, [["text", "quote"]], undefined, undefined]);
     // 인용 예는 지어낸 짧은 말이다: "…" 를 그대로 베끼면 엉뚱한 자리에 잡힌다.
     for (const x of examples.flatMap((e) => (e.args.items as { quote: string }[] | undefined) ?? []).filter((x) => x.quote)) expect(x.quote).toMatch(/[가-힣]{2}/);
     // 재실측 문제 3: create 뿐 아니라 amend·cancel 예에도 reply 가 있다(덧붙임·취소에 비서 말이 없던 것).

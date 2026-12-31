@@ -50,6 +50,11 @@ export function hasWaits(store: Pick<Store, "db">): boolean {
   return ok;
 }
 
+/** 때를 적지 않은 팀장의 기다림을 다시 보는 때. */
+export const SELF_MS = 2 * 3_600_000;
+/** 때도 앞사람도 적지 않아 서버가 때를 정한 기다림(적은 때에서 꼭 두 시간의 배수다). */
+export const vague = (w: MemberWait): boolean => w.kind === "self" && !w.after && w.untilAt !== null && (w.untilAt - w.createdAt) % SELF_MS === 0;
+
 const read = (value: unknown): any => { try { return typeof value === "string" ? JSON.parse(value) : null; } catch { return null; } };
 const toWait = (r: Row): MemberWait => ({
   id: r.id as string, projectId: r.project_id as string, memberId: r.member_id as string, kind: r.kind as WaitKind, byId: r.by_id as string | null, requestId: r.request_id as string | null,
@@ -79,6 +84,10 @@ export function endWait(store: Pick<Store, "db">, id: string, state: Exclude<Wai
 /** 조건이 찬 때(met_at)와 비서에게 말한 때(owner_told_at). */
 export function stampWait(store: Pick<Store, "db">, id: string, column: "met_at" | "owner_told_at", now: number): void {
   store.db.query(`UPDATE member_waits SET ${column} = ?, updated_at = ? WHERE id = ?`).run(now, now, id);
+}
+/** 대표가 다시 시작하라고 했다: 때를 지금으로 당긴다. 다음 틱에 서버가 적어 둔 지시를 넣거나 팀장을 깨운다. */
+export function pullWait(store: Pick<Store, "db">, id: string, now: number): void {
+  store.db.query("UPDATE member_waits SET until_at = ?, met_at = NULL, updated_at = ? WHERE id = ? AND state = 'waiting'").run(now, now, id);
 }
 /** 이 팀장의 세션이 wait 칸을 받았다. 처음 받은 때만 적는다. */
 export function noteOffered(store: Pick<Store, "db">, memberId: string, now: number): void {

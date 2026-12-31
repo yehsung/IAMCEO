@@ -68,7 +68,7 @@ import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { noteAgentTools } from "./flows/checks.ts";
 import { noteWaitTool } from "./waits.ts";
 import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
-import { glanceTasks, turnReader, withTasks } from "./flows/request-tasks.ts";
+import { boardReader, glanceTasks, withTasks } from "./flows/request-tasks.ts";
 import { withUnblock } from "./flows/request-unblock.ts";
 import { requestItems, withItemCounts } from "./flows/text-checks.ts";
 import { checksBook } from "./checks/book.ts";
@@ -1177,6 +1177,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         videoUploads: true,
         // 0.5.1: 막힌 요청에서 바로 열 카드(OwnerRequest.unblock).
         requestUnblock: true,
+        requestHolds: true,
         // 0.5.1: 대화의 글 하나를 골라 답장한다(SendMessageReq.replyToMessageId, Message.quote).
         messageReplies: hasMessageQuotes(store.db),
       } };
@@ -1533,7 +1534,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     route("GET", "/api/projects/:id/requests", (_req, url, [id]) => {
       strictQuery(url, []);
       store.requireProject(id!);
-      const { open, closed } = secretaryBook(store).list(id!), turns = turnReader(store), unblock = withUnblock(store, id!, open), counted = (r: OwnerRequest) => unblock(withTasks(store, withItemCounts(store, r), turns));
+      const { open, closed } = secretaryBook(store).list(id!), board = boardReader(store), unblock = withUnblock(store, id!, open), counted = (r: OwnerRequest) => unblock(withTasks(store, withItemCounts(store, r), board));
       return Response.json({ open: open.map(counted), closed: closed.map(counted) } satisfies OwnerRequestList);
     }),
     // 0.3.5: 요청 하나의 항목 목록과 대표 글을 견준 결과. 검사가 on 이 아니면 비어 있다. 보관한 프로젝트도 읽는다.

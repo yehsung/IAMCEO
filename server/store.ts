@@ -43,6 +43,7 @@ import type {
   MessageKind,
   MessageMemory,
   MessageOwnerMemory,
+  OwnerRequestSummary,
   MessageSecretaryAi,
   MessageSource,
   Project,
@@ -2444,7 +2445,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     if (!mode.enabled) return null;
     const secretary = this.row("SELECT id FROM members WHERE project_id = ? AND kind = 'secretary' ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
     const pm = this.row("SELECT id FROM members WHERE project_id = ? AND kind IN ('root','conductor') ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
-    const requests = secretaryBook(this).summary(projectId);
+    const summary = secretaryBook(this).summary(projectId), lines = summary ? this.requestLines?.count(projectId, summary.updatedAt) : undefined, requests = summary && lines ? { ...summary, lines } : summary;
     const recordRevision = this.recordRevision(projectId);
     const setup = this.secretaryVoice?.setup(projectId), aiSwitch = this.secretaryAiSwitch?.view(projectId);
     return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId), ...(setup ? { setup } : {}), ...(aiSwitch ? { aiSwitch } : {}) };
@@ -2463,6 +2464,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     } catch { return null; }
   }
 
+  /** 0.5.1: 요청판의 줄 수(flows/request-tasks.ts RequestLines). 오케스트레이터가 넣는다. 없으면 칸을 싣지 않는다. */
+  requestLines: { count(projectId: string, updatedAt: string | null): OwnerRequestSummary["lines"] } | null = null;
   /** 0.5.0: 비서 AI 자동 전환(secretary-auto-switch.ts)이 넣는다. 없으면 칸을 싣지 않는다. */
   secretaryAiSwitch: { view(projectId: string): SecretaryAiSwitch | undefined; summary(projectId: string): ProjectSummary["secretaryAiSwitch"] } | null = null;
   private borrowedField(projectId: string): Pick<ProjectSummary, "secretaryAiSwitch"> {
@@ -5754,7 +5757,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const clipped = whole.slice(0, 60).join("");
     // 검토 뒤(talk-9): 비서 턴의 요청 요약은 잘렸으면 '…'를 붙인다(모드 꺼진 프로젝트의 총괄 배정 확인은 0.3.0 글자 그대로).
     const summary = handed ? `${stripInternalIds(clipped).text.trim()}${whole.length > 60 ? "…" : ""}` : clipped;
-    const variant = handed?.[1] && handed[3] ? "amend_cancel" as const : handed?.[1] ? "amend" as const : handed?.[3] ? "cancel" as const : undefined;
+    const said = handed?.[3]?.trim(), variant = said === "취소" ? handed![1] ? "amend_cancel" as const : "cancel" as const : said === "보류" ? "hold" as const : said ? "resume" as const : handed?.[1] ? "amend" as const : undefined;
     assignments.push({ deliveryId: delivery.id, memberId: target.id, name: target.name, summary, queued, ...(variant ? { variant } : {}) });
     this.run("UPDATE delegation_ack_turns SET assignments = ? WHERE run_id = ?", JSON.stringify(assignments), turn.run_id);
   }
@@ -5777,7 +5780,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         this.run("UPDATE delegation_ack_turns SET ended = 1 WHERE run_id = ?", turn.run_id);
         const sources: string[] = JSON.parse(turn.source_ids);
         if (!sources.length) continue;
-        const assignments: { deliveryId: string; memberId: string; name: string; summary: string; queued: boolean; variant?: "amend" | "cancel" | "amend_cancel" }[] = JSON.parse(turn.assignments);
+        const assignments: { deliveryId: string; memberId: string; name: string; summary: string; queued: boolean; variant?: "amend" | "cancel" | "amend_cancel" | "hold" | "resume" }[] = JSON.parse(turn.assignments);
         const owner = this.requireMember(memberId);
         // 0.3.0: 비서가 그 턴에 대표에게 글을 남겼으면(post) 넘긴 사실을 이미 말한 것이다. 시스템 글을 겹쳐 남기지 않는다(받은 기록만 남긴다).
         const spoke = owner.kind === "secretary" && turn.posted === 1;
@@ -5798,7 +5801,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           const target = live ? this.getMember(assignment.memberId) : null;
           const name = target ? ownerName(this, target) : assignment.name;
           // 0.3.1(문제 3): 비서 턴의 확인 글은 PM 이 바쁜지('앞 일 끝나면 시작')를 싣지 않고, 덧붙임·취소는 전용 문구다(대표 칸에 PM 지시문이 잘려 보이던 것).
-          const code = owner.kind === "secretary" ? (assignment.variant === "amend_cancel" ? "chat.request_amend_cancel_handed" : assignment.variant === "amend" ? "chat.request_amend_handed" : assignment.variant === "cancel" ? "chat.request_cancel_handed" : "chat.request_handed")
+          const code = owner.kind === "secretary" ? (assignment.variant === "amend_cancel" ? "chat.request_amend_cancel_handed" : assignment.variant === "amend" ? "chat.request_amend_handed" : assignment.variant === "cancel" ? "chat.request_cancel_handed" : assignment.variant === "hold" ? "chat.request_hold_handed" : assignment.variant === "resume" ? "chat.request_resume_handed" : "chat.request_handed")
             : live && owner.kind === "conductor" ? (assignment.queued ? "chat.pm_assigned_queued" : "chat.pm_assigned")
             : assignment.queued ? "chat.assigned_queued" : "chat.assigned";
           const ack = this.createMessage({ id: `msg_delegation_ack_${key}`, projectId: owner.projectId, about: memberId,

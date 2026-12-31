@@ -731,6 +731,9 @@ export const ERROR_CODES = {
   request_amend_pending: { ko: "덧붙인 조건이 기다려요. 반영한 뒤 완료로 알리세요", en: "An added condition is still waiting. Apply it, then report completion" },
   // 0.4.0: 끝난 요청에 덧붙인 일이 여럿 기다리는데 비서의 request cancel 이 어느 것인지 고르지 않았다.
   request_amend_choose: { ko: "덧붙인 일이 여럿이라 취소할 것을 골라야 합니다", en: "Several added items are waiting. Choose which one to cancel" },
+  // 0.5.1: 대표가 보류한 일을 PM 이 맡기려 했거나 완료로 알렸다. / 비서의 request(hold·resume, items 의 later)에서 어느 일인지 정하지 못했다(도구 답에 일의 목록이나 고칠 곳을 적는다).
+  request_held: { ko: "대표가 나중에 하기로 한 일입니다. 다시 시작하라는 글이 오면 맡기세요", en: "The owner put this on hold. Assign it when you're told to start it again" },
+  request_task_choose: { ko: "어느 일인지 정확히 골라야 합니다", en: "Choose exactly which task you mean" },
   // 0.3.1(검토 talk-4): 비서의 post 가 대표에게 하는 말이 아니라 한 일을 보고하는 꼴('완료: 인사에 답하고 … 여쭤보았어요')뿐이다. 대표 칸에 남기지 않는다.
   secretary_post_monologue: { ko: "대표에게 하는 말이 아니라 한 일을 보고하는 꼴입니다. 대표에게 할 말을 해요체로 다시 쓰세요", en: "That reads as a report of what you did, not something said to the owner. Rewrite it as what you'd say to them" },
   // ---- 끝 ----

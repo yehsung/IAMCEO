@@ -129,9 +129,11 @@ import { earlierWorkReports, staysLead } from "./secretary-carry.ts";
 import { isPm, PM_LABEL, pmLabelRef, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupplementHead, secretarySupplementText, stripInternalIds, tellOwnerLine } from "./secretary.ts";
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
 import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruction, planItems, progressAfterReturn, takeOpenItemsNotice, unansweredLine } from "./flows/checks.ts";
-import { noteTurnEnded } from "./flows/request-tasks.ts";
+import { fillBlocks } from "./flows/request-blocks.ts";
+import { noteOwnerAsked, noteTurnEnded, noteTurnStarted, requestHeld, RequestLines } from "./flows/request-tasks.ts";
 import { UnblockWatch } from "./flows/request-unblock.ts";
-import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, secretaryWords, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
+import { asksWork, heldRunLine, heldWork } from "./flows/request-hold.ts";
+import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, secretaryWords, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestHoldInput, type RequestHoldResult, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
 import { clipLine, MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
 import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, newsUntold, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
 import { aiBlocked } from "./ai-pick.ts";
@@ -1297,6 +1299,9 @@ export class Orchestrator implements OrchestratorApi {
       held: member => !!this.apiRecovery.holdReason(member.id) || this.archiving.has(member.projectId) || !!this.pendingLifecycle(member.id) || !!this.store.inputState(member.id).lease,
       check: (projectId, memberRef, input, by) => this.memberFlows.checkAssign(projectId, memberRef, input, by),
       assign: async (projectId, memberRef, input, by) => { await this.freshenWorkspace(this.requireInProject(projectId, memberRef).id); return this.memberFlows.assign(projectId, memberRef, input, by); } });
+    // 0.5.1: 막힌 일을 적는 표가 없던 판에서 온 막힘을 적는다.
+    fillBlocks(this.store);
+    this.store.requestLines = new RequestLines(this.store);
     this.memberFlows = new MemberFlows({
       store: this.store,
       host: this,
@@ -1415,7 +1420,7 @@ export class Orchestrator implements OrchestratorApi {
     const wake = (memberId: string, text: string, turns: readonly string[]) => {
       const member = this.store.getMember(memberId);
       if (!member) return;
-      this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true, refId: wakeTurnsRef(turns) });
+      this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text: text + heldRunLine(this.store, memberId, turns), wake: true, refId: wakeTurnsRef(turns) });
       queueMicrotask(() => { if (!this.closed) void this.pump(memberId); });
     };
     // 0.4.0(S7): GitHub 에 올리기·검사 결과·이슈. 켠 프로젝트만. 올리는 일은 대표가 누른 카드로만 한다.
@@ -1472,7 +1477,7 @@ export class Orchestrator implements OrchestratorApi {
     serverCards(this.store).register(siteLoginCardHandler(this.siteLogins));
     this.store.onDecision(decision => { if (decision.siteLogin?.state === "closed") queueMicrotask(() => { try { this.siteLogins.dropped(decision.id); } catch (e) { console.warn("[site-login] 기다리던 팀장에게 알리지 못했습니다:", (e as Error).message); } }); });
     const unblocks = new UnblockWatch(this.store);
-    this.store.onDecision(decision => queueMicrotask(() => { if (!this.closed) unblocks.decisionChanged(decision); }));
+    this.store.onDecision(decision => queueMicrotask(() => { if (this.closed) return; unblocks.decisionChanged(decision); noteOwnerAsked(this.store, decision); }));
     this.store.onDecision(decision => { if (decision.githubConnect?.state === "closed") queueMicrotask(() => { try { this.github.connect.dropped(decision.id); } catch (e) { console.warn("[github-login] 기다리던 직원에게 알리지 못했습니다:", (e as Error).message); } }); });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
@@ -2472,7 +2477,7 @@ export class Orchestrator implements OrchestratorApi {
       // 훅으로 받은 요청은 위에서 다 봤다. 대표가 PM 에게 직접 쓴 글까지 하던 턴에 받았으면 그 글의 보고는 아래에서 본다.
       if (gap && !heard.some(h => h.delivery.kind === "user_message" || h.delivery.kind === "answer") || !gap && pmHeard && !ownerWork && !supplementOnly) return;
     }
-    if (!supplementOnly && member.kind !== "worker" && !ownerWork && !requests.length) return;
+    if (!supplementOnly && member.kind !== "worker" && !ownerWork && requests.every(d => this.parked(REQUEST_HEAD.exec(d.text)?.[1] ?? ""))) return;
     // 0.3.5: 서버가 완료를 돌려보내 진행 글로 끝낸 턴. 그 글은 PM 을 깨우지 않고, 진행으로 남기라고 한 것은 서버이니 다시 묻지 않는다. 글을 PM 에게 깨우는 보고로 넘긴다.
     const stopped = progressAfterReturn(this.store, member, run), pm = stopped ? this.store.getConductor(member.projectId) : null;
     if (stopped && pm) {
@@ -2525,10 +2530,20 @@ export class Orchestrator implements OrchestratorApi {
    * - 비서 요청(request)으로 깬 턴: owner_notify 를 남겼거나 결재를 올렸어야 한다(일을 맡긴 턴은 앞에서 빠진다). post 는 세지 않는다.
    * - 팀장 완료로 '보고됨'이 된 요청의 보고(report)를 받은 턴: 그 요청이 아직 '보고됨'이면 그 요청을 든 owner_notify 가 있어야 한다.
    * - 0.4.0: 비서와 일하기 앞에 총괄이 맡긴 일의 보고를 받은 턴: 요청이 없던 일이라 owner_notify 가 하나라도 있으면 된다. missing 은 그 보고 글이다(earlier).
+   * - 0.5.1: 미루라는 글과, 서버가 적어 둔 지시로 이미 다시 시작한 글은 PM 이 할 일이 없을 수 있어 세지 않는다.
    * PM 보고 보완 턴은 그것이 잇는 앞 실행의 전달로 판정한다(예전 머리의 보완 턴은 null). 대표 글·결재 답이 함께 실린 턴은 예전 판정이다.
    * missing 은 아직 알리지 않은 요청 id 다(비었으면 처리했다).
    */
   private pmNotifyGap(member: Member, run: ExecutionJournal, deliveries: Delivery[], supplementOnly: boolean): { kind: "request" | "reported" | "earlier"; missing: string[] } | null {
+    const gap = this.pmNotified(member, run, deliveries, supplementOnly);
+    return gap && { ...gap, missing: gap.missing.filter(id => !this.parked(id)) };
+  }
+  /** 0.5.1: 대표가 통째로 미뤄 둔 요청. PM 은 맡길 수도 알릴 것도 없으니 처리한 흔적을 묻지 않는다(물으면 미룬 일을 막힘으로 적는다). */
+  private parked(requestId: string): boolean {
+    const request = secretaryBook(this.store).request(requestId);
+    return !!request && requestHeld(this.store, request);
+  }
+  private pmNotified(member: Member, run: ExecutionJournal, deliveries: Delivery[], supplementOnly: boolean): { kind: "request" | "reported" | "earlier"; missing: string[] } | null {
     let base = deliveries;
     let since = run.createdAt;
     if (supplementOnly) {
@@ -2543,7 +2558,7 @@ export class Orchestrator implements OrchestratorApi {
     if (heard.size) base = base.filter(d => !heard.has(d.id));
     if (base.some(d => d.wake && (d.kind === "user_message" || d.kind === "answer"))) return null;
     const book = secretaryBook(this.store);
-    const requestIds = [...new Set(base.filter(d => d.wake && d.kind === "request").map(d => REQUEST_HEAD.exec(d.text)?.[1]).filter((id): id is string => !!id))];
+    const given = base.filter(d => d.wake && d.kind === "request"), requestIds = [...new Set(given.filter(d => asksWork(this.store, d)).map(d => REQUEST_HEAD.exec(d.text)?.[1]).filter((id): id is string => !!id))];
     if (requestIds.length) {
       const handled = book.notifiedSince(member.projectId, member.id, since) || this.store.listOpenDecisionsByMember(member.id).length > 0;
       return { kind: "request", missing: handled ? [] : requestIds };
@@ -2560,7 +2575,7 @@ export class Orchestrator implements OrchestratorApi {
     // 0.4.0: 비서와 일하기 앞에 맡긴 일의 결과. 요청 번호가 없으니 그 턴에 무엇이든 알렸으면 된 것으로 본다.
     const earlier = missing.length ? [] : earlierWorkReports(this.store, member.projectId, reports);
     if (earlier.length) return { kind: "earlier", missing: book.notifiedSince(member.projectId, member.id, since) ? [] : earlier };
-    if (!reported.length && !supplementOnly) return null;
+    if (!reported.length && !supplementOnly && !given.length) return null;
     return { kind: "reported", missing };
   }
 
@@ -2604,13 +2619,13 @@ export class Orchestrator implements OrchestratorApi {
   private pmHeardGap(member: Member, heard: readonly { delivery: Delivery; at: string }[]): string[] | null {
     const last = new Map<string, string>();
     for (const { delivery, at } of heard) {
-      const id = delivery.kind === "request" ? REQUEST_HEAD.exec(delivery.text)?.[1] : undefined;
+      const id = delivery.kind === "request" && asksWork(this.store, delivery) ? REQUEST_HEAD.exec(delivery.text)?.[1] : undefined;
       if (id && at > (last.get(id) ?? "")) last.set(id, at);
     }
     if (!last.size) return null;
     if (this.store.listOpenDecisionsByMember(member.id).length) return [];
     // 0.5.1: 이어서 할 지시를 적어 둔 것(team_assign 의 when)도 맡긴 것이다.
-    return [...last].filter(([id, at]) => !findWaits(this.store, "kind = 'assign' AND request_id = ? AND created_at >= ?", id, Date.parse(at)).length && !this.store.db.query(`SELECT 1 FROM owner_request_links WHERE request_id = ?1 AND created_at >= ?2
+    return [...last].filter(([id, at]) => !this.parked(id) && !findWaits(this.store, "kind = 'assign' AND request_id = ? AND created_at >= ?", id, Date.parse(at)).length && !this.store.db.query(`SELECT 1 FROM owner_request_links WHERE request_id = ?1 AND created_at >= ?2
       UNION ALL SELECT 1 FROM messages m JOIN owner_digest_items i ON i.ref_type = 'message' AND i.ref_id = m.id
         WHERE m.project_id = ?3 AND m.member_id = ?4 AND m.at >= ?2 AND i.kind IN ('owner_notify','owner_quiet','request_done','request_blocked') AND (i.request_id = ?1 OR i.request_id IS NULL) LIMIT 1`)
       .get(id, at, member.projectId, member.id)).map(([id]) => id);
@@ -3721,6 +3736,8 @@ export class Orchestrator implements OrchestratorApi {
       if (saved.ownerMemory !== remembered) noteOwnerMemoryChange(this.store);
       return saved;
     });
+    // 0.5.1: 항목 검사를 꺼 둔 동안 온 막힘을 적는다. 이미 적은 보고는 건너뛴다.
+    if (patch.checks) fillBlocks(this.store);
     if (!sameChoice(chosen, settings.webBrowser)) {
       // 팀이 열어 둔 화면을 닫고, 열려 있는 로그인 카드를 새 방식으로 다시 그린다. 세션은 아래의 설정 길로 쉴 때 다시 열린다.
       void this.browserTeam?.clear(...WEB_BROWSER_CHANGED).catch(() => undefined);
@@ -4815,6 +4832,8 @@ export class Orchestrator implements OrchestratorApi {
       }
       // 이미 깨어 있는 팀장은 지침의 '비서 모드' 절이 바뀐 것을 다시 열릴 때까지 모른다: 다음 봉투에 깨우지 않는 안내 한 번을 싣는다(project-rules.ts).
       if (before.enabled !== mode.enabled) noteSecretaryModeChange(this.store, projectId, mode.enabled);
+      // 0.5.1: 꺼 둔 동안 온 막힘을 적는다.
+      if (mode.enabled && !before.enabled) fillBlocks(this.store);
       // 다시 켰다: 꺼진 동안 열어 둔 소식 창(끌 때 비서 앞에서 거둔 소식 포함)이 닫는 때를 지났으면 30초 틱을 기다리지 않고 보낸다.
       if (mode.enabled && !before.enabled) this.secretaryFlows.flushDigests(projectId);
       // 총괄(PM ↔ 총괄)의 지침을 쉬는 때에 바꾼다. 일하는 중이면 그 턴이 끝난 뒤다.
@@ -4903,6 +4922,7 @@ export class Orchestrator implements OrchestratorApi {
   private onAdopted(projectId: string): void {
     const secretary = this.store.getSecretary(projectId), lead = this.store.getConductor(projectId);
     if (secretary) this.secretaryTurns.resetSecretaryHandover(secretary.id);
+    fillBlocks(this.store);
     this.secretaryFlows.flushDigests(projectId);
     // 서버가 뜰 때는 본사가 없었거나 옮긴 프로젝트가 없었을 수 있다. 본사 AI 도 비서처럼 말하게 한다(쉬는 때에 같은 대화로 한 번 다시 열린다).
     if (turnOnHqSecretary(this.store, this.secretaryGate.on)) for (const root of this.store.listAllMembers()) if (root.kind === "root" && this.configPending(root)) void this.pump(root.id);
@@ -5119,6 +5139,16 @@ export class Orchestrator implements OrchestratorApi {
     return this.secretaryFlows.amendRequest(member, input);
   }
 
+  /** 0.5.1 request 도구 hold: 대표가 시킨 일을 나중으로 미뤘다. */
+  holdOwnerRequest(member: Member, input: RequestHoldInput): Promise<RequestHoldResult> {
+    return this.secretaryFlows.holdRequest(member, input);
+  }
+
+  /** 0.5.1 request 도구 resume: 미룬 일이나 막힌 일을 다시 시작하라고 했다. */
+  resumeOwnerRequest(member: Member, input: RequestHoldInput): Promise<RequestHoldResult> {
+    return this.secretaryFlows.resumeRequest(member, input);
+  }
+
   // ---- 0.3.1 비서 대화(.pumasi/secretary/SPEC-0.3.1.md §3 C2·C3·C4·C6): secretary-turns.ts 가 맡는다. 글과 판정 조각은 secretary-conversation.ts ----
   /** 비서마다 지금 턴의 활동 하나. secretaryTurns 가 고치고 여기서는 읽기만 한다(시험도 이 이름으로 들여다본다). */
   private get secretaryActivity(): ReadonlyMap<string, SecretaryActivity> {
@@ -5174,7 +5204,8 @@ export class Orchestrator implements OrchestratorApi {
     if (input.firstInstruction && input.requestId) checkAssignRequest(this.store, assignedBy, input.requestId, input.firstInstruction);
     // 0.3.5: 첫 지시가 맡을 항목도 띄우기 전에 푼다(대표 글에 없는 인용이면 띄우지 않고 거절). 넣을 때 같은 거래에서 다시 푼다.
     const plan = () => input.firstInstruction ? planItems(this.store, assignedBy, input.items, input.requestId) : null;
-    plan();
+    const planned = plan();
+    if (input.firstInstruction) heldWork(this.store, assignedBy, { requestId: input.requestId, task: input.firstInstruction, plan: planned });
     const source = input.userQuote?.trim() ? this.findQuoteSource(projectId, input.userQuote) : null;
     const quote = input.userQuote?.trim() ? { text: input.userQuote, verified: source !== null, source } : null;
     const kind = input.kind ?? "worker";
@@ -5193,7 +5224,8 @@ export class Orchestrator implements OrchestratorApi {
       // 검토 뒤(flows-3): 작업본을 만드는 동안(잠금 대기·git worktree add·준비, 수십 초) 대표가 그 요청을 취소했을 수 있다. 명부에 올리기 전에 같은 거래에서 다시 본다
       // (닫혔으면 request_closed 로 던져 거래를 되돌리고, 작업본이면 아래에서 만든 것을 되돌린다). 그러지 않으면 새 팀장이 취소된 요청의 첫 지시로 일하고 아무도 멈추지 않는다.
       if (input.firstInstruction && input.requestId) checkAssignRequest(this.store, assignedBy, input.requestId, input.firstInstruction);
-      const itemPlan = plan();
+      // 0.5.1: 대표가 미룬 일이면 띄우지 않고 던진다.
+      const given = plan(), held = input.firstInstruction ? heldWork(this.store, assignedBy, { requestId: input.requestId, task: input.firstInstruction, plan: given }) : null, itemPlan = held?.cleanup.length ? null : given;
       let work: ReturnType<typeof itemsForInstruction> = { items: [], text: "" };
       const spawned = this.store.withDeliveryIntents(() => this.beginSpawn(project, {
         kind,
@@ -5206,13 +5238,13 @@ export class Orchestrator implements OrchestratorApi {
       }), ({ member }) => {
         if (!input.firstInstruction) return [];
         work = itemsForInstruction(this.store, assignedBy, itemPlan, quote?.source);
-        return [{ projectId, memberId: member.id, kind: "instruction", text: formatInstruction(member.name, input.firstInstruction, quote) + work.text }];
+        return [{ projectId, memberId: member.id, kind: "instruction", text: formatInstruction(member.name, input.firstInstruction, quote) + work.text + (held?.line ?? "") }];
       });
       if (created) this.store.createWorktree({ id: created.id, projectId, memberId: spawned.value.member.id, memberName: spawned.value.member.name, handle: spawned.value.member.handle,
         dir: created.dir, path: created.path, branch: created.branch, baseRef: created.baseRef, baseSha: created.baseSha, state: "active", setup: created.setup, lastActiveAt: Date.now() });
       if (assignedBy) for (const delivery of spawned.deliveries) this.store.noteDelegation(assignedBy.id, delivery, false);
       // 0.3.1(T06): 비서 모드의 PM 이 띄우며 준 첫 지시도 비서 요청에 잇는다(같은 거래, team_assign 과 같다). 모드가 꺼졌으면 아무것도 하지 않는다.
-      if (assignedBy && spawned.deliveries[0]) requestIds = linkAssignment(this.store, assignedBy, spawned.deliveries[0], input.requestId ?? null);
+      if (assignedBy && spawned.deliveries[0]) requestIds = linkAssignment(this.store, assignedBy, spawned.deliveries[0], input.requestId ?? null, held?.cleanup);
       if (spawned.deliveries[0]) {
         assignItems(this.store, work.items, spawned.deliveries[0]);
         itemNotes = assignItemNotes(this.store, assignedBy, itemPlan, work.items, requestIds);
@@ -7474,6 +7506,7 @@ export class Orchestrator implements OrchestratorApi {
       const updatedAt = new Date().toISOString();
       // 쓰지 못한 봉투는 시작한 적이 없다. 넣는 사이 관측된 '일하는 중'(Codex 가 뜨며 스스로 도는 턴 등)이 남긴 시작 시각·턴 번호를 지운다.
       this.store.saveExecutionJournal({ ...current, ...(result.ok ? { phase: current.startedAt || result.started ? "running" as const : "received" as const, inputReceivedAt: result.receipt?.receivedAt ?? updatedAt, startedAt: current.startedAt ?? (result.started ? updatedAt : null), turn: result.turn ?? current.turn } : neverWritten ? { phase: "ended" as const, result: "error" as const, reason: result.detail ?? result.reason, endedAt: updatedAt, startedAt: null, lastProgressAt: null, turn: null } : { phase: "unknown" as const, reason: result.detail ?? result.reason }), updatedAt });
+      if (result.ok && !current.startedAt) noteTurnStarted(this.store, member, run);
     }
     // 0.2.9: 넣는 사이 관측된 턴 끝(deferredEnds). 쓰지 못했으면 이 실행의 끝이 아니다. 썼으면(또는 썼는지 모르면) 그 턴이 이 봉투 뒤의 턴일 때만 닫는다:
     // core 의 턴 번호는 턴이 끝날 때 오르므로, 쓴 순간의 번호(result.turn)보다 큰 번호의 끝만 이 봉투가 연 턴이다.
@@ -8174,6 +8207,7 @@ export class Orchestrator implements OrchestratorApi {
     if ((e.type === "activity" && !e.notice) || (e.type === "status" && e.status === "working" && (!e.observation || e.observation.freshness === "fresh"))) for (const run of pending) {
       if (writing.has(run.runId)) continue;
       this.store.saveExecutionJournal({ ...run, turn: e.turn ?? run.turn, phase: "running", startedAt: run.startedAt ?? at, lastProgressAt: at, updatedAt: at });
+      if (!run.startedAt) noteTurnStarted(this.store, member, run);
     }
     switch (e.type) {
       case "hook_turn_ok":

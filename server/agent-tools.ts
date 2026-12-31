@@ -37,6 +37,7 @@ import { isPm } from "./secretary.ts";
 import { staysLead } from "./secretary-carry.ts";
 import { waits, type SelfWaitArgs, type WaitArgs } from "./waits.ts";
 import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree-merge.ts";
+import { heldWork, requestTaskView } from "./flows/request-hold.ts";
 import { checkAssignRequest, noteInstructionWithdrawn } from "./flows/secretary.ts";
 import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems, type RequestItemsArgs } from "./flows/checks.ts";
 import { checkFile, type OwnerTextArg } from "./flows/text-checks.ts";
@@ -72,6 +73,8 @@ const WAIT_DEFAULT_SEC = 50;
 const WAIT_MAX_SEC = 240;
 /** request 의 items 로 받는 일의 수(0.5.1). */
 const REQUEST_TASKS_MAX = 20;
+/** request 의 tasks 로 고르는 일의 수(한 요청이 앱에 싣는 일의 수와 같다). */
+const REQUEST_PICKS_MAX = 40;
 const MARKDOWN_BODY_MAX_BYTES = 1024 * 1024;
 const MARKDOWN_EXT = new Set([".md", ".markdown", ".txt"]);
 const TEXT_BODY_KINDS = new Set<FileKind>(["table", "code"]);
@@ -387,7 +390,7 @@ function boardView(orch: Orchestrator, projectId: string) {
 /** post 도구의 처리(보고 게시 또는 report_id 조회). 비서의 post 판도 같은 처리를 쓴다(그 판에 없는 인자는 undefined). */
 async function runPost(orch: ToolHost, member: Member, a: {
   report_id?: string; kind?: "완료" | "진행" | "막힘" | "알림"; title?: string; body?: string; file_ids?: string[]; decision_id?: string; group?: string; supersedes?: string; corrects_message_id?: string; choices?: string[];
-  results?: ItemResultInput[]; owner_words?: { piece: string; quote: string }[]; sources?: string[]; wait?: SelfWaitArgs;
+  results?: ItemResultInput[]; blocked_items?: string[]; owner_words?: { piece: string; quote: string }[]; sources?: string[]; wait?: SelfWaitArgs;
 }): Promise<AgentToolResult> {
   if (a.report_id !== undefined) {
     if (!orch.reportReferences) throw new ApiError(501, "보고 참조 조회를 지원하지 않습니다", "report_lookup_unsupported");
@@ -404,7 +407,7 @@ async function runPost(orch: ToolHost, member: Member, a: {
   if (a.kind === undefined || a.title === undefined) throw new ApiError(400, "보고 게시에는 kind와 title이 필요합니다", "report_fields_required");
   if (a.wait && a.kind !== "진행" && a.kind !== "알림") throw new ApiError(400, "wait 는 진행이나 알림에만 씁니다. 끝났거나 막혔으면 빼고 남기세요", "wait_condition_needed");
   const message = await orch.recordPost(member, { kind: a.kind, title: a.title, body: a.body, fileIds: a.file_ids, decisionId: a.decision_id, group: a.group, correctsMessageId: a.corrects_message_id, supersedes: a.supersedes, ...(a.choices ? { choices: a.choices } : {}),
-    ...(a.results ? { results: a.results } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}), ...(a.sources ? { sources: a.sources } : {}), ...(a.wait ? { wait: a.wait } : {}) });
+    ...(a.results ? { results: a.results } : {}), ...(a.blocked_items ? { blockedItems: a.blocked_items } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}), ...(a.sources ? { sources: a.sources } : {}), ...(a.wait ? { wait: a.wait } : {}) });
   // 0.3.0: 비서의 post 는 대표에게 한 말이다(보고가 아니다).
   // 0.3.1(C3): 답은 이미 대표에게 갔다. 더 쓰지 말고 끝내게 한다(post 뒤 꼬리를 줄인다. 그래도 남은 꼬리는 서버가 끊는다).
   // 재실측 문제 11: agy 는 글 없는 끝을 오류('model output must contain either output text or tool calls')로 보고 모델을 다시 불러 꼬리가 4~10초 늘었다.
@@ -506,7 +509,7 @@ async function runTeamResume(orch: ToolHost, member: Member, a: { member: string
   const other = requireOther(orch, member, a.member);
   // 0.3.1(T06): 이을 요청은 다시 열기 전에 확인한다(끝난 요청이면 열지 않고 거절).
   if (a.request_id !== undefined && a.first_instruction?.trim()) checkAssignRequest(orch.store, member, a.request_id, a.first_instruction);
-  if (a.first_instruction?.trim()) planItems(orch.store, member, a.items, a.request_id);
+  if (a.first_instruction?.trim()) heldWork(orch.store, member, { requestId: a.request_id, task: a.first_instruction, plan: planItems(orch.store, member, a.items, a.request_id) });
   let assigned: AssignResult | null = null;
   const target = await orch.resumeMember(other.id, a.first_instruction, member, a.request_id ?? null, { args: a.items, assigned: (result) => { assigned = result; } });
   // 0.3.0(W10): 켜진 프로젝트의 공용 팀장이면 '코드 일은 작업본 팀장에게' 한 줄(막지 않는다).
@@ -575,9 +578,10 @@ const OWNER_NOTIFY_SHAPE = {
   urgent: z.boolean().optional().describe("알림을 모아 두지 않고 지금 전한다. 대표가 지금 모르면 손해나 실수가 생길 때만 true(예: 지금 누르면 안 되는 단추). 진행 소식에는 쓰지 않는다"),
 };
 /** owner_notify 의 처리(0.3.5: results 는 자동 검사 판에만 있다). */
-async function runOwnerNotify(orch: ToolHost, member: Member, a: { kind: "완료" | "막힘" | "결재" | "알림"; title: string; body?: string; request_id?: string; decision_id?: string; urgent?: boolean; results?: ItemResultInput[] }): Promise<AgentToolResult> {
-  const { message, request, alreadyClosed, gathered, partial, notes } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null, urgent: a.urgent ?? false, ...(a.results ? { results: a.results } : {}) });
+async function runOwnerNotify(orch: ToolHost, member: Member, a: { kind: "완료" | "막힘" | "결재" | "알림"; title: string; body?: string; request_id?: string; decision_id?: string; urgent?: boolean; results?: ItemResultInput[]; blocked_items?: string[] }): Promise<AgentToolResult> {
+  const { message, request, alreadyClosed, gathered, partial, heldOnly, notes } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null, urgent: a.urgent ?? false, ...(a.results ? { results: a.results } : {}), ...(a.blocked_items ? { blockedItems: a.blocked_items } : {}) });
   const more = (notes ?? []).map((line) => `\n${line}`).join("");
+  if (partial && heldOnly) return reply(`일부 끝으로 비서에게 알렸습니다 #${message.id}. 남은 것은 보류뿐이라 요청은 열어 둡니다. 다시 알리지 않아도 됩니다${more}`);
   // 0.3.5: 빈 항목이 남은 채 세 번째로 온 완료. 비서에게는 '일부 끝'으로 갔고 요청은 열려 있다.
   if (partial) return reply(`일부 끝으로 비서에게 알렸습니다 #${message.id} · 요청 #${request?.id ?? a.request_id} 은 닫지 않았습니다. 남은 것: ${partial.slice(0, 5).join(", ")}${partial.length > 5 ? ` 외 ${partial.length - 5}` : ""}. 끝나면 완료로 다시 남기세요${more}`);
   // 이미 끝난 요청에 되풀이로 왔다: 서버는 아무것도 남기지 않았다(같은 알림이 비서·대표에게 두 번 가지 않게).
@@ -850,7 +854,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     async (orch, member, a) => {
       // 0.5.1: 아직 넣지 않고 적어 둔 지시(team_assign 의 when)도 같은 도구로 거둔다.
       if (a.deliveryId.startsWith("wait_")) { waits(orch.store).withdraw(member, a.deliveryId); return reply(`적어 둔 지시 ${a.deliveryId}를 거뒀습니다`); }
-      orch.store.transaction(() => { orch.store.withdrawInstruction(a.deliveryId, member); noteInstructionWithdrawn(orch.store, a.deliveryId); });
+      orch.store.transaction(() => { orch.store.withdrawInstruction(a.deliveryId, member); checksBook(orch.store).forgetDelivery(a.deliveryId); noteInstructionWithdrawn(orch.store, a.deliveryId); });
       return reply(`미전달 지시 ${a.deliveryId}를 거뒀습니다`);
     },
   ),
@@ -1019,14 +1023,15 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   // ---- 0.3.0 비서 모드(.pumasi/secretary/SPEC-0.3.0.md S8). 처리는 Orchestrator → server/flows/secretary.ts ----
   // 비서 도구는 Gemini 가 틀리지 않게 평평한 글자·목록·고르기 값만 쓴다(교차 조건은 superRefine 이 알린다).
   request: tool(
-    "대표의 일을 PM 에게 요청으로 넘기거나(create), 진행 중인 요청에 대표가 덧붙인 조건을 더하거나(amend), 대표 말로 취소한다(cancel). source_message_ids 는 대표가 너에게 쓴 글 번호(#msg_…)다: create 는 그 일을 말한 대표 글(1~5개), amend 는 덧붙인 말을 한 대표 글, cancel 은 그만두라고 한 대표 글. 대표가 PM·팀장에게 직접 보낸 글(팀 소식의 '대표 직접')은 이미 그쪽에 갔으니 create·amend 에서는 받지 않는다(cancel 은 받는다: 대표가 PM 에게 직접 그만하라고 한 요청을 닫을 때). 서버가 대표 원문을 그대로 실으니 고쳐 쓰거나 요약하지 않는다. 같은 첫 대표 글로 다시 부르면 이미 넘긴 요청을 돌려준다(한 글에 든 일이 여럿이면 note 하나에 모두 적어 한 번에 넘기고, 빠뜨린 일은 같은 글로 amend 한다). amend 는 새 요청을 만들지 않고 같은 요청으로 PM 에게 덧붙임을 보낸다(단계 그대로). 한 글이 진행 중인 요청 여럿을 손보면 요청마다 amend 하고 note 에 그 요청에 해당하는 말만 적는다. reply 에 대표에게 할 한 줄을 주면 서버가 바로 대표에게 남긴다(그러면 더 말하지 않고 '네' 한 마디로 끝낸다). 넘긴 뒤 기다리지 않는다.",
+    "대표의 일을 PM 에게 요청으로 넘기거나(create), 진행 중인 요청에 대표가 덧붙인 조건을 더하거나(amend), 대표 말로 취소한다(cancel). 시킨 일을 나중으로 미루고(hold) 미룬 일이나 막힌 일을 다시 시작한다(resume). source_message_ids 는 대표가 너에게 쓴 글 번호(#msg_…)다: create 는 그 일을 말한 대표 글(1~5개), amend 는 덧붙인 말을 한 대표 글, cancel 은 그만두라고 한 대표 글, hold·resume 은 그렇게 말한 대표 글. 대표가 PM·팀장에게 직접 보낸 글(팀 소식의 '대표 직접')은 이미 그쪽에 갔으니 create·amend 에서는 받지 않는다(cancel 은 받는다: 대표가 PM 에게 직접 그만하라고 한 요청을 닫을 때). 서버가 대표 원문을 그대로 실으니 고쳐 쓰거나 요약하지 않는다. 같은 첫 대표 글로 다시 부르면 이미 넘긴 요청을 돌려준다(한 글에 든 일이 여럿이면 note 하나에 모두 적어 한 번에 넘기고, 빠뜨린 일은 같은 글로 amend 한다). amend 는 새 요청을 만들지 않고 같은 요청으로 PM 에게 덧붙임을 보낸다(단계 그대로). 한 글이 진행 중인 요청 여럿을 손보면 요청마다 amend 하고 note 에 그 요청에 해당하는 말만 적는다. reply 에 대표에게 할 한 줄을 주면 서버가 바로 대표에게 남긴다(그러면 더 말하지 않고 '네' 한 마디로 끝낸다). 넘긴 뒤 기다리지 않는다.",
     z.strictObject({
-      action: z.enum(["create", "amend", "cancel"]).describe("create 넘기기 · amend 진행 중 요청에 덧붙이기 · cancel 취소"),
-      source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, amend 는 덧붙인 글, cancel 은 그만두라고 한 글"),
-      note: z.string().optional().describe("PM 에게 덧붙일 맥락(대표 원문을 대신하지 않는다). create 의 첫 줄은 요청 추적판에 보일 한 줄 요약. 어느 것인지 모른다고 적게 되면 넘기지 말고 먼저 되묻는다"),
-      items: z.array(z.strictObject({ text: z.string().describe("짧은 이름(…하기, …고치기)"), quote: z.string().describe("그 일을 시킨 대표 말 그대로") }))
-        .max(REQUEST_TASKS_MAX).optional().describe("시킨 일을 하나씩. create 는 둘 이상일 때만, amend 는 새로 시킨 일이면 하나여도"),
-      request_id: text.optional().describe("amend·cancel: 그 요청 id(rq_…). create 는 끝난 일을 되돌릴 때만, 되돌릴 요청 id. 판 요약·requests 로 본다"),
+      action: z.enum(["create", "amend", "cancel", "hold", "resume"]).describe("create 넘기기 · amend 진행 중 요청에 덧붙이기 · cancel 취소 · hold 나중에 하기로 미룸 · resume 미룬 일 다시 시작"),
+      source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, amend 는 덧붙인 글, cancel 은 그만두라고 한 글, hold·resume 은 그렇게 말한 글"),
+      note: z.string().optional().describe("PM 에게 덧붙일 맥락(대표 원문을 대신하지 않는다). create 의 첫 줄은 요청 추적판에 보일 한 줄 요약. 어느 것인지 모른다고 적게 되면 넘기지 말고 먼저 되묻는다. hold 는 미루는 이유 한 줄(대표가 말했을 때만)"),
+      items: z.array(z.strictObject({ text: z.string().describe("짧은 이름(…하기, …고치기)"), quote: z.string().describe("그 일을 시킨 대표 말 그대로"), later: z.boolean().optional().describe("나중에 하라고 한 일이면 true") }))
+        .max(REQUEST_TASKS_MAX).optional().describe("시킨 일을 하나씩. create 는 둘 이상이거나 나중에 할 일일 때만, amend 는 새로 시킨 일이면 하나여도"),
+      tasks: z.array(z.string()).max(REQUEST_PICKS_MAX).optional().describe("hold·resume: 그 일의 이름(또는 ri_…). 요청 전체면 비운다"),
+      request_id: text.optional().describe("amend·cancel·hold·resume: 그 요청 id(rq_…). create 는 끝난 일을 되돌릴 때만, 되돌릴 요청 id. 판 요약·requests 로 본다"),
       user_quote: z.string().max(2_000).optional().describe("create: 결재와 같은 일로 보인다고 되돌아왔을 때만, 다른 일을 시킨 대표의 말 그대로"),
       reply: oneLine(300).optional().describe("대표에게 할 한 줄(300자까지, 예: '네, PM에게 맡겼어요.'). 서버가 바로 대표 대화에 남긴다"),
     }).superRefine((a, ctx) => {
@@ -1038,12 +1043,23 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       const said = a.reply?.trim() ? a.reply : null;
       // 0.3.1(C3): reply 로 대표에게 말했으면 턴 끝 글 없이 끝내게 한다(꼬리를 줄인다). 말하지 않았으면 턴 끝 글이 대표에게 가는 답이다.
       const answer = (spoke: boolean, fallback: string) => spoke ? SECRETARY_SPOKE : fallback;
+      if (a.action === "hold" || a.action === "resume") {
+        const input = { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, tasks: a.tasks, items: a.items, note: a.note ?? null, reply: said };
+        const { request, created, replyMessageId, tasks, doers, running } = await (a.action === "hold" ? orch.holdOwnerRequest(member, input) : orch.resumeOwnerRequest(member, input));
+        if (running) return reply(`지금 하고 있는 일입니다: ${running}. 요청 #${request.id} 는 바꾼 것이 없고 대표에게 남긴 말도 없습니다. 대표에게 지금 어떤 상태인지 짧게 답하세요`);
+        const what = (tasks.length ? tasks : [request.summary]).map(bracketed).join(", ");
+        if (!created) return reply(`요청 #${request.id} 의 그 일은 이미 보류해 두었습니다: ${what}. ${answer(!!replyMessageId, "대표에게 이미 미뤄 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
+        if (a.action === "hold") return reply(`요청 #${request.id} 에서 보류했습니다: ${what}. PM 에게 알렸습니다${doers?.length ? `(하던 ${doers.join(", ")}은 PM 이 정리시킵니다)` : ""}. ${answer(!!replyMessageId, "대표에게 미뤄 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
+        return reply(`요청 #${request.id} 에서 다시 시작하게 했습니다: ${what}. PM 에게 알렸습니다. ${answer(!!replyMessageId, "대표에게 다시 시작한다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다`);
+      }
       if (a.action === "cancel") {
-        const { request, created, deliveryId, halt, replyMessageId, amendmentOnly, amendments } = await orch.cancelOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
+        const { request, created, deliveryId, halt, replyMessageId, amendmentOnly, amendments, cancelledHeld } = await orch.cancelOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
         // 검토 뒤(flows-8): 아무것도 바꾸지 않았어도 reply 는 대표에게 남겼다. reply 가 없으면 턴 끝 글로 답하라고 한다(말 없이 끝내면 대표 글이 답 없이 남는다).
         if (!created) return reply(`요청 #${request.id} 는 이미 취소한 요청입니다. ${answer(!!replyMessageId, "대표에게 이미 취소돼 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.4.0: 끝난 일에 덧붙인 것만 취소했다. 앞서 끝난 일까지 되돌리라는 말이었으면 그것은 새 요청이다.
         if (amendmentOnly) return reply(`요청 #${request.id} 에 덧붙인 일만 취소했습니다: ${amendments!.cancelled.map(bracketed).join(", ")}(${deliveryId ? "PM 에게 하지 말라고 전했습니다" : "PM 에게 가기 전에 거뒀습니다"}). ${amendments!.left.length ? `다른 덧붙임은 그대로 합니다: ${amendments!.left.map(bracketed).join(", ")}. ` : ""}앞서 끝난 일은 그대로입니다. ${answer(!!replyMessageId, `대표에게 무엇을 하지 않는지와 ${amendments!.left.length ? "나머지는 그대로 한다고" : "앞서 끝난 일은 그대로 있다고"} 짧게 답하세요`)}. 앞서 끝난 일도 되돌리라는 말이었으면 새 요청(create, request_id 에 이 요청)으로 넘기세요`);
+        const quit = [...halt?.stopping ?? [], ...halt?.continuing ?? [], ...halt?.background ?? []];
+        if (cancelledHeld) return reply(`요청 #${request.id} 에서 보류해 둔 일만 취소${request.stage === "done" ? "하고 요청을 끝냈습니다" : "했습니다"}: ${cancelledHeld.map(bracketed).join(", ")}. ${quit.length ? `그 일을 하던 ${quit.join(", ")}에게 멈추라고 전했습니다. ` : ""}앞서 끝난 일은 그대로입니다${request.stage === "done" ? "" : "(아직 본판에 넣지 않은 것이 있어 PM 이 넣고 마무리합니다)"}. ${answer(!!replyMessageId, "대표에게 나머지는 하지 않고 끝난 일은 그대로 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.3.1(T07): 서버가 한 일을 그대로 알린다. 일하던 팀장이 있으면 멈춘 것은 아직 확인 전이다: 대표에게 '멈추라고 전했어요'(진행형)로 답하게 한다.
         const did = [
           halt?.stopping.length ? `일하던 ${halt.stopping.join(", ")}에게 멈추라고 전했습니다` : null,
@@ -1059,13 +1075,15 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote}${did.length ? ` · ${did.join(" · ")}` : ""}. ${answer(!!replyMessageId, "대표에게 짧게 답하세요")}`);
       }
       if (a.action === "amend") {
-        const { request, created, replyMessageId, notice } = await orch.amendOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, items: a.items });
+        const { request, created, replyMessageId, notice, held } = await orch.amendOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, items: a.items });
         if (!created) return reply(`요청 #${request.id} 에 이미 실린 대표 글입니다(지금 단계: ${stageText(orch.store, request)}). 다시 보내지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 전해져 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
+        if (held && !notice) return reply(`요청 #${request.id} 에 덧붙인 말을 보류로 적었습니다. PM 에게는 나중에 할 일이라고 적어 두었습니다. ${answer(!!replyMessageId, "대표에게 나중에 하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.3.1(재실측 문제 5): 끝난 지 얼마 안 된 요청을 다시 열어 덧붙였으면 그 말(notice)도 싣는다.
         return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${stageText(orch.store, request)}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
       }
-      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null, otherWork: a.user_quote ?? null, items: a.items });
+      const { request, created, replyMessageId, notice, held } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null, otherWork: a.user_quote ?? null, items: a.items });
       if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${stageText(orch.store, request)}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
+      if (held) return reply(`요청 #${request.id} 를 보류로 적었습니다. 지금은 하지 않고, 대표가 시작하라고 하면 resume 을 부르세요. ${answer(!!replyMessageId, "대표에게 나중에 하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
       // 0.3.1(C5): 대표에게 PM 의 저장된 이름('X 총괄')을 옮기지 않게 'PM' 이라고만 한다.
       // 0.3.1(재실측 문제 13): 되물음으로 끝난 앞 글을 근거에서 뺐으면 그 말(notice)도 싣는다.
       return reply(`요청 #${request.id} 를 PM에게 넘겼습니다(${stageText(orch.store, request)}). ${answer(!!replyMessageId, "기다리지 말고 대표에게 맡겼다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
@@ -1135,7 +1153,7 @@ const REQUESTS_CLOSED_MAX = 10;
 const BOARD_NEWS_MAX = 10;
 
 
-/** requests·board 의 요청 한 줄. 열린 요청은 지금까지, 끝난 요청은 끝날 때까지 걸린 시간. detail 이면 대표 원문·비서 메모까지. */
+/** requests·board 의 요청 한 줄. 열린 요청은 지금까지, 끝난 요청은 끝날 때까지 걸린 시간. detail 이면 대표 원문·비서 메모와 시킨 일마다의 상태까지. */
 function requestView(orch: ToolHost, r: OwnerRequest, now: number, detail = false) {
   const end = r.closedAt ? Date.parse(r.closedAt) : now;
   // 0.3.1(C5): 비서·PM 이 대표에게 옮기는 이름이라 PM 은 'PM' 이다(저장된 이름 'X 총괄' 이 아니라).
@@ -1147,7 +1165,7 @@ function requestView(orch: ToolHost, r: OwnerRequest, now: number, detail = fals
     members: r.links.map((l) => ({ name: l.memberName ?? l.memberId, delivered: l.delivered, ...(l.reportedKind ? { reported: l.reportedKind } : {}) })),
     ...(r.closeNote ? { closeNote: r.closeNote } : {}),
     sources: r.sourceMessageIds,
-    ...(detail ? { quote: r.quote, ...(r.note ? { memo: r.note } : {}) } : {}),
+    ...(detail ? { quote: r.quote, ...(r.note ? { memo: r.note } : {}), ...requestTaskView(orch.store, r) } : {}),
   };
 }
 
@@ -1346,12 +1364,15 @@ const ASK_CHECKS: Tool<any> = { ...TOOLS.ask, schema: (TOOLS.ask.schema as z.Zod
     option: oneLine(64).describe("고르면 바꾼 글을 받아들이는 선택지의 k"),
   })).max(10).optional().describe("지킬 글을 바꿔도 되는지 물을 때. 바꾼 글이 든 자료를 file_id 로 잇는다. 카드에는 서버가 대표 글과 바꾼 글을 붙이고, 대표가 그 선택지를 고르면 완료 때 되묻지 않는다"),
 }) };
+/** 0.5.1: 막힘이 어느 항목의 것인가. */
+const BLOCKED_ITEMS = z.array(text).max(60).optional();
 /** 0.3.5 자동 검사(깃발 checks)의 팀장 판: 완료 보고에 맡은 항목의 답(results)과 대표가 바꾸라고 한 말(owner_words). 직접 띄운 직원도 같다. */
 const WORKER_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   ask: ASK_CHECKS,
   post: tool(POST_DESCRIPTION, z.strictObject({
     ...POST_SHAPE,
     results: z.array(RESULT).max(60).optional().describe("[맡은 항목]의 답. 완료 보고 때 항목마다 하나씩. 아직 하는 중인 항목은 적지 않는다"),
+    blocked_items: BLOCKED_ITEMS.describe("막힘일 때만: [맡은 항목] 가운데 막힌 것의 번호(ri_…)"),
     owner_words: z.array(OWNER_WORDS).max(40).optional().describe("지킬 글과 다르다고 돌려받은 곳 가운데 대표가 바꾸라고 한 곳"),
   }).superRefine(postArgsCheck), runPost),
 };
@@ -1361,12 +1382,13 @@ const PM_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject({ ...TEAM_ASSIGN_PM_SHAPE, items: ITEMS_ARG }), runTeamAssignPm),
   team_resume: tool(TEAM_RESUME_DESCRIPTION, z.strictObject({ ...TEAM_RESUME_SHAPE, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamResume),
   team_add: tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, name: PM_LEAD_NAME, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd),
-  owner_notify: tool(OWNER_NOTIFY_DESCRIPTION, z.strictObject({ ...OWNER_NOTIFY_SHAPE, results: z.array(RESULT).max(60).optional().describe("네가 직접 확인한 항목의 답. 직원이 답한 것은 서버가 이미 안다") }), runOwnerNotify),
+  owner_notify: tool(OWNER_NOTIFY_DESCRIPTION, z.strictObject({ ...OWNER_NOTIFY_SHAPE, results: z.array(RESULT).max(60).optional().describe("네가 직접 확인한 항목의 답. 직원이 답한 것은 서버가 이미 안다"),
+    blocked_items: BLOCKED_ITEMS.describe("막힘일 때만: 막힌 항목의 번호(ri_…)") }), runOwnerNotify),
 };
 /** 0.3.5: 작업본을 켠 프로젝트의 PM 의 team_add 에 items 를 더한 것. */
 const TEAM_ADD_WORKSPACE_PM_CHECKS: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, name: PM_LEAD_NAME, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd);
 /** 0.3.5·0.4.0 에 더한 칸. 도구를 새 모양으로 받아 간 세션이 검사를 끈 뒤에 보내면 떼어 버린다(엄격한 스키마가 보고·지시를 통째로 거절하지 않게). */
-const CHECK_ARGS: Partial<Record<ToolName, readonly string[]>> = { post: ["results", "owner_words"], ask: ["owner_text"], team_assign: ["items"], team_add: ["items"], team_resume: ["items"], owner_notify: ["results"] };
+const CHECK_ARGS: Partial<Record<ToolName, readonly string[]>> = { post: ["results", "owner_words", "blocked_items"], ask: ["owner_text"], team_assign: ["items"], team_add: ["items"], team_resume: ["items"], owner_notify: ["results", "blocked_items"] };
 function withoutCheckArgs(member: Member, name: ToolName, args: Record<string, unknown>): Record<string, unknown> {
   const extra = member.kind === "worker" || member.kind === "conductor" ? CHECK_ARGS[name] : undefined;
   return extra?.some((key) => key in args) ? Object.fromEntries(Object.entries(args).filter(([key]) => !extra.includes(key))) : args;
@@ -1375,13 +1397,24 @@ function withoutCheckArgs(member: Member, name: ToolName, args: Record<string, u
 /**
  * 옛 도구를 든 팀장(배포 전에 뜬 세션)도 지시 글에서 '[맡은 항목] results 에 답한다'를 읽고, 자기 도구에 없는 칸을 지어 넣는다(대개 JSON 글자로).
  * 그 때문에 보고를 거절하지 않는다: 읽을 수 있으면 읽고, 모양이 틀리면 그 칸만 버리고 보고를 받는다.
+ * 0.5.1: blocked_items 는 새 도구를 든 세션도 번호 하나를 글자로 적는 때가 있어 누구에게서 와도 그렇게 읽는다.
  */
 function lenientCheckArgs(store: Store, member: Member, name: ToolName, schema: z.ZodType, args: Record<string, unknown>): Record<string, unknown> {
+  if (args.blocked_items !== undefined && name === (member.kind === "worker" ? "post" : "owner_notify")) {
+    const { blocked_items, ...others } = args, ids = blockedIds(blocked_items);
+    args = ids.length ? { ...others, blocked_items: ids } : others;
+  }
   const extra = member.kind === "worker" && name === "post" ? CHECK_ARGS.post!.filter((key) => key in args) : [];
   if (!extra.length || checksBook(store).hasCheckTools(member.id)) return args;
   const read = (value: unknown): unknown => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return value; } };
   const kept = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, extra.includes(key) ? read(value) : value]));
   return schema.safeParse(kept).success ? kept : withoutCheckArgs(member, name, args);
+}
+
+/** 막힌 항목의 번호들. 목록, JSON 글자, 'ri_1, ri_2' 를 읽는다. */
+function blockedIds(value: unknown): string[] {
+  if (typeof value === "string") { try { value = JSON.parse(value); } catch { value = String(value).split(/[\s,]+/); } }
+  return (Array.isArray(value) ? value : [value]).filter((id): id is string => typeof id === "string" && /^#?ri_/.test(id.trim())).slice(0, 60);
 }
 
 // ---- 0.4.0 새 기능이 더하는 칸과 도구 ----
@@ -1599,15 +1632,29 @@ function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   return (flags.pm ? PM_VARIANTS[name] : undefined) ?? TOOLS[name];
 }
 
-/** request 의 items 를 다듬는다(0.5.1): 모양이 틀렸다고 요청을 막지 않는다. 글자로 온 JSON 은 풀고, 읽을 수 있는 것만 남긴다. cancel 에는 쓰지 않는다. */
-export function looseRequestItems({ items: given, ...rest }: Record<string, unknown>): Record<string, unknown> {
+/**
+ * request 의 items 와 tasks 를 다듬는다(0.5.1): 모양이 틀렸다고 요청을 막지 않는다. 글자로 온 JSON 은 풀고, 읽을 수 있는 것만 남긴다. cancel 에는 items 를, hold·resume 말고는 tasks 를 쓰지 않는다.
+ * hold·resume 에서 고른 일은 버리지 않는다: 빈 tasks 는 요청 전체라는 뜻이라, 버리면 하나를 고른 말이 전부가 된다. 읽지 못한 것은 글자로 남겨 서버가 일의 목록을 돌려주게 한다.
+ */
+export function looseRequestItems({ items: given, tasks: chosen, ...rest }: Record<string, unknown>): Record<string, unknown> {
   const read = (value: unknown): unknown => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return null; } };
-  const list = rest.action === "cancel" ? null : read(given), said = (value: unknown) => typeof value === "string" && !!value.trim();
-  const items = (Array.isArray(list) ? list : []).flatMap((one: unknown) => {
-    const { text: name, quote } = (read(one) ?? {}) as { text?: unknown; quote?: unknown };
-    return said(name) && said(quote) ? [{ text: name, quote }] : [];
-  }).slice(0, REQUEST_TASKS_MAX);
-  return items.length ? { ...rest, items } : rest;
+  const list = rest.action === "cancel" ? null : read(given), said = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+  const later = (one: { later?: unknown }) => one.later === true || one.later === "true";
+  const asks = (Array.isArray(list) ? list : []).map((one: unknown) => ({ one, ask: (read(one) ?? {}) as { text?: unknown; quote?: unknown; later?: unknown } })), whole = (ask: { text?: unknown; quote?: unknown }) => said(ask.text) && said(ask.quote);
+  const items = asks.flatMap(({ ask }) => whole(ask) ? [{ text: ask.text, quote: ask.quote, ...(later(ask) ? { later: true } : {}) }] : []).slice(0, REQUEST_TASKS_MAX);
+  // 글자, {id}·{text}, 한 겹 더 싼 목록에서 고른 이름을 꺼낸다.
+  const names = (value: unknown): string[] => {
+    const inner = read(value), one = inner && typeof inner === "object" ? inner : value;
+    if (Array.isArray(one)) return one.flatMap(names);
+    if (one === null || one === undefined || typeof one === "string") return said(one) ? [one.trim()] : [];
+    const { id, text: name, name: other } = one as { id?: unknown; text?: unknown; name?: unknown };
+    return [[id, name, other].find(said)?.trim() ?? `읽지 못한 값 ${JSON.stringify(one).slice(0, 60)}`];
+  };
+  const hold = rest.action === "hold", resume = rest.action === "resume";
+  // hold 의 items 는 quote 까지 있어야 쓴다. 없는 것도 미루라고 고른 일이면 이름으로 남긴다. resume 의 items 는 모두 고른 일이다.
+  const wanted = resume ? asks.filter(({ ask }) => !later(ask)) : hold ? asks.filter(({ ask }) => !whole(ask) && (later(ask) || !asks.some(a => later(a.ask)))) : [];
+  const tasks = hold || resume ? [...new Set([...names(chosen), ...names(wanted.map(w => w.one)), ...(Array.isArray(list) ? [] : names(given))])].slice(0, REQUEST_PICKS_MAX) : [];
+  return { ...rest, ...(items.length ? { items } : {}), ...(tasks.length ? { tasks } : {}) };
 }
 
 /** 0.5.0: 칸이 많아 인자 이름을 짐작하기 쉬운 도구. 틀리면 맞는 모양을 함께 돌려준다(어느 칸이 틀렸는지만 알리면 다른 이름으로 다시 틀렸다). */

@@ -21,6 +21,7 @@ import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { itemAnswerFiles } from "../viewed-file.ts";
 import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
+import { heldAnswerLine } from "./request-hold.ts";
 import type { RelayedAnswer } from "./secretary.ts";
 import type { CheckItem } from "../checks/book.ts";
 import { provisionalBook, type ProvisionalAnswer } from "../provisional-book.ts";
@@ -394,6 +395,9 @@ export class OwnerFlows {
 
   /** 0.2.7 묶음 4(D3-4): 결재 답 전달 글. 대표가 붙인 첨부를 받는 팀장의 폴더로 이어 경로 줄을 붙인다(할 일 완료와 같은 모양). */
   answerText(decision: Decision, member: Member, at: string | null = decision.answeredAt): string {
+    return this.answerBody(decision, member, at) + heldAnswerLine(this.store, member, decision);
+  }
+  private answerBody(decision: Decision, member: Member, at: string | null): string {
     if (decision.items) return [formatItemsAnswer(decision, at, this.store.secretaryModeOn(member.projectId)), ...attachmentLines(this.attachmentsFor(member, [...decision.answerAttachments ?? [], ...itemAnswerFiles(this.store, decision)])), ...itemsChangeTail(decision, at)].join("\n");
     const text = formatAnswerFor(decision, this.attachmentsFor(member, decision.answerAttachments ?? []), this.store.secretaryModeOn(member.projectId));
     // 0.4.0: 반영 카드에 말이나 메모로 '반영하기'를 답하면 서버가 합치지 않고 이 답이 온다. 카드를 올릴 때 '누르면 서버가 반영한다'고 들은 PM 이 기다리지 않게 적는다.

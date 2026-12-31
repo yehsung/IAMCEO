@@ -24,7 +24,7 @@ describe("맡은 항목", () => {
   test("지시 끝에 [맡은 항목] 이 붙고, PM 의 답에는 맡긴 항목이 적힌다. items 가 없으면 PM 에게만 알리고 지시 글은 그대로다", async () => {
     const t = await working();
     const wire = t.runner.textsTo(t.worker.id).at(-1)!;
-    expect(wire).toContain(["[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다.",
+    expect(wire).toContain(["[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다. 막힘이면 blocked_items 에 막힌 항목 번호를 적는다.",
       `- ${t.speed.id} 속도 조절 — 대표 말: "${SPEED.quote}"`, `- ${t.move.id} 단추 왼쪽으로 — 대표 말: "${MOVE.quote}"`].join("\n"));
     expect(t.reply).toContain(`맡긴 항목: ${t.speed.id} 속도 조절, ${t.move.id} 단추 왼쪽으로`);
     expect(t.reply).not.toContain("아직 나누지 않은 말");

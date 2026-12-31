@@ -319,13 +319,21 @@ const sharedWith = (shared: readonly { id: string; summary: string }[]): string 
 export interface HandedTask { id: string; text: string }
 /** 한 줄에 옮기는, 목록에 없는 말의 수와 길이. */
 const MISSED_MAX = 5, MISSED_TEXT_MAX = 120;
+/** 대표가 나중에 하라고 한 일(4-3). whole 이면 이 글로 지금 할 일이 하나도 없다. id 가 없으면 일을 나눠 적지 않는 프로젝트다. */
+export interface LaterTasks { tasks: readonly { id?: string; text: string }[]; whole: boolean }
+const NO_LATER: LaterTasks = { tasks: [], whole: false };
+const taskLine = (task: { id?: string; text: string }): string => `- ${task.id ? `${task.id} ` : ""}${quotedInline(task.text)}`;
 /** PM 이 맡길 때 고를 일의 목록. 나눈 것이 없으면 줄이 없다. missed 는 대표가 시켰지만 이 목록에 들지 않은 말이다(다 나뉘었으면 줄이 없다). */
-const taskLines = (tasks: readonly HandedTask[], missed: readonly string[]): string[] => tasks.length ? ['시킨 일(비서가 나눔). 맡길 때 items 에 {"item":"ri_…"} 로 고른다. 잘못 나뉜 것만 quote·text 로 다시 나눈다:', ...tasks.map(t => `- ${t.id} ${quotedInline(t.text)}`),
-  ...(missed.length ? [`이 목록에 없는 말(시킨 일이면 나눠 맡긴다): ${missed.slice(0, MISSED_MAX).map(w => `"${quotedInline(Array.from(w).length > MISSED_TEXT_MAX ? `${Array.from(w).slice(0, MISSED_TEXT_MAX).join("")}…` : w)}"`).join(", ")}${missed.length > MISSED_MAX ? ` 외 ${missed.length - MISSED_MAX}` : ""}`] : [])] : [];
+const taskLines = (tasks: readonly HandedTask[], missed: readonly string[], later: LaterTasks): string[] => [
+  ...(tasks.length ? ['시킨 일(비서가 나눔). 맡길 때 items 에 {"item":"ri_…"} 로 고른다. 잘못 나뉜 것만 quote·text 로 다시 나눈다:', ...tasks.map(taskLine)] : []),
+  ...(missed.length && (tasks.length || later.tasks.length) ? [`이 목록에 없는 말(시킨 일이면 나눠 맡긴다): ${missed.slice(0, MISSED_MAX).map(w => `"${quotedInline(Array.from(w).length > MISSED_TEXT_MAX ? `${Array.from(w).slice(0, MISSED_TEXT_MAX).join("")}…` : w)}"`).join(", ")}${missed.length > MISSED_MAX ? ` 외 ${missed.length - MISSED_MAX}` : ""}`] : []),
+  ...(later.tasks.length ? ["나중에 할 일(맡기지 않는다. 다시 시작하라는 글이 오면 맡긴다):", ...later.tasks.map(taskLine)] : []),
+];
+const LATER_TODO = "할 일: 대표가 나중에 하기로 한 일입니다. 맡기지 말고 다시 시작하라는 글을 기다리세요";
 /** 요청·덧붙임 글에 실은 일의 id(taskLines). 대표 원문에도 비슷한 줄이 있을 수 있어, 쓰는 쪽이 장부에서 그 요청의 것인지 다시 본다. */
 export const handedTaskIds = (text: string): string[] => [...text.matchAll(/^- (ri_\S+) /gm)].map(m => m[1]!);
 export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false,
-  ownerToldDirectly = false, serverDid: string | null = null, shared: readonly { id: string; summary: string }[] = [], tasks: readonly HandedTask[] = [], missed: readonly string[] = []): string {
+  ownerToldDirectly = false, serverDid: string | null = null, shared: readonly { id: string; summary: string }[] = [], tasks: readonly HandedTask[] = [], missed: readonly string[] = [], later: LaterTasks = NO_LATER): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
@@ -340,11 +348,11 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   // 0.3.1(T07): 취소에서 서버가 이미 한 일(지시 거두기·하던 턴 멈춤·결재 닫기). PM 이 같은 일을 다시 하지 않게 '할 일' 앞에 둔다.
   if (cancel && serverDid) lines.push(serverDid);
   if (shared.length) lines.push(`${sharedWith(shared)}. 이 요청으로는 할 일에 적은 것만 맡기세요`);
-  lines.push(...taskLines(tasks, missed));
+  lines.push(...taskLines(tasks, missed, later));
   // 0.3.1(문제 7): 취소한 요청의 일은 새로 맡기지 않는다(request_id 를 빼고 다시 맡겨 살리지 않게). 정리·되돌리기만 '정리:' 머리와 같은 request_id 로 맡긴다.
   lines.push(cancel
     ? `할 일: 요청 #${id} 취소(${head}). 이 요청으로 맡긴 일이 있으면 멈추게 하고, 정리한 결과를 owner_notify(알림, request_id)로 남기세요. 이 요청의 일은 새로 맡기지 않습니다(request_id 를 빼고 다시 맡기지도 않습니다). 취소한 일의 정리·되돌리기 지시만 할 일을 '${CLEANUP_PREFIX}'로 시작해 같은 request_id 로 맡기세요`
-    : `할 일: ${head}`);
+    : later.whole ? LATER_TODO : `할 일: ${head}`);
   return lines.join("\n");
 }
 
@@ -355,10 +363,12 @@ export const REQUEST_AMEND_HEAD = /^\[비서 요청 덧붙임 #(\S+?)\]/;
 /** 0.4.0: 덧붙인 일만 취소한 글의 머리(formatRequestAmendCancel). 위 덧붙임 머리에는 맞지 않는다. */
 export const REQUEST_AMEND_CANCEL_HEAD = /^\[비서 요청 덧붙임 #(\S+?) 취소\]/;
 /**
- * 0.3.1(문제 3): 요청·덧붙임·취소 글의 첫 줄 전부. [1] 덧붙임이면 '덧붙임 ', [2] 요청 id, [3] 취소면 ' 취소', [4] 요청 요약(formatRequest·formatRequestAmend 의 head).
+ * 0.3.1(문제 3): 요청·덧붙임·취소 글의 첫 줄 전부. [1] 덧붙임이면 '덧붙임 ', [2] 요청 id, [3] ' 취소'·' 보류'·' 다시 시작'(그 글일 때만), [4] 요청 요약(formatRequest·formatRequestAmend 의 head).
  * 비서 턴의 배정 확인(Store.noteDelegation)이 '할 일:' 줄(PM 에게 주는 지시문) 대신 이 요약과 종류로 대표 칸의 확인 글을 쓴다.
  */
-export const REQUEST_ACK_HEAD = /^\[비서 요청 (덧붙임 )?#(\S+?)( 취소)?\] ?(.*)$/;
+export const REQUEST_ACK_HEAD = /^\[비서 요청 (덧붙임 )?#(\S+?)( 취소| 보류| 다시 시작)?\] ?(.*)$/;
+/** 0.5.1: 시킨 일을 나중으로 미루거나 다시 시작하라는 글의 머리. [1] 요청 id, [2] '보류' 나 '다시 시작'. */
+export const REQUEST_HOLD_HEAD = /^\[비서 요청 #(\S+?) (보류|다시 시작)\]/;
 
 /**
  * 0.3.1(C2, ux-design R8): 비서가 진행 중인 요청에 대표가 덧붙인 조건을 PM 에게 넘기는 글(kind request). 새 요청이 아니다.
@@ -366,7 +376,7 @@ export const REQUEST_ACK_HEAD = /^\[비서 요청 (덧붙임 )?#(\S+?)( 취소)?
  * shared 는 같은 대표 글이 함께 실린 다른 열린 요청이다(한 글로 두 요청을 함께 손봤다).
  */
 export function formatRequestAmend(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], reopenedFrom: string | null = null,
-  shared: readonly { id: string; summary: string }[] = [], tasks: readonly HandedTask[] = [], missed: readonly string[] = []): string {
+  shared: readonly { id: string; summary: string }[] = [], tasks: readonly HandedTask[] = [], missed: readonly string[] = [], later: LaterTasks = NO_LATER): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 덧붙임 #${id}] ${head}`];
   for (const source of sources) {
@@ -378,8 +388,8 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
   if (shared.length) lines.push(`${sharedWith(shared)}. 이 요청에는 비서 메모에 적은 것만 반영하세요`);
   // 0.3.1(문제 5): 끝난 지 몇 분 안의 요청에 덧붙였다. 서버가 그 요청을 다시 열었다(끝 알림 뒤 새로 시작하는 일이 아니라 같은 일의 조건이 바뀐 것).
   if (reopenedFrom) lines.push(`이 요청은 ${clockTime(reopenedFrom)}에 끝났다고 알렸지만 대표가 곧바로 조건을 덧붙여 서버가 다시 열었습니다. 반영한 뒤 다시 owner_notify(완료, request_id)로 알리세요`);
-  lines.push(...taskLines(tasks, missed));
-  lines.push(`할 일: 요청 #${id}(${head})에 대표가 덧붙인 조건. 새로 시작하지 말고, 이 요청을 맡은 팀장에게 보충 지시(team_assign, 같은 request_id, 위 대표 원문을 user_quote 로)로 반영하세요. 아직 안 나간 지시가 있으면 거두고 합쳐 다시 맡기세요`);
+  lines.push(...taskLines(tasks, missed, later));
+  lines.push(later.whole ? LATER_TODO : `할 일: 요청 #${id}(${head})에 대표가 덧붙인 조건. 새로 시작하지 말고, 이 요청을 맡은 팀장에게 보충 지시(team_assign, 같은 request_id, 위 대표 원문을 user_quote 로)로 반영하세요. 아직 안 나간 지시가 있으면 거두고 합쳐 다시 맡기세요`);
   return lines.join("\n");
 }
 
@@ -400,6 +410,27 @@ export function formatRequestAmendCancel(id: string, summary: string, sources: r
   lines.push(`할 일: 요청 #${id}(${head})에서 위 '하지 않을 덧붙임'만 하지 않습니다. 앞서 끝난 일은 되돌리지 말고 그대로 두세요. 하지 않을 덧붙임은 새로 맡기지 않습니다. ${kept.length ? "'그대로 할 덧붙임'은 이어서 하세요(이 글 때문에 하던 턴이 멈췄으면 다시 시작하세요). " : ""}${more
     ? "완료(owner_notify, request_id)는 남은 덧붙임까지 한 뒤에 알리세요" : "앞서 끝난 일의 정리가 남았으면 마치고 owner_notify(완료, request_id)로 알리세요"}`);
   return lines.join("\n");
+}
+
+/** 0.5.1: 보류·다시 시작 글의 앞부분(머리, 대표 원문, 비서 메모, 일의 목록). tasks 가 비면 요청째다. */
+function holdLines(word: "보류" | "다시 시작", id: string, summary: string, sources: readonly RequestSource[], note: string | null, title: string, tasks: readonly HandedTask[]): string[] {
+  const lines = [`[비서 요청 #${id} ${word}] ${normalizeSpace(summary)}`];
+  for (const source of sources) lines.push(`${requestLabel(source)}: ${requestWords(source)}`, `#${source.id}${source.at ? ` ${source.at}` : ""}`, ...requestLimits(source));
+  if (note?.trim()) lines.push(quoteBlock(note));
+  lines.push(title, ...(tasks.length ? tasks.map(taskLine) : ["- 이 요청 전체"]));
+  return lines;
+}
+/** 0.5.1: 대표가 일을 나중으로 미뤘다. withdrawn 은 서버가 거둔 지시 수, doers 는 이미 하고 있는 팀장, whole 이면 이 요청에 남는 일이 없다. */
+export function formatRequestHold(id: string, summary: string, sources: readonly RequestSource[], note: string | null, tasks: readonly HandedTask[], did: { withdrawn: number; doers: readonly string[]; whole: boolean }): string {
+  return [...holdLines("보류", id, summary, sources, note, "보류한 일(맡기지 않는다):", tasks),
+    ...(did.withdrawn ? [`서버가 아직 안 나간 지시 ${did.withdrawn}건을 거뒀습니다.`] : []),
+    `할 일: 위 일을 새로 맡기지 마세요. 이미 하고 있는 팀장이 있으면${did.doers.length ? `(${did.doers.join(", ")})` : ""} '${CLEANUP_PREFIX}'로 시작하는 지시로, 깨지지 않는 데까지만 하고 멈춘 뒤 어디까지 했는지 post(알림)로 남기게 하세요. 되돌리거나 지우지 않습니다. ${did.whole ? "" : "나머지 일은 그대로 합니다. "}다시 시작하라는 글이 올 때까지 기다리고, 대표에게 따로 알리지 않아도 됩니다`].join("\n");
+}
+/** 0.5.1: 대표가 미룬(또는 막힌) 일을 다시 시작하라고 했다. served 는 서버가 적어 둔 기다림을 풀어 스스로 시작시키는 것, done 이면 고른 일이 모두 그것이라 PM 이 맡길 것이 없다. */
+export function formatRequestResume(id: string, summary: string, sources: readonly RequestSource[], note: string | null, tasks: readonly HandedTask[], served: readonly string[], done: boolean): string {
+  return [...holdLines("다시 시작", id, summary, sources, note, "다시 시작할 일:", tasks), ...served,
+    done ? "할 일: 대표가 다시 시작하라고 해 서버가 이미 이어서 시켰습니다. 다시 맡기지 말고 결과 보고를 기다리세요"
+      : `할 일: 대표가 다시 시작하라고 했습니다. 같은 request_id ${tasks.length ? "와 위 item 으로" : "로"} 맡기세요. ${served.length ? "서버가 시작시키는 일은 빼세요. " : ""}앞서 하던 팀장이 있으면 그 팀장에게 이어서 맡기세요`].join("\n");
 }
 
 /**

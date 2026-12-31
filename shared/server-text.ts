@@ -118,6 +118,9 @@ export const SERVER_TEXTS = {
   "chat.request_amend_handed": { ko: "「{summary}」에 추가한 조건을 {name}에게 전했어요", en: "Passed your added condition for “{summary}” to {name}" },
   "chat.request_amend_cancel_handed": { ko: "「{summary}」에 추가했다가 취소한 일은 하지 않도록 {name}에게 전했어요. 앞서 끝난 일은 그대로 있어요", en: "Told {name} not to do what you added to “{summary}” and then canceled. The work already finished stays as is" },
   "chat.request_cancel_handed": { ko: "「{summary}」 취소를 {name}에게 전했어요", en: "Passed your cancellation of “{summary}” to {name}" },
+  // 0.5.1: 시킨 일을 나중으로 미루거나 다시 시작하라고 PM 에게 넘긴 턴의 확인 글. summary 는 요청 요약이다.
+  "chat.request_hold_handed": { ko: "「{summary}」에서 말씀하신 일을 보류하도록 {name}에게 전했어요", en: "Told {name} to put that work in “{summary}” on hold" },
+  "chat.request_resume_handed": { ko: "「{summary}」에서 말씀하신 일을 다시 시작하도록 {name}에게 전했어요", en: "Told {name} to resume that work in “{summary}”" },
   // 0.3.0 비서 모드: 팀 소식 칸의 요청 기록 글(쓴 이는 비서).
   // 0.3.1(C5): 대표가 보는 글에서 요청 번호를 뺐다. 값 id 는 그대로 싣는다(앱이 그 글을 요청판의 줄과 잇는다. 문장에는 쓰지 않는다).
   // 0.3.0 서버가 남긴 글('요청 #rq_…: …')은 이 틀로 다시 그리면 달라 코드 없이 문장 그대로 간다(서버의 코드 확인 규칙).
@@ -131,6 +134,11 @@ export const SERVER_TEXTS = {
   "chat.request_amend_cancel_record.title": { ko: "비서 요청 덧붙임 취소", en: "Assistant request update canceled" },
   "chat.request_amend_record": { ko: "요청 내용 추가: {summary}", en: "Request updated: {summary}" },
   "chat.request_amend_record.title": { ko: "비서 요청 덧붙임", en: "Assistant request updated" },
+  // 0.5.1: summary 는 미룬(다시 시작한) 일의 이름이다. 요청 전체면 요청 요약이다.
+  "chat.request_hold_record": { ko: "보류: {summary}", en: "On hold: {summary}" },
+  "chat.request_hold_record.title": { ko: "비서 요청 보류", en: "Assistant request on hold" },
+  "chat.request_resume_record": { ko: "다시 시작: {summary}", en: "Resumed: {summary}" },
+  "chat.request_resume_record.title": { ko: "비서 요청 다시 시작", en: "Assistant request resumed" },
   // 0.3.1(T11): 비서 턴이 대표에게 답하기 전에 오류로 끝났고 서버가 같은 글을 한 번 다시 넣어도 또 멈췄다. 오류 원문은 비서 활동에만 남는다.
   "chat.secretary_choices_fallback": { ko: "고를 것: {choices}", en: "Options: {choices}" },
   // ---- 0.4.0 먼저 제안하기(server/suggestions.ts): 서버가 비서 이름으로 남기는 물음과 버튼. title 은 요청 요약이나 대표 글이라 작은따옴표 바로 뒤에 조사를 붙이지 않는다 ----

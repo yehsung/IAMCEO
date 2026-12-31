@@ -501,7 +501,7 @@ describe("T5 말이 들어오는 자리(실제 흐름)", () => {
     t.orch.answerDecision(decision.id, { choice: "a", note: "제목 글자도 함께 키워 줘" });
     const [item] = memos(t, decision.id);
     expect(item).toMatchObject({ requestId: t.request.id, whole: true, state: "open" });
-    expect(answerOf(t, decision.id).text).toEndWith(`[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다.\n- ${item!.id} 통째 — 대표 말: "제목 글자도 함께 키워 줘"`);
+    expect(answerOf(t, decision.id).text).toEndWith(`[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다. 막힘이면 blocked_items 에 막힌 항목 번호를 적는다.\n- ${item!.id} 통째 — 대표 말: "제목 글자도 함께 키워 줘"`);
     expect(t.book.links(item!.id)).toMatchObject([{ memberId: t.worker.id, deliveryId: answerOf(t, decision.id).id }]);
   }, SLOW);
 

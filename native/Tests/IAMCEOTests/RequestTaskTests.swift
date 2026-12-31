@@ -63,7 +63,7 @@ final class RequestTaskTests: XCTestCase {
         XCTAssertEqual(tasks[2].hold?.by, .owner); XCTAssertEqual(tasks[3].hold?.by, .wait, "모르는 까닭은 기다림이다")
         XCTAssertEqual(tasks[3].step, .unknown); XCTAssertEqual(tasks[4].step, .unknown); XCTAssertEqual(tasks[4].state, .unknown); XCTAssertTrue(tasks[4].cancelled)
         XCTAssertEqual(value.looseBlocks.first?.taskIds, ["ri_3", "ri_4"])
-        let single = try decode(OwnerRequest.self, #"{"id":"rq_b2","stage":"in_progress","askedAt":"2026-12-31T01:10:00.000Z","hold":{"by":"after","after":"포장 화면","since":"2026-12-31T01:22:00.000Z"},"looseBlocks":[{"why":"x","at":"y"}]}"#)
+        let single = try decode(OwnerRequest.self, #"{"id":"rq_b2","stage":"in_progress","summary":"포장 안내","askedAt":"2026-12-31T01:10:00.000Z","hold":{"by":"after","after":"포장 화면","since":"2026-12-31T01:22:00.000Z"},"looseBlocks":[{"why":"x","at":"y"}]}"#)
         XCTAssertEqual(single.hold?.after, "포장 화면"); XCTAssertEqual(single.askedAt, "2026-12-31T01:10:00.000Z"); XCTAssertEqual(single.looseBlocks, [])
         let summary = try decode(OwnerRequestSummary.self, #"{"open":1,"blocked":0,"lines":{"blocked":1,"going":2,"held":3}}"#)
         XCTAssertEqual(summary.lines, Lines(blocked: 1, going: 2, held: 3)); XCTAssertEqual(summary.blockedLines, 1)

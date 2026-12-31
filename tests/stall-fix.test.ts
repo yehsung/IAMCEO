@@ -188,7 +188,8 @@ test("stall: 900 messages/deliveries, busy core output and three realtime client
     expect(perSecond).toBeLessThanOrEqual(16);
     expect(stats(spans.notices.map(v => v.queries)).max).toBeLessThan(150);
     expect(stats(spans.state.map(v => v.queries)).max).toBeLessThan(150);
-    expect(stats(spans.onTick.map(v => v.queries)).max).toBeLessThan(200);
+    // 30초마다 한 번 도는 일이다. 0.5.1 에서 보류가 저절로 풀렸는지 보는 조회(열린 요청 목록) 하나가 늘어 딱 200이 됐다.
+    expect(stats(spans.onTick.map(v => v.queries)).max).toBeLessThan(205);
     // Project summaries need only attention counts, even with a large queue.
     expect(stats(spans.summaries.map(v => v.rows)).max).toBeLessThan(50);
   } finally {

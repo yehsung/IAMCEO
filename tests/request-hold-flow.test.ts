@@ -233,6 +233,19 @@ describe("아직 안 나간 지시", () => {
   }, SLOW);
 });
 
+describe("거둔 지시", () => {
+  test("PM 이 안 나간 지시를 거두면 그 팀장의 답을 기다리지 않는다: 다른 팀장이 끝내면 끝난 일이다", async () => {
+    const { t, id, color, other } = await three();
+    await assigned(t, { text: "다른 일" });
+    await ok(give(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] }));
+    const waiting = t.store.listPending(t.worker.id).find(d => d.kind === "instruction")!;
+    await ok(t.call(t.pm, "withdraw", { deliveryId: waiting.id }));
+    await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] }, other);
+    await report(t, other, [{ item: color, state: "done", note: "바꿨습니다" }]);
+    expect(where(t, id)).toEqual(["done", "open", "open"]);
+  }, SLOW);
+});
+
 describe("미룬 일이 남은 완료", () => {
   const doneOne = async (t: Checks, id: string, item: string) => { await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item }] }); await report(t, t.worker, [{ item, state: "done", note: "바꿨습니다" }]); };
   const BOTH = "로그인 단추 색을 바꿔 줘. 그리고 안내 메일을 보내 줘";

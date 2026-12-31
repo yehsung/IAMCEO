@@ -6,7 +6,7 @@ import type { Delivery, Member, Message, OwnerRequest, RequestBlock, RequestHold
 import { type CheckItem, checksBook } from "../checks/book.ts";
 import { askPieces, sameTask, wantsAnswer } from "../checks/pieces.ts";
 import { nowIso } from "../db.ts";
-import { CLEANUP_PREFIX, type HandedTask, isCleanupTask, normalizeSpace, REQUEST_HEAD, REQUEST_HOLD_HEAD } from "../delivery-text.ts";
+import { CLEANUP_PREFIX, type HandedTask, isCleanupTask, normalizeSpace, REQUEST_HOLD_HEAD } from "../delivery-text.ts";
 import { endBlocks, endHolds, endRequestBlocks, heldAmong, type HeldWork, holdWork, isMarked, liveBlocks, liveHolds, resumedTimes } from "../request-holds.ts";
 import { josa } from "../roles.ts";
 import { stampText } from "../schedule-time.ts";
@@ -16,7 +16,7 @@ import { ApiError, type Store } from "../store.ts";
 import { chainDeliveryIds, executionAt } from "../turn-chain.ts";
 import { findWaits, type MemberWait, pullWait } from "../wait-book.ts";
 import { checkModes, type DraftTask, ensureSources, type ItemPlan, draftLoose, noteDrafts, planDrafts, planItems, type RequestedTask, singleAsk } from "./checks.ts";
-import { boardReader, itemsLeft, namedItems, requestHeld, turnReader, withTasks } from "./request-tasks.ts";
+import { itemsLeft, namedItems, requestHeld, turnReader, withTasks } from "./request-tasks.ts";
 import { noteInstructionWithdrawn, openTurnRequests } from "./secretary.ts";
 
 /** 보류 이유의 길이. */

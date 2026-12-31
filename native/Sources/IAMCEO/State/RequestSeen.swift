@@ -21,13 +21,17 @@ enum RequestSeen {
 
     /// 목록을 열 때 쓸 기록. 기록이 없으면 지금 끝나 있는 일을 모두 본 것으로 치고, 일의 id 를 적기 전의 기록이면 여럿 시킨 요청에서 끝나 있는 일만 더한다.
     /// `holds`: 일마다의 상태를 싣는 서버(capabilities.requestHolds)의 목록. 옛 서버의 목록에서 표시를 남기면 서버를 올린 날 한꺼번에 새 결과로 뜬다.
-    static func opening(_ known: Set<String>?, lines: [RequestBoardLine], holds: Bool) -> Set<String> {
+    /// 서버를 옛 판으로 되돌렸으면(false 인데 표시가 있다) 반대로 한다: 기록에는 일의 id 만 있고 목록은 요청의 id 라서, 끝나 있는 줄을 모두 본 것으로 더하고 표시를 뺀다. 서버의 기능을 아직 모르면 nil 이고 기록을 그대로 쓴다.
+    static func opening(_ known: Set<String>?, lines: [RequestBoardLine], holds: Bool?) -> Set<String> {
         var ids = known ?? ended(lines)
-        guard holds, !ids.contains(tasksMark) else { return ids }
+        guard needsOpening(ids, holds: holds) else { return ids }
+        guard holds == true else { return ids.union(ended(lines)).subtracting([tasksMark]) }
         ids.formUnion(ended(lines.filter(\.isPart)))
         ids.insert(tasksMark)
         return ids
     }
+    /// 기록이 이 서버의 꼴이 아니다.
+    static func needsOpening(_ ids: Set<String>, holds: Bool?) -> Bool { holds.map { $0 != ids.contains(tasksMark) } ?? false }
     /// 닫을 때 남길 기록: 지금 끝나 있는 일. 목록에서 밀려난 것은 빠지고 표시는 남는다.
     static func closing(_ ended: Set<String>, seen: Set<String>) -> Set<String> { seen.contains(tasksMark) ? ended.union([tasksMark]) : ended }
     /// 새 결과와 끝난 일에 있는 줄. 열린 요청의 못 한 일은 막힘에 있어 들지 않는다.

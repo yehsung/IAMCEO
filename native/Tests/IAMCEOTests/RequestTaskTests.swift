@@ -161,6 +161,10 @@ final class RequestTaskTests: XCTestCase {
         XCTAssertEqual(ids(rest, .going), ["rq:rest"]); XCTAssertEqual(RequestTaskText.note(rest[0]), "더 확인할 말이 남았어요"); XCTAssertEqual(RequestTasksAhead(rest, crew: [:])?.left, 1)
         XCTAssertEqual(ids(lines([request(done + [task(3)], rest: 1)]), .going), ["ri3"]); XCTAssertEqual(ids(lines([request(done, stage: .done, rest: 1)]), .going), [])
         XCTAssertEqual(RequestTasksAhead(lines([request(done)]), crew: [:])?.left, 0)
+        // 남은 일을 모두 미뤘어도 나누지 않은 말은 진행 중에 있다. 머리 글·잠금 화면이 하나로 센다.
+        let put = lines([request([task(1, .done), held(2)], rest: 1)])
+        XCTAssertEqual(ids(put, .going), ["rq:rest"]); XCTAssertEqual(ids(put, .held), ["ri2"]); XCTAssertEqual(RequestTasksAhead(put, crew: [:], holds: true)?.left, 1)
+        XCTAssertEqual(ids(lines([request([held(1), blocked(2)], rest: 1)]), .going), [], "막힌 일은 남은 일이다")
     }
 
     // MARK: 막힘
@@ -220,6 +224,18 @@ final class RequestTaskTests: XCTestCase {
         let ahead = RequestTasksAhead([line], crew: [:], holds: true)
         XCTAssertEqual(ahead?.left, 0)
         XCTAssertEqual(SecretaryStatus.resolve(requests: OwnerRequestSummary(open: 1, blocked: 1, lines: Lines(held: 1)), tasks: ahead).text, "쉬는 중", "보류뿐이면 할 일이 없다")
+        // 맡은 팀장이 아직 그 일을 하고 있으면 그렇다고 말한다. 이미 보고했거나, 받지 않았거나, 다른 일도 들고 있으면 말하지 않는다.
+        let still = "명절 지나고 · 아직 하던 일이 안 멈췄어요 · 가 담당", put = "명절 지나고 · 나중에 하기로 했어요", crew = ["a": "가 담당"]
+        func note(_ others: [OwnerRequest] = [], _ change: (inout OwnerRequest) -> Void = { _ in }) -> String? {
+            var one = value; change(&one)
+            return lines([one] + others, crew: crew).first { $0.id == "rq" }.map { RequestTaskText.note($0) }
+        }
+        XCTAssertEqual(note(), still); XCTAssertEqual(note { $0.links.append($0.links[0]) }, still, "지시가 둘이어도 이름은 하나")
+        XCTAssertEqual(note { $0.links[0].reportedKind = "완료" }, put); XCTAssertEqual(note { $0.links[0].delivered = false }, put)
+        XCTAssertEqual(note([request(nil, id: "other", links: ["a"])]), put)
+        XCTAssertEqual(note { $0.hold?.by = .wait }, "명절 지나고 · 기다리는 중", "기다리는 일의 팀장이 일하면 다른 일이다")
+        XCTAssertEqual(line.steady(["가 담당"]).doers, ["가 담당"], "턴 사이에 잠깐 쉬어도 글이 들썩이지 않는다")
+        XCTAssertEqual(RequestTasksAhead(lines([value], crew: crew), crew: crew, holds: true)?.solo, [], "보류한 일을 지금 하는 일로 세지 않는다")
         // 다시 시작하면 진행 중이고, 시간은 그때부터다.
         value.hold = nil; value.stage = .accepted; value.askedAt = at(2)
         let again = try XCTUnwrap(lines([value]).first)
@@ -249,6 +265,20 @@ final class RequestTaskTests: XCTestCase {
         // 표시가 있으면 그대로 쓰고, 닫을 때도 남긴다.
         XCTAssertEqual(RequestSeen.opening([RequestSeen.tasksMark], lines: all, holds: true), [RequestSeen.tasksMark])
         XCTAssertEqual(RequestSeen.closing(["ri1"], seen: [RequestSeen.tasksMark, "gone"]), ["ri1", RequestSeen.tasksMark]); XCTAssertEqual(RequestSeen.closing(["single"], seen: []), ["single"])
+    }
+
+    /// 서버를 옛 판으로 되돌리면 줄의 id 가 요청의 id 다. 이미 본 결과가 한꺼번에 뜨지 않는다.
+    func testGoingBackToAnOldServerDoesNotFloodNewResults() {
+        let old = [request(nil, id: "one", stage: .done), request(nil, id: "two", stage: .done)], kept: Set<String> = ["ri1", "ri2", RequestSeen.tasksMark]
+        let back = RequestSeen.opening(kept, lines: lines(old), holds: false)
+        XCTAssertEqual(back, ["one", "two", "ri1", "ri2"]); XCTAssertEqual(ids(lines(old, seen: back), .fresh), [])
+        XCTAssertFalse(RequestSeen.needsOpening(back, holds: false), "한 번만 한다")
+        XCTAssertEqual(ids(lines(old + [request(nil, id: "three", stage: .done)], seen: back), .fresh), ["three"], "그 뒤에 끝난 일은 새 결과다")
+        // 다시 새 서버가 되면 처음 한 번의 규칙이 막아 준다.
+        let again = [request([task(1, .done), task(2, .done)], id: "one", stage: .done)]
+        XCTAssertEqual(ids(lines(again, seen: RequestSeen.opening(RequestSeen.closing(["one", "two"], seen: back), lines: lines(again), holds: true)), .fresh), [])
+        // 서버의 기능을 아직 모르면 기록을 바꾸지 않는다.
+        XCTAssertEqual(RequestSeen.opening(kept, lines: lines(old), holds: nil), kept); XCTAssertFalse(RequestSeen.needsOpening(kept, holds: nil)); XCTAssertFalse(RequestSeen.needsOpening(["one"], holds: nil))
     }
 
     func testACanceledRequestKeepsWhatWasDone() {
@@ -300,6 +330,18 @@ final class RequestTaskTests: XCTestCase {
         let tasks = [task(1, .notDone) { $0.why = "계정이 없어요" }, task(2), task(3, .done)], merged = result.adding(tasks)
         XCTAssertEqual(merged.items.map(\.id), ["ri1", "ri2", "ri3"]); XCTAssertEqual(merged.items[0].state, .notDone); XCTAssertEqual(merged.items[0].note, "계정이 없어요"); XCTAssertEqual(merged.items[1].quote, "둘째를 해 줘")
         XCTAssertEqual(result.adding([]), result); XCTAssertEqual(result.adding(Array(tasks.dropFirst())), result, "다 있으면 받은 그대로")
+    }
+
+    /// 못 한 채 미룬 일은 펼친 목록에서도 '보류'다. 줄에서 잘린 까닭은 전문이 펼친 안에 있다.
+    func testTheOpenedListAgreesWithTheRowAndKeepsTheFullReason() {
+        let put = task(1, .notDone) { $0.hold = RequestHold(by: .owner, blocked: RequestBlock(why: "계정이 없어요")) }, failed = task(2, .notDone) { $0.why = "사진이 없어요" }
+        let all = lines([request([put, failed, task(3)])]), item = { (n: Int, state: RequestItemState) in RequestItem(id: "ri\(n)", text: "일 \(n)", state: state) }
+        XCTAssertEqual(RequestItemsContent.open(item(1, .notDone), in: all).map(RequestTaskText.state), "보류"); XCTAssertNil(RequestItemsContent.open(item(2, .notDone), in: all)); XCTAssertEqual(RequestItemsContent.open(item(3, .open), in: all)?.id, "ri3")
+        XCTAssertNil(RequestItemsContent.open(item(1, .done), in: all), "그사이 끝났으면 끝난 것이다")
+        let long = String(repeating: "긴 까닭\n", count: 30), cut = String(plainOneLine(long).prefix(79)) + "…"
+        func full(_ note: String, _ shown: String?) -> String? { RequestItemsText.fullWhy(RequestItem(id: "x", text: "일", state: .notDone, note: note), shown: shown) }
+        XCTAssertEqual(full(long, cut), long.trimmingCharacters(in: .whitespacesAndNewlines)); XCTAssertNil(full("사진이\n없어요", "사진이 없어요"), "줄에 다 보였으면 되풀이하지 않는다"); XCTAssertEqual(full("사진이 없어요", nil), "사진이 없어요")
+        XCTAssertNil(RequestItemsText.fullWhy(RequestItem(id: "x", text: "일", state: .done, note: "다 했어요"), shown: nil))
     }
 
     /// 직원이 턴 사이에 잠깐 쉴 때 둘째 줄이 바뀌었다 돌아오지 않는다. 끝남과 막힘은 바로 보인다.
@@ -354,6 +396,10 @@ final class RequestTaskTests: XCTestCase {
     }
 
     func testNobodyIsSaidToWorkOnAnUntouchedTask() {
+        // 막혔다고 한 일을 든 팀장이 아직 돌고 있다. 잠금 화면처럼 그 일의 이름을 보이고 나머지를 센다.
+        var stuck = blocked(1); stuck.doing = [.init(id: "b", name: "")]
+        let holding = status([request([stuck, task(2)])], [worker("b", now: "까닭을 적는 중")], holds: true)
+        XCTAssertEqual(holding.text, "일 1"); XCTAssertEqual(holding.others, 1)
         // PM 만 살피는 중: 글은 PM 이 적은 것, 수는 남은 일 전부.
         let looking = status([request([task(1), task(2), task(3)])], [worker("pm", now: "누구에게 맡길지 정하는 중")])
         XCTAssertEqual(looking.text, "누구에게 맡길지 정하는 중"); XCTAssertEqual(looking.others, 3)

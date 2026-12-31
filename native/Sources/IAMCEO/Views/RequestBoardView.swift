@@ -392,10 +392,10 @@ struct RequestBoardList: View {
         guard let project = store.selectedProjectID, panel.showsList(for: store.api, projectID: project), let list = panel.list else { return nil }
         return store.shownRequests(list)
     }
-    /// 그릴 줄. 목록을 아직 읽지 않았으면 nil. 하나씩만 시켰으면 직원 명부를 읽지 않는다.
+    /// 그릴 줄. 목록을 아직 읽지 않았으면 nil. 하나씩만 시켰고 미룬 것도 없으면 직원 명부를 읽지 않는다.
     private var lines: [RequestBoardLine]? {
         currentList.map { list in
-            memo.lines(.init(list: list, crew: list.open.contains { $0.tasks != nil } ? store.taskCrew : [:], seen: seen.flatMap { $0.projectID == store.selectedProjectID ? $0.ids : nil }))
+            memo.lines(.init(list: list, crew: list.open.contains { $0.tasks != nil || $0.hold?.by == .owner } ? store.taskCrew : [:], seen: seen.flatMap { $0.projectID == store.selectedProjectID ? $0.ids : nil }))
         }
     }
 
@@ -458,13 +458,13 @@ struct RequestBoardList: View {
     }
 
     private struct Seen: Equatable { let projectID: String; var ids: Set<String> }
-    /// 지금 끝나 있는 일. 이 목록을 닫으면 본 것이 되어 다음에는 '끝난 일'에 있다. `holds`: 일마다의 상태를 싣는 서버의 목록이다.
-    private struct Finished: Equatable { let projectID: String?; let ids: Set<String>?; let holds: Bool }
-    private var finished: Finished { Finished(projectID: store.selectedProjectID, ids: lines.map(RequestSeen.ended), holds: panel.holds) }
+    /// 지금 끝나 있는 일. 이 목록을 닫으면 본 것이 되어 다음에는 '끝난 일'에 있다. `holds`: 일마다의 상태를 싣는 서버의 목록인가. 서버의 기능을 아직 모르면 nil.
+    private struct Finished: Equatable { let projectID: String?; let ids: Set<String>?; let holds: Bool? }
+    private var finished: Finished { Finished(projectID: store.selectedProjectID, ids: lines.map(RequestSeen.ended), holds: panel.holds ? true : store.knowsServerFeatures && !store.serverFeatures.requestHolds ? false : nil) }
     /// 목록이 오면 이 기기에서 본 기록을 붙든다. 보는 동안 끝난 일은 새 결과로 들어온다.
     private func recall(_ now: Finished) {
-        guard let project = now.projectID, let lines, seen?.projectID != project || (now.holds && seen?.ids.contains(RequestSeen.tasksMark) != true) else { return }
-        // 보는 사이에 서버가 새 판이 되었으면 붙들고 있던 기록에서 잇는다.
+        guard let project = now.projectID, let lines, seen?.projectID != project || RequestSeen.needsOpening(seen?.ids ?? [], holds: now.holds) else { return }
+        // 보는 사이에 서버의 판이 바뀌었으면 붙들고 있던 기록에서 잇는다.
         let kept = seen?.projectID == project ? seen?.ids : nil
         let ids = RequestSeen.opening(kept ?? RequestSeen.load(namespace: store.writeNamespace, projectID: project, defaults: store.navigationDefaults), lines: lines, holds: now.holds)
         RequestSeen.save(ids, namespace: store.writeNamespace, projectID: project, defaults: store.navigationDefaults)

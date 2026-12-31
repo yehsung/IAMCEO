@@ -141,7 +141,7 @@ struct RequestBoardLine: Identifiable, Equatable, Sendable {
         /// 나누지 않은 요청.
         case whole
         case task(RequestTask)
-        /// 다 답했는데 아직 일로 나누지 않은 말이 남았다.
+        /// 남은 일이 없거나 모두 보류인데 아직 일로 나누지 않은 말이 남았다.
         case rest
         /// 막혔다는 보고는 있는데 어느 일인지 모른다.
         case loose(RequestBlock)
@@ -199,7 +199,7 @@ extension RequestBoardLine {
             guard let seen, !seen.contains(id), !(closed && seen.contains(request.id)) else { return .finished }
             return .fresh
         }
-        guard let tasks = request.tasks else { return [whole(request, ended: ended(request.id))] }
+        guard let tasks = request.tasks else { return [whole(request, ended: ended(request.id), crew: crew, load: load)] }
         var out = tasks.map { task in
             let (section, status) = place(task, in: request, ended: ended(task.id))
             var line = RequestBoardLine(id: task.id, request: request, part: .task(task), section: section, status: status)
@@ -221,7 +221,8 @@ extension RequestBoardLine {
             return line
         }
         guard !closed else { return out }
-        if request.tasksRest > 0, !tasks.contains(where: \.isLeft) {
+        // 서버가 세는 조건과 같다(tasksRest): 보류한 일만 남았어도 나누지 않은 말은 진행 중이다.
+        if request.tasksRest > 0, !tasks.contains(where: { $0.isLeft && $0.hold == nil && !$0.cancelled }) {
             out.append(RequestBoardLine(id: "\(request.id):rest", request: request, part: .rest, section: .going, status: .step(.inProgress), since: request.createdAt))
         }
         out += request.looseBlocks.map { block in
@@ -231,7 +232,7 @@ extension RequestBoardLine {
         return out
     }
 
-    private static func whole(_ request: OwnerRequest, ended: Section) -> RequestBoardLine {
+    private static func whole(_ request: OwnerRequest, ended: Section, crew: [String: String], load: [String: Int]) -> RequestBoardLine {
         var line = RequestBoardLine(id: request.id, request: request, part: .whole, section: .going, status: .step(request.stage), since: request.askedAt ?? request.createdAt)
         if request.stage.isClosed {
             line.section = request.stage == .dropped ? .finished : ended
@@ -239,6 +240,12 @@ extension RequestBoardLine {
             line.since = request.closedAt ?? request.stageAt
         } else if let hold = request.hold {
             line.section = .held; line.status = .held; line.since = hold.since
+            // 요청째 보류에는 서버의 doing 이 없다. 보고하지 않은 지시를 든 직원이 지금 일하고 든 일이 이것 하나면 아직 그 일을 하고 있다.
+            // 때나 앞사람을 기다리는 보류는 서버가 도는 턴이 없을 때만 싣는다: 그 직원이 일하면 다른 일이다.
+            if hold.by == .owner {
+                var seen: Set<String> = []
+                line.doers = request.links.filter { $0.delivered && $0.reportedKind == nil && load[$0.memberId, default: 0] <= 1 && seen.insert($0.memberId).inserted }.compactMap { crew[$0.memberId] }
+            }
         } else if request.stage.isBlocked {
             line.section = .blocked; line.status = .blocked; line.since = request.stageAt; line.onlyBlock = true
         }
@@ -270,7 +277,7 @@ extension RequestBoardLine {
     /// 직원이 턴과 턴 사이에 잠깐 쉬는 것까지 그리면 둘째 줄이 바뀌었다 돌아오며 목록이 들썩인다. 방금까지 하던 이(`kept`)를 잠깐 그대로 둔다.
     /// 다른 바뀜(끝, 막힘, 마무리 중)은 바로 보인다.
     func steady(_ kept: [String]) -> RequestBoardLine {
-        guard doers.isEmpty, !kept.isEmpty, task != nil, status == .held || status == .step(.inProgress) || status == .step(.unknown) else { return self }
+        guard doers.isEmpty, !kept.isEmpty, task != nil || status == .held, status == .held || status == .step(.inProgress) || status == .step(.unknown) else { return self }
         var copy = self
         copy.doers = kept
         if section == .going { copy.status = .doing }
@@ -346,8 +353,8 @@ struct RequestTasksAhead: Equatable {
             if line.looseBlock != nil { loose.insert(line.request.id) } else { counts[line.request.id, default: 0] += 1 }
         }
         left = counts.values.reduce(0, +) + loose.filter { counts[$0] == nil }.count
-        // 한 직원이 여럿을 들고 있으면 먼저 시킨 일의 이름이다.
-        for line in open.filter({ $0.section == .going }).sorted(by: { ($0.request.createdAt, $0.task?.n ?? 0) < ($1.request.createdAt, $1.task?.n ?? 0) }) {
+        // 한 직원이 여럿을 들고 있으면 먼저 시킨 일의 이름이다. 막혔다고 한 일도 아직 붙들고 있으면 그 이름이다(서버 glanceTasks 와 같다).
+        for line in open.filter({ $0.section == .going || $0.section == .blocked }).sorted(by: { ($0.request.createdAt, $0.task?.n ?? 0) < ($1.request.createdAt, $1.task?.n ?? 0) }) {
             if let task = line.task {
                 for one in task.doing where crew[one.id] != nil && names[one.id] == nil { names[one.id] = RequestItemsText.itemName(task.text) }
             } else if line.part == .whole, line.request.stage == .inProgress {

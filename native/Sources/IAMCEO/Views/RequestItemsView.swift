@@ -91,6 +91,10 @@ enum RequestItemsText {
         guard item.state == .notDone, let note = item.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else { return nil }
         return note
     }
+    /// 줄에 보인 까닭(`shown`)이 잘린 것이면 전문.
+    static func fullWhy(_ item: RequestItem, shown: String?) -> String? {
+        why(item).flatMap { plainOneLine($0).count > plainOneLine(shown ?? "").count ? $0 : nil }
+    }
     /// 읽어 주기: '이름, 상태, 까닭'.
     static func accessibility(_ item: RequestItem) -> String { [name(item), stateLine(item), why(item)].compactMap { $0 }.joined(separator: ", ") }
 
@@ -268,8 +272,15 @@ struct RequestItemsContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: isMac ? 12 : 16) {
-            if let item = result.items.first(where: { $0.id == own }), hasWords(item) {
-                VStack(alignment: .leading, spacing: isMac ? 4 : 5) { words(item) }.layoutProbe("request.item.\(item.id)")
+            if let item = result.items.first(where: { $0.id == own }) {
+                let why = RequestItemsText.fullWhy(item, shown: tasks.first { $0.id == own }.flatMap(RequestTaskText.reason))
+                if why != nil || hasWords(item) {
+                    VStack(alignment: .leading, spacing: isMac ? 4 : 5) {
+                        if let why { reason(why) }
+                        words(item)
+                    }
+                    .layoutProbe("request.item.\(item.id)")
+                }
             }
             head
             ForEach(result.items.filter { $0.id != own }) { row($0) }
@@ -302,16 +313,18 @@ struct RequestItemsContent: View {
             VStack(alignment: .leading, spacing: isMac ? 4 : 5) {
                 VStack(alignment: .leading, spacing: 2) {
                     title(item)
-                    if let why = RequestItemsText.why(item) {
-                        Text(why).font(plain).foregroundStyle(CE.ink2).lineSpacing(plainLeading).fixedSize(horizontal: false, vertical: true)
-                    }
+                    if let why = RequestItemsText.why(item) { reason(why) }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(open(item).map { [RequestItemsText.name(item), RequestTaskText.state($0)].joined(separator: ", ") } ?? RequestItemsText.accessibility(item))
+                .accessibilityLabel(open(item).map { [RequestItemsText.name(item), RequestTaskText.state($0), RequestItemsText.why(item)].compactMap { $0 }.joined(separator: ", ") } ?? RequestItemsText.accessibility(item))
                 words(item)
             }
         }
         .layoutProbe("request.item.\(item.id)")
+    }
+
+    private func reason(_ why: String) -> some View {
+        Text(why).font(plain).foregroundStyle(CE.ink2).lineSpacing(plainLeading).fixedSize(horizontal: false, vertical: true)
     }
 
     /// 하신 말과 결과, 원문으로 가기.
@@ -330,15 +343,16 @@ struct RequestItemsContent: View {
         !(item.quote ?? "").isEmpty || item.source != nil || item.refFileId != nil || RequestItemsText.resultText(item) != nil
     }
 
-    /// 답이 없는 일이면 목록의 줄. 막힘·보류·하는 중은 줄만 안다.
-    private func open(_ item: RequestItem) -> RequestBoardLine? {
-        [.open, .unknown].contains(item.state) ? tasks.first { $0.id == item.id } : nil
+    /// 답이 없는 일이나 못 한 채 미룬 일이면 목록의 줄. 막힘·보류·하는 중은 줄만 안다.
+    static func open(_ item: RequestItem, in tasks: [RequestBoardLine]) -> RequestBoardLine? {
+        tasks.first { $0.id == item.id && ([.open, .unknown].contains(item.state) || (item.state == .notDone && $0.status == .held)) }
     }
+    private func open(_ item: RequestItem) -> RequestBoardLine? { Self.open(item, in: tasks) }
 
     /// 이름과 상태. 한 줄에 다 들어가면 상태를 오른쪽 끝에, 아니면 이름 아래에.
     private func title(_ item: RequestItem) -> some View {
         let name = Text(RequestItemsText.name(item)).font(isMac ? CEFont.secondary.weight(.semibold) : CEFont.rowTitle).foregroundStyle(CE.ink)
-        let state = Text(open(item).map(RequestTaskText.state) ?? RequestItemsText.stateLine(item)).font(small).foregroundStyle(stateColor(item.state))
+        let state = Text(open(item).map(RequestTaskText.state) ?? RequestItemsText.stateLine(item)).font(small).foregroundStyle(item.state == .notDone && open(item) == nil ? CE.danger : CE.ink2)
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 10) { name.lineLimit(1); Spacer(minLength: 0); state.lineLimit(1) }
             VStack(alignment: .leading, spacing: 2) {
@@ -457,7 +471,6 @@ struct RequestItemsContent: View {
         case .open, .unknown: CE.ink3
         }
     }
-    private func stateColor(_ state: RequestItemState) -> Color { state == .notDone ? CE.danger : CE.ink2 }
 
     // MARK: 넘어간 말
 

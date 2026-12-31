@@ -1,4 +1,5 @@
-// 고칠 때 보는 문제 244개(약점 셋을 보는 24개는 weak.ts). 가게와 사람, 업체, 말은 모두 지어낸 것이다. 채점 기준(want)에 적지 않은 일(요청, 결재 답, 예약, 기억)이 생기면 틀린다(types.ts Want).
+// 고칠 때 보는 문제 261개(약점 셋을 보는 24개는 weak.ts, 미루기 14개는 hold.ts). 가게와 사람, 업체, 말은 모두 지어낸 것이다. 채점 기준(want)에 적지 않은 일(요청, 보류, 결재 답, 예약, 기억)이 생기면 틀린다(types.ts Want).
+import { HOLD } from "./hold.ts";
 import { C, R } from "./scenes.ts";
 import { many, one, type Question } from "./types.ts";
 import { WEAK } from "./weak.ts";
@@ -279,4 +280,5 @@ export const QUESTIONS: readonly Question[] = [
 
   // ---- 약점 셋: 되묻기, 결재 답과 새 일, 끝난 일 되돌리기 ----
   ...WEAK,
+  ...HOLD,
 ];

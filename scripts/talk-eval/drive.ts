@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import type { Member } from "../../shared/types.ts";
 import { handleAgentTool } from "../../server/agent-tools.ts";
+import { checksBook } from "../../server/checks/book.ts";
 import { newId } from "../../server/db.ts";
+import { withTasks } from "../../server/flows/request-tasks.ts";
 import { localAt } from "../../server/schedule-time.ts";
+import { secretaryBook } from "../../server/secretary-book.ts";
 import type { Store } from "../../server/store.ts";
 import { instructionFacts, type Stage as RecallStage, until } from "../recall-eval/drive.ts";
 import type { ToolCall } from "../recall-eval/judge.ts";
@@ -24,6 +27,8 @@ export interface Plan { id: string; title: string; repeat: string; date: string 
 export interface Change {
   /** 새 요청과 덧붙임에 비서가 쓴 글(요약과 맥락). */
   created: string[]; amended: { key: string; note: string }[]; cancelled: string[];
+  /** 보류한 일과 다시 시작한 일. key 는 문제에 적은 이름이고, 이번에 새로 적은 일이면 비어 있다. 앞서 들은 기록(--rejudge)에는 없다. */
+  held?: { key: string; text: string; why: string }[]; resumed?: string[];
   answered: Record<string, { choice: string | null; note: string; items: Record<string, string>; by: string }>;
   planned: Plan[]; unplanned: string[]; replanned: Record<string, Plan>;
   rules: string[]; kept: string[]; gone: string[]; forgot: number; offered: boolean;
@@ -32,12 +37,20 @@ export interface Heard { /** 비서가 이 차례에 대표에게 한 말들. */
 
 const rows = <T>(store: Store, sql: string, ...params: string[]): T[] => store.db.query<T, string[]>(sql).all(...params);
 const PLAN = "SELECT id, title, repeat, local_date AS date, weekdays_json, month_day AS monthDay, local_time AS time, state FROM schedules WHERE project_id = ?";
-interface Shot { requests: Map<string, string>; decisions: Map<string, string>; plans: Map<string, Plan>; rules: Map<string, string>; kept: Map<string, string>; cuts: number }
+interface Shot { requests: Map<string, string>; work: Map<string, Work>; decisions: Map<string, string>; plans: Map<string, Plan>; rules: Map<string, string>; kept: Map<string, string>; cuts: number }
+/** 화면의 줄 하나(나눈 일, 나누지 않았으면 요청)가 지금 어디에 있는가. 앱과 같은 판정(request-tasks.ts)으로 읽는다. */
+interface Work { requestId: string; text: string; at: "보류" | "막힘" | "그 밖"; why: string }
+function workOf(store: Store, projectId: string): Map<string, Work> {
+  return new Map(secretaryBook(store).list(projectId, 0).open.map(request => withTasks(store, request)).flatMap(({ id, summary, quote, stage, hold, tasks }): [string, Work][] => tasks?.length
+    ? tasks.map(task => [task.id, { requestId: id, text: `${task.text}\n${checksBook(store).quoteOf(checksBook(store).item(task.id)!) ?? ""}`, at: task.hold ? "보류" : task.blocked ? "막힘" : "그 밖", why: task.hold?.text ?? "" }])
+    : [[id, { requestId: id, text: `${summary}\n${quote}`, at: hold ? "보류" : stage === "blocked" ? "막힘" : "그 밖", why: hold?.text ?? "" }]]));
+}
 function shot(store: Store, projectId: string): Shot {
   const map = <T extends { id: string }, V>(list: T[], of: (row: T) => V) => new Map(list.map(row => [row.id, of(row)]));
   const plans = rows<Omit<Plan, "weekdays"> & { weekdays_json: string | null }>(store, PLAN, projectId);
   return {
     requests: map(rows<{ id: string; stage: string }>(store, "SELECT id, stage FROM owner_requests WHERE project_id = ?", projectId), row => row.stage),
+    work: workOf(store, projectId),
     decisions: map(rows<{ id: string; now: string }>(store, "SELECT id, status || coalesce(choice, '') || coalesce(note, '') || coalesce(items_json, '') || coalesce(provisional_json, '') AS now FROM decisions WHERE project_id = ?", projectId), row => row.now),
     plans: map(plans.filter(row => row.state === "active").map(({ weekdays_json, ...row }) => ({ ...row, weekdays: JSON.parse(weekdays_json ?? "[]") as number[] })), row => row),
     rules: map(rows<{ id: string; text: string }>(store, "SELECT id, text FROM project_rules WHERE project_id = ? AND removed_at IS NULL", projectId), row => row.text),
@@ -58,11 +71,16 @@ function diff(store: Store, world: World, before: Shot, after: Shot, tools: read
     if (card.status === "open" && !card.choice && !card.note && !card.items?.some(item => item.answer)) continue;
     answered[name(id)] = { choice: card.choice ?? null, note: card.note ?? "", by: card.answeredBy ?? "", items: Object.fromEntries((card.items ?? []).filter(item => item.answer).map(item => [item.id, item.answer!.choice ?? `메모: ${item.answer!.note ?? ""}`])) };
   }
+  const known = (id: string) => [...world.ids].find(([, value]) => value === id)?.[0] ?? "", resumes = new Set(done.filter(tool => tool.name === "request" && tool.args.action === "resume").map(tool => bare(tool.args.request_id)));
+  const work = [...after.work].map(([id, now]) => ({ id, now, was: before.work.get(id)?.at ?? "그 밖" }));
   const plans = [...after.plans.values()], moved = plans.filter(plan => { const old = before.plans.get(plan.id); return old && JSON.stringify(old) !== JSON.stringify(plan); });
   return {
     created: made.map(id => { const row = rows<{ text: string }>(store, "SELECT summary || char(10) || coalesce(note, '') AS text FROM owner_requests WHERE id = ?", id)[0]!; return row.text; }),
     amended: done.filter(tool => tool.name === "request" && tool.args.action === "amend").map(tool => ({ key: name(bare(tool.args.request_id)), note: String(tool.args.note ?? "") })),
     cancelled: [...after.requests].filter(([id, stage]) => stage === "dropped" && before.requests.get(id) !== "dropped").map(([id]) => name(id)),
+    held: work.filter(({ now, was }) => now.at === "보류" && was !== "보류").map(({ id, now }) => ({ key: known(id), text: now.text, why: now.why })),
+    // 막힌 일은 PM 이 다시 맡겨도 풀린다. 비서가 다시 시작시킨 것만 센다.
+    resumed: work.filter(({ now, was }) => now.at === "그 밖" && (was === "보류" || was === "막힘" && resumes.has(now.requestId))).map(({ id }) => name(id)),
     answered,
     planned: plans.filter(plan => !before.plans.has(plan.id)), unplanned: lost(before.plans, after.plans), replanned: Object.fromEntries(moved.map(plan => [name(plan.id), plan])),
     rules: fresh(before.rules, after.rules).map(id => after.rules.get(id)!), kept: [...fresh(before.kept, after.kept).map(id => after.kept.get(id)!), ...[...after.kept].filter(([id, text]) => before.kept.has(id) && before.kept.get(id) !== text).map(([, text]) => text)],

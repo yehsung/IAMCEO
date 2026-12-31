@@ -3,14 +3,16 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Member } from "../../shared/types.ts";
+import { checksBook } from "../../server/checks/book.ts";
 import { newId } from "../../server/db.ts";
 import { projectFlows } from "../../server/project-flow.ts";
 import { projectRules } from "../../server/project-rules.ts";
+import { holdWork, noteBlock } from "../../server/request-holds.ts";
 import { schedules } from "../../server/schedules.ts";
 import { addDays, localAt } from "../../server/schedule-time.ts";
 import { secretaryBook } from "../../server/secretary-book.ts";
 import type { Store } from "../../server/store.ts";
-import type { Lead, Scene } from "./types.ts";
+import type { Later, Lead, Req, Scene } from "./types.ts";
 
 export const PROJECT = "온새미빵집 주문 웹";
 const LEADS: Readonly<Record<Lead, string>> = { pay: "결제", ui: "화면", ship: "배송" };
@@ -60,12 +62,33 @@ function fill(store: Store, { projectId, secretary, pm, staff, ids }: World, sce
   // 비서가 뜨기 전에 있던 일은 소식으로 다시 오지 않는다. 마지막에 소식 묶음을 비운다.
   for (const [days, who, text] of scene.past ?? []) say(who, text, new Date(now - days * DAY).toISOString(), who === "나" || who === "비서" ? {} : { kind: "완료" });
   if (scene.past) for (const [i, [who, text]] of (scene.place ? PLAIN : FILLER).entries()) say(who, text, at(2 * 1_440 - i));
+  /** 대표가 앞서 미룬 일. 그렇게 한 말과 함께 적는다. */
+  const putOff = (requestId: string, itemIds: string[], { said, why }: Later, ago: number) => { const from = say("나", said, at(ago)); say("비서", "네, 미뤄 둘게요.", at(ago - 0.2)); holdWork(store, { projectId, requestId, itemIds, note: why ?? null, sourceMessageId: from }, at(ago)); };
+  /** 요청을 일로 나눠 적고, 미룬 일과 막힌 일, 끝난 일을 앞서 있던 말과 함께 적는다. */
+  const divide = (req: Req, requestId: string, sourceId: string, ago: number) => {
+    const items = checksBook(store);
+    items.addSource({ projectId, requestId, sourceKind: "message", sourceId, body: req.said, at: at(ago) });
+    for (const [i, task] of (req.tasks ?? []).entries()) {
+      const id = newId("ri_"), start = req.said.indexOf(task.quote), lead = staff[task.who ?? req.who ?? "ui"], deliveryId = newId("dl_"), when = ago / 2 - i;
+      if (start < 0 || !items.draft({ id, sourceKind: "message", sourceId, range: { start, end: start + task.quote.length }, text: task.text, projectId, requestId, at: at(ago) })) throw new Error(`일을 나눠 적지 못했습니다: ${task.text}`);
+      ids.set(`${req.key}.${task.key}`, id);
+      if (task.later) { putOff(requestId, [id], task.later, when); continue; }
+      put("owner_request_links", { request_id: requestId, delivery_id: deliveryId, member_id: lead.id, created_at: at(ago - 1), ...(task.stuck || task.done ? { reported_kind: task.stuck ? "막힘" : "완료", reported_at: at(when) } : {}) });
+      items.assign([id], { deliveryId, memberId: lead.id }, at(ago - 1));
+      if (task.stuck) { const from = say(task.who ?? req.who ?? "ui", task.stuck, at(when), { kind: "막힘" }); noteBlock(store, { refId: from, requestId, memberId: lead.id, at: at(when) }, [{ itemId: id, kind: "blocked" }]); say("비서", `${task.text}, 막혔어요. ${task.stuck}`, at(when - 0.2), { kind: "막힘" }); }
+      if (task.done) { const from = say(task.who ?? req.who ?? "ui", task.done, at(when), { kind: "완료" }); items.recordAnswers({ memberId: lead.id, deliveryIds: [deliveryId], reportMessageId: from, answers: [{ itemId: id, state: "done" } as never], at: at(when) }); say("비서", task.done, at(when - 0.2), { kind: "완료" }); }
+      const busy = !task.stuck && !task.done;
+      db.query("UPDATE members SET status = ?, pane_id = ?, now = ? WHERE id = ?").run(busy ? "working" : "idle", `quiet-${lead.id}`, task.text, lead.id);
+    }
+  };
   for (const req of scene.reqs ?? []) {
     const ago = req.ago ?? 30, asked = say("나", req.said, at(ago)), summary = req.sum;
     const reply = say("비서", `네, ${summary}, PM에게 맡겼어요.`, at(ago - 0.2));
     const id = book.insertRequest({ projectId, sourceMessageIds: [asked], secretaryId: secretary.id, pmId: pm.id, summary, quote: req.said, note: summary, recordMessageId: null, deliveryId: null, at: at(ago) });
     book.setReplyMessage(id, reply);
     ids.set(req.key, id);
+    if (req.tasks) { divide(req, id, asked, ago); book.setStage(id, req.stage, req.why ?? null, at(ago > 6 ? 5 : ago / 2)); continue; }
+    if (req.later) { putOff(id, checksBook(store).addSource({ projectId, requestId: id, sourceKind: "message", sourceId: asked, body: req.said, at: at(ago) }).created, req.later, ago / 2); book.setStage(id, "accepted", undefined, at(ago - 1)); continue; }
     if (req.stage === "received") continue;
     const lead = staff[req.who ?? "ui"], done = req.stage === "done" || req.stage === "reported" || req.stage === "blocked";
     put("owner_request_links", { request_id: id, delivery_id: newId("dl_"), member_id: lead.id, created_at: at(ago - 1), ...(done ? { reported_kind: req.stage === "blocked" ? "막힘" : "완료", reported_at: at(6) } : {}) });

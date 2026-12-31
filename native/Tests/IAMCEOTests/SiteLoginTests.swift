@@ -333,6 +333,11 @@ final class SiteLoginTests: XCTestCase {
 
     // MARK: 화면 보기
 
+    /// 화면이 뜨는 동안 먼저 오는 작은 크기로는 사이트를 열지 않는다.
+    func testSmallSizesWhileOpeningAreNotUsed() {
+        for size in [CGSize(width: 153.7, height: 0), CGSize(width: 186, height: 126), CGSize(width: 148, height: 34), CGSize(width: 402, height: 0)] { XCTAssertFalse(SiteLoginGeometry.usable(size), "\(size)") }
+        for size in [CGSize(width: 402, height: 599), CGSize(width: 320, height: 330), CGSize(width: 402, height: 240), CGSize(width: 900, height: 560)] { XCTAssertTrue(SiteLoginGeometry.usable(size), "\(size)") }
+    }
     func testPictureGeometry() {
         let image = CGSize(width: 780, height: 1_200), box = CGSize(width: 390, height: 600)
         let whole = SiteLoginGeometry.frame(image: image, box: box, fitsHeight: false)

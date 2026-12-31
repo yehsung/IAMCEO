@@ -24,6 +24,8 @@ struct SiteLoginBrowserPresentation: ViewModifier {
 
 /// 그림을 놓을 자리와 누른 점의 셈. 화면에서 떼어 시험한다.
 enum SiteLoginGeometry {
+    /// 사이트를 이 크기로 열어도 되는가. 가장 작은 iPhone 도 폭 320 이고, 자판과 아래 줄을 빼도 높이 160 은 남는다.
+    static func usable(_ size: CGSize) -> Bool { size.width >= 300 && size.height >= 160 }
     /// 그림을 놓을 자리. 폭에 맞추고(Mac 은 다 보이게), 키보드가 칸을 가리면 마지막으로 누른 곳이 가운데 오게 올린다.
     static func frame(image: CGSize, box: CGSize, fitsHeight: Bool, zoom: CGFloat = 1, pan: CGSize = .zero, focusY: CGFloat? = nil) -> CGRect {
         guard image.width > 0, image.height > 0, box.width > 0, box.height > 0 else { return .zero }
@@ -175,8 +177,13 @@ struct SiteLoginBrowserView: View {
                 }
             }
             #endif
-            .onAppear { if opened == nil, proxy.size.width > 1 { opened = proxy.size } }
-            .onChange(of: proxy.size) { _, size in if opened == nil, size.width > 1 { opened = size } }
+            // 화면이 뜨는 동안에는 폭 154·높이 0 같은 크기가 0.3초 넘게 먼저 온다(12-31 시뮬레이터). 그대로 보내면 사이트가 작은 정사각형으로 열린다.
+            // 쓸 수 있는 크기가 멈춘 뒤에 정하고, 끝내 오지 않으면 있는 크기로 연다.
+            .task(id: proxy.size) {
+                guard opened == nil, proxy.size.width > 1 else { return }
+                try? await Task.sleep(for: SiteLoginGeometry.usable(proxy.size) ? .milliseconds(100) : .seconds(3))
+                if !Task.isCancelled, opened == nil { opened = proxy.size }
+            }
             .accessibilityElement(children: viewer.link == .live ? .ignore : .contain)
             .accessibilityLabel("Mac 브라우저의 로그인 화면")
             .accessibilityHint("화면이 그림이라 내용을 읽을 수 없어요. 카드의 '다른 방법'에서 로그인 창을 열면 Mac에서 직접 로그인할 수 있어요.")

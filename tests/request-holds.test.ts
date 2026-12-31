@@ -1,9 +1,9 @@
 // 0.5.1 시킨 일마다의 막힘과 보류: 막혔다는 보고를 그 일에 적고(request_marks), 나중에 하기로 한 일과 때를 기다리는 일을 가른다(request_holds, member_waits).
 // 틀은 tests/request-tasks-fixture.ts. 대표 글은 모두 지어낸 문장이다.
 import { describe, expect, test } from "bun:test";
-import type { Member, OwnerRequest } from "../shared/types.ts";
+import type { Member } from "../shared/types.ts";
 import { fillBlocks } from "../server/flows/request-blocks.ts";
-import { glanceTasks, requestHeld, withTasks } from "../server/flows/request-tasks.ts";
+import { requestHeld } from "../server/flows/request-tasks.ts";
 import { endBlocks, endHolds, holdWork, liveBlocks, liveHolds } from "../server/request-holds.ts";
 import { installProgramRuns, type ProgramRuns } from "../server/runs.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
@@ -11,7 +11,7 @@ import { serverCards } from "../server/server-cards.ts";
 import { waits } from "../server/waits.ts";
 import { assigned, checksOn, type Checks, ok, rest } from "./checks-fixture.ts";
 import { HOUR, later, MIN, movingClock, skip } from "./fixtures/waits.ts";
-import { amended, asked, COLOR, current, MAIL, PAY, rows, seen, split, THREE } from "./request-tasks-fixture.ts";
+import { agrees, amended, asked, COLOR, current, MAIL, PAY, rows, seen, split, THREE, three } from "./request-tasks-fixture.ts";
 import { until, withWorker } from "./secretary-fixture.ts";
 
 movingClock();
@@ -19,42 +19,9 @@ const SLOW = 30_000;
 const NEEDS = { title: "색 이름표가 없습니다", body: "디자인 파일을 받아야 합니다" }, WHY = `${NEEDS.title} — ${NEEDS.body}`;
 const ASK = { title: "어느 색으로 할까요?", options: [{ k: "a", label: "파랑" }, { k: "b", label: "초록" }], rec: "a", detail: "둘 다 준비돼 있습니다" };
 
-/** 앱의 '절 고르기'(SPEC2 4-1)로 센 열린 요청의 줄 수. */
-function counted(requests: readonly OwnerRequest[]) {
-  const lines = { blocked: 0, going: 0, held: 0 };
-  let left = 0;
-  for (const r of requests) {
-    if (!r.tasks) { const at = r.hold ? "held" : r.stage === "blocked" ? "blocked" : "going"; lines[at]++; if (at !== "held") left++; continue; }
-    let here = r.tasksRest ? 1 : 0;
-    lines.going += here;
-    for (const task of r.tasks) {
-      if (task.blocked) { lines.blocked++; here++; } else if (task.hold) lines.held++; else if (task.state === "open") { lines.going++; here++; }
-    }
-    lines.blocked += r.looseBlocks?.length ?? 0;
-    left += here || (r.looseBlocks?.length ? 1 : 0);
-  }
-  return { lines, left };
-}
-/** 요약의 줄 수와 잠금 화면의 남은 일이 앱이 세는 수와 같다. 막혔다는 요청에 까닭이 보이지 않는 경우도 없다. */
-function agrees(t: Checks) {
-  const open = secretaryBook(t.store).list(t.project.id, 0).open.map(r => withTasks(t.store, r)), want = counted(open);
-  expect(t.store.getProject(t.project.id)!.secretary!.requests!.lines).toEqual(want.lines);
-  expect(glanceTasks(t.store, [t.project])?.left ?? 0).toBe(want.left);
-  for (const r of open) if (r.stage === "blocked" && r.tasks?.some(task => task.state !== "done" && task.state !== "answered")) expect([r.id, r.tasks.some(task => task.blocked || task.hold?.blocked) || !!r.looseBlocks?.length]).toEqual([r.id, true]);
-}
 const block = (t: Checks, member: Member, args: Record<string, unknown> = {}) => ok(t.call(member, "post", { kind: "막힘", ...NEEDS, ...args }));
 const hold = (t: Checks, id: string, itemIds: string[], note?: string) => holdWork(t.store, { projectId: t.project.id, requestId: id, itemIds, note, sourceMessageId: current(t, id).sourceMessageIds[0]! }, new Date().toISOString());
 const ids = (list: { id: string }[] | undefined) => (list ?? []).map(r => r.id);
-
-/** 일 셋을 맡긴 요청과 두 팀장. */
-async function three(t?: Checks) {
-  t ??= await checksOn();
-  const { id } = await asked(t, THREE, { items: [COLOR, PAY, MAIL] }), [color, pay, mail] = rows(t, id).map(r => r.id) as [string, string, string];
-  const other = await withWorker(t, "문서 정리", "docs");
-  t.book.noteToolShape(other.id, "checks1");
-  const row = (item: string) => rows(t, id).find(r => r.id === item)!;
-  return { t, id, color, pay, mail, other, row };
-}
 
 describe("막힌 일은 그것만 막힘이다", () => {
   test("막힌 뒤 다른 일을 다른 팀장에게 맡겨 요청의 단계가 바뀌어도 그 일은 막힌 채다", async () => {
@@ -555,7 +522,12 @@ describe("보류의 장부", () => {
     hold(t, id, [color, pay]);
     await Bun.sleep(2);
     // 두 표를 모르는 서버는 보류를 보지 않고 맡긴다.
-    await assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] });
+    const unseen = async (w: Checks, work: () => Promise<unknown>) => {
+      w.db.run("UPDATE request_holds SET ended_at = 'hidden' WHERE ended_at IS NULL");
+      await work();
+      w.db.run("UPDATE request_holds SET ended_at = NULL WHERE ended_at = 'hidden'");
+    };
+    await unseen(t, () => assigned(t, { text: "색 바꾸기", request_id: id, items: [{ item: color }] }));
     expect([row(color).hold, row(pay).hold?.by, liveHolds(t.store, id).length]).toEqual([undefined, "owner", 1]);
     // 무효가 된 줄이 남아 있어도 다시 미룰 수 있다.
     await Bun.sleep(2);
@@ -565,7 +537,7 @@ describe("보류의 장부", () => {
     hold(off, one.id, []);
     expect(seen(off, one.id).hold?.by).toBe("owner");
     await Bun.sleep(2);
-    await assigned(off, { text: "버튼 넣기", request_id: one.id });
+    await unseen(off, () => assigned(off, { text: "버튼 넣기", request_id: one.id }));
     expect([seen(off, one.id).hold, requestHeld(off.store, current(off, one.id))]).toEqual([undefined, false]);
   }, SLOW);
 

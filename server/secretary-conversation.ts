@@ -9,6 +9,8 @@ import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, 
 import { bracketed, clockTime, dayText, REQUEST_AMEND_CANCEL_HEAD, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "./delivery-text.ts";
 import { hasRecallCuts } from "./db-v34.ts";
 import { adoptedHandoverLines, type HandoverRow } from "./adopted-handover.ts";
+import { boardTaskLines } from "./flows/request-hold.ts";
+import { withTasks } from "./flows/request-tasks.ts";
 import { v040On } from "./project-flow.ts";
 import { adoptionOf } from "./secretary-carry.ts";
 import { projectRules } from "./project-rules.ts";
@@ -329,6 +331,7 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
           : " · 덧붙인 일은 아직 맡기기 전(취소하라고 하면 cancel: 덧붙인 일만 취소된다)";
         const text = `  덧붙임 ${clockTime(one.at)} ${bracketed(one.text)}${one.ref}${waits}`; lines.push({ text, key: text });
       }
+      for (const text of boardTaskLines(withTasks(store, r))) lines.push({ text, key: text });
     }
   }
   const closed = book.available() ? recentClosedRequests(store, projectId, now) : [];

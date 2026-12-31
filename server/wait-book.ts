@@ -85,6 +85,10 @@ export function endWait(store: Pick<Store, "db">, id: string, state: Exclude<Wai
 export function stampWait(store: Pick<Store, "db">, id: string, column: "met_at" | "owner_told_at", now: number): void {
   store.db.query(`UPDATE member_waits SET ${column} = ?, updated_at = ? WHERE id = ?`).run(now, now, id);
 }
+/** 대표가 다시 시작하라고 했다: 때를 지금으로 당긴다. 다음 틱에 서버가 적어 둔 지시를 넣거나 팀장을 깨운다. */
+export function pullWait(store: Pick<Store, "db">, id: string, now: number): void {
+  store.db.query("UPDATE member_waits SET until_at = ?, met_at = NULL, updated_at = ? WHERE id = ? AND state = 'waiting'").run(now, now, id);
+}
 /** 이 팀장의 세션이 wait 칸을 받았다. 처음 받은 때만 적는다. */
 export function noteOffered(store: Pick<Store, "db">, memberId: string, now: number): void {
   if (hasWaits(store)) store.db.query("INSERT OR IGNORE INTO member_wait_tools (member_id, since) VALUES (?, ?)").run(memberId, now);

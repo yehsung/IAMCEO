@@ -11,6 +11,7 @@ import { checksBook } from "./checks/book.ts";
 import { bracketed, formatSystem, instructionTask, isCleanupTask } from "./delivery-text.ts";
 import { openRequestsOf } from "./flows/checks.ts";
 import { asksOwner, HoldWatch, openWorkRequests, ownerAwaited } from "./flows/request-tasks.ts";
+import { heldIn, heldLine, heldWait, resumedAt } from "./flows/request-hold.ts";
 import { decisionRequestId, turnRequestIds } from "./flows/secretary.ts";
 import type { AssignInput } from "./flows/member.ts";
 import { josa } from "./roles.ts";
@@ -298,6 +299,10 @@ export class Waits {
     }
     const how = this.met(port, w, now, awake);
     if (!how) return;
+    // 0.5.1: 대표가 나중으로 미룬 일이면 때가 돼도 시작시키지 않는다. 다시 시작하라고 하면 그때가 지금으로 당겨진다. 미루지 않은 일과 섞인 지시는 그대로 넣을 수 없어 PM 이 정한다.
+    const later = heldWait(store, w);
+    if (later.all) return;
+    if (saved && later.names.length) return this.hand(port, w, `대표가 나중으로 미룬 일이 섞여 있습니다: ${later.names.join(", ")}. 그 일을 빼고 다시 맡기세요`, now);
     if (!w.metAt) { stampWait(store, w.id, "met_at", now); w.metAt = now; }
     if (saved) return this.release(port, w, member, saved, how, now);
     // 하던 턴이 있으면 끝나기를 기다린다. 때가 된 뒤 그 일로 이미 움직였으면 깨우지 않는다.
@@ -307,7 +312,7 @@ export class Waits {
     if (this.movedOn(w)) { this.end(w, "cancelled", now); return; }
     store.transaction(() => {
       const delivery = store.enqueue({ projectId: w.projectId, memberId: member.id, kind: "system", wake: true, refId: wakeTurnsRef(w.turns),
-        text: formatSystem(`기다리던 때가 됐습니다: ${w.reason}. ${how}. 하던 일을 이어서 하세요. 이미 했으면 결과만 post 로 남기고, 아직이면 wait 를 다시 적으세요`) });
+        text: formatSystem(`기다리던 때가 됐습니다: ${w.reason}. ${how}. 하던 일을 이어서 하세요. 이미 했으면 결과만 post 로 남기고, 아직이면 wait 를 다시 적으세요`) + heldLine(store, member.id, this.workOf(w)) });
       this.end(w, "done", now, delivery.id);
     });
     void port.pump(member.id).catch(e => console.warn(`[waits] ${w.id}: 깨우지 못했습니다:`, (e as Error).message));
@@ -416,8 +421,9 @@ export class Waits {
       if (port.busy(member) || port.held(member) || port.jobs(member.id).length || this.behind(port, member, now) || store.listPending(member.id).some(d => d.wake) || waitingFor(store, [member.id]).length) return [];
       const movedAt = lastMoved(store.db, work, now), offered = offeredSince(store, member.id);
       // wait 칸을 받지 못한 세션의 턴에서 쉬기 시작했다: 적을 자리가 없었으니 잊힌 것인지 알 수 없다(지난 기록에서 이런 멈춤 17건 가운데 14건이 헛것이었다).
-      if (offered === null || movedAt < offered || this.waitsOwner(work, member, movedAt)) return [];
-      const since = Math.max(movedAt, this.ownerDone(work, member, movedAt));
+      if (offered === null || movedAt < offered || this.waitsOwner(work, member, movedAt) || heldIn(store, member.id, [work.deliveryId]).all) return [];
+      // 대표가 미뤘다가 다시 시작시켰으면 그때부터 센다. 시작하자마자 잊힌 일로 뜨지 않게.
+      const since = Math.max(movedAt, this.ownerDone(work, member, movedAt), resumedAt(store, member.id, work.deliveryId, work.requestId));
       return [{ work, member, since, key: String(since) }];
     });
   }

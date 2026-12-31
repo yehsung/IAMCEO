@@ -7,7 +7,7 @@ import { PM_LABEL } from "../../shared/server-text.ts";
 import { checksBook, isCancelled, type CheckItem } from "../checks/book.ts";
 import { core, hasAsk } from "../checks/pieces.ts";
 import type { GlanceTasks } from "../glance.ts";
-import { type BlockMark, type HeldWork, liveBlocks, liveHolds, resumedTimes } from "../request-holds.ts";
+import { type BlockMark, heldAmong, type HeldWork, liveBlocks, liveHolds, resumedTimes } from "../request-holds.ts";
 import { programRuns } from "../runs.ts";
 import { hasSecret } from "../said-secrets.ts";
 import { localAt } from "../schedule-time.ts";
@@ -62,15 +62,15 @@ function rowsOf(store: Store, request: OwnerRequest, held: ReadonlySet<string>):
  * 다른 글의 일이 이미 줄로 있으면, 시킨 말이 하나뿐인 글의 나누지 않은 통째 항목도 일 하나로 센다(항목 → 이름). 빼면 처음 시킨 일이나 나중에 덧붙인 일이
  * 목록에서 사라지고, 직원이 하는 중인데도 다 끝난 것처럼 보인다. 시킨 말이 여럿인데 아직 나누지 않은 글을 한 줄로 보이지는 않는다.
  * 시키는 말투가 없는 덧붙임(사정 설명)은 누가 맡았을 때만 센다. 이름은 처음 글이면 요청의 요약, 덧붙인 글이면 대표 말이다.
- * 대표가 보류한 통째 항목은 늘 센다. 그때는 다른 글도 시킨 말이 여럿이어도 한 줄로 센다: 빼면 보류한 일이 목록에서 사라진다.
+ * 대표가 보류한 통째 항목은 늘 센다. 보류한 일이 있으면 다른 글도 시킨 말이 여럿이어도 한 줄로 센다: 빼면 줄이 하나뿐이라 보류한 일이 목록에서 사라진다.
  */
 function loneAsks(store: Store, request: OwnerRequest, shown: readonly CheckItem[], candidates: readonly CheckItem[], held: ReadonlySet<string>): Map<CheckItem, string> {
-  const out = new Map<CheckItem, string>(), wholes = candidates.filter(i => i.sourceKind === "message" && request.sourceMessageIds.includes(i.sourceId)), pinned = wholes.filter(i => held.has(i.id));
+  const out = new Map<CheckItem, string>(), wholes = candidates.filter(i => i.sourceKind === "message" && request.sourceMessageIds.includes(i.sourceId)), pinned = wholes.filter(i => held.has(i.id)), anyHeld = pinned.length > 0 || shown.some(i => held.has(i.id));
   if (!wholes.length || !shown.length && !pinned.length) return out;
   const book = checksBook(store), others = [...shown, ...pinned], first = secretaryBook(store).firstSources(request.id);
   for (const item of wholes) {
     const words = book.quoteOf(item) ?? "";
-    if (!held.has(item.id) && (!others.some(i => i.sourceId !== item.sourceId) || !(hasAsk(words) || book.links(item.id).length) || !pinned.length && !singleAsk(store, request.projectId, request.id, item))) continue;
+    if (!held.has(item.id) && (!others.some(i => i.sourceId !== item.sourceId) || !(hasAsk(words) || book.links(item.id).length) || !anyHeld && !singleAsk(store, request.projectId, request.id, item))) continue;
     const said = core(words, { start: 0, end: words.length });
     out.set(item, first?.size === 1 && first.has(item.sourceId) ? request.summary : clipLine(words.slice(said.start, said.end), 40));
   }
@@ -231,16 +231,24 @@ function wholeHold(store: Store, request: OwnerRequest, read: BoardReader, holds
   return open.length === 1 ? itemHold(open[0]!, read.today) : null;
 }
 
-/** 요청째 보류인가: 요청째 미뤘거나, 답이 필요한 일이 하나도 빠짐없이 보류다. 이미 답한 일은 세지 않는다. */
+/** 이 요청에서 아직 답이 필요한 일: 못 한 일과, 답 없는 일. 시키는 말투도 맡은 이도 없는 나누지 않은 글(사정 설명)은 뺀다. */
+export function itemsLeft(store: Store, requestId: string): CheckItem[] {
+  const book = checksBook(store);
+  return book.items(requestId).filter(i => i.state === "not_done" || i.state === "open" && !book.attachedTo(i) && (!i.whole || hasAsk(book.quoteOf(i, Number.POSITIVE_INFINITY) ?? "") || book.links(i.id).length > 0));
+}
+/** 요청째 보류인가: 요청째 미뤘고 그 뒤 새로 시킨 일이 없거나, 답이 필요한 일이 하나도 빠짐없이 보류다. 이미 답한 일은 세지 않는다. */
 function heldWhole(store: Store, request: Pick<OwnerRequest, "id" | "projectId">, holds: readonly HeldWork[]): boolean {
-  if (holds.some(h => !h.itemId)) return true;
   if (!holds.length) return false;
-  const book = checksBook(store), all = book.items(request.id), left = all.filter(i => i.state === "not_done" || i.state === "open" && !book.attachedTo(i) && (!i.whole || hasAsk(book.quoteOf(i, Number.POSITIVE_INFINITY) ?? "") || book.links(i.id).length > 0));
+  const left = itemsLeft(store, request.id), whole = holds.some(h => !h.itemId);
+  if (heldAmong(store, left, holds).length < left.length) return false;
   // 나누지 않은 통째는 위에서 항목으로 셌다. 여기서는 나눈 글에 남은 말만 본다.
-  return left.length > 0 && left.every(i => holds.some(h => h.itemId === i.id)) && !looseWords(store, request.projectId, request.id, new Set(all.filter(i => i.whole).map(i => i.id))).length;
+  return whole || left.length > 0 && !looseWords(store, request.projectId, request.id, new Set(checksBook(store).items(request.id).filter(i => i.whole).map(i => i.id))).length;
 }
 /** 대표가 이 요청을 통째로 미뤘는가(남은 일이 모두 보류). 그러면 새로 맡기지 않는다. */
-export const requestHeld = (store: Store, request: Pick<OwnerRequest, "id" | "projectId">): boolean => heldWhole(store, request, liveHolds(store, request.id));
+export const requestHeld = (store: Store, request: Pick<OwnerRequest, "id" | "projectId">, holds: readonly HeldWork[] = liveHolds(store, request.id)): boolean => heldWhole(store, request, holds.filter(h => h.requestId === request.id));
+
+/** 이 요청의 일과 화면의 이름(시킨 차례). 비서와 PM 에게도 같은 이름으로 말한다. */
+export const namedItems = (store: Store, request: OwnerRequest): { item: CheckItem; name: string }[] => rowsOf(store, request, new Set(liveHolds(store, request.id).flatMap(h => h.itemId ?? [])));
 
 /** 싣는 수를 넘으면 취소한 일, 끝난 일, 보류한 일부터 뺀다(차례는 그대로). 앞에서 자르면 남은 일이 있는데도 앱에는 다 끝난 것처럼 보인다. */
 function fitted(tasks: RequestTask[]): RequestTask[] {

@@ -104,6 +104,15 @@ export function endHolds(store: Db, requestId: string, itemIds: readonly string[
       WHERE o.state = 'replaced' AND n.id IN (SELECT value FROM json_each(?4)))`, at, by, requestId, list(itemIds));
 }
 
+/** 이 일들 가운데 대표가 보류한 것. 요청째 미뤘으면 그때 있던 일이 모두다. 답한 일을 빼는 것은 부르는 쪽이 한다. */
+export function heldAmong<T extends { id: string; requestId: string | null; createdAt: string }>(store: Db, items: readonly T[], holds: readonly HeldWork[] = liveHolds(store)): T[] {
+  return holds.length ? items.filter(i => holds.some(h => h.itemId === i.id || !h.itemId && h.requestId === i.requestId && i.createdAt <= h.heldAt)) : [];
+}
+/** 그 일에 답이 적혔다: 보류도 끝난 것이다. 남겨 두면 그 일을 다시 열 때 지난 보류가 살아난다. */
+export function endItemHolds(store: Db, itemId: string, by: HoldEnd, at: string): void {
+  run(store, "UPDATE request_holds SET ended_at = ?, ended_by = ? WHERE item_id = ? AND ended_at IS NULL", at, by, itemId);
+}
+
 /** 대표가 보류를 풀고 다시 시작한 때(요청 → 일 → 마지막 때). 요청째 푼 것은 빈 글자에 든다. */
 export function resumedTimes(store: Db): Map<string, Map<string, string>> {
   const out = new Map<string, Map<string, string>>();
@@ -142,6 +151,8 @@ export function blockNoted(store: Db, requestId: string, refId: string): boolean
 export function endBlocks(store: Db, itemIds: readonly string[], at: string): string[] {
   return finish(store, "item_id IN (SELECT value FROM json_each(?))", at, list(itemIds));
 }
+/** 이 요청의 막힘을 어느 일인지 모르는 것까지 모두 끝낸다(요청째 다시 시작했다). */
+export function endRequestBlocks(store: Db, requestId: string, at: string): void { finish(store, "request_id = ?2", at, requestId); }
 /** 어느 일이 막혔는지 PM 이 번호로 정했다: 그 일을 후보로 두었던 앞 보고의 줄을 모두 끝낸다. 어느 일인지 몰랐던 보고(일 없는 줄)도 같다. */
 export function settleLooseBlocks(store: Db, requestId: string, itemIds: readonly string[], refId: string, at: string): string[] {
   return finish(store, `request_id = ?2 AND kind IN ('maybe','unsure') AND ref_id <> ?3 AND ref_id IN (SELECT ref_id FROM request_marks WHERE request_id = ?2 AND kind IN ('maybe','unsure') AND ended_at IS NULL
@@ -169,3 +180,12 @@ export function carryMarks(store: Db, from: readonly string[], itemId: string): 
   run(store, `INSERT OR IGNORE INTO request_marks (kind, ref_id, request_id, item_id, member_id, at)
     SELECT 'maybe', m.ref_id, m.request_id, ?1, m.member_id, m.at FROM request_marks m WHERE m.kind IN ${BLOCKS} AND ${alive("m", "at")}`, itemId, list(from));
 }
+
+// ---- 전달의 표시 ----
+
+/** cleanup: 보류한 일을 멈추게 하는 정리 지시라 그 요청의 일로 세지 않는다. resumed: 다시 시작한 일을 서버가 이미 이어서 시켰으니 PM 이 할 일이 없는 '다시 시작' 글. */
+export type DeliveryMark = "cleanup" | "resumed";
+export function markDelivery(store: Db, kind: DeliveryMark, deliveryId: string, requestId: string, at: string): void {
+  run(store, "INSERT OR IGNORE INTO request_marks (kind, ref_id, request_id, item_id, member_id, at) VALUES (?, ?, ?, '', NULL, ?)", kind, deliveryId, requestId, at);
+}
+export const isMarked = (store: Db, kind: DeliveryMark, deliveryId: string): boolean => all(store, "SELECT 1 FROM request_marks WHERE kind = ? AND ref_id = ? LIMIT 1", kind, deliveryId).length > 0;

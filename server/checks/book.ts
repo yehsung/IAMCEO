@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { CHECK_MODES, DEFAULT_CHECKS, type CheckMode, type CheckSettings, type Decision, type RequestItem, type RequestItemsResult } from "../../shared/types.ts";
 import { newId, nowIso } from "../db.ts";
 import { decisionIdOf, ownerNote } from "../decision-items.ts";
-import { carryMarks } from "../request-holds.ts";
+import { carryMarks, endItemHolds } from "../request-holds.ts";
 import { clipLine, secretaryBook } from "../secretary-book.ts";
 import type { Store } from "../store.ts";
 import { hasAsk, mostlyCovers, nearlySame, type Range, sameTask } from "./pieces.ts";
@@ -463,8 +463,8 @@ export class ChecksBook {
   }
 
   /** 요청의 항목 수. 시킨 말이 아닌 것은 빼고, 아직 나누지 않은 통째 항목은 세지 않는다(못 했다고 한 것은 센다). */
-  overview(requestId: string): ItemOverview {
-    const items = this.visible(requestId);
+  overview(requestId: string, but: ReadonlySet<string> = new Set()): ItemOverview {
+    const items = this.visible(requestId).filter(i => !but.has(i.id));
     const notDone = items.filter(i => i.state === "not_done"), open = items.filter(i => i.state === "open");
     return {
       counts: { total: items.length, done: items.length - notDone.length - open.length, notDone: notDone.length, open: open.length },
@@ -822,9 +822,38 @@ export class ChecksBook {
     if (this.run("UPDATE request_items SET wait_for = NULL, wait_until = NULL, updated_at = ? WHERE id = ? AND (wait_for IS NOT NULL OR wait_until IS NOT NULL)", at, itemId)) this.touch([this.item(itemId)!.requestId], at);
   }
 
+  /** 0.5.1: 아직 답이 없는 지시를 거뒀다. 그 지시로 맡긴 줄을 지운다: 남겨 두면 일을 받은 적 없는 직원의 답을 끝없이 기다려, 다른 직원이 끝내도 그 일이 닫히지 않는다. itemIds 를 주면 그 일만이다(지시에서 그 일만 뺐다). */
+  forgetDelivery(deliveryId: string, at = nowIso(), itemIds?: readonly string[]): void {
+    if (!this.available()) return;
+    this.tx(() => {
+      const items = this.rows("SELECT DISTINCT i.* FROM request_items i JOIN request_item_links l ON l.item_id = i.id WHERE l.delivery_id = ? AND l.state IS NULL", deliveryId).map(toItem).filter(i => !itemIds || itemIds.includes(i.id));
+      if (!items.length) return;
+      for (const item of items) this.run("DELETE FROM request_item_links WHERE delivery_id = ? AND item_id = ? AND state IS NULL", deliveryId, item.id);
+      for (const item of items) if (item.state === "open") this.settleLinks(item.id, "closed", at);
+      this.touch(items.map(i => i.requestId), at);
+    });
+  }
+  /** 0.5.1: 못 했다고 한 일을 대표가 다시 시작하라고 했다. 앞 답은 지난 답이고, 까닭은 PM 이 보게 남긴다. */
+  reopen(itemId: string, at = nowIso()): boolean {
+    const item = this.item(itemId);
+    if (item?.state !== "not_done") return false;
+    this.write(item.id, { state: "open", note: item.note ?? "다시 시작함", ref: null, by: null }, null, at);
+    this.touch([item.requestId], at);
+    return true;
+  }
+  /** 0.5.1: 남은 일이 대표가 보류한 것뿐인 요청을 취소했다. 그 일만 취소로 닫고 끝난 일은 그대로 둔다. */
+  cancelItems(itemIds: readonly string[], at = nowIso()): void {
+    this.tx(() => {
+      const items = itemIds.map(id => this.item(id)).filter((i): i is CheckItem => i?.state === "open" || i?.state === "not_done");
+      for (const item of items) this.write(item.id, { state: "not_ask", note: REQUEST_CANCELLED, ref: null, by: null }, "server", at);
+      this.touch(items.map(i => i.requestId), at);
+    });
+  }
+
   private write(itemId: string, next: SettledState, via: ItemVia | null, at: string): void {
     this.run("UPDATE request_items SET state = ?, state_note = ?, state_ref = ?, state_by = ?, state_via = ?, state_at = ?, updated_at = ? WHERE id = ?",
       next.state, next.note, next.ref, next.by, via, next.state === "open" && !next.note ? null : at, at, itemId);
+    if (next.state !== "open" && next.state !== "not_done") endItemHolds({ db: this.db }, itemId, next.note === REQUEST_CANCELLED ? "cancel" : "done", at);
   }
 
   /**
@@ -834,7 +863,10 @@ export class ChecksBook {
   private settleLinks(itemId: string, event: ItemAnswer | "link" | "closed", at: string): void {
     const item = this.item(itemId);
     if (!item || item.state === "replaced") return;
-    const links = this.links(itemId), asked = () => { const quote = this.quoteOf(item, Number.POSITIVE_INFINITY); return quote !== null && hasAsk(quote); };
+    const links = this.links(itemId);
+    // 다시 시작한 일(reopen)은 앞서 못 했다고 한 직원이 닫혀도 그 답으로 돌아가지 않는다.
+    if (event === "closed" && item.state === "open" && item.at && links.every(l => l.state ? (l.answeredAt ?? "") <= item.at! : l.closed)) return;
+    const asked = () => { const quote = this.quoteOf(item, Number.POSITIVE_INFINITY); return quote !== null && hasAsk(quote); };
     let next = mergeAnswers(links, links.some(l => l.state === "not_ask") && asked());
     if (event !== "link" && item.state !== "open" && item.via !== "worker") {
       if (event === "closed" || (item.via === "server" && item.state === "not_ask")) return;

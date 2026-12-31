@@ -38,15 +38,15 @@ export async function pickSecretaryAi(read: (cli: CliProvider) => Promise<Secret
  * 생각 깊이는 그 모델이 받을 때만 low 다. 고를 것이 없으면 둘 다 null(직급표·CLI 기본).
  */
 export function secretaryDefaultModel(cli: CliProvider, list: ModelList): { model: string | null; effort: string | null } {
-  if (cli === "codex" && list.source !== "cli") return { model: null, effort: SECRETARY_EFFORT };
+  // 맞물려 불러오는 모듈의 값이라 부를 때 읽는다(tests/import-order.test.ts).
+  const light = SECRETARY_GEMINI_DEFAULT.effort;
+  if (cli === "codex" && list.source !== "cli") return { model: null, effort: light };
   const found = cli === "gemini" ? list.models.find(m => m.value === SECRETARY_GEMINI_DEFAULT.model)
     : cli === "claude" ? list.models.find(m => m.value === "sonnet")
     : codexSecretaryModel(list);
   if (!found) return { model: null, effort: null };
-  return { model: found.value, effort: found.efforts.includes(SECRETARY_EFFORT) ? SECRETARY_EFFORT : null };
+  return { model: found.value, effort: found.efforts.includes(light) ? light : null };
 }
-
-const SECRETARY_EFFORT = SECRETARY_GEMINI_DEFAULT.effort;
 
 function codexSecretaryModel(list: ModelList): ModelList["models"][number] | undefined {
   const current = list.models.filter(m => !/\blegacy\b/i.test(m.description ?? ""));

@@ -12,7 +12,8 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **대화에 영상을 올릴 수 있습니다.** iPhone과 Mac 모두 1GB까지 올립니다. 올리다 끊기면 멈춘 곳부터 이어집니다. AI가 내용을 볼 수 있게 영상의 장면 그림도 함께 보냅니다.
 - **사진을 크게 연 채로 옆으로 넘겨 다음 사진을 봅니다.** 대화, 결재, 자료에 여러 장이 있을 때 닫았다가 다시 열지 않아도 됩니다.
 - **대화에서 답장할 수 있습니다.** 비서나 내 메시지를 골라 답장하면, 어느 메시지에 대한 답인지 말풍선에 함께 보입니다.
-- **한 번에 여러 일을 시켜도 진행 중 목록에 하나씩 나뉘어 보입니다.** 무엇이 끝났고 무엇이 남았는지 일마다 확인할 수 있습니다.
+- **한 번에 여러 일을 시켜도 일마다 따로 보입니다.** 일 하나가 한 칸이고, 상태와 맡은 팀장, 걸린 시간이 따로 나옵니다. 끝난 일은 바로 '새 결과'로, 막힌 일은 그것만 '막힘'으로 갑니다. 함께 시킨 일은 눌러서 볼 수 있습니다.
+- **'보류' 칸이 생겼습니다.** "이건 나중에 해"라고 한 일과 때를 기다리는 일이 이유와 함께 모입니다. "다시 시작해"라고 하면 '진행 중'으로 돌아갑니다.
 - **쉬게 한 일을 잊지 않습니다.** "앞의 일이 끝나면 이어서"나 "9시부터"처럼 정해 둔 일은 때가 되면 서버가 다시 시작시킵니다. 보고 없이 오래 멈춘 일은 PM에게 알리고, 그래도 그대로면 비서가 말해 줍니다.
 - **비서가 다른 AI로 바뀌어도 하는 일이 똑같습니다.** 한도를 아끼려고 팀 소식을 미루지 않습니다. 팀 소식만 와도 바로 바뀌고, 남은 양이 적어도 허락한 AI 가운데 가장 많이 남은 것으로 답합니다.
   - **Gemini의 한도 안내 창 때문에 바뀌지 않던 문제를 고쳤습니다.**
@@ -524,7 +525,8 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **You can send videos in the chat.** Up to 1 GB, from both iPhone and Mac. If the upload is interrupted, it continues from where it stopped. Still frames are sent along with the video so the AI can see what is in it.
 - **Swipe between photos while one is open.** When a chat, decision or file has several photos, you no longer have to close one to open the next.
 - **You can reply to a message.** Pick a message from the assistant or from you, and your reply shows which message it answers.
-- **When you ask for several things at once, they are listed one by one under In progress.** You can see which are done and which remain.
+- **When you ask for several things at once, each one is its own task.** Every task has its own row with its status, the lead working on it and the time taken. A finished task moves to New results right away, and only the task that is stuck moves to Blocked. Open a task to see what you asked for along with it.
+- **New: On hold.** Tasks you said to do later, and tasks waiting for the right time, are kept together with the reason. Say "start it again" and the task goes back to In progress.
 - **Paused work is no longer forgotten.** Work set to continue "after that one is done" or "from 9" is started again by the server at the right time. If work stays idle for long without a report, the PM is told, and if nothing changes the assistant tells you.
 - **The assistant works the same after switching to another AI.** Team news is no longer held back to save usage. News alone is enough to switch, and when every allowed AI is running low, the one with the most left answers.
   - **Fixed: Gemini's usage-limit menu could keep the switch from happening.**

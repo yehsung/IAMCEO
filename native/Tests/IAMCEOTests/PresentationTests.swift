@@ -271,13 +271,14 @@ final class PresentationTests: XCTestCase {
     /// 0.4.0 Mac 왼쪽 목록: 급한 것 하나만. 결재 → 막힌 일·오류 → 일하는 중 → 쉬는 중.
     func testRailLinePicksTheMostUrgent() {
         var project = ProjectSummary(id: "p", runnerEnabled: true, decisionCount: 2, workingCount: 1, blockedCount: 1, errorCount: 1, memberCount: 4)
-        XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "결재 2건"); XCTAssertFalse(projectLineIsStuck(project, blockedRequests: 3))
+        let stuck = OwnerRequestSummary(open: 3, blocked: 3)
+        XCTAssertEqual(projectUrgentLine(project, requests: stuck), "결재 2건"); XCTAssertFalse(projectLineIsStuck(project, requests: stuck))
         project.decisionCount = 0
-        XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "승인 창 앞 1명"); XCTAssertTrue(projectLineIsStuck(project))
+        XCTAssertEqual(projectUrgentLine(project, requests: stuck), "승인 창 앞 1명"); XCTAssertTrue(projectLineIsStuck(project))
         project.blockedCount = 0
-        XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "오류 1명"); XCTAssertTrue(projectLineIsStuck(project))
+        XCTAssertEqual(projectUrgentLine(project, requests: stuck), "오류 1명"); XCTAssertTrue(projectLineIsStuck(project))
         project.errorCount = 0
-        XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "막힌 요청 3건"); XCTAssertTrue(projectLineIsStuck(project, blockedRequests: 3))
+        XCTAssertEqual(projectUrgentLine(project, requests: stuck), "막힌 요청 3건"); XCTAssertTrue(projectLineIsStuck(project, requests: stuck))
         XCTAssertEqual(projectUrgentLine(project), "1명 일하는 중"); XCTAssertFalse(projectLineIsStuck(project))
         project.workingCount = 0
         XCTAssertEqual(projectUrgentLine(project), "쉬는 중")
